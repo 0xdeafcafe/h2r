@@ -1,10 +1,8 @@
 //! The curve editor of a `view=function` data field
 //! (docs/apps/studio/rich-editors.md, "Curves"): the row's sparkline and
 //! well (its type and output range), and the editor that shows it large
-//! with named axes, a cursor readout and the type's handles: a panel in the
-//! Tags page's aside, or its drawer on a narrow page ([`panel`]), never over
-//! the fields that feed it; a dialog elsewhere ([`draw`]).
-//! Both read and write the function blob through `TagDoc` alone: every
+//! with named axes, a cursor readout and the type's handles. The tag and
+//! material pages share the same docked [`panel`]. Every `TagDoc`
 //! write is a byte write of the same length at the data's start, except
 //! a type change, which rebuilds the blob at the new type's length with
 //! its defaults (`Function::with_kind`) and resizes the data
@@ -15,25 +13,32 @@
 //! ported), sampled over the input's `[0, 1]`; the agent API's
 //! `function.sample` (api/curves.rs) reads the same values.
 
-use crate::ui::kit::words;
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{Key, PopupQueryFlags, Ui};
+use key_curves::{Curve, Key as Stop, Keyed};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::effects::function::{Function, FunctionType, Set, Tables};
-use tags::registry::{Field, FieldView, Layout};
+use tags::registry::{Field, Layout};
 
 use super::{Cx, PanelState, Row, write_action};
 use crate::app::{Action, TagAction, TagDoc};
 use crate::theme;
-use crate::ui::kit::button::{self, Button};
-use crate::ui::kit::colour::{ColourField, Kept};
-use crate::ui::kit::field::Shown;
-use crate::ui::kit::form::Settings;
-use crate::ui::kit::plot::{Canvas, Stroke};
-use crate::ui::kit::row::Row as ChoiceRow;
-use crate::ui::kit::tips::{self, Bound, Tip};
+use crate::ui::kit::{
+    bar,
+    button::{self, Tool},
+    colour::Gradient,
+    field::{Combo, Number, Shown},
+    form::{self, Settings},
+    icon::Icon,
+    menu::MenuRow,
+    number,
+    plot::{Canvas, Plot, Point, Stroke},
+    tips::{self, Bound, Tip},
+    tokens::{size, space},
+    touch, words,
+};
 
 /// Why a function of a type the engine does not evaluate (6, 8, unknown)
 /// is shown only.
@@ -47,31 +52,20 @@ pub fn change_to_unevaluated(kind: FunctionType) -> String {
     )
 }
 /// The second half of a wave's engine-tables sentence.
-const ENGINE_WAVE: &str = "needs the engine's tables; it evaluates as 0 without them";
-/// The plot's samples, in the row and in the dialog.
+const ENGINE_WAVE: &str = "needs the game's wave tables. The preview gives 0 without them.";
+/// The row is a sparkline. The pane also lets the pointer and keys
+/// inspect any of the samples, including both ends.
 const ROW_COLUMNS: usize = 49;
 const PLOT_COLUMNS: usize = 193;
-/// The row's plot and the dialog's, in points.
-const ROW_PLOT: [f32; 2] = [96.0, 26.0];
-const PLOT: [f32; 2] = [440.0, 190.0];
-/// The axes' names under and beside the editor's plot.
-const INPUT: &str = "input";
-const OUTPUT: &str = "output";
+const ROW_WIDTH: f32 = 96.0;
 
-/// The editor's plot size: the dialog's [`PLOT`]; docked in a panel
-/// `avail` wide, what the tick margin `ticks` leaves, half as high, from
-/// 96 up to the dialog's height.
-pub fn plot_size(docked: bool, avail: f32, ticks: f32) -> [f32; 2] {
-    if !docked {
-        return PLOT;
-    }
-    let w = (avail - ticks).max(120.0);
-    [w, (w * 0.5).clamp(96.0, PLOT[1])]
+fn plot_size(width: f32) -> [f32; 2] {
+    [width.max(1.0), (width * 0.5).clamp(110.0, 190.0)]
 }
 
 /// The cursor's readout over the plot: the input and its output.
 pub fn readout(x: f32, y: f32) -> String {
-    format!("{INPUT} {x:.3} → {OUTPUT} {y:.3}")
+    format!("input {x:.3} → output {y:.3}")
 }
 /// The curve types the type picker offers (the handles' list; identity
 /// has no handles and the multi types no evaluator, so none of the three
@@ -139,16 +133,13 @@ pub fn row_json(doc: &TagDoc, tag: TagId, address: u32) -> Value {
 /// The curve of `f` over the input's `[0, 1]` at the range input `r`,
 /// with the two sets faint when the function is ranged. A NaN output
 /// (which the engine passes through) leaves a gap.
-fn plot(origin: [f32; 2], size: [f32; 2], f: &Function, r: f32, columns: usize, background: bool) {
+fn sparkline(origin: [f32; 2], size: [f32; 2], f: &Function, r: f32) {
     let canvas = Canvas { origin, size };
     let dl = theme::paint();
-    if background {
-        canvas.ground(&dl, theme::RAISED);
-    }
     let curve = |blend, colour| {
-        let points: Vec<_> = (0..columns)
+        let points: Vec<_> = (0..ROW_COLUMNS)
             .map(|column| {
-                let t = column as f32 / (columns as f32 - 1.0);
+                let t = column as f32 / (ROW_COLUMNS as f32 - 1.0);
                 let value = f.evaluate(t, blend);
                 if !value.is_finite() {
                     return [t, value];
@@ -218,12 +209,12 @@ fn number_said(id: &str) -> (String, &'static str) {
         "intercept" => ("Start", "The output where the input is 0"),
         "base" => ("Start", "The output before the first key"),
         "power" => ("Power", "What the input is raised to"),
-        "kv" => return (format!("Key {n}: value"), "What the key puts on the output"),
-        "kp" => return (format!("Key {n}: place"), "The input the key is at"),
-        "ks" => return (format!("Key {n}: one over its length"), "1 divided by how far it is to the next key"),
+        "kv" => return (format!("Key {n} value"), "What the key puts on the output"),
+        "kp" => return (format!("Key {n} place"), "The input the key is at"),
+        "ks" => return (format!("Key {n} inverse span"), "1 divided by how far it is to the next key"),
         "c" => return (format!("Times {}", ["t\u{b3}", "t\u{b2}", "t", "1"].get(n - 1).copied().unwrap_or("t")), "One number of the cubic"),
-        "px" => return (format!("Point {n}: across"), "The input the point is at"),
-        "py" => return (format!("Point {n}: up"), "The output at the point"),
+        "px" => return (format!("Point {n} across"), "The input the point is at"),
+        "py" => return (format!("Point {n} up"), "The output at the point"),
         _ => ("Number", ""),
     };
     (name.to_owned(), does)
@@ -256,7 +247,7 @@ fn wave_name(sub: u8) -> String {
     }
 }
 
-/// The open curve dialog.
+/// The open field and its view state.
 #[derive(Clone, Debug)]
 pub struct Open {
     pub tag: TagId,
@@ -268,24 +259,13 @@ pub struct Open {
     /// change's resize.
     element: u32,
     layout: Arc<Layout>,
-    /// The row's label, the dialog's title.
+    /// The name and owning element of the field beside the plot.
     pub title: String,
-    /// The range-input slider's place (what the dialog is showing).
+    /// Between the two sets, for the preview only.
     pub blend: f32,
-    /// The choice list a row opened (None: the editor itself).
-    pick: Option<Pick>,
-    /// Why the last choice was not taken.
+    picked: Option<usize>,
+    expanded: [bool; 2],
     problem: Option<String>,
-    opening: bool,
-}
-
-/// What a choice row in the dialog is listing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Pick {
-    /// The curve's type.
-    Type,
-    /// Set `i`'s wave (periodic) or shape (transition).
-    Selector { set: usize },
 }
 
 impl Open {
@@ -304,9 +284,9 @@ impl Open {
             layout: layout.clone(),
             title: title.to_owned(),
             blend: 0.5,
-            pick: None,
+            picked: None,
+            expanded: [true; 2],
             problem: None,
-            opening: true,
         }
     }
 }
@@ -319,7 +299,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f
     cx.label(at, layout, r);
     let Some(place) = cx.row else { return };
     let width = place.place.w;
-    let preview = ROW_PLOT[0].min((width * 0.35).floor());
+    let preview = ROW_WIDTH.min((width * 0.35).floor());
     let words = well_words(&f);
     let facts = cx.facts(r);
     let tip = Tip::new(&r.label, "Opens the curve editor").note(&facts);
@@ -327,7 +307,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f
     let origin = on.min.map(|v| v + 2.0);
     let size = [(preview - 4.0).max(1.0), on.max[1] - on.min[1] - 4.0];
     let blend = if f.is_ranged() { 0.5 } else { 0.0 };
-    plot(origin, size, &f, blend, ROW_COLUMNS, false);
+    sparkline(origin, size, &f, blend);
     if on.clicked || (cx.form && cx.st.cursor.entering(r.address)) {
         let element = cx.prefix.trim_end_matches('.');
         let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
@@ -355,223 +335,233 @@ pub fn is_open(st: &PanelState) -> bool {
     st.curve.is_some()
 }
 
-/// The curve editor as a panel (the Curve pane beside a tag), never over the
-/// fields that feed it: its title the owning element and field
-/// (`parts[1] › Speed`), **Close**, then the editor at the panel's width. The page sets [`PanelState::curve_docked`] so the
-/// form draws no dialog of it.
+/// Both screens draw the same pane. Escape belongs to the active editor
+/// or popup before it belongs to the curve.
 pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Action>) {
-    let Some(mut open) = st.curve.take() else {
-        return;
-    };
-    open.opening = false;
-    let _id = ui.push_id("curve-panel");
-    crate::ui::kit::words::group_header(ui, &open.title);
-    if editor(ui, doc, &mut open, actions, true) {
-        return;
-    }
-    st.curve = Some(open);
-    ui.separator();
-}
-
-/// Draw the open dialog (call once per panel, after its rows, beside the
-/// pick dialog: it opens at the panel's ID level). A write is pushed as
-/// a same-length byte write at the data's start; a drag is one undo step.
-pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Action>) {
-    // A page that docks the editor draws it itself ([`panel`]).
-    if st.curve_docked {
-        return;
-    }
-    let Some(mut open) = st.curve.take() else {
-        return;
-    };
-    let opening = std::mem::take(&mut open.opening);
-    let title = format!("{}###curve", open.title);
-    if opening {
-        ui.open_popup(&title);
-    }
-    let mut shown = true;
-    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &title, Some(&mut shown)) else {
-        return;
-    };
-    if editor(ui, doc, &mut open, actions, false) {
-        ui.close_current_popup();
-    } else {
-        st.curve = Some(open);
-    }
-}
-
-/// The dialog's body: the curve as it stands, or the choice list a row
-/// opened. Returns true when the dialog closes.
-fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, docked: bool) -> bool {
-    let mut done = ui.is_key_pressed(Key::Escape);
-    let Some((n, start)) = doc.pair(open.tag, open.address) else {
-        words::muted(ui, "The data reference is unreadable.");
-        return true;
-    };
-    let Some(bytes) = doc.read(open.tag, start, n) else {
-        words::muted(ui, "The function's bytes are outside the tag's address space.");
-        return true;
-    };
-    let f = match Function::parse(&bytes) {
-        Ok(f) => f,
-        Err(e) => {
-            words::muted(ui, why(e));
-            return true;
+    let Some(open) = st.curve.as_mut() else { return };
+    let _id = ui.push_id(format!("curve-{}-{}", open.tag.0, open.address).as_str());
+    let mut close = ui.is_key_pressed(Key::Escape)
+        && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+        && !ui.io().want_text_input()
+        && !ui.is_any_item_active();
+    let width = ui.content_region_avail()[0];
+    bar::pane_tools(ui, width, size::TOOL, |end| match end {
+        bar::End::Left => {
+            let room = (width - size::TOOL - 2.0 * space::EDGE).max(0.0);
+            bar::said(ui, &words::fit_middle(ui, &open.title, room));
+            tips::says(ui, &open.title);
         }
+        bar::End::Right => {
+            close |= Tool::new("curve-close", Icon::Close, "Close curve", "Leaves the changes in the tag")
+                .key(Bound::Own("Escape")).show(ui);
+        }
+    });
+    if close {
+        st.curve = None;
+        return;
+    }
+    let Ok((_, start, f)) = function(doc, open.tag, open.address) else {
+        words::warning(ui, "This field no longer holds a readable curve.");
+        return;
     };
-    if let Some(pick) = open.pick {
-        return choices(ui, open, actions, start, &f, pick) || done;
-    }
-    if let Some(problem) = &open.problem {
-        words::warning(ui, problem);
-    }
-    let read_only = doc.refusal(open.tag).is_some() || !f.kind.is_evaluated();
-    if let Some(reason) = doc
-        .refusal(open.tag)
-        .or((!f.kind.is_evaluated()).then_some(EVALUATED_AS_ZERO))
-    {
+    let refusal = doc.refusal(open.tag);
+    let off = refusal.or((!f.kind.is_evaluated()).then_some(EVALUATED_AS_ZERO));
+    if let Some(reason) = open.problem.as_deref().or(off) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
         words::warning(ui, reason);
     }
 
-    // The plot, its input along the bottom and its output at the side,
-    // both named; the tick margin is the labels' own width, so the plot
-    // takes what is left of a panel.
-    let dl = ui.get_window_draw_list();
-    let [lo, hi] = f.range;
-    let (top, bottom) = if f.is_raw_output() {
-        (1.0, 0.0)
-    } else {
-        (hi, lo)
+    plot(ui, open, &f);
+    let longest = match f.kind {
+        FunctionType::LinearKey => "Key 3 inverse span",
+        FunctionType::Spline2 => "Point 4 across",
+        _ => "Output range",
     };
-    let (top, bottom) = (format!("{top:.2}"), format!("{bottom:.2}"));
-    let ticks = ui.calc_text_size(&top)[0].max(ui.calc_text_size(&bottom)[0]).max(ui.calc_text_size(OUTPUT)[0]) + 8.0;
-    let size = plot_size(docked, ui.content_region_avail()[0], ticks);
-    let origin = ui.cursor_screen_pos();
-    ui.dummy(size);
-    let hovered = ui.is_item_hovered();
-    plot(origin, size, &f, open.blend, PLOT_COLUMNS, true);
-    let line = ui.text_line_height();
-    let right = origin[0] + size[0] + 6.0;
-    dl.add_text([right, origin[1]], theme::DIM, &top);
-    dl.add_text([right, origin[1] + (size[1] - line) * 0.5], theme::FAINT, OUTPUT);
-    dl.add_text([right, origin[1] + size[1] - line], theme::DIM, &bottom);
-    let under = origin[1] + size[1] + 2.0;
-    dl.add_text([origin[0], under], theme::DIM, "0");
-    let input_w = ui.calc_text_size(INPUT)[0];
-    dl.add_text([origin[0] + (size[0] - input_w) * 0.5, under], theme::FAINT, INPUT);
-    dl.add_text([origin[0] + size[0] - ui.calc_text_size("1")[0], under], theme::DIM, "1");
-    ui.dummy([size[0], line + 4.0]);
-    // Under the pointer: the input and what the curve gives for it.
-    if hovered {
-        let x = ((ui.io().mouse_pos()[0] - origin[0]) / size[0]).clamp(0.0, 1.0);
-        let y = f.evaluate(x, open.blend);
-        let at = origin[0] + x * size[0];
-        dl.add_line([at, origin[1]], [at, origin[1] + size[1]], theme::FAINT).build();
-        ui.tooltip_text(readout(x, y));
-    }
-
-    let rows = Settings::new(ui, &["Range input", "Type", "Output range"]);
+    let rows = Rows(Settings::new(ui, &[longest, "Colour stops", "Range input"]));
+    rows.show(ui, "Type", |width| {
+        let tip = Tip::new("Type", "Change the curve and start with its default values").note(type_does(f.kind));
+        Combo::new("curve-type", tip, &type_name(f.kind), width).off(refusal).list(ui, || {
+            for kind in std::iter::once(f.kind).filter(|k| !TYPES.contains(k)).chain(TYPES) {
+                if MenuRow::new(&kind.word(), &type_name(kind)).does(type_does(kind)).radio(kind == f.kind).show(ui)
+                    && kind != f.kind && refusal.is_none()
+                {
+                    open.problem = None;
+                    match f.with_kind(kind) {
+                        Ok(next) => retype(actions, open, &next),
+                        Err(_) => open.problem = Some(change_to_unevaluated(kind)),
+                    }
+                }
+            }
+        });
+    });
+    rows.show(ui, "Ranged", |_| {
+        let mut ranged = f.is_ranged();
+        let tip = Tip::new("Ranged", "Blend two sets of values using a second input");
+        if button::tick(ui, "curve-ranged", &tip, &mut ranged, off) {
+            let mut next = f.clone();
+            next.flags = (next.flags & !1) | u8::from(ranged);
+            write(actions, open, start, &next);
+            actions.push(Action::Tag(TagAction::Seal));
+        }
+    });
     if f.is_ranged() {
         rows.show(ui, "Range input", |width| {
-            let tip = Tip::new("Range input", "Where between the two sets the plot is drawn. Nothing is stored");
-            crate::ui::kit::field::Slider::typed(ui, "##blend", tip, &mut open.blend, width, [0.0, 1.0],
-                dear_imgui_rs::NumericFormat::new("%.2f").expect("a valid float format"), dear_imgui_rs::SliderFlags::empty());
+            let tip = Tip::new("Range input", "Preview the blend between the two sets. This value is not saved");
+            Number::new("blend", tip, width).step(0.01, 2).ends([0.0, 1.0]).show(ui, &mut open.blend);
+            // This drag is local to the plot. Never end another field's undo step.
+            number::number_settled();
         });
     }
-
-    rows.show(ui, "Type", |width| {
-        let label = format!("{}##type", type_name(f.kind));
-        if Button::from_label(&label, crate::ui::kit::button::ButtonKind::Secondary).width(width.min(150.0)).show(ui) {
-            open.pick = Some(Pick::Type);
-            open.problem = None;
-        }
-        tips::last(ui, &Tip::new("Type", "Lists the kinds of curve there are").note(type_does(f.kind)));
-    });
-    let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
-    let mut ranged = f.is_ranged();
-    let tip = Tip::new("Ranged", "Has two sets of numbers, and a second input goes from one to the other");
-    if button::check(ui, "curve-ranged", &tip, &mut ranged, false, None) {
-        let mut next = f.clone();
-        next.flags = (next.flags & !1) | u8::from(ranged);
-        write(actions, open, start, &next);
-        actions.push(Action::Tag(TagAction::Seal));
-    }
-    drop(off);
-
     if f.is_raw_output() {
-        // Here the range words can be packed ARGB (including NaN bit
-        // patterns). Never feed them to float drags.
-        colour_controls(ui, open, actions, start, read_only, &f);
+        // The range words can be packed ARGB, including NaN bit patterns.
+        colour_controls(ui, rows, open, actions, start, off, &f);
     } else {
         rows.show(ui, "Output range", |width| {
-            let gap = crate::ui::kit::tokens::space::FIELD;
-            let each = ((width - gap) * 0.5).clamp(1.0, 96.0);
-            crate::ui::kit::bar::action_group_spaced(ui, gap, |row| {
-                for (index, value) in [lo, hi].into_iter().enumerate() {
-                    let id = ["##lo", "##hi"][index];
-                    row.item(each, |ui| header(ui, open, actions, start, read_only, &f, id, each, value, |f, v| {
-                        f.range[index] = v;
-                    }));
+            let each = ((width - space::FIELD) * 0.5).floor().max(1.0);
+            let mut next = f.clone();
+            let mut edits = Edits::default();
+            bar::action_group_spaced(ui, space::FIELD, |row| {
+                for (i, value) in next.range.iter_mut().enumerate() {
+                    row.item(each, |ui| edits.number(ui, ["lo", "hi"][i], each, off, value));
                 }
             });
+            edits.finish(actions, open, start, &next);
         });
     }
-
-    handles(ui, open, actions, start, read_only, &f, 0);
-    if f.is_ranged() {
-        ui.separator();
-        handles(ui, open, actions, start, read_only, &f, 1);
+    if matches!(f.kind, FunctionType::Constant | FunctionType::Identity) || !f.kind.is_evaluated() {
+        return;
     }
-    ui.separator();
-    done |= Button::new("curve-close", "Close", "Closes it. What was changed stays").key(Bound::Own("Escape")).show(ui);
-    done
+    for set in 0..=usize::from(f.is_ranged()) {
+        let _set = ui.push_id(set);
+        if f.is_ranged() {
+            form::band(ui, "curve-set", ["Set 1", "Set 2"][set], "", &mut open.expanded[set]);
+            if !open.expanded[set] {
+                continue;
+            }
+        }
+        handles(ui, rows, open, actions, start, off, &f, set);
+    }
 }
 
-/// The header selects the stop layout. Only a colour-valued consumer
-/// blends these words, so make that interpretation explicit.
+/// Sky still reaches this entry after drawing its fields. A docked page
+/// draws the pane itself, never a second copy over the fields.
+pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Action>) {
+    if !st.curve_docked {
+        panel(ui, doc, st, actions);
+    }
+}
+
+/// Keep every setting, including the two sets' handles, in one column.
+#[derive(Clone, Copy)]
+struct Rows(Settings);
+
+impl Rows {
+    fn show(self, ui: &Ui, name: &str, body: impl FnOnce(f32)) {
+        let a = ui.cursor_screen_pos();
+        let right = a[0] + ui.content_region_avail()[0];
+        let id = ui.get_id(name).raw();
+        touch::row_light(ui, id, a, right);
+        self.0.show(ui, name, body);
+        touch::row_drawn(ui, id, a, [right, ui.cursor_screen_pos()[1]]);
+    }
+}
+
+fn samples(f: &Function, blend: f32) -> Vec<Point> {
+    (0..PLOT_COLUMNS).map(|i| {
+        let x = i as f32 / (PLOT_COLUMNS - 1) as f32;
+        Point { x, y: f.evaluate(x, blend), ..Point::default() }
+    }).collect()
+}
+
+/// The line is the evaluator's 0..1 result, before mapping it to the
+/// output range. The rows below supply those limits or the colour stops.
+fn plot(ui: &Ui, open: &mut Open, f: &Function) {
+    let points = samples(f, open.blend);
+    let mut others = Vec::new();
+    if f.is_ranged() {
+        for blend in [0.0, 1.0] {
+            others.extend(samples(f, blend).into_iter().filter(|p| p.y.is_finite()).map(|p| [p.x, p.y]));
+        }
+    }
+    let said = |i: usize| {
+        let p = points[i];
+        if !p.y.is_finite() {
+            return format!("No output at input {:.3}", p.x);
+        }
+        let value = readout(p.x, p.y);
+        if f.is_raw_output() {
+            format!("{value} · #{:08X}", f.output_colour(p.y))
+        } else {
+            value
+        }
+    };
+    let hit = Plot {
+        id: "curve-plot",
+        name: &open.title,
+        does: "Pick an input to see the output before its range is applied",
+        points: &points,
+        others: &others,
+        level: None,
+        ends: Some([0.0, 1.0]),
+        value: &|v| format!("{v:.2}"),
+        said: &said,
+        feet: ["Input 0", "1"],
+    }.show(ui, plot_size(ui.content_region_avail()[0]), open.picked);
+    if let Some(i) = hit.picked {
+        open.picked = Some(i);
+    }
+    if let Some(i) = open.picked {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        words::muted(ui, said(i));
+    }
+}
+
+fn gradient(stops: &[u32]) -> Option<Keyed<[f32; 4]>> {
+    let last = stops.len().checked_sub(1)?.max(1) as f64;
+    let keys = stops.iter().enumerate().map(|(i, &word)| {
+        Stop::new(i as f64 / last, super::colour::unpack_argb(word))
+    }).collect();
+    Curve::new(keys).ok().map(Keyed::Curve)
+}
+
+/// Only the colours are editable. Count, spacing and the storage slots
+/// are fixed by the header, even when a whole gradient is pasted.
 fn colour_controls(
     ui: &Ui,
+    rows: Rows,
     open: &Open,
     actions: &mut Vec<Action>,
     start: u32,
-    read_only: bool,
+    off: Option<&str>,
     f: &Function,
 ) {
     let (_, stops) = f.colour_stops();
-    if stops.is_empty() {
-        words::muted(ui, "Direct output, no editable range or colour stops.");
+    let Some(mut value) = gradient(&stops) else {
+        words::muted(ui, "Direct output without colour stops.");
         return;
-    }
-    words::muted(ui, "Colour stops");
-    tips::says(ui, "Click a swatch to edit a colour stop · Only colour properties use these values");
-    let [x, y] = ui.cursor_screen_pos();
-    let width = PLOT[0];
-    let height = 16.0;
-    ui.dummy([width, height]);
-    let draw = ui.get_window_draw_list();
-    // Match function.colours, including the game's fixed-point interpolation.
-    for column in 0..128 {
-        let left = x + width * column as f32 / 128.0;
-        let right = x + width * (column + 1) as f32 / 128.0;
-        let c = super::colour::unpack_argb(f.output_colour(column as f32 / 127.0));
-        draw.add_rect([left, y], [right, y + height], c).filled(true).build();
-    }
-    for (i, word) in stops.into_iter().enumerate() {
-        let id = format!("curve-stop-{i}");
-        let name = format!("Stop {}", i + 1);
-        let tip = Tip::new(&name, "A colour the function goes through");
-        let of = ColourField::new(&id, tip, width, Kept::Screen).off(read_only.then_some("Read only: see the note above the plot"));
-        let (wrote, done) = super::colour::edit(ui, of, FieldView::Argb8, &word.to_le_bytes());
-        if let Some(word) = wrote.and_then(|b| b.try_into().ok()).map(u32::from_le_bytes) {
+    };
+    rows.show(ui, "Colour stops", |width| {
+        // The kit interpolates the editable stops. Read the packed value
+        // through the game's fixed-point sampler, as function.colours does.
+        let x = ((ui.io().mouse_pos()[0] - ui.cursor_screen_pos()[0]) / width).clamp(0.0, 1.0);
+        let sample = format!("At {x:.3} the game gives #{:08X}", f.output_colour(x));
+        let tip = Tip::new("Colour stops", "Edit the colours at their fixed places. Only colour properties use them")
+            .note(&sample);
+        let hit = Gradient { fixed: true, off, ..Gradient::new("curve-stops", tip, width) }.show(ui, &mut value);
+        if hit.changed && off.is_none() && let Some(curve) = value.curve() {
             let mut next = f.clone();
-            if next.set_colour_stop(i, word).is_ok() {
-                write(actions, open, start, &next);
+            for (i, key) in curve.keys().iter().enumerate() {
+                let word = super::colour::packed_argb(key.value);
+                if next.set_colour_stop(i, word).is_err() {
+                    return;
+                }
             }
+            write(actions, open, start, &next);
         }
-        if done {
+        if hit.done {
             actions.push(Action::Tag(TagAction::Seal));
         }
-    }
+    });
 }
 
 /// A type change: the blob rebuilt at the new type's length, written as
@@ -601,367 +591,220 @@ fn write(actions: &mut Vec<Action>, open: &Open, start: u32, f: &Function) {
     ));
 }
 
-/// One handle: a number drag that writes set `set`'s typed value with
-/// `put` applied to the dragged number. A drag is one undo step.
-fn handle(
-    ui: &Ui,
-    open: &Open,
-    actions: &mut Vec<Action>,
-    start: u32,
-    read_only: bool,
-    f: &Function,
-    set: usize,
-    id: &str,
-    width: f32,
-    v: f32,
-    put: &dyn Fn(&mut Set, f32),
-) {
-    let mut x = v;
-    let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
-    if crate::ui::kit::number::number_f32(ui, id, &mut x, width, 0.01, 4)
-    {
-        let mut next = f.clone();
-        if let Some(mut values) = next.set_values(set) {
-            put(&mut values, x);
-            let _ = next.write_set(set, &values);
-            write(actions, open, start, &next);
+/// A scrub and a typed value have different end signals. Keep the edit
+/// open while the pointer moves, then seal it even on a quiet release.
+#[derive(Default)]
+struct Edits {
+    changed: bool,
+    done: bool,
+}
+
+impl Edits {
+    fn number(&mut self, ui: &Ui, id: &str, width: f32, off: Option<&str>, value: &mut f32) {
+        let (name, does) = number_said(id);
+        let unit = if matches!(id, "freq" | "phase") { "cycles" } else { "" };
+        self.changed |= Number::new(id, Tip::new(&name, does), width)
+            .step(0.01, 4).unit(unit).off(off).show(ui, value);
+        self.done |= number::number_settled() || ui.is_item_deactivated_after_edit();
+    }
+
+    fn finish(self, actions: &mut Vec<Action>, open: &Open, start: u32, f: &Function) {
+        if self.changed {
+            write(actions, open, start, f);
+        }
+        if self.done {
+            actions.push(Action::Tag(TagAction::Seal));
         }
     }
-    let (name, does) = number_said(id);
-    tips::last(ui, &Tip::new(&name, does));
-    drop(off);
-    if ui.is_item_deactivated_after_edit() {
-        actions.push(Action::Tag(TagAction::Seal));
-    }
 }
 
-/// One header number (the output range): as [`handle`], on the function
-/// itself.
-fn header(
-    ui: &Ui,
-    open: &Open,
-    actions: &mut Vec<Action>,
-    start: u32,
-    read_only: bool,
-    f: &Function,
-    id: &str,
-    width: f32,
-    v: f32,
-    put: impl Fn(&mut Function, f32),
-) {
-    let mut x = v;
-    let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
-    if crate::ui::kit::number::number_f32(ui, id, &mut x, width, 0.01, 3)
-    {
-        let mut next = f.clone();
-        put(&mut next, x);
-        write(actions, open, start, &next);
-    }
-    let (name, does) = number_said(id);
-    tips::last(ui, &Tip::new(&name, does));
-    drop(off);
-    if ui.is_item_deactivated_after_edit() {
-        actions.push(Action::Tag(TagAction::Seal));
-    }
-}
-
-/// The handles of set `set` (0, or 1 under a separator): the wave or
-/// shape selector where the type uses one, then the type's own numbers.
+#[allow(clippy::too_many_arguments)]
 fn handles(
     ui: &Ui,
-    open: &mut Open,
+    rows: Rows,
+    open: &Open,
     actions: &mut Vec<Action>,
     start: u32,
-    read_only: bool,
+    off: Option<&str>,
     f: &Function,
     set: usize,
 ) {
-    let _id = ui.push_id(set);
-    words::muted(ui, if set == 0 { "Set 0" } else { "Set 1" });
-    match f.kind {
-        FunctionType::Transition => selector(ui, open, f, set, read_only, "Shape", shape_name),
-        FunctionType::Periodic => selector(ui, open, f, set, read_only, "Wave", wave_name),
-        _ => {}
-    }
-    if f.kind == FunctionType::Periodic
-        && !Tables::procedural().has_wave(f.sub_types[set])
-        && f.sub_types[set] != 0
-    {
-        words::muted(ui, format!("{} {}", wave_name(f.sub_types[set]), ENGINE_WAVE));
-    }
-    let Some(values) = f.set_values(set) else {
-        return;
+    type Shape = (&'static str, u8, fn(u8) -> String);
+    let choice: Option<Shape> = match f.kind {
+        FunctionType::Transition => Some(("Shape", 6, shape_name)),
+        FunctionType::Periodic => Some(("Wave", 12, wave_name)),
+        _ => None,
     };
-    let put = |ui: &Ui,
-               open: &Open,
-               actions: &mut Vec<Action>,
-               id: &str,
-               v: f32,
-               set_word: &dyn Fn(&mut Set, f32)| {
-        handle(ui, open, actions, start, read_only, f, set, id, 96.0, v, set_word)
-    };
-    match values {
-        Set::Identity => words::muted(ui, "The output is the input."),
-        Set::Words(_) => {
-            if f.kind == FunctionType::Constant {
-                words::muted(ui, "The engine reads no word of a constant.");
-            }
-        }
-        Set::Transition { from, to } => {
-            put(ui, open, actions, "##from", from, &|s, v| {
-                if let Set::Transition { from, .. } = s {
-                    *from = v;
-                }
-            });
-            put(ui, open, actions, "##to", to, &|s, v| {
-                if let Set::Transition { to, .. } = s {
-                    *to = v;
-                }
-            });
-        }
-        Set::Periodic {
-            frequency,
-            phase,
-            minimum,
-            maximum,
-        } => {
-            put(ui, open, actions, "##freq", frequency, &|s, v| {
-                if let Set::Periodic { frequency, .. } = s {
-                    *frequency = v;
-                }
-            });
-            put(ui, open, actions, "##phase", phase, &|s, v| {
-                if let Set::Periodic { phase, .. } = s {
-                    *phase = v;
-                }
-            });
-            put(ui, open, actions, "##min", minimum, &|s, v| {
-                if let Set::Periodic { minimum, .. } = s {
-                    *minimum = v;
-                }
-            });
-            put(ui, open, actions, "##max", maximum, &|s, v| {
-                if let Set::Periodic { maximum, .. } = s {
-                    *maximum = v;
-                }
-            });
-        }
-        Set::Linear { slope, intercept } => {
-            put(ui, open, actions, "##slope", slope, &|s, v| {
-                if let Set::Linear { slope, .. } = s {
-                    *slope = v;
-                }
-            });
-            put(ui, open, actions, "##intercept", intercept, &|s, v| {
-                if let Set::Linear { intercept, .. } = s {
-                    *intercept = v;
-                }
-            });
-        }
-        Set::LinearKey { base, keys } => {
-            put(ui, open, actions, "##base", base, &|s, v| {
-                if let Set::LinearKey { base, .. } = s {
-                    *base = v;
-                }
-            });
-            for (k, key) in keys.iter().enumerate() {
-                words::muted(ui, format!("Key {}", k + 1));
-                put(
-                    ui,
-                    open,
-                    actions,
-                    &format!("##kv{k}"),
-                    key.value,
-                    &|s, v| {
-                        if let Set::LinearKey { keys, .. } = s {
-                            keys[k].value = v;
-                        }
-                    },
-                );
-                put(
-                    ui,
-                    open,
-                    actions,
-                    &format!("##kp{k}"),
-                    key.position,
-                    &|s, v| {
-                        if let Set::LinearKey { keys, .. } = s {
-                            keys[k].position = v;
-                        }
-                    },
-                );
-                put(
-                    ui,
-                    open,
-                    actions,
-                    &format!("##ks{k}"),
-                    key.inverse_span,
-                    &|s, v| {
-                        if let Set::LinearKey { keys, .. } = s {
-                            keys[k].inverse_span = v;
-                        }
-                    },
-                );
-            }
-        }
-        Set::Spline {
-            points,
-            coefficients,
-        } => {
-            let names = ["t³", "t²", "t", "1"];
-            let rows = Settings::new(ui, &names);
-            for (k, c) in coefficients.iter().enumerate() {
-                rows.show(ui, names[k], |width| {
-                    handle(ui, open, actions, start, read_only, f, set, &format!("##c{k}"), width.min(96.0), *c, &|s, v| {
-                        if let Set::Spline { coefficients, .. } = s {
-                            coefficients[k] = v;
-                        }
-                    });
-                });
-            }
-            if f.kind == FunctionType::Spline2 {
-                for (k, p) in points.iter().enumerate() {
-                    words::muted(ui, format!("Point {}", k + 1));
-                    put(ui, open, actions, &format!("##px{k}"), p[0], &|s, v| {
-                        if let Set::Spline { points, .. } = s {
-                            points[k][0] = v;
-                        }
-                    });
-                    put(ui, open, actions, &format!("##py{k}"), p[1], &|s, v| {
-                        if let Set::Spline { points, .. } = s {
-                            points[k][1] = v;
-                        }
-                    });
-                }
-            }
-        }
-        Set::Exponent {
-            minimum,
-            maximum,
-            power,
-        } => {
-            put(ui, open, actions, "##min", minimum, &|s, v| {
-                if let Set::Exponent { minimum, .. } = s {
-                    *minimum = v;
-                }
-            });
-            put(ui, open, actions, "##max", maximum, &|s, v| {
-                if let Set::Exponent { maximum, .. } = s {
-                    *maximum = v;
-                }
-            });
-            put(ui, open, actions, "##power", power, &|s, v| {
-                if let Set::Exponent { power, .. } = s {
-                    *power = v;
-                }
-            });
-        }
-    }
-}
-
-/// The wave or shape selector row for `set`: the current name as a
-/// button that opens the choice list.
-fn selector(
-    ui: &Ui,
-    open: &mut Open,
-    f: &Function,
-    set: usize,
-    read_only: bool,
-    label: &str,
-    name: fn(u8) -> String,
-) {
-    let rows = Settings::new(ui, &[label]);
-    rows.show(ui, label, |width| {
-        let off = crate::ui::kit::touch::disabled::off_if(ui, read_only, "Read only: see the note above the plot");
-        let text = format!("{}##{label}-{set}", name(f.sub_types[set]));
-        if Button::from_label(&text, crate::ui::kit::button::ButtonKind::Secondary).width(width.min(150.0)).show(ui) {
-            open.pick = Some(Pick::Selector { set });
-            open.problem = None;
-        }
-        tips::last(ui, &Tip::new(label, "Lists the forms this kind of curve can take"));
-        drop(off);
-    });
-}
-
-/// A choice list the dialog opened: the type (a pick rebuilds the blob
-/// at the new type's length), or set `set`'s wave or shape (a header byte, written in place). Returns
-/// true when the dialog closes.
-fn choices(
-    ui: &Ui,
-    open: &mut Open,
-    actions: &mut Vec<Action>,
-    start: u32,
-    f: &Function,
-    pick: Pick,
-) -> bool {
-    let done = ui.is_key_pressed(Key::Escape);
-    match pick {
-        Pick::Type => {
-            let mut list: Vec<FunctionType> = Vec::new();
-            if !TYPES.contains(&f.kind) {
-                list.push(f.kind);
-            }
-            list.extend(TYPES);
-            for t in list {
-                if ChoiceRow::from_label(&format!("{}##type", type_name(t))).list().selected(t == f.kind, true)
-                    .does("Draws the function this way, and keeps what values fit").show(ui).clicked
-                {
-                    open.pick = None;
-                    open.problem = None;
-                    if t != f.kind {
-                        match f.with_kind(t) {
-                            Ok(next) => retype(actions, open, &next),
-                            Err(_) => open.problem = Some(change_to_unevaluated(t)),
-                        }
+    if let Some((label, count, name)) = choice {
+        let current = f.sub_types[set];
+        let needs_tables = |n| f.kind == FunctionType::Periodic && n != 0 && !Tables::procedural().has_wave(n);
+        rows.show(ui, label, |width| {
+            let tip = Tip::new(label, "Choose the shape of this set");
+            Combo::new("curve-selector", tip, &name(current), width).off(off).list(ui, || {
+                for sub in 0..count {
+                    let does = if needs_tables(sub) { "Needs the game's wave tables" } else { "Use this shape for the set" };
+                    if MenuRow::new(&format!("shape-{sub}"), &name(sub)).does(does).radio(sub == current).show(ui)
+                        && sub != current && off.is_none()
+                    {
+                        let mut next = f.clone();
+                        next.sub_types[set] = sub;
+                        write(actions, open, start, &next);
+                        actions.push(Action::Tag(TagAction::Seal));
                     }
                 }
+            });
+        });
+        if needs_tables(current) {
+            words::wrapped(ui, format!("{} {}", name(current), ENGINE_WAVE));
+        }
+    }
+    let Some(mut values) = f.set_values(set) else { return };
+    let mut edits = Edits::default();
+    let mut put = |id: &str, value: &mut f32| {
+        let (name, _) = number_said(id);
+        rows.show(ui, &name, |width| edits.number(ui, id, width, off, value));
+    };
+    match &mut values {
+        Set::Identity | Set::Words(_) => return,
+        Set::Transition { from, to } => {
+            put("from", from);
+            put("to", to);
+        }
+        Set::Periodic { frequency, phase, minimum, maximum } => {
+            put("freq", frequency);
+            put("phase", phase);
+            put("min", minimum);
+            put("max", maximum);
+        }
+        Set::Linear { slope, intercept } => {
+            put("slope", slope);
+            put("intercept", intercept);
+        }
+        Set::LinearKey { base, keys } => {
+            put("base", base);
+            for (k, key) in keys.iter_mut().enumerate() {
+                put(&format!("kv{k}"), &mut key.value);
+                put(&format!("kp{k}"), &mut key.position);
+                put(&format!("ks{k}"), &mut key.inverse_span);
             }
         }
-        Pick::Selector { set } => {
-            let (label, count, name, waves) = match f.kind {
-                FunctionType::Transition => ("Shape", 6, shape_name as fn(u8) -> String, false),
-                _ => ("Wave", 12, wave_name as fn(u8) -> String, true),
-            };
-            words::muted(ui, label);
-            for sub in 0..count {
-                let words = format!("{}##{label}-{sub}", name(sub));
-                let does = format!("Uses this {} for the function", label.to_lowercase());
-                let note = if waves && !Tables::procedural().has_wave(sub) { "(engine tables)" } else { "" };
-                if ChoiceRow::from_label(&words).list().selected(f.sub_types[set] == sub, true)
-                    .does(&does).note(note).show(ui).clicked
-                {
-                    open.pick = None;
-                    open.problem = None;
-                    let mut next = f.clone();
-                    next.sub_types[set] = sub;
-                    write(actions, open, start, &next);
-                    actions.push(Action::Tag(TagAction::Seal));
-                    return done;
+        Set::Spline { points, coefficients } => {
+            for (k, c) in coefficients.iter_mut().enumerate() {
+                put(&format!("c{k}"), c);
+            }
+            if f.kind == FunctionType::Spline2 {
+                for (k, p) in points.iter_mut().enumerate() {
+                    put(&format!("px{k}"), &mut p[0]);
+                    put(&format!("py{k}"), &mut p[1]);
                 }
             }
         }
+        Set::Exponent { minimum, maximum, power } => {
+            put("min", minimum);
+            put("max", maximum);
+            put("power", power);
+        }
     }
-    ui.separator();
-    if Button::new("pick-cancel", "Cancel", "Leaves it as it is").key(Bound::Own("Escape")).show(ui) {
-        open.pick = None;
-        open.problem = None;
+    if edits.changed {
+        let mut next = f.clone();
+        if next.write_set(set, &values).is_err() {
+            words::warning(ui, "This set could not be changed.");
+            return;
+        }
+        edits.finish(actions, open, start, &next);
+    } else if edits.done {
+        actions.push(Action::Tag(TagAction::Seal));
     }
-    done
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Docked, the plot takes what the tick margin leaves of the panel,
-    /// half as high, within bounds; as a dialog it keeps its size. The
-    /// readout names both axes.
+    use crate::app::tag_tests;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use dear_imgui_rs::{Condition, WindowFlags};
+    use scenario_edit::fixture::{META_FILE, put};
+    use tags::registry::Registry;
+
     #[test]
-    fn a_docked_plot_fits_its_panel_and_names_its_axes() {
-        assert_eq!(plot_size(false, 320.0, 40.0), PLOT);
-        assert_eq!(plot_size(true, 320.0, 40.0), [280.0, 140.0]);
-        assert_eq!(plot_size(true, 900.0, 40.0), [860.0, PLOT[1]]);
-        assert_eq!(plot_size(true, 100.0, 40.0), [120.0, 96.0]);
+    fn a_range_edit_adds_the_second_set_and_undo_removes_it() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([400.0, 800.0], 1.0) else { return };
+        static REGISTRY: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+        let registry = REGISTRY.get_or_init(|| {
+            let schema = tags::schema::Schema::parse(
+                "group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0x1 align 1\n",
+            ).unwrap();
+            let mut defs = tags::defs::Defs::default();
+            defs.parse_into("curve", "group weap 0x10\n  0x0 unknown 0x8\n  0x8 data curve align 1 view=function\n").unwrap();
+            Registry::build(&schema, &defs)
+        });
+        let mut map = tag_tests::map_at_end();
+        let len = FunctionType::Transition.blob_len().unwrap();
+        put(&mut map, META_FILE + 0x1108, len as u32);
+        let at = META_FILE + 0x1110;
+        map[at..at + len].fill(0);
+        map[at] = 2; // Transition
+        let dir = std::env::temp_dir().join(format!("h2studio-curve-pane-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = tag_tests::app_with_registry(&dir, map, registry);
+        let mut state = PanelState::default();
+        let tag = tag_tests::weap_id();
+        state.open_curve(&app.tags, tag, "curve", "Curve").unwrap();
+        let mut draw = |h: &mut Headless, app: &mut crate::App| {
+            let mut actions = Vec::new();
+            h.draw(|ui| {
+                ui.window("Curve pane")
+                    .position([0.0, 0.0], Condition::Always)
+                    .size([360.0, 780.0], Condition::Always)
+                    .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                    .build(|| panel(ui, &app.tags, &mut state, &mut actions));
+            }).unwrap();
+            for action in actions {
+                app.dispatch(action);
+            }
+        };
+        for _ in 0..3 {
+            draw(&mut h, &mut app);
+        }
+        let second = "Set 2###curve-set";
+        assert!(h.scene.find(second).is_err());
+        let at = h.scene.find("Ranged###curve-ranged").unwrap().1;
+        for down in [false, true, false, false] {
+            h.mouse(at, down);
+            draw(&mut h, &mut app);
+        }
+        let ranged = |app: &crate::App| function(&app.tags, tag, tag_tests::WEAP + 8).unwrap().2.is_ranged();
+        assert!(ranged(&app));
+        assert!(h.scene.find(second).is_ok());
+        app.dispatch(Action::Undo);
+        draw(&mut h, &mut app);
+        assert!(!ranged(&app));
+        assert!(h.scene.find(second).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn packed_stops_keep_their_bytes_and_places() {
+        let words = [0xff80_0001, 0xffaa_bbcc, 0x00ff_0000, 0x8080_8080];
+        assert!(gradient(&[]).is_none());
+        for n in 1..=4 {
+            let value = gradient(&words[..n]).unwrap();
+            let keys = value.curve().unwrap().keys();
+            assert_eq!(keys.len(), n);
+            for (i, key) in keys.iter().enumerate() {
+                assert_eq!(key.at, i as f64 / (n - 1).max(1) as f64);
+                assert_eq!(super::super::colour::packed_argb(key.value), words[i]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_plot_fits_its_panel_and_names_its_axes() {
+        assert_eq!(plot_size(320.0), [320.0, 160.0]);
+        assert_eq!(plot_size(900.0), [900.0, 190.0]);
+        assert_eq!(plot_size(100.0), [100.0, 110.0]);
         assert_eq!(readout(0.25, 1.5), "input 0.250 → output 1.500");
     }
 
@@ -973,7 +816,7 @@ mod tests {
             let (name, does) = number_said(id);
             assert!(name != "Number" && !does.is_empty(), "{id}: {name}");
         }
-        assert_eq!(number_said("##kp2").0, "Key 3: place");
+        assert_eq!(number_said("##kp2").0, "Key 3 place");
         assert_eq!(number_said("##c3").0, "Times 1");
     }
 }

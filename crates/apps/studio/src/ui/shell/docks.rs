@@ -243,10 +243,9 @@ impl Shell {
             self.page = Some(now);
             (self.filled, self.out) = (None, None);
             self.parts.clear();
-            if !matches!(self.has, Part::Pane(_)) {
+            if !matches!(self.has, Part::Pane(_)) && !matches!(self.want, Some((Part::Pane(_), _))) {
                 self.has = Part::Document;
-                // An old page's windows take the keyboard themselves.
-                self.want = (id != PAGES).then_some((Part::Document, TRIES));
+                self.want = Some((Part::Document, TRIES));
             }
         }
         if popup || std::mem::take(&mut self.stepped) {
@@ -268,6 +267,35 @@ impl Shell {
         }
         if self.has != Part::Out && self.want.is_none() {
             self.out = None;
+        }
+    }
+
+    /// Follow a selection into its pane without taking the keyboard from
+    /// the picture. Honour the user's dock, including a move to the foot.
+    pub(in crate::ui) fn reveal(&mut self, app: &mut App, pane: &'static str) {
+        self.bring(app, pane, false);
+    }
+
+    pub(in crate::ui) fn focus_pane(&mut self, app: &mut App, pane: &'static str) {
+        self.bring(app, pane, true);
+    }
+
+    fn bring(&mut self, app: &mut App, pane: &'static str, focus: bool) {
+        let page = app.front_page();
+        let n = self.screen_of(app, page);
+        let id = n.map_or(PAGES, |n| self.screens[n].kept_as(app));
+        let Some(item) = self.items(n, app, page).into_iter().find(|i| i.pane.id == pane) else { return };
+        let layout = app.frame.panes.edit(id);
+        let place = place_of(layout, &item);
+        layout.show(pane, place);
+        if place == Place::Foot {
+            app.frame.drawer = None;
+        }
+        self.folded = false;
+        self.filled = None;
+        self.out = None;
+        if focus {
+            self.want = Some((Part::Pane(place), TRIES));
         }
     }
 
@@ -492,7 +520,8 @@ impl Shell {
         let half = self.halves.windows(true);
         let has = self.has == Part::Document;
         let Some(n) = n else {
-            cx.studio.old_page(cx.ui, cx.app, cx.gpu, cx.page, r, cx.actions);
+            // A restored page can be unavailable in this build.
+            let _ = cx.app.open_page("home");
             return;
         };
         let screen = self.screens[n].as_mut();

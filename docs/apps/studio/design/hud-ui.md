@@ -43,7 +43,9 @@ the snapping are the same for each.
 
 The list at the left has every screen and HUD by where a player meets it
 (`app/menus/places.rs`): Main menu, Lobby, Campaign, Forge, In game, HUD, and
-Samples for what our screens are made of. A press picks one, a double press opens
+Samples for what our screens are made of. **Show all** expands just that group.
+Search includes every row, and an external pick reveals its row.
+A press picks one, a double press opens
 it in Design. Picking one anywhere opens its place here and goes to it. With one
 open, **Pieces** stands beside the list, and **Kit** has what a screen can be
 [made of](#kit).
@@ -54,8 +56,10 @@ bar and the timeline say.
 
 ## The preview bar
 
-Over all three views, and kept from one screen to the next. **Preview settings**
-holds the fields. Play, Safe area and All sizes are on the bar itself.
+All three views keep the preview settings when the selection changes. The bar
+shows Size, Split screen, Language and Words or String IDs as space permits.
+**Preview settings** holds the remaining fields. Play appears on menus.
+Safe area and All sizes stay on the bar.
 Design's **Preview settings**, beside Fit, picks the picture to compare.
 
 | Part | Does |
@@ -81,6 +85,10 @@ one shown has not ([Faults in red](#faults-in-red)).
 | A language with texts and no font | A line under the bar says so. Letters it lacks are boxes |
 | A language the disc has no words in | The texts stay in English, and the line says so |
 
+The Settings sample reads Player Profiles and Game Variants from the menu's
+string table. Its picture and checks use the same caption font and scale as
+the game ([Font ids](../../../extensions/game/ui-screens.md#font-ids)).
+
 A double press on a text, or Return, types over it in the picture. The words go to
 its string in the language shown, wherever that string is drawn, as a draft that
 Save writes ([strings.md](strings.md#what-is-typed)). A text of a screen of ours is
@@ -97,7 +105,12 @@ level's HUD: the one last shown, else the player's
 tab, so its Undo, its save and its history are the tag's
 (`App::hud_level`, `App::open_page`).
 
-**HUD**, in the list at the left, has every one there is.
+**HUD**, in the list at the left, has every one there is. Without a level or a
+map opened in this pane, asking to design a disc HUD selects it in Screens.
+The picture explains that it needs a level. **Open a level** or Return goes
+to Home. The HUD is picked but no document is open. A different pick clears
+that message. A preview never keeps an image from a different screen while
+its replacement loads.
 
 | Rows | A press |
 |---|---|
@@ -112,7 +125,10 @@ changes to another file. Its pieces are moved and changed; adding and taking awa
 needs a level. A HUD of the level is not drawn while such a map has unsaved
 changes.
 
-**Placement**, a tab at the foot, has the rules the picture is placed by, each
+**Placement** compares the selected piece at 4:3, 16:9 Edges, 21:9 Edges and
+21:9 Centred. Choose a picture to try its size and position. The three stored
+offsets belong to player splits. No comparison changes them. A hidden piece
+has an outline. Below the comparisons are the placement rules, each
 with how it is known: read in the game's code, seen in the game, or only assumed
 (`hud_edit::place::RULES`).
 
@@ -122,9 +138,17 @@ It is Studio's own draw at 640 by 480, the size the game lays a HUD and a menu
 out at. A HUD piece has a place for each split screen, and an edit is of the one
 shown. A menu has one.
 
+On a level HUD, **Game backdrop** or H takes one still from the paired game
+playing that level. Studio requests a fresh frame with the HUD hidden, restores
+the previous setting and fits the still to the preview by cropping the centre.
+The editable HUD is drawn once over it. Another press clears it. This works
+in Now at a single size with the layers together. When the game cannot supply
+a clean picture, the plain background remains. Game and Difference keep their
+own captures.
+
 | Over it | Is |
 |---|---|
-| The dashed frame | With **Safe area** on: where the game keeps a HUD's corners, or a menu's safe area. Named at its corner |
+| The dashed frame | With **Safe area** on, the HUD anchors or menu safe area. Its label sits below the picture |
 | Thin boxes | Every piece, with **Outlines** on. A warning's are yellow, one the state does not draw is faint, and so are those of a HUD drawn with it |
 | Bright boxes | The pieces of the check under the mouse |
 | Red | [A fault](#faults-in-red), with by how much |
@@ -155,6 +179,11 @@ A drag snaps to the edges and middles of the other pieces, to the frame and to
 the middle of the picture. A drag is one step of Undo, and so is a run of one
 arrow held down.
 
+On a menu, Measure traces the left and top of the selected piece. With no
+selection it shows the design guides. Margins are measured from the containing
+panel and open under **Margins**. A fixed bitmap has one **Size** readout.
+Typing edits the source words even in Stretched or String IDs.
+
 ### What can be moved and sized
 
 | Piece | Moves | Sizes |
@@ -178,19 +207,10 @@ loads (`App::menu_scene_step`), and says so on the picture until it is whole.
 by side, and a HUD in each as one player, two and four see it. It is the drawing as
 it is **Now**.
 
-```text
-+---------- 4:3 -----------+ +- 4:3, two players -------+
-| shield            radar  | +--------------------------+
-|                          | +- four ------+
-|                   rounds | +-------------+
-+--------------------------+
-+-------------- 16:9 --------------+ +- 16:9, two players -------------+
-| shield                    radar  | +---------------------------------+
-|                                  | +- four ----------+
-|                           rounds | +-----------------+
-+----------------------------------+
-  21:9, and the others, under it
-```
+For a HUD each window has one row. The columns line up across rows,
+from full screen to half and quarter screen. A menu takes the whole screen,
+so its windows sit two to a row. Captions sit below their pictures, including
+the name of the safe area when only one picture is shown.
 
 | In it | Is |
 |---|---|
@@ -219,7 +239,7 @@ which has no split screen and no corner to be held to:
 
 | | One of the game's | One of ours |
 |---|---|---|
-| Copy, delete | Yes, with Undo. Delete puts a text or picture off the screen | No: its code makes its pieces |
+| Copy, delete | Yes, with Undo. Delete puts a text or picture off the screen | Parts and icons can be copied and removed. Delete also removes a settings caption. Code owns the fixed pieces |
 | Add | A copy of one it has | No |
 | Order | No: a piece's own depth in the tag is its order. It is a field on the [Tag screen](tags.md) | No |
 
@@ -250,7 +270,8 @@ that meet. The findings are the kit's for a menu (`ui_kit::findings`,
 |---|---|
 | A press on a mark | Picks the piece and offers what puts it right: moved, made smaller, over more lines, or other words. Each was tried before it is offered |
 | In **Checks** | The first of those is the row's link |
-| What the game shipped with | A note and no mark. Words cut off and letters missing are marked all the same |
+| In **Properties** | The first available mend for the selected piece sits below its field. **Shorten the words** starts typing. Hatching shows the part outside the box |
+| What the game shipped with | A note and no mark. A disc menu compares the same sample and language with the unedited disc, including how far words run over and which letters are missing. The HUD keeps its word warnings |
 
 The other languages, split screens and window sizes are looked at one a frame
 while nothing is dragged (`app/menus/elsewhere.rs`). One with a fault the picture
@@ -278,12 +299,17 @@ rest**.
 | Of | Moments | Timing |
 |---|---|---|
 | One of the game's menus | Open, Close, Picked, Pressed, Come back, Waiting | The tag's: drag the end of a bar for its length, and pick a key for what shows and where the piece is. Every piece that plays the track moves so |
-| A screen of ours | The same | The kit's code has it. The keys are grey and say so |
+| A screen of ours | The same | Open and Close count ticks at 30 a second. A lock explains who sets the timing. Only editable game tracks have handles |
 | A HUD | Shield down, Low shield, Pick up, Reload, Damage | The game's code has it. They are examples of the values the pieces read |
 | A package's HUD | Those its package names | In [State](#state) |
 
 **Again and again** starts it over, **Speed** is 0.25 to 2 times, and a line's **This
 one alone** leaves the others at rest.
+
+The disc preview plays even if its map is closed. **Open main menu map**
+opens the selected screen in its map for editing. A screen shared by levels
+offers **Open a level** instead. Tab to the button and press Return. Opening
+the map refreshes edit access even if the picture stays the same.
 
 ## Play
 
@@ -357,23 +383,21 @@ the list, over the views of the kit
 ([ui-icons.md](../../../extensions/game/ui-icons.md)), each with a search.
 
 ```text
- [Views|Parts|Icons]           [Views|Parts|Icons]
- [find a view        ]         [find an icon       ]
- +--------+ +--------+         Game types
- | list   | | form   |         [o][o][o][o][o][o]
- +--------+ +--------+         Marks in a row or a line
- | message| | cards  |         [o][o][o][o]
- ---------------------         ---------------------
- List          on it           Crown on a hill
- [ picture, as tried ]         [dark][panel][focused row]
- [Use it on this screen]       King of the Hill.
- Place        Left   v         [Use it]
- Description  Beside v         Use it for / Not for
+ Kit                          Design                   Properties
+ [Views|Parts|Icons]          Quick options            Crown on a hill
+ [Find an icon     ]          +-------------------+    Size, ink, tint
+ Crown on a hill   40 × 40    | Drop in header    |    Source
+ ...                          |                   |    Destination
+ [dark][panel][focused row]   +-------------------+    Replaces
+ [Use it]                     Views
+                              [List] [Form] [Cards] ...
 ```
 
 ### Views
 
 Every view is drawn with sample words, and the one the open screen is on is marked.
+In Design the horizontal **Views** strip stays open under a menu while Kit
+shows Parts or Icons. Choosing a picture opens its trial in Kit.
 The options under a view are tried on its picture first: options that don't go together
 say why there. **Use it on this screen** puts the screen on it with those options. Its
 words and its rows stay, and what it placed by hand goes. A screen the view has no room
@@ -390,7 +414,10 @@ A part is a few pieces under one name: a label and its value, a heading and its 
 Each is drawn alone. **Put it on this screen**, a double press, or a drag onto the
 picture puts it on a screen of ours, on a free place near the middle or under the
 pointer. A screen on no view, or on one that draws all of its page, has no room for one,
-and the button says so.
+and the button says so. A settings dialog on the menu host accepts one **Caption**.
+It becomes a movable, resizable text entry in `widgets.caption`. The game's
+header and row help keep their own positions. Undo covers adding the caption,
+changing its words and rectangle, and deleting it.
 
 In Design a part is one thing. A press picks one of its pieces and lights the rest.
 
@@ -442,6 +469,15 @@ The files of the checkout stand in for the parts ick comes with, and are read ag
 they change. One that is not a part is left out, and the pane says why.
 
 ### Icons
+
+The list pairs each icon with its name and size. In Design, Properties shows
+the selected icon's size, ink, tint, source and destination. Dragging over a
+valid destination previews the replacement in green and names the outgoing
+picture. The HUD uses the icon's source colours during the drag. The final
+material can change its colour and crop. Release checks the destination again.
+In a settings dialog, selecting an icon with the pointer or arrow keys
+also previews it in the header. **Use it** or Return applies it. Escape
+cancels the preview or drag.
 
 By group, or by the words typed with the best match first. Each stands on black, on a
 panel and on the row that has the focus, both cut from the kit's own pages. Under it is
@@ -528,14 +564,14 @@ What the picture is drawn at. Nothing here is saved.
 | Heat, Battery | 0 to 100 % |
 | Grenades | How many of each, and which is in the hand |
 | Sight | It looks through the weapon's sight, which hides some pieces and shows others |
-| As the game | Only the pieces the game would draw at this state. Off, every piece is drawn |
+| As the game | On when Studio opens, with a working radar, a full shield and frag grenades selected. Pick a hidden piece in the list. Switch this off to see the alternatives together |
 | Conditions | With **As the game**: the four words of the game's state a piece is shown and hidden by. A known one follows the rows above, the others are set by hand |
 | What the pieces read | The value of each input the HUD's pieces read. One nobody knows is 1 until it is set by hand; its mark puts it back |
 | Drawn with it | The HUDs of a weapon or a vehicle to draw with this one, as the game does. They are looked at and not changed, and the checks find what overlaps |
 
 **From the game** takes the shield and the health of the player in the paired
-game, once or, with **Follow**, as they change. **Hold it in the game** makes
-the game's HUD show this state until **Let go**, so the two can be compared. A
+game, once or, with **Follow**, as they change. Rounds stay manual.
+**Hold in game** makes the game's HUD show this state until **Release**. A
 change to the state goes to the game while it is held.
 
 A screen of ours has its named states (which row is lit, what is open, what is
@@ -569,9 +605,10 @@ it in every split screen.
 ## Limits
 
 One piece is picked at a time, but in the list of a package's HUD, and a drag in the
-picture moves the one whose values show. A HUD piece's turns, curves in time and text
-sizes are not drawn, nor the colours a material works out or the blips of the radar: see
-[hud-editor.md](../../../tools/hud-edit/hud-editor.md#not-modelled). Rounds and
+picture moves the one whose values show. The HUD uses the game's materials for its
+bitmap and text colours. A piece says when Studio can't draw its material.
+The [preview](../../../tools/hud-edit/hud-editor.md#not-modelled) leaves out turns,
+changes over time, text scaling and radar blips. Rounds and
 grenades can't be read from the game, only held in it. A HUD has nothing for a
 team: the colours a team gives it are worked out by its material.
 
@@ -583,15 +620,15 @@ team: the colours a team gives it are worked out by its material.
 |---|---|
 | HUDs | Those of the open map and of the packages ick comes with. The other maps' are shown once their map is open, so there is no **Save map as** |
 | New HUD tag | A copy of the HUD that is shown, in a package |
-| Words of the game's | Shown in every language, and not typed: a string is written to a package on the computer |
-| Every string | Not there: the table has the screen picked alone |
+| Words of the game's | Edit the selected text in each language. Saving writes to the browser package |
+| Every string | Search the open level, compare languages and follow uses in the dock |
 | Now, Before | As here. Game and Difference are not there |
-| From the game, Follow, Hold it in the game | Not there |
+| From the game, Follow, Hold in game, Game backdrop | Disabled with the reason. These controls need a paired desktop game. The state fields still work |
 | Play | With the keys |
 | A package's HUD | Its file is kept in the browser. **Download** in the bar gives it |
 | Make | Its menu says that picture sources need the desktop app |
 | Parts of a HUD | Those ick comes with. None is made |
-| While the disc is read | The picture of before stays, or it says that it is on its way |
+| While the disc is read | The same screen can keep its previous pose. A different screen gets a loading message |
 
 ## Keyboard
 
@@ -608,6 +645,7 @@ team: the colours a team gives it are worked out by its material.
 | Up, Down in the list | Picks the next, with Shift one more, with Option moves the picked |
 | S, O | Snap, Outlines |
 | M, L | Measure, Layers apart |
+| H | Take or clear the level HUD's game backdrop |
 | 1 to 4 | How many players, in its panes too |
 | A, G, I | All sizes, Safe area, String IDs, in its panes too |
 | P, Space | Plays the menu, plays the moment |
@@ -616,9 +654,14 @@ team: the colours a team gives it are worked out by its material.
 
 ## Calls
 
+`menus.set` opens **Every string** in Screens with `query` and an optional
+`string` name or ID. `menus.read` returns the current `strings` selection
+and its `uses`. Pass a zero-based `use` to `menus.set` to show that use
+above the table. The search and draft stay with the selection.
+
 | For | Calls |
 |---|---|
-| The page | `menus.read`, `menus.set` (the view, the size, the language, the words, the moment, measure, layers), `menus.list` |
+| The page | `menus.read`, `menus.set` (view, screen, button, size, language, words, moment, measure, layers, backdrop), `menus.list`. An explicit screen wins over the selection remembered on leaving Design. Use `pane` to show animation, placement, checks or views. For a requested still, read `backdrop_pending` and `backdrop_detail` |
 | Words | `menus.texts`, `menus.type` |
 | Its large picture, at the size and in the words set | `menus.render` |
 | Movement, Play | `menus.motion`, `menus.track`, `menus.press` |

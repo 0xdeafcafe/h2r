@@ -375,7 +375,7 @@ impl Frames {
             self.objects(cx, b);
         }
         if c.kind == Kind::Stage && MenuRow::new("cost-stage", "Open Rendering").does("The passes of the picture, each with Off and Solo").icon(Icon::Picture).show(ui) {
-            cx.actions.push(Action::OpenPage("rendering".into()));
+            cx.actions.push(Action::Go(crate::app::shell::Dest::Key("rendering".into())));
         }
         if c.kind == Kind::Stage && MenuRow::new("cost-drawing", "See its draws").does("The draws and triangles of one frame, by pass").icon(Icon::Mesh).key(Bound::Own("2")).show(ui) {
             cx.app.profiler.view = View::Drawing;

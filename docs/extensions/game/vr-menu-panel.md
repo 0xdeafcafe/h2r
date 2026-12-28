@@ -1,7 +1,7 @@
 # VR menu panel
 
-Status: Built, not yet checked on a headset. The host side is tested; the headset side (`ship/platform/quest`) is tested on the host for its view choice (`view_test.c`).
-Code: `crates/extensions/game-vr/src/menu_panel.rs` (`Panel`, `MenuPanel`, `Screen`, `drive`, `header`), `crates/extensions/game-vr/src/head_pose_server.rs` (`apply_immersive_sample`), `crates/platform/vr-tuning/src/lib.rs` (`Menu`), `crates/engine/native-render/src/immersive.rs` (`latch_for_draw`), `ship/platform/quest/app/src/main/cpp/xr.c` (`panel_laser`, `draw_laser`, the view choice in `xr_run`), `view.h` (`view_choose`), `gl.c` (`gl_draw_solid`), `pose_http.h`, `stream.c` (`stream_panel`, `stream_answered`). Tests: `game-vr` `menu_panel::tests` and `head_pose_server::tests::a_menu_is_a_panel_and_the_dominant_ray_on_it_is_the_pointer`, `native-render` `immersive::tests::only_the_main_menu_world_view_uses_tracked_eyes`, `ship/platform/quest/test/pose_http_test.c` and `view_test.c`.
+Status: Headset verification pending.
+Code: `crates/extensions/game-vr/src/menu_panel.rs` (`Panel`, `MenuPanel`, `Screen`, `drive`, `header`), `crates/extensions/game-vr/src/head_pose_server.rs` (`apply_post`), `crates/platform/vr-tuning/src/lib.rs` (`Menu`), `crates/engine/native-render/src/immersive.rs` (`latch_for_draw`), `ship/platform/quest/app/src/main/cpp/xr.c` (`draw_laser`, `xr_run`), `pose.c` (`cursor_step`, `carry_press`), `view.h` (`view_choose`), `gl.c` (`gl_draw_solid`, `gl_draw_cursor`), `pose_http.h`, `stream.c` (`stream_panel`, `stream_answered`). Tests: `game-vr` `menu_panel::tests` and `head_pose_server::tests::a_menu_is_a_panel_and_the_dominant_ray_on_it_is_the_pointer`, `native-render` `immersive::tests::only_the_main_menu_world_view_uses_tracked_eyes`, `ship/platform/quest/test/pose_http_test.c`, `pad_test.c` and `view_test.c`.
 
 A menu in VR (the main menu, Pause, a dialog) is a flat panel standing in the
 world, with the menu frame as its texture and a laser pointer from a
@@ -18,10 +18,59 @@ the head.
 | Follow | A panel whose centre is more than `menu.follow_view_deg` from where the head faces for `menu.follow_delay_s` (1.5 s) glides to a fresh placement in the head's gaze over `menu.follow_glide_s` (0.4 s): the centre arcs around the viewer as the heading turns the short way round, easing at both ends. A glance back into view restarts the wait. Menus and cutscenes follow by the same rule (`MenuPanel::step`) |
 | Space | The headset's LOCAL space, the space the head and hands are posted in. The headset draws the screen at the panel's pose and size in place of its own (`xr.c`, `scr_pos`), so the frame is its texture |
 | Answer | The panel rides every immersive pose answer as `x-h2-panel: px,py,pz,qx,qy,qz,qw,width,height,ray_width_m,dot_m,hand` (`menu_panel::header`); no header unless the game shows a menu or plays a cutscene right now: the header is built from the state at the answer, not from the last accepted sample, so a rejected or late sample never carries a stale panel. A headset that stops or goes away drops the panel (`clear_immersive`, `menu_panel::reset`) |
-| Hit | `Panel::hit`: the dominant controller's aim ray against the panel's plane; a hit inside the panel is a position in the frame, 0..1 from the top left; a ray that points away, runs along or lands outside is none |
-| Pointer | `drive` returns the hand samples `input::pointer::set_hand_samples` takes, the path the PC cursor and the agent's pointers use. The dominant hand is the right, or the left with `menu.dominant_left`; the other hand has no ray. The headset's own `pointers` field is not read |
-| Click | The dominant trigger: down at `menu.trigger_press`, up at `menu.trigger_release`; the rise is the press edge. A tracked release arms the first click. Recentring, tracking loss, changing hands, a missed pull or panel movement during follow disarms it. The left stick navigates, A selects and B backs out |
-| Laser | The headset draws it from its own aim pose of the hand the answer names: a thin quad turned to each eye, to the panel's plane (or 1.5 m out when it points away), and a disc of `menu.dot_m` on the panel where it lands (`draw_laser`, `gl_draw_solid`) |
+| Hit | `xm_panel_ray` intersects the tracked aim with the front of the panel. Only a hit inside the rectangle has coordinates, measured from the top left in the range 0 to 1 |
+| Pointer | The Quest draws and posts the same point for the right controller, or the left with `menu.dominant_left`. The other controller has no ray. A missing ray cannot hand focus to the Mac mouse |
+| Click | A tracked release arms the dominant trigger. The last displayed point holds briefly as the trigger rises past release, then through a full press until release. Leaving the panel, tracking loss, a change of receiver or hand, a recentre or a glide cancels the hold |
+| Laser | `draw_coloured_laser` turns the beam to face each eye. Its tip marks the cursor hot spot. The centre-eye distance sets the size in both eyes. `GameCursor::now` omits the desktop arrow during a panel session |
+| Stick | Left-stick navigation hides the ray until the stick rests and the hand moves by `resume_deg` from its last stick position. A selects and B backs out |
+
+## From aim to selection
+
+The immersive answer pairs the panel with
+`x-h2-cursor: generation,covenant,cursor_deg,smooth_ms,fast_dps,press_hold_ms,trigger_press,trigger_release,resume_deg,stick_threshold`.
+The species flag is 1 for an Elite profile on controller 0. The Quest stores
+the settings with the panel under the pose queue lock. A new generation
+requires a picture with a pose ID at least as recent as the first answer
+for that generation. The app's own controls suspend the game's ray.
+
+`cursor_step` measures movement over the panel in degrees from the viewer.
+At rest the exponential filter uses the predicted display interval and
+`smooth_ms`. Its gain rises with the square of angular speed relative to
+`fast_dps`, reaching direct tracking at that speed. A miss clears the
+filter immediately. A partial squeeze times out after `press_hold_ms`.
+The beam, both eyes and the posted point share the resulting coordinates.
+
+The post echoes the generation in `cursor` and sends `pointers[2]` in
+left, right order. Zero means no interaction. A post without `cursor`
+uses the host ray (`Panel::hit`), including bench poses. A replaced or
+retried press keeps its original UV and pose ID (`press_id`) while the
+ray remains valid. The Mac accepts the current generation and hand only,
+ignores repeat press IDs and keeps the press position until the pad read.
+The [menu tap](ui-screens.md#pointer) walks focus and confirms the logical
+row before sending A. The highlight travels back in video, so it can still
+trail a fast sweep. A held press cannot move to another row with the hand.
+
+## Cursor pictures and laser colour
+
+The Quest opts into package art with `x-h2-cursor-art: 1` on immersive
+pose posts. `CursorDelivery` sends the current set on the first live menu
+answer of each connection and when the package revision or species changes.
+The reply header is `x-h2-cursor-art: mode,r,g,b,rest_bytes`.
+
+| Mode | Answer | Quest draws |
+| --- | --- | --- |
+| 0 | 204, no body | Built-in laser and `cursor-dot-{human,covenant}[-pressed].png` |
+| 1 | 204, no body | Package laser and a white dot |
+| 2 | 200, binary body | Package laser and Rest or Pressed from the set |
+
+RGB is sRGB in bytes. In mode 2, the first `rest_bytes` of the body are
+the Rest PNG and the remainder is Pressed. Each is at most 96 KiB.
+The pose thread hands both to GL together. `gl_update_cursor` uploads them
+once before either eye draws. The centre of each 128 px square is the hot
+spot and its central 64 px span `cursor_deg`. If either image fails to
+decode the headset logs the error and draws a dot. The four built-in PNGs
+are embedded at CMake configure time and remain the default on connections
+without package art. The headset's own overlay keeps its usual beam.
 
 ## Coming back
 
@@ -46,7 +95,7 @@ new picture or the end of the 400 ms grace period. Only the panel
 geometry can linger. The pointer and laser require a fresh menu answer.
 
 The panel and the rumble are read only from the answer to an immersive sample
-(`answer_apply`, `view.h`): the game puts `x-h2-panel` and `x-h2-rumble` on
+(`answer_apply`, `view.h`): the game puts `x-h2-panel`, `x-h2-cursor` and `x-h2-rumble` on
 those answers alone, so the answer to a POST with no sample between two samples
 leaves them as they were. A refused answer clears them. The laser's ray against
 the panel is `xm_panel_ray` (`xrmath.c`), tested on the fixture the game's
@@ -77,7 +126,13 @@ drawn in a menu frame ([vr-head-look.md](vr-head-look.md#the-hud-layer-mac-side)
 | `drop_m` | 0.0 | below eye height |
 | `dominant_left` | false | the laser from the left controller |
 | `ray_width_m` | 0.004 | laser thickness |
-| `dot_m` | 0.025 | dot diameter |
+| `cursor_deg` | 0.8 | approximate angular diameter of the visible motif |
+| `smooth_ms` | 40 | smoothing time constant at rest, zero for direct tracking |
+| `fast_dps` | 60 | degrees per second for direct tracking |
+| `press_hold_ms` | 90 | maximum hold during a partial squeeze |
+| `stick_threshold` | 0.35 | left-stick magnitude that takes over navigation |
+| `resume_deg` | 0.65 | hand movement to resume pointing after stick use |
+| `dot_m` | 0.025 | disc diameter for clients that only read the panel header |
 | `trigger_press`, `trigger_release` | 0.6, 0.4 | click and release (release below press) |
 | `follow_delay_s` | 1.5 | seconds out of view before the panel glides back |
 | `follow_glide_s` | 0.4 | seconds the glide takes |

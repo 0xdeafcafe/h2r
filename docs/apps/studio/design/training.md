@@ -144,7 +144,10 @@ film.
 ## Two against each other
 
 Drag a step or a kept bot into either slot in **Test match**, or choose it
-from the slot. A step plays with its resulting numbers and the skill of
+from the slot. With more than six choices, search by name, move with
+the arrows and press Return or **Choose**. A double click also chooses.
+Choosing a bot leaves the match stopped until **Play**.
+A step plays with its resulting numbers and the skill of
 the original learner. The match takes maps, rules and reward weights from
 that run. Two kept or built-in bots use Setup. Each seed plays from both
 sides, with 12 seeds per map by default.

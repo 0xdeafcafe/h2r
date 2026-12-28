@@ -114,8 +114,8 @@ pub const GATED: &[Gated] = &[
         instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
     },
     Gated {
-        name: "A package shared or played, and projects",
-        why: "Live is reached from h2studio, a page cannot start the game, and a project is a folder on the computer",
+        name: "A package shared or played",
+        why: "Live is reached from h2studio, a page cannot start the game, and package folders here are in browser storage",
         instead: "the package's page builds its levels for you to download, and exports it as a file h2studio opens",
     },
     Gated {
@@ -161,7 +161,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "VR",
         why: "the browser cannot connect to the running game to read headset pictures or frame times",
-        instead: "open Game > Inspect > VR in the desktop app to fit weapons with a headset or stand-in, set up controls, adjust comfort and compare frame times",
+        instead: "open Controls > Headset for cursor size. Use Game > Inspect > VR in the desktop app for weapon grips, comfort and frame times",
     },
     Gated {
         name: "Films and pictures of a game",
@@ -246,10 +246,9 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
         LinkPage::Make => "Make pictures, materials and sounds",
-        LinkPage::Git => "A package shared or played, and projects",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Bots and training",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

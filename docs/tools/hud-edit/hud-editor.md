@@ -44,6 +44,11 @@ a loose derived map replaces the visible source, including the startup
   - `model`: `list` (every `nhdt`, with the bipeds, vehicles, weapons and
     globals that name it) and `read` (a HUD's widgets as their bytes at
     their metadata addresses).
+  - `material` reads the map's shader library once per art cache, resolves
+    the [game's HUD materials](../../engine/native-render/ui/native-hud-overlay.md#the-material-in-rust)
+    and samples their constants for the state shown. The CPU interpreter
+    runs the pixel program once per distinct texel in a pass. The pass
+    applies the material's alpha tests, blend and colour write mask.
   - `render`: the preview canvas from the map's bitmaps (`tags` decode,
     `assets::decode_image`) and the disc's fonts (`font`: `Fonts`, by
     table line, found with `find` in a disc image or a folder, read through a
@@ -114,22 +119,27 @@ mode; the art is placed so its registration point lands on that point.
 | Text: no shader or no string, no draw | E `0x22aa26`, `0x22aa2f` |
 | The first effect (`+0x58`, text `+0x4c`) translates widgets and scales bitmaps about their registration. The canvas and overlay share `hud-edit/src/effects.rs` | E `0x22bcaf`, `0x13b390`, `0x13bb40` |
 | Bitmap flags `+0x1e` bits 0 and 1 mirror the texture | E `0x22b29c` (docs/games/h1-runtime/health.md) |
-| Meters (`ammo_meter`, template `widget_legacy_meter`) fill where the texture's blue is below `hud_input1`; the shield meter (special type 5) by the shield through its shader's span 0.2156..0.992; other shaders' colours are not modelled | V docs/games/h1-runtime/health.md |
+| Shield meter (special type 5) uses the shield level for both inputs at rest, with the player palette on the first layer. At zero only its separate frame remains | `hud_kit_core::walk::bitmap_widget`, `shield_layer_colours` |
 
 The **state gate** (E `0x13ac87`, from `0x13a532`): the 20 state bytes
 at `+0x08` hold four show words (A, B, C, D) and four hide words; the
 widget is drawn when one show word meets the matching state word and no
 hide word does. Bytes `+0x18..+0x1a` are thresholds the engine turns into
 word C's bits `0x08`, `0x10`, `0x20` from the weapon's state
-(`0x13ac8f`..). Which game state sets which bit is mostly not read: the
-preview sets word A `0x04` with the frag grenade selected and `0x08` with
-the plasma (V: the retail grenade widgets and counts), and `0x40` unzoomed
-(V: the retail scope masks hide on it); the rest are typed in. The gate is
-off by default (every widget drawn).
+(`0x13ac8f`..). The preview applies these thresholds to weapon HUDs.
+Studio starts with **As the game** on (`HudState::playing`). Word A
+starts at `0x1801`, with the shield and working tracker enabled.
+The selected grenade adds `0x04` for frag, `0x08` for plasma or `0x02`
+when both are empty. Unzoomed adds `0x40`, zoomed `0x80` unless the
+second level (`0x100`) is set. Binoculars have their own bit (`0x400`).
+Hidden widgets keep their placements for selection in the list. Switching
+the gate off bypasses the state flags, as in `HudState::default`.
 
 **Inputs** (E `0x13ad48`) the state sets: 16 shield, 17 body, 20 frag
 and 21 plasma grenade counts, `0x31` heat, `0x36` rounds loaded over the
-magazine, `0x38` battery. Any other input is 1 unless typed in. `0x2b`
+magazine, `0x38` battery. The clock starts at zero. The sample values for
+`0x30`, `0x32` and `0x33` follow rounds loaded, battery percentage and
+reserve rounds. Inputs without a sample are 1 unless typed in. `0x2b`
 is the held weapon's zoom magnification in the running game.
 
 The scoreboard uses input 66 to move the two score rows in opposite
@@ -218,8 +228,10 @@ definition and the tables together.
 
 - Rotations, reflected axes, text scaling and effects with unsupported
   inputs. A widget note explains when the preview uses its base placement.
-- Shader colours: art is drawn in its own texture colours; text is drawn
-  in one light blue.
+- Changes over time, filtering and materials that need separate textures.
+  Text takes its colour from one fully covered glyph texel. When a material
+  can't be evaluated the widget notes say why. The preview then shows
+  the image itself, an approximate meter fill or light blue text.
 - Localized strings. Outside number, player name and scoreboard fields
   the preview shows the string ID's name in angle brackets.
 - The motion tracker's blips and the engine's own centre table (see
@@ -239,7 +251,8 @@ definition and the tables together.
   from the source only in the edited bytes and reads back.
 - `H2_DISC=... cargo test -p hud-edit -- --ignored`: Lockout's
   `ui\hud\masterchief` shield meter at x 47..175, y 346..378 and tracker
-  at x 47..130, y 360..443, and every drawn bitmap widget of every HUD on
+  at x 47..130, y 360..443, the visible bitmaps and their material colours
+  at rest, the empty shield, and every drawn bitmap widget of every HUD on
   the screen.
 - `cargo xtask test -p studio hud`: the tool's actions (open, hit testing,
   a drag as one undo step, the dirty marker, the unsaved-edits prompt and

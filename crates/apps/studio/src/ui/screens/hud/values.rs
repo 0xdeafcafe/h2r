@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, StyleVar, Ui};
+use dear_imgui_rs::{InputTextMultilineFlags, Key, StyleVar, Ui};
 use hud_edit::layout::offset_keys;
 use hud_kit::model::HudRef;
 use hud_edit::{Mode, Value, Widget, WidgetKey, WidgetKind};
@@ -13,7 +13,7 @@ use map::{FourCC, TagId};
 use serde_json::json;
 
 use super::picture::bitmap_of;
-use super::{Desk, Facts, block_of};
+use super::{Desk, Facts, block_of, over};
 use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::menus::kit::{Ask as KitAsk, Tab};
@@ -28,7 +28,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::flags::{Flag, flags};
 use crate::ui::kit::feedback;
-use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, TextField};
+use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, area_flags};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::string_id::{StringField, StringHit};
@@ -182,6 +182,17 @@ pub(super) fn pair(ui: &Ui, id: &str, w: f32, v: &mut [f32; 2], look: Look<'_>) 
     moved
 }
 
+pub(super) fn offset_head(ui: &Ui) {
+    let tip = Tip::new("Offsets", "Distance in pixels from the point the piece is held to. Negative values go left or up");
+    Property { id: "hud-offsets", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        let half = ((w - space::FIELD) * 0.5).max(1.0);
+        let [x, y] = ui.cursor_screen_pos();
+        crate::ui::kit::words::muted(ui, "Across");
+        ui.set_cursor_screen_pos([x + half + space::FIELD, y]);
+        crate::ui::kit::words::muted(ui, "Down");
+    });
+}
+
 impl Values {
     /// A band, and whether it is open. All but `folded` start open.
     pub(super) fn band(&mut self, ui: &Ui, words: &'static str, folded: bool) -> bool {
@@ -214,8 +225,9 @@ impl Values {
             for note in &piece.notes {
                 feedback::message(ui, feedback::Level::Info, note, cx.room[0]);
             }
-            if piece.text.is_some() {
+            if piece.text.is_some() && !matches!(f.front, Front::Ours(_)) {
                 words(cx, &f.front, piece);
+                over::inline(cx, f, desk, true);
             }
             match &f.front {
                 Front::Hud(_) => self.hud(cx, f, desk, piece),
@@ -236,7 +248,11 @@ impl Values {
         let ui = cx.ui;
         if self.band(ui, "Place", false) {
             self.place(cx, desk, &of, key, &w);
-            self.box_of(cx, f, desk, piece, 2);
+            let [l, t, r, b] = piece.at;
+            fact(ui, "hud-size", "Size", piece.keeps.unwrap_or("The size of the piece in pixels"), &format!("{:.0} × {:.0} px", r - l, b - t));
+            over::inline(cx, f, desk, false);
+        }
+        if self.band(ui, "Margins", true) {
             self.margins(cx, f, desk, piece);
         }
         match key.kind {
@@ -251,10 +267,10 @@ impl Values {
                 }
             }
         }
-        if self.band(ui, "Reads", false) {
+        if self.band(ui, "Reads", true) {
             self.reads(cx, &of, key, &w);
         }
-        if self.band(ui, "Shows when", false) {
+        if self.band(ui, "Shows when", true) {
             self.shows(cx, desk, &of, key, &w, "show");
         }
         if self.band(ui, "Hides when", true) {
@@ -301,6 +317,7 @@ impl Values {
             cx.actions.push(Action::HudPut(key, fields, "corner".into(), None));
         }
         let ui = cx.ui;
+        offset_head(ui);
         for (mode, (field, words)) in Mode::ALL.into_iter().zip(SHAPES) {
             let path = of.path(&format!("offset_{field}"));
             let stands = cx.studio.tags.panel.stands(doc(cx.app, of), of.tag, &path);
@@ -601,11 +618,13 @@ impl Values {
         }
         if self.band(ui, "Place", false) {
             self.box_of(cx, f, desk, piece, 0);
+            over::inline(cx, f, desk, false);
             self.margins(cx, f, desk, piece);
         }
         let Front::Menu(_) = &f.front else {
             if piece.text.is_some() && self.band(ui, "Text", false) {
                 self.typed(cx, desk, piece, on.and_then(|on| on.own));
+                over::inline(cx, f, desk, true);
             }
             return self.drawn_by_ours(cx, f, piece);
         };
@@ -715,7 +734,7 @@ impl Values {
         let ui = cx.ui;
         let Some(on) = cx.app.ui_screens.pick.clone() else { return };
         let shown = piece.text.clone().unwrap_or_default();
-        let tip = Tip::new("Words", "What it writes. Return keeps it, Escape puts it back");
+        let tip = Tip::new("Words", "Return keeps it, Control+Return starts another line, Escape puts it back");
         let mut done = None;
         let was = own.unwrap_or_else(|| shown.clone());
         let change = if was == shown { Change::None } else { Change::Everywhere };
@@ -725,7 +744,8 @@ impl Values {
             if desk.type_it {
                 ui.set_keyboard_focus_here();
             }
-            TextField::new(&id, tip, "Type the words", w).change(change).show(ui, &mut field.text);
+            let flags = InputTextMultilineFlags::WORD_WRAP | InputTextMultilineFlags::CTRL_ENTER_FOR_NEW_LINE;
+            area_flags(ui, &id, tip, &mut field.text, [w, 2.0 * ui.text_line_height() + 2.0 * space::EDGE], flags);
             if ui.is_item_deactivated() {
                 done = Some(if ui.is_key_pressed(Key::Escape) { EditAction::DropText } else { EditAction::CommitText });
             }

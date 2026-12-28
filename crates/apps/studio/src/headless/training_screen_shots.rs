@@ -26,7 +26,7 @@ fn a_clanker_is_trained_on_its_page() {
     app.training.form.steps = 24;
     app.training.form.tries = 6;
     app.training.form.rounds = 12;
-    app.dispatch(Action::OpenPage("training".into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key("training".into())));
     h.frames(&mut app, 4).unwrap();
     assert!(h.scene.find("win:screen-training").is_ok());
     shot(&mut h, &mut app, "empty");
@@ -64,7 +64,7 @@ fn the_level_is_played_and_its_spots_are_tried() {
     assert!(h.scene.find("win:pane-world-playtest").is_ok());
     shot(&mut h, &mut app, "world-playtest");
 
-    app.dispatch(Action::OpenPage("training".into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key("training".into())));
     for (view, name) in [(View::Playtest, "playtest"), (View::Superbounce, "superbounce")] {
         app.training.view = view;
         h.frames(&mut app, 4).unwrap();

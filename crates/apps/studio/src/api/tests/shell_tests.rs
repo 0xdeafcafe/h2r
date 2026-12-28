@@ -637,6 +637,31 @@ fn shell_dialog_and_open_bring_each_tool_page_forward() {
     assert!(LinkPage::ALL.iter().filter(|p| p.is_tool()).count() == TOOL_PAGES.len());
 }
 
+#[test]
+fn old_change_page_keys_open_the_package_or_history() {
+    use crate::app::shell::{LinkPage, Page};
+
+    let t = Temp::new("shell-change-page-keys");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    let mut api = Api::new();
+    for key in ["packages", "changes", "patches", "pkg:scratch"] {
+        app.open_page("history").unwrap();
+        call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": key}));
+        assert_eq!(app.front_page(), Page::Doc(Doc::Package), "{key}");
+        assert_eq!(app.package_document.id(), Some("scratch"));
+    }
+    assert!(!app.data_root().join(::workspace::PACKAGES_DIR).join("scratch").exists());
+    for key in ["git", "review", "history"] {
+        let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": key}));
+        assert_eq!(opened["page"], "history");
+        assert_eq!(app.front_page(), Page::Link(LinkPage::History), "{key}");
+    }
+    assert_eq!(app.strip_pages().iter().filter(|&&page| page == Page::Link(LinkPage::History)).count(), 1);
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "patches"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Session));
+}
+
 /// Skulls, Campaigns, Game content, Playlists and the rules script are
 /// tabs of their own, one of each, each opened by its key with nothing in
 /// it; `shell.focus` takes a tab as `doc` or as `tab`.
@@ -1028,7 +1053,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let links = [
-        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "films",
+        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "controls", "films",
         "guide",
     ];
     let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];

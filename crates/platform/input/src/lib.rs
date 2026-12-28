@@ -30,6 +30,7 @@
 pub mod active;
 pub mod backend;
 pub mod bindings;
+pub mod control_sets;
 pub mod device;
 pub mod dualsense;
 pub mod forge;

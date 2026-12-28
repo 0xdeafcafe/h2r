@@ -13,7 +13,6 @@
 1 ui/play.rs # modal frame, contents or kit specimen under redesign
 2 ui/pose/picker.rs # modal frame, contents or kit specimen under redesign
 1 ui/pose/places.rs # modal frame, contents or kit specimen under redesign
-1 ui/screens/game_type/pick.rs # modal frame, contents or kit specimen under redesign
 1 ui/screens/setup/mod.rs # modal frame, contents or kit specimen under redesign
 1 ui/screens/skybox/open.rs # modal frame, contents or kit specimen under redesign
 1 ui/screens/tag/steer.rs # modal frame, contents or kit specimen under redesign

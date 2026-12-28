@@ -51,7 +51,7 @@ fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let dir = Temp::new(name);
     let mut app = App::new();
     app.set_data_root(dir.0.join("data"));
-    app.dispatch(Action::OpenPage("profiler".into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key("profiler".into())));
     frames(&mut h, &mut app, 4);
     test(&mut h, &mut app);
 }

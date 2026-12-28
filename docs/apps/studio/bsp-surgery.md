@@ -219,8 +219,24 @@ Each but `sealed` answers `bsp.mesh.state`, which carries `sealed`
 | Move the piece, Copy the piece | button | `Snip { structure }` on the piece, or `Place` on the picked placement |
 | Make it a placed piece | button | `Snip { instance }` |
 | Set them into the level | button | `Settle` |
+| Keep here, Bring here | cap pickers | generated ends of two single placements in the same structure |
+| Join caps | button | checks the weld and seam collision before enabling the one-step join |
+| Find a flat face | button | frames the nearest face that can contain the first retained cap centred on it |
 | Placed piece N, copy M | list row | `PickInstance` |
 | Alt-drag on the gizmo | gizmo | a ghost of the copy follows; the release sends `Snip { structure, copy }` about the foot's centre (`about_pivot`) |
+
+**Piece** opens **Pieces**. The latest cut in the undo stack has a dashed
+original outline and an amber foot. The moved faces stay selected. The
+offset is in world units. Undo hides the outline and redo restores it.
+These marks belong to the editing session. Reopening a saved piece shows
+the faces in its room.
+
+**Checks** frames the old opening, collision, cap, changed light or save
+room. The room cost includes the placements that Save would set into it.
+The face finder tests the same opposite normal, plane and containment as
+the stitch and leaves the piece in place. A candidate still needs matching
+corners or a clear ring. The seam samples after **Join caps** say nothing
+about an actor's clearance. Shared copies stay disabled.
 
 Snipped instances draw as cyan wires at each placement, and the edges the
 last refused step would have opened in red (`surgery_lines`), with one area

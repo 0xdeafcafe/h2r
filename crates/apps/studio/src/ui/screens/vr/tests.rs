@@ -148,7 +148,7 @@ fn look_has_its_own_keys_and_no_game_is_asked_for() {
 }
 
 #[test]
-fn pointing_expands_without_changing_the_headset() {
+fn pointing_links_to_headset_without_changing_tuning() {
     page("vr-pointing", |h, app| {
         let before = app.vr_desk.tuning;
         app.frame.panes.edit("vr").show("placed", Place::Right);
@@ -158,8 +158,12 @@ fn pointing_expands_without_changing_the_headset() {
         press(h, app, "pane-vr-placed>###vr-pointing");
         assert_eq!(app.vr_desk.tuning, before);
         assert!(h.scene.find(id).is_ok());
-        press(h, app, "pane-vr-placed>###vr-pointing");
-        assert!(h.scene.find(id).is_err());
+        assert!(h.scene.find("###vr-dial-cursor_deg-name").is_err());
+        press(h, app, "pane-vr-placed>###vr-pointer-size");
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Controls));
+        assert_eq!(app.controls.view, crate::app::controls::View::Headset);
+        assert!(h.scene.find("win:screen-controls").is_ok());
+        assert_eq!(app.vr_desk.tuning, before);
     });
 }
 

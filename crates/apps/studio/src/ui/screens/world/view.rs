@@ -24,6 +24,7 @@ use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
 const VIEW_W: f32 = 100.0;
+pub(in crate::ui::screens) const NAV_W: f32 = VIEW_W + bar::NEXT + SHOW_W;
 pub(in crate::ui::screens) const SHOW_W: f32 = 68.0;
 const MODE_W: f32 = 72.0;
 /// The switch between this game and the original.
@@ -39,7 +40,7 @@ pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL;
 #[cfg(feature = "native")]
 pub(super) const PREVIEW_W: f32 = bar::NEXT + AS_W;
 /// The right end of the bar with Preview as under View.
-pub(super) const WIDTH: f32 = VIEW_W + bar::NEXT + SHOW_W + bar::GAP + LIGHT_W;
+pub(super) const WIDTH: f32 = NAV_W + bar::GAP + LIGHT_W;
 
 /// The ways to look at the level: the word, `App::look_from`'s axis and the
 /// side it is seen from.
@@ -60,7 +61,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_prev
     let ui = cx.ui;
     let tip = Tip::new("View", "Where the level is seen from, and how the camera moves");
     Combo::new("world-view", tip, "Perspective", VIEW_W).bar().list(ui, || {
-        view_rows(cx);
+        view_rows(cx, true);
         #[cfg(feature = "native")]
         if !separate_preview {
             menu::rule(ui);
@@ -83,12 +84,25 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_prev
     light(cx);
 }
 
+/// Read-only levels share camera movement and layer controls with World.
+pub(in crate::ui::screens) fn navigation(cx: &mut Cx<'_, '_>, requested: Option<&str>) {
+    let ui = cx.ui;
+    let tip = Tip::new("View", "Where the level is seen from, and how the camera moves");
+    Combo::new("world-view", tip, "Perspective", VIEW_W).bar().open(requested == Some("camera")).list(ui, || view_rows(cx, false));
+    bar::next(ui);
+    show_menu(cx, requested == Some("view"));
+}
+
 /// What the picture of the level shows and marks: every page with that
 /// picture has this.
 pub(in crate::ui::screens) fn show(cx: &mut Cx<'_, '_>) {
+    show_menu(cx, false);
+}
+
+fn show_menu(cx: &mut Cx<'_, '_>, requested: bool) {
     let ui = cx.ui;
     let tip = Tip::new("Show", "What the picture shows of the level, and what it marks");
-    Combo::new("world-show", tip, "Show", SHOW_W).bar().list(ui, || show_rows(cx));
+    Combo::new("world-show", tip, "Show", SHOW_W).bar().open(requested).list(ui, || show_rows(cx));
 }
 
 /// The lamp, and which light.
@@ -126,7 +140,7 @@ pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
     }
 }
 
-fn view_rows(cx: &mut Cx<'_, '_>) {
+fn view_rows(cx: &mut Cx<'_, '_>, editable: bool) {
     let ui = cx.ui;
     for (words, axis, does) in SIDES {
         if MenuRow::new(&format!("view-{axis}"), words).does(does).show(ui) {
@@ -141,15 +155,15 @@ fn view_rows(cx: &mut Cx<'_, '_>) {
     if MenuRow::new("view-selected", "Go to what is selected").does("Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).off(off).show(ui) {
         cx.actions.push(Action::FocusSelected);
     }
-    {
+    if editable {
         menu::rule(ui);
         let off = cx.app.picture_off();
         if MenuRow::new("view-picture", "Use it as the level's picture\u{2026}").does("Frames the picture the game lists the level by").off(off).show(ui) {
             cx.actions.push(Action::LevelPicture);
         }
+        #[cfg(feature = "native")]
+        played_rows(cx);
     }
-    #[cfg(feature = "native")]
-    played_rows(cx);
     menu::rule(ui);
     menu::sub(ui, "view-speed", "Flying speed", "How fast the camera flies", None, || {
         let now = cx.app.fly_speed();

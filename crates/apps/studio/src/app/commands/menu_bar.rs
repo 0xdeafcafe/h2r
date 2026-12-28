@@ -66,8 +66,6 @@ pub(crate) enum WindowItem {
     Forward,
     FoldPanes,
     LockLayout,
-    SidePanel,
-    DockSide,
     ResetLayout,
 }
 
@@ -122,8 +120,6 @@ impl WindowItem {
         Self::Forward,
         Self::FoldPanes,
         Self::LockLayout,
-        Self::SidePanel,
-        Self::DockSide,
         Self::ResetLayout,
     ];
 

@@ -384,9 +384,16 @@ mod tests {
         let play = json!({"set":{"trigger_press":0.85,"trigger_release":0.7}});
         let v = api.call(&mut app, m::VR_COMFORT, play).unwrap();
         assert_eq!(app.vr_desk.tuning.now.menu.trigger_release, 0.7);
-        let menu = json!(before.now.menu);
-        for id in ["cursor_deg", "press_hold_ms", "trigger_press", "trigger_release"] {
-            assert_eq!(v["rows"].as_array().unwrap().iter().any(|r| r["id"] == id), menu[id].is_number());
+        let rows = v["rows"].as_array().unwrap();
+        for id in ["trigger_press", "trigger_release"] {
+            assert!(rows.iter().any(|r| r["id"] == id));
+        }
+        let after = app.vr_desk.tuning;
+        for id in ["cursor_deg", "smooth_ms", "fast_dps", "press_hold_ms", "resume_deg", "stick_threshold"] {
+            assert!(!rows.iter().any(|r| r["id"] == id));
+            let bad = json!({"set":{(id):1.0, "trigger_release":0.5}});
+            assert!(api.call(&mut app, m::VR_COMFORT, bad).is_err());
+            assert_eq!(app.vr_desk.tuning, after);
         }
         let bad = json!({"set":{"trigger_press":0.65,"turn_rate_deg":90}});
         assert!(api.call(&mut app, m::VR_COMFORT, bad).is_err());

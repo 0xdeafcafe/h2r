@@ -12,7 +12,6 @@ use crate::app::App;
 use crate::app::rules_edit::{self, Replacement};
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
-use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 #[cfg(not(feature = "native"))]
@@ -37,7 +36,8 @@ pub(in crate::ui) fn poll(app: &mut App) {
 /// lose.
 #[cfg(feature = "native")]
 pub(super) fn open(ui: &Ui, app: &mut App, dialogs: bool) {
-    if !Tool::new("rules-open", Icon::FolderOpen, "Open", "Opens a .rules file").show(ui) || !dialogs {
+    if !MenuRow::new("rules-open", "Open script…").icon(Icon::FolderOpen).does("Opens a .rules file")
+        .off((!dialogs).then_some("A file picker needs a Studio window")).show(ui) {
         return;
     }
     let asked = FileDialog::new().set_title("Open a game type script").add_filter("Game type script", &[rules_edit::EXTENSION]);
@@ -52,11 +52,7 @@ pub(super) fn open(ui: &Ui, app: &mut App, dialogs: bool) {
 /// Open: a file of the visitor's own, or a script the page keeps.
 #[cfg(not(feature = "native"))]
 pub(super) fn open(ui: &Ui, app: &mut App, _dialogs: bool) {
-    const OPEN: &str = "##rules-open-list";
-    if Tool::new("rules-open", Icon::FolderOpen, "Open", "Opens a .rules file of yours, or a script this browser keeps").more().show(ui) {
-        menu::open_below(ui, OPEN, false);
-    }
-    let Some(_list) = menu::popup(ui, OPEN) else { return };
+
     if MenuRow::new("rules-open-file", "From your computer\u{2026}").icon(Icon::FolderOpen).does("Asks for a .rules file").show(ui) {
         app.start.ask(Ask::Script);
     }
@@ -80,14 +76,15 @@ pub(super) fn open(ui: &Ui, app: &mut App, _dialogs: bool) {
 
 /// The rows of Export.
 pub(super) fn export(ui: &Ui, app: &mut App, dialogs: bool) {
-    if MenuRow::new("rules-export-script", "The script\u{2026}").icon(Icon::Script).does("Writes a copy of it to a .rules file").show(ui) && dialogs {
+    let no_picker = (!dialogs).then_some("Export needs a Studio window");
+    if MenuRow::new("rules-export-script", "The script\u{2026}").icon(Icon::Script).does("Writes a copy of it to a .rules file").off(no_picker).show(ui) {
         let name = rules_edit::script_file_name(&app.rules.title);
         let text = app.rules.text.clone();
         give(app, "Export the game type script", ("Game type script", rules_edit::EXTENSION), name, text);
     }
     let off = app.rules.analysis.check.as_ref().is_some_and(|c| !c.ok).then_some("The script does not build");
     let does = "Writes a .h2variant file of it, every option as the script starts it";
-    if MenuRow::new("rules-export-variant", "A game variant\u{2026}").icon(Icon::Rules).does(does).off(off).show(ui) && dialogs {
+    if MenuRow::new("rules-export-variant", "A game variant\u{2026}").icon(Icon::Rules).does(does).off(off.or(no_picker)).show(ui) {
         match rules_edit::game_variant_file(&app.rules.text) {
             Ok((name, text)) => give(app, "Save the script as a game variant", ("Game variant", variants::portable::EXTENSION), name, text),
             Err(why) => app.error(format!("Not saved as a game variant: {why}")),

@@ -177,7 +177,7 @@ fn target(app: &mut App, p: &P) -> Reply {
         app.devices.picked = Some(device.clone());
         app.devices.inspect = Some(device);
         app.devices.adds = false;
-        app.dispatch(Action::OpenPage(LinkPage::Devices.key().into()));
+        app.dispatch(Action::Go(crate::app::shell::Dest::Key(LinkPage::Devices.key().into())));
     } else if let Some(device) = p.opt_str("device")? {
         app.play_on(Some(device).filter(|d| *d != "here")).map_err(refused)?;
     }
@@ -360,7 +360,7 @@ fn set_up(app: &mut App, p: &P) -> Reply {
             }
             app.ask_device(&Ask::SetUp { kind }).map_err(refused)?;
             app.devices.adds = true;
-            app.dispatch(Action::OpenPage(LinkPage::Devices.key().into()));
+            app.dispatch(Action::Go(crate::app::shell::Dest::Key(LinkPage::Devices.key().into())));
         }
         _ => return Err(wrong("op is status or open")),
     }

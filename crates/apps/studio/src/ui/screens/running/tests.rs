@@ -71,7 +71,7 @@ fn page(name: &str, page: LinkPage, test: impl FnOnce(&mut Headless, &mut App)) 
     let dir = Temp::new(name);
     let mut app = App::new();
     app.set_data_root(dir.0.join("data"));
-    app.dispatch(Action::OpenPage(page.key().into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key(page.key().into())));
     frames(&mut h, &mut app, 4);
     test(&mut h, &mut app);
 }
@@ -89,7 +89,7 @@ pub(super) fn filled(name: &str, of: LinkPage, test: impl FnOnce(&mut Headless, 
 fn with_no_game_every_part_says_so_and_offers_one() {
     page("running-none", LinkPage::Session, |h, app| {
         for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects] {
-            app.dispatch(Action::OpenPage(link.key().into()));
+            app.dispatch(Action::Go(crate::app::shell::Dest::Key(link.key().into())));
             frames(h, app, 4);
             for part in ["win:screen-running", "win:pane-running-session", "win:pane-running-properties"] {
                 assert!(h.scene.find(part).is_ok(), "{link:?}: {part}");

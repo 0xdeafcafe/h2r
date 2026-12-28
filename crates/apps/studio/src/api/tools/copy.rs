@@ -322,7 +322,7 @@ pub(super) fn offer(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
     if set.left_out > 0 {
         answer = answer.next(format!("{} steps you made in the copy with call are not in the set: only what change makes is.", set.left_out));
     }
-    Ok(answer.next("Accepting it is the owner's, in the Review panel. Tell them what is in it and stop; call review.wait answers their verdict."))
+    Ok(answer.next("Accepting it is the owner's, in History. Tell them what is in it and stop; call review.wait answers their verdict."))
 }
 
 /// A set as it stands now.

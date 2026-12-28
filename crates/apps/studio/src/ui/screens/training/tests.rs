@@ -38,7 +38,7 @@ fn page(test: impl FnOnce(&mut Headless, &mut App, &Arc<Mutex<Vec<String>>>)) {
     let dir = tempfile::tempdir().unwrap();
     let (fake, log) = Fake::new();
     let mut app = with(dir.path(), fake);
-    app.dispatch(Action::OpenPage("training".into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key("training".into())));
     frames(&mut h, &mut app, 4);
     test(&mut h, &mut app, &log);
 }
@@ -105,6 +105,26 @@ fn the_steps_are_gone_along_and_one_is_kept() {
         press(h, app, &format!("{TOOLS}##training-undo"));
         assert!(app.training.models().is_empty());
         assert!(h.scene.find(&row).is_err());
+    });
+}
+
+#[test]
+fn the_bot_picker_keeps_the_chosen_opponent_until_play() {
+    page(|h, app, _| {
+        app.training_start().unwrap();
+        play_out(app);
+        app.training_save(Some(1), "Copper").unwrap();
+        app.training_save(Some(2), "Silver").unwrap();
+        frames(h, app, 4);
+        press(h, app, "###training-second-player-value");
+        press(h, app, "###training-pick-0");
+        press(h, app, "###training-choose-bot-ok");
+        assert!(app.training.versus.is_none());
+        assert!(h.scene.find("###training-choose-bot-ok").is_err());
+        let easy = Player::of(Skill::Easy);
+        assert!(h.scene.find(&format!("{}###training-second-player-value", easy.name)).is_ok());
+        press(h, app, "###training-versus-play");
+        assert_eq!(app.training.versus.as_ref().unwrap().b.name, easy.name);
     });
 }
 

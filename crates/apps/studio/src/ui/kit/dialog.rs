@@ -1,76 +1,665 @@
-//! A modal frame over the current view, centred in the work area. Its
-//! title stays in place while the body scrolls. A page supplies the body
-//! and either tracks whether it is open or owns the popup itself.
+//! Studio's modal. Only the body scrolls. A page chooses the contents and
+//! returns true when its action succeeded, so a failed write keeps the
+//! fields, selection and keyboard in place.
 
-use dear_imgui_rs::{Key, PopupQueryFlags, StyleColor, StyleVar, Ui, WindowFlags, sys};
+use std::cell::Cell;
+use dear_imgui_rs::{ChildFlags, Key, PopupQueryFlags, StyleColor, StyleVar, Ui, WindowFlags, sys};
 
-use super::tips::{self, Bound, Tip};
+use super::button::{Button, Tone};
+use super::icon::{self, Icon};
+use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
+use super::touch::{end_at, fill, line, mid, text, touch};
+use super::{feedback, field, focus, popup_anchor, prose, row::Row, words};
 use crate::theme;
 
-/// Width available to a content-sized form before its first layout.
-/// Keep enough room for inputs and let them scroll on narrower screens.
-pub(crate) fn dialog_width(ui: &Ui, preferred: f32) -> f32 {
-    let outer = space::dialog_margin() + space::dialog_inset()[0];
-    (ui.main_viewport().work_size()[0] - 2.0 * outer).max(size::DIALOG_BODY_MIN).min(preferred)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Foot {
+    Does,
+    Other,
+    Leaves,
 }
 
-fn dialog_bounds(work: [f32; 2], mut min: [f32; 2], mut max: [f32; 2]) -> ([f32; 2], [f32; 2]) {
-    for axis in 0..2 {
-        let room = (work[axis] - 2.0 * space::dialog_margin()).max(1.0);
-        max[axis] = max[axis].min(room);
-        min[axis] = min[axis].min(max[axis]);
+pub(crate) enum PreviewPane {
+    Choices,
+    Detail,
+}
+
+thread_local! {
+    // A nested picker saves the enclosing form's request.
+    static CHOICES: std::cell::RefCell<std::collections::HashMap<u32, usize>> = Default::default();
+    static FIRST: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+pub(super) fn first_field(ui: &Ui, enabled: bool) -> bool {
+    if enabled && FIRST.get() == Some(true) {
+        FIRST.set(Some(false));
+        ui.set_keyboard_focus_here();
+        true
+    } else {
+        false
     }
-    (min, max)
 }
 
-/// A picker's dialog, up while `want` is. A pick, the title's close
-/// button and Escape all dismiss it. Only a pick runs the caller's action.
-/// `want` can also be set by an agent method. `min` and `max` bound its size.
-pub(crate) fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], body: impl FnOnce() -> bool) {
-    dialog_with(ui, id, want, [min, max], WindowFlags::empty(), body);
+pub(super) fn field_height(normal: f32) -> f32 {
+    if FIRST.get().is_some() { size::dialog_control() } else { normal }
 }
 
-/// A fixed-width dialog that fits its changing content up to
-/// `max_height`. It scrolls when the content takes more room.
-#[cfg(feature = "native")]
-pub(crate) fn fitted_dialog(ui: &Ui, id: &str, want: &mut bool, width: f32, max_height: f32, body: impl FnOnce() -> bool) {
-    dialog_with(ui, id, want, [[width, 0.0], [width, max_height]], WindowFlags::ALWAYS_AUTO_RESIZE, body);
+#[derive(Debug, PartialEq)]
+struct Layout {
+    width: f32,
+    head: f32,
+    body_max: f32,
+    foot: f32,
 }
 
-fn dialog_with(
-    ui: &Ui,
-    id: &str,
-    want: &mut bool,
-    bounds: [[f32; 2]; 2],
-    flags: WindowFlags,
-    body: impl FnOnce() -> bool,
-) {
-    let up = ui.is_popup_open(id);
-    if *want && !up {
-        ui.open_popup(id);
-    } else if !*want {
-        // A pick made elsewhere dismisses the modal without drawing an
-        // empty box or running the body's actions.
-        if up {
-            close_popup_unshown(id);
+fn layout([w, h]: [f32; 2], preview: bool) -> Layout {
+    let margin = space::dialog_margin() * 2.0;
+    let preferred = if preview { size::dialog_wide() } else { size::modal_width() };
+    let width = preferred.min(w - margin).max(1.0);
+    let head = size::dialog_title();
+    let foot = size::dialog_footer();
+    Layout { width, head, body_max: (h - margin - head - foot).max(1.0), foot }
+}
+
+fn list_height(rows: usize, editing: bool) -> f32 {
+    let extra = if editing { space::edge() } else { 0.0 };
+    (rows as f32 * size::dialog_row() + extra).min(size::dialog_cap()) + 4.0 * size::dialog_border()
+}
+
+/// The ID is the original ImGui label, including its stable ### suffix.
+pub(crate) struct Dialog<'a> {
+    id: &'a str,
+    title: &'a str,
+    lead: &'a str,
+    wide: bool,
+    close_id: &'a str,
+}
+
+impl<'a> Dialog<'a> {
+    pub(crate) fn new(id: &'a str) -> Self {
+        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", wide: false, close_id: "dialog-close" }
+    }
+
+    pub(crate) fn close_id(mut self, id: &'a str) -> Self {
+        self.close_id = id;
+        self
+    }
+
+    pub(crate) fn title(mut self, title: &'a str) -> Self {
+        self.title = title;
+        self
+    }
+
+    /// Enclose names in stars, as in kit prose.
+    pub(crate) fn lead(mut self, words: &'a str) -> Self {
+        self.lead = words;
+        self
+    }
+
+    pub(crate) fn preview(mut self) -> Self {
+        self.wide = true;
+        self
+    }
+
+    /// An inert instance for the component sheet. It shares the live
+    /// head, body and footer without taking focus or opening a popup.
+    pub(super) fn specimen(self, ui: &Ui, at: [f32; 2], height: f32, draw: impl FnOnce(&Body<'_>)) {
+        let bounds = layout([size::modal_width() + 2.0 * space::dialog_margin(), height + 2.0 * space::dialog_margin()], false);
+        let end = [at[0] + bounds.width, at[1] + height];
+        let dl = theme::paint();
+        fill(&dl, at, end, t::WINDOW);
+        ui.set_cursor_screen_pos(at);
+        let padding = theme::Around::default().pair(sys::ImGuiStyleVar_WindowPadding, [0.0; 2]);
+        super::touch::still(ui, self.id, [bounds.width, height], || {
+            drop(padding);
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
+            head(ui, self.title, self.close_id, &bounds);
+            let d = Body {
+                ui, id: ui.get_id(self.id).raw(), bounds, lead: self.lead, under: true, close: false, appearing: false,
+                escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
+            };
+            draw(&d);
+        });
+        line(&dl, at, end, t::DIALOG_LINE);
+    }
+
+    pub(crate) fn show(self, ui: &Ui, want: &mut bool, draw: impl FnOnce(&Body<'_>) -> bool) {
+        let up = ui.is_popup_open(self.id);
+        let id = ui.get_id(self.id).raw();
+        if !up || !*want {
+            CHOICES.with_borrow_mut(|c| c.remove(&id));
         }
-        return;
+        if !*want {
+            if up {
+                close_popup_unshown(self.id);
+            }
+            return;
+        }
+        if !up {
+            ui.open_popup(self.id);
+        }
+        focus::before_modal(ui, self.id);
+        let viewport = ui.main_viewport();
+        let [x, y] = viewport.work_pos();
+        let [w, h] = viewport.work_size();
+        let bounds = layout([w, h], self.wide);
+        let width = bounds.width;
+        popup_anchor::next_window_bounds([width, 0.0], [width, bounds.head + bounds.body_max + bounds.foot]);
+        // SAFETY: next-window request on the current UI thread.
+        unsafe {
+            sys::igSetNextWindowPos(
+                sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
+                sys::ImGuiCond_Always, sys::ImVec2_c { x: 0.5, y: 0.5 },
+            );
+        }
+        let popup = {
+            let _look = theme::Around::default()
+                .colour(StyleColor::PopupBg, t::WINDOW)
+                .colour(StyleColor::WindowBg, t::WINDOW)
+                .one(sys::ImGuiStyleVar_WindowRounding, 0.0)
+                .one(sys::ImGuiStyleVar_WindowBorderSize, 0.0)
+                .pair(sys::ImGuiStyleVar_WindowPadding, [0.0; 2]);
+            let flags = WindowFlags::NO_TITLE_BAR | WindowFlags::NO_MOVE | WindowFlags::NO_SAVED_SETTINGS
+                | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
+            ui.begin_modal_popup_config(self.id).flags(flags).begin()
+        };
+        let Some(_modal) = popup else {
+            *want = false;
+            return;
+        };
+        let _density = t::density::density(ui, t::density::Density::Comfortable);
+        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
+        let under = covered(ui);
+        let close = head(ui, self.title, self.close_id, &bounds);
+        let d = Body {
+            ui, id, bounds, lead: self.lead, under, close, appearing: ui.is_window_appearing(),
+            escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
+        };
+        let done = draw(&d);
+        let cancel = if !d.foot.get() { d.dismiss() } else { d.cancelled() };
+        if done || cancel {
+            CHOICES.with_borrow_mut(|c| c.remove(&id));
+            ui.close_current_popup();
+            *want = false;
+        }
     }
-    let mut open = true;
-    let Some(modal) = begin(ui, id, Some(&mut open), bounds, flags, Bound::Own("Escape")) else {
-        *want = false;
-        return;
-    };
-    // Escape is a list's while one is open over the dialog.
-    let under = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
-    let picked = body();
-    let close = (ui.is_key_pressed(Key::Escape) && !under) || picked;
-    if close {
-        ui.close_current_popup();
+}
+
+fn covered(ui: &Ui) -> bool {
+    ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID)
+}
+
+fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let (w, h) = (bounds.width, bounds.head);
+    let inset = size::dialog_inset();
+    let side = size::dialog_close();
+    let dl = theme::paint();
+    dl.add_rect_down([x, y], [x + w, y + h], theme::ink(t::DIALOG_HEAD), theme::ink(t::WINDOW));
+    {
+        let _font = words::push_bold(ui);
+        text(ui, &dl, x + inset, y, h, (w - inset - side - space::edge()).max(0.0), t::TEXT, title);
     }
-    drop(modal);
-    *want = open && !close;
+    let top = mid(y, h, side);
+    ui.set_cursor_screen_pos([x + w - side - (top - y), top]);
+    let tip = Tip::new("Close", "Dismisses this dialog").key(Bound::Own("Escape"));
+    let label = super::touch::label("Close", close_id);
+    let on = touch(ui, &label, [side; 2], &tip);
+    if on.hovered || on.held {
+        fill(&dl, on.min, on.max, t::BUTTON);
+    }
+    let glyph = size::ICON;
+    icon::draw_at(ui, Icon::Close, [mid(on.min[0], side, glyph), mid(top, side, glyph)], glyph, 1.0);
+    on.ring(ui, &dl, false);
+    end_at(ui, [x, y + h]);
+    on.clicked && !return_pressed(ui)
+}
+
+fn return_pressed(ui: &Ui) -> bool {
+    let io = ui.io();
+    !io.key_super() && !io.key_ctrl() && !io.key_alt()
+        && [Key::Enter, Key::KeypadEnter].into_iter().any(|k| ui.is_key_pressed_with_repeat(k, false))
+}
+
+pub(crate) struct Body<'a> {
+    ui: &'a Ui,
+    id: u32,
+    bounds: Layout,
+    lead: &'a str,
+    under: bool,
+    close: bool,
+    appearing: bool,
+    escaped: Cell<bool>,
+    foot: Cell<bool>,
+    accept: Cell<bool>,
+    note: std::cell::RefCell<String>,
+}
+
+impl Body<'_> {
+    /// All scrolling content lives here. The child shares the modal's Tab
+    /// order and takes only the height of its contents, up to the work area.
+    pub(crate) fn body<T: Default>(&self, draw: impl FnOnce() -> T) -> T {
+        self.body_named("##dialog-body", draw)
+    }
+
+    /// Retain the identity of an existing scroll region.
+    pub(crate) fn body_named<T: Default>(&self, id: &str, draw: impl FnOnce() -> T) -> T {
+        let ui = self.ui;
+        let w = self.bounds.width;
+        let pad = size::dialog_inset();
+        let mut result = T::default();
+        popup_anchor::next_window_bounds([w, 0.0], [w, self.bounds.body_max]);
+        let flags = ChildFlags::NAV_FLATTENED | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
+        let look = theme::Around::default().pair(sys::ImGuiStyleVar_WindowPadding, [pad, 0.0]);
+        super::pane::window::scroll(ui, id, [w, 0.0], WindowFlags::HORIZONTAL_SCROLLBAR, flags, "the middle of a dialog", || {
+            drop(look);
+            let old = FIRST.replace(Some(self.appearing && !self.under));
+            let _space = ui.push_style_var(StyleVar::ItemSpacing([space::edge(); 2]));
+            let [x, y] = ui.cursor_screen_pos();
+            let top = if self.lead.is_empty() { pad } else { space::icon() };
+            end_at(ui, [x, y + top]);
+            if !self.lead.is_empty() {
+                prose::lead(ui, self.lead, self.width());
+                self.space(size::dialog_column());
+            }
+            result = draw();
+            let bottom = ui.cursor_screen_pos()[1];
+            end_at(ui, [x, bottom + (pad - space::edge()).max(0.0)]);
+            FIRST.set(old);
+        });
+        result
+    }
+
+    /// A page with its own tools and scrolling views needs a definite
+    /// height before it can divide the space between them.
+    pub(crate) fn panel(&self, id: &str, draw: impl FnOnce([f32; 2])) {
+        self.body(|| {
+            let ui = self.ui;
+            let used = ui.cursor_pos()[1] + size::dialog_inset();
+            let height = (self.bounds.body_max - used).clamp(size::dialog_cap(), 2.0 * size::dialog_cap());
+            super::touch::scroll(ui, id, [self.width(), height], || draw(ui.content_region_avail()));
+        });
+    }
+
+    pub(crate) fn width(&self) -> f32 {
+        self.ui.content_region_avail()[0].max(1.0)
+    }
+
+    fn space(&self, n: f32) {
+        let [x, y] = self.ui.cursor_screen_pos();
+        end_at(self.ui, [x, y + n]);
+    }
+
+    pub(crate) fn note(&self, words: impl Into<String>) {
+        self.note.replace(words.into());
+    }
+
+    pub(crate) fn ask(&self, question: &str, detail: &str) {
+        let ui = self.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let icon = size::dialog_close();
+        let left = icon + size::dialog_column();
+        let w = (self.width() - left).max(1.0);
+        icon::draw_at(ui, Icon::Warning, [x, y], icon, 1.0);
+        ui.set_cursor_screen_pos([x + left, y]);
+        {
+            let _font = words::push_bold(ui);
+            words::paragraph(ui, question, t::TEXT, w);
+        }
+        if !detail.is_empty() {
+            ui.set_cursor_screen_pos([x + left, ui.item_rect_max()[1]]);
+            words::paragraph(ui, detail, t::DIALOG_LABEL, w);
+        }
+        end_at(ui, [x, ui.item_rect_max()[1].max(y + icon) + space::edge()]);
+    }
+
+    pub(crate) fn progress(&self, fraction: Option<f32>, remaining: &str) {
+        feedback::progress(self.ui, self.width(), fraction);
+        self.space(space::edge());
+        words::paragraph(self.ui, remaining, t::DIM, self.width());
+    }
+
+    /// Estimate from completed units only. A job without a total can
+    /// report elapsed time, but has no reliable finish time.
+    pub(crate) fn working(&self, fraction: Option<f32>, elapsed: f32, note: &str) {
+        let when = match fraction {
+            Some(f) if f > 0.0 && f < 1.0 && elapsed >= 1.0 => {
+                let left = (elapsed * (1.0 - f) / f).ceil() as u64;
+                format!("About {left} s left.")
+            }
+            _ => format!("{} s so far.", elapsed as u64),
+        };
+        self.progress(fraction, &format!("{when} {note}"));
+    }
+
+    pub(crate) fn form<T>(&self, label: &str, draw: impl FnOnce(f32) -> T) -> T {
+        let ui = self.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let room = self.width();
+        let gap = size::dialog_column();
+        let col = size::dialog_label().min((room - gap) * 0.4).max(0.0);
+        let label_w = ui.calc_text_size(label)[0].ceil().min(col);
+        text(ui, &theme::paint(), x + col - label_w, y, size::dialog_control(), label_w, t::DIALOG_LABEL, label);
+        ui.set_cursor_screen_pos([x + col + gap, y]);
+        let value = draw((room - col - gap).max(1.0));
+        end_at(ui, [x, ui.item_rect_max()[1].max(y + size::dialog_control()) + space::edge()]);
+        value
+    }
+
+    pub(crate) fn error(&self, why: &str) {
+        let ui = self.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let left = size::ICON + space::icon();
+        let w = (self.width() - left).max(1.0);
+        icon::draw(ui, Icon::Error, [x, y]);
+        ui.set_cursor_screen_pos([x + left, y]);
+        words::paragraph(ui, why, t::DIALOG_ERROR, w);
+    }
+
+    pub(crate) fn input(&self, label: &str, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, error: Option<&str>) -> bool {
+        self.input_field(label, field::TextField::new(id, tip, hint, self.width()), value, error)
+    }
+
+    pub(crate) fn input_field(&self, label: &str, field: field::TextField<'_>, value: &mut String, error: Option<&str>) -> bool {
+        self.form(label, |w| {
+            let ui = self.ui;
+            let at = ui.cursor_screen_pos();
+            let changed = field.with_width(w).show(ui, value);
+            if let Some(why) = error.filter(|_| !changed) {
+                line(&theme::paint(), at, [at[0] + w, at[1] + size::dialog_control()], t::DIALOG_DANGER);
+                ui.set_cursor_screen_pos([at[0], at[1] + size::dialog_control() + space::icon()]);
+                self.error(why);
+            }
+            changed
+        })
+    }
+
+    pub(crate) fn search(&self, id: &str, hint: &str, value: &mut String) -> bool {
+        field::Search::new(id, hint, self.width()).show(self.ui, value, &mut false).0
+    }
+
+    /// Keep a list's selection between frames, including a selection
+    /// changed by an arrow while the search still owns the caret.
+    pub(crate) fn cursor(&self, count: usize, initial: usize) -> usize {
+        let start = CHOICES.with_borrow(|c| c.get(&self.id).copied().unwrap_or(initial));
+        let at = self.step(start, count);
+        self.select(at);
+        at
+    }
+
+    /// A short-lived cursor for lists that have no persistent selection.
+    pub(crate) fn selection(&self, count: usize) -> usize {
+        self.cursor(count, 0)
+    }
+
+    pub(crate) fn select(&self, at: usize) {
+        CHOICES.with_borrow_mut(|c| c.insert(self.id, at));
+    }
+
+    /// Move the selection without taking the caret out of the search.
+    pub(crate) fn step(&self, at: usize, count: usize) -> usize {
+        let (down, up) = self.arrows();
+        moved(at, count, down, up)
+    }
+
+    /// Lists with an optional cursor can start at either end.
+    pub(crate) fn arrows(&self) -> (bool, bool) {
+        let ui = self.ui;
+        if self.blocked() { return (false, false); }
+        super::keys::own(false, true);
+        let down = ui.is_key_pressed(Key::DownArrow);
+        let up = ui.is_key_pressed(Key::UpArrow);
+        if down || up {
+            // SAFETY: stop this same arrow moving ImGui's navigation cursor.
+            unsafe { sys::igNavMoveRequestCancel() };
+        }
+        (down, up)
+    }
+
+    /// Framed scroll area for custom rows (checklists, tiles, previews).
+    pub(crate) fn well(&self, id: &str, height: f32, draw: impl FnOnce()) {
+        let ui = self.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let w = self.width();
+        let p = size::dialog_border() * 2.0;
+        let h = height.min(size::dialog_cap()).max(1.0) + 2.0 * p;
+        let dl = theme::paint();
+        fill(&dl, [x, y], [x + w, y + h], t::DIALOG_WELL);
+        line(&dl, [x, y], [x + w, y + h], t::FIELD_LINE);
+        ui.set_cursor_screen_pos([x + p, y + p]);
+        super::touch::scroll(ui, id, [(w - 2.0 * p).max(1.0), h - 2.0 * p], || {
+            super::touch::tight(ui, draw);
+        });
+        end_at(ui, [x, y + h + space::edge()]);
+    }
+
+    pub(crate) fn list(&self, id: &str, rows: usize, editing: bool, draw: impl FnOnce()) {
+        if rows > 0 {
+            self.well(id, list_height(rows, editing) - 4.0 * size::dialog_border(), draw);
+        }
+    }
+
+    /// A click moves the cursor. A double click also runs the main action.
+    pub(crate) fn pick(&self, row: Row<'_>, selected: bool) -> bool {
+        let hit = row.list().selected(selected, true).pick(self.ui);
+        if hit.opened {
+            self.accept.set(true);
+        }
+        if selected && (self.appearing || self.ui.is_key_pressed(Key::DownArrow) || self.ui.is_key_pressed(Key::UpArrow)) {
+            self.ui.set_scroll_here_y(0.5);
+        }
+        hit.clicked || hit.opened
+    }
+
+    pub(crate) fn accept_on_double_click(&self) {
+        if self.ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
+            self.accept.set(true);
+        }
+    }
+
+    /// Keep a rejected name and its explanation together inside the first row.
+    pub(crate) fn editable_list(&self, id: &str, rows: usize, issue: Option<&str>, draw: impl FnOnce()) {
+        let extra = issue.map_or(0.0, |why| {
+            let frame = 4.0 * size::dialog_border();
+            let left = 2.0 * (space::edge() + size::ICON) + space::icon();
+            let room = (self.width() - frame - left).max(1.0);
+            self.ui.calc_text_size_with_opts(why, false, room)[1] + space::edge()
+        });
+        self.well(id, list_height(rows, true) - 4.0 * size::dialog_border() + extra, draw);
+    }
+
+    pub(crate) fn new_row(&self, icon: Icon, id: &str, hint: &str, value: &mut String, focus: bool, issue: Option<&str>) -> bool {
+        let ui = self.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let w = self.width();
+        let h = size::dialog_row() + space::edge();
+        let left = space::edge() * 2.0 + size::ICON;
+        fill(&theme::paint(), [x, y], [x + w, y + h], t::DIALOG_PICK);
+        icon::draw(ui, icon, [x + space::edge(), mid(y, h, size::ICON)]);
+        ui.set_cursor_screen_pos([x + left, mid(y, h, size::dialog_control())]);
+        if focus && FIRST.get() != Some(true) {
+            ui.set_keyboard_focus_here();
+        }
+        let at = ui.cursor_screen_pos();
+        let width = (w - left - space::edge()).max(1.0);
+        let changed = field::TextField::new(id, Tip::new("Name", hint), hint, width).show(ui, value);
+        if focus {
+            ui.set_scroll_here_y(0.0);
+        }
+        let bottom = if let Some(why) = issue.filter(|_| !changed) {
+            line(&theme::paint(), at, [at[0] + width, at[1] + size::dialog_control()], t::DIALOG_DANGER);
+            ui.set_cursor_screen_pos([x + left, y + h]);
+            self.error(why);
+            ui.item_rect_max()[1] + space::edge()
+        } else {
+            y + h
+        };
+        end_at(ui, [x, bottom]);
+        changed
+    }
+
+    pub(crate) fn list_height(&self, rows: usize) -> f32 {
+        list_height(rows, false)
+    }
+
+    pub(crate) fn preview_height(&self) -> f32 {
+        (self.bounds.body_max - size::dialog_inset() * 2.0).clamp(size::dialog_row(), size::dialog_cap() * 2.0)
+    }
+
+    pub(crate) fn preview(&self, height: f32, list: impl FnOnce(f32), preview: impl FnOnce(f32)) {
+        self.preview_named("##dialog-preview", height, list, preview);
+    }
+
+    pub(crate) fn preview_named(&self, id: &str, height: f32, list: impl FnOnce(f32), preview: impl FnOnce(f32)) {
+        let ui = self.ui;
+        let w = self.width();
+        let gap = size::dialog_column();
+        let right = size::dialog_preview().min((w - gap) * 0.42).max(1.0);
+        let left = (w - gap - right).max(1.0);
+        let [x, y] = ui.cursor_screen_pos();
+        let h = height.max(size::dialog_row());
+        super::touch::still(ui, "##dialog-choices", [left, h], || list(left));
+        let side = x + left + gap;
+        let p = space::edge().min(right * 0.25);
+        let dl = theme::paint();
+        fill(&dl, [side, y], [side + right, y + h], t::DIALOG_WELL);
+        line(&dl, [side, y], [side + right, y + h], t::FIELD_LINE);
+        ui.set_cursor_screen_pos([side + p, y + p]);
+        let inner = (right - 2.0 * p).max(1.0);
+        super::touch::scroll(ui, id, [inner, (h - 2.0 * p).max(1.0)], || preview(inner));
+        end_at(ui, [x, y + h + space::edge()]);
+    }
+
+    /// For an interactive preview whose divider the user can drag. The
+    /// same owner can update the selection and then draw its detail.
+    pub(crate) fn split_preview(
+        &self,
+        ids: [&str; 3],
+        side: &mut Option<f32>,
+        mut draw: impl FnMut(PreviewPane, [f32; 2]),
+    ) {
+        let ui = self.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let height = self.preview_height();
+        let w = (self.width() - size::PANE_GAP).max(2.0);
+        let usual = size::dialog_preview().min(w * 0.5);
+        let ends = [usual.min(w * 0.35), (w - usual).max(usual)];
+        let mut right = side.unwrap_or(usual).clamp(ends[0], ends[1]);
+        let left = w - right;
+        let pane = |id: &str, x: f32, width: f32, part, draw: &mut dyn FnMut(PreviewPane, [f32; 2])| {
+            let at = [x, y];
+            let end = [x + width, y + height];
+            let p = size::dialog_border() * 2.0;
+            let size = [(width - 2.0 * p).max(1.0), (height - 2.0 * p).max(1.0)];
+            let dl = theme::paint();
+            fill(&dl, at, end, t::DIALOG_WELL);
+            line(&dl, at, end, t::FIELD_LINE);
+            ui.set_cursor_screen_pos([x + p, y + p]);
+            super::touch::scroll(ui, id, size, || draw(part, size));
+        };
+        pane(ids[0], x, left, PreviewPane::Choices, &mut draw);
+        ui.set_cursor_screen_pos([x + left, y]);
+        let splitter = super::pane::Splitter { id: ids[1], upright: true, length: height, after: true, usual: &[usual], ends };
+        if splitter.show(ui, &mut right) {
+            *side = Some(right);
+        }
+        pane(ids[2], x + left + size::PANE_GAP, w - left, PreviewPane::Detail, &mut draw);
+        end_at(ui, [x, y + height + space::edge()]);
+    }
+
+    fn blocked(&self) -> bool {
+        self.under || covered(self.ui) || self.appearing || super::touch::posed().is_some()
+    }
+
+    /// A nested page can take Escape to leave just that page.
+    pub(crate) fn take_escape(&self) -> bool {
+        !self.close && !self.blocked() && self.ui.is_key_pressed_with_repeat(Key::Escape, false) && !self.escaped.replace(true)
+    }
+
+    fn cancelled(&self) -> bool {
+        self.close || (!self.escaped.get() && !self.blocked() && self.ui.is_key_pressed_with_repeat(Key::Escape, false))
+    }
+
+    pub(crate) fn background(&self, stop: Option<Button<'_>>) -> Option<Foot> {
+        let keep = Button::new("dialog-background", "Carry on behind", "Closes the dialog and lets the work continue").tone(Tone::Primary);
+        let mut buttons = vec![(Foot::Does, keep)];
+        buttons.extend(stop.map(|b| (Foot::Other, b)));
+        self.buttons(&buttons)
+    }
+
+    pub(crate) fn dismiss(&self) -> bool {
+        let cancel = Button::new("dialog-cancel", "Cancel", "Closes this dialog without making a choice");
+        self.buttons(&[(Foot::Leaves, cancel)]).is_some()
+    }
+
+    pub(crate) fn action(&self, id: &str, label: &str, danger: bool, off: Option<&str>) -> Option<bool> {
+        self.actions(id, label, danger, off, None).map(|a| a == Foot::Does)
+    }
+
+    pub(crate) fn actions(&self, id: &str, label: &str, danger: bool, off: Option<&str>, other: Option<Button<'_>>) -> Option<Foot> {
+        let (ok, cancel) = (format!("{id}-ok"), format!("{id}-cancel"));
+        let go = Button::new(&ok, label, label).tone(if danger { Tone::Danger } else { Tone::Primary }).off(off);
+        let leave = Button::new(&cancel, "Cancel", "Closes it and changes nothing");
+        let mut choices = vec![(Foot::Does, go)];
+        choices.extend(other.map(|b| (Foot::Other, b)));
+        choices.push((Foot::Leaves, leave));
+        self.buttons(&choices)
+    }
+
+    pub(crate) fn buttons(&self, buttons: &[(Foot, Button<'_>)]) -> Option<Foot> {
+        self.button_index(buttons).map(|i| buttons[i].0).or_else(|| self.cancelled().then_some(Foot::Leaves))
+    }
+
+    /// Keep multiple secondary actions distinct.
+    pub(crate) fn button_index(&self, buttons: &[(Foot, Button<'_>)]) -> Option<usize> {
+        let ui = self.ui;
+        self.foot.set(true);
+        let [x, y] = ui.cursor_screen_pos();
+        let (w, h) = (self.bounds.width, self.bounds.foot);
+        let dl = theme::paint();
+        fill(&dl, [x, y], [x + w, y + h], t::DIALOG_FOOT);
+        fill(&dl, [x, y], [x + w, y + size::dialog_border()], t::DIALOG_RULE);
+        let inset = size::dialog_inset();
+        let gap = space::edge();
+        let room = (w - inset * 2.0).max(1.0);
+        let measured = buttons.iter().map(|(what, b)| (*what, b.foot(), b.foot().natural(ui).max(size::dialog_min_button())));
+        let gaps = buttons.len().saturating_sub(1) as f32 * gap;
+        let wanted = measured.clone().map(|(_, _, w)| w).sum::<f32>();
+        let scale = ((room - gaps) / wanted.max(1.0)).clamp(0.0, 1.0);
+        let mut at = x + w - inset - gaps - wanted * scale;
+        text(ui, &dl, x + inset, y, h, (at - x - inset - gap).max(0.0), t::DIM, &self.note.borrow());
+        let mut chosen = None;
+        let mut main = false;
+        for (i, (answer, mut button, width)) in measured.enumerate() {
+            if answer == Foot::Does {
+                main = button.enabled();
+                button = button.key(Bound::Own("Return"));
+            } else if answer == Foot::Leaves {
+                button = button.key(Bound::Own("Escape"));
+            }
+            ui.set_cursor_screen_pos([at, mid(y, h, size::dialog_control())]);
+            let width = (width * scale).max(1.0);
+            if button.width(width).show(ui) && button.enabled() {
+                chosen = Some(i);
+            }
+            at += width + gap;
+        }
+        end_at(ui, [x, y + h]);
+        let enter = return_pressed(ui);
+        let hit = chosen.filter(|_| !enter).map(|i| buttons[i].0);
+        let role = answer(self.cancelled(), hit, main, self.accept.get() || enter, self.blocked())?;
+        chosen.filter(|&i| buttons[i].0 == role).or_else(|| buttons.iter().position(|(r, _)| *r == role))
+    }
+}
+
+fn moved(at: usize, count: usize, down: bool, up: bool) -> usize {
+    let at = if down { at.saturating_add(1) } else if up { at.saturating_sub(1) } else { at };
+    at.min(count.saturating_sub(1))
+}
+
+fn answer(cancel: bool, clicked: Option<Foot>, enabled: bool, submit: bool, blocked: bool) -> Option<Foot> {
+    if cancel { Some(Foot::Leaves) } else { clicked.or((submit && enabled && !blocked).then_some(Foot::Does)) }
 }
 
 /// Close the popup in the current window without beginning it, along with
@@ -89,215 +678,6 @@ pub(crate) fn close_popup_unshown(id: &str) {
     }
 }
 
-/// A content-sized dialog whose caller owns its popup and close logic.
-/// Pass a flag for title-bar dismissal. Fixed-width canvases remain
-/// reachable on small screens.
-pub(crate) fn auto_dialog<'ui>(ui: &'ui Ui, id: &'ui str, open: Option<&'ui mut bool>) -> Option<DialogSurface<'ui>> {
-    if !ui.is_popup_open(id) {
-        return None;
-    }
-    let bounds = [[0.0; 2], [f32::MAX; 2]];
-    let flags = WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::HORIZONTAL_SCROLLBAR;
-    begin(ui, id, open, bounds, flags, Bound::None)
-}
-
-/// The body styles are dropped in declaration order before ending the
-/// modal. The font for the title belongs to the window that began it.
-#[must_use]
-pub(crate) struct DialogSurface<'ui> {
-    _controls: dear_imgui_rs::ColorStackToken<'ui>,
-    _tips: dear_imgui_rs::StyleStackToken<'ui>,
-    _density: theme::DensityGuard,
-    _body: dear_imgui_rs::FontStackToken<'ui>,
-    _modal: dear_imgui_rs::ModalPopupToken<'ui>,
-    _title: dear_imgui_rs::FontStackToken<'ui>,
-}
-
-fn begin<'ui>(
-    ui: &'ui Ui,
-    id: &'ui str,
-    open: Option<&'ui mut bool>,
-    [min, max]: [[f32; 2]; 2],
-    flags: WindowFlags,
-    close_key: Bound,
-) -> Option<DialogSurface<'ui>> {
-    place_dialog(ui, min, max);
-    let regular = ui.current_font();
-    let title = theme::push_title_at(ui, size::DIALOG_TITLE_FONT);
-    let padding = space::dialog_inset();
-    let title_pad = [padding[0], (size::DIALOG_TITLE - size::DIALOG_TITLE_FONT) * 0.5];
-    let closable = open.is_some();
-    super::focus::before_popup(ui, id);
-    let modal = {
-        let _look = theme::Around::default()
-            .colour(StyleColor::TitleBg, t::PANE)
-            .colour(StyleColor::TitleBgActive, t::PANE)
-            .colour(StyleColor::Border, t::DIALOG_LINE)
-            .one(sys::ImGuiStyleVar_WindowRounding, size::DIALOG_RADIUS)
-            .one(sys::ImGuiStyleVar_WindowBorderSize, size::DIALOG_BORDER)
-            .pair(sys::ImGuiStyleVar_WindowPadding, padding)
-            .pair(sys::ImGuiStyleVar_FramePadding, title_pad);
-        let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_MOVE);
-        match open {
-            Some(open) => popup.opened(open),
-            None => popup,
-        }.begin()?
-    };
-    if closable {
-        close_tip(ui, title_pad, close_key);
-    }
-    Some(DialogSurface {
-        _body: ui.push_font(regular),
-        _density: theme::density(ui, theme::Density::Comfortable),
-        _tips: ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R)),
-        _controls: ui.push_style_color(StyleColor::Border, theme::look_colour(t::FIELD_LINE)),
-        _modal: modal,
-        _title: title,
-    })
-}
-
-fn close_tip(ui: &Ui, [pad_x, pad_y]: [f32; 2], key: Bound) {
-    // Dear ImGui draws the native close button at the title's top right,
-    // the font's size on each side inside the title's frame padding.
-    let [x, y] = ui.window_pos();
-    let right = x + ui.window_size()[0] - pad_x;
-    let top = y + pad_y;
-    let min = [right - size::DIALOG_TITLE_FONT, top];
-    let max = [right, top + size::DIALOG_TITLE_FONT];
-    if super::touch::over(ui, min, max) {
-        tips::offer(ui, &Tip::new("Close", "Dismisses this dialog").key(key), min, max);
-    }
-}
-
-fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
-    let viewport = ui.main_viewport();
-    let [x, y] = viewport.work_pos();
-    let [w, h] = viewport.work_size();
-    let (min, max) = dialog_bounds([w, h], min, max);
-    // SAFETY: sets only the next window's bounds and position on the UI
-    // thread. Centring in the work area also follows a viewport resize.
-    unsafe {
-        sys::igSetNextWindowSizeConstraints(
-            sys::ImVec2_c { x: min[0], y: min[1] },
-            sys::ImVec2_c { x: max[0], y: max[1] },
-            None,
-            std::ptr::null_mut(),
-        );
-        sys::igSetNextWindowPos(
-            sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
-            sys::ImGuiCond_Always,
-            sys::ImVec2_c { x: 0.5, y: 0.5 },
-        );
-    }
-}
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dialogs_fit_the_work_area_without_expanding_short_prompts() {
-        let picker = ([560.0, 420.0], [760.0, 760.0]);
-        assert_eq!(dialog_bounds([1280.0, 900.0], picker.0, picker.1), picker);
-        assert_eq!(dialog_bounds([500.0, 360.0], picker.0, picker.1), ([468.0, 328.0], [468.0, 328.0]));
-        assert_eq!(dialog_bounds([640.0, 360.0], [360.0, 0.0], [560.0, 400.0]), ([360.0, 0.0], [560.0, 328.0]));
-    }
-
-    #[test]
-    fn dismissing_a_nested_picker_keeps_the_decision_dialog_and_its_inset() {
-        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let Ok(mut h) = crate::headless::Headless::new([500.0, 360.0], 1.0) else {
-            return;
-        };
-        let outer = "Edit target###test-target";
-        let inner = "Choose###test-picker";
-        let mut frames = 0;
-        for frame in 0..3 {
-            h.draw(|ui| {
-                ui.window("Host###nested-test").build(|| {
-                    if frame == 0 {
-                        ui.open_popup(outer);
-                    }
-                    let font = ui.current_font();
-                    let parent = auto_dialog(ui, outer, None).expect("still awaiting an explicit answer");
-                    assert_eq!(ui.current_font(), font);
-                    // Inside the 16 pt work area margin, each dialog has
-                    // a 12 by 8 pt inset below its 56 pt head.
-                    assert_eq!(dialog_width(ui, 760.0), 444.0);
-                    assert_eq!(dialog_width(ui, 300.0), 300.0);
-                    let origin = ui.cursor_pos();
-                    assert_eq!(origin, [12.0, 64.0]);
-                    ui.dummy([310.0, 30.0]);
-                    let next = ui.cursor_pos();
-                    if frame == 0 {
-                        ui.open_popup(inner);
-                    }
-                    // ImGui closes the child when its open flag clears.
-                    let mut show_child = frame == 0;
-                    {
-                        let child = auto_dialog(ui, inner, Some(&mut show_child));
-                        assert_eq!(child.is_some(), frame == 0);
-                        if child.is_some() {
-                            assert_eq!(ui.cursor_pos(), origin);
-                            ui.dummy([200.0, 50.0]);
-                        }
-                    }
-                    assert_eq!(ui.cursor_pos(), next);
-                    assert_eq!(ui.current_font(), font);
-                    if frame == 2 {
-                        assert!(!ui.is_popup_open(inner));
-                        ui.close_current_popup();
-                    }
-                    drop(parent);
-                    assert_eq!(ui.is_popup_open(outer), frame != 2);
-                    frames += 1;
-                });
-            }).unwrap();
-        }
-        assert_eq!(frames, 3);
-    }
-
-    #[test]
-    fn dialogs_keep_the_title_above_a_scrolling_body_and_dismiss_without_a_pick() {
-        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let Ok(mut h) = crate::headless::Headless::new([500.0, 360.0], 1.0) else {
-            return;
-        };
-        let mut want = true;
-        let mut drawn = 0;
-        for frame in 0..4 {
-            if frame == 3 {
-                want = false;
-            }
-            h.draw(|ui| {
-                let _compact = theme::density(ui, theme::Density::Compact);
-                let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
-                ui.window("Host###dialog-host").build(|| {
-                    let font = ui.current_font();
-                    dialog(ui, "Choose a map###dialog-test", &mut want, [560.0, 420.0], [760.0; 2], || {
-                        drawn += 1;
-                        assert_eq!(theme::current_density(), theme::Density::Comfortable);
-                        assert_eq!(ui.current_font(), font);
-                        let [x, y] = ui.window_pos();
-                        let [px, py] = theme::WINDOW_PADDING;
-                        let height = theme::PANE_HEAD_H;
-                        assert_eq!(([px, py], height), ([12.0, 8.0], 56.0));
-                        theme::section(ui, "Maps");
-                        assert_eq!(ui.item_rect_min(), [x + px, y + height + py]);
-                        ui.dummy([1.0, 800.0]);
-                        if frame == 2 {
-                            assert_eq!(ui.window_size(), [468.0, 328.0]);
-                            assert!(ui.scroll_max_y() > 0.0);
-                        }
-                        false
-                    });
-                    assert_eq!(theme::current_density(), theme::Density::Compact);
-                    assert_eq!(ui.clone_style().window_padding(), [0.0; 2]);
-                    assert_eq!(ui.current_font(), font);
-                });
-            }).unwrap();
-        }
-        assert_eq!(drawn, 3, "a dismissal must not execute dialog actions");
-        assert!(!want);
-    }
-}
+mod tests;

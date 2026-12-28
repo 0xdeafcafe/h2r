@@ -114,7 +114,7 @@ pub enum OpenLevel {
 #[cfg(feature = "native")]
 macro_rules! levels {
     () => {
-        "Level > Scenarios"
+        "File > Open > Open a level"
     };
 }
 #[cfg(not(feature = "native"))]

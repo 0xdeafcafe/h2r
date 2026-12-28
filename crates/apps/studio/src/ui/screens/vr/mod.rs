@@ -81,12 +81,13 @@ const MOVES: [(&str, &str); 4] = [
 
 /// A key of the screen, the view it works in where it is one view's, and
 /// what it does. The tools and their tooltips name the same ones.
-const KEYS: [(Key, Option<View>, Does); 42] = [
+const KEYS: [(Key, Option<View>, Does); 43] = [
     (Key::Key1, None, Does::View(View::Look)),
     (Key::Key2, None, Does::View(View::Weapons)),
     (Key::Key3, None, Does::View(View::Controls)),
     (Key::Key4, None, Does::View(View::Speed)),
     (Key::D, None, Does::Devices),
+    (Key::Z, None, Does::PointerSize),
     (Key::S, None, Does::Start),
     (Key::V, None, Does::Stream),
     (Key::L, None, Does::Listen),
@@ -131,6 +132,7 @@ const KEYS: [(Key, Option<View>, Does); 42] = [
 enum Does {
     View(View),
     Devices,
+    PointerSize,
     /// Start the chosen scene in VR.
     Start,
     /// The stream to the headset, on or off.
@@ -208,6 +210,10 @@ fn run(cx: &mut Cx<'_, '_>, does: Does) {
             headset::devices(cx);
             Ok(())
         }
+        Does::PointerSize => cx.app.controls_open(crate::app::controls::View::Headset).map(|()| {
+            let key = LinkPage::Controls.key();
+            cx.actions.push(crate::app::Action::Go(crate::app::shell::Dest::Key(key.into())));
+        }),
         Does::Start => {
             let (request, off) = headset::start(cx);
             match off {

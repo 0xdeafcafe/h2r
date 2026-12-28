@@ -191,7 +191,7 @@ fn noise(clip: &Clip, stretch: Option<&Selection>) -> Result<SourceRange, &'stat
 }
 
 /// Sound class `n` in plain words.
-fn class_words(n: u8) -> &'static str {
+pub(super) fn class_words(n: u8) -> &'static str {
     match n {
         0 => "A shot that hits",
         1 => "An explosion",

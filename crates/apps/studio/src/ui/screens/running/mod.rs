@@ -37,6 +37,7 @@ const SESSION: &str = "session";
 const PROPERTIES: &str = "properties";
 const MEMORY: &str = "memory";
 const TIMING: &str = "timing";
+const EDITS: &str = "game-edits";
 const PASSES: &str = "passes";
 const BELOW_H: f32 = 232.0;
 const FIND: &str = "Find objects";
@@ -321,7 +322,7 @@ impl Running {
             Does::Choose => cx.studio.run_fix(cx.ui, cx.app, Fix::PairGame, cx.actions),
             Does::View(page) => {
                 if cx.page != Page::Link(page) {
-                    cx.actions.push(Action::OpenPage(page.key().into()));
+                    cx.actions.push(Action::Go(crate::app::shell::Dest::Key(page.key().into())));
                 }
                 if page == LinkPage::Session {
                     cx.show_pane(SESSION);
@@ -432,6 +433,7 @@ impl Screen for Running {
             panes.push(Pane::new(PASSES, "Render passes", Icon::Layers, Place::Below).size(BELOW_H));
         }
         panes.extend(below);
+        panes.push(Pane::new(EDITS, "Edits for the game", Icon::Undo, Place::Below).size(BELOW_H));
         panes
     }
 
@@ -444,6 +446,10 @@ impl Screen for Running {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == EDITS {
+            cx.studio.play.waiting(cx.ui, cx.app, cx.room, cx.focused);
+            return;
+        }
         self.keys(cx, false, id == PASSES);
         let asked = match id {
             SESSION => self.side.session(cx),
@@ -459,6 +465,14 @@ impl Screen for Running {
         if let Some(does) = asked {
             self.run(cx, does);
         }
+    }
+
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        if id != EDITS {
+            return None;
+        }
+        let count = app.pairing.pending.sorted().count();
+        (count > 0).then(|| count.to_string())
     }
 
     fn bars(&self, _app: &App) -> Bars {

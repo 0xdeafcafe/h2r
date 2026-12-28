@@ -166,6 +166,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("devices", _) => icon::MONITOR_SMARTPHONE,
         ("imports", _) => icon::DRIVE,
         ("games", _) => icon::DISC,
+        ("tool", "controls") => icon::POINTER,
         ("tool", "make") => icon::SPARKLES,
         ("tool", "history") => icon::BOOKMARK,
         ("tool", "git") => icon::DIFF,
@@ -210,7 +211,7 @@ mod tests {
     fn every_destination_has_its_own_silhouette() {
         use crate::app::level_tab::LevelTab;
         use crate::app::shell::LinkPage;
-        let mut shapes: Vec<&str> = LinkPage::ALL.iter().map(|l| address(&l.address("scratch")).0).collect();
+        let mut shapes: Vec<&str> = LinkPage::ALL.iter().map(|l| address(&l.address()).0).collect();
         shapes.extend([LevelTab::Outliner, LevelTab::Scripts, LevelTab::Cinematics].map(|t| level_tab(t).0));
         shapes.push(tags_home().0);
         let distinct: HashSet<_> = shapes.iter().collect();

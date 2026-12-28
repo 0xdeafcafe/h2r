@@ -26,6 +26,7 @@ mod effects;
 #[cfg(feature = "fixture")]
 pub mod fixture;
 pub mod layout;
+mod material;
 pub mod model;
 pub mod overlay;
 pub mod place;

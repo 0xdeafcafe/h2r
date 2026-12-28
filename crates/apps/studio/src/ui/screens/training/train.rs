@@ -350,7 +350,7 @@ mod tests {
         let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path(), Fake::new().0);
-        app.dispatch(Action::OpenPage("training".into()));
+        app.dispatch(Action::Go(crate::app::shell::Dest::Key("training".into())));
         h.frames(&mut app, 4).unwrap();
         app.training_start().unwrap();
         app.training.gate = crate::app::training::Gate::Free;

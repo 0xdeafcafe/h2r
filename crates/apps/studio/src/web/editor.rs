@@ -411,7 +411,7 @@ impl Editor {
 
     /// Bring what the visitor's packages change to the front.
     pub fn show_changes(&mut self) {
-        self.app.open_tool_page(LinkPage::Packages);
+        self.app.open_working_package();
     }
 
     /// Whether a material of the visitor's own is in front.
@@ -624,6 +624,30 @@ impl Editor {
             }
         }
         true
+    }
+
+    pub fn show_controls(&mut self) {
+        self.app.open_tool_page(LinkPage::Controls);
+    }
+
+    pub fn controls_in_front(&self) -> bool {
+        self.app.front_page() == Page::Link(LinkPage::Controls)
+    }
+
+    pub fn controls_dirty(&self) -> bool {
+        self.app.controls.dirty()
+    }
+
+    pub fn save_controls(&mut self) -> bool {
+        let front = self.controls_in_front();
+        if front && self.controls_dirty() {
+            self.app.dispatch(Action::SaveControls);
+        }
+        front
+    }
+
+    pub fn discard_controls(&mut self) {
+        self.app.controls_discard();
     }
 
     /// The Fonts page, in front.

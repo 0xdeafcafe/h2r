@@ -67,7 +67,7 @@ fn numbered(tip: Tip<'_>, n: usize) -> Tip<'_> {
 pub(super) fn other_computer(cx: &mut Cx<'_, '_>) {
     let play = &cx.studio.play.play;
     if play.is_paired() && play.over_lab() {
-        cx.actions.push(Action::OpenPage(LinkPage::Objects.key().into()));
+        cx.actions.push(Action::Go(crate::app::shell::Dest::Key(LinkPage::Objects.key().into())));
     } else {
         cx.studio.run_fix(cx.ui, cx.app, Fix::PairGame, cx.actions);
     }

@@ -359,6 +359,32 @@ fn retail_huds_land_on_the_screen() {
         rects.iter().any(|(_, r)| *r == [47, 360, 130, 443]),
         "no widget on the tracker's rectangle: {rects:?}"
     );
+    // At rest there is one grenade panel, one sensor, a filled shield and
+    // its frame. The raw images contain green and grey channel masks.
+    let mut playing = HudState::playing();
+    let preview = s.draw(&playing).unwrap();
+    let mut visible = Vec::new();
+    for w in preview.placed.iter().filter(|w| w.drawn) {
+        assert!(w.notes.iter().all(|n| !n.contains("without its material")), "{} {:?}", w.name, w.notes);
+        if w.key.kind == WidgetKind::Bitmap {
+            visible.push(w.key.index);
+        }
+    }
+    assert_eq!(visible, [0, 3, 4, 5]);
+    for index in [0, 3, 5] {
+        let [left, top, right, bottom] = rect(&preview, 0, bitmap(index)).pixels();
+        let blue = (top..bottom).any(|y| (left..right).any(|x| {
+            let i = (y as usize * preview.canvas.width as usize + x as usize) * 4;
+            let rgb = &preview.canvas.rgba[i..i + 3];
+            rgb[2] > 90 && rgb[2] > rgb[1] && rgb[2] > rgb[0]
+        }));
+        assert!(blue, "bitmap {index} is missing the HUD material's blue");
+    }
+    playing.shield = 0.0;
+    let empty = s.draw(&playing).unwrap();
+    let drawn = |key| empty.placed.iter().any(|w| w.key == key && w.drawn);
+    assert!(!drawn(bitmap(3)));
+    assert!(drawn(bitmap(4)));
     let ids: Vec<_> = s.huds.iter().map(|e| (e.id, e.name.clone())).collect();
     let mut drawn = 0;
     for (id, name) in ids {

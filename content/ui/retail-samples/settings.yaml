@@ -1,0 +1,15 @@
+# Screen 19's two list rows come from the screen's own string table.
+screen: ui\screens\game_shell\settings_screen\settings
+panes:
+  0:
+    lists:
+      0:
+        focus: 0
+        rows: &rows
+          - { string: settings_player_profile }
+          - { string: settings_variant }
+  1:
+    lists:
+      0:
+        focus: 1
+        rows: *rows

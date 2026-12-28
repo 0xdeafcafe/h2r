@@ -194,7 +194,7 @@ fn nothing_is_published_before_it_was_compared() {
         app.dispatch(Action::EditPlaylist(PlaylistEdit::Weight { playlist: 0, entry: 0, weight: 77 }));
         // The status line has no way to it until they are compared.
         assert!(h.scene.find("###live").is_err());
-        press(h, app, "Live###playlists-right-", Button::Left);
+        assert!(h.scene.find("win:pane-playlists-live").is_ok());
         press(h, app, "pane-playlists-live>###playlist-publish", Button::Left);
         assert_eq!(fake.playlists.lock().unwrap().bytes, first.bytes, "it is off until they are compared");
         press(h, app, "pane-playlists-live>###playlist-compare", Button::Left);
@@ -214,5 +214,33 @@ fn nobody_but_an_admin_sees_them() {
         frames(h, app, 3);
         assert!(h.scene.find("screen-playlists>###playlist-not-admin").is_ok());
         assert!(h.scene.find("win:pane-playlists-list").is_err());
+    });
+}
+
+#[test]
+fn the_weight_bar_changes_the_draft_and_the_filter_leaves_the_odds_alone() {
+    page("playlists-bar", true, |h, app, _| {
+        let before = playlist(app);
+        let id = before.records[0].key;
+        let part = format!("screen-playlists>##playlist-odds-{id}");
+        let ([x, y, right, bottom], _) = h.scene.find(&part).unwrap();
+        let start = before.records[0].weight();
+        let fraction = if start > 100 { 0.06 } else { 0.93 };
+        press(h, app, &format!("{},{}", x + (right - x) * fraction, (y + bottom) * 0.5), Button::Left);
+        let after = playlist(app);
+        assert_ne!(after.records[0].weight(), start);
+        assert!(h.scene.find(&part).is_ok());
+        let chances = model::chances(&after);
+        let level = hopper_edit::map_variants::level_name(after.records[0].id);
+        press(h, app, "tools-playlists>##playlist-filter", Button::Left);
+        h.step(app, &Step::Type(level.to_string())).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(&part).is_ok());
+        assert_eq!(chances, model::chances(&playlist(app)));
+        key(h, app, Key::Escape);
+        app.dispatch(Action::Undo);
+        frames(h, app, 3);
+        assert_eq!(playlist(app).records[0].weight(), start);
+        assert!(h.scene.find(&part).is_ok());
     });
 }

@@ -56,6 +56,15 @@ pub(super) fn rows(cx: &mut Cx<'_, '_>, group: Group) {
     }
     let ui = cx.ui;
     if group == Group::Menu && crate::ui::kit::disclosure::fold(ui, "Pointing###vr-pointing", false) {
+        buttons(ui, || {
+            if Button::new("vr-pointer-size", "Size", "Open Headset in Controls to set the cursor size")
+                .tone(crate::ui::kit::button::Tone::Link)
+                .key(crate::ui::kit::tips::Bound::Own("Z"))
+                .show(ui)
+            {
+                super::run(cx, super::Does::PointerSize);
+            }
+        });
         let desk = &mut cx.app.vr_desk;
         let mut trouble = None;
         for row in pointing(&desk.tuning.now, &desk.tuning.saved) {

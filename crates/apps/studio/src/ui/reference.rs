@@ -31,6 +31,9 @@ use crate::ui::kit::{bar::action_group, feedback::badge, tips};
 use crate::viewport::Gpu;
 
 mod article;
+mod reader;
+
+pub(super) use reader::Reader;
 
 pub use article::ArticleUi;
 use article::capital;
@@ -39,7 +42,7 @@ use article::capital;
 const FRESH: Duration = Duration::from_secs(2);
 
 /// The tallest an evidence picture is drawn, points.
-const PICTURE_HEIGHT: f32 = 220.0;
+const PICTURE_HEIGHT: f32 = 520.0;
 
 /// The glyph and colour of a state's mark: the dot of a card's row.
 pub fn state_mark(s: State) -> (&'static str, [f32; 4]) {
@@ -463,11 +466,15 @@ impl CardUi {
         if let Some(line) = &app.reference.captured {
             words::muted(ui, line);
         }
+        evidence(ui, gpu, &mut self.pictures, p, &read.pics, id);
+        rules(ui, p);
+    }
+
+    fn details(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, id: &str) {
+        self.load(app, gpu, id);
         let Some(read) = &self.read else { return };
         let Ok(p) = &read.page else { return };
-        evidence(ui, gpu, &mut self.pictures, p, &read.pics, id);
         measured(ui, p);
-        rules(ui, p);
         sources(ui, p);
         applications(ui, app, p);
     }
@@ -494,22 +501,22 @@ fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Pict
         .iter()
         .any(|i| i.target == Some(Target::Card(id.to_owned())) && !i.state.closed());
     let no_source = app.source().is_none();
-    let plan_label = if in_plan { "Left out of plan" } else { "Use in plan" };
-    let asset_label = if for_asset { "Left out of asset" } else { "Use for asset" };
+    let plan_label = if in_plan { "Remove from plan" } else { "Use in plan" };
+    let asset_label = if for_asset { "Remove from asset" } else { "Use for asset" };
     let rows: [(Verb, &str, &str, Option<&str>, &str); 4] = [
         (
             Verb::Plan,
             plan_label,
             "card-plan",
             (!usable).then_some("A retired or stale card is not used"),
-            "Add the card to the block-out plan's references",
+            if in_plan { "Remove the card from the plan's references" } else { "Add the card to the plan's references" },
         ),
         (
             Verb::Asset,
             asset_label,
             "card-asset",
             (!usable).then_some("A retired or stale card is not used"),
-            "Steer the next generated asset with this card",
+            if for_asset { "Stop using this card for the next asset" } else { "Steer the next generated asset with this card" },
         ),
         (
             Verb::Capture,
@@ -623,12 +630,12 @@ fn rules(ui: &Ui, p: &Page) {
     }
     crate::ui::kit::words::caption_label(ui, "Do");
     for rule in &p.resolved.rules {
-        ui.bullet_text(rule);
+        words::wrapped(ui, format!("• {rule}"));
     }
     if !p.card.avoid.is_empty() {
         crate::ui::kit::words::caption_label(ui, "Avoid");
         for a in &p.card.avoid {
-            ui.bullet_text(a);
+            words::wrapped(ui, format!("• {a}"));
         }
     }
 }
@@ -672,7 +679,7 @@ fn applications(ui: &Ui, app: &mut App, p: &Page) {
     match &card.review.application {
         Some(a) => {
             if crate::ui::kit::row::facts::kv_link(ui, "card-application", "Application", a) {
-                app.reference_open(a);
+                reader::follow(app, "reference", a.to_owned());
             }
         }
         None => words::muted(ui, "No application yet: it is tried before the owner approves"),

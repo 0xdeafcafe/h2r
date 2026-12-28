@@ -11,11 +11,9 @@
 //! LOCAL space, the space the hands and the head are posted in. The headset
 //! draws the panel with the menu frame as its texture where the host says
 //! (the `x-h2-panel` answer header, [`header`]) and draws the laser and its
-//! dot from its own controller poses. The host does the hit test: the ray's
-//! hit is the pointer's position in the frame (0..1 from the top left), fed
-//! through `input::pointer` as a hand sample, the same path the PC cursor
-//! takes. The trigger clicks once per pull after a tracked release. The
-//! stick keeps navigating through the pad.
+//! cursor from one filtered hit. It posts that same point with the panel
+//! generation. Clients without a cursor field use the host ray. Both feed
+//! input::pointer and the normal menu pad tap.
 //!
 //! Tuning: `vr_tuning::Menu`.
 
@@ -239,6 +237,21 @@ struct Placed {
     glide: Option<Glide>,
 }
 
+/// A Quest pointer names the interactive panel it was drawn against.
+/// Generation zero explicitly means no interaction, even with live hands.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Posted {
+    pub generation: u32,
+    pub pointers: [HandSample; HANDS],
+    pub press_id: u64,
+}
+
+fn next_generation() -> u32 {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed).max(1)
+}
+
 /// The panel and the trigger's state, kept across samples.
 #[derive(Default)]
 pub struct MenuPanel {
@@ -247,6 +260,10 @@ pub struct MenuPanel {
     armed: Option<usize>,
     down: bool,
     last_sample: Option<f64>,
+    generation: u32,
+    receiver: u32,
+    dominant_hand: usize,
+    last_press: u64,
 }
 
 impl MenuPanel {
@@ -273,6 +290,22 @@ impl MenuPanel {
         triggers: [f32; 2],
         menu: &Menu,
         now_s: f64,
+    ) -> [HandSample; HANDS] {
+        self.step_posted(screen, epoch, head, aspect, hands, triggers, menu, now_s, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn step_posted(
+        &mut self,
+        screen: Option<Screen>,
+        epoch: u32,
+        head: ([f32; 3], [f32; 4]),
+        aspect: f32,
+        hands: Option<&[Hand; 2]>,
+        triggers: [f32; 2],
+        menu: &Menu,
+        now_s: f64,
+        posted: Option<Posted>,
     ) -> [HandSample; HANDS] {
         let Some(screen) = screen else {
             *self = Self::default();
@@ -321,6 +354,7 @@ impl MenuPanel {
                 p.panel.height = width / aspect;
             }
             _ => {
+                self.generation = 0;
                 self.placed = Some(Placed { panel: place(head), epoch, screen, out_since: None, glide: None });
                 self.disarm();
             }
@@ -329,7 +363,20 @@ impl MenuPanel {
         let mut out = [HandSample::default(); HANDS];
         let d = Self::dominant(menu);
         let trigger = triggers[d];
-        if screen == Screen::Cinema || placed.glide.is_some() || !(0.0..=1.0).contains(&trigger) {
+        if screen == Screen::Cinema || placed.glide.is_some() {
+            self.generation = 0;
+            self.disarm();
+            return out;
+        }
+        let receiver = crate::pointer_cursor::receiver_generation();
+        if self.generation == 0 || resumed || self.receiver != receiver || self.dominant_hand != d {
+            self.generation = next_generation();
+            self.receiver = receiver;
+            self.dominant_hand = d;
+            self.last_press = 0;
+            self.disarm();
+        }
+        if !(0.0..=1.0).contains(&trigger) {
             self.disarm();
             return out;
         }
@@ -337,6 +384,21 @@ impl MenuPanel {
             self.disarm();
             return out;
         };
+        if let Some(post) = posted {
+            self.disarm();
+            if post.generation == self.generation {
+                let mut point = post.pointers[d];
+                if point.pos.is_some_and(|p| p.iter().all(|v| (0.0..=1.0).contains(v))) {
+                    // A lost HTTP answer can put the same edge on a later pose.
+                    point.pressed &= post.press_id > self.last_press;
+                    if point.pressed {
+                        self.last_press = post.press_id;
+                    }
+                    out[d] = point;
+                }
+            }
+            return out;
+        }
         if resumed || self.armed != Some(d) {
             self.disarm();
         }
@@ -430,17 +492,26 @@ fn clock() -> f64 {
 /// One headset sample through the process's panel ([`MenuPanel::step`]),
 /// with the tuning in force. `extent` is the headset's per-eye size, whose
 /// shape the frame is drawn in.
-pub fn drive(
+pub(crate) fn drive(
     screen: Option<Screen>,
     epoch: u32,
     head: ([f32; 3], [f32; 4]),
     extent: [u32; 2],
     hands: Option<&[Hand; 2]>,
     triggers: [f32; 2],
+    posted: Option<Posted>,
 ) -> [HandSample; HANDS] {
     // An omitted extent keeps the current shape during tracking recovery.
     let aspect = if extent[1] > 0 { extent[0] as f32 / extent[1] as f32 } else { 0.0 };
-    state().get_or_insert_with(MenuPanel::default).step(screen, epoch, head, aspect, hands, triggers, &vr_tuning::get().menu, clock())
+    let menu = vr_tuning::get().menu;
+    let mut guard = state();
+    let result = guard.get_or_insert_with(MenuPanel::default).step_posted(
+        screen, epoch, head, aspect, hands, triggers, &menu, clock(), posted,
+    );
+    crate::pointer_cursor::set_panel_hand(
+        (screen == Some(Screen::Menu)).then_some(MenuPanel::dominant(&menu) as u8),
+    );
+    result
 }
 
 /// The panel in force; `None` with nothing to show.
@@ -451,6 +522,7 @@ pub fn current() -> Option<Panel> {
 /// Drops the panel (the headset stopped or went away).
 pub fn reset() {
     *state() = None;
+    crate::pointer_cursor::set_panel_hand(None);
 }
 
 /// The `x-h2-panel` answer header line the headset draws the panel from:
@@ -460,15 +532,18 @@ pub fn reset() {
 /// the game shows a menu or a cutscene right now and the panel in force is
 /// for it; the headset then shows its own screen.
 pub fn header() -> String {
-    header_for(screen_now())
+    header_and_species().0
 }
 
-fn header_for(screen: Option<Screen>) -> String {
+/// The artwork and x-h2-cursor must use the same profile sample. Release
+/// the panel lock before the sender asks for any package pictures.
+pub(crate) fn header_and_species() -> (String, Option<bool>) {
+    let screen = screen_now();
     let guard = state();
-    let Some(m) = guard.as_ref() else { return String::new() };
-    let (Some(p), Some(shown)) = (m.panel(), m.screen()) else { return String::new() };
+    let Some(m) = guard.as_ref() else { return (String::new(), None) };
+    let (Some(p), Some(shown)) = (m.panel(), m.screen()) else { return (String::new(), None) };
     if screen != Some(shown) {
-        return String::new();
+        return (String::new(), None);
     }
     let menu = vr_tuning::get().menu;
     let (ray, dot) = if shown == Screen::Menu { (menu.ray_width_m, menu.dot_m) } else { (0.0, 0.0) };
@@ -477,7 +552,20 @@ fn header_for(screen: Option<Screen>) -> String {
         ray, dot, MenuPanel::dominant(&menu) as f32,
     ];
     let v: Vec<String> = v.iter().map(|x| format!("{x:.5}")).collect();
-    format!("x-h2-panel: {}\r\n", v.join(","))
+    let mut answer = format!("x-h2-panel: {}\r\n", v.join(","));
+    if shown == Screen::Menu && m.generation != 0 && m.dominant_hand == MenuPanel::dominant(&menu)
+        && m.receiver == crate::pointer_cursor::receiver_generation() && input::pointer::menu_up()
+    {
+        let covenant = crate::pointer_cursor::covenant();
+        answer.push_str(&format!(
+            "x-h2-cursor: {},{},{},{},{},{},{},{},{},{}\r\n",
+            m.generation, u8::from(covenant), menu.cursor_deg,
+            menu.smooth_ms, menu.fast_dps, menu.press_hold_ms, menu.trigger_press,
+            menu.trigger_release, menu.resume_deg, menu.stick_threshold,
+        ));
+        return (answer, Some(covenant));
+    }
+    (answer, None)
 }
 
 #[cfg(test)]
@@ -504,6 +592,29 @@ mod tests {
 
     fn hand(p: [f32; 3]) -> Hand {
         Hand { aim: Pose { q: FORWARD, p }, ok: 3, ..Hand::untracked() }
+    }
+
+    #[test]
+    fn only_the_drawn_point_of_the_current_hand_and_panel_can_click() {
+        let mut panel = MenuPanel::default();
+        let mut menu = Menu::default();
+        let hands = [hand([0.0; 3]), hand([0.0; 3])];
+        let head = ([0.0; 3], FORWARD);
+        let point = HandSample { pos: Some([0.5, 0.41667]), pressed: true, down: false };
+        let step = |p: &mut MenuPanel, m: &Menu, epoch, generation| {
+            let post = Posted { generation, pointers: [point; 2], press_id: 7 };
+            p.step_posted(M, epoch, head, WIDE, Some(&hands), [0.0; 2], m, 0.0, Some(post))
+        };
+        let empty = [HandSample::default(); 2];
+        assert_eq!(step(&mut panel, &menu, 1, 0), empty);
+        let id = panel.generation;
+        assert_eq!(step(&mut panel, &menu, 1, id), [HandSample::default(), point]);
+        assert!(!step(&mut panel, &menu, 1, id)[1].pressed);
+        menu.dominant_left = true;
+        assert_eq!(step(&mut panel, &menu, 1, id), empty);
+        let left = panel.generation;
+        assert_eq!(step(&mut panel, &menu, 1, left), [point, HandSample::default()]);
+        assert_eq!(step(&mut panel, &menu, 2, left), empty);
     }
 
     #[test]

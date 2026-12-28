@@ -1,0 +1,194 @@
+//! A live 640 × 480 menu, flat or on a stereoscopic panel. The mouse and
+//! both projections use the same point in the menu's coordinate space.
+
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
+
+use super::tips::{Bound, Tip};
+use super::touch::{self, Touch};
+use super::{focus, tokens as t};
+use crate::theme;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Panel {
+    pub width_m: f32,
+    pub distance_m: f32,
+    pub ray_width_m: f32,
+    pub left: bool,
+    pub colour: [u8; 3],
+    pub cursor_deg: f32,
+    pub both: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Eye {
+    min: [f32; 2],
+    max: [f32; 2],
+    origin: [f32; 2],
+    scale: f32,
+    focal: f32,
+    offset: f32,
+}
+
+impl Eye {
+    fn new(on: Touch, panel: Option<Panel>, index: usize) -> Self {
+        let both = panel.is_some_and(|p| p.both);
+        let width = (on.max[0] - on.min[0]) / if both { 2.0 } else { 1.0 };
+        let height = on.max[1] - on.min[1];
+        let min = [on.min[0] + index as f32 * width, on.min[1]];
+        let max = [min[0] + width, on.max[1]];
+        let fit = width.min(height * 4.0 / 3.0);
+        // A fixed field of view, framed for a 1.6 m panel at 2 m. Changing
+        // distance alters panel size but keeps angular cursor size constant.
+        let focal = fit * (960.0 / 880.0);
+        let offset = if !both { 0.0 } else if index == 0 { 0.032 } else { -0.032 };
+        let (w, shift) = match panel {
+            Some(p) => (focal * p.width_m / p.distance_m, focal * offset / p.distance_m),
+            None => (fit, 0.0),
+        };
+        let origin = [min[0] + (width - w) * 0.5 + shift, min[1] + (height - w * 0.75) * 0.5];
+        Self { min, max, origin, scale: w / 640.0, focal, offset }
+    }
+
+    fn at(&self, point: [f32; 2]) -> [f32; 2] {
+        [0, 1].map(|i| self.origin[i] + point[i] * self.scale)
+    }
+
+    fn aim(&self, point: [f32; 2]) -> Option<[f32; 2]> {
+        let [x, y] = [0, 1].map(|i| (point[i] - self.origin[i]) / self.scale);
+        (point[0] >= self.min[0] && point[0] < self.max[0] && (0.0..640.0).contains(&x) && (0.0..480.0).contains(&y)).then_some([x, y])
+    }
+
+    fn beam(&self, ui: &Ui, p: Panel, hit: [f32; 2]) -> f32 {
+        let [r, g, b] = p.colour.map(|v| v as f32 / 255.0);
+        let hand = if p.left { -1.0 } else { 1.0 };
+        // Aiming hand half a metre in front, with the two edges of
+        // the beam projected separately at the hand and at the hit.
+        let x = (self.min[0] + self.max[0]) * 0.5 + self.focal * (hand * 0.09 + self.offset) / 0.5;
+        let radius = self.focal * p.ray_width_m * 0.5;
+        let near = radius / 0.5;
+        let far = radius / p.distance_m;
+        ui.get_window_draw_list().add_quad_filled(
+            [hit[0] - far, hit[1]], [hit[0] + far, hit[1]],
+            [x + near, self.max[1]], [x - near, self.max[1]], theme::value_ink([r, g, b, 0.9]),
+        );
+        2.0 * self.focal * (p.cursor_deg.to_radians() * 0.5).tan()
+    }
+}
+
+/// A PNG's side in menu pixels and hot spot in fractions of the picture.
+/// A headset picture uses the angular size instead.
+pub(crate) struct Sprite {
+    pub texture: TextureId,
+    pub side: f32,
+    pub hot: [f32; 2],
+}
+
+pub(crate) struct Canvas {
+    on: Touch,
+    panel: Option<Panel>,
+    pub aim: Option<[f32; 2]>,
+    pub key: Option<Key>,
+    pub held: bool,
+}
+
+impl Canvas {
+    pub(crate) fn take(ui: &Ui, size: [f32; 2], panel: Option<Panel>) -> Self {
+        let tip = Tip::new("Quick options", "Point or drag to aim, then click to try the selected cursor.")
+            .note("Right-click or press Escape to cancel a choice.")
+            .key(Bound::Focused("Arrows to move or adjust, Return or Space to press"))
+            .beside();
+        let on = touch::touch(ui, "##controls-quick-options", size, &tip);
+        let mut keys = on;
+        keys.focused |= focus::owns(ui, on.id);
+        let arrows = [Key::UpArrow, Key::DownArrow, Key::LeftArrow, Key::RightArrow];
+        let mut key = arrows.into_iter().find(|&k| keys.key(ui, k));
+        let active = touch::posed().is_none();
+        let space = active && (keys.focused || on.hovered && !ui.io().want_text_input());
+        if (space && ui.is_key_pressed_with_repeat(Key::Space, false)) || (keys.focused && ui.is_key_pressed_with_repeat(Key::Enter, false)) {
+            key = Some(Key::Space);
+        }
+        if on.right_click(ui) || keys.key(ui, Key::Escape) {
+            key = Some(Key::Escape);
+        }
+        let held = on.held || (space && ui.is_key_down(Key::Space));
+        let mut aim = None;
+        if active && on.hovered {
+            let at = ui.io().mouse_pos();
+            let eyes = if panel.is_some_and(|p| p.both) { 2 } else { 1 };
+            if let Some(point) = (0..eyes).find_map(|i| Eye::new(on, panel, i).aim(at)) {
+                let click = on.clicked && ui.is_mouse_released(MouseButton::Left);
+                if click || on.pressed || ui.io().mouse_delta() != [0.0; 2] || on.held && ui.is_mouse_down(MouseButton::Left) {
+                    aim = Some(point);
+                }
+                if click {
+                    key = Some(Key::Enter);
+                }
+            }
+        }
+        Self { on, panel, aim, key, held }
+    }
+
+    pub(crate) fn show(&self, ui: &Ui, menu: TextureId, aim: [f32; 2], cursor: Option<Sprite>) {
+        let dl = theme::paint();
+        let on = self.on;
+        touch::fill(&dl, on.min, on.max, t::WELL);
+        let eyes = if self.panel.is_some_and(|p| p.both) { 2 } else { 1 };
+        for index in 0..eyes {
+            let eye = Eye::new(on, self.panel, index);
+            let _clip = dl.clip(eye.min, eye.max);
+            let end = eye.at([640.0, 480.0]);
+            dl.image(menu, eye.origin, end, [0.0; 2], [1.0; 2], [1.0; 4]);
+            let hit = eye.at(aim);
+            let angular = self.panel.map(|p| eye.beam(ui, p, hit));
+            let _menu = dl.clip(eye.origin, end);
+            if let Some(sprite) = &cursor {
+                let side = angular.map_or(sprite.side * eye.scale, |d| d * 2.0);
+                let a = [0, 1].map(|i| hit[i] - side * sprite.hot[i]);
+                dl.image(sprite.texture, a, a.map(|v| v + side), [0.0; 2], [1.0; 2], [1.0; 4]);
+            } else if let Some(d) = angular {
+                dl.add_circle(hit, d * 0.5, theme::value_ink([1.0; 4])).build();
+            }
+            if on.hovered && eye.aim(ui.io().mouse_pos()).is_some() && self.key.is_none() {
+                ui.set_mouse_cursor(None);
+            }
+        }
+        on.ring(ui, &dl, false);
+    }
+
+    pub(crate) fn unavailable(&self, ui: &Ui, why: &str) {
+        let dl = theme::paint();
+        let on = self.on;
+        touch::fill(&dl, on.min, on.max, t::WELL);
+        let room = on.max[0] - on.min[0];
+        let x = touch::mid(on.min[0], room, ui.calc_text_size(why)[0].min(room));
+        touch::text(ui, &dl, x, on.min[1], on.max[1] - on.min[1], room, t::DIM, why);
+        on.ring(ui, &dl, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn panel() -> Panel {
+        Panel { width_m: 1.6, distance_m: 2.0, left: false, colour: [115, 217, 255], ray_width_m: 0.004, cursor_deg: 1.6, both: true }
+    }
+
+    #[test]
+    fn both_eyes_aim_at_the_same_hot_spot() {
+        let on = Touch { min: [40.0, 60.0], max: [920.0, 776.0], ..Touch::default() };
+        let left = Eye::new(on, Some(panel()), 0);
+        let right = Eye::new(on, Some(panel()), 1);
+        let target = [240.0, 141.0];
+        let l = left.at(target);
+        let r = right.at(target);
+        assert!(l[0] > r[0] - 440.0);
+        for at in [left.aim(l).unwrap(), right.aim(r).unwrap()] {
+            assert!((at[0] - target[0]).abs() < 0.001 && (at[1] - target[1]).abs() < 0.001);
+        }
+        assert_eq!(left.aim(r), None);
+        let far = Eye::new(on, Some(Panel { distance_m: 4.0, ..panel() }), 0);
+        assert_eq!(far.focal, left.focal);
+        assert_eq!(far.scale * 2.0, left.scale);
+    }
+}

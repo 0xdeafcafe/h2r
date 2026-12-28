@@ -7,7 +7,7 @@ use live_proto::hopper::defaults;
 use variants::GameVariant;
 
 use super::entries::{kind, picture};
-use crate::ui::kit::card::{Card, PICTURE_ROW};
+use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
@@ -47,7 +47,7 @@ pub(super) fn levels(cx: &mut Cx<'_, '_>, id: &str, typed: &mut String, on: &[u3
     let enter = find(cx, id, "Find a level", typed);
     let found: Vec<(u32, &str)> = every().filter(|(_, name)| has(name, typed)).collect();
     let mut picked = None;
-    let tall = if found.is_empty() { 80.0 } else { (found.len() as f32).min(LEVELS) * PICTURE_ROW + size::MENU_ROW };
+    let tall = if found.is_empty() { 80.0 } else { (found.len() as f32).min(LEVELS) * size::row() + size::MENU_ROW };
     scroll(ui, &format!("##{id}-levels"), [LIST_W, tall], || {
         if found.is_empty() {
             feedback::empty(ui, &format!("{id}-none"), Icon::Search, "No level by that name", "", None, [LIST_W, 80.0]);
@@ -66,7 +66,7 @@ pub(super) fn levels(cx: &mut Cx<'_, '_>, id: &str, typed: &mut String, on: &[u3
             let row = format!("{id}-level-{map}");
             let note = if marked { "In the playlist" } else { "" };
             let card = Card { id: &row, tip: Tip::new(name, does), note, picture, icon: Icon::Level, selected: marked, off: None };
-            if card.row(ui, ui.content_region_avail()[0]).clicked || (enter && n == 0) {
+            if card.compact(ui, ui.content_region_avail()[0]).clicked || (enter && n == 0) {
                 picked = Some(*map);
             }
         }

@@ -1,11 +1,11 @@
 //! The Face lens and the strip (docs/apps/studio/inspect.md, "A face" and
-//! "Time"): a `game:face/..` or `game:pixel/..` link's bench. The Face is
+//! "Time"): a `game:face/..` or `game:pixel/..` link's Inspect pane. The Face is
 //! explained from the open level's `sbsp` (`app::inspect`), so it draws with
 //! no game; the strip's speed and step size are the game's `game_speed` and
 //! the global bar's Step. Every control is provided by `ui::kit`.
-use dear_imgui_rs::{Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
-use super::frame::{self, Rect, pinned};
+use super::frame::{self, Rect};
 use crate::app::App;
 use crate::app::graph::Address;
 use crate::app::inspect::{self, Explained, Place, hit_address};
@@ -18,56 +18,9 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::{disclosure, field, tabs, words};
 
-/// The stream calls a hit by its salted datum. The query service calls a
-/// player by index and everything else by kind and full datum.
-fn query_id(app: &App, rest: &str) -> Option<String> {
-    use crate::app::places;
-    use agent_proto::{Kind, ObjectId};
-    let o = places::find_object(app, rest)?;
-    let id = if let Some(player) = places::shown(app)?.players.iter().find(|p| p.unit == Some(o.id)) {
-        ObjectId { kind: Kind::Player, key: u32::from(player.index) }
-    } else {
-        let kind = match o.kind {
-            0 if o.body <= 0.0 => Kind::Body,
-            0 => Kind::Actor,
-            1 => Kind::Vehicle,
-            7 => Kind::Machine,
-            t => Kind::of_object_type(t)?,
-        };
-        ObjectId { kind, key: o.id }
-    };
-    Some(id.to_string())
-}
-
-/// Convert the destination in place so Back still goes to the pick's source.
-/// A new selection made in the table then survives the next frame.
-pub(super) fn follow_object(app: &mut App) {
-    let Some(i) = app.frame.chain.cursor else { return };
-    let Some(link) = app.frame.chain.links.get(i) else { return };
-    let Address::Other { kind, rest } = &link.address else { return };
-    if kind != "game" || !(rest.starts_with("object/") || rest.is_empty()) {
-        return;
-    }
-    let id = query_id(app, rest);
-    let pass = link.lens == "passes";
-    let hit = !rest.is_empty();
-    let link = &mut app.frame.chain.links[i];
-    link.address = Address::Other {
-        kind: "game".into(),
-        rest: if pass { "rendering" } else { "objects" }.into(),
-    };
-    link.lens = "primary".into();
-    if hit {
-        if id.is_none() {
-            app.info("That object is no longer in the live list");
-        }
-        app.pairing.engine_live.select(id);
-    }
-}
-
 /// A tag or placement's Game view opens the same table as a World pick.
 pub(super) fn show_objects(app: &mut App, address: Option<&str>, filter: Option<&str>) {
-    let id = address.and_then(|s| s.strip_prefix("game:")).and_then(|rest| query_id(app, rest));
+    let id = address.and_then(|s| s.strip_prefix("game:")).and_then(|rest| frame::docking::picked_object(app, rest));
     let live = &mut app.pairing.engine_live;
     live.set_filter(filter.unwrap_or_default());
     live.set_offset(0);
@@ -124,8 +77,7 @@ fn title(rest: &str) -> String {
 /// Keep the pick beside the World. A pixel can still name the surface
 /// under it when the level that supplied that surface is no longer open.
 pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
-    let window = pinned(ui.window("Pick details###bench-face"), r, WindowFlags::empty());
-    window.build(|| {
+    crate::ui::kit::pane::window::inset(ui, "##bench-face", r.size, || {
         let pixel = inspect::place_of(rest) == Place::Pixel;
         words::group_header(ui, &title(rest));
         let hit = app.pairing.inspect.hits.get(&format!("game:{rest}"));

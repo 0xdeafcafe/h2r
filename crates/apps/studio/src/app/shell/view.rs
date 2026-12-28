@@ -23,6 +23,13 @@ use crate::app::{Action, App, ToolKind};
 
 pub use super::page::{Dest, LinkPage, Page};
 
+impl App {
+    pub(crate) fn open_string_labels(&mut self) -> Action {
+        self.map_text.front = true;
+        Action::OpenPage("strings".into())
+    }
+}
+
 /// How many disagreements [`BodyCheck`] keeps.
 const KEPT: usize = 32;
 
@@ -43,21 +50,21 @@ impl LinkPage {
             | LinkPage::Games
             | LinkPage::Pose
             | LinkPage::Films
-            | LinkPage::Packages
+
             | LinkPage::Extract => {
                 Body::Page(self)
             }
             // A tool is a page of its own (docs/apps/studio/frame.md, "Tool pages").
             LinkPage::Make
             | LinkPage::History
-            | LinkPage::Git
+
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
             | LinkPage::Settings
             | LinkPage::Kit => Body::Page(self),
-            LinkPage::Strings | LinkPage::Fonts => Body::Page(self),
+            LinkPage::Strings | LinkPage::Fonts | LinkPage::Controls => Body::Page(self),
         }
     }
 }
@@ -97,12 +104,12 @@ impl Body {
             Body::Page(LinkPage::Games) => "page:games",
             Body::Page(LinkPage::Make) => "page:make",
             Body::Page(LinkPage::History) => "page:history",
-            Body::Page(LinkPage::Git) => "page:git",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
             Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Settings) => "page:settings",
             Body::Page(LinkPage::Kit) => "page:kit",
             Body::Page(LinkPage::Strings) => "page:strings",
+            Body::Page(LinkPage::Controls) => "page:controls",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
             Body::Page(LinkPage::Pose) => "page:pose",
@@ -412,6 +419,9 @@ impl App {
     /// The level's Scripts or Cinematics in front joins the strip too, and
     /// stays until it is closed.
     pub fn sync_pages(&mut self) {
+        if self.follow_package_link() {
+            return;
+        }
         let front = self.front_page();
         if matches!(front, Page::Scripts | Page::Cinematics | Page::Sky)
             && let Some(key) = self.level_tab_key()
@@ -456,6 +466,17 @@ impl App {
     /// A page already open comes forward: there is one of each. `Err`
     /// names a key no page has, or a page that cannot open now.
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
+        if matches!(key, "packages" | "changes" | "patches") {
+            self.open_working_package();
+            return Ok(());
+        }
+        if key == "review" {
+            self.open_review_history();
+            return Ok(());
+        }
+        if let Some(id) = key.strip_prefix("pkg:") {
+            return self.open_page(&format!("package:{id}"));
+        }
         if let Some(page) = LinkPage::from_key(key) {
             if page == LinkPage::Home {
                 self.dispatch(Action::ShowHome);
@@ -496,6 +517,7 @@ impl App {
         if let Some(word) = key.strip_prefix("game-content:") {
             use crate::app::game_setup::game_content::Origin;
             let origin = Origin::of(word).ok_or_else(|| format!("{key}: Game content has no game types from {word} (built-in, example or package)"))?;
+            self.game_setup.objects.show = Some(false);
             self.game_setup.content_origin = Some(origin);
             self.open_single(Doc::GameContent);
             return Ok(());
@@ -522,7 +544,8 @@ impl App {
     /// (World with no level open, a tag the open level lacks).
     pub fn is_page_key(&self, key: &str) -> bool {
         LinkPage::from_key(key).is_some()
-            || matches!(key, "tags" | "world")
+            || matches!(key, "tags" | "world" | "packages" | "changes" | "patches" | "review")
+            || key.starts_with("pkg:")
             || level_page(key).is_some()
             || single_doc(key).is_some()
             || self.tabs.list().iter().any(|t| self.doc_key(t.doc) == key)
@@ -530,6 +553,12 @@ impl App {
             || item_key(key).is_some()
             || key.starts_with("game-content:")
             || key.starts_with("game-type:")
+    }
+
+    /// Opens the running game's edit queue.
+    pub(crate) fn open_game_edits(&mut self) {
+        self.open_tool_page(LinkPage::Session);
+        self.frame.panes.edit("running").show("game-edits", crate::app::panes::Place::Below);
     }
 
     /// Go where a deep link points ([`Dest`]): every link of a Problems
@@ -595,11 +624,14 @@ impl App {
     /// it is off: the visible document's save, the drafts of the map,
     /// language and package the Strings page lists (`Action::SaveStrings`;
     /// the page's **Save all** writes the others), the open font on the
-    /// Fonts page (`Action::SaveFont`), and nothing on a page
-    /// that edits no document (Home, Tags, Session, Devices, ...).
+    /// Fonts page (`Action::SaveFont`), the sets on Cursors and buttons,
+    /// and nothing on a page that edits no document.
     pub fn save_action(&self) -> Result<Action, &'static str> {
         let listed = || self.string_drafts.listed.as_ref().is_some_and(|group| self.string_drafts.count(&group.filter()) > 0);
         match self.front_page() {
+            page if self.of_menus(page) && self.menus.typed.dock_focus => {
+                if listed() { Ok(Action::SaveStrings) } else { Err("No unsaved strings in this language and package") }
+            }
             // A string table's tab lists the same strings.
             Page::Tag | Page::Doc(_) if self.strings_in_front() && listed() => Ok(Action::SaveStrings),
             Page::Link(LinkPage::Strings) if self.string_drafts.is_empty() => Err("Strings has no unsaved edits"),
@@ -609,6 +641,8 @@ impl App {
             },
             // The open font.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
+            Page::Link(LinkPage::Controls) if self.controls.dirty() => Ok(Action::SaveControls),
+            Page::Link(LinkPage::Controls) => Err("No cursor or button sets have changed"),
             Page::Link(LinkPage::Vr) if self.vr_desk.dirty() => Ok(Action::SaveVr),
             Page::Link(LinkPage::Vr) => Err("Nothing on the VR page has changed since it was saved"),
 
@@ -671,6 +705,9 @@ impl App {
     /// `lens` (a reference followed in a tag, a row of a tag list): Home
     /// gives way and a link page it lands on joins the strip.
     pub fn hop_to(&mut self, address: Address, lens: &str) {
+        if self.open_package_link(&address, lens) {
+            return;
+        }
         self.leave_home();
         let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), None);
         self.frame.chain.hop(Link { address, lens: lens.into(), selection: None, scope });
@@ -821,7 +858,7 @@ impl App {
                     .films
                     .clips
                     .iter()
-                    .find(|c| c.id() == key)
+                    .find(|c| c.matches_id(key))
                     .cloned()
                     .ok_or_else(|| format!("no clip {key}: films.clips.list lists them"))?;
                 self.open_clip(&row)?;
@@ -989,7 +1026,7 @@ impl App {
             // The films' first open reads the folder too.
             None if page == LinkPage::Films => self.open_films(),
             None => {
-                let address = page.address(&self.write_target_name());
+                let address = page.address();
                 self.frame.chain.open(Link {
                     address,
                     lens: "primary".into(),
@@ -1066,8 +1103,12 @@ impl App {
                     "pinned": matches!(page, Page::World | Page::Link(LinkPage::Home)),
                     "front": page == front,
                 });
-                // The cinematic's history, which Cmd-Z steps while the page
-                // is in front (`EditOwner::Cinematic`).
+                // Editors with their own history while their page is in front.
+                if page == Page::Link(LinkPage::Controls) {
+                    v["dirty"] = self.controls.dirty().into();
+                    v["can_undo"] = self.controls.can_undo(false).into();
+                    v["can_redo"] = self.controls.can_undo(true).into();
+                }
                 if page == Page::Cinematics {
                     let (undo, redo) = self.cinematic_can();
                     v["can_undo"] = undo.into();

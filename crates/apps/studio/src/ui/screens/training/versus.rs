@@ -11,7 +11,7 @@ use crate::app::training::{State, Training, TrainingAction, VERSUS_ROUNDS, Versu
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::launcher::{Trail, field_button};
-use crate::ui::kit::field::{Combo, returned, search};
+use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -208,47 +208,51 @@ impl Pair {
         let Some(slot) = self.picker else { return };
         let mut open = true;
         let title = if slot == 0 { "Choose a bot##training-pick" } else { "Choose an opponent##training-pick" };
-        dialog::dialog(ui, title, &mut open, [360.0, 340.0], [520.0, 540.0], || {
-            if ui.is_window_appearing() {
-                ui.set_keyboard_focus_here();
-            }
-            let tip = Tip::new("Find a bot", "Searches steps, kept bots and built-in bots");
-            search(ui, "training-find-bot", tip, "Find a bot", &mut self.query, ui.content_region_avail()[0]);
-            let enter = returned(ui);
-            let mut found = false;
-            let mut chosen = None;
-            let kept = SKILLS.len();
-            let steps = kept + training.models().len();
-            touch::scroll(ui, "##training-pick-list", ui.content_region_avail(), || {
+        dialog::Dialog::new(title).show(ui, &mut open, |d| {
+            let choice = d.body(|| {
+                if d.search("training-find-bot", "Find a bot", &mut self.query) {
+                    d.select(0);
+                }
+                let kept = SKILLS.len();
+                let steps = kept + training.models().len();
+                let mut matches = Vec::new();
                 for (group, range) in [("This run", steps..draft.choices.len()), ("Kept bots", kept..steps), ("Built-in bots", 0..kept)] {
-                    let mut head = true;
                     for i in range {
-                        let (id, name) = &draft.choices[i];
-                        if find::fits(name, &self.query).is_none() {
-                            continue;
+                        if find::fits(&draft.choices[i].1, &self.query).is_some() {
+                            matches.push((group, i));
                         }
-                        if head {
-                            row::group(ui, group);
-                            head = false;
-                        }
-                        let note = i.checked_sub(kept).and_then(|n| training.models().get(n)).map(|m| format!("Step {}", m.step)).unwrap_or_default();
-                        let hit = row::Row::new(&format!("training-pick-{i}"), name).list().icon(Icon::Bot).note(&note)
-                            .does("Puts this bot in the match").selected(*id == draft.ids[slot], true).show(ui);
-                        if hit.clicked || (enter && !found) {
-                            chosen = Some(id.clone());
-                        }
-                        found = true;
                     }
                 }
-                if !found {
-                    row::group(ui, "No bots match this search");
+                if matches.is_empty() {
+                    d.note("No bots match this search");
+                    return None;
                 }
+                let initial = matches.iter().position(|&(_, i)| draft.choices[i].0 == draft.ids[slot]).unwrap_or(0);
+                let mut at = d.cursor(matches.len(), initial);
+                d.list("##training-pick-list", matches.len() + 3, false, || {
+                    let mut last = "";
+                    for (n, &(group, i)) in matches.iter().enumerate() {
+                        if last != group {
+                            row::group(ui, group);
+                            last = group;
+                        }
+                        let note = i.checked_sub(kept).and_then(|n| training.models().get(n)).map(|m| format!("Step {}", m.step)).unwrap_or_default();
+                        let id = format!("training-pick-{i}");
+                        let row = row::Row::new(&id, &draft.choices[i].1).icon(Icon::Bot).note(&note).does("Puts this bot in the match");
+                        if d.pick(row, at == n) {
+                            at = n;
+                            d.select(at);
+                        }
+                    }
+                });
+                matches.get(at).map(|&(_, i)| draft.choices[i].0.clone())
             });
-            if let Some(id) = chosen {
-                self.picked[slot] = Some(id);
-                return true;
+            let off = choice.is_none().then_some("Find a bot first");
+            let action = d.action("training-choose-bot", "Choose", false, off);
+            if action == Some(true) {
+                self.picked[slot] = choice;
             }
-            false
+            action.is_some()
         });
         if !open {
             self.picker = None;

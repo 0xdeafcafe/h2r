@@ -14,6 +14,7 @@
 pub mod campaign;
 mod campaign_levels;
 pub mod game_content;
+pub mod objects;
 pub mod game_type;
 pub mod firefight;
 mod map_mode;
@@ -26,6 +27,7 @@ pub mod variant_doc;
 
 pub use super::rules_edit::Resolve;
 pub use campaign_levels::LevelsFrom;
+pub(crate) use campaign_levels::MatchView;
 pub use map_mode::{Check, MapMode, OpenLevel, mode_blocker};
 pub use one_open::{Replace, SaveAs};
 
@@ -43,6 +45,7 @@ pub struct GameSetup {
     pub hub: bool,
     /// Game content's search and filter.
     pub content_query: String,
+    pub(crate) objects: game_content::ObjectSelection,
     pub content_origin: Option<game_content::Origin>,
     /// The row Game content has selected (its id): its Open and Playtest
     /// stay shown.
@@ -73,6 +76,8 @@ pub enum SetupAction {
     Siege(siege::SiegeEdit),
     /// An edit of the open game type's presets (its Presets lens).
     Preset(presets::PresetEdit),
+    /// Start a separate copy of the current set.
+    DuplicateSkulls,
     /// Open a skull set or a campaign saved in a package.
     OpenSkulls { package: String, path: String },
     OpenCampaign { package: String, path: String },
@@ -129,6 +134,7 @@ impl super::App {
             // Cancel, as opening another saved one does.
             SetupAction::Skulls(skulls::SkullsEdit::New) => self.skulls_replace(Replace::New),
             SetupAction::Campaign(campaign::CampaignEdit::New) => self.campaign_replace(Replace::New),
+            SetupAction::DuplicateSkulls => self.skulls_replace(Replace::DuplicateSkulls),
             SetupAction::Skulls(edit) => self.game_setup.skulls.apply(edit),
             SetupAction::Campaign(edit) => self.game_setup.campaign.apply(edit),
             SetupAction::ResolveSkulls(answer) => self.skulls_resolve(answer),
@@ -179,6 +185,7 @@ impl super::App {
                 Ok(())
             }
             SetupAction::ContentOrigin(origin) => {
+                self.game_setup.objects.show = Some(false);
                 self.game_setup.content_origin = origin;
                 Ok(())
             }
@@ -251,6 +258,7 @@ impl super::App {
         }
         self.game_setup.hub = true;
         self.game_setup.hub_focus = Some(mode);
+        self.game_setup.objects.show = Some(false);
         self.game_setup.content_query.clear();
         self.game_setup.content_origin = None;
         if let Err(why) = self.open_page(game_content::KIND) {
@@ -314,7 +322,7 @@ mod tests {
         assert_eq!(mode_blocker(OpenLevel::Multiplayer), None);
         for level in [OpenLevel::None, OpenLevel::Campaign, OpenLevel::Halo1, OpenLevel::Other] {
             let why = mode_blocker(level).unwrap();
-            assert!(why.contains("Level > Scenarios"), "{level:?}: {why}");
+            assert!(why.contains("File > Open > Open a level"), "{level:?}: {why}");
         }
     }
 
@@ -453,6 +461,56 @@ mod tests {
         app.run_game_setup(SetupAction::ResolveCampaign(Resolve::Cancel));
         add(&mut app, "01a_tutorial");
         assert_eq!(app.setup_save_refusal(Saved::Campaign), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn duplicate_skulls_keeps_dials_selection_and_the_original_file() {
+        let (mut app, dir) = with_package("duplicate-skulls");
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::Name("Light".into())));
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::Switch { index: 16, on: true }));
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::Dial {
+            skull: "low_gravity".into(), key: "gravity_scale".into(), value: 0.25,
+        }));
+        let original = app.skulls_save("ux").unwrap();
+        let before = saved_text(&app, &original);
+        app.run_game_setup(SetupAction::DuplicateSkulls);
+        let page = &mut app.game_setup.skulls;
+        assert!(page.source.is_none() && page.dirty());
+        assert_eq!(page.selected, 16);
+        assert_eq!(page.set.name, "Light 2");
+        assert_eq!(page.set.on, ["low_gravity"]);
+        assert_eq!(page.set.value("low_gravity", "gravity_scale"), Some(0.25));
+        assert!(page.step(true));
+        assert_eq!(page.source.as_ref().unwrap().path, original);
+        assert!(!page.dirty());
+        assert!(page.step(false));
+        assert!(page.source.is_none());
+        let copy = app.skulls_save("ux").unwrap();
+        assert_ne!(copy, original);
+        assert_eq!(saved_text(&app, &original), before);
+        assert!(saved_text(&app, &copy).contains("Light 2"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn duplicate_waits_for_the_open_sets_edits() {
+        let (mut app, dir) = with_package("duplicate-edits");
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::Switch { index: 11, on: true }));
+        app.run_game_setup(SetupAction::DuplicateSkulls);
+        assert_eq!(app.game_setup.skulls.pending, Some(Replace::DuplicateSkulls));
+        app.run_game_setup(SetupAction::ResolveSkulls(Resolve::Cancel));
+        assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
+        app.run_game_setup(SetupAction::DuplicateSkulls);
+        app.run_game_setup(SetupAction::ResolveSkulls(Resolve::Save));
+        assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
+        assert_eq!(app.game_setup.written, 1);
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::Switch { index: 6, on: true }));
+        app.run_game_setup(SetupAction::DuplicateSkulls);
+        app.run_game_setup(SetupAction::ResolveSkulls(Resolve::Discard));
+        assert_eq!(app.game_setup.skulls.set.on, ["iron"]);
+        assert!(app.game_setup.skulls.source.is_none() && app.game_setup.skulls.dirty());
+        assert_eq!(app.game_setup.written, 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 

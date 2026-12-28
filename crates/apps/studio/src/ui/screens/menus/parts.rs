@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use super::fits;
-use super::kit::{KEY, WIDE, title};
+use super::kit::{KEY, title};
 use crate::app::menus::MenusAction;
 use crate::app::menus::places::name_of;
 use crate::app::pieces::{Front, Piece};
@@ -22,12 +22,12 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tile::Plate;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{button, fact, opens, words_in};
 use crate::ui::shell::Cx;
-use dear_imgui_rs::{MouseButton, TextureId};
+use dear_imgui_rs::TextureId;
 
 /// What a part is carried as.
 pub(super) const PARTS: &str = "kit-parts";
@@ -111,14 +111,8 @@ pub(super) fn tiles(cx: &mut Cx<'_, '_>, all: &[OfKit<'_>], typed: &mut String, 
             }
             return;
         }
-        let [x, y] = ui.cursor_screen_pos();
-        let across = ((room[0] - space::WORD) / (WIDE + space::WORD)).floor().max(1.0);
-        let width = ((ui.content_region_avail()[0] - space::WORD) / across - space::WORD).max(1.0).floor();
-        let step = Plate::height(width) + space::WORD;
-        for (n, part) in shown.iter().enumerate() {
-            let cell = [n as f32 % across, (n as f32 / across).floor()];
-            ui.set_cursor_screen_pos([x + space::WORD + cell[0] * (width + space::WORD), y + space::ICON + cell[1] * step]);
-            let in_view = ui.is_rect_visible([width, Plate::height(width)]);
+        for part in shown {
+            let in_view = ui.is_rect_visible([ui.content_region_avail()[0], size::row()]);
             let (mut picture, mut nothing) = (None, "");
             if in_view {
                 match picture_of(cx, part.name) {
@@ -131,18 +125,21 @@ pub(super) fn tiles(cx: &mut Cx<'_, '_>, all: &[OfKit<'_>], typed: &mut String, 
             }
             let picked = on.as_deref() == Some(part.name);
             let id = format!("menus-kit-part-{}", part.name);
-            let tip = Tip::new(part.words, part.does).note(part.name);
-            let hit = Plate { id: &id, tip, picture, nothing, mark: None, selected: picked }.show(ui, width);
-            if hit.clicked {
+            let hit = Row::new(&id, part.words).list().picture(picture).icon(Icon::Package)
+                .note(if picture.is_some() { "" } else { nothing }).selected(picked, cx.focused).does(part.does).show(ui);
+            if in_view {
+                tips::last(ui, &Tip::new(part.words, part.does).note(part.name).screen(picture).key(Bound::Focused("Return")));
+            }
+            if hit.clicked || hit.at.focused {
                 *on = Some(part.name.to_owned());
             }
             if picked && std::mem::take(reveal) && !in_view {
                 ui.set_scroll_here_y(0.5);
             }
-            if hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            if hit.opened {
                 out.put = Some(part.name.to_owned());
             }
-            drag::carry(ui, &hit, || Carried {
+            drag::carry(ui, &hit.at, || Carried {
                 what: Cargo::Entry { of: PARTS.to_owned(), key: part.name.to_owned() },
                 name: part.words.to_owned(),
                 icon: Icon::Package,
@@ -150,7 +147,6 @@ pub(super) fn tiles(cx: &mut Cx<'_, '_>, all: &[OfKit<'_>], typed: &mut String, 
                 count: 1,
             });
         }
-        end_at(ui, [x, y + space::ICON + (shown.len() as f32 / across).ceil() * step]);
     });
     out
 }

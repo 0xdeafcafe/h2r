@@ -38,6 +38,15 @@ or one after another. **Put something in it** has the rows for a squad, the
 picked object and a shot
 ([playtest.md](../playtest.md#a-campaign-level-with-no-picture)).
 
+## Edits for the game
+
+The **Edits for the game** pane lists what the game holds and what waits
+for it. It opens from the command pane or from an issue about sending
+edits. **Send**, **Reload the map** and **Respawn** apply the edits according
+to what they need. The pane also holds the game's settings, host-only
+confirmation and the two choices for a conflict. The unsaved-edits link
+opens the package that gets your saves.
+
 ## With no game
 
 The page says why there is nothing to show and has the one way on. The panes
@@ -83,9 +92,9 @@ process it is".
 ## Objects
 
 A live object picked in World or opened through `chain.open` opens this same
-table. The Game view of a tag filters it by the full tag datum and picks the
-first match. A placement opens its live object. The surface and pixel tools
-stay in the Face inspector.
+table. The Game view of a tag filters it by tag name and keeps the selected
+object. Back returns to the previous tag view. A placement opens its live
+object. Surface and pixel picks stay in the World's **Inspect** pane.
 
 A page of 250 of the game's own table. **Find objects** looks through all of
 them: a word that names a kind (`weapon`, `vehicle`) keeps that kind, the other

@@ -12,8 +12,6 @@ use crate::ui::kit::button::check;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::end_at;
 use crate::ui::tags as sheet;
 use crate::ui::tags::keys;
 
@@ -46,12 +44,29 @@ impl Studio {
         let Address::Tag { key, .. } = &l.address else { return };
         let tag = ::workspace::edits::key_text(key);
         let world = !repository(app) && (map_is_visible(app) || app.loaded_halo1().is_some());
-        let beside = !home_parked(app);
+        let beside = app.frame.world_beside != Some(false) && app.frame.panes.layout("tag").shows("world", crate::app::panes::Place::Right);
         let in_world = matches!(&key.group.0, b"scnr" | b"sbsp");
         let editable = t.is_some_and(|t| t.access == Access::Edit);
         let browsing = app.browsing().map(str::to_owned);
         let copy = |text: &str| crate::ui::interact::set_system_text(ui, text);
 
+        if l.lens == "primary" && matches!(&key.group.0, b"snd!" | b"lsnd" | b"udlg" | b"sbsp") {
+            use crate::ui::console::TagRequest;
+            let can_open = t.is_none().then_some("Open a level containing this tag first");
+            let label = if unsaved > 0 { format!("Changes ({unsaved})") } else { "Changes".to_owned() };
+            if MenuRow::new("tag-show-changes", &label).icon(Icon::Undo).does("Shows the Changes pane beside the form").off(can_open).show(ui) {
+                crate::ui::screens::tag::show(app, "changes");
+            }
+            if MenuRow::new("tag-show-live", "Running game").icon(Icon::Controller).does("Shows live objects made from this tag").off(can_open).show(ui) {
+                crate::ui::screens::tag::show(app, "live");
+            }
+            menu::rule(ui);
+            let request = TagRequest::current(app);
+            let chip = request.chip_width(ui);
+            let compact = TagRequest::width_as(ui, false) + chip > ui.window_size()[0];
+            request.draw_as(ui, compact, chip, actions);
+            menu::rule(ui);
+        }
         menu::group(ui, "Open");
         if let Some(t) = t.filter(|_| browsing.is_none())
             && MenuRow::new("tag-act-new-tab", "Open in a new tab").does("Keeps this one too").icon(Icon::New).key(keys::bound("open_new_tab")).show(ui)
@@ -80,13 +95,15 @@ impl Studio {
         {
             actions.push(Action::Sky(crate::app::sky_list::SkyAction::Take { map: browsing.clone(), path: Some(key.path.clone()) }));
         }
-        // The form has the whole document; only an old editor stands beside
-        // the World.
-        if world
-            && frame::tab_of(&l.address, &l.lens) != "data"
+        if world && key.group.0 == *b"sbsp" && l.lens == "primary"
             && MenuRow::new("tag-world-beside", "World beside").does("Keeps the level in view at the tag's side").mark(beside).show(ui)
         {
             app.frame.world_beside = Some(!beside);
+            if !beside {
+                let layout = app.frame.panes.edit("tag");
+                let place = layout.place("world", crate::app::panes::Place::Right);
+                layout.show("world", place);
+            }
         }
 
         menu::rule(ui);
@@ -166,14 +183,14 @@ impl Studio {
         let mut want = true;
         let st = &mut self.tags;
         let dialogs = self.dialogs;
-        crate::ui::kit::dialog::dialog(ui, EXPORT, &mut want, [400.0, 0.0], [440.0, 300.0], || {
-            let used = Tip::new("The tags it uses", "Writes every tag it refers to, and what they refer to");
-            check(ui, "tag-export-deps", &used, &mut st.export_dependencies, false, None);
-            let data = Tip::new("Its pictures, sounds and models", "Writes the data kept outside the tag too");
-            check(ui, "tag-export-raw", &data, &mut st.export_resources, false, None);
-            let [x, y] = ui.cursor_screen_pos();
-            end_at(ui, [x, y + space::WORD]);
-            let foot = menu::dialog_foot(ui, "tag-export", "Choose the file\u{2026}", false, None);
+        crate::ui::kit::dialog::Dialog::new(EXPORT).lead(&format!("Include these with *{}*.", t.name)).show(ui, &mut want, |d| {
+            d.body(|| {
+                let used = Tip::new("The tags it uses", "Writes every tag it refers to, and what they refer to");
+                check(ui, "tag-export-deps", &used, &mut st.export_dependencies, false, None);
+                let data = Tip::new("Its pictures, sounds and models", "Writes the data kept outside the tag too");
+                check(ui, "tag-export-raw", &data, &mut st.export_resources, false, None);
+            });
+            let foot = d.action("tag-export", "Choose the file\u{2026}", false, None);
             if foot == Some(true)
                 && let Some(out) = sheet::export_dialog(dialogs, &t)
             {

@@ -13,7 +13,7 @@ pub const LIST: u32 = 1;
 pub const ITEM: u32 = 2;
 pub const BUTTON: u32 = 3;
 pub const TABS: u32 = 5;
-const TEXT: u32 = 6;
+pub(crate) const TEXT: u32 = 6;
 const SHADER_BITMAP: u32 = 9;
 const RECENT_PLAYERS: u32 = 0x0045_b4a0; // 0x2b3968
 const SHORT_TEXT: u32 = 0x0045_88b0;
@@ -139,6 +139,10 @@ struct Owner {
 }
 
 fn owner(m: &dyn GuestMemory, closing: Option<u32>) -> Option<Owner> {
+    find_owner(m, closing, false)
+}
+
+fn find_owner(m: &dyn GuestMemory, closing: Option<u32>, pointer: bool) -> Option<Owner> {
     let mut receiver = None;
     for slot in [ui_watch::SHARED, 0] {
         for window in 0..6 {
@@ -189,6 +193,11 @@ fn owner(m: &dyn GuestMemory, closing: Option<u32>) -> Option<Owner> {
                     slot,
                     focus,
                 });
+                // A pointer over a shared modal can only target that surface.
+                // The audit token still requires an unambiguous receiver.
+                if pointer && slot == ui_watch::SHARED && window <= 3 {
+                    return receiver;
+                }
             }
             // The first occupied window consumes this slot's dispatch attempt.
             break;
@@ -212,7 +221,7 @@ pub struct Pointed {
 }
 
 pub fn pointed(m: &dyn GuestMemory) -> Option<Pointed> {
-    owner(m, None).map(|o| Pointed {
+    find_owner(m, None, true).map(|o| Pointed {
         leaf: o.focus.widget,
         list: o.focus.list,
         row: o.focus.row,

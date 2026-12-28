@@ -179,15 +179,15 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_CONTENT_LIST,
-        "Game content: every game type, one row per .rules file: the built-in scripts, the examples and the packages' rules items. Each row has a stable `id`, its `origin` (built-in, example or package), title, source, the names of its `presets`, its handler count, its checks (`ok` false when it does not build), `used_by` (the open playlist file's entries that name one of its presets), the game type key it opens as (a starter label or a script item's asset id), its map mode and the `actions` game_content.open takes. `search` keeps rows with every word in the title, source or preset names; `origin` keeps one origin. Answers whether the page is shown and the map mode it was opened for",
-        r#"{"search?":"string","origin?":"built-in|example|package"}"#,
-        r#"{"shown":"boolean","focus":"string|null","rows":"[{id,origin,title,source,presets,about,handlers,ok,checks,used_by,game_type,map_mode,actions}]"}"#,
+        "With objects true, list object tags and scenario placements in the current level. Otherwise Game content: every game type, one row per .rules file: the built-in scripts, the examples and the packages' rules items. Each row has a stable `id`, its `origin` (built-in, example or package), title, source, the names of its `presets`, its handler count, its checks (`ok` false when it does not build), `used_by` (the open playlist file's entries that name one of its presets), the game type key it opens as (a starter label or a script item's asset id), its map mode and the `actions` game_content.open takes. `search` keeps rows with every word in the title, source or preset names; `origin` keeps one origin. Answers whether the page is shown and the map mode it was opened for",
+        r#"{"search?":"string","origin?":"built-in|example|package","objects?":"boolean"}"#,
+        r#"{"objects?":"[{tag,path,name,group,placements}]","shown?":"boolean","focus?":"string|null","rows?":"[{id,origin,title,source,presets,about,handlers,ok,checks,used_by,game_type,map_mode,actions}]"}"#,
         r#"{"search":"fire"}"#,
     ),
     def(
         m::GAME_CONTENT_OPEN,
-        "With no `id`, show Game content. With `id` (a row of game_content.list), run `action` on it (default open): open shows its game type page on `lens` (rules, presets or map-setup; default rules), map-setup opens it on Map setup, playtest starts it (a map mode's own test, else Launch on the open level), reveal shows a package's file in the Finder. UNSAVED when it would replace a script with unsaved edits, unless `discard` is true. Answers what happened and the game type page's key and lens",
-        r#"{"id?":"string","action?":"open|playtest|map-setup|reveal","lens?":"rules|presets|map-setup","discard?":"boolean"}"#,
+        "With no `id`, show Game content. `objects` picks Objects or Game types. `object` picks a unique object by tag path, name or decimal tag ID. `angle` sets model yaw in degrees or `placement` frames a zero-based placement. With `id` (a row of game_content.list), run `action` on it (default open): open shows its game type page on `lens` (rules, presets or map-setup; default rules), map-setup opens it on Map setup, playtest starts it (a map mode's own test, else Launch on the open level), reveal shows a package's file in the Finder. UNSAVED when it would replace a script with unsaved edits, unless `discard` is true. Answers what happened and the game type page's key and lens",
+        r#"{"objects?":"boolean","object?":"string","angle?":"number","placement?":"integer","id?":"string","action?":"open|playtest|map-setup|reveal","lens?":"rules|presets|map-setup","discard?":"boolean"}"#,
         r#"{"said":"string","front":"string|null","game_type":"string|null","lens":"string"}"#,
         r#"{"id":"firefight","action":"open","lens":"presets"}"#,
     ),
@@ -792,13 +792,49 @@ fn game_content_list(app: &mut App, p: &P) -> Reply {
         None => None,
     };
     let search = p.opt_str("search")?.unwrap_or("").to_owned();
+    if p.bool("objects")? {
+        let find = search.to_lowercase();
+        let objects: Vec<_> = crate::app::game_setup::objects::catalogue(app).into_iter().filter(|o| {
+            let text = format!("{} {} {}", o.group, o.name, o.path).to_lowercase();
+            find.split_whitespace().all(|word| text.contains(word))
+        }).map(|o| {
+            let placements: Vec<_> = o.places.iter().map(|p| json!({"name":p.name,"position":p.position,"facing":p.facing})).collect();
+            json!({"tag":o.id.0.to_string(),"path":o.path,"name":o.name,"group":o.group,"placements":placements})
+        }).collect();
+        return Ok(json!({"objects":objects}));
+    }
     Ok(app.game_content_json(&search, origin))
 }
 
 fn game_content_open(app: &mut App, p: &P) -> Reply {
     use crate::app::game_setup::SetupAction;
     use crate::app::game_setup::game_content::RowAction;
+    let object = p.opt_str("object")?;
+    let placement = p.opt_usize("placement")?;
+    let angle = p.get("angle").map(|v| v.as_f64().filter(|n| n.is_finite()).map(|n| (n % 360.0) as f32)
+        .ok_or_else(|| invalid("angle must be a number in degrees"))).transpose()?;
+    if (angle.is_some() || placement.is_some()) && object.is_none() {
+        return Err(invalid("Choose an object first"));
+    }
+    if p.has("id") && (object.is_some() || p.has("objects")) || angle.is_some() && placement.is_some() {
+        return Err(invalid("Choose one game type, model view or placement"));
+    }
     let Some(id) = p.opt_str("id")? else {
+        if let Some(name) = object {
+            let rows = crate::app::game_setup::objects::catalogue(app);
+            let mut found = rows.iter().filter(|o| o.path.eq_ignore_ascii_case(name) || o.name.eq_ignore_ascii_case(name) || o.id.0.to_string() == name);
+            let Some(row) = found.next() else { return Err(invalid("No such object in this level")); };
+            if found.next().is_some() { return Err(invalid("Use the tag ID from game_content.list to pick one object")); }
+            if placement.is_some_and(|n| n >= row.places.len()) { return Err(invalid("No such placement for this object")); }
+            let pick = &mut app.game_setup.objects;
+            pick.show = Some(true);
+            pick.id = Some(row.id);
+            pick.angle = angle;
+            pick.place = placement;
+            pick.query.clear();
+        } else if p.has("objects") {
+            app.game_setup.objects.show = Some(p.bool("objects")?);
+        }
         app.dispatch(Action::GameSetup(SetupAction::Hub(true)));
         return Ok(json!({"said": "Game content is shown", "front": app.front_doc().map(|d| app.doc_id(d)), "game_type": app.game_type_key(), "lens": app.game_setup.game_type.lens.word()}));
     };

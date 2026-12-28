@@ -174,6 +174,7 @@ pub(crate) fn dial(ui: &Ui, id: &str, v: &mut f32, d: Dial<'_>) -> bool {
         crate::ui::kit::words::caption_text(ui, &dl, at, theme::ink(if active { t::TEXT } else { t::DIM }), &number);
     }
     if !d.label.is_empty() {
+        let label_w = crate::ui::kit::words::caption_width(ui, d.label);
         let at = [(x + (w - label_w) * 0.5).round(), y + size::DIAL + 2.0];
         crate::ui::kit::words::caption_text(ui, &dl, at, theme::ink(if hovered || active { t::TEXT } else { t::DIM }), d.label);
     }

@@ -392,7 +392,7 @@ fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     for (name, id) in [("turn", "rotate"), ("size", "scale"), ("move", "move"), ("select", "select")] {
         assert_eq!(call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": name}))["tool"], id);
     }
-    for bad in [json!({"tool": "hammer"}), json!({"tool": 3}), json!({"piece": "rock"}), json!({"structure": "yes"})] {
+    for bad in [json!({"tool": "hammer"}), json!({"tool": 3}), json!({"piece": "rock"}), json!({"structure": "yes"}), json!({"tool":"move", "inspect":"bridge"})] {
         assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
 

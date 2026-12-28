@@ -100,8 +100,8 @@ pub(super) fn tools() -> Vec<WorldTool> {
 }
 
 /// Whether the World is this screen's: an open level of Halo 2, or none,
-/// with the level or a thing of it in front. A map of another game and the
-/// tools with a bench of their own have the old page.
+/// with the level or a thing of it in front. A raw reference level uses
+/// its own read-only screen in the same World layout.
 #[cfg(feature = "native")]
 pub(in crate::ui) fn shows(app: &App) -> bool {
     app.front_page() == Page::World && app.loaded_halo1().is_none() && app.campaign_evolved_view().is_none() && Studio::world_has(app)
@@ -462,11 +462,14 @@ impl Screen for World {
         if std::mem::take(&mut cx.studio.more_asked.find) {
             interact::find(interact::Panel::Outliner);
         }
-        // The areas of the level are its own properties, with nothing picked.
+        // The structure picker belongs to the Geometry hand.
         #[cfg(feature = "native")]
         if std::mem::take(&mut cx.studio.more_asked.bsps) {
-            cx.actions.push(Action::Select(None));
-            cx.show_pane(PROPERTIES);
+            if let Err(why) = cx.app.take_world_tool(WorldTool::Geometry) {
+                cx.app.info(why);
+            } else {
+                cx.show_pane("geometry-structure");
+            }
         }
         #[cfg(feature = "native")]
         {

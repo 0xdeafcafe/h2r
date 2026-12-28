@@ -112,6 +112,7 @@ impl Values {
             } else {
                 self.package_place(cx, desk, &of);
                 self.box_of(cx, f, desk, piece, 2);
+                super::over::inline(cx, f, desk, false);
                 self.margins(cx, f, desk, piece);
             }
         }
@@ -184,6 +185,7 @@ impl Values {
             hold(cx, of.name, &of.e, to);
         }
         let mode = cx.app.package_mode(of.name);
+        super::values::offset_head(ui);
         for ((shape, at), (_, words)) in Mode::ALL.into_iter().zip(PLACES).zip(SHAPES) {
             let stands = of.stands(cx.app, at);
             let does = "How far it is from where it is held, right and down";

@@ -821,7 +821,8 @@ mod rename_tests {
         h.frames(&mut app, 4).unwrap();
         h.studio.shell.go(Go::Pane(2));
         h.frames(&mut app, 3).unwrap();
-        assert!(h.scene.find("##look-name-field").is_ok());
+        let there: Vec<_> = h.scene.items.iter().map(|i| i.label.clone()).collect();
+        assert!(h.scene.find("##look-name-field").is_ok(), "{there:?}");
 
         let key = |h: &mut Headless, app: &mut App, key| h.step(app, &Step::Key(key, 1)).unwrap();
         let name = |app: &mut App| app.model_setup(tag).unwrap().variants[0].name.clone();
