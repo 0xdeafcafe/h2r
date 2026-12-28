@@ -625,6 +625,23 @@ pub(crate) fn area(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f
     area_at(ui, id, tip, value, size, &mut 0)
 }
 
+/// Keep the example out of the editable value, the clipboard and Undo.
+pub(crate) fn area_hint(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, room: [f32; 2], hint: &str) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let changed = area(ui, id, tip, value, room);
+    if value.is_empty() && !ui.is_item_active() && ui.is_item_visible() {
+        let width = room[0] - 2.0 * VALUE_PAD;
+        let h = ui.text_line_height();
+        let dl = theme::paint();
+        for (i, line) in super::words::wrap_lines(ui, hint, width).iter().enumerate() {
+            let top = VALUE_PAD + i as f32 * h;
+            if top + h > room[1] { break }
+            text(ui, &dl, x + VALUE_PAD, y + top, h, width, t::DIM, line);
+        }
+    }
+    changed
+}
+
 /// [`area`] that keeps where its caret is, in bytes from the start, for a
 /// page that puts something in there.
 pub(crate) fn area_at(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2], caret: &mut usize) -> bool {

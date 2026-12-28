@@ -70,8 +70,10 @@ reason is in the marked part too, for it may name a tag.
 For a map texture (`bitm`), `picture` returns `refused.why: "ai.disc_upload"`
 and no image. The owner can still export the texture locally. Using it as
 a reference requires the owner to pick it in Studio and press **Make**.
-Assistant window captures also refuse Settings and open texture views,
-including the other half of a split. These can show a local upscale sample.
+Assistant window captures refuse Settings and open texture views, including
+in the other half of a split. The same applies to a Picture AI draft with
+a protected source, reference or result made from disc artwork. Removing
+a reference from the next request can leave its result on screen.
 The local `shell.capture` method remains available for checking the interface.
 
 An answer holds at most 24,000 bytes. A longer one has its lists and texts cut,

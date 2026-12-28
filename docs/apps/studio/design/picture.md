@@ -26,11 +26,13 @@ Switch: none.
 | Form | Every field of the tag, by its name |
 | Upscale | [Compare sizes](upscale.md) flat or on a model. Drag either divider or focus it and use Left and Right. The loupe follows one spot in the original, 2× and 4× pictures. Leave out keeps this path at its original size across levels. |
 
-The **Make** menu on the options bar offers **Make a new one based on this...**
-and **Update this one...** for the selected image. The Library row and command
-pane offer the same actions. **New picture from references...** starts with
-nothing picked. Each opens the [Make page](../asset-makers.md#the-make-page).
-In the browser the menu says that picture sources need the desktop app.
+The **Make** menu offers **Make a new one based on this...** and
+**Update this one...** for the selected image. The Library and command
+pane offer the same actions. **New picture from references...** starts
+with nothing picked. These commands open [Picture AI](../asset-makers.md#picture-ai)
+on the desktop. Click a model part to limit the edit, press Escape for
+the whole texture or choose **Flat picture**. The browser explains why
+Picture AI needs the desktop app.
 
 **Paint on**, first in the options bar, has another picture of the same
 material in front: its colour, its glow or its bumps

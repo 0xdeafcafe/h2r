@@ -361,6 +361,12 @@ pub(super) fn check_window(app: &App) -> Result<(), RpcError> {
     use crate::app::shell::{Doc, LinkPage, Page};
     let protected = |page| match page {
         Page::Link(LinkPage::Settings) => true,
+        // A run can still show a protected finish after its references
+        // have been removed from the request for the next run.
+        Page::Link(LinkPage::Make) => app.maker.ui.picture.as_ref().is_some_and(|draft| {
+            draft.original.iter().chain(&draft.references).any(|r| r.words_only)
+                || app.maker.pictures.iter().any(|r| Some(r.job) == draft.run && r.provenance["made_from_halo_picture"] == true)
+        }),
         Page::Doc(Doc::Tag(id)) => ids::tag(app, id).starts_with("bitm:"),
         Page::Tag => app.frame.chain.current().is_some_and(|link| {
             matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"bitm")

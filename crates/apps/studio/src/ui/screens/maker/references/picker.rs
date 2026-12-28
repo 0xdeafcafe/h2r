@@ -141,7 +141,7 @@ impl Picker {
                 let remove_id = format!("maker-reference-remove-{i}");
                 let close = Tool::new(&remove_id, Icon::Close, "Remove", "Leave this picture out of the next Make")
                     .side(size::FIELD);
-                if close.show(ui) || (over_close && hit.clicked && !hit.focused) {
+                if close.show(ui) || (over_close && hit.clicked) {
                     remove = Some(i);
                 }
             }

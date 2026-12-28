@@ -164,6 +164,9 @@ fn make_picture_uses_words_for_disc_art_and_pixels_for_a_picked_file() {
     assert_eq!(draft["references"][0]["picked"], false);
     assert!(app.make_picture_start_window().unwrap_err().starts_with("ai.disc_upload"));
     assert!(draft["run"].is_null());
+    let protected = crate::api::tools::check_window(&app).unwrap_err();
+    assert_eq!(protected.data.unwrap()["why"], "ai.disc_upload");
+    assert!(!app.maker.from_api, "the owner gets the window back after an API call");
 
     let reference = t.path("own.png");
     let png = bitmap_edit::encode_png(1, 1, &[82, 102, 122, 240]).unwrap();

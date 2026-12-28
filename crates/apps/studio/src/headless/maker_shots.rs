@@ -102,6 +102,18 @@ fn the_make_page_shows_references_before_making_a_picture() {
     app.make_picture_open(Some(bitmap(r"levels\test\bitmaps\floor")), false).unwrap();
     shoot(&mut h, &mut app, "flat-1", &[NOTES, FIRST, MAKE]);
     assert!(h.scene.find(KEEP).is_err() && h.scene.find(STOP).is_err());
+    // A reference prepared by an agent replaces Make with a local pick.
+    let mut api = crate::api::Api::new();
+    api.call(&mut app, "make.picture.open", serde_json::json!({
+        "target":{"kind":"bitmap","bitmap":"levels\\test\\bitmaps\\floor"}
+    })).unwrap();
+    const PICK: &str = "##maker-picture-pick-reference";
+    shoot(&mut h, &mut app, "needs-pick", &[FIRST, PICK]);
+    assert!(h.scene.find(MAKE).is_err());
+    click(&mut h, &mut app, PICK);
+    assert!(app.maker.ui.picture.as_ref().unwrap().references[0].picked);
+    assert!(fake.requests.lock().unwrap().is_empty());
+    h.scene.find(MAKE).unwrap();
     type_notes(&mut h, &mut app, "Paint the floor with alternating blue and ivory tiles.");
     let png = bitmap_edit::encode_png(64, 64, &FakeSource::picture("Colour study")).unwrap();
     let style = temp.path("Style study.png");
@@ -158,6 +170,7 @@ fn the_make_page_shows_references_before_making_a_picture() {
     }
     click(&mut h, &mut app, BEFORE);
     assert!(app.maker.ui.picture.as_ref().unwrap().before);
+    shoot(&mut h, &mut app, "flat-before", &[BEFORE, KEEP]);
     click(&mut h, &mut app, "##maker-picture-output-2");
     assert!(!app.maker.ui.picture.as_ref().unwrap().before);
     let selected = app.make_picture_result(id).unwrap();
@@ -259,7 +272,7 @@ fn open_launcher(app: &mut App) {
         }
         let t = &draft.original.as_ref().unwrap().traits;
         let size = [t.width, t.height];
-        if app.maker_part_count(&format!("bitm:{name}"), size).is_ok_and(|n| n > 0) {
+        if app.inline(|app| app.maker_part_count(&format!("bitm:{name}"), size)).is_ok_and(|n| n > 0) {
             eprintln!("Picture AI model uses {name}");
             return;
         }
@@ -284,6 +297,21 @@ fn picture_ai_on_the_rocket_launcher() {
     const MODEL: &str = "##maker-picture-model";
     const SCOPE: &str = "##maker-picture-scope";
     shoot(&mut h, &mut app, "1", &[MODEL, NOTES, SCOPE, MAKE]);
+    // Hit the actual surface. Its projected centre can be empty, or
+    // another material, so choose a visible texel in the current framing.
+    let ([x, y, right, bottom], _) = h.scene.find(MODEL).unwrap();
+    let size = [(right - x).round() as u32, (bottom - y).round() as u32];
+    let (tag, dims) = app.make_picture_model_target().unwrap();
+    let (at, part) = app.inline(|app| {
+        (1..20).flat_map(|j| (1..20).map(move |i| [i, j])).find_map(|p| {
+            let at = [0, 1].map(|i| (size[i] as f32 * p[i] as f32 / 20.0).floor());
+            let part = app.maker_pick_part(&tag, dims, size, Default::default(), at).ok()??;
+            Some((at, part))
+        })
+    }).expect("a visible launcher part");
+    click(&mut h, &mut app, &format!("{},{}", x + at[0], y + at[1]));
+    assert_eq!(app.maker.ui.picture.as_ref().unwrap().part, Some(part));
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
     click(&mut h, &mut app, SCOPE);
     click(&mut h, &mut app, "maker-picture-part-0");
     let draft = app.maker.ui.picture.as_ref().unwrap();
@@ -299,6 +327,8 @@ fn picture_ai_on_the_rocket_launcher() {
     release.send(()).unwrap();
     finish(&mut h, &mut app, id, "done");
     assert!(fake.requests.lock().unwrap().iter().all(|r| r.references.is_empty()));
+    click(&mut h, &mut app, BEFORE);
+    shoot(&mut h, &mut app, "before", &[MODEL, BEFORE, KEEP]);
     click(&mut h, &mut app, "##maker-picture-output-1");
     shoot(&mut h, &mut app, "3", &[MODEL, BEFORE, KEEP, MORE]);
     click(&mut h, &mut app, "##maker-view-mode-1");

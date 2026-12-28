@@ -86,6 +86,7 @@ impl App {
             }) => package.clone(),
             _ => String::new(),
         };
+        self.frame.panes.starts("picture-ai", &[crate::app::panes::Place::Left]);
         self.open_page("make")?;
         self.make_show(View::Like);
         self.maker.ui.said = None;

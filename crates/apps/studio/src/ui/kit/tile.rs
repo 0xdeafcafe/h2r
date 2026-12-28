@@ -87,16 +87,21 @@ pub(crate) struct Small<'a> {
 impl Small<'_> {
     /// Draw it in a square of `side`.
     pub(crate) fn show(&self, ui: &Ui, side: f32) -> Touch {
+        self.show_in(ui, [side; 2])
+    }
+
+    /// A landscape thumbnail keeps the same framing as its model preview.
+    pub(crate) fn show_in(&self, ui: &Ui, room: [f32; 2]) -> Touch {
         let at = ui.cursor_screen_pos();
-        let on = touch(ui, &format!("##{}", self.id), [side; 2], &self.tip);
+        let on = touch(ui, &format!("##{}", self.id), room, &self.tip);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, THUMB);
         match self.picture {
             Some(picture) => {
                 ui.set_cursor_screen_pos(at.map(|p| p + 1.0));
-                icon::fitted(ui, picture, self.size.map(|s| s as f32), [(side - 2.0).max(1.0); 2]);
+                icon::fitted(ui, picture, self.size.map(|s| s as f32), room.map(|v| (v - 2.0).max(1.0)));
             }
-            None => icon::draw_at(ui, Icon::Picture, [mid(at[0], side, size::ICON), mid(at[1], side, size::ICON)], size::ICON, 0.5),
+            None => icon::draw_at(ui, Icon::Picture, [0, 1].map(|i| mid(at[i], room[i], size::ICON)), size::ICON, 0.5),
         }
         thumb_edge(&dl, on.min, on.max, self.on);
         on.ring(ui, &dl, false);

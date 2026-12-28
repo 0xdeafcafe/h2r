@@ -1815,7 +1815,12 @@ impl Api {
     /// it; `tag.browse` from the socket is held while a worker reads
     /// (docs/apps/studio/loading.md, "The agent API").
     pub fn call(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
-        app.reads_for_call(method == m::TAG_BROWSE, |app| self.call_now(app, method, params))
+        // A drop or a command can add a reference just as the picture API
+        // can. None of these calls constitutes a person's pick in the window.
+        let previous = std::mem::replace(&mut app.maker.from_api, true);
+        let reply = app.reads_for_call(method == m::TAG_BROWSE, |app| self.call_now(app, method, params));
+        app.maker.from_api = previous;
+        reply
     }
 
     fn call_now(&mut self, app: &mut App, method: &str, params: Value) -> Reply {

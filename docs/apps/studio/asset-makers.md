@@ -146,41 +146,66 @@ until it finishes. With all slots running, a new request returns `busy`.
 
 ## The Make page
 
-**New picture from references...** opens Make without a pick. On a
-picture or material, **Make a new one based on this...** sets the
-source and **Update this one...** also sets the destination. The same
-commands appear in the Library and command pane.
+**New picture from references...** opens Picture AI with an empty request.
+In the Library or command pane, **Make a new one based on this...** uses
+the selected picture or material as a reference. **Update this one...**
+also sets the destination. The browser offers local picture editing.
+Making pictures with another program needs the desktop app.
 
-Add references from files, paste, the Library or **Use open picture**.
-Choose **Style**, **Shape** or **Colours** on each. **Send the picture**
-is the default, including for a disc picture. **Words and measurements
-only** uses its measured traits and the art brief. The row identifies
-disc or unknown sources. Agents never send protected pictures by
-themselves. A person who picks one in Studio can send it by pressing
-**Make**. An agent can prepare the draft with `make.picture.*` and
-generate with words and measurements. An API request that would send
-a protected picture is refused with `ai.disc_upload`.
+### Picture AI
 
-For a menu icon, pick three bitmap images from the Library and set the
-one that gives the new icon its dimensions and transparency to **Shape**.
-Describe the new icon and preview it at its fitted size. For a material,
-Make generates aligned maps for the known slots and shows them together
-on a ball in Studio. Repeating slots use matching edges.
+Describe the change under **What do you want?** Drop pictures on the
+reference strip, paste them or use **+** to pick a file, an open picture
+or a Library tag. Open a square to choose **Style**, **Shape**, **Colours**
+or **Words and measurements only**. The menu also undoes reference changes.
 
-**Keep** writes the fitted pictures and the material that uses them
-together. A local package adds the tags. **This map only** limits the
-entries to the open map. New map resources appear on its next build and
-load. **Update this one...** uses the existing names and shows how many
-things use the target. For a shared target, confirm the use count before
-keeping. A single History entry takes the change back. Pictures keep the
-original format, usage and mip count where the slot supplies them.
+Picking a disc picture in the window and pressing **Make** sends that
+picture to the selected program. There is no confirmation dialog. A
+reference supplied by a command, file drop through the API or another
+`make.picture.*` call needs the person's own pick before Make can send
+protected pixels. An agent can request measurements. An attempt to send
+protected pixels over the API returns `ai.disc_upload`. Local upscale
+packs cannot be references. Claude uses words and measurements only.
+
+For a picture worn by a model in the open level, drag to turn it and
+click to outline a part. The arrow beside **Changes** lists the parts.
+Escape clears the selection. The mask follows connected pieces on the
+texture. Mirrored faces that share pixels change together. **Flat picture**
+shows the same selection without the model. Pictures with no model, atlas
+rectangles and package-only pictures use this view.
+
+**Make** or Cmd+Enter starts one background job. **Stop** is on the
+picture. You can edit the next request or go elsewhere while it runs.
+A dot on the tab marks finished pictures. Studio asks for a two-by-two
+sheet, fits each quarter to the target and applies any part mask locally.
+The strip shows **Before** and the alternatives on the same model when
+one is available. Left and Right change the selection. Hold Space to see
+the original. **More like this** adds the chosen result to the next
+request. Only **Make again** starts another job.
+
+**Keep** or K writes the selected result as one change in History.
+For a new picture the arrow above Make reveals the name and destination.
+**This map only** limits the change to the open map. New map resources
+appear on its next build and load. A material uses one coordinated set
+of maps in place of alternatives. Repeating slots use matching edges.
+Pictures keep the original format, usage and mip count supplied by the
+slot. The preview leaves the open Picture document and its camera alone.
+
+`ui/screens/maker/references.rs` draws the request. Its `picker` and
+`stage` modules draw the references and preview. `app/bitmap_preview/maker.rs`
+reads the model and mask. `app/asset_maker/picture_references.rs` owns the
+job and its results.
 
 The receipt beside a kept picture records the references, generator,
 and when and to which account disc pictures were sent. The picture's
 details and the package's sharing check say when the package contains
 art made from a Halo picture. The note does not stop sharing.
 
-A screen of its own (`page:make`, `ui::screens::maker`) for the two makers that need one. **Like another** and **From code** are the switch at the left of its bar; what each is set to is in **Properties** at the right.
+### Like another and From code
+
+The Make page (`page:make`, `ui::screens::maker`) also offers **Pictures**
+for a comparison based on measurements and **From code** for scripts.
+Each has its controls in **Properties** on the right.
 
 | Part | Like another | From code |
 |---|---|---|
