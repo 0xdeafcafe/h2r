@@ -322,14 +322,14 @@ fn ways(cx: &mut Cx<'_, '_>) {
     let now = cx.app.water.pools.way;
     let need = cx.app.pools_need_ground();
     let on = Way::ALL.iter().position(|&way| way == now).unwrap_or(0);
-    let picked = if need.is_some() {
-        tabs::segmented_all(cx.ui, &WAY_NAMES, &WAY_TIPS, &[None, need, need], "water-way", on)
-    } else {
-        let options = std::array::from_fn::<_, 3, _>(|i| (WAY_NAMES[i], WAY_TIPS[i]));
-        tabs::named(cx.ui, "water-way", &["water-sheet", "water-fill", "water-stream"], &options, on)
-    };
-    if let Some(n) = picked && n != on
-    {
+    let options = std::array::from_fn::<_, 3, _>(|i| (WAY_NAMES[i], WAY_TIPS[i]));
+    // The disabled-ground view has its own existing automation IDs.
+    let ids = if need.is_some() { ["water-way-0", "water-way-1", "water-way-2"] }
+        else { ["water-sheet", "water-fill", "water-stream"] };
+    let picked = bar::centred(cx.ui, size::field(), || {
+        tabs::named_choices(cx.ui, "water-way", &ids, &options, &[None, need, need], on, None)
+    });
+    if let Some(n) = picked && n != on {
         cx.app.water.pools.let_go();
         cx.app.water.pools.way = Way::ALL[n];
         cx.app.pool_pick(None);

@@ -9,7 +9,7 @@ use dear_imgui_rs::{TextureId, Ui};
 use super::land;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE, picture::preview};
+use crate::ui::kit::card::{Card, SMALL, picture::preview};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::{form, tile};
@@ -78,12 +78,12 @@ pub(super) fn preset_band(
 
 /// One caption under each preset. Keep the whole picture's aspect ratio.
 pub(super) fn presets(
-    ui: &Ui, tiles: &[tile::Thumb], selected: Option<usize>, height: f32, icon: Icon,
+    ui: &Ui, tiles: &[tile::Thumb], selected: Option<usize>, well: [f32; 2], icon: Icon,
     picture: impl Fn(usize) -> Option<TextureId>,
 ) -> Option<usize> {
     layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |body| {
         body.put(|width| {
-            let size = [SMALL_PICTURE[0].min(width), height];
+            let size = [well[0].min(width), well[1]];
             tile::thumbnail_grid(ui, tiles, selected, size, |dl, i, a, b| {
                 preview(ui, dl, a, b, picture(i).map(|id| (id, SIZE)), icon);
             })

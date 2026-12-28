@@ -6,6 +6,7 @@ use super::titled;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::card::Card;
 use crate::ui::kit::tile;
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::swatch;
@@ -81,7 +82,7 @@ impl Skies {
                 tile::Thumb::new(id, words, tip)
             }).collect();
             let selected = indices.iter().position(|&i| now == Some(&self.all[i].1));
-            let hit = swatch::presets(cx.ui, &tiles, selected, tile::LAYER, Icon::Sky, |i| shown[i].2);
+            let hit = swatch::presets(cx.ui, &tiles, selected, size::SKY_PICTURE, Icon::Sky, |i| shown[i].2);
             return hit.map(|n| self.all[indices[n]].0);
         }
         let cards: Vec<Card<'_>> = shown
