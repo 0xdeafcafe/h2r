@@ -715,7 +715,7 @@ fn run() -> Result<()> {
         studio::app::device_machine::begin(&mut app);
     }
     if args.serve {
-        return serve(app, &socket);
+        return serve(app, &socket, args.isolated);
     }
     // The window listens too, so an agent drives what the user sees.
     let mut chat_listener = None;
@@ -836,7 +836,7 @@ const SERVE_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
 /// `h2studio --serve`: the agent API with no window, until a signal
 /// ([`studio::stop`]). What it runs is let go of on the way out.
-fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
+fn serve(mut app: App, socket: &std::path::Path, isolated: bool) -> Result<()> {
     studio::stop::watch();
     let (listener, rx) = studio::api::server::listen(socket)
         .map_err(|e| anyhow!("listening on {}: {e}", socket.display()))?;
@@ -856,7 +856,7 @@ fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
             None
         }
     };
-    let mut api = studio::api::Api::new();
+    let mut api = if isolated { studio::api::Api::isolated() } else { studio::api::Api::new() };
     // The game link runs here as it does between the window's frames.
     let mut play = studio::play::Play::discovering();
     play.update(&mut app);

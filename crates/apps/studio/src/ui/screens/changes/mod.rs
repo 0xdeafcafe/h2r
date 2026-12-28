@@ -27,6 +27,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
@@ -39,7 +40,6 @@ const PAST: &str = "The package's history";
 /// The paired pane. On a package the document holds the comparison
 /// and this pane holds the changes.
 const COMPARE: &str = "compare";
-const SHELF_H: f32 = 202.0;
 const LIST: &str = "Switch between pictures and a list";
 const LEVELS: (&str, &str) = ("Levels", "The levels it reaches, what each gets and what it skips");
 /// The views of a package's own page. Its history is History's.
@@ -287,18 +287,21 @@ impl Changes {
     }
 
     fn shelf(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack) -> Option<Ask> {
-        let [w, h] = cx.room;
         let ui = cx.ui;
-        bar::pane_bar(ui, "changes-filters", w, size::TOOL, |end, width| match end {
-            bar::End::Left => self.cards.filters(ui, width),
-            bar::End::Right => Self::list(cx),
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |area| {
+            bar::pane_bar(ui, "changes-filters", area.width(), size::TOOL, |end, width| match end {
+                bar::End::Left => self.cards.filters(ui, width),
+                bar::End::Right => Self::list(cx),
+            });
         });
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
-        if cx.app.changes_page.list {
-            self.rows.draw(cx, pack, room)
-        } else {
-            self.cards.draw(cx, &mut self.pictures, pack, room)
-        }
+        pane.fill(|area| {
+            if cx.app.changes_page.list {
+                self.rows.draw(cx, pack, area.size())
+            } else {
+                self.cards.draw(cx, &mut self.pictures, pack, area.size())
+            }
+        }).flatten()
     }
 
     pub(in crate::ui::screens) fn own_views(&mut self, cx: &mut Cx<'_, '_>) {
@@ -307,7 +310,9 @@ impl Changes {
     }
 
     pub(in crate::ui::screens) fn past_button(&self, cx: &mut Cx<'_, '_>) {
-        if Tool::new("changes-past", Icon::Clock, "Its history", "Everything that was done to it, in History").key(Bound::Panel(PAST)).show(cx.ui) {
+        if crate::ui::kit::button::Button::new("changes-past", "Its history", "Everything that was done to it, in History")
+            .icon(Icon::Clock).key(Bound::Panel(PAST)).show(cx.ui)
+        {
             cx.app.changes_past(&self.shown);
         }
     }
@@ -328,28 +333,21 @@ impl Changes {
         let pack = self.pack();
         let mut said = self.says(cx, &pack);
         said.extend(wrong.map(|why| (Level::Warning, why)));
-        let room = messages(cx.ui, &said, room);
-        let room = self.destination(cx, room);
+        let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        messages(ui, &said, &mut dock);
+        self.destination(cx, &mut dock);
         let ask = match view_of(cx.app) {
             View::Changes if !self.cards.is_empty() => {
-                let [x, y] = cx.ui.cursor_screen_pos();
-                let [w, h] = room;
-                let controls = cx.app.changes_front().is_some() && h > 2.0 * size::toolbar();
-                let high = if controls { h - size::toolbar() } else { h };
-                let whole = std::mem::replace(&mut cx.room, [w, high]);
-                self.compare.draw(cx, &mut self.pictures, &pack);
-                cx.room = whole;
-                if controls {
-                    cx.ui.set_cursor_screen_pos([x, y + high]);
-                    self.subject(cx, w)
-                } else {
-                    None
-                }
+                let controls = cx.app.changes_front().is_some() && room[1] > 2.0 * size::toolbar();
+                let foot = controls.then(|| dock.cut(Edge::Bottom, Len::Is(size::toolbar())));
+                dock.fill(|area| self.compare.draw(cx, &mut self.pictures, &pack, area));
+                foot.and_then(|area| area.draw(ui, |area| self.subject(cx, area.width()))).flatten()
             }
-            View::Changes if cx.app.changes_page.list => self.rows.draw(cx, &pack, room),
-            View::Changes => self.cards.draw(cx, &mut self.pictures, &pack, room),
+            View::Changes if cx.app.changes_page.list => dock.fill(|area| self.rows.draw(cx, &pack, area.size())).flatten(),
+            View::Changes => dock.fill(|area| self.cards.draw(cx, &mut self.pictures, &pack, area.size())).flatten(),
             View::History => None,
-            View::Levels => self.levels.draw(cx, &pack, room),
+            View::Levels => dock.fill(|area| self.levels.draw(cx, &pack, area.size())).flatten(),
             View::Files | View::Sharing => None,
         };
         if let Some(ask) = ask {
@@ -368,7 +366,7 @@ impl Changes {
     fn panes_of(&self, view: View) -> Vec<Pane> {
         let mut panes = vec![Pane::new(PACKAGES, "Packages", Icon::Package, Place::Left).size(size::LEFT.0)];
         if view == View::Changes && !self.cards.is_empty() {
-            panes.push(Pane::new(COMPARE, "Changes", Icon::Picture, Place::Foot).size(SHELF_H));
+            panes.push(Pane::new(COMPARE, "Changes", Icon::Picture, Place::Foot));
         }
         panes
     }
@@ -441,18 +439,17 @@ impl Changes {
 }
 
 /// Rows of messages at the top of `room`. The room left under them.
-fn messages(ui: &Ui, said: &[(Level, String)], room: [f32; 2]) -> [f32; 2] {
+fn messages(ui: &Ui, said: &[(Level, String)], dock: &mut Dock<'_>) {
     if said.is_empty() {
-        return room;
+        return;
     }
-    let [x, y] = ui.cursor_screen_pos();
-    for (n, (level, words)) in said.iter().enumerate() {
-        ui.set_cursor_screen_pos([x + space::edge(), y + space::icon() + n as f32 * size::row()]);
-        feedback::message(ui, *level, words, (room[0] - 2.0 * space::edge()).max(1.0));
-    }
-    let high = 2.0 * space::icon() + said.len() as f32 * size::row();
-    ui.set_cursor_screen_pos([x, y + high]);
-    [room[0], (room[1] - high).max(1.0)]
+    let rows = vec![Len::Is(size::row()); said.len()];
+    dock.top(size::row() * said.len() as f32 + 2.0 * space::icon(), |area| {
+        let rows = area.pad(Pad::sides(space::edge(), space::icon())).rows(&rows, 0.0);
+        for (area, (level, words)) in rows.into_iter().zip(said) {
+            area.draw(ui, |area| feedback::message(ui, *level, words, area.width()));
+        }
+    });
 }
 
 impl Changes {

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{TableColumnWidth, Ui};
+use dear_imgui_rs::Ui;
 
 use super::{Ask, Pack, Picked, RowKey, Side, band, fact, said, said_with_detail};
 use crate::app::changes_disc::{Coverage, CoverageNote, DiscKey, LevelResult, PictureSource};
@@ -13,10 +13,9 @@ use crate::ui::kit::card::picture;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field;
 use crate::ui::kit::form::Property;
-use crate::ui::kit::icon;
-use crate::ui::kit::row::Table;
+use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::tips::{self, Bound, Tip};
-use crate::ui::kit::{tokens::size, words};
+use crate::ui::kit::{tokens::{self as t, size, space}, words};
 use crate::ui::map_list::MapListUi;
 use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
@@ -177,54 +176,36 @@ impl Side {
             return None;
         }
         let art = self.picture.texture(cx, pack, key, source);
-        let Some(table) = Table::plain(
-            ui,
-            "changes-picture-source",
-            2,
-            [ui.content_region_avail()[0], 0.0],
-        ) else {
-            return None;
-        };
-        let side = 104.0;
-        table.column("Picture", Some(TableColumnWidth::fixed(side)));
-        table.column("Source", Some(TableColumnWidth::stretch(1.0)));
-        table.row(side);
-        table.cell(0);
-        if let Some((tex, [w, h])) = art {
-            picture::in_well(ui, side, [w as f32, h as f32], tex);
-        } else {
-            picture::unavailable(ui, side, "No picture", "");
-        }
-        table.cell(1);
-        let width = ui.content_region_avail()[0];
-        {
-            let _bold = words::push_bold(ui);
-            words::body(ui, words::fit_middle(ui, name, width));
-        }
-        if let Some((_, [w, h])) = art {
-            words::caption_label(
-                ui,
-                &format!(
-                    "{} by {}",
-                    words::thousands(w as usize),
-                    words::thousands(h as usize)
-                ),
-            );
-            if source.sizes > 1 {
-                words::caption_label(ui, &format!("{} saved sizes", source.sizes));
+        let _source = ui.push_id("changes-picture-source");
+        let side = size::SCREEN_THUMB[0];
+        let mut open = false;
+        layout::across(ui, [ui.content_region_avail()[0], side], &[Len::Is(side), Len::REST], space::edge(), |n, cell| {
+            if n == 0 {
+                if let Some((tex, pixels)) = art {
+                    cell.paint(t::WELL);
+                    let (at, _) = cell.corners();
+                    picture::fitted(ui, tex, pixels.map(|n| n as f32), [at, cell.size()], f32::INFINITY, crate::theme::IMAGE);
+                } else {
+                    crate::ui::kit::feedback::empty(ui, "changes-picture-missing", crate::ui::kit::icon::Icon::Picture, "No picture", "", None, cell.size());
+                }
+                return;
             }
-        } else {
-            words::wrapped(ui, "The saved picture could not be read.");
-        }
-        Button::new(
-            "changes-open-picture",
-            "Open picture",
-            "Opens the selected picture in its editor",
-        )
-        .tone(Tone::Link)
-        .key(Bound::Focused("Return"))
-        .show(ui)
-        .then(|| Ask::Open(key.clone()))
+            {
+                let _bold = words::push_bold(ui);
+                words::body(ui, words::fit_middle(ui, name, cell.width()));
+            }
+            if let Some((_, [w, h])) = art {
+                words::caption_label(ui, &format!("{} by {}", words::thousands(w as usize), words::thousands(h as usize)));
+                if source.sizes > 1 {
+                    words::caption_label(ui, &format!("{} sizes", source.sizes));
+                }
+            } else {
+                words::paragraph(ui, "The saved picture could not be read.", t::TEXT, cell.width());
+            }
+            open = Button::new("changes-open-picture", "Open picture", "Opens the selected picture in its editor")
+                .tone(Tone::Link).key(Bound::Focused("Return")).show(ui);
+        });
+        open.then(|| Ask::Open(key.clone()))
     }
 
     fn levels(
@@ -392,50 +373,11 @@ fn level_rows(cx: &mut Cx<'_, '_>, package_on: bool, coverage: &Coverage) {
     // The browser's disc reader fills in campaign pictures as it finishes.
     let _ = cx.app.campaign_levels_from();
     let ui = cx.ui;
-    let Some(table) = Table::plain(
-        ui,
-        "changes-inspector-levels",
-        3,
-        [ui.content_region_avail()[0], 0.0],
-    ) else {
-        return;
-    };
-    const PHOTO_HEIGHT: f32 = 40.0;
-    table.column("Picture", Some(TableColumnWidth::fixed(68.0)));
-    table.column("Level", Some(TableColumnWidth::stretch(1.0)));
-    table.column("Status", Some(TableColumnWidth::fixed(size::ICON)));
+    let _table = ui.push_id("changes-inspector-levels");
+    let width = ui.content_region_avail()[0];
     for (map, result) in &coverage.levels {
-        table.row(50.0);
-        table.cell(0);
-        let art = cx.app.campaign_level_picture("halo2", map);
-        let tex = art.as_ref().and_then(|art| {
-            cx.studio
-                .map_list
-                .picture(cx.gpu, &format!("changes-inspector-level/{map}"), art)
-                .map(|tex| (tex, [art.width as f32, art.height as f32]))
-        });
-        if let Some((tex, size)) = tex {
-            picture::in_well(ui, PHOTO_HEIGHT, size, tex);
-        } else {
-            words::caption_label(ui, "No picture");
-        }
-        table.cell(1);
-        let name = cx.app.name_of_map(map);
         let (mark, status, detail) = level_status(result, package_on);
-        let tip = Tip::new(&name, status)
-            .note(detail)
-            .picture(tex.map(|(tex, _)| tex));
-        let width = ui.content_region_avail()[0];
-        words::body(ui, words::fit_middle(ui, &name, width));
-        tips::last(ui, &tip);
-        let _caption = words::push_caption(ui);
-        words::readout(ui, &words::fit(ui, status, width), mark.map(Level::colour));
-        tips::last(ui, &tip);
-        table.cell(2);
-        if let Some(mark) = mark {
-            let [x, y] = ui.cursor_screen_pos();
-            icon::draw(ui, mark.icon(), [x, y + (PHOTO_HEIGHT - size::ICON) * 0.5]);
-        }
+        crate::ui::screens::changes::parts::level(cx, width, &format!("changes-inspector-level/{map}"), map, status, detail, mark);
     }
 }
 

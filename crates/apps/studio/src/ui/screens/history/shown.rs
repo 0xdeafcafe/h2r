@@ -17,24 +17,19 @@ use crate::ui::kit::card::Shot;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, TextField, returned};
 use crate::ui::kit::icon::{self as icons, Icon};
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::rename;
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{across, end_at, mid, text};
+use crate::ui::kit::touch::{across, text};
 use crate::ui::kit::when::{Tick, WHEN, When};
 use crate::ui::shell::Cx;
 
-/// Round everything but the strip of time.
-const PAD: f32 = space::EDGE;
-const TITLE: f32 = 24.0;
-const UNDER: f32 = 18.0;
-/// A card of the things changed.
-const CARD: f32 = 128.0;
-/// The room at the left of the strip of time, for what names a moment.
-const MOMENTS: f32 = 132.0;
+const CARD: f32 = size::SCREEN_THUMB[1];
+const MOMENTS: f32 = size::FACT_LABEL[1];
 /// The most edits a mark of the strip grows with.
-const MOST: f32 = 12.0;
+const MOST: usize = 12;
 
 /// What stands in the place of a side that is not there.
 const MISSING: [&str; 2] = ["It was not there", "It is gone"];
@@ -96,7 +91,7 @@ struct Verb {
 
 impl Verb {
     fn control(&self) -> Button<'_> {
-        Button::new(self.id, self.words, self.does).icon(self.icon).tone(self.tone).key(self.key)
+        Button::new(self.id, self.words, self.does).icon(self.icon).tone(self.tone).big().key(self.key)
     }
 }
 
@@ -159,10 +154,11 @@ fn under(entry: &Entry, now: u64) -> String {
         Stands::Kept | Stands::Undone => format!("{}, {} at {}", entry.who_words(), day_heading(entry.at, now).to_lowercase(), hour(entry.at)),
     };
     if entry.edits > 1 {
-        out.push_str(&format!(", {} edits", entry.edits));
+        out.push_str(&format!(" · {} edits", entry.edits));
     }
     if !entry.package.is_empty() {
-        out.push_str(&format!(". In {}", entry.package));
+        out.push_str(if entry.edits > 1 { " in " } else { " · In " });
+        out.push_str(&entry.package);
     }
     if entry.stands != Stands::Waiting && !entry.about.is_empty() {
         out.push_str(&format!(". {}", entry.about));
@@ -171,121 +167,144 @@ fn under(entry: &Entry, now: u64) -> String {
 }
 
 impl History {
-    /// The document, over the whole of its room.
+    /// The entry fills what the timeline leaves.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
-        let foot = y + h - WHEN;
-        if let Some((entry, detail)) = cx.app.past.front().map(|(e, d)| (e.clone(), d.cloned().unwrap_or_default())) {
-            self.entry(cx, &entry, &detail, [x, y], [w, foot - y]);
-        }
-        ui.set_cursor_screen_pos([x, foot]);
-        self.when(cx, w);
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        let timeline = dock.cut(layout::Edge::Bottom, Len::Is(WHEN + 2.0 * space::icon()));
+        dock.fill(|area| {
+            if let Some((entry, detail)) = cx.app.past.front().map(|(e, d)| (e.clone(), d.cloned().unwrap_or_default())) {
+                self.entry(cx, &entry, &detail, area);
+            }
+        });
+        timeline.draw(ui, |area| self.when(cx, area));
     }
 
-    /// The entry picked, over `room` from `at`.
-    fn entry(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, [x, y]: [f32; 2], [w, h]: [f32; 2]) {
+    fn entry(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, area: Area) {
         let ui = cx.ui;
-        let foot = y + h;
         let thing = cx.app.past.page.thing.min(detail.things.len().saturating_sub(1));
         self.front.turn(&entry.key, thing);
         if cx.app.past.renames.take_if(|key| *key == entry.key).is_some() {
             self.front.rename(entry);
         }
-
-        let left = x + PAD;
-        let wide = (w - 2.0 * PAD).max(1.0);
-        ui.set_cursor_screen_pos([left, y + PAD]);
-        self.head(cx, entry, wide);
-        #[cfg(feature = "native")]
-        if !cx.app.past.page.choosing && cx.app.past.page.then.is_none()
-            && let Some(id) = entry.key.strip_prefix("review:").and_then(|s| s.parse().ok())
-            && let Some(item) = cx.app.reviews.get(id).cloned()
-        {
-            use crate::app::review::Kind;
-            let compares = matches!(item.kind, Kind::Image | Kind::ChangeSet) && !detail.things.is_empty();
-            let mut details = cx.app.past.page.review_details.unwrap_or(item.kind != Kind::ChangeSet);
-            if compares {
-                let words = if details { "Before and after" } else { "Review details" };
-                if Button::new("history-review-detail", words, "Switches between the comparison and the full proposal").show(ui) {
-                    details = !details;
-                    cx.app.past.page.review_details = Some(details);
+        area.scroll(ui, "##history-entry", |column| {
+            column.inset(Pad::all(space::edge()), |head| head.put(|width| self.head(cx, entry, width)));
+            #[cfg(feature = "native")]
+            if !cx.app.past.page.choosing && cx.app.past.page.then.is_none()
+                && let Some(id) = entry.key.strip_prefix("review:").and_then(|s| s.parse().ok())
+                && let Some(item) = cx.app.reviews.get(id).cloned()
+            {
+                use crate::app::review::Kind;
+                let compares = matches!(item.kind, Kind::Image | Kind::ChangeSet) && !detail.things.is_empty();
+                let mut details = cx.app.past.page.review_details.unwrap_or(item.kind != Kind::ChangeSet);
+                if compares {
+                    column.inset(Pad::sides(space::edge(), 0.0), |head| head.put(|_| {
+                        let words = if details { "Before and after" } else { "Review details" };
+                        if Button::new("history-review-detail", words, "Switches between the comparison and the full proposal").show(ui) {
+                            details = !details;
+                            cx.app.past.page.review_details = Some(details);
+                        }
+                    }));
+                }
+                if details || !compares {
+                    column.put(|_| {
+                        Area::here(ui, ui.content_region_avail()).pad(Pad::all(space::edge())).draw(ui, |area| {
+                            crate::ui::review::draw(cx, &mut self.review, &item, area.size(), item.kind != Kind::ChangeSet);
+                        });
+                    });
+                    return;
                 }
             }
-            if details || !compares {
-                let top = ui.cursor_screen_pos()[1];
-                let room = [wide, (foot - PAD - top).max(1.0)];
-                crate::ui::review::draw(cx, &mut self.review, &item, room, item.kind != Kind::ChangeSet);
-                return;
-            }
-        }
-        self.above(cx, entry, detail, left, wide);
-        let top = ui.cursor_screen_pos()[1];
-        let room = [wide, (foot - top).max(1.0)];
-        let then = cx.app.past.page.then.is_some();
-        ui.set_cursor_screen_pos([left, top]);
-        if cx.app.past.page.choosing && !detail.clashes.is_empty() {
-            self.settle(cx, entry, detail, room);
-        } else if then && detail.things.is_empty() {
+            column.inset(Pad::sides(space::edge(), 0.0), |head| head.put(|width| self.above(cx, entry, detail, width)));
+            column.put(|_| {
+                let area = Area::here(ui, ui.content_region_avail());
+                let then = cx.app.past.page.then.is_some();
+                if cx.app.past.page.choosing && !detail.clashes.is_empty() {
+                    let inset = area.pad(Pad::sides(space::edge(), 0.0));
+                    inset.draw(ui, |area| self.settle(cx, entry, detail, area));
+                } else if detail.things.is_empty() || entry.is_point() && !then {
+                    let inset = area.pad(Pad::sides(space::edge(), 0.0));
+                    inset.draw(ui, |area| self.empty(cx, entry, then, area.size()));
+                } else {
+                    self.body(cx, entry, detail, thing, area);
+                }
+            });
+        });
+    }
+
+    fn empty(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, then: bool, room: [f32; 2]) {
+        let ui = cx.ui;
+        if then {
             feedback::empty(ui, "history-same", Icon::Clock, "It is as it was then", "Nothing that is kept changed after this", None, room);
-        } else if entry.is_point() && !then {
+        } else if entry.is_point() {
             let hint = "Everything can go back to how it was here. What came after stays in the list";
             let act = Some(("Go back to here", "Makes everything as it was then, as a new entry"));
             if feedback::empty(ui, "history-at-point", Icon::Flag, "A save point", hint, act, room) {
                 self.asks.push(Ask::BringBack { key: entry.key.clone(), thing: None });
             }
-        } else if detail.things.is_empty() {
+        } else {
             let act = opens(entry).then_some(("Open it", "Brings it to the front, where it is edited"));
             if feedback::empty(ui, "history-nothing", icon(entry.kind), "There is nothing of it to compare here", "Its own page shows it whole", act, room) {
                 self.asks.push(Ask::Open(entry.key.clone()));
             }
-        } else {
-            ui.set_cursor_screen_pos([x, top]);
-            self.body(cx, entry, detail, thing, [w, room[1]]);
         }
     }
 
-    /// The entry's words, or the field for others, with its verbs at the
-    /// right.
-    fn head(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, wide: f32) {
+    fn head(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, width: f32) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let looking = cx.app.past.page.then.is_some();
-        // While the past is looked at the banner has what can be done.
-        let verbs = if looking || cx.app.past.page.choosing { Vec::new() } else { verbs(entry) };
-        let all = verbs.iter().map(|v| v.control().natural(ui)).sum::<f32>()
-            + space::WORD * verbs.len().saturating_sub(1) as f32;
-        let below = all + 180.0 > wide;
-        let room = if below || verbs.is_empty() { wide } else { wide - all - PAD };
-        self.title(ui, entry, [x, y], room.max(1.0));
-        let words = under(entry, cx.app.past.now_ms());
-        text(ui, &theme::paint(), x, y + TITLE, UNDER, room.max(1.0), t::LABEL, &words);
-        let h = TITLE + UNDER;
-        let top = if below { y + h + space::ICON } else { mid(y, h, size::button()) };
-        let left = if below { x } else { x + wide - all };
-        ui.set_cursor_screen_pos([left, top]);
-        bar::action_group_spaced(ui, space::WORD, |row| {
-            for verb in &verbs {
-                if row.show(verb.control()) {
-                    self.asks.push(verb.ask.clone());
+        let looking = cx.app.past.page.then.is_some() || cx.app.past.page.choosing;
+        let verbs = if looking { Vec::new() } else { verbs(entry) };
+        let buttons: Vec<_> = verbs.iter().map(|verb| [verb.control().natural(ui), size::dialog_button_height()]).collect();
+        let actions = buttons.iter().map(|size| size[0]).sum::<f32>() + space::word() * buttons.len().saturating_sub(1) as f32;
+        let summary = under(entry, cx.app.past.now_ms());
+        let height = size::field() + size::ICON;
+        if !buttons.is_empty() && width >= actions + size::LIST_SIDE_MIN + space::edge() {
+            layout::across(ui, [width, height], &[Len::REST, Len::Is(actions)], space::edge(), |n, cell| {
+                if n == 0 {
+                    self.heading(ui, entry, &summary, cell.width());
+                } else {
+                    cell.stick(Stick::Left, [cell.width(), size::dialog_button_height()]).draw(ui, |cell| {
+                        self.verbs(ui, &verbs, &buttons, cell.width());
+                    });
                 }
-            }
-        });
-        let bottom = if below && !verbs.is_empty() { ui.item_rect_max()[1] } else { y + h };
-        end_at(ui, [x, bottom + space::ICON]);
+            });
+        } else {
+            layout::column_wide(ui, width, |column| {
+                column.gap(space::icon());
+                column.put(|width| self.heading(ui, entry, &summary, width));
+                if !buttons.is_empty() {
+                    column.put(|width| self.verbs(ui, &verbs, &buttons, width));
+                }
+            });
+        }
     }
 
-    fn title(&mut self, ui: &Ui, entry: &Entry, [x, y]: [f32; 2], room: f32) {
-        let mine = can_rename(entry);
+    fn heading(&mut self, ui: &Ui, entry: &Entry, summary: &str, width: f32) {
+        layout::column_wide(ui, width, |column| {
+            column.band(size::field(), |area| self.title(ui, entry, area));
+            column.band(size::ICON, |area| {
+                let (at, _) = area.corners();
+                text(ui, &theme::paint(), at[0], at[1], area.height(), area.width(), t::LABEL, summary);
+            });
+        });
+    }
+
+    fn verbs(&mut self, ui: &Ui, verbs: &[Verb], buttons: &[[f32; 2]], width: f32) {
+        layout::flow(ui, width, [space::word(), space::icon()], buttons, |n, area| {
+            if verbs[n].control().width(area.width()).show(ui) {
+                self.asks.push(verbs[n].ask.clone());
+            }
+        });
+    }
+
+    fn title(&mut self, ui: &Ui, entry: &Entry, area: Area) {
         if let Some((words, focus)) = &mut self.front.renaming {
-            ui.set_cursor_screen_pos([x, mid(y, TITLE, size::FIELD)]);
             let taking_focus = std::mem::take(focus);
             if taking_focus {
                 ui.set_keyboard_focus_here();
             }
             let tip = Tip::new("What was done", "Return or leaving the field keeps the title. Escape restores it. A blank title uses the original").key(Bound::Focused("Return"));
-            TextField::new("history-words", tip, &entry.words, room.min(520.0)).select_all().show(ui, words);
+            TextField::new("history-words", tip, &entry.words, area.width().min(size::FORM_W)).select_all().show(ui, words);
             if ui.is_item_deactivated() {
                 if !crate::ui::interact::cancelled_edit(ui) && words.trim() != entry.words.trim() {
                     self.asks.push(Ask::Rename { key: entry.key.clone(), words: words.trim().to_owned() });
@@ -296,24 +315,30 @@ impl History {
             }
             return;
         }
-        let pen = if mine { size::TOOL + space::ICON } else { 0.0 };
-        let used = {
+        let mine = can_rename(entry);
+        let width = {
             let _title = crate::ui::kit::words::push_title(ui);
-            text(ui, &theme::paint(), x, y, TITLE, room - pen, t::TEXT, &entry.words)
+            ui.calc_text_size(&entry.words)[0].ceil()
         };
-        if !mine {
-            return;
-        }
-        ui.set_cursor_screen_pos([x + used + space::ICON, mid(y, TITLE, size::TOOL)]);
-        let rename = Tool::new("history-rename", Icon::Label, "Rename", "Gives this entry other words. What it did stays the same");
-        if rename.key(Bound::Panel(RENAME_KEY)).show(ui) {
-            self.front.rename(entry);
-        }
+        let cells = [Len::Is(width.min((area.width() - size::field() - space::icon()).max(0.0))), Len::Is(size::field())];
+        let cells = if mine { &cells[..] } else { &[Len::REST] };
+        layout::across(ui, area.size(), cells, space::icon(), |n, cell| {
+            if n == 0 {
+                let _title = crate::ui::kit::words::push_title(ui);
+                let (at, _) = cell.corners();
+                text(ui, &theme::paint(), at[0], at[1], cell.height(), cell.width(), t::TEXT, &entry.words);
+            } else {
+                let rename = Tool::new("history-rename", Icon::Label, "Rename", "Gives this entry other words. What it did stays the same");
+                if rename.side(size::field()).key(Bound::Panel(RENAME_KEY)).show(ui) {
+                    self.front.rename(entry);
+                }
+            }
+        });
     }
 
     /// What is true of the whole of it: that the past is looked at, or what
     /// an assistant was asked for.
-    fn above(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, x: f32, wide: f32) {
+    fn above(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, wide: f32) {
         let ui = cx.ui;
         if let Some(then) = cx.app.past.page.then.clone() {
             let when = self.book.entry(&then).map_or(0, |e| e.at);
@@ -340,94 +365,94 @@ impl History {
             let about = "Save and play as always. Drop it, and everything goes back at once. The list keeps what you tried.";
             let banner = Banner { level: Level::Info, words: &words, amount: "", bar: None, about, note: "", acts: &acts };
             self.asks.extend(banner.show(ui, wide).map(|n| Ask::Tried { keep: n == 0 }));
-        } else {
-            return;
         }
-        let y = ui.cursor_screen_pos()[1];
-        end_at(ui, [x, y + space::EDGE]);
     }
 
     /// What an assistant was asked for, and what to change of what it made.
-    fn told(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, wide: f32) {
+    fn told(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, width: f32) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let mut at = y;
         let note = if detail.asked.trim().is_empty() {
             entry.about.clone()
         } else {
             format!("You asked “{}”", detail.asked)
         };
-        if !note.is_empty() {
-            icons::draw(ui, Icon::Chat, [x, at + 2.0]);
-            let left = size::ICON + space::WORD;
-            ui.set_cursor_screen_pos([x + left, at]);
-            let line = note.split_whitespace().collect::<Vec<_>>().join(" ");
-            let short = crate::ui::kit::words::fit(ui, &line, (wide - left).max(1.0));
-            crate::ui::kit::words::readout(ui, &short, Some(t::LABEL));
-            crate::ui::kit::tips::last(ui, &Tip::new("Request", &note));
-            at += size::ROW + space::ICON;
-        }
-        let send = Button::new("history-send", "Send", "Asks for it again, changed as you say").beside_field();
-        let send_w = send.natural(ui);
-        let off = self.front.say.trim().is_empty().then_some("Say what to change first");
-        ui.set_cursor_screen_pos([x, at]);
-        let tip = Tip::new("What to change", "It makes this again as you say. You still keep or discard it").key(Bound::Focused("Return"));
-        let field_width = (wide - send_w - space::word()).max(1.0);
-        let ask = bar::action_group_spaced(ui, space::word(), |row| {
-            let enter = row.item(field_width, |ui| {
-                TextField::new("history-say", tip, "Say what to change", field_width).show(ui, &mut self.front.say);
-                returned(ui) && off.is_none()
+        layout::column_wide(ui, width, |column| {
+            column.gap(space::icon());
+            if !note.is_empty() {
+                let line = note.split_whitespace().collect::<Vec<_>>().join(" ");
+                column.band(size::row(), |area| {
+                    layout::across(ui, area.size(), &[Len::Is(size::ICON), Len::REST], space::word(), |n, cell| {
+                        if n == 0 {
+                            let (at, _) = cell.stick(Stick::Centre, [size::ICON; 2]).corners();
+                            icons::draw(ui, Icon::Chat, at);
+                        } else {
+                            let short = crate::ui::kit::words::fit(ui, &line, cell.width());
+                            crate::ui::kit::words::readout(ui, &short, Some(t::LABEL));
+                            crate::ui::kit::tips::last(ui, &Tip::new("Request", &note));
+                        }
+                    });
+                });
+            }
+            column.put(|width| {
+                let send = Button::new("history-send", "Send", "Asks for it again, changed as you say").beside_field();
+                let off = self.front.say.trim().is_empty().then_some("Say what to change first");
+                let tip = Tip::new("What to change", "It makes this again as you say. You still keep or discard it").key(Bound::Focused("Return"));
+                let mut ask = false;
+                layout::across(ui, [width, size::field()], &[Len::REST, Len::Is(send.natural(ui))], space::word(), |n, cell| {
+                    if n == 0 {
+                        TextField::new("history-say", tip, "Say what to change", cell.width()).show(ui, &mut self.front.say);
+                        ask |= returned(ui) && off.is_none();
+                    } else {
+                        ask |= send.width(cell.width()).off(off).show(ui);
+                    }
+                });
+                if ask {
+                    let words = std::mem::take(&mut self.front.say).trim().to_owned();
+                    self.asks.push(Ask::Say { key: entry.key.clone(), words });
+                }
             });
-            row.show(send.off(off)) || enter
         });
-        if ask {
-            let words = std::mem::take(&mut self.front.say).trim().to_owned();
-            self.asks.push(Ask::Say { key: entry.key.clone(), words });
-        }
-        end_at(ui, [x, ui.item_rect_max()[1]]);
     }
 
-    /// The things, the one that is shown, and its values.
-    fn body(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, on: usize, room: [f32; 2]) {
+    /// The things, the one shown and its values.
+    fn body(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, on: usize, area: Area) {
         let ui = cx.ui;
-        let [x, mut y] = ui.cursor_screen_pos();
-        let foot = y + room[1];
         let Some(thing) = detail.things.get(on) else { return };
+        let mut dock = Dock::new(ui, area);
         if detail.things.len() > 1 {
-            let tall = if room[1] > PICTURE + Shot::pick_height(CARD) + 80.0 {
-                self.things(cx, entry, detail, on, room[0])
+            dock.gap(space::edge());
+            let cards = Self::things_height(detail.things.len(), area.width());
+            if area.height() > PICTURE + cards + size::DIALOG_BUTTON[0] {
+                dock.top(cards, |area| self.things(cx, entry, detail, on, area));
             } else {
-                let names: Vec<_> = detail.things.iter().map(|thing| thing.name.as_str()).collect();
-                let tip = Tip::new("What changed", "Pick a thing to see it before and after");
-                if let Some(picked) = Combo::new("history-thing", tip, &thing.name, room[0].min(280.0)).choose(ui, &names, on) {
-                    cx.app.past.page.thing = picked;
-                }
-                size::FIELD
-            };
-            y += tall + space::EDGE;
+                dock.top(size::field(), |area| {
+                    let names: Vec<_> = detail.things.iter().map(|thing| thing.name.as_str()).collect();
+                    let tip = Tip::new("What changed", "Pick a thing to see it before and after");
+                    if let Some(picked) = Combo::new("history-thing", tip, &thing.name, area.width().min(size::DIALOG_PREVIEW)).choose(ui, &names, on) {
+                        cx.app.past.page.thing = picked;
+                    }
+                });
+            }
+            dock.gap(0.0);
         }
-        let available = (foot - y - size::TOOLBAR).max(1.0);
-        let values = self.front.seen.history_values_height(thing, room[0], available);
-        ui.set_cursor_screen_pos([x, y]);
-        self.ways(cx, entry, thing, on, room[0]);
-        y += size::TOOLBAR;
-        ui.set_cursor_screen_pos([x, y]);
-        let picture = [room[0], (available - values).max(1.0)];
+        dock.top(size::toolbar(), |area| self.ways(cx, entry, thing, on, area.width()));
         let sides = if cx.app.past.page.then.is_some() { ["Then", "Now"] } else { ["Before", "After"] };
         if !has_picture(thing) {
-            // Its values are all there is to see.
-            self.values(ui, entry, thing, on, [room[0], available], sides);
+            dock.fill(|area| self.values(ui, entry, thing, on, area.size(), sides));
             return;
         }
-        if thing.sides == Sides::None {
-            feedback::empty(ui, "history-drawing", icon(thing.kind), "Drawing it before and after\u{2026}", "The first one takes longest", None, picture);
-        } else {
-            self.compare(cx, thing, on, picture);
-        }
-        if values > 0.0 {
-            ui.set_cursor_screen_pos([x, y + picture[1]]);
-            self.values(ui, entry, thing, on, [room[0], values], sides);
-        }
+        let remaining = dock.rest();
+        let values = self.front.seen.history_values_height(thing, remaining.width(), remaining.height());
+        let mut dock = Dock::new(ui, remaining);
+        let values = dock.cut(layout::Edge::Bottom, Len::Is(values));
+        dock.fill(|area| {
+            if thing.sides == Sides::None {
+                feedback::empty(ui, "history-drawing", icon(thing.kind), "Drawing it before and after…", "The first one takes longest", None, area.size());
+            } else {
+                self.compare(cx, thing, on, area.size());
+            }
+        });
+        values.draw(ui, |area| self.values(ui, entry, thing, on, area.size(), sides));
     }
 
     /// The values of the thing shown. One that is pressed goes back.
@@ -436,15 +461,19 @@ impl History {
         self.asks.extend(back.map(|value| Ask::UndoValue { key: entry.key.clone(), thing: on, value }));
     }
 
-    /// A card for each thing it changed. How tall they are.
-    fn things(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, on: usize, wide: f32) -> f32 {
+    fn things_height(count: usize, width: f32) -> f32 {
+        let long = (CARD + space::edge()) * count as f32 - space::edge();
+        Shot::pick_height(CARD) + if long > width { theme::SCROLLBAR_W } else { 0.0 }
+    }
+
+    /// A card for each thing that changed, in one scrolling strip.
+    fn things(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, detail: &Arc<Detail>, on: usize, area: Area) {
         let ui = cx.ui;
-        let long = detail.things.len() as f32 * (CARD + space::EDGE) - space::EDGE;
-        let tall = Shot::pick_height(CARD) + if long > wide { theme::SCROLLBAR_W } else { 0.0 };
-        across(ui, "history-things", [wide, tall], || {
-            let [x, y] = ui.cursor_screen_pos();
-            for (n, thing) in detail.things.iter().enumerate() {
-                ui.set_cursor_screen_pos([x + n as f32 * (CARD + space::EDGE), y]);
+        let cells = vec![Len::Is(CARD); detail.things.len()];
+        let width = (CARD + space::edge()) * cells.len() as f32 - space::edge();
+        across(ui, "history-things", area.size(), || {
+            layout::across(ui, [width, Shot::pick_height(CARD)], &cells, space::edge(), |n, cell| {
+                let thing = &detail.things[n];
                 let id = format!("history-thing-{n}");
                 let art = match &thing.sides {
                     Sides::Pictures { before, after, .. } => after.as_ref().or(before.as_ref()),
@@ -454,23 +483,21 @@ impl History {
                 let tip = Tip::new(&thing.name, "Shows it before and after");
                 let shot = Shot { id: &id, tip, note: &thing.note, picture, icon: icon(thing.kind), off: None };
                 let tag = if thing.left_out { "Left out" } else { "" };
-                if shot.pick(ui, CARD, n == on, tag).clicked {
+                if shot.pick(ui, cell.width(), n == on, tag).clicked {
                     cx.app.past.page.thing = n;
                 }
-            }
+            });
         });
-        tall
     }
 
     /// How the two are looked at, over them.
     fn ways(&mut self, cx: &mut Cx<'_, '_>, entry: &Entry, thing: &Thing, on: usize, wide: f32) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let page = &mut cx.app.past.page;
         let waits = entry.stands == Stands::Waiting;
         let then = page.then.is_some();
         let one = (then || waits).then_some(if then { "Bring back only this" } else { "Keep this one" });
-        let subject = matches!(thing.sides, Sides::Pictures { .. } | Sides::Text(_)) && one.is_none() && wide > 440.0;
+        let subject = matches!(thing.sides, Sides::Pictures { .. } | Sides::Text(_)) && one.is_none() && wide > size::FORM_W;
         let right = if subject {
             (ui.calc_text_size(&thing.name)[0] + size::ICON + 2.0 * space::WORD).min(wide * 0.35)
         } else {
@@ -482,12 +509,16 @@ impl History {
         bar::tools(ui, "history-ways", wide, right, |end, _| match end {
             bar::End::Left => front.seen.ways(ui, page, thing),
             bar::End::Right if subject => {
-                let [x, y] = ui.cursor_screen_pos();
-                icons::draw(ui, icon(thing.kind), [x, mid(y, size::TOOL, size::ICON)]);
-                ui.set_cursor_screen_pos([x + size::ICON + space::ICON, y]);
-                let name = crate::ui::kit::words::fit_middle(ui, &thing.name, right - size::ICON - space::WORD);
-                bar::said(ui, &name);
-                crate::ui::kit::tips::last(ui, &Tip::new(&thing.name, "The subject of this comparison"));
+                layout::across(ui, [right, size::TOOL], &[Len::Is(size::ICON), Len::REST], space::icon(), |n, cell| {
+                    if n == 0 {
+                        let (at, _) = cell.stick(Stick::Centre, [size::ICON; 2]).corners();
+                        icons::draw(ui, icon(thing.kind), at);
+                    } else {
+                        let name = crate::ui::kit::words::fit_middle(ui, &thing.name, cell.width());
+                        bar::said(ui, &name);
+                        crate::ui::kit::tips::last(ui, &Tip::new(&thing.name, "The subject of this comparison"));
+                    }
+                });
             }
             bar::End::Right => {
                 let Some(words) = one else { return };
@@ -504,7 +535,6 @@ impl History {
                 }
             }
         });
-        end_at(ui, [x, y + size::TOOLBAR]);
     }
 
     fn compare(&mut self, cx: &mut Cx<'_, '_>, thing: &Thing, on: usize, room: [f32; 2]) {
@@ -516,22 +546,42 @@ impl History {
         self.asks.extend(play.map(Ask::Play));
     }
 
-    /// The strip of time, and what names a moment on it.
-    fn when(&mut self, cx: &mut Cx<'_, '_>, wide: f32) {
+    /// The timeline and the actions beside it.
+    fn when(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let point = Button::new("history-point", "Save point\u{2026}", "Saves everything and gives this moment a name to go back to");
-        ui.set_cursor_screen_pos([x + PAD, y + space::ICON]);
-        if point.icon(Icon::Flag).width(MOMENTS - PAD).key(Bound::Panel(POINT_KEY)).show(ui) {
-            self.asks.push(Ask::Point(String::new()));
-        }
-        ui.set_cursor_screen_pos([x + PAD, y + space::ICON + size::BUTTON + space::ICON]);
+        area.pad(Pad::sides(space::edge(), space::icon())).draw(ui, |area| {
+            layout::across(ui, area.size(), &[Len::Is(MOMENTS), Len::REST], space::edge(), |n, cell| {
+                if n == 0 {
+                    self.moments(cx, cell.width());
+                } else {
+                    self.timeline(cx, cell.width());
+                }
+            });
+        });
+    }
+
+    fn moments(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
+        let ui = cx.ui;
+        let point = Button::new("history-point", "Save point…", "Saves everything and gives this moment a name to go back to");
         let aside = Button::new("history-try", "Try something", "Saves everything and marks this moment. You keep what follows, or drop it all at once");
         let off = cx.app.past.trying().map(|_| "You are trying something already");
-        if aside.icon(Icon::Duplicate).width(MOMENTS - PAD).off(off).show(ui) {
-            self.asks.push(Ask::Try);
-        }
+        layout::column_wide(ui, width, |column| {
+            column.gap(space::icon());
+            column.put(|width| {
+                if point.icon(Icon::Flag).width(width).key(Bound::Panel(POINT_KEY)).show(ui) {
+                    self.asks.push(Ask::Point(String::new()));
+                }
+            });
+            column.put(|width| {
+                if aside.icon(Icon::Duplicate).width(width).off(off).show(ui) {
+                    self.asks.push(Ask::Try);
+                }
+            });
+        });
+    }
 
+    fn timeline(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
+        let ui = cx.ui;
         let page = &cx.app.past.page;
         let entries = self.book.entries();
         // The line has the book's places from the last to the first.
@@ -542,7 +592,7 @@ impl History {
         let tick = |n: usize| {
             let entry = &entries[self.line[n]];
             let day = self.days.binary_search_by_key(&n, |(at, _)| *at).map_or("", |at| self.days[at].1.as_str());
-            Tick { much: (entry.edits as f32).min(MOST) / MOST, day, point: entry.is_point() }
+            Tick { much: entry.edits.min(MOST) as f32 / MOST as f32, day, point: entry.is_point() }
         };
         let said = |n: usize| {
             let entry = &entries[self.line[n]];
@@ -551,11 +601,9 @@ impl History {
         let count = self.line.len();
         let at = place(&page.then).unwrap_or(count);
         let strip = When { id: "history-when", count, tick: &tick, always: &self.always, at, picked: place(&page.picked), said: &said };
-        ui.set_cursor_screen_pos([x + MOMENTS + PAD, y]);
-        if let Some(to) = strip.show(ui, (wide - MOMENTS - PAD).max(1.0)) {
+        if let Some(to) = strip.show(ui, width) {
             self.asks.push(Ask::Look(self.line.get(to).map(|n| entries[*n].key.clone())));
         }
-        end_at(ui, [x, y + WHEN]);
     }
 }
 

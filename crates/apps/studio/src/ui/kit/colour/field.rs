@@ -125,6 +125,12 @@ impl<'a> ColourField<'a> {
         let mut changed = picker::follow(ui, &of, c);
         let list = format!("##{}-picker", self.id);
         let next = picker::passes(ui, on.id);
+        if let Some((pinned, None, at)) = crate::paint_probe::pose::colour(self.id, self.tip.name)
+            && self.off.is_none() && !picker::is_on(of.id)
+        {
+            picker::place_capture(pinned, at);
+            picker::open(ui, &list, &of, &on, *c);
+        }
         if (on.clicked || self.opens || next) && self.off.is_none() {
             picker::open(ui, &list, &of, &on, *c);
         }

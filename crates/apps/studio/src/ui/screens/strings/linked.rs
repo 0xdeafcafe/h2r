@@ -8,9 +8,9 @@ use crate::app::menus::places::name_of;
 use crate::app::pieces::Front;
 use crate::ui::kit::bar;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::still;
 use crate::ui::screens::glyphs;
 use crate::ui::screens::parts::{opens, says};
 use crate::ui::shell::Cx;
@@ -95,13 +95,13 @@ impl Strings {
             self.wrong = cx.app.menus_preview_string(n).err();
             cx.show_pane(STRING);
         }
-        says(cx.ui, crate::ui::kit::feedback::Level::Info, "The game shows saved words when the level reloads.");
+        says(cx.ui, crate::ui::kit::feedback::Level::Info, "Shown in the game when the level reloads.");
     }
 
     /// The game draws item prompts separately from a HUD's own widgets.
     /// This sample uses the same draft and font as the table. A direct
     /// text piece already carries the edit in the rendered picture.
-    pub(in crate::ui::screens) fn sample(&mut self, cx: &mut Cx<'_, '_>, front: &Front, corner: [f32; 2], room: [f32; 2]) {
+    pub(in crate::ui::screens) fn sample(&mut self, cx: &mut Cx<'_, '_>, front: &Front, picture: Area) {
         self.ready(cx);
         let dock = &cx.app.menus.typed.dock;
         let Some(usage) = dock.showing.and_then(|n| dock.uses.get(n)) else { return };
@@ -115,23 +115,21 @@ impl Strings {
         } else {
             cx.app.string_drafts.get(&self.of.key(&line.id)).unwrap_or(&line.text).to_owned()
         };
-        if room[1] < 3.0 * size::ROW || room[0] < 100.0 || !matches!(cx.app.menus_seen(front), Some(Ok(_))) {
+        if picture.height() < 3.0 * size::ROW || picture.width() < size::LABEL_W || !matches!(cx.app.menus_seen(front), Some(Ok(_))) {
             return;
         }
         let ui = cx.ui;
-        let after = ui.cursor_screen_pos();
         let sheet = self.icons.sheet(cx);
         let words = say.lines().next().unwrap_or_default();
-        let width = super::side::line_width(ui, sheet, words).min(room[0] - 4.0 * space::EDGE);
-        let x = corner[0] + ((room[0] - width) * 0.5).floor();
-        let y = corner[1] + (room[1] * 0.61).floor();
-        ui.set_cursor_screen_pos([x - space::EDGE, y]);
-        still(ui, "##string-prompt", [width + 2.0 * space::EDGE, size::TOOL], || {
-            bar::glass(ui, [width + 2.0 * space::EDGE, size::TOOL]);
-            glyphs::words(ui, sheet, [x, y], size::TOOL, width, t::TEXT, words);
+        let body = picture.pad(Pad::sides(space::EDGE, 0.0));
+        let width = super::side::line_width(ui, sheet, words).min(body.width());
+        let prompt = body.rows(&[Len::Part { share: 0.61, least: 0.0, most: f32::MAX }, Len::REST], 0.0).pop().expect("two preview rows");
+        prompt.stick(Stick::Top, [width + 2.0 * space::EDGE, size::TOOL]).draw(ui, |strip| {
+            bar::glass(ui, strip.size());
+            let words_area = strip.pad(Pad::sides(space::EDGE, 0.0));
+            glyphs::words(ui, sheet, words_area.corners().0, words_area.height(), words_area.width(), t::TEXT, words);
         });
-        let caption = [corner[0] + space::ICON, corner[1] + size::TOOL + 2.0 * space::ICON];
-        crate::ui::screens::parts::on_glass(ui, "string-sample", caption, None, &[(state, t::TEXT)]);
-        ui.set_cursor_screen_pos(after);
+        let caption = picture.pad(Pad { top: size::TOOLBAR + space::GROUP, ..Pad::all(space::ICON) });
+        crate::ui::screens::parts::on_glass(ui, "string-sample", caption.corners().0, None, &[(state, t::TEXT)]);
     }
 }

@@ -1789,7 +1789,7 @@ fn assistant_scope_and_refusals_stay_with_the_draft() {
     use serde_json::json;
     let Some(mut it) = Asked::new("scope", [1440.0, 900.0]) else { return };
     it.chord(Key::J, true);
-    for (n, to, label) in [(1, WorksIn::Copy, "Work in a copy"), (0, WorksIn::Live, "Edit this draft")] {
+    for (n, to, label) in [(1, WorksIn::Copy, "Work in a copy"), (0, WorksIn::Live, "Edit this draft only")] {
         it.step(Step::Click("###assistant-scope".into(), Button::Left));
         it.frames(2);
         it.step(Step::Click(format!("###menu-assistant-scope-{n}"), Button::Left));

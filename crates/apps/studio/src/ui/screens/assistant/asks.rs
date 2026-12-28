@@ -5,11 +5,12 @@
 use std::collections::HashMap;
 
 use crate::app::App;
-use crate::assistant::wire::{Answer, Question, Wants};
+use crate::assistant::wire::{Answer, Ask, Question, Wants};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{feedback, markdown, talk, words};
@@ -67,93 +68,99 @@ impl Asks {
         let since = talk.since;
         let (stopping, held, signed_out) = (talk.stopping, talk.held, talk.signed_out.clone());
         self.picked.retain(|(ask, _), _| asks.iter().any(|a| a.id == *ask));
-        let [x, _] = ui.cursor_screen_pos();
-        let mut said = None;
-        for ask in &asks {
-            talk::card(ui, width, t::GOLD, |w| match &ask.wants {
-                Wants::Leave { what, detail, always } => {
-                    words::paragraph(ui, what, t::TEXT, w);
-                    if !detail.trim().is_empty() {
-                        markdown::code(ui, &format!("assistant-ask-{}", ask.id), "It would", detail, w);
-                    }
-                    bar::action_group_spaced(ui, space::icon(), |row| {
-                        let of = |name: &str| format!("assistant-{name}-{}", ask.id);
-                        if row.show(Button::new(&of("yes"), "Allow", "Lets it do this once").tone(Tone::Primary)) {
-                            said = Some((ask.id.clone(), Answer::Yes));
-                        }
-                        let does = "Lets it do this, and the like of it, for the rest of this conversation";
-                        if *always && row.show(Button::new(&of("always"), "Always here", does)) {
-                            said = Some((ask.id.clone(), Answer::Always));
-                        }
-                        if row.show(Button::new(&of("no"), "No", "Keeps it from this. It goes on without")) {
-                            said = Some((ask.id.clone(), Answer::No));
-                        }
-                    });
+        layout::column_wide(ui, width, |column| {
+            column.gap(space::WORD);
+            let mut said = None;
+            for ask in &asks {
+                if let Some(answer) = column.put(|width| self.ask(cx, ask, width)) {
+                    said = Some((ask.id.clone(), answer));
                 }
-                Wants::Answers(all) => {
-                    if let Some(answer) = self.questions(cx, &ask.id, all, w) {
-                        said = Some((ask.id.clone(), answer));
-                    }
+            }
+            if let Some((ask, answer)) = said {
+                cx.app.assistant_answer(id, &ask, &answer)?;
+            }
+            if signed_out.is_some() || held {
+                return column.put(|width| self.stuck(cx, id, signed_out, width));
+            }
+            if let Some(since) = since.filter(|_| asks.is_empty()) {
+                let words = if stopping { "Stopping".to_owned() } else { format!("Working, {}", lasted(since.elapsed().as_secs())) };
+                column.put(|width| words::paragraph(ui, &words, t::DIM, width));
+                column.gap(0.0);
+                column.put(|width| feedback::progress(ui, width, None));
+                crate::perf::keep_drawing("assistant");
+            }
+            Ok(())
+        })
+    }
+
+    fn ask(&mut self, cx: &mut Cx<'_, '_>, ask: &Ask, width: f32) -> Option<Answer> {
+        let ui = cx.ui;
+        let mut answer = None;
+        talk::card(ui, width, t::GOLD, |width| match &ask.wants {
+            Wants::Leave { what, detail, always } => {
+                words::paragraph(ui, what, t::TEXT, width);
+                if !detail.trim().is_empty() {
+                    markdown::code(ui, &format!("assistant-ask-{}", ask.id), "It would", detail, width);
                 }
-            });
-            let [_, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x, y + space::WORD]);
-        }
-        if let Some((ask, answer)) = said {
-            cx.app.assistant_answer(id, &ask, &answer)?;
-        }
-        if signed_out.is_some() || held {
-            return self.stuck(cx, id, signed_out, width);
-        }
-        if let Some(since) = since.filter(|_| asks.is_empty()) {
-            let words = if stopping { "Stopping".to_owned() } else { format!("Working, {}", lasted(since.elapsed().as_secs())) };
-            words::paragraph(ui, &words, t::DIM, width);
-            let [_, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x, y]);
-            feedback::progress(ui, width, None);
-            crate::perf::keep_drawing("assistant");
-        }
-        Ok(())
+                bar::action_group_spaced(ui, space::icon(), |row| {
+                    let of = |name: &str| format!("assistant-{name}-{}", ask.id);
+                    if row.show(Button::new(&of("yes"), "Allow", "Lets it do this once").tone(Tone::Primary)) {
+                        answer = Some(Answer::Yes);
+                    }
+                    let does = "Lets it do this, and the like of it, for the rest of this conversation";
+                    if *always && row.show(Button::new(&of("always"), "Always here", does)) {
+                        answer = Some(Answer::Always);
+                    }
+                    if row.show(Button::new(&of("no"), "No", "Keeps it from this. It goes on without")) {
+                        answer = Some(Answer::No);
+                    }
+                });
+            }
+            Wants::Answers(all) => answer = self.questions(cx, &ask.id, all, width),
+        });
+        answer
     }
 
     fn questions(&mut self, cx: &mut Cx<'_, '_>, ask: &str, all: &[Question], w: f32) -> Option<Answer> {
         let ui = cx.ui;
-        for (n, q) in all.iter().enumerate() {
-            let picked = self.picked.entry((ask.to_owned(), q.id.clone())).or_default();
-            if !q.head.is_empty() {
-                words::paragraph(ui, &q.head, t::DIM, w);
-            }
-            words::paragraph(ui, &q.text, t::TEXT, w);
-            for (c, (name, means)) in q.choices.iter().enumerate() {
-                let key = format!("assistant-pick-{ask}-{n}-{c}");
-                let tip = Tip::new(name, if means.is_empty() { "Picks this answer" } else { means });
-                let mut on = picked.on.contains(&c);
-                let hit = match q.several {
-                    true => button::check(ui, &key, &tip, &mut on, false, None),
-                    false => button::radio(ui, &key, &tip, on, false, None),
-                };
-                if hit {
-                    picked.pick(c, q.several);
+        layout::column_wide(ui, w, |column| {
+            for (n, q) in all.iter().enumerate() {
+                let picked = self.picked.entry((ask.to_owned(), q.id.clone())).or_default();
+                if !q.head.is_empty() {
+                    column.put(|width| words::paragraph(ui, &q.head, t::DIM, width));
                 }
-                if !means.is_empty() {
-                    let [x, y] = ui.cursor_screen_pos();
-                    ui.set_cursor_screen_pos([x + size::CHECK + space::WORD, y]);
-                    words::paragraph(ui, means, t::DIM, w - size::CHECK - space::WORD);
+                column.put(|width| words::paragraph(ui, &q.text, t::TEXT, width));
+                for (c, (name, means)) in q.choices.iter().enumerate() {
+                    let key = format!("assistant-pick-{ask}-{n}-{c}");
+                    let tip = Tip::new(name, if means.is_empty() { "Picks this answer" } else { means });
+                    let mut on = picked.on.contains(&c);
+                    let hit = column.put(|_| match q.several {
+                        true => button::check(ui, &key, &tip, &mut on, false, None),
+                        false => button::radio(ui, &key, &tip, on, false, None),
+                    });
+                    if hit {
+                        picked.pick(c, q.several);
+                    }
+                    if !means.is_empty() {
+                        column.inset(Pad { left: size::CHECK + space::WORD, ..Pad::default() }, |body| {
+                            body.put(|width| words::paragraph(ui, means, t::DIM, width));
+                        });
+                    }
                 }
+                let hint = if q.choices.is_empty() { "Your answer" } else { "Something else" };
+                let key = format!("assistant-typed-{ask}-{n}");
+                column.put(|width| TextField::new(&key, Tip::new(hint, "An answer in your own words"), hint, width).show(ui, &mut picked.typed));
             }
-            let hint = if q.choices.is_empty() { "Your answer" } else { "Something else" };
-            let key = format!("assistant-typed-{ask}-{n}");
-            TextField::new(&key, Tip::new(hint, "An answer in your own words"), hint, w).show(ui, &mut picked.typed);
-        }
-        let told: Vec<(String, Vec<String>)> =
-            all.iter().map(|q| (q.id.clone(), self.picked.get(&(ask.to_owned(), q.id.clone())).map(|p| p.answer(q)).unwrap_or_default())).collect();
-        let off = told.iter().any(|(_, a)| a.is_empty()).then_some("Answer every question first");
-        bar::action_group_spaced(ui, space::icon(), |row| {
-            let of = |name: &str| format!("assistant-{name}-{ask}");
-            if row.show(Button::new(&of("tell"), "Answer", "Sends the answers").tone(Tone::Primary).off(off)) {
-                return Some(Answer::Told(told));
-            }
-            row.show(Button::new(&of("skip"), "Skip", "Leaves them unanswered. It goes on without")).then_some(Answer::No)
+            let told: Vec<(String, Vec<String>)> =
+                all.iter().map(|q| (q.id.clone(), self.picked.get(&(ask.to_owned(), q.id.clone())).map(|p| p.answer(q)).unwrap_or_default())).collect();
+            let off = told.iter().any(|(_, a)| a.is_empty()).then_some("Answer every question first");
+            column.put(|_| bar::action_group_spaced(ui, space::icon(), |row| {
+                let of = |name: &str| format!("assistant-{name}-{ask}");
+                if row.show(Button::new(&of("tell"), "Answer", "Sends the answers").tone(Tone::Primary).off(off)) {
+                    return Some(Answer::Told(told));
+                }
+                row.show(Button::new(&of("skip"), "Skip", "Leaves them unanswered. It goes on without")).then_some(Answer::No)
+            }))
         })
     }
 

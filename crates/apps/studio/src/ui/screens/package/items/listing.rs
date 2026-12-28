@@ -6,10 +6,10 @@ use super::super::share;
 use super::{Cards, grouped, is, levels, name, open, take_out};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::{bar, feedback, row, tabs};
 use crate::ui::shell::Cx;
 use dear_imgui_rs::Key;
@@ -17,7 +17,7 @@ use dear_imgui_rs::Key;
 #[derive(Default)]
 pub(super) struct Listing {
     pub(super) group: Option<&'static str>,
-    pictures: bool,
+    pictures: Option<bool>,
     sorted: Option<(usize, bool)>,
 }
 
@@ -68,7 +68,7 @@ impl<'a> File<'a> {
 impl Cards {
     pub(in crate::ui::screens::package) fn sharing(&mut self, cx: &mut Cx<'_, '_>, read: &Value, check: &share::Check) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         self.find.clone_from(&cx.app.changes_page.find);
         let items = read["items"].as_array().map_or(&[][..], Vec::as_slice);
         let groups = grouped(items, &self.find);
@@ -82,6 +82,7 @@ impl Cards {
             return;
         }
         let list = &mut self.listing;
+        let pictures = list.pictures.unwrap_or_else(|| share::count(check) == 0 && share::export_off(check).is_none());
         let current = groups.iter().position(|(g, _)| Some(*g) == list.group).map_or(0, |n| n + 1);
         if current == 0 {
             list.group = None;
@@ -90,7 +91,7 @@ impl Cards {
         let mut labels = vec![format!("All {total}")];
         labels.extend(groups.iter().map(|(g, rows)| format!("{g} {}", rows.len())));
         let options: Vec<_> = labels.iter().map(String::as_str).collect();
-        bar::pane_bar(ui, "share-filter", w, size::TOOL, |end, room| match end {
+        pane.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "share-filter", area.width(), size::TOOL, |end, room| match end {
             bar::End::Left => {
                 let hints = vec!["Show files of this kind"; options.len()];
                 if let Some(n) = tabs::choice(ui, "Kind", &options, &hints, "share-kind", current, room) {
@@ -98,24 +99,28 @@ impl Cards {
                 }
             }
             bar::End::Right => {
-                let (icon, label) = if list.pictures { (Icon::List, "As a list") } else { (Icon::Picture, "As pictures") };
+                let (icon, label) = if pictures { (Icon::List, "As a list") } else { (Icon::Picture, "As pictures") };
                 if Tool::new("share-mode", icon, label, "Switch between pictures and file checks").show(ui) {
-                    list.pictures = !list.pictures;
+                    list.pictures = Some(!pictures);
                 }
             }
-        });
-        let h = (h - size::PANE_TOOLS).max(1.0);
-        if list.pictures {
-            scroll(ui, "##sharing-pictures", [w, h], || self.draw(cx, read));
+        }));
+        if list.pictures.unwrap_or(pictures) {
+            pane.rest().scroll(ui, "##sharing-pictures", |column| column.put(|_| self.draw(cx, read)));
             return;
         }
+        let widths = layout::solve(&[
+            Len::Part { share: 0.34, least: 0.0, most: size::DIALOG_CAP },
+            Len::Part { share: 0.18, least: 0.0, most: size::SCREEN_THUMB[1] },
+            Len::Part { share: 0.18, least: 0.0, most: size::SCREEN_THUMB[1] },
+        ], cx.room[0], 0.0);
         let columns = [
-            row::Column { title: "File", width: 0.0, right: false },
-            row::Column { title: "Kind", width: (w * 0.23).min(168.0), right: false },
-            row::Column { title: "Levels", width: (w * 0.21).min(156.0), right: false },
-            row::Column { title: "Sharing", width: (w * 0.25).min(156.0), right: false },
+            row::Column { title: "Item", width: widths[0].1, right: false },
+            row::Column { title: "Kind", width: widths[1].1, right: false },
+            row::Column { title: "Levels", width: widths[2].1, right: false },
+            row::Column { title: "Sharing", width: 0.0, right: false },
         ];
-        if let Some(by) = row::table_head(ui, "share-head", &columns, list.sorted) {
+        if let Some(Some(by)) = pane.top(size::BAND, |_| row::table_head(ui, "share-head", &columns, list.sorted)) {
             row::sort_by(&mut list.sorted, by);
         }
         let mut rows: Vec<_> = groups.into_iter()
@@ -128,10 +133,12 @@ impl Cards {
             if !ascending {
                 rows.reverse();
             }
+        } else {
+            rows.sort_by_key(|row| !matches!(row.cells[3].as_str(), "Original game file" | "Blocked"));
         }
-        scroll(ui, "##sharing-files", [w, (h - size::BAND).max(1.0)], || {
+        pane.rest().scroll(ui, "##sharing-files", |column| {
             for file in rows {
-                file.draw(cx, read, &columns);
+                column.put(|_| file.draw(cx, read, &columns));
             }
         });
     }

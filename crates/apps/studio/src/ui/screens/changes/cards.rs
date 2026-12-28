@@ -14,17 +14,18 @@ use crate::app::past::{Hold, Kind};
 use crate::ui::kit::card::Shot;
 use crate::ui::kit::tabs;
 use crate::ui::kit::field::Combo;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{Touch, end_at, scroll};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::Touch;
 use crate::ui::map_list::MapListUi;
 use crate::ui::screens::history::{icon, upload};
 use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
 
 /// A card, and the room between two of them.
-const CARD: f32 = 136.0;
+const CARD: f32 = crate::ui::kit::card::CARD[0];
 /// Before the key of an uploaded picture.
 const FACES: &str = "changes-face/";
 
@@ -148,7 +149,7 @@ impl Cards {
         } else {
             let tip = Tip::new("Kind", "Choose which changes appear below. G cycles through the kinds");
             let options: Vec<_> = labels.iter().map(String::as_str).collect();
-            Combo::new("changes-kind", tip, &labels[on], width.min(200.0)).bar().choose(ui, &options, on)
+            Combo::new("changes-kind", tip, &labels[on], width.min(size::FORM_LABEL_W)).bar().choose(ui, &options, on)
         };
         if let Some(n) = hit {
             self.filter(n);
@@ -224,38 +225,46 @@ impl Cards {
         let held = cx.app.changes_held();
         let all = self.open();
         let mut ask = None;
-        scroll(ui, "##changes-cards", room, || {
+        Area::here(ui, room).scroll(ui, "##changes-cards", |column| column.put(|_| {
             ask = rows::unsaved_band(ui, &unsaved, &mut self.unsaved_shut);
             let sight = Sight::of(ui);
             ask = self.grid(cx, pictures, &held, &all, front, sight).or(ask.take());
-        });
+        }));
         self.go = false;
         ask
     }
 
     fn grid(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut MapListUi, held: &Held, all: &[usize], front: Option<usize>, sight: Sight) -> Option<Ask> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let tall = Shot::pick_height(CARD);
         let gap = space::word();
-        self.across = (((ui.content_region_avail()[0] - gap) / (CARD + gap)) as usize).max(1);
         let mut ask = None;
-        for (at, n) in all.iter().enumerate() {
-            let cell = [(at % self.across) as f32, (at / self.across) as f32];
-            ui.set_cursor_screen_pos([x + gap + cell[0] * (CARD + gap), y + gap + cell[1] * (tall + gap)]);
-            if self.go && front == Some(*n) {
-                sight.bring(ui, tall);
-            }
-            // The next ones each way are drawn too, for the keyboard.
-            if sight.has(ui, tall) {
-                ask = self.card(cx, pictures, held, *n).or(ask);
-            }
-        }
-        end_at(ui, [x, y + gap + all.len().div_ceil(self.across) as f32 * (tall + gap)]);
+        self.across = 1;
+        let mut first_row = None;
+        layout::column(ui, |column| column.inset(Pad::all(gap), |column| {
+            column.put(|width| {
+                let card = CARD.min(width);
+                let tall = Shot::pick_height(card);
+                let sizes = vec![[card, tall]; all.len()];
+                layout::flow(ui, width, [gap; 2], &sizes, |at, tile| {
+                    let ([_, top], _) = tile.corners();
+                    if *first_row.get_or_insert(top) == top {
+                        self.across = at + 1;
+                    }
+                    let n = all[at];
+                    if self.go && front == Some(n) {
+                        sight.bring(ui, tile.height());
+                    }
+                    // The next ones each way are drawn too, for the keyboard.
+                    if sight.has(ui, tile.height()) {
+                        ask = self.card(cx, pictures, held, n, tile.width()).or(ask.take());
+                    }
+                });
+            });
+        }));
         ask
     }
 
-    fn card(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut MapListUi, held: &Held, n: usize) -> Option<Ask> {
+    fn card(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut MapListUi, held: &Held, n: usize, width: f32) -> Option<Ask> {
         let ui = cx.ui;
         let hold = cx.app.past.holds.things().get(n)?.clone();
         let thing = &hold.thing;
@@ -269,7 +278,7 @@ impl Cards {
         let icon = hold.item.as_deref().map_or_else(|| icon(thing.kind), |kind| kinds::words_of(kind).1);
         let picked = hold.keys.iter().any(|k| cx.app.changes_page.is_picked(k));
         let id = format!("changes-card-{n}");
-        let on = Shot { id: &id, tip, note: &note, picture, icon, off: None }.pick(ui, CARD, picked, &tag);
+        let on = Shot { id: &id, tip, note: &note, picture, icon, off: None }.pick(ui, width, picked, &tag);
         if command::carry_rows(cx, &on, &hold.keys, &thing.name, icon, picture.map(|(texture, _)| texture)) {
             return None;
         }

@@ -13,16 +13,16 @@ use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{area, search};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Pad};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll, still};
 use crate::ui::screens::parts::{fact, says, words_in};
 use crate::ui::shell::{Cell, Cx, Status};
 
 const FIND: &str = "Find a label";
-const WORDS_H: f32 = 84.0;
-const AXIS_W: f32 = 84.0;
+const WORDS_H: f32 = size::LEVEL_PICTURE;
+const AXIS_W: f32 = size::DIALOG_BUTTON[0];
 
 /// Why a label can't be placed now, if it can't.
 fn off(app: &App) -> Option<&'static str> {
@@ -126,13 +126,12 @@ impl Labels {
         }
         let axis = |title| Column { title, width: AXIS_W, right: true };
         let columns = [Column { title: "Label", width: 0.0, right: false }, axis("X"), axis("Y"), axis("Z")];
-        let mut sort = None;
-        still(ui, "##labels-head", [room[0], size::BAND], || sort = row::table_head(ui, "labels-by", &columns, self.sorted));
-        if let Some(by) = sort {
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        if let Some(Some(by)) = dock.top(size::BAND, |_| row::table_head(ui, "labels-by", &columns, self.sorted)) {
             row::sort_by(&mut self.sorted, by);
         }
         let mut gone = false;
-        scroll(ui, "##labels", [room[0], (room[1] - size::BAND).max(size::ROW)], || {
+        dock.rest().scroll(ui, "##labels", |body| body.put(|_| {
             for l in &shown {
                 let at = l.at.map(|v| format!("{v:.2}"));
                 let words = l.text.lines().next().unwrap_or_default();
@@ -145,7 +144,7 @@ impl Labels {
                 }
                 gone |= on && hit.key(ui, Key::Delete);
             }
-        });
+        }));
         if gone {
             self.delete(cx.app);
         }
@@ -154,12 +153,12 @@ impl Labels {
     /// The pane of the label that is picked, or of the one just placed.
     pub(super) fn pane(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##label-side", room, || {
+        Area::here(ui, room).scroll(ui, "##label-side", |column| column.put(|_| {
             if let Some(why) = &cx.app.map_text.error {
                 says(ui, Level::Error, why);
             }
             if cx.app.map_text.draft.is_some() { self.placed(ui, cx.app) } else { self.words(ui, cx.app) }
-        });
+        }));
     }
 
     fn position(ui: &Ui, at: [f32; 3]) {
@@ -171,17 +170,18 @@ impl Labels {
     /// what was typed in one never lands in the next. Whether it is typed
     /// in, and whether it was just left with other words.
     fn typing(&mut self, ui: &Ui, id: u64, words: &mut String) -> (bool, bool) {
-        let [x, y] = ui.cursor_screen_pos();
-        let wide = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        if std::mem::take(&mut self.next) {
-            ui.set_keyboard_focus_here();
-        }
-        let tip = Tip::new("Words", "What it says. The level shows the first line");
-        area(ui, &format!("label-words-{id}"), tip, words, [wide, WORDS_H]);
-        let now = (ui.is_item_active(), ui.is_item_deactivated_after_edit());
-        end_at(ui, [x, y + WORDS_H + 2.0 * space::ICON]);
-        now
+        layout::column(ui, |column| {
+            column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
+                inner.band(WORDS_H, |slot| {
+                    if std::mem::take(&mut self.next) {
+                        ui.set_keyboard_focus_here();
+                    }
+                    let tip = Tip::new("Words", "What it says. The level shows the first line");
+                    area(ui, &format!("label-words-{id}"), tip, words, slot.size());
+                    (ui.is_item_active(), ui.is_item_deactivated_after_edit())
+                }).unwrap_or_default()
+            })
+        })
     }
 
     /// One that was just placed and waits for its words.

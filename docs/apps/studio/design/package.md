@@ -32,7 +32,7 @@ says how its changes stand when the game doesn't get them all.
 Pick a card and **Before and after** has it large, as Halo 2 has it and as the
 package makes it: a line to drag across, side by side, or blink. A sound is two
 waves to play. A script is its lines. It is the same picture that
-[History](history.md) shows of an entry. Its values stand beside it, each with
+[History](history.md) shows of an entry. Its values stand underneath, each with
 **Restore value**, which makes that one value the game's own again. That is a new
 entry of History, so it can be undone too. A value whose change also adds or
 takes away an element of a list goes only with its whole change, and says so.
@@ -44,7 +44,7 @@ skip a value, and where coverage is unknown. Levels covers the whole package.
 
 | Gesture, key | Does |
 |---|---|
-| Click, the arrows | Shows it before and after. **About** is of what is picked |
+| Click, the arrows | Shows it before and after and opens its **Selected change** details |
 | Shift, Command and click | Picks up to it; picks it as well |
 | Double-click, Return | Opens it where it is edited: the tag on that field, on a level that has it, or the item's own page |
 | T | Switch between the model and the texture when both are available |
@@ -74,6 +74,11 @@ On the package that gets the saves, what is edited and not saved stands first
 the save action at its end. Group counts share one right edge. An eye
 beside a group turns its changes off or on. At narrow widths the table
 leaves out detail columns and keeps their contents in the row tooltip.
+
+**Changes** at the foot of the window lists these unsaved edits from every
+page. It also lists saved changes that the running game takes on a reload.
+The tab counts both groups. A waiting row opens its package. In a browser
+the tab counts the unsaved edits.
 
 A picture is drawn once its card is in sight, one at a time, by a Studio with
 no window, and kept on disk ([history.md](history.md)). It needs the player's
@@ -166,9 +171,10 @@ page. **Its history** goes to [History](history.md) with this package alone.
 | Show its folder | Opens the local package's folder on the desktop |
 | Keep in Git | Repository controls for a local package that is safe to share ([Keep a package in Git](../project-history.md#keep-a-package-in-git)) |
 
-While something it changes is picked, the pane is of that: what it sets, its
-levels, the levels that skip it, the packages that set the same field, and what
-can be done with it. Escape has the package again.
+While a change is picked, **Selected change** shows what it sets, its levels,
+the levels that skip it, the packages that set the same field and the
+available actions. **About** remains available beside **Selected change** or
+**Sharing**. Escape clears the change selection.
 
 A field is written when it is left or on Return. Escape leaves it as it was.
 
@@ -187,11 +193,12 @@ Title edits the package name and leaves its ID alone. Drop a PNG or JPEG up to
 512 KB on the picture or open its menu. Changing the listing sends nothing.
 Everyone on Live can see and install it. **Share on Live** sends in one press.
 
-The right pane groups stops above notes and lists the levels from the same
-check as Levels. A stop disables sending. The table below the listing shows
-each file's own findings, keyed by source and manifest index even when
-filtered or sorted. Right-click a file to open it or take it out. Switch to
-pictures to see the same selection of kinds as cards.
+The Sharing pane groups stops above notes and lists the levels from the same
+check as Levels. A stop disables sending. The shelf below the listing opens as
+pictures when the package is ready and as a table when sharing is blocked.
+Switch between them to see the same selection of kinds. The table shows each
+file's own findings, keyed by source and manifest index even when filtered or
+sorted. Right-click a file to open it or take it out.
 
 | It says | Button |
 |---|---|

@@ -15,16 +15,15 @@ use crate::app::{Action, App, ScriptAction};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::area;
+use crate::ui::kit::layout;
 use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::{size, space};
 
 const MAX_SOURCE_BYTES: usize = 128 * 1024;
 const MAX_INSTRUCTION_BYTES: usize = 4096;
 const ASK: &str = "##script-ai-request";
 /// The box for the request.
-const BOX: [f32; 2] = [420.0, 72.0];
 
 #[derive(Default)]
 pub(super) struct Ask {
@@ -48,29 +47,29 @@ impl Ask {
             ui.set_keyboard_focus_here();
         }
         let tip = Tip::new("What to change", "The assistant makes the change in the open level, as one step to undo");
-        if area(ui, "script-ai-change", tip, &mut self.request, BOX) {
-            self.error = None;
-        }
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::WORD]);
-        let off = self.request.trim().is_empty().then_some("Say what to change first");
-        let send = Button::new("script-ai-send", "Send", "Sends this script and what to change to the assistant, on your own Claude or Codex account").tone(Tone::Primary);
-        if send.off(off).show(ui) {
-            match shown(app, |_, e, d| message(app, e, d, &self.request)) {
-                Some(Ok(message)) => {
-                    actions.push(Action::Script(ScriptAction::AskAssistant { message }));
-                    self.clear();
-                    ui.close_current_popup();
-                }
-                Some(Err(why)) => self.error = Some(why),
-                None => ui.close_current_popup(),
+        layout::column_wide(ui, size::FORM_W, |col| {
+            if col.put(|w| area(ui, "script-ai-change", tip, &mut self.request, [w, 3.0 * size::BAND])) {
+                self.error = None;
             }
-        }
-        if let Some(why) = &self.error {
-            let [x, y] = ui.cursor_screen_pos();
-            end_at(ui, [x, y + space::ICON]);
-            feedback::message(ui, Level::Error, why, BOX[0]);
-        }
+            col.gap(space::WORD);
+            let off = self.request.trim().is_empty().then_some("Say what to change first");
+            let send = Button::new("script-ai-send", "Send", "Sends this script and what to change to the assistant, on your own Claude or Codex account").tone(Tone::Primary);
+            if col.put(|_| send.off(off).show(ui)) {
+                match shown(app, |_, e, d| message(app, e, d, &self.request)) {
+                    Some(Ok(message)) => {
+                        actions.push(Action::Script(ScriptAction::AskAssistant { message }));
+                        self.clear();
+                        ui.close_current_popup();
+                    }
+                    Some(Err(why)) => self.error = Some(why),
+                    None => ui.close_current_popup(),
+                }
+            }
+            if let Some(why) = &self.error {
+                col.gap(space::ICON);
+                col.put(|w| feedback::message(ui, Level::Error, why, w));
+            }
+        });
     }
 }
 

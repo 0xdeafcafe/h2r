@@ -16,14 +16,15 @@ use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::interact;
 use crate::ui::kit::easel::square;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens as t;
-use crate::ui::kit::touch::{fill, label, line, scroll, touch};
+use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::touch::{fill, label, line, touch};
 use crate::ui::shell::Cx;
 
 /// How large a pixel of the font may be.
-pub(super) const ZOOMS: [&str; 6] = ["1x", "2x", "3x", "4x", "6x", "8x"];
+pub(super) const ZOOMS: [&str; 6] = ["1×", "2×", "3×", "4×", "6×", "8×"];
 const POINTS: [f32; 6] = [1.0, 2.0, 3.0, 4.0, 6.0, 8.0];
 /// What the GPU has it as: a picture for every so many characters, with so
 /// many of them side by side.
@@ -31,7 +32,9 @@ const KEY: &str = "fonts/sheet-";
 const PART: usize = 256;
 const COLUMNS: usize = 16;
 /// Between two characters.
-const GAP: f32 = 1.0;
+const GAP: f32 = size::DIALOG_BORDER;
+const INSET_COLUMNS: usize = 9;
+const INSET_ROW_AT_2X: f32 = size::WAVE_TRACK;
 
 pub(super) struct Sheet {
     pub(super) zoom: usize,
@@ -58,14 +61,23 @@ impl Default for Sheet {
 struct Laid {
     /// From one character to the next.
     pitch: [f32; 2],
+    image: [f32; 2],
     across: usize,
     count: usize,
 }
 
 impl Laid {
     fn new(cell: [u32; 2], points: f32, width: f32, count: usize) -> Self {
-        let pitch = cell.map(|side| side as f32 * points + GAP);
-        Self { pitch, across: ((width - GAP) / pitch[0]).floor().max(1.0) as usize, count }
+        let image = cell.map(|side| side as f32 * points);
+        let pitch = image.map(|side| side + GAP);
+        Self { pitch, image, across: ((width - GAP) / pitch[0]).floor().max(1.0) as usize, count }
+    }
+
+    fn inset(mut self, width: f32, points: f32) -> Self {
+        self.across = self.across.min(INSET_COLUMNS);
+        self.pitch[0] = self.pitch[0].max((width - GAP) / self.across as f32);
+        self.pitch[1] = self.pitch[1].max(INSET_ROW_AT_2X * points / POINTS[1] + GAP);
+        self
     }
 
     fn rows(&self) -> usize {
@@ -134,15 +146,17 @@ impl Sheet {
         }
         let mut ask = None;
         let id = if inset { "##fonts-inset" } else { "##fonts-sheet" };
-        scroll(ui, id, room, || ask = self.cells(cx, found, room, inset));
+        Area::here(ui, room).scroll(ui, id, |column| column.put(|width| ask = self.cells(cx, found, [width, room[1]], inset)));
         ask
     }
 
     fn cells(&mut self, cx: &mut Cx<'_, '_>, found: &[u16], room: [f32; 2], inset: bool) -> Option<Ask> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let wide = ui.content_region_avail()[0];
-        let laid = Laid::new(self.cell, POINTS[self.zoom], wide, found.len());
+        let [x, y] = Area::here(ui, room).corners().0;
+        let wide = room[0];
+        let points = POINTS[self.zoom];
+        let laid = Laid::new(self.cell, points, wide, found.len());
+        let laid = if inset { laid.inset(wide, points) } else { laid };
         let tall = GAP + laid.rows() as f32 * laid.pitch[1];
         let picked = found.iter().position(|u| Some(*u) == cx.app.font_edit.unit);
 
@@ -252,10 +266,12 @@ impl Sheet {
             square(ui, true, || {
                 for n in from.max(part * PART)..to.min((part + 1) * PART) {
                     let (a, b) = place(n);
+                    let mid = [0, 1].map(|i| (a[i] + (b[i] - a[i] - laid.image[i]) * 0.5).floor());
+                    let to = [0, 1].map(|i| mid[i] + laid.image[i]);
                     let (column, row) = ((n - part * PART) % COLUMNS, (n - part * PART) / COLUMNS);
                     let at = [column as f32 * cell[0] as f32, row as f32 * cell[1] as f32];
                     let share = |p: [f32; 2]| [p[0] / wide, p[1] / high];
-                    icon::part(ui, id, a, b, share(at), share([at[0] + cell[0] as f32, at[1] + cell[1] as f32]));
+                    icon::part(ui, id, mid, to, share(at), share([at[0] + cell[0] as f32, at[1] + cell[1] as f32]));
                 }
             });
         }
@@ -322,6 +338,10 @@ mod tests {
         assert_eq!(laid.under([60.0, 70.0]), None, "past the last one");
         assert_eq!(laid.under([-3.0, 5.0]), None);
         assert_eq!(Laid::new([200, 15], 8.0, 100.0, 3).across, 1, "one, however narrow");
+        let inset = Laid::new([16, 16], 2.0, 339.0, 90).inset(339.0, 2.0);
+        assert_eq!((inset.across, inset.rows()), (9, 10));
+        assert_eq!(inset.pitch[1], INSET_ROW_AT_2X + GAP);
+        assert_eq!(inset.image, [32.0, 32.0]);
     }
 
     #[test]

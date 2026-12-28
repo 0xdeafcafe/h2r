@@ -11,15 +11,16 @@ use crate::app::vr_desk::VrDesk;
 use crate::play::vr_editor::{EditorOp, KeysOp};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad as Padding};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pads::{self, Pad};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::{bar, drag, row, tabs, touch};
+use crate::ui::kit::{bar, drag, row, tabs};
 use crate::ui::shell::Cx;
 
 /// The least a controller is drawn at.
-const LEAST: f32 = 150.0;
+const LEAST: f32 = size::LIST_SIDE_MIN;
 
 const PLACES: [(&str, &str); 3] = [
     ("On foot", "The buttons on foot. X goes to the next"),
@@ -116,7 +117,8 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
 impl Controls {
     /// Both controllers, as large as the document has room for.
     pub(super) fn board(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
+        let ui = cx.ui;
+        let area = Area::here(ui, cx.room);
         let waiting = cx.studio.play.play.editor.keys.listening;
         let desk = &cx.app.vr_desk;
         let (all, place) = (desk.tuning.now.controls, waiting.map_or(desk.place, |(place, _)| place));
@@ -148,23 +150,26 @@ impl Controls {
                 }
             })
             .collect();
-        let [x, y] = ui.cursor_screen_pos();
         let said = clashes(&all, place);
-        let foot = size::BAND * (said.len() as f32 + 1.0) + 2.0 * space::EDGE;
+        let pad = Padding::all(space::edge());
+        let mut dock = Dock::new(ui, area.pad(pad));
+        dock.cut(Edge::Bottom, Len::Is(size::BAND * (said.len() + 1) as f32));
+        let high = pads::high_in(dock.rest().size(), LEAST).min(size::FORM_W);
         let mut done = Ok(());
-        touch::scroll(ui, "##vr-board", [w, h], || {
-            let high = pads::high_in([w - 2.0 * space::EDGE, h - foot - 2.0 * space::EDGE], LEAST).min(420.0);
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
+        area.scroll(ui, "##vr-board", |column| {
             let both = drag::copies(ui);
-            let hit = pads::show(ui, "vr-pad", &pads, [w - 2.0 * space::EDGE, high], &|n, key| {
-                let act = Act::parse(key).ok_or("It is no action")?;
-                says(&all, place, act, Input::ALL[n], both)
+            let hit = column.inset(pad, |column| column.put(|w| {
+                pads::show(ui, "vr-pad", &pads, [w, high], &|n, key| {
+                    let act = Act::parse(key).ok_or("It is no action")?;
+                    says(&all, place, act, Input::ALL[n], both)
+                })
+            }));
+            column.put(|w| {
+                for words in &said {
+                    super::words_row(ui, words, t::WARN, w);
+                }
+                super::words_row(ui, "Drag what a button does to another, or an action from the list. With Option it stays beside what is there.", t::LABEL, w);
             });
-            touch::end_at(ui, [x, ui.cursor_screen_pos()[1] + space::EDGE]);
-            for words in &said {
-                super::words_row(ui, words, t::WARN, w);
-            }
-            super::words_row(ui, "Drag what a button does to another, or an action from the list. With Option it stays beside what is there.", t::LABEL, w);
             if waiting.is_some() {
                 return;
             }
@@ -180,10 +185,11 @@ impl Controls {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
+        let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let mut done = Ok(());
         let place = cx.app.vr_desk.place;
-        bar::pane_tools(ui, w, size::TOOL, |end| match end {
+        dock.top(size::PANE_TOOLS, |area| bar::pane_tools(ui, area.width(), size::TOOL, |end| match end {
             bar::End::Left => bar::word(ui, PLACES[place as usize].0),
             bar::End::Right => {
                 let desk = &mut cx.app.vr_desk;
@@ -197,8 +203,8 @@ impl Controls {
                     done = desk.button_back(place, None);
                 }
             }
-        });
-        touch::scroll(ui, "##vr-controls", [w, (h - size::PANE_TOOLS).max(1.0)], || {
+        }));
+        dock.rest().scroll(ui, "##vr-controls", |column| column.put(|_| {
             let [actions, fixed] = &mut self.open;
             part(ui, "vr-actions", "Actions", "drag onto a button", actions, || {
                 for act in Act::ALL {
@@ -213,7 +219,7 @@ impl Controls {
                 fact(ui, "menu", "Menu", "menu", "Tap for the menu, hold to centre the view");
             });
             note(ui, "The buttons are the player's, not one weapon's or one vehicle's: the game has a set on foot, one for every vehicle and one for two weapons.");
-        });
+        }));
         if let Err(why) = done {
             cx.app.info(why);
         }

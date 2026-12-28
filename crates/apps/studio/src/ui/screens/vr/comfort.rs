@@ -14,14 +14,16 @@ use crate::ui::kit::button::{Button, toggle};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number, Shown};
 use crate::ui::kit::form::Property;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::{live, touch};
+use crate::ui::kit::live;
 use crate::ui::shell::Cx;
 
 pub(super) struct Comfort {
     dials: [bool; 4],
     stream: bool,
     pacing: bool,
+    game: bool,
     open: [bool; 4],
     /// A number being dragged: its setting and where it is. It is sent when
     /// it is let go.
@@ -30,7 +32,7 @@ pub(super) struct Comfort {
 
 impl Default for Comfort {
     fn default() -> Self {
-        Self { dials: [true; 4], open: [false; 4], stream: true, pacing: false, held: None }
+        Self { dials: [true; 4], open: [false; 4], stream: true, pacing: false, game: false, held: None }
     }
 }
 
@@ -62,7 +64,7 @@ impl Comfort {
         let off = why_not(cx, &pause);
         let waits: Vec<_> = rows.iter().filter(|r| r.pending).map(|r| (Level::Info, format!("{}: {}", name_of(r), when(r)))).collect();
         let room = live::above(ui, "vr-comfort-said", &waits, room);
-        touch::scroll(ui, "##vr-comfort", room, || {
+        Area::here(ui, room).scroll(ui, "##vr-comfort", |column| column.put(|_| {
             dials::comfort(cx, &mut self.dials);
             if cx.app.vr_desk.view == View::Speed {
                 if let Some(rate) = focus {
@@ -70,21 +72,32 @@ impl Comfort {
                     self.pacing |= rate;
                 }
                 part(ui, "vr-speed-stream", "Stream", "", &mut self.stream, || {
-                    let density = cx.app.vr_desk.centre_ppd().map_or_else(
-                        || "Warped view".to_owned(), |v| format!("{v:.1} pixels per degree"),
-                    );
-                    dials::fixed(ui, "centre", "Centre", &density, "Only the edges can change sharpness");
+                    if let Some(ppd) = cx.app.vr_desk.centre_ppd() {
+                        dials::fixed(ui, "centre", "Centre", &format!("{ppd:.0} pixels per degree"), "Only the edges can change sharpness");
+                    } else {
+                        dials::fixed(ui, "centre", "Centre", "Warped view", "The warped view has no separate edge setting");
+                    }
                     if focus == Some(false) {
                         Sight::of(ui).bring(ui, size::ROW * 2.0);
                     }
                     dials::rows(cx, Group::Edges);
+                    frames::highest_rate(cx);
+                    if cx.app.vr_desk.centre_ppd().is_some() {
+                        live::note(ui, "vr-edge-sharpness", &[(Level::Info, "Only the edges change sharpness.".into())]);
+                    }
                 });
                 part(ui, "vr-speed-pacing", "Pacing", "", &mut self.pacing, || {
                     if focus == Some(true) {
                         Sight::of(ui).bring(ui, size::ROW * 2.0);
                     }
-                    frames::pacing_rows(cx);
+                    frames::pacing_rows(cx, false);
                 });
+            }
+            if cx.app.vr_desk.view == View::Speed {
+                crate::ui::kit::form::band(ui, "vr-game-settings", "Game settings", "", &mut self.game);
+                if !self.game {
+                    return;
+                }
             }
             if rows.is_empty() {
                 let play = &cx.studio.play.play;
@@ -117,7 +130,7 @@ impl Comfort {
             if open {
                 super::ask(cx, pause);
             }
-        });
+        }));
     }
 }
 

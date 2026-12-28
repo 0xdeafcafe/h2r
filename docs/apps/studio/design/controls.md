@@ -42,7 +42,7 @@ uses a simulated hand and 64 mm eye spacing. **Picture** uses the
 built-in centred motif or the package's two states. **Dot** uses a white
 disc. Size is angular. The laser has a hand, colour and thickness in
 millimetres. Panel distance and width are in metres. Scrub or type a
-number, or right-click it to reset.
+number, or use its change mark or right-click to restore the default.
 
 These settings apply across the package. Motion smoothing, hold times
 and stick thresholds stay in [VR tuning](../../../extensions/game/vr-menu-panel.md#tuning).

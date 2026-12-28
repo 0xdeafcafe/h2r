@@ -30,6 +30,8 @@ pub(super) mod send {
 }
 
 pub(super) mod share {
+    use std::collections::BTreeSet;
+
     use dear_imgui_rs::Ui;
     use serde_json::Value;
 
@@ -93,13 +95,13 @@ pub(super) mod share {
         0
     }
 
-    pub fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
+    pub fn draw(cx: &mut Cx<'_, '_>, check: &Check, shut: &mut BTreeSet<&'static str>) {
         let ui = cx.ui;
         let mut act = None;
         scroll(ui, "##package-sharing", cx.room, || {
             let w = ui.content_region_avail()[0];
             feedback::explain(ui, Level::Info, "Local. Open the package in desktop Studio to share it on Live.", w);
-            super::level_summary::draw(cx, w);
+            super::level_summary::draw(cx, w, shut);
             act = levels(cx.app, ui, check, w);
         });
         match act {

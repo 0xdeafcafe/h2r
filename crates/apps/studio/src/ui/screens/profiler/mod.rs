@@ -26,14 +26,15 @@ use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, feedback, form, tabs, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 
-const AGAINST_W: f32 = size::COMBO_MIN + size::VALUE_ROW_BAR;
-const LINE_W: f32 = size::VALUE_ROW_NUMBER;
+const AGAINST_W: f32 = size::LEVEL_CARD;
+const LINE_W: f32 = size::FACT_LABEL[0];
 
 const VIEWS: [(&str, &str); 3] = [
     ("Frames", "How long each frame took, and what took the time (1)"),
@@ -313,7 +314,7 @@ impl Profiler {
             }
             if p.files.list().len() > 5 {
                 crate::ui::kit::field::search(ui, "reference", Tip::new("Find a reference", "Searches recordings by name or level"),
-                    "Recording or level", &mut self.find_reference, 224.0);
+                    "Recording or level", &mut self.find_reference, size::SCREEN_STRIP[1]);
             } else {
                 self.find_reference.clear();
             }
@@ -351,10 +352,13 @@ impl Profiler {
 }
 
 /// A row of plain words over the document, and where to go on.
-fn words_row(ui: &Ui, words: &str, ink: [f32; 4], w: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    touch::text(ui, &crate::theme::paint(), x + space::EDGE, y, size::BAND, w - 2.0 * space::EDGE, ink, &crate::plain::shown(words));
-    touch::end_at(ui, [x, y + size::BAND]);
+fn words_row(ui: &Ui, area: Area, words: &str, ink: [f32; 4]) {
+    paint_words(ui, area.pad(Pad::sides(space::EDGE, 0.0)), words, ink);
+}
+
+fn paint_words(ui: &Ui, area: Area, words: &str, ink: [f32; 4]) {
+    let ([x, y], _) = area.corners();
+    touch::text(ui, &crate::theme::paint(), x, y, area.height(), area.width(), ink, &crate::plain::shown(words));
 }
 
 /// A band that folds what is under it, and `body` while it is open.
@@ -378,10 +382,10 @@ impl Screen for Profiler {
         let mut panes = vec![
             Pane::new("recordings", "Recordings", Icon::Record, Place::Left),
             Pane::new("frame", "Frame", Icon::Clock, Place::Right),
-            Pane::new("hitches", "Live hitches", Icon::Warning, Place::Right),
+            Pane::new("hitches", "Hitches", Icon::Warning, Place::Right),
         ];
         if app.profiler.view == View::Frames && app.profiler.showing().is_some_and(|r| !r.frames.is_empty()) {
-            panes.push(Pane::new("costs", "What took the time", Icon::Profile, Place::Foot).size(236.0));
+            panes.push(Pane::new("costs", "What took the time", Icon::Profile, Place::Foot).size(size::DIALOG_CAP));
         }
         panes
     }
@@ -468,11 +472,11 @@ impl Screen for Profiler {
         let p = &app.profiler;
         let mut cells = Vec::new();
         if let Some(r) = p.showing().filter(|r| !r.frames.is_empty()) {
-            cells.push(Cell { id: "frames", words: frame::plural(r.frames.len(), "frame", "frames"), does: "How many frames are here", acts: false });
-            if r.missed() > 0 {
-                let does = "Frames between two reads of the game. Their times are not known, and none is made up";
-                cells.push(Cell { id: "missed", words: format!("{} missed", r.missed()), does, acts: false });
-            }
+            let kept = frame::plural(r.frames.len(), "frame", "frames");
+            cells.push(Cell { id: "frames", words: format!("{kept} kept"), does: "How many frames are here", acts: false });
+            let missed = if r.missed() == 0 { "No frames missed".to_owned() } else { format!("{} missed", frame::plural(r.missed() as usize, "frame", "frames")) };
+            let does = "Frames between two reads of the game. Their times are not known, and none is made up";
+            cells.push(Cell { id: "missed", words: missed, does, acts: false });
         }
         if p.held() && p.shown == Shown::Live {
             cells.push(Cell { id: "held", words: "Held".into(), does: "The strip stands still. Press to let it go on", acts: true });

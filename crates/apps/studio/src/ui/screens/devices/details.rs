@@ -19,11 +19,12 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Len, Stick};
 use crate::ui::kit::row;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::text;
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -151,13 +152,17 @@ impl Details {
         let ui = cx.ui;
         self.hold(cx.app, kind);
         let root = self.root().cloned();
-        form::framed(ui, "device-setup-signing", || self.signing.show(ui, target_of(kind), cx.studio.dialogs, root.as_ref()));
+        self.signing.setup(ui, target_of(kind), cx.studio.dialogs, root.as_ref());
         if !ui.is_any_item_active() {
             self.keep(cx.app);
         }
         if let Some(why) = &self.error {
             said(ui, Some(Level::Error), why);
         }
+    }
+
+    pub(super) fn signing_checks(&mut self, cx: &Cx<'_, '_>, root: Option<PathBuf>) {
+        self.signing.checks(cx.ui, cx.studio.dialogs, root);
     }
 
     /// What a recipe for `device` is given.
@@ -255,24 +260,31 @@ impl Devices {
             let id = format!("device-by-hand-{}", action.name());
             let signed = matches!(action, Action::Build | Action::Install).then(|| details.signing.summary(target, action)).unwrap_or_default();
             prop(&id, Tip::new(words(action), does(target, action)).note(&signed)).form(ui, |w, _| {
-                bar::action_group_spaced(ui, space::icon(), |row| {
-                    let run = Button::new(&id, "Run", does(target, action)).beside_field();
-                    let run_w = run.natural(ui);
-                    if row.show(run.off(off.as_deref())) {
-                        start = Some((options, action));
-                    }
-                    let Ok(command) = &command else { return };
+                let run = Button::new(&id, "Run", does(target, action)).beside_field().off(off.as_deref());
+                let run_w = run.natural(ui);
+                let mut launch = false;
+                if let Ok(command) = &command {
+                    let cells = [Len::Is(run_w), Len::Is(size::field()), Len::REST];
                     let copy_id = format!("{id}-copy");
-                    if row.item(size::field(), |ui| Tool::new(&copy_id, Icon::Copy, "Copy the command", "It runs in the checkout").side(size::field()).show(ui)) {
-                        copied(ui, command);
-                    }
-                    let width = (w - run_w - size::field() - 2.0 * space::icon()).max(1.0);
-                    row.item(width, |ui| {
-                        let [x, y] = ui.cursor_screen_pos();
-                        text(ui, &crate::theme::paint(), x, y, size::field(), width, t::DIM, command);
-                        ui.dummy([width, size::field()]);
+                    layout::across(ui, [w, size::field()], &cells, space::icon(), |n, cell| match n {
+                        0 => launch = run.width(cell.width()).show(ui),
+                        1 => {
+                            if Tool::new(&copy_id, Icon::Copy, "Copy the command", "It runs in the checkout").side(cell.width()).show(ui) {
+                                copied(ui, command);
+                            }
+                        }
+                        _ => {
+                            cell.stick(Stick::Left, [cell.width(), ui.text_line_height()]).draw(ui, |area| {
+                                words::coloured(ui, t::DIM, words::fit(ui, command, area.width()));
+                            });
+                        }
                     });
-                });
+                } else {
+                    launch = run.width(run_w.min(w)).show(ui);
+                }
+                if launch {
+                    start = Some((options, action));
+                }
             });
         }
         if let Some((options, action)) = start {

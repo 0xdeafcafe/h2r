@@ -73,7 +73,10 @@ fn changing_destination_switches_pictures_and_opening_preserves_the_draft() {
     let draft = app.new_asset.staged.clone().unwrap();
     let name = app.new_asset.form.name.clone();
     frames(&mut h, &mut app);
-    assert!(h.scene.find(MOSS).is_ok());
+    let (picture, _) = h.scene.find(MOSS).unwrap();
+    let (open, _) = h.scene.find(OPEN_PACKAGE).unwrap();
+    assert!(picture[2] <= open[0], "the package action has its own column");
+    assert!(picture[1] < open[3] && open[1] < picture[3], "the action sits beside the pictures");
     assert!(h.scene.find(RETICLE).is_err());
     press(&mut h, &mut app, MOSS, Button::Left);
     let pic = app.front_doc().and_then(|doc| app.own_picture(doc)).unwrap();

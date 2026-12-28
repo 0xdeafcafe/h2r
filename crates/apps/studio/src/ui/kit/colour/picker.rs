@@ -89,6 +89,50 @@ thread_local! {
     static NEXT: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
+/// Draft picker state belongs to a context, including its remembered dock
+/// and floating positions. A pose is drawn in a fresh offscreen context.
+pub(crate) struct Capture {
+    open: Option<Open>,
+    docks: bool,
+    comes: bool,
+    room: Option<usize>,
+    at: ([f32; 2], bool),
+    high: f32,
+    hand: u32,
+    fields: (usize, [Vec<(u32, usize)>; 2]),
+    next: Option<u32>,
+}
+
+impl Capture {
+    pub(crate) fn start() -> Self {
+        Self {
+            open: OPEN.take(),
+            docks: DOCKS.replace(false),
+            comes: COMES.replace(false),
+            room: ROOM.take(),
+            at: AT.replace(([80.0; 2], false)),
+            high: HIGH.replace(TALL),
+            hand: HAND.replace(FIRST),
+            fields: FIELDS.take(),
+            next: NEXT.take(),
+        }
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        OPEN.replace(self.open.take());
+        DOCKS.set(self.docks);
+        COMES.set(self.comes);
+        ROOM.set(self.room);
+        AT.set(self.at);
+        HIGH.set(self.high);
+        HAND.set(self.hand);
+        FIELDS.replace(std::mem::take(&mut self.fields));
+        NEXT.set(self.next);
+    }
+}
+
 /// The field that shows a colour, as the picker needs it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Of<'a> {
@@ -302,6 +346,15 @@ fn begin(ui: &Ui, list: &str, on: &Touch, mut o: Open) {
     OPEN.with(|open| *open.borrow_mut() = Some(o));
 }
 
+/// Set the same dock and position the title pin and drag would choose.
+/// The actual picker still opens via its field.
+pub(super) fn place_capture(pinned: bool, at: Option<[f32; 2]>) {
+    DOCKS.set(pinned);
+    if let Some(at) = at {
+        AT.set((at, true));
+    }
+}
+
 /// Puts the window beside the field at `field`, unless its title was dragged.
 fn stand(ui: &Ui, field: [[f32; 2]; 2]) {
     if !AT.get().1 {
@@ -460,6 +513,7 @@ fn window(ui: &Ui, list: &str, id: u32, field: [[f32; 2]; 2]) -> Option<(Open, O
     drop(bare);
     drop(style);
     popup.as_ref()?;
+    crate::paint_probe::pose::colour_drawn(&o.name, false, o.strip.as_ref().map(|strip| strip.on));
     let was = o.clone();
     // Inside another popup there is nothing to be docked beside.
     // SAFETY: reads the context's open popups on the UI thread.
@@ -536,6 +590,7 @@ pub(super) fn close() {
 /// The docked picker, `width` across from the cursor.
 pub(super) fn show_docked(ui: &Ui, width: f32) {
     let Some(mut o) = OPEN.with(|o| o.borrow().clone()).filter(|o| o.docked) else { return };
+    crate::paint_probe::pose::colour_drawn(&o.name, true, o.strip.as_ref().map(|strip| strip.on));
     let why = stopped(ui, &o);
     let was = o.clone();
     let end = {
@@ -566,6 +621,7 @@ pub(super) fn end(ui: &Ui) {
     let wheel = if o.strip.is_some() { LESS } else { WHEEL };
     let room = Room { wide: W, wheel, swatches: SWATCHES, tabs: true };
     let (end, shut) = pane::floating(ui, "colour", &name, &mut at, W, || {
+        crate::paint_probe::pose::colour_drawn(&name, true, o.strip.as_ref().map(|strip| strip.on));
         let _off = crate::ui::kit::touch::disabled::off(ui, why.as_deref());
         o.draw(ui, room)
     });

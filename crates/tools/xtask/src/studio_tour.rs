@@ -200,6 +200,7 @@ struct Step {
     width: Option<u32>,
     height: Option<u32>,
     level: Option<String>,
+    reference: Option<DrawingState>,
     #[serde(default)]
     capture: Map<String, Value>,
     #[serde(default)]
@@ -208,9 +209,41 @@ struct Step {
     after: Vec<Action>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DrawingState {
+    theme: String,
+    #[serde(default)]
+    gaps: Vec<String>,
+    #[serde(default)]
+    no_disc: bool,
+    crop: Option<DrawingCrop>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DrawingCrop {
+    selector: String,
+    #[serde(default)]
+    index: usize,
+    viewport: Option<[u32; 2]>,
+    studio_window: Option<String>,
+}
+
 impl Step {
     fn size(&self) -> [u32; 2] {
         [self.width.unwrap_or(1440), self.height.unwrap_or(900)]
+    }
+
+    fn runs_in(&self, theme: &str, matching: bool) -> bool {
+        self.reference.as_ref().map_or(!matching, |state| state.theme == theme)
+    }
+
+    fn reference_stem(&self) -> &str {
+        if self.reference.as_ref().is_some_and(|state| state.crop.is_some()) {
+            return self.drawing.as_deref().unwrap_or(&self.id);
+        }
+        &self.id
     }
 }
 
@@ -240,6 +273,20 @@ fn manifest() -> Result<Vec<Step>> {
             "invalid window size in {}",
             step.id
         );
+        if let Some(state) = &step.reference {
+            ensure!(matches!(state.theme.as_str(), "dark" | "light"), "invalid drawing theme in {}", step.id);
+            if let Some(crop) = &state.crop {
+                ensure!(slug(step.reference_stem()) && !crop.selector.trim().is_empty(),
+                    "invalid drawing crop in {}", step.id);
+                if let Some([width, height]) = crop.viewport {
+                    ensure!((320..=8192).contains(&width) && (240..=8192).contains(&height),
+                        "invalid drawing sheet viewport in {}", step.id);
+                }
+            } else {
+                ensure!(step.size() == [1440, 900], "{} needs a 1440 × 900 drawing viewport", step.id);
+            }
+            ensure!(state.gaps.iter().all(|gap| !gap.trim().is_empty()), "{} has an empty state gap", step.id);
+        }
         for (method, params) in step.calls.iter().chain(&step.after) {
             ensure!(
                 !method.is_empty() && params.is_object(),
@@ -249,7 +296,7 @@ fn manifest() -> Result<Vec<Step>> {
         }
         for key in step.capture.keys() {
             ensure!(
-                matches!(key.as_str(), "menu" | "components"),
+                matches!(key.as_str(), "menu" | "components" | "pose"),
                 "invalid capture key in {}: {key}",
                 step.id
             );
@@ -293,6 +340,16 @@ struct Record<'a> {
     drawing_stem: Option<&'a str>,
     #[serde(skip)]
     paint: Option<Value>,
+    #[serde(skip)]
+    capture_state: Option<Value>,
+    #[serde(skip)]
+    windows: Vec<Value>,
+    #[serde(skip)]
+    expected_level: Option<String>,
+    #[serde(skip)]
+    expected_tool: Option<String>,
+    #[serde(skip)]
+    reference: Option<&'a DrawingState>,
     findings: Vec<Value>,
     errors: Vec<Value>,
     notes: Vec<Value>,
@@ -302,6 +359,10 @@ struct Record<'a> {
 impl<'a> Record<'a> {
     fn new(step: &'a Step, theme: &'static str, level: &'a str, worker: usize) -> Self {
         let level = step.level.as_deref().unwrap_or(level);
+        let last = |method: &str, field: &str| {
+            step.calls.iter().rev().filter(|(name, _)| name == method)
+                .find_map(|(_, params)| params[field].as_str().map(|value| value.replace("$level", level)))
+        };
         Self {
             id: &step.id,
             area: &step.area,
@@ -320,6 +381,11 @@ impl<'a> Record<'a> {
             pending: Vec::new(),
             drawing_stem: step.drawing.as_deref(),
             paint: None,
+            capture_state: None,
+            windows: Vec::new(),
+            expected_level: last("shell.open", "map"),
+            expected_tool: last("world.tool", "tool"),
+            reference: step.reference.as_ref(),
             findings: Vec::new(),
             errors: Vec::new(),
             notes: Vec::new(),
@@ -352,9 +418,36 @@ impl<'a> Record<'a> {
     }
 }
 
-fn open_state(session: &studio::Studio, step: &Step, record: &mut Record<'_>) -> bool {
+fn open_state(session: &studio::Studio, step: &Step, record: &mut Record<'_>, example: &Value) -> bool {
     for (method, params) in &step.calls {
-        if let Err(error) = session.call(method, substitute(params, record.level)) {
+        let mut params = substitute(params, record.level);
+        if let Some(fields) = params.as_object_mut() {
+            for value in fields.values_mut() {
+                let path = match value.as_str() {
+                    Some("$disc_dir") => session.disc_dir().context("the disc has no UTF-8 parent folder"),
+                    Some("$example_picture") => example["assets"]["picture_file"].as_str()
+                        .context("the example did not save its painted picture"),
+                    _ => continue,
+                };
+                match path {
+                    Ok(path) => *value = json!(path),
+                    Err(error) => {
+                        record.error("open", format_args!("{method}: {error:#}"));
+                        return true;
+                    }
+                }
+            }
+        }
+        if example["package"] == params["id"] && example["package"].is_string() && method == "package.new" {
+            // The common project has already created this package.
+            continue;
+        }
+        if method == "tour.select_placement" {
+            if let Err(error) = studio::select_placement(session, params) {
+                record.error("open", format_args!("{method}: {error:#}"));
+                return true;
+            }
+        } else if let Err(error) = session.call(method, params) {
             let usable = error.rpc.is_some();
             record.call_error("open", method, error);
             return usable;
@@ -421,6 +514,11 @@ fn save_capture(
     record.findings = array(&answer["findings"]);
     if measure {
         record.paint = answer.get_mut("paint").map(Value::take);
+        record.capture_state = answer.get_mut("state").map(Value::take);
+        record.windows = array(&answer["windows"]);
+    }
+    for problem in array(&answer["pose"]["problems"]) {
+        record.error("pose", problem.as_str().unwrap_or("Unresolved capture pose"));
     }
     if !answer["findings"].is_array() {
         record.error("audit", "Studio did not return layout findings");
@@ -450,6 +548,22 @@ fn photograph(
     record: &mut Record<'_>,
     measure: bool,
 ) -> bool {
+    let example = if step.reference.as_ref().is_some_and(|state| !state.no_disc) {
+        match session.call("tour.example", json!({"profile": "workspace"})) {
+            Ok(answer) => {
+                record.notes.extend(array(&answer["issues"]));
+                answer
+            }
+            Err(error) => {
+                record.call_error("example", "tour.example", error);
+                return false;
+            }
+        }
+    } else {
+        Value::Null
+    };
+    // The example reports optional failures as notes. Only log errors from
+    // the drawing-specific replay or its capture affect comparability.
     let before = match session.call("session.log", json!({"last": 1})) {
         Ok(log) => log,
         Err(error) => {
@@ -459,7 +573,7 @@ fn photograph(
     };
     let previous = before[0]["at"].as_f64().unwrap_or(-1.0);
 
-    let mut usable = open_state(session, step, record);
+    let mut usable = open_state(session, step, record, &example);
     if !record.failed {
         usable = save_capture(session, out, step, record, measure);
     }
@@ -497,6 +611,7 @@ fn take_shots<'a>(
     finished: &AtomicUsize,
     worker: usize,
     workers: usize,
+    total: usize,
 ) -> Vec<(usize, Record<'a>)> {
     let mut result = Vec::new();
     // Both themes walk the same shard from a clean Studio, so the open
@@ -504,10 +619,22 @@ fn take_shots<'a>(
     for (theme_index, &theme) in options.themes.iter().enumerate() {
         let mut session = None;
         for (index, &step) in steps.iter().enumerate().skip(worker - 1).step_by(workers) {
+            if !step.runs_in(theme, options.measure) {
+                continue;
+            }
             let start = Instant::now();
             let mut record = Record::new(step, theme, &options.level, worker);
+            if options.measure && step.reference.as_ref().is_some_and(|state| !state.gaps.is_empty()) {
+                result.push((index * options.themes.len() + theme_index, record));
+                continue;
+            }
+            // Drawing recipes start from empty tabs, focus and history.
+            if step.reference.is_some() {
+                session = None;
+            }
             if session.is_none() {
-                match studio::Studio::start(options, out, worker, theme) {
+                let no_disc = step.reference.as_ref().is_some_and(|state| state.no_disc);
+                match studio::Studio::start(options, out, worker, theme, no_disc) {
                     Ok(new) => session = Some(new),
                     Err(error) => record.error("start", format_args!("{error:#}")),
                 }
@@ -522,7 +649,7 @@ fn take_shots<'a>(
             println!(
                 "{:>3}/{} {} {} {} ms, {} findings{}",
                 completed,
-                steps.len() * options.themes.len(),
+                total,
                 record.id,
                 record.theme,
                 record.took_ms,
@@ -584,9 +711,13 @@ fn run_dir(options: &Options, prefix: &str) -> Result<PathBuf> {
 
 fn capture_all<'a>(options: &'a Options, out: &Path, selected: &[&'a Step]) -> Vec<Record<'a>> {
     let workers = options.jobs.min(selected.len());
+    let total: usize = selected.iter().map(|step| {
+        options.themes.iter().filter(|theme| step.runs_in(theme, options.measure) &&
+            (!options.measure || step.reference.as_ref().is_some_and(|state| state.gaps.is_empty()))).count()
+    }).sum();
     println!(
         "{} captures across {workers} Studios under {}",
-        selected.len() * options.themes.len(),
+        total,
         out.display()
     );
     let finished = AtomicUsize::new(0);
@@ -594,7 +725,7 @@ fn capture_all<'a>(options: &'a Options, out: &Path, selected: &[&'a Step]) -> V
         let threads: Vec<_> = (1..=workers)
             .map(|worker| {
                 let finished = &finished;
-                scope.spawn(move || take_shots(options, out, selected, finished, worker, workers))
+                scope.spawn(move || take_shots(options, out, selected, finished, worker, workers, total))
             })
             .collect();
         threads
@@ -618,6 +749,18 @@ mod tests {
             substitute(&json!({"page": "scripts:$level"}), "waterworks"),
             json!({"page": "scripts:waterworks"})
         );
+    }
+
+    #[test]
+    fn studio_match_uses_only_the_recipe_theme_and_excludes_photo_cases() {
+        let drawing: Step = serde_json::from_value(json!({
+            "id": "test-light", "area": "test", "reference": {"theme": "light"}
+        })).unwrap();
+        let photo: Step = serde_json::from_value(json!({"id": "test-photo", "area": "test"})).unwrap();
+        assert!(drawing.runs_in("light", true));
+        assert!(!drawing.runs_in("dark", true));
+        assert!(!photo.runs_in("light", true));
+        assert!(photo.runs_in("light", false));
     }
 
     #[test]

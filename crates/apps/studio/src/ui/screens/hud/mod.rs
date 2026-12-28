@@ -51,16 +51,18 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::bar;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How tall the state is under the values, and the checks at the foot.
-const STATE_H: f32 = 296.0;
-const CHECKS_H: f32 = 132.0;
+const HUD_STATE_H: f32 = size::EMPTY_WIDTH;
+const MENU_STATE_H: f32 = size::LEFT.0;
+const PLACEMENT_H: f32 = size::SCREEN_STRIP[0];
+const CHECKS_H: f32 = size::FORM_INLINE_MIN;
 /// How wide the end of the bar with Save map as is.
 const SAVE_W: f32 = bar::GAP + size::TOOL;
 /// What Copy and Delete do.
@@ -467,27 +469,33 @@ impl Hud {
         cx.app.board.show = to;
     }
 
-    fn view_tools(&mut self, cx: &mut Cx<'_, '_>) {
+    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, inline: bool) {
         let ui = cx.ui;
-        Settings::popup(ui, "hud-settings", || {
-            let rows = Settings::new(ui, &["Picture"]);
-            let on = cx.app.board.show as usize;
-            let shown = shows().get(on).map_or("Now", |&(words, _)| words);
-            let mut choice = None;
-            rows.show(ui, "Picture", |width| {
-                let tip = Tip::new("Picture", "Which drawing is shown in the preview");
-                Combo::new("hud-show", tip, shown, width).list(ui, || {
-                    for (n, &(name, does)) in shows().iter().enumerate() {
-                        if MenuRow::new(&format!("hud-show-{n}"), name).does(does).radio(n == on).show(ui) {
-                            choice = Some(Show::ALL[n]);
-                        }
-                    }
-                });
-            });
-            if let Some(choice) = choice {
-                Self::show(cx, choice);
+        if inline {
+            if let Some(n) = crate::ui::kit::tabs::switch(ui, "hud-show", shows(), cx.app.board.show as usize) {
+                Self::show(cx, Show::ALL[n]);
             }
-        });
+        } else {
+            Settings::popup(ui, "hud-settings", || {
+                let rows = Settings::new(ui, &["Picture"]);
+                let on = cx.app.board.show as usize;
+                let shown = shows().get(on).map_or("Now", |&(words, _)| words);
+                let mut choice = None;
+                rows.show(ui, "Picture", |width| {
+                    let tip = Tip::new("Picture", "Which drawing is shown in the preview");
+                    Combo::new("hud-show", tip, shown, width).list(ui, || {
+                        for (n, &(name, does)) in shows().iter().enumerate() {
+                            if MenuRow::new(&format!("hud-show-{n}"), name).does(does).radio(n == on).show(ui) {
+                                choice = Some(Show::ALL[n]);
+                            }
+                        }
+                    });
+                });
+                if let Some(choice) = choice {
+                    Self::show(cx, choice);
+                }
+            });
+        }
         bar::gap(ui);
         if Tool::new("hud-fit", Icon::Fit, "Fit", "Shows the whole picture").key(Bound::Own("F")).show(ui) {
             self.canvas.fit(cx.app);
@@ -507,9 +515,9 @@ impl Hud {
             let words = if cx.app.menus.elsewhere.done() { "Nothing was found at this state" } else { "Nothing was found here. The other sizes and languages are being looked at" };
             return super::parts::words_in(ui, words);
         }
-        findings::head(ui, "hud-checks", None);
-        let room = [cx.room[0], (cx.room[1] - size::ROW).max(size::ROW)];
-        scroll(ui, "##hud-checks", room, || {
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::BAND, |_| findings::head(ui, "hud-checks", None));
+        pane.rest().scroll(ui, "##hud-checks", |column| column.put(|_| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for (n, check) in f.checks.iter().enumerate() {
                 let at: Vec<&Piece> = check.pieces.iter().filter_map(|id| f.pieces.iter().find(|p| p.id == *id)).collect();
@@ -560,7 +568,7 @@ impl Hud {
                     }
                 }
             }
-        });
+        }));
     }
 
     fn unread(&mut self, cx: &mut Cx<'_, '_>, why: &str) {
@@ -610,7 +618,10 @@ impl Hud {
             return;
         };
         let save = if f.own { SAVE_W } else { 0.0 };
-        let right = save + 3.0 * size::TOOL + bar::GAP + bar::NEXT;
+        let choices = crate::ui::kit::tabs::switch_width(ui, shows());
+        let tools = save + 2.0 * size::TOOL + bar::GAP + bar::NEXT;
+        let inline = choices + tools + size::LEFT.0 <= room;
+        let right = tools + if inline { choices } else { size::TOOL };
         bar::tools(ui, "hud-more", room, right, |end, _| match end {
             bar::End::Left => {
                 lead(cx);
@@ -622,7 +633,7 @@ impl Hud {
                 if f.own {
                     Self::save_tool(cx);
                 }
-                self.view_tools(cx);
+                self.view_tools(cx, inline);
             }
         });
     }
@@ -726,14 +737,17 @@ impl Screen for Hud {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
+        let hud = of_huds(app);
+        let state = if hud { HUD_STATE_H } else { MENU_STATE_H };
+        let foot = if hud { PLACEMENT_H } else { CHECKS_H };
         let mut panes = vec![
             Pane::new("pieces", "Pieces", Icon::Layers, Place::Left),
             Pane::new("properties", "Properties", Icon::Settings, Place::Right),
-            Pane::new("state", "State", Icon::Controller, Place::Below).size(STATE_H),
-            Pane::new("checks", "Checks", Icon::Warning, Place::Foot).size(CHECKS_H),
+            Pane::new("state", "State", Icon::Controller, Place::Below).size(state),
+            Pane::new("checks", "Checks", Icon::Warning, Place::Foot).size(foot),
         ];
-        if of_huds(app) {
-            panes.push(Pane::new("placement", "Placement", Icon::Measure, Place::Foot).size(CHECKS_H));
+        if hud {
+            panes.push(Pane::new("placement", "Placement", Icon::Measure, Place::Foot).size(foot));
         }
         if let Some((_, key)) = tag::front(app) {
             // The picture is the document: it needs no preview.
@@ -747,6 +761,7 @@ impl Screen for Hud {
             Place::Left => Some("pieces"),
             Place::Right => Some("properties"),
             Place::Below => Some("state"),
+            Place::Foot if self.last().is_some_and(|f| f.front.is_hud()) => Some("placement"),
             Place::Foot => Some("checks"),
         }
     }
@@ -786,7 +801,8 @@ impl Screen for Hud {
                 if !self.canvas.view.drags() && cx.app.menus_look(&f.front) {
                     crate::perf::keep_drawing("other sizes and languages");
                 }
-                self.canvas.draw(cx, f, &mut self.desk);
+                let area = Area::here(cx.ui, cx.room);
+                area.draw(cx.ui, |area| self.canvas.draw(cx, f, &mut self.desk, area));
             }
             Err(why) => self.unread(cx, why),
         }

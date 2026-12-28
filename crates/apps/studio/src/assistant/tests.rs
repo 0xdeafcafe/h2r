@@ -92,19 +92,13 @@ impl Fakes {
         let theirs = fake.clone();
         app.set_chat_socket(Some("/tmp/chat.sock".into()));
         app.assistant.links = Links::with(Machine {
-            find: Arc::new(|name| Some(PathBuf::from("/apps").join(name))),
-            run: Arc::new(|inv| {
-                let codex = inv.program.ends_with("codex") || inv.args.iter().any(|a| a == "codex");
-                Ok((true, if codex { "Logged in using ChatGPT" } else { r#"{"loggedIn":true}"# }.to_owned()))
-            }),
             start: Arc::new(move |start| {
                 theirs.lock().unwrap().started.push(start.clone());
                 Ok(Box::new(FakePipe(theirs.clone())) as Box<dyn Pipe>)
             }),
             open: Arc::new(|_| Ok(())),
             keys: Arc::new(FakeKeys::default()),
-            text: Arc::new(|_| Err("no web in a test".to_owned())),
-            tools: Arc::new(|_, _| Err("no server in a test".to_owned())),
+            ..Machine::signed_in_stand_in()
         });
         Self(fake)
     }
