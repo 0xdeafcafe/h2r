@@ -245,7 +245,11 @@ pub(super) fn call(
         Some(_) => return Err(err(code::INVALID_PARAMS, "settle_timeout_ms must be 1 to 120000")),
         None => None,
     };
+    let paint = p.bool("paint")?;
     let settle = p.bool("settle")?;
+    if window && paint {
+        return Err(err(code::REFUSED, "paint requires a serve capture"));
+    }
     if window && settle {
         return Err(err(code::REFUSED, "settle requires a serve capture"));
     }
@@ -297,6 +301,7 @@ pub(super) fn call(
     if let Some(l) = lent.as_deref_mut() {
         std::mem::swap(&mut h.studio.play.play, l);
     }
+    let paint = paint.then(crate::paint_probe::Capture::start);
     let drawn = (|| -> Result<Option<Value>, RpcError> {
         let frame_error = |e| err(code::FAILED, format!("{e:#}"));
         if let Some(density) = components {
@@ -332,6 +337,10 @@ pub(super) fn call(
         std::mem::swap(&mut h.studio.play.play, l);
     }
     let readiness = drawn?;
+    let paint = paint.map(|paint| {
+        h.measure_paint();
+        paint.finish()
+    });
     let findings = layout_check::check(&h.scene.items, &h.scene.windows, size);
     let windows: Vec<Value> = h
         .scene
@@ -375,6 +384,9 @@ pub(super) fn call(
         "widgets": h.scene.items.len(),
         "findings": findings.iter().map(layout_check::Finding::json).collect::<Vec<_>>(),
     });
+    if let Some(paint) = paint {
+        reply["paint"] = json!(paint);
+    }
     if let Some(Value::Object(readiness)) = readiness {
         reply.as_object_mut().expect("capture reply is an object").extend(readiness);
     }
@@ -405,7 +417,7 @@ mod tests {
         let catalogue = tmp.path().join("catalogue.png");
         let got = match api.call(&mut app, capture, json!({
             "out": catalogue, "size": [1000, 700], "scale": 2,
-            "components": "compact", "settle_timeout_ms": 1000,
+            "components": "compact", "settle_timeout_ms": 1000, "paint": true,
         })) {
             Ok(got) => got,
             Err(error) if error.code == code::NO_GPU => return,
@@ -416,6 +428,9 @@ mod tests {
         assert_eq!(got["settle_ms"], 0);
         assert_eq!(got["pending"], json!([]));
         assert_eq!(got["errors"], json!([]));
+        assert_eq!(got["paint"]["size"], json!([1000.0, 700.0]));
+        assert!(got["paint"]["text"].as_array().is_some_and(|text| !text.is_empty()));
+        assert!(got["paint"]["boxes"].as_array().is_some_and(|boxes| !boxes.is_empty()));
 
         let timed = tmp.path().join("timeout.png");
         let got = api.call(&mut app, capture, json!({
@@ -426,8 +441,11 @@ mod tests {
         assert!(got["settle_ms"].as_u64().unwrap() >= 1);
         assert!(got["pending"].as_array().is_some_and(|p| !p.is_empty()));
         assert!(got["findings"].is_array());
+        assert!(got.get("paint").is_none());
 
         let bad = api.call(&mut app, capture, json!({"settle_timeout_ms": 0})).unwrap_err();
+        assert_eq!(bad.code, code::INVALID_PARAMS);
+        let bad = api.call(&mut app, capture, json!({"paint": "true"})).unwrap_err();
         assert_eq!(bad.code, code::INVALID_PARAMS);
     }
 }

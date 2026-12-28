@@ -113,6 +113,7 @@ impl DocTab<'_> {
         let (name, room) = (self.shown(), (width - self.after_name(tools) - self.name_at()).max(0.0));
         cut_to(&name, &crate::ui::kit::words::fit(ui, &name, room));
         let dl = theme::paint();
+        let _paint = crate::paint_probe::role("tab");
         let accent = (self.on && self.focused) || on.held;
         if accent {
             wash(&dl, a, b, t::ACCENT);
@@ -196,6 +197,7 @@ pub(crate) fn word_tabs(ui: &Ui, id: &str, words: &[&str], on: usize) -> Option<
         let at = touch(ui, &label(&shown, &format!("{id}-{n}")), [w, size::BLOCK], &Tip::new(word, "Shows this part"));
         let dl = theme::paint();
         let ink = if n == on { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::ACCENT_PRESS) };
+        let _paint = crate::paint_probe::role("tab");
         text(ui, &dl, at.min[0], at.min[1], size::BLOCK, w + 1.0, ink, &shown);
         at.ring(ui, &dl, false);
         hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);

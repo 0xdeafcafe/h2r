@@ -318,6 +318,7 @@ impl<'a> MenuRow<'a> {
         } else {
             mnemonic(self.words)
         };
+        let _paint = crate::paint_probe::role("menu-item");
         let chord = if self.note.is_empty() { self.key.chord() } else { self.note.into() };
         let chord_w = ui.calc_text_size(&chord)[0];
         let more = if self.more { MORE_SIZE } else { 0.0 };
@@ -384,6 +385,7 @@ impl<'a> MenuRow<'a> {
         let dim = if lit { t::ON_SELECTED } else { t::DIM };
         let right = if let Some(grid) = grid {
             super::audit::row(ui, self.id, grid, y, height);
+            super::audit::list_row(&words, [on.min[0], y, on.max[0], on.max[1]], grid, false, self.icon.is_some() || self.checked);
             let fit = grid.fit(ui, &words, &chord);
             let name = super::words::fit_key(ui, &words, fit.room);
             words_at(ui, &dl, [grid.name, y], height, ink, &name, underline.filter(|_| name == words));
@@ -708,6 +710,7 @@ fn bar_with_labels(
     let mnemonics = io.key_alt() || focused.is_some() || (active.is_some() && super::keys::steering());
     let inset = (size::MENU_BAR - HEAD_H) * 0.5;
     for (n, (words, letter, on)) in labels.iter().enumerate() {
+        let _paint = crate::paint_probe::role("menu");
         let a = [on.min[0], on.min[1] + inset];
         let b = [on.max[0], on.max[1] - inset];
         if active == Some(n) {
@@ -718,11 +721,21 @@ fn bar_with_labels(
         // CalcTextSize rounds each prefix up to a point. Preserve the
         // face's advances and the tracking until the device-pixel snap.
         let mut font = ui.current_baked_font();
-        let mut x = a[0] + space::word();
+        let left = a[0] + space::word();
+        let mut x = left;
+        // The caption is painted one letter at a time for tracking. The
+        // measurement reports its full text and actual accumulated advance.
+        let letters = crate::paint_probe::role("tracked-menu-letter");
         for (byte, ch) in words.char_indices() {
             let glyph = &words[byte..byte + ch.len_utf8()];
             words_at(ui, &dl, [x, a[1]], HEAD_H, t::TEXT, glyph, (underline == Some(byte)).then_some(0));
             x += font.char_advance(ch).unwrap_or_else(|| ui.calc_text_size(glyph)[0]) + HEAD_TRACKING;
+        }
+        drop(letters);
+        if crate::paint_probe::active() {
+            let top = crate::ui::kit::words::text_top(ui, a[1], HEAD_H);
+            crate::paint_probe::text_run(&dl, [left, top, x - HEAD_TRACKING, top + ui.text_line_height()],
+                words, theme::u32_colour(theme::ink(t::TEXT)));
         }
         super::touch::finish(ui, &dl, a, b, on.focused, false);
     }

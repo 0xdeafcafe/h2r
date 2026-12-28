@@ -258,8 +258,8 @@ const MONO_EM: f32 = (1020.0 + 300.0) / 1000.0;
 /// A font entry's first source: it gives the line its height and its baseline
 /// at `size` and no character of its own, so the faces merged in after it are
 /// drawn at their true size while every row keeps its height.
-fn line_box(face: &[u8], size: f32) -> FontSource<'static> {
-    source(face, size).with_config(FontConfig::new().glyph_exclude_ranges(&[(1, 0xFFFF)]))
+fn line_box(face: &[u8], size: f32, name: &str) -> FontSource<'static> {
+    source(face, size).with_config(FontConfig::new().name(name).glyph_exclude_ranges(&[(1, 0xFFFF)]))
 }
 
 fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
@@ -277,12 +277,12 @@ enum Weight {
 /// Selawik, as every drawing has it, with Inter behind it for the
 /// characters it has not got.
 fn text_font(weight: Weight, size: f32) -> [FontSource<'static>; 5] {
-    let (inter, selawik) = match weight {
-        Weight::Regular => (INTER_REGULAR, SELAWIK),
-        Weight::Strong => (INTER_SEMIBOLD, SELAWIK_SEMIBOLD),
-        Weight::Display => (INTER_REGULAR, SELAWIK_SEMILIGHT),
+    let (inter, selawik, name) = match weight {
+        Weight::Regular => (INTER_REGULAR, SELAWIK, "Selawik/400"),
+        Weight::Strong => (INTER_SEMIBOLD, SELAWIK_SEMIBOLD, "Selawik/600"),
+        Weight::Display => (INTER_REGULAR, SELAWIK_SEMILIGHT, "Selawik/300"),
     };
-    let line = line_box(selawik, size);
+    let line = line_box(selawik, size, name);
     let inter = source(inter, size * INTER_EM).with_config(typography::text().merge_mode(true));
     let selawik = source(selawik, size * SELAWIK_EM)
         .with_config(typography::text().merge_mode(true).glyph_exclude_ranges(&CUT_IN_SELAWIK));
@@ -298,7 +298,7 @@ const CUT_IN_SELAWIK: [(u32, u32); 2] = [(0x201e, 0x201e), (0x2026, 0x2026)];
 /// The icons as a font entry of their own, with the text face merged in after them.
 fn icon_font(size: f32) -> [FontSource<'static>; 2] {
     let text = source(INTER_REGULAR, size * INTER_EM).with_config(typography::text().merge_mode(true));
-    [source(LUCIDE, size), text]
+    [source(LUCIDE, size).with_config(FontConfig::new().name("Lucide/400")), text]
 }
 
 /// JetBrains Mono merged into a text font for [`TEXT_SYMBOLS`] alone.
@@ -336,7 +336,7 @@ impl DeviceMark {
         let _font = ui.push_font(fonts.device_marks);
         let mut buf = [0; 4];
         let glyph: &str = self.glyph().encode_utf8(&mut buf);
-        ui.get_window_draw_list().add_text(at, ink(PRIMARY_INK), glyph);
+        paint().add_text(at, ink(PRIMARY_INK), glyph);
     }
 }
 
@@ -363,7 +363,7 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
 #[cfg(all(test, feature = "native"))]
 pub(crate) fn comparison_font(ctx: &Context) -> FontId {
     ctx.font_atlas().add_font(&[
-        line_box(SELAWIK, FONT_SIZE),
+        line_box(SELAWIK, FONT_SIZE, "Selawik/400"),
         source(SELAWIK, FONT_SIZE * SELAWIK_EM).with_config(FontConfig::new().merge_mode(true)),
     ])
 }
@@ -394,12 +394,12 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let micro = atlas.add_font(&text_font(Weight::Regular, MICRO_SIZE));
     let hero = atlas.add_font(&text_font(Weight::Display, HERO_SIZE));
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
-    let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0)]);
+    let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0).with_config(FontConfig::new().name("Device marks/400"))]);
     let code = atlas.add_font(&[
-        line_box(MONO, CODE_SIZE),
+        line_box(MONO, CODE_SIZE, "JetBrains Mono/400"),
         source(MONO, CODE_SIZE * MONO_EM).with_config(typography::text().merge_mode(true)),
     ]);
-    let mut terminal = vec![source(MONO, TERMINAL_SIZE).with_config(typography::text())];
+    let mut terminal = vec![source(MONO, TERMINAL_SIZE).with_config(typography::text().name("JetBrains Mono/400"))];
     terminal.extend(terminal_symbols(TERMINAL_SIZE));
     let terminal = atlas.add_font(&terminal);
     MEDIUM_FONT.with(|f| f.set(Some(medium)));
@@ -1347,7 +1347,7 @@ fn v2(p: [f32; 2]) -> dear_imgui_rs::sys::ImVec2_c {
     dear_imgui_rs::sys::ImVec2_c { x: p[0], y: p[1] }
 }
 
-fn u32_colour(c: [f32; 4]) -> u32 {
+pub(crate) fn u32_colour(c: [f32; 4]) -> u32 {
     // SAFETY: a pure colour conversion.
     unsafe { dear_imgui_rs::sys::igColorConvertFloat4ToU32(dear_imgui_rs::sys::ImVec4_c { x: c[0], y: c[1], z: c[2], w: c[3] }) }
 }
@@ -1379,6 +1379,8 @@ impl PaintRect<'_> {
     }
     pub(crate) fn build(self) {
         let col = u32_colour(self.colour);
+        let (fill, line) = if self.filled { (Some(col), None) } else { (None, Some(col)) };
+        crate::paint_probe::box_paint(self.on, self.a, self.b, fill, line, None);
         // SAFETY: draws on the frame's live draw list.
         unsafe {
             if self.filled {
@@ -1405,6 +1407,19 @@ impl PaintLine<'_> {
     }
     pub(crate) fn build(self) {
         let pts: Vec<_> = self.points.iter().map(|&p| v2(p)).collect();
+        if crate::paint_probe::active()
+            && let [[x0, y0], [x1, y1]] = self.points.as_slice()
+        {
+            let radius = self.thickness * 0.5;
+            let x = if x0 == x1 { radius } else { 0.0 };
+            let y = if y0 == y1 { radius } else { 0.0 };
+            if (x == 0.0) != (y == 0.0) {
+                crate::paint_probe::box_paint(self.on,
+                    [x0.min(*x1) - x, y0.min(*y1) - y],
+                    [x0.max(*x1) + x, y0.max(*y1) + y],
+                    None, Some(u32_colour(self.colour)), None);
+            }
+        }
         // SAFETY: draws on the frame's live draw list; `pts` outlives the call.
         unsafe {
             dear_imgui_rs::sys::ImDrawList_AddPolyline(self.on.0, pts.as_ptr(), pts.len() as i32, u32_colour(self.colour), self.thickness, 0);
@@ -1465,7 +1480,12 @@ impl Paint {
         if r <= x || foot <= y || colour[3] <= 0.0 {
             return;
         }
-        let strip = |a, b| self.add_rect(a, b, colour).filled(true).build();
+        let col = u32_colour(colour);
+        crate::paint_probe::box_paint(self, [x, y], [r, foot], None, Some(col), None);
+        // SAFETY: the four strips paint one recorded outline on this live list.
+        let strip = |a, b| unsafe {
+            dear_imgui_rs::sys::ImDrawList_AddRectFilled(self.0, v2(a), v2(b), col, 0.0, 0);
+        };
         strip([x, y], [r, y + 1.0]);
         if foot - y > 1.0 {
             strip([x, foot - 1.0], [r, foot]);
@@ -1493,16 +1513,22 @@ impl Paint {
     pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
         let text = text.as_ref();
         let begin = text.as_ptr().cast::<std::ffi::c_char>();
+        let ink = u32_colour(colour);
+        let before = crate::paint_probe::vertices(self);
         // SAFETY: draws on the frame's live draw list; the text is read
         // between its begin and end pointers only, during the call.
         unsafe {
-            dear_imgui_rs::sys::ImDrawList_AddText_Vec2(self.0, v2(at), u32_colour(colour), begin, begin.add(text.len()));
+            dear_imgui_rs::sys::ImDrawList_AddText_Vec2(self.0, v2(at), ink, begin, begin.add(text.len()));
+        }
+        if before.is_some() && crate::paint_probe::vertices(self) > before {
+            crate::paint_probe::drawn_text(self, at, text, ink);
         }
     }
     /// A rectangle filled from `left` at its left edge to `right` at its
     /// right (a progress bar's fill).
     pub(crate) fn add_rect_across(&self, a: [f32; 2], b: [f32; 2], left: [f32; 4], right: [f32; 4]) {
         let (l, r) = (u32_colour(left), u32_colour(right));
+        crate::paint_probe::box_paint(self, a, b, Some(l), None, Some((r, "across")));
         // SAFETY: draws on the frame's live draw list.
         unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), l, r, r, l) };
     }
@@ -1510,6 +1536,7 @@ impl Paint {
     /// foot (a card's wash).
     pub(crate) fn add_rect_down(&self, a: [f32; 2], b: [f32; 2], top: [f32; 4], bottom: [f32; 4]) {
         let (t, f) = (u32_colour(top), u32_colour(bottom));
+        crate::paint_probe::box_paint(self, a, b, Some(t), None, Some((f, "down")));
         // SAFETY: draws on the frame's live draw list.
         unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), t, t, f, f) };
     }
