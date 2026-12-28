@@ -8,7 +8,7 @@ use crate::app::device_hub::{Hub, told};
 use crate::app::panel_state::Fix;
 use crate::app::shell::LinkPage;
 use crate::app::Action;
-use crate::devices::{Board, Device, Holds, Met, Need, Reach, Stage};
+use crate::devices::{Ask, Board, Device, Holds, Met, Need, Reach, Stage};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::device::{DeviceRow, DeviceRowDetails, Model};

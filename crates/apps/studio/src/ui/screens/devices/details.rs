@@ -281,7 +281,7 @@ impl Devices {
                 }
                 1 => {
                     if run.width(cell.width()).show(ui) {
-                        start = Some((options, action));
+                        start = Some(action);
                     }
                 }
                 _ => {
@@ -315,7 +315,7 @@ impl Devices {
                 });
             });
         }
-        if let Some((options, action)) = start {
+        if let Some(action) = start {
             details.keep(cx.app);
             details.error = cx.app.device_build.start(options, action).err();
             if details.error.is_none() {
