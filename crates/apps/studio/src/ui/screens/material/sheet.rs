@@ -1023,6 +1023,22 @@ mod tests {
     }
 
     #[test]
+    fn a_graph_that_breaks_before_its_first_frame_keeps_the_previous_program() {
+        let mut app = App::new();
+        let id = app.shader_graphs.start(Some(sg::Template::Glass), None).unwrap();
+        let before = app.shader_graphs.get(id).unwrap().doc.graph().compile().unwrap();
+        let edits = vec![Op::Add { kind: Kind::Number, at: [0.0; 2] }; sg::MAX_VALUES];
+        app.shader_graphs.edit(id, &edits, None).unwrap();
+
+        let mut sheet = Sheet::new();
+        sheet.follow(&app, id, 5.0);
+        assert!(sheet.errors() > 0);
+        assert_eq!(sheet.built.program.as_deref(), Some(&before));
+        assert_eq!(sheet.built.last_good(), Some(5.0));
+        assert_eq!(app.shader_graphs.get(id).unwrap().doc.graph(), sheet.graph.as_ref());
+    }
+
+    #[test]
     fn a_new_graph_offers_its_starts_until_something_is_done() {
         let mut doc = Document::open(Graph::new("New")).unwrap();
         assert!(is_new(&doc, false, false) && !is_new(&doc, true, false) && !is_new(&doc, false, true));
