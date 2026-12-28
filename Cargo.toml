@@ -42,6 +42,7 @@ tag-defs-data = { path = "crates/formats/tag-defs-data" }
 anim-edit = { path = "crates/tools/anim-edit" }
 body-camera = { path = "crates/platform/body-camera" }
 mocap = { path = "crates/tools/mocap" }
+short-film = { path = "crates/tools/short-film" }
 cine-edit = { path = "crates/tools/cine-edit" }
 sound-edit = { path = "crates/tools/sound-edit" }
 mocap-desk = { path = "crates/tools/mocap-desk" }

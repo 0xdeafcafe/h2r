@@ -1,0 +1,21 @@
+[package]
+name = "short-film"
+description = "Portable short film documents, staging, camera and sound plans"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/short-film/short-film.md"]
+status = "in progress"
+
+[dependencies]
+cine-edit.workspace = true
+mocap.workspace = true
+serde = { workspace = true, features = ["rc"] }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sound-edit.workspace = true
+
+[lints]
+workspace = true
