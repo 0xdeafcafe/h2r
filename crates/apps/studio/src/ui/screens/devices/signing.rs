@@ -22,10 +22,9 @@ use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu::{MenuRow, dialog_foot, rule};
+use crate::ui::kit::menu::{MenuRow, rule};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::words::paragraph;
 
 const REPLACE_KEY: &str = "Replace the Android debug key###device-key-replace";
 const EXPORTED_NAME: &str = "h2-quest-debug.keystore";
@@ -160,18 +159,15 @@ impl Signing {
             android_key::State::Missing => "This Mac has no debug key yet.".to_owned(),
         };
         let mut want = true;
-        crate::ui::kit::dialog::dialog(ui, REPLACE_KEY, &mut want, [380.0, 150.0], [560.0, 330.0], || {
-            let width = ui.content_region_avail()[0];
+        crate::ui::kit::dialog::Dialog::new(REPLACE_KEY).show(ui, &mut want, |d| {
             let asks = format!(
                 "Make {} this Mac's Android debug key? The Quest apps built here are then signed with it, \
                  so they update an app it installed. {here}",
                 certificate.groups()
             );
-            paragraph(ui, &asks, t::TEXT, width);
             let others = "Other Android debug apps from this Mac need installing again.";
-            paragraph(ui, others, t::DIM, width);
-            ui.dummy([0.0, space::EDGE]);
-            let foot = dialog_foot(ui, "device-key-replace", "Replace key", true, None);
+            d.body(|| d.ask(&asks, others));
+            let foot = d.action( "device-key-replace", "Replace key", true, None);
             if foot == Some(true) {
                 self.android_work(move || Done::Imported(android_key::import(&from, &android_key::path())));
             }

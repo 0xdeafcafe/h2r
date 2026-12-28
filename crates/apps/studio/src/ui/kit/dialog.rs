@@ -380,6 +380,10 @@ impl Body<'_> {
         changed
     }
 
+    pub(crate) fn preview_height(&self) -> f32 {
+        (self.bounds.body_max - size::dialog_inset() * 2.0).clamp(size::dialog_row(), size::dialog_cap() * 2.0)
+    }
+
     pub(crate) fn preview(&self, height: f32, list: impl FnOnce(f32), preview: impl FnOnce(f32)) {
         let ui = self.ui;
         let w = self.width();

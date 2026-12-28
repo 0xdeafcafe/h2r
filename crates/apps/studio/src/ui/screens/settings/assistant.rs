@@ -8,10 +8,10 @@ use crate::assistant::extras::{Found, OWN, On, Runs, Server, Skill, Test, Turn};
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{self, Combo, TextField};
+use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu;
+use crate::ui::kit::dialog::{Body, Dialog, Foot};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
@@ -20,7 +20,6 @@ use crate::ui::shell::Cx;
 
 const ADD_SKILL: &str = "Add a skill###settings-add-skill";
 const ADD_SERVER: &str = "Add a server of tools###settings-add-server";
-const DIALOG: [f32; 2] = [440.0, 620.0];
 const NO_DIALOGS: &str = "File pickers open in the window only";
 /// The most of a list that is written out.
 const NAMED: usize = 12;
@@ -251,12 +250,11 @@ impl Assistant {
             return;
         }
         let mut want = true;
-        crate::ui::kit::dialog::fitted_dialog(ui, ADD_SKILL, &mut want, DIALOG[0], DIALOG[1], || {
-            let w = ui.content_region_avail()[0];
+        Dialog::new(ADD_SKILL).show(ui, &mut want, |d| {
             if cx.app.assistant.extras.offer.is_none() {
-                return self.ask_link(cx, w);
+                return self.ask_link(cx, d);
             }
-            self.offered(cx, w)
+            self.offered(cx, d)
         });
         if !want {
             (self.link, cx.app.assistant.extras.offer) = (None, None);
@@ -265,19 +263,15 @@ impl Assistant {
     }
 
     /// Whether the dialog is done with.
-    fn ask_link(&mut self, cx: &mut Cx<'_, '_>, w: f32) -> bool {
-        let ui = cx.ui;
+    fn ask_link(&mut self, cx: &mut Cx<'_, '_>, d: &Body<'_>) -> bool {
         let link = self.link.get_or_insert_default();
-        words::paragraph(ui, "The link of a SKILL.md, of a repository or of a folder in it.", t::DIM, w);
-        let tip = Tip::new("Link", "Where the skill is on the web. ick shows you what is there first");
-        if ui.is_window_appearing() {
-            ui.set_keyboard_focus_here();
-        }
-        TextField::new("settings-link", tip, "https://", w).show(ui, link);
-        let returned = field::returned(ui);
-        ui.dummy([0.0, space::EDGE]);
+        d.body(|| {
+            words::paragraph(cx.ui, "Paste the link to a SKILL.md, a repository or a folder in it.", t::DIM, d.width());
+            let tip = Tip::new("Link", "Where the skill is on the web. ick shows you what is there first");
+            d.input("Link", "settings-link", tip, "https://", link, None);
+        });
         let off = link.trim().is_empty().then_some("Type or paste a link first");
-        match menu::dialog_foot_typed(ui, "settings-link-look", "Look", off, returned) {
+        match d.action("settings-link-look", "Look", false, off) {
             Some(true) => {
                 cx.app.assistant_look_at(link);
                 false
@@ -286,64 +280,70 @@ impl Assistant {
         }
     }
 
-    fn offered(&mut self, cx: &mut Cx<'_, '_>, w: f32) -> bool {
+    fn offered(&mut self, cx: &mut Cx<'_, '_>, d: &Body<'_>) -> bool {
         let ui = cx.ui;
         let Some(offer) = &cx.app.assistant.extras.offer else { return true };
-        words::paragraph(ui, &format!("From {}", offer.from), t::DIM, w);
-        let found: Vec<Found> = match &offer.found {
-            None => {
-                feedback::message(ui, Level::Info, "Looking at it", w);
-                feedback::progress(ui, w, None);
-                crate::perf::keep_drawing("assistant-skill");
-                Vec::new()
-            }
-            Some(Err(why)) => {
-                feedback::explain(ui, Level::Error, why, w);
-                Vec::new()
-            }
-            Some(Ok(found)) => found.clone(),
-        };
-        let missed = matches!(&offer.found, Some(Err(_)));
-        if !found.is_empty() {
-            let about = "The assistant reads a skill and does as it says. Add only what you trust. What it wants to run is still asked about.";
-            words::paragraph(ui, about, t::TEXT, w);
-        }
-        if !self.wrong.is_empty() {
-            feedback::explain(ui, Level::Error, &self.wrong, w);
-        }
-        let mut add = None;
-        let had = cx.app.assistant.settings().skills;
-        let mut cards = || {
-            for (n, one) in found.iter().enumerate() {
-                let again = had.iter().any(|s| s.name == one.name);
-                if self.card(ui, n, one, again, w - 14.0) {
-                    add = Some(n);
+        let missed = d.body(|| {
+            let w = d.width();
+            words::paragraph(ui, &format!("From {}", offer.from), t::DIM, w);
+            let found: Vec<Found> = match &offer.found {
+                None => {
+                    feedback::message(ui, Level::Info, "Looking at it", w);
+                    d.progress(None, "Waiting for a reply. You can carry on working.");
+                    crate::perf::keep_drawing("assistant-skill");
+                    Vec::new()
                 }
-                ui.dummy([0.0, space::ICON]);
-            }
-        };
-        match found.len() {
-            0 => {}
-            1 => cards(),
-            _ => scroll(ui, "##settings-offered", [w, 360.0], cards),
-        }
-        if let Some(n) = add {
-            match cx.app.assistant_add_skill(n) {
-                Ok(()) => {
-                    self.added.push(found[n].name.clone());
-                    self.wrong.clear();
+                Some(Err(why)) => {
+                    feedback::explain(ui, Level::Error, why, w);
+                    Vec::new()
                 }
-                Err(why) => self.wrong = why,
+                Some(Ok(found)) => found.clone(),
+            };
+            let missed = matches!(&offer.found, Some(Err(_)));
+            if !found.is_empty() {
+                let about = "The assistant reads a skill and does as it says. Add only what you trust. What it wants to run is still asked about.";
+                words::paragraph(ui, about, t::TEXT, w);
             }
-        }
-        ui.dummy([0.0, space::EDGE]);
+            if !self.wrong.is_empty() {
+                feedback::explain(ui, Level::Error, &self.wrong, w);
+            }
+            let mut add = None;
+            let had = cx.app.assistant.settings().skills;
+            let mut cards = || {
+                for (n, one) in found.iter().enumerate() {
+                    let again = had.iter().any(|s| s.name == one.name);
+                    if self.card(ui, n, one, again, w - 14.0) {
+                        add = Some(n);
+                    }
+                    ui.dummy([0.0, space::ICON]);
+                }
+            };
+            match found.len() {
+                0 => {}
+                1 => cards(),
+                _ => scroll(ui, "##settings-offered", [w, 360.0], cards),
+            }
+            if let Some(n) = add {
+                match cx.app.assistant_add_skill(n) {
+                    Ok(()) => {
+                        self.added.push(found[n].name.clone());
+                        self.wrong.clear();
+                    }
+                    Err(why) => self.wrong = why,
+                }
+            }
+            missed
+        });
+        let back = Button::new("settings-offered-back", "Another link", "Goes back to the link").tone(Tone::Primary);
+        let done = Button::new("settings-offered-done", "Close", "Closes it without adding any more skills");
         if missed {
-            if Button::new("settings-offered-back", "Another link", "Goes back to the link").dialog(ui).show(ui) {
-                cx.app.assistant.extras.offer = None;
+            match d.buttons(&[(Foot::Does, back), (Foot::Leaves, done)]) {
+                Some(Foot::Does) => { cx.app.assistant.extras.offer = None; false }
+                hit => hit.is_some(),
             }
-            ui.same_line_with_spacing(0.0, space::EDGE);
+        } else {
+            d.buttons(&[(Foot::Does, done)]).is_some()
         }
-        Button::new("settings-offered-done", "Close", "Closes it. What you did not add is not kept").dialog(ui).show(ui)
     }
 
     /// One skill that can be added. Whether it is.
@@ -380,35 +380,35 @@ impl Assistant {
         let Some(draft) = &mut self.server else { return };
         let wrong = &mut self.wrong;
         let mut want = true;
-        crate::ui::kit::dialog::fitted_dialog(ui, ADD_SERVER, &mut want, DIALOG[0], DIALOG[1], || {
-            let w = ui.content_region_avail()[0];
-            if ui.is_window_appearing() {
-                ui.set_keyboard_focus_here();
-            }
-            let tip = Tip::new("Name", "What it is called here: small letters, numbers and dashes");
-            TextField::new("settings-server-name", tip, "Name", w).show(ui, &mut draft.name);
-            let tip = Tip::new("Command or link", "The command that starts it on this computer, or the link of one on the web");
-            TextField::new("settings-server-line", tip, "npx -y some-server, or https://", w).show(ui, &mut draft.line);
-            keys(ui, draft, w);
-            let made = Server::of(&draft.name, &draft.line);
-            let started = !draft.name.trim().is_empty() && !draft.line.trim().is_empty();
-            match &made {
-                Ok(server) => {
-                    let says = match &server.runs {
-                        Runs::Link { url } => format!("The assistant sends what a tool is given to {url}, with the keys above."),
-                        Runs::Command { .. } => format!("This program runs on your computer, and can do what you can, each time a conversation begins:\n{}", server.line()),
-                    };
-                    feedback::explain(ui, Level::Warning, &says, w);
+        Dialog::new(ADD_SERVER).show(ui, &mut want, |d| {
+            let made = d.body(|| {
+                let w = d.width();
+                let tip = Tip::new("Name", "Use small letters, numbers and dashes");
+                d.input("Name", "settings-server-name", tip, "Name", &mut draft.name, None);
+                let tip = Tip::new("Command or link", "The command that starts it on this computer, or the link of one on the web");
+                d.input("Command or link", "settings-server-line", tip, "npx -y some-server, or https://", &mut draft.line, None);
+                keys(ui, draft, w);
+                let made = Server::of(&draft.name, &draft.line);
+                let started = !draft.name.trim().is_empty() && !draft.line.trim().is_empty();
+                match &made {
+                    Ok(server) => {
+                        let says = match &server.runs {
+                            Runs::Link { url } => format!("The assistant sends what a tool is given to {url}, with the keys above."),
+                            Runs::Command { .. } => format!("This program runs on your computer, and can do what you can, each time a conversation begins:\n{}", server.line()),
+                        };
+                        feedback::explain(ui, Level::Warning, &says, w);
+                    }
+                    Err(why) if started => feedback::explain(ui, Level::Info, why, w),
+                    Err(_) => {}
                 }
-                Err(why) if started => feedback::explain(ui, Level::Info, why, w),
-                Err(_) => {}
-            }
-            if !wrong.is_empty() {
-                feedback::explain(ui, Level::Error, wrong, w);
-            }
-            ui.dummy([0.0, space::EDGE]);
+                if !wrong.is_empty() {
+                    feedback::explain(ui, Level::Error, wrong, w);
+                }
+                Some(made)
+            });
+            let Some(made) = made else { return false };
             let off = made.as_ref().err().map(String::as_str);
-            match menu::dialog_foot(ui, "settings-server", "Add it", false, off) {
+            match d.action("settings-server", "Add it", false, off) {
                 Some(true) => {
                     let Ok(server) = made else { return false };
                     let name = server.name.clone();

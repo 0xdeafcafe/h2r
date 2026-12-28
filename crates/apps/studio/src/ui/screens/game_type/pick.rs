@@ -11,7 +11,7 @@ use crate::app::{App, Doc};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::{TextField, search};
-use crate::ui::kit::row::{self, Row};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, mid, scroll};
@@ -23,7 +23,6 @@ const REPLACE: &str = "Unsaved script###rules-replace";
 const NEW: &str = "New game type script###rules-new-dialog";
 const NAMES: &str = "##rules-symbols";
 /// The lists' widths, and the lines of a script New shows.
-const LIST_W: f32 = 260.0;
 const NAMES_W: f32 = 420.0;
 const SHOWN: usize = 200;
 const RENAME_W: f32 = 220.0;
@@ -40,22 +39,14 @@ pub(in crate::ui) fn replace_dialog(ui: &Ui, app: &mut App) {
     let next = app.rules.replacing.as_ref().map(Replacement::label).unwrap_or_default();
     let title = app.rules.title.clone();
     let mut answer = None;
-    crate::ui::kit::dialog::dialog(ui, REPLACE, &mut want, [400.0, 140.0], [560.0, 280.0], || {
-        let width = ui.content_region_avail()[0];
-        paragraph(ui, &format!("{title} has unsaved changes. Save them to the edit target before opening {next}?"), t::TEXT, width);
-        ui.dummy([0.0, space::EDGE]);
-        let choices = [
-            ("rules-replace-save", "Save", "Saves the script, then opens the other", Tone::Primary, Resolve::Save),
-            ("rules-replace-discard", "Discard", "Lets the changes go and opens the other", Tone::Danger, Resolve::Discard),
-            ("rules-replace-cancel", "Cancel", "Keeps the script open as it is", Tone::Plain, Resolve::Cancel),
-        ];
-        for (id, words, does, tone, resolve) in choices {
-            if Button::new(id, words, does).tone(tone).dialog(ui).show(ui) {
-                answer = Some(resolve);
-            }
-            ui.same_line_with_spacing(0.0, space::EDGE);
-        }
-        ui.new_line();
+    crate::ui::kit::dialog::Dialog::new(REPLACE).show(ui, &mut want, |d| {
+        use crate::ui::kit::dialog::Foot;
+        d.body(|| d.ask(&format!("{title} has unsaved changes."), &format!("Save them to the edit target before opening {next}?")));
+        answer = d.buttons(&[
+            (Foot::Does, Button::new("rules-replace-save", "Save", "Saves the script, then opens the other").tone(Tone::Primary)),
+            (Foot::Other, Button::new("rules-replace-discard", "Discard", "Lets the changes go and opens the other").tone(Tone::Danger)),
+            (Foot::Leaves, Button::new("rules-replace-cancel", "Cancel", "Keeps the script open as it is")),
+        ]).map(|hit| match hit { Foot::Does => Resolve::Save, Foot::Other => Resolve::Discard, Foot::Leaves => Resolve::Cancel });
         answer.is_some()
     });
     if answer.is_none() && !want && app.rules.replacing.is_some() {
@@ -109,64 +100,42 @@ impl New {
         let all = starters();
         let Self { want, find, pick } = self;
         let mut create = false;
-        crate::ui::kit::dialog::dialog(ui, NEW, want, [760.0, 520.0], [960.0, 720.0], || {
-            let [w, _] = ui.content_region_avail();
-            if ui.is_window_appearing() {
-                ui.set_keyboard_focus_here();
-            }
-            search(ui, "rules-new-search", Tip::new("Find a script", "Lists only the scripts with these words in their name"), "Built-in game types and examples", find, w);
-            let [x, y] = ui.cursor_screen_pos();
-            end_at(ui, [x, y + space::ICON]);
-            let typed = find.trim().to_lowercase();
-            let shown: Vec<&(String, &str)> = all.iter().filter(|(l, _)| l.to_lowercase().contains(&typed)).collect();
-            let blank = "blank script".contains(&typed);
-            if !typed.is_empty() && pick.as_ref().is_none_or(|p| !shown.iter().any(|(l, _)| l == p)) && !(pick.is_none() && blank) {
-                *pick = shown.first().map(|(l, _)| l.clone());
-            }
-            let room = (ui.content_region_avail()[1] - size::dialog_button_height() - space::word() - space::icon()).max(size::row());
-            let [x, y] = ui.cursor_screen_pos();
-            scroll(ui, "##rules-new-list", [LIST_W, room], || {
-                let mut offer = |id: &str, name: &str, of: Option<&str>| {
-                    let hit = Row::new(id, name).list().selected(pick.as_deref() == of, true).does("Press to see it, twice to start from it").show(ui);
-                    if hit.clicked {
-                        *pick = of.map(str::to_owned);
-                    }
-                    if hit.opened {
-                        *pick = of.map(str::to_owned);
-                        create = true;
-                    }
-                };
-                if blank {
-                    offer("rules-new-blank", "Blank script", None);
+        crate::ui::kit::dialog::Dialog::new(NEW).preview().show(ui, want, |d| {
+            let empty = d.body(|| {
+                d.search("rules-new-search", "Built-in game types and examples", find);
+                let typed = find.trim().to_lowercase();
+                let mut shown = Vec::new();
+                if "blank script".contains(&typed) {
+                    shown.push((None, rules_edit::BLANK));
                 }
-                let mut heading = "";
-                for (label, _) in &shown {
-                    let (name, kind) = parts(label);
-                    let group = if kind == "example" { "Examples" } else { "Built-in game types" };
-                    if group != heading {
-                        row::group(ui, group);
-                        heading = group;
-                    }
-                    offer(&format!("rules-new-{label}"), name, Some(label));
-                }
-                if shown.is_empty() && !blank {
+                shown.extend(all.iter().filter(|(l, _)| l.to_lowercase().contains(&typed)).map(|(l, src)| (Some(l.as_str()), *src)));
+                if shown.is_empty() {
                     crate::ui::kit::field::note(ui, "None by that name");
+                    return true;
                 }
+                let at = shown.iter().position(|(name, _)| *name == pick.as_deref()).unwrap_or_default();
+                let at = std::cell::Cell::new(d.step(at, shown.len()));
+                d.preview(size::dialog_cap() + 4.0 * size::dialog_border(), |_| {
+                    d.list("##rules-new-list", shown.len(), false, || {
+                        for (i, (label, _)) in shown.iter().enumerate() {
+                            let (name, note) = label.map_or(("Blank script", ""), parts);
+                            let id = format!("rules-new-{}", label.unwrap_or("blank"));
+                            if d.pick(Row::new(&id, name).note(note).does("Shows the script. Press twice to start from it"), at.get() == i) {
+                                at.set(i);
+                            }
+                        }
+                    });
+                }, |w| {
+                    let _mono = theme::push_code(ui);
+                    let text = shown[at.get()].1.lines().take(SHOWN).collect::<Vec<_>>().join("\n");
+                    crate::ui::kit::words::paragraph(ui, &text, t::LABEL, w);
+                });
+                *pick = shown[at.get()].0.map(str::to_owned);
+                false
             });
-            ui.set_cursor_screen_pos([x + LIST_W + space::WORD, y]);
-            let src = match &*pick {
-                None => rules_edit::BLANK,
-                Some(l) => all.iter().find(|(x, _)| x == l).map_or("", |(_, s)| *s),
-            };
-            scroll(ui, "##rules-new-source", [(w - LIST_W - space::WORD).max(1.0), room], || {
-                let _mono = theme::push_code(ui);
-                let text = src.lines().take(SHOWN).collect::<Vec<_>>().join("\n");
-                crate::ui::kit::words::coloured(ui, t::LABEL, text);
-            });
-            end_at(ui, [x, y + room + space::WORD]);
-            let foot = menu::dialog_foot(ui, "rules-new", "Create", false, None);
-            create |= foot == Some(true);
-            create || foot.is_some()
+            let foot = d.action("rules-new", "Create", false, empty.then_some("Choose a script first"));
+            create = foot == Some(true);
+            foot.is_some()
         });
         // The editor's one dirty check: a changed script waits on Save,
         // Discard or Cancel ([`replace_dialog`]).
