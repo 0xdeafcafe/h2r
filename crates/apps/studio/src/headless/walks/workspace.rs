@@ -16,11 +16,11 @@ use crate::app::shell::{Doc, LinkPage, Page, page::SHOT};
 use crate::app::xbox::State;
 use crate::script::Button;
 
-const LEVEL: &str = "lockout";
-const PACKAGE: &str = "workspace-walk";
-const NAME: &str = "Workspace Walk";
+pub(super) const LEVEL: &str = "lockout";
+pub(super) const PACKAGE: &str = "workspace-walk";
+pub(super) const NAME: &str = "Workspace Walk";
 
-fn menu(w: &mut Walk<'_>, head: usize, path: &[&str]) -> Result<()> {
+pub(super) fn menu(w: &mut Walk<'_>, head: usize, path: &[&str]) -> Result<()> {
     w.click(&format!("##menu-row>###menus-head-{head}"))?;
     for (i, item) in path.iter().enumerate() {
         let target = format!("###menu-{item}");
@@ -35,7 +35,7 @@ fn menu(w: &mut Walk<'_>, head: usize, path: &[&str]) -> Result<()> {
 
 /// Type into the box that has the keyboard. A person sees the caret first:
 /// none within half a second is a fault of the page, said as one.
-fn text(w: &mut Walk<'_>, words: &str) -> Result<()> {
+pub(super) fn text(w: &mut Walk<'_>, words: &str) -> Result<()> {
     for _ in 0..30 {
         if w.h.ctx.io().want_text_input() {
             break;
@@ -57,18 +57,18 @@ pub(super) fn command(w: &mut Walk<'_>, words: &str) -> Result<()> {
     Ok(())
 }
 
-fn page(w: &Walk<'_>, link: LinkPage) -> Result<()> {
+pub(super) fn page(w: &Walk<'_>, link: LinkPage) -> Result<()> {
     ensure!(w.app.front_page() == Page::Link(link), "expected {link:?}, have {:?}", w.app.front_page());
     Ok(())
 }
 
 /// Take the pointer off the page: the row under it is lit from end to end.
-fn away(w: &mut Walk<'_>) -> Result<()> {
+pub(super) fn away(w: &mut Walk<'_>) -> Result<()> {
     w.h.aim("win:##studio-bar")?;
     w.input(Step::Wait(3))
 }
 
-fn focus_page(w: &mut Walk<'_>) -> Result<()> {
+pub(super) fn focus_page(w: &mut Walk<'_>) -> Result<()> {
     w.h.hold(Key::ModAlt, true);
     let focus = w.key(Key::Key0);
     w.h.hold(Key::ModAlt, false);
@@ -76,11 +76,11 @@ fn focus_page(w: &mut Walk<'_>) -> Result<()> {
     w.input(Step::Wait(3))
 }
 
-fn loaded(w: &mut Walk<'_>) -> Result<()> {
+pub(super) fn loaded(w: &mut Walk<'_>) -> Result<()> {
     w.until(LEVEL, |w| w.app.loading().is_none() && w.app.loaded_map() == Some(LEVEL))
 }
 
-fn open_level(w: &mut Walk<'_>, keys: bool) -> Result<()> {
+pub(super) fn open_level(w: &mut Walk<'_>, keys: bool) -> Result<()> {
     // These pages need the retail map catalogue and tags. World has
     // separate proof walks for its live renderer.
     w.app.pairing.level_view.enabled = false;
@@ -99,7 +99,7 @@ fn open_level(w: &mut Walk<'_>, keys: bool) -> Result<()> {
     loaded(w)
 }
 
-fn make_package(w: &mut Walk<'_>, keys: bool) -> Result<()> {
+pub(super) fn make_package(w: &mut Walk<'_>, keys: bool) -> Result<()> {
     w.shortcut(Key::Key1, false)?;
     w.click("###home-new-package")?;
     text(w, NAME)?;
@@ -112,7 +112,7 @@ fn make_package(w: &mut Walk<'_>, keys: bool) -> Result<()> {
     Ok(())
 }
 
-fn package_page(w: &mut Walk<'_>) -> Result<()> {
+pub(super) fn package_page(w: &mut Walk<'_>) -> Result<()> {
     command(w, NAME)?;
     ensure!(w.app.front_page() == Page::Doc(Doc::Package), "the package did not open");
     ensure!(w.app.package_document.read.as_ref().is_some_and(|p| p["id"] == PACKAGE), "opened the wrong package");
