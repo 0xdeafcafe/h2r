@@ -340,6 +340,10 @@ pub fn lay(template: &Template, source: &Source, bases: &[Base]) -> Result<Broug
         }
     }
     let mut sheet = Sheet::under(lo, hi);
+    let refused = |e: ground_edit::Error| Error::Ground(e.to_string());
+    // The ground so far: each structure adds its steps to it, and none is done
+    // again for the next.
+    let mut ground = sheet.bare().map_err(refused)?;
     let mut notes = Vec::new();
     for (id, base, stand) in &stood {
         let [lo, hi] = base.bounds;
@@ -349,17 +353,20 @@ pub fn lay(template: &Template, source: &Source, bases: &[Base]) -> Result<Broug
         stroke.soft = (ROUND * 0.75 / (across + ROUND)).clamp(0.0, 1.0);
         let step = |ops| Step { name: format!("Under {}", base.recipe.name), ops, made: true };
         sheet.steps.push(step(vec![Op::Stroke(stroke)]));
+        sheet.go_on(&mut ground, sheet.steps.len() - 1).map_err(refused)?;
         let feet = meet(*id, stand, &base.rims, &[]);
         if feet.is_empty() {
             continue;
         }
         sheet.steps.push(step(feet));
-        if let Err(why) = sheet.make() {
+        let flat = ground.clone();
+        if let Err(why) = sheet.go_on(&mut ground, sheet.steps.len() - 1) {
+            ground = flat;
             sheet.steps.pop();
             notes.push(format!("the ground under {} is flat and does not meet its foot: {why}", base.recipe.name));
         }
     }
-    let ground = sheet.make().map_err(|e| Error::Ground(e.to_string()))?;
+    ground.set_pools(&sheet.pools).map_err(refused)?;
 
     // A template's heights are over the ground ([`Template::stood`]).
     let [west, south] = sheet.at.map(|cell| cell as f32 * SIZE);

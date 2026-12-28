@@ -131,13 +131,24 @@ impl Recipe {
     /// The ground, every step done.
     pub fn make(&self) -> Result<Ground> {
         let mut ground = self.bare()?;
-        for (i, step) in self.steps.iter().enumerate() {
-            for op in &step.ops {
-                ground.apply(op).map_err(|e| bad("steps", format!("step {} ({}): {e}", i + 1, step.name)))?;
-            }
-        }
+        self.go_on(&mut ground, 0)?;
         ground.set_pools(&self.pools)?;
         Ok(ground)
+    }
+
+    /// Does the steps from the one at `from` on `ground`, which has those
+    /// before it, and says how many ops that was. For whoever adds step after
+    /// step: the ground is that of [`Self::make`], short of the pools, with no
+    /// step done twice. After a step that is refused it is of no use.
+    pub fn go_on(&self, ground: &mut Ground, from: usize) -> Result<usize> {
+        let mut done = 0;
+        for (i, step) in self.steps.iter().enumerate().skip(from) {
+            for op in &step.ops {
+                ground.apply(op).map_err(|e| bad("steps", format!("step {} ({}): {e}", i + 1, step.name)))?;
+                done += 1;
+            }
+        }
+        Ok(done)
     }
 
     /// The same ground, as a new level starts with it: its steps so far are the

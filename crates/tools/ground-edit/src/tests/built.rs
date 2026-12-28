@@ -30,6 +30,20 @@ fn a_file_makes_the_ground_its_steps_made() {
 }
 
 #[test]
+fn steps_added_one_by_one_are_each_done_once() {
+    let mut recipe = Recipe { at: [0, 0], blocks: [2, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() };
+    let mut ground = recipe.bare().unwrap();
+    let mut done = 0;
+    for i in 0..6 {
+        let raise = Op::Stroke(Stroke::new(Brush::Raise { by: 1.0 + i as f32 }, vec![[10.0 + 8.0 * i as f32, 30.0]], 9.0));
+        recipe.steps.push(Step::new("Raise", vec![raise]));
+        done += recipe.go_on(&mut ground, i).unwrap();
+    }
+    assert_eq!(done, 6, "an op for each step, not one for each step before it");
+    assert_eq!(ground, recipe.make().unwrap());
+}
+
+#[test]
 fn a_triangle_takes_the_two_materials_that_matter_on_it() {
     let mut g = level(1);
     painted(&mut g, &["grass", "dirt", "rock"], vec![]);
