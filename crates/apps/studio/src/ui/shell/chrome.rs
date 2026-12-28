@@ -160,7 +160,7 @@ mod tests {
     #[test]
     fn the_rows_fill_the_top_and_stay_in_the_window() {
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        for width in [640.0, 940.0, 1600.0] {
+        for width in [640.0, 940.0, 1440.0, 1600.0] {
             let Ok(mut h) = Headless::new([width, 700.0], 1.0) else { return };
             let mut app = App::new();
             for _ in 0..3 {
@@ -168,7 +168,10 @@ mod tests {
             }
             let (find, _) = h.scene.find("##title-row>###bar-studio").unwrap();
             assert_eq!(find[2], width - space::icon());
-            assert_eq!(find[2] - find[0], (width * 0.4).round().min(size::RIGHT.0));
+            assert_eq!(find[2] - find[0], (width * 0.4).round().min(300.0));
+            if width == 1440.0 {
+                assert_eq!(find, [1136.0, 3.0, 1436.0, 25.0]);
+            }
             for name in ["##title-row", "##menu-row", "##studio-bar", "##document-tabs"] {
                 let items: Vec<_> = h.scene.items.iter().filter(|i| i.window == name).collect();
                 assert!(!items.is_empty(), "{name} at {width}");
