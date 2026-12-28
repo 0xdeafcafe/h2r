@@ -18,6 +18,7 @@ mod meshes;
 mod paint;
 mod regeneration;
 mod resizing;
+mod roaming;
 mod rules;
 mod strokes;
 mod undo;

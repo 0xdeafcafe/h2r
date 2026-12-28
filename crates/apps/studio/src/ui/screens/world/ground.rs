@@ -11,7 +11,7 @@ use super::hand::Hand;
 use super::land::{self, Draft};
 use crate::app::App;
 use crate::app::terrain::caves::{self, CaveWays, End};
-use crate::app::terrain::{Halves, ShapeTool, Tally, TerrainTool, Ways};
+use crate::app::terrain::{Halves, Roam, ShapeTool, Tally, TerrainTool, Ways};
 use crate::app::world_tool::WorldTool;
 use crate::ui::kit::button::{self, Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
@@ -400,20 +400,35 @@ fn whole(cx: &mut Cx<'_, '_>, wear_options: bool) {
 fn sheet_checks(tally: &Tally) -> Vec<(Level, String)> {
     let mut rows = Vec::new();
     if tally.whole {
-        rows.push(if tally.holes == 0 {
-            (Level::Done, "No holes in the ground".into())
-        } else {
+        if tally.holes > 0 {
             let cells = crate::ui::kit::words::thousands(tally.holes as usize);
             let words = if tally.holes == 1 { "ground cell has" } else { "ground cells have" };
-            (Level::Warning, format!("{cells} {words} no floor"))
-        });
-        rows.extend(tally.steep.iter().map(|(name, part)| land::climbs(name, *part)));
+            rows.push((Level::Warning, format!("{cells} {words} no floor")));
+        }
+        match &tally.roam {
+            None => rows.push((Level::Info, "Checking who gets where…".into())),
+            Some(roam) => {
+                rows.extend(falls(roam, tally.holes));
+                rows.extend(roam.slopes.iter().map(|(name, places)| land::climbs(name, *places)));
+            }
+        }
     } else {
         rows.push((Level::Info, "Checking the ground…".into()));
     }
     let level = if tally.blocks * 10 >= MAX_BLOCKS * 9 { Level::Warning } else { Level::Done };
     rows.push((level, format!("{} of {MAX_BLOCKS} ground blocks used", tally.blocks)));
     rows
+}
+
+/// Whether a player who starts on the ground gets off the edge of it.
+fn falls(roam: &Roam, holes: u64) -> Option<(Level, String)> {
+    Some(match roam.off {
+        Some(None) if holes > 0 => return None,
+        Some(None) => (Level::Done, "Nobody can fall off the map".into()),
+        Some(Some([x, y])) => (Level::Warning, format!("A player can walk off the ground's edge at {x:.0}, {y:.0}")),
+        None if roam.starts == 0 => (Level::Info, "Add a player start to check who can fall off the map".into()),
+        None => (Level::Info, "No player start is on the ground, so who can fall off is not known".into()),
+    })
 }
 
 fn checks(ui: &Ui, app: &App) {
@@ -593,22 +608,7 @@ impl Ground {
             cx.app.info(why);
         }
         if cx.app.terrain.sheet().and_then(|sheet| sheet.ground().water()).is_some() {
-            let look = cx.app.level_water().map_or_else(
-                || water_edit::Level::default().look,
-                |waters| waters.level.look.clone(),
-            );
-            let title = super::water::card_words(&look);
-            let tip = Tip::new("Look", "Opens the water's look for all low ground");
-            let mut edit = false;
-            land::property(ui, "ground-water-look", tip, None, |width| {
-                edit = Button::new("ground-water-look-edit", &title, tip.does).icon(Icon::Water).width(width).beside_field().show(ui);
-            });
-            if edit {
-                match cx.app.take_world_tool(WorldTool::Water) {
-                    Ok(()) => cx.app.pool_pick(Some(water_edit::LEVEL.to_owned())),
-                    Err(why) => cx.app.info(why),
-                }
-            }
+            super::water::level_look(cx);
         }
     }
 
@@ -718,7 +718,7 @@ impl Hand for Ground {
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let under = app.terrain.under()?;
-        Some((app.terrain.tool.name().to_owned(), format!("Height {:.1}  Slope {:.0}\u{b0}", under.z, under.slope)))
+        Some((app.terrain.tool.name().to_owned(), format!("{:.1} high  Slope {:.0}\u{b0}", under.z, under.slope)))
     }
 
     fn status(&self, app: &App) -> Status {
@@ -748,17 +748,31 @@ mod tests {
 
     #[test]
     fn incomplete_counts_do_not_pass_ground_checks() {
-        let mut tally = Tally { blocks: 25, steep: vec![("warthog".into(), Some(0.1))], ..Tally::default() };
+        let mut tally = Tally { blocks: 25, ..Tally::default() };
         let pending = sheet_checks(&tally);
         assert_eq!(pending.len(), 2);
         assert_eq!(pending[0].0, Level::Info);
         assert!(pending[1].1.starts_with("25 of "));
         tally.whole = true;
+        assert_eq!(sheet_checks(&tally)[0].0, Level::Info, "where people get to is still worked out");
+        let slopes = vec![("warthog".into(), Some(2))];
+        tally.roam = Some(Roam { starts: 1, off: Some(None), slopes });
         let complete = sheet_checks(&tally);
-        assert_eq!(complete[0], (Level::Done, "No holes in the ground".into()));
-        assert!(complete[1].1.contains("10%"));
+        assert_eq!(complete[0], (Level::Done, "Nobody can fall off the map".into()));
+        assert_eq!(complete[1], (Level::Warning, "A Warthog can't climb 2 slopes".into()));
         tally.holes = 12;
         assert_eq!(sheet_checks(&tally)[0], (Level::Warning, "12 ground cells have no floor".into()));
+        assert!(!sheet_checks(&tally).iter().any(|(_, words)| words.contains("Nobody")), "a hole is a way to fall");
+    }
+
+    #[test]
+    fn a_way_off_the_ground_says_where_and_a_missing_start_is_no_pass() {
+        let mut roam = Roam { starts: 1, off: Some(Some([4.0, 60.0])), slopes: Vec::new() };
+        assert_eq!(falls(&roam, 0), Some((Level::Warning, "A player can walk off the ground's edge at 4, 60".into())));
+        roam.off = None;
+        assert_eq!(falls(&roam, 0).unwrap().0, Level::Info);
+        roam.starts = 0;
+        assert!(falls(&roam, 0).unwrap().1.starts_with("Add a player start"));
     }
 
     #[test]

@@ -174,7 +174,8 @@ service in their respective runtime.
 ## Landscape
 
 `headless/walks/landscape.rs` opens the disc and makes a Ground starter in
-a temporary data folder. Its ten tests use the landscape tools' controls.
+a temporary data folder. Its tests use the landscape tools' controls, and `landscape/shape.rs`
+takes each tool of Ground in turn, new ground, weather and the water level.
 They check the ground recipe, placed things, water, sky, fog and lightmaps
 after reopening the level package. The ground, water, rocks and sky walks
 build the edited level through Studio before copying it into their game

@@ -335,12 +335,14 @@ pub(super) fn percent(part: f32) -> String {
     }
 }
 
-/// What one climber cannot pass of the ground, and how bad that is.
-pub(super) fn climbs(name: &str, part: Option<f32>) -> (Level, String) {
+/// How many places of the ground one climber cannot climb, and how bad that
+/// is.
+pub(super) fn climbs(name: &str, places: Option<usize>) -> (Level, String) {
     let who = a_climber(name);
-    match part {
+    match places {
         None => (Level::Info, format!("What {} climbs is not known", who.replacen('A', "a", 1))),
-        Some(p) if p > 0.0 => (Level::Warning, format!("{who} can't climb {} of the ground", percent(p))),
+        Some(1) => (Level::Warning, format!("{who} can't climb 1 slope")),
+        Some(n) if n > 0 => (Level::Warning, format!("{who} can't climb {} slopes", crate::ui::kit::words::thousands(n))),
         Some(_) => (Level::Done, format!("{who} gets everywhere")),
     }
 }
@@ -366,8 +368,8 @@ mod tests {
     #[test]
     fn a_part_is_said_as_a_person_would() {
         assert_eq!([percent(0.0), percent(0.004), percent(0.184)], ["0%", "under 1%", "18%"]);
-        assert_eq!(climbs("warthog", Some(0.12)), (Level::Warning, "A Warthog can't climb 12% of the ground".into()));
-        assert_eq!(climbs("warthog", Some(0.0)).0, Level::Done);
+        assert_eq!(climbs("warthog", Some(2)), (Level::Warning, "A Warthog can't climb 2 slopes".into()));
+        assert_eq!(climbs("warthog", Some(0)).0, Level::Done);
         assert_eq!(climbs("warthog", None).0, Level::Info);
     }
 }

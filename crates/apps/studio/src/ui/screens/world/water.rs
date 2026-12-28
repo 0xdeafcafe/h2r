@@ -175,6 +175,23 @@ impl Target {
     }
 }
 
+/// The look of the water all low ground is under, to pick on Ground's pane:
+/// the same step the Water tool makes.
+pub(super) fn level_look(cx: &mut Cx<'_, '_>) {
+    let level = cx.app.level_water().map(|w| w.level.clone()).unwrap_or_default();
+    let mut names: Vec<String> = cx.app.level_water().map_or_else(Look::presets, look::all).into_iter().map(|l| l.name).collect();
+    let on = names.iter().position(|name| *name == level.look).unwrap_or_else(|| {
+        names.push(level.look.clone());
+        names.len() - 1
+    });
+    let words: Vec<String> = names.iter().map(|name| card_words(name)).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let tip = Tip::new("Look", "How the water over all low ground looks. The Water tool changes its colour and waves");
+    if let Some(n) = land::one_of(cx.ui, "ground-water-look", tip, &words, on) {
+        Target::Everywhere(level).take_look(cx, &names[n]);
+    }
+}
+
 pub(super) struct Water {
     look_open: bool,
     moves_open: bool,

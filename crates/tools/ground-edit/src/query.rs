@@ -113,7 +113,7 @@ impl Ground {
         Some(self.passes(c, r, limit * limit, who.step))
     }
 
-    fn passes(&self, c: usize, r: usize, slope2: f64, step: Option<f32>) -> bool {
+    pub(crate) fn passes(&self, c: usize, r: usize, slope2: f64, step: Option<f32>) -> bool {
         if self.bare(c, r) {
             return false;
         }
