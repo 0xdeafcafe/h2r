@@ -182,7 +182,7 @@ impl Sheet {
                 search(ui, "training-maps-find", Tip::new("Find a map", "Shows only the maps with these words"), "Find a map", &mut self.find, MAPS_W);
                 let typed = self.find.trim().to_lowercase();
                 let found: Vec<_> = all.iter().filter(|(_, name)| name.to_lowercase().contains(&typed)).collect();
-                scroll(ui, "##training-maps-list", [MAPS_W, found.len().clamp(1, MAPS_ROWS) as f32 * size::MENU_ROW], || {
+                scroll(ui, "##training-maps-list", [MAPS_W, found.len().clamp(1, MAPS_ROWS) as f32 * size::dialog_row()], || {
                     if found.is_empty() {
                         menu::group(ui, if all.is_empty() { "The open source has no multiplayer map" } else { "No map by that name" });
                     }

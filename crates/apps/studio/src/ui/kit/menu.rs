@@ -329,13 +329,14 @@ impl<'a> MenuRow<'a> {
             let flags = (*sys::igGetCurrentWindow()).Flags;
             flags & sys::ImGuiWindowFlags_ChildWindow != 0 && flags & sys::ImGuiWindowFlags_ChildMenu == 0
         };
+        let height = if picker { size::dialog_row() } else { size::MENU_ROW };
         let available = ui.content_region_avail()[0];
         let w = if picker { available.max(1.0) } else { natural.max(available).max(LEAST_W).ceil() };
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
         let tip = Tip::new(&words, self.does).key(self.key).note(self.note);
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(&words, &format!("menu-{}", self.id))), std::borrow::Cow::Borrowed);
-        let on = tight(ui, || touch(ui, &item, [w, size::MENU_ROW], &tip));
+        let on = tight(ui, || touch(ui, &item, [w, height], &tip));
         super::focus::row(ui);
         drop(off);
         let (popup, press) = popup_press(ui);
@@ -362,7 +363,7 @@ impl<'a> MenuRow<'a> {
         let icon_alpha = if disabled { 0.35 } else { 1.0 };
         if let Some(icon) = self.icon.or(self.checked.then_some(Icon::Done)) {
             let left = grid.map_or(on.min[0] + 4.0 + (ICON_COLUMN - size::ICON) * 0.5, |g| g.icon);
-            let at = [left, mid(y, size::MENU_ROW, size::ICON)];
+            let at = [left, mid(y, height, size::ICON)];
             if self.checked && self.icon.is_some() {
                 let mut edge = t::LINK;
                 edge[3] = icon_alpha;
@@ -382,20 +383,20 @@ impl<'a> MenuRow<'a> {
         let underline = (ui.io().key_alt() || on.focused || (ui.is_window_focused() && super::keys::steering())).then(|| letter.map(|(at, _)| at)).flatten();
         let dim = if lit { t::ON_SELECTED } else { t::DIM };
         let right = if let Some(grid) = grid {
-            super::audit::row(ui, self.id, grid, y, size::MENU_ROW);
+            super::audit::row(ui, self.id, grid, y, height);
             let fit = grid.fit(ui, &words, &chord);
             let name = super::words::fit_key(ui, &words, fit.room);
-            words_at(ui, &dl, [grid.name, y], size::MENU_ROW, ink, &name, underline.filter(|_| name == words));
-            text(ui, &dl, fit.x, y, size::MENU_ROW, fit.width, dim, fit.value);
+            words_at(ui, &dl, [grid.name, y], height, ink, &name, underline.filter(|_| name == words));
+            text(ui, &dl, fit.x, y, height, fit.width, dim, fit.value);
             grid.action
         } else {
-            words_at(ui, &dl, [on.min[0] + LABEL_X, y], size::MENU_ROW, ink, &words, underline);
+            words_at(ui, &dl, [on.min[0] + LABEL_X, y], height, ink, &words, underline);
             let right = on.max[0] - space::word() - more;
-            text(ui, &dl, right - chord_w, y, size::MENU_ROW, chord_w + 1.0, dim, &chord);
+            text(ui, &dl, right - chord_w, y, height, chord_w + 1.0, dim, &chord);
             right
         };
         if self.more {
-            icon::on_face(ui, Icon::Closed, [right, mid(y, size::MENU_ROW, more)], more, icon_alpha, lit);
+            icon::on_face(ui, Icon::Closed, [right, mid(y, height, more)], more, icon_alpha, lit);
         }
         on.ring(ui, &dl, lit);
         let typed = letter.is_some_and(|(_, c)| ui.is_window_focused() && super::keys::letter(ui) == Some(c));

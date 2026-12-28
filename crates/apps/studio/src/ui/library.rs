@@ -1011,7 +1011,7 @@ fn by_level(ui: &Ui, find: &mut String, home: &mut TagsHome, levels: &[(String, 
         menu::group(ui, if levels.is_empty() { "The levels are not read yet" } else { "No level matches" });
         return;
     }
-    scroll(ui, "##tag-levels", [WIDTH, shown.len().min(ROWS) as f32 * size::MENU_ROW], || {
+    scroll(ui, "##tag-levels", [WIDTH, shown.len().min(ROWS) as f32 * size::dialog_row()], || {
         for (name, level) in shown {
             let on = home.maps.contains(level);
             let does = format!("Lists the tags this level holds. Map file: {level}");

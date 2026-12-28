@@ -371,9 +371,9 @@ fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry, find: &mut String) {
         return;
     }
     let mut open = None;
-    let height = list.len().min(ROWS) as f32 * size::MENU_ROW;
+    let height = list.len().min(ROWS) as f32 * size::dialog_row();
     scroll(ui, "##tag-related-rows", [PREVIEW_WIDTH, height], || {
-        for n in ListClipper::new(list.len()).items_height(size::MENU_ROW).begin(ui).iter() {
+        for n in ListClipper::new(list.len()).items_height(size::dialog_row()).begin(ui).iter() {
             let o = list[n];
             let key = TagKey::new(o.group, &o.name);
             let label = tag_api::display_name(app.shown_tags(), o.id);

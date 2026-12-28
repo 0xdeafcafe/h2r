@@ -508,7 +508,7 @@ impl<'a> Combo<'a> {
         let hits: Vec<usize> =
             (0..options.len()).filter(|n| typed.trim().is_empty() || super::find::fits(options[*n], typed.trim()).is_some()).collect();
         let mut picked = None;
-        let h = hits.len().clamp(1, 16) as f32 * size::MENU_ROW;
+        let h = hits.len().clamp(1, 16) as f32 * size::dialog_row();
         scroll(ui, &format!("##{}-found", self.id), [w, h], || {
             if hits.is_empty() {
                 note(ui, "None by that name");

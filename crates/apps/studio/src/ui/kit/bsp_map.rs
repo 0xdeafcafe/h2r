@@ -99,7 +99,7 @@ impl Picker<'_> {
             choice.hover = Some(self.regions[row].index);
         }
         let reveal = if opening { self.current } else { choice.hover.filter(|i| Some(*i) != self.previous) };
-        let header = t::size::MENU_ROW + 7.;
+        let header = t::size::dialog_row() + 7.;
         ui.set_cursor_screen_pos([x + side + 8., y + 2.]);
         still(ui, "##bsp-switch", [width, header], || {
             choice.toggle = MenuRow::new("bsp-follow", "Follow me").check(self.follow).radio(cursor == Some(0))
@@ -147,42 +147,37 @@ impl Picker<'_> {
 
 impl Region<'_> {
     fn show(&self, ui: &Ui, current: Option<u16>, pointer: bool, choice: &mut Choice) {
-        const HEIGHT: f32 = 62.;
-        let tip = Tip::new(self.name.unwrap_or(self.file), "Go here and hold until Follow me is on again")
-            .note(if self.name.is_some() { self.file } else { "" }).beside();
+        let height = t::size::dialog_row();
+        let name = self.name.unwrap_or(self.file);
+        let number = format!("{:02}", self.index);
+        let detail = if name == self.file { number.clone() } else { format!("{number}  {}", self.file) };
+        let tip = Tip::new(name, "Go here and hold until Follow me is on again")
+            .note(&detail).picture(self.picture).beside();
         let id = label(self.file, &format!("menu-bsp-pick-{}", self.index));
-        let on = tight(ui, || touch(ui, &id, [ui.content_region_avail()[0].max(1.), HEIGHT], &tip));
+        let on = tight(ui, || touch(ui, &id, [ui.content_region_avail()[0].max(1.), height], &tip));
         if on.hovered && pointer { choice.hover = Some(self.index); }
         if on.clicked { choice.pick = Some(self.index); }
         if !ui.is_item_visible() { return; }
         let dl = theme::paint();
         let [x, y] = on.min;
+        let grid = super::row::RowGrid::new(ui, x, on.max[0] - x, 0, 0.0);
+        super::audit::row(ui, &id, grid, y, height);
         let here = Some(self.index) == current;
         let lit = Some(self.index) == choice.hover;
         if lit { fill(&dl, on.min, on.max, t::SELECTED_CARD); }
-        if here { fill(&dl, [x, y + 4.], [x + 3., y + HEIGHT - 4.], t::LINK); }
-        text(ui, &dl, x + 8., y, HEIGHT, 24., if here { t::LINK } else { t::TEXT }, &format!("{:02}", self.index));
-        let top = mid(y, HEIGHT, 54.);
-        let bounds = [[x + 32., top], [x + 128., top + 54.]];
+        let side = t::size::ICON;
+        let at = [grid.icon, mid(y, height, side)];
         if let Some(tex) = self.picture {
-            picture::part(ui, tex, bounds, [[0.; 2], [1.; 2]], theme::ink(theme::IMAGE));
+            picture::fitted(ui, tex, [16., 9.], [at, [side; 2]], f32::INFINITY, theme::ink(theme::IMAGE));
+        } else if self.floor.contains(&255) {
+            silhouette(self.floor, [at, [at[0] + side, at[1] + side]], if lit || here { t::LINK } else { t::TEXT });
         } else {
-            fill(&dl, bounds[0], bounds[1], t::WELL);
-            if self.floor.contains(&255) {
-                silhouette(self.floor, bounds, if lit || here { t::LINK } else { t::TEXT });
-            } else {
-                text(ui, &dl, x + 38., top, 54., 84., t::DIM, "No floor");
-            }
+            super::icon::draw(ui, super::icon::Icon::Mesh, at);
         }
-        let left = x + 136.;
-        let room = on.max[0] - left - 6.;
-        let mut file_y = y;
-        if let Some(name) = self.name {
-            text(ui, &dl, left, y - 9., HEIGHT, room, t::TEXT, name);
-            file_y += 9.;
-        }
-        let file = super::words::fit_key(ui, self.file, room);
-        text(ui, &dl, left, file_y, HEIGHT, room, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, &file);
+        let fit = grid.fit(ui, name, &number);
+        let name = super::words::fit_key(ui, name, fit.room);
+        text(ui, &dl, grid.name, y, height, fit.room, if here { t::LINK } else { t::TEXT }, &name);
+        text(ui, &dl, fit.x, y, height, fit.width, if here { t::LINK } else { t::DIM }, fit.value);
     }
 }
 

@@ -693,7 +693,7 @@ impl Sheet {
         let found = sg::find(&self.typed, loose);
         let mut picked = None;
         let row = |f: &sg::Found| MenuRow::new(&format!("add-{}", f.label), f.label).does(f.about).icon(words::icon(&f.kind)).off(words::full(&self.graph, &f.kind)).show(ui);
-        scroll(ui, "##material-kinds", [ADD_W, ADD_ROWS * size::MENU_ROW], || {
+        scroll(ui, "##material-kinds", [ADD_W, ADD_ROWS * size::dialog_row()], || {
             if found.is_empty() {
                 menu::group(ui, "No node by that name");
             } else if self.typed.trim().is_empty() {

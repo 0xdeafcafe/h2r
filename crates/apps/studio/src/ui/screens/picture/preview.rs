@@ -191,7 +191,7 @@ impl Preview {
             }
             let typed = self.typed.to_lowercase();
             let found: Vec<&User> = users.iter().filter(|u| typed.split_whitespace().all(|w| u.name.to_lowercase().contains(w))).collect();
-            scroll(ui, "##picture-on-list", [LIST_W, found.len().clamp(1, ROWS) as f32 * size::MENU_ROW], || {
+            scroll(ui, "##picture-on-list", [LIST_W, found.len().clamp(1, ROWS) as f32 * size::dialog_row()], || {
                 if found.is_empty() {
                     menu::group(ui, "Nothing by that name");
                 }

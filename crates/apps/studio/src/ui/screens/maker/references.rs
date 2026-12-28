@@ -298,7 +298,7 @@ impl References {
                     field::search(ui, "maker-part-search", Tip::new("Find a part", "Search by number"), "Find a part", &mut self.find_part, 180.0);
                 }
                 let list = (0..parts).filter(|n| (n + 1).to_string().contains(&self.find_part)).collect::<Vec<_>>();
-                let height = (list.len().clamp(1, 12) as f32) * size::MENU_ROW;
+                let height = (list.len().clamp(1, 12) as f32) * size::dialog_row();
                 scroll(ui, "##maker-parts-list", [180.0, height], || {
                     for i in ListClipper::new(list.len()).begin(ui).iter() {
                         let n = list[i];

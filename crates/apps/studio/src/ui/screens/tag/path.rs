@@ -317,12 +317,12 @@ fn pick(ui: &Ui, doc: &TagDoc, id: TagId, crumb: &Crumb, st: &mut Beside) -> Opt
     if st.shown.is_empty() {
         menu::group(ui, if count == 0 { "Nothing stands beside it" } else { "Nothing with those words" });
     } else {
-        let tall = st.shown.len().min(ROWS) as f32 * size::MENU_ROW;
+        let tall = st.shown.len().min(ROWS) as f32 * size::dialog_row();
         scroll(ui, "##tag-path-entries", [LIST_W, tall], || {
             if opening && let Some(at) = st.shown.iter().position(|i| is_on(*i)) {
-                ui.set_scroll_y((at as f32 - 2.0).max(0.0) * size::MENU_ROW);
+                ui.set_scroll_y((at as f32 - 2.0).max(0.0) * size::dialog_row());
             }
-            for n in ListClipper::new(st.shown.len()).items_height(size::MENU_ROW).begin(ui).iter() {
+            for n in ListClipper::new(st.shown.len()).items_height(size::dialog_row()).begin(ui).iter() {
                 let i = st.shown[n];
                 let (words, row_id) = (words(i), format!("element-{i}"));
                 let mut line = MenuRow::new(&row_id, &words).does(if entries.is_some() { "Shows this entry of the list" } else { "Goes to it" }).radio(is_on(i));
