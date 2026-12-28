@@ -8,8 +8,8 @@
 //! model brought in is made of its file again with its edits after it. A
 //! structure that names a copy is told so then too. The level's own fog goes
 //! in after them, as its package's item has it. A map saved as a file of its
-//! own, or exported, gets the copies by the same build
-//! ([`App::with_copies`]).
+//! own, or exported, gets the copies and the tags of its new lights by the
+//! same build ([`App::with_copies`]).
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -47,6 +47,8 @@ enum What {
     Taken { from: String, drive: Option<String> },
     /// All of it, in lines.
     Whole(TagEdit),
+    /// The source of a tag a package would have added: a new light's.
+    Source(String),
     /// The model of a mesh file, and what is changed in its tags.
     Mesh(Arc<[u8]>, Vec<TagEdit>),
 }
@@ -132,6 +134,7 @@ fn package(map: &str, adds: &[Add], lines: &[TagEdit], docs: Vec<(Kind, String)>
                     edits.push(lines_item(format!("{n}/lines-{k}.yaml"), edit)?);
                 }
             }
+            What::Source(text) => items.push((Kind::Tag, source, path, text.clone().into_bytes())),
             What::Whole(edit) => {
                 items.push((Kind::Tag, source, path, b"fields: {}\n".to_vec()));
                 edits.push(lines_item(format!("{n}/lines.yaml"), edit)?);
@@ -406,25 +409,29 @@ impl App {
     }
 
     /// `job`, a save of the open map as a file of its own, with the
-    /// document's copies: a map's writer adds no tag, so a build over what it
-    /// wrote puts them in, with the placements and the structures that name
-    /// them. The job as it is when the level has none, and when it places
+    /// document's copies and the tags of its new lights: a map's writer adds
+    /// no tag, so a build over what it wrote puts them in, with the placements
+    /// and the structures that name them. The job as it is when the level has none, and when it places
     /// something else the map lacks: that is refused by its name.
     pub(in crate::app) fn with_copies(&self, job: SaveJob) -> Result<SaveJob, String> {
         let level = job.level();
         let copies: BTreeSet<TagId> = self.tags.copies().into_iter().map(|(id, _)| id).collect();
         let rows = level.expected_rows().into_iter().flat_map(|(kind, i)| level.placed_tags(kind, i));
         let placed: BTreeSet<TagId> = rows.map(|t| t.id).filter(|id| level.is_expected(*id)).collect();
+        let lights = self.own_lights(&placed);
+        let ours = |id: &TagId| copies.contains(id) || lights.iter().any(|(light, ..)| light == id);
         let lines = self.structure_lines();
         // A palette may still list one that was given back.
         let listed = level.blocks.iter().flat_map(|b| &b.palette).any(|t| level.is_expected(t.id));
-        if !placed.is_subset(&copies) || (placed.is_empty() && lines.is_empty() && !listed) {
+        if !placed.iter().all(ours) || (placed.is_empty() && lines.is_empty() && !listed) {
             return Ok(job);
         }
         let map = self.session.map_name().ok_or("no map is open")?.to_owned();
         let (mut adds, mut left) = (Vec::new(), Vec::new());
         if !(placed.is_empty() && lines.is_empty()) {
             (adds, left) = self.copies_to_add(&map)?;
+            let light = |(_, key, text): (TagId, TagKey, String)| Add { group: fourcc_text(key.group), path: key.path, what: What::Source(text) };
+            adds.extend(lights.into_iter().map(light));
         }
         if let Some(first) = left.first() {
             return Err(format!("{} of the map's own tags' fields can't be written, so nothing was saved: {first}", left.len()));

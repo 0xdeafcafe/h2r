@@ -158,6 +158,7 @@ impl App {
     pub(super) fn open_saved_level(&mut self) {
         self.level_file = LevelFile::default();
         self.lighting_tool.coming.clear();
+        self.lighting_tool.own_edits = 0;
         #[cfg(feature = "native")]
         {
             self.lighting_tool.in_play = Default::default();

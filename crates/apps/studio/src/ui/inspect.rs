@@ -103,7 +103,7 @@ impl crate::ui::screens::world::Hand for Tool {
         let face = (app.pairing.inspect.lens == 0).then(|| current(app)).flatten();
         let hint = if face.is_some() {
             "Click a gold edge or a Neighbours row to compare both faces. Double-click a neighbour to go to it."
-        } else if app.pairing.published.is_some() {
+        } else if app.pairing.has_game() {
             "Click a surface or object to inspect it. Shift-click to sample a pixel. F6 pauses or resumes the game."
         } else {
             "Play the level to pick a surface, or check the open level for seams."

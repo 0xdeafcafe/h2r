@@ -73,7 +73,7 @@ fn pick(app: &mut App, p: &P) -> Reply {
         None | Some("game") => {}
         _ => return Err(err(code::INVALID_PARAMS, "source must be game or draft")),
     }
-    if app.pairing.published.is_none() {
+    if !app.pairing.has_game() {
         return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
     }
     app.pairing.inspect.asks.push(Ask::Pick { at: [x, y], shift });
@@ -178,7 +178,7 @@ pub(super) fn time(app: &mut App, p: &P) -> Reply {
         let Some(i) = SPEEDS.iter().position(|(_, s)| (*s as f32 - speed).abs() < 1e-6) else {
             return Err(err(code::INVALID_PARAMS, "speed is 1, 0.5, 0.25 or 0.1"));
         };
-        if app.pairing.published.is_none() {
+        if !app.pairing.has_game() {
             return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
         }
         app.pairing.inspect.asks.push(Ask::Speed(i));

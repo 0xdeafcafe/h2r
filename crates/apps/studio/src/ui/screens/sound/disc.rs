@@ -471,7 +471,7 @@ impl Disc {
                 let name = super::wave::take_name(&bank, st.pick);
                 let volume = format!("{:+.1} dB", info.gain_db);
                 let played = super::wave::played(info.skip_fraction);
-                let stored = format!("{} bytes in {} chunks", info.encoded_bytes, info.chunks);
+                let stored = format!("{} bytes in {} chunk{}", info.encoded_bytes, info.chunks, if info.chunks == 1 { "" } else { "s" });
                 sound_fact(ui, "sound-take-name", "Name", &name);
                 match self.view.selected.filter(|_| bank.held.is_none()) {
                     Some(id) => {

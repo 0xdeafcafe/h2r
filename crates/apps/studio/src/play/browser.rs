@@ -52,4 +52,11 @@ pub struct Bridge {
     pub environment: crate::app::environment::EnvState,
 }
 
+impl Bridge {
+    /// Whether a game is paired: the browser has none.
+    pub fn has_game(&self) -> bool {
+        self.published.is_some()
+    }
+}
+
 pub use effect::LinkTone;

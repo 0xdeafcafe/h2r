@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use ::content::package::{Header, Item, Kind, Lock, Manifest, Maps, PACKAGE_FORMAT, Package};
-use ::map::FourCC;
+use ::map::{FourCC, TagId};
 use ::map::build::Block;
 use ::tags::repo::TagKey;
 use ::workspace::Loaded;
@@ -17,7 +17,7 @@ use serde_yaml_ng::{Mapping, Value as Yaml};
 
 use super::super::lighting::tag_id_of;
 use super::super::{App, package_doc};
-use super::yaml_text;
+use super::{Coming, LIGH, MGS2, yaml_text};
 
 /// The tags last built, by [`PlayTags::key`]. A copy after an edit of
 /// anything but a light takes them as they are.
@@ -145,6 +145,17 @@ fn play_tags(loaded: Loaded, map: String, source: &MapSource, built: Built) -> P
     PlayTags { tags, key, build: Arc::new(build) }
 }
 
+impl Coming {
+    /// Its tags' sources, when the level's own save builds them in: the
+    /// beam's, then the light's.
+    fn own_sources(&self) -> Option<Vec<(TagKey, String)>> {
+        let path = self.key.strip_prefix("ligh:").filter(|_| self.is_the_levels())?;
+        let light = yaml_text(&self.doc).ok()?;
+        let beam = self.beam.iter().map(|text| (TagKey::new(MGS2, path), text.clone()));
+        Some(beam.chain([(TagKey::new(LIGH, path), light)]).collect())
+    }
+}
+
 impl App {
     /// Gives the level the build of the light tags to come that it places,
     /// as they are now, for the next play copy. Before each copy.
@@ -168,7 +179,7 @@ impl App {
         for c in placed.iter().filter_map(|id| self.lighting_tool.coming.get(id)) {
             let Some(path) = c.key.strip_prefix("ligh:") else { continue };
             let mut with = tags.clone();
-            match take(self, &sources, &fold(&TagKey::new(super::LIGH, path)), &mut with, &mut Vec::new()) {
+            match take(self, &sources, &fold(&TagKey::new(LIGH, path)), &mut with, &mut Vec::new()) {
                 Ok(()) => tags = with,
                 Err(why) => left.push(format!("{}: {why}", c.key)),
             }
@@ -179,17 +190,39 @@ impl App {
         made.filter(|_| !tags.is_empty())
     }
 
+    /// The sources of the new lights' tags the level's own file is to hold,
+    /// for those of `placed` that are such, each with its light's id. A beam
+    /// comes before the light that names it.
+    pub(in crate::app) fn own_lights(&self, placed: &BTreeSet<TagId>) -> Vec<(TagId, TagKey, String)> {
+        let coming = placed.iter().filter_map(|id| Some((*id, self.lighting_tool.coming.get(id)?.own_sources()?)));
+        coming.flat_map(|(id, sources)| sources.into_iter().map(move |(key, text)| (id, key, text))).collect()
+    }
+
     /// The tags the packages add for `map`, a light to come as the Lighting
     /// tool holds it.
     fn tag_sources(&self, map: &str) -> BTreeMap<TagKey, Source> {
         let data = self.data_root();
         let mut packages = self.stack_packages();
         for c in self.lighting_tool.coming.values() {
-            if !packages.contains(&c.package) {
+            if !c.is_the_levels() && !packages.contains(&c.package) {
                 packages.push(c.package.clone());
             }
         }
         let mut out = BTreeMap::new();
+        for (key, text) in self.lighting_tool.coming.values().filter_map(Coming::own_sources).flatten() {
+            let item = Item {
+                kind: Kind::Tag,
+                source: Some(super::source_file(&key)),
+                inputs: Vec::new(),
+                tag: Some(key.path.clone()),
+                maps: Maps::default(),
+                replaces: None,
+                was: None,
+                like: None,
+                preset: None,
+            };
+            out.insert(fold(&key), Source { item, text: text.into_bytes() });
+        }
         for id in packages {
             // A package that does not load is named by the packages list.
             let Ok((mut loaded, _)) = package_doc::loaded_local(&data, &id) else { continue };

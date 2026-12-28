@@ -21,7 +21,7 @@ use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick, across as cells, column_wide};
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Stick, across as cells, column_wide};
 use crate::ui::kit::keys as steer;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::switch;
@@ -222,7 +222,7 @@ pub(super) fn show(ui: &Ui, o: &mut Open, room: Room) {
         if room.tabs && o.strip.is_none() {
             body.put(|_| tabs(ui));
         }
-        body.put(|width| bars(ui, o, width));
+        bars(ui, o, body);
         body.put(|width| code(ui, o, width));
         if o.now != was {
             o.gives_stop();
@@ -565,11 +565,11 @@ struct Bar<'a> {
 impl Bar<'_> {
     /// `along` is how far along it is, 0 to 1, or nothing when it has no
     /// place there; `number` goes from that to what is said and back.
-    fn show(&self, ui: &Ui, wide: f32, along: Option<f32>, number: [&dyn Fn(f32) -> f32; 2], paint: impl FnOnce(&Paint, [f32; 2], [f32; 2])) -> Option<f32> {
+    fn show(&self, ui: &Ui, body: &mut Column<'_>, along: Option<f32>, number: [&dyn Fn(f32) -> f32; 2], paint: impl FnOnce(&Paint, [f32; 2], [f32; 2])) -> Option<f32> {
         let mut to = None;
         let mut paint = Some(paint);
         let parts = [Len::Is(NAME_W), Len::REST, Len::Is(NUMBER_W)];
-        cells(ui, [wide, size::PROPERTY], &parts, space::FIELD, |n, cell| match n {
+        body.band(size::PROPERTY, |row| cells(ui, row.size(), &parts, space::FIELD, |n, cell| match n {
             0 => name_at_right(ui, cell, self.tip.name),
             1 => {
                 if let Some(paint) = paint.take() {
@@ -589,7 +589,7 @@ impl Bar<'_> {
                     None => crate::ui::kit::words::muted(ui, "none"),
                 });
             }
-        });
+        }));
         to
     }
 
@@ -655,7 +655,7 @@ fn across(dl: &Paint, a: [f32; 2], b: [f32; 2], parts: usize, at: impl Fn(f32) -
     }
 }
 
-fn bars(ui: &Ui, o: &mut Open, wide: f32) {
+fn bars(ui: &Ui, o: &mut Open, body: &mut Column<'_>) {
     let look = LOOK.get();
     let part = |id, tip, unit, most, decimals| Bar { id, tip, ends: [0.0, most], decimals, unit };
     let hundred: [&dyn Fn(f32) -> f32; 2] = [&|v| v * 100.0, &|v| v / 100.0];
@@ -663,15 +663,15 @@ fn bars(ui: &Ui, o: &mut Open, wide: f32) {
         let [h, s, v] = o.hsv;
         let hue: [&dyn Fn(f32) -> f32; 2] = [&|v| v * 360.0, &|v| v / 360.0];
         let bar = part("hue", Tip::new("Hue", "Which colour it is, round the wheel from red"), "\u{b0}", 360.0, 0);
-        if let Some(to) = bar.show(ui, wide, Some(h), hue, |dl, a, b| across(dl, a, b, 6, |h| from_hsv([h, 1.0, 1.0]))) {
+        if let Some(to) = bar.show(ui, body, Some(h), hue, |dl, a, b| across(dl, a, b, 6, |h| from_hsv([h, 1.0, 1.0]))) {
             o.turn([to, s, v]);
         }
         let bar = part("rich", Tip::new("Rich", "From grey to the plain colour"), "%", 100.0, 0);
-        if let Some(to) = bar.show(ui, wide, Some(s), hundred, |dl, a, b| across(dl, a, b, 1, |s| from_hsv([h, s, v]))) {
+        if let Some(to) = bar.show(ui, body, Some(s), hundred, |dl, a, b| across(dl, a, b, 1, |s| from_hsv([h, s, v]))) {
             o.turn([h, to, v]);
         }
         let bar = part("light", Tip::new("Light", "From black to as light as a screen goes"), "%", 100.0, 0);
-        if let Some(to) = bar.show(ui, wide, Some(v), hundred, |dl, a, b| across(dl, a, b, 1, |v| from_hsv([h, s, v]))) {
+        if let Some(to) = bar.show(ui, body, Some(v), hundred, |dl, a, b| across(dl, a, b, 1, |v| from_hsv([h, s, v]))) {
             o.turn([h, s, to]);
         }
     } else {
@@ -682,7 +682,7 @@ fn bars(ui: &Ui, o: &mut Open, wide: f32) {
             let now = o.now.shown;
             let of = |v: f32| [0, 1, 2].map(|i| if i == n { v } else { now[i] });
             let bar = part(id, Tip::new(name, does), "", most, decimals);
-            if let Some(to) = bar.show(ui, wide, Some(now[n]), number, |dl, a, b| across(dl, a, b, 1, of)) {
+            if let Some(to) = bar.show(ui, body, Some(now[n]), number, |dl, a, b| across(dl, a, b, 1, of)) {
                 o.show(of(to));
             }
         }
@@ -692,7 +692,7 @@ fn bars(ui: &Ui, o: &mut Open, wide: f32) {
         let bar = Bar { id: "warmth", tip: Tip::new("Warmth", "From a candle to a clear sky, in kelvin"), ends: WARMTH, decimals: 0, unit: "K" };
         let words: [&dyn Fn(f32) -> f32; 2] = [&|at| unshare(at, WARMTH), &|v| share(v, WARMTH)];
         let now = kelvin(o.now.shown).map(|k| share(k, WARMTH));
-        if let Some(to) = bar.show(ui, wide, now, words, |dl, a, b| across(dl, a, b, 16, |at| warmth(unshare(at, WARMTH)))) {
+        if let Some(to) = bar.show(ui, body, now, words, |dl, a, b| across(dl, a, b, 16, |at| warmth(unshare(at, WARMTH)))) {
             let [h, s, _] = to_hsv(warmth(unshare(to, WARMTH)));
             // A black light has no warmth to see: it is lit.
             o.turn([h, s, if v > 0.0 { v } else { 1.0 }]);
@@ -701,7 +701,7 @@ fn bars(ui: &Ui, o: &mut Open, wide: f32) {
     if o.sheer {
         let bar = part("alpha", Tip::new("Amount", "How much there is of the colour, from none to all"), "%", 100.0, 0);
         let [r, g, b] = o.now.shown;
-        if let Some(to) = bar.show(ui, wide, Some(o.now.alpha), hundred, |dl, a, z| {
+        if let Some(to) = bar.show(ui, body, Some(o.now.alpha), hundred, |dl, a, z| {
             squares(dl, a, z);
             dl.add_rect_across(a, z, [r, g, b, 0.0], [r, g, b, 1.0]);
         }) {

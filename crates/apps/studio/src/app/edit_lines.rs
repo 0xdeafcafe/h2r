@@ -204,6 +204,12 @@ fn u32_at(b: &[u8]) -> u32 {
     u32::from_le_bytes(b[..4].try_into().unwrap())
 }
 
+/// Whether `b` is what a blank element has for `f` (`Layout::blank`).
+fn is_blank(f: &tags::registry::Field, b: &[u8]) -> bool {
+    let none = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
+    b.iter().all(|&x| x == if none { 0xff } else { 0 })
+}
+
 impl<'a> Walk<'a> {
     fn new(doc: &'a TagDoc, tag: TagId, name: &'a str) -> Option<Self> {
         Some(Self {
@@ -327,6 +333,11 @@ impl<'a> Walk<'a> {
             // A new element: its zero bytes are the defaults.
             None if raw && now.iter().all(|&b| b == 0) => return,
             _ => {}
+        }
+        // Cache storage nobody may write is blank in a blank element: a line
+        // for it would be refused when the package is read back.
+        if then.is_none() && f.reserved && is_blank(f, &now) {
+            return;
         }
         let disc = if guarded && tw == Some(a) { self.doc.read_disc(self.tag, a, w) } else { None };
         let (doc, tag) = (self.doc, self.tag);

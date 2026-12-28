@@ -44,7 +44,7 @@ fn pick(app: &mut App, p: &P) -> Reply {
         _ => return Err(err(code::INVALID_PARAMS, "x and y go together")),
     };
     if let Some(at) = at {
-        if app.pairing.published.is_none() {
+        if !app.pairing.has_game() {
             return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
         }
         let w = &mut app.pairing.world_pick;

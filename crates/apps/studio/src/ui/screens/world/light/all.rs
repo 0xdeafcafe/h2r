@@ -100,7 +100,7 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, glow_only: bool) {
     if !any {
         let words = if near {
             "Turn off the picture filter to see more lights."
-        } else if glow_only && cx.app.pairing.published.is_none() {
+        } else if glow_only && !cx.app.pairing.has_game() {
             "Play the level to read its glowing surfaces."
         } else if here.is_some() {
             "No lights match in this BSP. Turn off Only this BSP to browse the level."

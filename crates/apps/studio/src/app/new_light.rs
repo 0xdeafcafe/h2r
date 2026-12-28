@@ -9,6 +9,9 @@
 //! map does not hold that tag until the package builds, so the level places
 //! it as a tag to come (`Scenario::expect_tag`) and [`Coming`] keeps its
 //! fields for the Lighting tool. A play copy has it built in ([`play`]).
+//! A level that is a file or a map package of its own keeps no package beside
+//! it: its new lights' tags are held here and built into it by its save
+//! (`App::with_copies`).
 //!
 //! Lengths are world units here and metres in the calls.
 use std::path::Path;
@@ -495,11 +498,16 @@ fn write_tags(app: &mut App, new: &New, wrote: &mut Wrote) -> Result<TagId, Stri
         return Err(format!("the level saved in its package did not open ({why}), so a new light could not be saved with it"));
     }
     let map = app.session.map_name().ok_or("the level has no name")?.to_ascii_lowercase();
-    let package = match app.level_file.package.clone() {
-        Some(p) => p,
-        None => app.save_package(None)?,
+    // A map saved whole has the tags in its own file.
+    let home = if cfg!(feature = "native") && !app.kept_in_package() {
+        None
+    } else {
+        let package = match app.level_file.package.clone() {
+            Some(p) => p,
+            None => app.save_package(None)?,
+        };
+        Some(app.package_dir_for(Some(&package))?)
     };
-    let (package, dir) = app.package_dir_for(Some(&package))?;
     app.sync_tags();
     let ball = new.spec.shape == SPHERE;
     let gel = match &new.gel {
@@ -523,27 +531,39 @@ fn write_tags(app: &mut App, new: &New, wrote: &mut Wrote) -> Result<TagId, Stri
         return Err(format!("a beam starts from a light volume of the map, and {like} is none of its: give beam.like, one of its MGS2 tags"));
     }
 
-    let light = free_path(app, &package, &map, new)?;
+    let light = free_path(app, home.as_ref().map(|(package, _)| package.as_str()), &map, new)?;
     let maps = || Maps::Names(vec![map.clone()]);
+    let package = home.as_ref().map(|(package, _)| package.clone()).unwrap_or_default();
     wrote.package.clone_from(&package);
+    let mut own_beam = None;
     let beam = match &new.spec.beam {
         None => None,
         Some(b) => {
             let key = TagKey::new(MGS2, light.path.clone());
             let text = beam_source(b, new.beam_colour.unwrap_or(new.spec.colour), like)?;
-            wrote.write(&dir, &key, maps(), &text)?;
+            match &home {
+                Some((_, dir)) => drop(wrote.write(dir, &key, maps(), &text)?),
+                None => own_beam = Some(text),
+            }
             let key = format!("{}:{}", fourcc_text(MGS2), key.path);
             wrote.beam = Some(key.clone());
             Some(key)
         }
     };
     let doc = light_source(&new.spec, gel.as_deref(), beam.as_deref())?;
-    let source = wrote.write(&dir, &light, maps(), &yaml_text(&doc)?)?;
+    let source = match &home {
+        Some((_, dir)) => wrote.write(dir, &light, maps(), &yaml_text(&doc)?)?,
+        None => source_file(&light),
+    };
 
     let id = app.session.expect_tag(LIGH, &light.path).map_err(|e| e.to_string())?;
-    let coming = Coming { key: format!("ligh:{}", light.path), package, source, doc, unsaved: false };
+    let coming = Coming { key: format!("ligh:{}", light.path), package, source, doc, beam: own_beam, unsaved: false };
     app.lighting_tool.coming.insert(id, coming);
     wrote.coming = Some(id);
+    if home.is_none() {
+        wrote.notes.push("its light tag goes in the level's own file when the level is saved".into());
+        return Ok(id);
+    }
     let copy = if cfg!(feature = "native") { ", and so has Studio's own play copy the next time the level loads" } else { "" };
     wrote.notes.push(format!(
         "its light tag is built with package {}: a game that loads the level from the package has the light{copy}",
@@ -563,26 +583,36 @@ impl Wrote {
 
 /// The key of a tag of its own at `path`, when no map and no package has it.
 #[cfg(feature = "native")]
-fn check_path(app: &mut App, package: &str, group: FourCC, path: &str) -> Result<TagKey, CopyRefusal> {
-    app.new_tag_check(Some(package), group, path)
+fn check_path(app: &mut App, package: Option<&str>, group: FourCC, path: &str) -> Result<TagKey, CopyRefusal> {
+    let key = app.new_tag_check(package, group, path)?;
+    if package.is_none() && coming_id(app, &format!("ligh:{}", key.path)).is_some() {
+        return Err(CopyRefusal::Refused(format!("the level has a new light {} already", key.path)));
+    }
+    Ok(key)
 }
 
 /// The same, asked of what the page has: the open map and the package.
 #[cfg(not(feature = "native"))]
-fn check_path(app: &mut App, package: &str, group: FourCC, path: &str) -> Result<TagKey, CopyRefusal> {
+fn check_path(app: &mut App, package: Option<&str>, group: FourCC, path: &str) -> Result<TagKey, CopyRefusal> {
     let path = ::workspace::importer::clean_tag(path).map_err(super::into_package::refusal)?;
     let key = TagKey::new(group, path);
     if app.tags.tags().iter().any(|t| t.group == group && t.name.eq_ignore_ascii_case(&key.path)) {
         return Err(CopyRefusal::Refused(format!("{group}:{} already exists in the open map", key.path)));
     }
-    let source = format!("tags/{}.{}.yaml", key.path.replace('\\', "/"), fourcc_text(group));
-    super::new_asset::package_room(&app.data_root(), package, &key, &source)?;
+    if let Some(package) = package {
+        super::new_asset::package_room(&app.data_root(), package, &key, &source_file(&key))?;
+    }
     Ok(key)
+}
+
+/// The file a package keeps tag `key`'s source in.
+fn source_file(key: &TagKey) -> String {
+    format!("tags/{}.{}.yaml", key.path.replace('\\', "/"), fourcc_text(key.group))
 }
 
 /// The light tag's key, `lights\<map>\<name>`. A name that is given is that
 /// one or refused; else the kind's, with the first number no tag has.
-fn free_path(app: &mut App, package: &str, map: &str, new: &New) -> Result<TagKey, String> {
+fn free_path(app: &mut App, package: Option<&str>, map: &str, new: &New) -> Result<TagKey, String> {
     let mut check = |name: &str| -> Result<TagKey, CopyRefusal> {
         let path = format!(r"lights\{map}\{name}");
         if new.spec.beam.is_some() {
@@ -783,15 +813,28 @@ fn beam_source(b: &Beam, colour: [f32; 3], like: &str) -> Result<String, String>
 pub struct Coming {
     /// `ligh:<path>`.
     pub key: String,
+    /// Empty for a tag the level's own save builds in.
     pub package: String,
     /// The source's file in the package.
     source: String,
     doc: Mapping,
+    /// Its beam's light volume, which no package holds either.
+    beam: Option<String>,
     /// Changed since the file was written: a drag that has not ended.
     unsaved: bool,
 }
 
 impl Coming {
+    /// Whether the level's own save builds the tag in.
+    pub fn is_the_levels(&self) -> bool {
+        self.package.is_empty()
+    }
+
+    /// What says where the tag is kept.
+    pub fn kept_in(&self) -> &str {
+        if self.is_the_levels() { "the level" } else { &self.package }
+    }
+
     /// A field the source names. One it leaves to its `like`, or to the
     /// tag's defaults, is null.
     pub(super) fn field(&self, path: &str) -> Value {
@@ -857,14 +900,24 @@ pub(super) fn keep(app: &mut App) -> Result<(), String> {
     let data = app.data_root();
     let mut changed = false;
     let mut failed = None;
+    let mut own = 0;
     for c in app.lighting_tool.coming.values_mut().filter(|c| c.unsaved) {
         c.unsaved = false;
+        if c.is_the_levels() {
+            own += 1;
+            continue;
+        }
         let put = yaml_text(&c.doc)
             .and_then(|text| package_doc::put_item_file(&data, &c.package, Kind::Tag, &c.source, Maps::default(), &text).map_err(|e| e.to_string()));
         match put {
             Ok(wrote) => changed |= wrote,
             Err(why) => failed = Some(format!("{}: not written to {}: {why}", c.key, c.package)),
         }
+    }
+    if own > 0 {
+        // The level's file has them as they were at its last save.
+        app.lighting_tool.own_edits += own;
+        app.sync_added();
     }
     if changed {
         app.packages_changed();
@@ -899,7 +952,7 @@ impl App {
                         continue;
                     }
                 };
-                let coming = Coming { key: format!("ligh:{}", key.path), package: package.clone(), source, doc, unsaved: false };
+                let coming = Coming { key: format!("ligh:{}", key.path), package: package.clone(), source, doc, beam: None, unsaved: false };
                 self.lighting_tool.coming.insert(id, coming);
             }
         }

@@ -87,7 +87,7 @@ fn with_no_game_it_says_what_to_do() {
 fn live_readings_sit_below_recordings_and_fold_away() {
     filled("profiler-beside", |h, app| {
         app.profiler.beside = vec![crate::app::profiler::Process {
-            name: "Studio", does: "This window", frame_ms: Some(12.0), fps: Some(60.0),
+            name: "ick", does: "This window", frame_ms: Some(12.0), fps: Some(60.0),
             cpu: Some(24.0), bytes: Some(320_000_000),
         }];
         frames(h, app, 3);
