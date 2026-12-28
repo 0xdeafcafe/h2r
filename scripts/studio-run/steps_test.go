@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,5 +179,33 @@ func TestAPlaceMayBeNamedByAPathWithBrackets(t *testing.T) {
 	got, err := look(answer, ".rows[path=a[0].walk].value")
 	if err != nil || got != 2.0 {
 		t.Fatal(got, err)
+	}
+}
+
+func TestALevelMadeOnceMoreTakesTheFirstOnesPlace(t *testing.T) {
+	if got := onceMore("map.new", `{"name":"run-ground"}`); got != `{"name":"run-ground","replace":true}` {
+		t.Fatal(got)
+	}
+	if got := onceMore("doc.open", `{"map":"lockout"}`); got != `{"map":"lockout"}` {
+		t.Fatal(got)
+	}
+}
+
+func TestAPackageMadeBeforeAResetIsStillThere(t *testing.T) {
+	said := errors.New(`package "run-ground" exists`)
+	if !stillThere("package.new", said) || stillThere("map.new", said) || stillThere("package.new", errors.New("no room")) {
+		t.Fatal("only a package that is there already is as good as made")
+	}
+}
+
+func TestWorkUnderWayIsWaitedFor(t *testing.T) {
+	for said, waits := range map[string]bool{
+		"the ground is still opening, 3 of 5 steps done":                                     true,
+		"the Building tool is at work (Making buildings, 48 of 1500): ask again in a little": true,
+		"Open a level first": false,
+	} {
+		if stillReading.MatchString(said) != waits {
+			t.Errorf("%q: want %v", said, waits)
+		}
 	}
 }

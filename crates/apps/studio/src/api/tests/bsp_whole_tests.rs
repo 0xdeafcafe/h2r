@@ -71,6 +71,21 @@ fn the_whole_bsp_opens_as_every_cluster_and_closes() {
     assert_eq!(s["open"], false);
 }
 
+/// Left open it would have nothing in it, say all is well with that, and
+/// keep the next level from being opened by the tool.
+#[test]
+fn the_tool_closes_with_its_level() {
+    let t = Temp::new("bsp-whole-level-closes");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    call(&mut api, &mut app, m::DOC_CLOSE, json!({"doc": "map", "discard": true}));
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["open"], false);
+    assert_eq!(code_of(api.call(&mut app, m::BSP_WHOLE_CHECK, json!({}))), code::REFUSED);
+    let r = api.call(&mut app, m::BSP_WHOLE_BUILD, json!({"op": "pull", "distance": 0.5}));
+    assert!(r.unwrap_err().message.contains(crate::app::bsp_whole::NOT_OPEN));
+}
+
 #[test]
 fn a_click_and_the_top_by_normal_select_across_the_clusters() {
     let t = Temp::new("bsp-whole-select");
@@ -365,6 +380,10 @@ fn paint_lands_on_the_base_map_under_the_ray_as_one_stroke() {
     // lands close to, not exactly at, [255, 0, 0].
     assert!(px[0] > 200 && px[1] < 60 && px[2] < 60, "red under the ray at {at:?}: {px:?}");
     assert!(open.bitmap.can_undo(), "the stroke is one undo step of the bitmap");
+
+    // A dab and its end in one call: it is painted, and the stroke is over.
+    let r = call(&mut api, &mut app, m::BSP_WHOLE_PAINT, json!({"origin": [1, 1, 5], "dir": [0, 0, -1], "end": true}));
+    assert_eq!((&r["painted"]["name"], &r["stroke"]), (&json!("levels\\test\\bitmaps\\floor"), &json!(false)), "{r}");
 
     // A ray that meets nothing paints nothing.
     let r = call(&mut api, &mut app, m::BSP_WHOLE_PAINT, json!({"origin": [50, 50, 5], "dir": [0, 0, -1]}));

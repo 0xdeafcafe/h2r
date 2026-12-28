@@ -2,9 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::attrs::{Corner, dirty};
 use crate::error::MeshError;
 use crate::ids::{FaceId, VertId};
-use crate::math::{self, Vec3};
+use crate::math::{self, Vec2, Vec3};
 use crate::mesh::{Mesh, Poly, face_flags};
 use crate::ops::Affine;
 
@@ -16,10 +17,41 @@ const MAX_MITRE: f32 = 4.0;
 struct Side {
     a: VertId,
     b: VertId,
-    corner_a: crate::attrs::Corner,
-    corner_b: crate::attrs::Corner,
+    corner_a: Corner,
+    corner_b: Corner,
+    laid: Laid,
     material: u16,
     group: u16,
+}
+
+/// How a face's pictures lie on it: what each coordinate gains for a move
+/// along `e1` and `e2`, two edges of the face's widest corner.
+#[derive(Copy, Clone, Default)]
+struct Laid {
+    e1: Vec3,
+    e2: Vec3,
+    uv: [Vec2; 2],
+    lightmap: [Vec2; 2],
+}
+
+impl Laid {
+    /// `corner` moved by `d` over the face, so the pictures stay where they
+    /// lie. What `d` has off the face's plane counts for nothing.
+    fn slid(&self, corner: Corner, d: Vec3) -> Corner {
+        let n = math::cross(self.e1, self.e2);
+        let area = math::dot(n, n);
+        if area == 0.0 || d == [0.0; 3] {
+            return corner;
+        }
+        let along = [math::dot(math::cross(d, self.e2), n) / area, math::dot(math::cross(self.e1, d), n) / area];
+        let moved = |at: Vec2, gains: [Vec2; 2]| [0, 1].map(|k| at[k] + gains[0][k] * along[0] + gains[1][k] * along[1]);
+        Corner {
+            uv: moved(corner.uv, self.uv),
+            lightmap: moved(corner.lightmap, self.lightmap),
+            dirty: corner.dirty | dirty::UV | dirty::LIGHTMAP,
+            ..corner
+        }
+    }
 }
 
 impl Mesh {
@@ -29,8 +61,9 @@ impl Mesh {
     /// copies then move into the face by `thickness`, measured across the
     /// plane from each border edge (so a corner runs along its bisector,
     /// at most four times as far), and the region's verts move along the
-    /// region's normal by `depth`. A side quad takes material, group and
-    /// both coordinates from the corner of the region beside it. Selects
+    /// region's normal by `depth`. A side quad takes material and group from
+    /// the face beside it. The pictures stay where they lay on the faces:
+    /// each moved corner takes the coordinates of its new place. Selects
     /// the inset faces. Counts, for a region with border `B` and border
     /// verts `Vb`: V +|Vb|, E +|B| + |Vb|, F +|B|.
     pub(crate) fn inset(&mut self, thickness: f32, depth: f32, individual: bool) -> Result<(), MeshError> {
@@ -53,6 +86,21 @@ impl Mesh {
         }
         self.select_result(&[], &[], &selected);
         Ok(())
+    }
+
+    fn laid(&self, f: FaceId) -> Laid {
+        let (at, corners) = (self.face_positions(f), self.face_corners(f));
+        let mut widest = (0.0, Laid::default());
+        for i in 0..at.len() {
+            let (p, n) = ((i + at.len() - 1) % at.len(), (i + 1) % at.len());
+            let (e1, e2) = (math::sub(at[n], at[i]), math::sub(at[p], at[i]));
+            let area = math::length(math::cross(e1, e2));
+            if area > widest.0 {
+                let gain = |of: fn(&Corner) -> Vec2| [n, p].map(|k| [0, 1].map(|x| of(&corners[k])[x] - of(&corners[i])[x]));
+                widest = (area, Laid { e1, e2, uv: gain(|c| c.uv), lightmap: gain(|c| c.lightmap) });
+            }
+        }
+        widest.1
     }
 
     fn inset_group(
@@ -104,6 +152,7 @@ impl Mesh {
                 b: next.v,
                 corner_a,
                 corner_b,
+                laid: self.laid(lp.f),
                 material: face.material,
                 group: face.group,
             };
@@ -148,15 +197,19 @@ impl Mesh {
             self.copy_of(&mut copies, v);
         }
         for &f in &set {
-            let mut poly = self.face_poly(f);
-            poly.verts = poly.verts.iter().map(|v| *copies.get(v).unwrap_or(v)).collect();
+            let (laid, mut poly) = (self.laid(f), self.face_poly(f));
+            for (v, corner) in poly.verts.iter_mut().zip(&mut poly.corners) {
+                *corner = laid.slid(*corner, shift.get(&*v).copied().unwrap_or_default());
+                *v = *copies.get(v).unwrap_or(v);
+            }
             poly.flags |= face_flags::LIGHTMAP_STALE;
             self.rebuild_face(f, &poly)?;
         }
         for side in sides {
+            let inner = |v: &VertId, corner| side.laid.slid(corner, shift.get(v).copied().unwrap_or_default());
             let poly = Poly {
                 verts: vec![side.a, side.b, copies[&side.b], copies[&side.a]],
-                corners: vec![side.corner_a, side.corner_b, side.corner_b, side.corner_a],
+                corners: vec![side.corner_a, side.corner_b, inner(&side.b, side.corner_b), inner(&side.a, side.corner_a)],
                 material: side.material,
                 group: side.group,
                 flags: face_flags::LIGHTMAP_STALE,

@@ -631,7 +631,7 @@ time on a full map is not measured.
 | `bsp.whole.drag` | as `shape` | one frame of a live drag |
 | `bsp.whole.drag_end` | `cancel?` | keep the drag or the try (level rebuilt) or take it back |
 | `bsp.whole.materials` | | the shaders, their base maps, faces each, the selection's |
-| `bsp.whole.paint` | `origin, dir` or `end`; `size?, color?, opacity?, hardness?` | paint the base map under the ray |
+| `bsp.whole.paint` | `origin, dir`, `end`, or both for one dab; `size?, color?, opacity?, hardness?` | paint the base map under the ray |
 
 Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`; a painted bitmap
 is saved by `bitmap.save`. Lightmaps: an edited face is counted in
@@ -646,7 +646,9 @@ tool. Tests: `api/tests/bsp_whole_tests.rs`,
 - Instanced geometry in step is refused (`INSTANCE_REFUSAL`): its own
   collision is not rebuilt. Turn Keep collision in step off to edit it.
 - An edit the collision compiler or a portal refuses (deleting the floor
-  under a portal, a merge that opens it) is REFUSED with the reason.
+  under a portal, a merge that opens it) is REFUSED with the reason, and the
+  level and the selection stay as they were.
+- The tool closes with its level. With none open every call says so.
 - Save is refused with the reason: no edits, Allow unverified geometry
   writes off, an edit the format cannot hold, a shared cache, a texture
   edit that moved a tag, a map opened from a package's own map.

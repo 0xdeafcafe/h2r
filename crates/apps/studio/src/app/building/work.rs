@@ -60,17 +60,24 @@ fn start(style: Style, had: Option<Arc<Ready>>, disc: Option<MapSource>, doing: 
     let (doing, own) = (doing.to_owned(), say.clone());
     match had {
         Some(_) => say.doing(&doing),
-        None => say.doing(&format!("Reading the structures of {}", style.name)),
+        None => say.doing(&format!("Reading the levels of {}", style.name)),
     }
     let (tx, ended) = mpsc::channel();
     let run = move || {
         let is_read = had.is_none();
         let ready = match (had, disc) {
             (Some(ready), _) => ready,
-            (None, Some(disc)) => match Ready::open(&agent_proto::cache_dir(), &disc, &style, false) {
-                Ok(ready) => Arc::new(ready),
-                Err(e) => return (None, Err(format!("{e:#}"))),
-            },
+            (None, Some(disc)) => {
+                let mut next = |read, of| {
+                    own.at(read, of);
+                    !own.stopped()
+                };
+                match Ready::open_while(&agent_proto::cache_dir(), &disc, &style, false, &mut next) {
+                    Ok(Some(ready)) => Arc::new(ready),
+                    Ok(None) => return (None, Ok(Done::Stopped)),
+                    Err(e) => return (None, Err(format!("{e:#}"))),
+                }
+            }
             (None, None) => return (None, Err("there is no disc to read".into())),
         };
         let read = is_read.then(|| ready.clone());

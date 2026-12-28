@@ -180,7 +180,8 @@ Retail clusters are not closed one by one: a cluster ends at its portals,
 and a wall meeting a floor puts three faces on one edge
 ([modeling.md](../../tools/mesh-edit/modeling.md)). So the rule is relative:
 `Seal::added_since(before, allowed)` names every open edge `before` did
-not have (by position), and, when there are more non-manifold edges than
+not have (by position, nor as a part of a longer one: a level's own rim, cut
+across, was open already), and, when there are more non-manifold edges than
 `before` plus `allowed` (a copied piece's own), the new ones. A step with
 anything added is refused. The tool says **Sealed** until an edit opens an
 edge ([bsp-editing.md](bsp-editing.md#whether-the-game-takes-it));

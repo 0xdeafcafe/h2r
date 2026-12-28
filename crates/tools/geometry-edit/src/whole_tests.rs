@@ -429,11 +429,13 @@ fn edge_between(m: &Mesh, p: [f32; 2], q: [f32; 2]) -> mesh_edit::EdgeId {
 /// A cut leaves the pieces of the border edges it came to open, as those
 /// edges were, and nothing on the seam or inside.
 fn only_the_border_is_open(m: &[Mesh; 2], before: &mesh_edit::seal::Seal, pieces: usize) {
-    let added = mesh_edit::seal::seal(&[&m[0], &m[1]]).added_since(before, 0);
-    assert!(added.non_manifold.is_empty(), "{:?}", added.non_manifold);
-    assert_eq!(added.open.len(), pieces, "{:?}", added.open);
-    let on_border = |x: f32| added.open.iter().filter(|e| e.iter().all(|p| (p[0] - x).abs() < 1e-5)).count();
-    assert_eq!([on_border(0.0), on_border(10.0)], [pieces / 2; 2], "{:?}", added.open);
+    let now = mesh_edit::seal::seal(&[&m[0], &m[1]]);
+    let added = now.added_since(before, 0);
+    assert!(added.is_sealed(), "{added:?}");
+    let new: Vec<_> = now.open.iter().filter(|e| !before.open.contains(e)).collect();
+    assert_eq!(new.len(), pieces, "{new:?}");
+    let on_border = |x: f32| new.iter().filter(|e| e.iter().all(|p| (p[0] - x).abs() < 1e-5)).count();
+    assert_eq!([on_border(0.0), on_border(10.0)], [pieces / 2; 2], "{new:?}");
 }
 
 #[test]

@@ -39,6 +39,9 @@ const REACH: f32 = 9.0;
 const NOTCHES: i32 = 12;
 /// A move shorter than this is none, in units.
 const STILL: f32 = 0.01;
+/// Where on the picture one stands that no pointer has been on yet: the
+/// ground before the eye, a little under the middle.
+const BEFORE_THE_EYE: [f32; 2] = [0.5, 0.62];
 /// How far over the ground its foot is drawn, so it does not cut it.
 const OVER: f32 = 0.06;
 
@@ -311,10 +314,18 @@ impl ViewportView {
             }
             return self.building_drag(stage, pointer, press, hand.as_deref(), drag);
         }
-        if !free || !pointer.uv.iter().all(|c| (0.0..=1.0).contains(c)) {
+        let ghost = stage.desk().building.ghost();
+        let on_picture = pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
+        // One that has just come in hand from a panel is to be seen before
+        // the pointer is back on the picture.
+        if !on_picture && ghost.is_none() {
+            let before = Pointer::at(pointer.camera, BEFORE_THE_EYE, pointer.aspect);
+            let at = self.building_ground(stage, &before);
+            stage.desk_mut().building.set_ghost(at.map(|at| Stand { at, turn: 0.0 }));
+        }
+        if !free || !on_picture {
             return false;
         }
-        let ghost = stage.desk().building.ghost();
         if stage.desk().building.is_carried() || ghost.is_none() {
             let Some(at) = self.building_ground(stage, pointer) else { return false };
             let stand = Stand { at, turn: ghost.map_or(0.0, |g| g.turn) };
@@ -468,6 +479,18 @@ mod tests {
         assert!(frame(&mut app, &mut view, &at(camera, to), Press { cancel: true, ..Press::default() }));
         assert!(!frame(&mut app, &mut view, &at(camera, to), release));
         assert_eq!(view.tools.building.asked, None);
+    }
+
+    /// Nothing of it was to be seen until the pointer came back from the panel.
+    #[test]
+    fn one_that_comes_in_hand_from_a_panel_is_seen_at_once() {
+        let (mut app, mut view) = down([0.0; 3]);
+        app.building.set_ghost(None);
+        app.building.carry(true);
+        app.terrain.lay_for_test(ground_edit::Recipe { at: [-8, -8], blocks: [16, 16], z: 0.0, steps: Vec::new(), pools: Vec::new() });
+        let off = Pointer::at(camera([0.0; 3]), [1.2, 0.5], SIZE[0] / SIZE[1]);
+        assert!(!frame(&mut app, &mut view, &off, Press::default()));
+        assert!(app.building.ghost().is_some() && app.building.is_carried());
     }
 
     #[test]

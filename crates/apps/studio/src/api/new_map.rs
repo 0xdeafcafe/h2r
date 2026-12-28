@@ -55,7 +55,7 @@ impl Provider for NewMap {
                 m::MAP_NEW,
                 "File > New: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level built as the structure BSP with its lightmap and sky (`ground`: a sheet of grass and hills, 128 units a side, under a clear day, of the ground the source's own levels have; `empty`: a floor plate; `courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`; `incursion`: a start pad alone in a play volume of 42 by 30 cells of 32 units for ground laid live with `world.patch.set`, Slayer only, with a Ghost, a Scorpion, the base sky and the ground shaders kept), its block-out document saved as sources/<map>/blockout.yaml (and its ground and sky as terrain.json and sky.json), and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions), so the map is playable as built (`map.templates` lists the starters and what each holds). Waits for the build, then opens the new map; `holds` says what it has and `next` the steps to a block-out and a play-test. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, the package exists and `replace` is not true, or with `replace` the open map is the one to go and has unsaved edits (doc.save first, or undo them). With `replace` the new map takes the place of the one of its name and has nothing of it: not its structures, buildings, ground, sky, water, mist, picture, baked light or labels, nor what the packages have for that map alone. All of that is kept aside: `replaced` is its number, and map.bring_back swaps it back, as does Undo it on its entry in History; FAILED when the build fails, naming why. With `bring` the level has the bases (the structures of the player's pack that are cut from the starter's source level, each copy of them), starts, goals, weapons and vehicles of that level, in the places they have there, on level ground of its own; its hills, scenery and sky stay behind, and Output lists what was brought and what was not. REFUSED, naming why, for a campaign, for a starter without ground, and when the pack has no structure from there",
                 r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"ground|empty|courtyard|range|incursion (default ground)","replace?":"boolean","bring?":"boolean (default false)"}"#,
-                r#"{"name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean","template":"string","holds":"{spawns,modes,flags,items,keep,roles}|{start,squad,firing_positions}|{placed,modes,notes} (with bring: counts by block, and what was brought and left out)","next":"[string]","replaced":"integer|null (the map it took the place of: map.bring_back)"}"#,
+                r#"{"waits":"string|null (why it is not opened: what is not saved)","name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean","template":"string","holds":"{spawns,modes,flags,items,keep,roles}|{start,squad,firing_positions}|{placed,modes,notes} (with bring: counts by block, and what was brought and left out)","next":"[string]","replaced":"integer|null (the map it took the place of: map.bring_back)"}"#,
                 r#"{"name":"Hills","kind":"multiplayer"}"#,
             ),
             def(
@@ -321,6 +321,7 @@ fn new_map(app: &mut App, p: &P) -> Reply {
         .ok_or_else(|| err(code::FAILED, "the build wrote nothing"))?
         .clone();
     let dir = w.dir.display().to_string();
+    let unsaved = app.dirty_names();
     let opened = app.opened_package().is_some_and(|k| {
         w.dir
             .file_name()
@@ -349,6 +350,7 @@ fn new_map(app: &mut App, p: &P) -> Reply {
         "map_id": w.map_id,
         "scenario": w.scenario,
         "opened": opened,
+        "waits": (!opened && !unsaved.is_empty()).then(|| format!("it is made but not opened: {} not saved. Save or discard that, then open it", unsaved.join(", "))),
         "replaced": w.replaced,
     }))
 }

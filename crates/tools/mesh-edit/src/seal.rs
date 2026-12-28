@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::math::Vec3;
+use crate::math::{self, Vec3};
 use crate::mesh::Mesh;
 
 /// A position as its bits: exact welding, no tolerance.
@@ -38,13 +38,15 @@ impl Seal {
     }
 
     /// What `self` (after a step) has that `before` did not: every open
-    /// edge `before` did not have, by position, and, when `self` has more
+    /// edge `before` did not have, by position, nor had as a part of a
+    /// longer one (a level's own rim, cut across), and, when `self` has more
     /// non-manifold edges than `before` plus `allowed` (a copied piece's
     /// own), its non-manifold edges `before` did not have.
     pub fn added_since(&self, before: &Seal, allowed: usize) -> Seal {
         let keys = |edges: &[[Vec3; 2]]| -> BTreeSet<EdgeKey> { edges.iter().map(|e| edge_key(e[0], e[1])).collect() };
         let (open_before, nm_before) = (keys(&before.open), keys(&before.non_manifold));
-        let open = self.open.iter().filter(|e| !open_before.contains(&edge_key(e[0], e[1]))).copied().collect();
+        let new = self.open.iter().filter(|e| !open_before.contains(&edge_key(e[0], e[1])));
+        let open = new.filter(|e| !before.open.iter().any(|whole| is_part(e, whole))).copied().collect();
         let non_manifold = if self.non_manifold.len() > before.non_manifold.len() + allowed {
             self.non_manifold.iter().filter(|e| !nm_before.contains(&edge_key(e[0], e[1]))).copied().collect()
         } else {
@@ -52,6 +54,20 @@ impl Seal {
         };
         Seal { open, non_manifold }
     }
+}
+
+/// How far a corner put on an edge may be off it.
+const ON: f32 = 1e-3;
+
+/// Whether both ends of `part` lie on `whole`.
+fn is_part(part: &[Vec3; 2], whole: &[Vec3; 2]) -> bool {
+    let along = math::sub(whole[1], whole[0]);
+    let long = math::dot(along, along);
+    part.iter().all(|&p| {
+        let from = math::sub(p, whole[0]);
+        let at = (math::dot(from, along) / long.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
+        math::length(math::sub(from, math::scale(along, at))) < ON
+    })
 }
 
 fn edge_key(a: Vec3, b: Vec3) -> EdgeKey {
@@ -103,6 +119,19 @@ mod tests {
         assert!(open.open.iter().all(|e| e[0][2] == 1.0 && e[1][2] == 1.0));
         let fin = seal(&[&fixtures::fin()]);
         assert_eq!(fin.non_manifold.len(), 1);
+    }
+
+    #[test]
+    fn a_rim_that_was_open_is_not_opened_by_dividing_it() {
+        let before = Seal { open: vec![[[0.0; 3], [4.0, 2.0, 0.0]]], non_manifold: Vec::new() };
+        let halves = vec![[[0.0; 3], [2.0, 1.0, 0.0]], [[2.0, 1.0, 0.0], [4.0, 2.0, 0.0]]];
+        let now = Seal { open: halves.clone(), non_manifold: Vec::new() };
+        assert!(now.added_since(&before, 0).is_sealed());
+        // One that leaves the rim is new, and so is one past its end.
+        let off = [[2.0, 1.0, 0.0], [2.0, 1.0, 1.0]];
+        let past = [[2.0, 1.0, 0.0], [6.0, 3.0, 0.0]];
+        let now = Seal { open: [halves, vec![off, past]].concat(), non_manifold: Vec::new() };
+        assert_eq!(now.added_since(&before, 0).open, vec![off, past]);
     }
 
     #[test]

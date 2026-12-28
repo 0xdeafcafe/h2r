@@ -32,7 +32,8 @@ way to stand in a level: change a whole structure, or put
 offered last and the steps for Undo. Reading a style, making an offer,
 changing the building and looking for what fits all run on a thread of their
 own, one at a time (`building/work.rs`), so the window goes on. The status
-bar shows how far it is.
+bar shows how far it is. **Stop** frees the tool at once; the level that is
+being read off the disc is read to its end and kept for the next time.
 
 | Call | Does |
 |---|---|
@@ -109,7 +110,8 @@ Where nothing meets, the list is empty and the building stays as it is.
 ### On the picture
 
 A building in hand is drawn as lines where it would stand, and goes with the
-pointer until a press puts it down. The lines are yellow while a check fails.
+pointer until a press puts it down. Before the pointer has been on the picture
+it stands on the ground in front of the camera. The lines are yellow while a check fails.
 The orange line is its foot on the ground. One that the level has just as it is
 shows its foot and its arrows alone.
 
