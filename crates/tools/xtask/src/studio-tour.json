@@ -1785,6 +1785,7 @@
     "area": "shell",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
+      ["package.target",{"id":"canyon-night"}],
       ["tour.stand_in",{"dirty":"world"}],
       ["shell.open",{"page":"settings"}],
       ["tour.stand_in",{"game":"running","assistant":"settings","upscale":"building"}]

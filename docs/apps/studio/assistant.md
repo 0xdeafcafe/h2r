@@ -171,6 +171,8 @@ skill requires a separate click on its card.
 A skill is a folder with a `SKILL.md`: a page the assistant reads before a
 kind of work. **Tools > Settings**, or **Skills and tools** on the connections
 page, lists them. Added skills and servers have readable names in the list.
+A skill shows its description when it fits, otherwise its source.
+The tooltip keeps both.
 When there are added skills, **Add skill > Show built-in skills** includes
 ick’s own skills alongside them. **May touch** and **Work in a copy** set
 the same editing scope. An open edit request locks that choice.

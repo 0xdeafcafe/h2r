@@ -111,12 +111,15 @@ fn entries(ui: &Ui, id: &str, test: Option<Button<'_>>, draw: impl FnOnce(&Table
     });
 }
 
-fn entry(ui: &Ui, table: &Table<'_>, id: &str, tip: Tip<'_>, source: &str) -> Touch {
+fn entry(ui: &Ui, table: &Table<'_>, id: &str, tip: Tip<'_>, source: &str, summary: Option<&str>) -> Touch {
     table.row(size::PANE_TOOLS);
     table.cell(0);
     let name = field::Shown { ink: t::TEXT, ..field::Shown::new(&format!("{id}-name"), tip, tip.name, ui.content_region_avail()[0].max(1.0)) }.show(ui);
     table.cell(1);
-    table.text_beside(&name, t::DIM, source);
+    let summary = summary.map(str::trim).filter(|s| {
+        !s.is_empty() && !s.contains('\n') && ui.calc_text_size(*s)[0] <= ui.content_region_avail()[0]
+    });
+    table.text_beside(&name, t::DIM, summary.unwrap_or(source));
     table.cell(2);
     name
 }
@@ -185,7 +188,7 @@ fn added(
     let (all, at) = places;
     let options: Vec<&str> = all.iter().map(|(words, _)| words.as_str()).collect();
     let mut asked = None;
-    let name_hit = entry(ui, table, id, tip, source);
+    let name_hit = entry(ui, table, id, tip, source, test.is_none().then_some(tip.does));
     let on = format!("{id}-on");
     let where_on = Tip::new("Where it is on", "The conversations that have it. A new choice counts from the next message");
     let (tested, open, anchor) = entry_tools(ui, id, name_hit, test, |width| {
@@ -369,7 +372,7 @@ impl Assistant {
             for own in OWN.iter().filter(|_| builtins) {
                 let id = format!("settings-skill-{}", own.id);
                 let tip = Tip::new(own.name, own.about).note("Comes with ick");
-                let name_hit = entry(ui, table, &id, tip, "Comes with ick");
+                let name_hit = entry(ui, table, &id, tip, "Comes with ick", None);
                 let was = !settings.own_off.contains(own.id);
                 let mut on = was;
                 let choices = ["Off", "Everywhere"];
