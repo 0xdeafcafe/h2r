@@ -501,7 +501,7 @@ impl Side {
         let unsaved = cx.app.cinematics.authored.unsaved(of.doc);
         let off = (!unsaved).then_some("There is nothing to save");
         land::acts(ui, |w| {
-            if Button::new("cine-save", "Save it", "Writes it to the package").icon(Icon::Save).width(w).off(off).show(ui) {
+            if Button::new("cine-save", "Save it", "Writes it to the package").icon(Icon::Save).key(Bound::Own("Cmd+S")).width(w).off(off).show(ui) {
                 cx.actions.push(act(CinematicAction::Save(None)));
             }
         });

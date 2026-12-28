@@ -150,6 +150,19 @@ tick, lengths at the next event. Stage resized blocks before ending live
 instances, swap counts and pointers together and replay at the retained
 target. See [effect documents](../../tools/effect-edit/effect-documents.md#what-the-game-needs).
 
+### Biped pose playback
+
+The Pose shelf can save a working pose as a clip. Studio can preview saved
+animation on spawnable objects with `game.preview`. A biped's animation
+state can replace a channel started through `world.object.animate`.
+
+| Need | Studio can do | Missing work |
+|---|---|---|
+| Verify a saved pose on a biped | Save the pose as a one-frame animation and play it from a cinematic | Give Studio an owned biped preview that holds the requested graph, clip and frame until release. Return the effective tick, object and clip, and restore the old animation state on release. |
+
+Use the existing animation preview for the supported object groups.
+See [`world.object.animate`](../../extensions/agent/agent-api-input.md#worldobjectanimate).
+
 ### Building cut and shared copies
 
 Studio `ui/screens/world/geometry/form.rs:922` keeps shared copies off.

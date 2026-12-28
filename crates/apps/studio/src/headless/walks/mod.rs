@@ -14,6 +14,7 @@ use crate::script::{Button, Step};
 mod geometry;
 mod gameplay;
 mod landscape;
+mod motion;
 mod picture;
 mod placement;
 mod world;
@@ -193,7 +194,10 @@ impl Walk<'_> {
             w.click(&format!("###here-h2-{name}"))?;
             w.click("###open-selection-ok")?;
             w.until("level", |w| w.app.loading().is_none() && w.app.session.map_name() == Some(name))?;
-            w.settled()
+            if w.app.pairing.level_view.enabled {
+                w.settled()?;
+            }
+            Ok(())
         });
     }
 

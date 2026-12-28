@@ -180,7 +180,7 @@ const ALIASES: &[(&str, &[&str])] = &[
     ("marine", &["marine", "marines"]),
     ("johnson", &["johnson", "sarge", "sergeant"]),
     ("cortana", &["cortana"]),
-    ("miranda", &["miranda"]),
+    ("miranda", &["miranda", "mir"]),
     ("keyes", &["keyes"]),
     ("hunter", &["hunter", "hunters", "lekgolo"]),
     ("prophet", &["prophet", "prophets", "truth", "mercy", "regret"]),

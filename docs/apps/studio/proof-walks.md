@@ -1,8 +1,8 @@
 # Studio proof walks
 
-Status: Built. Geometry has a walk on Coagulation. Workspace walks use the retail catalogue, with Lockout where a level needs to open. Game checks run separately.
-Code: `crates/apps/studio/src/headless/walks/mod.rs` (`walk`, `Run::open`, `Walk::step`). Tests: `crates/apps/studio/src/headless/walks/geometry.rs` (`coagulation_base_wall`).
-Switch: `H2_DISC` (defaults to `disc/halo2.iso`) and `H2_BIN` (optional), listed in [switches.md](../../runtime/switches.md).
+Status: Built. Geometry has a walk on Coagulation, and World placement, landscape, motion, gameplay and the workspace have theirs. Workspace walks use the retail catalogue, with Lockout where a level needs to open. Game checks run separately.
+Code: `crates/apps/studio/src/headless/walks/mod.rs` (`walk`, `Run::open`, `Walk::step`). Tests: `crates/apps/studio/src/headless/walks/geometry.rs` (`coagulation_base_wall`) and the files beside it.
+Switch: `H2_DISC` (defaults to `disc/halo2.iso`), `H2_BIN` (optional) and `H2_WALK_FILM` (Theater's recording), listed in [switches.md](../../runtime/switches.md).
 
 A walk does one editor's main job on the player's disc, from opening a level to
 opening the saved change again. Every edit goes through a control a person can
@@ -38,6 +38,21 @@ Separate walks drag a trigger volume, place a squad and a firing position on
 Delta Approach, and save and reopen a Forge variant. Each walk checks the
 edited entries, picture, Undo and Redo, and the saved package after a fresh
 launch. Its `game/check.json` describes the in-game check.
+
+The motion walks each have their own test and data root:
+
+| Walk | Input | Checks |
+|---|---|---|
+| Animation | Coagulation's Warthog graph | Key the turret with a field drag and a typed turn. Save the clip and its action, then pick the saved clip on reopening the graph |
+| Pose | Lockout's Master Chief | Turn the forearm, apply the reopened shelf preset, then save an animation of it for the game |
+| Lip sync | A Miranda line on Delta Approach | Key the opening with the slider and its keyboard control, then reopen the same take |
+| Cinematic | Delta Control | Follow a disc scene to BSP 3 and author two title cues. Reopen the package cinematic and scrub to its second title |
+| Theater | A real recording supplied in `H2_WALK_FILM` | Mark and save two ranges using the transport and keys, then reopen Theater's saved list |
+
+Animation, Pose and Lips draw their own pictures. They load their level
+without starting the World renderer. Theater opens the film without
+starting playback and checks the timeline. Its game handoff holds a local
+copy of the recording and Theater's clip list.
 
 ## Interfaces
 
@@ -93,6 +108,11 @@ personal HUD design beside an isolated view of the store.
 Playlists uses the offline Live fixture for admin access. The walk opens
 and saves through the editor, then reopens the file from the command pane's
 `doc.open` form in a fresh Studio.
+
+Select the motion walks with `-E 'test(headless::walks::motion::)'`.
+Theater needs a recording of at least four seconds from a level on the
+selected disc. Each walk writes its own evidence directory. Native ImGui
+contexts share a lock within one test process.
 
 ## Rules and limits
 

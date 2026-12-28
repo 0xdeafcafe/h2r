@@ -647,6 +647,9 @@ impl App {
             // The open font.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
             Page::Link(LinkPage::Pose) if self.pose_in_front() => Ok(Action::SavePose),
+            Page::Cinematics if self.cinematics.shown_authored().is_some() => {
+                Ok(Action::Cinematic(crate::app::CinematicAction::Save(None)))
+            }
             Page::Link(LinkPage::Controls) if self.controls.dirty() => Ok(Action::SaveControls),
             Page::Link(LinkPage::Controls) => Err("No cursor or button sets have changed"),
             Page::Link(LinkPage::Vr) if self.vr_desk.dirty() => Ok(Action::SaveVr),
