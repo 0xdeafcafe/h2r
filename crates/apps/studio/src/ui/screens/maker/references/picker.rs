@@ -405,13 +405,14 @@ impl Library {
             if found.is_empty() {
                 menu::group(ui, "No pictures match");
             }
+            let caption = layout::solve(&[Len::REST, Len::Is(size::DIALOG_BUTTON[0])], w, 0.0)[0].1;
             for row in ListClipper::new(found.len()).begin(ui).iter() {
                 let i = found[row];
                 let (bitmap, package) = &self.pictures[i];
                 let info = format!("{} · {bitmap}", package.as_deref().unwrap_or("Map picture"));
                 // Keep the popup open until we know if the atlas needs
                 // another choice. Read its image count only on a pick.
-                let label = words::fit(ui, leaf(bitmap), w - size::DIALOG_BUTTON[0]);
+                let label = words::fit(ui, leaf(bitmap), caption);
                 if MenuRow::new(&format!("maker-pick-bitmap-{i}"), &label)
                     .icon(Icon::Picture).does(&info).check(false).show(ui)
                 {

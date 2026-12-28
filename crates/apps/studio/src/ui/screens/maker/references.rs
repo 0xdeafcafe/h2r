@@ -22,7 +22,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo, Number, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Column, Pad, Stick};
+use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -293,7 +293,8 @@ impl References {
             words::paragraph(ui, &label, t::LABEL, w);
             return;
         }
-        let shown = words::fit_middle(ui, &label, (w - size::TOOL - 2.0 * space::edge()).max(1.0));
+        let caption = layout::solve(&[Len::REST, Len::Is(size::TOOL)], w, 2.0 * space::edge())[0].1;
+        let shown = words::fit_middle(ui, &label, caption.max(1.0));
         layout::column_wide(ui, w, |column| {
             column.gap(space::icon());
             column.put(|width| {
