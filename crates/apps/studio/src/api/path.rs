@@ -63,7 +63,7 @@ const REMOVE: MethodDef = def(
 
 const BAKE: MethodDef = def(
     m::PATH_BAKE,
-    "Forget a path's recipe and keep its pieces as plain placements. The scenario does not change, so it is no undo step and Undo does not bring the recipe back. INVALID_PARAMS for an unknown path",
+    "Forget a path's recipe and keep its pieces as plain placements. The level does not change, so it is no undo step and Undo does not bring the recipe back. INVALID_PARAMS for an unknown path",
     r#"{"id":"string"}"#,
     r#"{"kept":"integer"}"#,
     r#"{"id":"path-1"}"#,

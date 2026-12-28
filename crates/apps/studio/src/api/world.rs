@@ -47,9 +47,9 @@ const MOVE: MethodDef = def(
 
 const TOOL: MethodDef = def(
     m::WORLD_TOOL,
-    "textures opens the level picture sheet with before, now or both. Taking Camera also lists the level cameras. camera picks a level camera index, through looks through it, frame_picture opens the level picture frame. With menu, open Perspective or Show on the next World bar. The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
-    r#"{"tool?":"string","piece?":"string","structure?":"boolean","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean","textures?":"before|now|both"}"#,
-    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null","textures?":"before|now|both"}"#,
+    "building_view sets outside, inside or cutaway for a building in hand, with optional zero-based floor. textures opens the level picture sheet with before, now or both. Taking Camera also lists the level cameras. camera picks a level camera index, through looks through it, frame_picture opens the level picture frame. With menu, open Perspective or Show on the next World bar. The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
+    r#"{"tool?":"string","piece?":"string","structure?":"boolean","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer"}"#,
+    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer"}"#,
     r#"{"tool":"move"}"#,
 );
 
@@ -529,7 +529,28 @@ fn tool(app: &mut App, p: &P) -> Reply {
     let through = p.has("through").then(|| p.bool("through")).transpose()?;
     let frame = p.has("frame_picture") && p.bool("frame_picture")?;
     use crate::ui::kit::colour::many::{self, Shows};
-    if let Some(view) = p.opt_str("textures")? {
+    if p.has("building_view") || p.has("floor") {
+        use world_tool::BuildingView;
+        if asked.is_some_and(|t| t != WorldTool::Building) || piece.is_some() || inspect.is_some() || structure.is_some()
+            || camera.is_some() || through.is_some() || frame || menu.is_some() || p.has("textures")
+        {
+            return Err(err(code::INVALID_PARAMS, "Choose the building preview on its own"));
+        }
+        let name = p.str("building_view")?;
+        let view = BuildingView::ALL.into_iter().find(|v| v.label().eq_ignore_ascii_case(name))
+            .ok_or_else(|| err(code::INVALID_PARAMS, "Choose outside, inside or cutaway"))?;
+        let floor = p.opt_usize("floor")?;
+        if view == BuildingView::Outside && floor.is_some() {
+            return Err(err(code::INVALID_PARAMS, "A floor needs Inside or Cutaway"));
+        }
+        let hand = app.building.hand().ok_or_else(|| err(code::REFUSED, "Take a building in hand first"))?;
+        if view != BuildingView::Outside && hand.parts.iter().filter(|p| p.kind == building_chunks::Kind::Storey).nth(floor.unwrap_or(0)).is_none() {
+            return Err(err(code::REFUSED, "This building has no such storey"));
+        }
+        app.take_world_tool(WorldTool::Building).map_err(refused)?;
+        app.world.building_view = view;
+        app.world.building_floor = floor.unwrap_or(0);
+    } else if let Some(view) = p.opt_str("textures")? {
         if asked.is_some() || piece.is_some() || inspect.is_some() || structure.is_some()
             || camera.is_some() || through.is_some() || frame || menu.is_some()
         {
@@ -573,6 +594,12 @@ fn tool(app: &mut App, p: &P) -> Reply {
     }
     let tools: Vec<Value> = tools.into_iter().map(|t| json!({"id": t.id(), "key": t.key(), "off": app.world_tool_off(t)})).collect();
     let mut result = json!({"tool": app.world_tool().id(), "piece": app.world.piece, "structure": app.world.structure, "tools": tools});
+    if app.world_tool() == WorldTool::Building && app.building.hand().is_some() {
+        result["building_view"] = json!(app.world.building_view.label().to_ascii_lowercase());
+        if app.world.building_view != world_tool::BuildingView::Outside {
+            result["floor"] = json!(app.world.building_floor);
+        }
+    }
     if app.level_colours_open() && many::textures_open() {
         result["textures"] = json!(match many::shows() { Shows::Before => "before", Shows::Now => "now", Shows::Both => "both" });
     }

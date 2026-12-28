@@ -398,13 +398,13 @@ impl Play {
             return Some("The game plays the file for the original Xbox. Play makes it again with your changes.".into());
         }
         if self.own_game() && self.package_preview.is_some() {
-            return Some("previewing the built package. Start the open scenario to send live edits.".into());
+            return Some("previewing the built package. Start the open level to send live edits.".into());
         }
         if let Err(why) = self.require_method(hot::EDIT_MAP) {
             return Some(why);
         }
         let Some(open) = app.loaded_map() else {
-            return Some("no scenario is open".into());
+            return Some("no level is open".into());
         };
         match self.map_match(app) {
             MapMatch::Different => return Some(format!("the game runs {}, the editor has {open}", self.map().unwrap_or("?"))),
@@ -1252,7 +1252,7 @@ impl Play {
         let id = NEXT_COPY.fetch_add(1, Ordering::Relaxed);
         let dir = launch::scratch().join(format!("reload-{id}"));
         self.packed.next = None;
-        let level = app.loaded_map().ok_or("open a scenario first")?.to_owned();
+        let level = app.loaded_map().ok_or("open a level first")?.to_owned();
         let file = match self.take_built_file(app, &level, &dir)? {
             Some(file) => file,
             None => {
@@ -1280,7 +1280,7 @@ impl Play {
         // the editor camera is back in it (`world_cut`).
         self.world_cut.reload(self.places_view(app));
         self.reload_why = Some((reload_what(&app.pairing.pending), Instant::now()));
-        let scenario = app.session.scenario().ok_or("open a scenario first")?;
+        let scenario = app.session.scenario().ok_or("open a level first")?;
         self.reload_copy = Some(ReloadCopy {
             id,
             world: app.session.world_rev(),

@@ -392,6 +392,26 @@ fn the_camera_tool_lists_and_looks_through_only_the_levels_own_points() {
 }
 
 #[test]
+fn the_building_preview_requires_a_real_floor_and_keeps_the_building() {
+    let t = Temp::new("building-preview");
+    let mut app = super::app(&t);
+    let mut api = Api::new();
+    let cut = json!({"building_view":"cutaway","floor":0});
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, cut.clone())), code::REFUSED);
+    crate::app::building::tests::with_one(&mut app);
+    let before = app.building.hand().unwrap().clone();
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, json!({"building_view":"inside","floor":999}))), code::REFUSED);
+    if before.parts.iter().any(|p| p.kind == building_chunks::Kind::Storey) {
+        let v = call(&mut api, &mut app, m::WORLD_TOOL, cut);
+        assert_eq!(v["building_view"], "cutaway");
+        assert_eq!(v["floor"], 0);
+    }
+    let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"building_view":"outside"}));
+    assert_eq!(v["building_view"], "outside");
+    assert!(std::sync::Arc::ptr_eq(&before, app.building.hand().unwrap()));
+}
+
+#[test]
 fn textures_open_on_the_level_and_preserve_the_sheet_when_switching_views() {
     let t = Temp::new("world-textures");
     let mut app = super::app(&t);

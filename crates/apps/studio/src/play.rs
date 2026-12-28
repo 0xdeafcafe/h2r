@@ -1162,7 +1162,7 @@ impl Play {
 
     fn start_walkthrough(&mut self, app: &mut App) -> Result<(), String> {
         if !Self::walkthrough_available(app) {
-            return Err("Open a Halo 2 campaign scenario to start a walkthrough".into());
+            return Err("Open a Halo 2 campaign level to start a walkthrough".into());
         }
         let mut launch = self.prepare_launch(app, None, None)?;
         launch.hold = false;
@@ -1215,7 +1215,7 @@ impl Play {
         self.packed.next = None;
         app.read_play_package();
         if package.is_none() && app.session.map_name().is_none() {
-            return Err("open a scenario first".into());
+            return Err("open a level first".into());
         }
         let h2 = self.next_h2(app).ok_or(launch::NO_H2)?;
         let disc = app.play_disc()

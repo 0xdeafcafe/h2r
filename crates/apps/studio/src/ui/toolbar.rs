@@ -139,7 +139,10 @@ impl Route {
             Show => request_view(app, world::request_show),
             Camera => request_view(app, world::request_camera),
             BuildGround => actions.push(Action::BuildGround),
-            Inspect => take(app, view, if app.pairing.inspect.on { Select } else { WorldTool::Inspect }),
+            Inspect => {
+                let tool = if app.pairing.inspect.on { Select } else { WorldTool::Inspect };
+                take(app, view, tool);
+            }
             Find => asked.find = true,
             Bsps => app.areas.rendered.open_menu = Some(true),
             MapText if app.session.is_open() && app.loaded_halo1().is_none() => view.arm_map_text(app),

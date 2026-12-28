@@ -157,12 +157,32 @@ pub(crate) enum WorldViewMenu {
     Show,
 }
 
+/// Presentation of the building in hand. The document and its history
+/// do not change when choosing another storey.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BuildingView {
+    #[default]
+    Outside,
+    Inside,
+    Cutaway,
+}
+
+impl BuildingView {
+    pub(crate) const ALL: [Self; 3] = [Self::Outside, Self::Inside, Self::Cutaway];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self { Self::Outside => "Outside", Self::Inside => "Inside", Self::Cutaway => "Cutaway" }
+    }
+}
+
 /// The World's own state, `App::world`.
 #[derive(Clone, Debug, Default)]
 pub struct WorldState {
     hand: WorldTool,
     pressed: Option<Pressed>,
     pub(crate) view_menu: Option<WorldViewMenu>,
+    pub(crate) building_view: BuildingView,
+    pub(crate) building_floor: usize,
     /// Place was taken: the Library brings its pieces in front, and clears
     /// this.
     pub pieces_asked: bool,

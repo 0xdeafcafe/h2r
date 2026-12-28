@@ -144,7 +144,7 @@ impl Hand for Building {
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if let Some(hand) = cx.app.building.hand() {
-            self.form.options(ui, hand);
+            self.form.options(ui, hand, &mut cx.app.world);
         }
         let tool = &mut cx.app.building;
         let off = if tool.hand().is_none() {

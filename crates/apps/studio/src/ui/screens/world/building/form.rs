@@ -9,6 +9,7 @@ use dear_imgui_rs::Ui;
 
 use super::{OFFER, facts, picture, run, told};
 use crate::app::App;
+use crate::app::world_tool::{BuildingView, WorldState};
 use crate::app::building::{Ask, COUNT, InHand, Like, Move, is_name, pulled};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE};
@@ -40,15 +41,13 @@ pub(super) struct Form {
     above: bool,
     /// The heights of the storeys on their way to the building.
     heights: Vec<land::Draft<f32>>,
-    view: usize,
-    floor: usize,
     find: String,
     name: Option<Draft<(u64, String)>>,
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { open: [true, false, false, true, true, true], above: false, heights: Vec::new(), view: 0, floor: 0, find: String::new(), name: None }
+        Self { open: [true, false, false, true, true, true], above: false, heights: Vec::new(), find: String::new(), name: None }
     }
 }
 
@@ -104,8 +103,8 @@ impl Form {
         {
             run(cx.app, &asked);
         }
-        let mut marked = if self.view == 0 { None } else {
-            hand.parts.iter().filter(|p| p.kind == Kind::Storey).nth(self.floor).map(|p| p.id.clone())
+        let mut marked = if cx.app.world.building_view == BuildingView::Outside { None } else {
+            hand.parts.iter().filter(|p| p.kind == Kind::Storey).nth(cx.app.world.building_floor).map(|p| p.id.clone())
         };
         form::band(ui, "building-storeys", "Storeys and roof", "", &mut self.open[4]);
         if self.open[4]
@@ -141,27 +140,27 @@ impl Form {
         }
     }
 
-    pub(super) fn options(&mut self, ui: &Ui, hand: &InHand) {
+    pub(super) fn options(&mut self, ui: &Ui, hand: &InHand, world: &mut WorldState) {
         use crate::ui::kit::{bar, field::Combo, menu::MenuRow};
         let storeys: Vec<_> = hand.parts.iter().filter(|p| p.kind == Kind::Storey).collect();
-        if storeys.is_empty() { self.view = 0; return }
-        self.floor = self.floor.min(storeys.len() - 1);
-        let views = ["Outside", "Inside", "Cutaway"];
+        if storeys.is_empty() { world.building_view = BuildingView::Outside; return }
+        world.building_floor = world.building_floor.min(storeys.len() - 1);
+        let views = BuildingView::ALL;
         let tips = ["See the whole building", "Look down into this floor", "See this floor at an angle without its ceiling"];
-        Combo::new("building-view", Tip::new("Building preview", "How the right pane shows this building"), views[self.view], 92.0).bar().list(ui, || {
-            for (i, label) in views.iter().enumerate() {
-                if MenuRow::new(&format!("building-view-{i}"), label).mark(self.view == i).does(tips[i]).show(ui) {
-                    self.view = i;
+        Combo::new("building-view", Tip::new("Building preview", "How the right pane shows this building"), world.building_view.label(), 92.0).bar().list(ui, || {
+            for (i, view) in views.into_iter().enumerate() {
+                if MenuRow::new(&format!("building-view-{i}"), view.label()).mark(world.building_view == view).does(tips[i]).show(ui) {
+                    world.building_view = view;
                 }
             }
         });
-        if self.view != 0 && storeys.len() > 1 {
+        if world.building_view != BuildingView::Outside && storeys.len() > 1 {
             bar::next(ui);
-            let name = hand.called_part(storeys[self.floor]);
+            let name = hand.called_part(storeys[world.building_floor]);
             Combo::new("building-floor", Tip::new("Floor", "Highlight a floor and show its measurements"), &name, 105.0).bar().list(ui, || {
                 for (n, floor) in storeys.iter().enumerate() {
-                    if MenuRow::new(&format!("building-floor-{n}"), &hand.called_part(floor)).mark(n == self.floor)
-                        .does("Show this storey in the preview").show(ui) { self.floor = n }
+                    if MenuRow::new(&format!("building-floor-{n}"), &hand.called_part(floor)).mark(n == world.building_floor)
+                        .does("Show this storey in the preview").show(ui) { world.building_floor = n }
                 }
             });
         }
@@ -174,11 +173,11 @@ impl Form {
         let [x, y] = ui.cursor_screen_pos();
         let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
         let h = (w / 1.6).round();
-        if self.view != 0 && let Some(floor) = hand.parts.iter().filter(|p| p.kind == Kind::Storey).nth(self.floor) {
+        if cx.app.world.building_view != BuildingView::Outside && let Some(floor) = hand.parts.iter().filter(|p| p.kind == Kind::Storey).nth(cx.app.world.building_floor) {
             let (low, high) = (floor.block.low, floor.block.high);
             let heights = [hand.frame.point(low)[2], hand.frame.point(high)[2] - 0.001];
             ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-            crate::ui::kit::section_view::show(ui, "##building-section", [w, h], &hand.lines, heights, self.view == 2);
+            crate::ui::kit::section_view::show(ui, "##building-section", [w, h], &hand.lines, heights, cx.app.world.building_view == BuildingView::Cutaway);
             end_at(ui, [x, y + h + 2.0 * space::ICON]);
             let size = super::size(std::array::from_fn(|i| high[i] - low[i]));
             let holes = hand.parts.iter().filter(|p| p.kind == Kind::Opening && p.block.low[2] < high[2] && p.block.high[2] > low[2]).count();
