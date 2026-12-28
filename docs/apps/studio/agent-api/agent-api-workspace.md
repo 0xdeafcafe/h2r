@@ -777,12 +777,18 @@ The [package page](../design/package.md#what-it-changes) and
 
 ## Problems
 
-`problems.list {source?, asset?}` reads the Problems panel's findings and
+`problems.list {source?, asset?, select?}` reads the Problems panel's findings and
 counts, with the checks run and skipped. The footer counts errors and
 warnings. **Notes** shows informational rows in the pane. Hover over
 the skipped count to read why those checks could not run. The API always
 returns all severities. With the source `xbox` the rows are those of the
 check for the original console, while it is on ([xbox-export.md](../xbox-export.md)).
+
+Pass `select` with the full code or a code prefix to select the first matching
+finding in the pane. The response includes that row as `selected`. This leaves
+the current document and level selection alone. Open the pane with
+`shell.panel {panel: "problems"}`. Asset-scoped reads are independent of pane
+selection.
 
 Rows identify their source,
 severity and target, and may identify an asset, field or tool to open.
@@ -869,6 +875,23 @@ conversion, device connection, AI worker or account session.
 A tour sets the state, asks `shell.capture` for the frame, then clears the
 stand-ins. The capture's `state.game` records the visible game status.
 
+`tour.console {on: true}` enables an isolated stand-in for the Game
+Console's reply history and completion names. Open it with
+`shell.panel {panel: "console", query: "(object_get_"}`. The shown level
+and replies are samples, and the Console cannot run a command with the
+stand-in active. Pass `on: false` to clear it.
+
+`tour.problem_start {index}` moves the indexed real player start into a
+wall through `scenario.set` in isolated Studio. This creates an unsaved
+edit and produces a real placement finding when the level is checked.
+
+`tour.playlists {mode: "ready"}` makes the built-in playlist set a
+read-only Live stand-in in isolated Studio. Open the set, select and edit
+a playlist using `playlist.*`, and pass `mode: "compare"` to show the
+ordinary comparison pane over that baseline. `mode: "off"` clears the
+stand-in. Its sample identity stays in memory. All reads are local, and
+the stand-in refuses publish.
+
 ## Tour example project
 
 `tour.example {profile?}` builds the Canyon night example from the
@@ -885,3 +908,10 @@ package string edit when available and an in-memory draft otherwise.
 tab. `profile: "workspace"` closes the seed tabs so a drawing recipe can
 open its own. The response includes the package and asset handles,
 current tab state and any refused optional edits under `issues`.
+
+`tour.geometry {}` opens the headless geometry test's invented level as a
+stand-in in isolated serve. It prepares a raised piece with the regular BSP
+tools, gives the Geometry tool the Piece hand and answers the private map's
+path and `bsp.whole.state`. The drawing's recipe cuts the piece and Studio
+populates Checks from the result. Geometry writes are allowed for that
+private fixture. The method reads no disc assets and starts no game.

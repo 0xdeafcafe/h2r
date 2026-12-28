@@ -84,7 +84,11 @@ the window and the API stay one path.
   of map, language or package drops it. `strings.set {..., stage: true}`
   checks the text and the key as a write does, then only drafts it: nothing
   is written, and it answers `{..., staged: true, drafts}` (`drafts` is how
-  many the app holds). A write or a reset of the same key spends its draft.
+  many the app holds). Omit `id` when staging the string selected by
+  `menus.set` in the open level and requested language. In the Screens view,
+  `menus.set {query, string_index}` selects the result at that zero-based
+  position in `strings.list` for the search and language. A write or a reset
+  of the same key spends its draft.
   `strings.draft.list {map?, language?, id?, package?}` answers
   `{count, drafts: [{map, language, id, package, file, text}]}`.
   `strings.draft.save` and `strings.draft.discard` take the same filters, or
@@ -1122,9 +1126,9 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.open {map?, sky?}` | one of the game's skies as a document of pieces, and `notes` of what did not come across; nothing changes |
 | `skybox.take {to, map?, sky?, keep?, light?, fog?, name?}` | that sky, or its layers `keep` with or without its light and its fog, for the `level` in place of its own, `over` what is there, or among `mine` as `name` |
 | `skybox.mine {do?, name?}` | the maker's own skies, for any level: list, keep the level's, wear one, remove one; `files` are what each names |
-| `skybox.view {from?, look?, across?, orbit?, far?, stand?, hand?, pane?, window?}` | what the Skybox screen shows, for `shell.capture`: from the level or from outside and which way, the hand, the pane in front and the window of the game's skies. With nothing it is only read |
+| `skybox.view {from?, look?, across?, orbit?, far?, stand?, hand?, pane?, day_below?, window?}` | what the Skybox screen shows, for `shell.capture`: from the level or from outside and which way, the hand, the pane in front and the window of the game's skies. Set `day_below` to show The day under the right pane alongside the pieces library at the foot. With nothing it is only read |
 | `skybox.pieces {hour?}` | the level's pieces in the order they are drawn: where each is seen, how far off, how wide, how strong, or why it is `missing` |
-| `skybox.add {cut? \| mesh?, azimuth?, up?, distance?, order?, id?}` | puts a piece in, one undo step; answers its `id` |
+| `skybox.add {cut? \| mesh? \| retail?, azimuth?, up?, distance?, order?, id?}` | puts a piece in as one undo step and answers its `id`. `retail: {map, sort?, find?}` takes the first matching disc piece in `skybox.library` order |
 | `skybox.split {id}` | makes a piece one for each of its separate bits, one undo step; answers their `ids` |
 | `skybox.mesh {file}` | puts a `.glb` in the package and answers the `name` a piece calls it by |
 | `skybox.render {azimuth?, up?, across?, eye?, size?, hour?, marked?, out?}` | the sky as a PNG, as the game draws one |

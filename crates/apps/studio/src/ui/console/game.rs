@@ -23,6 +23,7 @@ use crate::ui::kit::touch::{scroll, tight};
 pub(super) struct Game {
     session: String,
     level: String,
+    stand_in: bool,
     off: Option<&'static str>,
     pending: Option<Receiver<Result<Value, String>>>,
     loading: bool,
@@ -219,10 +220,19 @@ impl Game {
     }
 
     pub(super) fn connected(&self) -> bool {
-        !self.level.is_empty() && self.off.is_none()
+        !self.stand_in && !self.level.is_empty() && self.off.is_none()
     }
 
     pub(super) fn sync(&mut self, app: &App) {
+        if app.dialogs.game_stand_in {
+            if !self.stand_in {
+                self.use_stand_in();
+            }
+            return;
+        }
+        if self.stand_in {
+            *self = Self::default();
+        }
         let Ok((endpoint, paused)) = crate::api::preview::paired(app) else {
             self.off = Some("No game is running. Start a game or connect to one to use Game commands.");
             self.level.clear();
@@ -279,6 +289,33 @@ impl Game {
         }
     }
 
+    fn use_stand_in(&mut self) {
+        *self = Self {
+            level: "Coagulation (stand-in)".into(),
+            stand_in: true,
+            ..Self::default()
+        };
+        for (command, answer) in [
+            ("(list_count (players))", "1"),
+            ("(object_get_health (list_get (players) 0))", "1.00"),
+            ("(object_get_shield (list_get (players) 0))", "0.68"),
+        ] {
+            self.prompt.history.push(command.into());
+            self.lines.push(Line { command: command.into(), words: format!("> {command}"), reply: None, ink: t::TEXT });
+            self.lines.push(Line { command: command.into(), words: answer.into(), reply: Some(answer.into()), ink: t::OK });
+        }
+        for (name, returns, usage) in [
+            ("object_get_health", "real", "Health left, from 0 to 1"),
+            ("object_get_shield", "real", "Shield left, from 0 to 1"),
+            ("object_get_parent", "object", "The object this one is attached to"),
+        ] {
+            self.prompt.names.push(json!({
+                "name": name, "returns": returns, "usage": usage,
+                "call": format!("({name} <object>)"), "parameters": ["object"]
+            }));
+        }
+    }
+
     fn copy(&self, ui: &Ui) {
         let rows = self.pick.of(&self.lines).unwrap_or(&self.lines);
         super::copy_text(ui, &rows.iter().map(|l| l.words.as_str()).collect::<Vec<_>>().join("\n"));
@@ -317,7 +354,8 @@ impl Game {
         let from = Rect { min: ui.item_rect_min(), max: ui.item_rect_max() };
         let menu = ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right)
             || ui.is_item_focused() && (ui.is_key_pressed(Key::Menu) || ui.io().key_shift() && ui.is_key_pressed(Key::F10));
-        let off = reason.or(self.text.trim().is_empty().then_some("Type an expression first"));
+        let off = reason.or(self.stand_in.then_some("The isolated Console only shows examples"))
+            .or(self.text.trim().is_empty().then_some("Type an expression first"));
         if let Some(_menu) = menu::context_at(ui, "game-prompt", from, menu) {
             send |= MenuRow::new("game-send", "Run").icon(Icon::Play).does("Reads this expression from the game").off(off).show(ui);
         }

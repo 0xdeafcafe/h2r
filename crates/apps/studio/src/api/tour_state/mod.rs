@@ -1,8 +1,11 @@
 //! External-state fixtures for isolated Studio tours. These fixtures never
 //! connect to a game, device or account. The same renderer draws their state.
 
+pub(super) mod console;
 pub(super) mod example;
 mod example_assets;
+pub(super) mod playlists;
+pub(super) mod geometry;
 mod rig;
 mod assistant;
 mod captures;

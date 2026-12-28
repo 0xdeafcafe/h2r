@@ -104,6 +104,24 @@ fn clear_spot(s: &Session, i: usize) -> Option<[f32; 3]> {
 }
 
 impl App {
+    /// A position near a real start that the placement check can diagnose.
+    pub(crate) fn problem_start_position(&self, index: usize) -> Option<[f32; 3]> {
+        let session = &self.session;
+        let at = position(session, index)?;
+        if blocked(session, at) {
+            return Some(at);
+        }
+        let distance = |p: &[f32; 3]| (0..3).map(|k| (p[k] - at[k]).powi(2)).sum::<f32>();
+        session.collision()?.surfaces.iter()
+            .filter(|wall| wall.ring.len() >= 3 && wall.normal()[2].abs() < 0.3)
+            .filter_map(|wall| {
+                let [x, y, z] = wall.center();
+                let start = [x, y, z - 0.4];
+                crosses(&wall.ring, start).then_some(start)
+            })
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+    }
+
     pub(super) fn placement_problems(&self) -> Vec<Problem> {
         let s = &self.session;
         let Some(scenario) = s.scenario() else { return Vec::new() };

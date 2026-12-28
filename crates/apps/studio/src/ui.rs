@@ -209,6 +209,7 @@ pub struct Studio {
     palette: palette::PaletteUi,
     /// The menu a serve capture asked to see open, by its title.
     pub(crate) want_menu: Option<&'static str>,
+    capture_move: Option<screens::changes::moving::Move>,
     /// A drawer tab asked for from outside the frame (a state's fix).
     show_drawer: Option<crate::app::frame::Drawer>,
     /// A new pick opens Inspect once. Closing it leaves the pick intact.
@@ -411,6 +412,7 @@ impl Studio {
             over_level: false,
             palette: Default::default(),
             want_menu: None,
+            capture_move: None,
             show_drawer: None,
             inspected: None,
             hint: None,
@@ -1563,6 +1565,23 @@ impl Studio {
         }
     }
 
+    pub(crate) fn prepare_dialog_capture(&mut self, app: &mut App, pose: &crate::probe::pose::Pose) -> Result<(), String> {
+        if let Some(request) = &pose.package_move {
+            self.capture_move = Some(screens::changes::moving::Move::for_capture(app, request)?);
+        }
+        if pose.close_level {
+            let close = Action::CloseDoc(Doc::Map);
+            if app.pending().is_some() || !app.doc_dirty(Doc::Map) {
+                return Err("pose close_level needs an unsaved level with no held action".into());
+            }
+            app.dispatch(close);
+            if !matches!(app.pending(), Some(Action::CloseDoc(Doc::Map))) {
+                return Err("the level did not ask before closing".into());
+            }
+        }
+        Ok(())
+    }
+
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>) {
         mesh_ask::draw(ui, app);
         playlist_table::draw(ui, app);
@@ -1697,6 +1716,7 @@ impl Studio {
             app.pending().is_none() || app.playlist_table.ask.is_some()
         });
 
+        screens::changes::moving::Move::ask(&mut self.capture_move, ui, app);
         package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions, &mut self.map_list, gpu);

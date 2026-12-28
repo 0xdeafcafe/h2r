@@ -59,6 +59,8 @@ pub struct Dialogs {
     pub(crate) open_tab: Option<usize>,
     /// A draft for the Game prompt. Never submitted by a panel request.
     pub game_query: Option<String>,
+    /// Sample Console replies and completion names, for isolated tours only.
+    pub(crate) game_stand_in: bool,
     pub new_map: Option<NewMapForm>,
     pub(crate) level_draft: Option<NewMapForm>,
     pub(crate) tag_draft: Option<super::assets::NewTagDraft>,

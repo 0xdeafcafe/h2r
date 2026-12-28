@@ -65,7 +65,7 @@ const METHODS: &[MethodDef] = &[
     def(
         m::MENUS_SET,
         "Change the page Menus and HUD, which comes in front. `screen` picks one, and `view` puts a view up: design opens the one picked. In Flow, `button` selects a port of that screen from flow.graph. In Screens, `query` filters the level strings, `string` selects a name or ID and `use` follows a zero-based index in strings.uses. `pane` opens animation, checks, placement or views. For a level HUD in Design, `backdrop` takes one HUD-free picture of the paired game or returns to the plain background. `size` is 480p, 720p, 1080p, 21:9, phone, browser, headset or own, and `own` how wide that one is for its 480 lines (640 to 1600). `players` 1 to 4 share the screen, `centred` is the game's setting HUD Position. `language` is a code (en, ja, de, fr, es, it, ko, zh, pt), longest (each text in its longest language) or stretched (the English drawn out). `words` ids draws the string IDs in their place. `moment` is one of open, close, picked, pressed, back, waiting of a menu, or shield-down, low-shield, pick-up, reload, damage of a HUD, or rest; `at` holds it that many seconds in, and `playing` plays it. `loop` starts it over, `speed` is 0.25, 0.5, 1 or 2, and `piece` a line of menus.motion that moves alone (null: all of them). In Design `measure` draws the rulers and the distances, `layers_apart` the layers apart from each other, and `pieces_by_layer` lists the pieces by what covers what. `kit` brings the Kit pane in front on its views, parts or icons, or on one of them (views:list, parts:note, icons:crown)",
-        r#"{"screen?":"string","view?":"string","button?":"string|null","string?":"string","query?":"string","use?":"integer","pane?":"animation|checks|placement|views","backdrop?":"boolean","size?":"string","own?":"integer","players?":"integer 1..4","centred?":"boolean","safe?":"boolean","all_sizes?":"boolean","language?":"string","words?":"text|ids","moment?":"string","at?":"number","playing?":"boolean","loop?":"boolean","speed?":"number","piece?":"string|null","measure?":"boolean","layers_apart?":"boolean","pieces_by_layer?":"boolean","kit?":"string"}"#,
+        r#"{"screen?":"string","view?":"string","button?":"string|null","string?":"string","string_index?":"integer (position in strings.list for the query and language)","query?":"string","use?":"integer","pane?":"animation|checks|placement|views","backdrop?":"boolean","size?":"string","own?":"integer","players?":"integer 1..4","centred?":"boolean","safe?":"boolean","all_sizes?":"boolean","language?":"string","words?":"text|ids","moment?":"string","at?":"number","playing?":"boolean","loop?":"boolean","speed?":"number","piece?":"string|null","measure?":"boolean","layers_apart?":"boolean","pieces_by_layer?":"boolean","kit?":"string"}"#,
         STATE,
         r#"{"size":"720p","language":"longest"}"#,
     ),
@@ -365,7 +365,11 @@ fn set(app: &mut App, p: &P) -> Reply {
     let backdrop = flag("backdrop")?;
     let pane = p.opt_str("pane")?;
     let (string, query, usage) = (p.opt_str("string")?, p.opt_str("query")?, p.opt_usize("use")?);
-    let strings = string.is_some() || query.is_some() || usage.is_some();
+    let string_index = p.opt_usize("string_index")?;
+    if string.is_some() && string_index.is_some() {
+        return Err(bad("Choose a string name or id, or a string_index".into()));
+    }
+    let strings = string.is_some() || string_index.is_some() || query.is_some() || usage.is_some();
     if strings && (pane.is_some() || view.is_some_and(|v| v != View::Screens)) {
         return Err(bad("Use the Screens view for the level string table".into()));
     }
@@ -437,7 +441,7 @@ fn set(app: &mut App, p: &P) -> Reply {
         app.menus.pane = pane;
     }
     if strings {
-        app.menus_show_string(string, query, usage).map_err(|why| err(code::REFUSED, why))?;
+        app.menus_show_string(string, string_index, query, usage).map_err(|why| err(code::REFUSED, why))?;
     }
     let length = app.menus_picked().and_then(|front| {
         match when {
