@@ -382,10 +382,16 @@ fn a_tag_and_a_row_of_the_level_can_be_carried_onto_the_picture() {
 }
 
 #[test]
-fn every_tool_says_what_the_next_press_does() {
+fn an_empty_tool_can_leave_the_next_action_to_its_pane() {
     let app = App::new();
+    assert_eq!(World::default().status(&app).hint, "Open a level to work on it.");
     for hand in hand::all() {
-        assert!(hand.status(&app).hint.ends_with('.'), "{}", hand.name());
+        let hint = hand.status(&app).hint;
+        if hint.is_empty() {
+            assert!(!hand.panes(&app).is_empty(), "{} needs a pane with a next action", hand.name());
+        } else {
+            assert!(hint.ends_with('.'), "{}: {hint}", hand.name());
+        }
         assert!(!hand.does().is_empty() && !hand.does().ends_with('.'), "{}", hand.name());
     }
 }

@@ -553,7 +553,10 @@ impl Screen for World {
             level_picture::lend(cx, self.framing.take());
             // Cinematics draws every shot as a square and a direction line.
             // World has its own camera handles. Leave the director's choice intact.
-            let hidden = std::mem::replace(&mut cx.app.cinematics.hide_points, true);
+            let hidden = cx.app.cinematics.hide_points;
+            if cx.app.cinematics.shown_authored().is_none() {
+                cx.app.cinematics.hide_points = true;
+            }
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
             cx.app.cinematics.hide_points = hidden;
             level_picture::take_back(cx, &mut self.framing);

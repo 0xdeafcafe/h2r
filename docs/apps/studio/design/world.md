@@ -177,7 +177,7 @@ picked at once show the values they share. The rest say "differ" and a typed
 value goes to all. **Search properties** finds a placement field by label or
 file name, including fields in the closed **Every field** group. The Camera
 tool draws the level's camera handles. The Cinematics overlay of shot points
-and direction lines stays off the World picture. A trigger volume has its box and what uses it.
+and direction lines stays off the World picture unless a package cinematic is on display. A trigger volume has its box and what uses it.
 
 The Volume tool offers **Add trigger** when nothing is selected. **Box**
 moves the whole volume. **Faces** puts a square at each face centre. Drag one or choose a side,
