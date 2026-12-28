@@ -21,10 +21,11 @@ use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self as place, Area, Dock, Len, Pad, Stick};
+use crate::ui::kit::pane_head::PaneHead;
 use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{keys, tabs, words, works::Works};
+use crate::ui::kit::{keys, words, works::Works};
 use crate::ui::shell::Cx;
 
 const UNAVAILABLE: &str = "Open a level with this HUD installed";
@@ -114,14 +115,9 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
         let pick = cx.app.sandbox_design.pick;
         if id == "pieces" {
             let mut dock = Dock::new(ui, Area::here(ui, cx.room));
-            dock.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
-                if end == bar::End::Left
-                    && let Some(mode) = tabs::switch(ui, "pieces-order", &BY, usize::from(view.layers))
-                {
-                    view.layers = mode == 1;
-                }
-            }));
-            dock.search(|bar| field::search(
+            let tip = Tip::new("The pieces", "Choose how they are listed");
+            let head = PaneHead { id: "pieces-order", tip, sides: &BY, on: usize::from(view.layers), tools: 0.0 };
+            let (side, _) = head.show(ui, &mut dock, || {}, |bar| field::search(
                 ui,
                 "search-pieces",
                 Tip::new("Search the pieces", "Finds pieces by name or group"),
@@ -129,6 +125,9 @@ pub(crate) fn pane(id: &str, cx: &mut Cx<'_, '_>) {
                 &mut view.search,
                 bar.width(),
             ));
+            if let Some(n) = side {
+                view.layers = n == 1;
+            }
             let mut selected = None;
             dock.rest().scroll(ui, "##piece-rows", |column| column.put(|_| Rows::default().within(ui, || {
                 selected = piece_rows(ui, session, hud, &frame, pick, cx.focused, view);

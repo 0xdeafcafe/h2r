@@ -562,11 +562,35 @@ pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End)) {
 fn ends_at(ui: &Ui, width: f32, right_w: f32, inset: f32, between: f32, mut draw: impl FnMut(End)) {
     let [x, y] = ui.cursor_screen_pos();
     line_at(ui, y, [x, x + width]);
-    let end = x + width - 2.0 * inset;
-    let from = (end - right_w).max(x);
+    let key = ui.get_id("bar-ends").raw();
+    let row = (y - ui.window_pos()[1] + ui.scroll_y()).round() as i32;
+    let from = right_from(key, row, [x, x + width - 2.0 * inset], right_w);
     ui.with_clip_rect([x, y - space::icon()], [(from - between).max(x), y + size::TOOL + space::icon()], true, || draw(End::Left));
-    ui.set_cursor_screen_pos([from, y]);
-    draw(End::Right);
+    right_end(ui, key, row, [from, y], right_w, || draw(End::Right));
+}
+
+thread_local! {
+    /// How much wider the right end of each bar was last frame than its
+    /// page said, by its window and its height there.
+    static WIDER: RefCell<HashMap<(u32, i32), f32>> = RefCell::default();
+}
+
+/// Where a right end said to be `right_w` wide starts, to end at `end`. A
+/// page that counts its tools and not the gaps between them still leaves as
+/// much room at the right as at the left.
+fn right_from(key: u32, row: i32, [start, end]: [f32; 2], right_w: f32) -> f32 {
+    let wider = WIDER.with_borrow(|all| all.get(&(key, row)).copied().unwrap_or_default());
+    (end - right_w - wider).max(start)
+}
+
+/// Draws a right end at `at` and keeps how wide it came out for the next
+/// frame.
+fn right_end(ui: &Ui, key: u32, row: i32, at: [f32; 2], right_w: f32, draw: impl FnOnce()) {
+    ui.set_cursor_screen_pos(at);
+    ui.group(draw);
+    let drawn = ui.item_rect_max()[0] - at[0];
+    let wider = if drawn > 1.0 && right_w > 0.0 { (drawn - right_w).round() } else { 0.0 };
+    WIDER.with_borrow_mut(|all| all.insert((key, row), wider));
 }
 
 thread_local! {
@@ -597,10 +621,10 @@ pub(crate) fn tools(ui: &Ui, id: &str, width: f32, right_w: f32, draw: impl FnMu
 fn tools_at(ui: &Ui, id: &str, width: f32, right_w: f32, [inset, between]: [f32; 2], mut draw: impl FnMut(End, f32)) {
     let [x, y] = ui.cursor_screen_pos();
     line_at(ui, y, [x, x + width]);
-    let from = (x + width - 2.0 * inset - right_w).max(x);
+    let key = ui.get_id(id).raw();
+    let from = right_from(key, 0, [x, x + width - 2.0 * inset], right_w);
     let room = (from - between - x).max(0.0);
     let gap = TOOL_GAP.get();
-    let key = ui.get_id(id).raw();
     let cut = ENDED.with_borrow(|all| all.get(&key).and_then(|ends| whole(ends, room, gap + size::TOOL)));
     let end = x + cut.unwrap_or(room);
     let clip = [end, y + size::TOOL + space::icon()];
@@ -613,8 +637,12 @@ fn tools_at(ui: &Ui, id: &str, width: f32, right_w: f32, [inset, between]: [f32;
         let open = Tool::new(id, Icon::Down, "The other tools", "Shows what has no room in this bar").on(drawn.lit).show(ui);
         fly_out(ui, id, open, || draw(End::Left, ui.io().display_size()[0]));
     }
-    ui.set_cursor_screen_pos([from, y]);
-    draw(End::Right, right_w);
+    right_end(ui, key, 0, [from, y], right_w, || draw(End::Right, right_w));
+}
+
+/// The room between the two ends of a pane's bar.
+fn pane_between(right_w: f32) -> f32 {
+    if right_w > 0.0 { PANE_INSET } else { 0.0 }
 }
 
 pub(crate) fn pane_header(ui: &Ui, width: f32, draw: impl FnOnce()) {
@@ -628,7 +656,7 @@ pub(crate) fn pane_tools(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End
     let [x, y] = ui.cursor_screen_pos();
     command_face(ui, width, size::PANE_TOOLS);
     ui.set_cursor_screen_pos([x + PANE_INSET, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    pane_spacing(|| ends_at(ui, width, right_w, PANE_INSET, 0.0, draw));
+    pane_spacing(|| ends_at(ui, width, right_w, PANE_INSET, pane_between(right_w), draw));
     end_at(ui, [x, y + size::PANE_TOOLS]);
 }
 
@@ -638,7 +666,7 @@ pub(crate) fn pane_bar(ui: &Ui, id: &str, width: f32, right_w: f32, draw: impl F
     let [x, y] = ui.cursor_screen_pos();
     command_face(ui, width, size::PANE_TOOLS);
     ui.set_cursor_screen_pos([x + PANE_INSET, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    pane_spacing(|| tools_at(ui, id, width, right_w, [PANE_INSET, 0.0], draw));
+    pane_spacing(|| tools_at(ui, id, width, right_w, [PANE_INSET, pane_between(right_w)], draw));
     end_at(ui, [x, y + size::PANE_TOOLS]);
 }
 

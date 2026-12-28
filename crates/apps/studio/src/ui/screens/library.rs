@@ -12,14 +12,13 @@ use super::world;
 use crate::app::App;
 use crate::app::frame::LibraryScope;
 use crate::app::shell::Page;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::kit::button::{Tool, ToolHit};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::feedback;
+use crate::ui::kit::pane_head::PaneHead;
 use crate::ui::kit::field;
-use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 #[cfg(feature = "native")]
@@ -126,9 +125,7 @@ impl SharedPane for Library {
             }
         }
 
-        dock.top(size::PANE_TOOLS, |head| {
-            crate::ui::kit::bar::pane_header(ui, head.width(), || self.header(cx, head));
-        });
+        self.header(cx, &mut dock);
         dock.fill(|body| {
             if self.pieces {
                 #[cfg(feature = "native")]
@@ -144,39 +141,20 @@ impl SharedPane for Library {
 }
 
 impl Library {
-    /// The three sides at the left and the filter at the right, the same in
-    /// each: going from one to another moves nothing.
-    fn header(&mut self, cx: &mut Cx<'_, '_>, head: Area) {
+    /// The three sides and the filter. Each side's list draws its own search
+    /// row under them.
+    fn header(&mut self, cx: &mut Cx<'_, '_>, dock: &mut Dock<'_>) {
         let ui = cx.ui;
         let on = if self.pieces { 0 } else if cx.app.frame.tags_home.objects { 1 } else { 2 };
         cx.studio.library.objects_shown = on == 1;
-        let strip = head.pad(Pad::sides(crate::ui::kit::bar::PANE_INSET, 0.0));
-        let mut dock = Dock::new(ui, strip.stick(Stick::Centre, [strip.width(), size::TOOL]));
-        let filter = dock.cut(Edge::Right, Len::Is(size::PANE_MENU));
-        let sides = dock.rest();
-        let sides = sides.stick(Stick::Centre, [sides.width(), size::field()]);
-        let picked = sides.draw(ui, |area| {
-            if tabs::switch_width(ui, &SIDES) <= area.width() {
-                return tabs::switch(ui, "library-side", &SIDES, on);
-            }
-            let mut picked = None;
-            let tip = Tip::new("Library", "Choose pieces, objects or tags");
-            Combo::new("library-side", tip, SIDES[on].0, area.width()).bar().list(ui, || {
-                for (n, (name, does)) in SIDES.iter().enumerate() {
-                    if MenuRow::from_label(&format!("{name}###library-side-{n}")).does(does).radio(n == on).show(ui) {
-                        picked = Some(n);
-                    }
-                }
-            });
-            picked
-        }).flatten();
-        if let Some(n) = picked {
+        let tip = Tip::new("Library", "Choose pieces, objects or tags");
+        let head = PaneHead { id: "library-side", tip, sides: &SIDES, on, tools: size::PANE_MENU };
+        if let Some(n) = head.bar(ui, dock, || self.filter(cx, on)) {
             self.pieces = n == 0;
             if !self.pieces {
                 cx.studio.library.choose_objects(cx.app, n == 1);
             }
         }
-        filter.draw(ui, |_| self.filter(cx, on));
     }
 
     /// The filter and its menu: whose things are listed, then what is left

@@ -11,14 +11,14 @@ use crate::app::menus::MenusAction;
 use crate::app::menus::layers::Stack;
 use crate::app::menus::places::name_of;
 use crate::app::pieces::{Front, Piece, ROW_ART, Sort, row_art};
-use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::pane_head::PaneHead;
 use crate::ui::kit::row::{Row, Rows};
-use crate::ui::kit::tabs;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
@@ -96,22 +96,15 @@ impl Tree {
         }
         let layers = cx.app.menus.by_layer;
         let mut pane = Dock::new(ui, Area::here(ui, room));
-        pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
-            if end == bar::End::Left
-                && let Some(n) = tabs::switch(ui, "hud-pieces-by", &BY, usize::from(layers))
-            {
-                cx.actions.push(Action::Menus(MenusAction::ByLayer(n == 1)));
-            }
-        }));
-        pane.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), 0.0, |end| {
-            if end == bar::End::Left {
-                let wide = (bar.width() - space::FIELD).max(1.0);
-                bar::centred(ui, size::SEARCH, || {
-                    let tip = Tip::new("Search the pieces", "Shows only the pieces with these words");
-                    search(ui, "hud-find", tip, "Search the pieces", &mut self.typed, wide);
-                });
-            }
-        }));
+        let tip = Tip::new("The pieces", "Choose how they are listed");
+        let head = PaneHead { id: "hud-pieces-by", tip, sides: &BY, on: usize::from(layers), tools: 0.0 };
+        let (picked_side, _) = head.show(ui, &mut pane, || {}, |bar| {
+            let tip = Tip::new("Search the pieces", "Shows only the pieces with these words");
+            search(ui, "hud-find", tip, "Search the pieces", &mut self.typed, bar.width())
+        });
+        if let Some(n) = picked_side {
+            cx.actions.push(Action::Menus(MenusAction::ByLayer(n == 1)));
+        }
         pane.rest().scroll(ui, "##hud-pieces", |column| column.put(|_| Rows::default().within(ui, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let open = !self.shut || !self.typed.trim().is_empty();
