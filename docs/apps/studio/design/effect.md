@@ -35,7 +35,7 @@ sample it. **Plain** adds **Behind it** to choose a dark or light ground.
 
 | Size | Points |
 |---|---|
-| Timeline to start | 264 for an effect, 184 when empty, 280 in the game |
+| Timeline to start | 252 for an effect, 164 when empty, 280 in the game |
 | Names, a track, a curve track | 240, 20, 20 (drags to 160) |
 | Ruler | 24 |
 | A curve in the right pane | 28 high, 108 wide |
