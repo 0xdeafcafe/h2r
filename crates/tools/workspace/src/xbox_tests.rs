@@ -116,7 +116,7 @@ fn a_map_with_nothing_of_ours_is_written_as_it_is() {
     assert!(made.check.rows.is_empty(), "{:?}", made.check.rows);
     assert_eq!(made.bytes.unwrap(), exported(&source));
     let gauge = |what: &str| made.check.gauges.iter().find(|g| g.what == what).unwrap();
-    assert_eq!(gauge("Crates placed").told(), "12 of 1024");
+    assert_eq!(gauge("Crates").told(), "12 of 1,024");
     assert_eq!(gauge("Tag memory").most, 0x6f_d000);
     assert!(gauge("File").used > 0 && !gauge("File").over());
 }
@@ -164,7 +164,7 @@ fn too_many_crates_say_how_many_and_what_to_do() {
     let made = made(&level(&With { crates: 1025, script: false }));
     assert_eq!(made.bytes, None);
     let [row] = &made.check.rows[..] else { panic!("{:?}", made.check.rows) };
-    assert_eq!((row.fate, row.what.as_str()), (Fate::Stops, "Crates placed: 1025 of 1024"));
+    assert_eq!((row.fate, row.what.as_str()), (Fate::Stops, "Crates: 1,025 of 1,024"));
     assert_eq!(row.place, Place::Placements(Some(11)));
     assert!(row.line().starts_with("Has to change: Crates placed: 1025 of 1024. Take some of them out"));
 }
