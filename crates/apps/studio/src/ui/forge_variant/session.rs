@@ -15,22 +15,28 @@ pub(super) fn budget(ui: &Ui, app: &App, open: &Open) {
     meter(ui, "Added", counts.adds as u64, counts.max_adds as u64);
 
     if app.session.map_name().is_some_and(|map| open.map == map) {
-        for (block, budget) in app.forge_blocks() {
-            // A shared session limit is shown once in the pool meter.
-            if budget.binds != forge::Binds::Block(block) {
-                continue;
-            }
-            let used = budget.limit.saturating_sub(budget.left);
-            if used > 0 {
-                let mut label = forge::noun(block).1.to_owned();
-                if let Some(first) = label.get_mut(..1) {
-                    first.make_ascii_uppercase();
-                }
-                meter(ui, &label, u64::from(used), u64::from(budget.limit));
-            }
+        if disclosure::fold(ui, "By kind##forge-budget-kind", false) {
+            limits(ui, app);
         }
         if let Some((used, limit)) = app.forge_variants.live.pool.filter(|_| app.forge_game()) {
             meter(ui, "Object pool", u64::from(used), u64::from(limit));
+        }
+    }
+}
+
+fn limits(ui: &Ui, app: &App) {
+    for (block, budget) in app.forge_blocks() {
+        // A shared session limit is shown once in the pool meter.
+        if budget.binds != forge::Binds::Block(block) {
+            continue;
+        }
+        let used = budget.limit.saturating_sub(budget.left);
+        if used > 0 {
+            let mut label = forge::noun(block).1.to_owned();
+            if let Some(first) = label.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
+            meter(ui, &label, u64::from(used), u64::from(budget.limit));
         }
     }
 }

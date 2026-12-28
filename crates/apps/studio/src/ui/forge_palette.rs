@@ -204,7 +204,7 @@ pub(crate) fn drop_at_hit(
             && app.forge_variants.open.as_ref().is_some_and(|open| {
                 open.asset() == asset && app.loaded_map() == Some(open.map.as_str())
             });
-        if !active {
+        if !active || !(app.forge_mode_on() || app.forge_game()) {
             return Some(Err("Open the piece's Forge variant on its level".into()));
         }
         if hit.is_none() {
@@ -282,7 +282,7 @@ fn model_row(
         model
     };
     let hit = model.show(ui);
-    if off.is_none() && !id.is_empty() {
+    if off.is_none() && !id.is_empty() && crate::ui::kit::touch::disabled::off_now().is_none() {
         drag::carry(ui, &hit.at, || Carried {
             what: Cargo::Entry {
                 of: DRAG_SOURCE.into(),
@@ -412,7 +412,10 @@ impl Palette {
                         owner == &asset && piece_id(armed) == piece_id(row)
                     });
                     let favourite = shelf.is_favourite(id);
-                    let (pick, star) = model_row(ui, row, &asset, picture, selected, favourite);
+                    let (pick, star) = {
+                        let _off = crate::ui::kit::touch::disabled::off_if(ui, !map_ready, "Open this variant's level in Forge first");
+                        model_row(ui, row, &asset, picture, selected, favourite)
+                    };
                     if pick {
                         app.forge_variants.armed = Some((asset.clone(), row.clone()));
                     }
