@@ -258,9 +258,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
             swallow,
             typed: &mut typed,
         };
-        ui.indent_by(gutter);
         crate::ui::kit::code::editor(ui, "##rules-text", &mut r.text, [width, height], caret);
-        ui.unindent_by(gutter);
     }
     r.typing = ui.is_item_active();
     interact::document_text(r.typing);

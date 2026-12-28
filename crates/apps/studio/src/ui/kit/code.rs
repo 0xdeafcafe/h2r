@@ -97,10 +97,12 @@ pub(crate) fn editor(ui: &Ui, id: &str, value: &mut String, size: [f32; 2], care
         .colour(StyleColor::FrameBgHovered, theme::HIDDEN_TEXT)
         .colour(StyleColor::FrameBgActive, theme::HIDDEN_TEXT)
         .colour(StyleColor::InputTextCursor, theme::TEXT);
+    ui.indent_by(SCRIPT_GUTTER);
     ui.input_text_multiline(id, value, size)
         .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
         .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
         .build();
+    ui.unindent_by(SCRIPT_GUTTER);
     super::tips::last(ui, &super::tips::Tip::new("Source", "Edit the script. Move over a symbol to see what it does"));
 }
 

@@ -177,7 +177,6 @@ impl Text {
         let (mut typed, mut want) = (None, None);
         {
             let caret = Caret { want: &mut want, edit: &mut d.caret.edit, cursor: &mut d.caret.at, accept, accepted: &mut accepted, hold, swallow, typed: &mut typed };
-            ui.indent_by(gutter);
             let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
             let draw = || crate::ui::kit::code::editor(ui, &id, &mut d.text, [width, height], caret);
             if pending && !was_typing {
@@ -185,7 +184,6 @@ impl Text {
             } else {
                 draw();
             }
-            ui.unindent_by(gutter);
         }
         d.caret.typing = ui.is_item_active();
         // Cmd+Return leaves the widget in the frame it is pressed.
