@@ -39,11 +39,12 @@ The bar over the picture has **New path**, **Closed loop** and **Delete the poin
 
 | Band | Holds |
 |---|---|
-| The path | what it comes to: the piece count, the length, each block's entries before and after with its limit, and why it cannot be placed. **Place it** for a new one, **Remove it** and **Keep the pieces** for a placed one |
+| With no piece | Choose a piece to repeat, or open the Library if the palette is empty |
+| The path | From the second point, length, piece count, the count in the filtered BSP, level-wide budgets and any reason placement is blocked. **Place it** for a draft, **Remove path** and **Keep the pieces** for a placed one |
 | What it repeats | the palette items used in turn. The picked one has what it is and the length it takes; **Add** lists every palette item of the level, with a search. **Along a path**, on the bar of Place, takes a piece of the Library |
 | Spaces | **End to end**, **With a gap** or **So many of them**; the trims at both ends; **Reach the end** (`scale_to_fit`) |
 | How they stand | **Follow the path** or **Stay upright**; to the side, up, roll |
-| The picked point | **A corner** or **A curve**, tilt, size, **Add one after** (the line keeps its shape), **Remove it** |
+| The picked point | **A corner** or **A curve**, tilt, size, **Add one after** (the line keeps its shape), **Remove point** |
 | Level → Paths | the placed paths, each with its piece count or how many were deleted by hand. A press picks one |
 
 A new path shows the meshes from the chosen palette entries and writes nothing until **Place it**. Drag either gold end label or focus it and use the arrow keys to leave room at that end. The selected point is numbered from one. A change to a placed path is written when the gesture ends, as one undo step.

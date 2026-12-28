@@ -1129,7 +1129,7 @@ fn a_path_is_placed_changed_and_taken_out_from_its_pane() {
         let weapons = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
         let before = weapons(app);
         assert!(h.scene.find(&format!("{PATH}>###path-point-split")).is_err(), "no point is picked");
-        press(h, app, &format!("{PATH}>###path-place"));
+        assert!(h.scene.find(&format!("{PATH}>###path-place")).is_err(), "draw at least two points first");
         assert!(app.path_tool.placed().is_empty(), "there is nothing to place yet");
         app.path_tool.push_point([0.0, 0.0, 0.0]);
         app.desk_mut().path_settle();
