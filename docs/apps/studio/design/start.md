@@ -68,7 +68,9 @@ shortcuts under **Home**.
 | Nothing needs you | The section is not there |
 
 In a browser the same columns hold the disc or folder picker, the open
-level with **Carry on**, and the Getting started cards. **Browse levels**
+level with **Carry on**, and the Getting started cards. **Choose…** in the
+first step offers disc images, game folders, map files and packages.
+**Browse levels**
 goes to the disc's levels on the same page. Maps made in the browser have
 their own list. **Delete…** names the selected level in a confirmation
 dialog. **Keep it** or Escape leaves the level in the list.

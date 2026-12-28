@@ -121,7 +121,8 @@ sequenceDiagram
   as sounds and `.h2pkg` files as packages. The picker opens on the
   frame after the command, inside the browser's user-activation window.
 - **The shared place.** Home's **Disc settings** shows the name and type
-  of the read-only place and offers **Change** and **Forget**. The choices
+  of the read-only place under **Location**, with **Change**
+  and **Forget**. The choices
   are an ISO file, a directory with a Halo 2 ISO, and an extracted game
   directory. A directory is listed again on each open. If several Halo 2
   ISOs are found, Studio offers a choice and keeps the selected relative
@@ -140,7 +141,8 @@ sequenceDiagram
   shows the space it needs and lets either page open it on later visits.
   In Chrome and Edge this is a secondary action in **Disc settings**.
   Copying takes place in a worker and shows progress and **Cancel**.
-  **Remove it from this browser** lists the space it frees. Complete game
+  **Browser copy** names the saved copy. **Remove it from this browser**
+  lists the space it frees. Complete game
   folders are composed as images for the worker and can be copied this
   way. The copy starts only when requested. The disc and its name stay
   in this browser.
