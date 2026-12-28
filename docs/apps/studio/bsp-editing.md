@@ -446,6 +446,12 @@ block, after reload, a conflict;
 
 ### Retexture and paint
 
+In **Surface**, **Browse** on the Material row searches the level's
+materials. **Open** adds the shader's tab beside the World. **Clear**
+leaves the selected faces with no material. Browse and Clear each take
+one Undo step. With the field focused, use Return to browse, Cmd+Return
+to open and Delete to clear.
+
 The BSP's materials are read when it opens: element 0x20 bytes at
 `sbsp +0xa4`, the shader's id at `+0xc`, and each shader's base map
 (`native_render::load::base_map`). Retexturing is `MeshOp::SetMaterial`

@@ -30,7 +30,7 @@ use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
 #[cfg(feature = "native")]
 use crate::ui::kit::field::{self, Number};
-use crate::ui::kit::field::{Change, Combo, Limit, Vector};
+use crate::ui::kit::field::{Change, Combo, Limit, PaletteActions, TagField, TagHit, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -678,17 +678,41 @@ impl Form {
             }));
         }
 
-        let names: Vec<&str> = materials.iter().map(|m| short(&m.name)).collect();
+        let names: Vec<&str> = materials.iter().map(|m| m.name.as_str()).collect();
         let on = now.material.and_then(|k| materials.iter().position(|m| m.index == k));
+        let current = on.map(|n| &materials[n]);
+        let shader = current.and_then(|m| m.shader);
+        let clear = now.material == Some(u16::MAX);
         let shown = match on {
-            Some(n) => names[n],
+            Some(n) => short(names[n]),
+            None if clear => "None",
             None if some => "Several",
             None => "Select faces first",
         };
-        let tip = Tip::new("Material", "What the selected faces are made of");
-        land::property(ui, "geometry-material", tip, None, |w| {
-            let choice = Combo::new("geometry-material", tip, shown, w).off(off).choose(ui, &names, on.unwrap_or(names.len()));
-            picked = choice.map(|n| materials[n].index).or(picked);
+        let tip = Tip::new("Material", "What the selected faces are made of").key(Bound::Focused("Return"))
+            .note(current.map_or("", |m| m.name.as_str()));
+        land::property(ui, "geometry-material", tip, None, |width| {
+            let field = TagField {
+                id: "geometry-material", tip, icon: Icon::Material,
+                path: current.filter(|m| m.shader.is_some()).map_or("", |m| m.name.as_str()),
+                class: "shad", missing: false, takes: &["shad"], width, change: Change::None, off,
+            };
+            let actions = PaletteActions {
+                open_off: shader.is_none().then_some("Pick faces with one material first"),
+                clear_off: clear.then_some("The faces have no material"),
+            };
+            let (hit, choice) = field.choose_palette(ui, shown, &names, on.unwrap_or(names.len()), actions);
+            picked = match hit {
+                Some(TagHit::Open) => {
+                    if let Some(shader) = shader {
+                        cx.actions.push(Action::OpenTagBeside(shader));
+                    }
+                    None
+                }
+                Some(TagHit::Clear) => Some(u16::MAX),
+                Some(TagHit::Drop(path)) => materials.iter().find(|m| m.shader.is_some() && m.name == path).map(|m| m.index),
+                _ => choice.map(|n| materials[n].index),
+            }.or(picked);
         });
         if let Some(material) = picked.filter(|k| now.material != Some(*k)) {
             cx.actions.push(whole(WholeAction::Op { ops: vec![MeshOp::SetMaterial { material }], merge: None }));

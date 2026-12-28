@@ -7,7 +7,7 @@ use geometry_edit::mesh_edit::math::sub;
 use serde_json::json;
 
 use super::{Button, Step, Walk, walk, world::point};
-use crate::app::{App, bsp_build::{BuildOp, Way}, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
+use crate::app::{App, Doc, bsp_build::{BuildOp, Way}, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
 
 mod wall;
 use wall::Wall;
@@ -107,6 +107,30 @@ fn paint(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
     ensure!(w.app.whole_selected_material() == Some(slot), "card did not change selection to {slot}");
     wall.surface(&w.app, DISTANCE, slot)?;
     in_step(&w.app, wall)
+}
+
+fn material_row(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
+    let materials = &w.app.bsp.whole.as_ref().context("no BSP")?.materials;
+    let shader = materials.iter().find(|m| m.index == slot).and_then(|m| m.shader).context("no shader")?;
+    let old_name = materials.iter().find(|m| m.index == wall.old).context("no original material")?.name.clone();
+    let front = w.app.visible_doc();
+    w.reveal(PANE, "##geometry-material-open")?;
+    w.click("##geometry-material-open")?;
+    ensure!(w.app.tabs().iter().any(|t| t.doc == Doc::Tag(shader)), "Open did not open the material tag");
+    ensure!(w.app.visible_doc() == front, "Open covered the World");
+
+    w.click("##geometry-material-clear")?;
+    ensure!(w.app.whole_selected_material() == Some(u16::MAX), "Clear left a material on the face");
+    w.shortcut(Key::Z, false)?;
+    ensure!(w.app.whole_selected_material() == Some(slot), "one Undo did not restore the material");
+
+    w.click("##geometry-material-pick")?;
+    w.input(Step::Type(old_name))?;
+    w.key(Key::Enter)?;
+    ensure!(w.app.whole_selected_material() == Some(wall.old), "Browse did not set the material");
+    w.shortcut(Key::Z, false)?;
+    ensure!(w.app.whole_selected_material() == Some(slot), "one Undo did not restore the paint");
+    wall.surface(&w.app, DISTANCE, slot)
 }
 
 fn pull_arrows(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
@@ -345,6 +369,7 @@ fn coagulation_base_wall() -> Result<()> {
             let (field, edit) = wall()?.bounds(w)?;
             w.compare(&unpainted, field, edit, true)
         });
+        w.step("material-row", |w| material_row(w, wall()?, paint_slot()?));
         w.step("refused-bridge", refuse);
         w.step("finished-wall", |w| {
             if w.app.unseen_error().is_some() {
