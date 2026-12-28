@@ -370,7 +370,9 @@ fn a_look_that_is_kept_gives_another_level_the_same_one() {
 fn a_mood_of_ones_own_is_known_by_what_it_is_made_of() {
     let is = first(&level(Sky::default()), &full(Mood::Dust));
     let own = Own::of("my-1".into(), "Mine".into(), &is);
-    let named = Which::from(Own { name: "Red dawn".into(), ..own.clone() });
+    let mut named = own.clone();
+    named.name = "Red dawn".into();
+    let named = Which::from(named);
     assert!(named.is(&own.clone().into()), "another name is the same mood");
     let other = first(&level(Sky::default()), &full(Mood::Winter));
     let other = Own::of("my-1".into(), "Mine".into(), &other);
