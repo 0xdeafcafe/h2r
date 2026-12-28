@@ -413,9 +413,11 @@ impl Model {
             return;
         }
         // Wrap owns the pick keys. Weapon wraps also keep the bench shortcuts.
-        for (key, bench) in KEYS.into_iter().zip(Bench::ALL).filter(|_| !wrapping || self.lay.bench_keys(io.key_shift())) {
-            if ui.is_key_pressed(key) && Bench::of(f.setup.target.alone()).contains(&bench) {
-                self.go_to(cx.app, bench);
+        if !wrapping || self.lay.bench_keys(io.key_shift()) {
+            for (key, bench) in KEYS.into_iter().zip(Bench::ALL) {
+                if ui.is_key_pressed(key) && Bench::of(f.setup.target.alone()).contains(&bench) {
+                    self.go_to(cx.app, bench);
+                }
             }
         }
         for (key, by) in [(Key::LeftBracket, -1), (Key::RightBracket, 1)] {

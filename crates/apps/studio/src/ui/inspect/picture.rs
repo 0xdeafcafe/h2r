@@ -31,7 +31,13 @@ pub(crate) fn overlay(ui: &Ui, app: &mut App, view: Area, camera: Option<&Camera
             let view = view.as_deref().map_or_else(String::new, |view| format!("{view} · "));
             marks.count(ui, &format!("{view}{area} · Face {}", at.triangle));
         } else if let Some(view) = &view {
-            marks.count(ui, view);
+            if let Some(Address::Other { rest, .. }) = &app.pairing.inspect.landed
+                && rest.starts_with("object/")
+            {
+                marks.count(ui, &format!("{view} · {}", title(rest)));
+            } else {
+                marks.count(ui, view);
+            }
         }
         if app.pairing.inspect.lens == 0
             && let (Some(rest), Some(camera)) = (face.as_deref(), camera)
