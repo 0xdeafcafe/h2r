@@ -2,6 +2,8 @@
 //! chord. Until a clash is resolved, both original commands keep working.
 use std::collections::HashSet;
 
+mod words;
+
 use dear_imgui_rs::Ui;
 use crate::app::App;
 use crate::app::shell::{LinkPage, Page};
@@ -20,6 +22,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 struct Line {
     does: String,
+    words: words::Words,
     keys: String,
     default: String,
     place: Context,
@@ -245,23 +248,7 @@ fn binding_group(place: Context) -> &'static str {
 
 impl Line {
     fn command(&self) -> (&str, &str) {
-        match (self.place, self.does.as_str()) {
-            (Context::Scene, "Select") => ("Select", "Pick objects in the level."),
-            (Context::Scene, "Place") => ("Place", "Place a piece from the Library."),
-            (Context::Scene, "Move with the pointer: X, Y or Z, a number, Return keeps") => ("Move", &self.does),
-            (Context::Scene, "Rotate with the pointer: X, Y or Z, degrees, Return keeps") => ("Rotate", &self.does),
-            (Context::Scene, "Scale with the pointer: X, Y or Z, a factor, Return keeps") => ("Scale", &self.does),
-            (Context::Scene, "Frame the selection") => ("Frame selection", "Bring the selected objects into view."),
-            (Context::Scene, "Frame the level") => ("Frame level", "Fit the whole level in the view."),
-            (Context::Scene, "Snap the selection to the ground") => ("Snap to ground", "Rest the selection on the ground."),
-            (Context::Global, "Open a level, tag, package or recent level") => ("Open", &self.does),
-            (Context::Global, "Peek the chip under the mouse") => ("Peek", "See what is under the pointer."),
-            (Context::Global, "The guide") => ("Guide", "Open the guide."),
-            (Context::Global, "Play") => ("Play", "Play the open level."),
-            (Context::Global, "Pause or resume the game") => ("Pause or resume", "Pause the game or carry on."),
-            (Context::Global, "Fold every pane away, or bring them back") => ("Fold panes", "Hide or show all the panes."),
-            (_, words) => words.split_once(": ").unwrap_or((words, "")),
-        }
+        (&self.words.name, &self.words.what)
     }
 }
 
@@ -318,12 +305,14 @@ impl Default for Shortcuts {
     fn default() -> Self {
         let layout = bindings::current();
         let lines = shortcuts::defaults().into_iter().map(|r| Line {
+            words: words::Words::new(r.context, &r.label),
             does: r.label,
             keys: String::new(),
             default: String::new(),
             place: r.context,
             original: Some(r.chord),
         }).chain(WORLD_KEYS.iter().map(|&(keys, does)| Line {
+            words: words::Words::new(Context::Viewport, does),
             keys: host_shell::words::keys(keys), does: does.into(), place: Context::Viewport,
             default: String::new(), original: None,
         })).collect();
@@ -528,7 +517,7 @@ impl Shortcuts {
         for place in here.chain() {
             for (i, l) in self.lines.iter().enumerate().filter(|(_, l)| l.place == place) {
                 if let Some(c) = self.key(i) && c == chord(c.key) {
-                    live.entry(c.key).or_insert((i, l.command().0));
+                    live.entry(c.key).or_insert(i);
                 }
             }
         }
@@ -540,17 +529,21 @@ impl Shortcuts {
                 _ => None,
             };
             if let Some(on) = modifier {
-                return (if on { Light::Picked } else { Light::Off }, "Hold or click to see these combinations");
+                return keyboard::Key {
+                    light: if on { Light::Picked } else { Light::Off },
+                    caption: "",
+                    tip: "Hold or click to see these combinations",
+                };
             }
-            if let Some(clash) = self.clash.as_ref().filter(|clash| clash.chord.key == name) {
-                let command = self.lines[clash.others[0]].command().0;
-                return (Light::Clash, command);
-            }
-            if let Some(&(i, words)) = live.get(name) {
-                (if self.picked == Some(i) { Light::Picked } else { Light::On }, words)
+            let (i, light) = if let Some(clash) = self.clash.as_ref().filter(|clash| clash.chord.key == name) {
+                (clash.others[0], Light::Clash)
+            } else if let Some(&i) = live.get(name) {
+                (i, if self.picked == Some(i) { Light::Picked } else { Light::On })
             } else {
-                (Light::Off, "No command on this key here")
-            }
+                return keyboard::Key { light: Light::Off, caption: "", tip: "No command on this key here" };
+            };
+            let words = &self.lines[i].words;
+            keyboard::Key { light, caption: &words.cap, tip: &words.what }
         });
         if let Some(name) = picked {
             match name {
@@ -560,7 +553,7 @@ impl Shortcuts {
                 _ => {
                     if let Some(n) = self.editing {
                         self.offer(n, chord(name));
-                    } else if let Some(&(n, _)) = live.get(name) {
+                    } else if let Some(&n) = live.get(name) {
                         self.find.clear();
                         self.picked = Some(n);
                         self.reveal = Some(n);
@@ -890,6 +883,39 @@ mod tests {
     use super::*;
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button, Step};
+
+    #[test]
+    fn every_place_is_listed_once_and_every_command_has_help() {
+        let mut rows = Vec::new();
+        for group in PLACES {
+            group.choices(&mut rows);
+        }
+        for place in Context::ALL {
+            assert_eq!(rows.iter().filter(|r| r.choice == Some(PlaceChoice::Context(place))).count(), 1, "{place:?}");
+        }
+        for line in Shortcuts::default().lines {
+            let words = &line.words;
+            assert!(words.what.starts_with(char::is_uppercase) && words.what.ends_with('.'), "{}", words.what);
+            assert!(!words.cap.is_empty() && !matches!(words.cap.as_str(), "The" | "A" | "An"), "{}", line.does);
+            assert!(words.cap.chars().count() <= 8, "{} on {}", words.cap, line.does);
+        }
+    }
+
+    #[test]
+    fn short_legends_follow_the_command_when_a_key_changes() {
+        let mut page = Shortcuts::default();
+        for (place, key, cap) in [
+            (Context::Global, "F1", "Guide"), (Context::Global, "F11", "Panes"),
+            (Context::Scene, "O", "Objects"), (Context::Scene, "Esc", "Cancel"),
+            (Context::Scene, "G", "Move"), (Context::Scene, "Z", "Lighting"),
+        ] {
+            let i = page.lines.iter().position(|line| line.place == place
+                && line.original.is_some_and(|c| c.label() == key)).unwrap();
+            page.layout[i] = page.lines[i].original.map(|chord| Chord { key: "F12", ..chord });
+            page.refresh();
+            assert_eq!(page.lines[i].words.cap, cap);
+        }
+    }
 
     #[test]
     fn a_shortcut_is_found_by_its_command_its_keys_and_its_place() {
