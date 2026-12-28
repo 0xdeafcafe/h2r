@@ -116,9 +116,17 @@ personal HUD design beside an isolated view of the store. The three
 HUD walks switch to Before and back to Now after editing a piece and
 check the piece's drawn position and its draft offset.
 
+Each walk also clicks Follow and feeds a test player sample to the paired
+readout. It checks that shield and health follow the sample and that
+the hand-set values return when Follow is turned off.
+
 Playlists uses the offline Live fixture for admin access. The walk opens
 and saves through the editor, then reopens the file from the command pane's
 `doc.open` form in a fresh Studio.
+
+The headset cursor walk opens Headset, switches Both eyes, and changes
+the cursor style and aiming hand. It checks that Both eyes is a preview
+choice, then checks the other two through Undo, Redo, Save and reopen.
 
 Select the motion walks with `-E 'test(headless::walks::motion::)'`.
 Each walk writes its own evidence directory. Native ImGui

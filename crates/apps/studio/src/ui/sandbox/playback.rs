@@ -182,7 +182,20 @@ impl Playback {
 }
 
 pub(crate) fn state(app: &App) -> HudState {
-    app.sandbox_design.playback.sample(&app.hud.state)
+    let desk = &app.sandbox_design;
+    if desk.follow_player && let Some(vitals) = app.hud_vitals() {
+        let mut state = app.hud.state.clone();
+        set_player_vitals(&mut state, vitals);
+        return desk.playback.sample(&state);
+    }
+    desk.playback.sample(&app.hud.state)
+}
+
+pub(super) fn set_player_vitals(state: &mut HudState, [shield, body]: [f32; 2]) {
+    state.shield = shield.clamp(0.0, 1.0);
+    state.body = body.clamp(0.0, 1.0);
+    state.inputs.remove(&16);
+    state.inputs.remove(&17);
 }
 
 #[cfg(test)]

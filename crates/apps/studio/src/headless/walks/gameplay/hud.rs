@@ -216,6 +216,37 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             );
             Ok(())
         });
+        w.step("follow-player", |w| {
+            use agent_proto::live::{Object, Player};
+            use crate::ui::sandbox::playback;
+
+            let manual = w.app.hud.state.clone();
+            let unit = 1;
+            w.app.pairing.shown = Some(live_mirror::Sample {
+                tick: 1,
+                epoch: 1,
+                stale: false,
+                objects: vec![Object { id: unit, shield: 0.43, body: 0.71, ..Default::default() }],
+                players: vec![Player { unit: Some(unit), ..Default::default() }],
+                cameras: vec![],
+            });
+            let tested = (|| {
+                w.input(super::Step::Wait(2))?;
+                w.click("###sandbox-state-follow")?;
+                let first = playback::state(&w.app);
+                ensure!((first.shield, first.body) == (0.43, 0.71), "Follow missed the player");
+                let sample = w.app.pairing.shown.as_mut().context("No paired player sample")?;
+                sample.objects[0].shield = 0.29;
+                w.input(super::Step::Wait(2))?;
+                ensure!(playback::state(&w.app).shield == 0.29, "Follow kept the first value");
+                ensure!(w.app.hud.state == manual, "Follow overwrote the hand-set values");
+                w.click("###sandbox-state-follow")?;
+                ensure!(playback::state(&w.app) == manual, "Follow did not release the preview");
+                Ok(())
+            })();
+            w.app.pairing.shown = None;
+            tested
+        });
         drop(w);
 
         let mut w = run.open()?;

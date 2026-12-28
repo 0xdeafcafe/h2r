@@ -99,11 +99,15 @@ nine languages, **Also drawn on**, and the button pictures as pictures.
 
 ## Sandbox HUDs
 
+The Sandbox mixer labels the AI characters row **No squads** when the
+open level's source has no squads to recast.
+
 | Control | Action |
 |---|---|
 | Halo, Halo 2, Halo 3 | Open the player and current weapon panels from the imported level. Each HUD has its own editing session. |
 | Pieces | Select a widget in the list or picture. Drag or use arrows to move it. Shift moves ten pixels. Properties edits the selected widget. |
 | State and Behaviour | Hit and Recharge play on all three HUDs. Pause or drag the playhead to inspect a piece's visibility and values. Stop restores the manual inputs. |
+| Follow | In Design, read shield and health as they change in the paired game. Turn Follow off or leave Design to return to the hand-set values. Rounds and grenades stay editable. |
 | View | Choose the window size, one, two or four players, language, word treatment and panel. On a wide screen, Edges follows the window sides and Centred keeps the HUD in a central 4:3 frame. |
 | Now, Before | Show the draft or the HUD and weapon art from the opened level. Hold B over the preview to see Before temporarily. |
 | Weapons | Pick a weapon in the left tab. In Now, drag inside the inset to move the picture or pull a corner to size it. |

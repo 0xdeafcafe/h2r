@@ -782,6 +782,8 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
     let mut next = current.clone();
     let frame = super::playback::state(cx.app);
     let active = cx.app.sandbox_design.playback.name().is_some();
+    let player = cx.app.hud_vitals();
+    let player_off = player.is_none().then_some("No player is available in the paired game");
     let desk = &cx.app.sandbox_design;
     let held = desk.weapons.selected.and_then(|i| desk.weapons.rows.get(i)).map(|row| row.label.clone())
         .or_else(|| {
@@ -793,9 +795,17 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
     let mut use_game = false;
     Area::here(ui, cx.room).scroll(ui, "##state", |column| column.put(|width| {
         if !weapons && !comparing {
-            use_game = Button::new("sandbox-state-take", "From the game", "Copy the player's shield and health once")
-                .off(cx.app.hud_vitals().is_none().then_some("No player is available in the paired game"))
-                .show(ui);
+            bar::action_group(ui, |row| {
+                use_game = row.show(Button::new("sandbox-state-take", "From the game", "Copy the player's shield and health once")
+                    .off(player_off));
+                let following = cx.app.sandbox_design.follow_player;
+                let off = if following { None } else { player_off };
+                let tip = Tip::new("Follow", "Keep shield and health in step with the player").key(Bound::Focused("Return"));
+                let width = (size::CHECK + space::tab() + ui.calc_text_size(tip.name)[0]).ceil();
+                row.item(width, |ui| {
+                    button::check(ui, "sandbox-state-follow", &tip, &mut cx.app.sandbox_design.follow_player, false, off);
+                });
+            });
         }
         let weapon = || {
             if let Some(name) = held.as_deref() {
@@ -808,8 +818,14 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
         if weapons {
             ammunition(ui, &mut next);
         }
-        if active {
-            let help = "Stop playback to set this value by hand";
+        if active || cx.app.sandbox_design.follow_player {
+            let help = if active {
+                "Stop playback to set this value by hand"
+            } else if player.is_some() {
+                "Turn Follow off to set this value by hand"
+            } else {
+                "Waiting for a paired player. Showing the values set by hand"
+            };
             shown(ui, "clip-shield", "Shield", &format!("{:.0}%", frame.input(16).0 * 100.0), help);
             shown(ui, "clip-health", "Health", &format!("{:.0}%", frame.input(17).0 * 100.0), help);
         } else {
@@ -855,8 +871,8 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
             }
         });
     }));
-    if use_game && let Some([shield, body]) = cx.app.hud_vitals() {
-        next = set_vital(&set_vital(&next, 16, shield.clamp(0.0, 1.0)), 17, body.clamp(0.0, 1.0));
+    if use_game && let Some(vitals) = player {
+        super::playback::set_player_vitals(&mut next, vitals);
     }
     if next != current {
         cx.actions.push(Action::HudState(Box::new(next)));

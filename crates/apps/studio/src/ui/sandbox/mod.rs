@@ -34,6 +34,7 @@ pub(crate) enum Mode {
 #[derive(Default)]
 pub(crate) struct Desk {
     pub(crate) playback: playback::Playback,
+    pub(crate) follow_player: bool,
     pub(crate) mode: Mode,
     pub(crate) game: usize,
     pub(crate) pick: Option<WidgetKey>,
@@ -116,6 +117,9 @@ pub(crate) fn enter(app: &mut App, mode: Mode) {
     if mode == Mode::Mixer {
         app.sandbox_design.playback = Default::default();
     }
+    if mode != Mode::Design {
+        app.sandbox_design.follow_player = false;
+    }
     app.sandbox_design.mode = mode;
     let (name, left, right) = match mode {
         Mode::Mixer => ("sandbox", "mixes", "mix-properties"),
@@ -129,6 +133,7 @@ pub(crate) fn enter(app: &mut App, mode: Mode) {
 }
 pub(crate) fn exit(app: &mut App) {
     app.sandbox_design.playback = Default::default();
+    app.sandbox_design.follow_player = false;
     app.sandbox_design.mode = Mode::Off;
     app.sandbox_design.before = false;
     if let Some(doc) = app.sandbox_design.return_to.take() {
