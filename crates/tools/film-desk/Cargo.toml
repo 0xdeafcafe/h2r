@@ -1,0 +1,23 @@
+[package]
+name = "film-desk"
+description = "What a press on the short film pages does to a film, and how its shots and lines are laid out"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/film-desk/film-desk.md"]
+status = "in progress"
+
+[dependencies]
+film-stage.workspace = true
+key-curves.workspace = true
+serde.workspace = true
+short-film.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
