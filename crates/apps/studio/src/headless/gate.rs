@@ -676,10 +676,14 @@ fn the_text_check_takes_words_shortened_on_purpose_only_with_a_tooltip() {
     h.draw(frame).unwrap();
     let items = h.scene.items.clone();
     let widths = text_widths(&mut h, items.iter());
-    for id in ["short-combo", "short-tag", "short-card", "bare-card", "told"] {
-        let item = items.iter().find(|i| i.label.ends_with(&format!("###{id}"))).unwrap_or_else(|| panic!("no {id}"));
+    let part = |id: &str| items.iter().find(|i| i.label.ends_with(&format!("###{id}"))).unwrap_or_else(|| panic!("no {id}"));
+    for id in ["short-combo", "short-tag", "short-card", "told"] {
+        let item = part(id);
         assert!(item.cut.is_some(), "{id} says it is shortened: {item:?}");
     }
+    // A picture alone shows no words to shorten: its tooltip has them all.
+    let bare = part("bare-card");
+    assert!(layout_check::visible_text(&bare.label).is_none() && bare.tip.contains("a_material_with_a_long_name"), "{bare:?}");
     let found = layout_check::check_text(&items, |t| widths.get(t).copied());
     let mut got: Vec<_> = found.iter().filter_map(|f| f.item.rsplit("###").next()).collect();
     got.sort_unstable();
