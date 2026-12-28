@@ -1317,9 +1317,11 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         app.pairing.live_world = false;
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("##document-tabs>###page-home").is_err());
+        // Home is first until it is closed, and World just after it.
+        let home = h.scene.find("##document-tabs>###page-home").unwrap().0;
         let world = h.scene.find("##document-tabs>###document-Map").unwrap().0;
-        assert_eq!(world[0], h.scene.find("win:##document-tabs").unwrap().0[0]);
+        assert_eq!(home[0], h.scene.find("win:##document-tabs").unwrap().0[0]);
+        assert!(home[2] <= world[0], "{home:?} {world:?}");
         assert!(h.scene.find("##document-tabs>###document-scripts").is_err(), "the level's scripts are a tab once opened");
         let row = ["##world-more", "###world-view", "###world-show", "##world-light", "###world-lighting"]
             .map(|id| h.scene.find(&format!("tools-world>{id}")).unwrap().0);
