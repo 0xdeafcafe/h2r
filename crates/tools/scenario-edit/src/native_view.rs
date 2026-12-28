@@ -11,6 +11,7 @@
 //! is a named gap ([`NativeWorld::gap`]).
 use crate::geometry::{Camera, Marker};
 use assets::ResourceFiles;
+use gfx::dxt::BcKind;
 use map::{Map, TagId};
 use native_render::camera::RenderCamera;
 use native_render::cull::CullStats;
@@ -207,6 +208,39 @@ pub fn box_chain(width: u32, height: u32, rgba: &[u8], mips: usize) -> Option<Im
         (w, h) = (nw, nh);
     }
     Some(Image::from_rgba(width, height, rgba.to_vec(), levels))
+}
+
+/// `image` with every level as blocks of `format` too, as a texture of a
+/// compressed bitmap takes it (`GpuWorld::rewrite_image`). Any other format
+/// leaves it as it is.
+fn blocked(image: Image, format: wgpu::TextureFormat) -> Image {
+    let kind = match format {
+        wgpu::TextureFormat::Bc1RgbaUnorm => BcKind::Bc1,
+        wgpu::TextureFormat::Bc2RgbaUnorm => BcKind::Bc2,
+        wgpu::TextureFormat::Bc3RgbaUnorm => BcKind::Bc3,
+        _ => return image,
+    };
+    let (width, height) = (image.width as usize, image.height as usize);
+    let levels = std::iter::once(&image.rgba)
+        .chain(&image.mips)
+        .enumerate()
+        .map(|(n, rgba)| blocks_of(kind, (width >> n).max(1), (height >> n).max(1), rgba))
+        .collect();
+    image.with_blocks(format, levels)
+}
+
+/// `rgba` (`w` by `h`) in 4 by 4 blocks, one past an edge repeating its last
+/// row and column.
+fn blocks_of(kind: BcKind, w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
+    let at = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y.min(h - 1) * w + x.min(w - 1)) * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+    };
+    (0..h)
+        .step_by(4)
+        .flat_map(|y| (0..w).step_by(4).map(move |x| (x, y)))
+        .flat_map(|(x, y)| assets::encode::encode_block(kind, &std::array::from_fn(|i| at(x + i % 4, y + i / 4))))
+        .collect()
 }
 
 /// The depth rule the editor's models and overlays write: view depth over
@@ -1548,9 +1582,11 @@ impl NativeWorld {
     /// that took it (`GpuWorld::rewrite_debug_base`) and the game's world
     /// programs' and layers' stages that sample it
     /// (`GpuWorld::rewrite_image`, all or nothing). The viewport follows a
-    /// painted bitmap (docs/apps/studio/realtime-edits.md, R15). Returns
-    /// how many textures were written; an image of another size writes
-    /// none.
+    /// painted bitmap (docs/apps/studio/realtime-edits.md, R15). A
+    /// compressed bitmap's textures take the image in blocks of their
+    /// format. Returns how many textures were written: none for an image of
+    /// another size, and none when the game's world cannot take it, so that
+    /// the caller shows it another way.
     pub fn repaint_base(
         &self,
         queue: &wgpu::Queue,
@@ -1565,9 +1601,15 @@ impl NativeWorld {
             let Some(image) = box_chain(width, height, rgba, mips) else { continue };
             written += self.gpu.rewrite_debug_base(queue, material, &image);
         }
-        if let Some(image) = materials.first().and_then(|&(_, mips)| box_chain(width, height, rgba, mips)) {
+        if let Some(mut image) = materials.first().and_then(|&(_, mips)| box_chain(width, height, rgba, mips)) {
+            let held = self.gpu.held(bitmap, 0);
+            if let Some(format) = held.iter().map(|(texture, ..)| texture.format()).find(|f| f.is_compressed()) {
+                image = blocked(image, format);
+            }
             let decoded = self.gpu.image_stages(bitmap, 0).into_iter().map(|n| (n, image.clone())).collect();
-            written += self.gpu.rewrite_image(queue, bitmap, 0, &decoded).unwrap_or(0);
+            // The debug views alone took it: the game's view is not as it is.
+            let Ok(taken) = self.gpu.rewrite_image(queue, bitmap, 0, &decoded) else { return 0 };
+            written += taken;
         }
         written
     }

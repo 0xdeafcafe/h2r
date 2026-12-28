@@ -1384,6 +1384,28 @@ fn a_box_chain_averages_two_by_two_blocks() {
     assert!(box_chain(0, 2, &[], 1).is_none());
 }
 
+/// A compressed bitmap's texture takes only blocks of its own format, a
+/// level each; the pixels stay beside them for a texture that has them plain.
+#[test]
+fn an_image_for_a_compressed_texture_has_its_levels_in_blocks() {
+    let red = [255u8, 0, 0, 255];
+    let image = box_chain(8, 8, &red.repeat(64), 3).unwrap();
+    for (format, kind, bytes) in [
+        (wgpu::TextureFormat::Bc1RgbaUnorm, gfx::dxt::BcKind::Bc1, 8),
+        (wgpu::TextureFormat::Bc3RgbaUnorm, gfx::dxt::BcKind::Bc3, 16),
+    ] {
+        let image = blocked(image.clone(), format);
+        let blocks = image.blocks.as_ref().expect("it is in blocks");
+        assert_eq!(blocks.format, format);
+        assert_eq!(blocks.levels.iter().map(Vec::len).collect::<Vec<_>>(), [4 * bytes, bytes, bytes, bytes]);
+        for block in blocks.levels.iter().flat_map(|level| level.chunks(bytes)) {
+            assert_eq!(gfx::dxt::decode_block(kind, block), [red; 16]);
+        }
+        assert_eq!(image.rgba.len(), 8 * 8 * 4);
+    }
+    assert!(blocked(image, wgpu::TextureFormat::Rgba8Unorm).blocks.is_none());
+}
+
 /// A map's base bitmap is repainted in the world drawn from it: the
 /// invented textured BSP read from a map names its base bitmap, a repaint
 /// of the same size changes the centre pixel to the new colour, a repaint
