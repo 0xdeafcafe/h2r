@@ -266,6 +266,7 @@ sim-sound = { workspace = true, optional = true }
 tags.workspace = true
 h3-tags.workspace = true
 tag-repo-build.workspace = true
+tag-links.workspace = true
 tags-material.workspace = true
 # Sparse animation documents and edit history (docs/apps/studio/studio-redesign.md).
 anim-edit = { workspace = true, optional = true }

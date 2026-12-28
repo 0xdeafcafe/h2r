@@ -22,8 +22,13 @@ use map::{FourCC, TagId};
 
 use super::{PanelState, View, le, row, write_action};
 use crate::app::tag_doc::TagEntry;
-use crate::app::{Action, TagAction, TagDoc};
+use crate::app::{Action, App, TagAction, TagDoc};
+use crate::app::graph::LinkPeers;
+use crate::app::interact::{LinkField, Payload, Target};
 use crate::theme;
+
+mod link;
+pub(crate) use link::{EXTERNAL, external_match, link_choices};
 
 /// What the dialog picks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +48,9 @@ pub struct Open {
     /// The field's address.
     pub address: u32,
     pub field: Field,
+    pub path: String,
+    pub(crate) anchor: Option<crate::ui::kit::popup_anchor::Rect>,
+    pub(crate) from: Option<LinkField>,
     /// The row's label, the dialog's title.
     pub label: String,
     /// The field's `Show as` key ([`super::show_as_key`]).
@@ -59,6 +67,8 @@ pub struct Open {
     cursor: Option<usize>,
     /// An empty result or an unselected row must never clear a reference.
     clear: bool,
+    links: link::State,
+    peers: LinkPeers,
 }
 
 impl Open {
@@ -66,6 +76,7 @@ impl Open {
         tag: TagId,
         address: u32,
         field: &Field,
+        path: &str,
         label: &str,
         key: String,
         what: What,
@@ -74,6 +85,9 @@ impl Open {
             tag,
             address,
             field: field.clone(),
+            path: path.to_owned(),
+            anchor: None,
+            from: None,
             label: label.to_owned(),
             key,
             what,
@@ -84,6 +98,35 @@ impl Open {
             opening: true,
             cursor: None,
             clear: false,
+            links: link::State::default(),
+            peers: LinkPeers::Reading,
+        }
+    }
+
+    fn empty_link(&self, app: &App) -> bool {
+        self.what == What::Reference && self.anchor.is_some()
+            && app.shown_tags().read(self.tag, self.address, self.field.kind.width())
+                .and_then(|bytes| super::reference::datum(&self.field.kind, &bytes)) == Some(u32::MAX)
+    }
+
+    pub(super) fn update_link_peers(&mut self, app: &App) {
+        if matches!(self.peers, LinkPeers::Reading) && self.empty_link(app) {
+            self.peers = app.likely_links(self.tag, &self.path);
+        }
+    }
+
+    pub(super) fn request_link_peers(&self, app: &mut App) {
+        if matches!(self.peers, LinkPeers::Reading) && self.empty_link(app) {
+            app.request_link_peers(self.tag);
+        }
+    }
+
+    pub(super) fn load_link_text(&mut self, app: &App) {
+        if self.links.text.is_none() && self.empty_link(app)
+            && let Kind::TagRef { groups } | Kind::Datum { groups } = &self.field.kind
+            && (groups.contains(&FourCC(*b"unic")) || !self.query.trim().is_empty() && groups.is_empty())
+        {
+            self.links.text = Some(app.start_picker_text());
         }
     }
 }
@@ -166,13 +209,24 @@ pub fn tags<'d>(
     kind: Option<FourCC>,
     query: &str,
 ) -> Vec<&'d TagEntry> {
+    tags_for(doc, None, groups, kind, query, None)
+}
+
+pub(crate) fn tags_for<'d>(
+    doc: &'d TagDoc,
+    source: Option<TagId>,
+    groups: &[FourCC],
+    kind: Option<FourCC>,
+    query: &str,
+    texts: Option<&crate::app::localized_strings::PickerText>,
+) -> Vec<&'d TagEntry> {
     let words: Vec<String> = query.split_whitespace().map(str::to_ascii_lowercase).collect();
     // Each kind's words once, not once a tag.
     let mut kind_words: Vec<(FourCC, String)> = Vec::new();
     let mut out: Vec<(u8, &TagEntry)> = Vec::new();
     for t in doc.tags() {
-        // A tag of the map can't name one that only its package makes.
-        if !doc.fits(t.group, groups) || kind.is_some_and(|k| t.group != k) || doc.copied(t.id).is_some() {
+        let package_off = doc.copied(t.id).is_some() && source.is_none_or(|from| doc.naming_refusal(from, t.id).is_some());
+        if !doc.fits(t.group, groups) || kind.is_some_and(|k| t.group != k) || package_off {
             continue;
         }
         if words.is_empty() {
@@ -187,10 +241,13 @@ pub fn tags<'d>(
             }
         };
         let hay = format!("{}:{} {}", ::tags::defs::fourcc_text(t.group), t.name, kind_words[at].1).to_ascii_lowercase();
-        if !words.iter().all(|w| hay.contains(w.as_str())) {
-            continue;
+        if words.iter().all(|w| hay.contains(w.as_str())) {
+            out.push((rank(&t.name, &words), t));
+        } else if texts.and_then(|texts| texts.get(&t.id))
+            .is_some_and(|lines| lines.iter().any(|line| hit(line, query)))
+        {
+            out.push((3, t));
         }
-        out.push((rank(&t.name, &words), t));
     }
     out.sort_by_key(|(band, _)| *band);
     out.into_iter().map(|(_, t)| t).collect()
@@ -264,6 +321,17 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
     let now = doc
         .read(open.tag, open.address, open.field.kind.width())
         .unwrap_or_default();
+    if open.what == What::Reference
+        && let Some(anchor) = open.anchor
+        && super::reference::datum(&open.field.kind, &now) == Some(u32::MAX)
+    {
+        if link::draw(ui, doc, &mut open, anchor, st, actions, opening) {
+            st.listed.clear();
+        } else {
+            st.pick = Some(open);
+        }
+        return;
+    }
     let dialog = Dialog::new(&title);
     let dialog = match open.what {
         What::Reference => dialog.preview().lead("Choose the tag this field refers to."),
@@ -523,21 +591,19 @@ fn reference(
     if answer != Some(Foot::Does) {
         return answer.is_some();
     }
-    let (g, id) = match open.cursor.and_then(|i| list.get(i)) {
-        Some(t) => (Some(t.group), t.id.0),
-        None if open.clear => (None, u32::MAX),
-        None => return false,
-    };
-    let bytes = if tagref {
-        // No tag keeps the group the field had.
-        let g = g.map_or(group, FourCC::as_u32);
-        let mut out = g.to_le_bytes().to_vec();
-        out.extend_from_slice(&id.to_le_bytes());
-        out
+    if let Some(t) = open.cursor.and_then(|i| list.get(i)) {
+        if t.id.0 != current
+            && let Some(from) = open.from.clone()
+        {
+            actions.push(Action::Drop { payload: Payload::Link(from), target: Target::LocalTag(t.id) });
+        }
+    } else if open.clear {
+        let mut bytes = if tagref { group.to_le_bytes().to_vec() } else { Vec::new() };
+        bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+        pick(open, bytes, actions);
     } else {
-        id.to_le_bytes().to_vec()
-    };
-    pick(open, bytes, actions);
+        return false;
+    }
     true
 }
 

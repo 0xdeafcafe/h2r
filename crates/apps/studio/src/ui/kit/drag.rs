@@ -30,6 +30,8 @@ const CARD_GAP: f32 = 8.0;
 pub(crate) enum Cargo {
     /// A tag, by its path and its class (`vehi`).
     Tag { path: String, class: String },
+    /// A tag field looking for the tag at its destination.
+    Link(crate::app::interact::LinkField),
     /// A thing of the open level, by its address.
     Thing(String),
     /// A structure of the player's own pack, by its key.
@@ -63,6 +65,8 @@ struct Live {
     said: Option<Result<String, String>>,
     /// The place the pointer rests on, and since when.
     rest: Option<(u32, f64)>,
+    /// The centre of a link handle, at the start of the drag.
+    wire: Option<[f32; 2]>,
 }
 
 thread_local! {
@@ -87,8 +91,89 @@ fn start(ui: &Ui, on: &Touch, icon_size: Option<[f32; 2]>, make: impl FnOnce() -
         x.hypot(y) > SLOP
     };
     if on.held && crate::ui::kit::touch::posed().is_none() && !carrying() && !ENDED.get() && past() {
-        LIVE.with(|l| *l.borrow_mut() = Some(Live { carried: make(), icon_size, said: None, rest: None }));
+        let carried = make();
+        let wire = matches!(carried.what, Cargo::Link(_)).then(|| {
+            std::array::from_fn(|i| (on.min[i] + on.max[i]) * 0.5)
+        });
+        LIVE.with(|l| *l.borrow_mut() = Some(Live { carried, icon_size, said: None, rest: None, wire }));
     }
+}
+
+/// Whether a link handle is being dragged.
+pub(crate) fn linking() -> bool {
+    LIVE.with_borrow(|live| live.as_ref().is_some_and(|v| v.wire.is_some()))
+}
+
+pub(crate) fn link_source() -> Option<crate::app::interact::LinkField> {
+    LIVE.with_borrow(|live| match &live.as_ref()?.carried.what {
+        Cargo::Link(from) => Some(from.clone()),
+        _ => None,
+    })
+}
+
+/// A folder that contains compatible destinations opens while the drag
+/// rests on it. It keeps carrying the link when the folder opens.
+pub(crate) fn link_branch(ui: &Ui, at: &Touch, fits: usize) -> bool {
+    if fits > 0 {
+        theme::paint().add_rect(at.min, at.max, theme::ink(t::GOLD)).build();
+    }
+    if ui.is_mouse_hovering_rect(at.min, at.max)
+        && ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
+    {
+        if fits == 0 {
+            say(Err("Nothing in this folder fits the field".into()));
+        } else {
+            say(Ok("Hold here to open the folder".into()));
+            return sprung(ui, at);
+        }
+    }
+    false
+}
+
+/// A link target lights whenever it fits. Under the pointer the card
+/// names the operation or gives the refusal.
+pub(crate) fn link_target(
+    ui: &Ui,
+    a: [f32; 2],
+    b: [f32; 2],
+    check: impl FnOnce(&crate::app::interact::LinkField) -> Result<String, String>,
+) -> Option<crate::app::interact::LinkField> {
+    let Cargo::Link(field) = marked_target(ui, a, b, |cargo| {
+        let Cargo::Link(field) = cargo else { return None };
+        Some(check(field))
+    })? else { return None };
+    Some(field)
+}
+
+/// A reference that receives a tag from its name or Library row.
+pub(crate) fn tag_link_target(
+    ui: &Ui, a: [f32; 2], b: [f32; 2],
+    check: impl FnOnce(&str, &str) -> Result<String, String>,
+) -> Option<(String, String)> {
+    let Cargo::Tag { path, class } = marked_target(ui, a, b, |cargo| {
+        let Cargo::Tag { path, class } = cargo else { return None };
+        Some(check(class, path))
+    })? else { return None };
+    Some((class, path))
+}
+
+fn marked_target(
+    ui: &Ui, a: [f32; 2], b: [f32; 2],
+    check: impl FnOnce(&Cargo) -> Option<Result<String, String>>,
+) -> Option<Cargo> {
+    let answer = LIVE.with_borrow(|live| check(&live.as_ref()?.carried.what))?;
+    let over = ui.is_mouse_hovering_rect(a, b)
+        && ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM);
+    if answer.is_ok() {
+        let ink = theme::ink(t::GOLD);
+        theme::paint().add_rect(a, b, ink).thickness(if over { 2.0 } else { 1.0 }).build();
+    }
+    if !over {
+        return None;
+    }
+    let valid = answer.is_ok();
+    say(answer);
+    (valid && ui.is_mouse_released(MouseButton::Left)).then(taken).flatten().map(|c| c.what)
 }
 
 /// What is carried, out of the way of parts that are only seen
@@ -297,7 +382,7 @@ pub(super) fn draw(ui: &Ui) {
     if ui.is_key_pressed(Key::Escape) || !(ui.is_mouse_down(MouseButton::Left) || ui.is_mouse_released(MouseButton::Left)) {
         LIVE.with(|l| *l.borrow_mut() = None);
     }
-    let Some((carried, said, icon_size)) = LIVE.with_borrow_mut(|v| v.as_mut().map(|v| (v.carried.clone(), v.said.take(), v.icon_size))) else {
+    let Some((carried, said, icon_size, wire)) = LIVE.with_borrow_mut(|v| v.as_mut().map(|v| (v.carried.clone(), v.said.take(), v.icon_size, v.wire))) else {
         return;
     };
     if ui.is_mouse_released(MouseButton::Left) {
@@ -311,6 +396,9 @@ pub(super) fn draw(ui: &Ui) {
     let flags = WindowFlags::NO_DECORATION | WindowFlags::NO_INPUTS | WindowFlags::NO_BACKGROUND
         | WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_DOCKING;
     let [x, y] = ui.io().mouse_pos();
+    if let Some(from) = wire {
+        draw_wire(ui, from, [x, y]);
+    }
     let pad = if icon_size.is_some() { [space::EDGE, (size::TOOL - size::ROW) * 0.5] } else { [CARD_INSET; 2] };
     let _pad = ui.push_style_var(StyleVar::WindowPadding(pad));
     ui.window("##kit-carried")
@@ -330,6 +418,25 @@ pub(super) fn draw(ui: &Ui) {
                 card(ui, &carried, said.as_ref(), copies);
             }
         });
+}
+
+fn draw_wire(ui: &Ui, from: [f32; 2], to: [f32; 2]) {
+    let draw = ui.get_foreground_draw_list();
+    let bend = ((to[0] - from[0]).abs() * 0.45).clamp(28.0, 170.0);
+    let curve: Vec<_> = (0..=24).map(|i| {
+        let t = i as f32 / 24.0;
+        let u = 1.0 - t;
+        [
+            u.powi(3) * from[0] + 3.0 * u * u * t * (from[0] + bend)
+                + 3.0 * u * t * t * (to[0] + bend) + t.powi(3) * to[0],
+            from[1] + t * t * (3.0 - 2.0 * t) * (to[1] - from[1]),
+        ]
+    }).collect();
+    let gold = theme::ink(t::GOLD);
+    draw.add_polyline(curve.clone(), theme::ink(t::WINDOW)).thickness(4.0).build();
+    draw.add_polyline(curve, gold).thickness(1.75).build();
+    draw.add_circle(from, 4.0, gold).filled(true).build();
+    draw.add_circle(to, 3.5, gold).filled(true).build();
 }
 
 fn chip(ui: &Ui, carried: &Carried, pixels: [f32; 2], said: Option<&Result<String, String>>) {

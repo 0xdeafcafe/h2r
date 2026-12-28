@@ -59,7 +59,10 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                     };
                     d.reviewed("create-tag-path", changed)
                 });
-                let mut groups: Vec<_> = draft.scope.groups().map(|g| (kinds::kind(g).label, group_label(g), g)).collect();
+                let mut groups: Vec<_> = draft.scope.groups()
+                    .filter(|g| draft.allowed_groups.as_ref().is_none_or(|allowed| allowed.contains(g)))
+                    .map(|g| (kinds::kind(g).label, group_label(g), g))
+                    .collect();
                 groups.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
                 let options: Vec<_> = groups.iter().map(|(group, label, _)| (*group, label.as_str())).collect();
                 let current = groups.iter().position(|g| g.2 == draft.group).unwrap_or_default();

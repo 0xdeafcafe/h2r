@@ -538,3 +538,39 @@ fn form_queues_a_picker_and_validates_the_whole_selection() {
     call(&mut api, &mut app, m::TAG_FORM, json!({"tag": weap, "close": ["parts"]}));
     assert!(app.tag_fields.form.picker.is_none());
 }
+
+#[test]
+fn link_field_drag_validates_the_destination_and_undoes_once() {
+    let t = Temp::new("link-field");
+    let (mut app, mut api, weap) = weapon(&t);
+    let path = "parts[1].item";
+    let payload = json!({"field": {"tag": weap, "path": path}});
+    let kit = "tag:itmc:objects\\test\\kit";
+    let before = app.tags.undo_len();
+
+    let wrong = json!({"payload": payload, "target": {"tag": "tag:itmc:unknown"}});
+    let check = call(&mut api, &mut app, m::DROP_CHECK, wrong.clone());
+    assert_eq!(check["ok"], false);
+    assert_eq!(code_of(api.call(&mut app, m::DROP_APPLY, wrong)), code::REFUSED);
+    assert_eq!(app.tags.undo_len(), before);
+
+    let drop = json!({"payload": payload, "target": {"tag": kit}});
+    assert_eq!(call(&mut api, &mut app, m::DROP_CHECK, drop.clone())["ok"], true);
+    call(&mut api, &mut app, m::DROP_APPLY, drop);
+    assert_eq!(app.tags.undo_len(), before + 1);
+    let row = call(&mut api, &mut app, m::TAG_REFERENCE, json!({"tag": weap, "path": path}));
+    assert_eq!(row["target"]["name"], "objects\\test\\kit");
+    let choices = call(&mut api, &mut app, m::TAG_CHOICES, json!({"tag": weap, "path": path}));
+    assert_eq!(choices["recent"][0]["name"], "objects\\test\\kit");
+
+    app.dispatch(Action::Undo);
+    let row = call(&mut api, &mut app, m::TAG_REFERENCE, json!({"tag": weap, "path": path}));
+    assert_eq!(row["state"], "none");
+    assert_eq!(app.tags.undo_len(), before);
+
+    let other_field = json!({"payload": payload, "target": {"field": {"tag": weap, "path": "parts[0].item"}}});
+    call(&mut api, &mut app, m::DROP_APPLY, other_field);
+    assert_eq!(app.tags.undo_len(), before + 1);
+    let row = call(&mut api, &mut app, m::TAG_REFERENCE, json!({"tag": weap, "path": path}));
+    assert_eq!(row["target"]["name"], "objects\\test\\kit");
+}

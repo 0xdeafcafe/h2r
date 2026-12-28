@@ -160,6 +160,25 @@ pub struct LibraryUi {
     /// A row's **What uses it**: the tag that opens shows that pane in
     /// front, once.
     pub(super) show_uses: bool,
+    link_folders: Option<LinkFolders>,
+}
+
+struct LinkFolders {
+    from: crate::app::interact::LinkField,
+    view: Value,
+    rev: u64,
+    counts: Vec<usize>,
+}
+
+fn count_fitting(tree: &Tree, fits: impl Fn(&str) -> bool) -> Vec<usize> {
+    let mut counts = vec![0; tree.nodes.len()];
+    for (i, node) in tree.nodes.iter().enumerate().rev() {
+        counts[i] = match node {
+            Node::Tag { address, .. } => usize::from(fits(address)),
+            Node::Folder { children, .. } => children.iter().map(|&child| counts[child]).sum(),
+        };
+    }
+    counts
 }
 
 impl LibraryUi {
@@ -747,6 +766,10 @@ pub(in crate::ui) fn pane(
     ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>, pictures: &mut MapListUi,
 ) {
     st.read_marks(app, ui.is_mouse_down(MouseButton::Left));
+    if let Some(query) = app.frame.library.search.take() {
+        st.choose_objects(app, false);
+        st.text = query;
+    }
     let objects = app.frame.tags_home.objects;
     st.choose_objects(app, objects);
     let focus = std::mem::take(&mut app.frame.library.focus);
@@ -885,6 +908,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
         Some((_, Ok(View::Search { .. }))) => results(ui, app, st, height),
         Some((_, Ok(View::Tree(..)))) => tree(ui, app, st, &home, height),
     };
+    actions.extend(asked.link);
     #[cfg(not(feature = "native"))]
     if let Some((levels, foot)) = away {
         foot.draw(ui, |_| every_map::foot(ui, app, st, &levels));
@@ -1087,6 +1111,7 @@ fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
 /// What was asked of the rows: a tag to show, and one to open and keep.
 #[derive(Default)]
 struct Asked {
+    link: Option<Action>,
     /// Clicked: shown.
     picked: Option<String>,
     /// Double clicked, or Return: kept.
@@ -1146,6 +1171,9 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             }
             // A tag drags to a reference field, the viewport or a palette.
             carried(ui, &hit.at, &name, tag.group.as_str(), &tag.address);
+            if let Some(link) = link_target(ui, app, &hit.at, &tag.address) {
+                asked.link = Some(link);
+            }
             row_peek(ui, app, &tag.address, mark, shipped);
             if on && st.keyboard {
                 keyboard_peek(ui, &tag.address);
@@ -1190,7 +1218,20 @@ fn end_of(ui: &Ui, path: &str, room: f32) -> String {
 /// The tags in their folders.
 fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32) -> Asked {
     use super::interact::navigation::{Step, tree_step};
-    let Some((_, Ok(View::Tree(tree, _)))) = &st.read else { return Asked::default() };
+    let Some((view, Ok(View::Tree(tree, _)))) = &st.read else { return Asked::default() };
+    if let Some(from) = drag::link_source().filter(|from| from.map.as_deref() == app.link_map()) {
+        let doc = app.shown_tags();
+        let rev = doc.rev();
+        if !st.link_folders.as_ref().is_some_and(|cached| {
+            cached.from == from && cached.view == *view && cached.rev == rev && cached.counts.len() == tree.nodes.len()
+        }) {
+            let allowed: std::collections::HashSet<_> = from.fitting_tags(doc).map(address_of).collect();
+            let counts = count_fitting(tree, |address| allowed.contains(address));
+            st.link_folders = Some(LinkFolders { from, view: view.clone(), rev, counts });
+        }
+    } else {
+        st.link_folders = None;
+    }
     let rows = st.folds.rows(tree);
     let by_type = home.by_type && !st.folds.filtering();
     // Folder selection is also available through tags.side.
@@ -1262,7 +1303,12 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
             let row = rows[i];
             match &tree.nodes[row.node] {
                 Node::Folder { name, path, count, .. } => {
-                    let count = grouped(*count);
+                    let fits = st.link_folders.as_ref().map(|counts| counts.counts[row.node]);
+                    let count = match fits {
+                        Some(0) => String::new(),
+                        Some(n) => format!("{} fit", grouped(n)),
+                        None => grouped(*count),
+                    };
                     // A class's folder is its word, `Biped  bipd`: the code
                     // is in the tooltip.
                     let (words, code) = match name.split_once("  ") {
@@ -1273,12 +1319,13 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     let id = format!("lib-here-dir-{path}");
                     let icon = if open { Icon::FolderOpen } else { Icon::Folder };
                     let on = folder_on.as_deref() == Some(path.as_str());
-                    let hit = Row::new(&id, words).icon(icon).note(&count).tree(row.depth, Some(open)).selected(on, inside).does(code).show(ui);
+                    let hit = Row::new(&id, words).icon(icon).note(&count).tree(row.depth, Some(open)).selected(on, inside).does(code).dim(fits == Some(0)).show(ui);
+                    let spring = fits.is_some_and(|n| drag::link_branch(ui, &hit.at, n)) && !open;
                     if hit.at.focused && !on {
                         app.frame.side.pick_folder(path, front.as_deref());
                         folder_on = Some(path.clone());
                     }
-                    if hit.clicked || hit.fold.is_some() {
+                    if hit.clicked || hit.fold.is_some() || spring {
                         toggle = Some(path.clone());
                     }
                 }
@@ -1302,6 +1349,9 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                         asked.menu = Some((address.clone(), ask));
                     }
                     carried(ui, &hit.at, &kinds::file_name(name, code), group, address);
+                    if let Some(link) = link_target(ui, app, &hit.at, address) {
+                        asked.link = Some(link);
+                    }
                     row_peek(ui, app, address, mark, shipped);
                     if hit.opened {
                         asked.opened = Some(address.clone());
@@ -1337,6 +1387,13 @@ fn carried(ui: &Ui, at: &Touch, name: &str, group: &str, address: &str) {
             count: 1,
         }
     });
+}
+
+fn link_target(ui: &Ui, app: &App, at: &Touch, address: &str) -> Option<Action> {
+    if !drag::linking() {
+        return None;
+    }
+    super::interact::link_target(ui, app, at.min, at.max, crate::app::interact::Target::Tag(address.to_owned()))
 }
 
 /// Double clicks arrive on the second press, before the row reports a release.

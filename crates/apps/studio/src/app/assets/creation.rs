@@ -172,6 +172,8 @@ type Opener = fn(&mut App, Dest) -> Result<(), String>;
 pub(crate) struct NewTagDraft {
     pub scope: NewTagScope,
     pub group: map::FourCC,
+    /// The kinds a reference accepts, when its picker opened New Tag.
+    pub allowed_groups: Option<Vec<map::FourCC>>,
     pub path: String,
     pub package: String,
     pub destination: crate::app::new_asset::PackageDraft,
@@ -209,6 +211,7 @@ impl NewTagDraft {
         Self {
             scope,
             group,
+            allowed_groups: None,
             path,
             package,
             destination: Default::default(),
@@ -382,6 +385,18 @@ impl App {
     pub(crate) fn open_new_tag(&mut self, scope: NewTagScope, context: NewTagContext) {
         let locals = self.local_packages();
         self.edits.new_tag = Some(NewTagDraft::new(scope, context, &locals));
+    }
+
+    /// Open the existing creation flow with only a link field's types.
+    pub(crate) fn open_link_new(&mut self, groups: Vec<map::FourCC>) {
+        let Some(&group) = groups.first() else { return };
+        let scope = self.link_map().map_or(NewTagScope::Repository, |map| NewTagScope::Map(map.to_owned()));
+        let mut context = self.new_tag_context();
+        context.group = Some(group);
+        self.open_new_tag(scope, context);
+        if let Some(draft) = &mut self.edits.new_tag {
+            draft.allowed_groups = Some(groups);
+        }
     }
 
     /// Close New tag, writing nothing.

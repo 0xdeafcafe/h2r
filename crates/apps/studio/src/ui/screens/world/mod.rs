@@ -413,6 +413,14 @@ impl World {
             return;
         }
         let app = &*cx.app;
+        if drag::linking() {
+            if let Some((kind, index)) = cx.studio.viewport.link_pick(&app.session, &app.layers) {
+                cx.actions.extend(crate::ui::interact::link_target(cx.ui, app, a, b, Target::Placement(kind, index)));
+            } else {
+                drag::link_target(cx.ui, a, b, |_| Err("There is no placed tag under the pointer".into()));
+            }
+            return;
+        }
         let at = cx.studio.viewport.under.as_ref().and_then(|ray| app.session.surface_hit_visible(ray, &app.layers));
         let over = &mut self.carried;
         let dropped = drag::land(cx.ui, a, b, |carried| {

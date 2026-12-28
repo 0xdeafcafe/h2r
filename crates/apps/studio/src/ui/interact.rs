@@ -21,7 +21,7 @@ use std::ffi::CStr;
 use dear_imgui_rs::{DragDropTargetFlags, FocusedFlags, Key, PopupQueryFlags, Ui, sys};
 use map::TagId;
 
-use crate::app::Action;
+use crate::app::{Action, App};
 use crate::app::field_clip::FieldsClip;
 use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::{Context, Typing};
@@ -701,6 +701,14 @@ pub(crate) fn dragging_over(ui: &Ui, kind: impl FnOnce(&Payload) -> bool) -> boo
     let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
     let m = ui.io().mouse_pos();
     m[0] >= min[0] && m[0] < max[0] && m[1] >= min[1] && m[1] < max[1]
+}
+
+/// Give a field's link handle a destination in this view.
+pub(crate) fn link_target(ui: &Ui, app: &App, a: [f32; 2], b: [f32; 2], target: Target) -> Option<Action> {
+    let from = crate::ui::kit::drag::link_target(ui, a, b, |from| {
+        app.drop_check(&Payload::Link(from.clone()), &target)
+    })?;
+    Some(Action::Drop { payload: Payload::Link(from), target })
 }
 
 // --- Trackpad pinch ---

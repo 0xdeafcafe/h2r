@@ -450,12 +450,94 @@ pub enum ClipAction {
 pub enum Payload {
     /// A tag from the Browser, by its asset id.
     Tag(String),
+    /// The field that takes the tag under the pointer.
+    Link(LinkField),
     /// Files from the Finder.
     Files(Vec<PathBuf>),
     /// A list element, `parts[1]`.
     Element { tag: TagId, path: String },
     /// Placements: Scene list rows, or the viewport's selection.
     Placements(Vec<(BlockKind, usize)>),
+}
+
+/// Identity of a reference independent of which tab is in front.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkField {
+    pub tag: tags::repo::TagKey,
+    pub map: Option<String>,
+    pub path: String,
+    datum: TagId,
+}
+
+impl LinkField {
+    pub(crate) fn new(doc: &TagDoc, map: Option<&str>, tag: TagId, path: &str) -> Option<Self> {
+        let tag = doc.tag(tag)?;
+        Some(Self {
+            tag: tags::repo::TagKey::new(tag.group, &tag.name),
+            map: map.map(str::to_owned),
+            path: path.to_owned(),
+            datum: tag.id,
+        })
+    }
+
+    fn source(&self, doc: &TagDoc) -> Result<TagId, String> {
+        doc.tag(self.datum)
+            .filter(|tag| tag.group == self.tag.group && tag.name.eq_ignore_ascii_case(&self.tag.path))
+            .map(|tag| tag.id)
+            .ok_or_else(|| "The field's tag is no longer open".into())
+    }
+
+    pub(crate) fn fitting_tags<'a>(&self, doc: &'a TagDoc) -> impl Iterator<Item = &'a TagEntry> {
+        let spec = self.source(doc).ok().and_then(|source| {
+            let (field, old) = read_link(doc, source, &self.path).ok()?;
+            let groups = match field.kind {
+                Kind::TagRef { groups } | Kind::Datum { groups } => groups,
+                _ => return None,
+            };
+            Some((source, old, groups))
+        });
+        doc.tags().iter().filter(move |tag| spec.as_ref().is_some_and(|(source, old, groups)| {
+            tag.id != *old && doc.fits(tag.group, groups) && doc.naming_refusal(*source, tag.id).is_none()
+        }))
+    }
+
+    pub(crate) fn prepare(&self, doc: &TagDoc, target: TagId) -> Result<(TagAction, String), String> {
+        let source = self.source(doc)?;
+        let (field, old) = read_link(doc, source, &self.path)?;
+        let off = field.storage_refusal().or_else(|| doc.refusal(source));
+        if let Some(why) = crate::fields::reference::buttons(doc, off, old.0).pick {
+            return Err(why.to_owned());
+        }
+        let groups = match &field.kind {
+            Kind::TagRef { groups } | Kind::Datum { groups } => groups,
+            _ => return Err("This field does not hold a tag".into()),
+        };
+        let to = doc.tag(target).ok_or("There is no tag to link here")?;
+        if !doc.fits(to.group, groups) {
+            let kinds: Vec<_> = groups.iter().map(|g| crate::fields::row::kind_name(doc, *g)).collect();
+            return Err(format!("This field takes {}", kinds.join(" or ")));
+        }
+        if target == old {
+            return Err("The field already uses this tag".into());
+        }
+        let value = json!(format!("{}:{}", tags::defs::fourcc_text(to.group), to.name));
+        let mut action = tag_api::set_field(doc, source, &self.path, &value)?;
+        if let TagAction::Write(write) = &mut action {
+            if let Some(why) = doc.write_refusal(source, write.address, field.kind.width(), false) {
+                return Err(why);
+            }
+            write.label = crate::fields::row::label(&field);
+        }
+        Ok((action, format!("Link {} to {}", tag_tree::leaf(&to.name), crate::fields::row::label(&field))))
+    }
+}
+
+fn read_link(doc: &TagDoc, tag: TagId, path: &str) -> Result<(Field, TagId), String> {
+    let (at, _, field) = tag_api::resolve(doc, tag, path)?;
+    let bytes = doc.read(tag, at + field.offset, field.kind.width())
+        .ok_or("The field could not be read")?;
+    let id = crate::fields::reference::datum(&field.kind, &bytes).ok_or("This field does not hold a tag")?;
+    Ok((field, TagId(id)))
 }
 
 impl Payload {
@@ -470,6 +552,10 @@ impl Payload {
 pub enum Target {
     /// A reference field.
     Field { tag: TagId, path: String },
+    /// A tag in the Library or a tab, by its address.
+    Tag(String),
+    /// An already resolved tag of the shown level.
+    LocalTag(TagId),
     /// The viewport, where the cursor met the level.
     Viewport { at: [f32; 3] },
     /// The level's surface under the pointer's ray: a shader dropped
@@ -840,6 +926,50 @@ fn is_source(path: &Path) -> bool {
 }
 
 impl App {
+    pub(crate) fn link_map(&self) -> Option<&str> {
+        self.shown_map_name().or_else(|| self.session.map_name())
+    }
+
+    /// Identify the destination and prepare the same write for a drop
+    /// check and the edit it authorises.
+    fn field_link(&self, from: &LinkField, target: &Target) -> Result<(TagAction, TagId, String), String> {
+        use super::graph::Address;
+
+        if from.map.as_deref() != self.link_map() {
+            return Err("Return to the level that holds the field".into());
+        }
+        #[cfg(feature = "native")]
+        if let Some(why) = self.edit_refusal() {
+            return Err(why.to_owned());
+        }
+        let doc = self.shown_tags();
+        let target = match target {
+            Target::Tag(address) => {
+                let address = if address.starts_with("tag:") { address.clone() } else { format!("tag:{address}") };
+                let Address::Tag { key, map, part: None } = Address::parse(&address)? else {
+                    return Err("Choose a tag".into());
+                };
+                if map.as_deref().is_some_and(|map| self.link_map() != Some(map)) {
+                    return Err("That copy belongs to another level".into());
+                }
+                tag_api::find_key(doc, &key).ok_or("That tag is not in this level")?
+            }
+            Target::Placement(kind, index) => {
+                if self.browsing().is_some() {
+                    return Err("This thing is in the open level".into());
+                }
+                self.session.scenario().and_then(|level| level.object_tag(*kind, *index))
+                    .filter(|target| !target.is_none()).map(|target| target.id)
+                    .ok_or("This thing does not have a tag")?
+            }
+            Target::LocalTag(tag) => *tag,
+            Target::Field { tag, path } => read_link(doc, *tag, path)?.1,
+            _ => return Err("Let go on a tag, a linked field or a thing in the level".into()),
+        };
+        let (action, words) = from.prepare(doc, target)?;
+        Ok((action, target, words))
+    }
+
     /// A file dropped on the window, or picked on Home. A disc is
     /// Home's answer while it asks for one, and one more game while Games
     /// is in front. A film opens in the
@@ -1840,6 +1970,7 @@ impl App {
     /// `drop.check`) synced it.
     pub fn drop_check(&self, payload: &Payload, target: &Target) -> Result<String, String> {
         match (payload, target) {
+            (Payload::Link(from), target) => self.field_link(from, target).map(|(_, _, words)| words),
             #[cfg(not(feature = "native"))]
             (Payload::Files(_), _) => Err("the browser opens files with File > Open".into()),
             #[cfg(feature = "native")]
@@ -1993,6 +2124,12 @@ impl App {
     fn drop_with_pose(&mut self, payload: &Payload, target: &Target, pose: Option<crate::viewport::placing::Placed>) -> Result<String, String> {
         if !matches!(payload, Payload::Files(_) | Payload::Placements(_)) {
             self.sync_tags();
+        }
+        if let Payload::Link(from) = payload {
+            let (action, to, words) = self.field_link(from, target)?;
+            self.tag_step(words.clone(), |app| app.tag_edit(action))?;
+            self.remember_link(to);
+            return Ok(format!("{words}. Undo puts it back."));
         }
         self.drop_check(payload, target)?;
         #[cfg(feature = "native")]
@@ -2156,6 +2293,15 @@ impl App {
                 Ok(format!("showing the {} layer", layer.label()))
             }
             _ => Err("nothing takes that drop".into()),
+        }
+    }
+
+    pub(crate) fn remember_link(&mut self, target: TagId) {
+        if let Some(entry) = self.shown_tags().tag(target) {
+            let key = tags::repo::TagKey::new(entry.group, &entry.name);
+            self.frame.recent_links.retain(|seen| seen != &key);
+            self.frame.recent_links.insert(0, key);
+            self.frame.recent_links.truncate(32);
         }
     }
 

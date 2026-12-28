@@ -39,6 +39,26 @@ use tags::repo::{TagKey, TagRepo, hex, sha256};
 use super::App;
 
 pub(crate) mod objects;
+#[cfg(feature = "native")]
+mod field_links;
+
+/// Availability of same-field suggestions for the open tag.
+#[derive(Debug, Default)]
+pub(crate) enum LinkPeers {
+    #[default]
+    Reading,
+    Ready(Vec<(TagKey, usize)>),
+    Unavailable(String),
+}
+
+#[cfg(not(feature = "native"))]
+impl App {
+    pub(crate) fn request_link_peers(&mut self, _: map::TagId) {}
+
+    pub(crate) fn likely_links(&self, _: map::TagId, _: &str) -> LinkPeers {
+        LinkPeers::Unavailable("Same-field suggestions use the desktop Library index".into())
+    }
+}
 
 /// How the browser makes it.
 #[cfg(any(not(feature = "native"), test))]
@@ -1240,6 +1260,7 @@ pub struct GraphState {
     tags: usize,
     job: Option<Arc<Job>>,
     error: Option<String>,
+    field_links: field_links::Requests,
 }
 
 #[cfg(feature = "native")]

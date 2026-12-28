@@ -439,7 +439,19 @@ pub(crate) fn field_element(
 /// The field at `path`: the address of its element, the element's layout
 /// and the field.
 pub fn resolve(doc: &TagDoc, tag: TagId, path: &str) -> Result<(u32, Arc<Layout>, Field), String> {
-    resolve_path(doc, tag, path, |_, _| {})
+    resolve_path(doc, tag, path, |_, _, _| {})
+}
+
+/// Format and offsets identifying the same reference across list elements.
+pub(crate) fn reference_path(doc: &TagDoc, tag: TagId, path: &str) -> Option<Vec<u32>> {
+    let mut offsets = vec![u32::from(doc.tag(tag)?.format.code())];
+    let (_, _, field) = resolve_path(doc, tag, path, |_, _, offset| offsets.push(offset)).ok()?;
+    offsets.push(field.offset + match field.kind {
+        Kind::TagRef { .. } => 4,
+        Kind::Datum { .. } => 0,
+        _ => return None,
+    });
+    Some(offsets)
 }
 
 pub struct FieldFocus {
@@ -453,7 +465,7 @@ pub fn field_focus(doc: &TagDoc, tag: TagId, path: &str) -> Result<FieldFocus, S
         return Err("the tag has no fields here".into());
     }
     let mut blocks = Vec::new();
-    let (at, _, f) = resolve_path(doc, tag, path, |pair, i| blocks.push((pair, i)))?;
+    let (at, _, f) = resolve_path(doc, tag, path, |pair, i, _| blocks.push((pair, i)))?;
     Ok(FieldFocus { blocks, address: at + f.offset })
 }
 
@@ -461,7 +473,7 @@ fn resolve_path(
     doc: &TagDoc,
     tag: TagId,
     path: &str,
-    mut block: impl FnMut(u32, u32),
+    mut block: impl FnMut(u32, u32, u32),
 ) -> Result<(u32, Arc<Layout>, Field), String> {
     let t = doc.tag(tag).ok_or("no such tag")?;
     let mut layout = doc.layout(tag).ok_or("no layout for this group")?.clone();
@@ -490,7 +502,7 @@ fn resolve_path(
                 if last {
                     return Err(format!("{path} is an element, not a field"));
                 }
-                block(at + f.offset, i);
+                block(at + f.offset, i, f.offset);
                 at = a + i * child.size;
                 layout = child;
             }

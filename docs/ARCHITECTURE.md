@@ -371,6 +371,7 @@ the workspace checks are in
 | `starter-templates` | tools | Built-in map template sources and their multiplayer shader roles |  |  |
 | `structure-import` | tools | Structure import and export: reads a mesh file (glTF, OBJ) with its materials into a neutral scene, builds the scene into a brushed structure (render faces, materials, collision) for the content stage's fresh build, and writes a scene back out as a GLB (docs/apps/studio/structure-import.md) | [structure-import.md](apps/studio/structure-import.md) | in progress |
 | `structure-pack` | tools | Ready-made structures cut from a level, file-free: the recipe that names and bounds each, the finder that proposes them, and the cut that takes one out (docs/apps/studio/structure-pack.md) | [structure-pack.md](apps/studio/structure-pack.md) | in progress |
+| `tag-links` | tools | Field paths and usage for Studio's tag link picker |  |  |
 | `texture-upscale` | tools | Local texture processing and disc pack builder |  |  |
 | `texture-upscale-run` (bin `texture-upscale-run`) | tools | Local Real-ESRGAN texture inference program |  |  |
 | `texture-upscale-wire` | tools | Local texture inference pipe protocol |  |  |

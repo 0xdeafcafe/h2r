@@ -419,6 +419,7 @@ and, for several things, a count.
 |---|---|
 | Over a place that takes it | That place gets a blue outline, and one line beside the card says what a drop does, such as `Place here` or `Use as model` |
 | Over a place that can't | The not-allowed pointer and the reason |
+| Carrying a field's link ring | A gold wire runs from the well. Compatible tags and linked fields light up, and Library folders show how many tags fit |
 | Between rows | A 2 point line where it lands |
 | Near an edge of a list | The list scrolls |
 | Held 600 ms over a closed group or a tab | It opens |
@@ -436,6 +437,9 @@ and, for several things, a count.
 | Light | Placed there and lit during the drag | Nothing, and says so | Joins that group | A light track |
 | Level | Opens it there. On the strip of open documents it opens too | Nothing | Nothing | Nothing |
 | Document tab | Splits the view at the side it is dropped on | Nothing, and says so | Nothing, and says so | Nothing, and says so |
+
+The [link field](link-fields.md) takes a tag from a Library row, a tab,
+a linked field or a thing in the level.
 
 ## Keyboard
 
