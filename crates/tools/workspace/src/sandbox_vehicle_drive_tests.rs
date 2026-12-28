@@ -1003,3 +1003,5 @@ fn every_shipped_unit_has_halo1_movement_after_a_rules_override() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+#[path = "sandbox_compiled_drive_tests.rs"]
+mod compiled;

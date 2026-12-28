@@ -208,6 +208,7 @@ pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub(crate) mod mesh_model;
+pub(crate) mod asset_compile;
 pub(crate) mod model_build;
 pub mod modeling;
 pub mod playlist_edit;

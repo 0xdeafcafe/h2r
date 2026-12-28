@@ -49,6 +49,9 @@ pub struct Take {
     /// What it weighs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mass: Option<f32>,
+    /// Vehicle document compiled with this mesh when a package builds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vehicle: Option<asset_flow::Asset>,
 }
 
 /// The bones of a game model, and the graph that moves them.
@@ -338,7 +341,8 @@ pub fn reshaped(bytes: &[u8], changed: &[(usize, Shape)]) -> Result<Vec<u8>> {
     if scene.triangles() == 0 {
         return Err(Error::Build("nothing is left of it".into()));
     }
-    let kept = keep_bytes(&glb::write(&scene)?, "glb", None, &Take { mass: source.take.mass, ..Take::default() })?;
+    let take = Take { mass: source.take.mass, vehicle: source.take.vehicle, ..Take::default() };
+    let kept = keep_bytes(&glb::write(&scene)?, "glb", None, &take)?;
     if !disc_mark::holds(bytes) {
         return Ok(kept);
     }

@@ -234,7 +234,7 @@ fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<FiledCo
             continue;
         }
         let mesh = doc.brought_as(id);
-        if mesh.is_some_and(|m| m.model() != Some(id)) {
+        if mesh.is_some_and(|m| m.root() != Some(id)) {
             continue;
         }
         let name = |id: TagId| edit_lines::tag_ref(doc, id).ok_or("the map gives the tag no path");
@@ -248,7 +248,9 @@ fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<FiledCo
             Some(mesh) => {
                 let file = mesh_file(path, list);
                 out.files.push((file.clone(), mesh.glb.clone()));
-                out.tags.extend(mesh.tags.iter().map(|(_, _, id)| (*id, new.clone())));
+                out.tags.extend(mesh.all_tags().filter_map(|(_, _, id)| {
+                    doc.copied(*id).filter(|c| !c.filed).map(|_| (*id, new.clone()))
+                }));
                 Some(Patch::bring(&new, &tag, &file, maps())?)
             }
             None => None,
@@ -261,7 +263,11 @@ fn file_copies(doc: &TagDoc, map: &str, list: &mut Vec<Patch>) -> Result<FiledCo
             }
         };
         // After the copies it may be a copy of.
-        let at = list.iter().take_while(|p| p.new.is_some()).count();
+        let at = if mesh.is_some_and(|m| m.vehicle().is_some()) {
+            list.iter().rposition(|p| p.new.is_some() || p.take.is_some()).map_or(0, |i| i + 1)
+        } else {
+            list.iter().take_while(|p| p.new.is_some()).count()
+        };
         list.insert(at, patch);
     }
     Ok(out)

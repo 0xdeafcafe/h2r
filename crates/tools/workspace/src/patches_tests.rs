@@ -639,3 +639,18 @@ fn a_mesh_brought_in_lowers_to_a_model_and_takes_the_patches_after_it() {
     assert!(Patch::bring("p-0001", r"mode:mine\crate", "models/crate.glb", Maps::default()).is_err());
     assert!(Patch::bring("p-0001", r"hlmt:mine\crate", "models/crate.fbx", Maps::default()).is_err());
 }
+
+#[test]
+fn a_compiled_vehicle_patch_makes_the_vehicle_and_its_model_for_later_edits() {
+    let tag = r"vehi:objects\vehicles\test\test";
+    let model = r"hlmt:objects\vehicles\test\test";
+    let new = Patch::bring("p-0001", tag, "assets/test.glb", names(&["lockout"])).unwrap();
+    let edit = |id, tag| Patch::set(id, tag, names(&["lockout", "midship"]), line(None, 1.0));
+    let list = [new, edit("p-0002", tag), edit("p-0003", model)];
+    let (built, receipt) = lower(&parse(&text(&list).unwrap()).unwrap(), &world(), &mut guard).unwrap();
+    assert_eq!(receipt.maps["lockout"].applies, ["p-0001", "p-0002", "p-0003"]);
+    assert!(receipt.maps["midship"].applies.is_empty());
+    assert_eq!(built.items[0].kind, Kind::Model);
+    assert_eq!(built.items[0].tag.as_deref(), Some(tag));
+    assert_eq!(crate::added_tag(&built.items[0]).unwrap().group, FourCC(*b"vehi"));
+}

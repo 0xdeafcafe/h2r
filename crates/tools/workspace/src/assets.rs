@@ -45,6 +45,11 @@ pub trait Assets {
     fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
         Err(format!("this build has no tag tree to read {map} from"))
     }
+    /// The first available donor key in preference order and the disc map
+    /// that has it. Used only when the level itself has none of the keys.
+    fn donor_map(&mut self, _keys: &[TagKey]) -> Result<Option<(TagKey, String)>, String> {
+        Ok(None)
+    }
     /// The bytes `place` (a file the levels share, where in it, and how
     /// many) that `key` names in the map `map`: a level's own copy of a
     /// picture is made from them ([`crate::colours`]).
@@ -79,6 +84,44 @@ fn shared(tree: &Path, key: &TagKey, map: &str, (file, offset, len): SharedPlace
 /// hashes: a tag's own hash stands for its asset's, as with no [`Assets`].
 pub struct Takes(pub PathBuf);
 
+fn donor_map(tree: &Path, keys: &[TagKey]) -> Result<Option<(TagKey, String)>, String> {
+    match hostfs::metadata(tree.join("maps")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("opening the disc tag tree: {e}")),
+        Ok(_) => {}
+    }
+    let repo = TagRepo::open(tree).map_err(|e| format!("opening the disc tag tree: {e}"))?;
+    let maps = repo.maps().map_err(|e| format!("listing disc maps: {e}"))?;
+    find_donor(keys, maps, |map, candidates| {
+        let manifest = repo.manifest(map).map_err(|e| format!("reading disc map {map}: {e}"))?;
+        Ok(candidates.iter().enumerate().find_map(|(i, key)| {
+            manifest.tags.iter()
+                .find(|(held, _)| held.group == key.group && held.path.eq_ignore_ascii_case(&key.path))
+                .map(|(held, _)| (i, held.clone()))
+        }))
+    })
+}
+
+/// Search the maps in a fixed order, keeping the first map for each key.
+/// A preferred key in a later map takes precedence over another key.
+pub(crate) fn find_donor(
+    keys: &[TagKey],
+    maps: Vec<String>,
+    mut first_in: impl FnMut(&str, &[TagKey]) -> Result<Option<(usize, TagKey)>, String>,
+) -> Result<Option<(TagKey, String)>, String> {
+    let (mut best, mut found) = (keys.len(), None);
+    for map in maps {
+        if best == 0 {
+            break;
+        }
+        if let Some((i, held)) = first_in(&map, &keys[..best])? {
+            best = i;
+            found = Some((held, map));
+        }
+    }
+    Ok(found)
+}
+
 impl Assets for Takes {
     fn hash(&mut self, _key: &TagKey) -> Result<Option<Sha256>, String> {
         Ok(None)
@@ -98,6 +141,10 @@ impl Assets for Takes {
 
     fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
         take::another(&self.0, map)
+    }
+
+    fn donor_map(&mut self, keys: &[TagKey]) -> Result<Option<(TagKey, String)>, String> {
+        donor_map(&self.0, keys)
     }
 }
 
@@ -232,6 +279,13 @@ impl Assets for OfMap<'_> {
     fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
         let tree = self.tree.as_ref().ok_or_else(|| format!("this build has no tag tree to read {map} from"))?;
         take::another(tree, map)
+    }
+
+    fn donor_map(&mut self, keys: &[TagKey]) -> Result<Option<(TagKey, String)>, String> {
+        match &self.tree {
+            Some(tree) => donor_map(tree, keys),
+            None => Ok(None),
+        }
     }
 }
 

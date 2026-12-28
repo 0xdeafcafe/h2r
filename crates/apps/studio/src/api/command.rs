@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
-use super::{Api, MethodDef, P, Reply, command_methods, err, scenario};
+use super::{Api, MethodDef, P, Reply, asset_compile, command_methods, err, scenario};
 use crate::App;
 use crate::app::commands::{self, BarEntry, BarTarget, CommandSources};
 use crate::app::assets::AssetId;
@@ -29,20 +29,23 @@ impl CommandBar {
     }
 }
 
-fn methods_as_commands(methods: &[MethodDef]) -> impl Iterator<Item = BarEntry> + '_ {
+fn methods_as_commands<'a>(app: &'a App, methods: &'a [MethodDef]) -> impl Iterator<Item = BarEntry> + 'a {
     methods
         .iter()
         .filter(|d| command_methods::is_action(d))
-        .map(|d| BarEntry {
-            id: format!("method:{}", d.name),
-            // Raw API methods: their own, advanced section of the bar.
-            kind: "method",
-            label: d.name.into(),
-            detail: d.summary.into(),
-            shortcut: String::new(),
-            target: BarTarget::Registered(d.clone()),
-            field: None,
-            on: None,
+        .map(move |d| {
+            let refusal = if d.name == asset_compile::NAME { app.asset_compile_refusal() } else { None };
+            BarEntry {
+                id: format!("method:{}", d.name),
+                // Raw API methods: their own, advanced section of the bar.
+                kind: "method",
+                label: d.name.into(),
+                detail: refusal.unwrap_or(d.summary).into(),
+                shortcut: String::new(),
+                target: if refusal.is_some() { BarTarget::Disabled } else { BarTarget::Registered(d.clone()) },
+                field: None,
+                on: None,
+            }
         })
 }
 
@@ -86,7 +89,7 @@ impl Api {
         app.sync_tabs();
         let extras = || {
             let mut rows = commands::menu_bar::entries(app);
-            rows.extend(methods_as_commands(methods));
+            rows.extend(methods_as_commands(app, methods));
             rows
         };
         let mut fresh = CommandSources::default();

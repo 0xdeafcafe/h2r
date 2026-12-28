@@ -61,7 +61,7 @@ fn reading(app: &App, p: &P) -> Result<Reading, agent_proto::RpcError> {
         Some(n) if !(n.is_finite() && n > 0.0) => Err(err(code::INVALID_PARAMS, format!("{key}: a number above 0"))),
         n => Ok(n),
     };
-    let take = Take { up, scale: above("metres")?.map(file::units), bones: p.opt_str("bones")?.map(str::to_owned), mass: above("mass")? };
+    let take = Take { up, scale: above("metres")?.map(file::units), bones: p.opt_str("bones")?.map(str::to_owned), mass: above("mass")?, ..Take::default() };
     app.read_model_file(Path::new(p.str("file")?), &take).map_err(|e| err(code::REFUSED, e))
 }
 

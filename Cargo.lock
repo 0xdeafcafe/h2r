@@ -542,6 +542,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "asset-compile"
+version = "0.1.0"
+dependencies = [
+ "asset-flow",
+ "content-kit",
+ "map",
+ "serde",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
+ "xiso",
+]
+
+[[package]]
+name = "asset-flow"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "assets"
 version = "0.1.0"
 dependencies = [
@@ -13321,6 +13344,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 name = "structure-import"
 version = "0.1.0"
 dependencies = [
+ "asset-flow",
  "assets",
  "collision-build",
  "content",
@@ -13388,6 +13412,8 @@ dependencies = [
  "app",
  "app-icon",
  "ark-install",
+ "asset-compile",
+ "asset-flow",
  "assets",
  "audio",
  "base64 0.22.1",
@@ -16707,6 +16733,8 @@ version = "0.1.0"
 dependencies = [
  "anim-edit",
  "anyhow",
+ "asset-compile",
+ "asset-flow",
  "assets",
  "audio",
  "bitmap-edit",
@@ -16723,6 +16751,7 @@ dependencies = [
  "game-core",
  "game-registry",
  "gfx",
+ "h1-contract",
  "h1-convert",
  "h1-game",
  "h1-sim",

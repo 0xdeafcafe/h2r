@@ -7,6 +7,8 @@
 //! is shown is read through that. The document lays the same tags past the
 //! end of its metadata, as it does a copy ([`super::copies`]), under the ids
 //! they have there: one id names one tag in both.
+use std::collections::HashSet;
+
 use content::patch::Overlay;
 use map::build::{Block, FixupKind, RawId, RawRef, TagPayload, TagSet, string_id};
 
@@ -22,12 +24,27 @@ pub(crate) struct Brought {
     pub glb: Arc<[u8]>,
     /// The tags it is made of.
     pub tags: Vec<(FourCC, String, TagId)>,
+    /// The tags it borrows from the disc, with their ids in the preview.
+    pub loaned: Vec<(FourCC, String, TagId)>,
 }
 
 impl Brought {
     /// The tag that is the model.
     pub(crate) fn model(&self) -> Option<TagId> {
         self.tags.iter().find(|(g, _, _)| g.0 == *b"hlmt").map(|(_, _, id)| *id)
+    }
+
+    pub(crate) fn vehicle(&self) -> Option<TagId> {
+        self.tags.iter().find(|(g, _, _)| g.0 == *b"vehi").map(|(_, _, id)| *id)
+    }
+
+    /// The tag the bring patch is filed under.
+    pub(crate) fn root(&self) -> Option<TagId> {
+        self.vehicle().or_else(|| self.model())
+    }
+
+    pub(crate) fn all_tags(&self) -> impl Iterator<Item = &(FourCC, String, TagId)> {
+        self.tags.iter().chain(&self.loaned)
     }
 }
 
@@ -97,7 +114,7 @@ impl Lay<'_> {
                 FixupKind::StringId(text) => (self.string(text)?, None),
                 FixupKind::Raw(RawRef::Null) => (u32::MAX, None),
                 FixupKind::Raw(RawRef::Local(RawId(i))) => (*self.raw.get(*i).ok_or("one of its resources has no place")?, None),
-                FixupKind::Raw(RawRef::External { .. }) => return Err("its resources are in another map".into()),
+                FixupKind::Raw(RawRef::External { file, offset }) => (map::RawPointer { file: *file, offset: *offset }.encode(), None),
                 FixupKind::TagOffset { count, tag, offset } => {
                     self.later.push((slot + 4, *tag, *offset));
                     (*count, Some(0))
@@ -145,7 +162,7 @@ impl TagDoc {
     /// The model `id` is one of the tags of, when it was brought in.
     pub(crate) fn brought_as(&self, id: TagId) -> Option<&Brought> {
         self.copied(id).filter(|c| c.like == id)?;
-        self.brought()?.models.iter().find(|m| m.tags.iter().any(|(_, _, t)| *t == id))
+        self.brought()?.models.iter().find(|m| m.all_tags().any(|(_, _, t)| *t == id))
     }
 
     /// Put the tags of `map`'s models from `first` on in the document, as
@@ -154,9 +171,17 @@ impl TagDoc {
     /// makes them, and there is no step.
     pub(crate) fn lay_brought(&mut self, map: BroughtMap, set: &TagSet, raw: &[u32], first: usize, filed: bool) -> Result<(), String> {
         let models = map.models.get(first..).filter(|m| !m.is_empty()).ok_or("there is no model to bring in")?;
-        let (id, label) = (models[0].model().ok_or("it has no model")?, format!("bring in {}", models[0].path));
-        let tags: Vec<_> = models.iter().flat_map(|m| m.tags.iter().cloned()).collect();
-        for (group, name, id) in &tags {
+        let id = models[0].root().ok_or("it has no model")?;
+        let verb = if models[0].vehicle().is_some() { "compile" } else { "bring in" };
+        let label = format!("{verb} {}", models[0].path);
+        let mut tags: Vec<_> = models.iter().flat_map(|m| m.tags.iter().map(|tag| (tag, false))).collect();
+        let mut loans = HashSet::new();
+        for loan @ (group, name, id) in models.iter().flat_map(|m| &m.loaned) {
+            if loans.insert(*id) && !self.tag(*id).is_some_and(|t| t.group == *group && t.name.eq_ignore_ascii_case(name)) {
+                tags.push((loan, true));
+            }
+        }
+        for ((group, name, id), _) in &tags {
             if self.tag(*id).is_some() || self.tags().iter().any(|t| t.group == *group && t.name.eq_ignore_ascii_case(name)) {
                 return Err(format!("there is a tag {name} already"));
             }
@@ -166,7 +191,7 @@ impl TagDoc {
         let base = u32::try_from(base).map_err(|_| "no address room left")?;
         let mut lay = Lay { doc: self, set, raw, base, bytes: Vec::new(), strings: Vec::new(), roots: HashMap::new(), later: Vec::new() };
         let mut made = Vec::new();
-        for (group, name, id) in &tags {
+        for ((group, name, id), loaned) in tags {
             let (address, size) = lay.tag(*id).map_err(|why| format!("{name}: {why}"))?;
             let entry = TagEntry {
                 id: *id,
@@ -174,7 +199,7 @@ impl TagDoc {
                 name: name.clone(),
                 address,
                 size,
-                access: access_of(self.registry, *group, TagFormat::Halo2, size),
+                access: if loaned { Access::Read("This vehicle borrows the tag from the disc.") } else { access_of(self.registry, *group, TagFormat::Halo2, size) },
                 bsp: None,
                 elsewhere: None,
                 format: TagFormat::Halo2,
