@@ -6,7 +6,7 @@ use scenario_edit::BlockKind;
 
 use super::hand::Hand;
 #[cfg(feature = "native")]
-use super::lay::{self, Lay};
+use super::lay::Lay;
 use super::parts;
 use super::path;
 use crate::app::App;
@@ -19,6 +19,8 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+#[cfg(feature = "native")]
+use crate::ui::kit::tabs;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
@@ -53,10 +55,15 @@ pub(super) enum Way {
     Scatter,
 }
 
-const WAYS: [(Way, &str, Icon, &str, &str); 3] = [
-    (Way::One, "place-one", Icon::Crate, "One", "Each press puts one down"),
-    (Way::Along, "place-along", Icon::Path, "Along a path", "Lays them along a line you draw on the ground"),
-    (Way::Scatter, "place-scatter", Icon::Point, "Scatter", "Lays many of them over an area you drag"),
+#[cfg(feature = "native")]
+const WAYS: [Way; 3] = [Way::One, Way::Along, Way::Scatter];
+#[cfg(feature = "native")]
+const WAY_IDS: [&str; 3] = ["place-one", "place-along", "place-scatter"];
+#[cfg(feature = "native")]
+const WAY_WORDS: [(&str, &str); 3] = [
+    ("One", "Places a single piece at a time"),
+    ("Along a path", "Repeats a piece along a line"),
+    ("Scatter", "Spreads pieces across an area"),
 ];
 
 #[cfg(feature = "native")]
@@ -68,17 +75,15 @@ fn way(app: &App) -> Way {
 #[cfg(feature = "native")]
 fn ways(cx: &mut Cx<'_, '_>, now: Way) {
     let ui = cx.ui;
-    let along = cx.app.place_along_off();
-    let mut picked = None;
-    for (n, (way, id, icon, name, does)) in WAYS.into_iter().enumerate() {
-        if n > 0 {
-            bar::next(ui);
-        }
-        let off = along.as_deref().filter(|_| way == Way::Along && now != way);
-        if Tool::new(id, icon, name, does).on(way == now).off(off).show(ui) && way != now {
-            picked = Some(way);
-        }
-    }
+    let at = WAYS.iter().position(|&way| way == now).unwrap_or_default();
+    let along = cx.app.place_along_off().filter(|_| now != Way::Along);
+    let picked = if let Some(why) = along.as_deref() {
+        tabs::segmented_all(ui, &WAY_WORDS.map(|(words, _)| words), &WAY_WORDS.map(|(_, tip)| tip),
+            &[None, Some(why), None], "place-mode", at)
+    } else {
+        tabs::named(ui, "place-mode", &WAY_IDS, &WAY_WORDS, at)
+    };
+    let picked = picked.filter(|&n| n != at).map(|n| WAYS[n]);
     let asked = match picked {
         Some(Way::Along) => cx.app.place_along(),
         Some(way) => cx.app.take_world_tool(WorldTool::Place).map(|()| cx.app.place_scatter(way == Way::Scatter)),
@@ -163,19 +168,6 @@ impl Hand for Place {
         if Tool::new("place-drop", Icon::Drop, "Rest on the ground", does).switch(*ground).show(ui) {
             *ground = !*ground;
         }
-        #[cfg(feature = "native")]
-        {
-            bar::next(ui);
-            let (on, does) = (lay::leans(cx), "Tips each new thing to lie flat on a slope");
-            if Tool::new("place-lean", Icon::Ramp, "Lean with the slope", does).switch(on).show(ui) {
-                lay::set_leans(cx, !on);
-            }
-            bar::next(ui);
-            let (on, does) = (lay::turns(cx), "Turns each new thing a different way");
-            if Tool::new("place-turn", Icon::Refresh, "Turn each one", does).switch(on).show(ui) {
-                lay::set_turns(cx, !on);
-            }
-        }
     }
 
     #[cfg(feature = "native")]
@@ -189,6 +181,7 @@ impl Hand for Place {
         scroll(ui, "##place-pane", room, || self.lay.draw(cx, way));
     }
 
+    #[cfg(not(feature = "native"))]
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let piece = app.world.piece.as_deref()?;
         let what = piece.strip_prefix("tag:").map_or("New entry", |_| "Piece in hand");
@@ -196,20 +189,29 @@ impl Hand for Place {
     }
 
     fn status(&self, app: &App) -> Status {
-        let hint = match app.world.piece.as_deref() {
-            #[cfg(feature = "native")]
-            Some(piece) if app.place_scatters() && app.place_tools.scatter.region.is_some() => {
-                format!("Place, in the pane, lays {} there. Drag again for another area.", piece_words(piece))
+        #[cfg(feature = "native")]
+        let hint = if app.place_scatters() {
+            if app.place_tools.scatter.region.is_some() {
+                "Drag again to change the scatter area."
+            } else {
+                match app.place_tools.scatter.kind {
+                    crate::app::place_tools::AreaKind::Volume => "Choose a trigger volume and press Use.",
+                    crate::app::place_tools::AreaKind::Flag => "Choose a flag and press Use.",
+                    _ => "Drag on the ground to draw a scatter area.",
+                }
             }
-            #[cfg(feature = "native")]
-            Some(piece) if app.place_scatters() => format!("Drag over the ground to scatter {}. Esc puts the tool away.", piece_words(piece)),
-            Some(piece) => format!("Click to place {}. Esc puts the tool away.", piece_words(piece)),
-            #[cfg(not(feature = "native"))]
-            None => "Hold the tool for a new entry, then click in the picture. A tag of the Library is dragged there.".to_owned(),
-            #[cfg(feature = "native")]
-            None => "Pick a piece in the Library, or hold the tool for a new entry. Then click in the picture.".to_owned(),
+        } else if app.world.piece.is_some() {
+            "Click to place one. Esc puts the tool away."
+        } else {
+            "Hold Place for a new level entry."
         };
-        Status { hint, cells: Vec::new() }
+        #[cfg(not(feature = "native"))]
+        let hint = if app.world.piece.is_some() {
+            "Click to place one. Esc puts the tool away."
+        } else {
+            "Drag a tag from the Library or hold Place for a new level entry."
+        };
+        Status { hint: hint.to_owned(), cells: Vec::new() }
     }
 
     fn has_others(&self) -> bool {
@@ -386,6 +388,36 @@ impl Hand for Path {
             hint = "The path is being laid out".to_owned();
         }
         Status { hint: hint.trim_end_matches('.').to_owned() + ".", cells: Vec::new() }
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod place_tests {
+    use super::*;
+    use crate::app::shell_tests::{Temp, level_app};
+    use crate::headless::ONE_CONTEXT;
+    use crate::script::{Button, Step};
+    use crate::ui::screens::world::tests::window;
+
+    #[test]
+    fn place_mode_segments_switch_between_one_and_scatter() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = Temp::new("place-mode-segments");
+        let mut app = level_app(&temp.0);
+        let mut h = window(&mut app, WorldTool::Place);
+        assert!(h.scene.find("tools-world>Along a path###place-along").is_ok());
+        assert!(h.scene.find("pane-world-place>###place-none").is_ok());
+
+        h.step(&mut app, &Step::Click("tools-world>Scatter###place-scatter".to_owned(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(app.place_scatters());
+        assert!(!h.studio.viewport.tool_armed());
+        assert!(h.scene.find("pane-world-place>###place-scatters").is_ok());
+
+        h.step(&mut app, &Step::Click("tools-world>One###place-one".to_owned(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(!app.place_scatters());
+        assert!(h.scene.find("pane-world-place>###place-lay").is_err());
     }
 }
 
