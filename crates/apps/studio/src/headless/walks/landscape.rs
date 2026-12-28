@@ -288,6 +288,25 @@ fn paint_a_ground_layer() -> Result<()> {
             clear_pointer(w)
         });
         let painted = recipe(&w.app)?;
+        w.step("stamp-and-blend", |w| {
+            w.click("tools-world>##stamp")?;
+            dab(w, BRUSH, false)?;
+            ensure!(w.app.terrain.stamp_from.is_some(), "the first click did not pick the place to copy");
+            ensure!(recipe(&w.app)? == painted, "picking the place to copy changed the ground");
+            dab(w, [6., 6.], false)?;
+            let stamped = recipe(&w.app)?;
+            ensure!(stamped.contains("copy_paint"), "Stamp did not lay the copied paint");
+            aim_ground(w, [6., 6.])?;
+            w.key(Key::Key4)?;
+            ensure!(w.app.terrain.coat == crate::app::terrain::CoatTool::Blend, "4 did not take Blend");
+            drag(w, [4., 6.], [4., 8.])?;
+            ensure!(recipe(&w.app)?.contains("blend_paint"), "Blend did not save its stroke");
+            w.shortcut(Key::Z, false)?;
+            ensure!(recipe(&w.app)? == stamped, "Blend was not one Undo step");
+            w.shortcut(Key::Z, false)?;
+            ensure!(recipe(&w.app)? == painted, "Stamp was not one Undo step");
+            clear_pointer(w)
+        });
         w.step("paint-picture", |w| w.compare(&base, w.view()?, patch(w, BRUSH, 12., 1.)?, true));
         terrain_history(&mut w, &mouse, &painted);
         w.step("save-and-build", build_ground);

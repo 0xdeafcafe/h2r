@@ -283,6 +283,24 @@ impl Ground {
         Some((1..MAX_MATERIALS).fold(0, |best, k| if w[k] > w[best] { k } else { best }))
     }
 
+    /// What the cells up to `reach` from `(c, r)` are on average, nearer ones
+    /// counting more. Whole-number sums, so the order of adding does not
+    /// matter.
+    pub(crate) fn paint_round(&self, c: usize, r: usize, reach: usize) -> Weights {
+        let [wide, deep] = self.cells();
+        let (mut sums, mut total) = ([0u32; MAX_MATERIALS], 0u32);
+        for y in r.saturating_sub(reach)..=(r + reach).min(deep - 1) {
+            for x in c.saturating_sub(reach)..=(c + reach).min(wide - 1) {
+                let w = ((reach + 1 - x.abs_diff(c)) * (reach + 1 - y.abs_diff(r))) as u32;
+                for (sum, part) in sums.iter_mut().zip(self.weights(x, y)) {
+                    *sum += w * u32::from(part);
+                }
+                total += w;
+            }
+        }
+        share(sums.map(|sum| f64::from(sum) / f64::from(total)))
+    }
+
     pub(crate) fn only(&self, material: Option<usize>) -> Result<Weights> {
         self.coat().paint.only(material)
     }

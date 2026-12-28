@@ -387,6 +387,10 @@ Escape stops them. **Wear settings** on Whole ground sets the number of steps.
 
 ### Paint
 
+The bar has Brush, Eraser, Fill, Blend, Stamp and Pick on `1` to `6`.
+Blend and Stamp take the size, flow and edge of the brush. A dashed ring
+shows where Stamp copies from.
+
 **Layers** adds and removes layers, up to four. Each row shows a sample,
 a name, the rule and the share of the whole ground sheet. The eye hides
 a layer. Option-click a visible eye to hide the other layers. The base

@@ -25,7 +25,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::tile::Layer;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, form};
 use crate::ui::shell::{Cx, Pane, Place, Status};
@@ -75,12 +75,15 @@ const fn look(look: Look) -> &'static str {
     }
 }
 
-const fn coat_tool(tool: CoatTool) -> (Icon, &'static str, &'static str) {
+/// A tool's icon, name, what it does, and its key as `app::shortcuts` has it.
+const fn coat_tool(tool: CoatTool) -> (Icon, &'static str, &'static str, &'static str) {
     match tool {
-        CoatTool::Brush => (Icon::Paint, "Brush", "Paints the picked layer along a drag"),
-        CoatTool::Eraser => (Icon::Eraser, "Eraser", "Takes paint off, back to what lies there on its own"),
-        CoatTool::Fill => (Icon::Fill, "Fill", "Lays the picked layer over the whole ground"),
-        CoatTool::Pick => (Icon::Eyedrop, "Pick", "Picks the layer under the pointer"),
+        CoatTool::Brush => (Icon::Paint, "Brush", "Paints the picked layer along a drag", "Paint: the bar's first tool, and Water's"),
+        CoatTool::Eraser => (Icon::Eraser, "Eraser", "Takes paint off, back to what lies there on its own", "Paint: the bar's second tool, and Water's"),
+        CoatTool::Fill => (Icon::Fill, "Fill", "Lays the picked layer over the whole ground", "Paint: the bar's third tool, and Water's"),
+        CoatTool::Blend => (Icon::Smooth, "Blend", "Runs the layers under the brush into each other", "Paint: the bar's fourth tool, and Water's"),
+        CoatTool::Stamp => (Icon::Clone, "Stamp", "Copies the paint of one place onto another", "Paint: the bar's fifth tool, and Water's"),
+        CoatTool::Pick => (Icon::Eyedrop, "Pick", "Picks the layer under the pointer", "Paint: the bar's sixth tool"),
     }
 }
 
@@ -476,12 +479,12 @@ impl Hand for Paint {
             if n > 0 {
                 bar::next(ui);
             }
-            let (icon, name, does) = coat_tool(coat);
-            if Tool::new(coat.id(), icon, name, does).switch(tool.coat == coat).show(ui) {
+            let (icon, name, does, key) = coat_tool(coat);
+            if Tool::new(coat.id(), icon, name, does).key(Bound::Panel(key)).switch(tool.coat == coat).show(ui) {
                 tool.coat = coat;
             }
         }
-        if matches!(tool.coat, CoatTool::Brush | CoatTool::Eraser) {
+        if tool.coat.brushes() {
             bar::gap(ui);
             land::bristles(cx, size::PAINT_BRUSH, Some("Flow"), true);
         }
@@ -550,6 +553,9 @@ impl Hand for Paint {
                     }),
                     CoatTool::Eraser => "Drag or Return takes paint off. What lies there on its own comes back.".into(),
                     CoatTool::Fill => layer.map_or_else(String::new, |layer| format!("Click to fill the whole ground with {layer}.")),
+                    CoatTool::Blend => "Drag or Return runs the layers there into each other.".into(),
+                    CoatTool::Stamp if app.terrain.stamp_from.is_none() => "Click the place to copy the paint of.".into(),
+                    CoatTool::Stamp => "Drag or Return lays the copied paint. Ctrl click picks another place to copy.".into(),
                     CoatTool::Pick => "Press picks the layer under the pointer.".into(),
                 }
             })

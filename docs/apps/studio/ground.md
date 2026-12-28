@@ -45,7 +45,7 @@ operation gives the same bits on every machine.
 
 | `Op` | Does |
 |---|---|
-| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten` (to a height, or with `lean`, how far up for each unit east and north, to a slope through where it began), `cut_out`, `noise`, `cliff`, `hole`, `paint` |
+| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten` (to a height, or with `lean`, how far up for each unit east and north, to a slope through where it began), `cut_out`, `noise`, `cliff`, `hole`, `paint`, `blend_paint` (runs the paint under it into the paint round it), `copy_paint` (lays what another place is made of, from `from`) |
 | `ramp` | ground laid along a path with heights, with banks; can only cut or only fill |
 | `stamp` | copies a circle or an outline onto another place: turned, turned over (`flip`), larger, taller, with a soft edge, holes and hand paint too |
 | `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match. A cave all on the left is dug on the right as well |
@@ -347,7 +347,7 @@ Ground (T) and Paint (B) are two of the World's tools
 sheet, one for each level.
 
 With the pointer over the ground, Return dabs with Raise, Dig, Erode,
-Paint or the paint eraser. In Paint > Things, Return lays one dab of the
+Paint, the paint eraser, Blend or Stamp. In Paint > Things, Return lays one dab of the
 picked rocks or plants.
 
 In Paint, each row shows a thumbnail, visibility and measured coverage.
@@ -647,7 +647,7 @@ step stays as it last could be (**Test**
 
 | Side | Lays |
 |---|---|
-| Ground | Up to 4 layers of [the disc's own ground](#what-it-is-made-of). The first is under all the rest; each other lies by its limits (slope, height), by hand, or both. Brush, eraser, fill and pick work on the picked layer. **Start from** lays a look's layers ([Looks](#looks)) |
+| Ground | Up to 4 layers of [the disc's own ground](#what-it-is-made-of). The first is under all the rest; each other lies by its limits (slope, height), by hand, or both. Brush, eraser and fill work on the picked layer; Pick takes the one under the pointer. **Blend** runs the layers under it into each other. **Stamp** copies the paint of the place clicked first, and Ctrl click picks another (**Test** `blend_and_stamp_are_a_step_each_and_the_stamp_is_told_where_to_copy_from`). `1` to `6` take them in the order of the bar. **Start from** lays a look's layers ([Looks](#looks)) |
 | Things | Up to 32 things from the palettes ([level-palettes.md](level-palettes.md)), mixed, with the scatter brush ([editor-scenario.md](editor-scenario.md#the-brush)). A thing the level lacks is listed with who has it. The Eraser takes laid [plants](editor-scenario.md#plants) off |
 
 A layer's row shows its material, read off the disc once

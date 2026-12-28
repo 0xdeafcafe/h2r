@@ -301,3 +301,44 @@ fn paint_ops_read_back_from_json() {
         checked(&mut g, &op);
     }
 }
+
+fn stroke(brush: Brush, path: Vec<[f32; 2]>, radius: f32) -> Op {
+    Op::Stroke(Stroke { soft: 0.0, ..Stroke::new(brush, path, radius) })
+}
+
+#[test]
+fn a_blend_softens_a_hard_edge_and_leaves_what_is_even() {
+    let mut g = level(2);
+    painted(&mut g, &["grass", "dirt"], vec![]);
+    checked(&mut g, &Op::Stroke(dab(Some(1), 1.0, [32.0, 32.0], 6.0, 0.0)));
+    assert_eq!((g.weights(75, 64), g.weights(77, 64)), ([0, 255, 0, 0], [255, 0, 0, 0]));
+    checked(&mut g, &stroke(Brush::BlendPaint { amount: 1.0 }, vec![[38.0, 32.0]], 3.0));
+    let across: Vec<u8> = (72..82).map(|c| g.weights(c, 64)[1]).collect();
+    assert!(across.windows(2).all(|w| w[1] <= w[0]), "{across:?}");
+    assert!(across.iter().filter(|&&v| v > 0 && v < 255).count() >= 2, "{across:?}");
+    // The middle of the patch, and the grass far from it, are as they were.
+    assert_eq!((g.weights(64, 64), g.weights(100, 64)), ([0, 255, 0, 0], [255, 0, 0, 0]));
+    checked(&mut g, &stroke(Brush::BlendPaint { amount: 1.0 }, vec![[12.0, 12.0]], 3.0));
+    assert!((0..128 * 128).all(|i| g.weights(i % 128, i / 128).iter().map(|&w| u32::from(w)).sum::<u32>() == 255));
+    assert_eq!(g.weights(24, 24), [255, 0, 0, 0], "one layer blended with itself is that layer");
+}
+
+#[test]
+fn a_stamp_lays_what_is_seen_elsewhere_and_no_heights() {
+    let mut g = hills(3);
+    painted(&mut g, &["grass", "rock", "track"], vec![steep_rock()]);
+    let [x, y] = middle(&g);
+    checked(&mut g, &Op::Stroke(dab(Some(2), 1.0, [x, y], 2.0, 0.0)));
+    let before = g.clone();
+    // The copy goes along the drag, as far from it as it was picked.
+    let change = checked(&mut g, &stroke(Brush::CopyPaint { from: [x, y], strength: 1.0 }, vec![[x + 12.0, y], [x + 16.0, y]], 4.0));
+    assert_eq!(change.work.samples, 0);
+    let ([cx, cy], shift) = ([(g.columns() - 1) / 2, (g.rows() - 1) / 2], 24);
+    for (c, r) in [(cx, cy), (cx + 5, cy + 1), (cx - 4, cy - 3)] {
+        assert_eq!(g.weights(c + shift, r), before.weights(c, r), "({c}, {r})");
+    }
+    // Nothing is copied from off the ground.
+    checked(&mut g, &stroke(Brush::CopyPaint { from: [x + 47.0, y], strength: 1.0 }, vec![[x, y + 20.0], [x + 9.0, y + 20.0]], 1.0));
+    assert_eq!(g.hand_paint(cx, cy + 40).iter().map(|&w| u32::from(w)).sum::<u32>(), 255);
+    assert_eq!(g.hand_paint(cx + 18, cy + 40), [0; 4]);
+}
