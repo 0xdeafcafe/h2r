@@ -143,6 +143,8 @@ struct Open {
     /// The water that is placed, and what it is drawn from.
     placed: (Vec<Placed>, Arc<Dressing>),
     ponds: DressStage,
+    /// When drawing structure groups, water belongs in their depth passes.
+    grouped: Option<(Worn, Arc<Dressing>)>,
 }
 
 /// The picture of the level that is open, and its texture.
@@ -258,6 +260,7 @@ impl Open {
             mists: Default::default(),
             mist: MistLayer::default(),
             placed: Default::default(),
+            grouped: None,
             ponds: DressStage::default(),
         }
     }
@@ -400,7 +403,20 @@ impl Open {
         if self.placed.0 != placed {
             let ponds = Dressing { water: water_picture::pools(&placed), ..Dressing::default() };
             self.placed = (placed, Arc::new(ponds));
+            self.grouped = None;
         }
+        let bsps = desk.areas.rendered.bsp_look();
+        let grouped = bsps.is_some() && self.vp.has_native() && gpu.ctx.is_some() && camera.ortho.is_none();
+        let dressing = if grouped && !self.placed.0.is_empty() {
+            if self.grouped.as_ref().is_none_or(|(last, _)| last != &land.worn) {
+                let mut combined = own.map(|d| (**d).clone()).unwrap_or_default();
+                combined.water.extend(self.placed.1.water.iter().cloned());
+                self.grouped = Some((land.worn.clone(), Arc::new(combined)));
+            }
+            self.grouped.as_ref().map(|(_, d)| Arc::clone(d))
+        } else {
+            own.filter(|_| grouped).cloned()
+        };
         self.ponds.wear(&self.placed.1, false);
         // A view with no perspective has no sky, and what is worn is drawn by
         // the eye alone.
@@ -419,10 +435,10 @@ impl Open {
                 size: (width, height),
                 lighting: native_render::Lighting::Dynamic,
             };
-            if own.is_some() {
+            if !grouped && own.is_some() {
                 stage.lay(&on, encoder, &eye);
             }
-            ponds.lay(&on, encoder, &eye);
+            if !grouped { ponds.lay(&on, encoder, &eye); }
             if air.is_some() {
                 veils.lay(&on, encoder, &eye);
             }
@@ -440,7 +456,7 @@ impl Open {
         // laid over its plain colours.
         let baked = land.lit && land.day.is_none();
         let look = LevelLook {
-            bsps: desk.areas.rendered.bsp_look(),
+            bsps,
             view: if baked { Lighting::Game } else { Lighting::Flat },
             dynamic: false,
             world: desk.layers.visible(LayerId::Structure),
@@ -472,7 +488,7 @@ impl Open {
             collision: desk.session.collision(),
             fog: there.view_fog,
             camera: level_picture::camera(camera, size),
-            dressing: None,
+            dressing,
             air: None,
             mist: None,
             scene,

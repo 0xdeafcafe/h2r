@@ -52,7 +52,7 @@ not draw. `level_picture::GAPS` is what every level lacks; `NO_SKY_GAP`,
 `NO_OBJECTS_GAP`, `NO_DECALS_GAP` and `NO_DECORATORS_GAP` are what it lacks
 without those layers.
 
-#### Structure groups
+### Structure groups
 
 `LevelPicture::draw_parts` draws each visible group with its own colour
 and depth buffers. Structure meshes include their instances. Decals
@@ -63,7 +63,7 @@ highlight with a one-pixel inner outline. The sky keeps its colour.
 The [World picker](bsp-editing.md#the-rendered-bsp) drives the same
 groups in native Studio and the browser.
 
-## The order of the pictures
+### The order of the pictures
 
 A picture never waits for what it can do without.
 

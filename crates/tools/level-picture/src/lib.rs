@@ -201,7 +201,9 @@ impl LevelPicture {
             mut scene,
         } = level;
         let dressing = dressing.map(|d| bsps::Pools::select(&mut self.pools, d, collision, subset));
-        let dressing = dressing.filter(|d| look.view == View::Game && !d.is_empty());
+        let dressing = dressing.filter(|d| {
+            (look.view == View::Game || !subset.is_empty() && look.view == View::Flat) && !d.is_empty()
+        });
         let air = air.filter(|_| look.view == View::Game);
         // The map's own is laid over the finished picture.
         let own_air = air.as_ref().is_some_and(|(veils, _)| !veils.air_is_drawn);
@@ -224,13 +226,18 @@ impl LevelPicture {
         if look.world {
             if look.view.draws_world() {
                 // An unread structure can leave a hole in the upload.
-                let indices: Vec<_> = subset.iter().map(|&i| {
-                    if let Some(tag) = collision.and_then(|c| c.bsps.get(i)) {
-                        lock(worlds).iter().position(|w| w.bsp() == *tag).unwrap_or(usize::MAX)
-                    } else {
-                        i
+                let mut indices = Vec::new();
+                if !subset.is_empty() {
+                    let uploaded = lock(worlds);
+                    for (i, world) in uploaded.iter().enumerate() {
+                        // A browser BSP can have both a base and a dressed upload.
+                        let owner = collision.and_then(|c| c.bsps.iter().position(|&id| id == world.bsp())).unwrap_or(i);
+                        if subset.contains(&owner) { indices.push(i); }
                     }
-                }).collect();
+                    // The empty list means no filter, including before the
+                    // structure requested by the client has been uploaded.
+                    if indices.is_empty() { indices.push(usize::MAX); }
+                }
                 let (world, after) = subset_layers(worlds, &indices);
                 opaque.push(world);
                 after_lights.push(after);
