@@ -225,8 +225,10 @@ fn head(ui: &Ui, title: &str, close_id: &str, bounds: &Layout) -> bool {
     let inset = size::dialog_inset();
     let side = size::dialog_close();
     let dl = theme::paint();
-    dl.add_rect_down([x, y], [x + w, y + h], theme::ink(t::DIALOG_HEAD), theme::ink(t::WINDOW));
+    crate::paint_probe::structure("band", title, [x, y, x + w, y + h], &[]);
     {
+        let _paint = crate::paint_probe::role("band");
+        dl.add_rect_down([x, y], [x + w, y + h], theme::ink(t::DIALOG_HEAD), theme::ink(t::WINDOW));
         let _font = words::push_bold(ui);
         text(ui, &dl, x + inset, y, h, (w - inset - side - space::edge()).max(0.0), t::TEXT, title);
     }

@@ -13,12 +13,16 @@ pub(crate) fn dialog_row<T>(ui: &Ui, label: &str, draw: impl FnOnce(f32) -> T) -
     let width = (room - col - gap).max(1.0);
     let h = size::dialog_control();
     let label_w = ui.calc_text_size(label)[0].ceil().min(col);
-    text(ui, &theme::paint(), right - label_w, y, h, label_w, t::DIALOG_LABEL, label);
+    {
+        let _paint = crate::paint_probe::role("form-label");
+        text(ui, &theme::paint(), right - label_w, y, h, label_w, t::DIALOG_LABEL, label);
+    }
     ui.set_cursor_screen_pos([right + gap, y]);
     // A group also keeps a second line or a validation message in the
     // field column and measures all of the field, including its first item.
     let result = super::super::dialog::in_row(|| ui.group(|| draw(width)));
     let bottom = ui.item_rect_max()[1].max(y + h);
+    super::audit_form_row(ui, label, [x, y, x + room, bottom], col);
     #[cfg(test)]
     super::super::audit::form_row(label, right, [right + gap, x + room], ui.item_rect_min(), ui.item_rect_max());
     end_at(ui, [x, bottom + space::icon()]);

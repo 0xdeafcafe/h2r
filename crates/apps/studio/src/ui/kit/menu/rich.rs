@@ -516,6 +516,7 @@ fn caption_line(ui: &Ui) -> f32 {
 }
 
 fn draw_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>, tip: &Tip<'_>) -> (bool, bool) {
+    let _paint = crate::paint_probe::role("menu-item");
     let h = if row.explain.is_empty() { MENU_ROW_H_BARE } else { MENU_ROW_H };
     let hit = tight(ui, || touch(ui, label, [width, h], tip));
     let Touch { hovered, held, min: [x, y], .. } = hit;
