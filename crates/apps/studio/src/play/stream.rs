@@ -234,6 +234,10 @@ impl Stream {
         self.snapshot()?.store.at_tick(tick)
     }
 
+    pub(super) fn tick_rate(&self) -> Option<f64> {
+        Some(self.snapshot()?.tick_rate)
+    }
+
     pub fn status(&self, latest: bool) -> Value {
         let state = lock(&self.state);
         let snapshot = state.store.clone();

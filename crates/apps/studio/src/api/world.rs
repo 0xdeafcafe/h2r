@@ -48,7 +48,7 @@ const MOVE: MethodDef = def(
 const TOOL: MethodDef = def(
     m::WORLD_TOOL,
     "The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
-    r#"{"tool?":"string","piece?":"string","structure?":"boolean"}"#,
+    r#"{"tool?":"string","piece?":"string","structure?":"boolean","inspect?":"structure.pack key to inspect in Place without adding it"}"#,
     r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]"}"#,
     r#"{"tool":"move"}"#,
 );
@@ -508,12 +508,25 @@ fn tool(app: &mut App, p: &P) -> Reply {
             return Err(err(code::INVALID_PARAMS, format!("piece is tag:<class>:<path> or kind:<block>, not {piece:?}")));
         }
     }
+    let inspect = p.opt_str("inspect")?;
+    if let Some(key) = inspect {
+        if asked.is_some_and(|tool| tool != WorldTool::Place) || piece.is_some() {
+            return Err(err(code::INVALID_PARAMS, "Inspect a structure with Place and no other piece"));
+        }
+        let pack = app.structure_shelf().map_err(refused)?.ok_or_else(|| err(code::NO_DOCUMENT, "Build the structure pack from your disc first"))?;
+        if pack.index.get(key).is_none() {
+            return Err(err(code::INVALID_PARAMS, "Choose a key from structure.pack"));
+        }
+    }
     let structure = p.has("structure").then(|| p.bool("structure")).transpose()?;
-    if let Some(tool) = asked.or(piece.is_some().then_some(WorldTool::Place)) {
+    if let Some(tool) = asked.or((piece.is_some() || inspect.is_some()).then_some(WorldTool::Place)) {
         app.take_world_tool(tool).map_err(refused)?;
     }
     if piece.is_some() {
         app.world.piece = piece;
+    }
+    if let Some(key) = inspect {
+        app.structure_shelf.picked = Some(key.to_owned());
     }
     if let Some(on) = structure {
         app.work_on_structure(on).map_err(refused)?;

@@ -71,7 +71,19 @@ pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsa
 }
 
 /// The Preview pane's tabs that try the tag in the running game.
-pub(super) mod try_it {
+pub(in crate::ui::screens) mod try_it {
+    pub(in crate::ui::screens) fn targets(_: &crate::app::App, _: Option<TagId>) -> Option<(u64, Vec<u32>)> { None }
+
+    pub(in crate::ui::screens) fn level_point(_: &mut Cx<'_, '_>, _: [f32; 2], _: bool)
+        -> Result<Option<[[f32; 3]; 2]>, &'static str> {
+        Err("The browser cannot show the running game")
+    }
+
+    pub(in crate::ui::screens) fn offer_play(cx: &mut Cx<'_, '_>) {
+        let why = "Open this level in desktop Studio to build and reload it";
+        Button::new("effect-reload", "Play level", why).off(Some(why)).show(cx.ui);
+    }
+
     use map::TagId;
 
     use super::{Cx, feedback, Level};
@@ -80,6 +92,10 @@ pub(super) mod try_it {
 
     #[derive(Default)]
     pub(in super::super) struct TrialUi;
+
+    impl TrialUi {
+        pub(in super::super) fn switch(&mut self, _: &mut crate::app::App, _: TagId, _: Option<Kind>, _: Option<Kind>) {}
+    }
 
     pub(in super::super) fn draw(
         cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2],

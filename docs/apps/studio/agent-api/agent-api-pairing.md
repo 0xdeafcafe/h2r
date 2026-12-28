@@ -1052,6 +1052,10 @@ An accepted request remembers both choices between sessions. Omit either
 to use its saved value. An invalid or refused request keeps both settings.
 The open level always uses its own materials.
 
+A live Drive sample includes `speed` in world units per second and
+`speed_tick` from the same vehicle in the live stream. Both are null when
+the reading is stale, the vehicle is absent or another trial is active.
+
 All four methods answer immediately with state. Read `preview.state`
 until `ready` is true before using `preview.do`. Read `why` for an
 explanation if a try returns to `still` before it is ready.

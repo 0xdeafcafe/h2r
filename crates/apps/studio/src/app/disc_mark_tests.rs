@@ -40,6 +40,34 @@ fn says_why(app: &App) -> bool {
 }
 
 #[test]
+fn the_structure_library_stays_local_on_export_and_share() {
+    use crate::app::{package_doc, package_share};
+    use live_proto::Xuid;
+    use structure_pack::pack::{FOLDER, INDEX, PACKAGE};
+
+    // Use the pack writer so a change to its manifest or index is caught here too.
+    let t = Temp::new("mark-library");
+    let dir = t.0.join(FOLDER);
+    std::fs::create_dir_all(&dir).unwrap();
+    level_read::pack::finish(&dir, &structure_pack::Index::default()).unwrap();
+    let (loaded, _) = package_doc::loaded_local(&t.0, PACKAGE).unwrap();
+    assert!(loaded.package.manifest.package.built_from_disc);
+    assert!(disc_mark::holds(&std::fs::read(dir.join(INDEX)).unwrap()));
+
+    let mut app = App::new();
+    app.set_data_root(t.0.clone());
+    let file = t.0.join("library.h2pkg");
+    let why = app.export_h2pkg(PACKAGE, Some(&file)).unwrap_err();
+    assert!(why.contains("built from your own disc"), "{why}");
+    assert!(!file.exists());
+
+    let (check, upload) = package_share::check(&t.0, &t.0.join("store"), PACKAGE, Some(("Maker", Xuid(9))), 0);
+    assert!(upload.is_none());
+    let why = check.refusal().unwrap();
+    assert!(why.contains("built from your own disc"), "{why}");
+}
+
+#[test]
 fn a_marked_map_is_saved_with_its_mark_and_not_exported() {
     let t = Temp::new("mark-export");
     let mut app = open(&t, "alpha");

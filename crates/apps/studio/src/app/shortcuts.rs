@@ -1388,6 +1388,38 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                     lines.push(line);
                 }
             }
+            // Focused kit controls share Return. These describe their local action
+            // without binding another command over the viewport.
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Structures: filter style, inspect a cut, follow matching ends or place at view centre".into()));
+            }
+            if context == Context::Skybox {
+                lines.push(("Arrows".into(), "Adjust the focused sun, wind or hour on the arc".into()));
+                lines.push(("Enter".into(), "Visit a ground sample".into()));
+                lines.push(("Shift+F10".into(), "Pin or reset a ground sample".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Material: frame a node or picture, choose a model, part or light".into()));
+                lines.push(("F".into(), "Fit the focused material preview".into()));
+                lines.push(("Shift+F10".into(), "Material preview: fit, show all parts or change model".into()));
+                lines.push(("Arrows".into(), "Inspect a Pulse sample and stop the previews at its time".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Vehicle: expand the trial, switch Drive, Damage or Fire, choose a weapon or course and start".into()));
+                lines.push(("Enter".into(), "Take control of the focused trial picture".into()));
+                lines.push(("Arrows".into(), "Inspect a speed sample. Tab to Freeze, Resume or Clear".into()));
+                lines.push(("Escape".into(), "End the trial and release the controls".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Effect: switch Preview or In the game, inspect missing tags, play the level or choose a marker".into()));
+                lines.push(("Enter".into(), "Pick the centre of the focused game picture on the level".into()));
+            }
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Geometry: choose Piece, move or copy, choose caps to join, frame a check or find a flat face".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Model: choose a starting point or fill a missing part".into()));
+            }
             (!lines.is_empty()).then_some((context, lines))
         })
         .collect()

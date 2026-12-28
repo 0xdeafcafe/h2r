@@ -35,20 +35,146 @@ pub(super) struct TrialUi {
     error: Option<String>,
     /// A request waiting for the open level's game to start.
     waiting: bool,
+    gun: Option<TagId>,
+    next: Option<Kind>,
+    trace: Trace,
+}
+
+impl TrialUi {
+    /// A trial owns the player until its Stop has put the level back.
+    pub(super) fn switch(&mut self, app: &mut App, tag: TagId, from: Option<Kind>, to: Option<Kind>) {
+        self.error = None;
+        self.trace = Trace::default();
+        let vehicle = app.tags.tag(tag).is_some_and(|t| &t.group.0 == b"vehi");
+        let subject = if vehicle && from == Some(Kind::Fire) { self.gun } else { Some(tag) };
+        let owns = from.zip(subject).is_some_and(|(k, t)| app.pairing.trying.on == Some((k, t)) || try_it::waits(app, k, t));
+        if owns {
+            self.error = try_it::request(app, Op::Stop).err();
+        }
+        self.next = if vehicle && (owns || self.next.is_some()) && self.error.is_none() { to } else { None };
+        self.waiting = false;
+    }
+}
+
+#[derive(Default)]
+struct Trace {
+    subject: Option<(u64, String)>,
+    points: std::collections::VecDeque<(u64, f32)>,
+    frozen: Option<(Vec<(u64, f32)>, usize)>,
+    rate: f64,
+}
+
+impl Trace {
+    fn push(&mut self, thing: &str, (epoch, tick, rate, speed): (u64, u64, f64, f32)) {
+        if self.subject.as_ref().is_none_or(|(e, id)| *e != epoch || id != thing)
+            || self.points.back().is_some_and(|(t, _)| *t > tick) || rate != self.rate {
+            *self = Self { subject: Some((epoch, thing.into())), rate, ..Self::default() };
+        }
+        if self.points.back().is_some_and(|(t, _)| *t == tick) { return; }
+        while self.points.front().is_some_and(|(t, _)| (tick - t) as f64 > rate * 8.0) {
+            self.points.pop_front();
+        }
+        self.points.push_back((tick, speed));
+    }
+
+    fn draw(&mut self, ui: &Ui, w: f32, fresh: bool) {
+        use crate::ui::kit::{plot::{Plot, Point}, words};
+        let paused = self.frozen.is_some();
+        let mut freeze = false;
+        let mut clear = false;
+        bar::action_group_spaced(ui, bar::NEXT, |row| {
+            freeze = row.show(Button::new("trace-hold", if paused { "Resume" } else { "Freeze" }, "Hold this trace for inspection while driving continues")
+                .off(self.points.is_empty().then_some("Waiting for a vehicle speed sample")));
+            clear = row.show(Button::new("trace-clear", "Clear", "Forget the last eight seconds of readings"));
+            row.show(Button::new("trial-follow", "Follow", "Look back at the driver").off(Some("The game has no front-left trial camera")));
+            row.show(Button::new("trial-contact", "Contacts", "Show the contact points").off(Some("The game does not report wheel contacts")));
+        });
+        if clear { *self = Self::default(); return; }
+        if freeze {
+            self.frozen = if paused { None } else { Some((self.points.iter().copied().collect(), self.points.len().saturating_sub(1))) };
+        }
+        let (samples, picked) = if let Some((v, i)) = self.frozen.as_ref() {
+            (v.as_slice(), *i)
+        } else {
+            let last = self.points.len().saturating_sub(1);
+            (&*self.points.make_contiguous(), last)
+        };
+        let Some(&(tick, speed)) = samples.get(picked) else {
+            words::wrapped(ui, "Waiting for speed from the vehicle. RPM, steering and wheel contacts are unavailable.");
+            return;
+        };
+        let kmh = |speed: f32| speed * 3.048 * 3.6;
+        if !fresh && self.frozen.is_none() { words::muted(ui, "Waiting for a fresh reading"); }
+        else { words::body(ui, format!("{:.1} km/h · {:.2} units/s · tick {tick}", kmh(speed), speed)); }
+        let end = samples.last().unwrap().0;
+        let points: Vec<_> = samples.iter().map(|&(t, s)| Point {
+            x: -(((end - t) as f64 / self.rate) as f32), y: kmh(s), marked: false, within: None,
+        }).collect();
+        if points.len() < 2 { return; }
+        let chart = Plot {
+            id: "trial-speed", name: "Speed", does: "Freeze the trace and pick a tick with the pointer or arrows",
+            points: &points, others: &[], level: None, ends: None,
+            value: &|v| format!("{v:.1}"), said: &|i| format!("Tick {} · {:.1} km/h", samples[i].0, points[i].y),
+            feet: ["Earlier", "Latest"],
+        };
+        let hit = chart.show(ui, [w, 86.0], Some(picked));
+        if let Some(i) = hit.picked {
+            self.frozen = Some((samples.to_vec(), i));
+        }
+        if let Some(_menu) = menu::context(ui, "trace-options", &hit.at) {
+            if menu::MenuRow::new("trace-unfreeze", "Resume").does("Show the newest speed sample").off(self.frozen.is_none().then_some("Already following the vehicle")).show(ui) {
+                self.frozen = None;
+            }
+            if menu::MenuRow::new("trace-reset", "Clear").does("Discard this speed history").show(ui) { *self = Self::default(); }
+        }
+    }
 }
 
 pub(super) fn draw(
     cx: &mut Cx<'_, '_>,
     kind: Kind,
     id: TagId,
-    [w, h]: [f32; 2],
+    [w, mut h]: [f32; 2],
     state: &mut TrialUi,
     still: impl FnOnce(&mut Cx<'_, '_>, [f32; 2]),
 ) {
     let ui = cx.ui;
+    let vehicle = cx.app.tags.tag(id).is_some_and(|t| &t.group.0 == b"vehi");
+    let id = if vehicle && kind == Kind::Fire {
+        let weapons: Vec<_> = cx.app.tags.tags().iter().filter(|t| &t.group.0 == b"weap").map(|t| (t.id, tag_tree::leaf(&t.name))).collect();
+        let names: Vec<_> = weapons.iter().map(|(_, name)| *name).collect();
+        let selected = state.gun.and_then(|id| weapons.iter().position(|(tag, _)| *tag == id));
+        let tip = Tip::new("Weapon to fire", "Choose a weapon from this level. You leave the vehicle before firing");
+        let off = cx.app.pairing.trying.on.is_some().then_some("Leave the current trial first");
+        if let Some(n) = Combo::new("trial-gun", tip, selected.map_or("Choose a weapon", |i| names[i]), w)
+            .off(off.or(names.is_empty().then_some("This level has no weapons"))).choose(ui, &names, selected.unwrap_or(names.len())) {
+            state.gun = Some(weapons[n].0);
+        }
+        h -= size::PANE_TOOLS;
+        let Some(gun) = state.gun.filter(|tag| weapons.iter().any(|(t, _)| tag == t)) else {
+            crate::ui::kit::words::wrapped(ui, "Choose a weapon to start the firing trial on foot.");
+            still(cx, [w, (h - size::PANE_TOOLS).max(1.0)]);
+            return;
+        };
+        gun
+    } else { id };
+    if state.next == Some(kind) {
+        if ui.is_key_pressed(Key::Escape) {
+            state.next = None;
+        } else if cx.app.pairing.trying.on.is_none() {
+            state.next = None;
+            state.error = try_it::request(cx.app, Op::Try { kind, tag: id, seat: None }).err();
+            state.waiting = state.error.is_none();
+        } else {
+            crate::perf::keep_drawing("leaving the previous trial");
+            crate::ui::kit::words::wrapped(ui, "Leaving the previous trial. Escape cancels the next one.");
+            still(cx, [w, (h - size::PANE_TOOLS).max(1.0)]);
+            return;
+        }
+    }
     let [x, y] = ui.cursor_screen_pos();
     let top = y + size::PANE_TOOLS;
-    let body = [w, (h - size::PANE_TOOLS - size::ROW).max(1.0)];
+    let mut body = [w, (h - size::PANE_TOOLS - size::ROW).max(1.0)];
     let right = x + w - space::ICON;
     let active = cx.app.pairing.trying.on == Some((kind, id));
     let waits = try_it::waits(cx.app, kind, id);
@@ -62,6 +188,15 @@ pub(super) fn draw(
     state.waiting = waits && !active;
     let leaving = active && cx.app.pairing.trying.leaving;
     let live = active && cx.app.pairing.trying.live;
+    if kind == Kind::Drive && active && h >= 310.0 {
+        let view = &cx.app.pairing.trying;
+        if let (Some(thing), Some(sample)) = (&view.thing, view.speed) { state.trace.push(thing, sample); }
+        body[1] -= 152.0;
+        ui.set_cursor_screen_pos([x, y + h - 152.0]);
+        scroll(ui, "##drive-readings", [w, 152.0], || state.trace.draw(ui, ui.content_region_avail()[0], view.speed.is_some()));
+    } else if !active {
+        state.trace = Trace::default();
+    }
     let docked = cx.app.game_window.feeds(Surface::Panel);
     let cancel = pending && !leaving && escape(cx, docked);
     let (frame, picture_error) = if pending && !leaving {
@@ -107,6 +242,7 @@ pub(super) fn draw(
     };
 
     if let Some(op) = if cancel { Some(Op::Stop) } else { op } {
+        if matches!(&op, Op::Again | Op::Stop | Op::Try { .. }) { state.trace = Trace::default(); }
         let starts = matches!(&op, Op::Try { .. });
         state.error = try_it::request(cx.app, op).err();
         state.waiting = starts && state.error.is_none();
@@ -145,18 +281,39 @@ pub(super) fn draw(
         } else if cx.app.pairing.input.captured() {
             "Escape ends the trial"
         } else {
-            "Click the picture to take control"
+            "Click or press Return for game controls or a controller"
         };
         (Level::Info, words)
     } else {
         (Level::Info, damage.as_deref().unwrap_or(""))
     };
+    let detail = words;
+    let words = if matches!(level, Level::Error) { "Trial unavailable. Hover for details." } else { words };
     if !words.is_empty() {
         ui.set_cursor_screen_pos([x + space::ICON, top + body[1]]);
         feedback::message(ui, level, words, (w - 2.0 * space::ICON).max(1.0));
-        ui.set_item_tooltip(words);
+        ui.set_item_tooltip(detail);
     }
     end_at(ui, [x, y + h]);
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::*;
+    #[test]
+    fn history_uses_simulation_time_and_the_current_subject_only() {
+        let mut trace = Trace::default();
+        for tick in 0..=300 {
+            trace.push("a", (1, tick, 30.0, 2.0));
+            trace.push("a", (1, tick, 30.0, 2.0));
+        }
+        assert_eq!(trace.points.front().unwrap().0, 60);
+        assert_eq!(trace.points.len(), 241);
+        trace.push("b", (1, 301, 30.0, 3.0));
+        assert_eq!(trace.points.len(), 1);
+        trace.push("b", (2, 1, 60.0, 4.0));
+        assert_eq!(trace.points.front(), Some(&(1, 4.0)));
+    }
 }
 
 fn escape(cx: &Cx<'_, '_>, docked: bool) -> bool {
@@ -207,7 +364,7 @@ fn launch(
                 menu::open_below(ui, OPTIONS, false);
             }
             if let Some(_popup) = menu::popup(ui, OPTIONS) {
-                let tip = Tip::new("Ground and Chief effects", "Light the grid at contact and use simulator armour in the range");
+                let tip = Tip::new("Ground and Chief effects", "At launch, light the grid and use simulator armour. Reduced motion keeps the glow without rings");
                 if toggle(ui, "tag-range-effects", &tip, &mut app.pairing.trial_options.effects, false, None) {
                     *error = None;
                 }
@@ -242,6 +399,55 @@ fn picture(cx: &mut Cx<'_, '_>, room: [f32; 2], live: bool) -> Result<Option<(Te
     Ok(texture.map(|texture| (texture, shape)))
 }
 
+/// Only interpret the picture against the very map its handles belong to.
+pub(in crate::ui::screens) fn targets(app: &App, tag: Option<TagId>) -> Option<(u64, Vec<u32>)> {
+    let sample = app.pairing.shown.as_ref()?;
+    if sample.stale || !app.pairing.matches_sample(app, sample) || app.browsing().is_some() {
+        return None;
+    }
+    let ids = sample.objects.iter().filter(|o| tag.is_some() && o.tag == tag.map(|t| t.0)).map(|o| o.id).collect();
+    Some((sample.epoch, ids))
+}
+
+pub(in crate::ui::screens) fn offer_play(cx: &mut Cx<'_, '_>) {
+    use crate::play::pair::Request;
+    let off = Request::Play.refusal(&cx.studio.play.play.displayed_link(cx.app));
+    let tip = "Use Play to build and reload the level with pending edits when needed";
+    if Button::new("effect-reload", "Play level", tip).off(off).show(cx.ui) {
+        cx.studio.play.play.request(Request::Play);
+    }
+}
+
+/// A ray into the level, never a guess about a moving object's depth.
+pub(in crate::ui::screens) fn level_point(cx: &mut Cx<'_, '_>, room: [f32; 2], pick: bool)
+    -> Result<Option<[[f32; 3]; 2]>, &'static str> {
+    use scenario_edit::geometry::{Ray, add, cross, normalize, scale};
+    let Some((texture, shape)) = picture(cx, room, true).map_err(|_| "The game picture closed. Reconnect the game")? else {
+        return Err("Waiting for a picture from the game");
+    };
+    let ui = cx.ui;
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + (room[0] - shape[0]) * 0.5, y + (room[1] - shape[1]) * 0.5]);
+    let tip = Tip::new("Running game", if pick {
+        "Click the level or press Enter for the centre. Moving objects are ignored"
+    } else { "Choose an object and marker above" });
+    let hit = Stage { id: "effect-game", tip, picture: Some(texture), icon: Icon::Play, words: "", busy: false }
+        .show_as(ui, shape, &[], None);
+    let Some([u, v]) = hit.at.or_else(|| hit.touch.key(ui, Key::Enter).then_some([0.5; 2])).filter(|_| pick) else {
+        return Ok(None);
+    };
+    let camera = cx.app.pairing.picture.as_ref().and_then(|p| p.frame()).and_then(|f| f.camera)
+        .ok_or("This picture has no camera. Choose a marker instead")?;
+    let right = normalize(cross(camera.forward, camera.up));
+    let up = cross(right, camera.forward);
+    let half = (camera.fov * 0.5).tan();
+    let shift = add(scale(right, (2.0 * u - 1.0) * half * shape[0] / shape[1].max(1.0)), scale(up, (1.0 - 2.0 * v) * half));
+    let ray = Ray { origin: camera.position, dir: normalize(add(camera.forward, shift)) };
+    let surface = crate::viewport::placing::surface_hit(cx.app.session.world().0, &ray)
+        .ok_or("No level surface here. Try a wall or the ground")?;
+    Ok(Some([surface.point, surface.normal]))
+}
+
 fn game(cx: &mut Cx<'_, '_>, room: [f32; 2], (texture, shape): (TextureId, [f32; 2]), input: bool) {
     let ui = cx.ui;
     let [x, y] = ui.cursor_screen_pos();
@@ -263,7 +469,7 @@ fn game(cx: &mut Cx<'_, '_>, room: [f32; 2], (texture, shape): (TextureId, [f32;
     if input {
         if cx.app.pairing.input.captured() {
             game_view::play_input(ui, cx.app, hit.touch.hovered, at, shape);
-        } else if hit.touch.hovered && ui.is_mouse_clicked(MouseButton::Left) {
+        } else if hit.touch.key(ui, Key::Enter) || (hit.touch.hovered && ui.is_mouse_clicked(MouseButton::Left)) {
             cx.app.pairing.input.request_capture();
         }
     }
