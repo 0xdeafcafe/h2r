@@ -16,7 +16,7 @@ function in the executable.
 
 | Rule | Meaning |
 |---|---|
-| 0xidise writes the code | Where its output is not good enough, improve 0xidise or write a program that builds its input tables. Nobody ports functions by hand. |
+| 0xidise writes the code, a model finishes its drafts | 0xidise writes every function it can prove equal and writes the rest as drafts. A model finishes a draft into the shape below. A finished function is accepted only when it compiles and equals the original in the replay with every branch covered. The owner allowed this for a trial of 20 functions; its numbers (accepted, time and cost per function) decide whether it goes on. Where the same finishing work recurs, improve 0xidise or write a program that builds its input tables. |
 | Methods on structs | Every function is a method on the struct it works on. No loose functions, no calls by address, no registers in signatures. |
 | State in owned structs | Named fields and enums. No offsets in names, no padding fields, no raw memory in the written types. |
 | Renderer and simulation apart | They never share a crate. The renderer reads what the simulation hands it. |
