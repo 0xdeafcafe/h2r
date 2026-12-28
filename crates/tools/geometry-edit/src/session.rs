@@ -314,6 +314,8 @@ struct ModelSource {
 enum Source {
     Structure {
         section: SectionSource,
+        /// Materials are shared by all sections of the structure.
+        material_count: usize,
         /// A cluster's bounds (`+0x54`) and where they are.
         bounds: Option<([f32; 6], FieldAt)>,
         /// An instanced definition's placements.
@@ -1042,6 +1044,7 @@ impl GeometrySession {
                     name,
                     source: Source::Structure {
                         section: src,
+                        material_count: render.material_count as usize,
                         bounds,
                         instances,
                         record,
@@ -1723,6 +1726,7 @@ impl GeometrySession {
         match &o.source {
             Source::Structure {
                 section,
+                material_count,
                 bounds,
                 record,
                 wide,
@@ -1732,6 +1736,11 @@ impl GeometrySession {
                     return Err(why.clone());
                 }
                 if class == WriteClass::Grown {
+                    if let Some(material) = export.materials.iter().copied()
+                        .find(|&m| m != u16::MAX && usize::from(m) >= *material_count)
+                    {
+                        return Err(format!("material {material} is outside the structure's {material_count} materials"));
+                    }
                     let g = grow::grow(
                         section,
                         export,

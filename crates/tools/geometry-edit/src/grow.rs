@@ -3,8 +3,10 @@
 //! from its source, encoded as a whole new section with
 //! `tags::geometry_write::encode_section`.
 //!
-//! - Parts keep their source order, kind, material and every byte the
-//!   writer does not set; a part left with no face is dropped. Each part is
+//! - Parts keep their source order, kind and every byte the writer does
+//!   not set; a part left with no face is dropped. Repainted opaque
+//!   structure faces can add a part with the source face's draw settings.
+//!   Each part is
 //!   a triangle list (flag `0x8`) with one subpart, as
 //!   `h1_convert::structure::raw_block` and `h1_assets::models::mode` write
 //!   them. A strip part of a sky's model is refused: the sky draw draws
@@ -158,27 +160,37 @@ pub(crate) fn grow(src: &SectionSource, e: &Export, o: &Options<'_>) -> Result<G
         .chunks_exact(subpart_stride)
         .collect();
 
-    let mut by_part: Vec<Vec<[u32; 3]>> = vec![Vec::new(); old_parts.len()];
+    let mut by_part: Vec<_> = old_parts.iter().enumerate()
+        .map(|(index, part)| (index, u16_at(part, 4), Vec::<[u32; 3]>::new()))
+        .collect();
+    let mut painted_parts = HashMap::new();
     for (t, tri) in e.triangles.iter().enumerate() {
         let g = usize::from(e.groups.get(t).copied().unwrap_or(0));
         let part = old_parts.get(g).ok_or_else(|| {
             format!("a face is in part {g}, which the section does not have: new parts are not written")
         })?;
         let material = e.materials.get(t).copied().unwrap_or(0);
-        // A BSP face can join an existing draw part. Keep the receiver's
-        // render flags and include the transferred vertices in its bounds.
-        // Never guess between distinct passes sharing the same shader.
+        // Use the receiver's draw settings when there is one clear
+        // receiver. Otherwise keep an opaque face's draw settings in a
+        // separate part, with the new material and the changed face bounds.
         let destination = if material == u16_at(part, 4) {
             g
-        } else {
+        } else if src.part_bounds {
             let mut candidates = old_parts.iter().enumerate()
-                .filter(|(_, p)| src.part_bounds && u16_at(p, 4) == material);
+                .filter(|(_, p)| u16_at(p, 4) == material);
             match (candidates.next(), candidates.next()) {
                 (Some((index, _)), None) => index,
+                _ if u16_at(part, 0) == PART_KIND_OPAQUE => *painted_parts.entry((g, material)).or_insert_with(|| {
+                    let index = by_part.len();
+                    by_part.push((g, material, Vec::new()));
+                    index
+                }),
                 _ => return Err(format!("material {material} needs a unique existing structure part")),
             }
+        } else {
+            return Err(format!("the section cannot change a face to material {material}"));
         };
-        by_part[destination].push(*tri);
+        by_part[destination].2.push(*tri);
     }
 
     let moved = |v: u32| e.corners[v as usize].dirty & dirty::POSITION != 0;
@@ -187,7 +199,7 @@ pub(crate) fn grow(src: &SectionSource, e: &Export, o: &Options<'_>) -> Result<G
     let mut indices: Vec<u16> = Vec::new();
     let mut boxes = Vec::new();
     let mut infos = Vec::new();
-    for (g, tris) in by_part.iter().enumerate() {
+    for (g, material, tris) in by_part {
         if tris.is_empty() {
             continue;
         }
@@ -210,6 +222,7 @@ pub(crate) fn grow(src: &SectionSource, e: &Export, o: &Options<'_>) -> Result<G
         let k = parts.len() as u16;
         let mut p = old.to_vec();
         put16(&mut p, 2, flags | PART_FLAG_TRIANGLE_LIST);
+        put16(&mut p, 4, material);
         put16(&mut p, 6, first as u16);
         put16(&mut p, 8, count as u16);
         put16(&mut p, 0xa, k);
