@@ -3,7 +3,7 @@ Make a level of your own, or change one from your disc. Your disc is never writt
 
 opens: *New > Level*; *File > New > New...* and choose Level; *File > Open > Open a level...*
 keys: scene, viewport, outliner
-next: geometry = change walls and floors; sky = the time of day and the air; playing = try what you made
+next: people = enemies, birds and events; geometry = change walls and floors; sky = the time of day and the air; checks = whether it can be played; playing = try what you made
 
 ## What is where
 - *The picture*: The level itself. Press a thing to pick it

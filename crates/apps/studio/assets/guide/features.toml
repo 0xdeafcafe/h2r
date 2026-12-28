@@ -1,0 +1,944 @@
+# Every feature of ick that a person can use, one line each. The table on
+# docs/apps/studio/README.md is written from this file by
+# `cargo xtask studio-docs` (docs/apps/studio/design/guide.md, "On GitHub").
+#
+#   name     what somebody would call it
+#   is       what it is, in one plain line
+#   at       where it is in ick. *File > Save* is a menu item, and is checked
+#   keys     its keys as the shortcut table has them, "Cmd+S, F5", and "Comma"
+#            for the comma. Checked
+#   browser  "yes", "no", or what of it the browser has
+#   api      the methods an agent does it with. Checked
+#   page     the pages of the window it is, by key. Every page has a feature
+#
+# An editor's `places` are where its keys work (`app::shortcuts::Context::id`),
+# and its `guide` is its page of the guide. A new menu item, page or place for
+# keys with no feature here fails `cargo xtask studio-docs --check`.
+# What is not finished is in docs/unfinished.md and not here.
+
+[[editor]]
+name = "Home"
+guide = "start"
+places = ["home"]
+features = [
+  { name = "Home", is = "Where you were, the ways in and what needs you. The first page at every start", at = "*View > Home*", keys = "Cmd+1", browser = "yes", api = "get_started.read", page = "home" },
+  { name = "Choose your disc", is = "The first run asks where your Halo 2 disc is, and offers one it has found on this computer", at = "Home, with no disc yet", browser = "yes, by picking its file", api = "source.open" },
+  { name = "Continue", is = "Opens the last level as you left it, with its tabs, or the level alone", at = "Home > Continue", keys = "Enter", browser = "yes", api = "get_started.continue" },
+  { name = "Recent work", is = "The levels, tags and packages you had open, with a search over them. A row comes off the list and can be put back", at = "Home > Recent", keys = "1, 2, 3, 4, 5, Delete", browser = "yes", api = "get_started.read, get_started.open, get_started.forget" },
+  { name = "What needs you", is = "Work left unsaved, a level that would not read, a proposal that waits for your yes", at = "Home > Waiting", browser = "what is unsaved", api = "review.list" },
+  { name = "Safe start", is = "After a crash, starts with nothing open and the work it had kept", at = "Home, after ick has stopped by itself", browser = "no", api = "session.safe_start" },
+  { name = "New", is = "One dialog for everything that can be made: a level, a picture, a sound, a voice line, a building, a cinematic, a short film, a HUD, a game type, an asset", at = "*File > New > New...*", keys = "Cmd+N", browser = "what can be made in a page", api = "shell.dialog" },
+  { name = "Open", is = "One list of levels, tags, packages, sounds and scripts to open, with the recent levels first", at = "*File > Open > Open disc or map...*", keys = "Cmd+O", browser = "yes", api = "source.open, doc.open" },
+  { name = "Drag a level onto the tabs", is = "A level's card let go on the strip opens there", at = "Home, Games", browser = "yes" },
+  { name = "Levels you made", is = "Your own levels, to open, to build again or to delete with a way back", at = "Home > Your levels", browser = "yes", api = "maps.custom" },
+  { name = "Getting started", is = "Four first steps that tick themselves off, and ten things to make with a button to try each", at = "*Help > The guide*", keys = "F1", browser = "the steps, and what can be tried in a page", api = "guide.read, guide.try" },
+  { name = "Practice", is = "What you try from the guide goes into a package of its own, which starts again or goes at a press", at = "Guide > Getting started", browser = "no", api = "guide.practice" },
+  { name = "Getting ready", is = "The disc read the first time, level by level, with what is ready so far. Work on a level while the rest is read", at = "Its tab opens by itself", browser = "no", api = "ready.status, ready.pause, ready.first", page = "getting-ready" },
+]
+
+[[editor]]
+name = "Games and discs"
+guide = "games"
+places = ["games"]
+features = [
+  { name = "Games", is = "Every disc and folder ick reads levels from, how many levels each has, and what it needs next", at = "*File > Games*", browser = "the one disc that is open", api = "games.list", page = "games" },
+  { name = "Add a game", is = "A disc image, a folder of maps or a .map, picked or dropped on the page", at = "Games > Add a game...", keys = "Cmd+O", browser = "yes", api = "games.add" },
+  { name = "Look in a folder", is = "Lists every game found in a folder, so you can add them together", at = "Games > Look in a folder...", browser = "no", api = "games.add" },
+  { name = "Open a maps folder", is = "Opens a folder of .map files with no disc", at = "*File > Open > Open maps folder...*", browser = "yes", api = "source.open" },
+  { name = "Levels of a game", is = "The levels by their pictures. A double click opens one", at = "*File > Open > Open a level...*", keys = "Shift+Cmd+O", browser = "yes", api = "source.maps, doc.open" },
+  { name = "Find and sort", is = "Finds a game, a level or a folder by name", at = "Games > Search", browser = "yes" },
+  { name = "Convert Halo or Halo 3", is = "Makes the levels of those games into Halo 2's own form, one level or all. They open and edit as the others do", at = "Games > Convert", keys = "U", browser = "no", api = "games.convert, imports.convert" },
+  { name = "Convert Halo Campaign Evolved", is = "Brings in its levels as shapes and its player weapons", at = "Games > Convert", browser = "no", api = "games.convert, content.install" },
+  { name = "The Multiplayer Map Pack", is = "Halo 2's later maps from the map pack disc, beside your own", at = "Games > Add a game...", browser = "no", api = "content.install, content.sources" },
+  { name = "What a conversion said", is = "Its log with the lines that went wrong in red, what was left out and why", at = "Games > Log, Left out", keys = "L, E, N", browser = "no", api = "imports.log, imports.view" },
+  { name = "Try again", is = "Does again the levels that failed, or leaves one out for good", at = "Games > Try again", keys = "R", browser = "no", api = "games.convert, games.leave_alone" },
+  { name = "Copy in missing files", is = "Brings in files a level needs from Halo for Windows, checked first", at = "Games > Details > Copy it in...", browser = "no", api = "games.copy_in" },
+  { name = "Make room", is = "Says how much room deleting frees, deletes converted levels and has them back", at = "Games > Details", keys = "D, Z", browser = "no", api = "games.room, games.delete, games.undo_delete, games.free_room" },
+  { name = "Keep them elsewhere", is = "Keeps converted levels in a folder on another disk", at = "Games > Details", browser = "no", api = "games.keep" },
+  { name = "Take a game off the list", is = "The disc stays where it is, and so does what was converted from it", at = "Games", keys = "Delete", browser = "no", api = "games.take_off" },
+  { name = "Start a level from one", is = "Makes a level of your own out of one that is there. The first stays as it is", at = "Games, with a level picked", keys = "S", browser = "yes", api = "games.start_level, map.fork" },
+]
+
+[[editor]]
+name = "The window"
+places = ["global", "form"]
+features = [
+  { name = "Tabs", is = "A tab for each page and thing you open. Drag to order them, and a preview tab gives way to the next one unless you keep it", at = "The strip over the page", keys = "Ctrl+Tab, Ctrl+Shift+Tab, Shift+Cmd+], Shift+Cmd+[", browser = "yes", api = "shell.tabs, shell.focus, shell.open" },
+  { name = "Next and previous tab", is = "Goes along the strip", at = "*Window > Next tab*, *Window > Previous tab*", keys = "Ctrl+Tab, Ctrl+Shift+Tab", browser = "yes", api = "shell.focus" },
+  { name = "Close and reopen", is = "Closes the page in front and asks about its edits, closes the other saved ones, or brings the last back", at = "*Window > Close page*, *Window > Close others*, *Window > Reopen closed tab*", keys = "Cmd+W, Alt+Cmd+W, Shift+Cmd+T", browser = "yes. A browser may keep these keys for its own tabs", api = "shell.close" },
+  { name = "Two pages side by side", is = "Puts another page beside the one in front, with a line to drag between them", at = "A tab's menu > Open beside", browser = "yes", api = "shell.split" },
+  { name = "Back and forward", is = "What the editor showed before, page by page, with a trail of how you came", at = "*View > Back*, *View > Forward*", keys = "Cmd+[, Cmd+]", browser = "yes", api = "chain.back, chain.forward, chain.get" },
+  { name = "The World", is = "Goes to the open level from anywhere", at = "*View > World*", browser = "yes", api = "shell.focus", page = "world, map" },
+  { name = "Panes", is = "Move a pane to another side, size it, fold it to its tab. Each page keeps its own", at = "A pane's title", keys = "Alt+1, Alt+2, Alt+3, Alt+4, Alt+0, Alt+F6, Alt+Shift+F6", browser = "yes, until the page is closed", api = "layout.get, layout.set, shell.panel" },
+  { name = "Fold the panes away", is = "Leaves the page alone in the window", at = "*View > Layout > Fold the panes away*", keys = "F11", browser = "yes", api = "layout.set" },
+  { name = "Lock and reset the layout", is = "Keeps every pane where it is, or puts them all back where they start", at = "*View > Layout > Lock layout*, *View > Layout > Reset layout*", browser = "Reset", api = "layout.set, shell.menu" },
+  { name = "Command pane", is = "Finds levels, tags, things of the level, fields, values and commands as you type, with a mistyped letter forgiven", at = "*Edit > Command pane...*", keys = "Cmd+K, Cmd+P", browser = "no", api = "command.list, command.run, shell.command" },
+  { name = "Search the page", is = "Finds in the pane that has the keyboard, or in the pane at the left", at = "The search box of a page or a pane", keys = "Cmd+F, Cmd+;", browser = "yes" },
+  { name = "Undo and redo", is = "Every change is one step with a name. Each level, tag and picture has its own steps, and a save does not end them", at = "*Edit > Undo*, *Edit > Redo*", keys = "Cmd+Z, Shift+Cmd+Z, Cmd+Y", browser = "yes", api = "doc.undo, doc.redo" },
+  { name = "Cut, copy and paste", is = "Things of a level, fields, keys, pixels and text, between pages and between levels", at = "*Edit > Cut*, *Edit > Copy*, *Edit > Paste*", keys = "Cmd+X, Cmd+C, Cmd+V, Cmd+A", browser = "yes", api = "clipboard.copy, clipboard.cut, clipboard.paste, clipboard.get" },
+  { name = "Save", is = "Keeps the page in front in the package saves go to, or keeps every page", at = "*File > Save*, *File > Save all*", keys = "Cmd+S, Shift+Cmd+S", browser = "yes, one page at a time", api = "doc.save, doc.save_as" },
+  { name = "Problems", is = "What is wrong in all that is open, by sort and place. A press goes to it, and some have a button that mends them", at = "Problems, at the foot", browser = "no", api = "problems.list" },
+  { name = "Check", is = "Looks over the open levels and tags for faults now", at = "*Tools > Check*", browser = "no", api = "check.run" },
+  { name = "Changes", is = "What is not saved yet, value by value, with a button to take each back", at = "Changes, at the foot", browser = "yes", api = "change.rows, change.revert, doc.diff" },
+  { name = "Output", is = "Builds, bakes and other jobs: how far each is, its log, and Stop. Run a job starts one of the tools", at = "Output, at the foot", keys = "Cmd+R", browser = "no", api = "job.list, job.start, job.log, job.stop" },
+  { name = "Console", is = "Commands for the running game with their names filled in, a terminal, and ick's and the game's logs", at = "Console, at the foot", browser = "the log", api = "shell.panel" },
+  { name = "Status bar", is = "What is picked, what a drag does, what is running, and the last thing said", at = "The foot of the window", browser = "yes", api = "shell.state" },
+  { name = "Tooltips", is = "Every control says what it does, its key, and why it is off when it is", at = "Hold the pointer over anything", browser = "yes" },
+  { name = "Keys while a modifier is held", is = "Hold the key and each button shows its shortcut", at = "Hold Option, or Alt", browser = "yes" },
+  { name = "Pick up a colour", is = "Takes a colour from anything the window shows", at = "Any colour's picker", keys = "Shift+I", browser = "yes" },
+  { name = "Colour picker", is = "A colour by wheel, bars or number, with saved sets. It pins to the side of the window", at = "Any colour", browser = "yes", api = "colour.sets" },
+  { name = "Peek", is = "A small card of the tag under the pointer: its picture, its kind and who uses it", at = "Any name of a tag", keys = "Space", browser = "yes", api = "card.render" },
+  { name = "Fields", is = "A number takes sums and units, drags, and steps with the arrows. Escape has the old value back", at = "Every form", keys = "Tab, Shift+Tab, Enter, Escape", browser = "yes" },
+  { name = "Live account", is = "Signs in to h2 Live, to put packages, game types and playlists there", at = "*Tools > Live account*", browser = "no", api = "live.sign_in, live.sign_out, live.status" },
+  { name = "Update and restart", is = "Starts a newer ick where you left off, and asks about what is unsaved first", at = "*ick > Restart ick*", browser = "no", api = "studio.restart, studio.update" },
+  { name = "About, hide and quit", is = "The version and the credits, and the system's own items of a Mac's menu", at = "*ick > About ick*, *ick > Hide ick*, *ick > Hide Others*, *ick > Show All*, *ick > Quit ick*", keys = "Cmd+Q", browser = "no" },
+  { name = "The window itself", is = "Into the Dock, as large as the screen, and every window of ick's in front", at = "*Window > Minimize*, *Window > Zoom*, *Window > Bring All to Front*", browser = "no" },
+  { name = "Component kit", is = "Every part the window is built of, in every state, for whoever works on ick", at = "*Tools > Component kit*", browser = "no", api = "shell.open", page = "kit" },
+]
+
+[[editor]]
+name = "Settings, help and keys"
+guide = "settings"
+places = ["settings", "shortcuts", "guide"]
+features = [
+  { name = "Settings", is = "Everything that is yours to choose, in sections with a search", at = "*Tools > Settings*", keys = "Cmd+,", browser = "what the page has", api = "shell.open", page = "settings" },
+  { name = "Theme", is = "Dark, light, or as the system is", at = "Settings > Look", browser = "yes", api = "shell.theme" },
+  { name = "Notifications", is = "Tells you when a long job ends while you look at something else. A switch for each kind of job", at = "Settings > Notifications", browser = "while the tab is in view" },
+  { name = "Work in the background", is = "When ick may read levels, bake light and prepare things: always, while idle, or never", at = "Settings > Getting ready", browser = "no", api = "ready.when" },
+  { name = "Assistant settings", is = "Who answers, what it may touch, its skills and the servers its tools come from", at = "Settings > Assistant", browser = "no", api = "copy.setting" },
+  { name = "Picture settings", is = "Which program makes larger pictures, how they are sharpened, and what is left out", at = "Settings > Pictures", browser = "no", api = "upscale.enable, upscale.exclude, upscale.estimate" },
+  { name = "The guide", is = "A page for each editor: what is where, what people do first, what the game can't do. It copies as text", at = "*Help > The guide*", keys = "F1, C", browser = "yes", api = "guide.read", page = "guide" },
+  { name = "Keyboard shortcuts", is = "Every key by place, with a search. Give a command another key, and hear when two share one", at = "*Help > Keyboard shortcuts*", keys = "Cmd+/", browser = "yes", api = "shortcut.list, shortcut.show", page = "shortcuts" },
+  { name = "Guilty Spark", is = "Say what you want to do, and he shows you the button with his beam. He gives a hint when its moment comes, and he can be sent away", at = "*Help > Guilty Spark*", keys = "Shift+F1", browser = "no", api = "spark.state, spark.show, spark.say, spark.stop" },
+  { name = "What is not in the browser", is = "The parts the page leaves out, why, and what to use there", at = "The page's Help menu", desktop = "no", browser = "yes" },
+]
+
+[[editor]]
+name = "Level: looking"
+guide = "level"
+places = ["scene", "viewport", "outliner"]
+features = [
+  { name = "The level's picture", is = "The level drawn as the game draws it, with no game running", at = "World", browser = "in its baked light, without the live light", api = "view.snapshot" },
+  { name = "Fly", is = "Right button and W, A, S and D, or a controller. Alt and a drag goes round a thing", at = "World", browser = "yes", api = "view.camera" },
+  { name = "Go to a thing", is = "Fits the level or what is picked in the picture", at = "*View > Frame level*, *View > Frame selection*", keys = "Home, F", browser = "yes", api = "view.camera, scenario.select" },
+  { name = "Perspective and views", is = "In perspective, or straight from above, the front and the side", at = "World > View", keys = "Alt+C", browser = "yes", api = "view.camera" },
+  { name = "Retail and Evolve", is = "The light Halo 2 shipped with, or live light with shadows, beside each other", at = "World > the light button", keys = "Z", browser = "Retail", api = "world.lighting, view.lighting, view.compare_renderers" },
+  { name = "Show", is = "What is marked in the picture: names, starts, volumes, squads, collision, where bots can walk", at = "World > Show", keys = "Alt+V", browser = "all but where bots walk", api = "view.layers" },
+  { name = "The level as a list", is = "Every kind of thing in the level with its count, to find, pick, fold and hide", at = "World > Level", keys = "Up, Down, Home, End", browser = "yes", api = "scenario.list, scenario.get" },
+  { name = "Parts of a level", is = "Which part of a large level is drawn, a plan of them, and following the camera from one to the next", at = "World > the part's name", keys = "Shift+L", browser = "yes", api = "area.list, area.map, area.render" },
+  { name = "Pick what stands behind", is = "A list of everything under the pointer, near to far", at = "World, a long press", browser = "yes", api = "world.pick" },
+  { name = "Halo 1 overlay", is = "The Halo level laid over the Halo 2 one it became, to compare them", at = "*View > Halo 1 overlay*", browser = "no", api = "view.layers" },
+  { name = "Measure", is = "A ruler between two places, in the game's units and in steps", at = "*Level > Measure*", keys = "Shift+R", browser = "yes", api = "world.tool" },
+  { name = "Limits", is = "How full the level is against what the game can hold, what fills each limit, and what the running game takes", at = "World > Limits", browser = "no", api = "limits.list, limits.pick, limits.measure" },
+  { name = "Close the level", is = "Asks about its edits first", at = "*File > Close level*", browser = "yes", api = "doc.close" },
+]
+
+[[editor]]
+name = "Level: things in it"
+guide = "level"
+places = ["scene", "viewport", "outliner"]
+features = [
+  { name = "Select", is = "Press a thing, drag a box over several, or pick in the list. Shift adds", at = "*Level > Select*", keys = "Q", browser = "yes", api = "scenario.select" },
+  { name = "Move", is = "By its arrows, by the pointer along X, Y or Z with a number typed, or by nudges", at = "*Level > Move*", keys = "G, X, Y, Z, Left, Right, Up, Down, PageUp, PageDown", browser = "yes", api = "scenario.move" },
+  { name = "Turn", is = "Round a ring, or by exact degrees", at = "*Level > Rotate*", keys = "R, Shift+Left, Shift+Right, Shift+Up, Shift+Down", browser = "yes", api = "scenario.move" },
+  { name = "Size", is = "Larger or smaller, for what the game can scale", at = "*Level > Size*", keys = "S", browser = "yes", api = "scenario.set" },
+  { name = "Its own axes", is = "The arrows follow the thing and not the level", at = "*Level > Along its own axes*", keys = "Alt+X", browser = "yes", api = "tool.options" },
+  { name = "Snapping", is = "To a grid, to steps of an angle, and along the ground", at = "*View > Snapping > Snap to grid*, *View > Snapping > Snap angles*, *View > Snapping > Slide along the ground*", keys = "Shift+N", browser = "yes", api = "tool.options" },
+  { name = "Place", is = "Puts the piece picked in the Library where you click: weapons, vehicles, scenery, crates, machines, starts, flags and goals", at = "*Level > Place*", keys = "A, Shift+P", browser = "what the open level has", api = "tool.place, palettes.list" },
+  { name = "Add menu", is = "Everything that can go in, by kind, at the pointer", at = "World, over the picture", keys = "Shift+A", browser = "yes", api = "tool.place" },
+  { name = "Things of another level", is = "Places something of any level of your discs. ick brings in all it needs", at = "World > Place", browser = "from the Library, for tags of the disc that is open", api = "tag.take, other_games.list, other_games.take" },
+  { name = "Things of Halo and Halo 3", is = "Vehicles, weapons, water and scenery of the other games, found and placed", at = "World > Place, Library", browser = "no", api = "other_games.list, other_games.take, other_games.physics" },
+  { name = "Scatter", is = "Lays many of one thing over an area, each turned another way", at = "World > Place", browser = "yes", api = "place.scatter" },
+  { name = "Favourites and like it", is = "Keeps what you place often, and shows what looks like it", at = "World > Place", browser = "no", api = "palettes.favourite, palettes.similar" },
+  { name = "Duplicate and delete", is = "Copies in place, or copies and takes hold of it at once", at = "*Edit > Duplicate*, *Edit > Delete*", keys = "Cmd+D, Shift+D, Delete, Backspace", browser = "yes", api = "scenario.duplicate, scenario.delete" },
+  { name = "Snap to ground", is = "Rests what is picked on the surface under it", at = "*Edit > Snap to ground*", keys = "End", browser = "yes", api = "tool.drop, tool.face" },
+  { name = "Properties of a thing", is = "What it is, what it gives, its team, its version and when it comes back", at = "World > Properties", browser = "yes", api = "scenario.set, scenario.get" },
+  { name = "Change several together", is = "One value for all that is picked", at = "World > Properties", browser = "yes", api = "scenario.set" },
+  { name = "Groups", is = "Things that are picked and moved together", at = "World > Properties", browser = "yes", api = "scenario.group" },
+  { name = "Names", is = "Gives a thing a name that scripts use", at = "World > Properties", browser = "yes", api = "names.set, names.list" },
+  { name = "Which games it is in", is = "The kinds of game a thing is there for: Slayer, Capture the Flag and the rest", at = "World > Properties > Appears in", browser = "yes", api = "scenario.set" },
+  { name = "Change just this one", is = "Gives a thing a copy of its own tag, so the others like it stay as they are", at = "*Tag > Only here*, *Tag > Back to shared*", browser = "yes", api = "tag.own.make, tag.own.share, tag.own.list" },
+  { name = "Launchers and lifts", is = "Aims a gravity lift or a launcher by where one should land", at = "World > Properties", browser = "yes", api = "place.launcher" },
+  { name = "Flags the game leaves out", is = "Finds goals and starts the game would not use, and puts them right", at = "World > Playtest", browser = "no", api = "scenario.fix_flags" },
+  { name = "Path", is = "Repeats pieces along a line you draw: a fence, a road, lamps. Bend it, close it, leave gaps, or turn it into plain pieces", at = "*Level > Path*", keys = "P, Alt+L", browser = "yes", api = "path.add, path.set, path.bake, path.preview" },
+  { name = "Volume", is = "A box that knows when something is inside it. Drag its faces", at = "*Level > Volume*", keys = "V, Shift+V", browser = "yes", api = "volume.add, volume.set, volume.select" },
+  { name = "What a volume does", is = "Kills who enters, or loads another part of the level", at = "World > Properties", browser = "yes", api = "volume.link_kill, volume.link_bsp" },
+  { name = "Sound in a place", is = "A stream, a fire or the wind, heard from where you put it, with how far it carries", at = "*Level > Sound*", keys = "U", browser = "yes", api = "tool.place, scenario.set" },
+  { name = "Decal", is = "A mark on a wall or the ground, with its size, turn and colour", at = "*Level > Decal*", keys = "D", browser = "decals of the open level", api = "tool.place, scenario.set" },
+  { name = "Camera", is = "Looks through the level's own cameras, moves them, and puts one where you look. Guides for a picture's thirds", at = "*Level > Camera*", keys = "C", browser = "yes", api = "world.tool, cinematic.point.add" },
+  { name = "Text in the level", is = "Words that stand in the level", at = "World > More", keys = "Shift+M", browser = "no" },
+  { name = "Ready structures", is = "Bases, bridges, towers and rooms cut from the game's levels, laid in yours. Two that fit join end to end", at = "Library > Structures", browser = "no", api = "structure.pack, structure.place, structure.placed" },
+  { name = "Level picture", is = "Frames the picture the menu lists the level by, and writes its name and words", at = "*Level > Level picture*", keys = "Alt+Cmd+I", browser = "yes", api = "level.picture.set, level.picture.words, level.picture.frame, level.picture.render" },
+]
+
+[[editor]]
+name = "Ground and paint"
+guide = "ground"
+places = ["scene", "viewport"]
+features = [
+  { name = "Ground", is = "A sheet of land you shape under a level, with rock, grass and sand that follow its slope", at = "*Level > Land > Ground*", keys = "T", browser = "built into maps made in ick. For other levels it downloads as a file", api = "terrain.tool, terrain.state, terrain.new" },
+  { name = "Raise, dig, smooth and flatten", is = "The brushes for hills and hollows, with a size, a strength and a soft edge", at = "Ground > the tools", keys = "[, ]", browser = "yes", api = "terrain.do" },
+  { name = "Roughen, ramp, slice and pull", is = "Bumps, a way up from foot to top, a flat cut and a peak drawn out of the land", at = "Ground > the tools", browser = "yes", api = "terrain.do" },
+  { name = "Cliff and cut out", is = "A steep face along a line you draw, and a trench taken out of the land", at = "Ground > Cliff, Cut out", browser = "yes", api = "terrain.do" },
+  { name = "Cave and tunnel", is = "Digs a way into a hill with a room at its end, or right through it", at = "Ground > Cave", browser = "yes", api = "terrain.cave" },
+  { name = "New land", is = "A whole piece of ground in one press, and another one in its place at the next", at = "Ground > New land", browser = "yes", api = "terrain.do, terrain.again" },
+  { name = "Wear it down", is = "Rain and slides over all the ground, for as long as you let them run", at = "Ground > Whole ground", browser = "yes", api = "terrain.do, terrain.stop" },
+  { name = "Copy a piece of ground", is = "Lays the shape of one place in another", at = "Ground > the tools", browser = "yes", api = "terrain.do" },
+  { name = "Mirror the level", is = "Makes the other half, with its weapons, goals, water and buildings, and red and blue changed over", at = "Ground > Mirror", browser = "yes", api = "terrain.do" },
+  { name = "Lock ground", is = "Keeps a place as it is while you work round it", at = "Ground > the tools", browser = "yes", api = "terrain.do" },
+  { name = "Handles", is = "Dots and arrows on what you just made. Drag them and it is still one step", at = "World, after a drag of the ground", browser = "yes", api = "terrain.adjust" },
+  { name = "Larger or smaller ground", is = "Drags a side or a corner out for more land, or in for less", at = "Ground > Edge", browser = "yes", api = "terrain.resize" },
+  { name = "Who can climb it", is = "The slope and height under the pointer, and where a player or a Warthog can't go", at = "Ground", browser = "yes", api = "terrain.at" },
+  { name = "Build it in", is = "Puts the ground in the level: drawn, solid and lit", at = "Ground > Build it in", browser = "into maps made in ick", api = "terrain.build" },
+  { name = "Take the floor plate away", is = "The plate a new level stands on goes once there is ground, and what stood on it comes down to the land", at = "Ground", browser = "yes", api = "terrain.take_plate" },
+  { name = "Paint the ground", is = "Lays one of four layers by hand, or by slope and height", at = "*Level > Land > Paint*", keys = "B, 1, 2, 3, 4", browser = "yes", api = "terrain.do" },
+  { name = "Looks", is = "A kind of land over the whole sheet: an island, a desert, snow", at = "Paint > Look", browser = "yes", api = "terrain.look" },
+  { name = "Layers", is = "Each layer's texture, its size and turn, and what a step on it sounds like", at = "Paint > Layers", browser = "yes", api = "terrain.do" },
+  { name = "Blend and stamp", is = "Softens the edge between two layers, or copies paint from one place to another", at = "Paint > Blend, Stamp", browser = "yes", api = "terrain.do" },
+  { name = "Rocks", is = "Paints rocks and boulders of the game's levels over the land, by slope and height", at = "Paint > Things", keys = "5", browser = "no", api = "place.rocks, place.brush" },
+  { name = "Plants", is = "Paints trees, bushes and grass, and rubs them out again", at = "Paint > Things", keys = "6", browser = "no", api = "place.plants, place.unplant" },
+  { name = "Animals and what people left", is = "Paints birds, people and wreckage as it paints trees", at = "Paint > Things", browser = "no", api = "place.brush" },
+  { name = "Textures of another level", is = "Paints the ground with the grass, rock or snow of any level", at = "Paint > Layers", browser = "from the open disc's levels", api = "terrain.look, terrain.do" },
+  { name = "Paint a texture on the level", is = "Paints straight on a wall or the floor. What is painted is its picture", at = "Paint, on a wall", browser = "no", api = "bitmap.paint" },
+]
+
+[[editor]]
+name = "Geometry"
+guide = "geometry"
+places = ["scene", "mesh-edit"]
+features = [
+  { name = "Geometry", is = "Changes the level's own walls, floors and openings in the same picture", at = "*Level > Land > Geometry*", keys = "Tab", browser = "yes. A large level is worked on a part at a time", api = "bsp.whole.open, bsp.whole.state, bsp.whole.close" },
+  { name = "Pick points, edges, faces and pieces", is = "One at a time, with a box, or by painting over them", at = "Geometry", keys = "4, B, C", browser = "yes", api = "bsp.whole.pick, bsp.whole.select, bsp.mesh.select_connected" },
+  { name = "Move, turn and size", is = "Drags what is picked, along an axis or by a number", at = "World, with Geometry in hand", browser = "yes", api = "bsp.whole.drag, bsp.whole.key, bsp.mesh.transform" },
+  { name = "Soft edit", is = "A move draws along what is near", at = "Geometry", keys = "O", browser = "yes", api = "bsp.whole.op" },
+  { name = "Pull out and push in", is = "A face drawn out of the wall or into it, with its sides made for you", at = "Geometry > Build", browser = "yes", api = "bsp.whole.build" },
+  { name = "Inset, bevel and loops", is = "A frame inside a face, a rounded edge, a cut round a wall", at = "Geometry > Build", browser = "yes", api = "bsp.whole.build" },
+  { name = "Slice, mirror and copy half", is = "Cuts through what is picked, turns it over, or makes one side like the other", at = "Geometry > Build", browser = "yes", api = "bsp.whole.build" },
+  { name = "Doorway", is = "Cuts a way through a wall, with its sides, and joins the two spaces", at = "Geometry > Build", browser = "yes", api = "bsp.whole.build" },
+  { name = "Fill and bridge", is = "Closes an opening, or joins two of them", at = "Geometry > Build", browser = "yes", api = "bsp.whole.build" },
+  { name = "Weld and delete", is = "Makes near points one, and takes faces away", at = "Geometry > Build", browser = "yes", api = "bsp.whole.build" },
+  { name = "Shape faces like land", is = "Raises, softens and rounds the faces under a brush", at = "Geometry > Shape", browser = "yes", api = "bsp.whole.shape" },
+  { name = "Material of a face", is = "Gives a face another of the level's materials", at = "Geometry > Material", keys = "P", browser = "yes", api = "bsp.whole.materials, bsp.whole.op" },
+  { name = "Shade by hand", is = "Paints light and dark on the faces", at = "Geometry > Paint", browser = "yes", api = "bsp.whole.paint" },
+  { name = "Move a face's picture", is = "Moves, turns, sizes and wraps the texture on a face", at = "Geometry > Material", browser = "yes", api = "mesh.uv.transform, mesh.uv.project" },
+  { name = "Will the game take it", is = "Counts and faults against what the game can hold, before you save", at = "Geometry > Checks", browser = "yes", api = "bsp.whole.check, bsp.mesh.sealed" },
+  { name = "Cut a piece free", is = "Makes a tree or a pillar a piece of its own that moves and copies", at = "Geometry", browser = "yes", api = "bsp.mesh.snip, bsp.mesh.settle" },
+  { name = "Join two pieces", is = "Brings one piece's end to the other's", at = "Geometry", browser = "yes", api = "bsp.mesh.join" },
+  { name = "A wall nobody sees", is = "A solid box players and shots stop at", at = "Geometry", browser = "yes", api = "geometry.collision.add_box, geometry.collision.clear" },
+  { name = "Solid as drawn", is = "Works out again what one stands on and shoots at, after an edit", at = "Geometry", browser = "yes", api = "bsp.mesh.rebuild_collision" },
+  { name = "Allow unverified geometry", is = "Lets a shape be saved that no game has checked yet. Off at every start", at = "*Tools > Write rules > Allow unverified geometry writes*", browser = "yes", api = "bsp.mesh.save" },
+  { name = "Replace the whole structure", is = "Puts a GLB, glTF or OBJ mesh in the place of the level's shape", at = "*File > Import > Replace structure from mesh...*", browser = "yes", api = "structure.import" },
+]
+
+[[editor]]
+name = "Block-out and plans"
+guide = "geometry"
+places = ["scene", "feedback"]
+features = [
+  { name = "Block-out", is = "A level's rough shape out of boxes, ramps, stairs and cover, to walk before it is dressed", at = "*Level > Block-out*", browser = "the shapes and Build", api = "blockout.mode, blockout.place, blockout.set, blockout.move" },
+  { name = "Groups of blocks", is = "Blocks that are picked, copied and mirrored together", at = "Block-out", browser = "yes", api = "blockout.group" },
+  { name = "Sizes to go by", is = "A person, a jump and a Warthog beside what you draw", at = "Block-out", browser = "yes", api = "blockout.gauges, blockout.measure" },
+  { name = "Build", is = "Makes the blocks part of the level, solid and lit", at = "Block-out > Build", browser = "yes", api = "blockout.build, blockout.describe" },
+  { name = "Sketch under the level", is = "Lays a drawing on the ground to build over", at = "Block-out > Plan", browser = "no", api = "plan.underlay, plan.sketch" },
+  { name = "Plan", is = "Marks bases, paths and places on the sketch, and has a level proposed from it", at = "Block-out > Plan", browser = "no", api = "plan.set, plan.place, plan.generate, plan.result" },
+  { name = "Accept or drop a proposal", is = "What was proposed is in your level only when you say so", at = "Block-out > Plan", browser = "no", api = "plan.accept, plan.discard" },
+  { name = "Concept paintings", is = "Paintings of how the block-out could look, side by side on a board", at = "Block-out > Concepts", browser = "no", api = "concept.estimate, concept.generate, concept.result, concept.settle" },
+  { name = "Look from a concept", is = "Takes colours, light and materials from the painting you picked", at = "*Tools > Materials > Material look from a concept*", browser = "no", api = "look.measure, look.suggest, look.set, look.accept" },
+  { name = "Block-out materials", is = "A plain material for each part a face plays: floor, wall, cover, way up", at = "*Tools > Materials > Block-out materials*", browser = "no", api = "plan.set" },
+]
+
+[[editor]]
+name = "Buildings"
+guide = "building"
+places = ["scene"]
+features = [
+  { name = "Building", is = "Whole buildings made of the game's own pieces, to change and to stand in a level", at = "*Level > Land > Building*", keys = "H", browser = "yes, in a map made in ick", api = "building.begin, building.get" },
+  { name = "Styles", is = "Human, Covenant, Forerunner and the rest, each from the levels that have it", at = "Building > Style", browser = "yes", api = "building.styles" },
+  { name = "Make buildings", is = "Offers several of the length and height you ask for, and more like one you like", at = "Building > Make buildings", browser = "yes", api = "building.offer" },
+  { name = "What fits", is = "The pieces that go on an open edge, by their pictures", at = "Building > What fits", browser = "yes", api = "building.pieces, building.fits, building.pick" },
+  { name = "Close every open edge", is = "Fills each gap at once with a piece that fits", at = "Building", browser = "yes", api = "building.fill" },
+  { name = "Rooms", is = "Adds rooms, names them, and makes them longer, wider and higher", at = "Building > Rooms", browser = "yes", api = "building.change" },
+  { name = "Storeys and roof", is = "How high each floor is, and which roof is on it", at = "Building > Storeys and roof", browser = "yes", api = "building.change, building.step" },
+  { name = "Doorways, windows, stairs and ramps", is = "Goes where you press on a wall", at = "Building > Openings and stairs", browser = "yes", api = "building.change" },
+  { name = "Handles of a building", is = "Pull an end or the top, and pieces are added or taken away", at = "World, with a building in hand", browser = "no", api = "building.handles, building.step" },
+  { name = "Outside, inside, cutaway", is = "Leaves the roof and the floors over you off, so you see into the storey you pick", at = "Building, over the picture", browser = "yes", api = "world.tool" },
+  { name = "Checks of a building", is = "What is right and wrong with it, in sentences", at = "Building > Checks", browser = "yes", api = "building.checks" },
+  { name = "Stand it in the level", is = "Places it solid and lit, puts your changes in later, or takes it out", at = "Building > Place, Update", browser = "in a map made in ick", api = "building.place, building.remove" },
+  { name = "Keep a building", is = "Saves it in your package as a list of pieces, to open on another day", at = "Building", browser = "yes", api = "building.save, building.open, building.keep" },
+]
+
+[[editor]]
+name = "Water"
+guide = "ground"
+places = ["scene", "viewport"]
+features = [
+  { name = "Water", is = "Lays a sheet of water, fills a hollow, or draws a stream that runs downhill", at = "*Level > Land > Water*", keys = "1, 2, 3", browser = "yes", api = "level_water.do, level_water.state, water.tool" },
+  { name = "Pick a look", is = "Ready waters of all three games by their pictures, or the look of any water you press", at = "Water > Look", browser = "Halo 2's", api = "level_water.of, water.looks" },
+  { name = "Waves, foam and shore", is = "How high it moves, where it breaks, how far one sees into it, and its colour", at = "Water > the pane", browser = "yes", api = "level_water.do" },
+  { name = "Raise, move and size it", is = "By its handles or by a number, from a pond to the edge of the level", at = "World, with water picked", browser = "yes", api = "level_water.do" },
+  { name = "Under the water", is = "The colour and the haze once the camera is below it", at = "Water > Under the water", browser = "yes", api = "level_water.do" },
+  { name = "The level's own water", is = "Changes the water a level came with", at = "Water > All water in this level", browser = "yes", api = "water.list, water.set" },
+  { name = "Water in the game", is = "Sends it to the running game, where one swims in it and things float", at = "Water", browser = "no", api = "water.apply" },
+]
+
+[[editor]]
+name = "Sky, weather and fog"
+guide = "sky"
+places = ["scene", "viewport", "fog"]
+features = [
+  { name = "Sky", is = "The level's day: the hour, the sun, the clouds, the air and what falls", at = "*Level > Land > Sky*, *View > Sky and weather*", keys = "K", browser = "yes", api = "level_sky.state, level_sky.do" },
+  { name = "Time of day", is = "Drag the sun over the day, by the hour or along its whole path", at = "Sky > The day", keys = "Comma, .", browser = "yes", api = "env.sun, level_sky.do" },
+  { name = "Pick a sky", is = "Every sky of the game and your own, by its picture", at = "Sky > the sky's picture", browser = "yes", api = "sky.list, level_sky.start, env.sky" },
+  { name = "Pick the weather", is = "Rain, storm, snow, ash, haze and clear days, by their pictures", at = "Sky > Weather", browser = "yes", api = "level_sky.weather" },
+  { name = "Weather in words", is = "Type a stormy evening, and the level has it", at = "Sky > Weather", browser = "yes", api = "level_sky.weather" },
+  { name = "Hold a part still", is = "Keeps the wind or the clouds as they are when another weather is picked", at = "Sky > Weather", browser = "yes", api = "level_sky.weather" },
+  { name = "Clouds", is = "How much of the sky they cover, how thick, how high, and which way they drift", at = "Sky > Clouds", browser = "yes, but a level the game gives clouds keeps those", api = "clouds.params, clouds.set, clouds.style, clouds.save" },
+  { name = "Rain, snow and ash", is = "How much falls and how fast, dry under roofs, with its sound", at = "Sky > What falls", browser = "yes", api = "level_sky.do" },
+  { name = "Lightning", is = "How often it strikes, how bright, and how long before the thunder", at = "Sky > Lightning", browser = "yes", api = "level_sky.do" },
+  { name = "Wind", is = "Which way and how hard, for clouds, rain and leaves", at = "Sky > Wind", browser = "yes", api = "level_sky.do" },
+  { name = "Sun and moon", is = "Where each stands, its size, its colour and its light", at = "Sky > the sun, the moon", browser = "yes", api = "level_sky.do, sky_light.save" },
+  { name = "Night", is = "Stars and how dark it gets", at = "Sky > Night", browser = "no", api = "level_sky.do" },
+  { name = "Colours of the sky", is = "The sky's colours by hand, from the ground to overhead, by the hour", at = "Sky > Colours", browser = "yes", api = "level_sky.do" },
+  { name = "Your picture in the sky", is = "Puts a picture behind it all", at = "Sky > Add to the sky", browser = "yes", api = "level_sky.picture" },
+  { name = "Keys through the day", is = "Holds a value at one hour and another at the next, and runs the day to see it", at = "Sky > Day keyframes", browser = "yes", api = "level_sky.do" },
+  { name = "Skies of your own", is = "Keeps a sky by name, to wear on another level", at = "Sky", browser = "yes", api = "sky.new, sky.save, sky.get, sky.set, sky.revert" },
+  { name = "Fog", is = "How far one sees, set by a ring in the picture, and the colour of the air", at = "*Level > Land > Fog*", keys = "M, 1", browser = "yes", api = "fog.air, fog.state" },
+  { name = "Mist in one place", is = "Mist in a box, in a round, inside an outline, or over the whole level", at = "Fog > Lay mist", keys = "2, 3, 4, Enter", browser = "yes", api = "fog.place" },
+  { name = "Fill a hollow", is = "Mist lies in low ground up to the height you drag", at = "Fog > Fill", keys = "5, Up, Down, Shift+Up, Shift+Down", browser = "yes", api = "fog.fill" },
+  { name = "Paint mist", is = "Thicker or thinner with a brush", at = "Fog", keys = "B, Shift+B, [, ]", browser = "yes", api = "fog.brush" },
+  { name = "Ready mists", is = "Marsh, blizzard, spores, sand and others, to start from", at = "Fog > Ready-made", browser = "yes", api = "fog.preset" },
+  { name = "Mists in order", is = "Which lies over which, with names, a copy, and one shown alone", at = "Fog > the list", keys = "H, K", browser = "yes", api = "fog.order, fog.mist" },
+  { name = "As the game has it", is = "Leaves out what the game can't draw, or takes the fog away to see", at = "Fog > Show", keys = "G, Shift+G", browser = "yes", api = "fog.view" },
+  { name = "Change colours together", is = "Moves the hue, richness and light of the sky, water, lights and textures in one go, with before and after", at = "*Level > Change colours together*", browser = "yes", api = "colour.together, colour.shift, colour.found" },
+]
+
+[[editor]]
+name = "Skybox"
+guide = "sky"
+places = ["skybox"]
+features = [
+  { name = "Skybox", is = "What stands far off: hills, moons, ships and clouds, as pieces you can move", at = "*Level > Land > Skybox*", browser = "yes", api = "skybox.view, skybox.pieces", page = "sky" },
+  { name = "Open a sky of the game", is = "Takes one apart into its pieces, or takes some of them into yours", at = "Skybox > Library", keys = "Cmd+O, A", browser = "yes", api = "skybox.open, skybox.take, skybox.library" },
+  { name = "Move, turn and size a piece", is = "By its handles, by half a degree or by five, nearer or further", at = "Skybox", keys = "W, E, R, Left, Right, Up, Down, [, ]", browser = "yes", api = "skybox.put, skybox.turn, skybox.size" },
+  { name = "Layers of a sky", is = "Their order and names, hidden, or shown alone", at = "Skybox > the list", keys = "H, Shift+H, Cmd+D, Delete", browser = "yes", api = "skybox.arrange, skybox.layer" },
+  { name = "A model in the sky", is = "Brings a mesh file in as a piece", at = "Skybox > Add", browser = "no", api = "skybox.mesh" },
+  { name = "From the level or from outside", is = "Looks from where a player stands, or at the whole sky from without", at = "Skybox", keys = "Tab, F", browser = "yes", api = "skybox.view" },
+  { name = "Keys at an hour", is = "A piece moves, fades or changes colour through the day", at = "Skybox", keys = "K, Comma, .", browser = "yes", api = "skybox.put" },
+  { name = "Other side of the sky", is = "Mirrors a piece, or splits it in two", at = "Skybox", keys = "Cmd+M", browser = "yes", api = "skybox.arrange, skybox.split" },
+  { name = "What a game can't show", is = "Says beside each layer what will be missing", at = "Skybox > Checks", browser = "yes", api = "skybox.check" },
+  { name = "Your skies", is = "Keeps a sky and gives it to another level", at = "Skybox > Yours", browser = "yes", api = "skybox.mine, skybox.list" },
+]
+
+[[editor]]
+name = "Light and lightmaps"
+guide = "sky"
+places = ["scene", "feedback"]
+features = [
+  { name = "Light", is = "Every lamp of the level, to move, change, add and delete", at = "*Level > Land > Light*", keys = "L", browser = "yes", api = "light.list, light.place" },
+  { name = "New light", is = "Press where one shall be. It starts from a ready one: a street lamp, a torch, a strip", at = "Light", browser = "yes", api = "light.new, light.presets" },
+  { name = "Colour, reach and strength", is = "Also its cone, its shadow, and which rooms it reaches", at = "Light > Properties", browser = "yes", api = "light.edit" },
+  { name = "Flicker and patterns", is = "A light that swings or stutters, or throws a picture", at = "Light > Properties", browser = "yes", api = "light.edit, light.new" },
+  { name = "What lights this spot", is = "Press a surface and see each light on it, most first", at = "Light", browser = "no", api = "lighting.at" },
+  { name = "One light alone", is = "Leaves out all the others while you look", at = "Light", browser = "yes", api = "light.edit" },
+  { name = "The running game's lights", is = "The lights that shine in the game now, and its dials, to try and to keep", at = "Light > In the game", browser = "no", api = "light.inspect, light.params, light.set, light.sets, light.view" },
+  { name = "Evolve's sun", is = "The live sun's hour and way, beside the light the level came with", at = "World > the light button", browser = "no", api = "world.sun, world.lighting" },
+  { name = "Lightmaps", is = "The baked light of each room, how fine it is, and its picture", at = "*Level > Lightmaps*", keys = "Left, Right, Space", browser = "no", api = "lighting.view, lighting.lightmaps" },
+  { name = "Bake", is = "Works out the light of a level made in ick: a draft, the usual, or the final one", at = "Lightmaps > Bake", browser = "no. A level built in the page has the light of its sun and sky", api = "lighting.bake, lighting.bake.status, lighting.bake.cancel, lighting.recipe, lighting.recipe.set" },
+  { name = "Bake in the background", is = "Bakes again only the rooms you changed, while you go on", at = "Lightmaps", browser = "no", api = "lighting.bake.auto, lighting.bake.result" },
+  { name = "Generate lightmaps", is = "A queue of levels to bake one after another, with how far each is", at = "Its tab opens from Lightmaps", browser = "no", api = "lighting.bake.queue", page = "generate-lightmaps" },
+]
+
+[[editor]]
+name = "Squads, creatures and events"
+guide = "people"
+places = ["scene"]
+features = [
+  { name = "Squad", is = "Who the enemies and allies are, how many, what they carry and how good they are", at = "*Level > People and events > Squad*", keys = "N", browser = "yes", api = "encounters.list, encounters.edit, encounters.select" },
+  { name = "Starts of a squad", is = "Where each one appears and which way he looks", at = "Squad > Place", browser = "yes", api = "encounters.edit" },
+  { name = "Areas and firing points", is = "Where they fight from. An area fills itself with places to stand", at = "Squad > Areas", browser = "yes", api = "encounters.edit" },
+  { name = "Orders", is = "Hold here, fall back there, follow: what a squad does and what comes next", at = "Squad > Orders", browser = "yes", api = "encounters.edit" },
+  { name = "Checks of the squads", is = "A squad with no start, an order with no place, a point in a wall", at = "Squad", browser = "yes", api = "encounters.check" },
+  { name = "Squads in the running game", is = "Where each one is now and what he is about", at = "Squad, with the game running", browser = "no", api = "encounters.live" },
+  { name = "Walk on new ground", is = "Works out where characters can walk on land and floors you made", at = "Squad", browser = "no", api = "ground.build, ground.save, ground.status, nav.build" },
+  { name = "Creature", is = "Flocks of birds, shoals and herds: how many, how they fly, where they come from and go", at = "*Level > People and events > Creature*", keys = "F", browser = "yes", api = "creature.list, creature.edit, creature.tool, creature.kinds, creature.select" },
+  { name = "Event", is = "Something that happens when a player enters an area, a squad is dead or time is up: a door, a squad, a message, a sound", at = "*Level > People and events > Event*", keys = "E", browser = "yes", api = "events.list, events.edit, events.select" },
+  { name = "Conditions", is = "Only if there are fewer than four players, or one time in three", at = "Event > Only if", browser = "yes", api = "events.edit" },
+  { name = "Try an event", is = "Starts the match again with that one event, which goes off a second in", at = "Event > Try", browser = "no", api = "events.try" },
+]
+
+[[editor]]
+name = "Firefight, Siege and Forge"
+guide = "game-types"
+places = ["scene"]
+features = [
+  { name = "Firefight", is = "Waves of enemies on a multiplayer level: drops, crates, lives and rounds", at = "*Game > Game types > Firefight*", browser = "yes", api = "firefight.status, firefight.place, firefight.set, firefight.save" },
+  { name = "Waves", is = "Who comes in each wave, how many for each player, from where, and with which skulls", at = "Firefight > Waves", browser = "yes", api = "firefight.waves, firefight.round, firefight.squad" },
+  { name = "Crates", is = "What weapons and ammunition come back between rounds", at = "Firefight > Crates", browser = "yes", api = "firefight.supply" },
+  { name = "Siege", is = "Attack in phases: sites, gates that open, and a final stand", at = "*Game > Game types > Siege*", browser = "yes", api = "siege.status, siege.set, siege.save" },
+  { name = "Lay a Siege out", is = "Plans sites and starts from the level, and walks the attack to see if it works", at = "Siege > Lay it out", browser = "yes", api = "siege.plan, siege.layout" },
+  { name = "Forge", is = "Edits a level as a Forge map: things from a palette with a budget, saved apart from the level", at = "*Level > Forge*", browser = "no", api = "forge.mode, forge.palette, forge.variant.place, forge.variant.move, forge.variant.rotate, forge.variant.delete", page = "forge" },
+  { name = "Goals and starts in Forge", is = "Team, when it comes back, and the shape of an area", at = "Forge > Properties", browser = "no", api = "forge.variant.set" },
+  { name = "Budget", is = "What is left to spend, and what each thing costs", at = "Forge", browser = "no", api = "forge.budget" },
+  { name = "Prefabs", is = "Keeps a group of things and places it again", at = "Forge", browser = "no", api = "forge.prefab.save, forge.prefab.place" },
+  { name = "Forge maps", is = "Your saved ones and Halo 3's, to open, write to a file or put on Live", at = "Forge > Open", browser = "no", api = "forge.variant.list, forge.variant.save, forge.export, forge.upload" },
+]
+
+[[editor]]
+name = "Library and tags"
+guide = "tags"
+places = ["data", "browser"]
+features = [
+  { name = "Library", is = "Everything in the game beside your work: objects, pieces, structures and every tag, for this level or for all", at = "*Tag > Library*", keys = "Cmd+L, Up, Down, Left, Right, Enter", browser = "yes", api = "library.list, library.object, assets.tree", page = "tag" },
+  { name = "Search the Library", is = "By name or folder, and by kind", at = "Library > Search, *Tag > Clear tag filters*", keys = "Escape", browser = "yes", api = "tag.search, tag.browse, disc.search" },
+  { name = "The parts of an object", is = "Its model, pictures, sounds, effects and clips under one name, with what it shares", at = "Library > Objects", browser = "yes", api = "library.object, tag.tree, model.parts" },
+  { name = "New tag", is = "A tag of any kind with its usual values, or one like another", at = "*File > New > New tag...*", browser = "yes", api = "tag.new_from, tag.kinds" },
+  { name = "Tag form", is = "Every setting of a tag by name, with its unit and its choices", at = "Any tag > Form", keys = "Tab, Enter, Space, Cmd+J", browser = "yes", api = "tag.open, tag.read, tag.form, tag.outline, tag.set" },
+  { name = "Find a field", is = "By its name or by its value", at = "A tag > Find a field", keys = "Cmd+G, Shift+Cmd+G", browser = "yes", api = "tag.find" },
+  { name = "Bytes", is = "The same tag as raw numbers, with the field each belongs to", at = "A tag > Bytes", keys = "Shift+Cmd+B", browser = "yes", api = "tag.bytes" },
+  { name = "Links to other tags", is = "Picks what a field points to from pictures, follows it, and comes back", at = "Any link field", browser = "yes", api = "tag.reference, tag.choices, tag.follow, tag.refs" },
+  { name = "Lists in a tag", is = "Adds, copies, moves and deletes entries", at = "Any list of a tag", keys = "Shift+=, Backspace, Alt+Up, Alt+Shift+Down, Cmd+D", browser = "yes", api = "tag.block.insert, tag.block.move, tag.block.clear" },
+  { name = "Lists as a table", is = "A long list with its settings as columns, to sort and copy whole", at = "Any list of a tag", keys = "Alt+Shift+T, Alt+Shift+S, Alt+Shift+C", browser = "yes", api = "tag.table" },
+  { name = "Settings drawn as pictures", is = "Ranges, cones, seats and curves drawn, and pulled in the picture", at = "A tag > Preview", browser = "yes, without a search of every level for values", api = "tag.picture, tag.steer.read, tag.steer.set" },
+  { name = "Curves", is = "How one number follows another, by its points", at = "Any curve of a tag", browser = "yes", api = "function.read, function.sample, function.set, function.colours" },
+  { name = "Edits apply to", is = "This thing alone, everything on this level, or every level", at = "The head of any tag", keys = "Alt+Cmd+E", browser = "yes", api = "tag.level.read, tag.level.choose, tag.level.move, tag.level.list, tag.level.reach" },
+  { name = "What uses it", is = "Every tag, thing and level that has this one", at = "A tag > Used by", browser = "yes", api = "tag.uses, tag.owners, disc.references" },
+  { name = "Reset", is = "Back to the saved value or to the disc's", at = "A field's menu", keys = "Cmd+Backspace, Alt+Cmd+Backspace", browser = "yes", api = "tag.reset, tag.changes" },
+  { name = "Kept points", is = "Names a state of a tag, compares with it and goes back", at = "A tag > History", browser = "yes", api = "tag.checkpoint.add, tag.checkpoint.list, tag.checkpoint.restore" },
+  { name = "Copy a tag's changes", is = "Into another package, or onto another tag of the kind", at = "A tag > Changes", browser = "yes", api = "tag.copy_changes" },
+  { name = "A tag as a file", is = "Writes one tag to a file and reads it back", at = "A tag's menu", browser = "no", api = "tag.export, tag.import" },
+  { name = "Try it", is = "Gives you the weapon or the vehicle in the running game, with your values", at = "A tag > Try it", browser = "no", api = "preview.try, preview.do, preview.stop" },
+  { name = "Every key of a form", is = "Lists the keys that work in the tag you have open", at = "A tag", keys = "Shift+/", browser = "yes" },
+]
+
+[[editor]]
+name = "Values for the whole game"
+guide = "values"
+places = ["game-content"]
+features = [
+  { name = "Values of the game", is = "How fast people run, how high they jump, how shields come back, what a fall does. Each says where it counts", at = "Library > Values", browser = "no", api = "globals.areas, globals.read, globals.set, globals.back" },
+  { name = "Try values first", is = "Changes them in the running game, then keeps or drops what you tried", at = "Values", browser = "no", api = "tune.apply, tune.plan, tune.keep, tune.drop" },
+  { name = "Shared lists", is = "The game's own lists of weapons, vehicles, sounds and pictures that every level uses", at = "Library > Game content", keys = "F, Left, Right, Up, Down, L", browser = "yes", api = "game_content.list, game_content.open", page = "game-content" },
+  { name = "Allow growing full blocks", is = "Lets a full list take one more than the disc's level had", at = "*Tools > Write rules > Allow growing full blocks*", browser = "yes" },
+]
+
+[[editor]]
+name = "Extract"
+guide = "tags"
+places = ["extract"]
+features = [
+  { name = "Extract", is = "Writes models, sounds, pictures, clips and text out as files of the usual kinds: glb, wav, png and json", at = "*Tag > Extract*", keys = "1, 2, F, Space, E", browser = "no", api = "extract.plan, extract.run, workspace.extract", page = "extract" },
+  { name = "Where it goes", is = "Picks a folder and shows what was written", at = "Extract", keys = "O, R", browser = "no", api = "workspace.status" },
+  { name = "The level's shape as a file", is = "Writes the open level's structure as a GLB", at = "*File > Export > Export structure as GLB...*", browser = "yes", api = "structure.export" },
+]
+
+[[editor]]
+name = "Models"
+guide = "model"
+places = []
+features = [
+  { name = "Model", is = "One thing of the game: its looks, damage, shape, picture, bones and what it bumps into", at = "Library > a model, a vehicle, a weapon or a character", browser = "yes", api = "model.view, model.read, model.list", page = "tag" },
+  { name = "Looks", is = "Which version of each part it wears. Make a look, name it, and give it things to hold", at = "Model > Looks", browser = "yes", api = "model.setup.read, model.setup.set, model.attachments, model.look.users" },
+  { name = "Light and backdrop", is = "Turns it in another light, in front of another ground", at = "Any picture of an object", browser = "yes", api = "view.object_light, view.object_time, model.render" },
+  { name = "Damage", is = "How much each part holds, when it changes and what breaks off. Hit it in the picture to see", at = "Model > Damage", browser = "yes", api = "model.damage.read, model.damage.set, model.damage.hit" },
+  { name = "Its own health for a look", is = "One look of a thing holds more than another", at = "Model > Damage", browser = "yes", api = "model.look.own_health" },
+  { name = "Shape", is = "Its points, edges and faces: pull out, inset, bevel, cut, slice, mirror, weld", at = "Model > Shape", browser = "yes", api = "mesh.open, mesh.select, mesh.apply, mesh.op, mesh.ops" },
+  { name = "Push and pull with a brush", is = "Raises, smooths and pinches the surface under the pointer", at = "Model > Shape", browser = "yes", api = "mesh.sculpt" },
+  { name = "Fewer or squarer faces", is = "Joins triangles to squares and thins a heavy mesh", at = "Model > Shape", browser = "yes", api = "mesh.retopo" },
+  { name = "Copies for far away", is = "Uses your shape in the plainer copies the game draws at a distance", at = "Model > Shape", browser = "yes", api = "geometry.lower_lods" },
+  { name = "Draw parts again on the model", is = "Lays a picture on a face from where you look", at = "Model > Shape", browser = "yes", api = "mesh.uv.project" },
+  { name = "Picture and wrap", is = "The model and its flat picture side by side. Move, turn, straighten and pack the pieces, cut and join seams", at = "Model > Wrap", browser = "yes", api = "model.wrap.read, model.wrap.set, mesh.uv.get, mesh.uv.unwrap" },
+  { name = "Bumps", is = "What shots and people hit, made again from what is drawn", at = "Model > Bumps", browser = "yes", api = "model.bumps.read, model.bumps.make, model.collision_from_render" },
+  { name = "Weight and fall", is = "How heavy it is and how it tips and rolls", at = "Model > Bumps", browser = "yes", api = "model.physics.set, model.physics.shapes" },
+  { name = "Points to hold on to", is = "Where a hand, a seat, a light or a flag goes", at = "Model > Points", browser = "yes", api = "rig.markers" },
+  { name = "Bring in a model", is = "Reads a GLB, glTF or OBJ and makes it the model of a thing, with what shots hit", at = "*File > New > New model from a file...*, Model > Bring in a model", browser = "from the Model page", api = "model.file.read, model.file.take, import.model" },
+  { name = "Build one from pieces", is = "Puts a model together of parts of others", at = "Model > Build from pieces", browser = "no", api = "model.build, model.build.parts" },
+  { name = "Start from another thing", is = "Your own vehicle or weapon that begins as a copy of one of the game's", at = "Model", browser = "yes", api = "model.start" },
+  { name = "Check a model", is = "Points, bones, links and counts the game needs", at = "Model > Checks", browser = "yes", api = "model.check, model.needs" },
+]
+
+[[editor]]
+name = "New asset"
+guide = "asset"
+places = []
+features = [
+  { name = "New asset", is = "A vehicle, weapon or skybox of your own, one step at a time, from a picture to driving it", at = "*File > New > New asset...*", browser = "no", api = "asset.new, asset.kinds, asset.state, asset.step", page = "asset" },
+  { name = "Picture", is = "Draw one, bring your own, or have some made to pick from", at = "New asset > Picture", browser = "no", api = "asset.picture.own, asset.concept.draw, asset.pictures, asset.pick" },
+  { name = "Size", is = "How long it is in metres, beside a person", at = "New asset > Size", browser = "no", api = "asset.scale" },
+  { name = "Model sheet", is = "The picture from the front, the side and above, for whoever builds it", at = "New asset > Model", browser = "no", api = "asset.sheet" },
+  { name = "Model", is = "Brings a mesh file in or makes a plain one by recipe. Cut it into parts, turn it, make it lighter", at = "New asset > Model", browser = "no", api = "asset.model.file, asset.model.build, asset.model.shape, asset.model.state" },
+  { name = "Points", is = "Wheels, seats, muzzle and exhaust, guessed for you and then dragged", at = "New asset > Points", browser = "no", api = "asset.marks.guess, asset.marks.copy" },
+  { name = "Damage", is = "A look for each step of wear", at = "New asset > Damage", browser = "no", api = "asset.damage.file, asset.damage.preview" },
+  { name = "Sounds and effects", is = "The engine, the shot, the dust, from the game or from a file", at = "New asset > Sounds and effects", browser = "no", api = "asset.attachment.file" },
+  { name = "What is missing", is = "Lists it and mends what can be mended", at = "New asset", browser = "no", api = "asset.mend, asset.compile" },
+  { name = "Try it in the level", is = "Stands it in the open level, to drive or to fire", at = "New asset > Try it", browser = "no", api = "asset.try, asset.drop" },
+  { name = "Your things", is = "What you made, half made too, and where each is used", at = "Library > Yours", browser = "no", api = "asset.list, asset.where_used, asset.open, asset.save" },
+]
+
+[[editor]]
+name = "Rig and pose"
+guide = "rig"
+places = []
+features = [
+  { name = "Pose", is = "Puts a character in a pose, drawn as the game draws him", at = "*Animate > Pose*", browser = "characters of the open level", api = "pose.open, pose.set, pose.render, pose.characters", page = "pose" },
+  { name = "Hands and feet where you want them", is = "Drag a hand and the arm follows", at = "Pose", browser = "yes", api = "pose.ik" },
+  { name = "Fingers, eyes and brows", is = "Closes a hand, looks at a point, blinks, raises a brow, opens the mouth", at = "Pose", browser = "yes", api = "pose.curl, pose.look, pose.blink, pose.brow, pose.mouth" },
+  { name = "Copy one side to the other", is = "Mirrors a pose", at = "Pose", browser = "yes", api = "pose.mirror" },
+  { name = "Ready poses", is = "Starts from one, or from any frame of a clip, and keeps yours", at = "Pose > Poses", browser = "yes", api = "pose.presets, pose.preset.apply, pose.preset.save, pose.clip.apply" },
+  { name = "Light and background", is = "Lights him, stands him in a level, or takes his picture with nothing behind", at = "Pose", browser = "yes, with no level behind him", api = "pose.light, pose.background, pose.camera, pose.thumbnail" },
+  { name = "Pose as a clip", is = "Writes the pose into the game as a movement", at = "Pose > Save as a clip", browser = "yes", api = "pose.animation.save" },
+  { name = "Bones", is = "Adds a bone, moves where it rests, and says what it hangs from", at = "Rig > Bones", browser = "yes", api = "rig.bones, rig.read" },
+  { name = "Weights", is = "Which bones each part of the skin follows, by brush or by number", at = "Rig > Weights", browser = "yes", api = "rig.paint, rig.weights" },
+  { name = "Bind a model to bones", is = "Works out the weights of a new model by itself", at = "Rig", browser = "yes", api = "rig.bind" },
+  { name = "Match another skeleton", is = "Gives him a movement made for somebody else", at = "Rig > Match", browser = "yes", api = "pose.match, anim.retarget" },
+]
+
+[[editor]]
+name = "Animation clips"
+guide = "rig"
+places = ["clip"]
+features = [
+  { name = "Clip", is = "One movement of a character or a thing, on a timeline of its frames and keys", at = "Library > a set of animations", keys = "Space, Comma, ., Home, End", browser = "yes", api = "clip.view, anim.list, anim.play" },
+  { name = "Key a bone", is = "Moves, turns and sizes a bone at a frame. Key as you go, or press for each", at = "Clip", keys = "G, R, S, K, A", browser = "yes", api = "clip.do, anim.key, anim.key_pose" },
+  { name = "Keys", is = "Move, copy, paste to the other side, thin out and delete", at = "Clip > the timeline", keys = "J, L, Cmd+C, Cmd+V, Shift+Cmd+V, Cmd+D, Delete", browser = "yes", api = "clip.do" },
+  { name = "Between keys", is = "Straight, eased, held, or a curve you draw", at = "Clip > Curves", browser = "yes", api = "clip.do" },
+  { name = "Mirror", is = "Left becomes right for what is picked or for all of it", at = "Clip", keys = "M", browser = "yes", api = "clip.do" },
+  { name = "New clip", is = "Empty, from the one shown, or from another character's", at = "Clip > New", browser = "yes", api = "anim.new, anim.duplicate, anim.retarget" },
+  { name = "Longer, shorter or round", is = "Its length, where it repeats, and how its end meets its start", at = "Clip > Properties", keys = "I, O", browser = "yes", api = "anim.clip.edit" },
+  { name = "Join and lay over", is = "Puts one clip after another, or a wave over a walk", at = "Clip", browser = "yes", api = "anim.clip.layers" },
+  { name = "Bring in a clip", is = "From a JMA, GLB or glTF file", at = "Clip > Bring one in", browser = "yes", api = "anim.import" },
+  { name = "Sounds, effects and moments", is = "A step, a flash or the moment a grenade leaves the hand, on its frame", at = "Clip > Feet and moments", keys = "Shift+K", browser = "yes", api = "clip.do" },
+  { name = "When the game plays it", is = "The graph of what a character does, and which clip goes with each", at = "Clip > Graph", browser = "yes", api = "anim.graph, anim.graph.edit, anim.graph.find, anim.graph.clip" },
+  { name = "Check a clip", is = "Jumps, sliding feet and what the game can't play", at = "Clip > Check", browser = "yes", api = "anim.check" },
+]
+
+[[editor]]
+name = "Motion capture"
+guide = "mocap"
+places = ["mocap"]
+features = [
+  { name = "Motion capture", is = "Act it out in front of a camera, and a character does it. Nothing leaves the Mac", at = "*Animate > New motion capture*", keys = "1, 2, 3, 4, Space", browser = "no. It needs a Mac", desktop = "on a Mac", api = "mocap.view, mocap.do", page = "mocap" },
+  { name = "From a video", is = "Reads the movement from an MP4 or MOV", at = "Motion capture > Set up", desktop = "on a Mac", browser = "no", api = "mocap.do" },
+  { name = "Takes", is = "Several tries, with the best one marked", at = "Motion capture > Takes", desktop = "on a Mac", browser = "no", api = "mocap.do" },
+  { name = "Clean up", is = "Feet that don't slide, less shake, limits for elbows and knees, and hands", at = "Motion capture > Clean up", desktop = "on a Mac", browser = "no", api = "mocap.do" },
+  { name = "Fix a joint", is = "Drags a joint the camera guessed wrong to where it was", at = "Motion capture", keys = "G, L, F, N", desktop = "on a Mac", browser = "no", api = "mocap.do" },
+  { name = "Trim and join", is = "Cuts to the action and blends it into a clip he has", at = "Motion capture", keys = "T, O", desktop = "on a Mac", browser = "no", api = "mocap.do" },
+  { name = "Put it in the game", is = "Saves it as a clip, for when he runs, sits or waves", at = "Motion capture > Use it", desktop = "on a Mac", browser = "no", api = "mocap.do" },
+]
+
+[[editor]]
+name = "Lips and face"
+guide = "voice"
+places = ["lips", "face"]
+features = [
+  { name = "Lips", is = "The mouth of a line, drawn from its words or from how loud it is", at = "A line > Lips", keys = "1, 2, Space", browser = "yes", api = "lips.view, lips.do, lips.lines" },
+  { name = "Mouth by hand", is = "Keys the mouth, the brows and the lids along the line", at = "Lips", keys = "K, J, L, Delete", browser = "yes", api = "lips.do, anim.mouth.keys, anim.mouth.shapes" },
+  { name = "Many lines at once", is = "Draws the mouths of a whole list", at = "Lips > Lines", browser = "yes", api = "lips.do, anim.mouth.auto" },
+  { name = "My face", is = "Say the line to the camera, or give it a video, and the character's face does as yours did", at = "Lips > My face", keys = "Space, M, P, T", desktop = "on a Mac", browser = "no", api = "face.view, face.do" },
+  { name = "What each part comes from", is = "Lips from the words, brows from you, the jaw from the sound, or a mix", at = "My face > Clean up", keys = "G, K, Enter", desktop = "on a Mac", browser = "no", api = "face.do" },
+  { name = "His head turns with yours", is = "And his eyes look where you looked", at = "My face", desktop = "on a Mac", browser = "no", api = "face.do" },
+]
+
+[[editor]]
+name = "Materials"
+guide = "material"
+places = []
+features = [
+  { name = "Material", is = "What a surface is made of: its pictures, how they repeat, its colour, shine and glow", at = "Library > a material, or a press on a model's part", browser = "yes", api = "shader.view, shader.edit, shader.set", page = "material" },
+  { name = "See it", is = "On a ball, a square, or the thing that wears it", at = "Material > the picture", browser = "yes", api = "shader.preview" },
+  { name = "New material", is = "One of your own out of parts joined by lines", at = "*File > New > New material*", browser = "yes", api = "shader.graph.new, shader.graph.edit, shader.graph.open, shader.graph.save" },
+  { name = "Start from", is = "Metal, glass, a shield, water and others, ready to change", at = "New material", browser = "yes", api = "shader.graph.kinds, shader.graph.new" },
+  { name = "Faults in the parts", is = "Marks the part that is wrong and has a button that mends it", at = "Material > the parts", browser = "yes", api = "shader.graph.select, shader.graph.compile" },
+  { name = "Tidy, copy and undo parts", is = "Lays the parts out in order, and copies them between materials", at = "Material > the parts", browser = "yes", api = "shader.graph.tidy, shader.graph.copy, shader.graph.undo" },
+  { name = "The material's program", is = "Reads the program that draws it, and puts one of yours in its place", at = "Material > Program", browser = "no", api = "shader.code, shader.override" },
+  { name = "Textures of the level", is = "Every texture the open level wears, by how much of it each covers. Recolour one, or change it for another", at = "World > Textures", browser = "yes", api = "world.tool, bitmap.recolour, colour.pictures" },
+]
+
+[[editor]]
+name = "Pictures"
+guide = "picture"
+places = ["picture"]
+features = [
+  { name = "Picture", is = "Paints any picture of the game in layers, flat or on the thing that wears it", at = "Library > a picture", browser = "yes, shown plainly on what wears it", api = "pixels.view, pixels.save, bitmap.read" },
+  { name = "Brush, eraser and fill", is = "With a size, a hard or a soft edge, and two colours to swap", at = "Picture", keys = "B, E, G, X, [, ]", browser = "yes", api = "pixels.stroke, bitmap.paint, bitmap.fill" },
+  { name = "Copy brush and smooth", is = "Paints with another part of the picture, or softens it", at = "Picture", keys = "S, R", browser = "yes", api = "pixels.stroke" },
+  { name = "Lines, marks and writing", is = "A straight line, a mark from the game or your own, and words", at = "Picture", keys = "P, D, T", browser = "yes", api = "pixels.stroke" },
+  { name = "A stripe round a thing", is = "Paints a band round a vehicle over all its seams", at = "Picture, on the model", browser = "yes", api = "pixels.stripe" },
+  { name = "Select", is = "A box or a line drawn round it, to cut, copy, move and clear", at = "Picture", keys = "M, L, V, Cmd+A, Cmd+C, Cmd+X, Cmd+V", browser = "yes", api = "pixels.layer, bitmap.move" },
+  { name = "Layers and masks", is = "Order, hide, mix and mask them. The save has the layers too", at = "Picture > Layers", browser = "yes", api = "pixels.layer" },
+  { name = "Glow, bumps and shine", is = "Paints what glows and how it swings, what stands out, and what shines", at = "Picture > Paint on", browser = "yes", api = "pixels.material" },
+  { name = "Light, contrast and colour", is = "Changes the whole picture, with before and after", at = "Picture > Adjust", browser = "yes", api = "bitmap.adjust, bitmap.adjust.preview" },
+  { name = "Size, kind and smaller copies", is = "How it is stored, and the plainer copies drawn far away", at = "Picture > Properties", browser = "yes", api = "bitmap.reshape, pixels.mips" },
+  { name = "Animated pictures", is = "The frames of a picture that moves, and the pieces of a sheet", at = "Picture > Frames", browser = "yes", api = "bitmap.sequence.add, bitmap.sequence.set, bitmap.sprites, bitmap.sprite.set" },
+  { name = "Pictures in and out", is = "Puts a file in the place of the picture in front, or writes it as a PNG", at = "*File > Import > Bring in a picture...*, *File > Export > Write out the picture...*", browser = "yes", api = "bitmap.import, bitmap.export, import.bitmap, pixels.import" },
+  { name = "Who wears it", is = "Every thing and level that has the picture", at = "Picture > Worn by", browser = "yes", api = "pixels.levels" },
+  { name = "New picture", is = "An empty texture, icon, decal or sprite of the right size and kind", at = "*File > New > New picture...*", browser = "yes", api = "asset.new.open, bitmap.image.add", page = "new-asset" },
+  { name = "Change a picture by asking", is = "Mark a part and say what shall be there instead. Pick from what comes back", at = "Picture > Ask", browser = "no", api = "image.edit, image.variations, image.accept, image.discard" },
+  { name = "Larger pictures", is = "Makes the game's textures two or four times the size on your own computer. Says what it costs in time and room first", at = "Library > Larger pictures", keys = "Tab, Left, Right, =, -, 0", browser = "no", api = "upscale.estimate, upscale.start, upscale.stop, upscale.compare, upscale.enable, upscale.status" },
+]
+
+[[editor]]
+name = "Make"
+guide = "picture"
+places = ["make"]
+features = [
+  { name = "New picture like another", is = "Three to pick from, in the style of one of the game's", at = "*File > New > New picture like another...*", keys = "1, Cmd+Enter", browser = "no", api = "make.like, make.like.result, make.like.keep", page = "make" },
+  { name = "New picture from references", is = "Say it in words, with pictures to follow for style, shape or colour", at = "*File > New > New picture from references...*", keys = "Cmd+V", browser = "no", api = "make.picture.start, make.picture.reference.add, make.picture.result" },
+  { name = "The price first", is = "What it costs and how long it takes, before you ask, with a most for the month", at = "Make", browser = "no", api = "make.picture.quote, ai.estimate, ai.budget, ai.budget.set" },
+  { name = "Pick and keep", is = "Compares what came on the model it is for, and keeps one", at = "Make", keys = "Left, Right, F, M, K, O, X", browser = "no", api = "make.picture.pick, make.picture.keep, make.picture.more" },
+  { name = "Based on a picture", is = "Uses the picture in front as the reference for a new one, or changes it in place", at = "*Edit > Make a new one based on this...*, *Edit > Update this one...*", browser = "no", api = "make.picture.open" },
+  { name = "New picture or sound from code", is = "A small script makes it, with a slider for each of its values", at = "*File > New > New picture or sound from code...*", keys = "2, R", browser = "no", api = "make.code.run, make.code.params, make.code.result, make.code.keep" },
+  { name = "How it was made", is = "Who made it, from what, and with which words", at = "Make, Picture > Properties", browser = "no", api = "ai.provenance" },
+  { name = "Codex for pictures", is = "Signs in to the program that makes them, tests it and signs out", at = "*File > Codex*, *File > Codex status*, *File > Codex: Sign in*, *File > Codex: Sign out*, *File > Codex: Test*", browser = "no", api = "codex.status, codex.sign_in, codex.sign_out, codex.test, codex.model" },
+]
+
+[[editor]]
+name = "Effects"
+guide = "effect"
+places = []
+features = [
+  { name = "Effect", is = "Sparks, smoke, light and sound of one moment, on a timeline", at = "Library > an effect", browser = "yes", api = "effect.timeline, effect.kinds" },
+  { name = "Change a part", is = "When it starts, how long, how many, how big, how fast and which way", at = "Effect > Properties", browser = "yes", api = "effect.edit, effect.item, effect.fit" },
+  { name = "Curves over time", is = "Draws how a number grows and fades", at = "Effect > Curves", browser = "yes", api = "effect.edit" },
+  { name = "Add and copy parts", is = "Sparks, smoke, a light, a sound or a decal, from this effect or another", at = "Effect > Add", browser = "yes", api = "effect.copy, effect.paste" },
+  { name = "New effect", is = "From nothing, or from a ready one", at = "*File > New > New effect...*", browser = "yes", api = "effect.start" },
+  { name = "Watch it", is = "Alone, on a wall, in a level, or on the thing that makes it", at = "Effect > the picture", browser = "yes", api = "fx.render, fx.read" },
+]
+
+[[editor]]
+name = "Sound"
+guide = "sound"
+places = ["sound"]
+features = [
+  { name = "Sound", is = "Cuts and mixes a sound on tracks. Your files are never written over", at = "*File > New > New sound...*, Edit on tracks on any sound", keys = "Space, L, Home, End", browser = "yes", api = "mix.open, mix.read, mix.play", page = "sound" },
+  { name = "Bring sounds in", is = "WAV and FLAC files, or any sound of the game", at = "Sound > Import, *File > New > New sound from a file...*", keys = "Cmd+I", browser = "yes", api = "import.sound, mix.source" },
+  { name = "Cut, trim and join", is = "Closes the gap or leaves silence, keeps only a stretch, splits at the playhead", at = "Sound", keys = "Cmd+B, Delete, Shift+Delete, K, Cmd+X, Cmd+C, Cmd+V", browser = "yes", api = "mix.range, mix.clip, mix.pick" },
+  { name = "Fades", is = "In, out, and one clip into the next", at = "Sound", keys = "[, ], X", browser = "yes", api = "mix.change" },
+  { name = "Louder, higher, slower, backwards", is = "Changes what is picked, and you hear it as the number moves", at = "Sound > Change", keys = "Up, Down, N, R", browser = "yes", api = "mix.change" },
+  { name = "Sound effects", is = "A radio, a room, an echo, filters and others, each with its values", at = "Sound > Add an effect", browser = "yes", api = "mix.effect" },
+  { name = "Tracks", is = "Volume, off, alone, and a volume line you draw", at = "Sound > the timeline", keys = "T, M, S, V, P, Alt+Up, Alt+Down", browser = "yes", api = "mix.track, mix.line" },
+  { name = "Record", is = "Your voice onto a track, in several takes to choose from, with the hum taken out", at = "Sound > Record", keys = "Shift+R", browser = "no", api = "mix.record" },
+  { name = "Seen by its pitches", is = "The spectrogram of a track, to paint a noise away", at = "Sound", keys = "G", browser = "yes", api = "mix.look" },
+  { name = "Loops", is = "A part that repeats with no click where it joins, and the start and end of a looping sound", at = "Sound", keys = "I, O, J", browser = "yes", api = "mix.mark, lsnd.read, lsnd.set, lsnd.play, lsnd.save" },
+  { name = "Marks", is = "Names parts and writes each to a file of its own", at = "Sound > Marks", browser = "yes", api = "mix.labels, mix.mark" },
+  { name = "Before and after", is = "Plays the sound as it was beside yours", at = "Sound", browser = "yes", api = "mix.compare" },
+  { name = "Goes into", is = "Which sound of the game, which take, what kind of sound it is and how far it carries", at = "Sound > Goes into", browser = "yes", api = "mix.target, mix.game, mix.save, sound.edit" },
+  { name = "A file in the place of the game's", is = "Swaps a take for a WAV of yours, without opening tracks", at = "Library > a sound", browser = "yes", api = "sound.replace, sound.read, sound.play" },
+  { name = "Hear it in the game", is = "From a distance you choose, in the running game", at = "Sound > In the game", browser = "no", api = "game.preview" },
+]
+
+[[editor]]
+name = "Voice"
+guide = "voice"
+places = ["voice"]
+features = [
+  { name = "Voice", is = "Makes a spoken line from words, with a synthetic voice, and puts it in the game", at = "*File > New > New...* and choose Voice line", keys = "Cmd+Enter, Space", browser = "no", api = "voice.view, voice.newline.start, voice.newline.generate", page = "voice" },
+  { name = "Takes", is = "Say it again, compare the takes and keep one", at = "Voice", keys = "A, C, Left, Right, Enter", browser = "no", api = "voice.newline.keep, voice.compare, voice.newline.pick" },
+  { name = "Many lines from a list", is = "Says all of them, one after another", at = "Voice > Lines", keys = "1, N, Up, Down, Delete", browser = "no", api = "voice.newline.batch, voice.newline.say_all, voice.batch.run" },
+  { name = "Lines of the game", is = "Every spoken line, by who says it, with its words written down", at = "Voice > Lines", browser = "no", api = "voice.lines, voice.listen, voice.inventory" },
+  { name = "Teach a voice", is = "From recordings you give it, on this computer. Hear a sample as it learns, and stop when you like", at = "Voice > Teach", keys = "3", browser = "no", api = "voice.teach.start, voice.teach.state, voice.teach.stop, voice.cast.add" },
+  { name = "Setting up", is = "What it needs on this computer, fetched step by step", at = "Voice > Set up", keys = "2", browser = "no", api = "voice.newline.setup, voice.teach.fetch" },
+  { name = "Put the line in the level", is = "Saves it as a sound of the game with its words, and its mouth", at = "Voice > Keep", browser = "no", api = "voice.commit, lipsync.auto" },
+]
+
+[[editor]]
+name = "Cinematics"
+guide = "cinematic"
+places = ["cinematic"]
+features = [
+  { name = "Cinematics", is = "The cutscenes of the open level and your own, on a timeline", at = "*Level > Cinematics*", keys = "Space, 1, 2, 3", browser = "yes", api = "cinematic.list, cinematic.view, cinematic.scrub, cine.timeline", page = "cinematics" },
+  { name = "New cinematic", is = "Asks how it starts, from a ready shape or from nothing", at = "*Animate > New cinematic*, *Animate > Cinematic drafts*", browser = "yes", api = "cine.new, cine.read, cine.save" },
+  { name = "Make it mine", is = "Copies a cutscene of the disc so you can change it", at = "Cinematics", browser = "yes", api = "cine.mine" },
+  { name = "Shot from here", is = "Takes a shot from where you look", at = "Cinematics", keys = "C", browser = "yes", api = "cine.shot.here" },
+  { name = "Camera and lens", is = "Moves over time, a wider or a longer lens, and what is in focus", at = "Cinematics > Properties", keys = "K, J, L", browser = "yes", api = "cine.edit, cinematic.point.set" },
+  { name = "People, vehicles and lines", is = "Drop somebody on the timeline, then a clip or a line on him", at = "Cinematics", browser = "yes", api = "cine.people, cine.edit, cine.mouth" },
+  { name = "Titles, fades, light and sound", is = "Each has its row in the timeline", at = "Cinematics", keys = "T, M, Shift+M, Cmd+B, Cmd+D", browser = "yes", api = "cine.edit, cinematic.title.set" },
+  { name = "What starts it", is = "When it plays, and whether a player may skip it", at = "Cinematics > About", browser = "yes", api = "cine.about, cine.set" },
+  { name = "Camera from a file", is = "Brings in a camera's path made in another program", at = "Cinematics", browser = "yes", api = "cine.shot.import" },
+  { name = "Thirds and safe areas", is = "Lines over the picture to frame by", at = "Cinematics", keys = "G", browser = "yes", api = "cinematic.stage" },
+  { name = "Play it in the game", is = "From the shot you are at, and back again", at = "Cinematics", keys = "Cmd+Enter, Escape", browser = "no", api = "cinematic.play, cinematic.stop, stage.run" },
+  { name = "Camera of a vehicle", is = "The path the game's camera takes round a vehicle or a person as you look up and down", at = "Library > a camera track", browser = "yes, without following it in the game", api = "camera_track.read, camera_track.set, camera_track.check, camera_track.scrub" },
+]
+
+[[editor]]
+name = "Short film"
+guide = "short-film"
+places = ["short-film", "short-film-cameras"]
+features = [
+  { name = "Short film", is = "A few seconds of video with the game's people, places and sounds", at = "*Animate > New short film*", keys = "Space, Home, End", browser = "no", api = "film.do, film.state", page = "short-film" },
+  { name = "Stage", is = "Who is there, the props and the light. Drag them on the floor of a level or a backdrop", at = "Short film > Stage", browser = "no", api = "film.do" },
+  { name = "What each one does", is = "Act it out, give him an animation, pose him by hand, or have him walk to a mark", at = "Short film > Stage", keys = "1, 2, 3, 4", browser = "no", api = "film.do" },
+  { name = "Talk", is = "Record a line, type one, or pick a line of the game. Faces, sounds and music go with it", at = "Short film > Talk", browser = "no", api = "film.do" },
+  { name = "Shots", is = "Wide, of both, over a shoulder, close up, pushing in, from below, or following", at = "Short film > Cameras", keys = "5, 6, 7, 8", browser = "no", api = "film.do" },
+  { name = "Cut it for me", is = "Makes the shots by itself, on whoever talks", at = "Short film > Cameras", browser = "no", api = "film.do" },
+  { name = "Titles, subtitles and fades", is = "Words over the picture, the lines as they are said, and black at the ends", at = "Short film > Cameras", browser = "no", api = "film.do" },
+  { name = "Make the video", is = "Upright for a phone, square or wide, in several sizes. You go on working meanwhile", at = "Short film > Make the video", browser = "no", api = "film.render" },
+]
+
+[[editor]]
+name = "Captures"
+guide = "captures"
+places = ["captures", "film"]
+features = [
+  { name = "Captures", is = "Your films, clips and screenshots, with the level each is of", at = "*Animate > Captures*", keys = "Up, Down, Left, Right, Enter, Cmd+A, Delete", browser = "no", api = "films.list, films.page, screenshots.list", page = "films" },
+  { name = "Take a picture", is = "Keeps what the game shows", at = "*Game > Take a picture*", browser = "no", api = "game.snapshot" },
+  { name = "Play a film", is = "Slower, faster, back and forth, by itself, with one player, or through his eyes", at = "Captures > a film", keys = "Space, Comma, ., Left, Right, -, =, 1, 2, 3", browser = "no", api = "film.open, film.control, film.state" },
+  { name = "Clips of a film", is = "Marks a start and an end, and saves what is between", at = "Captures > a film", keys = "I, O, C, X", browser = "no", api = "films.clips.add, films.clips.trim, films.clips.rename, films.clips.delete" },
+  { name = "Picture of a film", is = "Keeps a frame with its level and camera, to open the level there", at = "Captures > a film", keys = "P", browser = "no" },
+]
+
+[[editor]]
+name = "Menus and HUD"
+guide = "hud"
+places = ["ui-screens"]
+features = [
+  { name = "Menus and HUD", is = "Every menu, dialog and HUD of the game by its picture, to open and change", at = "*Tag > Menus and HUD*", keys = "Enter, F, 0, PageUp, PageDown", browser = "yes, without a sheet of all of them", api = "menus.list, menus.read, ui.screens", page = "ui" },
+  { name = "Move, hide and copy pieces", is = "Drag a piece, snap it into line, measure the gaps, see the outlines", at = "Menus and HUD > a screen", keys = "S, O, M, Up, Down, Left, Right", browser = "yes", api = "menu.set, ui.move, ui.hide, ui.duplicate, menus.measure" },
+  { name = "Words on the picture", is = "Type them where they stand, in any language", at = "Menus and HUD > a screen", keys = "I", browser = "yes", api = "menus.type, menus.texts, ui.set_text" },
+  { name = "Icons and pictures", is = "Changes one for another of the game's or yours", at = "Menus and HUD > a screen", browser = "yes", api = "menus.icons, ui.set_image, ui.set_skin" },
+  { name = "Movement as a screen opens", is = "Keys over time for each piece", at = "Menus and HUD > Animation", keys = "Space", browser = "yes", api = "menus.track, menus.motion, ui.animate" },
+  { name = "Play the menu", is = "Goes through it as a player does, with a controller or the keys", at = "Menus and HUD > a screen", keys = "P, Backspace, Escape", browser = "yes", api = "menus.press, ui.press" },
+  { name = "Where a button leads", is = "A map of all the screens. Send a button to another, or find the way from one to the next", at = "Menus and HUD > Flow", keys = "Left, Right", browser = "yes", api = "flow.graph, flow.link, flow.open, flow.path, flow.check" },
+  { name = "New screen and parts", is = "A screen of your own out of ready parts, or parts you made", at = "Menus and HUD > New", browser = "yes", api = "ui.screen.new, menus.use, menus.part, menus.parts" },
+  { name = "All sizes", is = "A screen for one, two or four players, wide and square, side by side", at = "Menus and HUD > a screen", keys = "A, 1, 2, 3, 4, G", browser = "yes", api = "menus.set, ui.sheet" },
+  { name = "Checks of a screen", is = "Words that don't fit, pieces off the edge, buttons to nowhere, with a button to mend each", at = "Menus and HUD > Checks", browser = "yes", api = "menus.checks, menus.mend, ui.check, ui.rule.fix" },
+  { name = "The main menu's scene", is = "The place and the camera behind the main menu", at = "Menus and HUD > a screen > Scene", browser = "no", api = "menu.scene" },
+  { name = "HUD", is = "The shield, the ammunition, the sights and the rest, drawn as in play", at = "*Tag > HUD*", browser = "yes", api = "hud.design, hud.list, hud.render", page = "hud" },
+  { name = "HUD pieces", is = "Their place, size, colour and fade, and the corner each holds to", at = "HUD > Properties", browser = "yes", api = "hud.design.set, hud.set, hud.move, hud.anchor" },
+  { name = "The HUD in every state", is = "Hurt, empty, overheated, zoomed, with each weapon in hand", at = "HUD > the picture", browser = "yes", api = "hud.state, hud.weapons" },
+  { name = "Three HUDs beside each other", is = "Halo's, Halo 2's and Halo 3's, and a piece copied from one to another", at = "HUD", browser = "Halo 2's alone", api = "hud.design, hud.design.copy" },
+  { name = "HUD piece of your own", is = "A bar, a number or a mark that follows a value of the game", at = "HUD > New piece", browser = "yes", api = "hud.kit.new, hud.kit.set, hud.kit.list" },
+  { name = "Map with HUD edits", is = "Writes a .map file with the HUD's edits in it", at = "*File > Export > Export map with HUD edits...*", browser = "yes", api = "hud.design.save" },
+]
+
+[[editor]]
+name = "Words, fonts, cursors and buttons"
+guide = "words"
+places = ["fonts", "controls"]
+features = [
+  { name = "Strings", is = "Every word the game shows, by language, with a search over all of them", at = "*Tag > Strings*", browser = "yes", api = "strings.list, strings.set, strings.draft.save", page = "strings" },
+  { name = "Where a text is used", is = "The screens and levels that show it", at = "Strings", browser = "yes", api = "menus.texts" },
+  { name = "Put words back", is = "As the disc has them, one or all", at = "Strings", browser = "yes", api = "strings.reset, strings.draft.discard" },
+  { name = "Names inside the files", is = "Finds and renames a name the game's files use between themselves", at = "Strings > Names", browser = "yes", api = "string_id.list, string_id.uses, string_id.rename, string_id.new" },
+  { name = "Fonts", is = "Every letter of a font on a sheet, and a line of yours on the game's screen", at = "*Tag > Fonts*", keys = "1, 2, 3, Left, Right, PageUp, PageDown", browser = "yes, with Download the font", api = "font.list, font.read", page = "fonts" },
+  { name = "Draw a letter", is = "Pixel by pixel, with its width and where it sits", at = "Fonts", keys = "Enter, B, E, [, ]", browser = "yes", api = "font.glyph.set, font.save" },
+  { name = "Font from a file", is = "Makes a font of the game from a TTF or OTF", at = "Fonts > Import", browser = "yes", api = "font.import" },
+  { name = "Cursors and buttons", is = "The menu's cursor, the pointer in a headset, and the pictures of a controller's buttons", at = "*Tag > Cursors and buttons*", keys = "1, 2, 3, N, F2", browser = "yes", api = "controls.open, controls.set, controls.save, controls.list", page = "controls" },
+  { name = "Try a cursor", is = "On a menu here, or before both eyes", at = "Cursors and buttons", keys = "Space, B, Left, Right, Up, Down", browser = "yes", api = "controls.preview" },
+  { name = "Button sets side by side", is = "Every set of button pictures beside the others", at = "Cursors and buttons", keys = "C, P", browser = "yes", api = "controls.read" },
+]
+
+[[editor]]
+name = "Scripts of a level"
+guide = "scripts"
+places = ["scripts"]
+features = [
+  { name = "Scripts", is = "The level's own instructions, read and written as text, with help as you type", at = "*Level > Scripts*", keys = "Ctrl+Space, Alt+Shift+F", browser = "yes", api = "script.list, script.source, script.replace, script.text", page = "scripts" },
+  { name = "Check a script", is = "Marks what the game would not take, and offers a fix", at = "Scripts", keys = "Cmd+Enter, Cmd+.", browser = "yes", api = "script.compile, script.at" },
+  { name = "What a word does", is = "Every instruction of the game with what it takes and gives", at = "Scripts > Words", browser = "yes", api = "script.builtins, script.doc" },
+  { name = "Find and rename", is = "Goes to where a name is made, lists its uses, renames it everywhere, and replaces in every script", at = "Scripts", keys = "F12, F2", browser = "yes", api = "script.uses, script.follow, script.rename, script.replace_all" },
+  { name = "Calls", is = "Which script calls which, to fold and follow", at = "Scripts > Calls", keys = "Left, Right, Up, Down, Enter", browser = "yes", api = "script.uses" },
+  { name = "Run a script", is = "Starts it in the running level, or puts your text in without loading the level again", at = "Scripts > Run", browser = "no", api = "script.run, script.swap, script.live" },
+  { name = "Stops and steps", is = "Holds a script at a line, and goes on call by call", at = "Scripts", keys = "F9, F5, F10, F11, Shift+F11", browser = "no", api = "script.stops, script.step" },
+  { name = "Values as they change", is = "The level's values and any expression, sampled as it runs", at = "Scripts > Values", keys = "H", browser = "no", api = "script.eval" },
+  { name = "Recordings", is = "The recorded walks a script plays: reads, plays, records and checks them", at = "Scripts > Recordings", browser = "reading them", api = "recording.list, recording.read, recording.play, recording.check, recording.write" },
+  { name = "Another editor", is = "Keeps the scripts in a file that VS Code or Zed has open, and takes what you save there", at = "Scripts > Source", browser = "no", api = "script.external, script.working" },
+]
+
+[[editor]]
+name = "Game types"
+guide = "game-types"
+places = ["script", "game-content"]
+features = [
+  { name = "Game types", is = "Every game type with its presets and its script", at = "*Game > Game types > Game types*", browser = "the script", api = "game_type.status, game_type.lens, game_content.list", page = "game-content" },
+  { name = "Rules script", is = "Writes how a game is won, with help as you type", at = "*Game > Game types > Rules script*", keys = "Ctrl+Space, Cmd+., F2, F12, F8, Alt+Shift+F, Shift+Cmd+O", browser = "yes", api = "rules.open, rules.set, rules.get, rules.fix, rules.rename", page = "rules" },
+  { name = "Presets", is = "A game type with some of its values changed, under a name. In and out as a file", at = "Game types > Presets", browser = "no", api = "game_type.preset.new, game_type.preset.set, game_type.preset.import, game_type.preset.export" },
+  { name = "What a level needs", is = "The goals and starts this game type looks for, and which the level lacks", at = "Game types > Map setup", browser = "no", api = "game_type.lens" },
+  { name = "Made up matches", is = "Plays the script with nobody there, and says who scored and why", at = "Rules script > Scenarios", keys = "F9, Alt+Enter", browser = "yes", api = "rules.scenarios, rules.scenarios.run, rules.scenarios.keep" },
+  { name = "Change a running match", is = "Puts your script into the match as it is, or tells you what stops it", at = "Rules script", keys = "Cmd+Enter", browser = "no", api = "rules.live, rules.reload" },
+  { name = "Play a preset", is = "Starts a match with it on the open level", at = "Game types", keys = "F7", browser = "no", api = "game_type.preset.playtest" },
+  { name = "The script in another editor", is = "Opens the .rules file in VS Code or Zed. What you save there comes back", at = "Rules script > Open in editor", browser = "no", api = "rules.external" },
+]
+
+[[editor]]
+name = "Sandbox, skulls, campaigns and playlists"
+guide = "game-types"
+places = ["skulls", "campaigns", "playlists"]
+features = [
+  { name = "Sandbox", is = "Mixes the weapons, vehicles, characters, HUD and movement of the three games on one level", at = "*Game > Play set-up…*", browser = "no", api = "sandbox.mixer, sandbox.preview" },
+  { name = "What each player starts with", is = "The first and second weapon, and the grenades", at = "*Game > Play set-up…*", browser = "no" },
+  { name = "Saved mixes", is = "Keeps a mix by name and ties it to a level or a game type", at = "Sandbox", browser = "no", api = "sandbox.library.save, sandbox.library.bind, sandbox.library.selected, sandbox.library.list" },
+  { name = "Skulls", is = "Sets of skulls: which are on, what each does, and the dials of ours", at = "*Game > Game types > Skulls*", keys = "Space, N, Cmd+D", browser = "yes", api = "skulls.list, skulls.set, skulls.save", page = "skulls" },
+  { name = "Campaigns", is = "Missions of all three games in an order of yours, with names and pictures", at = "*Game > Game types > Campaigns*", keys = "N, Alt+Up, Alt+Down, Delete", browser = "yes, with the levels of the open disc", api = "campaign.edit, campaign.levels, campaign.save, campaign.status", page = "campaigns" },
+  { name = "Play a campaign", is = "Starts at any of its missions", at = "Campaigns", browser = "no", api = "campaign.play" },
+  { name = "Playlists", is = "Levels with game types and how often each comes up, who may play and how many", at = "*Game > Game types > Playlists*", keys = "N, L, G, Left, Right, F2, Cmd+D", browser = "yes, and downloads the file", api = "playlist.get, playlist.entry, playlist.set, playlist.entry_variant", page = "playlists" },
+  { name = "Playlist files", is = "Keeps the playlists in the package, or writes them to a file", at = "*Game > Game types > Save playlist file*, *Game > Game types > Export playlist file...*", browser = "yes", api = "doc.save_as" },
+  { name = "Put playlists on Live", is = "Shows what differs from what Live has, puts yours there, and goes back", at = "Playlists > Live", browser = "no", api = "playlist.live.open, playlist.live.changes, playlist.live.publish, playlist.live.restore" },
+]
+
+[[editor]]
+name = "Playing"
+guide = "playing"
+places = ["game", "viewport"]
+features = [
+  { name = "Play", is = "Starts the open level in the game, inside the same window", at = "*Game > Play*", keys = "F5", browser = "no", api = "game.start, play.state" },
+  { name = "Play from here", is = "Puts you where the camera is", at = "*Game > Play from here*", browser = "no", api = "game.start, mirror.player" },
+  { name = "Pause, step and stop", is = "Holds the game, lets a few ticks pass, or ends it and gives the editor back", at = "*Game > Pause*, *Game > Resume*, *Game > Step*, *Game > Stop*", browser = "no", api = "game.control, game.stop" },
+  { name = "Edits as you make them", is = "A thing moved or a value changed is so in the running game at once", at = "*Game > Live editing > Send edits to the game*, *Game > Live editing > Preview in game*", browser = "no", api = "mirror.apply, game.preview, preview.do" },
+  { name = "Pending edits", is = "What the running game has not taken yet, and why", at = "*Game > Pending edits*", browser = "no", api = "mirror.pending, patches.receipt" },
+  { name = "Pause while you edit", is = "Holds the game as long as an edit is in hand", at = "*Game > Switches > Pause the game while I edit*", browser = "no" },
+  { name = "Game audio", is = "Hears the running game in ick", at = "*Game > Switches > Game audio*", browser = "no", api = "game.audio" },
+  { name = "Aim select", is = "Picks what the player looks at", at = "*Game > Switches > Aim select*", browser = "no", api = "mirror.aim_select" },
+  { name = "Get in or take over", is = "Drives a vehicle or becomes a character, and gives him back", at = "*Game > Control > Get in or take over*, *Game > Control > Get out or give back*", keys = "Escape, F7, F8, F9", browser = "no", api = "game.possession" },
+  { name = "Hand over the controller", is = "To the game, or back to the camera", at = "*Game > Control > Hand over the controller*", browser = "no", api = "game.camera" },
+  { name = "A mission with no picture", is = "Runs a campaign level out of sight, to put squads into and watch", at = "*Game > Control > Run a mission with no picture*", browser = "no", api = "bench.live" },
+  { name = "When the game starts", is = "When it is needed, with the level, on Play, or never, and whether it gets ready early", at = "*Game > Start the game > Start the game when needed*, *Game > Start the game > Get the game ready early*, *Game > Start the game > Start the game with the level*, *Game > Start the game > Start the game on Play*, *Game > Start the game > Never start the game*", browser = "no", api = "game.mode" },
+  { name = "Bots and friends", is = "Starts with bots, or lets others join over the network", at = "Play > the arrow beside it", browser = "no", api = "game.start" },
+  { name = "Game errors", is = "What the running game says is wrong with the level, over it and in the list, with a button that goes there", at = "*View > Game text*, Problems", browser = "no", api = "problems.list" },
+  { name = "Physics", is = "What moves in the running game, what it touches and how fast", at = "*Game > Inspect > Physics*", browser = "no", api = "physics.inspect" },
+  { name = "Inspect", is = "Press a face or a thing in the running level and read what it is and what draws it", at = "*Level > Inspect*", browser = "no", api = "inspect.pick, inspect.face, inspect.mode" },
+  { name = "Playtest", is = "Whether the open level can be played: starts, goals, ways through, with a button for each fault", at = "World > Playtest", browser = "no", api = "playtest.run, playtest.watch" },
+  { name = "Rebuild the game", is = "Builds the game from its source and carries on where you were, for whoever works on it", at = "*Game > Rebuild the game*", browser = "no", api = "game.rebuild, game.rebuild.status, game.rebuild.cancel" },
+]
+
+[[editor]]
+name = "The running game"
+guide = "playing"
+places = ["running", "console"]
+features = [
+  { name = "Session", is = "The game's level, players and speed, and the memory it takes", at = "*Game > Running game > Session*", keys = "3, H", browser = "no", api = "game.status, game.cost, mirror.status", page = "session" },
+  { name = "Rendering", is = "Each pass of its picture: leave one out, see it alone, and time it", at = "*Game > Running game > Rendering*", keys = "2, O, S, R", browser = "no", api = "profiler.drawing", page = "rendering" },
+  { name = "Objects", is = "Everything alive in the game, by kind, and its memory. Find one in the level or open its tag", at = "*Game > Running game > Objects*", keys = "1, F, J, T, Comma, .", browser = "no", api = "mirror.objects", page = "objects" },
+  { name = "Connect to a game", is = "To one that runs already, here or on another computer. It opens to look at, and takes edits once you say so", at = "Session", browser = "no", api = "game.connect, game.disconnect, game.list, game.edit" },
+  { name = "Commands of the game", is = "Typed in the console, with names filled in and earlier ones brought back", at = "Console", keys = "Tab, Up, Down, Enter", browser = "no", api = "shell.panel" },
+]
+
+[[editor]]
+name = "Level checks"
+guide = "checks"
+places = []
+features = [
+  { name = "Level checks", is = "Plays levels by itself, with no picture, and says which have faults and where", at = "Its tab, from a level's card or Playtest", browser = "no", api = "play_check.start, play_check.stop, play_check.state, play_check.show", page = "level-checks" },
+  { name = "Clanker plays a campaign", is = "Our bot goes through a campaign level, and the page shows how far it came and what stopped it", at = "Level checks > Campaign", browser = "no", api = "play_check.start, play_check.route, play_check.picture" },
+  { name = "Movement beside the original", is = "Runs, jumps and driving over the level's own ground, with where Halo's or Halo 3's differ", at = "Level checks > Physics", browser = "no", api = "play_check.scrub" },
+  { name = "Go to the fault", is = "Opens the level there, or plays from there", at = "Level checks", browser = "no", api = "play_check.open, play_check.visit" },
+  { name = "Known faults", is = "Marks one as known, so new ones stand out", at = "Level checks", browser = "no", api = "play_check.known" },
+]
+
+[[editor]]
+name = "Bots and training"
+guide = "checks"
+places = ["training", "playtest", "superbounce"]
+features = [
+  { name = "Bots and training", is = "Teaches a bot by playing rounds out of sight, and shows how good each step is", at = "*Tools > Bots and training*", keys = "P, X, N, Left, Right", browser = "no", api = "train.setup, train.start, train.pause, train.resume, train.stop, train.status", page = "training" },
+  { name = "What it learns", is = "Which level, which game, against whom, and what counts as good", at = "Bots and training > Setup", keys = "Y", browser = "no", api = "train.setup, train.undo" },
+  { name = "Look at a step", is = "Its rounds in the level, its numbers, and why a round failed", at = "Bots and training", keys = "W, K, Home, End, Escape", browser = "no", api = "train.step, train.watch" },
+  { name = "Keep a bot", is = "Saves the bot a step left, under a name, and plays against it", at = "Bots and training > Keep", keys = "Enter, G", browser = "no", api = "train.save, train.models, train.play" },
+  { name = "Two bots against each other", is = "A match between two of them, with the score", at = "Bots and training", keys = "C, B", browser = "no", api = "train.compare" },
+  { name = "Test matches", is = "Bots play the open level many times, and a map shows where they fight and die", at = "Bots and training > Playtest", keys = "P, X, W", browser = "no", api = "playtest.run, playtest.watch" },
+  { name = "Superbounces", is = "Finds places that throw a player high, tries them, and keeps the ones that work", at = "Bots and training > Superbounces", keys = "P, X, K, Space", browser = "no", api = "nav.bots" },
+]
+
+[[editor]]
+name = "Profiler"
+guide = "checks"
+places = ["profiler"]
+features = [
+  { name = "Profiler", is = "How long each frame of the game takes, and what took it", at = "*Game > Profiler*", keys = "1, 2, 3, H, Left, Right, Comma, .", browser = "no", api = "profiler.show, profiler.frames, profiler.frame, profiler.costs", page = "profiler" },
+  { name = "Record", is = "Keeps a stretch of play, or the last 30 seconds", at = "Profiler", keys = "R, K, S", browser = "no", api = "profiler.record, profiler.keep, profiler.recordings" },
+  { name = "Compare", is = "Against the recording you marked as good", at = "Profiler", keys = "G, A", browser = "no", api = "profiler.good, profiler.compare" },
+  { name = "Hitches", is = "Goes to each frame that came late", at = "Profiler", keys = "Comma, ., L", browser = "no", api = "profiler.hitches" },
+  { name = "Memory", is = "What the game holds, by what it is for", at = "Profiler", keys = "3, C", browser = "no", api = "profiler.memory" },
+]
+
+[[editor]]
+name = "Headset"
+guide = "headset"
+places = ["vr", "vr-look", "vr-weapons", "vr-controls", "vr-speed"]
+features = [
+  { name = "VR", is = "Play in a headset, and set how weapons, hands and buttons feel. A stand-in works with none", at = "*Game > Inspect > VR*", keys = "1, 2, 3, 4, S, D", browser = "no", api = "vr.show, vr.status, vr.look", page = "vr" },
+  { name = "Play in the headset", is = "Sends the game's two eyes to a headset on USB", at = "*Game > Play in the headset*", keys = "V", browser = "no", api = "game.vr" },
+  { name = "Stand-in", is = "Moves a head and two hands with the keys, for one eye or both", at = "VR > Look", keys = "Up, Down, Left, Right, O, J, C, R", browser = "no", api = "vr.look, vr.setting" },
+  { name = "How a weapon is held", is = "Fits the hand to each weapon, by number, by keys or with the headset on", at = "VR > Weapons", keys = "W, P, T, O, Y, X, H, F", browser = "no", api = "vr.hold, vr.save, game.grip" },
+  { name = "Same hold for similar weapons", is = "Copies one hold to the others like it, and tries two against each other", at = "VR > Weapons", keys = "C, B, G", browser = "no", api = "vr.bench.weapons, vr.bench.ab, vr.bench.verdict" },
+  { name = "Buttons of the controllers", is = "What each does on foot, in a vehicle and with two weapons", at = "VR > Controls", keys = "X, Enter, Delete", browser = "no", api = "vr.controls" },
+  { name = "Speed and comfort", is = "Late pictures, how even the game runs, and what makes it easier on the stomach", at = "VR > Speed", keys = "H, K, A, T, Comma, .", browser = "no", api = "vr.pacing, vr.comfort, vr.measure, vr.frames, vr.compare" },
+]
+
+[[editor]]
+name = "Consoles, phones and headsets"
+guide = "devices"
+places = ["devices"]
+features = [
+  { name = "Devices", is = "Every iPhone, iPad, Apple TV, Quest and Xbox of yours on one page, by its own name", at = "*Tools > Devices*", keys = "1, 2, R", browser = "no", api = "devices.list", page = "devices" },
+  { name = "Add a device", is = "The steps it needs, which tick themselves off", at = "Devices", keys = "A", browser = "no", api = "device.setup, device.signing" },
+  { name = "Play on it", is = "Builds, sends, starts and connects in one press. Later it sends only what changed", at = "Devices", keys = "P, S", browser = "no", api = "device.play, device.build, device.stop" },
+  { name = "Where Play goes", is = "This computer or one of your devices", at = "The box beside Play", browser = "no", api = "device.target" },
+  { name = "What is on it", is = "Its levels, packages and saves, the room left, and a save brought back", at = "Devices > What is on it", keys = "D", browser = "no", api = "device.files" },
+  { name = "The game on it", is = "Its picture, its log, its frame times and its memory", at = "Devices", keys = "V, Left, Right, Escape", browser = "no", api = "device.log, device.picture" },
+  { name = "Hold the game on it", is = "Pauses it, and goes on tick by tick", at = "Devices", keys = "K, .", browser = "no", api = "device.pause, device.step" },
+  { name = "Crashes", is = "When the game ended by itself there, and where in it that was", at = "Devices > Crashes", browser = "no", api = "device.crashes, device.debugger" },
+]
+
+[[editor]]
+name = "Packages"
+guide = "packages"
+places = ["package"]
+features = [
+  { name = "Package", is = "Everything you changed, in a folder of its own beside the disc: read it, sort it, switch parts off", at = "*File > Open > Open package...*, Library > Packages", keys = "1, 2, 3, 4, 5", browser = "yes", api = "package.read, package.list, change.rows", page = "package" },
+  { name = "New package", is = "Makes one, and says which one saves go to", at = "The package's name in the window's bar", browser = "yes", api = "package.new, package.target" },
+  { name = "On, off and in what order", is = "Which packages the game loads. A later one wins", at = "Library > Packages", keys = "Alt+Up, Alt+Down", browser = "yes", api = "package.enable, package.order, package.stack" },
+  { name = "What it changes", is = "Value by value and picture by picture, before and after", at = "Package > Changes", keys = "G, T, B, L, =, -, 0", browser = "yes", api = "package.diff, change.rows, change.disc" },
+  { name = "Turn one change off", is = "Keeps it, and leaves it out of the game", at = "Package > Changes", keys = "O, Delete", browser = "yes", api = "patches.toggle" },
+  { name = "Move changes to another package", is = "Those you picked, or a whole tag's", at = "Package > Changes", keys = "M, Shift+Up, Shift+Down, Cmd+A", browser = "yes", api = "change.move" },
+  { name = "Words and picture of a package", is = "Its name, its title, what it is, and its picture", at = "Package > Sharing", browser = "yes", api = "package.set, package.picture" },
+  { name = "Notes", is = "Plain notes on a package, which the assistant reads as well", at = "Package > Notes", keys = "U", browser = "no", api = "notes.read, notes.write" },
+  { name = "Items", is = "Adds a file to a package, or takes one out", at = "Package > What it is made of", keys = "4, Enter, Delete", browser = "yes", api = "package.item.add, package.item.set, package.item.remove", page = "source-asset" },
+  { name = "Check a package", is = "Whether every level it reaches still builds", at = "Package", browser = "yes", api = "package.check, patches.receipt" },
+  { name = "Play a package", is = "Sends it to the running game, or starts a level with it", at = "Package", keys = "Cmd+Enter", browser = "no", api = "package.play" },
+]
+
+[[editor]]
+name = "Sharing and exporting"
+guide = "packages"
+places = ["export-level", "package"]
+features = [
+  { name = "New level", is = "From a starter with ground and a sky, or on one of the game's", at = "*File > New > New...* and choose Level", browser = "yes", api = "map.new, map.templates, map.compose" },
+  { name = "New level from a mesh", is = "Builds a level round a GLB, glTF or OBJ", at = "*File > New > New level from mesh...*", browser = "yes", api = "structure.import" },
+  { name = "Save patched copy", is = "The level with your edits in it, as a file. A page can't write over the one you opened", at = "The page's File menu", desktop = "no. Save keeps the edits in a package", browser = "yes", api = "doc.save_as" },
+  { name = "Bring back a replaced map", is = "The open level took another's place. This swaps the two", at = "*File > Bring back the replaced map*", browser = "no", api = "map.bring_back, map.replaced" },
+  { name = "Export for this game", is = "Writes the open level as a .map file", at = "*File > Export > Export map for this game...*", keys = "Tab, Space, Enter, Escape", browser = "yes", api = "map.export" },
+  { name = "Export for the original Xbox", is = "A .map for the game of 2004. Says first what it leaves out and whether it fits", at = "*File > Export > Export map for the original Xbox (2004)...*", keys = "Left, Right", browser = "yes", api = "map.check, map.export" },
+  { name = "Share a level", is = "A copy with none of the game in it. Others build it from their own disc", at = "*File > Export > Share map*", browser = "no", api = "map.share" },
+  { name = "Share a package on Live", is = "Checks that nothing of the disc is in it, shows what others will see, and puts it there", at = "Package > Sharing", keys = "5", browser = "no", api = "package.share.check, package.share, package.shared, package.share.words" },
+  { name = "A package as a file", is = "Writes it to send, and reads one somebody sent you, after looking at what is in it", at = "Package > Export file, Library > Packages", browser = "writing it", api = "package.export, package.import, package.import.check" },
+]
+
+[[editor]]
+name = "History"
+guide = "history"
+places = ["history", "versions"]
+features = [
+  { name = "History", is = "Everything you did, day by day, by you or by an assistant, with before and after", at = "*Tools > History*", keys = "Up, Down, /", browser = "yes", api = "change.timeline, change.read, change.list", page = "history" },
+  { name = "Before and after", is = "With a line to drag between, side by side, or one after the other", at = "History", keys = "1, 2, 3, Left, Right, =, -, 0", browser = "yes", api = "change.timeline" },
+  { name = "Keep or put back", is = "Undoes one step and keeps the later ones, or keeps what waits", at = "History", keys = "K, Delete", browser = "yes", api = "change.revert" },
+  { name = "Look at it as it was", is = "The whole package at that moment, and back to now", at = "History", keys = "T, Escape", browser = "yes", api = "change.timeline" },
+  { name = "Save points", is = "Names a moment to come back to", at = "History", keys = "S, F2", browser = "yes", api = "change.rename" },
+  { name = "What waits for you", is = "Proposals to look at, to accept or to discard", at = "*View > Review*", browser = "no", api = "review.list, review.get, review.wait" },
+  { name = "Commits", is = "Keeps a package in Git: pick files, write a message, commit", at = "Package > Files", keys = "S, A, C, Cmd+Enter, R", browser = "no", api = "history.status, history.stage, history.commit, history.log, history.diff" },
+  { name = "Branches", is = "Tries something apart, and keeps it or drops it", at = "Package > Files", keys = "B", browser = "no", api = "history.branch, history.branches, history.switch" },
+]
+
+[[editor]]
+name = "Assistant and agents"
+guide = "assistant"
+places = ["assistant"]
+features = [
+  { name = "Assistant", is = "Ask your own Claude or Codex about what is open, or have it do a piece of work", at = "*View > Assistant*", keys = "Enter, Shift+Enter, Cmd+.", browser = "no", api = "assistant.send, assistant.read, assistant.ask, assistant.stop" },
+  { name = "What goes with your words", is = "The level, what is picked, a tag, a picture or a file. Take any of it off", at = "Assistant > the labels over the box", keys = "Tab", browser = "no" },
+  { name = "Accept or undo", is = "A card for each change it made, with what it was and what it is", at = "Assistant", browser = "no", api = "change.revert, copy.take" },
+  { name = "Work in a copy", is = "It changes a copy of your level, and you take over what you like", at = "*Tools > Settings* > Assistant", browser = "no", api = "copy.start, copy.read, copy.open, copy.take" },
+  { name = "Questions before it acts", is = "It asks before it spends money, saves over a file, deletes or sends", at = "Assistant", browser = "no", api = "assistant.answer" },
+  { name = "Skills and tools", is = "Pages it reads before a kind of work, and servers that give it tools", at = "*Tools > Settings* > Assistant", browser = "no", api = "copy.setting" },
+  { name = "Agents over a socket", is = "Nearly everything here can be done by a program: h2studio call METHOD", at = "h2studio's socket, and h2studio mcp", browser = "no", api = "session.methods, session.bind, tools.list, tools.call" },
+  { name = "Pictures of the window", is = "An agent looks at any page, at any size, without touching your window", at = "h2studio's socket", browser = "no", api = "shell.capture, view.snapshot" },
+]

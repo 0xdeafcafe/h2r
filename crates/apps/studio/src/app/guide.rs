@@ -140,8 +140,8 @@ macro_rules! texts {
 }
 
 texts! {
-    Editors: "level", "geometry", "ground", "building", "sky", "model", "rig", "material", "effect", "picture", "sound", "voice", "cinematic", "short-film", "hud", "headset", "game-types", "tags";
-    Keeping: "packages", "games", "playing", "devices", "original-xbox", "assistant", "settings";
+    Editors: "level", "geometry", "ground", "water", "building", "sky", "people", "asset", "model", "rig", "mocap", "material", "effect", "picture", "sound", "voice", "cinematic", "short-film", "captures", "hud", "words", "headset", "game-types", "scripts", "tags", "values";
+    Keeping: "packages", "history", "games", "playing", "checks", "devices", "original-xbox", "assistant", "spark", "settings";
     Alone: "wrong";
 }
 
@@ -396,7 +396,7 @@ pub static TOPICS: [Topic; 10] = [
         level: "",
         tries: Tries::Voice,
         opens: &[opens("voice", "The voice you had open last, or the announcer", "")],
-        needs: "A voice: one taught on this computer, or the announcer with your own key",
+        needs: "A voice set up on this computer, or your own key for the announcer's lines",
     },
     Topic {
         id: "cinematic",

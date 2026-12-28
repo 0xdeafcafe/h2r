@@ -1,0 +1,21 @@
+# Guilty Spark
+He hovers in the corner and helps. Ask him where something is, and he points at it with his beam. Send him away when you have had enough.
+
+opens: *Help > Guilty Spark*; `Shift+F1`; press him
+keys: global
+next: start = the first four steps; assistant = somebody who does the work; settings = how often he speaks
+
+## Things people do first
+1. *Ask him*: Press him and type what you want to do, such as `make a level at night`.
+2. *Follow him*: He shines on the button, and waits until you have pressed it. *Back*, *Skip* and *Stop* are always there.
+3. *Let him do it*: *Do it for me* presses it for you, where he can.
+4. *Send him away*: Right click him and press *Send him away*, or turn him off in *Tools > Settings*.
+
+## Good to know
+- With your own Claude or Codex connected, he can answer anything. Without, he knows a dozen tasks by heart, and finds the page of this guide for the rest.
+- He gives a hint when its moment comes, and tells you when a save failed or the game stopped.
+- *Tools > Settings*, under *Assistant*, says when he speaks, how often, and whether he points.
+- If ick knows your Halo disc he looks as he does there. If not, he is a plain ball with one eye.
+
+## What ick can't do yet
+- Have him in the web browser.

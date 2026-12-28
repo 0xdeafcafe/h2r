@@ -3,7 +3,7 @@ See every menu and HUD at any size and in any language, find where each button l
 
 opens: *New > HUD or menu*; *Tag > Menus and HUD*; *Tag > HUD*
 keys: ui-screens
-next: picture = draw a new icon; packages = share it; playing = see it in the game
+next: words = every text, the fonts and the buttons; picture = draw a new icon; packages = share it; playing = see it in the game
 
 ## What is where
 - *Flow, Screens, Design*: Where a press leads, the screen as a player sees it, and its pieces

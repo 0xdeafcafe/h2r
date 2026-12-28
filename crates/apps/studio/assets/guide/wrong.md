@@ -3,7 +3,7 @@ Find what you see below and do what it says. Your disc is never written to, so y
 
 opens: *Tools > Check*; *Details* beside the game's message on a level
 keys: global
-next: packages = undo a save; playing = start the game again; keys = every key
+next: checks = look before you play; history = undo one thing; packages = undo a save; playing = start the game again; keys = every key
 
 ## Saving and packages
 - *A window says Unsaved changes*: Choose *Save*, *Discard* or *Cancel*.
@@ -18,6 +18,7 @@ next: packages = undo a save; playing = start the game again; keys = every key
 - *A shape will not save*: Turn on *Tools > Write rules > Allow unverified geometry writes*.
 - *Parts of a level are plain, or a thing is only a marker*: ick cannot draw them. You can still edit them.
 - *A level looks flat*: Some levels have no baked lighting. The main menu's is one.
+- *Lines over the level while you play*: The game says what is wrong with the level. Press one, and it goes to the thing or the script. *View > Game text* turns them off.
 - *The game stopped*: Press *Restart game*, or *Details* to see why.
 - *My Mac is slow with a level open*: Look in *Game > Running game > Session* at what the game takes. *Game > Start the game > Start the game when needed* ends it when you do not use it.
 - *A change does not show in the game*: Press *Reload map* in the toolbar, or start the game again.

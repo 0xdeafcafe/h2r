@@ -3,7 +3,7 @@ Ask your own Claude or Codex to do a piece of work in ick, then look at what it 
 
 opens: *View > Assistant*; *View > Review*; *Tools > Settings*; `Cmd+K`, then say what you want
 keys: assistant
-next: packages = what a change belongs to; picture = pictures made from words; wrong = undo what you do not want
+next: spark = somebody who shows you where; history = what waits for your yes; packages = what a change belongs to; picture = pictures made from words; wrong = undo what you do not want
 
 ## What is where
 - *Conversations*: The ones about this map or package. *All* has the rest

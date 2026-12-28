@@ -17,7 +17,11 @@ next: level = place things on it; ground = the land; wrong = when a map will not
 2. *Move it*: Drag the handle on what is picked.
 3. *Pick many*: Press `B` for a box, or `C` to paint over them.
 4. *Move gently*: Press `O`, and a move draws along what is near.
-5. *Shape the land*: Press `T` for *Ground*. It has a page of its own.
+5. *Build on it*: With a face picked, pull it out, set a smaller one into it, cut a doorway through the wall, or close an opening.
+6. *Change what it is made of*: Pick a material, then press `P` over a face.
+7. *Set how a room sounds*: *Ambience* is what one hears in it, and *Sounds like* what a step on the floor does.
+8. *See that it fits*: *Checks* says what the game would refuse.
+9. *Shape the land*: Press `T` for *Ground*. It has a page of its own.
 
 ## What Cmd+S keeps
 Your changes to the shape, in your package. Turn on *Tools > Write rules > Allow unverified geometry writes* first: until then the shape is not saved. It is off each time ick starts, because no game has yet checked every shape ick can make.
@@ -28,5 +32,4 @@ Your changes to the shape, in your package. Turn on *Tools > Write rules > Allow
 - Painted ground has at most four layers of material.
 
 ## What ick can't do yet
-- Make a new room or a doorway with *Geometry*.
-- Set how a room sounds.
+- Make a new room with *Geometry*. *Building* makes whole buildings with rooms in them.

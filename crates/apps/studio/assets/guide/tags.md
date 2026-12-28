@@ -3,7 +3,7 @@ Every thing in the game is made of settings, and each group of them is called a 
 
 opens: *Tag > Library*, then a tag; `Cmd+K` and type its name; *Open* in *Properties*, with a thing of a level picked
 keys: data, browser
-next: model = change how a thing looks; packages = see all your changes; wrong = when a value is red
+next: values = the whole game's numbers; model = change how a thing looks; packages = see all your changes; wrong = when a value is red
 
 ## Find an object's parts
 1. *Open the Library*: Press `Cmd+L` and choose *Objects*. The filter switches between *In this level* and *All levels*.
@@ -54,8 +54,12 @@ Begin with one of these to narrow the list.
 - `:` a setting of this tag, and `=` a value it has
 - `>` commands and API actions, `/` a switch of ick and `?` a keyboard shortcut
 
+## Link one thing to another
+A setting that points to another tag shows its name. Press it to search what can go there, with the likely ones first and a picture of each. Or drag its ring onto a row of the *Library*, a tab, or a thing in the level. An empty one says what kind it takes.
+
 ## More of the level's data
 - *Strings*: Every word the game shows, in *Tag > Strings*
+- *Globals*: How fast people run and how high they jump, on a page of its own
 - *Extract*: Models, sounds and pictures as files of your own, in *Tag > Extract*
 
 ## What Cmd+S keeps
