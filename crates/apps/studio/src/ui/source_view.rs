@@ -30,7 +30,14 @@ pub(super) fn draw(
         return;
     }
     match &source.view {
-        SourceView::Tag(yaml) => crate::ui::kit::words::wrapped(ui, yaml),
+        SourceView::Tag(yaml) => {
+            let room = ui.content_region_avail();
+            crate::ui::kit::touch::scroll(ui, "##tag-source", room, || {
+                if crate::ui::kit::markdown::code(ui, "tag-source-copy", "YAML", yaml, ui.content_region_avail()[0]) {
+                    crate::ui::console::copy_text(ui, yaml);
+                }
+            });
+        }
         SourceView::Model(mesh) => model_view(ui, mesh),
         SourceView::VrGrip(_) => super::vr_grip::draw(ui, app, doc, actions, play, grip),
         // The Picture screen's (`screens::picture`).
