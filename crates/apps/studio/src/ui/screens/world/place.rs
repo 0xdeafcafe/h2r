@@ -744,7 +744,11 @@ mod volume_tests {
         press_tool(&mut h, &mut app, "###volume-faces");
         assert!(h.studio.viewport.volume_faces);
         assert!(!h.studio.viewport.drawing_volume);
-        assert!(h.scene.find("pane-world-properties>###volume-face").is_ok());
+        // By its whole label: `###volume-face` alone is also found in the
+        // turn's row, `Faces###volume-faces`.
+        let face = "pane-world-properties>Face###volume-face";
+        assert!(h.scene.find(face).is_ok());
+        assert!(h.scene.find("pane-world-properties>###volume-move-face").is_ok());
         assert!(h.scene.find("pane-world-properties>###volume-edit-faces").is_err());
 
         let frame = app.session.selected_volume_frame().unwrap();
@@ -762,6 +766,7 @@ mod volume_tests {
         assert!(!h.studio.viewport.volume_faces);
         assert_eq!(app.session.selected_volume(), selected);
         assert!(!h.studio.viewport.drawing_volume);
-        assert!(h.scene.find("pane-world-properties>###volume-face").is_err());
+        assert!(h.scene.find(face).is_err());
+        assert!(h.scene.find("pane-world-properties>###volume-move-face").is_err());
     }
 }
