@@ -85,6 +85,14 @@ impl App {
         Ok(())
     }
 
+    pub(crate) fn level_texture_count(&self) -> Result<usize, &'static str> {
+        Err("The browser cannot read and write the level’s picture recipes yet. Open Textures in desktop Studio.")
+    }
+
+    pub(crate) fn level_textures(&mut self) -> Result<(), String> {
+        self.level_texture_count().map(|_| ()).map_err(str::to_owned)
+    }
+
     pub(crate) fn level_colours_open(&self) -> bool {
         many::is_open() && self.colours.draft.as_ref().is_some_and(|draft| draft.level)
     }

@@ -69,6 +69,7 @@ pub(crate) use page_head::page_head;
 pub(crate) mod pane;
 pub(crate) mod piece;
 pub(crate) mod plot;
+pub(crate) mod section_view;
 
 pub(crate) mod popup_anchor;
 pub(crate) mod prose;

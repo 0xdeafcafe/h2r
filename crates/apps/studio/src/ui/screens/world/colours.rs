@@ -87,9 +87,10 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
     if !app.level_colours_open() {
         return Vec::new();
     }
+    let (sheet, changes) = if many::textures_open() { ("Textures", "Recolour") } else { ("Colours", "Change many") };
     vec![
-        Pane::new(SHEET, "Colours", Icon::Colour, Place::Foot).size(240.0),
-        Pane::new(CHANGES, "Change many", Icon::Colour, Place::Right).size(304.0),
+        Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size(252.0),
+        Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(304.0),
     ]
 }
 
@@ -100,7 +101,8 @@ pub(super) fn status(app: &App) -> Option<(String, Cell)> {
     }
     let [changed, all] = many::count();
     let does = "How many of the level's colours and pictures are changed. Other levels keep theirs";
-    let cell = Cell { id: "world-colours", words: format!("{changed} of {all} colours, this level only"), does, acts: false };
+    let kind = if many::textures_open() { "textures" } else { "colours" };
+    let cell = Cell { id: "world-colours", words: format!("{changed} of {all} {kind}, this level only"), does, acts: false };
     #[cfg(feature = "native")]
     let hint = "The level follows as you drag. Keep makes it one undo step.";
     #[cfg(not(feature = "native"))]
@@ -289,6 +291,30 @@ fn chip(ui: &Ui, words: &str, x: f32, y: f32, ends: bool) {
 #[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn textures_use_the_recolour_pane_and_the_wheel_opens_on_request() {
+        use crate::app::shell_tests::{Temp, level_app};
+        use crate::app::world_tool::WorldTool;
+        use crate::script::{Button, Step};
+        let _one = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let t = Temp::new("texture-pane");
+        let mut app = level_app(&t.0);
+        let mut h = super::super::tests::window(&mut app, WorldTool::Select);
+        app.level_textures().unwrap();
+        h.step(&mut app, &Step::Wait(4)).unwrap();
+        assert_eq!(panes(&app)[1].words, "Recolour");
+        let wheel = "pane-world-colours-change>##colour-many-wheel";
+        let ready = "pane-world-colours-change>###colour-many-ready";
+        h.step(&mut app, &Step::Click(ready.into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        assert!(h.scene.find(wheel).is_err());
+        let fold = "pane-world-colours-change>###colour-many-wheel-fold";
+        h.step(&mut app, &Step::Click(fold.into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        assert!(h.scene.find(wheel).is_ok());
+        many::close();
+    }
 
     #[test]
     fn with_no_level_there_is_nothing_of_it() {

@@ -214,8 +214,8 @@ impl Open {
         let long = ((wide - NAME_W - arrow) * 0.5).floor().max(1.0);
         for (i, (n, tones)) in rows.iter().enumerate() {
             let y = y + i as f32 * ROW;
-            self.lane_row(ui, *n, tones, [left, y], long);
-            if ui.is_mouse_clicked(MouseButton::Left) && over(ui, [left, y], [left + wide, y + ROW]) && crate::ui::kit::touch::posed().is_none() {
+            let selected = self.lane_row(ui, *n, tones, [left, y], long);
+            if selected || (ui.is_mouse_clicked(MouseButton::Left) && over(ui, [left, y], [left + wide, y + ROW]) && crate::ui::kit::touch::posed().is_none()) {
                 self.lane = *n;
             }
         }
@@ -235,13 +235,14 @@ impl Open {
     }
 
     /// What lane `n` is, and beside it what it is to be.
-    fn lane_row(&mut self, ui: &Ui, n: usize, tones: &Tones, [x, y]: [f32; 2], long: f32) {
+    fn lane_row(&mut self, ui: &Ui, n: usize, tones: &Tones, [x, y]: [f32; 2], long: f32) -> bool {
         let on = self.lane == n;
         let lane = &mut self.lanes[n];
         let own = tones.gradient();
         let dl = theme::paint();
         let bars = x + NAME_W;
         let does = "What the ticked ones are, from the darkest to the lightest. Press it for how much of them is that dark";
+        ui.set_cursor_screen_pos([x, y]);
         let was = tight(ui, || touch(ui, &format!("##colour-many-lane-{n}"), [NAME_W + long, ROW], &Tip::new(&lane.name, does)));
         text(ui, &dl, x, y, ROW, NAME_W - space::icon(), if on { t::TEXT } else { was.ease(t::LABEL, t::TEXT, t::TEXT) }, &lane.name);
         bar(&dl, [bars, y + 5.0], [bars + long, y + ROW - 5.0], &own);
@@ -252,7 +253,8 @@ impl Open {
         let tip = Tip::new(&lane.name, "What the darkest, the lightest and those between become. Drag it on to another row to give that the same");
         let id = format!("colour-many-gradient-{n}");
         let mut ramp = lane.ramp.clone().unwrap_or(own);
-        if (Gradient { along, ..Gradient::new(&id, tip, long) }).show(ui, &mut ramp).changed {
+        let changed = (Gradient { along, ..Gradient::new(&id, tip, long) }).show(ui, &mut ramp).changed;
+        if changed {
             lane.ramp = Some(ramp);
             if lane.far == 0.0 {
                 // It began as what is there: all of it is what was changed.
@@ -260,6 +262,7 @@ impl Open {
             }
         }
         ui.set_cursor_screen_pos([x, y + ROW]);
+        was.clicked || changed
     }
 
     /// How much of the ticked ones is how light, each place in the colour

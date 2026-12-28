@@ -791,7 +791,7 @@ impl App {
             }
             return Ok(());
         }
-        let map = self.session.map_name().ok_or("Forge mode needs a scenario open")?.to_owned();
+        let map = self.session.map_name().ok_or("Open a level to use Forge mode")?.to_owned();
         let sha = variant_doc::base_hash(self)?;
         self.forge_mode_begin(&map, sha)
     }

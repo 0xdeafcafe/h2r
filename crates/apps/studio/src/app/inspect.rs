@@ -315,7 +315,7 @@ pub fn explain(level: &LevelSoup, f: &FaceAddr, hit: Option<&Value>) -> Result<E
     });
     let t = level
         .find(f, vertices)
-        .ok_or_else(|| format!("{}: the level has no such triangle (the open scenario is not the game's?)", f.rest()))?;
+        .ok_or_else(|| format!("{}: the level has no such triangle (check that the same level is open in the game)", f.rest()))?;
     let soup = level.soup();
     let tol = Tolerances::default();
     let face = seams::face(&soup, t);
@@ -421,8 +421,8 @@ impl App {
             return Ok(s.clone());
         }
         let groups = self.bsp_groups();
-        let group = groups.get(usize::from(bsp)).ok_or_else(|| format!("the open scenario has no BSP {bsp}"))?;
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
+        let group = groups.get(usize::from(bsp)).ok_or_else(|| format!("the open level has no BSP {bsp}"))?;
+        let source = self.session.source().cloned().ok_or("no level is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
         let mut session = GeometrySession::new();
@@ -514,7 +514,7 @@ impl App {
         let count = self.bsp_groups().len() as u16;
         let bsps: Vec<u16> = match bsp {
             Some(b) if b < count => vec![b],
-            Some(b) => return Err(format!("the open scenario has {count} BSPs, not a BSP {b}")),
+            Some(b) => return Err(format!("BSP {b} is missing from this level ({count} BSPs)")),
             None => (0..count).collect(),
         };
         let tol = Tolerances::default();

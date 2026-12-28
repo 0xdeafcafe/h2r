@@ -36,6 +36,7 @@ use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 use crate::viewport::building_tool::Asked;
 
 const PANE: &str = "building";
+const FITS: &str = "building-fits";
 const OFFER: &str = "buildings";
 /// Seconds between two looks at which buildings the map has.
 const LOOK: f64 = 1.0;
@@ -44,6 +45,7 @@ const LOOK: f64 = 1.0;
 pub(super) struct Building {
     offer: offer::Offer,
     form: form::Form,
+    fitting: Option<String>,
     /// The styles of the disc, and the sources they were read from.
     styles: Option<(Vec<PathBuf>, Result<Vec<Style>, String>)>,
     /// The buildings the open map has a file of, and when they were read.
@@ -141,6 +143,9 @@ impl Hand for Building {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        if let Some(hand) = cx.app.building.hand() {
+            self.form.options(ui, hand, &mut cx.app.world);
+        }
         let tool = &mut cx.app.building;
         let off = if tool.hand().is_none() {
             Some("Take a building in hand first")
@@ -173,15 +178,21 @@ impl Hand for Building {
         parts::snap(cx);
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let mut panes = vec![
             Pane::new(PANE, "Building", Icon::Building, Place::Right).size(sizes::RIGHT.0),
             Pane::new(OFFER, "Buildings", Icon::Building, Place::Foot).size(280.0),
-        ]
+        ];
+        if app.building.fitting().is_some() {
+            panes.push(Pane::new(FITS, "Pieces that fit", Icon::Building, Place::Foot).size(240.0));
+        }
+        panes
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if id == OFFER {
+        if id == FITS {
+            self.form.fits(cx);
+        } else if id == OFFER {
             let styles = self.styles(cx.app);
             self.offer.show(cx, &styles);
         } else {
@@ -230,6 +241,13 @@ impl Hand for Building {
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        let fitting = cx.app.building.fitting().map(|f| f.handle.clone());
+        if self.fitting != fitting {
+            self.fitting = fitting;
+            self.form.clear_find();
+            if self.fitting.is_some() { cx.show_pane(FITS); }
+            else { cx.show_pane(OFFER); }
+        }
         let input = &mut cx.studio.viewport.tools.building;
         input.on = cx.app.session.is_open();
         if let Some(asked) = input.asked.take() {

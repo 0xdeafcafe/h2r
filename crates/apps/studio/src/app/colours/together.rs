@@ -130,6 +130,10 @@ impl App {
         }
     }
 
+    pub(crate) fn level_texture_count(&self) -> Result<usize, &'static str> {
+        Ok(self.colours.pictures.all().len())
+    }
+
     /// Opens the level's with its pictures ticked: what a level's Textures
     /// row does.
     pub(crate) fn level_textures(&mut self) -> Result<(), String> {
