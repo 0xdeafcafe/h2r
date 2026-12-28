@@ -27,30 +27,12 @@
       ["shell.open",{"page":"game-type:Oddball (built in)"}],
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
+      ["scenario.select",{"block":"scenery","index":0,"focus":true}],
       ["shell.panel",{"panel":"assistant"}],
       ["tour.stand_in",{"game":"running","assistant":"conversation"}]
     ],
-    "capture": {
-      "pose": {
-        "lights": true,
-        "folds": [
-          {
-            "target": "coagulation",
-            "open": true
-          },
-          {
-            "target": "Scenery",
-            "open": true
-          }
-        ]
-      }
-    },
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The stand-in conversation has the tool calls, question and change card. It needs the drawing’s selected boulders, associated drafts and before/after level views."
-      ]
-    },
+    "capture": {"pose":{"lights":true,"folds":[{"target":"coagulation","open":true},{"target":"Scenery","open":true}]}},
+    "reference": {"theme":"dark","gaps":["The conversation has a local before/after comparison. It still needs the drawing’s three selected boulders and corresponding drafts."]},
     "width": 1440,
     "height": 900
   },
@@ -63,11 +45,10 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"page":"ui"}],
-      ["controls.new",{"view":"buttons","set":"Xbox","name":"Tour controls"}],
-      ["controls.open",{"view":"buttons","set":"Tour controls","unit":2,"compare":false}],
-      ["controls.set",{"view":"buttons","set":"Tour controls","unit":2,"edit":{"physical":1}}],
-      ["controls.set",{"view":"buttons","set":"Tour controls","unit":2,"edit":{"listen":true}}],
-      ["tour.stand_in",{"game":"none"}]
+      ["controls.new",{"view":"buttons","set":"Xbox","name":"Xbox (stand-in)"}],
+      ["controls.open",{"view":"buttons","set":"Xbox (stand-in)","unit":2,"compare":false}],
+      ["controls.set",{"view":"buttons","set":"Xbox (stand-in)","unit":2,"edit":{"physical":1}}],
+      ["tour.stand_in",{"game":"none","buttons":true}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
@@ -314,15 +295,12 @@
       ["shell.open",{"page":"devices"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"devices"}],
-      ["tour.stand_in",{"devices":"debug"}]
+      ["tour.stand_in",{"devices":"debug"}],
+      ["device.target",{"device":"tv"}],
+      ["device.target",{"device":"tv","view":"performance"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The Work Mac row requires a lab endpoint on the Play link. The board supplies the paused Living room game, last picture, frame and memory history, log and crashes."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -339,12 +317,7 @@
       ["tour.stand_in",{"devices":"setup"}]
     ],
     "capture": {"pose":{"lights":true,"focus":"setup-log"}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The Work Mac row requires a lab endpoint on the Play link. The setup page also needs its signing field and the setup history selected. The board opens My phone at the signing step."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -358,33 +331,12 @@
       ["shell.open",{"page":"devices"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"devices"}],
-      ["tour.stand_in",{"devices":"list"}]
+      ["tour.stand_in",{"devices":"list"}],
+      ["device.target",{"device":"tv"}],
+      ["device.target",{"device":"tv","view":"game"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The Work Mac row requires a lab endpoint on the Play link. The local device board supplies Living room and its contents, last install, live readings and game log."
-      ]
-    },
-    "width": 1440,
-    "height": 900
-  },
-  {
-    "id": "dialogs",
-    "area": "dialogs",
-    "dialog": "new-map",
-    "calls": [
-      ["shell.open",{"page":"home"}],
-      ["tour.stand_in",{"catalogue":"states","jobs":true}],
-      ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night"}}]
-    ],
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The sheet places seven independent dialogs together. The recipe opens New level after installing the stand-in job and game records."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -401,12 +353,7 @@
       ["tour.stand_in",{"game":"drive"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The trial has an eight-sample speed trace ending at 54 km/h and body vitality. The range picture is a stand-in. The Drive page needs RPM, gear, steering, wheel contacts and a front-left view."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":["The speed, engine, steering and wheel readings are present. The Range picture still needs a front-left Warthog view and the dashboard needs its gear band."]},
     "width": 1440,
     "height": 900
   },
@@ -477,15 +424,10 @@
       ["package.target",{"id":"canyon-relay"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"extract"}],
-      ["tour.stand_in",{"extract":true}]
+      ["tour.stand_in",{"extract":true,"extract_file":"warthog.glb"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The completed run has fourteen output paths and a five-tag selection. Extract has no replay field for selecting the warthog.glb output row."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -645,51 +587,11 @@
       ["package.target",{"id":"moonlit-creek"}],
       ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
       ["shell.open",{"page":"games"}],
-      ["imports.view",{"open":true,"game":"halo1","log":true}],
-      ["tour.stand_in",{"catalogue":"failed"}]
+      ["tour.stand_in",{"catalogue":"failed"}],
+      ["imports.view",{"open":true,"map":"infinity","log":true}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The failed Infinity row, missing bitmaps.map and conversion log are supplied. The drawing has nine source rows and the exact recovery pane selection."
-      ]
-    },
-    "width": 1440,
-    "height": 900
-  },
-  {
-    "id": "games-small",
-    "area": "library",
-    "page": "games",
-    "calls": [
-      ["shell.open",{"page":"games"}],
-      ["tour.stand_in",{"catalogue":"converting"}]
-    ],
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The sheet places a compact native Games frame beside a browser frame. A single native capture has no matching state."
-      ]
-    },
-    "width": 1440,
-    "height": 900
-  },
-  {
-    "id": "games-states",
-    "area": "library",
-    "page": "games",
-    "calls": [
-      ["shell.open",{"page":"games"}],
-      ["tour.stand_in",{"catalogue":"states"}]
-    ],
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The sheet places independent import stages and errors together. The catalogue supplies individual missing, unreadable and no-room rows."
-      ],
-      "no_disc": true
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -704,16 +606,10 @@
       ["package.target",{"id":"moonlit-creek"}],
       ["tag.set",{"tag":"scnr","path":"netgame_flags[0].position","value":[7,7,7]}],
       ["shell.open",{"page":"games"}],
-      ["imports.view",{"open":true,"game":"halo3"}],
       ["tour.stand_in",{"catalogue":"converting"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "Narrows is selected during the 37% Halo 3 conversion. The full nine-source catalogue and the Narrows Left out details are still needed."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -783,15 +679,11 @@
       ["shell.open",{"asset":"package:canyon-relay"}],
       ["shell.open",{"page":"history"}],
       ["tour.stand_in",{"history":"entries","dirty":"world","jobs":true}],
+      ["review.add",{"kind":"tag","title":"Blue base lights (stand-in)","note":"Check the evening light before keeping it.","target":{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}}],
       ["change.timeline",{"pick":"change:studio-tour-history/c-0005","comparison":"line"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The selected Evening light entry has four values and date groups. The before/after canyon imagery and a pending Review item are still needed."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -827,24 +719,6 @@
       "no_disc": true,
       "gaps": [
         "First-run card names three discovered disc images and their level counts. The isolated no-disc session has no mounted or discovered-source fixture."
-      ]
-    },
-    "width": 1440,
-    "height": 900
-  },
-  {
-    "id": "home-states",
-    "area": "shell",
-    "calls": [
-      ["shell.open",{"page":"home"}],
-      ["tour.stand_in",{"jobs":true,"catalogue":"states"}]
-    ],
-    "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "no_disc": true,
-      "gaps": [
-        "The sheet combines separate Home states. The running and failed jobs can be shown together in one native frame."
       ]
     },
     "width": 1440,
@@ -1500,8 +1374,7 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
-      ["make.picture.open",{"target":{"kind":"bitmap","bitmap":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"},"update":true}],
-      ["make.picture.draft",{"view":"model","package":"canyon-night"}],
+      ["tour.stand_in",{"picture":"draft"}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
@@ -1520,12 +1393,7 @@
       ["tour.stand_in",{"game":"running","picture":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The stand-in supplies a running Picture AI job on a flat texture. The drawing needs a launcher model preview."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1558,12 +1426,7 @@
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The stand-in supplies four finished alternatives and a selected result on a flat texture. The drawing needs a launcher model preview."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1577,12 +1440,7 @@
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The stand-in supplies four finished alternatives and a selected result on a flat texture. The drawing needs a launcher model preview."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1598,12 +1456,7 @@
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The stand-in temple_moss draft is empty. The drawing also needs the Lake temple level tab and its authored material preview."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":["The isolated picture is empty. The Lake temple level tab and its authored material preview still need a Lake temple draft."]},
     "width": 1440,
     "height": 900
   },
@@ -1719,17 +1572,12 @@
       ["shell.open",{"page":"objects"}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["shell.open",{"page":"objects"}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","memory":"data-arrays"}]
     ],
     "capture": {"pose":{"lights":true,"focus":"memory"}},
     "page": "objects",
     "level": "coagulation",
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The Memory pane has no API state for selecting Data arrays. The running game fixture supplies the selected Warthog, object table, arrays and render passes."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -2536,12 +2384,7 @@
       ["tour.stand_in",{"devices":"list","vr":"hold"}]
     ],
     "capture": {"pose":{"lights":true,"focus":"hold"}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "A stand-in headset frame feed and a dirty Magnum grip are present. The live headset eye image and its grip model are still needed."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":["The headset eye and dirty grip are supplied. The held scene still needs the seated Headset and tracking settings from the drawing."]},
     "width": 1440,
     "height": 900
   },
@@ -2557,12 +2400,7 @@
       ["tour.stand_in",{"devices":"list","vr":"comfort"}]
     ],
     "capture": {"pose":{"lights":true,"focus":"comfort"}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The held frame strip selects 12784. The live headset image is still needed."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":["The held frame strip selects 12784 and compares Seated, cable. The Meta Quest tracking and connection readings still need a headset status record."]},
     "width": 1440,
     "height": 900
   },
@@ -2856,12 +2694,7 @@
       ["tour.stand_in",{"game":"playing","dirty":"world"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The play fixture has players, a tick and two change receipts. The drawing needs the authored High Walk draft and the active bot roster in the Game pane."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":["The play fixture includes the active bot roster, player, tick and two change receipts. The authored High Walk level and bridge lamp draft are still needed."]},
     "width": 1440,
     "height": 900
   },
@@ -4164,33 +3997,349 @@
       ["shell.dialog",{"id":"new-asset","open":false}]
     ]
   },
-  {"id":"dialogs-move-to-package","area":"dialogs","drawing":"dialogs","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["No isolated action opens the Move to a package picker with the selected changes."],"crop":{"selector":"body > .dg","index":0,"viewport":[1440,1260],"studio_window":"###edit-target"}},"width":1440,"height":900},
-  {"id":"dialogs-move-to-new-package","area":"dialogs","drawing":"dialogs","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["No isolated action opens the package picker in its inline New package name field."],"crop":{"selector":"body > .dg","index":1,"viewport":[1440,1260],"studio_window":"###edit-target"}},"width":1440,"height":900},
-  {"id":"dialogs-close-unsaved","area":"dialogs","drawing":"dialogs","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The headless close API refuses unsaved edits before presenting the Save, Discard and Cancel dialog."],"crop":{"selector":"body > .dg","index":2,"viewport":[1440,1260],"studio_window":"###unsaved"}},"width":1440,"height":900},
-  {"id":"dialogs-new-package-invalid","area":"dialogs","drawing":"dialogs","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["No isolated action opens the New package form with the duplicate-name validation visible."],"crop":{"selector":"body > .dg","index":3,"viewport":[1440,1260]}},"width":1440,"height":900},
-  {"id":"dialogs-new-level","area":"dialogs","dialog":"new-map","drawing":"dialogs","calls":[["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night","kind":"multiplayer","starter":"ground"}}]],"reference":{"theme":"dark","gaps":[],"crop":{"selector":"body > .dg","index":4,"viewport":[1440,1260],"studio_window":"###new-map"}},"width":1440,"height":900},
-  {"id":"dialogs-baking-lightmaps","area":"dialogs","dialog":"generate-lightmaps","drawing":"dialogs","calls":[["shell.dialog",{"id":"generate-lightmaps"}]],"reference":{"theme":"dark","gaps":["The running-bake progress dialog with background and cancellation actions needs an isolated lightmap job."],"crop":{"selector":"body > .dg","index":5,"viewport":[1440,1260]}},"width":1440,"height":900},
-  {"id":"dialogs-choose-weapon","area":"dialogs","dialog":"play-setup","drawing":"dialogs","calls":[["shell.dialog",{"id":"play-setup"}]],"capture":{"pose":{"weapon":{"field":"primary","query":""},"pick":{"picker":"weapon","target":"Sniper Rifle"}}},"reference":{"theme":"dark","gaps":["The native weapon picker can select a row, but has no side preview pane or filter tabs."],"crop":{"selector":"body > .dg","index":6,"viewport":[1440,1260],"studio_window":"###play-setup-weapons"}},"width":1440,"height":900},
-  {"id":"games-small-native","area":"library","page":"games","drawing":"games-small","calls":[["shell.open",{"page":"games"}]],"capture":{"pose":{"lights":true}},"reference":{"theme":"dark","gaps":[],"crop":{"selector":"body > div > .r > .c","index":0,"viewport":[1440,760]}},"width":560,"height":728},
-  {"id":"games-small-web","area":"library","page":"games","drawing":"games-small","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","gaps":["This crop is the browser Games page. The native Games replay has a different shell and panes."],"crop":{"selector":"body > div > .r > .c","index":1,"viewport":[1440,760]}},"width":824,"height":728},
-  {"id":"games-states-no-games-yet","area":"library","page":"games","drawing":"games-states","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","no_disc":true,"gaps":[],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":0,"viewport":[1440,720],"studio_window":"###screen-games"}},"width":1440,"height":900},
-  {"id":"games-states-looking-in-a-folder","area":"library","page":"games","drawing":"games-states","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","gaps":["The Add sources review needs candidates detected in a folder and its Add and Cancel buttons."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":1,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"games-states-added-not-converted","area":"library","page":"games","drawing":"games-states","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","gaps":["The unconverted-source details need a source in the conversion-required state."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":2,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"games-states-converting","area":"library","page":"games","drawing":"games-states","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","gaps":["The conversion progress card needs a running import with the selected source."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":3,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"games-states-done","area":"library","page":"games","drawing":"games-states","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","gaps":["The completed-conversion card needs a converted source and a Left out result."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":4,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"games-states-not-a-game","area":"library","page":"games","drawing":"games-states","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","gaps":["The unsupported-source error needs a refused source with the Choose another action."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":5,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"games-states-the-file-has-gone","area":"library","page":"games","drawing":"games-states","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","gaps":["The missing-source card needs a saved source entry whose input is unavailable."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":6,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"games-states-no-room","area":"library","page":"games","drawing":"games-states","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","gaps":["The disk-full recovery card needs a failed conversion with retry and alternate-location actions."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":7,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"games-states-a-newer-ick-does-it-better","area":"library","page":"games","drawing":"games-states","calls":[["shell.open",{"page":"games"}]],"reference":{"theme":"dark","gaps":["The update card needs an imported source marked stale by the conversion registry."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":8,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"home-states-reading-the-disc-for-the-first-time","area":"shell","page":"home","drawing":"home-states","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The disc-scanning progress card needs an in-flight source scan and a level already available."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":0,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"home-states-not-a-disc-ick-can-read","area":"shell","page":"home","drawing":"home-states","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The first-run error card needs a refused disc source with Choose another available."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":1,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"home-states-the-disc-has-moved","area":"shell","page":"home","drawing":"home-states","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The missing-disc recovery card needs a previously mounted source marked unavailable."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":2,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"home-states-ick-closed-by-itself","area":"shell","page":"home","drawing":"home-states","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The recovery card needs a prior interrupted session with Recover and Start safe actions."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":3,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"home-states-nothing-opened-yet","area":"shell","page":"home","drawing":"home-states","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The shared project has recent documents. This Start with pane needs a disc with an empty recent list."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":4,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"home-states-nothing-found-in-the-search","area":"shell","page":"home","drawing":"home-states","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The recent-search empty card needs an isolated action to enter a query into Home’s own search."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":5,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"home-states-nothing-needs-you","area":"shell","page":"home","drawing":"home-states","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The clean attention case still needs a running-work card on Home."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":6,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"home-states-a-job-failed","area":"shell","page":"home","drawing":"home-states","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The failed-work card needs a failed job with Retry and a linked output line."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":7,"viewport":[1440,720]}},"width":1440,"height":900},
-  {"id":"home-states-more-than-five-things","area":"shell","page":"home","drawing":"home-states","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The overflowing attention list needs at least six issues to render the overflow row."],"crop":{"selector":"body > div > div > .c > div:nth-child(2)","index":8,"viewport":[1440,720]}},"width":1440,"height":900},
+  {
+    "id": "dialogs-move-to-package",
+    "area": "dialogs",
+    "drawing": "dialogs",
+    "calls": [
+      ["tour.stand_in",{"history":"entries"}],
+      ["shell.open",{"asset":"package:studio-tour-history"}],
+      ["change.page",{"package":"studio-tour-history","view":"changes"}],
+      ["tour.stand_in",{"dialog":"move"}]
+    ],
+    "reference": {"theme":"dark","gaps":[],"crop":[40,48,480,254],"studio_window":"###changes-moving"},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "dialogs-move-to-new-package",
+    "area": "dialogs",
+    "drawing": "dialogs",
+    "calls": [
+      ["tour.stand_in",{"history":"entries"}],
+      ["shell.open",{"asset":"package:studio-tour-history"}],
+      ["change.page",{"package":"studio-tour-history","view":"changes"}],
+      ["tour.stand_in",{"dialog":"move-new"}]
+    ],
+    "reference": {"theme":"dark","gaps":[],"crop":[560,48,480,262],"studio_window":"###changes-moving"},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "dialogs-close-unsaved",
+    "area": "dialogs",
+    "drawing": "dialogs",
+    "calls": [
+      ["shell.open",{"map":"lockout","discard":true}],
+      ["tour.stand_in",{"dirty":"world","dialog":"close-unsaved"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The real close confirmation opens. Its per-edit review list still differs from the drawing’s compact confirmation."],"crop":[40,364,480,142],"studio_window":"###unsaved"},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "dialogs-new-package-invalid",
+    "area": "dialogs",
+    "drawing": "dialogs",
+    "calls": [
+      ["package.new",{"id":"lockout-night","name":"Lockout night"}],
+      ["tour.stand_in",{"dialog":"duplicate-package"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The New package form has the duplicate value and inline validation. The native New dialog still includes the other creation routes."],"crop":[560,364,480,152],"studio_window":"###new-map"},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "dialogs-new-level",
+    "area": "dialogs",
+    "dialog": "new-map",
+    "drawing": "dialogs",
+    "calls": [
+      ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night","kind":"multiplayer","starter":"ground"}}]
+    ],
+    "reference": {"theme":"dark","gaps":[],"crop":[40,580,480,258],"studio_window":"###new-map"},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "dialogs-baking-lightmaps",
+    "area": "dialogs",
+    "dialog": "generate-lightmaps",
+    "drawing": "dialogs",
+    "calls": [
+      ["shell.dialog",{"id":"generate-lightmaps"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The running-bake progress dialog with background and cancellation actions needs an isolated lightmap job."],"crop":[560,580,480,164]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "dialogs-choose-weapon",
+    "area": "dialogs",
+    "dialog": "play-setup",
+    "drawing": "dialogs",
+    "calls": [
+      ["shell.dialog",{"id":"play-setup"}]
+    ],
+    "capture": {"pose":{"weapon":{"field":"primary","query":""},"pick":{"picker":"weapon","target":"Sniper Rifle"}}},
+    "reference": {"theme":"dark","gaps":["The native weapon picker can select a row, but has no side preview pane or filter tabs."],"crop":[40,872,760,388],"studio_window":"###play-setup-weapons"},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-small-native",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-small",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"converting"}]
+    ],
+    "capture": {"pose":{"lights":true}},
+    "reference": {"theme":"dark","gaps":[],"crop":[16,16,560,728]},
+    "width": 560,
+    "height": 728
+  },
+  {
+    "id": "games-small-web",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-small",
+    "calls": [
+      ["shell.open",{"page":"games"}]
+    ],
+    "reference": {"theme":"dark","gaps":["This crop is the browser Games page. The native Games replay has a different shell and panes."],"crop":[600,16,824,728]},
+    "width": 824,
+    "height": 728
+  },
+  {
+    "id": "games-states-no-games-yet",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-states",
+    "calls": [
+      ["shell.open",{"page":"games"}]
+    ],
+    "reference": {"theme":"dark","no_disc":true,"gaps":[],"crop":[17,41,460,196],"studio_window":"###screen-games"},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states-looking-in-a-folder",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-states",
+    "calls": [
+      ["shell.open",{"page":"games"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The Add sources review needs candidates detected in a folder and its Add and Cancel buttons."],"crop":[490,41,460,196]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states-added-not-converted",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-states",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"new"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The selected source has the requested state. The sheet’s standalone card has no corresponding native card crop."],"crop":[963,41,460,196],"no_disc":true},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states-converting",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-states",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"converting"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The selected source has the requested state. The sheet’s standalone card has no corresponding native card crop."],"crop":[17,274,460,196],"no_disc":true},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states-done",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-states",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"done"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The selected source has the requested state. The sheet’s standalone card has no corresponding native card crop."],"crop":[490,274,460,196],"no_disc":true},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states-not-a-game",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-states",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"unread"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The selected source has the requested state. The sheet’s standalone card has no corresponding native card crop."],"crop":[963,274,460,196],"no_disc":true},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states-the-file-has-gone",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-states",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"gone"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The selected source has the requested state. The sheet’s standalone card has no corresponding native card crop."],"crop":[17,507,460,196],"no_disc":true},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states-no-room",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-states",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"no-room"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The selected source has the requested state. The sheet’s standalone card has no corresponding native card crop."],"crop":[490,507,460,196],"no_disc":true},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "games-states-a-newer-ick-does-it-better",
+    "area": "library",
+    "page": "games",
+    "drawing": "games-states",
+    "calls": [
+      ["shell.open",{"page":"games"}],
+      ["tour.stand_in",{"catalogue":"older"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The selected source has the requested state. The sheet’s standalone card has no corresponding native card crop."],"crop":[963,507,460,196],"no_disc":true},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states-reading-the-disc-for-the-first-time",
+    "area": "shell",
+    "page": "home",
+    "drawing": "home-states",
+    "calls": [
+      ["shell.open",{"page":"home"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The disc-scanning progress card needs an in-flight source scan and a level already available."],"crop":[17,41,460,196]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states-not-a-disc-ick-can-read",
+    "area": "shell",
+    "page": "home",
+    "drawing": "home-states",
+    "calls": [
+      ["shell.open",{"page":"home"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The first-run error card needs a refused disc source with Choose another available."],"crop":[490,41,460,196]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states-the-disc-has-moved",
+    "area": "shell",
+    "page": "home",
+    "drawing": "home-states",
+    "calls": [
+      ["shell.open",{"page":"home"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The missing-disc recovery card needs a previously mounted source marked unavailable."],"crop":[963,41,460,196]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states-ick-closed-by-itself",
+    "area": "shell",
+    "page": "home",
+    "drawing": "home-states",
+    "calls": [
+      ["shell.open",{"page":"home"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The recovery card needs a prior interrupted session with Recover and Start safe actions."],"crop":[17,274,460,196]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states-nothing-opened-yet",
+    "area": "shell",
+    "page": "home",
+    "drawing": "home-states",
+    "calls": [
+      ["shell.open",{"page":"home"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The shared project has recent documents. This Start with pane needs a disc with an empty recent list."],"crop":[490,274,460,196]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states-nothing-found-in-the-search",
+    "area": "shell",
+    "page": "home",
+    "drawing": "home-states",
+    "calls": [
+      ["shell.open",{"map":"beavercreek","discard":true}],
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"home_query":"gulch"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The Home search has its query and empty results. The native empty-results pane still needs to match the sheet’s single card."],"crop":[963,274,460,196]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states-nothing-needs-you",
+    "area": "shell",
+    "page": "home",
+    "drawing": "home-states",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"jobs":true,"job_state":"running"}]
+    ],
+    "reference": {"theme":"dark","gaps":["Home has a 71% running job. The sheet shows this isolated activity block and the native page still includes its surrounding sections."],"crop":[17,507,460,196]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states-a-job-failed",
+    "area": "shell",
+    "page": "home",
+    "drawing": "home-states",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"jobs":true,"job_state":"failed"}]
+    ],
+    "reference": {"theme":"dark","gaps":["Home has a failed lightmap job, Retry and its linked output line. The sheet’s single failed-work card needs a native card crop."],"crop":[490,507,460,196]},
+    "width": 1440,
+    "height": 900
+  },
+  {
+    "id": "home-states-more-than-five-things",
+    "area": "shell",
+    "page": "home",
+    "drawing": "home-states",
+    "calls": [
+      ["shell.open",{"page":"home"}],
+      ["tour.stand_in",{"jobs":true,"job_state":"overflow"}]
+    ],
+    "reference": {"theme":"dark","gaps":["Home has enough repair rows to show its overflow control. The sheet’s leading player-start and package problems are still needed."],"crop":[963,507,460,196]},
+    "width": 1440,
+    "height": 900
+  },
   {"id":"icons-check-axes","area":"shell","drawing":"icons-check","calls":[["shell.open",{"page":"kit"}]],"reference":{"theme":"dark","gaps":["The icon specimen has two glyph sizes in one row. No native capture target exposes that named icon row."],"crop":{"selector":"body > div:first-of-type > div","index":0}},"width":1440,"height":900},
   {"id":"icons-check-bevel","area":"shell","drawing":"icons-check","calls":[["shell.open",{"page":"kit"}]],"reference":{"theme":"dark","gaps":["The icon specimen has two glyph sizes in one row. No native capture target exposes that named icon row."],"crop":{"selector":"body > div:first-of-type > div","index":1}},"width":1440,"height":900},
   {"id":"icons-check-bone","area":"shell","drawing":"icons-check","calls":[["shell.open",{"page":"kit"}]],"reference":{"theme":"dark","gaps":["The icon specimen has two glyph sizes in one row. No native capture target exposes that named icon row."],"crop":{"selector":"body > div:first-of-type > div","index":2}},"width":1440,"height":900},
