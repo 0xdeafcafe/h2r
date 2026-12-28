@@ -293,7 +293,9 @@ impl App {
     pub fn preset_defaults(&mut self) -> Option<&variants::GameVariant> {
         let text = self.rules.text.clone();
         if self.game_setup.presets.defaults.as_ref().is_none_or(|(t, _)| *t != text) {
-            let made = self.presets_parsed().ir.as_ref().and_then(|ir| portable::record_for(ir, &[]).ok());
+            // Only the record's values are used. A script title can be
+            // longer than a game variant's name.
+            let made = self.presets_parsed().ir.as_ref().and_then(|ir| portable::record_for_named(ir, NEW_NAME, &[]).ok());
             self.game_setup.presets.defaults = Some((text, made));
         }
         self.game_setup.presets.defaults.as_ref().and_then(|(_, v)| v.as_ref())

@@ -167,7 +167,7 @@ impl GameType {
             return;
         }
         let repair = fix.as_ref().map(|_| dock.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS)));
-        if dock.fill(|area| text::text(ui, cx.app, &fonts, area.height(), &mut self.outline)).flatten() == Some(LensAction::Check) {
+        if dock.fill(|area| text::text(ui, cx.app, &fonts, area.height(), &mut self.outline, fix.as_ref())).flatten() == Some(LensAction::Check) {
             cx.show_pane("check");
         }
         if let Some((fix, repair)) = fix.zip(repair) {
@@ -290,6 +290,8 @@ impl Screen for GameType {
             return vec![
                 Pane::new("presets", "Presets", Icon::List, Place::Left),
                 Pane::new("options", "Options", Icon::Settings, Place::Right),
+                Pane::new("preset-changes", "Changes", Icon::Undo, Place::Right),
+                Pane::new("history", "History", Icon::Clock, Place::Right),
             ];
         }
         if !scripting(app) {
@@ -299,8 +301,9 @@ impl Screen for GameType {
             Pane::new("outline", "Outline", Icon::List, Place::Left),
             Pane::new("options", "Options", Icon::Settings, Place::Right),
             Pane::new("check", "Check", Icon::Done, Place::Right),
-            Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
+            Pane::new("history", "History", Icon::Clock, Place::Right),
             Pane::new("scenarios", "Scenarios", Icon::Play, Place::Foot).size(size::SCENARIOS_PANE),
+            Pane::new("problems", "Script problems", Icon::Warning, Place::Foot),
             Pane::new("game", "In the game", Icon::Console, Place::Foot),
         ]
     }
@@ -342,11 +345,15 @@ impl Screen for GameType {
         if id == "options" && lens(cx.app) == Lens::Presets {
             return self.presets.draw(cx);
         }
-        self.keys(cx);
+        if scripting(cx.app) {
+            self.keys(cx);
+        }
         match id {
             "outline" => self.outline.draw(cx),
             "options" => options::draw(cx, &mut self.options),
             "check" => check::draw(cx, &mut self.check),
+            "preset-changes" => self.presets.changes(cx),
+            "history" => options::history(cx),
             "problems" => problems::draw(cx),
             "scenarios" => scenarios::draw(cx, &mut self.scenarios),
             "game" => game::draw(cx),

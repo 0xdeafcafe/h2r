@@ -4,18 +4,20 @@
 
 use dear_imgui_rs::Ui;
 
-use super::super::parts::{button, opens, words_in};
+use super::super::parts::{opens, words_in};
 use super::check;
-use crate::app::rules_edit::RulesEditor;
+use crate::app::{Action, Doc, rules_edit::RulesEditor};
 use crate::app::rules_edit::form::{Light, Read};
 use crate::ui::kit::button::{Button, Tone, tick};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Pad};
+use crate::ui::kit::bar;
+use crate::ui::kit::layout::{self, Area, Dock, Pad};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
 use ::rules::form::{Declared, Holds};
 
@@ -40,6 +42,41 @@ enum Asked {
     Setting(&'static str, Option<i32>),
     /// Go to where the option of this name is declared.
     Declared(String),
+}
+
+/// Steps taken by the Options form or the Match controls.
+pub(super) fn history(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let undo = cx.app.game_type_steps(true, crate::app::step_names::LISTED);
+    let redo = cx.app.game_type_steps(false, crate::app::step_names::LISTED);
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+    dock.top(size::PANE_TOOLS, |area| bar::pane_bar(ui, "rules-history-tools", area.width(), 0.0, |end, _| {
+        if end != bar::End::Left {
+            return;
+        }
+        let back = Button::new("rules-history-undo", "Undo", "Takes back the most recent change shown in this pane").icon(Icon::Undo)
+            .off(undo.is_empty().then_some("There are no changes to undo"));
+        if bar::centred(ui, size::button(), || back.show(ui)) {
+            cx.actions.push(Action::UndoDoc(Doc::Rules));
+        }
+        bar::next(ui);
+        let on = Button::new("rules-history-redo", "Redo", "Restores the last change undone here").icon(Icon::Redo)
+            .off(redo.is_empty().then_some("There are no changes to redo"));
+        if bar::centred(ui, size::button(), || on.show(ui)) {
+            cx.actions.push(Action::RedoDoc(Doc::Rules));
+        }
+    }));
+    dock.rest().scroll(ui, "##rules-history", |col| col.put(|_| {
+        if undo.is_empty() && redo.is_empty() {
+            words_in(ui, "No changes in this tab yet.");
+        }
+        for (i, title) in redo.iter().enumerate().rev() {
+            Row::new(&format!("rules-history-redo-{i}"), title).icon(Icon::Redo).note("Undone").show(ui);
+        }
+        for (i, title) in undo.iter().enumerate() {
+            Row::new(&format!("rules-history-undo-{i}"), title).icon(Icon::Clock).show(ui);
+        }
+    }));
 }
 
 /// What a row's name, its mark or a value dropped on it does.
@@ -173,15 +210,26 @@ fn rows(ui: &Ui, side: &mut Side, read: &Read, was: &Read, rules: &RulesEditor) 
         if !o.about.is_empty() {
             words_in(ui, &o.about);
         }
-        if matches!(o.holds, Holds::Number | Holds::Time) {
-            words_in(ui, &format!("Range   {} to {}", o.words(o.lo), o.words(o.hi)));
-        }
-        if let Some(item) = declarations().find(|s| s.name == o.name) {
+        let range = matches!(o.holds, Holds::Number | Holds::Time).then(|| format!("Range  {} to {}", o.words(o.lo), o.words(o.hi)));
+        let label = declarations().find(|s| s.name == o.name).map(|item| {
             let line = rules.text[..item.at].matches('\n').count() + 1;
-            let label = format!("Declaration, line {line}");
-            if button(ui, Button::new("rules-declaration", &label, "Show this option in the script").tone(Tone::Link)) {
-                asked = Some(Asked::Declared(o.name.clone()));
-            }
+            format!("Declaration, line {line}")
+        });
+        if range.is_some() || label.is_some() {
+            let jump = label.as_deref().map(|label| Button::new("rules-declaration", label, "Show this option in the script").tone(Tone::Link));
+            let right = jump.as_ref().map_or(0.0, |jump| jump.natural(ui));
+            bar::pane_bar(ui, "rules-option-detail", ui.content_region_avail()[0], right, |end, w| match end {
+                bar::End::Left => {
+                    if let Some(range) = &range {
+                        bar::word(ui, range);
+                    }
+                }
+                bar::End::Right => {
+                    if jump.as_ref().is_some_and(|jump| bar::centred(ui, size::button(), || jump.width(w).show(ui))) {
+                        asked = Some(Asked::Declared(o.name.clone()));
+                    }
+                }
+            });
         }
     }
     if opens(ui, "rules-light", "Time of day", "", &mut side.light) {
