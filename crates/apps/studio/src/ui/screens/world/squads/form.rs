@@ -44,6 +44,8 @@ impl Default for Form {
 pub(super) struct About<'a> {
     pub ui: &'a Ui,
     pub state: &'a EncounterState,
+    pub scenario: Option<&'a scenario_edit::Scenario>,
+    pub open_tag: &'a mut Option<Result<map::TagId, String>>,
     pub events: &'a crate::app::events::EventsNow,
     pub follow: &'a mut Option<(usize, usize)>,
     pub names: &'a Names,
@@ -129,6 +131,8 @@ impl Form {
         let mut sheet = Sheet {
             ui: about.ui,
             state: about.state,
+            scenario: about.scenario,
+            open_tag: about.open_tag,
             names: about.names,
             typed: &mut self.typed,
             naming: &mut self.name_field,

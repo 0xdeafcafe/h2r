@@ -3,11 +3,12 @@
 //! marks a value that is not that, and puts it back.
 
 use dear_imgui_rs::Ui;
+use scenario_edit::{BlockKind, Scenario};
 use scenario_edit::encounters::{EncounterState, Field, Index, Target, Ty, Val, fields};
 
 use super::names::{self, COMBAT, Names, TEAMS};
 use crate::app::EncounterAction;
-use crate::ui::kit::field::{self, Change, Combo, Number, TextField, Vector};
+use crate::ui::kit::field::{self, Change, Combo, Number, TagField, TagHit, TextField, Vector};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::{self, Draft};
@@ -20,6 +21,8 @@ pub(super) type Typed = Option<(Target, String, String)>;
 pub(super) struct Sheet<'a> {
     pub ui: &'a Ui,
     pub state: &'a EncounterState,
+    pub scenario: Option<&'a Scenario>,
+    pub open_tag: &'a mut Option<Result<map::TagId, String>>,
     pub names: &'a Names,
     pub typed: &'a mut Typed,
     pub naming: &'a mut Option<Draft<Target>>,
@@ -126,6 +129,36 @@ impl Sheet<'_> {
         let ui = self.ui;
         if let (Val::Int(v), false) = (value, choices.is_empty()) {
             let on = choices.iter().position(|(n, _)| n == v);
+            let list: Vec<&str> = choices.iter().map(|(_, words)| words.as_str()).collect();
+            // The palette index stays in the file. The reference carries the
+            // full tag path even when a short name fits the inspector.
+            if let Some(scenario) = self.scenario
+                && let Some((palette, icon, class)) = match field.index {
+                    Index::Characters => Some((self.state.now.characters.as_slice(), Icon::Encounter, "char")),
+                    Index::Weapons => Some((scenario.block(BlockKind::Weapons).palette.as_slice(), Icon::Weapon, "weap")),
+                    _ => None,
+                }
+                && let Ok(i) = usize::try_from(*v)
+                && let Some(tag) = palette.get(i)
+                && let Some(path) = scenario.tags.get(&tag.id).and_then(|info| info.name.as_deref())
+            {
+                let field = TagField { id, tip: tip.note(path), icon, path, class, missing: false, takes: &[class], width: w, change, off: None };
+                let (hit, picked) = field.choose_named(ui, shown, &list, on.unwrap_or(list.len()));
+                match hit {
+                    Some(TagHit::Open) => *self.open_tag = Some(Ok(tag.id)),
+                    Some(TagHit::Clear) => return Edit::Set(Val::Int(-1)),
+                    Some(TagHit::Drop(path)) => {
+                        if let Some(n) = palette.iter().position(|r| {
+                            scenario.tags.get(&r.id).and_then(|info| info.name.as_deref()).is_some_and(|p| p.eq_ignore_ascii_case(&path))
+                        }) {
+                            return Edit::Set(Val::Int(n as i64));
+                        }
+                        *self.open_tag = Some(Err(format!("{path} is not in this level’s palette")));
+                    }
+                    _ => {}
+                }
+                return picked.map_or(Edit::None, |n| Edit::Set(Val::Int(choices[n].0)));
+            }
             let mut combo = Combo::new(id, tip, shown, w).change(change);
             if let Some(icon) = icon(field.index) {
                 combo = combo.icon(icon);
@@ -134,7 +167,6 @@ impl Sheet<'_> {
             if on.is_none() {
                 combo = combo.ink(t::ERROR);
             }
-            let list: Vec<&str> = choices.iter().map(|(_, words)| words.as_str()).collect();
             return combo.choose(ui, &list, on.unwrap_or(list.len())).map_or(Edit::None, |n| Edit::Set(Val::Int(choices[n].0)));
         }
         let number = |x: &mut f32, step: f32, decimals: usize| Number::new(id, tip, w).step(step, decimals).unit(unit(field)).change(change).show(ui, x);

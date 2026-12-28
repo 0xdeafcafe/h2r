@@ -199,15 +199,17 @@ impl List {
                     s.acts.push(Do::Remove(target));
                 }
                 bar::next(ui);
-                let go = Tool::new("squads-go", Icon::Fit, "Go to it", "Brings the camera to what is picked").key(Bound::Own("F")).off(none);
+                let go = Tool::new("squads-go", Icon::Target, "Go to it", "Brings the camera to what is picked").key(Bound::Own("F")).off(none);
                 if go.show(ui) && let Some(target) = picked {
                     s.acts.push(Do::Frame(target));
                 }
-                bar::next(ui);
-                let off = (!s.findings.iter().any(|f| f.bindable)).then_some("Every firing point has the ground it stands on");
-                let does = "Gives every firing point of the level the piece of walkable ground it stands on";
-                if Tool::new("squads-bind", Icon::Link, "Bind to the walkable ground", does).off(off).show(ui) {
-                    s.acts.push(Do::Bind { zone: None });
+                if self.view == AREAS || self.view == PROBLEMS {
+                    bar::next(ui);
+                    let off = (!s.findings.iter().any(|f| f.bindable)).then_some("Every firing point has the ground it stands on");
+                    let does = "Gives every firing point of the level the piece of walkable ground it stands on";
+                    if Tool::new("squads-bind", Icon::Link, "Bind to the walkable ground", does).off(off).show(ui) {
+                        s.acts.push(Do::Bind { zone: None });
+                    }
                 }
                 bar::gap(ui);
                 if let Some(view) = tabs::switch(ui, "squads-view", &VIEWS, self.view) {
@@ -305,7 +307,7 @@ impl List {
                 }
                 let cells: Vec<&str> = entry.cells.iter().map(String::as_str).collect();
                 let picked = entry.target.is_some() && entry.target == picked_in(self.view, s.selected);
-                let on = row::table_row_with(ui, &id, Some(entry.icon), columns, &cells, picked, s.focused, None);
+                let on = row::TableRow::Dense.show_with(ui, &id, Some(entry.icon), columns, &cells, picked, s.focused, None);
                 let Some(target) = entry.target else {
                     #[cfg(feature = "native")]
                     if self.view == GAME

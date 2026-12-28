@@ -20,7 +20,7 @@ use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, EncounterAction};
 #[cfg(feature = "native")]
 use crate::ui::console::{AskSubject, ask_about_squad};
-use crate::ui::kit::button::{Tool, named_tool};
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 #[cfg(feature = "native")]
@@ -29,7 +29,7 @@ use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
 #[cfg(feature = "native")]
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 use crate::viewport::GizmoOp;
 use crate::viewport::encounters::{area_of, squad_of};
@@ -106,17 +106,14 @@ impl Hand for Squads {
         let ui = cx.ui;
         let full = cx.app.squad_growth_off();
         let now = cx.app.encounters.placing;
-        for (n, (put, id, name, does)) in PUTS.into_iter().enumerate() {
-            if n > 0 {
-                bar::next(ui);
-            }
-            let off = full.as_deref().or(put_off(cx.app, put));
-            let on = now == Some(put);
-            // Pressed again, a press only picks.
-            let _off = crate::ui::kit::touch::disabled::off(ui, off);
-            if crate::ui::kit::tips::told(ui, named_tool(ui, name, id, on), does) {
-                cx.actions.push(Action::Encounter(EncounterAction::Arm((!on).then_some(put))));
-            }
+        let ids = PUTS.map(|(_, id, _, _)| id);
+        let labels = PUTS.map(|(_, _, name, does)| (name, does));
+        let off = PUTS.map(|(put, ..)| full.as_deref().or(put_off(cx.app, put)));
+        let selected = PUTS.iter().position(|&(put, ..)| now == Some(put)).unwrap_or(PUTS.len());
+        let icons = [Icon::Squad, Icon::Encounter, Icon::Target];
+        if let Some(n) = tabs::named_icons(ui, "squad-placement", &ids, &labels, &off, selected, &icons) {
+            // Press the active segment again to go back to picking.
+            cx.actions.push(Action::Encounter(EncounterAction::Arm((n != selected).then_some(PUTS[n].0))));
         }
         bar::gap(ui);
         let picked = cx.app.desk().encounter_selected();
@@ -124,12 +121,12 @@ impl Hand for Squads {
         let stands = turns || matches!(picked, Some(Target::Position(..)));
         let op = &mut cx.studio.viewport.op;
         let off = (!stands).then_some("Pick a member or a firing point first");
-        if Tool::new("squad-move", Icon::Move, "Move", "Shows arrows on what is picked").on(*op == GizmoOp::Translate).off(off).show(ui) {
+        if Tool::new("squad-move", Icon::Move, "Move", "Shows arrows on what is picked").switch(*op == GizmoOp::Translate).off(off).show(ui) {
             *op = GizmoOp::Translate;
         }
         bar::next(ui);
         let off = (!turns).then_some("Pick a member first: only they face a way");
-        if Tool::new("squad-turn", Icon::Rotate, "Turn", "Shows a ring round the picked member").on(*op == GizmoOp::Rotate).off(off).show(ui) {
+        if Tool::new("squad-turn", Icon::Rotate, "Turn", "Shows a ring round the picked member").switch(*op == GizmoOp::Rotate).off(off).show(ui) {
             *op = GizmoOp::Rotate;
         }
         bar::next(ui);
@@ -270,6 +267,7 @@ impl Squads {
         let mut fill = cx.app.encounters.fill;
         let events = cx.app.events_now();
         let mut follow = None;
+        let mut open_tag = None;
         let mut acts = Vec::new();
         let picked = cx.app.desk().encounter_selected();
         // No agent runs beside the browser's.
@@ -305,6 +303,8 @@ impl Squads {
                     let mut about = About {
                         ui,
                         state,
+                        scenario: cx.app.session.scenario(),
+                        open_tag: &mut open_tag,
                         names: &Names::read(cx.app, state),
                         findings: &cx.app.encounters.check.findings,
                         events: &events,
@@ -319,6 +319,11 @@ impl Squads {
                     self.form.show(&mut about, target, body);
                 }
             }
+        }
+        match open_tag {
+            Some(Ok(id)) => cx.actions.push(Action::OpenDoc(crate::app::Doc::Tag(id))),
+            Some(Err(why)) => cx.app.info(why),
+            None => {}
         }
         if let Some((i, row)) = follow {
             super::events::follow(cx, i, Some(row));
