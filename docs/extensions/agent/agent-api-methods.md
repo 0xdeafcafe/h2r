@@ -130,6 +130,8 @@ connection to hold `session.claim`.
 | `hs.calls` | read | [`hs.calls`](agent-api-input.md#hscalls) |
 | `hs.faults` | read | [Errors retained by the current script VM](agent-api-input.md#hsfaults) |
 | `hs.eval` | read | [`hs.eval`](agent-api-input.md#hseval) |
+| `hs.swap` | act | [`hs.swap`](agent-api-input.md#hsswap) |
+| `hs.stops`, `hs.step` | act | [`hs.stops` and `hs.step`](agent-api-input.md#hsstops-and-hsstep) |
 | `input.pad`, `release`, `record`, `replay`, `stop` | act | [`input`](agent-api-input.md#input-act-like-a-player) |
 | `input.state`, `input.host` | read | [`input`](agent-api-input.md#input-act-like-a-player) |
 | `input.route`, `input.route.stop` | act | [Routes](agent-api-input.md#routes) |

@@ -1114,6 +1114,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::SCRIPT_COMPILE
         | m::SCRIPT_UNDO
         | m::SCRIPT_EVAL
+        | m::SCRIPT_SWAP
+        | m::SCRIPT_LIVE
+        | m::SCRIPT_RUN
+        | m::SCRIPT_STOPS
+        | m::SCRIPT_STEP
         | m::RECORDING_LIST
         | m::RECORDING_READ
         | m::RECORDING_PLAY
@@ -2871,6 +2876,11 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
+                        // Nor a running test to put a script in.
+                        | m::SCRIPT_SWAP
+                        | m::SCRIPT_RUN
+                        // Nor one held at a stop.
+                        | m::SCRIPT_STEP
                         // No game of a build to rebuild, and no build runs here
                         // (play/rebuild/tests.rs builds with an invented one).
                         | m::GAME_REBUILD

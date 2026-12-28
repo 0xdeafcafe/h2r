@@ -88,6 +88,20 @@ pub struct State {
     /// answer from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labelled: Vec<Labelled>,
+    /// Where each of the script's handlers last left off, in the script's
+    /// order; none for a handler that has not run since the script went in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ran: Vec<Ran>,
+}
+
+/// The last op a handler ran. `rules::lang::lines` over the same source
+/// says which line that is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ran {
+    /// The handler's place in the script.
+    pub handler: u16,
+    pub op: u16,
+    pub tick: u32,
 }
 
 /// Who scores a running script's game.

@@ -222,10 +222,19 @@ impl Preview {
                         .map_err(|e| err(code::REFUSED, e.to_string()))?;
                     Some(variants::portable::export(&variant))
                 };
-                super::game_link::enqueue(app, Request::PreviewRules { params, hash, carrier })
+                let queued = super::game_link::enqueue(app, Request::PreviewRules { params, hash: hash.clone(), carrier })?;
+                let text = app.rules.text.clone();
+                app.rules.live.sent(&text);
+                app.rules.reload = crate::app::rules_edit::ReloadState::Sending(hash);
+                Ok(queued)
             }
         }?;
-        app.preview.focus_game = true;
+        // A script's match runs in the pane beside it.
+        if std::mem::take(&mut app.preview.beside) {
+            app.rules.ask_pane = Some("game");
+        } else {
+            app.preview.focus_game = true;
+        }
         app.preview.last_job = result["id"].as_u64();
         app.preview.sound_job = match doc {
             crate::app::shell::Doc::Sound(id) => Some((id, app.session.world_rev())),

@@ -1,0 +1,12 @@
+[package]
+name = "script-steps"
+description = "A level script as steps, where its names are used, and what it waits for"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+hs = { path = "../../formats/hs" }
+
+[lints]
+workspace = true

@@ -171,6 +171,7 @@ device-play = { path = "../device-play" }
 # and everything above it (docs/dev/build-speed.md, "One feature set").
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
 script-names = { path = "../../tools/script-names" }
+script-steps = { path = "../../tools/script-steps" }
 pathfind = { path = "../../formats/pathfind", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }
 # Mesh files in and out of a map's structure (src/api/structure.rs).

@@ -2236,6 +2236,8 @@ impl Runtime {
         let (locked, held) = (machines::locks(r.vm.ir()), machines::works(r.vm.ir()));
         let (locks, works) = (machines::locks(&ir), machines::works(&ir));
         r.vm.swap_program(ir).map_err(|e| e.to_string())?;
+        // An option whose default the edit changed runs with the new one.
+        r.options = r.vm.options();
         // The squads stay with a script that knows of squads, and go with
         // one that does not.
         if !keeps {
@@ -2389,6 +2391,16 @@ impl Runtime {
                     } else {
                         r.table.view()
                     },
+                    ran: r
+                        .vm
+                        .ran()
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(n, ran)| {
+                            let ran = (*ran)?;
+                            Some(wire::Ran { handler: n as u16, op: ran.op, tick: ran.tick })
+                        })
+                        .collect(),
                 }
             }
         }

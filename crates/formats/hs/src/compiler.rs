@@ -84,6 +84,9 @@ pub struct Options<'a> {
     /// Names of scenario things as they are, read from its blocks by the
     /// caller.
     pub resolve: Option<Resolve<'a>>,
+    /// Leave the replaced definitions' nodes where they are, for a level
+    /// whose threads may be inside them ([`crate::swap`]).
+    pub keep_replaced: bool,
     /// The class of a tag datum the resolver supplies, for the script's
     /// tag-reference block. Existing references are retained.
     pub tag_group: Option<TagGroup<'a>>,
@@ -327,6 +330,7 @@ struct Cx<'a> {
     resolve: Option<Resolve<'a>>,
     tag_group: Option<TagGroup<'a>>,
     node_limit: Option<usize>,
+    keep_replaced: bool,
     /// Name to the builtins with it: some share one and differ in how many
     /// arguments they take (`cs_go_to`).
     builtins: HashMap<String, Vec<u16>>,
@@ -387,6 +391,7 @@ impl<'a> Cx<'a> {
             resolve: options.resolve,
             tag_group: options.tag_group,
             node_limit: options.node_limit,
+            keep_replaced: options.keep_replaced,
             builtins,
             named,
             begin,
@@ -1119,7 +1124,11 @@ impl<'a> Cx<'a> {
             to.push(x.root);
         }
         let kept = structural(s, &kept);
-        let freed: Vec<usize> = structural(s, &gone).difference(&kept).copied().collect();
+        let freed: Vec<usize> = if self.keep_replaced {
+            Vec::new()
+        } else {
+            structural(s, &gone).difference(&kept).copied().collect()
+        };
         let mut nodes = s.nodes.clone();
         for &slot in &freed {
             nodes[slot].salt = 0;
@@ -1251,7 +1260,7 @@ impl<'a> Cx<'a> {
 
 /// Slots reached from `roots` through calls and argument lists, not into
 /// called scripts.
-fn structural(s: &Scenario, roots: &[Datum]) -> BTreeSet<usize> {
+pub(crate) fn structural(s: &Scenario, roots: &[Datum]) -> BTreeSet<usize> {
     let mut seen = BTreeSet::new();
     let mut stack = roots.to_vec();
     while let Some(d) = stack.pop() {

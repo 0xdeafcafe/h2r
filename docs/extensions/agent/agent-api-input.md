@@ -517,7 +517,13 @@ its backing state is unreadable or uninitialized.
 - `hs.threads` returns a `threads` array of live slots. Each row has
   `slot`, numeric thread `category` and signed `wake` tick. Scenario script
   threads also have their definition's `script` name and `kind`; both are
-  null for transient evaluation threads.
+  null for transient evaluation threads. `at` is the innermost call the
+  thread waits in (for `(sleep_until (or ..) 5)`, the `sleep_until`; after a
+  `sleep`, the `sleep`), as `{token, line, within}`: the call's name is atom
+  `token` of the body of script `within`, on `line` of its decompiled text
+  ([hs_vm.md](../../formats/hs/hs_vm.md#places-in-source)). It is null for a
+  finished or dormant thread and for one with no such place. `held` says a
+  stop or step holds the thread before that call.
 - `hs.globals` returns a `globals` array in scenario declaration order.
   Each row has `name`, `type`, `type_index` and `value.bits`; scalar types
   also have `boolean`, `real` or signed `number`. Scenario declarations
@@ -620,6 +626,74 @@ is refused: the answer comes at one boundary.
 ```sh
 h2 agent hs.eval '{"expression":"my_global"}'
 h2 agent hs.eval '{"expression":"(begin (set counter 3) counter)","type":"short"}'
+```
+
+### `hs.swap`
+
+`hs.swap` puts changed scripts into the running level at a tick boundary,
+without loading it
+([script-swap.md](../../formats/hs/script-swap.md);
+`crates/extensions/agent/src/hot/script_swap.rs`). It is an act method, gated
+as the tag writes are.
+
+| Param | Is |
+|---|---|
+| `source` | The changed scripts and globals. One the level has already as it is changes nothing |
+| `threads` | `start_again` (the default) or `finish`: what a thread inside a changed script does |
+| `run_finished` | Start a changed script that had run to its end once more |
+| `check` | Say what it would do, and change nothing |
+| `names` | `[{type, name, value}]`: names the level's own scripts do not use yet, as the caller's level has them |
+| `builtins` | `{index: name}`: builtins the level's scripts do not call |
+| `epoch`, `confirm_peers` | As the tag writes take them |
+
+The answer is `{applied, tick, scripts, globals, unchanged, nodes, free_nodes,
+moved, line}`. Each of `scripts` has its `name`, `added`, `inside` and how it
+`stands`: `when_called`, `starts_again`, `finishing`, `asleep`, `finished` or
+`starts`. `line` says it in a sentence.
+
+Problems in the text are `INVALID_PARAMS` with `data.problems`, as `hs.eval`'s.
+A change the running level cannot take is `REFUSED` with `data {why, reload:
+true}`: load the level again with the script.
+
+```sh
+h2 agent hs.swap '{"source":"(script startup waits (begin (sleep 30) (log 1)))"}'
+```
+
+### `hs.stops` and `hs.step`
+
+`hs.stops {"stops":[{"script":"mission","token":4}]}` replaces the whole set
+of stops; an empty list clears it. `token` counts the atoms of the script's
+body as [places in source](../../formats/hs/hs_vm.md#places-in-source) do,
+and the atom must be a call's name. It answers
+`{"set":[{script, token, line}], "refused":[{script, token, why}]}`
+(`crates/extensions/agent/src/hs_stops.rs`, types in
+`crates/extensions/agent-proto/src/hs.rs`).
+
+A thread that reaches a stop is held before the call runs, and the game
+pauses at that tick's boundary, as `session.pause` does.
+
+`hs.step {"how":"on"|"over"|"in"|"out", "thread":slot?}` lets the thread in
+`slot`, or every held thread, go and resumes the game. A `thread` that is
+not held is `INVALID_PARAMS`. It answers `{"held":[...]}`, the rows of
+`hs.threads` still held at that moment; the stepped thread shows in a later
+`hs.threads`.
+
+| `how` | Holds again at |
+|---|---|
+| `on` | the next stop |
+| `over` | the next call no deeper: the next statement |
+| `in` | the very next call |
+| `out` | the calling frame's next call, after the enclosing call returns |
+
+Stops apply to map and command script threads, not to console evaluations or
+global initialisers. They survive `hs.swap` and a checkpoint revert, and a
+new map clears them. After `hs.swap`, send `hs.stops` again: a stop names a
+call of the text it was set in. Clearing the stops leaves held threads held.
+`session.resume` runs the game while they stay held. Both are act methods.
+
+```sh
+h2 agent hs.stops '{"stops":[{"script":"mission","token":4}]}'
+h2 agent hs.step '{"how":"over"}'
 ```
 
 ## `pointer`: the menu pointer

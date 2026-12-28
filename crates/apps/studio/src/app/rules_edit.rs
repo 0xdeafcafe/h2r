@@ -12,8 +12,9 @@
 //! in Zed" and "Open in editor" [`script_file_name`], [`external_path`],
 //! [`editor_launches_at`], [`launch_step`] and [`disk_change`]; and
 //! [`run_scenario`] for `rules.run`). The script's options as a form are
-//! [`form`]'s, its scenarios [`cases`]'s, and what the game says of the
-//! script it plays [`said`]'s.
+//! [`form`]'s, its scenarios [`cases`]'s, what the game says of the
+//! script it plays [`said`]'s, and the script in a running game while it is
+//! written [`live`]'s.
 //!
 //! Every change the editor makes to the text (a completion, a quick fix,
 //! a rename, the formatter, an open) is an [`Edit`]: the whole new text
@@ -25,6 +26,7 @@
 
 pub mod cases;
 pub mod form;
+pub mod live;
 pub mod outline;
 pub mod said;
 
@@ -414,6 +416,8 @@ pub struct RulesEditor {
     pub cases: cases::Cases,
     /// What the paired game says of the script it plays.
     pub said: said::Said,
+    /// The text the game has, and what goes in as it is typed.
+    pub live: live::Live,
     /// Where the cursor was before each jump.
     jumps: Vec<usize>,
 }
@@ -457,6 +461,7 @@ impl Default for RulesEditor {
             replacing: None,
             form: form::Form::default(),
             said: said::Said::default(),
+            live: live::Live::default(),
             cases: cases::Cases::default(),
         }
     }
@@ -758,6 +763,9 @@ impl RulesEditor {
         self.show = true;
         self.opened = true;
         self.conflict = None;
+        // The game goes on with what it has: another script goes in when it
+        // is asked to.
+        self.live = live::Live { as_typed: self.live.as_typed, ..live::Live::default() };
         self.jumps.clear();
         if self.watch.as_ref().is_some_and(|w| self.path.as_ref() != Some(&w.path)) {
             self.watch = None;
@@ -1245,8 +1253,10 @@ impl RulesEditor {
     /// Queues a reload of `text`, or of the script as it is, as `mode`. The
     /// script open here is not changed.
     pub fn queue_text(&mut self, text: Option<&str>, mode: ReloadMode) -> Result<String, String> {
-        match reload_params(text.unwrap_or(&self.text), mode) {
+        let text = text.unwrap_or(&self.text);
+        match reload_params(text, mode) {
             Ok((params, hash)) => {
+                self.live.sent(text);
                 self.outbox = Some(params);
                 self.reload = ReloadState::Sending(hash.clone());
                 Ok(hash)

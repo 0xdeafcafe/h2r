@@ -2,7 +2,7 @@
 //! what each option the script declares starts at, and the light its
 //! matches play under. A change rewrites that one value of the text.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{NumericFormat, SliderFlags, Ui};
 
 use super::super::parts::{opens, words_in};
 use super::check;
@@ -10,7 +10,7 @@ use crate::app::{Action, Doc, rules_edit::RulesEditor};
 use crate::app::rules_edit::form::{Light, Read};
 use crate::ui::kit::button::{Button, Tone, tick};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, Number};
+use crate::ui::kit::field::{Change, Combo, Number, Slider};
 use crate::ui::kit::form::{Property, RowHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::bar;
@@ -108,6 +108,9 @@ fn limits(o: &Declared) -> String {
     }
 }
 
+/// An option with at most this many values to go through is a slider.
+const SLIDES: i32 = 100;
+
 fn option(ui: &Ui, o: &Declared, was: Option<&Declared>) -> Option<Asked> {
     let before = was.map_or(o.default, |w| w.default);
     let change = if before == o.default { Change::None } else { Change::Everywhere };
@@ -118,6 +121,15 @@ fn option(ui: &Ui, o: &Declared, was: Option<&Declared>) -> Option<Asked> {
     let field = format!("{id}-value");
     let mut to = None;
     let hit = property.show(ui, |w, _| match o.holds {
+        Holds::Number | Holds::Time if o.hi.saturating_sub(o.lo) <= SLIDES => {
+            let mut value = o.default as f32;
+            let format = if matches!(o.holds, Holds::Time) { "%.0f s" } else { "%.0f" };
+            let format = NumericFormat::new(format).expect("a valid float format");
+            // The page's edits of one option in a row are one step to undo.
+            if Slider::typed(ui, &format!("##{field}"), tip, &mut value, w, [o.lo as f32, o.hi as f32], format, SliderFlags::ALWAYS_CLAMP) {
+                to = Some((value.round() as i32).clamp(o.lo, o.hi));
+            }
+        }
         Holds::Number | Holds::Time => {
             let mut value = o.default as f32;
             let number = Number::new(&field, tip, w).step(1.0, 0).unit(o.unit()).ends([o.lo as f32, o.hi as f32]).change(change);

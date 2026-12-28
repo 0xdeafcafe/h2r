@@ -1,4 +1,7 @@
 //! Scenario scripts and globals at the interpreter's current tick boundary.
+use std::collections::BTreeMap;
+
+use agent_proto::hs::{ThreadAt, ThreadRow};
 use agent_proto::{RpcError, code};
 use guest_layout::{GuestMemory, MemFault, datum::{DatumArray, layout}, points};
 use serde_json::{Value, json};
@@ -27,6 +30,23 @@ pub fn install(agent: &Agent) {
         Ok(calls(named, next, &query))
     });
     crate::hs_eval::install(agent);
+    crate::hs_stops::install(agent);
+}
+
+/// Where the thread in each slot of the VM stands, and whether it is held.
+type Standing = BTreeMap<usize, (Option<ThreadAt>, bool)>;
+
+fn standing(vm: &hs::vm::Vm<'_>) -> Standing {
+    vm.threads()
+        .map(|(slot, _)| {
+            let at = vm.position(slot).and_then(|p| {
+                let within = vm.scenario().scripts().get(usize::from(p.within))?;
+                let place = vm.scenario().place(usize::from(p.within), p.datum)?;
+                Some(ThreadAt { token: place.token as u32, line: place.line, within: within.name().ok()?.to_owned() })
+            });
+            (slot, (at, vm.is_held(slot)))
+        })
+        .collect()
 }
 
 fn name_filter(params: &Value, key: &str) -> Result<Option<String>, RpcError> {
@@ -184,6 +204,12 @@ fn name(m: &dyn GuestMemory, at: u32) -> Result<String, RpcError> {
 }
 
 fn threads(m: &dyn GuestMemory) -> Result<Value, RpcError> {
+    Ok(json!({"threads":rows(m)?}))
+}
+
+/// The guest's thread records, with what the VM knows of where each stands.
+pub(crate) fn rows(m: &dyn GuestMemory) -> Result<Vec<ThreadRow>, RpcError> {
+    let mut standing = engine::hs_runtime::inspect(standing).unwrap_or_default();
     let (count, defs) = definitions(m, 0x1b8)?;
     let array = DatumArray::at(pointer(m, THREADS)?);
     // The guest's records mirror the VM's threads; the map's load sized the
@@ -205,10 +231,18 @@ fn threads(m: &dyn GuestMemory) -> Result<Value, RpcError> {
         } else {
             (None, None)
         };
-        out.push(json!({"slot":slot,"category":category,"script":script,"kind":kind,
-                        "wake":m.i32(at + 8).map_err(fault)?}));
+        let (place, held) = standing.remove(&(slot as usize)).unwrap_or_default();
+        out.push(ThreadRow {
+            slot: slot as u32,
+            category,
+            script,
+            kind: kind.map(|&k| k.to_owned()),
+            wake: m.i32(at + 8).map_err(fault)?,
+            at: place,
+            held,
+        });
     }
-    Ok(json!({"threads":out}))
+    Ok(out)
 }
 
 fn globals(m: &dyn GuestMemory) -> Result<Value, RpcError> {
@@ -354,6 +388,7 @@ mod tests {
             .put_u16(0x4000, 0).put_u16(0x4418, 8).put_u8(0x441a, 0)
             .put_u16(0x441c, 0).put_u32(0x4420, (-2i32) as u32);
         let v = threads(&m).unwrap();
-        assert_eq!(v["threads"], json!([{"slot":1,"category":0,"script":"wave","kind":"dormant","wake":-2}]));
+        assert_eq!(v["threads"], json!([{"slot":1,"category":0,"script":"wave","kind":"dormant","wake":-2,
+                                        "at":null,"held":false}]));
     }
 }

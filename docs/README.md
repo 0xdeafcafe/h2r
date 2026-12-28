@@ -298,6 +298,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [key-curves.md](formats/key-curves/key-curves.md): keys on a value over time and the curve between them (`crates/formats/key-curves`)
 - [shader-program.md](formats/shader-program/shader-program.md): a compiled shader of our own: bindings, entry points, pipeline states and what the game needs to draw one (`crates/formats/shader-program`)
 - [haloscript.md](formats/hs/haloscript.md): HaloScript syntax, builtins and decoding (`crates/formats/hs`, `h2 hs`)
+- [script-swap.md](formats/hs/script-swap.md): a changed level script put into the running level (`hs::swap`, `hs.swap`)
 - [HaloScript builtins](formats/hs/hs-builtins.md) maps evaluators to their implementations and tests.
 - [lighting.md](formats/tags/lighting.md): level lighting, lightmaps and atmosphere
 - [localization.md](formats/tags/localization.md): string IDs and localised text
@@ -610,6 +611,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 ## Tools (`tools/`)
 
 - [Level names in scripts](tools/script-names/editor-names.md) covers the shared completion, diagnosis and navigation index for ick.
+- [script-steps.md](tools/script-steps/script-steps.md): a level script read as steps, its waits, its uses and the lines the game is on, for Studio's Scripts page.
 - [code-edit.md](tools/code-edit/code-edit.md) covers Studio’s shared source buffer, editor canvas, controls and language adapters.
 - [markerless-capture.md](tools/mocap/markerless-capture.md) covers local camera and video capture, take cleanup and saving the solved animation into a package.
 - [face-capture.md](tools/mocap/face-capture.md) covers local face and voice recording, overlay placement and Lips tracks.

@@ -363,6 +363,8 @@ impl PlayUi {
         let f5 = ui.is_key_pressed_with_repeat(Key::F5, false);
         match play_key(held, f6, f5) {
             Some(PlayKey::Mode { here }) => self.pause_or_resume(app, here),
+            // With a script held on the Scripts page, F5 lets it carry on.
+            Some(PlayKey::Play) if app.front_page() == crate::app::shell::Page::Scripts && app.scripts.live.threads.iter().any(|t| t.held) => {}
             Some(PlayKey::Play) => self.play.request(Request::Play),
             Some(PlayKey::Stop) => self.play.request(Request::Stop),
             None => {}

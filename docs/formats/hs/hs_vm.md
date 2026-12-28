@@ -191,6 +191,55 @@ still uses the argument and return helpers for parked calls.
 So a thread woken by an earlier slot runs in the same tick, and one woken by
 a later slot runs on the next.
 
+## Stops and steps
+
+A thread is held before a call runs for the first time
+(`crates/formats/hs/src/vm/debug.rs`). The thread loop of `Vm::execute` sees
+the call on top with first entry set, asks the debugger, and when it is to be
+held sets wake to `game_time + 1` and breaks without clearing the flag. The
+next tick finds the call still unstarted and holds it again until
+`Debugger::step` lets it through. Category 0 and 4 threads are held; console
+and value evaluations and global initialisers are not, since their callers
+read a result when the pass ends.
+
+A `Debugger` keeps the stops (a call datum and the script whose text it is
+in), the held threads and the steps under way. These are not VM state:
+`VmState`'s bytes do not carry them, so a snapshot or checkpoint is the same
+with or without them. `Debugger::live` is the process's, obeyed by every VM
+not given its own with `Vm::set_debugger`, so it outlives the VM that
+`hs_runtime::restore` builds from saved bytes. With none asked for, a call
+costs one pointer check; with nothing set, one atomic load more.
+
+A held entry is the slot's salt, the frame count and the call. It counts only
+while the thread stands exactly there with first entry set, so a restore, a
+swapped script or a thread restarted by `play_script` is no longer held.
+`Vm::initialize` clears the debugger. A `wake` on a thread held before a
+`sleep_until` leaves the wait in place.
+
+| Step | Holds at the next call with |
+|---|---|
+| `On` | a stop only |
+| `Over` | no more frames than the held call |
+| `In` | any depth |
+| `Out` | fewer frames than the held call |
+
+A stop holds at any depth whichever step is under way.
+
+### Places in source
+
+`Scenario::place(script, datum)` answers the atom of a call and its line in
+the script's decompiled text, and `Scenario::call_at(script, token)` the
+call at an atom (`crates/formats/hs/src/source.rs`). `Place::token` counts
+the atoms of the body from 0 in the order the renderer writes them, header
+atoms excluded. `atom_span(definition, token)` finds the same atom in the
+source of one definition laid out any way, comments skipped. A body written
+as several expressions compiles to a `begin` the source does not spell:
+it is token 0, and `atom_span` answers the script's name for it.
+
+`Vm::position(slot)` is where a thread stands: the held call, or the
+innermost call that has started, or the statement a `begin` ran last (a
+`sleep` returns before its thread yields).
+
 ## Evaluation
 
 `0x002099f0` evaluates an atom immediately into the destination: a literal

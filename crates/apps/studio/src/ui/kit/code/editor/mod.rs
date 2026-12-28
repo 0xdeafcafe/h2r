@@ -34,20 +34,63 @@ pub(crate) struct FaultAction<'a> {
     pub help: &'a str,
 }
 
+/// Where the running game is on a line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Went {
+    #[default]
+    Quiet,
+    /// It has gone past this line: a bar beside the text.
+    Past,
+    /// It ran a moment ago.
+    Ran,
+    /// A script waits here.
+    Waits,
+    /// The game is held here.
+    Held,
+}
+
+/// What the running game says of one line, and the stop set on it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LineMark {
+    /// 0-based.
+    pub line: usize,
+    pub went: Went,
+    /// Said at the line's end, right-aligned: "Ran 3 s ago".
+    pub words: String,
+    /// What the line's value is in the game: `5 alive`.
+    pub value: String,
+    /// A stop is set on the line.
+    pub stop: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct View<'a> {
     pub cursor: Option<usize>,
     pub edit: Option<Edit>,
     pub reveal: bool,
+    /// The cursor or the edit asked for leaves the keyboard where it is.
+    pub quiet: bool,
     pub faults: &'a [Fault<'a>],
     pub notes: &'a [LineNote],
     pub fixes: &'a [Choice],
     pub fold: Option<usize>,
     pub diagnostic_stamp: u64,
+    /// What the running game says, in line order.
+    pub lines: &'a [LineMark],
+    /// Draw the whole text small at the right edge, in place of the bar.
+    pub overview: bool,
+    /// Whether a press left of a line's number sets a stop there. Why not,
+    /// when it can not.
+    pub stops: Option<Result<(), &'a str>>,
+    /// The page has a finder of its own, and these are what it found here:
+    /// the find keys are the page's ([`Response::find`]).
+    pub finder: Option<&'a [Range<usize>]>,
 }
 
 #[derive(Default)]
 pub(crate) struct Response {
+    /// The page's finder was asked for, with its replacement or without.
+    pub find: Option<bool>,
     pub focused: bool,
     pub changed: bool,
     pub cursor: usize,
@@ -56,7 +99,11 @@ pub(crate) struct Response {
     pub signature: Option<String>,
     pub lens: Option<LensAction>,
     pub fault_action: Option<usize>,
+    /// The line whose stop was pressed, 0-based.
+    pub stop: Option<usize>,
     pub rect: [f32; 4],
+    /// Where the cursor's line starts under the cursor, on the screen.
+    pub caret: [f32; 2],
     pub fixes: bool,
     pub close_fixes: bool,
     pub rename: bool,
@@ -84,6 +131,11 @@ pub(crate) struct Editor {
     keyboard: bool,
     nav: bool,
     drag: Option<input::Drag>,
+    /// Stops can be set in the text shown.
+    stops: bool,
+    /// The page has a finder of its own, and what it was asked for.
+    finder: bool,
+    asked: Option<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -140,11 +192,11 @@ impl Editor {
         let revision = self.buffer.revision();
         if let Some(edit) = view.edit {
             self.apply(edit);
-            self.focus_next = true;
+            self.focus_next = !view.quiet;
         }
         if let Some(cursor) = view.cursor {
             self.buffer.jump(cursor);
-            self.focus_next = true;
+            self.focus_next = !view.quiet;
         }
         if self.search.open {
             reveal |= self.search.draw(ui, &mut self.buffer, &mut self.focus_next);
@@ -159,6 +211,11 @@ impl Editor {
         }
 
         let mut response = Response::default();
+        self.stops = matches!(view.stops, Some(Ok(())));
+        self.finder = view.finder.is_some();
+        if self.finder {
+            self.search.open = false;
+        }
         let [width, height] = ui.content_region_avail();
         let canvas = ui.get_id(id).raw();
         if std::mem::take(&mut self.focus_next) {
@@ -174,13 +231,15 @@ impl Editor {
         let hover = ui.is_item_hovered();
         let mut faults = view.faults;
         let mut notes = view.notes;
+        let mut lines = view.lines;
         if self.buffer.revision() != revision {
             faults = &[];
             notes = &[];
+            lines = &[];
         }
         self.layout.sync(&self.buffer, faults);
         let font = ui.push_font(fonts.editor_code);
-        let mut geometry = paint::Geometry::new(ui, &self.buffer, min, max, self.longest_line);
+        let mut geometry = paint::Geometry::new(ui, &self.buffer, min, max, self.longest_line, view.overview);
         self.clamp_scroll(&geometry);
         geometry.scroll = self.scroll;
         let before = self.buffer.primary().head;
@@ -217,6 +276,7 @@ impl Editor {
         if self.buffer.revision() != revision {
             faults = &[];
             notes = &[];
+            lines = &[];
         }
         self.refresh(language, view.diagnostic_stamp);
         geometry.measure_width(self.longest_line);
@@ -248,15 +308,22 @@ impl Editor {
         let query = self.lookup.as_ref().filter(|_| self.keyboard);
         let uses = query.map_or(&[][..], |q| q.uses.as_slice());
         let brackets = query.and_then(|q| q.brackets);
-        let finds = self.search.matches(&self.buffer);
+        let finds = match view.finder {
+            // The page found them in the text as it was before this frame.
+            Some(finds) if self.buffer.revision() == revision => finds,
+            Some(_) => &[],
+            None => self.search.matches(&self.buffer),
+        };
         let tokens = self.painted.as_ref().map_or(&[][..], |(_, tokens)| tokens.as_slice());
         let hits = paint::draw(
-            ui, fonts, &geometry, &self.layout, &self.buffer, tokens, faults, notes, uses, finds,
+            ui, fonts, &geometry, &self.layout, &self.buffer, tokens, faults, notes, lines, view.stops, view.overview, uses, finds,
             brackets, self.keyboard, hover,
         );
         response.lens = hits.lens;
         response.fault_action = hits.fault;
+        response.stop = response.stop.or(hits.stop);
         let at = geometry.caret(&self.layout, &self.buffer, head);
+        response.caret = at;
         if self.keyboard {
             input::ime(at, geometry.lh);
         }
@@ -277,6 +344,7 @@ impl Editor {
             self.hover(ui, fonts, byte, modifiers.command, language, faults);
         }
 
+        response.find = self.asked.take();
         response.cursor = self.buffer.primary().head;
         response.changed = revision != self.buffer.revision() && self.buffer.text() != text;
         if response.changed {

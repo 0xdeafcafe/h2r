@@ -297,6 +297,8 @@ pub struct Caret {
     pub edit: Option<Edit>,
     /// Scroll to the cursor when the text is next drawn.
     pub reveal: bool,
+    /// The keyboard stays with what asked, not the text.
+    pub quiet: bool,
 }
 
 impl Draft {
@@ -342,6 +344,13 @@ impl Draft {
         self.caret.at = self.code_editor.buffer.primary().head;
         self.caret.edit = Some(edit);
         self.caret.reveal = true;
+    }
+
+    /// Brings `at` into view with the cursor on it. The keyboard stays where
+    /// it is.
+    pub fn look(&mut self, at: usize) {
+        self.caret.at = at.min(self.text.len());
+        (self.caret.reveal, self.caret.quiet) = (true, true);
     }
 
     /// Selects `from..to` and brings it into view.

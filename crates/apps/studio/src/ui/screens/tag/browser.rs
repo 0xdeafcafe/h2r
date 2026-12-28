@@ -74,6 +74,11 @@ pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsa
 pub(in crate::ui::screens) mod try_it {
     pub(in crate::ui::screens) fn targets(_: &crate::app::App, _: Option<TagId>) -> Option<(u64, Vec<u32>)> { None }
 
+    pub(in crate::ui::screens) fn picture(_: &mut Cx<'_, '_>, _: [f32; 2], _: bool)
+        -> Result<Option<(dear_imgui_rs::TextureId, [f32; 2])>, String> {
+        Err("The browser cannot show the running game".to_owned())
+    }
+
     pub(in crate::ui::screens) fn level_point(_: &mut Cx<'_, '_>, _: [f32; 2], _: bool)
         -> Result<Option<[[f32; 3]; 2]>, &'static str> {
         Err("The browser cannot show the running game")

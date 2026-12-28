@@ -7,24 +7,22 @@ Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/app
 Switch: none.
 
 ```text
- Check   Revert   Insert…   Open in…  |  [Folder] At level start > main   [Put in test] [Compile into level]
+ [Text|Events] | [main] Edited | Carry on  Step  Step in  Step out    ! 1 mistake | Run this script | find split ...
 +-------------------+  +------------------------------------------+  +-------------------------------+
-| [ Search        ] |  |  1  (script startup void main            |  | In the game | Properties      |
-| v Globals       1 |  |  2    (begin                             |  | [] main                       |
-|     count   short |  |  3      (helper)                         |  | Runs once, when the level     |
-| v Scripts       2 |  |  4      (sleep_until                     |  | starts                        |
-|   | helper static |  |  5        (volume_test_objects zone      |  | v Script                      |
-|     main  startup |  |                    +------------------+  |  |  Kind              startup    |
-|                   |  |                    | zone      volume |  |  |  Nodes                  15    |
-|                   |  |                    +------------------+  |  | v Refers to                 3 |
-|                   |  |                                          |  |  [] helper           script   |
-|                   |  |                                          |  | v Used by                   0 |
-| 1 to save         |  |                                          |  |                               |
+| [ Search        ] |  | [ e1_red ] < > 1 of 5  Aa  Whole name  x |  | Help | Running | Level | ...   |
+| > Mission       4 |  |  1  (script startup void main          |:|  | +---------------------------+ |
+| v Encounter 1  12 |  |  2    (begin                           |:|  | |  the thing's picture      | |
+|     e1_main       |  |  3 o    (ai_place e1_red)              |:|  | +---------------------------+ |
+|     e1_door Line 9|  |  4 >    (sleep_until                   |:|  | e1_red        4 Elites        |
+|   > 8 static      |  |  5        (<= (ai_living_count e1_red) 2)|  | v ai_living_count             |
+|     scripts       |  |              3 alive                   |:|  |   Who     A squad, or one in it |
+| > Globals      31 |  |                                        |:|  | v Used on this level  31 times |
+| 1 to save         |  | Swapped in place at tick 90   [Update the game] [On save|As I type]            |
 +-------------------+  +------------------------------------------+  +-------------------------------+
-| Calls | Problems 1 | Expression | Recordings 3 | Working copy                                              |
+| Problems 1 | Uses 5 | Calls | Expression | Recordings 3                                               |
 |  ! It goes nowhere: no object is named "door"                       | 12:9                          |
 +----------------------------------------------------------------------------------------------------+
- (sleep_until <boolean>)                          Ln 4, Col 9   1 problem   Not in the level yet
+ (sleep_until <boolean>)                   Ln 4, Col 9   1 mistake   Not in the level yet   Tick 1,204
 ```
 
 A level's scripts and globals, read out of the level by the game's own
@@ -40,6 +38,8 @@ the data is and how it is read, compiled and linked is in
 | Search | Names first, then lines of the text, each hit with the line that has it. **Up**, **Down** and **Return** move through them |
 | Group by > Purpose | Groups name prefixes by mission, encounter, cinematic, objective, dialogue and music. Other scripts fall back to kind. Left folds a group and Right expands it. |
 | Group by > Kind | Groups by when each script runs. Globals have their own group. A press shows the definition. |
+| 8 static scripts | The static scripts of a group, once it has three. The row lists and folds them |
+| Line 9, with an icon | What a script of the running level is doing: on that line, or held there |
 | A mark on a row | It has changes that are not in the level |
 | Not in the level | Changes to something this version of the level does not have. A press copies the text, the bin lets it go |
 
@@ -61,6 +61,14 @@ scripts are shown. Each definition keeps its own source undo history.
 | **Option+Shift+F** | Format the definition |
 | A gutter arrow | Fold or expand the body while keeping the original line numbers |
 
+| **F2** | Renames the squad or trigger volume under the cursor ("Renaming") |
+| **F9**, or a press left of the line number | Sets a stop on the line, or takes it off |
+| The folded overview at the right edge | The whole text, small. A press goes there |
+
+A definition in a level with more than 60 has its group folded until it is
+shown. A mistake says what is wrong on its own line, with the first fix as a
+button.
+
 The suggestion list starts with names that fit the parameter. Other matches
 from the level have their own heading. The icons along the bottom filter the
 list by kind, and Return inserts the selected name. Renaming a squad or
@@ -72,23 +80,90 @@ World Undo takes the placement rename and its script edits together.
 When the level's own text of a script changes under changes made here, a band
 over the text asks: **Keep mine** or **Take the level's**.
 
+## Events
+
+**Events** shows the script as steps, with the same text under them. A step is
+a reading of its lines by [script-steps](../../../tools/script-steps/script-steps.md),
+and a change to it is an edit of that text and one step of its undo.
+Code: `crates/apps/studio/src/ui/screens/script/events.rs`, `crates/apps/studio/src/ui/kit/step_card.rs`.
+
+| Part | Does |
+|---|---|
+| When, Wait, Do, Then | What starts it, what it waits for, what it does and what it starts |
+| A name or number in a step | Picks another from the level, in a list to search. A number is typed, a time in script ticks |
+| A part in brackets of code | Goes to it in the text |
+| 3 steps that load things early | Folds and opens the calls that read models ahead of time |
+| **Do**, **Wait** | Adds a step under the one in hand, with its gaps marked |
+| Something dragged from **Level** | Fills the part it is dropped on, or the first part of the step that takes it. Dropped on the row at the end it makes a step |
+| **Up**, **Down**, **Delete** | Goes along the steps, and takes one out |
+
+A script that does not read says so and has no steps. A global has none.
+
+## Finding
+
+The finder opens with **Cmd+F** or the tool on the bar, and looks through every
+script and global as it is typed.
+Code: `crates/apps/studio/src/ui/screens/script/find.rs`.
+
+| Part | Does |
+|---|---|
+| **Return**, **Shift+Return**, the arrows | Goes to the next or the one before, in whichever script has it |
+| Aa, Whole name | Matches capitals, and leaves out longer names and comments |
+| Replace, Replace all | Changes the texts, not the level. Replace all is a step of undo in each script |
+| In | This level, or the script shown |
+
+**Uses** lists every place the name under the cursor stands, with what the call
+there does. While the finder is open it lists what was found. A press goes to it.
+
+## Renaming
+
+**F2** on a squad or a trigger volume opens a field over the name. It says how
+many uses change, and **Rename** changes the level's thing and all of them as
+one step of the level's undo (`App::rename_with_scripts`). A name another thing
+has is refused with the reason. On a script or a global it opens the finder on
+every whole use, for **Replace all**. Other things are renamed on their own page.
+Code: `crates/apps/studio/src/ui/screens/script/rename.rs`.
+
+## Help
+
+**Help** follows the cursor.
+Code: `crates/apps/studio/src/ui/screens/script/help.rs`, `crates/apps/studio/src/ui/screens/script/thing.rs`.
+
+| Part | Has |
+|---|---|
+| The picture | The squad's character, or where the thing is in the level, its name and what it is |
+| Placed at, uses | Where a script places it, and how often it is named. Both are a press away |
+| The call | What it does, what each value is and what it gives back. The words are there for the usual calls, and for the rest when a script listing is read |
+| Used on this level | How many times, with one of them. **Go to it** shows it |
+| Near it | Other calls of the same purpose |
+
+## Things from the level
+
+**Level** lists what a script can name: volumes, squads, flags, named objects and
+sounds, near what this script names, only those it uses, or all. A press shows
+its picture. A drag carries it into a step, and Return puts it in the step in
+hand or at the cursor.
+Code: `crates/apps/studio/src/ui/screens/script/level.rs`.
+
 ## The bar
 
-The folder beside **Open in…** opens **Script commands**. The path beside
-it names the current group and definition. Pick either part of the path
-to clear the search and show the definition in the list. **Compile into
-level** appears when the text changes. **Checked** means the compiler
-accepted this version of the text.
+The name of the script shown goes to the list with its search ready.
+**1 mistake** opens Problems; **Checked** means the compiler accepted this
+version of the text. **Split** shows a second script beside this one, and the
+half with the keyboard is the one the panes and the bar are about.
+**Compile into level** is on the strip under the text while it has changes.
+The other commands are in the menu at the end of the bar.
 
 | Tool | Does | Off when |
 |---|---|---|
-| Script commands > Add script… | Asks a name and what starts it, and compiles one with nothing in it into the level | The scripts do not read. **Create** also needs a name that is free, and **Edit > Allow growing full blocks** |
-| Script commands > Back | Shows the one before | It is the first |
+| Run this script | Starts it from its top in the running level, as it is typed, and shows **Running** | A global is shown, or no test of this level runs |
+| Add script… | Asks a name and what starts it, and compiles one with nothing in it into the level | The scripts do not read. **Create** also needs a name that is free, and **Edit > Allow growing full blocks** |
+| Back | Shows the one before | It is the first |
 | Check | Asks the compiler, and changes nothing. The answer comes up in Problems | Nothing is shown |
 | Revert | Lets the changes go | There are none |
 | Insert | Finds a script, a global, a function or a name of the level and puts it in at the cursor, a call with its first argument selected | Nothing is shown |
-| Script commands > Ask AI… | Sends the script and what to change to the assistant ([assistant.md](../assistant.md#ask-ai)) | Nothing is shown |
-| Open in | Writes every script to a working copy and opens it in VS Code or Zed | The scripts do not read |
+| Ask AI… | Sends the script and what to change to the assistant ([assistant.md](../assistant.md#ask-ai)) | Nothing is shown |
+| Open in VS Code, Open in Zed | Writes every script to a working copy and opens it there | The scripts do not read |
 | Put in test | Saves, and loads the level again in the running test | No test of this level runs |
 | Compile into level | Compiles it into the open level as one step of **Undo**, which on this page takes back what was compiled last. Saving the level writes the file | There are no changes |
 
@@ -99,31 +174,73 @@ accepted this version of the text.
 | Properties | What it is and when it runs, the source and its draft status, the nodes it takes, the number of free nodes, what it **refers to** (a name that goes nowhere has a warning that says why) and what it is **used by**. A press follows either |
 | Functions | Every function of the game, by what it is for: what it takes and answers, and in its tooltip where its name comes from. A press puts it in at the cursor; **Up**, **Down** and **Return** do the same from the search. The last group, folded, is those with [no name](#the-names-of-the-functions) |
 | Problems | The compiler's words about the text as it was checked; else the language's as it is typed, with names that go nowhere. A press goes to the place. A check that finds nothing says what saving takes |
-| Calls | The selected definition between its callers and the scripts or globals it refers to. A name opens the definition. A line opens the expression in its caller. Use the arrows and Return, or drag the background to see more. Source links are disabled when a draft differs from the level. **Script commands > Back** returns to the previous selection. |
-| In the game | The 180-point-high picture carries the level's name. **Scripts** shows sampled threads and **Watch** shows scalar globals. Pick a value to open the matching definition. **Add expression…** opens the Expression pane for a single evaluation. |
+| Calls | The selected definition between its callers and the scripts or globals it refers to. A name opens the definition. A line opens the expression in its caller. Use the arrows and Return, or drag the background to see more. Source links are disabled when a draft differs from the level. **Back** returns to the previous selection. |
+| Running | The level's picture or the player's view, the scripts that run with what each waits for and its line, and the values watched ("While the level runs"). **Add expression…** opens the Expression pane for a single evaluation. |
 | Expression | An expression sent explicitly to the running game and its answer |
 | Recordings | The level's recorded movements: which scripts play it, its length and each event. **Play it** moves the first player in the running game. It is there when the level has any |
 | Working copy | What an outside editor changed, its problems, and **Save to the level**. It is there while a working copy of this level is open |
 
-**In the game** reads `hs.threads` and `hs.globals` at tick boundaries while
-the pane is visible. The second sample has its own tick if it differs.
+**Running** has what `hs.threads` and `hs.globals` say at tick boundaries, which
+the page reads while it is in front. The second sample has its own tick if it differs.
 **Hold values** (H) freezes the readings while the game continues.
 Stale readings are marked. Changing the level or pairing clears them.
 
-The selected definition and its references come first. Expand **Other
-scripts** and **Other globals** to see the rest, or search across all
-sampled names. Pick a column heading to sort scripts by name, state or
-wake tick. Pick it again to reverse the sort, and a third time for slot order.
+A script held by a stop comes first. **Finished or not started** and **Other
+globals** are folded. Pick a column heading to sort scripts by name, by what
+they wait for or by line. Pick it again to reverse the sort, and a third time
+for slot order.
 
 A thread's [signed wake tick](../../../formats/hs/hs_vm.md#threads)
-distinguishes Finished (−1), Dormant (−2), Suspended (other negative
-values), Ready (zero or due), and Sleeping (a future tick). A positive
-wake with no sample tick reads Scheduled. Hover for the slot and raw
-wake tick. A missing slot says nothing about completion.
-
-The readings cannot locate a statement in a draft or tell
-whether a particular condition passed. See `app/script_sample.rs`,
+distinguishes Finished (−1), Not started (−2), Suspended (other negative
+values), Running (zero or due) and Sleeping (a future tick). Hover for the
+slot and raw wake tick. A missing slot says nothing about completion. See `app/script_sample.rs`,
 `ui/screens/script/running.rs` and `ui/screens/script/calls.rs`.
+
+## While the level runs
+
+The strip under the text puts the script shown into the running test of this
+level, which is not loaded again
+([script-swap.md](../../../formats/hs/script-swap.md)). Everything else in the
+level goes on.
+Code: `crates/apps/studio/src/app/script_swap.rs`, `crates/apps/studio/src/app/script_debug.rs`, `crates/apps/studio/src/ui/screens/script/run.rs`, `crates/apps/studio/src/ui/screens/script/marks.rs`.
+
+| Part | Does |
+|---|---|
+| Update the game | Puts the text in as it is typed, and saves nothing |
+| On save | **Compile into level** and **Save to the level** put it in as well |
+| As I type | What is typed goes in after a pause of 0.7 seconds, once it compiles |
+| Let a running script finish first | In the menu. The old text ends before the new one runs. Otherwise the script starts again from its top |
+| The words at the strip's left | What became of each script, or why it did not go in. **Put in test** then loads the level again with it |
+
+The text shows what the game last said of its lines. A line has no mark when
+the game says nothing of it, or when it was typed over since the game took the
+script.
+
+| On a line | Means |
+|---|---|
+| A green bar | It is behind the line the script is on |
+| An amber line | The script waits on it, or is **Held here** |
+| A red mark | A stop |
+| Words at its end | What its calls last answered, such as `3 alive` |
+
+A stop holds the game before the call that starts on its line, and the page
+goes there. The game's own limits on stops are in
+[agent-api-input.md](../../../extensions/agent/agent-api-input.md).
+
+| Key | Does |
+|---|---|
+| **F5** | **Carry on**, to the next stop |
+| **F10** | **Step**, to the next call of this script |
+| **F11** | **Step in**, to the script this call runs |
+| **Shift+F11** | **Step out**, to where this script was called |
+
+**Watch** lists the globals this script uses and what is typed under them: a
+global's name, or a call as a script has it. A call shows what it last came to
+when a script made it. Nothing is run for the list, so one no script has made
+reads **Not said yet**.
+
+A text that does not compile is never sent. A level that is loaded again has
+the scripts that were compiled into it, so what was only typed is not in it.
 
 ## The names of the functions
 

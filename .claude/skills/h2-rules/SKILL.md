@@ -370,7 +370,7 @@ second after typing stops. The extension's **H2: Reload Script in Game** and
 {path}`, `rules.run`). **Your editor** opens the file
 in VS Code or Zed when one has the rules extension (else `$VISUAL`,
 `$EDITOR`, `code`, `zed`, `open -t`); each save there comes back into
-Studio, and into the paired game while Reload on save is ticked. Agents drive the same state over the editor
+Studio, and into the paired game while On save is picked. Agents drive the same state over the editor
 socket (`h2 studio`, [docs/apps/studio/agent-api/agent-api.md](../../../docs/apps/studio/agent-api/agent-api.md)):
 
 ```sh
@@ -379,6 +379,7 @@ h2 studio rules.set '{"source":"..."}'
 h2 studio rules.get                               # problems, check, reload state, what the game says
 h2 studio rules.save '{"path":"/tmp/mine.rules"}' # reloads too while reload on save is on
 h2 studio rules.reload '{"mode":"auto"}'          # answers {queued}; rules.get's reload has the game's answer
+h2 studio rules.live '{"as_typed":true}'           # what is typed goes into the match; what it did and why, the lines that ran
 h2 studio rules.run '{"scenario":"case.json"}'    # the open script over a scenario, as h2 rules run prints it
 h2 studio rules.options                           # its options, and the time of day it is played at
 h2 studio rules.option.set '{"name":"kill_points","value":2}'
@@ -398,9 +399,9 @@ h2 agent rules.state     # last_reload: mode, hash, tick, reasons
 ```
 
 - **In place** when the new script keeps the old one's state shape: the
-  same type, `uses`, teams, capabilities, options (kind, range, default),
+  same type, `uses`, teams, capabilities, options (kind, range),
   enums, variables per scope (names, types, order), labels and palettes.
-  New handler code and new starting values are fine; every value and
+  New handler code, new starting values and new option defaults are fine; every value and
   score carries on.
 - **Restart** otherwise (with `mode` `auto`): the same map and variant
   start again with the new script; `reasons` says what changed, one

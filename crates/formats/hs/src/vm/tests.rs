@@ -1538,3 +1538,208 @@ fn a_scenario_past_its_limits_is_refused_by_name() {
     );
     assert_eq!(VmLimits::CEILING.admit(&s), Ok(()));
 }
+
+/// `main`: `(log 1) (sub) (log 2) (log 3)`, where the static `sub` logs 10
+/// and 11. `other` is a second text for `main`: `(log 7)`.
+struct Debugged {
+    scenario: Scenario,
+    catalog: Catalog,
+    image: VmImage,
+    main: u16,
+    sub: u16,
+    other: Datum,
+    one: Datum,
+    call: Datum,
+    two: Datum,
+    ten: Datum,
+    inner: Datum,
+}
+
+fn debugged() -> Debugged {
+    let mut b = B::default();
+    let ten = log(&mut b, 10);
+    let eleven = log(&mut b, 11);
+    let inner = b.call(op::BEGIN, VOID, &[ten, eleven]);
+    let sub = b.script("sub", 3, VOID, inner);
+    let one = log(&mut b, 1);
+    let call = b.call_script(sub, VOID);
+    let two = log(&mut b, 2);
+    let three = log(&mut b, 3);
+    let root = b.call(op::BEGIN, VOID, &[one, call, two, three]);
+    let main = b.script("main", 0, VOID, root);
+    let seven = log(&mut b, 7);
+    let other = b.call(op::BEGIN, VOID, &[seven]);
+    Debugged { scenario: b.build(), catalog: catalog(), image: image(), main, sub, other, one, call, two, ten, inner }
+}
+
+/// A VM on `d` with `debugger`, initialized, with `stops` in `main`.
+fn stopped<'a>(d: &'a Debugged, debugger: &Debugger, run: &mut Run, stops: &[Datum]) -> Vm<'a> {
+    let mut vm = Vm::new(&d.scenario, &d.catalog, &d.image);
+    vm.set_debugger(debugger.clone());
+    vm.initialize(&mut run.engine).unwrap();
+    debugger.set_stops(stops.iter().map(|&datum| Stop { script: d.main, datum }));
+    vm
+}
+
+fn said(run: &Run) -> Vec<i16> {
+    run.logs().iter().map(|l| l.1).collect()
+}
+
+#[test]
+fn a_stop_holds_a_thread_before_the_call_until_it_is_let_go() {
+    let d = debugged();
+    let debugger = Debugger::new();
+    let mut run = Run::new(Policy::Neutral);
+    let mut vm = stopped(&d, &debugger, &mut run, &[d.two]);
+    run.tick(&mut vm, 0, 3);
+    assert_eq!(said(&run), [1, 10, 11]);
+    assert_eq!(vm.held(), [Held { thread: 0, script: Some(d.main), datum: d.two }]);
+    assert_eq!(vm.position(0), Some(Position { datum: d.two, within: d.main }));
+    assert_eq!(debugger.hits(), 1, "staying held is not a hit");
+    // Clearing the stops leaves it held, and so does setting them again.
+    debugger.set_stops([]);
+    run.tick(&mut vm, 3, 5);
+    debugger.set_stops([Stop { script: d.main, datum: d.one }]);
+    run.tick(&mut vm, 5, 7);
+    assert_eq!((said(&run), vm.is_held(0)), (vec![1, 10, 11], true));
+    assert_eq!(debugger.step(Some(3), Step::On), 0);
+    assert_eq!(debugger.step(None, Step::On), 1);
+    assert!(vm.held().is_empty());
+    run.tick(&mut vm, 7, 9);
+    assert_eq!(said(&run), [1, 10, 11, 2, 3]);
+    assert_eq!(vm.thread(0).unwrap().state(), ThreadState::Finished);
+    assert_eq!(vm.position(0), None);
+    assert!(vm.faults().is_empty());
+}
+
+#[test]
+fn steps_go_in_over_and_out_of_calls() {
+    let d = debugged();
+    let debugger = Debugger::new();
+    let mut run = Run::new(Policy::Neutral);
+    let mut vm = stopped(&d, &debugger, &mut run, &[d.one]);
+    run.tick(&mut vm, 0, 1);
+    let mut tick = 1;
+    let mut step = |vm: &mut Vm<'_>, run: &mut Run, how| {
+        assert_eq!(debugger.step(Some(0), how), 1);
+        run.tick(vm, tick, tick + 1);
+        tick += 1;
+        vm.held().first().map(|h| (h.datum, vm.position(0).unwrap().within))
+    };
+    assert_eq!(step(&mut vm, &mut run, Step::In), Some((d.call, d.main)));
+    assert_eq!(step(&mut vm, &mut run, Step::In), Some((d.inner, d.sub)));
+    assert_eq!(step(&mut vm, &mut run, Step::In), Some((d.ten, d.sub)));
+    assert_eq!(said(&run), [1]);
+    assert_eq!(step(&mut vm, &mut run, Step::Out), Some((d.two, d.main)));
+    assert_eq!(said(&run), [1, 10, 11]);
+    // Over the last statement there is nothing left to hold at.
+    assert!(step(&mut vm, &mut run, Step::Over).is_some());
+    assert_eq!(step(&mut vm, &mut run, Step::Over), None);
+    assert_eq!(said(&run), [1, 10, 11, 2, 3]);
+
+    let mut run = Run::new(Policy::Neutral);
+    let mut vm = stopped(&d, &debugger, &mut run, &[d.call]);
+    run.tick(&mut vm, 0, 1);
+    debugger.step(None, Step::Over);
+    run.tick(&mut vm, 1, 2);
+    assert_eq!(vm.held()[0].datum, d.two, "the call's own calls are stepped over");
+    assert_eq!(said(&run), [1, 10, 11]);
+}
+
+#[test]
+fn a_held_thread_survives_export_and_import_and_the_bytes_say_nothing_of_it() {
+    let d = debugged();
+    let (debugger, unused) = (Debugger::new(), Debugger::new());
+    let mut run = Run::new(Policy::Neutral);
+    let mut plain = stopped(&d, &unused, &mut run, &[]);
+    run.tick(&mut plain, 0, 1);
+    let finished = plain.export_state().encode();
+    // A stop nothing reaches changes nothing.
+    let mut run = Run::new(Policy::Neutral);
+    let mut vm = stopped(&d, &debugger, &mut run, &[d.other]);
+    run.tick(&mut vm, 0, 1);
+    assert_eq!(vm.export_state().encode(), finished);
+
+    let mut run = Run::new(Policy::Neutral);
+    let mut vm = stopped(&d, &debugger, &mut run, &[d.two]);
+    run.tick(&mut vm, 0, 1);
+    let bytes = vm.export_state().encode();
+    let restored = |debugger: &Debugger| {
+        let mut vm = Vm::new(&d.scenario, &d.catalog, &d.image);
+        vm.set_debugger(debugger.clone());
+        vm.import_state(VmState::decode(&bytes).unwrap()).unwrap();
+        vm
+    };
+    let mut again = restored(&debugger);
+    assert_eq!(again.held().len(), 1);
+    run.tick(&mut again, 1, 3);
+    assert_eq!(said(&run), [1, 10, 11]);
+    // A VM that knows of no hold carries the call out.
+    let mut free = restored(&Debugger::new());
+    run.tick(&mut free, 3, 4);
+    assert_eq!(said(&run), [1, 10, 11, 2, 3]);
+}
+
+#[test]
+fn a_held_thread_whose_script_was_swapped_is_let_go_unless_it_finishes_the_old_text() {
+    let d = debugged();
+    let mut changed = d.scenario.clone();
+    changed.scripts[usize::from(d.main)].root = d.other;
+    for threads in [Threads::Finish, Threads::StartAgain] {
+        let debugger = Debugger::new();
+        let mut run = Run::new(Policy::Neutral);
+        let mut vm = stopped(&d, &debugger, &mut run, &[d.two]);
+        run.tick(&mut vm, 0, 1);
+        let mut state = vm.export_state();
+        state.swap_script(d.main, threads, false);
+        let mut vm = Vm::new(&changed, &d.catalog, &d.image);
+        vm.set_debugger(debugger.clone());
+        vm.import_state(state).unwrap();
+        let finishes = threads == Threads::Finish;
+        assert_eq!(vm.held().len(), usize::from(finishes));
+        run.tick(&mut vm, 1, 3);
+        let want: &[i16] = if finishes { &[1, 10, 11] } else { &[1, 10, 11, 7] };
+        assert_eq!(said(&run), want);
+    }
+}
+
+#[test]
+fn a_waiting_thread_stands_at_the_call_it_waits_in() {
+    let mut b = B::default();
+    let thirty = b.short(30);
+    let sleep = b.call(op::SLEEP, VOID, &[thirty]);
+    let after = log(&mut b, 1);
+    let root = b.call(op::BEGIN, VOID, &[sleep, after]);
+    let slept = b.script("slept", 0, VOID, root);
+    let test = b.call(op::TEST, BOOL, &[]);
+    let until = b.call(op::SLEEP_UNTIL, VOID, &[test]);
+    let root = b.call(op::BEGIN, VOID, &[until]);
+    let waits = b.script("waits", 0, VOID, root);
+    let zero = b.short(0);
+    let never = b.call(op::SLEEP, VOID, &[zero]);
+    let dormant = b.script("dormant", 1, VOID, never);
+    let (s, c) = (b.build(), catalog());
+    let image = image();
+    let debugger = Debugger::new();
+    let mut vm = Vm::new(&s, &c, &image);
+    vm.set_debugger(debugger.clone());
+    let mut run = Run::new(Policy::Neutral);
+    run.go(&mut vm, 1);
+    let at = |vm: &Vm<'_>, script| vm.position(vm.script_thread(script).unwrap()).map(|p| p.datum);
+    assert_eq!(at(&vm, slept), Some(sleep));
+    assert_eq!(at(&vm, waits), Some(until));
+    assert_eq!(at(&vm, dormant), None);
+
+    // Held before the `sleep_until`, `wake` does not drop a wait that has
+    // not begun.
+    vm.initialize(&mut run.engine).unwrap();
+    debugger.set_stops([Stop { script: waits, datum: until }]);
+    run.tick(&mut vm, 1, 2);
+    assert_eq!(at(&vm, waits), Some(until));
+    let slot = vm.script_thread(waits).unwrap();
+    vm.wake_script(waits).unwrap();
+    assert!(vm.is_held(slot));
+    // Host control moves it: it is held no longer.
+    vm.play_script(waits).unwrap();
+    assert!(vm.held().is_empty());
+}

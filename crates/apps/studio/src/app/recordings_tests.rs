@@ -742,3 +742,43 @@ fn script_eval_sends_the_expression_and_returns_the_games_answer_or_its_problems
     let e = api.call(&mut app, m::SCRIPT_EVAL, json!({"expression": "count"})).unwrap_err();
     assert!(e.message.contains("does not list hs.eval"), "{}", e.message);
 }
+
+#[test]
+fn script_swap_takes_the_levels_names_along_and_needs_a_running_test() {
+    let t = Temp::new("script-swap");
+    let mut app = open(scripts::scripted_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let source = "(script static void helper\n  (invented_select door))";
+    let params = app.script_swap_params(source).unwrap();
+    assert_eq!(params.source, source);
+    assert!(params.names.iter().any(|n| n.name == "door"), "{:?}", params.names);
+    assert!(params.builtins.values().any(|n| n == "invented_select"), "{:?}", params.builtins);
+    // Nothing runs to put it in, and a text that does not compile says where.
+    let e = api.call(&mut app, m::SCRIPT_SWAP, json!({"source": source})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(app.script_swap_params("(script static void helper").is_err());
+
+    let v = call(&mut api, &mut app, m::SCRIPT_LIVE, json!({}));
+    assert_eq!((&v["when"], &v["threads"], &v["went"]["state"]), (&json!("on_save"), &json!("start_again"), &json!("idle")));
+    let v = call(&mut api, &mut app, m::SCRIPT_LIVE, json!({"when": "as_typed", "threads": "finish"}));
+    assert_eq!((&v["when"], &v["threads"]), (&json!("as_typed"), &json!("finish")));
+    assert_eq!(api.call(&mut app, m::SCRIPT_LIVE, json!({"when": "later"})).unwrap_err().code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn script_stops_are_set_by_line_and_a_step_needs_a_held_script() {
+    let t = Temp::new("script-stops");
+    let mut app = open(scripts::scripted_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::SCRIPT_STOPS, json!({"name": "main"}));
+    assert_eq!((&v["script"], &v["lines"], &v["held"]), (&json!("main"), &json!([]), &json!([])));
+    let text = app.script_shown().unwrap().1;
+    let line = text.lines().position(|l| l.contains("(invented_watch")).unwrap() + 1;
+    assert_eq!(call(&mut api, &mut app, m::SCRIPT_STOPS, json!({"line": line}))["lines"], json!([line]));
+    assert_eq!(call(&mut api, &mut app, m::SCRIPT_STOPS, json!({"line": line}))["lines"], json!([]), "again takes it off");
+    assert_eq!(api.call(&mut app, m::SCRIPT_STOPS, json!({"line": 0})).unwrap_err().code, code::INVALID_PARAMS);
+    // No game holds one, and none runs to start one in.
+    assert_eq!(api.call(&mut app, m::SCRIPT_STEP, json!({"how": "over"})).unwrap_err().code, code::REFUSED);
+    assert_eq!(api.call(&mut app, m::SCRIPT_STEP, json!({"how": "back"})).unwrap_err().code, code::INVALID_PARAMS);
+    assert_eq!(api.call(&mut app, m::SCRIPT_RUN, json!({"name": "helper"})).unwrap_err().code, code::REFUSED);
+}

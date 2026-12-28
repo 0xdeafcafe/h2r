@@ -150,9 +150,10 @@ pub fn decide(s: &Situation, old: Option<&Ir>, new: &Ir, mode: ReloadMode) -> De
     Decision::Restart { reasons }
 }
 
-/// The record's option bits for the restarted game: the running record's
-/// when the options read the same in both blobs, else the new blob's
-/// defaults.
+/// The option bits for the restarted game: the ones the game runs with
+/// when the options read the same in both blobs, an option whose default
+/// changed taking the new one, else the new blob's defaults. `record` is the
+/// variant's, with the running script's bits.
 pub fn restart_bits(old: Option<&Ir>, new: &Ir, record: Script) -> u32 {
     let same = old.is_some_and(|old| match ::rules::reload::compatible(old, new) {
         Ok(()) => true,
@@ -163,8 +164,8 @@ pub fn restart_bits(old: Option<&Ir>, new: &Ir, record: Script) -> u32 {
             )
         }),
     });
-    if same && record.mode == Mode::Rules {
-        record.options
+    if let Some(old) = old.filter(|_| same && record.mode == Mode::Rules) {
+        ::rules::reload::option_bits(old, new, record.options)
     } else {
         new.default_options()
     }
@@ -175,10 +176,12 @@ const BLOCK_AT: usize = variant_ext::OPTIONS_VARIANT as usize + ext::AT;
 
 /// The active options block with its variant's script reference naming
 /// `hash` with option bits from [`restart_bits`]; the other extras are
-/// kept. Returns the block and the new `hx` block.
+/// kept. `running` is what the script runs with, where reloads in place
+/// left the record behind. Returns the block and the new `hx` block.
 pub fn restart_options(
     options: &[u8],
     old: Option<&Ir>,
+    running: Option<u32>,
     new: &Ir,
     hash: &Sha256,
 ) -> Result<(Vec<u8>, [u8; ext::LEN]), String> {
@@ -192,7 +195,7 @@ pub fn restart_options(
     e.script = Script {
         mode: Mode::Rules,
         prefix,
-        options: restart_bits(old, new, e.script),
+        options: restart_bits(old, new, Script { options: running.unwrap_or(e.script.options), ..e.script }),
     };
     let block = e.encode();
     let mut out = options.to_vec();
@@ -304,7 +307,10 @@ fn run(
     let links = shared.links();
     let hle = links.and_then(|l| l.hle.as_deref());
     let s = situation(&*m, hle, playback, restart);
-    let old = shared.lock().running().map(|r| r.vm.ir().clone());
+    let (old, bits) = match shared.lock().running() {
+        Some(r) => (Some(r.vm.ir().clone()), Some(r.options)),
+        None => (None, None),
+    };
     let decision = decide(&s, old.as_ref(), &new, p.mode);
     match decision {
         Decision::Refuse(why) => Err(refused(why)),
@@ -330,7 +336,7 @@ fn run(
         }
         Decision::Restart { reasons } => {
             let options = agent::sim::active_options(&*m)?;
-            let (patched, block) = restart_options(&options, old.as_ref(), &new, &hash).map_err(refused)?;
+            let (patched, block) = restart_options(&options, old.as_ref(), bits, &new, &hash).map_err(refused)?;
             let scripts = links
                 .map(|l| Arc::clone(&l.scripts))
                 .ok_or_else(|| refused("the game-variant store is not open in this run"))?;

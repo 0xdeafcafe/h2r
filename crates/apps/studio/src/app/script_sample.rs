@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use agent_proto::{At, Boundary, Client, Endpoint, discover::MapMatch, method};
 use serde_json::Value;
 
-use super::{App, script_live::{Global, Live, Thread}};
+use super::{App, script_live::{At as Place, Global, Live, Thread}};
 use crate::play::{pair, world_cut::{self, Cut}};
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -56,7 +56,12 @@ struct Sample {
     globals_tick: Option<u64>,
     threads: Vec<Thread>,
     globals: Vec<Global>,
+    /// What the calls since the last reading answered, oldest first.
+    answers: Vec<Answered>,
 }
+
+/// A call's name and arguments, and what it answered.
+type Answered = ((String, Vec<String>), String);
 
 #[derive(Debug)]
 struct Fault {
@@ -97,6 +102,12 @@ fn parse(map: &str, threads: Value, globals: Value) -> Answer {
             kind: row["kind"].as_str().unwrap_or_default().into(),
             wake: row["wake"].as_i64().ok_or_else(|| failed("Missing wake tick"))?,
             slot: row["slot"].as_u64().ok_or_else(|| failed("Missing thread slot"))?,
+            // A game from before it says neither.
+            at: row["at"]["token"].as_u64().and_then(|token| Some(Place {
+                token: u32::try_from(token).ok()?,
+                within: row["at"]["within"].as_str()?.to_owned(),
+            })),
+            held: row["held"].as_bool().unwrap_or(false),
         });
     }
     let mut values = Vec::new();
@@ -114,7 +125,24 @@ fn parse(map: &str, threads: Value, globals: Value) -> Answer {
             values.push(Global { name: name.into(), ty: ty.into(), value });
         }
     }
-    Ok(Sample { tick: first.tick, globals_tick: last.tick, threads: tasks, globals: values })
+    Ok(Sample { tick: first.tick, globals_tick: last.tick, threads: tasks, globals: values, answers: Vec::new() })
+}
+
+/// What the traced calls answered, and the call to ask from next.
+fn answers(reply: &Value) -> (Vec<Answered>, u64) {
+    let mut out = Vec::new();
+    for row in reply["calls"].as_array().into_iter().flatten() {
+        let (Some(name), Some(args)) = (row["builtin"].as_str(), row["args"].as_array()) else { continue };
+        let value = match &row["result"]["value"] {
+            Value::Bool(b) => b.to_string(),
+            Value::Number(n) => n.to_string(),
+            Value::String(s) if row["result"]["type"] != "handle" => s.clone(),
+            _ => continue,
+        };
+        let args = args.iter().map(|a| a.as_str().map_or_else(|| a.to_string(), str::to_owned)).collect();
+        out.push(((name.to_owned(), args), value));
+    }
+    (out, reply["next"].as_u64().unwrap_or_default())
 }
 
 fn connect(endpoint: &Endpoint) -> Result<(Client, Option<crate::play::link::LabHold>), Fault> {
@@ -134,10 +162,19 @@ fn connect(endpoint: &Endpoint) -> Result<(Client, Option<crate::play::link::Lab
     Ok((client, relay))
 }
 
-fn read(client: &mut Client, map: &str) -> Answer {
+/// The most calls one reading takes.
+const CALLS: u32 = 512;
+
+fn read(client: &mut Client, map: &str, since: &mut u64) -> Answer {
     let threads = client.call("hs.threads", Value::Null).map_err(failed)?;
     let globals = client.call("hs.globals", Value::Null).map_err(failed)?;
-    parse(map, threads, globals)
+    let mut sample = parse(map, threads, globals)?;
+    // The values beside the lines are extra: a game that keeps no trace
+    // still says where its scripts are.
+    if let Ok(calls) = client.call("hs.calls", serde_json::json!({"since": *since, "limit": CALLS})) {
+        (sample.answers, *since) = answers(&calls);
+    }
+    Ok(sample)
 }
 
 #[derive(Default)]
@@ -165,8 +202,9 @@ impl Sampler {
                     }
                 };
                 let mut answer = tx;
+                let mut since = 0;
                 loop {
-                    let result = read(&mut client, &source.map);
+                    let result = read(&mut client, &source.map, &mut since);
                     let failed = result.is_err();
                     if answer.send(result).is_err() || failed {
                         return;
@@ -202,6 +240,7 @@ impl Live {
                 self.globals_tick = sample.globals_tick;
                 self.threads = sample.threads;
                 self.globals = sample.globals;
+                self.answers.extend(sample.answers);
                 self.detail = None;
                 self.note = "From the running game";
             }
@@ -239,7 +278,10 @@ impl Live {
             return;
         }
         self.held = false;
-        if paused {
+        // A game a stop holds answers as it stands: that is when its values
+        // are wanted most.
+        let held = self.threads.iter().any(|t| t.held) || app.scripts.debug.any();
+        if paused && !held {
             self.pending = false;
             self.sampler.waiting = None;
             self.sampler.worker = None;
@@ -304,8 +346,25 @@ mod tests {
         let (first, last) = replies();
         let data = parse("03a_oldmombasa", first, last).unwrap();
         assert_eq!((data.tick, data.globals_tick), (Some(100), Some(101)));
-        assert_eq!(data.threads, [Thread { name: "e1_main".into(), kind: "dormant".into(), slot: 2, wake: -2 }]);
+        assert_eq!(data.threads, [Thread { name: "e1_main".into(), kind: "dormant".into(), slot: 2, wake: -2, at: None, held: false }]);
         assert_eq!(data.globals.iter().map(|g| g.value.as_str()).collect::<Vec<_>>(), ["true", "-2", "1.5"]);
+    }
+
+    #[test]
+    fn a_thread_says_where_it_is_and_the_newest_answer_of_a_call_stands() {
+        let (mut first, last) = replies();
+        first["threads"][0]["at"] = json!({"token": 7, "line": 4, "within": "e1_wait"});
+        first["threads"][0]["held"] = json!(true);
+        let data = parse("03a_oldmombasa", first, last).unwrap();
+        assert_eq!(data.threads[0].at, Some(Place { token: 7, within: "e1_wait".into() }));
+        assert!(data.threads[0].held);
+        let row = |n: i64| json!({"builtin": "ai_living_count", "args": ["reds"], "result": {"type": "short", "value": n}});
+        let (all, next) = answers(&json!({"calls": [row(5), row(3), {"builtin": "wake", "args": ["b"], "result": null}], "next": 9}));
+        assert_eq!((all.len(), next), (2, 9));
+        let mut live = Live::default();
+        live.answers.extend(all);
+        let call = script_steps::calls("(script dormant a (sleep_until (<= (ai_living_count Reds) 3)))").remove(0);
+        assert_eq!(live.answer(&call).as_deref(), Some("3 alive"));
     }
 
     #[test]

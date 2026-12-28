@@ -121,11 +121,21 @@ impl Group {
     }
 }
 
+/// A level with more definitions than this has its groups folded at first.
+const FEW: usize = 60;
+/// This many static scripts of a group are a row of their own.
+const STATICS: usize = 3;
+
 #[derive(Default)]
 pub(super) struct List {
     pub find: String,
     by_kind: bool,
-    shut: BTreeSet<Group>,
+    /// The groups folded, or opened where they start folded.
+    turned: BTreeSet<Group>,
+    /// The groups whose static scripts are listed.
+    statics: BTreeSet<Group>,
+    /// The search takes the keyboard when it is next drawn.
+    asked: bool,
     /// The row to bring into view.
     pub follow: Option<Item>,
     /// The line a hit is on, for the text to show.
@@ -136,6 +146,8 @@ pub(super) struct List {
 enum At {
     /// A group, how many it has and whether it is open.
     Group(Group, usize, bool),
+    /// The static scripts of a group, how many and whether they are listed.
+    Statics(Group, usize, bool),
     /// A definition, and how deep it is.
     Def(Hit, usize),
     /// The line of the definition over it that the search found.
@@ -155,14 +167,48 @@ fn gone(l: &Loaded, drafts: &BTreeMap<DraftKey, Draft>) -> Vec<DraftKey> {
     drafts.iter().filter(|(k, d)| k.map == l.map && d.changed() && !here(k)).map(|(k, _)| k.clone()).collect()
 }
 
-impl List {
-    pub(super) fn group(&self, e: &Entry) -> String {
-        Group::of(e, self.by_kind).title()
+/// What the running level's scripts are doing, by name: the icon, and the
+/// line where one is on one.
+fn running(app: &App) -> BTreeMap<String, (Icon, String)> {
+    let live = &app.scripts.live;
+    if live.tick.is_none() || live.stale {
+        return BTreeMap::new();
     }
+    live.threads.iter().filter(|t| t.wake >= 0 || t.held).map(|t| {
+        let line = t.at.as_ref().and_then(|at| super::marks::place(app, at)).filter(|_| t.at.as_ref().is_some_and(|at| at.within == t.name));
+        let icon = if t.held { Icon::Pause } else { Icon::Play };
+        let words = line.and_then(|at| at.line).map_or_else(|| "Running".to_owned(), |n| format!("Line {n}"));
+        (t.name.clone(), (icon, words))
+    }).collect()
+}
 
+impl List {
     pub(super) fn reveal(&mut self, item: Item) {
         self.find.clear();
         self.follow = Some(item);
+    }
+
+    /// Puts the keyboard in the search.
+    pub(super) fn search(&mut self) {
+        self.asked = true;
+    }
+
+    fn open(&self, l: &Loaded, group: Group) -> bool {
+        (l.entries.len() > FEW) == self.turned.contains(&group)
+    }
+
+    fn set_open(&mut self, l: &Loaded, group: Group, open: bool) {
+        if (l.entries.len() > FEW) == open {
+            self.turned.insert(group);
+        } else {
+            self.turned.remove(&group);
+        }
+    }
+
+    /// Whether the static scripts of `group` have a row of their own.
+    fn nests(&self, l: &Loaded, group: Group) -> bool {
+        !self.by_kind && !matches!(group, Group::Function | Group::Globals)
+            && l.entries.iter().filter(|e| e.kind == "static" && Group::of(e, false) == group).count() >= STATICS
     }
 
     /// The rows: by group with nothing searched for, else the hits as they
@@ -177,10 +223,18 @@ impl List {
                 groups.entry(group).or_default().push(hit);
             }
             for (group, hits) in groups {
-                let open = !self.shut.contains(&group);
+                let open = self.open(l, group);
                 rows.push(At::Group(group, hits.len(), open));
-                if open {
-                    rows.extend(hits.into_iter().map(|h| At::Def(h, 1)));
+                if !open {
+                    continue;
+                }
+                let nests = self.nests(l, group);
+                let (statics, own): (Vec<_>, Vec<_>) = hits.into_iter().partition(|h| nests && l.entries[h.entry].kind == "static");
+                rows.extend(own.into_iter().map(|h| At::Def(h, 1)));
+                if nests {
+                    let open = self.statics.contains(&group);
+                    rows.push(At::Statics(group, statics.len(), open));
+                    rows.extend(statics.into_iter().filter(|_| open).map(|h| At::Def(h, 2)));
                 }
             }
         } else {
@@ -224,6 +278,9 @@ impl List {
         interact::find_here(ui, interact::Panel::Scripts);
         let mut dock = Dock::new(ui, Area::here(ui, room));
         let tip = Tip::new("Search the scripts", "Finds names first, then lines of their text").key(Bound::Own("Up, Down, Return"));
+        if std::mem::take(&mut self.asked) {
+            ui.set_keyboard_focus_here();
+        }
         let changed = dock.search(|area| search(ui, "scripts-find", tip, "Search names and text", &mut self.find, area.width())).unwrap_or(false);
         let grouped = self.find.trim().is_empty();
         if grouped {
@@ -253,10 +310,15 @@ impl List {
             // Following a call, Back, or clearing search may reveal a
             // definition hidden in a folded group. Open only that group.
             if let Some(e) = self.follow.and_then(|item| l.entry(item)) {
-                self.shut.remove(&Group::of(e, self.by_kind));
+                let group = Group::of(e, self.by_kind);
+                self.set_open(l, group, true);
+                if e.kind == "static" {
+                    self.statics.insert(group);
+                }
             }
         }
         let area = dock.rest();
+        let live = running(app);
         let mut drafts = app.scripts.drafts.borrow_mut();
         let rows = self.rows(l, gone(l, &drafts));
         let mut go = self.keyed(ui, app, &rows, focused);
@@ -270,7 +332,7 @@ impl List {
             return;
         }
         let selected = app.scripts.selected;
-        let (mut fold, mut drop) = (None, None);
+        let (mut fold, mut listed, mut drop) = (None, None, None);
         area.draw(ui, |area| Rows::default().scroll(ui, "##scripts-list", area.size(), || {
             if changed && !grouped {
                 ui.set_scroll_y(0.0);
@@ -287,6 +349,13 @@ impl List {
                             fold = Some((*group, hit.fold.unwrap_or(!open)));
                         }
                     }
+                    At::Statics(group, many, open) => {
+                        let id = format!("{}-statics", group.id());
+                        let line = Row::new(&id, &format!("{many} static scripts")).tree(1, Some(*open)).dim(true).does("Scripts the others call").show(ui);
+                        if line.clicked || line.opened || line.fold.is_some() {
+                            listed = Some((*group, line.fold.unwrap_or(!open)));
+                        }
+                    }
                     At::Def(hit, depth) => {
                         let e = &l.entries[hit.entry];
                         let changed = drafts.get(&DraftKey::of(&l.map, e)).is_some_and(Draft::changed);
@@ -299,7 +368,10 @@ impl List {
                             e.kind.replace('_', " ")
                         };
                         let does = if changed { "Has changes that are not in the level yet" } else { super::side::kind_words(&e.kind) };
+                        let runs = live.get(&e.source.name).filter(|_| matches!(hit.item, Item::Script(_)));
+                        let note = runs.map_or(note, |(_, words)| words.clone());
                         let mark = match Group::of(e, false) {
+                            _ if runs.is_some() => runs.map_or(Icon::Play, |(icon, _)| *icon),
                             Group::Cinematics => Icon::Film,
                             Group::Objectives => Icon::Flag,
                             _ => icon(hit.item),
@@ -344,16 +416,20 @@ impl List {
                 At::Line(_) | At::Gone(_) => (1, None, false),
                 At::GoneHead => (0, None, false),
                 At::Group(_, _, open) => (0, Some(*open), false),
+                At::Statics(_, _, open) => (1, Some(*open), false),
             }, &mut draw);
         }));
         if let Some(key) = drop {
             drafts.remove(&key);
         }
-        if let Some((n, open)) = fold {
+        if let Some((group, open)) = fold {
+            self.set_open(l, group, open);
+        }
+        if let Some((group, open)) = listed {
             if open {
-                self.shut.remove(&n);
+                self.statics.insert(group);
             } else {
-                self.shut.insert(n);
+                self.statics.remove(&group);
             }
         }
         if let Some(item) = go {

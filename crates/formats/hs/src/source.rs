@@ -23,6 +23,17 @@ pub struct Token {
     pub head: bool,
 }
 
+/// A place in a script's source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// The atom among those of the script's body in [`ItemSource::tokens`]
+    /// order, from 0. The header's atoms are not counted.
+    pub token: usize,
+    /// The atom's line, from 1, in the text [`Scenario::decompile_each`]
+    /// writes for the script.
+    pub line: u32,
+}
+
 /// One definition's source and the place of each node in it.
 #[derive(Debug, Clone)]
 pub struct ItemSource {
@@ -114,6 +125,31 @@ impl Scenario {
             .collect()
     }
 
+    /// Where the call (or atom) `datum` is in script `script`'s source.
+    /// Writes that script's body only, and validates nothing else.
+    pub fn place(&self, script: usize, datum: Datum) -> Option<Place> {
+        let body = self.body(script)?;
+        let token = body.1.iter().position(|t| t.datum == datum)?;
+        Some(Place { token, line: line_of(&body.0, body.1[token].start) })
+    }
+
+    /// The call whose function name is atom `token` of script `script`
+    /// ([`Place::token`]), and its place. `None` for an atom that is not a
+    /// call's name, and past the end.
+    pub fn call_at(&self, script: usize, token: usize) -> Option<(Datum, Place)> {
+        let body = self.body(script)?;
+        let found = body.1.get(token).filter(|t| t.head)?;
+        Some((found.datum, Place { token, line: line_of(&body.0, found.start) }))
+    }
+
+    /// Script `script`'s body as the renderer writes it, without its
+    /// header line.
+    fn body(&self, script: usize) -> Option<(String, Vec<Token>)> {
+        let mut out = self.renderer(MAX_SOURCE_BYTES);
+        out.expression(self.scripts.get(script)?.root).ok()?;
+        Some((out.source.text, out.tokens))
+    }
+
     fn renderer(&self, bytes: usize) -> Renderer<'_> {
         Renderer {
             scenario: self,
@@ -124,6 +160,53 @@ impl Scenario {
             tokens: Vec::new(),
         }
     }
+}
+
+/// The line, in a definition's source, of byte `at` of its body.
+fn line_of(body: &str, at: usize) -> u32 {
+    // Line 1 is the header; a name or string holds no raw newline.
+    2 + body[..at].bytes().filter(|&b| b == b'\n').count() as u32
+}
+
+/// The byte range of atom `token` ([`Place::token`]) in `definition`, the
+/// source of one script or global however it is laid out: comments are
+/// skipped and a string is one atom. A script whose body is several
+/// expressions has a `begin` the source does not write; it is token 0, and
+/// answers with the definition's name.
+pub fn atom_span(definition: &str, token: usize) -> Option<std::ops::Range<usize>> {
+    atom_spans(definition).into_iter().nth(token)
+}
+
+/// The byte range of every atom of `definition`'s body, in the order
+/// [`Place::token`] counts them. Empty when it is no definition.
+pub fn atom_spans(definition: &str) -> Vec<std::ops::Range<usize>> {
+    body_atoms(definition).unwrap_or_default()
+}
+
+fn body_atoms(definition: &str) -> Option<Vec<std::ops::Range<usize>>> {
+    use crate::ide::syntax::{self, Node};
+    let tree = syntax::parse(definition);
+    let list = tree.items.iter().find_map(Node::list)?;
+    let word = |i: usize| list.items.get(i).and_then(|n| n.atom(definition));
+    let script = word(0) == Some("script");
+    let header = if script && matches!(word(1), Some("static" | "stub")) { 4 } else { 3 };
+    let body = list.items.get(header..)?;
+    let mut out = Vec::new();
+    if script && body.len() > 1 {
+        let (start, end) = list.items[header - 1].span();
+        out.push(start..end);
+    }
+    let mut left: Vec<&Node> = body.iter().rev().collect();
+    while let Some(node) = left.pop() {
+        match node {
+            Node::List(inner) => left.extend(inner.items.iter().rev()),
+            _ => {
+                let (start, end) = node.span();
+                out.push(start..end);
+            }
+        }
+    }
+    Some(out)
 }
 
 fn global_header(catalog: &Catalog, g: &crate::Global) -> Result<String> {
@@ -524,5 +607,59 @@ mod each_tests {
             s.expression(main.tokens[2].datum).unwrap(),
             Expression::Global { name: "count", .. }
         ));
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use crate::fixture::{Builtin, Exe, Tables};
+    use crate::{Place, atom_span};
+
+    #[test]
+    fn a_place_is_the_same_atom_in_rendered_and_relaid_source() {
+        let mut types: Vec<String> = (0..10).map(|i| format!("t{i}")).collect();
+        for (i, n) in [(2, "function_name"), (4, "void"), (7, "short"), (9, "string")] {
+            types[i] = n.to_owned();
+        }
+        let catalog = Exe {
+            types,
+            builtins: vec![
+                // `begin`: its arguments have no parameter list.
+                Builtin { returns: 4, flags: 2, ..Builtin::default() },
+                Builtin { returns: 4, parameters: vec![9, 7], ..Builtin::default() },
+                Builtin { returns: 4, parameters: vec![9, 7], ..Builtin::default() },
+            ],
+            ..Exe::default()
+        }
+        .catalog();
+        let mut t = Tables::new();
+        let text = t.literal(9, "a (b) ;c", 0);
+        let one = t.value(7, 1);
+        let first = t.call(1, "say", 4, &[text, one]);
+        let two = t.value(7, 2);
+        let text = t.literal(9, "x", 0);
+        let second = t.call(2, "shout", 4, &[text, two]);
+        let root = t.call(0, "begin", 4, &[first, second]);
+        t.script("main", 0, 4, root);
+        let s = t.scenario();
+        let rendered = &s.decompile_each(&catalog).unwrap()[0];
+        let relaid = "; (nothing) \"here\"\n(script startup main ;* (say) *;\n\n  (say \"a (b) ;c\" ; (shout)\n 1) (shout\n\"x\" 2))\n";
+        // Three expressions of text for the rendered one: `begin` is implied.
+        for (token, want) in ["main", "say", "\"a (b) ;c\"", "1", "shout", "\"x\"", "2"].iter().enumerate() {
+            let span = atom_span(relaid, token).unwrap();
+            assert_eq!(&relaid[span], *want);
+            let span = atom_span(&rendered.source, token).unwrap();
+            let here = &rendered.tokens[token];
+            assert_eq!(span, here.start..here.end, "token {token}");
+            let place = s.place(0, here.datum).unwrap();
+            assert_eq!(place.token, token);
+            assert_eq!(place.line as usize, 1 + rendered.source[..here.start].matches('\n').count());
+        }
+        assert_eq!(atom_span(relaid, 7), None);
+        assert_eq!(s.call_at(0, 4), Some((second, Place { token: 4, line: rendered.source[..rendered.tokens[4].start].matches('\n').count() as u32 + 1 })));
+        assert_eq!(s.call_at(0, 3), None, "a literal is not a call");
+        assert_eq!(s.call_at(1, 0), None);
+        assert_eq!(atom_span("(global short count (+ 1 2))", 0), Some(21..22));
+        assert_eq!(atom_span("(script static void f (a))", 0), Some(23..24));
     }
 }

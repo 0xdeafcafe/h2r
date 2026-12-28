@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use agent_proto::RpcError;
+use agent_proto::hs::{StepHow, SwapThreads};
 use hs::{Item, NameFrom, Purpose};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -27,6 +28,7 @@ use crate::App;
 use crate::app::script_edit::{Refusal, Report};
 use crate::app::scripts::nav::code::{Language, Problem};
 use crate::app::scripts::nav::{Draft, Key as DraftKey};
+use crate::app::script_swap::{Went, When};
 use crate::app::scripts::names::Names;
 use crate::app::scripts::{Entry, Link, LinkKind, Loaded, Target};
 use crate::app::{Action, ScriptAction};
@@ -143,6 +145,41 @@ const METHODS: &[MethodDef] = &[
         r#"{"expression":"string","type?":"string (a type name: real, short, boolean ...)"}"#,
         r#"{"ok":"boolean","type?":"string","value?":"any (null for void)","bits?":"integer","errors?":"[{line,column,code,text}]","error?":"string"}"#,
         r#"{"expression":"(+ 1 2)"}"#,
+    ),
+    def(
+        m::SCRIPT_SWAP,
+        "Put a script into Studio's own running level without loading it (the game's hs.swap): `source` (default: the text being edited in the Scripts tab), compiled here first with the level's names. A thread inside a changed script starts again, or with `threads` finish ends its old text first (default: script.live's). Every other script goes on, and nothing is saved. Problems come back as `errors` (ok false). Answers once queued; script.live's `went` has the game's answer. REFUSED with no running test of this level. When the game refuses (a changed global's type, a new global, no free nodes), script.compile with apply and loading the level again is the way",
+        r#"{"source?":"string","threads?":"start_again|finish","run_finished?":"boolean"}"#,
+        r#"{"ok":"boolean","queued":"boolean","errors?":"[{line,column,span:[start,end],code,text}]"}"#,
+        r#"{"source":"(script static void helper\n  (invented_select door))"}"#,
+    ),
+    def(
+        m::SCRIPT_LIVE,
+        "When a changed level script goes into the running level by itself, and how the last one went. `when`: asked (never by itself), on_save (compiling into the level puts it in too) or as_typed (what is typed goes in after a pause, once it compiles, without a save). `threads`: what a script that is running does with its new text. With no params it only answers",
+        r#"{"when?":"asked|on_save|as_typed","threads?":"start_again|finish"}"#,
+        r#"{"when":"string","threads":"string","waits":"boolean (what is typed does not compile yet)","went":"{state:idle|sending|done|refused,line?,result?:hs.swap's answer,why?}"}"#,
+        r#"{"when":"as_typed"}"#,
+    ),
+    def(
+        m::SCRIPT_RUN,
+        "Run this script: the one being edited, or `name` (which is then shown), starts from its top in Studio's own running level as it is typed, whether or not it has finished. Nothing is saved. Answers once queued; script.live's `went` has the game's answer. REFUSED for a global, a text that does not compile, or with no running test of this level",
+        r#"{"name?":"string"}"#,
+        r#"{"queued":"boolean","script":"string"}"#,
+        r#"{"name":"helper"}"#,
+    ),
+    def(
+        m::SCRIPT_STOPS,
+        "The stops in the script being edited, or `name` (which is then shown). `line` (from 1, within the script's own text) sets one there, or takes the one there off. The running game holds before the call that starts on that line, and with no game running they wait for one. REFUSED on a line no call starts on and in a global",
+        r#"{"name?":"string","line?":"integer"}"#,
+        r#"{"script":"string","lines":"[integer]","held":"[{script,within,line?}]","refused?":"string (why the game has not taken them)"}"#,
+        "null",
+    ),
+    def(
+        m::SCRIPT_STEP,
+        "Let a script a stop holds go on: `how` on (to the next stop), over (hold at the next call of this script), in (at the very next call, inside the script it calls too) or out (where this script was called). REFUSED while none is held",
+        r#"{"how":"on|over|in|out"}"#,
+        r#"{"queued":"boolean"}"#,
+        r#"{"how":"over"}"#,
     ),
     def(
         m::SCRIPT_UNDO,
@@ -318,6 +355,25 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::SCRIPT_COMPILE => compile(app, p),
         m::SCRIPT_EVAL => eval_on(app, p.str("expression")?, p.opt_str("type")?),
+        m::SCRIPT_SWAP => swap(app, p),
+        m::SCRIPT_LIVE => live(app, p),
+        m::SCRIPT_RUN => {
+            let script = show(app, p)?;
+            app.script_run().map_err(refusal)?;
+            Ok(json!({ "queued": true, "script": script }))
+        }
+        m::SCRIPT_STOPS => stops(app, p),
+        m::SCRIPT_STEP => {
+            let how = match p.str("how")? {
+                "on" => StepHow::On,
+                "over" => StepHow::Over,
+                "in" => StepHow::In,
+                "out" => StepHow::Out,
+                other => return Err(err(code::INVALID_PARAMS, format!("how: {other:?} is none of on, over, in, out"))),
+            };
+            app.script_step_held(how).map_err(|why| err(code::REFUSED, why))?;
+            Ok(json!({ "queued": true }))
+        }
         m::SCRIPT_UNDO => {
             let redo = p.bool("redo")?;
             let changed = app.script_step(redo).map_err(refusal)?;
@@ -423,6 +479,119 @@ fn problem_json(p: &Problem) -> Value {
     json!({"line": p.line, "col": p.column, "span": [p.start, p.end], "severity": p.severity, "message": p.message})
 }
 
+fn errors_json(messages: &[hs::Message]) -> Value {
+    messages
+        .iter()
+        .map(|m| json!({
+            "line": m.line,
+            "column": m.column,
+            "span": [m.start, m.end],
+            "code": m.code,
+            "text": m.text,
+        }))
+        .collect()
+}
+
+fn threads(p: &P) -> Result<Option<SwapThreads>, RpcError> {
+    match p.opt_str("threads")? {
+        None => Ok(None),
+        Some("start_again") => Ok(Some(SwapThreads::StartAgain)),
+        Some("finish") => Ok(Some(SwapThreads::Finish)),
+        Some(other) => Err(err(code::INVALID_PARAMS, format!("threads: {other:?} is neither start_again nor finish"))),
+    }
+}
+
+/// `script.swap`.
+fn swap(app: &mut App, p: &P) -> Reply {
+    let threads = threads(p)?;
+    let run_finished = p.bool("run_finished")?;
+    let source = match p.opt_str("source")? {
+        Some(s) => s.to_owned(),
+        None => app
+            .script_shown()
+            .map(|(_, text)| text)
+            .ok_or_else(|| err(code::INVALID_PARAMS, "source: no script is being edited, so give the text"))?,
+    };
+    match app.script_swap(&source) {
+        Ok(()) => {
+            if let Some(params) = &mut app.scripts.swap.outbox {
+                params.threads = threads.unwrap_or(params.threads);
+                params.run_finished = run_finished;
+            }
+            Ok(json!({ "ok": true, "queued": true }))
+        }
+        Err(Refusal::Problems(messages)) => {
+            Ok(json!({ "ok": false, "queued": false, "errors": errors_json(&messages) }))
+        }
+        Err(e) => Err(refusal(e)),
+    }
+}
+
+/// Shows the script `name` names, when it is given, with its text to work
+/// on. The name of the one shown.
+fn show(app: &mut App, p: &P) -> Result<String, RpcError> {
+    let named = p.opt_str("name")?;
+    let l = app.scripts_loaded().map_err(|why| err(code::REFUSED, why))?;
+    let item = match named {
+        Some(name) => l.find(name).ok_or_else(|| err(code::INVALID_PARAMS, format!("name: the level has no script {name:?}")))?,
+        None => app.scripts.selected.ok_or_else(|| err(code::REFUSED, "no script is being edited: give its name"))?,
+    };
+    let e = l.entry(item).ok_or_else(|| err(code::REFUSED, "The definition is gone"))?;
+    let (key, name) = (DraftKey::of(&l.map, e), e.source.name.clone());
+    app.scripts.drafts.borrow_mut().entry(key).or_insert_with(|| Draft::new(&e.source.source));
+    app.scripts.selected = Some(item);
+    Ok(name)
+}
+
+/// `script.stops`.
+fn stops(app: &mut App, p: &P) -> Reply {
+    let line = p.opt_u64("line")?;
+    let script = show(app, p)?;
+    if let Some(line) = line {
+        let line = usize::try_from(line).ok().and_then(|n| n.checked_sub(1));
+        let line = line.ok_or_else(|| err(code::INVALID_PARAMS, "line: the first line is 1"))?;
+        app.script_stop(line).map_err(|why| err(code::REFUSED, why))?;
+    }
+    let lines = match app.script_shown() {
+        Some((key, text)) => app.scripts.debug.lines(&key, &text),
+        None => Vec::new(),
+    };
+    let held: Vec<Value> = app.scripts.live.threads.iter().filter(|t| t.held).filter_map(|t| {
+        let at = t.at.as_ref()?;
+        let l = app.scripts_loaded().ok()?;
+        let e = l.entry(l.find(&at.within)?)?;
+        let runs = app.scripts.swap.text_of(&DraftKey::of(&l.map, e)).unwrap_or(&e.source.source);
+        let line = script_steps::token_place(runs, at.token).map(|(_, line)| line + 1);
+        Some(json!({ "script": t.name, "within": at.within, "line": line }))
+    }).collect();
+    let mut out = json!({ "script": script, "lines": lines.iter().map(|n| n + 1).collect::<Vec<_>>(), "held": held });
+    if let Some(why) = app.scripts.debug.refusal(&script) {
+        out["refused"] = json!(why);
+    }
+    Ok(out)
+}
+
+/// `script.live`.
+fn live(app: &mut App, p: &P) -> Reply {
+    let threads = threads(p)?;
+    let when = match p.opt_str("when")? {
+        None => None,
+        Some(id) => Some(When::ALL.into_iter().find(|w| w.id() == id).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("when: {id:?} is none of {}", When::ALL.map(When::id).join(", ")))
+        })?),
+    };
+    let swap = &mut app.scripts.swap;
+    swap.threads = threads.unwrap_or(swap.threads);
+    swap.when = when.unwrap_or(swap.when);
+    let went = match &swap.went {
+        Went::Idle => json!({ "state": "idle" }),
+        Went::Sending => json!({ "state": "sending" }),
+        Went::Done(r) => json!({ "state": "done", "line": r.line(), "result": r }),
+        Went::Refused(why) => json!({ "state": "refused", "why": why }),
+    };
+    Ok(json!({ "when": swap.when.id(), "threads": swap.threads, "waits": swap.waits, "went": went }))
+}
+
 /// `script.compile`.
 fn compile(app: &mut App, p: &P) -> Reply {
     let apply = p.bool("apply")?;
@@ -451,16 +620,7 @@ fn compile(app: &mut App, p: &P) -> Reply {
         Err(Refusal::Problems(messages)) => Ok(json!({
             "ok": false,
             "applied": false,
-            "errors": messages
-                .iter()
-                .map(|m| json!({
-                    "line": m.line,
-                    "column": m.column,
-                    "span": [m.start, m.end],
-                    "code": m.code,
-                    "text": m.text,
-                }))
-                .collect::<Vec<_>>(),
+            "errors": errors_json(&messages),
         })),
         Err(e) => Err(refusal(e)),
     }

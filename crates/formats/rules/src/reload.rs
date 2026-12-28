@@ -5,13 +5,14 @@
 //! [`compatible`] is the whole decision. Two blobs have the same state
 //! shape when a [`RulesExt`] of one is a valid state of the other and
 //! means the same thing: the same record engine, team count, API version and
-//! capabilities; the same options (name, type, range, default, in order),
+//! capabilities; the same options (name, type and range, in order),
 //! so the record's option bits read the same; the same enums by name and
 //! variant names; the same slots per scope (name and type, in order); the
 //! same palette names, which grants index; and every Forge label the old one
 //! names, declared alike, wherever it stands in the table.
 //! What may change freely: further Forge labels, handlers, functions, constant tables, messages,
 //! tags, the script's name and version, option labels and descriptions,
+//! an option's default (the running game takes the new one, [`option_bits`]),
 //! and a slot's initial value (a running slot keeps its value; the new
 //! initial value applies to rows the script has not written yet, such as a
 //! new object's).
@@ -42,7 +43,7 @@ pub enum Reason {
     Capabilities,
     /// The option count differs.
     OptionCount { old: usize, new: usize },
-    /// The option at this position differs in name, type, range or default.
+    /// The option at this position differs in name, type or range.
     Option { name: String },
     EnumCount { old: usize, new: usize },
     /// The enum at this position differs in name or variants.
@@ -159,8 +160,7 @@ pub fn compatible(old: &Ir, new: &Ir) -> Result<(), Vec<Reason>> {
             let same = string(old, a.name) == string(new, b.name)
                 && a.ty == b.ty
                 && a.lo == b.lo
-                && a.hi == b.hi
-                && a.default == b.default;
+                && a.hi == b.hi;
             if !same {
                 out.push(Reason::Option { name: string(new, b.name).to_string() });
             }
@@ -200,6 +200,23 @@ pub fn compatible(old: &Ir, new: &Ir) -> Result<(), Vec<Reason>> {
         out.push(Reason::Palettes);
     }
     if out.is_empty() { Ok(()) } else { Err(out) }
+}
+
+/// The option bits `new` runs with after it took `old`'s place, which ran
+/// with `bits`: an option whose default the edit changed takes the new
+/// default, and every other keeps the value the match runs with. Call only
+/// when [`compatible`] said yes: the fields then lie alike.
+pub fn option_bits(old: &Ir, new: &Ir, bits: u32) -> u32 {
+    let mut out = u64::from(bits);
+    for ((a, b), off) in old.options.iter().zip(&new.options).zip(new.option_offsets()) {
+        if a.default == b.default || off >= 32 {
+            continue;
+        }
+        let field = ((1u64 << b.bits()) - 1) << off;
+        let raw = (i64::from(b.default) - i64::from(b.lo)).max(0) as u64;
+        out = (out & !field) | ((raw << off) & field);
+    }
+    out as u32
 }
 
 /// A raw value of type `ty` from `old`'s tables, as `new` reads it;
@@ -376,11 +393,6 @@ on kill(victim, killer) {
             compatible(&ir(BASE), &range),
             Err(vec![Reason::Option { name: "kill_points".into() }])
         );
-        let default = edited("int 1..5 = 1", "int 1..5 = 2");
-        assert_eq!(
-            compatible(&ir(BASE), &default),
-            Err(vec![Reason::Option { name: "kill_points".into() }])
-        );
         let added = edited(
             "option kill_points",
             "option suicide_costs: bool = true\noption kill_points",
@@ -389,6 +401,24 @@ on kill(victim, killer) {
             compatible(&ir(BASE), &added),
             Err(vec![Reason::OptionCount { old: 1, new: 2 }])
         );
+    }
+
+    /// A slider moved in the editor: the game goes on with the new value, and
+    /// an option the match was started with another value of keeps it.
+    #[test]
+    fn a_changed_default_is_the_running_games_from_then_on() {
+        let two = |points: i32, cost: bool| {
+            edited("option kill_points: int 1..5 = 1", &format!("option costs: bool = {cost}\noption kill_points: int 1..5 = {points}"))
+        };
+        let (old, new) = (two(1, false), two(4, false));
+        assert_eq!(compatible(&old, &new), Ok(()));
+        let started = old.pack_options(&[("costs".into(), crate::ir::OptionValue::Bool(true))]).unwrap();
+        let bits = option_bits(&old, &new, started);
+        assert_eq!((new.option_value(bits, "kill_points"), new.option_value(bits, "costs")), (Some(4), Some(1)));
+
+        let mut vm = crate::Vm::new(old, started, 1).unwrap();
+        vm.swap_program(new).unwrap();
+        assert_eq!(vm.options(), bits);
     }
 
     #[test]

@@ -137,6 +137,8 @@ pub struct GameCtx<'a> {
     host: &'a mut BTreeMap<String, (Access, HostMethod)>,
     /// Set by [`GameCtx::defer`]: the answer comes at a later boundary.
     later: Option<DeferredAnswer>,
+    /// Set by [`GameCtx::hold_game`] and [`GameCtx::release_game`].
+    pause: &'a mut Option<bool>,
 }
 
 /// Work run at every game tick ([`Agent::add_ticker`]), with the game at
@@ -184,6 +186,17 @@ impl GameCtx<'_> {
     pub(crate) fn edit_lifetime(&mut self) -> Arc<AtomicU64> {
         let epoch = self.epoch;
         self.map_lifetime.get_or_insert_with(|| Arc::new(AtomicU64::new(epoch))).clone()
+    }
+
+    /// Pause the game at this boundary, as [`Agent::hold`] does: a method
+    /// or ticker can't call the [`Agent`].
+    pub(crate) fn hold_game(&mut self) {
+        *self.pause = Some(true);
+    }
+
+    /// Resume the game, as `session.resume` does.
+    pub(crate) fn release_game(&mut self) {
+        *self.pause = Some(false);
     }
 
     /// Runs an operation once with guest memory at this boundary.
@@ -464,6 +477,8 @@ struct State {
     deferred: Vec<Deferred>,
     /// Work run at every tick ([`Agent::add_ticker`]), by name.
     tickers: BTreeMap<String, Ticker>,
+    /// A pause or resume a method or ticker asked for ([`GameCtx::hold_game`]).
+    pause_asked: Option<bool>,
     /// Names `world.*` results' tags ([`Agent::set_tag_names`]).
     tag_names: Option<Mutex<Box<dyn TagNames>>>,
     /// Fills `world.*` results' `physics.standing_fits`
@@ -1604,12 +1619,32 @@ impl State {
                 at: at.clone(),
                 host: &mut self.host,
                 later: None,
+                pause: &mut self.pause_asked,
             };
             f(&mut ctx);
         }
         // A ticker added meanwhile can't be (the state is locked), so the
         // old set goes back whole.
         self.tickers = tickers;
+        self.apply_asked_pause();
+    }
+
+    /// What [`GameCtx::hold_game`] or [`GameCtx::release_game`] asked for.
+    fn apply_asked_pause(&mut self) {
+        match self.pause_asked.take() {
+            Some(true) if self.paused.is_none() || self.stepping.is_some() => {
+                let len = Duration::from_secs(24 * 60 * 60);
+                self.paused = Some(Instant::now() + len);
+                self.pause_len = len;
+                if self.stepping.take().is_some() {
+                    self.interrupt_steps("a script stop");
+                }
+                let at = self.at();
+                self.emit(Event::Paused { at });
+            }
+            Some(false) => self.resume("hs.step"),
+            _ => {}
+        }
     }
 
     /// Polls the deferred answers: answers what is ready, times out what
@@ -1649,6 +1684,7 @@ impl State {
                     at: at.clone(),
                     host: &mut self.host,
                     later: None,
+                    pause: &mut self.pause_asked,
                 };
                 (d.poll)(&mut ctx)
             };
@@ -1817,9 +1853,12 @@ impl State {
                 at,
                 host: &mut self.host,
                 later: None,
+                pause: &mut self.pause_asked,
             };
             let out = f(p, &mut ctx);
-            if let (Ok(_), Some(later)) = (&out, ctx.later.take()) {
+            let later = ctx.later.take();
+            self.apply_asked_pause();
+            if let (Ok(_), Some(later)) = (&out, later) {
                 self.deferred.push(Deferred {
                     conn,
                     id: req.id,

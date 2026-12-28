@@ -88,6 +88,9 @@ enum Local {
 struct Fun {
     regs: Vec<Ty>,
     code: Vec<Op>,
+    /// The source line of each op, and of the statement being lowered.
+    lines: Vec<u32>,
+    line: u32,
     free: BTreeMap<Ty, Vec<Reg>>,
     live: Vec<Reg>,
     scopes: Vec<Vec<(String, Local)>>,
@@ -152,6 +155,7 @@ impl Fun {
 
     fn emit(&mut self, op: Op) -> usize {
         self.code.push(op);
+        self.lines.push(self.line);
         self.code.len() - 1
     }
 
@@ -244,6 +248,11 @@ struct Cx<'s> {
 
 /// Lowers a checked script with no errors.
 pub fn lower<'s>(c: &'s Checked<'s>) -> R<Ir> {
+    lower_with_lines(c).map(|(ir, _)| ir)
+}
+
+/// [`lower`], with the source line of each op of each handler.
+pub fn lower_with_lines<'s>(c: &'s Checked<'s>) -> R<(Ir, Vec<Vec<u32>>)> {
     let mut cx = Cx {
         c,
         fns: BTreeMap::new(),
@@ -266,7 +275,7 @@ pub fn lower<'s>(c: &'s Checked<'s>) -> R<Ir> {
 }
 
 impl<'s> Cx<'s> {
-    fn script(&mut self, script: &'s Script) -> R<Ir> {
+    fn script(&mut self, script: &'s Script) -> R<(Ir, Vec<Vec<u32>>)> {
         let pos = script.pos;
         let version = u16::try_from(script.version).or_else(|_| internal(pos, "version"))?;
         let Some(game_type) = self.c.game_type else {
@@ -326,15 +335,10 @@ impl<'s> Cx<'s> {
             }
             enum_defs.push(EnumDef { name, variants: vs });
         }
-        let handlers = std::mem::take(&mut self.groups)
+        let (handlers, lines) = std::mem::take(&mut self.groups)
             .into_iter()
-            .map(|g| Handler {
-                event: g.event,
-                timer: g.timer,
-                regs: g.f.regs,
-                code: g.f.code,
-            })
-            .collect();
+            .map(|g| (Handler { event: g.event, timer: g.timer, regs: g.f.regs, code: g.f.code }, g.f.lines))
+            .unzip();
         let mut widgets = Vec::with_capacity(script.huds.len());
         for h in &script.huds {
             let Some(kind) = crate::ir::WidgetKind::ALL.into_iter().find(|k| k.word() == h.kind) else {
@@ -387,7 +391,7 @@ impl<'s> Cx<'s> {
         if bytes > MAX_IR_BYTES {
             return err(pos, format!("the compiled script is {bytes} bytes, over the 256 KiB cap"));
         }
-        Ok(ir)
+        Ok((ir, lines))
     }
 
     // ---- tables of names ----
@@ -680,6 +684,7 @@ impl<'s> Cx<'s> {
                 f.bind(name, Local::Reg(r, ty));
             }
         }
+        f.line = pos.line;
         let result = self.handler_body(&mut f, index, &regs, body, pos);
         f.scopes.pop();
         self.groups[gi].f = f;
@@ -720,6 +725,13 @@ impl<'s> Cx<'s> {
     }
 
     fn stmt(&mut self, f: &mut Fun, s: &'s Stmt) -> R<()> {
+        let within = std::mem::replace(&mut f.line, s.pos().line);
+        let done = self.stmt_ops(f, s);
+        f.line = within;
+        done
+    }
+
+    fn stmt_ops(&mut self, f: &mut Fun, s: &'s Stmt) -> R<()> {
         let mark = f.live.len();
         match s {
             Stmt::Let { name, value, pos, .. } => {
