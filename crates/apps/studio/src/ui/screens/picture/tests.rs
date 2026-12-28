@@ -830,6 +830,26 @@ fn beginning(dir: &Temp) -> (App, Headless) {
 }
 
 #[test]
+fn new_picture_starts_between_the_library_and_properties_with_only_brush_settings() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("new-layout");
+    let (app, h) = beginning(&dir);
+    assert!(app.library_open());
+    let ([left, _, right, _], _) = h.scene.find("win:###screen-new-picture").unwrap();
+    let ([first, _, last, _], _) = h.scene.find("###new-picture-way-0").unwrap();
+    let ([properties, _, _, _], _) = h.scene.find("win:###pane-new-picture-about").unwrap();
+    assert!(left >= size::LEFT.1[0] && right <= properties);
+    assert!(((first + last) - (left + right)).abs() <= space::ICON);
+    assert_eq!(last - first, size::EMPTY_WIDTH);
+    for id in ["picture-size", "picture-flow", "picture-soft"] {
+        assert!(h.scene.find(&format!("tools-new-picture>##{id}")).is_ok(), "{id}");
+    }
+    for id in ["picture-piece", "picture-mix", "picture-mirror", "picture-repeat"] {
+        assert!(h.scene.find(&format!("tools-new-picture>##{id}")).is_err(), "{id}");
+    }
+}
+
+#[test]
 fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = Temp::new("new");

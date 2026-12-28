@@ -25,7 +25,8 @@ A model is not made here: Codex draws pictures, not meshes. `asset.kinds` says s
 
 ## The page
 
-One page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)).
+The `new-asset` [tool page](frame.md#tool-pages) opens with the Library on the left
+and Properties on the right. Wrap becomes available once the picture opens.
 
 | Part | Does |
 |---|---|

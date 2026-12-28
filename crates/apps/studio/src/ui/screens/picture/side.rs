@@ -347,7 +347,10 @@ const TAKES_DOES: &str = "What it and its smaller copies take of the memory of a
 /// (`workspace::stored_picture`).
 pub(super) fn own_facts(ui: &Ui, app: &App, path: &str, size: [u32; 2]) {
     let usual = Stored::usual(path, size);
-    let (words, does) = usual.format.map_or((SUITS.to_owned(), SUITS_DOES), |f| kept(f, Alpha::Clear));
+    let (words, does) = usual.format.map_or(
+        ("Automatic".to_owned(), "Choose the smallest format that preserves the picture when you save"),
+        |f| kept(f, Alpha::Clear),
+    );
     shown(ui, "picture-kept", Tip::new("Kept as", does), &words);
     // The most it can come to, for no pixel is there yet.
     let most = Stored { format: usual.format.or(Some(PixelFormat::Dxt5)), ..usual };
