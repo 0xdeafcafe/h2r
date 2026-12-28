@@ -65,6 +65,8 @@ const release = (held: { handle: number } | null) =>
   held ? ask({ op: "doc.unlay", handle: held.handle }) : Promise.resolve();
 
 const SESSION_FILE = "/data/studio/browser-session.json";
+/** The same record from a reload of this tab, which goes back to the page it was on. */
+const RELOAD_FILE = "/data/studio/browser-reload.json";
 const LAST_CRASH = SESSION_FILE + ".crash";
 const FAILED_RESTORES = SESSION_FILE + ".failed";
 let restoringWorkspace: string | null = null;
@@ -699,9 +701,13 @@ export function install(canvas: HTMLElement) {
 async function restoreStudio(turn: number) {
   const files = await keptFiles().catch((error: unknown) => { fail(error); return []; });
   let workspace = files.find((file) => file.path === SESSION_FILE)?.bytes;
+  let from = SESSION_FILE;
   try {
     const last = sessionStorage.getItem(SESSION_FILE);
-    if (last !== null) workspace = new TextEncoder().encode(last);
+    if (last !== null) {
+      workspace = new TextEncoder().encode(last);
+      from = RELOAD_FILE;
+    }
     sessionStorage.removeItem(SESSION_FILE);
   } catch {
     // Use the IndexedDB checkpoint when the tab has no session storage.
@@ -731,7 +737,7 @@ async function restoreStudio(turn: number) {
     push({ kind: "discNote", text: "The same workspace stopped twice while opening. Started with a clean workspace" });
   } else if (workspace) {
     restorationStarted = performance.now();
-    push({ kind: "kept", path: SESSION_FILE, bytes: workspace });
+    push({ kind: "kept", path: from, bytes: workspace });
   }
   try {
     if (turn === discTurn) await startDisc(restoreFailures < 2);

@@ -534,7 +534,8 @@ impl WebStudio {
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::DiscStorage(storage) => self.editor.start_mut().disc_storage = storage,
             Incoming::DiscNote(why) => self.say(Tone::Info, why),
-            Incoming::Kept { path, bytes } if path == restart::FILE => self.read_workspace(&bytes),
+            Incoming::Kept { path, bytes } if path == restart::FILE => self.read_workspace(&bytes, false),
+            Incoming::Kept { path, bytes } if path == restart::RELOAD => self.read_workspace(&bytes, true),
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
                 Ok(()) => self.editor.files_came_back(),
                 Err(why) => self.say(Tone::Bad, format!("{path} did not come back from the last visit: {why}")),
@@ -587,9 +588,12 @@ impl WebStudio {
         self.restart.opening && !self.restart.touched
     }
 
-    fn read_workspace(&mut self, bytes: &[u8]) {
+    fn read_workspace(&mut self, bytes: &[u8], reload: bool) {
         match RestoreSession::decode(bytes) {
-            Ok(state) => {
+            Ok(mut state) => {
+                if !reload {
+                    state.workspace.open_on_home();
+                }
                 if !self.restart.touched {
                     self.editor.prepare_workspace(&state.workspace);
                 }

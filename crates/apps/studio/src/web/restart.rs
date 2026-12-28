@@ -10,6 +10,9 @@ use crate::restart_record;
 
 /// Reserved in the host's IndexedDB. This is not a package or a work file.
 pub(super) const FILE: &str = "/data/studio/browser-session.json";
+/// The name the host hands a record back under when this tab was reloaded:
+/// it goes back to the page it was on. A new visit opens on Home.
+pub(super) const RELOAD: &str = "/data/studio/browser-reload.json";
 const MAX_BYTES: usize = 4 << 20;
 pub(crate) const PAGE_VERSION: u32 = 1;
 
@@ -25,6 +28,13 @@ pub(crate) struct Workspace {
 }
 
 impl Workspace {
+    /// Home comes in front of the document that was in front, or behind
+    /// another page, and every tab stays open.
+    pub fn open_on_home(&mut self) {
+        let front = std::mem::replace(&mut self.front, "home".into());
+        self.behind.get_or_insert(front);
+    }
+
     pub fn drop_map_pages(&mut self) {
         let map_page = |key: &str| {
             matches!(key, "world" | "scripts" | "cinematics" | "sky") || key.starts_with("tag:")
@@ -169,6 +179,18 @@ mod tests {
             current = Session::decode(&current.encode().unwrap()).unwrap();
             assert_eq!(current, original);
         }
+    }
+
+    #[test]
+    fn a_new_visit_opens_on_home_with_the_document_behind_it() {
+        let visit = |front: &str, behind: Option<&str>| {
+            let mut kept = Workspace { front: front.into(), behind: behind.map(Into::into), ..Workspace::default() };
+            kept.open_on_home();
+            (kept.front, kept.behind)
+        };
+        assert_eq!(visit("world", None), ("home".into(), Some("world".into())));
+        assert_eq!(visit("history", Some("rules")), ("home".into(), Some("rules".into())));
+        assert_eq!(visit("home", Some("rules")), ("home".into(), Some("rules".into())));
     }
 
     #[test]
