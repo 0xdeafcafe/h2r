@@ -1510,16 +1510,27 @@ impl Limit<'_> {
     pub(crate) fn show(&self, ui: &Ui) {
         let now = crate::ui::kit::words::thousands(self.now);
         let most = format!("of {}", crate::ui::kit::words::thousands(self.most));
-        let on = touch(ui, &label(&now, self.id), [self.width, size::field()], &self.tip);
+        let along = if self.most == 0 { 1.0 } else { self.now as f32 / self.most as f32 };
+        Shown::new(self.id, self.tip, &now, self.width).meter(ui, along, self.ink(), &most);
+    }
+}
+
+impl Shown<'_> {
+    /// A read-only value with its own scale. Health and similar measurements
+    /// share a limit's frame without implying that a full bar is an alarm.
+    pub(crate) fn meter(&self, ui: &Ui, fraction: f32, ink: [f32; 4], suffix: &str) {
+        let on = touch(ui, &label(self.words, self.id), [self.width, size::field()], &self.tip);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, t::FIELD);
-        let along = if self.most == 0 { 1.0 } else { (self.now as f32 / self.most as f32).min(1.0) };
-        fill(&dl, on.min, [on.min[0] + (self.width * along).round(), on.max[1]], self.ink());
+        let along = (self.width * fraction.clamp(0.0, 1.0)).round();
+        fill(&dl, on.min, [on.min[0] + along, on.max[1]], ink);
         line(&dl, on.min, on.max, t::FIELD_LINE);
-        let w = ui.calc_text_size(&most)[0].ceil();
+        let w = ui.calc_text_size(suffix)[0].ceil();
         let x = on.min[0] + space::FIELD;
-        text(ui, &dl, x, on.min[1], size::field(), on.max[0] - w - 2.0 * space::FIELD - x, t::TEXT, &now);
-        text(ui, &dl, on.max[0] - w - space::FIELD, on.min[1], size::field(), w + 1.0, t::DIM, &most);
+        text(ui, &dl, x, on.min[1], size::field(), on.max[0] - w - 2.0 * space::FIELD - x, t::TEXT, self.words);
+        if !suffix.is_empty() {
+            text(ui, &dl, on.max[0] - w - space::FIELD, on.min[1], size::field(), w + 1.0, t::DIM, suffix);
+        }
         PLAIN.set(true);
         on.ring(ui, &dl, false);
     }
