@@ -270,6 +270,7 @@ The clouds shade the level as they pass over it (`clouds::shade`, `clouds_shade.
 | A sun lower than about 9 degrees | fades, to none at 2 |
 | A place up in the clouds, or over them | less as it goes up, none over them |
 | Towards the map's edge | fades to none |
+| `ground_shadow` of the layer | as much of all this as it says, 0 to 1, on the level and in the mist |
 
 It multiplies the finished colour, so a lamp or a lit panel that stands in the sun dims with the ground about it. Past the sun's shadow map, a place inside a building far off dims too.
 
@@ -394,7 +395,7 @@ A map's cloud layer is a tag of our own group `clds`, and its world (what the da
 
 | Group | Title | Root | Path by convention | Effect |
 |---|---|---|---|---|
-| `clds` | Clouds | 0x124 bytes, align 4 | `sky\clouds` | `applies=frame` |
+| `clds` | Clouds | 0x128 bytes, align 4 | `sky\clouds` | `applies=frame` |
 | `wrld` | World | 0x20 bytes, align 4 | `sky\world` | `applies=frame` |
 
 **How the game finds them.** At a map's first BSP, `native_world_glue`'s `load_bsp` calls `game_render::sky_tags::ensure`, which calls `game_core::sky_tag_store::find`. That scans the guest's tag index (`TAG_INDEX`, `TAG_ENTRIES`) for the first tag of each group, whatever its path, reads the roots and puts them in force (`sky_tags::install`): the layer with `sky_clouds::set`, its painted layers with `sky_clouds::set_painted`, the world with `day_cycle::set_world`. The first entry stays selected even if its root fails to decode. A live edit can repair it. A second tag of a group is named in `problems` and ignored on both load and edit. A map's `sky ` tag cannot point at either, because a Halo 2 tag has no field for an extension, so the link is that a map holds one of each.
@@ -485,8 +486,9 @@ A field left out keeps its default. Maps share an item only when they share a sk
 | 0xe4 | (none) | 48 bytes | | | zero |
 | 0x114 | `painted_clouds` | block of 8 bytes | `shader`: a `shad` tagref | | empty |
 | 0x11c | `offset` | f32[2] | any | world units | 0, 0 |
+| 0x124 | `ground_shadow` | f32 | 0 to 1 | | 1 |
 
-`offset` slides the weather across the ground. The march samples the weather at the point plus `offset` plus the wind's drift (`Params::new`'s `wind`). A drag on the clouds in Studio's picture sets it ([clouds-editor.md](../../../apps/studio/clouds-editor.md)). `read_root` and `sky_tag_store::read_clouds` refuse a root shorter than `SIZE` (0x124), one built before `offset`: the map is built again.
+`offset` slides the weather across the ground. The march samples the weather at the point plus `offset` plus the wind's drift (`Params::new`'s `wind`). A drag on the clouds in Studio's picture sets it ([clouds-editor.md](../../../apps/studio/clouds-editor.md)). `read_root` and `sky_tag_store::read_clouds` refuse a root shorter than `SIZE` (0x128), one built before its last field: the map is built again.
 
 The ranges are `SkyClouds::check`'s; a root that fails it does not go in force. The `wrld` root:
 

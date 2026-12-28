@@ -148,6 +148,7 @@ pub(super) static BANDS: [Band; 7] = [
             percent("clouds-inside", "multi", "Glow inside", "How far the light gets into them. Less is darker middles", [0.0, 95.0]),
             share("clouds-cracks", "powder", "Dark creases", "How dark it is between the billows"),
             percent("clouds-beams", "shafts", "Sunbeams", "The light that comes down through the gaps", [0.0, 400.0]),
+            share("clouds-ground-shadow", "ground_shadow", "Ground shadow", "How much of their shadow falls on the level. Evolve draws it"),
             share("clouds-contrast", "contrast", "Contrast", "How far apart their light and dark sides are"),
         ],
     },

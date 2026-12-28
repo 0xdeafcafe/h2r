@@ -203,6 +203,9 @@ pub struct SkyClouds {
     /// layer slid across the ground, so a bank sits where the map wants it.
     /// The wind's drift adds to it.
     pub offset: [f32; 2],
+    /// How much of the clouds' shadow falls on the level and in its mist, 0
+    /// (none) to 1 (all the sun they keep out).
+    pub ground_shadow: f32,
 }
 
 /// The base height [`SkyClouds::sheet`]'s lengths are given for, world units.
@@ -260,6 +263,7 @@ impl Default for SkyClouds {
             mid_tone: [0.76, 0.78, 0.8],
             lit_tone: [0.88, 0.9, 0.91],
             offset: [0.0, 0.0],
+            ground_shadow: 1.0,
         }
     }
 }
@@ -371,6 +375,7 @@ impl SkyClouds {
             ("sky_strength", self.sky_strength, 0.0, 8.0),
             ("softness", self.softness, 0.1, 1.0),
             ("opacity", self.opacity, 0.0, 0.95),
+            ("ground_shadow", self.ground_shadow, 0.0, 1.0),
         ];
         for (name, v, lo, hi) in ranged {
             if !(lo..=hi).contains(&v) {
@@ -499,6 +504,7 @@ impl SkyClouds {
             "lit_tone.b" => &mut self.lit_tone[2],
             "offset.x" => &mut self.offset[0],
             "offset.y" => &mut self.offset[1],
+            "ground_shadow" => &mut self.ground_shadow,
             _ => return None,
         })
     }
@@ -581,6 +587,7 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("lit_tone.b", "the painted lit tone, blue"),
     ("offset.x", "where the weather stands at time 0 along x, world units"),
     ("offset.y", "where the weather stands at time 0 along y, world units"),
+    ("ground_shadow", "how much of their shadow falls on the level, 0 to 1"),
 ];
 
 /// The layer of the map loaded now; `None`: the map has no clouds.
