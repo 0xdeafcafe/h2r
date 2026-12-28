@@ -74,7 +74,7 @@ pub(crate) struct Weapons {
     past: Steps<Edit>,
     typed: String,
     open: [Option<bool>; 3],
-    refused: Option<String>,
+    pub(super) refused: Option<String>,
     glyphs: RowImages,
     inset: Option<InsetImage>,
     view: View,
