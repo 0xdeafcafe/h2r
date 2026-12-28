@@ -531,9 +531,14 @@ mod tests {
         assert!(part(&h, "###rig-match-0").is_none(), "the bone that does not move is not asked for");
         press(&mut h, &mut app, "###rig-match-1");
         assert_eq!((app.pose.matching.picked, app.pose.selected), (Some(1), Some(1)), "his bone lights with the clip's");
-        for id in ["##rig-match-play", "###rig-match-1-to", "###rig-match-goes-field", "###rig-match-make"] {
+        for id in ["###rig-match-1-to", "###rig-match-goes-field", "###rig-match-make"] {
             assert!(part(&h, id).is_some(), "{id}");
         }
+        // The clip's transport has no room in the bar: it is under the arrow.
+        press(&mut h, &mut app, "##rig-more");
+        assert!(part(&h, "##rig-match-play").is_some());
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        frames(&mut h, &mut app);
 
         // With everything found, only what is left is nothing.
         press(&mut h, &mut app, "rig-match-only");

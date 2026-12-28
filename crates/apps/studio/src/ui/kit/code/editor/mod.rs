@@ -214,6 +214,7 @@ impl Editor {
         view: View<'_>,
     ) -> Response {
         let _id = ui.push_id(id);
+        let handed = view.edit.is_some() || view.cursor.is_some();
         let mut reveal = self.focus_next || view.reveal || view.cursor.is_some() || view.edit.is_some();
         if self.buffer.sync(text) {
             self.completions.clear();
@@ -245,6 +246,9 @@ impl Editor {
         if self.finder {
             self.search.open = false;
         }
+        // Keys pressed in the frame a page hands the text over were meant for
+        // what handed it over: a Return on a list is no line of the text.
+        let handed = !self.keyboard && handed;
         let [width, height] = ui.content_region_avail();
         let canvas = ui.get_id(id).raw();
         if std::mem::take(&mut self.focus_next) {
@@ -299,8 +303,10 @@ impl Editor {
 
         if self.keyboard {
             input::claim(canvas, self.drag.is_none());
-            let mut keys = input::Keys::new(ui, modifiers, menu);
-            reveal |= self.keys(ui, &mut keys, language, view.fixes, geometry.page_lines(), &mut response);
+            if !handed {
+                let mut keys = input::Keys::new(ui, modifiers, menu);
+                reveal |= self.keys(ui, &mut keys, language, view.fixes, geometry.page_lines(), &mut response);
+            }
         }
         if self.buffer.revision() != revision {
             faults = &[];
@@ -544,11 +550,13 @@ impl Editor {
         let line = self.buffer.line_of(head);
         let Some(row) = self.layout.source_row(line) else { return };
         let y = self.layout.offset(row, geometry);
+        // What is wrong with the line is said under it, and comes along.
+        let foot = self.layout.offset(self.layout.after(row), geometry);
         let visible = geometry.height();
         if y < self.scroll[1] {
             self.scroll[1] = y;
-        } else if y + geometry.lh > self.scroll[1] + visible {
-            self.scroll[1] = (y + geometry.lh - visible).max(0.0);
+        } else if foot > self.scroll[1] + visible {
+            self.scroll[1] = (foot - visible).clamp(0.0, y);
         }
         let x = paint::column(self.buffer.line(line), head - self.buffer.line_start(line)) as f32 * geometry.cell;
         let width = (geometry.end - geometry.code).max(geometry.cell);

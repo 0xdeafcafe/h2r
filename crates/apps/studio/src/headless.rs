@@ -2407,9 +2407,9 @@ mod tests {
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
+        // An empty one offers its likely tags under it, with no dialog.
         h.step(&mut app, &click("##ref-pick")).unwrap();
-        h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
-        h.step(&mut app, &click("###pick-use")).unwrap();
+        h.step(&mut app, &click(&format!("###link-choice-{}", fixture::id(3).0))).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // Clear in the row menu preserves the tag kind and is one undo step.

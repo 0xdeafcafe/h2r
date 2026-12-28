@@ -118,11 +118,11 @@ fn every_part_of_a_row_is_reached_from_the_keys() -> Result<()> {
     on(&h, 0, 2);
     press(&mut h, &mut app, Key::Escape, 1)?;
 
-    // The reference: Clear is its last button, and Backspace clears it too.
+    // The reference: Open, Clear, then the link. Backspace clears it too.
     press(&mut h, &mut app, Key::DownArrow, 2)?;
     on(&h, 0x10, 0);
     assert_eq!(word(&app, 0x14), kit.0);
-    press(&mut h, &mut app, Key::RightArrow, 3)?;
+    press(&mut h, &mut app, Key::RightArrow, 2)?;
     on(&h, 0x10, 2);
     press(&mut h, &mut app, Key::Enter, 1)?;
     assert_eq!(word(&app, 0x14), u32::MAX, "cleared from its button");

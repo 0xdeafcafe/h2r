@@ -112,6 +112,25 @@ pub(crate) mod wire {
     pub(crate) const PLACE: [f32; 4] = [0.486, 0.765, 0.431, 1.0];
 }
 
+/// The text of a program: its sheet, a line with a fault and the words under
+/// it, and what each kind of word is drawn in, on the dark sheet and on a
+/// light one.
+pub(crate) mod code {
+    use super::rgb;
+
+    pub(crate) const SHEET: [f32; 4] = rgb(30, 30, 30);
+    pub(crate) const FAULT_ROW: [f32; 4] = rgb(64, 43, 43);
+    pub(crate) const FAULT_BAND: [f32; 4] = rgb(50, 39, 39);
+    pub(crate) const KEYWORD: [f32; 4] = rgb(114, 185, 235);
+    pub(crate) const CALL: [f32; 4] = rgb(230, 211, 154);
+    pub(crate) const NAME: [f32; 4] = rgb(153, 207, 237);
+    pub(crate) const VALUE: [f32; 4] = rgb(180, 214, 158);
+    pub(crate) const KEYWORD_LIGHT: [f32; 4] = rgb(0, 90, 150);
+    pub(crate) const CALL_LIGHT: [f32; 4] = rgb(112, 78, 20);
+    pub(crate) const NAME_LIGHT: [f32; 4] = rgb(18, 83, 117);
+    pub(crate) const VALUE_LIGHT: [f32; 4] = rgb(62, 94, 31);
+}
+
 /// A shadow on the page, a stripe on a bar, and what is under a label
 /// that floats over everything.
 pub(crate) const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.25];

@@ -129,7 +129,8 @@ impl App {
             return Err("Choose a head node in this animation.".into());
         }
         let overlay = self.anim_doc_overlay(document).map_err(|why| why.to_string())?;
-        let identity = [0.0, 0.0, 0.0, 1.0];
+        // No turn at all.
+        let identity = std::array::from_fn(|n| f32::from(n == 3));
         let rest = if !overlay && clip.keys(node, Rotation).is_empty() {
             self.anim_rest(document, model).map_err(|why| why.to_string())?
                 .and_then(|(_, nodes)| nodes.get(node).map(|node| node.rotation))

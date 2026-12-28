@@ -23,7 +23,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::findings::{self, Finding, FindingHit, Layout};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::layout::{self, Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size};
@@ -221,12 +221,12 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
             return;
         }
         // The rows of the check before stand until this one is over.
-        let top = ui.cursor_screen_pos()[1];
-        if let Some(words) = cx.app.checking() {
-            feedback::message(ui, feedback::Level::Info, &words, area.width());
-        }
-        let used = ui.cursor_screen_pos()[1] - top;
-        list(cx, st, [area.width(), (area.size()[1] - used).max(1.0)], pick);
+        let said = layout::measured(ui, area.width(), || {
+            if let Some(words) = cx.app.checking() {
+                feedback::message(ui, feedback::Level::Info, &words, area.width());
+            }
+        });
+        list(cx, st, [area.width(), (area.height() - said.height()).max(1.0)], pick);
     });
 }
 

@@ -78,7 +78,7 @@ impl Concept {
         }
         if asset.concept.sheet.is_some() {
             dock.top(size::PANE_TOOLS, |area| area.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| {
-                if let Some(at) = crate::ui::kit::tabs::segmented(ui, &["Main picture", "Front, side, back and top"], "asset-concept-shows", usize::from(self.on_sheet)) {
+                if let Some(at) = crate::ui::kit::tabs::segmented_tips(ui, &["Main picture", "Front, side, back and top"], &["Shows the picture the asset is made from", "Shows the same thing from four sides, for the model"], "asset-concept-shows", usize::from(self.on_sheet)) {
                     self.on_sheet = at == 1;
                 }
             }));
@@ -151,10 +151,15 @@ impl Concept {
         }));
         dock.fill(|area| area.scroll_across(ui, "##asset-tries", || {
             let wide = (area.height() * 1.6).round();
-            for (n, one) in tries.iter().enumerate() {
-                if n > 0 {
-                    ui.same_line_with_spacing(0.0, space::EDGE);
-                }
+            let waiting = (waits > 0).then(|| if waits == 1 { "1 more is being made".to_owned() } else { format!("{waits} more are being made") });
+            let mut cells = vec![Len::Is(wide); tries.len()];
+            cells.extend(waiting.as_ref().map(|words| Len::Is(ui.calc_text_size(words)[0].ceil() + 1.0)));
+            let across: f32 = cells.iter().map(|cell| if let Len::Is(wide) = cell { wide + space::EDGE } else { 0.0 }).sum();
+            layout::across(ui, [across, area.height()], &cells, space::EDGE, |n, _| {
+                let Some(one) = tries.get(n) else {
+                    words::muted(ui, waiting.as_deref().unwrap_or_default());
+                    return;
+                };
                 let picture = cx.app.asset_picture(id, &one.picture);
                 let texture = picture.as_ref().and_then(|p| cx.studio.map_list.picture(cx.gpu, &format!("asset-{id}-{}", one.picture), p));
                 let tile = format!("asset-try-{n}");
@@ -168,14 +173,7 @@ impl Concept {
                 if small.show_in(ui, [wide, area.height()]).clicked && let Ok(open) = cx.app.asset_docs.get_mut(id) {
                     open.looks_at = n;
                 }
-            }
-            if waits > 0 {
-                if !tries.is_empty() {
-                    ui.same_line_with_spacing(0.0, space::EDGE);
-                }
-                let one = if waits == 1 { "1 more is being made".to_owned() } else { format!("{waits} more are being made") };
-                words::muted(ui, one);
-            }
+            });
         }));
     }
 

@@ -23,7 +23,7 @@ use super::keys::cap;
 use super::row::{row_fill, row_lit};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, fill, label, line, mid, text, tight, touch};
+use super::touch::{Touch, fill, label, line, mid, name_of, text, tight, touch};
 #[cfg(feature = "native")]
 use crate::app::map_pack::Picture;
 use crate::devices::Kind;
@@ -123,7 +123,7 @@ impl DeviceRow<'_> {
         let y = mid(on.min[1], h, rows as f32 * line);
         {
             let _bold = super::words::push_bold(ui);
-            text(ui, &dl, x, y, line, room, ink, tip.name);
+            name_of(ui, &dl, &on, [x, y], line, room, ink, tip.name);
         }
         for (n, (words, ink)) in model.into_iter().chain(status).enumerate() {
             text(ui, &dl, x, y + (n + 1) as f32 * line, line, room, ink, words);

@@ -114,6 +114,15 @@ pub fn lights(at: [f32; 2], tall: f32, on: Rect, words: Rect) -> bool {
     parts(&cone, &rect) || parts(&rect, &cone)
 }
 
+/// Whether a press at `point` is for what lies under `him`, not for him: the
+/// middle of the control there is behind him, so there is little of it left
+/// to press beside him. A long row or a whole picture has its middle
+/// elsewhere, and he is pressed over it.
+pub fn gives_way(him: Rect, point: [f32; 2], mut controls: impl Iterator<Item = Rect>) -> bool {
+    let over = |[l, t, r, b]: Rect, [x, y]: [f32; 2]| x >= l && x < r && y >= t && y < b;
+    controls.any(|c| over(c, point) && over(him, [(c[0] + c[2]) * 0.5, (c[1] + c[3]) * 0.5]))
+}
+
 fn meet(a: Rect, b: Rect) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
@@ -216,6 +225,18 @@ mod tests {
         let scrolled = on.map(|v| v + 3.0);
         let next = stand(room, TALL, Some([WORDS[0], 131.0]), Some(scrolled), Some(&first)).unwrap();
         assert_eq!(first.at, next.at);
+    }
+
+    #[test]
+    fn a_button_under_him_takes_its_own_press() {
+        let him = [900.0, 600.0, 962.0, 662.0];
+        let button = [880.0, 620.0, 970.0, 648.0];
+        let row = [300.0, 620.0, 970.0, 642.0];
+        let picture = [220.0, 90.0, 980.0, 680.0];
+        assert!(gives_way(him, [925.0, 634.0], [picture, button].into_iter()));
+        // Beside the button, and over what is pressed elsewhere, it is his.
+        assert!(!gives_way(him, [925.0, 655.0], [picture, button].into_iter()));
+        assert!(!gives_way(him, [925.0, 634.0], [picture, row].into_iter()));
     }
 
     #[test]

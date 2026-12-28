@@ -28,7 +28,6 @@ fn draw(cx: &Cx<'_, '_>, picture: Area, coming: &Coming) {
     let marks = Over::new(min, room);
     let camera = cx.app.session.camera();
     let seen = |p: Vec3| camera.project(p, room[0] / room[1].max(1.0));
-    let resume = ui.cursor_screen_pos();
     let corners = seam.frame.map(seen);
     let round: Vec<_> = corners.iter().copied().chain([corners[0]]).collect();
     marks.trace(&round, t::OK, false);
@@ -39,18 +38,19 @@ fn draw(cx: &Cx<'_, '_>, picture: Area, coming: &Coming) {
         Some([(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5])
     };
     let [w, h] = seam.size.map(|v| format!("{:.1} m", v * METRES));
-    if let Some([x, y]) = between(2, 3) {
-        marks.chip(ui, [x - size::TOOL, y - size::TOOL - space::WORD], &w, t::TEXT);
-    }
-    let left = if corners[0].zip(corners[1]).is_some_and(|(a, b)| a[0] <= b[0]) { (0, 3) } else { (1, 2) };
-    if let Some([x, y]) = between(left.0, left.1) {
-        let wide = ui.calc_text_size(&h)[0] + 2.0 * space::WORD;
-        marks.chip(ui, [x - wide - space::WORD, y - size::TOOL * 0.5], &h, t::TEXT);
-    }
-    marks.chip_of(ui, [min[0] + space::WORD, min[1] + space::WORD], Some(Icon::Building), &format!("{to} / {}", seam.opening), t::TEXT);
-    let foot = [min[0] + space::WORD, max[1] - size::TOOL - space::WORD];
-    marks.chip_of(ui, foot, Some(Icon::Done), &fits(coming), t::TEXT);
-    ui.set_cursor_screen_pos(resume);
+    picture.overlay(ui, |_| {
+        if let Some([x, y]) = between(2, 3) {
+            marks.chip(ui, [x - size::TOOL, y - size::TOOL - space::WORD], &w, t::TEXT);
+        }
+        let left = if corners[0].zip(corners[1]).is_some_and(|(a, b)| a[0] <= b[0]) { (0, 3) } else { (1, 2) };
+        if let Some([x, y]) = between(left.0, left.1) {
+            let wide = ui.calc_text_size(&h)[0] + 2.0 * space::WORD;
+            marks.chip(ui, [x - wide - space::WORD, y - size::TOOL * 0.5], &h, t::TEXT);
+        }
+        marks.chip_of(ui, [min[0] + space::WORD, min[1] + space::WORD], Some(Icon::Building), &format!("{to} / {}", seam.opening), t::TEXT);
+        let foot = [min[0] + space::WORD, max[1] - size::TOOL - space::WORD];
+        marks.chip_of(ui, foot, Some(Icon::Done), &fits(coming), t::TEXT);
+    });
 }
 
 /// What is known of the two openings before it is let go.

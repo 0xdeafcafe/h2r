@@ -258,6 +258,11 @@ fn matches_that_were_played_are_read_on_the_page() {
 fn a_flight_is_played_and_gone_along() {
     page(|h, app, _| {
         crate::app::simulation::said::tests::tried(&mut app.sim);
+        // It goes by the clock on the wall: long enough that a slow machine
+        // is not at its end before the second press.
+        let flight = app.sim.highlight.as_mut().unwrap();
+        let end = *flight.positions.last().unwrap();
+        flight.positions.resize(3_000, end);
         app.training.view = View::Superbounce;
         frames(h, app, 3);
         assert!(h.scene.find("###sim-spot-7").is_ok(), "the spots are listed");

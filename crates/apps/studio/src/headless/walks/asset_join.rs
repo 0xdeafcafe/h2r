@@ -118,7 +118,10 @@ fn set(w: &mut Walk<'_>, field: &str, value: Value) -> Result<()> {
 fn source(w: &mut Walk<'_>, level: &Path) -> Result<()> {
     w.app.session.build_scenes = false;
     let opened = call(w, m::SOURCE_OPEN, json!({"path": level}))?;
-    ensure!(opened["loaded"] == LEVEL, "the invented level did not open: {opened}");
+    // It is read beside the window, so the answer comes before the level.
+    w.app.wait_loads();
+    let loaded = w.app.loaded_map();
+    ensure!(loaded == Some(LEVEL), "the invented level did not open: {opened}, then {loaded:?}");
     Ok(())
 }
 

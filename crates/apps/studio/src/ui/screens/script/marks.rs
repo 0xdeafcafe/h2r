@@ -69,7 +69,7 @@ pub(super) fn place(app: &App, at: &crate::app::script_live::At) -> Option<Where
     let (range, _) = script_steps::token_place(runs, at.token)?;
     let drafts = app.scripts.drafts.borrow();
     let text = drafts.get(&key).map_or(e.source.source.as_str(), |d| d.text.as_str());
-    let byte = script_steps::moved(runs, text, range.start);
+    let byte = script_steps::word_moved(runs, text, range.clone());
     let line = byte.map(|byte| text[..byte].matches('\n').count() + 1);
     Some(Where { item, byte, line, waits: script_steps::waits_for(runs, range.start) })
 }
@@ -86,7 +86,7 @@ fn lines(marks: &mut BTreeMap<usize, LineMark>, live: &Live, name: &str, runs: &
     }
     for t in live.in_script(name) {
         let Some(at) = t.at.as_ref().filter(|at| at.within == name) else { continue };
-        let here = script_steps::token_place(runs, at.token).and_then(|(range, _)| script_steps::moved(runs, text, range.start));
+        let here = script_steps::token_place(runs, at.token).and_then(|(range, _)| script_steps::word_moved(runs, text, range));
         // The line it is on was typed over: the game has the old one.
         let Some(byte) = here else { continue };
         for line in script_steps::passed(text, byte) {

@@ -340,9 +340,9 @@ impl Values {
         let note = self.note(cx, line, now.as_f64().map(|v| v as f32));
         let mut hit = RowHit::default();
         let mut to: Option<Result<f32, Value>> = None;
-        let [x, y] = ui.cursor_screen_pos();
         let width = ui.content_region_avail()[0];
         let height = size::form_row();
+        let (from, until) = Area::here(ui, [width, height]).corners();
         let number = line.part.is_some() || matches!(field.kind, Kind::Float { count: 1, .. } | Kind::Int { count: 1, .. });
         layout::across(ui, [width, height], &[Len::Is(NAME_W), Len::Is(FIELD_W), Len::REST, Len::Is(WAS_W)], GAP, |n, slot| match n {
             0 => _ = property.lead(ui, slot.width(), &mut hit),
@@ -364,7 +364,7 @@ impl Values {
             2 => words(ui, slot, t::DIM, &note),
             _ => property.was_at_end(ui, slot.width(), &said, &mut hit),
         });
-        if over(ui, [x, y], [x + width, y + height]) {
+        if over(ui, from, until) {
             let how = if number { DRAG } else { "" };
             self.said = format!("{}. {}. {how}", line.name, line.does).trim_end().to_owned();
         }
@@ -451,9 +451,9 @@ impl Values {
             Said::Percent => (100.0, "%", 0),
         };
         let cells = [Len::Is(FOUR_NAME_W), Len::Is(FOUR_W), Len::Is(FOUR_W), Len::Is(FOUR_W), Len::Is(FOUR_W), Len::REST];
-        let [x, y] = ui.cursor_screen_pos();
         let width = ui.content_region_avail()[0];
         let height = size::form_row();
+        let (from, until) = Area::here(ui, [width, height]).corners();
         let mut hit = RowHit::default();
         let (mut to, mut put_back, mut on) = (None, None, None);
         layout::across(ui, [width, height], &cells, FOUR_GAP, |n, slot| match n {
@@ -498,7 +498,7 @@ impl Values {
                 });
             }
         });
-        if over(ui, [x, y], [x + width, y + height]) {
+        if over(ui, from, until) {
             self.said = on.unwrap_or_else(|| format!("{}. {}.", row.name, if row.does.is_empty() { row.of } else { row.does }));
         }
         if hit.selected || to.is_some() {

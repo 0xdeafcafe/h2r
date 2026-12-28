@@ -15,6 +15,8 @@ use super::words;
 use crate::theme;
 
 const NAV: f32 = 240.0;
+/// How far a verdict's dot reaches from its middle.
+const DOT: f32 = 4.0;
 const WIDE_NAV: f32 = 300.0;
 pub(crate) const BAR: f32 = 28.0;
 pub(crate) const GROUP: f32 = 24.0;
@@ -30,6 +32,7 @@ pub(crate) const NOTE: f32 = 636.0;
 pub(crate) const SEARCH: f32 = 200.0;
 pub(crate) const RUN_PROGRESS: f32 = 280.0;
 
+#[derive(Clone, Copy)]
 pub(crate) struct Ledger {
     pub row: f32,
     pub thumbnail: [f32; 2],
@@ -37,6 +40,28 @@ pub(crate) struct Ledger {
     pub title_col: f32,
     pub status_col: f32,
     pub check_col: f32,
+}
+
+/// The least a column of one check takes: its name in the heading.
+const CHECK_LEAST: f32 = 68.0;
+/// The least of a level's name that is shown.
+const TITLE_LEAST: f32 = 96.0;
+
+impl Ledger {
+    /// The same in a list `short` too narrow for what its last column holds:
+    /// the room beside the pictures goes first, then what `checks` columns
+    /// have to spare, then the names.
+    pub(crate) fn narrowed(mut self, mut short: f32, checks: usize) -> Self {
+        let mut give = |from: &mut f32, least: f32, times: f32| {
+            let by = (short / times).ceil().clamp(0.0, (*from - least).max(0.0));
+            *from -= by;
+            short -= by * times;
+        };
+        give(&mut self.picture_col, self.thumbnail[0] + space::EDGE, 1.0);
+        give(&mut self.check_col, CHECK_LEAST, checks.max(1) as f32);
+        give(&mut self.title_col, TITLE_LEAST, 1.0);
+        self
+    }
 }
 
 pub(crate) const SHORT: Ledger = Ledger {
@@ -132,6 +157,16 @@ pub(crate) fn line(ui: &Ui, area: Area, colour: [f32; 4], value: &str) {
         let [x, y] = area.corners().0;
         text(ui, &theme::paint(), x, y, area.height(), area.width(), colour, value);
     }
+}
+
+/// A verdict as a dot, and how many beside it when there is something to count.
+pub(crate) fn dot(ui: &Ui, area: Area, ink: [f32; 4], value: &str) {
+    if area.is_empty() {
+        return;
+    }
+    let ([x, y], _) = area.corners();
+    feedback::badge::dot(&theme::paint(), [x + DOT, y + area.height() * 0.5], DOT, theme::ink(ink), true);
+    line(ui, area.columns(&[Len::Is(2.0 * DOT + space::ICON), Len::REST], 0.0)[1], ink, value);
 }
 
 pub(crate) fn image(ui: &Ui, area: Area, image: Option<Shown>, empty: Icon) {

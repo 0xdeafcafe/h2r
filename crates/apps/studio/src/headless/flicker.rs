@@ -32,6 +32,9 @@ fn changed(a: &[u8], b: &[u8], w: u32) -> Option<(usize, [u32; 4])> {
 fn animated(size: [f32; 2]) -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = super::gate::renderer(size, 1.0)?;
+    // As in the window: Guilty Spark floats for as long as he is there, and
+    // is drawn over the interface's picture, which stays as it is.
+    h.studio.floats_spark();
     motion::force_reduced(Some(false));
     // A blinking caret is motion the comparison would count.
     h.ctx.io_mut().set_config_input_text_cursor_blink(false);

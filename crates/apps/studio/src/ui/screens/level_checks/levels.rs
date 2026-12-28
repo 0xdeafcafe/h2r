@@ -12,6 +12,10 @@ use crate::App;
 
 use super::{Ask, LevelChecks, first_fault, game_name};
 
+fn show_button(id: &str) -> Button<'_> {
+    Button::new(id, "Show me", "Shows the saved checks for this level")
+}
+
 const DIFFICULTIES: [(&str, &str, &str); 4] = [
     ("Easy", "easy", "Runs the selected campaign levels on Easy"),
     ("Normal", "normal", "Runs the selected campaign levels on Normal"),
@@ -218,6 +222,12 @@ impl LevelChecks {
                 return;
             }
             let columns = if kind == Kind::Campaign { CAMPAIGN.as_slice() } else { MULTIPLAYER.as_slice() };
+            // A level that is picked has its two buttons in the last column.
+            let style = ui.clone_style();
+            let fixed = shape.picture_col + shape.title_col + shape.status_col + shape.check_col * columns.len() as f32;
+            let pads = 2.0 * style.cell_padding()[0] * (columns.len() + 4) as f32;
+            let last = show_button("checks-show").natural(ui) + space::ICON + size::TOOL;
+            let shape = &shape.narrowed(last + pads + fixed + style.scrollbar_size() - area.width(), columns.len());
             let Some(table) = row::Table::data(ui, "##check-level-rows", columns.len() + 4, area.size()) else { return };
             let fixed = |w| Some(TableColumnWidth::Fixed(w));
             table.column("##Picture", fixed(shape.picture_col));
@@ -335,8 +345,7 @@ impl LevelChecks {
         if self.picked.contains(key) {
             let open_id = format!("checks-show-{key}");
             let run_id = format!("checks-run-{key}");
-            let show = Button::new(&open_id, "Show me", "Shows the saved checks for this level")
-                .off(row.result.is_none().then_some("This level has no saved checks"));
+            let show = show_button(&open_id).off(row.result.is_none().then_some("This level has no saved checks"));
             let run_one = Tool::new(&run_id, Icon::Repeat, "Run this again", "Checks this level")
                 .off(app.play_check_run_off().or((!can_run(row)).then_some("The level's source is unavailable")));
             let cell = Area::here(ui, [ui.content_region_avail()[0], height]);
@@ -443,14 +452,15 @@ fn summary(report: Option<&LevelReport>) -> String {
 
 fn mark<'a>(ui: &Ui, height: f32, checks: impl Iterator<Item = &'a CheckResult>, old: bool) {
     let (passed, failed, unmeasured) = tally(checks);
-    let (value, ink) = if failed != 0 {
-        (format!("● {failed}"), t::ERROR)
+    let now = |ink| if old { t::DIM } else { ink };
+    let area = Area::here(ui, [ui.content_region_avail()[0], height]);
+    if failed != 0 {
+        report::dot(ui, area, now(t::ERROR), &failed.to_string());
     } else if passed != 0 && unmeasured == 0 {
-        ("●".to_owned(), t::OK)
+        report::dot(ui, area, now(t::OK), "");
     } else {
-        ("–".to_owned(), t::DIM)
-    };
-    centre(ui, height, if old { t::DIM } else { ink }, &value);
+        report::line(ui, area, t::DIM, "–");
+    }
 }
 
 fn campaign_ink(status: Status) -> [f32; 4] {

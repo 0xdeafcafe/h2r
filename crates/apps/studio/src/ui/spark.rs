@@ -325,8 +325,14 @@ impl Studio {
     fn spark_press(&mut self, ui: &Ui, app: &mut App, home: [f32; 2], tall: f32) {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let host = Host::rect([home[0] - tall * 0.5, home[1] - tall * 0.5, tall, tall]);
-        let flags = WindowFlags::NO_DECORATION | WindowFlags::NO_BACKGROUND | WindowFlags::NO_FOCUS_ON_APPEARING | WindowFlags::ALWAYS_AUTO_RESIZE;
+        let [l, top] = [home[0] - tall * 0.5, home[1] - tall * 0.5];
+        let host = Host::rect([l, top, tall, tall]);
+        let mut flags = WindowFlags::NO_DECORATION | WindowFlags::NO_BACKGROUND | WindowFlags::NO_FOCUS_ON_APPEARING | WindowFlags::ALWAYS_AUTO_RESIZE;
+        // A button he hangs over is still pressed: he only takes what is his.
+        let under = app.spark.screen.iter().filter(|c| !c.hidden).map(|c| c.rect);
+        if !self.spark.menu && place::gives_way([l, top, l + tall, top + tall], ui.io().mouse_pos(), under) {
+            flags |= WindowFlags::NO_MOUSE_INPUTS;
+        }
         let (mut asks, mut menu_open) = (false, false);
         anchored::anchored_window(ui, monitor::WINDOW, host, Anchor::TopLeft, [0.0, 0.0], flags).build(|| {
             let does = if app.spark.talk.is_none() { lines::NO_HINT } else { "Press him to put his box away." };

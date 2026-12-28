@@ -150,7 +150,11 @@ fn the_mouth_is_drawn_from_the_sound_and_put_back() {
 #[test]
 fn the_mouth_is_matched_to_the_sound_by_a_press_and_put_back() {
     page_of("lips-match-press", spoken_map(), |h, app| {
-        let came = shown(app).curve.clone();
+        let s = shown(app);
+        let came = s.curve.clone();
+        let behind = app.lips_behind(&s);
+        assert!(behind.as_ref().is_ok_and(|by| *by != 0), "the mouth is not with its sound yet: {behind:?}");
+        h.into_sight(app, "pane-lips-properties", "pane-lips-properties>##lips-match");
         press(h, app, "pane-lips-properties>##lips-match");
         let now = shown(app);
         assert_ne!(now.curve, came);

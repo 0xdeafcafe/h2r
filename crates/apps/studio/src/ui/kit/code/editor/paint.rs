@@ -6,7 +6,7 @@ use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 use super::{Fault, LineMark, Went};
 use crate::app::rules_edit::{LensAction, LineNote};
 use crate::theme::{self, ink};
-use crate::ui::kit::{button::{Button, Tone}, icon::{self, Icon}, tokens};
+use crate::ui::kit::{button::{Button, Tone}, icon::{self, Icon}, tokens::{self, code as inks}};
 
 const NUMBER_W: f32 = 48.0;
 const MARK_W: f32 = 24.0;
@@ -23,9 +23,6 @@ const ICON: f32 = 14.0;
 const TAB: usize = 4;
 const ROW_H: f32 = 18.0;
 const BAND_H: f32 = 32.0;
-const BACKGROUND: [f32; 4] = theme::rgb(30, 30, 30);
-const FAULT_ROW: [f32; 4] = theme::rgb(64, 43, 43);
-const FAULT_BAND: [f32; 4] = theme::rgb(50, 39, 39);
 
 #[derive(Clone, Copy, Debug)]
 enum Row {
@@ -105,6 +102,11 @@ impl Rows {
     pub fn source_row(&self, line: usize) -> Option<usize> {
         let n = self.rows.partition_point(|row| row.line() < line);
         matches!(self.rows.get(n), Some(Row::Source(found)) if *found == line).then_some(n)
+    }
+
+    /// The row under source row `row` and what is said of its line.
+    pub fn after(&self, row: usize) -> usize {
+        row + 1 + self.rows.iter().skip(row + 1).take_while(|under| matches!(under, Row::Fault(..))).count()
     }
 
     fn line_row(&self, line: usize) -> usize {
@@ -264,7 +266,7 @@ pub(super) fn draw(
     let g = geometry;
     let list = ui.get_window_draw_list();
     let light = theme::is_light();
-    let background = if light { theme::SCRIPT_FRAME } else { BACKGROUND };
+    let background = if light { theme::SCRIPT_FRAME } else { inks::SHEET };
     list.add_rect(g.min, g.max, ink(background)).filled(true).build();
     let first = rows.row_at(g.scroll[1], g);
     let last = (rows.row_at(g.scroll[1] + g.height(), g) + 1).min(rows.rows.len());
@@ -283,7 +285,7 @@ pub(super) fn draw(
             let bottom = g.y(rows, row + 1);
             let band = match fault.severity {
                 "error" if light => theme::ERROR_SOFT,
-                "error" => FAULT_BAND,
+                "error" => inks::FAULT_BAND,
                 "warning" => theme::WARN_SOFT,
                 _ => theme::SCRIPT_LINE,
             };
@@ -338,7 +340,7 @@ pub(super) fn draw(
         };
         if fault.is_some() || line == cursor_line {
             let colour = if fault.is_some_and(|f| f.severity == "error") {
-                if light { theme::ERROR_SOFT } else { FAULT_ROW }
+                if light { theme::ERROR_SOFT } else { inks::FAULT_ROW }
             } else {
                 theme::SCRIPT_LINE
             };
@@ -622,14 +624,14 @@ fn fault_icon(severity: &str) -> Icon {
 fn colour(kind: TokenKind, light: bool) -> [f32; 4] {
     use TokenKind as K;
     match kind {
-        K::Keyword | K::Type if light => theme::rgb(0, 90, 150),
-        K::Function | K::Event | K::Api if light => theme::rgb(112, 78, 20),
-        K::Variable | K::Parameter | K::Property | K::Label | K::Namespace if light => theme::rgb(18, 83, 117),
-        K::Enum | K::EnumMember | K::Constant | K::String | K::Number | K::Capability if light => theme::rgb(62, 94, 31),
-        K::Keyword | K::Type => theme::rgb(114, 185, 235),
-        K::Function | K::Event | K::Api => theme::rgb(230, 211, 154),
-        K::Variable | K::Parameter | K::Property | K::Label | K::Namespace => theme::rgb(153, 207, 237),
-        K::Enum | K::EnumMember | K::Constant | K::String | K::Number | K::Capability => theme::rgb(180, 214, 158),
+        K::Keyword | K::Type if light => inks::KEYWORD_LIGHT,
+        K::Function | K::Event | K::Api if light => inks::CALL_LIGHT,
+        K::Variable | K::Parameter | K::Property | K::Label | K::Namespace if light => inks::NAME_LIGHT,
+        K::Enum | K::EnumMember | K::Constant | K::String | K::Number | K::Capability if light => inks::VALUE_LIGHT,
+        K::Keyword | K::Type => inks::KEYWORD,
+        K::Function | K::Event | K::Api => inks::CALL,
+        K::Variable | K::Parameter | K::Property | K::Label | K::Namespace => inks::NAME,
+        K::Enum | K::EnumMember | K::Constant | K::String | K::Number | K::Capability => inks::VALUE,
         K::Comment => theme::DIM,
         K::Error => theme::ERROR,
         _ => theme::TEXT,

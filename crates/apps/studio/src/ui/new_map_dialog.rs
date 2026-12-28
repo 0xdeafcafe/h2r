@@ -486,10 +486,12 @@ mod tests {
                     let mut count = 0;
                     for (_, label, right, edges, actual) in audit.rows.iter().filter(|row| row.0.contains(id)) {
                         assert_eq!(*grid.get_or_insert((*right, *edges)), (*right, *edges), "{label}");
-                        assert!((actual[1] - edges[1]).abs() <= 1.0, "{label}: {audit:?}");
+                        // The tick for the bases, last, is as wide as its words.
+                        let ends = if route == 0 && count == 6 { actual[1] < edges[1] } else { (actual[1] - edges[1]).abs() <= 1.0 };
+                        assert!(ends, "{label}: {audit:?}");
                         count += 1;
                     }
-                    assert_eq!(count, match route { 0 => 6, 1 => 4, _ => 1 }, "kind {route}: {audit:?}");
+                    assert_eq!(count, match route { 0 => 7, 1 => 4, _ => 1 }, "kind {route}: {audit:?}");
                     let issues: Vec<_> = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
                         .into_iter().chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows))
                         .filter(|f| f.window.contains(id)).collect();

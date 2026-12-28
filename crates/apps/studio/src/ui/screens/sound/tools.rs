@@ -146,7 +146,7 @@ impl Tools {
             });
         }
         bar::next(ui);
-        if Tool::new("sound-split", Icon::Split, "Split", "Cut the clips in two at the playhead").key(Bound::Panel("Split at the playhead")).off(nothing).show(ui) {
+        if Tool::new("sound-split", Icon::Split, "Split", "Cut the clips in two at the playhead").key(Bound::Panel("Cut the clips at the playhead")).off(nothing).show(ui) {
             ask(cx, id, Edit::Split { clips: None, at: None });
         }
         bar::next(ui);

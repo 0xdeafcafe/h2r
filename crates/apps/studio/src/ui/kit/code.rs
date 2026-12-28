@@ -217,7 +217,7 @@ fn caret_menu(
     let row = t::size::MENU_ROW.max(ui.text_line_height());
     let gap = ui.calc_text_size("MM")[0];
     let footer_side = row;
-    let footer_width = footer_side * (NAME_FILTERS.len() + 1) as f32 + ui.calc_text_size("Return puts it in  ↵")[0] + gap;
+    let footer_width = footer_side * (NAME_FILTERS.len() + 1) as f32 + ui.calc_text_size("Return puts it in  ⏎")[0] + gap;
     let width = rows
         .iter()
         .map(|entry| ui.calc_text_size(entry.label)[0] + ui.calc_text_size(entry.detail)[0])
@@ -387,7 +387,7 @@ fn completion_footer(
     if Tool::new("all-kinds", Icon::Grid, "All kinds", "Show all matches").side(side).on(active.is_none()).show(ui) {
         action = Some(None);
     }
-    let help = "Return puts it in  ↵";
+    let help = "Return puts it in  ⏎";
     let help_left = (x + width - ui.calc_text_size(help)[0] - space::EDGE)
         .max(x + side * (NAME_FILTERS.len() + 1) as f32 + space::WORD);
     text(ui, &theme::paint(), help_left, y, side, x + width - help_left, t::DIM, help);
