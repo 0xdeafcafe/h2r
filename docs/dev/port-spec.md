@@ -46,7 +46,7 @@ crates/
     interface/  screen  menu  widget  text  hud
 ```
 
-Each leaf is one crate. A struct and its methods are one file in the crate
+Each leaf is one crate. Generated code defines no macros. A struct and its methods are one file in the crate
 that owns the struct. A package is named after its leaf; where two leaves
 share a name the package is `<domain>-<leaf>` (`objects-vehicle`,
 `physics-vehicle`). Folder paths never carry a prefix.
