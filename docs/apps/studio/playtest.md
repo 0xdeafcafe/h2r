@@ -28,8 +28,10 @@ marks differences from a connected Studio launch, and **Reload to use them**
 applies the draft and starts play.
 The backdrop uses the open level's picture while its HUD source changes.
 
-Enter a name in Properties and choose **Save a copy** in Mixes to save it
-in the working package. Bind the saved mix to that package, its
+Type a **Name** in Properties to save the choices as a mix in the working
+package. The Mixes pane has **New mix**, **Duplicate** and **Delete**. A
+saved mix with changes has a star until you save it with **Save**, and
+typing another name renames it. Undo takes back each of these. Bind the saved mix to that package, its
 map variant or a game type. An explicit setup takes priority. Forge checks
 the selected variant and Play checks the game type before the package.
 The package journal covers changes to `sandbox-mixes.json`. Equivalent

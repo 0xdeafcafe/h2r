@@ -233,15 +233,9 @@ impl RowImages {
     }
 }
 
-/// The kit's 26 by 16 row slot is narrower than a glyph. Pad to that
-/// aspect so the weapon's silhouette keeps its proportions.
 fn row_image(rgba: &[u8]) -> Arc<Picture> {
     let [width, height] = GLYPH;
-    let padded = 22;
-    let top = (padded - height) / 2 * width * 4;
-    let mut pixels = vec![0; width * padded * 4];
-    pixels[top..top + rgba.len()].copy_from_slice(rgba);
-    Arc::new(Picture { width: width as u32, height: padded as u32, rgba: pixels })
+    Arc::new(Picture { width: width as u32, height: height as u32, rgba: rgba.to_vec() })
 }
 
 fn weapons_pane(cx: &mut Cx<'_, '_>) {
@@ -318,7 +312,7 @@ fn glyph_row(ui: &Ui, index: usize, row: &Row, texture: Option<TextureId>, selec
     let mut item = KitRow::new(&id, &row.label)
         .list()
         .pitch(size::PROPERTY)
-        .picture(texture)
+        .picture_in(texture, GLYPH.map(|n| n as f32))
         .icon(Icon::Weapon)
         .selected(selected, focused)
         .does("Holds this weapon in the HUD preview");
@@ -616,7 +610,7 @@ pub(super) fn overlay(cx: &mut Cx<'_, '_>, stage: Area, rect: [f32; 4]) {
             let hit = inset_canvas(ui, canvas.size(), view, texture, pixels, bounds, &tip);
             let zoom = format!("{}×", hit.lies.zoom);
             let width = ui.calc_text_size(&zoom)[0].ceil();
-            head.stick(Stick::TopRight, [width, size::TOOL]).draw(ui, |_| words::readout(ui, &zoom, None));
+            head.stick(Stick::Right, [width, ui.text_line_height()]).draw(ui, |_| words::readout(ui, &zoom, None));
             steer_inset(cx.app, ui, target, bounds, hit);
         }
         Err(detail) => {

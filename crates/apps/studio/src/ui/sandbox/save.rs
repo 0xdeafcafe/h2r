@@ -88,6 +88,7 @@ fn capture(design: &mut Design, session: &HudSession) -> Result<(), String> {
 }
 
 pub(crate) fn save(app: &mut App) -> Result<(), String> {
+    super::mixer::save(app)?;
     let root = app.tags_root();
     let mut saved = Designs::read(&root)?;
     let d = &mut app.sandbox_design;
@@ -174,8 +175,14 @@ fn an_edited_hud_is_unsaved_work_until_it_is_saved() {
     assert!(app.sandbox_design.unsaved().is_empty());
     // Undo still works, and what it leaves is not what was saved.
     let session = app.sandbox_design.sessions[1].as_mut().unwrap();
+    let starred = |session: &HudSession| {
+        let hud = session.hud().unwrap();
+        hud.widgets.iter().any(|widget| session.is_unsaved(hud.id, widget))
+    };
+    assert!(!starred(session), "a saved piece has no star");
     assert!(session.can_undo());
     session.undo();
+    assert!(starred(session));
     assert_eq!(app.sandbox_design.unsaved(), ["Halo 2"]);
 }
 

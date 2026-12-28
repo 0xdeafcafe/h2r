@@ -69,8 +69,8 @@ impl Desk {
     }
 
     /// What [`save`] would write that is not kept yet: the games whose HUD
-    /// has edits, then the weapon pictures.
-    pub(crate) fn unsaved(&self) -> Vec<&'static str> {
+    /// has edits, then the weapon pictures and the saved mix that changed.
+    pub(crate) fn unsaved(&self) -> Vec<&str> {
         let edited = |game: usize| {
             self.sessions[game].as_ref().is_some_and(HudSession::is_dirty)
                 || self.retained.iter().any(|(request, old)| {
@@ -80,6 +80,7 @@ impl Desk {
         let huds = ["Halo", "Halo 2", "Halo 3"].into_iter().enumerate();
         let mut names: Vec<_> = huds.filter(|(game, _)| edited(*game)).map(|(_, name)| name).collect();
         names.extend(self.weapons.unsaved().then_some("weapon pictures"));
+        names.extend(self.mixer.unsaved());
         names
     }
 
@@ -100,6 +101,16 @@ pub(crate) struct Sandbox;
 
 pub(crate) fn editing(app: &App) -> bool {
     app.sandbox_design.mode != Mode::Off && app.front_doc() == Some(Doc::Hud)
+}
+
+/// What the tab calls the mixer: the saved mix it shows, or Sandbox.
+pub(crate) fn mix_title(app: &App) -> Option<&str> {
+    (editing(app) && app.sandbox_design.mode == Mode::Mixer).then(|| app.sandbox_design.mixer.title())
+}
+
+/// Why Save has nothing to do on the document in front.
+pub(crate) fn save_off(app: &App) -> &'static str {
+    if app.sandbox_design.mode == Mode::Mixer { "Name the mix in Properties to save it, or change a saved one" } else { "The HUDs have no unsaved edits" }
 }
 
 pub(crate) fn hold_off(app: &App) -> Option<&str> {
@@ -126,7 +137,7 @@ pub(crate) fn step(app: &mut App, undo: bool) -> bool {
     let game = app.sandbox_design.game;
     match app.sandbox_design.mode {
         Mode::Mixer => {
-            app.sandbox_design.mixer.step(undo);
+            mixer::step(app, undo);
             true
         }
         Mode::Weapons => weapons::undo(app, undo),

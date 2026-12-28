@@ -73,7 +73,7 @@ static HELP: Help = Help {
     ],
     options: &[
         ("--disc <ISO>", "the disc (default: $H2_DISC)"),
-        ("--out <DIR>", "where results go (default: $TMPDIR/h2boot)"),
+        ("--out <DIR>", "the image it plays, and where results go (default: $H2_IMAGE, else $TMPDIR/h2boot)"),
         ("--data <DIR>", "the data root; its bots/ must hold each map's nav mesh (default: h2's)"),
         ("--tier <TIER>", "auto|bridge|fast|clang"),
         ("--pace <PACE>", "unpaced|realtime|x<factor> (default: the match's)"),
@@ -362,6 +362,7 @@ impl Common {
     fn out(&self) -> PathBuf {
         self.out
             .clone()
+            .or_else(|| std::env::var_os("H2_IMAGE").filter(|v| !v.is_empty()).map(PathBuf::from))
             .unwrap_or_else(|| std::env::temp_dir().join("h2boot"))
     }
 

@@ -11,7 +11,7 @@ use super::{Batch, Rounds};
 use crate::App;
 
 /// What the batch prints, in the try's folder.
-const LOG: &str = "rounds.log";
+pub(super) const LOG: &str = "rounds.log";
 
 pub(super) struct SimRounds {
     h2: PathBuf,

@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use dear_imgui_rs::Ui;
 
-use super::{Devices, copied, list::edge_fact, said};
+use super::{Devices, copied, list::{edge_fact, edge_fact_status}, said};
 use crate::app::device_hub::told;
 use crate::app::map_pack::Picture;
 use crate::devices::{Ask, Board, Device, Level, Live, View};
@@ -195,7 +195,8 @@ impl Devices {
         let limit = live.memory_most.filter(|v| *v > 0.0);
         form::band(ui, "device-memory-state", &device.name, "", &mut state);
         if state {
-            edge_fact(ui, "In use", &amount(used));
+            let near = used.zip(limit).is_some_and(|(used, limit)| used >= 0.9 * limit);
+            edge_fact_status(ui, "In use", &amount(used), false, if near { t::GOLD } else { t::TEXT });
             edge_fact(ui, "Limit", &amount(limit));
             if let Some((used, max)) = used.zip(limit) {
                 edge_fact(ui, "Room left", &amount(Some((max - used).max(0.0))));

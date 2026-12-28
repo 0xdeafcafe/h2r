@@ -202,6 +202,8 @@ struct Playing {
     done: usize,
     total: usize,
     attempt: u32,
+    /// When it began, or its last round ended.
+    since: Instant,
 }
 
 /// How fast the rounds of this session went.
@@ -446,6 +448,14 @@ impl Training {
         Some(((doing.done.len() * run.setup.rounds_a_try() + under_way).min(all), all))
     }
 
+    /// Rounds of the run being played now, and the seconds since the last one
+    /// ended or they began.
+    pub fn under_way(&self) -> Option<(usize, u64)> {
+        let playing = self.playing.as_ref().filter(|p| p.whose == For::Run)?;
+        let now = (playing.total.saturating_sub(playing.done)).min(self.at_once() as usize);
+        (now > 0).then(|| (now, playing.since.elapsed().as_secs()))
+    }
+
     /// Rounds at once: what is asked for, or what this machine can spare.
     pub fn at_once(&self) -> u32 {
         let spare = std::thread::available_parallelism().map_or(1, |n| n.get() as u32 / 4);
@@ -586,7 +596,7 @@ impl Training {
         let source = self.source.as_deref_mut().ok_or("nothing plays the rounds")?;
         source.start(dir, parallel)?;
         let total = setup.maps.len() * seeds.len() * setup.side.legs() as usize;
-        self.playing = Some(Playing { whose, dir: dir.to_owned(), done: have.len(), total, attempt });
+        self.playing = Some(Playing { whose, dir: dir.to_owned(), done: have.len(), total, attempt, since: Instant::now() });
         Ok(Some(()))
     }
 
@@ -607,7 +617,7 @@ impl Training {
             return Ok(());
         }
         let have = reports(&dir);
-        check(&run.setup, &have)?;
+        check(&run.setup, &dir, &have)?;
         let scored = run.score(&one, &have).filter(|s| s.seeds * 2 >= s.planned).ok_or("fewer than half of the rounds of a try ended")?;
         self.took(scored)
     }
@@ -637,7 +647,7 @@ impl Training {
             return Ok(());
         }
         let have = reports(&dir);
-        check(&setup, &have)?;
+        check(&setup, &dir, &have)?;
         let one = Try { id: "versus".into(), params: a.params.clone() };
         let scored = clanker::score(&setup, &one, &have);
         if let Some(v) = &mut self.versus {
@@ -660,6 +670,9 @@ impl Training {
         self.pace.rounds += done.saturating_sub(playing.done) as f64;
         // A Studio that slept is not a slow round.
         self.pace.seconds += by.min(5.0);
+        if done != playing.done {
+            playing.since = now;
+        }
         playing.done = done;
         if playing.whose == For::Versus
             && let Some(v) = &mut self.versus
@@ -704,14 +717,38 @@ impl Training {
 type Files = (sim_bench::config::MatchConfig, sim_bench::config::BatchConfig);
 
 /// Why the rounds that ended are worth nothing.
-fn check(setup: &Setup, have: &[(String, Report)]) -> Result<(), String> {
+fn check(setup: &Setup, dir: &Path, have: &[(String, Report)]) -> Result<(), String> {
     if have.is_empty() {
-        return Err(format!("No round on {} ended. The rounds' own words are in their folder's rounds.log", setup.maps.join(", ")));
+        let on = setup.maps.join(", ");
+        return Err(match last_words(dir) {
+            Some(why) => format!("No round on {on} ended: {why}"),
+            None => format!("No round on {on} ended, and none said why. Their folder is {}", dir.display()),
+        });
     }
     match have.iter().find(|(_, r)| r.nav != "loaded") {
         Some((id, _)) => Err(format!("The bots had no way round the map in round {id}, so it says nothing of how they play")),
         None => Ok(()),
     }
+}
+
+/// Why the last round under `dir` that failed did: the cause its log ends on.
+fn last_words(dir: &Path) -> Option<String> {
+    let read = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let mut rounds: Vec<PathBuf> = read(dir).iter().flat_map(|r| read(&r.join("runs"))).collect();
+    rounds.sort();
+    let logs = rounds.iter().rev().map(|r| r.join("log.txt")).chain([dir.join(sim::LOG)]);
+    logs.into_iter().find_map(|log| cause(&std::fs::read_to_string(log).ok()?))
+}
+
+/// The last cause of the error a program ended with: "Error: a", then
+/// "Caused by:" and a line for each cause, the deepest last.
+fn cause(log: &str) -> Option<String> {
+    let (_, error) = log.rsplit_once("Error: ")?;
+    let lines = |text: &str| text.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let (first, causes) = error.split_once("Caused by:").unwrap_or((error, ""));
+    let said = lines(causes).pop().or_else(|| lines(first).into_iter().next())?;
+    let number = said.split_once(": ").filter(|(n, _)| n.parse::<u32>().is_ok());
+    Some(number.map_or(said.clone(), |(_, rest)| rest.to_owned()))
 }
 
 fn read_run(dir: &Path) -> Result<Run, String> {

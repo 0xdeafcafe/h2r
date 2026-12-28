@@ -418,7 +418,9 @@ impl Objects {
         let Some((n, p)) = pick.place.and_then(|n| Some((n, row.places.get(n)?))) else {
             pick.place = None;
             self.framed = None;
-            return self.preview.draw(cx, row.id, &row.name, row.model, kind(row.group).1);
+            // The page ends under the picture, whatever was laid over it last.
+            Area::here(cx.ui, cx.room).draw(cx.ui, |_| self.preview.draw(cx, row.id, &row.name, row.model, kind(row.group).1));
+            return;
         };
         let room = cx.room;
         let scale = cx.ui.io().display_framebuffer_scale();

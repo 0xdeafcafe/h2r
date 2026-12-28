@@ -345,7 +345,7 @@ impl Devices {
             let off = item.off.as_deref().or(item.moves.then_some("It is on its way"));
             let row = Row::new(&id, &item.name).list().tick(on).selected(on, focused).icon(icon(sort))
                 .note(&bytes).does(&does).off(off).pitch(size::TABLE_ROW);
-            let hit = if item.beside == Beside::Same && !item.moves { row } else { row.subtitle(stands) }.show(ui);
+            let hit = if item.beside == Beside::Same && !item.moves { row } else { row.subtitle(stands).warns() }.show(ui);
             if off.is_none()
                 && let Some((rect, found)) = marked.as_mut()
                 && selection::overlaps(*rect, [hit.at.min, hit.at.max])

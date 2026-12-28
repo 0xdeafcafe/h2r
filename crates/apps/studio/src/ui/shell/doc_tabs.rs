@@ -75,6 +75,10 @@ fn entries(app: &App) -> Vec<Entry> {
                 // The menus and their words are one page, whichever
                 // of them it is on.
                 let dirty = app.menus_pages().into_iter().filter_map(document).any(|d| app.doc_dirty(d));
+                if let Some(mix) = crate::ui::sandbox::mix_title(app) {
+                    let tip = "The sandbox mixer: which game each part of play comes from".to_owned();
+                    return Entry { page, id, words: mix.to_owned(), icon: Icon::Layers, ring: None, dirty, preview: false, tip };
+                }
                 return Entry { page, id, words: MENUS.to_owned(), icon: Icon::Picture, ring: None, dirty, preview: false, tip: format!("Every menu and HUD, and their words. It is on {words}") };
             }
             let words = app.hud_tab(page).unwrap_or(words);

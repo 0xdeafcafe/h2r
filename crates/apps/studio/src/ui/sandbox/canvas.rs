@@ -24,6 +24,8 @@ use crate::ui::kit::works::Works;
 use crate::ui::shell::Cx;
 
 const GAMES: [&str; 3] = ["halo1", "halo2", "halo3"];
+/// The pieces that hold the picture of the weapon.
+const PICTURES: [&str; 2] = ["h1_weapon_picture", "h3_weapon_picture"];
 const NO_HUD: &str = "Open a level with this HUD installed";
 const MOVE: &str = "Drag to move. Arrow keys move one pixel, or ten with Shift";
 const FIXED_SIZE: &str = "The size comes from the piece’s art";
@@ -363,7 +365,7 @@ impl WeaponSlot {
                 let candidate = if baked {
                     name.contains("background")
                 } else {
-                    matches!(name, "h1_weapon_picture" | "h3_weapon_picture")
+                    PICTURES.contains(&name)
                 };
                 if !candidate {
                     continue;
@@ -810,6 +812,15 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
     });
 }
 
+/// Whether the panel of the weapon held has a place for its picture. Halo 2
+/// draws it in the panel itself.
+fn has_weapon_picture(app: &App) -> bool {
+    let d = &app.sandbox_design;
+    GAMES[d.game] == "halo2" || d.sessions[d.game].as_ref().is_none_or(|session| {
+        huds(session).any(|hud| hud.widgets.iter().any(|widget| PICTURES.contains(&widget.name.as_str())))
+    })
+}
+
 fn weapon_picture(
     cx: &mut Cx<'_, '_>,
     doc: &mut Document,
@@ -862,7 +873,9 @@ fn weapon_picture(
         && cx.app.sandbox_design.weapons.selected.is_some()
         && (at.is_none() || no_icon)
     {
-        let words = if at.is_none() {
+        let words = if at.is_none() && !has_weapon_picture(cx.app) {
+            ["This HUD was imported before weapons had pictures. Import Halo again in Games", "", "This HUD was imported before weapons had pictures. Import Halo 3 again in Games"][cx.app.sandbox_design.game]
+        } else if at.is_none() {
             "No weapon picture is visible in this HUD state"
         } else {
             "The selected weapon picture is unavailable"

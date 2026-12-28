@@ -125,6 +125,8 @@ pub(crate) struct Row<'a> {
     link: bool,
     pitch: Option<f32>,
     subtitle: Option<&'a str>,
+    /// The second line asks to be looked at.
+    subtitle_warns: bool,
     role_width: Option<f32>,
     picker: bool,
     landscape: bool,
@@ -168,6 +170,12 @@ impl<'a> Row<'a> {
     pub(crate) fn subtitle(mut self, words: &'a str) -> Self {
         self.subtitle = Some(words);
         self.pitch(size::TWO_LINE_ROW)
+    }
+
+    /// Its second line says what is not as it is here.
+    pub(crate) fn warns(mut self) -> Self {
+        self.subtitle_warns = true;
+        self
     }
 
     /// A trailing note that starts in the same column on every row.
@@ -524,7 +532,7 @@ impl<'a> Row<'a> {
                 let [title, caption] = super::layout::Area::new([at, y], [room, height]).two_lines();
                 let width = text(ui, &dl, at, title.corners().0[1], title.height(), room, label_ink, &shown);
                 let _small = super::words::push_caption(ui);
-                text(ui, &dl, at, caption.corners().0[1], caption.height(), room, note_ink, subtitle);
+                text(ui, &dl, at, caption.corners().0[1], caption.height(), room, if self.subtitle_warns && !disabled { t::GOLD } else { note_ink }, subtitle);
                 width
             } else if selection.is_some() {
                 // Callers that supply their own face still keep the exact row label.
