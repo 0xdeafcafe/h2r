@@ -42,7 +42,7 @@ impl Coin<'_> {
         let line_width = |line: &str| ui.calc_text_size(line.trim())[0];
         let split = if line_width(name) > w - 8.0 {
             name.match_indices(' ').map(|(at, _)| name.split_at(at))
-                .min_by(|(a, b), (c, d)| line_width(a).max(line_width(b)).total_cmp(&line_width(c).max(line_width(d)))
+                .min_by(|(a, b), (c, d)| line_width(a).max(line_width(b)).total_cmp(&line_width(c).max(line_width(d))))
         } else {
             None
         };
