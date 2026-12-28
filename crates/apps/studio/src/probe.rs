@@ -40,6 +40,8 @@ pub struct Item {
     /// Its place and its width are as they should be, however near another
     /// and however narrow ([`exact_last_item`]).
     pub exact: bool,
+    /// Its words read down the window's edge ([`down_last_item`]).
+    pub down: bool,
     /// What its tooltip says: the last one it was given, its name first.
     pub tip: String,
     /// The kit shortened its words on purpose ([`cut_last_item`]).
@@ -283,6 +285,12 @@ pub fn tip_last_item(said: [&str; 3]) {
 /// alone. Idle while nothing records.
 pub fn exact_last_item() {
     last_item(|item| item.exact = true);
+}
+
+/// Tells the probe the last item's words read downwards: what they have to
+/// fit is its height.
+pub fn down_last_item() {
+    last_item(|item| item.down = true);
 }
 
 /// Records which menu graph card owns this target.

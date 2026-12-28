@@ -28,7 +28,8 @@ The corner shows the starting picture. The rest previews the change.
 Below it are the name, size and number of other levels that share it.
 Click a card to highlight where it appears in the level. Its tick includes
 it in the edit. Ground, rock, leaves and bark start ticked where editable.
-Built objects and fine detail start unticked. A picture is fine detail when
+Built objects and fine detail start unticked, and a weapon, vehicle or powerup
+is a built object whatever its name says. A picture is fine detail when
 its name says "detail". Resting on a card lights the faces that wear it, and
 resting on its corner shows it as it was. A double click opens it in
 [Picture](picture.md). Search and **Close to** filter the sheet.

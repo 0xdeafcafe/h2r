@@ -202,9 +202,10 @@ pub(crate) fn clip_of_path(path: &str) -> Option<usize> {
     n.parse().ok()
 }
 
-/// The Animations element of clip `i`.
+/// Where clip `i` is in the Animations list: a place Back returns to, which
+/// has to be a field.
 pub(crate) fn clip_path(i: usize) -> String {
-    format!("animations[{i}]")
+    format!("animations[{i}].name")
 }
 
 #[cfg(test)]

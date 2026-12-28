@@ -31,7 +31,7 @@ levels and the folders that hold them.
 |---|---|
 | A game | 36 in the full table and 40 in the compact list, with the location below the name and the full path in the tooltip |
 | A group's heading | 24 |
-| Levels pane | 238 for the two-row shelf, with room for wrapped names |
+| Levels pane | 268: two whole rows of cards under its title and tools, and over its tabs |
 | A level's picture | 50 high |
 | Details | the kit's right pane |
 

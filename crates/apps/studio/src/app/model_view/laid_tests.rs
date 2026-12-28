@@ -183,3 +183,12 @@ fn a_piece_a_little_over_the_edge_is_told_from_a_picture_that_goes_round() {
     let all = read([2.0; 2]);
     assert!(all.over.is_empty() && !all.outside.is_empty());
 }
+
+/// The fade of every shadow is in most materials: as a picture of the
+/// Warthog it had the whole game wear what the Warthog wears.
+#[test]
+fn what_the_renderer_works_with_is_no_picture_of_a_model() {
+    assert!(stand_in(r"rasterizer\linear_corner_fade"));
+    assert!(stand_in(r"shaders\default_bitmaps\bitmaps\default_detail"));
+    assert!(!stand_in(r"objects\vehicles\warthog\bitmaps\warthog_standard"));
+}

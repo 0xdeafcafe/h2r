@@ -223,6 +223,8 @@ impl<'a> Finding<'a> {
         let h = size::ROW;
         let grid = RowGrid {
             level: usize::from(self.inside),
+            left: x,
+            branch: false,
             arrow: x + FOLD_EDGE,
             icon: if self.open.is_some() { x + severity - size::ICON - FOLD_EDGE } else { mid(x, severity, size::ICON) },
             name: what + edge + if self.inside { size::INDENT } else { 0.0 },

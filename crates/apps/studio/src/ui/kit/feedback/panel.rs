@@ -87,6 +87,10 @@ impl EmptyCopy {
             let size = ui.calc_text_size(line);
             let at = [(centre - size[0] * 0.5).round(), words::text_top(ui, y, self.line)];
             dl.add_text(at, theme::ink(ink), line);
+            #[cfg(all(test, feature = "native"))]
+            if ui.is_rect_visible_min_max(at, [at[0] + size[0], at[1] + size[1]]) {
+                crate::probe::painted(line);
+            }
             if audit {
                 super::super::overlay::record_overlay(line, at, size);
             }

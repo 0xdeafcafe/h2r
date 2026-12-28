@@ -39,7 +39,7 @@ next: level = change what you found; devices = play on something else; wrong = w
 - *Game > Switches > Pause the game while I edit* holds it still while a change is in hand.
 
 ## Looking closer
-- *Profiler*: What each frame spends its time on, in *Game > Inspect > Profiler*
+- *Profiler*: What each frame spends its time on, in *Game > Profiler*
 - *Rendering*: Each step of the picture, to leave out or draw alone
 - *Objects*: Everything alive in the game, and its memory
 - *Physics*: What moves, and what it is against

@@ -1228,8 +1228,12 @@ fn places_pane_says_what_is_in_hand_and_a_scatter_keeps_its_own_ways() {
         }
         assert!(h.scene.find(&format!("{PLACE}>###place-lay")).is_err(), "one at a press has no area");
         assert!(h.scene.find(&format!("{PLACE}>###place-launcher")).is_err(), "no selected launcher");
-        press(h, app, &format!("{PLACE}>###place-slope-on"));
-        assert!(app.tool_options.snap_normal);
+        // How far one leans is a share of the slope; a scatter's is on or off.
+        press(h, app, &format!("{PLACE}>##place-slope-press"));
+        h.step(app, &Step::Type("50".into())).unwrap();
+        h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+        frames(h, app, 3);
+        assert!(app.tool_options.snap_normal && (app.tool_options.lean - 0.5).abs() < 1e-3);
         press(h, app, "tools-world>##place-scatter");
         assert!(app.place_scatters() && !h.studio.viewport.tool_armed(), "a drag draws: a press puts nothing down");
         assert!(!app.place_tools.scatter.spec.align, "a scatter has its own");

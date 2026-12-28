@@ -42,7 +42,7 @@ fn buildings_are_made_under_the_picture_and_one_pressed_is_in_hand() {
     let root = "pane-world-building-outline>###building-outline-root";
     let floors = "pane-world-building-outline>###building-outline-floors";
     let root_top = h.scene.find(root).unwrap().0[1];
-    assert_eq!(h.scene.find(floors).unwrap().0[1] - root_top, crate::ui::kit::tokens::size::row());
+    assert_eq!(h.scene.find(floors).unwrap().0[1] - root_top, crate::ui::kit::tokens::size::TREE_ROW);
     click(&mut h, &mut app, root);
     assert!(h.scene.find(floors).is_err());
     click(&mut h, &mut app, root);

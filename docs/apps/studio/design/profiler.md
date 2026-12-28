@@ -23,7 +23,7 @@ Switch: none.
 +------------+--------------------------------------------------+--------------+
 ```
 
-It is Game > Inspect > Profiler. The game is read while the page shows, while a
+It is Game > Profiler. The game is read while the page shows, while a
 recording is made and while a call asks for it, and at no other time: reading
 costs the game a little of what it measures.
 

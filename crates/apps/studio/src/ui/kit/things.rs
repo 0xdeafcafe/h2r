@@ -163,6 +163,8 @@ impl Columns {
         let name = (icon + ICON_CELL + COLUMN_GAP).min(end);
         RowGrid {
             level: 0,
+            left: x,
+            branch: false,
             arrow: icon,
             icon,
             name,

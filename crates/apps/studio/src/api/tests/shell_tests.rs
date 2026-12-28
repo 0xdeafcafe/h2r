@@ -1150,7 +1150,7 @@ fn shell_tabs_only_reads_and_open_page_opens_by_id() {
     assert_eq!(mixed.code, code::INVALID_PARAMS);
 }
 
-/// `shell.tabs` reports Home and World pinned in that order and
+/// `shell.tabs` reports Home, which closes, then World, which is pinned, and
 /// each tab's stable `key`. World never
 /// closes, the scenario closes as `map`.
 #[test]
@@ -1161,7 +1161,7 @@ fn shell_tabs_describes_the_frame_and_world_never_closes() {
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "map"}));
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     let frame = &tabs["frame"];
-    assert_eq!(frame["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": false}), "{tabs}");
+    assert_eq!(frame["strip"][0], json!({"key": "home", "title": "Home", "pinned": false, "front": false}), "{tabs}");
     assert_eq!(frame["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": true}), "{tabs}");
     assert_eq!((frame["front"].clone(), frame["body"].clone()), (json!("world"), json!("dock")));
     assert!(frame["drawn"].is_null() && frame["agrees"].is_null());
@@ -1348,9 +1348,9 @@ fn shell_command_runs_a_match_and_asks_the_assistant_anything_else() {
     assert!(!rows["entries"].as_array().unwrap().iter().any(|r| r["id"] == "method:shell.command"));
 }
 
-/// Home stays first and pinned whether it is in front, behind a level or alone.
+/// Home comes first in front, behind a level or alone, and closes by any of its names.
 #[test]
-fn home_is_pinned_first_and_refuses_every_shell_close() {
+fn home_is_first_and_every_shell_close_closes_it() {
     let t = Temp::new("home-tab");
     let mut app = app(&t);
     let mut api = Api::new();

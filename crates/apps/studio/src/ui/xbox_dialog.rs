@@ -160,7 +160,7 @@ fn checklist_note(ui: &Ui, of_disc: bool, file: &str, width: f32) {
             }
             body.put(|width| {
                 words::paragraph(ui, &note, t::DIM, width);
-                tips::says(ui, "A successful file check cannot confirm play on hardware.");
+                tips::says(ui, "A successful file check cannot confirm play on hardware");
             });
         });
     }));

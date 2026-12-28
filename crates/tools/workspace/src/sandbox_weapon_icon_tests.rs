@@ -171,7 +171,7 @@ mod source {
 
     use map::FourCC;
     use tags::defs::{Record, Str, Target, Val, decode, default_record, encode};
-    use tags::repo::{Body, LooseTag, RawRes, Region, TagKey, TagSource};
+    use tags::repo::{LooseTag, RawRes, Region, TagKey, TagSource};
     use vfs::level_map::Mix;
 
     use crate::edit::def_of;
@@ -211,6 +211,11 @@ mod source {
         encode(def, key.clone(), &rec, Region::Metadata).unwrap()
     }
 
+    fn unit(path: &str) -> LooseTag {
+        let def = def_of(FourCC(*b"bipd")).unwrap();
+        encode(def, k(b"bipd", path), &default_record(def), Region::Metadata).unwrap()
+    }
+
     /// A panel with one bitmap widget named `name`.
     fn hud(key: &TagKey, name: &str) -> LooseTag {
         let def = def_of(FourCC(*b"nhdt")).unwrap();
@@ -238,8 +243,8 @@ mod source {
             hud(&k(b"nhdt", r"ui\hud\magnum"), widget),
             weapon(&k(b"weap", r"h1\gun"), &k(b"nhdt", r"h1\gun_hud")),
             hud(&k(b"nhdt", r"h1\gun_hud"), "x"),
-            LooseTag { key: k(b"bipd", "unit"), body: Body::Tree(Default::default()) },
-            LooseTag { key: k(b"bipd", r"h1\unit"), body: Body::Tree(Default::default()) },
+            unit("unit"),
+            unit(r"h1\unit"),
         ];
         let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
         let aa = sandbox("aa", "", "halo2", extra, "  weapon.pistol: { group: weap, path: magnum }\n");

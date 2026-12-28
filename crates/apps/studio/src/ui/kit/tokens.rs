@@ -430,7 +430,9 @@ pub(crate) mod size {
     pub(crate) const PLAYLIST_COMPARE_CHANCE: f32 = 60.0;
     pub(crate) const SKULL_MISSION_PICTURE: f32 = 144.0;
     pub(crate) const GAMES_SEARCH: f32 = 220.0;
-    pub(crate) const GAMES_LEVELS: f32 = 238.0;
+    /// Two rows of level cards under the pane's title and tools, and over
+    /// its foot tabs.
+    pub(crate) const GAMES_LEVELS: f32 = 268.0;
     pub(crate) const GAMES_COMPACT: f32 = 900.0;
     pub(crate) const LEVEL_NOTE: f32 = 680.0;
     pub(crate) const LEVEL_DETAILS: [f32; 2] = [288.0, 162.0];

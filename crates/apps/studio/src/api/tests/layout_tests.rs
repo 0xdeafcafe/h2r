@@ -184,20 +184,20 @@ fn layout_sets_the_library_pane() {
     assert_eq!(g["library"]["width"], json!(null), "its usual width");
     let g = set(&mut api, &mut app, json!({"library_open": false}));
     assert_eq!(g["library"]["open"], false);
-    assert!(app.frame.panes.layout("world").shut.contains("library"));
-    assert!(app.frame.panes.layout("tag").shut.is_empty(), "another page keeps its own");
+    assert!(app.frame.panes.layout("world").shut.is_empty(), "it is put away, never closed: its name stays at the edge");
+    assert!(["world", "tag"].iter().all(|page| app.frame.panes.layout(page).away.contains(&crate::app::panes::Place::Left)), "the left is away on every page");
     let g = set(&mut api, &mut app, json!({"library_open": true, "put_away": {"left": true}}));
     assert_eq!(g["library"]["open"], true, "opening it brings its place back");
-    // Home has it only while it is asked for.
+    // Home has it as every page does.
     app.show_home();
     app.frame.panes.screen = "home";
     let g = set(&mut api, &mut app, json!({"side_open": true}));
-    assert_eq!(g["library"]["open"], false);
-    let g = set(&mut api, &mut app, json!({"library_open": true}));
     assert_eq!(g["library"]["open"], true);
     let g = set(&mut api, &mut app, json!({"library_open": false}));
     assert_eq!(g["library"]["open"], false);
     assert!(app.frame.panes.layout("home").shut.is_empty());
+    let g = set(&mut api, &mut app, json!({"library_open": true}));
+    assert_eq!(g["library"]["open"], true);
     for method in [m::SHELL_TABS, m::CHAIN_LAYOUT] {
         assert_eq!(call(&mut api, &mut app, method, json!({}))["library"], g["library"]);
     }

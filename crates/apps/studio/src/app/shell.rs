@@ -739,11 +739,13 @@ impl App {
     }
 
     /// The tab's document has unsaved edits. A tag's are the map's: a tag
-    /// is dirty while it has changed bytes in an unsaved map.
+    /// is dirty while it has changed bytes in an unsaved map, or the shape it
+    /// draws was edited there, and a graph while a clip of it is not saved.
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
             Doc::Tag(id) => {
-                (self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id))
+                (self.tool_dirty(ToolKind::Scenario) && (self.tags.is_changed(id) || self.shape_edited(id)))
+                    || self.unsaved_animation_docs().iter().any(|(doc, ..)| self.anim_doc_tag(*doc).is_ok_and(|graph| graph == id))
                     || self.picture_dirty(id)
                     || self.mouths_unsaved(Some(id))
             }

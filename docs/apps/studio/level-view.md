@@ -467,7 +467,7 @@ again, as does an edited copy.
 | Time of day, sun, clouds, the light of the level's own sky, Lighting look | `level.look`. Clouds only `content/sky` has are drawn too, as Studio's game is sent them (`play::env_sync`) | `render.*`, as today |
 | Layers | `level.look` | the viewport's own |
 | The ground's shape and paint | `level.ground`: the blocks that changed, in the next frame | `world.patch.set` |
-| A paint stroke | `level.image`: the first image's pixels, in the next frame | `pair.preview` |
+| A paint stroke, a recoloured picture | `level.image`: the first image's pixels, in the next frame; a compressed picture is packed as its own format | `pair.preview` |
 | Tag fields, BSP data, geometry, a bitmap's other images, size or format, undo of them | an edited copy of the level, read again (`level.open {keep}`) | the mount or the reload |
 | A finished lighting bake for the open level | an edited copy binds the new lightmaps | the lightmap reload |
 

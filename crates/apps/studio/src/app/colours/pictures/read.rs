@@ -81,6 +81,8 @@ impl Kind {
     /// has under the material: footsteps know a rock from a leaf. `stands`
     /// when it is on a thing that stands in the level.
     fn of(path: &str, surface: &str, stands: bool) -> Kind {
+        /// Where the things are that nothing in nature is among.
+        const MADE: [&str; 4] = ["objects\\weapons\\", "objects\\vehicles\\", "objects\\powerups\\", "objects\\characters\\"];
         const WORDS: [(Kind, &[&str]); 4] = [
             (Kind::Leaves, &["leaf", "leaves", "foliage", "frond", "fern", "bush", "plant", "vine", "ivy", "flower", "needle", "canopy", "shrub", "blade", "reed"]),
             (Kind::Bark, &["bark", "trunk", "wood", "branch", "stump", "tree"]),
@@ -92,6 +94,11 @@ impl Kind {
         let has = |text: &str, words: &[&str]| text.split(['_', ' ']).any(|part| words.iter().any(|w| part.starts_with(w)));
         if has(&leaf, &["detail"]) {
             return Kind::Detail;
+        }
+        // A rocket is no rock and a sword's blade no leaf.
+        let path = path.to_ascii_lowercase();
+        if stands && MADE.iter().any(|made| path.starts_with(made)) {
+            return Kind::Prop;
         }
         let named = |text: &str| WORDS.iter().find(|(_, words)| has(text, words)).map(|(kind, _)| *kind);
         // Its own name first: a wall of stone blocks is stone under foot.
@@ -342,6 +349,8 @@ mod tests {
             ("scenarios\\objects\\pine\\pine_needles", "", true, Kind::Leaves),
             ("objects\\crate\\crate_a", "hard_metal_thick", true, Kind::Prop),
             ("objects\\sandbag\\sandbag_a", "", true, Kind::Prop),
+            ("objects\\weapons\\support_high\\rocket_launcher\\bitmaps\\rocket_launcher", "", true, Kind::Prop),
+            ("objects\\powerups\\rocket_launcher_ammo\\bitmaps\\rocket_launcher_ammo", "", true, Kind::Prop),
             // A part of a word is no word: `price` has no ice in it.
             ("scenarios\\bitmaps\\price", "", false, Kind::Built),
             ("scenarios\\bitmaps\\detail_rock_a", "hard_terrain_stone", false, Kind::Detail),

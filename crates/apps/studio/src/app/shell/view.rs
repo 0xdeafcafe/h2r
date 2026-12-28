@@ -341,7 +341,7 @@ impl App {
     /// on with no level and no tab open to hold it (Tag); else the front
     /// tab's page, the map's being World, or the level's Scripts or
     /// Cinematics when its tools are in front on that tab. Nothing open is
-    /// Home, pinned first even when it has no active link.
+    /// Home, or the empty window once Home is closed.
     pub fn front_page(&self) -> Page {
         let link = self.frame.chain.current();
         if let Some(page) = link.and_then(|l| LinkPage::of(&l.address)) {

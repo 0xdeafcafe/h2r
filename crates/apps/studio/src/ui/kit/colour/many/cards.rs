@@ -68,7 +68,7 @@ pub(crate) fn in_corner(at: [f32; 2], size: [u32; 2]) -> bool {
 
 /// Whether `at`, 0 to 1 over a card's picture, is in that corner.
 fn in_corner_of([u, v]: [f32; 2]) -> bool {
-    u >= 0.0 && v >= 0.0 && corner_value([u, v], [0.0, 0.0, 1.0, 1.0]) < 1.0
+    u >= 0.0 && v >= 0.0 && u / CORNER[0] + v / CORNER[1] < 1.0
 }
 
 fn corner_value([u, v]: [f32; 2], [left, top, right, bottom]: [f32; 4]) -> f32 {

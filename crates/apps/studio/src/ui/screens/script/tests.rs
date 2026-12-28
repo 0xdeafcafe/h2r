@@ -86,7 +86,7 @@ fn the_page_has_its_list_its_text_and_its_panes() {
         let (main, _) = h.scene.find(MAIN).unwrap();
         assert_eq!(band[3] - band[1], size::BAND);
         assert_eq!(main[1], band[3]);
-        assert_eq!(main[3] - main[1], size::row());
+        assert_eq!(main[3] - main[1], size::TREE_ROW);
     });
 }
 

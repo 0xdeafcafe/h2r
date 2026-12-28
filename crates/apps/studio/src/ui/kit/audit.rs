@@ -217,9 +217,11 @@ fn check_rows(drawn: &[Drawn]) -> Vec<String> {
         *bottom = row.bottom;
         let here = row.grid;
         // A root has no arrow before its icon. Normalise both sets of
-        // columns for their depth before checking the shared left edge.
-        let base = RowGrid::at(0.0, 100.0, grid.level, 0.0);
-        let nested = RowGrid::at(0.0, 100.0, here.level, 0.0);
+        // columns for their depth, at the pitch this width takes, before
+        // checking the shared left edge.
+        let list = RowGrid { branch: grid.branch || here.branch, ..*grid };
+        let base = list.beside(grid.level);
+        let nested = list.beside(here.level);
         // One with no picture has its name where the picture would be.
         let bare = |g: &RowGrid| (g.name - g.icon).abs() < 0.5;
         let named = if bare(grid) || bare(&here) { here.name } else { grid.name - base.name + nested.name };

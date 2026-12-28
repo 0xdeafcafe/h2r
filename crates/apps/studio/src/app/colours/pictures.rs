@@ -261,7 +261,7 @@ impl Painter {
 
 impl App {
     /// Starts over for another level. Once a frame.
-    pub(super) fn pictures_follow(&mut self) {
+    pub(crate) fn pictures_follow(&mut self) {
         let world = self.session.world_rev();
         if self.colours.pictures.world != world {
             self.colours.pictures = Pictures { world, ..Pictures::default() };

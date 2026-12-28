@@ -508,16 +508,23 @@ fn the_clipboard_takes_a_chunk_and_says_where_it_is_from() {
 
     // Elements that name tags are numbers of the map they were copied in:
     // with the names beside them they are found by name, without they are
-    // refused.
+    // left empty, never the number, and the answer says which.
     let mut clip = held["clipboard"]["clip"].clone();
     clip["from"]["map"] = json!("somewhere_else");
     let named = json!({"to": "field", "tag": weap, "path": "parts", "text": clip.to_string()});
     assert!(api.call(&mut app, m::CLIPBOARD_PASTE, named).is_ok());
     clip.as_object_mut().unwrap().remove("contents");
     let paste = json!({"to": "field", "tag": weap, "path": "parts", "text": clip.to_string()});
-    let e = api.call(&mut app, m::CLIPBOARD_PASTE, paste).unwrap_err();
-    assert_eq!(e.code, code::REFUSED);
-    assert!(e.message.contains("missing"), "{}", e.message);
+    let done = call(&mut api, &mut app, m::CLIPBOARD_PASTE, paste);
+    let at = done["index"].as_u64().unwrap() as u32;
+    let did = done["did"][0].as_str().unwrap();
+    assert!(did.contains("cleared unresolved references from somewhere_else") && did.contains(&format!("parts[{at}].item")), "{did}");
+    let item = |n: u32| {
+        let (at, _, f) = crate::app::tag_api::resolve(&app.tags, tag_tests::weap_id(), &format!("parts[{n}].item")).unwrap();
+        app.tags.read(tag_tests::weap_id(), at + f.offset + 4, 4).unwrap()
+    };
+    assert_eq!(item(at), u32::MAX.to_le_bytes());
+    assert_ne!(item(0), u32::MAX.to_le_bytes(), "the ones here keep theirs");
 }
 
 #[test]

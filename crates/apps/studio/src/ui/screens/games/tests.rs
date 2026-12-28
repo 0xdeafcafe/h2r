@@ -449,7 +449,8 @@ fn in_a_narrow_window_the_details_are_under_the_list() {
     let list = at(&h, LIST);
     let foot = at(&h, "win:pane-games-narrow-levels");
     assert!(foot[1] >= list[3], "under the list, not beside it: {foot:?} {list:?}");
-    assert!(list[2] - list[0] > 650.0, "which has the whole width: {list:?}");
+    let left = size::LEFT.0 + 2.0 * size::PANE_GAP;
+    assert!(list[0] <= left && list[2] >= 700.0 - 2.0 * size::PANE_GAP, "which has all the width beside the panes at the left: {list:?}");
     for (n, pane) in ["levels", "details", "left-out", "log"].iter().enumerate().rev() {
         press(&mut h, &mut app, &format!("###games-narrow-foot-{n}"), Button::Left);
         assert_eq!(at(&h, &format!("win:pane-games-narrow-{pane}")), foot, "they are tabs of one part: {pane}");

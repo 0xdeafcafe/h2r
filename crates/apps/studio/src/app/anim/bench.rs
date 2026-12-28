@@ -909,7 +909,12 @@ impl App {
             }
             Act::From { doc } => {
                 let named = self.anim_doc(*doc).map_err(|e| e.to_string())?.name().to_owned();
-                let made = self.anim_retarget(*doc, tag, self::options(Some(&named), None)).map_err(|e| e.to_string())?;
+                // Several bodies may share a graph: the one being looked at.
+                let model = self.clip_info().and_then(|i| Some(i.users.get(self.anim.bench.model)?.name.clone()));
+                let same = self.anim_doc_tag(*doc).is_ok_and(|from| from == tag);
+                let from_model = model.as_deref().filter(|_| same);
+                let options = super::RetargetOptions { from_model, ..self::options(Some(&named), model.as_deref()) };
+                let made = self.anim_retarget(*doc, tag, options).map_err(|e| e.to_string())?;
                 return self.clip_made(made.doc.ok_or("Nothing came of it")?);
             }
             Act::Bring { file } => {

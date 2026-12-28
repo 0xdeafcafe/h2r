@@ -40,7 +40,9 @@ fn with_no_script_the_pane_starts_one_then_an_event_and_its_trigger_is_picked() 
     let mut h = window(&mut app, WorldTool::Event);
     assert!(h.scene.find("tools-world>##event-put-area").is_ok());
     assert!(h.scene.find("tools-world>###event-try").is_ok());
-    assert!(h.scene.find("pane-world-events>##events-try").is_err());
+    // The list's own tries the picked event: with none it does nothing.
+    click(&mut h, &mut app, "pane-world-events>##events-try");
+    assert!(app.events.selected.is_none());
     assert!(h.scene.find("pane-world-events>###events-none").is_err());
     click(&mut h, &mut app, "pane-world-event>###event-none");
     assert_eq!(app.events_now().reading, Reading::Ready);

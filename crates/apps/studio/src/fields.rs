@@ -2004,12 +2004,11 @@ mod tests {
             assert_eq!(read(&app), u32::MAX.to_le_bytes());
             let _ = std::fs::remove_dir_all(&dir);
         }
-
-        /// A choice opens its list over its field, the one in effect where
-        /// the pointer is. Picking a row writes its value as one undo step
-        /// and closes the list.
+        /// A choice opens its list under its field, the one in effect in
+        /// sight. Picking a row writes its value as one undo step and closes
+        /// the list.
         #[test]
-        fn a_choice_opens_its_list_over_its_field() {
+        fn a_choice_opens_its_list_under_its_field() {
             let Some((_turn, mut h)) = headless() else { return };
             let dir = temp("combo");
             let (mut app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
@@ -2021,7 +2020,9 @@ mod tests {
             assert!(h.scene.find("Shotgun###menu-choice-1").is_err());
             click(&mut h, &mut app, &mut st, "Needler###choice");
             let on = rect(&h, "Needler###menu-choice-2");
-            assert!(on[1] < field[3] && on[3] > field[1], "the choice in effect is over the field: {field:?} {on:?}");
+            let first = rect(&h, "###menu-choice-0");
+            assert!(first[1] >= field[3] && first[1] - field[3] < 12.0, "the list starts under the field: {field:?} {first:?}");
+            assert!(on[1] > first[1] && on[0] < field[2] && on[2] > field[0], "with the choice in effect in it: {field:?} {on:?}");
             click(&mut h, &mut app, &mut st, "Shotgun###menu-choice-1");
             assert!(h.scene.find("Shotgun###menu-choice-1").is_err());
             let read = |app: &crate::App| app.tags.read(tag_tests::weap_id(), tag_tests::WEAP + 6, 2).unwrap();

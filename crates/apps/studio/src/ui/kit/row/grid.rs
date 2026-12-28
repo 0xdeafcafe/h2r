@@ -94,6 +94,10 @@ impl Rows {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::ui::kit) struct RowGrid {
     pub level: usize,
+    /// Where the row starts.
+    pub left: f32,
+    /// Its levels stand closer together in a narrow pane.
+    pub branch: bool,
     pub arrow: f32,
     pub icon: f32,
     pub name: f32,
@@ -123,7 +127,13 @@ impl RowGrid {
         let pitch = ((width - 100.0) / 8.75).clamp(2.0, size::INDENT);
         let preferred = (level.saturating_sub(1) as f32 * pitch).min(room);
         let base = Self::at(left, right, level.min(1), action);
-        Self { level, arrow: base.arrow + preferred, icon: base.icon + preferred, name: base.name + preferred, ..base }
+        Self { level, branch: true, arrow: base.arrow + preferred, icon: base.icon + preferred, name: base.name + preferred, ..base }
+    }
+
+    /// The columns the same list gives a row at another level.
+    pub fn beside(&self, level: usize) -> Self {
+        let (right, action) = (self.end + space::WORD, self.end - self.action);
+        if self.branch { Self::tree_at(self.left, right, level, action) } else { Self::at(self.left, right, level, action) }
     }
 
     fn with_indent(left: f32, right: f32, level: usize, action: f32, indent: f32) -> Self {
@@ -135,6 +145,8 @@ impl RowGrid {
         let action = (end - action).max(left + 1.0);
         Self {
             level,
+            left,
+            branch: false,
             arrow,
             icon,
             name: icon + size::ICON + space::icon(),

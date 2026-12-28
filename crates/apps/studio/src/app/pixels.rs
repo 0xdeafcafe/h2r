@@ -1460,8 +1460,25 @@ impl App {
         let beside = self.patch_files(tag, at, &from, &to, &flat)?;
         let id = self.put_picture(&pkg, tag, at.image, &maps, &files, beside)?;
         self.copies_saved(tag, at);
+        self.picture_is_kept(tag, at.image);
         self.pixels.homes.insert((tag.to_owned(), at), to);
         Ok((pkg, id))
+    }
+
+    /// Image `image` of `tag` is in a package as it is: with no other of its
+    /// images changed, the whole bitmap is, and nothing of it is unsaved.
+    fn picture_is_kept(&mut self, tag: &str, image: u32) {
+        let Some(open) = self.textures.open.values().find(|o| tag_text(&o.name) == tag) else { return };
+        let changed = |info: &super::textures::ImageInfo| {
+            info.added.is_some()
+                || self.textures.wanted(open.tag, info.index).is_some_and(|_| self.textures.reshaped(open.tag))
+                || info.layers.iter().any(|l| open.bitmap.layer(*l).is_some_and(bitmap_edit::Layer::is_edited))
+        };
+        if open.grown() || open.images.iter().any(|info| info.index != image as usize && changed(info)) {
+            return;
+        }
+        let (id, stamp) = (open.tag, self.textures.stamp(open));
+        self.textures.kept.insert(id, stamp);
     }
 
     /// The package that a picture is saved in, there to be written:

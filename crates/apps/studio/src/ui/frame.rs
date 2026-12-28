@@ -343,7 +343,7 @@ mod page_tests {
             assert_eq!(view["agrees"], true, "{view}");
             let strip = view["strip"].as_array().unwrap();
             assert_eq!(strip[0]["key"], "home");
-            assert_eq!(strip[0]["pinned"], true);
+            assert_eq!(strip[0]["pinned"], false, "Home closes as any tab does");
             let mut lit = strip.iter().filter(|tab| tab["front"] == true);
             assert_eq!(lit.next().expect("a tab is in front")["key"], view["front"]);
             assert!(lit.next().is_none(), "only one tab is in front: {view}");

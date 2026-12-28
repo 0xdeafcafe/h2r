@@ -97,7 +97,7 @@ fn find_animation(info: &AnimInfo, want: &Value) -> Result<usize, agent_proto::R
             Err(err(
                 code::INVALID_PARAMS,
                 format!(
-                    "animation: {want:?} (it has: {})",
+                    "animation: there is no {want} (it has: {})",
                     if names.is_empty() {
                         "no animations".to_owned()
                     } else {

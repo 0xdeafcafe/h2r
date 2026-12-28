@@ -97,7 +97,7 @@ pub(super) fn takes(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st: &mu
             st.span.stretch = None;
             play(cx.app, bank, id, st, heard);
         }
-        ui.same_line_with_spacing(0.0, space::icon());
+        bar::next(ui);
         let label = format!("{name}##sound-perm-{}-{}", r.range, r.permutation);
         if table.pick(&label, &Tip::new(&name, "Shows this take. Double click to hear it"), pick == st.pick, height) {
             choose(cx.app, id, st, pick);
