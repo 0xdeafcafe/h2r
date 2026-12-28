@@ -772,6 +772,7 @@ impl App {
                 self.session.take_back(*preview).map_err(|why| why.to_string())?;
             }
             self.forge_mode.on = false;
+            self.forge_variants.armed = None;
             self.forge_mode.gesture = None;
             self.forge_mode.unshown.clear();
             self.forge_mode.slots.clear();

@@ -63,7 +63,7 @@ impl Floor {
                         })
                         .is_some_and(|q| close(p, q))
             };
-            if at.into_iter().all(|p| clear(p) && accepts(p)) {
+            if clear(centre) && at.into_iter().all(|p| clear(p) && accepts(p)) {
                 return Ok(Self { eye, centre, at });
             }
         }
@@ -253,11 +253,21 @@ impl Piece {
             .source
             .map_or_else(|| base.clone(), |i| format!("{base}-{i}"));
         w.h.scene.find(&id)?;
+        // The worker draws modeled placements asynchronously. A settled
+        // frame from before the pick cannot show the newly placed model.
+        let frame = self.source.and_then(|_| world_frame(&w.app));
         if keyboard {
-            w.key(Key::Enter)
+            w.key(Key::Enter)?;
         } else {
-            w.click(&id)
+            w.click(&id)?;
         }
+        if let Some(frame) = frame {
+            w.until("World frame after placing the object", |w| {
+                world_frame(&w.app).is_some_and(|number| number > frame)
+                    || w.app.pairing.level_view.failure().is_some()
+            })?;
+        }
+        Ok(())
     }
 
     fn count(&self, app: &App) -> usize {
@@ -316,6 +326,10 @@ impl Piece {
         }
         Ok(())
     }
+}
+
+fn world_frame(app: &App) -> Option<u64> {
+    Some(app.pairing.level_view.picture()?.frame()?.number)
 }
 
 fn flag_type(app: &App, index: usize, expected: i64) -> Result<()> {
