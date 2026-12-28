@@ -20,9 +20,9 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::window::{Window, WindowId};
 
-#[cfg(all(target_os = "macos", feature = "rules-web"))]
 mod library;
 mod restart_window;
+#[cfg(all(target_os = "macos", feature = "rules-web"))]
 mod rules_window;
 mod side_window;
 mod splash_window;

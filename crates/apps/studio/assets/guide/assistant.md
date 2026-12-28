@@ -10,15 +10,15 @@ next: packages = what a change belongs to; picture = pictures made from words; w
 - *New conversation*: Begins another beside this one
 - *Connections*: Who answers: Claude, Codex, or either through Rush
 - *The labels over the box*: What goes along with your words. Press one to leave it out
-- *Review*: The work that waits for you: pictures, screens, tags and more
+- *History > Waiting for you*: Work ready for your verdict, with each proposal's details
 
 ## Things people do first
 1. *Connect*: Press *Connections*. Claude or Codex has to be on this computer. *Sign in* opens its own sign-in in a terminal, and ick sees no password.
 2. *Ask*: Type what you want and press `Return`. Or press `Cmd+K` anywhere: words that name no command go to the assistant.
 3. *Show it something*: Drop a tag, a thing in the level, a picture or a file on it.
 4. *Look at a change*: Each one is a card with what it was and what it is now. *Accept* keeps it, *Undo* puts it back.
-5. *Look at bigger work*: Open *Review* and press a row. *Accept* keeps it, *Discard* leaves it out.
-6. *Keep it off your level*: Turn on *Work in a copy* in *Tools > Settings*. Its edits then come to *Review* as one set, and a field you have changed since is yours unless you press *Take the change*.
+5. *Look at bigger work*: Open *View > Review* and pick a proposal in History. *Accept* or *Keep* keeps it. *Discard* leaves it out.
+6. *Keep it off your level*: Turn on *Work in a copy* in *Tools > Settings*. Its edits then come to History as one set, and a field you have changed since is yours unless you press *Take the change*.
 7. *Say it again*: Press a message of yours, then *Edit and send again*.
 
 ## Skills and tools of your own
@@ -35,7 +35,7 @@ It asks you before it uses a tool you added. Nothing in a package from somebody 
 - Start what may cost money, save over a file, and delete. When it wants one of these, it shows you a button.
 
 ## What Cmd+S keeps
-What the assistant changes in a level or a tag waits to be saved like a change of your own, and `Cmd+Z` takes it back. Conversations and the list in *Review* are kept by themselves, on this computer.
+What the assistant changes in a level or a tag waits to be saved like a change of your own, and `Cmd+Z` takes it back. Conversations and the proposals in History are kept by themselves, on this computer.
 
 ## What ick can't do yet
 - The assistant in the web browser. It is in ick for your computer.

@@ -136,7 +136,7 @@ impl Move {
         search(ui, "changes-move-find", Tip::new(find, "Lists only the packages with these words in their name"), find, &mut self.find, w);
         let mut twice = false;
         let needle = self.find.trim().to_lowercase();
-        scroll(ui, "##changes-move-to", [w, SHOWN as f32 * size::ROW], || {
+        scroll(ui, "##changes-move-to", [w, SHOWN as f32 * size::row()], || {
             let new = Row::new("changes-move-new", "A new package").icon(Icon::New).list().selected(self.to.is_none(), true);
             if new.does("Makes a package and puts them in it").show(ui).clicked {
                 self.to = None;
@@ -221,5 +221,5 @@ impl Rename {
 
 fn gap(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::EDGE]);
+    end_at(ui, [x, y + space::edge()]);
 }

@@ -1,5 +1,6 @@
 //! What can be done to what is picked, and doing it.
 
+#[cfg(feature = "native")]
 use std::path::Path;
 
 use super::moving::Move;
@@ -15,8 +16,6 @@ use crate::ui::shell::Cx;
 /// What a press asks for.
 #[derive(Clone, Debug)]
 pub(super) enum Ask {
-    /// Show a package.
-    Show(String),
     /// Open a change where it is edited.
     Open(RowKey),
     /// Go to an edit that is not saved.
@@ -26,8 +25,6 @@ pub(super) enum Ask {
     Turn(Vec<RowKey>, bool),
     TakeOut(Vec<RowKey>),
     Move(Vec<RowKey>),
-    /// Undo an entry of the history, by its id.
-    Undo(String),
     /// Turn a package on or off.
     Switch(String, bool),
     /// Load a package earlier or later.
@@ -120,12 +117,6 @@ impl Changes {
         let app = &mut *cx.app;
         let pkg = app.changes_package();
         let done = match ask {
-            // On a package's own page another one has its own page too.
-            Ask::Show(id) if self.own => {
-                cx.actions.push(Action::OpenAsset { asset: format!("package:{id}"), map: None });
-                Ok(())
-            }
-            Ask::Show(id) => app.changes_show(&id),
             Ask::Open(key) => {
                 let opens = app.changes_opens(&key);
                 cx.actions.extend(opens);
@@ -146,17 +137,6 @@ impl Changes {
             }),
             Ask::Move(keys) => {
                 self.moving = Some(Move::rows(app, &pkg, keys));
-                Ok(())
-            }
-            Ask::Undo(id) => {
-                match app.change_revert(&pkg, &id) {
-                    Ok(made) => app.changes_enter(&made.id),
-                    // Said on the entry too, whole.
-                    Err(why) => {
-                        self.side.refused = Some((id, why.clone()));
-                        app.error(why);
-                    }
-                }
                 Ok(())
             }
             Ask::Switch(id, on) => app.stack_toggle(&id, on).map(|_| ()),
@@ -190,13 +170,9 @@ impl Changes {
 
 /// Show `path` outside Studio.
 #[cfg(feature = "native")]
-pub(super) fn reveal(cx: &mut Cx<'_, '_>, path: &Path) {
+pub(in crate::ui::screens) fn reveal(cx: &mut Cx<'_, '_>, path: &Path) {
     cx.actions.push(Action::RevealPath(path.display().to_string()));
 }
-
-/// A page has no folders to show.
-#[cfg(not(feature = "native"))]
-pub(super) fn reveal(_cx: &mut Cx<'_, '_>, _path: &Path) {}
 
 /// Write package `id` to its `.h2pkg` file, and show the file.
 #[cfg(feature = "native")]

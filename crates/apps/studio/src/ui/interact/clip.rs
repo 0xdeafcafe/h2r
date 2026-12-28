@@ -25,7 +25,7 @@ pub(crate) fn copy_cursor_row(ui: &Ui, cells: &[&str], cursor: Option<bool>) {
         || !ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::C, false)
         || !cursor.filter(|_| !crate::ui::kit::keys::steering()).unwrap_or_else(|| ui.is_item_focused())
         || !ui.is_window_focused() || super::text_active(ui)
-        || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+        || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP_ID)
         || crate::ui::kit::touch::posed().is_some() || crate::ui::kit::touch::disabled::off_now().is_some()
         || !crate::app::shortcuts::row_can_copy(super::context())
         || cells.iter().all(|cell| cell.is_empty())

@@ -461,7 +461,7 @@ fn make_kinds_lists_each_kind_by_classic_and_ai_bitmap_first_and_makes_nothing()
     assert_eq!(ai["state"], "ready", "{ai}");
     assert_eq!(ai["source"], "fake");
     assert!(ai["methods"].as_array().unwrap().contains(&json!("make.like")));
-    assert!(ai["input"].as_str().unwrap().contains("never a retail picture"));
+    assert!(ai["input"].as_str().unwrap().contains("picked pictures"));
     // Kinds with no generator say so; the material needs a block-out.
     for kind in ["sound", "model", "shader", "effect"] {
         let c = cell(kind, "ai");

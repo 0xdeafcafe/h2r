@@ -117,7 +117,7 @@ fn device_signing_asks_the_owner_before_the_debug_key_moves() {
             )
             .unwrap_err();
         assert_eq!(e.code, code::REFUSED, "{verdict}");
-        assert!(e.to_string().contains("Review panel"), "{e}");
+        assert!(e.to_string().contains("History"), "{e}");
     }
     let by_hand = json!({
         "kind": "device_key",

@@ -785,7 +785,7 @@ pub enum Action {
     Image(image_gen::ImageAction),
     /// Open the Make page with the picked picture or material.
     OpenPictureMaker { subject: picture_actions::Subject, update: bool },
-    /// A Review panel command: open an item, give its verdict, regenerate
+    /// A History command: open an item, give its verdict, regenerate
     /// its candidate (`app::review`).
     Review(review::ReviewAction),
     /// The owner's concept picks and Accept (`app::concepts`): the window
@@ -914,10 +914,8 @@ pub enum Action {
     PackageCommand { method: &'static str, params: serde_json::Value },
     /// Start something new (`App::make_new`).
     New(asset_maker::New),
-    /// Run a control of the Git page through the `history.*` handlers.
+    /// Run a package repository control through the `history.*` handlers.
     HistoryCommand { method: &'static str, params: serde_json::Value },
-    /// Show or hide the Git page.
-    GitWindow(bool),
     /// Do what the History page, or an entry shown elsewhere, asks for.
     Past(past::Ask),
     /// **Fork for this map**: the asset's edit lines for the open map, in
@@ -1225,7 +1223,7 @@ pub struct App {
     pub(crate) together: together::Groups,
     /// How assistants work here (`app::assistants`).
     pub(crate) assistants: assistants::Assistants,
-    /// How the change set in the Review panel stands (`app::change_sets`).
+    /// How the change set in History stands (`app::change_sets`).
     compared: change_sets::Compared,
     pub session: Box<Session>,
     /// The level open in flight on its worker thread, and whether opens
@@ -1407,7 +1405,7 @@ pub struct App {
     pub font_edit: font_edit::FontEdit,
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
-    /// What the Changes page shows and has picked.
+    /// What the package page shows and has picked.
     pub changes_page: changes_view::ChangesPage,
     pub map_text: map_text::MapText,
     /// Unsaved string edits, kept across a switch of map, language or
@@ -2609,7 +2607,6 @@ impl App {
             Action::Live(action) => self.run_live(action),
             Action::PackageCommand { method, params } => self.package_command(method, params),
             Action::New(what) => self.make_new(what),
-            Action::GitWindow(shown) => self.history.shown = shown,
             Action::Past(ask) => self.run_past(ask),
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),

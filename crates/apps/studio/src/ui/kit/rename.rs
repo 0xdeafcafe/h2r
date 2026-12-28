@@ -88,8 +88,18 @@ impl<T> Draft<T> {
         field: TextField<'_>,
         check: impl FnOnce(&str) -> Result<(), String>,
     ) -> Option<Option<String>> {
+        self.field_checked(ui, field, false, check)
+    }
+
+    pub(crate) fn field_checked(
+        &mut self,
+        ui: &Ui,
+        field: TextField<'_>,
+        keeps_on_leave: bool,
+        check: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Option<Option<String>> {
         let width = field.width();
-        self.edit(ui, width, false, |w, text| {
+        self.edit(ui, width, keeps_on_leave, |w, text| {
             field.with_width(w).show(ui, text);
             false
         }, check)

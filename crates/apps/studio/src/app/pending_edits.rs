@@ -339,7 +339,7 @@ fn closes_changed_playlists(app: &App, doc: Doc) -> bool {
 }
 
 impl App {
-    /// The rows the Changes page lists above the package's
+    /// The rows the package page lists above the package's
     /// patches: every unsaved edit, the one list Quit asks about, each
     /// with its words. Review on a row goes to it ([`App::review_pending`]).
     pub fn unsaved_rows(&self) -> Vec<(PendingEdit, String)> {
@@ -905,7 +905,7 @@ impl App {
         let Err(why) = self.review_row_go(edit) else {
             return;
         };
-        // From the Changes page, with no list held: the status
+        // From the package page, with no list held: the status
         // line says why.
         if held.is_none() {
             return self.error(format!("{}: {why}", edit.label(self)));

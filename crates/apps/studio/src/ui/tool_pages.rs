@@ -34,7 +34,7 @@ impl Studio {
         let title = format!("{}###page-body-{}", page.title(), page.key());
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
         window.build(|| {
-            crate::ui::kit::page_head(ui, crate::theme::type_glyph::address(&page.address("")), page.title(), "", 0.0).end();
+            crate::ui::kit::page_head(ui, crate::theme::type_glyph::address(&page.address()), page.title(), "", 0.0).end();
             // Tab goes from the page's head into the tool.
             super::kit::touch::scroll(ui, &format!("##tool-page-{}", page.key()), [0.0, 0.0], || match page {
                 LinkPage::Kit => super::kit::page::draw(ui, &self.fonts),
@@ -89,16 +89,12 @@ mod tests {
         }
     }
 
-    /// The switch each tool's own buttons set (its menu row, the
-    /// inspector's History) opens its tab; closing
-    /// the tab from the strip turns the switch off, `shell.open` turns it
-    /// on, and `shell.dialog` closes both.
+    /// A tool's menu command opens its tab. Closing the tab turns its
+    /// switch off, `shell.open` turns it on, and `shell.dialog` closes both.
     #[test]
     fn tool_pages_keep_their_switch_and_tab_in_step() {
-        use crate::app::Action;
-        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 4] = [
+        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 3] = [
             (LinkPage::Make, |a| a.maker.ui.open = true, |a| a.maker.ui.open),
-            (LinkPage::Git, |a| a.dispatch(Action::GitWindow(true)), |a| a.history.shown),
             (LinkPage::NewPicture, |a| a.new_asset.form.open = true, |a| a.new_asset.form.open),
             (LinkPage::GenerateLightmaps, |a| a.light_bake.dialog.open = true, |a| a.light_bake.dialog.open),
         ];

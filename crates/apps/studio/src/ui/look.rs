@@ -1,4 +1,4 @@
-//! A `look_proposal` item in the Review panel (docs/apps/studio/concepts.md,
+//! A `look_proposal` item in History (docs/apps/studio/concepts.md,
 //! "Flow 3", "Review"): the key painting beside the before and after
 //! previews from the pinned camera, the exact patch, the conflicts kept out
 //! of it, the impacted faces and the skipped regions, and each measured

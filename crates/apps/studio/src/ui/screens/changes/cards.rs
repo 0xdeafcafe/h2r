@@ -26,7 +26,6 @@ use crate::ui::shell::Cx;
 
 /// A card, and the room between two of them.
 const CARD: f32 = 160.0;
-const GAP: f32 = space::WORD;
 /// Before the key of an uploaded picture.
 const FACES: &str = "changes-face/";
 
@@ -218,11 +217,12 @@ impl Cards {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let tall = Shot::pick_height(CARD);
-        self.across = (((ui.content_region_avail()[0] - GAP) / (CARD + GAP)) as usize).max(1);
+        let gap = space::word();
+        self.across = (((ui.content_region_avail()[0] - gap) / (CARD + gap)) as usize).max(1);
         let mut ask = None;
         for (at, n) in all.iter().enumerate() {
             let cell = [(at % self.across) as f32, (at / self.across) as f32];
-            ui.set_cursor_screen_pos([x + GAP + cell[0] * (CARD + GAP), y + GAP + cell[1] * (tall + GAP)]);
+            ui.set_cursor_screen_pos([x + gap + cell[0] * (CARD + gap), y + gap + cell[1] * (tall + gap)]);
             if self.go && front == Some(*n) {
                 sight.bring(ui, tall);
             }
@@ -231,7 +231,7 @@ impl Cards {
                 ask = self.card(cx, pictures, held, *n).or(ask);
             }
         }
-        end_at(ui, [x, y + GAP + all.len().div_ceil(self.across) as f32 * (tall + GAP)]);
+        end_at(ui, [x, y + gap + all.len().div_ceil(self.across) as f32 * (tall + gap)]);
         ask
     }
 

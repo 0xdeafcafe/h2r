@@ -534,6 +534,12 @@ impl<'a> TextField<'a> {
         self
     }
 
+    /// Select the old name when the field takes the keyboard.
+    pub(crate) fn select_all(mut self) -> Self {
+        self.select_all = true;
+        self
+    }
+
     pub(crate) fn change(mut self, change: Change) -> Self {
         self.change = change;
         self
@@ -547,11 +553,6 @@ impl<'a> TextField<'a> {
     /// Report Return instead of reporting each edit.
     pub(crate) fn on_return(mut self) -> Self {
         self.enter = true;
-        self
-    }
-
-    pub(crate) fn select_all(mut self) -> Self {
-        self.select_all = true;
         self
     }
 

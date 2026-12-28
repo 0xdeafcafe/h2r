@@ -149,7 +149,7 @@ impl Waits {
         convert(app, &mut rows);
         let review = app.reviews.count(State::Pending);
         if review > 0 {
-            let act = ("Review", "Opens the Review pane");
+            let act = ("Review", "Opens History on what waits for you");
             rows.push(
                 Row::new("start-review", Weight::Rest, Icon::Show, format!("{} to look over", plural(review, "thing", "things")), act, Do::Review)
                     .why("They wait for your yes or no before they are used"),
@@ -399,7 +399,8 @@ fn run(cx: &mut Cx<'_, '_>, disc: &mut Disc, does: Do, answer: Answer) {
             Ok(())
         }
         Do::Review => {
-            cx.show_pane("review");
+            cx.app.open_review_history();
+            cx.app.past.page.filter.review = Some(State::Pending);
             Ok(())
         }
         // Nothing starts over from a press on its words.
