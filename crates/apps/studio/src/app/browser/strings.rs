@@ -60,6 +60,7 @@ impl App {
             let filter = Filter {
                 language: None,
                 query: None,
+                saved: Vec::new(),
                 limit: usize::MAX,
                 offset: 0,
             };

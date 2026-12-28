@@ -950,7 +950,11 @@ fn a_weapon_with_no_arms_says_so_and_goes_to_where_they_are_set_up() {
     use crate::app::in_hands::seen::Way;
     assert_eq!(Way::ALL.map(|w| ways.title(w)), ["In your hands", "Held by Tartarus", "On the ground", "From far"]);
     let weapon = ways.object;
-    let card = |id: &str| h.scene.find(&format!("pane-picture-seen>###picture-seen-{id}")).unwrap().1;
+    // By its corner: one with a button under it takes a press less far down.
+    let card = |id: &str| {
+        let ([x, y, _, _], _) = h.scene.find(&format!("pane-picture-seen>###picture-seen-{id}")).unwrap();
+        [x, y]
+    };
     let before = |a: [f32; 2], b: [f32; 2]| a[1] < b[1] || (a[1] == b[1] && a[0] < b[0]);
     assert!(before(card("held"), card("ground")) && before(card("ground"), card("hands")));
     click(&mut h, &mut app, "pane-picture-seen>###picture-seen-held");
@@ -1127,12 +1131,14 @@ fn the_glow_is_changed_under_its_layers() {
     assert_ne!(made.glow.as_ref(), made.disc_glow());
     assert!(there(&h, "picture-glow-seconds-in"));
     let bar = "pane-picture-layers>##picture-glow-bar-in";
+    h.into_sight(&mut app, "pane-picture-layers", bar);
     let ([a, b, c, d], _) = h.scene.find(bar).unwrap();
     let at = |share: f32| format!("{},{}", a + (c - a) * share, (b + d) * 0.5);
     drag(&mut h, &mut app, &at(0.1), &at(0.5));
     assert!(!app.object_clock.runs());
     assert!((app.object_clock.now() - 4.0).abs() < 0.2, "{}", app.object_clock.now());
 
+    h.into_sight(&mut app, "pane-picture-layers", &part("picture-under-0-open"));
     click(&mut h, &mut app, &part("picture-under-0-open"));
     frames(&mut h, &mut app, 3);
     assert_eq!(app.pixels.tag, Some(format!("bitm:{FLOOR}")));

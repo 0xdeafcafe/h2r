@@ -478,7 +478,12 @@ fn campaign_edit(app: &mut App, p: &P) -> Reply {
         let field = |k: &str| add[k].as_str().map(str::to_owned);
         let game = field("game").ok_or_else(|| invalid("add.game: halo1, halo2 or halo3"))?;
         let map = field("map").ok_or_else(|| invalid("add.map: the level's map name"))?;
-        let name = field("name").unwrap_or_else(|| map.clone());
+        // Its title, as the page's Add names it.
+        let titled = |app: &App| {
+            let mut levels = app.campaign_levels().into_iter();
+            levels.find(|l| l.game == game && l.map.eq_ignore_ascii_case(&map)).map(|l| l.name)
+        };
+        let name = field("name").or_else(|| titled(app)).unwrap_or_else(|| map.clone());
         let at = match &add["at"] {
             Value::Null => None,
             v => Some(int(v, "add.at")?),

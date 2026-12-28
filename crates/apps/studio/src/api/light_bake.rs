@@ -388,7 +388,7 @@ fn cancel(app: &mut App, p: &P) -> Reply {
 }
 
 fn reload(app: &mut App) -> Reply {
-    if app.pairing.published.is_none() {
+    if !app.pairing.has_game() {
         return Err(refused("no game paired"));
     }
     app.light_bake.reload_outbox = true;

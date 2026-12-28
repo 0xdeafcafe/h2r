@@ -32,7 +32,7 @@ use serde_json::{Value, json};
 
 use super::assets::{AssetId, read_set};
 use super::mods::Conflict;
-use super::shell::Dest;
+use super::shell::{Dest, Page};
 use super::{App, Doc, ToolKind, rules_edit, tag_api};
 use crate::api::checks::{CHECKS, ContentCheck, Finding, Severity};
 
@@ -155,6 +155,35 @@ impl Seen {
     }
 }
 
+/// Whose findings Everything open lists besides the level's and the
+/// packages': the menus' and the HUDs' only while no level is in front
+/// ([`App::problems_here`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Here {
+    pub ui: bool,
+    pub hud: bool,
+}
+
+impl Here {
+    pub fn has(self, p: &Problem) -> bool {
+        match p.source {
+            "ui" => self.ui,
+            // A weapon of this level with no picture is the level's own.
+            "hud" => self.hud || p.area == WEAPON_PICTURE_AREA,
+            _ => true,
+        }
+    }
+}
+
+/// A finding that says how things are and leaves nothing to put right: a
+/// menu's words over the screen beneath it, a check with nothing to run on,
+/// tag memory with room left. The method that found it answers with it
+/// (`ui.check`, `check.run`, `model.check`); the list leaves it out.
+fn aside(f: &Finding) -> bool {
+    f.severity == Severity::Note
+        && (f.area == "ui" || f.code == "model.tag_memory" || (f.area == "hud" && f.code.ends_with(".skipped")))
+}
+
 /// The list as last read, and what ran.
 #[derive(Clone, Debug, Default)]
 pub struct Problems {
@@ -258,10 +287,15 @@ impl Problems {
             .filter(move |p| source.is_none_or(|s| p.source == s))
     }
 
-    /// The navigation badge counts actionable findings across all sources.
-    /// The panel still lists notes, including intentionally overlapping layers.
-    pub fn badge(&self) -> (usize, Severity) {
-        self.rows.iter().fold((0, Severity::Note), |(count, worst), p| {
+    /// The rows of `source`, or with `None` those of what is open (`here`).
+    pub fn listed<'a>(&'a self, source: Option<&'a str>, here: Here) -> impl Iterator<Item = &'a Problem> {
+        self.of(source).filter(move |p| source.is_some() || here.has(p))
+    }
+
+    /// The navigation badge counts the errors and warnings of what is open.
+    /// A note asks nothing of anyone: the panel lists it, uncounted.
+    pub fn badge(&self, here: Here) -> (usize, Severity) {
+        self.listed(None, here).fold((0, Severity::Note), |(count, worst), p| {
             (count + usize::from(p.severity != Severity::Note), worst.max(p.severity))
         })
     }
@@ -444,7 +478,12 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
             continue;
         }
         match (c.run)(app, None) {
-            Ok(found) => {
+            Ok(mut found) => {
+                found.retain(|f| !aside(f));
+                if c.area == "encounters" && app.is_disc_level() {
+                    let new = app.new_encounter_findings();
+                    found.retain(|f| new.contains(&f.message));
+                }
                 out.ran.push(json!({"source": src, "check": c.name, "findings": found.len()}));
                 out.rows
                     .extend(found.iter().map(|f| from_finding(app, src, f)));
@@ -573,6 +612,14 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
 }
 
 impl App {
+    /// Whose findings Everything open lists. With a level in front that is
+    /// the level's own: what is wrong with a menu waits on the Menus page.
+    pub fn problems_here(&self) -> Here {
+        let page = matches!(self.front_page(), Page::World | Page::Scripts | Page::Cinematics | Page::Sky);
+        let elsewhere = !(page && self.tabs.has(Doc::Map));
+        Here { ui: elsewhere, hud: elsewhere }
+    }
+
     /// [`Action::RefreshProblems`] and `problems.list`: read `source` again
     /// (every source when `None`) over the registered checks.
     pub fn refresh_problems(&mut self, source: Option<&str>) {

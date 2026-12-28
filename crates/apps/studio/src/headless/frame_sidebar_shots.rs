@@ -287,6 +287,9 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         h.scene.find("##start-disc").expect("there is still no disc");
         let target = "###home-attention-0";
         assert!(h.scene.find(target).is_ok());
+        // With the Library beside it a narrow Home has the column under its
+        // middle, and it is scrolled to.
+        h.into_sight(&mut app, "home-page", target);
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(app.imports_visible());

@@ -149,7 +149,34 @@ pub(crate) fn save(app: &mut App) -> Result<(), String> {
     }
     saved.save(&root)?;
     d.live = Default::default();
+    d.mark_saved();
     Ok(())
+}
+
+#[test]
+fn an_edited_hud_is_unsaved_work_until_it_is_saved() {
+    let (bytes, unit, _, _) = hud_edit::fixture::build();
+    let src = scenario_edit::MapSource {
+        bytes: Some(bytes.into()),
+        ..scenario_edit::MapSource::file("hudtest.map")
+    };
+    let mut s = HudSession::open_with(src, "Fixture", None).unwrap();
+    s.select(unit).unwrap();
+    let key = s.hud().unwrap().widgets[0].key;
+    let mut app = App::new();
+    app.sandbox_design.sessions[1] = Some(s);
+    assert!(app.sandbox_design.unsaved().is_empty());
+    let session = app.sandbox_design.sessions[1].as_mut().unwrap();
+    session.move_to(key, hud_edit::Mode::Full, (13, -42), false).unwrap();
+    assert_eq!(app.sandbox_design.unsaved(), ["Halo 2"]);
+    assert!(app.dirty_names().contains(&"HUD · Halo 2".to_owned()));
+    app.sandbox_design.mark_saved();
+    assert!(app.sandbox_design.unsaved().is_empty());
+    // Undo still works, and what it leaves is not what was saved.
+    let session = app.sandbox_design.sessions[1].as_mut().unwrap();
+    assert!(session.can_undo());
+    session.undo();
+    assert_eq!(app.sandbox_design.unsaved(), ["Halo 2"]);
 }
 
 #[test]

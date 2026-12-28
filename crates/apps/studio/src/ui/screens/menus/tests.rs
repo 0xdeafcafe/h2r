@@ -203,6 +203,21 @@ fn another_moment_is_picked_and_rest_is_one_press_away() {
     });
 }
 
+/// Draws until the walk has come to the next screen: two seconds at most, and
+/// no longer than it takes, for a frame may take a second where there is no
+/// graphics card.
+fn walked(h: &mut Headless, app: &mut App) {
+    assert!(app.menus.walk.going(), "the press leads to another screen: {}", app.menus.walk.said);
+    for _ in 0..120 {
+        frames(h, app, 1);
+        if !app.menus.walk.going() {
+            // The one that came is drawn as it opens.
+            return frames(h, app, 3);
+        }
+    }
+    panic!("the screen before is still closing after 120 frames");
+}
+
 #[test]
 fn the_menus_are_gone_through_with_the_keys() {
     page(|h, app| {
@@ -211,13 +226,14 @@ fn the_menus_are_gone_through_with_the_keys() {
         press(h, app, "screen-menus>##menus-walk", Button::Left);
         assert!(app.menus.walk.on);
         app.dispatch(Action::Menus(MenusAction::Take(Front::Ours(OURS.into()))));
-        frames(h, app, 120);
+        walked(h, app);
         assert_eq!(app.menus_picked(), Some(Front::Ours(OURS.into())), "the first one closes, and the next is there");
         app.dispatch(Action::Menus(MenusAction::Press(Input::B)));
-        frames(h, app, 120);
+        walked(h, app);
         assert_eq!(app.menus_picked(), Some(Front::Ours("kit.choices".into())), "and back");
         press(h, app, "screen-menus>##menus-walk-end", Button::Left);
         assert!(!app.menus.walk.on);
+        assert_eq!(app.menus_picked(), Some(Front::Ours("kit.choices".into())), "it stays where the walk ended");
     });
 }
 

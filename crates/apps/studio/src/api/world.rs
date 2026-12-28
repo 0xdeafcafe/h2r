@@ -230,7 +230,7 @@ fn place_move(app: &mut App, p: &P) -> Reply {
 /// `inspect.mode`: the World's view mode (`render.mode` on the paired game,
 /// asked once a frame by `Play::engine_pump`).
 fn inspect_mode(app: &mut App, p: &P) -> Reply {
-    let paired = app.pairing.published.is_some();
+    let paired = app.pairing.has_game();
     // A null name is the reset, which `P::get` would read as absent.
     if let Some(name) = p.0.get("name") {
         let name = match name {
@@ -260,7 +260,7 @@ fn inspect_mode(app: &mut App, p: &P) -> Reply {
 /// `clouds.params`: the cloud parameters Studio holds, read now.
 fn clouds_params(app: &mut App) -> Reply {
     app.pairing.engine.refresh_now();
-    let paired = app.pairing.published.is_some();
+    let paired = app.pairing.has_game();
     Ok(app.pairing.engine.clouds_json(paired, true))
 }
 
@@ -308,7 +308,7 @@ const SKY_LIGHT_SAVE: MethodDef = def(
 /// `light.params`: the Sky tool's dials, read now.
 fn light_params(app: &mut App) -> Reply {
     app.pairing.engine.refresh_now();
-    let paired = app.pairing.published.is_some();
+    let paired = app.pairing.has_game();
     Ok(look::json(&app.pairing.engine, paired, true))
 }
 
@@ -464,7 +464,7 @@ fn save(
     off: fn(&Engine) -> Option<String>,
     plan: fn(&Value, Option<&std::path::Path>) -> Result<look::SavePlan, String>,
 ) -> Reply {
-    if app.pairing.published.is_none() {
+    if !app.pairing.has_game() {
         return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
     }
     let e = &app.pairing.engine;
@@ -639,7 +639,7 @@ fn lighting(app: &mut App, p: &P) -> Reply {
         .collect();
     let mode = app.pairing.engine.lighting.map(Lighting::name);
     let default = Lighting::game_default().name();
-    Ok(json!({"mode": mode, "default": default, "paired": app.pairing.published.is_some(), "modes": modes}))
+    Ok(json!({"mode": mode, "default": default, "paired": app.pairing.has_game(), "modes": modes}))
 }
 
 /// `world.sun`: the Sun strip's values; `Play::engine_pump` sends them as
@@ -694,12 +694,12 @@ fn sun(app: &mut App, p: &P) -> Reply {
     let shown = app.pairing.engine.lighting_shown() == Lighting::Dynamic;
     let mut v = app.pairing.engine.sun.json();
     v["shown"] = json!(shown);
-    v["paired"] = json!(app.pairing.published.is_some());
+    v["paired"] = json!(app.pairing.has_game());
     Ok(v)
 }
 
 fn engine(app: &mut App, p: &P) -> Reply {
-    let paired = app.pairing.published.is_some();
+    let paired = app.pairing.has_game();
     let pass = p.get("pass");
     let reset = p.bool("reset")?;
     if (pass.is_some() || reset) && !paired {

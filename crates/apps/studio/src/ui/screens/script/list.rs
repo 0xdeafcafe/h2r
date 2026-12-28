@@ -300,7 +300,7 @@ impl List {
                     let width = w.min(size::SCRIPT_GROUP_BY);
                     Combo::new("scripts-group", tip, GROUPING[current].0, width).list(ui, || {
                         for (i, (words, help)) in GROUPING.into_iter().enumerate() {
-                            if MenuRow::new(&format!("scripts-group-{i}"), words).does(help).check(i == current).show(ui) {
+                            if MenuRow::new(&format!("scripts-group-{i}"), words).does(help).radio(i == current).show(ui) {
                                 mode = Some(i);
                             }
                         }

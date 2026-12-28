@@ -990,7 +990,7 @@ pub(super) fn curve_words(curve: CurveName) -> (&'static str, Unit) {
         CurveName::Size => ("Size", Unit::NONE),
         CurveName::Tint | CurveName::BeamColour => ("Colour", Unit::NONE),
         CurveName::Alpha | CurveName::BeamAlpha => ("Opacity", Unit::PERCENT),
-        CurveName::ShapeSize => ("How big", Unit::NONE),
+        CurveName::ShapeSize => ("Shape size", Unit::NONE),
         CurveName::Spread => ("Spread", Unit::DEGREES),
         CurveName::BeamWidth => ("Width", Unit::NONE),
         CurveName::BeamLength => ("Length", Unit::NONE),

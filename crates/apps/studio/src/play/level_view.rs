@@ -705,6 +705,9 @@ struct Lenses {
 pub struct LevelView {
     /// Studio may start the process. Off under tests.
     pub enabled: bool,
+    /// Starts in place of the one that is found: the tests' invented
+    /// renderer, for cargo may have built the real one beside a test program.
+    pub(crate) program: Option<PathBuf>,
     process: Option<Process>,
     sent: Sent,
     /// The open level's edits on their way to it.
@@ -754,6 +757,7 @@ impl Default for LevelView {
     fn default() -> Self {
         Self {
             enabled: !cfg!(test),
+            program: None,
             process: None,
             sent: Sent::default(),
             edits: Edits::default(),
@@ -1318,10 +1322,14 @@ impl Play {
         crate::app::environment::level_docs::tick(app, timeline::host_clock::Instant::now());
         let mut view = std::mem::take(&mut app.pairing.level_view);
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
+        let given = view.program.clone();
         if app.creatures_go(now) {
             crate::perf::keep_animating("creatures");
         }
         view.step(app, self.world_size, || {
+            if given.is_some() {
+                return given.filter(|p| p.is_file());
+            }
             let exe = std::env::current_exe().ok();
             let h2 = launch::find_h2_from(named.as_deref(), exe.as_deref());
             find_beside(exe.as_deref(), h2.as_deref())

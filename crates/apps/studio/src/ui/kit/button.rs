@@ -242,7 +242,7 @@ impl<'a> Button<'a> {
             dl.add_rect_down(on.min, on.max, theme::ink(top), theme::ink(bottom));
             line(&dl, on.min, on.max, edge);
         }
-        let pad = self.inset();
+        let pad = side_room(w, content, self.inset());
         let mut x = on.min[0] + ((w - content) * 0.5).round().max(pad);
         if let Some(icon) = self.icon {
             let at = [x, mid(on.min[1], h, BUTTON_ICON)];
@@ -266,6 +266,13 @@ impl<'a> Button<'a> {
         finish_button(ui, &dl, &on, off, matches!(self.tone, Tone::Primary | Tone::Danger));
         on.clicked
     }
+}
+
+/// The room at each end of the words of a button `w` wide: its own `inset`,
+/// or less where the words would be cut short for the sake of it.
+fn side_room(w: f32, content: f32, inset: f32) -> f32 {
+    let least = (BORDER + space::icon() * 0.5).min(inset);
+    inset.min(((w - content) * 0.5).floor()).max(least)
 }
 
 fn button_colours(tone: Tone, on: &Touch, off: bool) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
@@ -868,6 +875,15 @@ pub(crate) fn flip_setting(ui: &Ui, words: &str, id: &str, on: &mut bool) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tight_button_gives_up_side_room_before_it_cuts_its_words() {
+        assert_eq!(side_room(100.0, 60.0, 9.0), 9.0);
+        assert_eq!(side_room(86.0, 74.0, 9.0), 6.0);
+        let least = side_room(70.0, 74.0, 9.0);
+        assert!(least > 0.0 && least < 6.0, "{least}");
+        assert_eq!(side_room(40.0, 60.0, 0.0), 0.0);
+    }
 
     #[test]
     fn button_width_includes_its_border_padding_and_icon_gap() {

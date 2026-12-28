@@ -714,6 +714,9 @@ impl App {
             Page::Doc(Doc::Playlists) if !self.hoppers.is_open() => Err(NO_PLAYLIST_FILE),
             // Words that were typed over a menu or a HUD, and its own edits.
             page @ Page::Doc(_) if self.of_menus(page) && self.menus_unsaved_words() > 0 => Ok(Action::Menus(super::super::menus::MenusAction::Save)),
+            Page::Doc(Doc::Hud) if crate::ui::sandbox::editing(self) => {
+                if self.sandbox_design.unsaved().is_empty() { Err("The HUDs have no unsaved edits") } else { Ok(Action::SaveHudDesign) }
+            }
             // Edited screens of ours with no checkout to save into.
             Page::Doc(Doc::Ui) if self.ui_save_off().is_some() => Err(self.ui_save_off().expect("checked")),
             _ => self

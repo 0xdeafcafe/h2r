@@ -192,7 +192,7 @@ pub fn draw_list<R: Read + Seek>(
         for w in &hud.widgets {
             let mut notes = Vec::new();
             let (shown, point) =
-                render::shown_and_point(&frame, mode, masks, st, (h, answers), w, &mut notes);
+                render::shown_and_point(map, &frame, mode, masks, st, (h, answers), w, &mut notes);
             // `shown_and_point` notes an anchor that is not a corner.
             let centred = !notes.is_empty();
             let (item, inexact) = match (shown, point) {
@@ -260,7 +260,8 @@ fn bitmap<R: Read + Seek>(
     let unlisted = |why: String| Missed::new(why, Some(Inexact::Unlisted));
     let mode = st.mode;
     let id = w.bitmap().ok_or_else(|| unlisted("no bitmap".into()))?;
-    let at = art.sprite_place(map, id, w.sequence(mode)).map_err(unlisted)?;
+    let (frame, shift) = render::digit(w, st).ok_or_else(|| Missed::new("no digit at this place", None))?;
+    let at = art.sprite_place(map, id, w.sequence(mode), frame).map_err(unlisted)?;
     let image = u16::try_from(at.image).map_err(|_| unlisted("an image past 65535".into()))?;
     // The texels across and down, as the preview counts them.
     let px = at.size.map(|v| v.round().max(0.0) as u32);
@@ -273,6 +274,7 @@ fn bitmap<R: Read + Seek>(
         if px[1] == 0 { 0.0 } else { at.size[1] * px[1] as f32 / at.size[1].round().max(1.0) },
     ];
     let size = [size[0] * scale[0], size[1] * scale[1]];
+    let point = [point[0] + shift * size[0], point[1]];
     let rect = place::bitmap_rect(point, size, w.registration(mode));
     let [x0, y0] = [rect.x0.round(), rect.y0.round()];
     let [x1, y1] = [x0 + size[0].round(), y0 + size[1].round()];

@@ -183,7 +183,7 @@ impl super::PlayUi {
 
     fn local_games(&mut self, ui: &Ui) {
         let finder = &mut self.play.finder;
-        if MenuRow::new("local-rescan", "Rescan").icon(Icon::Refresh).does("Looks for games running on this computer again").show(ui) {
+        if MenuRow::new("local-rescan", "Rescan").icon(Icon::Refresh).stays().does("Looks for games running on this computer again").show(ui) {
             finder.look_again();
         }
         let games = finder.running();

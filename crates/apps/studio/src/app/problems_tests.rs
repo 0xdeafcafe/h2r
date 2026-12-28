@@ -239,5 +239,33 @@ fn a_row_of_the_running_game_says_how_often_and_where() {
     assert_eq!((&first["times"], &first["first_seen"], &first["position"][2]), (&24.into(), &3.5.into(), &3.0.into()));
     assert!(first.get("script").is_none(), "an unknown is left out, not made up");
     assert!(json["problems"][1].get("times").is_none());
-    assert_eq!((problems.badge(), json["counts"]["by_source"]["game"].clone()), ((1, Severity::Warning), 2.into()));
+    assert_eq!((problems.badge(super::problems::Here { ui: false, hud: false }), json["counts"]["by_source"]["game"].clone()), ((1, Severity::Warning), 2.into()));
+}
+
+/// What asks nothing of anyone is no row, and with a level in front the
+/// menus' and the HUDs' findings are left to their own pages.
+#[test]
+fn the_list_holds_what_can_be_put_right_of_what_is_open() {
+    fn notes(_: &mut App, _: Option<&str>) -> Result<Vec<Finding>, String> {
+        let note = |area, code: &str| Finding { code: code.into(), ..finding(area, Severity::Note, "fixture", "as it is") };
+        Ok(vec![note("ui", "ui.layout.note"), note("models", "model.tag_memory"), note("hud", "hud.kit.glyphs.skipped"), note("models", "model.other")])
+    }
+    let t = Temp::new("problems-here");
+    let mut app = app(&t.0);
+    app.set_data_root(t.0.join("data"));
+    app.refresh_problems_over(None, &[ContentCheck { area: "models", name: "model.check", run: notes }]);
+    let of = |p: &&super::problems::Problem| ["models", "ui", "hud"].contains(&p.area.as_str());
+    let codes: Vec<&str> = app.problems.rows.iter().filter(of).map(|p| p.code.as_str()).collect();
+    assert_eq!(codes, ["model.other"], "a note that can be acted on stays");
+    assert_eq!(app.problems.badge(app.problems_here()).0, 0, "and is not counted");
+
+    for source in ["check", "ui"] {
+        app.refresh_problems_over(Some(source), INVENTED);
+    }
+    let level = super::problems::Here { ui: false, hud: false };
+    let sources = |app: &App, here| app.problems.listed(None, here).map(|p| p.source).collect::<Vec<_>>();
+    assert_eq!(sources(&app, level), ["check"]);
+    assert_eq!(sources(&app, super::problems::Here { ui: true, hud: false }), ["ui", "check"]);
+    assert_eq!(app.problems.listed(Some("ui"), level).count(), 1, "the source picked is listed anywhere");
+    assert_eq!(app.problems.badge(level), (1, Severity::Warning));
 }

@@ -150,6 +150,16 @@ Problems groups what repeats by source, check and severity. Expand
 a group to open an individual location. The totals and
 `problems.list` include every occurrence.
 
+**Everything open** with a level in front lists what is wrong with that
+level, its scripts and the packages. The menus' and the HUDs' findings are
+listed with no level in front, or when **UI** or **HUD** is picked
+(`App::problems_here`). The count on the pane's tab is of errors and
+warnings. What leaves nothing to put right is no row: a menu's words over
+the screen beneath it (`ui.check` has them) and tag memory with room left
+(`model.check`). Nor is what a level of the disc has as it shipped: its squads,
+firing positions and player starts are listed once an edit makes them wrong
+(`App::new_encounter_findings`), and `encounters.check` still says all of it.
+
 ### Tag browser
 
 The [Library](frame.md#the-library) is the pane that lists them; its rows fold to what fits its width.

@@ -56,7 +56,7 @@ impl Provider for LightToolsApi {
 }
 
 fn paired(app: &App) -> bool {
-    app.pairing.published.is_some()
+    app.pairing.has_game()
 }
 
 fn refused(why: impl Into<String>) -> agent_proto::RpcError {

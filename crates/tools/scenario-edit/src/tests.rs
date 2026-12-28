@@ -578,6 +578,30 @@ fn a_save_is_finished_by_a_build_or_writes_nothing() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A new entry and the palette entry it names are one step.
+#[test]
+fn a_new_entry_brings_its_palette_entry_in_one_step() {
+    let dir = std::env::temp_dir().join(format!("scenario-edit-brings-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("source.map");
+    std::fs::write(&src, crate::fixture::fixture_with_spare_weapon()).unwrap();
+    let mut ed = crate::Session::new();
+    ed.open(MapSource::file(&src)).unwrap();
+    let size = |ed: &crate::Session| {
+        let block = ed.scenario().unwrap().block(BlockKind::Weapons);
+        (block.len(), block.palette.len())
+    };
+    let was = size(&ed);
+    let slot = ed.scenario().unwrap().palette_slot(crate::fixture::id(3)).unwrap();
+    assert!(slot.add.is_some(), "no palette lists it");
+    let index = Value::Int(i64::from(slot.index));
+    let at = ed.add_entry_bringing(slot.kind, [1.0; 3], slot.op().into_iter().collect(), &[("palette index", index)]).unwrap();
+    assert_eq!(size(&ed), (was.0 + 1, was.1 + 1));
+    assert_eq!(ed.scenario().unwrap().object_tag(slot.kind, at).map(|t| t.id), Some(crate::fixture::id(3)));
+    assert!(ed.undo() && size(&ed) == was && !ed.is_dirty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn rotation_matches_the_placement_convention() {
     let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);

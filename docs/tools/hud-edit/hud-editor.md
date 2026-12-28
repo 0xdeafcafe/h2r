@@ -144,6 +144,16 @@ magazine, `0x38` battery. The clock starts at zero. The sample values for
 `0x30`, `0x32` and `0x33` follow rounds loaded, battery percentage and
 reserve rounds. Inputs without a sample are 1 unless typed in. `0x2b`
 is the held weapon's zoom magnification in the running game.
+A converted weapon widget's first input takes the other three as its own
+numbers (`tags::weapon_hud`, `HudState::values`).
+
+**Converted HUDs.** A digit widget (`tags::hud_digit`) draws its place's
+digit from its sheet, so the counts of the Halo and Halo 3 HUDs follow the
+state. A Halo warning draws while its condition holds against the limits it
+carries (`HudState::warns`). "No ammo", "No grenades" and "Battery
+depleted" wait for the trigger or a throw in the game. A still has neither,
+so they show while there is nothing left. A readout without a target is
+hidden.
 
 The scoreboard uses input 66 to move the two score rows in opposite
 directions. Set it to 0 or 1 to check each order. The preview uses the

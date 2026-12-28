@@ -413,7 +413,8 @@ over the marks (Live World is off, `controls::empty_card`,
 ## Package cinematics
 
 A cinematic made in Studio is a package item, not an edit of the map's
-scripts: `cinematics/<map>/<script>.cine.yaml` in the edit target, an item
+scripts: `cinematics/<map>/<script>.cine.yaml` in the edit target (Unsorted
+without one, for the save and for the level's next opening), an item
 of kind `cinematic` scoped to its map (`cine_edit::doc`, built by the
 `Cinematic` builder, [In a built map](#in-a-built-map)). Its document holds a title, the
 script name, the map, camera points, cutscene flags, titles and shots.

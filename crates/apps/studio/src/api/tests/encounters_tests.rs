@@ -70,6 +70,25 @@ fn the_list_has_squads_spawns_zones_areas_and_orders() {
     assert_eq!(v["zones"].as_array().unwrap().len(), 1);
 }
 
+/// What the disc's own level has is no problem: the list has what an edit
+/// brought, and the check itself still says all of it.
+#[test]
+fn the_problems_list_has_only_what_an_edit_of_a_disc_level_brought() {
+    let t = Temp::new("encounters-problems");
+    let (mut api, mut app) = open(&t, false);
+    let rows = |api: &mut Api, app: &mut App| -> Vec<Value> {
+        let v = call(api, app, m::PROBLEMS_LIST, json!({"source": "check"}));
+        v["problems"].as_array().unwrap().iter().filter(|p| p["area"] == "encounters").cloned().collect()
+    };
+    let all = call(&mut api, &mut app, m::ENCOUNTERS_CHECK, json!({}));
+    assert!(!all["findings"].as_array().unwrap().is_empty(), "{all}");
+    assert_eq!(rows(&mut api, &mut app), Vec::<Value>::new());
+    app.session.set_allow_growth(true);
+    call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "add", "kind": "squad", "name": "empty"}));
+    let new = rows(&mut api, &mut app);
+    assert!(!new.is_empty() && new.iter().all(|p| p["message"].as_str().unwrap().contains("empty")), "{new:?}");
+}
+
 #[test]
 fn a_selection_reads_its_fields_and_an_edit_is_one_undo_step() {
     let t = Temp::new("encounters-edit");

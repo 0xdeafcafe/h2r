@@ -226,27 +226,64 @@ fn faults(h: &mut Headless, part: &Part, with: With<'_>) -> Vec<String> {
     Vec::new()
 }
 
+/// Draws the part called `name` in every room, with every name and count.
 /// Skipped without a wgpu adapter.
-#[test]
-fn no_part_breaks_with_a_long_name_a_narrow_pane_or_thousands_of_rows() {
+fn holds(name: &str) {
+    let part = PARTS.iter().find(|p| p.0 == name).unwrap_or_else(|| panic!("no part is called {name:?}"));
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut wrong = Vec::new();
-    for part in PARTS {
-        // Each part starts with no popup or dialog of another's left open.
-        let Ok(mut h) = Headless::new([1200.0, 760.0], 1.0) else { return };
-        for room in ROOMS {
-            for (name, many) in [(SHORT, 3), ("i", 0), (LONG, 40), (SHORT, if part.0 == "tree" { 4999 } else { 3000 })] {
-                let with = With { room, name, many };
-                let which = format!("{} in {room} points, {} letters, {many} of them", part.0, name.len());
-                let mut found = faults(&mut h, part, with);
-                let more = found.len().saturating_sub(3);
-                found.truncate(3);
-                wrong.extend(found.into_iter().map(|f| format!("{which}: {f}")));
-                if more > 0 {
-                    wrong.push(format!("{which}: and {more} more"));
-                }
+    let Ok(mut h) = Headless::new([1200.0, 760.0], 1.0) else { return };
+    for room in ROOMS {
+        for (name, many) in [(SHORT, 3), ("i", 0), (LONG, 40), (SHORT, if part.0 == "tree" { 4999 } else { 3000 })] {
+            let with = With { room, name, many };
+            let which = format!("{} in {room} points, {} letters, {many} of them", part.0, name.len());
+            let mut found = faults(&mut h, part, with);
+            let more = found.len().saturating_sub(3);
+            found.truncate(3);
+            wrong.extend(found.into_iter().map(|f| format!("{which}: {f}")));
+            if more > 0 {
+                wrong.push(format!("{which}: and {more} more"));
             }
         }
     }
     assert!(wrong.is_empty(), "{} faults:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A test for each part: all of them in one take longer than a test may where
+/// there is no graphics card.
+macro_rules! no_part_breaks {
+    ($($test:ident: $part:literal,)*) => {
+        mod no_part_breaks_with_a_long_name_a_narrow_pane_or_thousands_of_rows {
+            $(#[test]
+            fn $test() {
+                super::holds($part);
+            })*
+
+            #[test]
+            fn every_part_has_its_test() {
+                let parts: Vec<&str> = super::PARTS.iter().map(|p| p.0).collect();
+                assert_eq!(parts, [$($part),*]);
+            }
+        }
+    };
+}
+
+no_part_breaks! {
+    tree: "tree",
+    list: "list",
+    table: "table",
+    toolbar: "toolbar",
+    pane_search: "pane search",
+    choice: "choice",
+    tabs_at_the_foot: "tabs at the foot",
+    tabs_down_the_side: "tabs down the side",
+    fields: "fields",
+    form: "form",
+    page_form: "page form",
+    buttons: "buttons",
+    message: "message",
+    nothing_here: "nothing here",
+    dropdown: "dropdown",
+    menu: "menu",
+    dialog: "dialog",
 }

@@ -1037,6 +1037,9 @@ takes plants only: select decals and delete them.
 
 ### From another map
 
+The tag library says which map holds a thing. Until it is set up, or while it
+is being read, placing one is refused with the way to it (`App::not_here`).
+
 A thing only another map holds is placed like one of the level's own: picked
 in Paint, dropped from the Library, or laid by `place.scatter` and
 `place.brush` with `bring: true` (`app/place_bring.rs`). Nothing is asked and

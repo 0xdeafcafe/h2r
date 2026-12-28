@@ -264,7 +264,7 @@ impl About {
                     model::create_playlist(&mut made, t.playlist_id);
                     let does = format!("{}, {}", players::sort(&made), players::of(&made).map(|p| p.words()).unwrap_or_default());
                     let id = format!("playlist-as-{}", t.playlist_id);
-                    if MenuRow::new(&id, &format!("As {}", t.title)).does(&does).check(h.template == Some(t.playlist_id)).show(ui) {
+                    if MenuRow::new(&id, &format!("As {}", t.title)).does(&does).radio(h.template == Some(t.playlist_id)).show(ui) {
                         to = Some(t.playlist_id);
                     }
                 }

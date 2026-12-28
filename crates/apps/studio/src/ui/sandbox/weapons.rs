@@ -69,6 +69,8 @@ pub(crate) struct Weapons {
     /// The HUD's actual icon box in pixels, when known.
     pub panel: Option<[usize; 2]>,
     pub(super) fits: BTreeMap<Weapon, Fits>,
+    /// `fits` as last read or saved.
+    kept: BTreeMap<Weapon, Fits>,
     past: Steps<Edit>,
     typed: String,
     open: [Option<bool>; 3],
@@ -81,6 +83,14 @@ pub(crate) struct Weapons {
 }
 
 impl Weapons {
+    pub(super) fn unsaved(&self) -> bool {
+        self.fits != self.kept
+    }
+
+    pub(super) fn mark_saved(&mut self) {
+        self.kept.clone_from(&self.fits);
+    }
+
     pub(super) fn invalidate(&mut self) {
         self.inset=None;
     }

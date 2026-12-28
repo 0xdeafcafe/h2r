@@ -310,6 +310,8 @@ pub struct Editor {
     /// The light tags the enabled packages add and the open map does not
     /// hold, by the id the open level places them by.
     pub(super) coming: BTreeMap<TagId, Coming>,
+    /// Edits of those the level's own file is to hold, since it opened.
+    pub(super) own_edits: u64,
     /// What the play copies hold of them.
     #[cfg(feature = "native")]
     pub(super) in_play: InPlay,
@@ -641,7 +643,7 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             id: format!("tag:{}", c.key.split_once(':').map_or(c.key.as_str(), |(_, p)| p)),
             kind: Some(LightKind::Tag),
             name: short_name(&c.key),
-            source: format!("{} · {}", c.key, c.package),
+            source: format!("{} · {}", c.key, c.kept_in()),
             tag: Some(c.key.clone()),
             colour: look.colour,
             intensity: look.intensity,
@@ -1166,7 +1168,7 @@ pub fn frame(app: &mut App, row: &Row) -> Result<(), String> {
 /// Solos or mutes `row`: frames it, then a pick at the centre once the
 /// game has come round reads its number, and the switches go out.
 pub fn switch(app: &mut App, row: &Row, ask: Switch, now: Instant) -> Result<(), String> {
-    if app.pairing.published.is_none() {
+    if !app.pairing.has_game() {
         return Err("no game is paired: solo and mute switch the game's lights".into());
     }
     let position = row.position.ok_or("it has no place to find it by")?;

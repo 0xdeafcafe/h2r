@@ -266,7 +266,7 @@ fields in the same box as its title (`fields/block_bar.rs`).
 |---|---|
 | Title | Click the name to fold. **Add** appends an entry. Hover for the count and what changed |
 | Side | A list of 2–40 entries outside other entries has a resizable side when the box is at least 720 pt wide. **Show all** expands the first four entries into a scrolling list. **Find in list** filters by name, fact or number. Enter a number in **Go to** to select its entry |
-| Drop-down | In other boxes, pick by number, name or fact. Enter picks the highlighted row, Escape closes. A single entry has plain text |
+| Drop-down | In other boxes, pick by number, name or fact. Enter picks the highlighted row, Escape closes. A single entry has plain text: its number and name, or 1 when it has no name |
 | Picking | Shift picks a range, Command or Ctrl toggles one. The menu and keys act on the pick |
 | Dragging | Drag a grip to move the pick, hold Option to copy or drop on a compatible list's title. See [Keys](tag-editing.md#keys) |
 | **More** or right click on the bar or row | Insert, duplicate, cut, copy, paste, delete, move, **Copy all**, **Paste at the end**, **Paste over**, **Delete all**, **Show as a table**, **Sort by name**, **Open alone**, **Show in Bytes** and **Compare with** |
@@ -591,7 +591,10 @@ A refused edit shows one warning with the reason on hover.
 The Changes pane beside the form (`ui/screens/tag/changes.rs`) is one account
 of the tag (`ui/tags/changes.rs`): the change records of `App::tag_records`,
 never a walk of the form. The API's `changes` tab opens Form with
-this pane in front. A row is a field, a list element or a data payload.
+this pane in front. A row is a field, a list element or a data payload. An entry the draft adds
+is one row, without a row for each of its fields, and one that moved says
+where it was (`was 2`). A saved list whose entries changed is one row for the
+patch (`2 added, 1 removed`).
 
 ```text
  [<-] [copy v] [filter v]

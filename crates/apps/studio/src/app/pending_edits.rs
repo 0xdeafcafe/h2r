@@ -111,6 +111,9 @@ pub enum Item {
     Font(String),
     /// The cursor and button sets are one package document.
     Controls,
+    /// The HUDs of the three games and their weapon pictures, saved
+    /// together on this computer.
+    HudDesign,
     /// The game type page's script: its file (none for a starter) and
     /// title.
     Rules { path: Option<PathBuf>, title: String },
@@ -205,6 +208,7 @@ impl PendingEdit {
                 draft.item,
                 Item::Font(_)
                     | Item::Controls
+                    | Item::HudDesign
                     | Item::Rules { .. }
                     | Item::Tab(Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_))
                     | Item::Pixels { .. }
@@ -495,6 +499,10 @@ impl App {
         out.extend(self.font_row());
         if self.controls.dirty() {
             out.push(row("Cursors and buttons".into(), Some("controls".into()), Item::Controls));
+        }
+        let huds = self.sandbox_design.unsaved();
+        if !huds.is_empty() {
+            out.push(row(format!("HUD · {}", huds.join(", ")), Some(self.doc_key(Doc::Hud)), Item::HudDesign));
         }
         if self.vr_desk.dirty() {
             let label = format!("VR · {}", self.vr_desk.unsaved().join(", "));
@@ -809,6 +817,7 @@ impl App {
         match &draft.item {
             Item::Font(_) => self.save_font_draft(),
             Item::Controls => self.controls_save(),
+            Item::HudDesign => crate::ui::sandbox::save(self),
             Item::Rules { .. } => self.game_type_save(Lens::Rules).map(|_| ()),
             Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_))) => self.save_doc_edits(*doc),
             Item::Pixels { tag } => self.pixels_save_draft(tag),

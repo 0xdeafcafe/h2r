@@ -57,17 +57,7 @@ impl Says {
                 self.numbers(&shown, if *hint == Hint::Bounds { " to " } else { ", " })
             }
             Kind::Int { .. } => self.numbers(value, ", "),
-            Kind::Enum { values, .. } => choice(values, value),
-            Kind::Flags { .. } => match value.as_array() {
-                Some(on) if on.is_empty() => "none".to_owned(),
-                Some(on) => on.iter().map(|bit| bit.as_str().map_or_else(|| plain(bit), bit_name)).collect::<Vec<_>>().join(", "),
-                None => plain(value),
-            },
-            Kind::TagRef { .. } | Kind::Datum { .. } => match value.as_str() {
-                Some(tag) => tag_name(tag),
-                None => plain(value),
-            },
-            _ => plain(value),
+            _ => named(&self.field, value).unwrap_or_else(|| plain(value)),
         }
     }
 
@@ -87,6 +77,20 @@ impl Says {
             None => said,
         }
     }
+}
+
+/// `value` of `field` by the names its pickers list: a choice, switches and
+/// a tag. None for a field that has no names.
+pub fn named(field: &Field, value: &Value) -> Option<String> {
+    Some(match &field.kind {
+        Kind::Enum { values, .. } => choice(values, value),
+        Kind::Flags { .. } => match value.as_array()? {
+            on if on.is_empty() => "none".to_owned(),
+            on => on.iter().map(|bit| bit.as_str().map_or_else(|| plain(bit), bit_name)).collect::<Vec<_>>().join(", "),
+        },
+        Kind::TagRef { .. } | Kind::Datum { .. } => tag_name(value.as_str()?),
+        _ => return None,
+    })
 }
 
 /// A choice by the name its list has, whether it is kept by name or number.

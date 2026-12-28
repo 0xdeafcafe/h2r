@@ -280,7 +280,7 @@ fn switch(cx: &mut Cx<'_, '_>, what: Switch) {
     let row = cx.app.light_picked();
     let tool = &cx.app.lighting_tool;
     let off = match row {
-        _ if cx.app.pairing.published.is_none() => Some(NO_GAME),
+        _ if !cx.app.pairing.has_game() => Some(NO_GAME),
         None => Some("Pick a light first"),
         Some(row) if row.position.is_none() => Some("This light has no position in the level"),
         Some(_) => None,

@@ -887,6 +887,8 @@ pub enum Action {
     NewShortFilm,
     /// Save the cursors, headset pointer settings and button sets together.
     SaveControls,
+    /// Save the HUDs of the three games and their weapon pictures.
+    SaveHudDesign,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
     SaveVr,
     /// Level > Forge: Forge mode on for the open level, with its variant
@@ -2146,10 +2148,15 @@ impl App {
     pub fn is_dirty(&self) -> bool {
         !self.dirty_names().is_empty()
     }
+    /// The open level holds edits it was not saved with.
+    pub(crate) fn level_edited(&self) -> bool {
+        self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None) || self.own_shapes_unsaved()
+    }
+
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None) || self.own_shapes_unsaved(),
+            ToolKind::Scenario => self.forge_base_dirty(),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -2409,6 +2416,11 @@ impl App {
     pub(crate) fn close_tool(&mut self, tool: ToolKind) {
         match tool {
             ToolKind::Scenario => {
+                // The mode is of the open level. The variant stays open when
+                // it holds edits, and shows again over the level's next open.
+                if self.forge_mode_on() && let Err(why) = self.forge_mode_set(false) {
+                    self.error(why);
+                }
                 self.session.close();
                 self.loaded = None;
                 self.saved_path = None;
@@ -2907,6 +2919,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::SaveHudDesign => match crate::ui::sandbox::save(self) {
+                Ok(()) => self.info("Saved the HUDs on this computer"),
+                Err(why) => self.error(format!("Could not save the HUDs: {why}")),
+            },
             Action::SaveVr => {
                 if let Err(why) = self.save_vr() {
                     self.error(format!("VR did not save: {why}"));

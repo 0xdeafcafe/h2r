@@ -278,7 +278,7 @@ impl Side {
         }
         let mut dock = Dock::new(ui, beside);
         // It leads its own part: no room is left over it as between bands.
-        dock.top(size::BAND, |_| row::Rows::default().within(ui, || form::band(ui, "profiler-beside", "Beside Studio", "", &mut self.beside)));
+        dock.top(size::BAND, |_| row::Rows::default().within(ui, || form::band(ui, "profiler-beside", "Beside ick", "", &mut self.beside)));
         let body = dock.rest();
         if self.beside && !body.is_empty() {
             self.beside(cx, body);

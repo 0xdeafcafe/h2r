@@ -92,6 +92,16 @@ fn widths(w: f32, title: f32, name: f32, count: f32, n: usize) -> Widths {
     Widths { title, choice: (room - count).min(360.0), arrows, count }
 }
 
+/// Entry `n` of `count` in a list's title: its number and its name. The one
+/// entry of a list, with no name, is said as how many there are.
+fn named(count: usize, n: usize, name: &str) -> String {
+    match count {
+        0 => String::new(),
+        1 if name.is_empty() => "1".to_owned(),
+        _ => format!("{n}  {name}").trim_end().to_owned(),
+    }
+}
+
 impl BlockList<'_> {
     pub(crate) fn show(&self, ui: &Ui, picked: &mut Picked, open: &mut bool, body: impl FnOnce()) -> Option<ListHit> {
         self.title(ui, picked, open, Title::default(), body)
@@ -101,7 +111,7 @@ impl BlockList<'_> {
         picked.fit(self.count);
         let n = picked.on;
         let entry = if self.count > 0 { (self.entry)(n) } else { Entry::default() };
-        let current = if self.count == 0 { String::new() } else { format!("{n}  {}", entry.name).trim_end().to_owned() };
+        let current = named(self.count, n, &entry.name);
         let shown = if self.count == 0 {
             "None".to_owned()
         } else if picked.all.len() > 1 {
@@ -527,6 +537,12 @@ mod tests {
         side.last_scroll = 0.0;
         assert!(!side.forward(1.84, 1.0, 100.0));
         assert!(side.forward(2.4, 1.0, 100.0));
+    }
+
+    /// Entry number 0 alone would read as a list with nothing in it.
+    #[test]
+    fn a_list_of_one_nameless_entry_says_one() {
+        assert_eq!([named(0, 0, ""), named(1, 0, ""), named(1, 0, "Seat"), named(3, 0, "")], ["", "1", "0  Seat", "0"]);
     }
 
     #[test]

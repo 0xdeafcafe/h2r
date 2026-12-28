@@ -7,6 +7,7 @@ use crate::app::playtest_static::{self, Kind};
 use crate::app::bsp_areas::AreaAction;
 use crate::app::frame::plural;
 use crate::app::{Action, shell::Dest};
+use scenario_edit::scenario::PlacementId;
 use scenario_edit::{BlockKind, Session};
 
 const START: BlockKind = BlockKind::StartingLocations;
@@ -115,7 +116,31 @@ fn clear_spot(s: &Session, i: usize) -> Option<[f32; 3]> {
     None
 }
 
+/// Whether player start `i` is as the level's source has it.
+fn start_as_source(s: &Session, i: usize) -> bool {
+    let Some(block) = s.scenario().map(|s| s.block(START)) else { return false };
+    let Some(PlacementId::Source(was)) = block.placement_id(i) else { return false };
+    block.source_entries().get(was).map(Vec::as_slice) == block.entry(i)
+}
+
 impl App {
+    /// Whether the open level is one of the disc's, edited or not, and not
+    /// a package's own. What the game shipped with is no problem to put
+    /// right, so the list has only what the edits brought.
+    pub(super) fn is_disc_level(&self) -> bool {
+        self.session.package_dir().is_none()
+    }
+
+    /// What the squad checks say of the level that they don't say of it as
+    /// the disc has it: a thing moved from one bad place to another is new.
+    pub(super) fn new_encounter_findings(&mut self) -> std::collections::HashSet<String> {
+        if !self.session.encounters().is_some_and(|state| state.is_modified()) {
+            return Default::default();
+        }
+        let own = self.session.audit_source_encounters();
+        self.encounter_findings().iter().filter(|f| !own.contains(f)).map(|f| f.message.clone()).collect()
+    }
+
     /// A position near a real start that the placement check can diagnose.
     pub(crate) fn problem_start_position(&self, index: usize) -> Option<[f32; 3]> {
         let session = &self.session;
@@ -149,7 +174,7 @@ impl App {
             source: "check", area: AREA.into(), code, message, severity, target,
             asset: None, tool: None, field: None, at: None, path: None,
         });
-        for i in 0..scenario.block(START).len() {
+        for i in (0..scenario.block(START).len()).filter(|&i| !self.is_disc_level() || !start_as_source(s, i)) {
             if let Some(at) = position(s, i).filter(|p| blocked(s, *p)) {
                 add(format!("start.{i}.{:x}.{:x}.{:x}", at[0].to_bits(), at[1].to_bits(), at[2].to_bits()),
                     format!("Player start {i} is inside a wall"), Severity::Error, within(area(at)));

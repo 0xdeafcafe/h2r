@@ -504,7 +504,15 @@ impl App {
         self.loaded_map().or_else(|| self.session.map_name()).map(str::to_owned)
     }
 
-    /// Read the open map's documents from the package a save goes to, when another
+    /// The package the documents are read from: the one a save goes to, the
+    /// edit target, else Unsorted once a save has made it.
+    fn cinematic_package(&self) -> Option<String> {
+        self.edit_target().or_else(|| {
+            crate::app::package_doc::local_dir(&self.data_root(), SCRATCH).ok().map(|_| SCRATCH.to_owned())
+        })
+    }
+
+    /// Read the open map's documents from [`Self::cinematic_package`], when another
     /// map than the one read is open, or the map was opened again. A
     /// re-read of the same opening (a compile's) keeps them as edited.
     pub(crate) fn cinematic_authored_read(&mut self) {
@@ -514,12 +522,8 @@ impl App {
             return;
         }
         let mut a = Authored { map: map.clone(), rev, ..Authored::default() };
-        // With no target a save goes to Unsorted, so they are read from there.
-        let package = self.edit_target().or_else(|| {
-            crate::app::package_doc::local_dir(&self.data_root(), SCRATCH).ok().map(|_| SCRATCH.to_owned())
-        });
         if let Some(map) = &map
-            && let Some(package) = package
+            && let Some(package) = self.cinematic_package()
         {
             match read_package(&self.data_root(), &package, map) {
                 Ok((docs, unread)) => {

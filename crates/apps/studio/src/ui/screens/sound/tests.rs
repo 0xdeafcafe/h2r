@@ -508,6 +508,15 @@ fn cutting_a_stretch_of_a_disc_wave_opens_one_undoable_edit() {
 fn two_pieces_using_one_recording_are_separate_on_the_clock() {
     use crate::api::lsnd::tests::{LSND, music_map};
     disc_page(music_map(), LSND, |h, app| {
+        press(h, app, "###sound-loop-view-1");
+        // The recording is read on a thread of its own.
+        for _ in 0..600 {
+            if h.scene.find("###sound-pieces-clip-2").is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            frames(h, app, 1);
+        }
         assert!(h.scene.find("###sound-pieces-clip-1").is_ok());
         press(h, app, "###sound-pieces-clip-2");
         press(h, app, "###sound-whole-loop");
@@ -568,23 +577,25 @@ fn retail_sound_music_and_dialogue_open_on_recordings() {
             && disc::recorded_lines(app.shown_tags(), t.id) > 0
     }).expect("a character with recordings").id;
     api.call(&mut app, "tag.open", json!({"tag":lines.0,"tab":"lines"})).unwrap();
-    let mut check = |app: &mut App, wave: &str, other: &str| {
+    let check = |h: &mut Headless, app: &mut App, wave: &str, other: &str| {
         for _ in 0..600 {
-            frames(&mut h, app, 1);
+            frames(h, app, 1);
             if h.scene.find(wave).is_ok() && h.scene.find(other).is_ok() && h.scene.find("###sound-replace").is_ok() {
                 return;
             }
         }
         panic!("missing {wave}, {other} or the take controls on {:?}", app.front_doc());
     };
-    check(&mut app, "###sound-wave-clip-1", "###sound-line-0");
+    check(&mut h, &mut app, "###sound-wave-clip-1", "###sound-line-0");
     let sound = r"snd!:sound\dialog\levels\05_deltatemple\cinematics\x05_0110_mir";
     api.call(&mut app, "tag.open", json!({"tag":sound,"tab":"wave"})).unwrap();
     let info = api.call(&mut app, "sound.read", json!({"tag":sound})).unwrap();
     assert!(info["selected"]["frames"].as_u64().unwrap() > 0);
-    check(&mut app, "###sound-wave-clip-1", "##sound-perm-0-0");
+    check(&mut h, &mut app, "###sound-wave-clip-1", "##sound-perm-0-0");
     api.call(&mut app, "shell.open", json!({"map":"mainmenu"})).unwrap();
     let music = r"lsnd:sound\ui\main_menu_music\main_menu_music";
     api.call(&mut app, "tag.open", json!({"tag":music,"tab":"music"})).unwrap();
-    check(&mut app, "###sound-pieces-clip-1", "##music-mute-2");
+    frames(&mut h, &mut app, 5);
+    press(&mut h, &mut app, "###sound-loop-view-1");
+    check(&mut h, &mut app, "###sound-pieces-clip-1", "##music-mute-2");
 }

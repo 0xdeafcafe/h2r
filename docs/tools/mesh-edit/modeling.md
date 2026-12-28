@@ -532,6 +532,9 @@ modeling-targets.md's ("Structure collision", step 1):
   edge lines, or on lines across them when there are many; a surface
   reaching both sides goes to both, unsplit.
   Overlapping coplanar surfaces have no separating line and are refused.
+  Two two-sided surfaces on the same corners, one facing each way, are not
+  refused: each is seen from its own open side. The disc's levels draw
+  invisible cliffs so (Coagulation has 140 pairs).
   Leaf flag bit 0 is set where a reference reaches a two-sided surface.
 
 `Limits::STRUCTURE` is `HALO2` with 2D references up to the 23 bits a

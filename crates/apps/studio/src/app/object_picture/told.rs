@@ -142,7 +142,7 @@ mod tests {
         let messages: Vec<_> = app.problems.rows.iter().map(|p| p.message.clone()).collect();
         assert_eq!(messages, ["In the picture of an object, 2 moving layers of a material are not drawn"]);
         assert_eq!(messages.len(), told.len(), "as many as the picture says");
-        assert!(messages.iter().all(|m| is_plain(m)) && app.problems.badge().0 == 0, "a note is no fault of the map's");
+        assert!(messages.iter().all(|m| is_plain(m)) && app.problems.badge(app.problems_here()).0 == 0, "a note is no fault of the map's");
 
         let logged = |app: &App| app.log().iter().filter(|l| l.debug && l.status.text().contains("ObjectAnimation")).count();
         assert_eq!(logged(&app), 3);

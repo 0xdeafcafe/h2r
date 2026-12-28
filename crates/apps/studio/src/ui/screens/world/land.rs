@@ -139,6 +139,30 @@ pub(super) fn action_row(ui: &Ui, draw: impl FnOnce(f32, &mut bar::ActionGroup<'
     acts(ui, |w| bar::action_group_spaced(ui, space::word(), |row| draw(w, row)));
 }
 
+/// `buttons` at the right of the pane, each as wide as its words, on more
+/// lines where they do not fit on one. The one that was pressed.
+pub(super) fn closing_row(ui: &Ui, buttons: &[Button<'_>]) -> Option<usize> {
+    let gap = space::word();
+    let wide = buttons.iter().map(|b| b.natural(ui) + gap).sum::<f32>() - gap;
+    let mut hit = None;
+    layout::column(ui, |column| {
+        let right = size::MARKER + 2.0 * space::FIELD;
+        let pad = Pad { left: (column.width() - right - wide).max(space::EDGE), right, ..Pad::sides(0.0, space::GROUP) };
+        column.inset(pad, |row| {
+            row.put(|_| {
+                bar::action_group_spaced(ui, gap, |row| {
+                    for (n, button) in buttons.iter().enumerate() {
+                        if row.item(button.natural(ui), |ui| button.show(ui)) {
+                            hit = Some(n);
+                        }
+                    }
+                });
+            });
+        });
+    });
+    hit
+}
+
 /// One of two buttons side by side in `w`, `space::word()` between them.
 pub(in crate::ui::screens) fn half(w: f32) -> f32 {
     layout::solve(&[Len::REST; 2], w, space::word())[1].1.max(1.0)

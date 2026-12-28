@@ -20,7 +20,7 @@ use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick, across, flow, solve};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick, across, column_wide, flow, solve};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -224,24 +224,26 @@ pub(super) fn rows(ui: &Ui, wide: f32, tall: f32, now: Colour) -> Option<Colour>
         let has = |source| order.iter().any(|n| sets[*n].source == source);
         let (own, game) = (has(Source::Own), has(Source::Game));
         let mut first = true;
-        for n in &order {
-            let set = &sets[*n];
-            // Where one's own go, when there are none yet.
-            if !own && first && set.source == Source::Game && !set.key.starts_with(MADE) {
-                yours(ui, wide, now);
-                first = false;
+        column_wide(ui, wide, |body| {
+            for n in &order {
+                let set = &sets[*n];
+                // Where one's own go, when there are none yet.
+                if !own && first && set.source == Source::Game && !set.key.starts_with(MADE) {
+                    body.put(|wide| yours(ui, wide, now));
+                    first = false;
+                }
+                let adds = set.source == Source::Own && std::mem::take(&mut first);
+                if let Some(c) = body.put(|wide| row(ui, set, wide, now, adds)) {
+                    picked = Some(c);
+                }
             }
-            let adds = set.source == Source::Own && std::mem::take(&mut first);
-            if let Some(c) = row(ui, set, wide, now, adds) {
-                picked = Some(c);
+            if !own && first {
+                body.put(|wide| yours(ui, wide, now));
             }
-        }
-        if !own && first {
-            yours(ui, wide, now);
-        }
-        if !game {
-            unread(ui, wide);
-        }
+            if !game {
+                body.put(|wide| unread(ui, wide));
+            }
+        });
     });
     if let Some(c) = picked {
         used(c);
@@ -502,25 +504,30 @@ pub(super) fn gradients(ui: &Ui, wide: f32, tall: f32, this: &Clip, refuses: imp
     let all = GRADIENTS.with(|g| g.borrow().clone());
     let keep = Button::new("colour-gradient-keep", "Keep this one", "Puts it with these, saved with the package").tone(Tone::Link);
     let w = keep.natural(ui);
-    across(ui, [wide, size::row()], &[Len::REST, Len::Is(w)], space::WORD, |n, cell| {
-        if n == 0 {
-            words(ui, cell, t::DIM, "Gradients kept");
-        } else if keep.show(ui) {
-            ask(Ask::KeepGradient(this.clone()));
-        }
-    });
     let mut picked = None;
-    room(ui, "##colour-gradients", wide, tall, || {
-        if all.is_empty() {
-            let [x, y] = ui.cursor_screen_pos();
-            text(ui, &theme::paint(), x, y, ROW, wide, t::DIM, "One you keep is here for any gradient");
-            end_at(ui, [x, y + ROW]);
-        }
-        for g in all.iter() {
-            if gradient(ui, g, wide, refuses(&g.clip)) {
-                picked = Some(g.clip.clone());
+    let list = || {
+        column_wide(ui, wide, |body| {
+            if all.is_empty() {
+                body.band(ROW, |area| words(ui, area, t::DIM, "One you keep is here for any gradient"));
             }
-        }
+            for g in all.iter() {
+                if body.put(|wide| gradient(ui, g, wide, refuses(&g.clip))) {
+                    picked = Some(g.clip.clone());
+                }
+            }
+        });
+    };
+    column_wide(ui, wide, |body| {
+        body.band(size::row(), |row| {
+            across(ui, row.size(), &[Len::REST, Len::Is(w)], space::WORD, |n, cell| {
+                if n == 0 {
+                    words(ui, cell, t::DIM, "Gradients kept");
+                } else if keep.show(ui) {
+                    ask(Ask::KeepGradient(this.clone()));
+                }
+            });
+        });
+        body.put(|wide| room(ui, "##colour-gradients", wide, tall, list));
     });
     picked
 }

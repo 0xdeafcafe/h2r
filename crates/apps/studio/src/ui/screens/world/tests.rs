@@ -615,7 +615,7 @@ fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
         press(h, app, "pane-world-water>###water-look-new");
         assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea 2"), "its own, to change alone");
         press(h, app, "tools-world>##water-delete");
-        assert!(app.pool().is_none());
+        assert!(app.pool().is_none(), "{:?}, and it says {:?}", app.pool().map(|b| &b.id), app.unseen_error());
         app.dispatch(Action::Undo);
         assert!(app.level_water().is_some_and(|w| w.bodies.len() == 1));
     });

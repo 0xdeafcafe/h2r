@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::geom::{self, V3};
-use crate::{Error, MAX_RING, Polygon, Report, Result};
+use crate::{Error, MAX_RING, Polygon, Report, Result, TWO_SIDED};
 
 /// Largest distance a corner may lie off its polygon's plane before the
 /// polygon is triangulated (world units).
@@ -26,6 +26,11 @@ pub(crate) struct PrepSurface {
     pub plane: usize,
     /// The surface faces the plane's back.
     pub flip: bool,
+    /// Another two-sided surface lies on its back, corner for corner: each
+    /// is seen from its own open side alone.
+    pub backed: bool,
+    /// Two such surfaces lie on this one's corners, and are seen in its place.
+    pub covered: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -71,6 +76,33 @@ impl Prepared {
             n.map(|c| -c)
         } else {
             n
+        }
+    }
+}
+
+/// Marks the two-sided surfaces that lie back to back: the same corners on
+/// one plane, one facing each way. The disc's levels draw their invisible
+/// cliffs so (Coagulation has 140 pairs). Seen from both sides both would
+/// be on each, and one plane's 2D tree cannot tell them apart. A wall on the
+/// same corners as well, as under Headlong's climbable boxes, is solid
+/// behind as ever and is met as the pair.
+fn back_to_back(surfaces: &mut [PrepSurface]) {
+    let mut lying: HashMap<(usize, Vec<u32>), Vec<usize>> = HashMap::new();
+    for (s, surface) in surfaces.iter().enumerate() {
+        let mut corners = surface.ring.clone();
+        corners.sort_unstable();
+        lying.entry((surface.plane, corners)).or_default().push(s);
+    }
+    for on in lying.into_values().filter(|on| on.len() > 1) {
+        let (sheets, walls): (Vec<usize>, Vec<usize>) = on.into_iter().partition(|&s| surfaces[s].flags & TWO_SIDED != 0);
+        if let [a, b] = sheets[..]
+            && surfaces[a].flip != surfaces[b].flip
+        {
+            surfaces[a].backed = true;
+            surfaces[b].backed = true;
+            for wall in walls {
+                surfaces[wall].covered = true;
+            }
         }
     }
 }
@@ -277,8 +309,11 @@ pub(crate) fn prepare(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], weld: f32
             breakable_surface: poly.breakable_surface,
             plane,
             flip,
+            backed: false,
+            covered: false,
         });
     }
+    back_to_back(&mut surfaces);
 
     // Portal pieces: convex and planar like a surface's ring (triangles
     // otherwise), with no ring limit since none is written.

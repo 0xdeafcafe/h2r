@@ -62,12 +62,12 @@ pub(super) fn state(name: &str, board: impl Fn() -> Board, then: impl Fn(&mut He
 }
 
 /// The device of the stand-ins the page is on.
-fn on(app: &mut App, id: &str) {
+pub(super) fn on(app: &mut App, id: &str) {
     app.devices.picked = Some(id.to_owned());
 }
 
 /// Scrolls the document until `label` is in it, and presses it.
-fn press(h: &mut Headless, app: &mut App, label: &str) {
+pub(super) fn press(h: &mut Headless, app: &mut App, label: &str) {
     let own = h.scene.find("win:##device-setup").is_ok();
     let window = if label.contains("device-need-") && own {
         "win:##device-setup"
@@ -141,8 +141,8 @@ fn a_run_that_stopped_says_what_to_do_with_the_button_that_does_it() {
     state("failed", board, |h, app, asked| {
         assert!(has(h, "Try again###device-mend"));
         h.capture(app, 1).unwrap();
-        h.step(app, &click("###device-mend")).unwrap();
-        assert!(matches!(asked.borrow().last(), Some(Ask::Play { .. })));
+        press(h, app, "###device-mend");
+        assert!(matches!(asked.borrow().last(), Some(Ask::Play { .. })), "{:?}", asked.borrow());
         app.devices.board.runs = vec![stand_in::failed("tv", "Living Room")];
         h.frames(app, 2).unwrap();
         press(h, app, "###device-said");
@@ -158,9 +158,11 @@ fn the_running_game_has_transport_above_the_log_and_contents_alongside() {
         assert!(has(h, "win:pane-devices-game-log"));
         assert!(has(h, "Play latest on Living Room###device-play"));
         assert!(has(h, "###device-item-m1"));
-        let ([_, _, _, end], _) = h.scene.find("win:##device-contents").unwrap();
-        let ([_, play, _, _], _) = h.scene.find("###device-play").unwrap();
-        assert!(play >= end, "Next start stays below the files");
+        // It scrolls with the files, under the last of them.
+        let files = h.scene.items.iter().filter(|i| i.label.contains("###device-item-"));
+        let end = files.map(|i| i.rect[3]).fold(f32::MIN, f32::max);
+        let ([_, play, _, _], _) = h.scene.find("win:##device-contents>###device-play").unwrap();
+        assert!(play >= end, "Next start stays below the files: {play}, and they end at {end}");
         h.capture(app, 2).unwrap();
         h.step(app, &click("##device-pause")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::Pause { device: "tv".into() }));

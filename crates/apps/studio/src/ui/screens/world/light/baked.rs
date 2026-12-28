@@ -96,20 +96,17 @@ impl Baked {
         let ui = cx.ui;
         let tier = cx.app.light_bake.pick_tier.min(TIERS.len() - 1);
         let off = cx.app.light_bake.queue.active().then_some("Other levels are being baked: wait for them, or stop them in Jobs");
-        let mut ask = None;
-        land::action_row(ui, |w, buttons| {
-            let half = land::half(w);
-            let does = area.map_or_else(|| "Bakes the selected BSP".to_owned(), |area| format!("Bakes the light of {}", cx.app.areas.rendered.name_of(area)));
-            let none = area.is_none().then_some("Choose a BSP in the World toolbar first");
-            if buttons.show(Button::new("light-bake-area", "Bake this area", &does).width(half).off(off.or(none)))
-                && let Some(area) = area
-            {
-                ask = Some(Bsps::One(area));
-            }
-            if buttons.show(Button::new("light-bake-all", "Bake the level", "Bakes the light of every BSP").tone(Tone::Primary).width(half).off(off)) {
-                ask = Some(Bsps::All);
-            }
-        });
+        let does = area.map_or_else(|| "Bakes the selected BSP".to_owned(), |area| format!("Bakes the light of {}", cx.app.areas.rendered.name_of(area)));
+        let none = area.is_none().then_some("Choose a BSP in the World toolbar first");
+        let buttons = [
+            Button::new("light-bake-area", "Bake this area", &does).off(off.or(none)),
+            Button::new("light-bake-all", "Bake the level", "Bakes the light of every BSP").tone(Tone::Primary).off(off),
+        ];
+        let ask = match land::closing_row(ui, &buttons) {
+            Some(0) => area.map(Bsps::One),
+            Some(_) => Some(Bsps::All),
+            None => None,
+        };
         if let Some(bsps) = ask {
             let plan = Plan { maps: vec![map.to_owned()], bsps, tier: TIERS[tier].into(), memory: DEFAULT_MEMORY.into(), skip_up_to_date: false };
             cx.app.light_bake.note = cx.app.light_queue_start(plan).err();

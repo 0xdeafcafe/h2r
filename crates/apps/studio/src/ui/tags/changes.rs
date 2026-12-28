@@ -61,18 +61,30 @@ pub fn records<'c>(app: &mut App, cache: &'c mut Cache, only: Option<TagId>, sav
     let i = match at {
         Some(i) if !stale(&cache.entries[i]) => i,
         Some(i) => {
-            cache.entries[i] = Entry { records: app.tag_records(only, saved), key, at: Instant::now() };
+            cache.entries[i] = Entry { records: gathered(app.tag_records(only, saved)), key, at: Instant::now() };
             i
         }
         None => {
             if cache.entries.len() >= 6 {
                 cache.entries.remove(0);
             }
-            cache.entries.push(Entry { records: app.tag_records(only, saved), key, at: Instant::now() });
+            cache.entries.push(Entry { records: gathered(app.tag_records(only, saved)), key, at: Instant::now() });
             cache.entries.len() - 1
         }
     };
     &cache.entries[i].records
+}
+
+/// `records` with an entry the draft added as one change: every field of it
+/// is new with it.
+fn gathered(mut records: Vec<Record>) -> Vec<Record> {
+    let new = |r: &Record| r.draft.get("element").is_some_and(|e| e == "added");
+    let added: Vec<(TagId, String)> = records.iter().filter(|r| new(r)).map(|r| (r.addr.tag, format!("{}.", r.addr.path.as_str()))).collect();
+    if !added.is_empty() {
+        let within = |r: &Record| added.iter().any(|(tag, entry)| *tag == r.addr.tag && r.addr.path.as_str().starts_with(entry.as_str()));
+        records.retain(|r| r.patch.is_some() || r.state.why().is_some() || !within(r));
+    }
+    records
 }
 
 /// The changes of `id` its draft holds that no package does: what the
@@ -85,7 +97,8 @@ pub fn unsaved(app: &mut App, cache: &mut Cache, id: TagId) -> usize {
 }
 
 /// A value in the row's display form: a list element's `added` or
-/// `removed`, a data payload's length, an array's items, `—` for none.
+/// `removed`, where it was before it moved, what was done to a list, a
+/// data payload's length, an array's items, `—` for none.
 pub fn value_words(v: &Value) -> String {
     match v {
         Value::Null => "\u{2014}".to_owned(),
@@ -96,9 +109,10 @@ pub fn value_words(v: &Value) -> String {
             _ => n.to_string(),
         },
         Value::Array(items) => items.iter().map(value_words).collect::<Vec<_>>().join(", "),
-        Value::Object(o) => match (o.get("element"), o.get("length")) {
-            (Some(Value::String(e)), _) => e.clone(),
-            (_, Some(n)) => format!("{n} bytes"),
+        Value::Object(o) => match (o.get("element").or_else(|| o.get("list")), o.get("index"), o.get("length")) {
+            (Some(Value::String(e)), ..) => e.clone(),
+            (_, Some(n), _) => format!("was {n}"),
+            (.., Some(n)) => format!("{n} bytes"),
             _ => v.to_string(),
         },
     }
@@ -116,7 +130,30 @@ mod tests {
         assert_eq!(value_words(&json!(4)), "4");
         assert_eq!(value_words(&json!(["loud", "quiet"])), "loud, quiet");
         assert_eq!(value_words(&json!({"element": "added"})), "added");
+        assert_eq!(value_words(&json!({"index": 2})), "was 2");
+        assert_eq!(value_words(&json!({"list": "2 added"})), "2 added");
         assert_eq!(value_words(&json!({"length": 80, "sha256": "ab"})), "80 bytes");
+    }
+
+    /// Every field of a new entry is new with it: one change, not forty.
+    #[test]
+    fn an_added_entry_is_one_change() {
+        let dir = std::env::temp_dir().join(format!("h2-changes-added-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = crate::app::tag_tests::app(&dir);
+        let weap = crate::app::tag_tests::weap_id();
+        app.dispatch(crate::app::Action::SetAllowGrowth(true));
+        let (at, _, f) = crate::app::tag_api::resolve(&app.tags, weap, "parts").unwrap();
+        let tags::registry::Kind::Block(layout) = f.kind.clone() else { panic!("parts is a list") };
+        let op = crate::app::BlockOp::Insert(0);
+        app.dispatch(crate::app::Action::Tag(crate::app::TagAction::Block { tag: weap, pair: at + f.offset, layout, op }));
+        let paths = |records: &[Record]| records.iter().map(|r| r.addr.path.as_str().to_owned()).collect::<Vec<_>>();
+        let every = paths(&app.tag_records(Some(weap), false));
+        assert!(every.iter().any(|p| p.starts_with("parts[0].")), "{every:?}");
+        let mut cache = Cache::default();
+        let shown = paths(records(&mut app, &mut cache, Some(weap), false));
+        assert!(shown.contains(&"parts[0]".to_owned()) && !shown.iter().any(|p| p.starts_with("parts[0].")), "{shown:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The bar and the Changes pane read one count, the account's.

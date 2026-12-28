@@ -1112,7 +1112,8 @@ string key can repeat across tags with different text. The list therefore
 groups by tag and key: one row per key of a tag, its identifier name
 resolved through the map's string list, and its text in each language the
 key has. `language` narrows the languages shown, `query` searches names,
-IDs and the shown texts, and `tag` narrows to one tag. Each row names the
+IDs and the shown texts, the map's own and the package's in their place,
+and `tag` narrows to one tag. Each row names the
 other tags that hold its key (`shared`), since a write changes the key in
 every one. Text is decoded the
 way the engine does, so a lossy character is U+FFFD.

@@ -18,7 +18,7 @@ use crate::app::level_values::{FieldValues, Reach};
 use crate::app::tag_api;
 use crate::app::tag_changes::{Counts, Record, SaveReceipt, State};
 use crate::app::tag_doc::TagDoc;
-use crate::app::{Action, App, TagAction, edit_lines};
+use crate::app::{Action, App, TagAction, edit_lines, field_says};
 use crate::fields::row as field_row;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -155,12 +155,37 @@ fn words(v: &Value) -> String {
     }
 }
 
+/// `v` of the field `f`, as its form writes it: an angle in degrees, a
+/// choice and a switch by the names their lists have.
+fn of_field(f: &Field, v: &Value) -> String {
+    if field_row::is_angle(f) {
+        return words(&field_row::degrees_json(v));
+    }
+    field_says::named(f, v).unwrap_or_else(|| words(v))
+}
+
 /// The value `v` of the field at `path`, in the units its form shows.
 pub(super) fn said(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> String {
     match tag_api::resolve(doc, tag, path) {
-        Ok((_, _, f)) if field_row::is_angle(&f) => words(&field_row::degrees_json(v)),
-        _ => words(v),
+        Ok((_, _, f)) => of_field(&f, v),
+        Err(_) => words(v),
     }
+}
+
+/// The path of a change in words: the entries it is in, and what the form
+/// calls the field. The parts a kind is built on are not said.
+fn place(doc: &TagDoc, tag: TagId, r: &Record) -> String {
+    let path = r.addr.path.field();
+    let mut parts: Vec<String> = path
+        .split('.')
+        .filter_map(|step| step.strip_suffix(']')?.split_once('['))
+        .map(|(list, i)| format!("{} {i}", field_row::words(list)))
+        .collect();
+    if !path.ends_with(']') {
+        let last = || field_row::words(path.rsplit('.').next().unwrap_or(path));
+        parts.push(tag_api::resolve(doc, tag, path).map_or_else(|_| last(), |(_, _, f)| field_row::label(&f)));
+    }
+    parts.join(", ")
 }
 
 /// The value the bytes `b` of a field are.
@@ -168,8 +193,7 @@ fn read(doc: &TagDoc, tag: TagId, at: u32, f: &Field, b: &[u8]) -> String {
     if let Some(to) = tag_api::reference_target(&f.kind, b) {
         return tag_api::display_name(doc, to);
     }
-    let v = tag_api::value_of(doc, tag, at, f, b);
-    words(&if field_row::is_angle(f) { field_row::degrees_json(&v) } else { v })
+    of_field(f, &tag_api::value_of(doc, tag, at, f, b))
 }
 
 /// The one field at `path`, when it has a value of its own: a list, its
@@ -213,7 +237,14 @@ fn line(doc: &TagDoc, r: &Record, own: Option<&FieldValues>, locked: bool) -> Li
         None => (words(if unsaved { &r.saved } else { &r.disc }), words(&r.draft)),
     };
     // An entry is there or not: it has no value before.
-    let values = if r.draft.get("element").is_some() || old == new { new } else { format!("{old} \u{2192} {new}") };
+    let entry = ["element", "list"].iter().any(|k| r.draft.get(k).is_some());
+    let values = if r.saved.get("index").is_some() {
+        words(&r.saved)
+    } else if entry || old == new {
+        new
+    } else {
+        format!("{old} \u{2192} {new}")
+    };
     let back = match (&field, &r.state) {
         (None, _) | (_, State::Off) => None,
         _ if locked => None,
@@ -221,7 +252,7 @@ fn line(doc: &TagDoc, r: &Record, own: Option<&FieldValues>, locked: bool) -> Li
         _ if unsaved => Some(Back::Saved),
         _ => Some(Back::Disc),
     };
-    let name = r.addr.path.words().replace(" \u{203a} ", ", ");
+    let name = place(doc, tag, r);
     Line {
         tag,
         words: if name.is_empty() { "The tag".to_owned() } else { name },

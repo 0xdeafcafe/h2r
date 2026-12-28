@@ -269,7 +269,8 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
             });
             return;
         }
-        let count = |s: Severity| problems.of(st.source).filter(|p| p.severity == s).count();
+        let here = cx.app.problems_here();
+        let count = |s: Severity| problems.listed(st.source, here).filter(|p| p.severity == s).count();
         let counts: [(Level, usize, bool); 3] = std::array::from_fn(|n| (level(LEVELS[n]), count(LEVELS[n]), st.levels[n]));
         if let Some(n) = bar::centred(ui, size::FIELD, || findings::levels(ui, "problems-level", &counts)) {
             st.levels[n] = !st.levels[n];
@@ -277,7 +278,7 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
         bar::gap(ui);
         let sources: Vec<String> = std::iter::once(("Everything open", None))
             .chain(SOURCES.iter().map(|s| (source_label(s), Some(*s))))
-            .map(|(words, source)| match problems.of(source).count() {
+            .map(|(words, source)| match problems.listed(source, here).count() {
                 0 => words.to_owned(),
                 n => format!("{words}  {n}"),
             })
@@ -313,7 +314,12 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2], pick: Option
     // check alone sees them.
     let alone = st.source == Some(xbox::AREA);
     let listed = |p: &Problem| alone || LEVELS.iter().zip(st.levels).any(|(s, on)| on && *s == p.severity);
-    let mut groups = grouped(&problems.rows, |p| listed(p) && st.source.is_none_or(|s| p.source == s) && finds(p));
+    let here = cx.app.problems_here();
+    // One asked for by name shows, whatever is in front.
+    if let Some(p) = pick.map(|i| &problems.rows[i]).filter(|p| !here.has(p)) {
+        st.source = Some(p.source);
+    }
+    let mut groups = grouped(&problems.rows, |p| listed(p) && st.source.map_or_else(|| here.has(p), |s| p.source == s) && finds(p));
     if let Some(index) = pick
         && let Some(group) = groups.iter().find(|group| group.contains(&index))
     {
@@ -339,7 +345,7 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2], pick: Option
         }
     }
     if groups.is_empty() {
-        let left_out = problems.of(st.source).count();
+        let left_out = problems.listed(st.source, here).count();
         if left_out > 0 {
             let words = format!("{} left out", crate::app::frame::plural(left_out, "problem is", "problems are"));
             if feedback::empty(ui, "problems-all", Icon::Filter, &words, "By its level, or by the search", Some(("Show all", "Lists every level and empties the search")), [w, h]) {
@@ -504,12 +510,14 @@ mod tests {
         assert!(grouped(&rows[1..2], |p| p.severity != Severity::Note).is_empty());
         let mut problems = crate::app::problems::Problems::default();
         problems.rows = rows.to_vec();
-        assert_eq!(problems.badge(), (3, Severity::Error));
+        let all = crate::app::problems::Here { ui: true, hud: true };
+        assert_eq!(problems.badge(all), (3, Severity::Error));
+        assert_eq!(problems.badge(crate::app::problems::Here { ui: false, hud: true }), (1, Severity::Error));
         problems.rows.retain(|p| p.severity == Severity::Note);
-        assert_eq!(problems.badge(), (0, Severity::Note));
+        assert_eq!(problems.badge(all), (0, Severity::Note));
         assert_eq!(problems.counts(None)["note"], 1);
         problems.rows[0].severity = Severity::Warning;
-        assert_eq!(problems.badge(), (1, Severity::Warning));
+        assert_eq!(problems.badge(all), (1, Severity::Warning));
     }
 
     /// Every finding that can be gone to says so in its link, and one that

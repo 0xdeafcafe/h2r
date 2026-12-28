@@ -250,12 +250,32 @@ fn tag_value(
         })
     };
     if palette {
-        let at = s.block(block).palette.iter().position(|r| named(r.id))?;
+        let at = s.block(block).palette.iter().position(|r| named(r.id));
+        let at = at.or_else(|| Some(palette_slot(s, block, tag)?.index as usize))?;
         Some(scenario_edit::Value::Int(at as i64))
     } else {
         let (id, info) = s.tags.iter().find(|(id, _)| named(**id))?;
         Some(scenario_edit::Value::Tag(scenario_edit::scenario::TagRef { group: info.group, id: *id }))
     }
+}
+
+/// How `block`'s palette places `tag`, a tag the level holds: a multiplayer
+/// level places its weapons and vehicles by collection, so their palettes
+/// are empty and the entry has to come with the piece.
+fn palette_slot(s: &scenario_edit::Scenario, block: BlockKind, tag: &forge_doc::TagKey) -> Option<scenario_edit::PaletteSlot> {
+    let (id, _) = s.tags.iter().find(|(_, info)| {
+        tags::defs::fourcc_text(info.group).trim() == tag.group.trim()
+            && info.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&tag.path))
+    })?;
+    s.palette_slot(*id).filter(|slot| slot.kind == block)
+}
+
+/// The palette entry `value` brings to `block` with it, when it is a tag
+/// the block's palette does not list yet.
+fn palette_op(s: &scenario_edit::Scenario, block: BlockKind, value: &FieldValue) -> Option<scenario_edit::edit::Op> {
+    layout::block(block).role(Role::PaletteIndex)?;
+    let FieldValue::Tag(Some(tag)) = value else { return None };
+    palette_slot(s, block, tag)?.op()
 }
 
 /// A document's counts against what a map variant may hold.
@@ -318,12 +338,10 @@ impl App {
         self.forge_mode.on
     }
 
+    /// Whether the level has unsaved edits of its own. What the mode shows
+    /// over it is the variant's.
     pub(crate) fn forge_base_dirty(&self) -> bool {
-        if self.forge_mode_on() {
-            self.forge_mode.level_dirty
-        } else {
-            self.doc_dirty(Doc::Map)
-        }
+        if self.forge_mode_on() { self.forge_mode.level_dirty } else { self.level_edited() }
     }
 
     /// The gate every action passes: in Forge mode a scenario edit is
@@ -560,12 +578,20 @@ impl App {
     }
 
     /// The entry counts of the open map's blocks, as the game's session has
-    /// them at its start.
+    /// them at its start: without what the display adds or takes out.
     fn forge_limits(&self) -> Limits {
         let mut limits = Limits::default();
         if let Some(s) = self.session.scenario() {
             for def in map::scenario_layout::BLOCKS {
-                limits.base_counts.insert(def.kind, s.block(def.kind).len() as u32);
+                let mut count = s.block(def.kind).len();
+                for (_, shape) in &self.forge_mode.steps {
+                    match shape {
+                        Shape::Added { block, .. } if *block == def.kind => count = count.saturating_sub(1),
+                        Shape::Removed { block, .. } if *block == def.kind => count += 1,
+                        _ => {}
+                    }
+                }
+                limits.base_counts.insert(def.kind, count as u32);
             }
         }
         limits
@@ -647,12 +673,13 @@ impl App {
                     Some(Some((name, value))) => {
                         let mut command = scenario_edit::Command::set(block, index, name, value);
                         command.label = format!("variant {} of {} {index}", write.field, block.noun());
+                        command.ops.splice(0..0, palette_op(s, block, &write.value));
                         if self.session.apply(command).is_ok() {
                             self.forge_step(mark, None);
                         }
                     }
                     Some(None) => {}
-                    None => self.info("Forge mode: a change is not drawn: the map has no such tag in its palette"),
+                    None => self.info("This change is not drawn: the level does not hold that object. It is in the variant"),
                 }
             }
             Edit::Entry(forge_doc::EntryOp::Remove { target }) => {
@@ -728,6 +755,7 @@ impl App {
         let Some(s) = self.session.scenario() else { return };
         let mut at = [0.0; 3];
         let mut fields: Vec<(&'static str, scenario_edit::Value)> = Vec::new();
+        let brings: Vec<_> = thing.fields.iter().filter_map(|(_, value)| palette_op(s, thing.block, value)).collect();
         for (name, value) in &thing.fields {
             if let (FieldValue::Vec3(v), "position") = (value, name.as_str()) {
                 at = v.map(|f| f.get());
@@ -737,13 +765,13 @@ impl App {
                 Some(Some(field)) => fields.push(field),
                 Some(None) => {}
                 None => {
-                    self.info(format!("Forge mode: an entry of {} is not drawn: the map has no such tag in its palette", thing.block.name()));
+                    self.info("This piece is not drawn: the level does not hold that object. It is in the variant");
                     return;
                 }
             }
         }
         self.forge_slots(thing.block);
-        match self.session.add_entry_with(thing.block, at, &fields) {
+        match self.session.add_entry_bringing(thing.block, at, brings, &fields) {
             Ok(_) => {
                 let who = Endpoint::Added(id);
                 self.forge_slots(thing.block).push(who);
@@ -870,7 +898,7 @@ impl App {
                 self.forge_variants.open = Some(Open::new(&file, Origin::Store, doc));
             }
         }
-        self.forge_mode.level_dirty = self.doc_dirty(Doc::Map);
+        self.forge_mode.level_dirty = self.level_edited();
         self.forge_mode.preview = Some(Box::new(self.session.try_out().ok_or("Forge mode needs an editable level open")?));
         self.forge_mode.on = true;
         // The variant is shown over the map as it is: every op that adds,
@@ -1031,6 +1059,20 @@ mod tests {
         app.forge_mode_set(false).unwrap();
         assert_ne!(app.front_doc(), Some(Doc::Forge));
         assert_eq!(app.tool, crate::ToolKind::Scenario);
+    }
+
+    /// The level closed from under the mode takes the mode with it: left
+    /// on, no level could be opened again. The edits stay in their tab.
+    #[test]
+    fn closing_the_level_ends_the_mode_and_keeps_the_variant() {
+        let t = Temp::new("forge-mode-close-level");
+        let mut app = on(&t);
+        app.perform(crate_at([1.0, 2.0, 3.0]), true).unwrap();
+        assert!(!app.tool_dirty(crate::ToolKind::Scenario), "the level holds nothing of the variant");
+        app.close_tool(crate::ToolKind::Scenario);
+        app.sync_tabs();
+        assert!(!app.forge_mode_on() && !app.session.is_open());
+        assert!(app.doc_dirty(Doc::Forge) && app.tabs.has(Doc::Forge));
     }
 
     #[test]

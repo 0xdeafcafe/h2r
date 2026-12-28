@@ -546,6 +546,17 @@ pub(crate) fn field_of(registry: &tags::registry::Registry, group: map::FourCC, 
 /// `"group:name"` or null for tag references, hex for data of the same
 /// length; for a colour field also `"#aarrggbb"` or `{rgba, intensity?}`.
 pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagAction, String> {
+    if !path.ends_with(super::field_addr::FieldPath::DATA)
+        && let Some(why) = resolve(doc, tag, path)?.2.storage_refusal()
+    {
+        return Err(why.to_owned());
+    }
+    set_kept(doc, tag, path, v)
+}
+
+/// [`set_field`] for a line a package keeps, which may say the reserved
+/// storage of an element it adds: a copy's is its source's.
+pub(super) fn set_kept(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagAction, String> {
     // `<field>#data`: the payload of a data reference, hex, at any length
     // (a curve): one resize step, as the curve editor writes it.
     if let Some(field) = path.strip_suffix(super::field_addr::FieldPath::DATA) {
@@ -567,9 +578,6 @@ pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagA
         });
     }
     let (at, _, f) = resolve(doc, tag, path)?;
-    if let Some(why) = f.storage_refusal() {
-        return Err(why.to_owned());
-    }
     let a = at + f.offset;
     let w = f.kind.width();
     // A colour field also takes "#aarrggbb" or {rgba, intensity?}
