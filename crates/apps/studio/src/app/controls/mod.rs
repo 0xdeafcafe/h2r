@@ -165,6 +165,7 @@ impl App {
     }
 
     pub fn controls_new(&mut self, name: &str) -> Result<(), String> {
+        self.controls_cancel();
         let d = &mut self.controls;
         d.check(name, None)?;
         d.before("New set", false);
@@ -181,6 +182,29 @@ impl App {
             s.elite = false;
             d.cursor = CURSORS.len() + d.sets.cursors.len();
             d.sets.cursors.push(s);
+        }
+        d.after();
+        Ok(())
+    }
+
+    /// The initial inline name belongs to the copy's undo step. If Save
+    /// already kept the proposed name, a later rename is its own edit.
+    pub(crate) fn controls_finish_copy(&mut self, name: Option<&str>) -> Result<(), String> {
+        let d = &mut self.controls;
+        if !d.dirty() || d.stock() || d.undo.last().is_none_or(|s| s.label != "New set") {
+            return Err("The copy changed. Choose Rename to give it a new name.".into());
+        }
+        let Some(name) = name else {
+            self.controls_undo(false)?;
+            self.controls.redo.clear();
+            return Ok(());
+        };
+        if d.view == View::Buttons {
+            d.check(name, Some(d.button))?;
+            d.sets.buttons[d.button - BUTTONS.len()].name = name.into();
+        } else {
+            d.check(name, Some(d.cursor))?;
+            d.sets.cursors[d.cursor - CURSORS.len()].name = name.into();
         }
         d.after();
         Ok(())

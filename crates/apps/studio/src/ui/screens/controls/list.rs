@@ -45,6 +45,12 @@ impl List {
                 n += 1;
             }
         }
+        if new && let Err(why) = app.controls_new(&value) {
+            app.controls.error = Some(why);
+            return;
+        }
+        let d = &app.controls;
+        let index = if buttons { d.button } else { d.cursor };
         self.entry = Some(Entry { value,new,device,focus:true,buttons,index,revision:d.revision });
         crate::perf::keep_drawing("set name");
     }
@@ -62,10 +68,12 @@ impl List {
             TextField::new(id,tip.key(Bound::Own("Return")),"",width).select_all().show(ui,&mut entry.value);
             rename::finish(ui,true).or_else(|| ui.is_item_deactivated().then_some(false))
         });
-        if done == Some(true) {
+        if done == Some(false) && entry.new && ui.is_key_pressed(Key::Escape) && app.controls.dirty() {
+            app.controls.error = app.controls_finish_copy(None).err();
+        } else if done == Some(true) {
             let name = entry.value.trim();
-            let result = if entry.new {
-                app.controls_new(name)
+            let result = if entry.new && app.controls.dirty() {
+                app.controls_finish_copy(Some(name))
             } else if entry.buttons {
                 let mut set = app.controls.button_set();
                 if entry.device { set.device = name.into(); } else { set.name = name.into(); }
@@ -101,11 +109,9 @@ impl Controls {
         let names = if pad { d.button_names() } else { d.cursor_names() };
         let stock = if pad { BUTTONS.len() } else { CURSORS.len() };
         let order: Vec<_> = if pad { (0..names.len()).collect() } else { (stock..names.len()).rev().chain(0..stock).collect() };
-        let add = self.list.entry.as_ref().is_some_and(|e| e.new);
-        if add && !pad { self.list.edit(ui,cx.app); }
         let mut action = None;
         for i in order {
-            if self.list.entry.as_ref().is_some_and(|e| !e.new && e.index == i) {
+            if self.list.entry.as_ref().is_some_and(|e| e.index == i) {
                 self.list.edit(ui,cx.app);
                 continue;
             }
@@ -121,7 +127,6 @@ impl Controls {
                 action = Some((i,act));
             }
         }
-        if add && pad { self.list.edit(ui,cx.app); }
         if let Some((i,act)) = action {
             let app = &mut *cx.app;
             if i != index {

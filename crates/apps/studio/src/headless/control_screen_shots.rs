@@ -47,6 +47,11 @@ fn violet(app: &mut App) {
 fn cursors_switch_between_pressed_and_rest() {
     picture("cursors", |h, app| {
         click(h, app, "##controls-new");
+        assert_eq!(app.controls.cursor_set().name, "Covenant copy");
+        h.step(app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        assert_eq!(app.controls.cursor_set().name, "Covenant");
+        assert!(!app.controls.dirty());
+        click(h, app, "##controls-new");
         h.step(app, &Step::Type("Violet".into())).unwrap();
         h.step(app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
         assert_eq!(app.controls.cursor_set().name, "Violet");
