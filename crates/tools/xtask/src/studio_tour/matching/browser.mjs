@@ -577,7 +577,11 @@ async function takeDrawing(browser, { drawing, png, measure: output, size, theme
           if (omission.kind === "popup" && !target.matches(".pop, .dlg, [role=menu], [role=dialog]")) {
             throw new Error("The omitted popup selector must identify the popup itself");
           }
-          target.setAttribute("data-tour-omitted", "");
+          if (omission.outline_only) {
+            target.style.setProperty("outline", "none", "important");
+          } else {
+            target.setAttribute("data-tour-omitted", "");
+          }
         }
         const hidden = document.createElement("style");
         hidden.textContent = "[data-tour-omitted], [data-tour-omitted] * { visibility: hidden !important }";

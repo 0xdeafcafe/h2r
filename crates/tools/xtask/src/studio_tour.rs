@@ -228,6 +228,8 @@ struct DrawingOmission {
     kind: OmissionKind,
     reason: String,
     selector: Option<String>,
+    #[serde(default)]
+    outline_only: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -306,7 +308,8 @@ fn manifest() -> Result<Vec<Step>> {
             for omission in &state.omissions {
                 ensure!(!omission.reason.trim().is_empty()
                     && omission.selector.as_ref().is_none_or(|selector| !selector.trim().is_empty())
-                    && (matches!(omission.kind, OmissionKind::Drag) || omission.selector.is_some()),
+                    && (matches!(omission.kind, OmissionKind::Drag) || omission.selector.is_some())
+                    && (!omission.outline_only || matches!(omission.kind, OmissionKind::Drag) && omission.selector.is_some()),
                     "{} has an invalid transient drawing omission", step.id);
             }
         }
