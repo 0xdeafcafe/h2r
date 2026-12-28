@@ -600,8 +600,7 @@ fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
         for part in ["###water-height", "###water-go", "###water-name", "###water-size"] {
             assert!(h.scene.find(&format!("pane-world-water>{part}")).is_ok(), "{part}");
         }
-        press_tool(h, app, "##water-delete");
-        assert!(app.water.doc().surfaces.is_empty());
+        remove_water(h, app, |app| app.water.doc().surfaces.is_empty());
         press(h, app, "strip-world>##path");
         assert!(h.scene.find("win:pane-world-path").is_ok());
         assert!(h.scene.find("win:pane-world-water").is_err(), "the pane goes with its tool");
@@ -639,11 +638,20 @@ fn a_sheet_of_water_has_its_numbers_and_takes_a_look_from_its_picture() {
         assert!(!app.water_goes_with_mood());
         press(h, app, "pane-world-water>###water-look-new");
         assert_eq!(app.pool().map(|b| b.look.as_str()), Some("sea 2"), "its own, to change alone");
-        press_tool(h, app, "##water-delete");
-        assert!(app.pool().is_none(), "{:?}, and it says {:?}", app.pool().map(|b| &b.id), app.unseen_error());
+        remove_water(h, app, |app| app.pool().is_none());
         app.dispatch(Action::Undo);
         assert!(app.level_water().is_some_and(|w| w.bodies.len() == 1));
     });
+}
+
+/// Presses Remove on the Water tool's bar and has `gone` after it, or says
+/// what the press met.
+fn remove_water(h: &mut Headless, app: &mut App, gone: impl Fn(&App) -> bool) {
+    let tool = "tools-world>##water-delete";
+    let there = h.account(app, tool);
+    press_tool(h, app, "##water-delete");
+    let of = |app: &App| (app.pool().map(|b| b.id.clone()), app.water.selected.clone());
+    assert!(gone(app), "{:?} is still picked. Before the press {there}\nafter it {}", of(app), h.account(app, tool));
 }
 
 /// Presses a tab of the Water pane: Look, Shape or Under it.

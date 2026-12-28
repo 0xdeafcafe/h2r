@@ -92,8 +92,13 @@ fn expand_trial_keeps_the_weapon_and_range_options() {
     assert!(h.scene.find("screen-tag>###tag-try-launch").is_ok());
     let effects = app.pairing.trial_options.effects;
     press(&mut h, &mut app, "screen-tag>##tag-try-options");
+    // Dear ImGui draws a menu's first frame hidden to measure it, under its
+    // button. This button is at the window's foot, so the next one has the
+    // menu over it.
+    h.frames(&mut app, 3).unwrap();
+    let there = h.account(&app, "###tag-range-effects");
     press(&mut h, &mut app, "###tag-range-effects");
-    assert_ne!(app.pairing.trial_options.effects, effects);
+    assert_ne!(app.pairing.trial_options.effects, effects, "before the press {there}\nafter it {}", h.account(&app, "###tag-range-effects"));
     assert!(h.scene.find("screen-tag>##expand-trial").is_ok());
 }
 

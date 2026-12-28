@@ -522,9 +522,9 @@ fn two_pieces_using_one_recording_are_separate_on_the_clock() {
         assert!(h.scene.find("###sound-pieces-clip-1").is_ok());
         press(h, app, "###sound-pieces-clip-2");
         h.into_sight(app, "pane-sound-properties", "###sound-whole-loop");
+        let there = h.account(app, "###sound-whole-loop");
         press(h, app, "###sound-whole-loop");
-        let last = app.log().last().map(|l| l.status.clone());
-        let id = front(app).unwrap_or_else(|| panic!("the loop did not open on tracks: {last:?}"));
+        let id = front(app).unwrap_or_else(|| panic!("the loop did not open on tracks. Before the press {there}\nafter it {}", h.account(app, "###sound-whole-loop")));
         let mix = app.mixes.get(id).unwrap();
         assert_eq!(mix.project().target.as_ref().unwrap().looping, Some(Looping::track(0, false)));
         assert!(mix.project().loop_points.is_some());

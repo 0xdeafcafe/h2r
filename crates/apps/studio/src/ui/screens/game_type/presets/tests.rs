@@ -146,7 +146,10 @@ fn with_no_preset_options_show_the_script_defaults_and_offer_a_new_preset() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     let mut app = App::new();
-    app.rules.set_text("rules \"Defaults\" 1\ntype slayer\nsettings { score_limit = 47 }\n".into());
+    // A script that scores nothing does not build, and has no values.
+    let scores = "on kill(victim, killer) {\n    if killer != none and killer != victim {\n        score(killer, 1)\n    }\n}\n";
+    app.rules.set_text(format!("rules \"Defaults\" 1\ntype slayer\nsettings {{ score_limit = 47 }}\n\n{scores}"));
+    assert_eq!(app.presets_parsed().problem, None);
     app.dispatch(Action::OpenDoc(Doc::Rules));
     app.dispatch(Action::GameSetup(SetupAction::Lens(Lens::Presets)));
     h.frames(&mut app, 4).unwrap();

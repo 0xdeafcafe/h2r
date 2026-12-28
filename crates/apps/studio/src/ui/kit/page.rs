@@ -1281,16 +1281,20 @@ mod tests {
         let mut left = roll::take();
         assert!(!left.is_empty(), "{part}");
         // Twice round and a few more, or until each has had the ring.
+        let (picked, mut had) = (h.account(&app, &format!("###kit-parts-{part_index}")), Vec::new());
         for _ in 0..left.len() * 2 + 8 {
             if left.is_empty() {
                 break;
             }
             h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
             let on = roll::focused();
+            if had.last() != Some(&on) {
+                had.push(on);
+            }
             left.retain(|(id, _)| *id != on);
         }
         let left: Vec<&String> = left.iter().map(|(_, name)| name).collect();
-        assert!(left.is_empty(), "{part}: Tab never reaches {left:?}");
+        assert!(left.is_empty(), "{part}: Tab never reaches {left:?}. It went to {had:x?}\nafter the pick {picked}\nat the end {}", h.account(&app, &format!("###kit-parts-{part_index}")));
     }
 
     /// A right click on a step of a path lists what is beside it, and a
