@@ -15,6 +15,7 @@ use crate::app::anim::bench::{Act, KeyAt, LONGEST, Showing};
 use crate::app::anim::sheet::{kind_words, moves_words};
 use crate::app::anim::{channel_value, grab};
 use crate::app::{Action, App, NavAction};
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::field::{Change, Combo, Number, Shown, TextField, Vector};
 use crate::ui::kit::form;
@@ -23,7 +24,7 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::{scroll};
 use crate::ui::screens::tag;
 use crate::ui::shell::Cx;
 
@@ -251,13 +252,15 @@ impl Side {
         if !self.band(ui, "clip-disc", "Size on the disc", &note) {
             return;
         }
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        let wide = ui.content_region_avail()[0] - space::EDGE;
-        if Button::new("clip-fewer", "Keep fewer keys", "Takes away the keys the clip looks the same without").icon(Icon::Filter).width(wide).beside_field().show(ui) {
-            act(app, &Act::Fewer {});
-        }
-        end_at(ui, [x, y + size::FIELD + 2.0 * space::ICON]);
+        layout::column(ui, |column| {
+            column.inset(Pad::sides(space::EDGE, space::ICON), |inner| {
+                inner.put(|wide| {
+                    if Button::new("clip-fewer", "Keep fewer keys", "Takes away the keys the clip looks the same without").icon(Icon::Filter).width(wide).beside_field().show(ui) {
+                        act(app, &Act::Fewer {});
+                    }
+                })
+            })
+        });
         if found.size.is_none() {
             words_in(ui, "It is too big to save. With fewer keys, or shorter, it fits.");
         }

@@ -181,9 +181,9 @@ impl Tracks {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, s: &Showing, view: &View) {
+        use crate::ui::kit::layout::{Area, Dock};
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let of = Some((s.tag, s.clip));
         if self.of != of {
             *self = Self { of, highs: std::mem::take(&mut self.highs), ask: self.ask.take(), ..Self::default() };
@@ -191,16 +191,17 @@ impl Tracks {
         if self.held.as_ref().is_some_and(|h| Some(h.doc) != s.doc) {
             self.held = None;
         }
-        bar::ground(ui, w, size::TOOLBAR);
-        self.bar(cx, s, w);
-        ui.set_cursor_screen_pos([x, y + size::TOOLBAR]);
+        pane.top(size::TOOLBAR, |head| {
+            bar::ground(ui, head.width(), head.height());
+            self.bar(cx, s, head.width());
+        });
         let app = &mut *cx.app;
         let rows = self.rows(app, s);
         self.follow(app, &rows);
         if cx.focused {
             self.keys(ui, app);
         }
-        let hits = self.show(ui, app, s, &rows, [w, (h - size::TOOLBAR).max(1.0)]);
+        let hits = pane.fill(|timeline| self.show(ui, app, s, &rows, timeline.size())).unwrap_or_default();
         for hit in hits {
             self.hit(cx, s, view, hit);
         }
