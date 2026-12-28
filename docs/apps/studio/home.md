@@ -88,7 +88,9 @@ while it was open. Levels opened before there was a list come from
 workspace or opens the most recent level where it was left. If the history
 has no level, the newest item takes its place. The picture does the same.
 **Only the level** opens a known level on its own. The name stands above
-the last visit and up to three changes from the package journal. A level
+the last visit and up to three changes. For an open workspace, unsaved
+edits come first, followed by entries from the package journal. The other
+open documents appear beside the buttons. A level
 with no recorded changes still has its picture and a line about the visit.
 
 The seven rows below show a thumbnail, name and kind, changes, package

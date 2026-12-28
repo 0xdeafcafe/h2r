@@ -12,7 +12,7 @@ use crate::app::frame::{self, LibraryScope};
 use crate::app::level_catalog::{ContentSummary, StartState};
 use crate::app::patch_store::package_label;
 use crate::app::restore::ContinuePlan;
-use crate::app::shell::LinkPage;
+use crate::app::shell::{Doc, LinkPage};
 use crate::app::shortcuts::Command;
 use crate::app::tags_side::{now, opened_on};
 use crate::app::work::{Item, Kind};
@@ -582,12 +582,7 @@ impl Was {
         acts.extend(level.is_some().then(alone));
         let mut warn: Vec<String> = app.continue_failed().map(str::to_owned).or_else(|| self.refused.clone()).into_iter().collect();
         warn.extend(plan.left_out.iter().map(|part| format!("Not opened: {part}")));
-        let names = along(app, plan);
-        const NAMED: usize = 3;
-        let mut along = names[..names.len().min(NAMED)].join(", ");
-        if names.len() > NAMED {
-            along.push_str(&format!(" and {} more", names.len() - NAMED));
-        }
+        let along = together(&along(app, plan));
         Lead {
             title: item.map_or_else(|| held_name(app, plan), |i| i.title.clone()),
             about: item.map_or_else(|| format!("{}.", plan.line().replace(" \u{b7} ", ", ")), |i| about(i, level.as_ref())),
@@ -631,6 +626,17 @@ impl Was {
         let mut lead = self.one(app, read, item, true);
         if open {
             lead.acts[0] = back();
+            if item.kind == Kind::Level {
+                // Carry on returns to the whole workspace. Its unsaved edits
+                // have no entries in the package journal yet.
+                let pending = app.unsaved_rows().into_iter().map(|(_, label)| label);
+                lead.said = workspace_changes(pending, lead.said);
+                let tabs: Vec<_> = app.tab_names().into_iter()
+                    .filter(|(doc, _)| *doc != Doc::Map)
+                    .map(|(_, title)| title.trim_start_matches("* ").to_owned())
+                    .collect();
+                lead.along = together(&tabs);
+            }
         }
         lead
     }
@@ -674,6 +680,19 @@ fn held_name(app: &App, plan: &ContinuePlan) -> String {
         (None, Some(level)) => app.name_of_map(level),
         _ => plan.title(),
     }
+}
+
+fn workspace_changes(pending: impl Iterator<Item = String>, saved: Vec<String>) -> Vec<String> {
+    pending.map(|label| format!("{label} has unsaved changes")).chain(saved).take(SAID).collect()
+}
+
+fn together(names: &[String]) -> String {
+    const NAMED: usize = 3;
+    let mut along = names[..names.len().min(NAMED)].join(", ");
+    if names.len() > NAMED {
+        along.push_str(&format!(" and {} more", names.len() - NAMED));
+    }
+    along
 }
 
 /// What the session held had open besides its level or its package.
@@ -897,7 +916,7 @@ fn draw_lead(cx: &mut Cx<'_, '_>, col: &mut Column<'_>, lead: &Lead, read: &Leve
     };
     let does = lead.acts[0].does.clone();
     let shot = Shot { id: "start-lead", tip: Tip::new(&lead.title, &does).key(Bound::Own("Return")), note: "", picture, icon: lead.icon, off: None };
-    let star = if lead.item.as_ref().is_some_and(|i| i.unsaved) { "*" } else { "" };
+    let star = if lead.item.as_ref().is_some_and(|i| i.unsaved) && !matches!(lead.acts[0].act, Act::Back) { "*" } else { "" };
     let changes: Vec<_> = lead.said.iter().map(|l| (fact_icon(l), l.as_str())).collect();
     let (on, hit) = parts::lead_with(ui, col, &shot, &format!("{}{star}", lead.title), &lead.about, &changes, &lead.warn, |buttons| {
         acts(ui, buttons, &lead.acts, &lead.along)
@@ -956,6 +975,14 @@ pub(super) fn start_with(cx: &mut Cx<'_, '_>, col: &mut Column<'_>, read: &Level
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn carry_on_shows_live_edits_before_journal_entries_and_leaves_a_clean_level_alone() {
+        assert!(workspace_changes(std::iter::empty(), vec![]).is_empty());
+        let edits = ["Beaver Creek".to_owned(), "warthog.vehicle".to_owned()];
+        let changes = workspace_changes(edits.into_iter(), vec!["Moved a start".into(), "Edited the sky".into()]);
+        assert_eq!(changes, ["Beaver Creek has unsaved changes", "warthog.vehicle has unsaved changes", "Moved a start"]);
+    }
 
     #[test]
     fn the_recent_columns_share_the_middle_after_the_fixed_widths() {
