@@ -190,6 +190,17 @@ impl Type {
         matches!(self.row().start, StartLine::Retail(_))
     }
 
+    /// The code the item matcher compares a placed item's game-type slots
+    /// with (`map::scenario_layout::game_types`): the retail engine index,
+    /// but for King of the Hill, whose code is 0. A type of ours has
+    /// Slayer's.
+    pub fn item_code(self) -> i32 {
+        match self {
+            Type::Koth => 0,
+            ty => i32::from(ty.engine()),
+        }
+    }
+
     /// The header byte.
     pub fn code(self) -> u8 {
         match self {
@@ -268,6 +279,10 @@ mod tests {
             }
         }
         assert_eq!(Type::of_engine(5), None);
+        // King of the Hill's code is not its index, and each of the others'
+        // is; a type of ours matches items as Slayer does.
+        let codes: Vec<i32> = TABLE.iter().map(|r| r.ty.item_code()).collect();
+        assert_eq!(codes, [2, 1, 9, 3, 0, 7, 8, 2, 2, 2, 2]);
         assert_eq!(
             retail_names(),
             "slayer, ctf, assault, oddball, koth, juggernaut, territories"
