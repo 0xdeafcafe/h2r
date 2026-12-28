@@ -1047,14 +1047,18 @@ mod tests;
 /// The objects of `map` the page can pose: each one whose model names an
 /// animation graph, by group and name.
 pub fn characters_in<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) -> Result<Vec<CharacterRow>, String> {
-    let ctx = Context::read(map).map_err(|e| format!("the map's tags: {e}"))?;
+    Context::read(map).map(|ctx| characters_of(&ctx)).map_err(|e| format!("the map's tags: {e}"))
+}
+
+/// [`characters_in`] a map whose tags are read already.
+pub fn characters_of(ctx: &Context) -> Vec<CharacterRow> {
     let mut out: Vec<CharacterRow> = ctx
         .catalog
         .tags
         .values()
         .filter(|t| tags::object::is_object_group(t.group))
         .filter_map(|t| {
-            let (_, model) = scenario_edit::object_collision::resolve(&ctx, t.id).ok()?;
+            let (_, model) = scenario_edit::object_collision::resolve(ctx, t.id).ok()?;
             let graph = model?.animation?.id;
             (graph != TagId::NULL).then(|| CharacterRow {
                 object: t.id,
@@ -1065,5 +1069,5 @@ pub fn characters_in<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) ->
         })
         .collect();
     out.sort_by(|a, b| (&a.group, &a.name).cmp(&(&b.group, &b.name)));
-    Ok(out)
+    out
 }

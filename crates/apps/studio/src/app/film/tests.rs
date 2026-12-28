@@ -13,9 +13,9 @@ use crate::app::shell_tests::{Temp, app};
 pub(crate) fn person() -> Person {
     let cast = film_desk::Cast {
         name: "Johnson".to_owned(),
-        model: "bipd:objects/characters/marine/marine_johnson".to_owned(),
+        model: "bipd:objects/characters/marine/marine".to_owned(),
         map: Some("03a_oldmombasa".to_owned()),
-        variant: None,
+        variant: Some("johnson".to_owned()),
         head_height: 0.6,
         idle: None,
         walk: None,
@@ -30,7 +30,7 @@ pub(crate) fn started(root: &Path) -> App {
     let mut app = app(root);
     app.set_data_root(root.join("data"));
     let mut other = person();
-    (other.id, other.name) = (2, "Grunt".to_owned());
+    (other.id, other.name, other.variant) = (2, "Marine".to_owned(), None);
     let film = short_film::starting_film(Starter::TwoPeopleTalking, "soda", 10.0, Backdrop::NeonGrid, vec![person(), other]).unwrap();
     app.film.desk = Some(Desk::new(film));
     app.film_act(&Act::Save {}).unwrap();
@@ -92,6 +92,22 @@ fn a_part_shows_what_it_is_about() {
     assert_eq!(app.film.desk.as_ref().unwrap().see, See::Shot);
     app.film_act(&Act::Go { at: 99.0 }).unwrap();
     assert_eq!(app.film.desk.as_ref().unwrap().head, 10.0);
+}
+
+#[test]
+fn two_looks_of_one_body_are_kept_apart_in_the_file() {
+    let temp = Temp::new("film-looks");
+    let mut app = started(&temp.0);
+    app.film_act(&Act::New {}).unwrap();
+    app.film_act(&Act::Open { name: "soda".to_owned() }).unwrap();
+    let film = app.film.desk.as_ref().unwrap().film();
+    let who: Vec<String> = film.people.iter().map(film_desk::who::of).collect();
+    assert_eq!(who, ["bipd:objects/characters/marine/marine#johnson", "bipd:objects/characters/marine/marine"]);
+    let two = film.people.clone();
+    // A voice picked for the one is not the other's.
+    app.film.voices.insert(who[1].clone(), "somebody".to_owned());
+    assert_eq!(app.film_voice_of(&two[1]).as_deref(), Some("somebody"));
+    assert_eq!(app.film_voice_of(&two[0]).as_deref(), Some("johnson"));
 }
 
 #[test]

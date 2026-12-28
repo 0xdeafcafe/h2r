@@ -18,6 +18,26 @@ film, seconds, size ─> moment::moment ─> film_stage::Moment ─> film-view
 | `laid` | The shots one after another, each until the next |
 | `moment` | The stage at a time, for the page, the pictures of the shots and the video alike |
 | `fly` | A camera moved by hand: round what it looks at, nearer to it, along the floor, or in front of a face |
+| `who` | Who somebody is: a body and one of its looks, how that is written, and what a list calls it |
+
+## Who somebody is
+
+Most of the game's people are one body in many looks, the variants of its model. A film keeps both, as `Person::model` and `Person::variant`. Where one name has to do (a call, a drag, the picks of a new film, the voices picked) it is `who::written`:
+
+| Written | Is |
+|---|---|
+| `bipd:objects/characters/marine/marine` | The body as the game has it when nothing says another look |
+| `bipd:objects/characters/marine/marine#johnson` | The body in that variant |
+
+`who::looks` makes the rows of a list from a body's variants:
+
+| Rule | So |
+|---|---|
+| Two variants that make the same picture are one row | `johnson` and `johnson_combat` are Johnson |
+| The end of a name that says how he talks is left out (`_scl`, `_dop`) | `zealot_scl` and `zealot_dog` are Elite, zealot |
+| A variant that is somebody by name is called that, and not a kind of his body | Johnson, Tartarus |
+| Looks that only a face tells apart are numbered | Marine, Marine 2, Marine 3 |
+| A body with one look has its own name | Lord hood |
 
 ## Drags
 

@@ -252,9 +252,10 @@ fn face(cx: &mut Cx<'_, '_>, shared: &mut Shared, pictures: &mut Pictures, film:
         ActionKind::Face { face } if a.span.contains(line.span.from) => Some(face),
         _ => None,
     });
+    let who = film_desk::who::of(person);
     let shots = FACES.map(|(name, face)| {
-        let key = format!("face/{}/{name}", person.model);
-        pictures.small(cx.gpu, &key, picture::of((&person.model, name)), &faced(film, person, face), film.range.from, FACE_PX)
+        let key = format!("face/{who}/{name}");
+        pictures.small(cx.gpu, &key, picture::of((&who, name)), &faced(film, person, face), film.range.from, FACE_PX)
     });
     let ids = FACES.map(|(name, _)| format!("film-face-{name}"));
     let all: Vec<Card<'_>> = (0..FACES.len())

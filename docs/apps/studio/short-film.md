@@ -30,6 +30,18 @@ The first three parts of an open film have the timeline at the foot. `Context::S
 
 `app::film::found` reads the levels of the open disc on a worker, one at a time, and lists each person, prop and sound once, from the first level that has it. The lists get longer while it reads.
 
+A person is a body and one of its looks, the variants its model (`hlmt`) names: Johnson is the marine's body with another head, and an elite's rank is the elite's body in other colours. A level keeps only the variants it uses, so they are gathered from all of them, and each look's row names a level that has it. [film-desk](../../tools/film-desk/film-desk.md#who-somebody-is) says which variants are one row, what a row is called and how it is written (`bipd:path#variant`).
+
+| Where | How the looks are shown |
+|---|---|
+| People, on the stage | A picture of each body, and below them `More of Elite` and the like, which open the others |
+| Add someone, on a new film | A row for each body, with an arrow when it has more looks |
+| A search in either | Every look that has the words in its name, its body's or the game's own name for it |
+
+A film kept without a variant has the body's usual look. Whoever is picked is drawn in his look everywhere, by [film-view](../film-view/film-view.md). The small pictures of People and Who show his head and his armour, and not the colours of a rank.
+
+A new film begins with Johnson and a grunt. When every level is read and one of them is in none, somebody else stands in and the status bar says who.
+
 ### Lines
 
 | Way | What it takes |
@@ -50,6 +62,7 @@ The pages and what they do are the same files (`app/film.rs`, `ui/screens/film/`
 |---|---|
 | Who and what there is | The open level's, read when the page is first in front (`found.rs`). Somebody from another level is taken from the open one by the same name |
 | A level behind the film | The open level alone, as the World page draws it and read by its reads (`scene_page.rs`). It has no water there. A film that stands in another level says to open that one |
+| The looks of a body | Those the open level has |
 | Small pictures of people and props | An icon stands for each |
 | A line | A sound of the game. No voice runs (`voice_page.rs`), and the microphone stays off |
 | The video | The browser's encoder writes it, and the tab has it until it closes ([a film's video](../studio-web/web-editor.md#a-films-video)) |

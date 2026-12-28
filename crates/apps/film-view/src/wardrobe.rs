@@ -13,7 +13,7 @@ use std::sync::mpsc;
 
 use film_stage::math::Vec3;
 use level_objects::Seams;
-use level_objects::host::HostObjects;
+use level_objects::host::{HostObjects, change_colours_in};
 #[cfg(feature = "levels")]
 use level_view::read;
 use level_view::scene;
@@ -36,6 +36,9 @@ pub struct Thing {
     pub definition: TagId,
     pub objects: Mutex<HostObjects>,
     pub defaults: Option<frame_scene::Defaults>,
+    /// What it is painted, in the variant that was asked for: the rank of an
+    /// elite is nothing else.
+    pub colours: Option<[[f32; 3]; 4]>,
     /// Its shape, for what is worked out of it here: the mouse, the shadows
     /// on the floor and the outline.
     pub model: native_render::model::Model,
@@ -253,6 +256,8 @@ impl Open {
             let dress = objects.dress(definition, |geo| preview::picked_model(geo, &picks))?;
             objects.wear(definition, &dress);
         }
+        let look = variant.and_then(|name| preview::string_id(&self.tags, name));
+        let colours = change_colours_in(&self.tags, definition, look);
         // A model with no markers holds nothing.
         let markers = preview::markers(&self.tags, piece.mode)?;
         let tip = |name: &str| markers.iter().find(|m| m.name == name).map(|m| (m.node, m.translation));
@@ -260,6 +265,7 @@ impl Open {
             definition,
             objects: Mutex::new(objects),
             defaults: tables.defaults,
+            colours,
             tips: [tip("left_hand"), tip("right_hand")],
             model: piece.model.model,
             skeleton: piece.skeleton,

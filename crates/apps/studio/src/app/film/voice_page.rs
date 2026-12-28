@@ -22,7 +22,7 @@ impl App {
     }
 
     pub(crate) fn film_voice_of(&self, person: &Person) -> Option<String> {
-        self.film.voices.get(&person.model).cloned()
+        self.film.voices.get(&film_desk::who::of(person)).cloned()
     }
 
     pub(crate) fn film_say_off(&self, _id: Id) -> Option<String> {

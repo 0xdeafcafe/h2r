@@ -33,6 +33,13 @@ buffer, so a person can stand behind one thing and in front of another.
 | `draw_whole` | for all of it, up to its limit | an error that names what it still waits for |
 | `read` | for the picture | rows of RGBA |
 
+A person or a prop is drawn in the variant its `Moment` names, or in the
+object's usual one: the variant's own head, helmet and armour
+(`HostObjects::dress`), and the colours the object has for it
+(`level_objects::host::change_colours_in`), which are all that tells the
+ranks of the elites and the grunts apart. A thing a variant carries, such as
+a jetpack, is not drawn.
+
 One thread a map reads models and animations, and a level is read by
 [level-view's reader](../studio/level-view.md). While a level has nothing to
 show the picture is the empty stage.

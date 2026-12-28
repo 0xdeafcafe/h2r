@@ -44,14 +44,22 @@ pub struct Cast {
     pub dance: Option<Animation>,
 }
 
+/// The body and the look somebody has, also when the look is in the name of
+/// the body as [`written`](crate::who::written).
+fn who(model: &str, variant: Option<&String>) -> (String, Option<String>) {
+    let (model, look) = crate::who::read(model);
+    (model.to_owned(), variant.cloned().or_else(|| look.map(str::to_owned)))
+}
+
 impl Cast {
     pub fn person(&self, id: Id, place: Place) -> Person {
+        let (model, variant) = who(&self.model, self.variant.as_ref());
         Person {
             id,
             name: self.name.clone(),
-            model: self.model.clone(),
+            model,
             map: self.map.clone(),
-            variant: self.variant.clone(),
+            variant,
             place,
             head_height: if self.head_height > 0.0 { self.head_height } else { TALLEST },
             idle: self.idle.clone(),
@@ -495,7 +503,8 @@ pub(crate) fn command(desk: &Desk, edit: &Edit) -> Done {
         Edit::AddPerson { who, at } => (Command::PutPerson(who.person(new, Place { position: at.unwrap_or_else(|| free(film)), facing: 0.0 })), Some(new)),
         Edit::AddProp { name, model, map, variant, at } => {
             let place = Place { position: at.unwrap_or_else(|| free(film)), facing: 0.0 };
-            (Command::PutProp(Prop { id: new, name: name.clone(), model: model.clone(), map: map.clone(), variant: variant.clone(), place, scale: 1.0 }), Some(new))
+            let (model, variant) = who(model, variant.as_ref());
+            (Command::PutProp(Prop { id: new, name: name.clone(), model, map: map.clone(), variant, place, scale: 1.0 }), Some(new))
         }
         Edit::AddLight {} => {
             let name = format!("Light {}", film.lights.len() + 1);

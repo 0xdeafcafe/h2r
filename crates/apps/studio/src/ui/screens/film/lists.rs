@@ -10,7 +10,7 @@ use super::picture::thumb;
 use super::{Goes, Shared, act, edit, secs};
 use crate::app::App;
 use crate::app::film::Act;
-use crate::app::film::found::{Body, Kind};
+use crate::app::film::found::{Body, Found, Kind};
 use crate::app::film::video::WHERE;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
@@ -44,6 +44,8 @@ const SCOPES: [(&str, &str); 3] =
 #[derive(Default)]
 pub(super) struct Lists {
     folded: BTreeSet<&'static str>,
+    /// The bodies whose other looks are shown.
+    looks: BTreeSet<String>,
     find: [String; 3],
     caret: [bool; 3],
     scope: usize,
@@ -54,18 +56,46 @@ fn carried(of: &str, key: &str, name: &str, icon: Icon) -> Carried {
     Carried { what: Cargo::Entry { of: of.to_owned(), key: key.to_owned() }, name: name.to_owned(), icon, picture: None, count: 1 }
 }
 
-/// Put the body called `model` into the film at `at`, or beside the others.
-pub(super) fn add(app: &mut App, model: &str, at: Option<[f64; 3]>) {
+/// Put whoever or whatever `who` names (`Body::key`) into the film at `at`,
+/// or beside the others.
+pub(super) fn add(app: &mut App, who: &str, at: Option<[f64; 3]>) {
     let found = &app.film.found;
-    let change = if let Some(body) = found.person(model) {
+    let change = if let Some(body) = found.person(who) {
         Edit::AddPerson { who: body.cast(), at }
-    } else if let Some(body) = found.body(model) {
-        Edit::AddProp { name: body.name.clone(), model: body.model.clone(), map: Some(body.map.clone()), variant: None, at }
+    } else if let Some(body) = found.body(who) {
+        Edit::AddProp { name: body.name.clone(), model: body.model.clone(), map: Some(body.map.clone()), variant: body.variant.clone(), at }
     } else {
-        app.film.said = Some(Err(format!("{model} is not in the levels read so far")));
+        app.film.said = Some(Err(format!("{who} is not in the levels read so far")));
         return;
     };
     edit(app, &change, None);
+}
+
+/// Pictures of `rows` from here down, to drag or to press. Answers the one
+/// that is pressed.
+fn pictures(cx: &mut Cx<'_, '_>, of: &str, icon: Icon, rows: &[Body]) -> Option<String> {
+    let ui = cx.ui;
+    // Only those in sight ask for their picture.
+    let [x, top] = ui.cursor_screen_pos();
+    let tall = Card::height(PROP_H) + crate::ui::kit::tokens::space::EDGE;
+    let sight = |k: usize| {
+        let y = top + (k / ACROSS) as f32 * tall;
+        ui.is_rect_visible_min_max([x, y], [x + 1.0, y + tall])
+    };
+    let pictures: Vec<_> = rows.iter().enumerate().map(|(k, body)| if sight(k) { thumb(cx, body) } else { None }).collect();
+    let does = "Drag it onto the stage. A press puts it beside the others";
+    let keys: Vec<String> = rows.iter().map(Body::key).collect();
+    let ids: Vec<String> = keys.iter().map(|key| format!("{of}-{key}")).collect();
+    let all: Vec<Card<'_>> =
+        rows.iter().zip(&ids).zip(&pictures).map(|((body, id), picture)| Card { id, tip: Tip::new(&body.name, does), picture: *picture, icon, selected: false, off: None }).collect();
+    let mut pressed = None;
+    cards(ui, ACROSS, PROP_H, &all, |k, on| {
+        drag::carry(ui, on, || Carried { picture: pictures[k].map(|(id, _)| id), ..carried(of, &keys[k], &rows[k].name, icon) });
+        if on.clicked && !drag::carrying() {
+            pressed = Some(keys[k].clone());
+        }
+    });
+    pressed
 }
 
 impl Lists {
@@ -147,14 +177,18 @@ impl Lists {
     }
 
     /// Pictures of people or props. One is dragged onto the stage, or put
-    /// beside the others with a press.
+    /// beside the others with a press. Each body is there once, and its other
+    /// looks are folded away below: a search shows all it finds.
     fn bodies(&mut self, cx: &mut Cx<'_, '_>, n: usize, of: &str, hint: &str, empty: &str) {
         let (ui, room) = (cx.ui, cx.room);
         cx.app.film_found();
         pane_search(ui, room[0], |area| Search::new(&format!("{of}-find"), hint, area.width()).show(ui, &mut self.find[n], &mut self.caret[n]));
         let found = &cx.app.film.found;
         let all = if n == 0 { &found.props } else { &found.people };
-        let rows: Vec<Body> = crate::app::film::found::Found::matching(all, &self.find[n]).into_iter().cloned().collect();
+        let rows = Found::matching(all, &self.find[n]);
+        let (rows, more) = if self.find[n].trim().is_empty() { Found::folded(&rows) } else { (rows, Vec::new()) };
+        let own = |rows: Vec<&Body>| rows.into_iter().cloned().collect::<Vec<Body>>();
+        let (rows, more) = (own(rows), more.into_iter().map(own).collect::<Vec<_>>());
         let reading = found.reading();
         let room = [room[0], (room[1] - size::PANE_SEARCH).max(size::ROW)];
         let mut pressed = None;
@@ -164,25 +198,25 @@ impl Lists {
                 feedback::empty(ui, &format!("{of}-none"), Icon::Search, empty, why, None, room);
                 return;
             }
-            // Only those in sight ask for their picture.
-            let from = ui.scroll_y();
-            let tall = Card::height(PROP_H) + crate::ui::kit::tokens::space::EDGE;
-            let sight = |k: usize| ((k / ACROSS + 1) as f32 * tall > from) && ((k / ACROSS) as f32 * tall < from + room[1]);
-            let pictures: Vec<_> = rows.iter().enumerate().map(|(k, body)| if sight(k) { thumb(cx, &body.map, body.object) } else { None }).collect();
-            let does = "Drag it onto the stage. A press puts it beside the others";
-            let ids: Vec<String> = rows.iter().map(|b| format!("{of}-{}", b.model)).collect();
             let icon = if n == 0 { Icon::Crate } else { Icon::Players };
-            let all: Vec<Card<'_>> =
-                rows.iter().zip(&ids).zip(&pictures).map(|((body, id), picture)| Card { id, tip: Tip::new(&body.name, does), picture: *picture, icon, selected: false, off: None }).collect();
-            cards(ui, ACROSS, PROP_H, &all, |k, on| {
-                drag::carry(ui, on, || Carried { picture: pictures[k].map(|(id, _)| id), ..carried(of, &rows[k].model, &rows[k].name, icon) });
-                if on.clicked && !drag::carrying() {
-                    pressed = Some(rows[k].model.clone());
+            pressed = pictures(cx, of, icon, &rows);
+            for looks in &more {
+                let group = &looks[0].group;
+                let open = self.looks.contains(group);
+                let (id, count) = (format!("{of}-more-{group}"), looks.len().to_string());
+                let words = format!("More of {group}");
+                let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0, 0.0]));
+                let head = Row::new(&id, &words).tree(0, Some(open)).icon(icon).note(&count).does("His other ranks, faces and clothes. A search finds them too").show(ui);
+                if (head.fold.is_some() || head.clicked) && !self.looks.remove(group) {
+                    self.looks.insert(group.clone());
                 }
-            });
+                if open {
+                    pressed = pictures(cx, of, icon, looks).or(pressed.take());
+                }
+            }
         });
-        if let Some(model) = pressed {
-            add(cx.app, &model, None);
+        if let Some(who) = pressed {
+            add(cx.app, &who, None);
         }
     }
 

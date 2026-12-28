@@ -19,14 +19,15 @@ pub(crate) struct Saying {
     stop: Arc<Mutex<Option<Stopper>>>,
 }
 
-/// The voice somebody has in the game, by what the disc calls them.
+/// The voice somebody has in the game, by what the disc calls them: his look
+/// first, for Johnson is a look of the marine's body.
 fn own_voice(person: &Person) -> Option<&'static str> {
-    let model = person.model.to_lowercase().replace('_', "");
-    let named = match model.rsplit('/').next()? {
-        leaf if leaf.contains("dervish") => "arbiter",
-        leaf => leaf,
+    let voice = |name: &str| {
+        let name = name.to_lowercase().replace('_', "");
+        let name = if name.contains("dervish") { "arbiter" } else { name.as_str() };
+        CHARACTERS.iter().map(|c| c.id).find(|id| name.contains(id))
     };
-    CHARACTERS.iter().map(|c| c.id).find(|id| named.contains(id))
+    person.variant.as_deref().and_then(voice).or_else(|| voice(person.model.rsplit('/').next()?))
 }
 
 impl App {
@@ -42,7 +43,7 @@ impl App {
 
     /// The voice `person` has: the one picked for them, or their own.
     pub(crate) fn film_voice_of(&self, person: &Person) -> Option<String> {
-        self.film.voices.get(&person.model).cloned().or_else(|| own_voice(person).map(str::to_owned))
+        self.film.voices.get(&film_desk::who::of(person)).cloned().or_else(|| own_voice(person).map(str::to_owned))
     }
 
     /// Why line `id` cannot be said by a voice now.
@@ -119,9 +120,12 @@ mod tests {
 
     #[test]
     fn somebody_has_the_voice_they_have_in_the_game() {
-        let of = |model: &str| own_voice(&Person { model: model.to_owned(), ..crate::app::film::tests::person() });
-        assert_eq!(of("bipd:objects/characters/marine/marine_johnson"), Some("johnson"));
-        assert_eq!(of("bipd:objects/characters/dervish/dervish"), Some("arbiter"));
-        assert_eq!(of("bipd:objects/characters/grunt/grunt"), None);
+        let of = |model: &str, variant: Option<&str>| own_voice(&Person { model: model.to_owned(), variant: variant.map(str::to_owned), ..crate::app::film::tests::person() });
+        assert_eq!(of("bipd:objects/characters/marine/marine", Some("johnson")), Some("johnson"));
+        assert_eq!(of("bipd:objects/characters/marine/marine", Some("johnson_dress")), Some("johnson"));
+        assert_eq!(of("bipd:objects/characters/marine/marine", None), None, "another marine has not his voice");
+        assert_eq!(of("bipd:objects/characters/dervish/dervish", None), Some("arbiter"));
+        assert_eq!(of("bipd:objects/characters/dervish/dervish", Some("nude")), Some("arbiter"));
+        assert_eq!(of("bipd:objects/characters/grunt/grunt", None), None);
     }
 }

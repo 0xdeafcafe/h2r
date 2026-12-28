@@ -296,7 +296,10 @@ Notes on some:
   ([short-film.md](../short-film.md)): the `film` with a number for every
   person, prop, shot, line and sound, the `shots` with when each starts and
   ends, the `draft` of a new one, and how far the `video` is. `find` lists
-  people, props and sounds of the disc by the names `film.do` takes.
+  people, props and sounds of the disc by the names `film.do` takes. A person
+  is written `bipd:path`, or `bipd:path#variant` for one look of that body:
+  Johnson is `bipd:objects/characters/marine/marine#johnson`. `draft {who}`
+  takes a list of these, and `add_person {who}` the `who` of a row found.
   `film.do {do, ...}` does what a press does, and each change is one step of
   Undo; `all {edits}` makes several one step. `record` is `REFUSED`: only a
   person at the window turns the microphone on. `film.render {set?}` makes the

@@ -100,7 +100,7 @@ impl CastLayer {
                 placement,
                 light: Some(light),
                 nodes: one.own_nodes(),
-                colours: objects.change_colours(definition),
+                colours: one.thing.colours,
             };
             drop(objects);
             match self.same.iter_mut().find(|s| Arc::ptr_eq(&s.thing, &one.thing)) {
