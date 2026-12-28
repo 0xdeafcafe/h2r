@@ -33,7 +33,7 @@ impl Pictures {
     }
 }
 
-/// The browser has read no level but the one that is open.
+/// The browser shares Home's cache of pictures from the disc.
 #[cfg(not(feature = "native"))]
 pub(super) struct Pictures;
 
@@ -43,8 +43,9 @@ impl Pictures {
         Self
     }
 
-    pub(super) fn of(&self, _cx: &mut Cx<'_, '_>, _level: &str) -> Option<Shown> {
-        None
+    pub(super) fn of(&self, cx: &mut Cx<'_, '_>, level: &str) -> Option<Shown> {
+        if level.is_empty() { return None }
+        cx.studio.map_list.level_picture(cx.gpu, cx.app, level)
     }
 }
 

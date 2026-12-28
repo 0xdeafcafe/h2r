@@ -38,7 +38,7 @@ impl Guide {
                 .zip(&shown)
                 .map(|((f, id), picture)| StepCard {
                     id, name: f.name, said: &f.said, picture: *picture, icon: f.icon,
-                    act: (&f.act.0, f.act.1), act_icon: (id == "guide-step-play" && cfg!(feature = "native")).then_some(f.icon),
+                    act: (&f.act.0, f.act.1), act_icon: matches!(f.icon, super::Icon::Play).then_some(f.icon),
                     off: f.off.as_deref(),
                 })
                 .collect();
