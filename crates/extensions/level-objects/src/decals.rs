@@ -623,10 +623,16 @@ impl Stage for DecalPass {
     }
 }
 
-/// A level's own decals, on the device: one group of draws a mode, in the
-/// order the modes draw.
+struct DrawGroup {
+    bsp: usize,
+    slot: Slot,
+    draws: Arc<Mutex<Vec<Draw>>>,
+}
+
+/// A level's own decals, on the device, grouped by structure and mode in draw order.
 pub struct HostDecals {
-    groups: Vec<(Slot, Arc<Mutex<Vec<Draw>>>)>,
+    groups: Vec<DrawGroup>,
+    shown: Vec<usize>,
     caches: Caches,
     frame: u64,
     gaps: Vec<String>,
@@ -720,7 +726,11 @@ impl HostDecals {
                     last = same;
                 }
                 if !draws.is_empty() {
-                    groups.push((carried(group.slot), Arc::new(Mutex::new(draws))));
+                    groups.push(DrawGroup {
+                        bsp: usize::from(view.key.view),
+                        slot: carried(group.slot),
+                        draws: Arc::new(Mutex::new(draws)),
+                    });
                 }
             }
         }
@@ -733,6 +743,7 @@ impl HostDecals {
         queue.submit([]);
         let host = Self {
             groups,
+            shown: Vec::new(),
             caches: Caches::default(),
             frame: 0,
             gaps,
@@ -754,8 +765,8 @@ impl HostDecals {
             clamp: false,
             w_buffered: Some(true),
         };
-        for (_, draws) in &self.groups {
-            let draws = draws.lock().unwrap_or_else(|e| e.into_inner());
+        for group in &self.groups {
+            let draws = group.draws.lock().unwrap_or_else(|e| e.into_inner());
             let Some(Draw {
                 prepared,
                 texture: Texture::View(view),
@@ -787,20 +798,27 @@ impl HostDecals {
         Ok(())
     }
 
+    /// Limit the next draws to these scenario BSPs, or show all for an empty slice.
+    pub fn show_bsps(&mut self, bsps: &[usize]) {
+        self.shown.clear();
+        self.shown.extend_from_slice(bsps);
+    }
+
     /// The stages that draw them over the whole of a frame's view, each with
     /// its slot.
     pub fn stages(&mut self) -> Vec<(Slot, Box<dyn Stage>)> {
         self.frame += 1;
         self.groups
             .iter()
-            .map(|(slot, draws)| {
+            .filter(|group| self.shown.is_empty() || self.shown.contains(&group.bsp))
+            .map(|group| {
                 let pass = DecalPass {
-                    draws: Arc::clone(draws),
+                    draws: Arc::clone(&group.draws),
                     caches: Arc::clone(&self.caches),
                     frame: self.frame,
                     whole: true,
                 };
-                (*slot, Box::new(pass) as Box<dyn Stage>)
+                (group.slot, Box::new(pass) as Box<dyn Stage>)
             })
             .collect()
     }
@@ -814,6 +832,35 @@ impl HostDecals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decal_bsp_subsets_keep_draw_order_and_restore_all_groups() {
+        let group = |bsp, slot| DrawGroup {
+            bsp,
+            slot,
+            draws: Arc::new(Mutex::new(Vec::new())),
+        };
+        let mut decals = HostDecals {
+            groups: vec![
+                group(1, Slot::Opaque),
+                group(1, Slot::AfterLights),
+                group(4, Slot::Opaque),
+            ],
+            shown: Vec::new(),
+            caches: Caches::default(),
+            frame: 0,
+            gaps: Vec::new(),
+        };
+        decals.show_bsps(&[4]);
+        assert_eq!(decals.stages().len(), 1);
+        decals.show_bsps(&[1]);
+        let slots: Vec<_> = decals.stages().into_iter().map(|(slot, _)| slot).collect();
+        assert_eq!(slots, [Slot::Opaque, Slot::AfterLights]);
+        decals.show_bsps(&[0]);
+        assert!(decals.stages().is_empty());
+        decals.show_bsps(&[]);
+        assert_eq!(decals.stages().len(), 3);
+    }
 
     #[test]
     fn each_decal_slot_is_pushed_in_the_carried_slot_that_spans_it() {
