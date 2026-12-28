@@ -86,12 +86,17 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
     let switch = dock.cut(Edge::Right, Len::Is(if narrow { size::VALUE_ROW_NUMBER } else { tabs::switch_width(ui, &words) }));
     let search = (id.is_some() && matches!(view, View::Form | View::Bytes)).then(|| {
         let options = dock.cut(Edge::Right, Len::Is(size::TOOL));
-        let width = if narrow { Len::Is(size::VALUE_ROW_INLINE) }
-            else { Len::Part { share: 0.25, least: size::COMBO_MIN, most: size::FORM_INLINE_MIN + size::STRIP } };
-        (dock.cut(Edge::Right, width), options)
+        let width = if narrow { size::VALUE_ROW_INLINE } else { size::TAG_SEARCH };
+        (dock.cut(Edge::Right, Len::Is(width)), options)
     });
     if let Some(id) = id {
-        let width = if narrow { size::DIALOG_FOOT } else { size::FORM_INLINE_MIN + size::ICON };
+        let width = if narrow {
+            size::DIALOG_FOOT
+        } else if view == View::Bytes || cx.app.tag_views.live.drawn.found.is_some() {
+            size::TAG_SCOPE_SHORT
+        } else {
+            size::TAG_SCOPE
+        };
         let choice = dock.cut(Edge::Right, Len::Is(width));
         let head = dock.rest();
         let label = ui.calc_text_size(reach::WORDS)[0].ceil() + 2.0 * space::icon();
@@ -117,6 +122,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
         }
         app.tag_views.live.drawn.path_bar = Some(super::form::bounds(bar));
     }
+    let switch = if narrow { switch } else { switch.stick(Stick::Centre, [switch.width(), size::field()]) };
     let picked = switch.draw(ui, |area| {
         if narrow {
             let names: Vec<_> = words.iter().map(|(w, _)| *w).collect();

@@ -38,7 +38,7 @@ use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pane;
 use crate::ui::kit::popup_anchor::Rect;
-use crate::ui::kit::row::{self, Row, Rows};
+use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tokens::{self as k, size, space};
 use crate::ui::kit::touch::text;
 use crate::ui::library::{group_code, grouped};
@@ -472,35 +472,33 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: 
 
 /// Draw the visible results and bring a result selected by the keys into view.
 fn hits(ui: &Ui, found: &Found, selected: Option<&str>, stepped: Option<usize>, focused: bool) -> Option<(usize, bool)> {
-    Rows::default().within(ui, || {
-        let mut go = None;
-        let mut rows = ListClipper::new(found.items.len()).items_height(size::row()).begin(ui);
-        let at = stepped.and_then(|n| found.items.iter().position(|i| *i == Item::Line(n)));
-        if let Some(at) = at {
-            rows.include_item_by_index(at);
-        }
-        for i in rows.iter() {
-            let n = match found.items[i] {
-                Item::Group(n) => {
-                    row::group(ui, &found.lines[n].group);
-                    continue;
-                }
-                Item::Line(n) => n,
-            };
-            let line = &found.lines[n];
-            let on = stepped.map_or(Some(line.key.as_str()) == selected, |s| s == n);
-            let off = line.path.is_none().then_some("No entry holds it: add one to its list first");
-            let id = format!("tag-hit-{}", line.key);
-            let hit = Row::new(&id, &line.label).of(&line.of).note(&line.value).list().does("Goes to the field").selected(on, focused).off(off).show(ui);
-            if at == Some(i) {
-                ui.set_scroll_here_y(0.5);
+    let mut go = None;
+    let mut rows = ListClipper::new(found.items.len()).items_height(size::row()).begin(ui);
+    let at = stepped.and_then(|n| found.items.iter().position(|i| *i == Item::Line(n)));
+    if let Some(at) = at {
+        rows.include_item_by_index(at);
+    }
+    for i in rows.iter() {
+        let n = match found.items[i] {
+            Item::Group(n) => {
+                row::group(ui, &found.lines[n].group);
+                continue;
             }
-            if hit.clicked || hit.opened {
-                go = Some((n, hit.opened));
-            }
+            Item::Line(n) => n,
+        };
+        let line = &found.lines[n];
+        let on = stepped.map_or(Some(line.key.as_str()) == selected, |s| s == n);
+        let off = line.path.is_none().then_some("No entry holds it: add one to its list first");
+        let id = format!("tag-hit-{}", line.key);
+        let hit = Row::new(&id, &line.label).of(&line.of).note(&line.value).list().does("Goes to the field").selected(on, focused).off(off).show(ui);
+        if at == Some(i) {
+            ui.set_scroll_here_y(0.5);
         }
-        go
-    })
+        if hit.clicked || hit.opened {
+            go = Some((n, hit.opened));
+        }
+    }
+    go
 }
 
 /// Nothing has the words: say so, and offer the same search over every tag.
