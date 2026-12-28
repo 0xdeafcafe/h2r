@@ -1,5 +1,5 @@
 //! The pane at the right: what is picked, as fields. With nothing picked it
-//! is the shot at the playhead and the cinematic itself.
+//! shows the cinematic itself.
 //!
 //! A number goes to the document as it is dragged and is one step of Undo
 //! when it is let go of (`Cinematic::settle`). Words go once they are
@@ -28,8 +28,9 @@ use crate::app::{Action, App, CinematicAction, tag_api};
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{self, Change as Mark, Combo, Number, Shown, TagField, TagHit, TextField, Vector};
-use crate::ui::kit::form;
+use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -360,7 +361,8 @@ impl Side {
             draft.focus();
         }
         let mut finished = false;
-        land::property(ui, id, tip, None, |w| {
+        let title = whose == Words::Title;
+        Property { id, tip, fixed: title, ..Property::default() }.show(ui, |w, label| {
             let field = TextField::new(id, tip, hint, w);
             finished = draft.show_checked(ui, field, |name| {
                 if let Words::Actor(actor) = &whose {
@@ -371,6 +373,12 @@ impl Side {
             }).is_some();
             if !finished && rename::focused(ui) {
                 draft.focus();
+            }
+            if title && let Some(_menu) = menu::context(ui, "cine-title", label) {
+                let off = (!cx.app.cinematics.authored.unsaved(of.doc)).then_some("There is nothing to save");
+                if MenuRow::new("cine-save", "Save it").does("Writes it to the package").icon(Icon::Save).key(Bound::Own("Cmd+S")).off(off).show(ui) {
+                    cx.actions.push(act(CinematicAction::Save(None)));
+                }
             }
         });
         if finished {
@@ -497,14 +505,10 @@ impl Side {
         }
         let only = Some("A cinematic always ends with the player where they were");
         pick(ui, "cine-then", Tip::new("Then", "What comes after it"), &["Back to the player"], Some(0), "", only);
-        said(ui, "cine-lasts", Tip::new("Lasts", "From its start to the end of its last bar"), &seconds(of.line.main.ticks()), None);
-        let unsaved = cx.app.cinematics.authored.unsaved(of.doc);
-        let off = (!unsaved).then_some("There is nothing to save");
-        land::acts(ui, |w| {
-            if Button::new("cine-save", "Save it", "Writes it to the package").icon(Icon::Save).key(Bound::Own("Cmd+S")).width(w).off(off).show(ui) {
-                cx.actions.push(act(CinematicAction::Save(None)));
-            }
-        });
+        let length = of.line.main.ticks();
+        if length > 0 {
+            said(ui, "cine-lasts", Tip::new("Lasts", "From its start to the end of its last bar"), &seconds(length), None);
+        }
     }
 
     /// The player and the screen while it plays.
@@ -523,8 +527,8 @@ impl Side {
         }
         let mut skips = true;
         let always = "Any button skips a cinematic in the game, and it has no switch for it";
-        check(ui, "cine-skips", Tip::new("Skips", "The player can end it early"), "With any button", &mut skips, Some(always));
-        check(ui, "cine-bars", Tip::new("Black bars", "Black above and below, as in a cinema"), "Above and below", &mut to.bars, None);
+        check(ui, "cine-skips", Tip::new("Skips", "The player can end it early"), "with any button", &mut skips, Some(always));
+        Property { id: "cine-bars", tip: Tip::new("Black bars", "Black above and below, as in a cinema"), ..Property::default() }.tick(ui, &mut to.bars);
         if to != now {
             let watching: Watching = to;
             cx.actions.push(act(CinematicAction::Author { name: None, edit: Edit::About { title: None, start: None, watching: Some(watching) } }));
@@ -626,7 +630,7 @@ impl Side {
             }
         }
         // What it is turned to.
-        let mut words = vec!["Nothing"];
+        let mut words = vec!["none"];
         words.extend(of.line.cast.iter().map(|a| a.name.as_str()));
         words.extend(of.doc.flags.iter().map(|f| f.name.as_str()));
         let people = of.line.cast.len();
@@ -650,7 +654,7 @@ impl Side {
         if let Some(v) = number(ui, "cine-camera-shake", tip, acts::shakes(camera, time) as f32, |n| n.ends([0.0, 100.0]).step(0.25, 0).unit("%")) {
             cx.actions.push(drag(vec![acts::with(clip.id, What::Camera(Camera { shake: acts::shake(f64::from(v)), ..camera.clone() }))]));
         }
-        let mut names = vec!["Nobody"];
+        let mut names = vec!["none"];
         names.extend(of.line.cast.iter().map(|a| a.name.as_str()));
         let (on, other) = match &camera.stand {
             Stand::With { actor, .. } => (of.line.cast.iter().position(|a| a.name.eq_ignore_ascii_case(actor)).map(|n| n + 1), actor.as_str()),
@@ -1194,7 +1198,7 @@ fn picture(cx: &mut Cx<'_, '_>, tick: u32) {
     let ui = cx.ui;
     use crate::ui::kit::layout::{self, Pad};
     layout::column(ui, |column| {
-        column.inset(Pad::all(space::ICON), |inner| {
+        column.inset(Pad::sides(space::EDGE, space::GROUP), |inner| {
             inner.band(PICTURE, |area| {
                 if let Some(eye) = stage::eye(cx.app, tick) {
                     let stands = stage::stands(cx.app, tick);

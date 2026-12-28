@@ -412,7 +412,7 @@ through as they do.
 | Shot | C, or a camera point dragged onto the timeline; its ends, its fields and its menu | **Shot from here** | `cine.shot.here`, `cine.edit` |
 | A mouth | ⇧L on a line or a Face clip, **Shape the mouth** in its menu, **Shape their mouth** in a line's fields, **From the lines** in a face's ([below](#a-mouth-on-the-timeline)) | | `cine.mouth`; `cine.edit` for its keys |
 | JMA shot | **Bring in a camera** (at the picked mark) | | `cine.shot.import` |
-| Save | ⌘S, **Save it** in Properties, or the unsaved-edits list | | `cine.save` |
+| Save | ⌘S, **Save it** in the **Name** row's context menu in Properties, or the unsaved-edits list | | `cine.save` |
 
 | Template | Starts with |
 |---|---|

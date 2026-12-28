@@ -106,6 +106,7 @@ fn a_shot_picked_in_the_tree_shows_its_fields_and_moves_the_playhead() {
         press(h, app, &format!("pane-cinematic-cinematic>###cine-row-clip-{second}"));
         assert_eq!(app.cinematics.authored.picked, Some(Pick::Clip(second)));
         assert_eq!(app.cinematics.playhead, at);
+        assert_eq!(Cinematic::default().pane_title(app, PROPERTIES).as_deref(), Some("b"));
         for part in ["cine-shot-in", "cine-shot-moves", "cine-camera-look", "cine-player"] {
             assert!(h.scene.find(&format!("pane-cinematic-properties>###{part}")).is_ok(), "{part}");
         }
@@ -162,7 +163,7 @@ fn what_the_player_is_meanwhile_is_picked_at_the_right() {
         frames(h, app, 3);
         let doc = |app: &App| own(app).map(|(doc, _)| doc.clone()).unwrap();
         let bars = doc(app).watching.bars;
-        press(h, app, "pane-cinematic-properties>Above and below###cine-bars");
+        press(h, app, "pane-cinematic-properties>###cine-bars");
         assert_eq!(doc(app).watching.bars, !bars);
         app.dispatch(Action::Undo);
         frames(h, app, 2);

@@ -392,7 +392,7 @@ impl Screen for Cinematic {
         self.keys(cx);
         self.settle(cx);
         self.start.follow(cx.app);
-        let start = self.start.shows(cx.app);
+        let start = self.start.shows(cx.app) && cx.studio.viewport.modal.is_none();
         area.draw(ui, |_| self.stage.draw(cx, start));
         if start {
             area.draw(ui, |_| self.start.draw(cx));
@@ -418,6 +418,16 @@ impl Screen for Cinematic {
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         (place == Place::Left).then_some(TREE)
+    }
+
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        if id != PROPERTIES {
+            return None;
+        }
+        let Some(Pick::Clip(id)) = app.cinematics.authored.picked else { return None };
+        let (_, line) = own(app)?;
+        let clip = line.main.clip(id).ok()?;
+        (clip.what.kind() == Kind::Camera).then(|| crate::app::cinematics::sheet::clip_name(clip))
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

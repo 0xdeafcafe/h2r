@@ -139,8 +139,8 @@ fn mine(app: &App) -> Vec<Group> {
         What::Sound(Sound { source: SoundSource::Tag { looped: false, .. }, .. }) => "noise",
         _ => "music",
     };
-    sound.entries = clips(Kind::Dialogue, Icon::Mic, "A line somebody says").chain(clips(Kind::Sound, Icon::Sound, "Music, or a noise")).collect();
-    for (e, c) in sound.entries.iter_mut().zip(line::clips(&line, Kind::Dialogue).into_iter().chain(line::clips(&line, Kind::Sound))) {
+    sound.entries = clips(Kind::Sound, Icon::Sound, "Music, or a noise").chain(clips(Kind::Dialogue, Icon::Mic, "A line somebody says")).collect();
+    for (e, c) in sound.entries.iter_mut().zip(line::clips(&line, Kind::Sound).into_iter().chain(line::clips(&line, Kind::Dialogue))) {
         e.note = heard(c).to_owned();
     }
     let mut points = Group::new("points", "Camera points", Icon::Camera, "Places to take shots from. Drag one onto the timeline", "none");
@@ -330,8 +330,8 @@ impl Tree {
         let app = &*cx.app;
         let shown = app.cinematics.row().is_some();
         let mut groups = if own(app).is_some() { mine(app) } else { scripted(app) };
-        // The level's own marks on the ruler are a group once there is one.
-        groups.retain(|g| !(g.entries.is_empty() && (self.short || g.key == "moments")));
+        // Camera points and named moments get groups once there are any.
+        groups.retain(|g| !g.entries.is_empty() || (!self.short && !matches!(g.key, "points" | "moments")));
         let level = groups.len();
         groups.extend(scenes(app));
         if let Some(why) = &app.cinematics.scripts_why {
@@ -354,7 +354,7 @@ impl Tree {
             // With nothing shown, the list to pick from is open.
             let open = !find.is_empty() || !self.shut.contains(key) || (!shown && n == level);
             let note = if entries.is_empty() { none.to_owned() } else { entries.len().to_string() };
-            let hit = Row::new(&format!("cine-group-{key}"), words).icon(icon).note(&note).tree(0, (!entries.is_empty()).then_some(open)).does(does).show(ui);
+            let hit = Row::new(&format!("cine-group-{key}"), words).icon(icon).note(&note).tree(0, (!entries.is_empty()).then_some(open)).dim(entries.is_empty() && key != "people").does(does).show(ui);
             if hit.fold.is_some() || hit.clicked {
                 if open {
                     self.shut.insert(key);

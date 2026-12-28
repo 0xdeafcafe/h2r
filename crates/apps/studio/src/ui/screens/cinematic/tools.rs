@@ -61,7 +61,9 @@ fn left(cx: &mut Cx<'_, '_>) {
     }
     bar::gap(ui);
     bar::word(ui, "See");
-    let see = cx.app.cinematics.see;
+    let tick = cx.app.cinematics.shown_tick();
+    let eye = stage::eye(cx.app, tick);
+    let see = if eye.is_some() { cx.app.cinematics.see } else { See::Level };
     let on = See::ALL.iter().position(|s| *s == see).unwrap_or(0);
     if let Some(n) = tabs::switch(ui, "cine-see", &SEE, on) {
         super::see(cx, See::ALL[n]);
@@ -69,20 +71,22 @@ fn left(cx: &mut Cx<'_, '_>) {
     bar::gap(ui);
     let held = cx.app.cinematics.held;
     let does = "On, moving the view through a shot moves its camera. Off, the view comes back to the shot";
-    let theirs = (see != See::Shot).then_some("Look through the shot first");
+    let theirs = if eye.is_none() {
+        Some("There is no shot at the playhead")
+    } else {
+        (see != See::Shot).then_some("Look through the shot first")
+    };
     if Tool::new("cine-lock", Icon::Lock, "The view moves the camera", does).switch(!held).off(theirs).show(ui) {
         cx.actions.push(act(CinematicAction::Steer(held)));
     }
     bar::next(ui);
-    lens(cx);
+    lens(cx, tick, eye);
 }
 
 /// The lens of the shot at the playhead.
-fn lens(cx: &mut Cx<'_, '_>) {
+fn lens(cx: &mut Cx<'_, '_>, tick: u32, eye: Option<stage::Eye>) {
     let ui = cx.ui;
     bar::word(ui, "Lens");
-    let tick = cx.app.cinematics.shown_tick();
-    let eye = stage::eye(cx.app, tick);
     let line = own(cx.app).map(|(_, line)| line);
     let shot = line.as_ref().and_then(|l| line::shot_at(l, tick));
     let off = fixed(cx.app).or(shot.is_none().then_some("There is no shot at the playhead"));

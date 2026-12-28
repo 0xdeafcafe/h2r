@@ -65,18 +65,16 @@ pub(super) fn seen(cx: &mut Cx<'_, '_>, [x, y]: [f32; 2]) {
 }
 
 /// The level, in all the room there is.
-pub(super) fn picture(cx: &mut Cx<'_, '_>, choosing_template: bool) {
+pub(super) fn picture(cx: &mut Cx<'_, '_>) {
     cx.studio.play.prepare_world(cx.app);
     let shown = cx.studio.take_world_picture(cx.app);
-    if choosing_template && !shown.engine && !shown.level {
-        // The template chooser owns the middle of the stage. Its rows
-        // cover the fallback card and the fallback button's target.
-        cx.studio.play.size_world(cx.ui, cx.app);
-        cx.studio.viewport.hide_surface();
-    } else {
-        cx.studio.draw_world_picture(cx.ui, cx.app, cx.gpu, shown, cx.actions);
-    }
+    cx.studio.draw_world_picture(cx.ui, cx.app, cx.gpu, shown, cx.actions);
     if !captured(cx.app) && cx.studio.viewport.modal.is_none() {
         cx.studio.hint = None;
     }
+}
+
+pub(super) fn chooser(cx: &mut Cx<'_, '_>) {
+    cx.studio.play.size_world(cx.ui, cx.app);
+    cx.studio.hint = None;
 }

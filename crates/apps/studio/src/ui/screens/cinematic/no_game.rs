@@ -39,9 +39,11 @@ pub(super) fn seen(_: &mut Cx<'_, '_>, _: [f32; 2]) {}
 
 /// The level, in all the room there is. Through a shot it has the shot's
 /// lens, and else the visitor's own.
-pub(super) fn picture(cx: &mut Cx<'_, '_>, _: bool) {
+pub(super) fn picture(cx: &mut Cx<'_, '_>) {
     if !cx.app.cinematics.in_shot {
         cx.app.apply_camera_lens();
     }
     page_level(cx);
 }
+
+pub(super) fn chooser(_: &mut Cx<'_, '_>) {}
