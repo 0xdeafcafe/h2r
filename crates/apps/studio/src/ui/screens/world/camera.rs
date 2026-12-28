@@ -245,9 +245,13 @@ impl Camera {
             cx.actions.push(Action::SetCameraFov(fov));
         }
         if cx.app.map_picture.framing() {
-            let tip = Tip::new("Guides", "The frame is divided into thirds to help compose the picture");
+            let tip = Tip::new("Guides", "Divide the frame into thirds to help compose the picture");
             land::property(ui, "camera-guides", tip, None, |w| {
-                Shown::new("camera-guides-value", tip, "Thirds", w).show(ui);
+                let choices = ["Thirds", "None"];
+                let on = usize::from(cx.app.map_picture.hide_thirds);
+                if let Some(n) = Combo::new("camera-guides-value", tip, choices[on], w).icon(Icon::Grid).choose(ui, &choices, on) {
+                    cx.app.map_picture.hide_thirds = n == 1;
+                }
             });
         }
     }
@@ -359,11 +363,10 @@ impl Hand for Camera {
         let none = cx.app.level_camera().is_none().then_some(PICK);
         let through = cx.app.world.through;
         let choices = [("Free cam", "Returns to the free camera"), ("Look through it", MOVES)];
-        let view = if let Some(why) = none {
-            crate::ui::kit::tabs::segmented_all(ui, &choices.map(|p| p.0), &choices.map(|p| p.1), &[None, Some(why)], "camera-mode", 0)
-        } else {
-            crate::ui::kit::tabs::named(ui, "camera-mode", &["camera-free", "camera-through"], &choices, usize::from(through))
-        };
+        let view = bar::centred(ui, size::field(), || {
+            crate::ui::kit::tabs::named_choices(ui, "camera-mode", &["camera-free", "camera-through"],
+                &choices, &[None, none], usize::from(through && none.is_none()), None)
+        });
         if let Some(n) = view {
             cx.app.look_through_camera(n == 1);
         }
@@ -400,6 +403,13 @@ impl Hand for Camera {
             } else {
                 frame_picture(cx);
             }
+        }
+        bar::next(ui);
+        let off = (!cx.app.map_picture.framing()).then_some("Frame the level picture first");
+        if Tool::new("camera-thirds", Icon::Grid, "Guides", "Show thirds over the level picture")
+            .switch(off.is_none() && !cx.app.map_picture.hide_thirds).off(off).show(ui)
+        {
+            cx.app.map_picture.hide_thirds = !cx.app.map_picture.hide_thirds;
         }
         if through {
             return;

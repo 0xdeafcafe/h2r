@@ -37,6 +37,13 @@ fn framing_keeps_the_camera_pane_and_the_lens_only_changes_the_view() {
         (point.position, point.orientation)
     };
     let pose = picked(&app);
+    let crop = app.map_picture.crop;
+    click(&mut h, &mut app, "tools-world>##camera-thirds", Press::Left);
+    assert!(app.map_picture.hide_thirds);
+    click(&mut h, &mut app, "pane-world-cameras>###camera-guides-value", Press::Left);
+    click(&mut h, &mut app, "###menu-camera-guides-value-0", Press::Left);
+    assert!(!app.map_picture.hide_thirds);
+    assert_eq!(app.map_picture.crop, crop);
     h.step(&mut app, &Step::Click(lens.into(), Press::Left)).unwrap();
     h.step(&mut app, &Step::Type("85".into())).unwrap();
     h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();

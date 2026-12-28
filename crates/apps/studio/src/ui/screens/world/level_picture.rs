@@ -62,6 +62,7 @@ pub(super) fn lend(cx: &mut Cx<'_, '_>, left: Option<Framing>) {
         let mut frame = left.unwrap_or_else(|| Framing::new(p.crop));
         // The agent API moves it too.
         frame.crop = p.crop;
+        frame.hide_thirds = p.hide_thirds;
         frame.keys = keys;
         frame
     });

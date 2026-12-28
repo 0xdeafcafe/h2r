@@ -127,6 +127,7 @@ enum Held {
 pub(crate) struct Framing {
     pub crop: Crop,
     pub keys: bool,
+    pub hide_thirds: bool,
     held: Option<Held>,
 }
 
@@ -220,7 +221,9 @@ impl ViewportView {
         // These marks are drawn in the editor pass, after the clean scene.
         let rect = frame.crop.rect(aspect);
         over.frame(rect, hot, (free && inside) || using_frame);
-        over.lines(&thirds(rect), MESH_EDGE, false);
+        if !frame.hide_thirds {
+            over.lines(&thirds(rect), MESH_EDGE, false);
+        }
         true
     }
 }
