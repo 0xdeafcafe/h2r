@@ -399,6 +399,11 @@ impl Body<'_> {
         super::form::dialog_row(self.ui, label, draw)
     }
 
+    pub(crate) fn starter_slot(&self) {
+        let top = 2.0 * (size::dialog_control() + space::icon());
+        self.space((top - self.ui.cursor_pos()[1]).max(0.0));
+    }
+
     /// Keep the destination below the space for three fields, a starter
     /// preview and its options, even for kinds without a picture.
     pub(crate) fn destination_slot(&self) {

@@ -594,6 +594,8 @@ pub enum Action {
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
         title: String,
+        /// Apply the chosen working package only after the level builds.
+        saves_to: Option<String>,
         kind: starter_map::Kind,
         template: &'static str,
         modes: Option<Vec<starter_map::Mode>>,
@@ -2581,7 +2583,7 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template, replace, modes } => {
+            Action::NewMap { title, kind, template, replace, modes, saves_to } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
                     .and_then(|mut selected| {
@@ -2594,6 +2596,8 @@ impl App {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
                     self.new_map_error = Some(e);
+                } else if let Some(build) = &mut self.new_map {
+                    build.saves_to = saves_to;
                 }
             }
             Action::OpenPackage(dir) => {

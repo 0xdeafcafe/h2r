@@ -285,7 +285,10 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
         }
         let text = value.as_str().ok_or_else(|| DialogError::Invalid(format!("{key} is a string")))?;
         match key.as_str() {
-            "name" => (form.title, form.there) = (text.to_owned(), Default::default()),
+            "name" => {
+                form.suggest_title = false;
+                (form.title, form.there) = (text.to_owned(), Default::default());
+            }
             "kind" => form.kind = Kind::parse(text).map_err(|e| DialogError::Invalid(e.to_string()))?,
             "starter" => {
                 form.modes = None;

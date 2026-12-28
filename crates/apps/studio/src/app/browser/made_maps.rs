@@ -61,6 +61,7 @@ impl For {
 /// A map being built.
 pub struct Running {
     pub title: String,
+    saves_to: Option<String>,
     pub started: Instant,
     /// The step it is at, and how many are behind it of how many.
     doing: String,
@@ -291,6 +292,7 @@ impl App {
         (self.made_maps.error, self.made_maps.went) = (None, None);
         self.made_maps.running = Some(Running {
             title: title.to_owned(),
+            saves_to: None,
             started: Instant::now(),
             doing: "Opening the disc".into(),
             at: (0, 0),
@@ -303,10 +305,12 @@ impl App {
     }
 
     /// [`Self::start_new_map`], as the dialog asks for it.
-    pub(super) fn run_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>) {
+    pub(super) fn run_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>, saves_to: Option<String>) {
         if let Err(why) = self.start_new_map(title, kind, template, modes) {
             self.error(format!("New level: {why}"));
             self.made_maps.error = Some(why);
+        } else if let Some(build) = &mut self.made_maps.running {
+            build.saves_to = saves_to;
         }
     }
 
@@ -345,6 +349,9 @@ impl App {
         };
         self.made_maps.look();
         level_docs::read_again(self);
+        if let Some(id) = r.saves_to {
+            self.choose_edit_target(super::working_package::EditChoice::Existing(id));
+        }
         for note in &built.notes {
             self.info(format!("{}: {note}", built.name));
         }

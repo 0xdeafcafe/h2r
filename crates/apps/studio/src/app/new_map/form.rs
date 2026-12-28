@@ -9,6 +9,10 @@ use starter_map::{Kind, Template, replaced};
 #[derive(Clone, Debug)]
 pub struct NewMapForm {
     pub route: usize,
+    pub(crate) destination: crate::app::new_asset::PackageDraft,
+    pub(crate) saves_to: String,
+    pub(crate) suggest_title: bool,
+    pub(crate) suggest_package: bool,
     pub package: String,
     pub rules: Option<String>,
     pub voice: Option<String>,
@@ -64,6 +68,10 @@ impl Default for NewMapForm {
     fn default() -> Self {
         Self {
             route: 0,
+            destination: Default::default(),
+            saves_to: String::new(),
+            suggest_title: true,
+            suggest_package: true,
             package: String::new(),
             rules: None,
             voice: None,

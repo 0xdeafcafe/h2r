@@ -54,6 +54,7 @@ pub(super) fn reader(source: &MapSource) -> Box<dyn Fn(&str) -> Result<Vec<u8>, 
 /// A new map building on its own thread.
 pub struct Running {
     pub title: String,
+    pub(super) saves_to: Option<String>,
     pub kind: Kind,
     pub started: Instant,
     /// Start the GPU bake of the structure when the build is done (the
@@ -214,6 +215,7 @@ impl App {
         self.info(format!("building the new {} map {title}...", kind.name()));
         self.new_map = Some(Running {
             title: title.trim().to_owned(),
+            saves_to: None,
             kind,
             started: Instant::now(),
             bake: false,
@@ -324,6 +326,7 @@ impl App {
         self.info(doing);
         self.new_map = Some(Running {
             title: name.to_owned(),
+            saves_to: None,
             kind,
             started: Instant::now(),
             bake: false,
@@ -490,6 +493,9 @@ impl App {
                     self.terrain.builds += 1;
                 }
                 if std::mem::take(&mut self.dialogs.land) {
+                    if let Some(id) = r.saves_to {
+                        self.choose_edit_target(super::working_package::EditChoice::Existing(id));
+                    }
                     self.land_new_map(&w.name);
                 }
                 // The window's import: the level is lit flat until the GPU
@@ -524,6 +530,7 @@ mod tests {
         let ((tx, rx), (ask, asks)) = (mpsc::channel(), mpsc::channel());
         app.new_map = Some(Running {
             title: "Yard".into(),
+            saves_to: None,
             kind: Kind::Multiplayer,
             started: Instant::now(),
             bake: false,
