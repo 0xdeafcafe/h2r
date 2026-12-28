@@ -428,6 +428,7 @@ impl App {
         let turn = super::structure_shelf::facing(at, self.session.camera().eye());
         let change = Change { add: vec![Add { key: key.to_owned(), at, turn }], ..Change::default() };
         let ids = self.change_structures(format!("stand {name}"), |all| all.change(&pack.index, &change))?;
+        self.structure_shelf.picked = None;
         self.pick_structure(ids.first().copied());
         self.info(format!("{name} stands there: {}", self.stage().words()));
         Ok(())

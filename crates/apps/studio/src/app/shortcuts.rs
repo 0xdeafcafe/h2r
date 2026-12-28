@@ -1336,6 +1336,11 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                     lines.push(line);
                 }
             }
+            // Focused kit controls share Return. These describe their local action
+            // without binding another command over the viewport.
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Structures: filter style, inspect a cut, follow matching ends or place at view centre".into()));
+            }
             (!lines.is_empty()).then_some((context, lines))
         })
         .collect()
