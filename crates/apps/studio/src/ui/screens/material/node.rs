@@ -165,7 +165,7 @@ impl Side {
             if n.kind != Kind::Surface {
                 column.put(|_| self.used_by(ui, &graph, at, sheet));
             }
-            if n.kind == Kind::Surface {
+            if moving || n.kind == Kind::Surface {
                 column.put(|_| self.surface(cx, id, &graph));
             }
             column.put(|_| self.limits(ui, sheet));
@@ -280,7 +280,7 @@ impl Side {
 
     fn limits(&mut self, ui: &Ui, sheet: &Sheet) {
         let Some(cost) = &sheet.cost else { return };
-        if !opens(ui, "material-limits", "Limits", "", &mut self.open[3]) {
+        if !opens(ui, "material-limits", "Cost", "per draw", &mut self.open[3]) {
             return;
         }
         for (id, name, does, now, most) in [
@@ -292,6 +292,17 @@ impl Side {
             let tip = Tip::new(name, does);
             Property { id, tip, fixed: true, ..Property::default() }.show(ui, |width, _| {
                 Limit { id, tip, now, most, width }.show(ui);
+            });
+        }
+        let passes = if sheet.graph.glows() { ("2 passes", "Surface and glow") } else { ("1 pass", "Surface") };
+        for (id, name, value, does) in [
+            ("material-cost-passes", passes.0, passes.1, "Draws the surface and, when connected, its glow"),
+            ("material-cost-values", "Change a value", "Update values only", "The same program reads the new value"),
+            ("material-cost-wires", "Change a wire", "Compile again", "A different program is compiled when the graph changes"),
+        ] {
+            let tip = Tip::new(name, does);
+            Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                field::Shown::new(id, tip, value, w).show(ui);
             });
         }
     }

@@ -271,7 +271,11 @@ impl Lips {
         }
         // With a track picked the timeline answers K itself.
         if pressed(ui, Key::K) && (at != At::Tracks || !self.tracks.answers_k()) {
-            act(app, &Act::Open { at: None, open: s.open(app.lips.head) });
+            if at == At::Tracks {
+                self.tracks.key_at_head(app, s);
+            } else {
+                act(app, &Act::Open { at: None, open: s.open(app.lips.head) });
+            }
         }
         if at == At::Tracks {
             return;
@@ -396,6 +400,9 @@ impl Lips {
         if !app.lips.keys.is_empty() {
             return "Drag a key: up opens the mouth. Delete takes it away.".to_owned();
         }
+        if !app.lips.face_keys.is_empty() {
+            return "Drag a key to another time. Double-click to go to it. Delete takes it away.".to_owned();
+        }
         if app.lips.piece.is_some() {
             return "Click a shape for another. Drag its edge to make it longer.".to_owned();
         }
@@ -417,8 +424,9 @@ impl Lips {
 /// Let go of what is picked: the keys, then the shape, then the word.
 fn let_go(app: &mut App) {
     let bench = &mut app.lips;
-    if !bench.keys.is_empty() {
+    if !bench.keys.is_empty() || !bench.face_keys.is_empty() {
         bench.keys.clear();
+        bench.face_keys.clear();
     } else if bench.piece.take().is_none() {
         bench.word = None;
     }

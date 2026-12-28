@@ -890,25 +890,20 @@ impl App {
         place.check(curve).map_err(SoundError::Refused)?;
         let own = self.sound_mouth_own(&place, id, range, permutation)?;
         let given = matches!(place, Place::Package { .. });
-        if given {
+        let key = self.sound_key(id).0;
+        let slot = (key.clone(), id, range, permutation);
+        let shown = self.audition.mouth.edits.get(&slot).map_or_else(|| own.clone(), |e| e.drawn.clone());
+        let changed = shown.iter().zip(curve).filter(|(a, b)| a != b).count();
+        if given && changed != 0 {
             // So that a save has nothing left to read of the disc.
             self.sound_mouths_copied(id)?;
         }
-        let key = self.sound_key(id).0;
         // Other maps' edits are gone with their map.
         self.audition.mouth.edits.retain(|s, _| s.0 == key);
         self.audition.mouth.undo.retain(|s| s.slot.0 == key);
         self.audition.mouth.redo.retain(|s| s.slot.0 == key);
         self.audition.mouth.sheets.retain(|s, _| s.0 == key);
         self.audition.mouth.copied.retain(|s, _| s.0 == key);
-        let slot = (key, id, range, permutation);
-        let shown: Arc<[u8]> = self
-            .audition
-            .mouth
-            .edits
-            .get(&slot)
-            .map_or_else(|| own.clone(), |e| e.drawn.clone());
-        let changed = shown.iter().zip(curve).filter(|(a, b)| a != b).count();
         let before = if given { Some(shown) } else { self.mouth_edited(id, range, permutation) };
         let edited = curve != &*own;
         let was = self.audition.mouth.sheets.get(&slot).cloned();
@@ -916,13 +911,17 @@ impl App {
             serial: self.tags.next_step(),
             slot: slot.clone(),
             place: place.clone(),
+            after: if changed == 0 { before.clone() } else { (given || edited).then_some(curve.into()) },
             before,
-            after: (given || edited).then_some(curve.into()),
             sheets: sheet.clone().map(|sheet| [was, Some(sheet)]),
             run,
         });
         if let Some(sheet) = sheet {
             self.audition.mouth.sheets.insert(slot.clone(), sheet);
+        }
+        if changed == 0 {
+            self.push_sound_changes();
+            return Ok(MouthWrite { ticks: curve.len(), changed, edited });
         }
         // Permutations that share a descriptor share the bytes: the last
         // drawing wins for all of them.

@@ -869,15 +869,20 @@ fn table_cells(columns: &[Column<'_>], room: f32, lead: f32) -> Vec<(f32, f32)> 
 /// A table's head: a column pressed is answered, to sort by. `sorted` is
 /// the column it is sorted by, and whether from the top down.
 pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
-    table_head_with(ui, id, columns, sorted, None)
+    table_head_with(ui, Some(id), columns, sorted, None)
+}
+
+/// The headings of a table whose rows follow the order of its document.
+pub(crate) fn table_labels(ui: &Ui, columns: &[Column<'_>]) {
+    table_head_with(ui, None, columns, None, None);
 }
 
 /// A binding table uses quiet headings and rules between rows only.
 pub(crate) fn binding_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>, width: f32) -> Option<usize> {
-    table_head_with(ui, id, columns, sorted, Some(width))
+    table_head_with(ui, Some(id), columns, sorted, Some(width))
 }
 
-fn table_head_with(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>, binding_width: Option<f32>) -> Option<usize> {
+fn table_head_with(ui: &Ui, id: Option<&str>, columns: &[Column<'_>], sorted: Option<(usize, bool)>, binding_width: Option<f32>) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let rows = Rows::here(ui);
     let grid = rows.unwrap_or_default().table_grid(ui);
@@ -887,28 +892,35 @@ fn table_head_with(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(us
     fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
     let places = if rows.is_some() { table_cells(columns, w, grid.name - x) } else { columns_at(columns, w) };
     for (n, (c, (cx, cw))) in columns.iter().zip(places).enumerate().filter(|(_, (_, (_, cw)))| *cw > 0.0) {
-        ui.set_cursor_screen_pos([x + cx, y]);
-        let on = tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")));
-        fill(&dl, on.min, on.max, row_fill(&on, false, false));
+        let at = [x + cx, y];
+        let on = id.map(|id| {
+            ui.set_cursor_screen_pos(at);
+            tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")))
+        });
+        if let Some(on) = &on {
+            fill(&dl, on.min, on.max, row_fill(on, false, false));
+        }
         let sort = sorted.filter(|(by, _)| *by == n && cw >= 2.0 * space::edge() + size::ICON);
         let label_ink = if binding_width.is_some() { t::DIM } else { t::LABEL };
-        let ink = if on.held { t::ON_SELECTED } else { label_ink };
+        let ink = if on.as_ref().is_some_and(|on| on.held) { t::ON_SELECTED } else { label_ink };
         let space_for_sort = if sort.is_some() { size::ICON } else { 0.0 };
         if n == 0 && rows.is_some() && !c.right {
             text(ui, &dl, grid.name, y, size::BAND, x + cw - space_for_sort - grid.name, ink, c.title);
         } else {
-            cell(ui, c, on.min, cw - space_for_sort, size::BAND, ink, c.title);
+            cell(ui, c, at, cw - space_for_sort, size::BAND, ink, c.title);
         }
         if let Some((_, down)) = sort {
             let mark = if down { Icon::Down } else { Icon::Opened };
-            icon::draw_at(ui, mark, [on.max[0] - space::edge() - 12.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
+            icon::draw_at(ui, mark, [at[0] + cw - space::edge() - 12.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
         }
         if binding_width.is_none() && n + 1 < columns.len() && cx + cw < w {
-            table_rule(&dl, on.min, cw, size::BAND, t::LINE);
+            table_rule(&dl, at, cw, size::BAND, t::LINE);
         }
-        on.ring(ui, &dl, false);
-        if on.clicked {
-            hit = Some(n);
+        if let Some(on) = on {
+            on.ring(ui, &dl, false);
+            if on.clicked {
+                hit = Some(n);
+            }
         }
     }
     fill(&dl, [x, y + size::BAND - 1.0], [x + w, y + size::BAND], t::LINE);

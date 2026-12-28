@@ -14,20 +14,20 @@ use tags::localization::Language;
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::lips::{Act, Front, HZ, Showing, language};
+use crate::app::lips::{Act, FaceTrack, Front, HZ, Showing, language};
 
 const VIEW: MethodDef = def(
     m::LIPS_VIEW,
     "What the Lips screen shows of a line, and what it is told to show: the sound, which take of it, the playhead, the part that repeats, what is picked and where the face is seen from. The answer has the words where they are said, the mouth shape of each part of them, and the keys of the curve the game plays. A take that came without a mouth has a shut one until something draws it; a sound the game would move no mouth to is refused, with why. Nothing in the line changes. Words, shapes and keys are in ticks, 30 a second; at, length and repeat are seconds",
-    r#"{"tag?":"string (a snd!; default the one shown last)","range?":"integer","permutation?":"integer (default the first take with a mouth, else the first that can be given one)","at?":"number (seconds)","play?":"boolean","loop?":"boolean","repeat?":"[from,to]|null (seconds)","word?":"integer|null","piece?":"integer|null (of the word)","keys?":"[integer] (ticks that have a key)","seen?":"{yaw?:number,pitch?:number,zoom?:number} (degrees; yaw 0 is the front)","show?":"{words?:boolean,open?:boolean} (over the face)"}"#,
-    r#"{"tag":"string","range":"integer","permutation":"integer","takes":"[[range,permutation]]","ticks":"integer","hz":30,"length":"number","why":"string|null (it cannot be changed)","unheard":"string|null (it cannot be played)","text":"string","words":"[{text,from,to,heard,pieces:[{letters,shape:closed|open|round|teeth|wide,much,from,to}]}]","by":"sound|missing|loudness|words|hand (missing: no mouth yet)","gain":"number","softer":"number","keys":"[{tick,value}]","edited":"boolean","given":"boolean (it came without a mouth: Save puts what is drawn in the package)","copied":"boolean (its mouth is in a shared cache: Save puts what is drawn in the package, in a copy of the sound's mouths)","shown":"{<language>:string} (what the level writes on the screen)","speaker":"{tag,source}|null","at":"number","open":"number (0 to 1, at the playhead)","playing":"boolean","loop":"boolean","repeat":"[from,to]|null","here":"integer|null (the word at the playhead)","word":"integer|null (picked)","piece":"integer|null (picked)","picked":"[integer] (keys, by tick)","seen":"{yaw,pitch,zoom}","show":"{words,open}","said":"string|null"}"#,
+    r#"{"tag?":"string (a snd!; default the one shown last)","range?":"integer","permutation?":"integer (default the first take with a mouth, else the first that can be given one)","at?":"number (seconds)","play?":"boolean","speed?":"0.25|0.5|1|2|4","curves?":"boolean","loop?":"boolean","repeat?":"[from,to]|null (seconds)","word?":"integer|null","piece?":"integer|null (of the word)","keys?":"[integer] (ticks that have a key)","face_keys?":"[[brows|blinks,tick]] (keys to pick)","seen?":"{yaw?:number,pitch?:number,zoom?:number} (degrees; yaw 0 is the front)","show?":"{words?:boolean,open?:boolean} (over the face)"}"#,
+    r#"{"tag":"string","range":"integer","permutation":"integer","takes":"[[range,permutation]]","ticks":"integer","hz":30,"length":"number","why":"string|null (it cannot be changed)","unheard":"string|null (it cannot be played)","text":"string","words":"[{text,from,to,heard,pieces:[{letters,shape:closed|open|round|teeth|wide,much,from,to}]}]","by":"sound|missing|loudness|words|hand (missing: no mouth yet)","gain":"number","softer":"number","between":"linear|smooth","keys":"[{tick,value}]","edited":"boolean","face":"{brows:{keys,value},blinks:{keys,value},picked}","given":"boolean (it came without a mouth: Save puts what is drawn in the package)","copied":"boolean (its mouth is in a shared cache: Save puts what is drawn in the package, in a copy of the sound's mouths)","shown":"{<language>:string} (what the level writes on the screen)","speaker":"{tag,source}|null","at":"number","open":"number (0 to 1, at the playhead)","playing":"boolean","speed":"number","curves":"boolean","loop":"boolean","repeat":"[from,to]|null","here":"integer|null (the word at the playhead)","word":"integer|null (picked)","piece":"integer|null (picked)","picked":"[integer] (keys, by tick)","seen":"{yaw,pitch,zoom}","show":"{words,open}","said":"string|null"}"#,
     r#"{"tag":"snd!:objects\\test\\blaster","at":0.5}"#,
 );
 
 const DO: MethodDef = def(
     m::LIPS_DO,
-    "Do what a press on the Lips screen does, to the line lips.view shows, or to the tag, range and permutation given. One step of Undo. `do` is from_words (the shapes the words need); from_sound {file? (WAV or FLAC)|line? (a row of the Voices batch that was said)} (as far open as it is loud); fit (put the words where they are said again); revert (the curve the sound came with, or the one saved for it; the words stay); words {text}; word {word,from?,to?}; shape {word,piece,shape?,much?,from?,to?}; open {open,at?} (a key; default at the playhead); keys {keys} (all of them); unkey (the keys lips.view picked); finish {gain? (0 to 4),softer? (0 to 0.95)}; speaker {who?} (a biped, or none for the one the sound names). From and to are ticks, 30 a second",
-    r#"{"do":"string","tag?":"string","range?":"integer","permutation?":"integer","text?":"string","word?":"integer","piece?":"integer","shape?":"closed|open|round|teeth|wide","much?":"number (0 to 1)","from?":"number","to?":"number","at?":"integer (a tick)","open?":"number (0 to 1)","keys?":"[{tick,value}]","gain?":"number","softer?":"number","file?":"string","line?":"integer","who?":"string"}"#,
+    "Do what a press on the Lips screen does, to the line lips.view shows, or to the tag, range and permutation given. One step of Undo. `do` is from_words (the shapes the words need); from_sound {file? (WAV or FLAC)|line? (a row of the Voices batch that was said)} (as far open as it is loud); fit (put the words where they are said again); revert (the curve the sound came with, or the one saved for it; the words stay); words {text}; word {word,from?,to?}; shape {word,piece,shape?,much?,from?,to?}; open {open,at?} (a key; default at the playhead); keys {keys} (all of them); between {shape:linear|smooth} (how the mouth keys join); face_key {track:brows|blinks,at?,value}; face_keys {track:brows|blinks,keys} (all keys on one portrait track); unkey (the keys lips.view picked); finish {gain? (0 to 4),softer? (0 to 0.95)}; speaker {who?} (a biped, or none for the one the sound names). From and to are ticks, 30 a second",
+    r#"{"do":"string","tag?":"string","range?":"integer","permutation?":"integer","text?":"string","word?":"integer","piece?":"integer","shape?":"closed|open|round|teeth|wide or linear|smooth for between","much?":"number (0 to 1)","from?":"number","to?":"number","at?":"integer (a tick)","open?":"number (0 to 1)","keys?":"[{tick,value}]","gain?":"number","softer?":"number","file?":"string","line?":"integer","who?":"string"}"#,
     r#"{"did":"string","by":"sound|missing|loudness|words|hand","gain":"number","softer":"number","words":"integer","unheard":"integer (words nothing was found for)","keys":"integer","edited":"boolean"}"#,
     r#"{"tag":"snd!:objects\\test\\blaster","do":"from_sound"}"#,
 );
@@ -91,6 +91,9 @@ fn view(app: &mut App, p: &P) -> Reply {
     if let Some(looping) = flag(p, "loop")? {
         bench.looping = looping;
     }
+    if let Some(curves) = flag(p, "curves")? {
+        bench.curves = curves;
+    }
     if let Some(seen) = p.get("seen") {
         let seen = seen.as_object().ok_or_else(|| invalid("seen: an object"))?;
         for (name, value) in seen {
@@ -117,6 +120,9 @@ fn view(app: &mut App, p: &P) -> Reply {
     }
     if let Some(at) = p.opt_f32("at")? {
         app.lips_head(at, s.length);
+    }
+    if let Some(speed) = p.opt_f32("speed")? {
+        app.lips_speed(speed).map_err(invalid)?;
     }
     match flag(p, "play")? {
         Some(true) => app.lips_play().map_err(|e| err(code::REFUSED, e))?,
@@ -149,6 +155,16 @@ fn pick(app: &mut App, p: &P, s: &Showing) -> Result<(), agent_proto::RpcError> 
             return Err(invalid(format!("keys: there is none at tick {none}")));
         }
         app.lips.keys = keys;
+        app.lips.face_keys.clear();
+    }
+    if let Some(keys) = p.get("face_keys") {
+        let keys: BTreeSet<(FaceTrack, usize)> = read("face_keys", keys)?;
+        for &(track, tick) in &keys {
+            if !s.sheet.face_keys(track).iter().any(|key| key.tick == tick) {
+                return Err(invalid(format!("{} has no key at tick {tick}", track.label())));
+            }
+        }
+        app.lips.face_keys = keys;
     }
     Ok(())
 }
@@ -186,7 +202,13 @@ fn answer(app: &mut App) -> Reply {
         "by": s.sheet.by,
         "gain": s.sheet.gain,
         "softer": s.sheet.softer,
+        "between": s.sheet.between,
         "keys": s.keys,
+        "face": {
+            "brows": { "keys": s.sheet.face_keys(FaceTrack::Brows), "value": s.sheet.face_at(FaceTrack::Brows, bench.head) },
+            "blinks": { "keys": s.sheet.face_keys(FaceTrack::Blinks), "value": s.sheet.face_at(FaceTrack::Blinks, bench.head) },
+            "picked": bench.face_keys,
+        },
         "edited": edited,
         "given": s.given,
         "copied": s.copied,
@@ -195,6 +217,8 @@ fn answer(app: &mut App) -> Reply {
         "at": bench.head,
         "open": s.open(bench.head),
         "playing": playing,
+        "speed": bench.speed,
+        "curves": bench.curves,
         "loop": bench.looping,
         "repeat": bench.range,
         "here": words::at(&s.sheet.words, f64::from(bench.head * HZ)),
@@ -222,6 +246,7 @@ fn act(app: &mut App, p: &P) -> Reply {
         "by": s.sheet.by,
         "gain": s.sheet.gain,
         "softer": s.sheet.softer,
+        "between": s.sheet.between,
         "words": s.sheet.words.len(),
         "unheard": s.sheet.words.iter().filter(|w| !w.heard).count(),
         "keys": s.keys.len(),

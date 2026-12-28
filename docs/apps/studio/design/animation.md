@@ -26,10 +26,18 @@ The **Clips** pane lists clips by use. **Doing**, **Holding**, and **Which** cho
 | State | Its name and the frame count of its local clip, when available |
 | Connection | A transition between states. A destination in another mode includes the mode name |
 | Table | From, Goes to, Clip and Lasts |
-| Also plays | The overlays of the current selection |
+| Also plays | The current set's overlays with their local clip, frames, playback kind, moments and sounds |
 | Preview and Properties | The selected local clip and the selected transition’s clip name and length |
 
-Click a state, connection, transition row or overlay to see its local clip. Double-click a state to open its clip for editing. A reference to a parent graph is marked **Inherited clip**. Changes to connections belong in the tag fields.
+Click a state, connection, transition row or overlay to see its local clip. Double-click a state to open its clip for editing. A reference to a parent graph is marked **Inherited clip**.
+
+Drag from a state's free output dot to the destination's free input dot,
+then choose a **Clip** in **Goes through**. From the keyboard, select a
+state and press Shift+A to choose its destination. Changing **Clip** on a
+selected connection replaces the transition clip. Each edit is one undo
+step and Save keeps it with the animation graph tag.
+
+**Only what is missing** shows overlays with no clip or an unavailable reference. A reference to a known parent graph stays in the full list.
 
 ## Clip
 

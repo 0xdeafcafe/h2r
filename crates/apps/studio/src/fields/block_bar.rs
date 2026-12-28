@@ -154,7 +154,7 @@ impl Cx<'_, '_> {
                     role.as_str().filter(|name| *name != "none").map(row::words)
                 })
             };
-            Some((role, has("boarding_seat")))
+            Some((role, has("boarding_seat"), has("third_person_camera"), has("allows_weapons")))
         };
         columns.sort_by_key(|f| match f.kind {
             Kind::Enum { .. } => 0,
@@ -172,16 +172,24 @@ impl Cx<'_, '_> {
                     Entry { name, facts: summary }
                 };
             }
-            if let Some((role, boarding)) = seat_role(i) {
-                let facts = if boarding {
+            if let Some((role, boarding, third_person, weapons)) = seat_role(i) {
+                let mut facts = if boarding {
                     let target = seat.and_then(|(_, _, field)| field)
                         .and_then(|f| titles::cell(doc, tag, at, f).as_u64())
                         .filter(|&target| target < u64::from(n) && target != u64::from(i));
-                    let role = target.and_then(|target| seat_role(target as u32)).and_then(|(role, _)| role);
+                    let role = target.and_then(|target| seat_role(target as u32)).and_then(|(role, ..)| role);
                     role.map_or_else(|| "Boarding".to_owned(), |role| format!("Boarding, {}", role.to_lowercase()))
                 } else {
                     role.unwrap_or_default()
                 };
+                for (on, detail) in [(third_person, "third person"), (weapons, "allows weapons")] {
+                    if on {
+                        if !facts.is_empty() {
+                            facts.push_str(", ");
+                        }
+                        facts.push_str(detail);
+                    }
+                }
                 return Entry { name, facts };
             }
             let cells = columns.iter().map(|f| {

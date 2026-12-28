@@ -455,7 +455,12 @@ fn ways(f: &Face, size: [f64; 2]) -> Option<([f64; 2], f64)> {
 /// A picture of squares in two greys, as wide as they are high, to see how
 /// a picture of `w` by `h` lies: RGBA.
 pub fn checker(w: u32, h: u32) -> Vec<u8> {
-    let side = (w.min(h) / SQUARES).max(1);
+    checker_each(w, h, (w.min(h) / SQUARES).max(1))
+}
+
+/// A checker picture with squares of `side` pixels.
+pub fn checker_each(w: u32, h: u32, side: u32) -> Vec<u8> {
+    let side = side.max(1);
     let mut out = Vec::with_capacity(w as usize * h as usize * 4);
     for y in 0..h {
         for x in 0..w {

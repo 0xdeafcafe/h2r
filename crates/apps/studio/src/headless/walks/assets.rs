@@ -56,16 +56,17 @@ fn command(w: &mut Walk<'_>, query: &str) -> Result<()> {
 }
 
 fn tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
+    let level = w.app.session.map_name().context("no level")?.to_owned();
     let id = w
         .app
         .tags
         .tags()
         .iter()
         .find(|t| t.group == FourCC(group) && t.name == path)
-        .with_context(|| format!("no {path} on {LEVEL}"))?
+        .with_context(|| format!("no {path} on {level}"))?
         .id;
     let group = std::str::from_utf8(&group)?.trim_end();
-    command(w, &format!("# in:{LEVEL} group:{group} {path}"))?;
+    command(w, &format!("# in:{level} group:{group} {path}"))?;
     ensure!(w.app.shown_tags().selected == Some(id), "search opened another tag");
     // Command search first inspects the tag in Disc. Give the editor its
     // own document so Save and the undo menu belong to the tag.
@@ -466,6 +467,75 @@ fn tag_flags_toggle_and_reopen() -> Result<()> {
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn vehicle_seat_row_reports_camera_and_weapon_flags() -> Result<()> {
+    fn open_driver(w: &mut Walk<'_>) -> Result<TagId> {
+        let id = tag(w, *b"vehi", WARTHOG)?;
+        form(w)?;
+        inspect(w, "seats")?;
+        let seats = tag_structure::list(&w.app.tags, id, "seats").map_err(anyhow::Error::msg)?;
+        ensure!(seats.count >= 2, "the Warthog has no driver and passenger list");
+        let list = format!("list-{:x}-{:x}", id.0, seats.pair);
+        if !w.app.tag_fields.form.is_open(id, "seats") {
+            w.click(&format!("###{list}"))?;
+        }
+        let row = format!("###{list}-0");
+        w.reveal("##tag-form", &row)?;
+        w.click(&row)?;
+        ensure!(w.app.tag_fields.form.element(id, "seats") == 0, "the driver was not selected");
+        Ok(id)
+    }
+
+    const FLAGS: &str = "seats[0].flags";
+    const PASSENGER: &str = "seats[1].flags";
+    walk("assets-seat-facts", |run| {
+        let mut w = run.open_with_world(false)?;
+        w.level("coagulation");
+        let mut id = TagId::NULL;
+        w.step("driver-seat", |w| {
+            id = open_driver(w)?;
+            w.words("##tag-form", "third person");
+            w.words("##tag-form", "allows weapons");
+            Ok(())
+        });
+        let was = Values::read(&w, id, FLAGS, PASSENGER)?;
+        let (at, _, field) = tag_api::resolve(&w.app.tags, id, FLAGS).map_err(anyhow::Error::msg)?;
+        let tags::registry::Kind::Flags { bits, .. } = &field.kind else { return Err(anyhow!("the seat has no flags")) };
+        let bit = bits.iter().position(|name| name == "third_person_camera").context("no third person camera flag")?;
+        let widget = format!("###flags-{:x}-{bit}", at + field.offset);
+        let fold = format!("###flags-{:x}-fold", at + field.offset);
+        let mut wanted = was.clone();
+        ensure!(wanted.edit[bit / 8] & (1 << (bit % 8)) != 0, "the driver starts without its third person camera");
+        wanted.edit[bit / 8] ^= 1 << (bit % 8);
+        w.step("toggle-camera", |w| {
+            inspect(w, FLAGS)?;
+            if w.h.scene.find(&widget).is_err() {
+                w.reveal("##tag-form", &fold)?;
+                w.click(&fold)?;
+            }
+            w.reveal("##tag-form", &widget)?;
+            w.click(&widget)?;
+            wanted.check(w, id, FLAGS, PASSENGER)
+        });
+        w.step("undo-redo-save", |w| {
+            w.shortcut(Key::Z, false)?;
+            was.check(w, id, FLAGS, PASSENGER)?;
+            w.shortcut(Key::Z, true)?;
+            wanted.check(w, id, FLAGS, PASSENGER)?;
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+        let mut w = run.open_with_world(false)?;
+        w.level("coagulation");
+        w.step("reopened", |w| {
+            let id = open_driver(w)?;
+            wanted.check(w, id, FLAGS, PASSENGER)
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn tag_string_id_picks_a_name_and_keeps_it() -> Result<()> {
     use tags::registry::Kind;
 
@@ -750,7 +820,7 @@ fn shader_edits_texture_softness() -> Result<()> {
     /// The preview is the game's own picture, not the one that stands in
     /// for it while that is made.
     fn drawn(w: &mut Walk<'_>) -> Result<()> {
-        const NOT_YET: [&str; 3] = ["Finding what has it", "A first look", "Reading it"];
+        const NOT_YET: [&str; 4] = ["Finding what has it", "A first look", "Reading it", "Reading the changes"];
         w.until("the game's own picture of the material", |w| {
             w.h.scene.find("###material-stage").is_ok() && !NOT_YET.iter().any(|words| crate::probe::says("", words))
         })
@@ -802,6 +872,73 @@ fn shader_edits_texture_softness() -> Result<()> {
                 MATERIAL,
                 "The frag grenade's metal material shows its bumps sharper, from the same texture.",
             )
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn shader_surface_edits_while_a_pulse_is_selected() -> Result<()> {
+    use shader_edit::graph::{Cover, Kind};
+
+    fn reveal(w: &mut Walk<'_>, target: &str) -> Result<()> {
+        let pane = w.h.scene.items.iter().find(|item| item.label.ends_with(target))
+            .context("missing material property")?.window.clone();
+        w.reveal(&pane, target)
+    }
+
+    walk("assets-shader-surface", |run| {
+        let mut w = open_level(run)?;
+        let mut id = 0;
+        w.step("select-the-pulse", |w| {
+            command(w, ">New material")?;
+            let Some(Doc::Material(graph)) = w.app.front_doc() else { return Err(anyhow!("no material tab opened")) };
+            id = graph;
+            w.click("###material-start-0")?;
+            let pulse = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().nodes.iter()
+                .find(|node| matches!(node.kind, Kind::Pulse { .. })).context("the glow strip has no pulse")?.id;
+            w.click(&format!("###material-node-{}", pulse.0))?;
+            reveal(w, "###material-covers-field")
+        });
+        let before = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone();
+        w.step("surface-cover", |w| {
+            w.click("###material-covers-field")?;
+            w.click("###material-covers-field-1")?;
+            let graph = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph();
+            let mut expected = before.clone();
+            expected.look.cover = Cover::CutOut;
+            ensure!(*graph == expected, "the cover edit changed something outside the surface");
+            Ok(())
+        });
+        let cut_out = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone();
+        w.step("surface-sides", |w| {
+            reveal(w, "###material-sides-field")?;
+            w.click("###material-sides-field")?;
+            let graph = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph();
+            let mut expected = cut_out.clone();
+            expected.look.two_sided = true;
+            ensure!(*graph == expected, "Draw both did not only change the surface's sides");
+            Ok(())
+        });
+        let saved = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone();
+        w.step("undo-redo-save", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(*w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph() == cut_out, "Undo did not put the sides back");
+            w.shortcut(Key::Z, true)?;
+            ensure!(*w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph() == saved, "Redo did not recover the surface");
+            w.shortcut(Key::S, false)
+        });
+        let path = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.path.clone().context("the material was not saved")?;
+        drop(w);
+        let mut w = open_level(run)?;
+        w.step("reopened", |w| {
+            // Headless cannot open the native file chooser.
+            let reply = w.h.api.call(&mut w.app, studio_proto::method::SHADER_GRAPH_OPEN, json!({"path": path}))
+                .map_err(|why| anyhow!("{}", why.message))?;
+            let id = reply["graph"].as_u64().context("the file did not reopen")?;
+            ensure!(*w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph() == saved, "reopen lost the surface edit");
+            Ok(())
         });
         Ok(())
     })
@@ -1154,6 +1291,60 @@ fn wrap(w: &mut Walk<'_>, id: TagId) -> Result<()> {
     Ok(())
 }
 
+fn pick_wrap_piece(w: &mut Walk<'_>) -> Result<()> {
+    let (pane, card) = w.h.scene.items.iter().find(|item| item.label.contains("###lay-piece-"))
+        .map(|item| (item.window.clone(), item.label.clone())).context("no UV piece cards")?;
+    w.reveal(&pane, &card)?;
+    w.click(&format!("{pane}>{card}"))
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn model_uv_lays_flat_at_the_chosen_bend_and_gap() -> Result<()> {
+    walk("assets-wrap-flat", |run| {
+        let mut w = open_level(run)?;
+        let mut saved = None;
+        w.step("lay-flat", |w| {
+            let id = tag(w, *b"mode", GRENADE)?;
+            wrap(w, id)?;
+            pick_wrap_piece(w)?;
+            let before = model_uv(w, id)?;
+            for (field, value) in [("##lay-bends", "57"), ("##lay-gap", "7")] {
+                w.reveal("pane-model-properties", field)?;
+                number_type(w, field, value)?;
+            }
+            let wearing = w.app.model_view.wearing;
+            ensure!((wearing.bends(), wearing.gap()) == (57.0, 7.0), "the new angle and gap did not take");
+            ensure!(model_uv(w, id)? == before, "changing the tool settings moved the UVs");
+            w.reveal("pane-model-properties", "###lay-flat")?;
+            w.click("###lay-flat")?;
+            let after = model_uv(w, id)?;
+            ensure!(after != before && after.len() == before.len(), "Lay flat did not move the selected UVs");
+            w.shortcut(Key::Z, false)?;
+            ensure!(model_uv(w, id)? == before, "Undo did not restore the UVs");
+            w.shortcut(Key::Z, true)?;
+            ensure!(model_uv(w, id)? == after, "Redo did not recover the flattened UVs");
+            saved = Some(after);
+            command(w, ">Allow unverified geometry writes")?;
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+
+        let mut w = open_level(run)?;
+        w.step("reopened", |w| {
+            let id = tag(w, *b"mode", GRENADE)?;
+            wrap(w, id)?;
+            let reopened = model_uv(w, id)?;
+            let saved = saved.as_ref().context("no flattened UVs")?;
+            ensure!(reopened.len() == saved.len() && reopened.iter().zip(saved).all(|(a, b)| {
+                (0..2).all(|i| (a[i] - b[i]).abs() < 0.001)
+            }), "the flattened UVs did not reopen");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
@@ -1168,15 +1359,7 @@ fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
         w.step("mouse-move-piece", |w| {
             // Clicking a card keeps its piece selected while the position
             // field scrubs. This avoids picking overlapping UV triangles.
-            let card =
-                w.h.scene
-                    .items
-                    .iter()
-                    .find(|item| item.label.contains("###lay-piece-"))
-                    .map(|item| item.label.clone())
-                    .context("no UV piece cards")?;
-            w.reveal("lay-piece-cards", &card)?;
-            w.click(&card)?;
+            pick_wrap_piece(w)?;
             number_drag(w, "##lay-across", 16.)?;
             ensure!(model_uv(w, id)? != before, "the mouse did not move the piece");
             Ok(())
@@ -1214,6 +1397,22 @@ fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
             Ok(())
         });
         w.step("save", |w| w.shortcut(Key::S, false));
+        w.step("checker-size", |w| {
+            w.click("tools-model>###model-lay-wearing-bar-1")?;
+            w.until("checker on sheet", |w| w.h.scene.find("###model-lay-each-bar").is_ok())?;
+            w.click("###model-lay-each-bar")?;
+            w.click("###model-lay-each-bar-1")?;
+            ensure!(w.app.model_view.wearing.each() == 16, "Each did not choose 16 dots");
+            Ok(())
+        });
+        let checker = w.last.clone();
+        w.step("checker-key", |w| {
+            w.key(Key::RightBracket)?;
+            ensure!(w.app.model_view.wearing.each() == 32, "the right bracket did not enlarge the squares");
+            ensure!(model_uv(w, id)? == saved, "viewing the checker moved the UVs");
+            Ok(())
+        });
+        w.step("checker-picture", |w| stage_change(w, &checker, "###model-lay-easel"));
         drop(w);
 
         let mut w = open_level(run)?;

@@ -159,7 +159,10 @@ intersections nearest first, with their distance, test and source.
 Object hits use bounding spheres. Resuming a paused game clears the sample.
 
 Face compares an edge and its neighbour in a local projection and in
-lightmap UV space. Select a row below the picture to change edges.
+lightmap UV space. Click a shared edge in the picture or select its row
+below to change edges. `inspect.face {address, show: true, edge}` selects
+the same edge by its zero-based number.
+
 Return opens the neighbour. Vertices shows the three corners. A gap
 suggests where to look for a seam. Check all faces sends geometry
 findings to Problems. Instances still use definition space.

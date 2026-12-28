@@ -3,17 +3,18 @@
 
 use std::collections::BTreeMap;
 
-use anim_edit::graph::{Clip, ClipRef, Graph, Type};
-use dear_imgui_rs::{StyleVar, Ui};
+use anim_edit::graph::{Clip, ClipRef, ClipType, Edit, Graph, Pick, Place, Set, Type, What};
+use dear_imgui_rs::{Key, StyleVar, Ui};
+use map::TagId;
 
 use super::Shown;
-use crate::app::App;
-use crate::ui::kit::bar;
+use crate::app::{App, anim::find::event_words};
+use crate::ui::kit::{bar, button};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::graph::{Canvas, Dot, End, Hit, Node, View, Wire};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::{self, Column, Row};
+use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::layout::{Area, Dock};
@@ -34,19 +35,21 @@ pub(super) struct Routes {
     view: View,
     picked: Option<usize>,
     route_folded: bool,
+    joining: Option<(u32, Option<u32>)>,
     pub(super) unavailable: Option<&'static str>,
     mode: usize,
 }
 
 impl Default for Routes {
     fn default() -> Self {
-        Self { set: [0; 3], view: View::walking(), picked: None, route_folded: false, unavailable: None, mode: 0 }
+        Self { set: [0; 3], view: View::walking(), picked: None, route_folded: false, joining: None, unavailable: None, mode: 0 }
     }
 }
 
 struct Route {
     from: u32,
     to: u32,
+    destination: String,
     clip: ClipRef,
 }
 
@@ -82,10 +85,36 @@ impl Network {
                     format!("{}: {}", end.mode, end.state)
                 };
                 let to = net.state(name, ClipRef::NONE);
-                net.routes.push(Route { from, to, clip: end.clip });
+                let effect_mode = if end.mode.is_empty() { mode } else { &end.mode };
+                let destination = format!("{effect_mode}:{}", end.state);
+                net.routes.push(Route { from, to, destination, clip: end.clip });
             }
         }
         net
+    }
+
+    fn destination<'a>(&'a self, id: u32, mode: &'a str) -> (&'a str, &'a str) {
+        let name = &self.states[id as usize].0;
+        name.split_once(": ").unwrap_or((mode, name))
+    }
+
+    fn can_join(&self, graph: &Graph, set: &Set, from: u32, to: u32) -> Result<(), String> {
+        let source = &self.states[from as usize].0;
+        let (mode, name) = self.destination(to, &set.mode);
+        let target = Set::new(mode, &set.class, &set.kind);
+        if from == to {
+            return Err("Choose a different state".into());
+        }
+        if graph.find(set, false, source).is_none() {
+            return Err("This state cannot start a transition in this set".into());
+        }
+        if graph.find(&target, false, name).is_none() {
+            return Err("There is no action for this state in this set".into());
+        }
+        if self.routes.iter().any(|route| route.from == from && route.to == to) {
+            return Err("These states already have a way between them".into());
+        }
+        Ok(())
     }
 }
 
@@ -100,18 +129,19 @@ impl Routes {
 
     pub(super) fn show(&mut self, mode: usize) {
         self.mode = mode;
+        self.joining = None;
         if mode == 0 {
             self.unavailable = None;
         }
         self.view.fit(false);
     }
 
-    fn scope<'a>(&self, graph: &'a Graph) -> Option<(&'a str, &'a Type)> {
+    fn scope<'a>(&self, graph: &'a Graph) -> Option<(&'a str, &'a str, &'a Type)> {
         let at = |n: usize, len: usize| self.set[n].min(len.saturating_sub(1));
         let mode = graph.modes.get(at(0, graph.modes.len()))?;
         let class = mode.classes.get(at(1, mode.classes.len()))?;
         let kind = class.types.get(at(2, class.types.len()))?;
-        Some((&mode.name, kind))
+        Some((&mode.name, &class.name, kind))
     }
 
     pub(super) fn tools(&mut self, ui: &Ui, graph: &Graph) {
@@ -146,12 +176,13 @@ impl Routes {
         if changed {
             self.view = View::walking();
             self.picked = None;
+            self.joining = None;
             self.unavailable = None;
         }
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, graph: &Graph) {
-        let Some((mode, kind)) = self.scope(graph) else {
+        let Some((mode, class, kind)) = self.scope(graph) else {
             feedback::empty(cx.ui, "clip-graph-empty", Icon::Film, "No states in this graph", "", None, cx.room);
             return;
         };
@@ -164,7 +195,7 @@ impl Routes {
         let labels: Vec<_> = net.states.iter().map(|(name, clip)| {
             local(graph, *clip).map_or_else(|| name.clone(), |c| format!("{name} · {}", c.frames))
         }).collect();
-        let dot = |does: &'static str| Dot { name: "", does, colour: t::LINK, joined: true, ..Dot::default() };
+        let dot = |name, does, joined| Dot { name, does, colour: t::LINK, joined, ..Dot::default() };
         let mut nodes: Vec<_> = labels.iter().enumerate().map(|(i, name)| Node {
             id: i as u32,
             at: [(i % 4) as f32 * 198.0, (i / 4) as f32 * 116.0],
@@ -174,21 +205,28 @@ impl Routes {
             picture: None,
             screen: false,
             middle: false,
-            takes: Vec::new(),
-            gives: Vec::new(),
+            takes: vec![dot("Goes to", "Drop a way from another state here", false)],
+            gives: vec![dot("Goes to", "Drag to the state it goes to, or select this state and press Shift+A", false)],
             wrong: None,
             off: false,
         }).collect();
         let wires: Vec<_> = net.routes.iter().map(|r| {
             let gives = &mut nodes[r.from as usize].gives;
             let from = End { node: r.from, row: gives.len(), gives: true };
-            gives.push(dot("Transition from this state"));
+            gives.push(dot("", "Transition from this state", true));
             let takes = &mut nodes[r.to as usize].takes;
             let to = End { node: r.to, row: takes.len(), gives: false };
-            takes.push(dot("Transition to this state"));
+            takes.push(dot("", "Transition to this state", true));
             Wire { from, to, bends: &[], broken: false }
         }).collect();
-        let canvas = Canvas { id: "clip-graph", nodes: &nodes, wires: &wires, groups: &[], joins: &|_, _| Err("Edit the transition in the tag fields".into()), off: None };
+        let set = Set::new(mode, class, &kind.name);
+        let joins = |from: End, to: End| {
+            if from.row != 0 || to.row != 0 {
+                return Err("Drag from one empty dot to the other".into());
+            }
+            net.can_join(graph, &set, from.node, to.node)
+        };
+        let canvas = Canvas { id: "clip-graph", nodes: &nodes, wires: &wires, groups: &[], joins: &joins, off: None };
         for hit in canvas.show(cx.ui, cx.room, &mut self.view) {
             match hit {
                 Hit::Picked => {
@@ -208,6 +246,23 @@ impl Routes {
                         if self.select(cx.app, graph, *clip) {
                             self.show(0);
                         }
+                    }
+                }
+                Hit::Join { from, to, was: None } => {
+                    self.picked = None;
+                    self.joining = Some((from.node, Some(to.node)));
+                    self.route_folded = false;
+                    cx.show_pane(super::PROPERTIES);
+                }
+                Hit::Add(_) if self.view.picked.len() == 1 => {
+                    let from = *self.view.picked.first().expect("one picked node");
+                    if net.states.iter().enumerate().any(|(i, _)| net.can_join(graph, &set, from, i as u32).is_ok()) {
+                        self.picked = None;
+                        self.joining = Some((from, None));
+                        self.route_folded = false;
+                        cx.show_pane(super::PROPERTIES);
+                    } else {
+                        super::tell(cx.app, Err("This state has nowhere else to go in this set".into()));
                     }
                 }
                 _ => {}
@@ -245,30 +300,125 @@ impl Routes {
         }));
     }
 
+    pub(super) fn overlay_count(&self, graph: &Graph) -> usize {
+        self.scope(graph).map_or(0, |(_, _, kind)| kind.overlays.len())
+    }
+
     pub(super) fn overlays(&mut self, cx: &mut Cx<'_, '_>, graph: &Graph) {
-        let Some((_, kind)) = self.scope(graph) else { return };
+        let Some((_, _, kind)) = self.scope(graph) else { return };
         let ui = cx.ui;
+        let columns = [
+            Column { title: "Also plays", width: 132.0, right: false },
+            Column { title: "Clip", width: 212.0, right: false },
+            Column { title: "Frames", width: 60.0, right: true },
+            Column { title: "How", width: 132.0, right: false },
+            Column { title: "Feet and moments", width: 168.0, right: false },
+            Column { title: "Sounds", width: 0.0, right: false },
+        ].map(|mut col| {
+            col.width *= (cx.room[0] / 878.0).clamp(0.0, 1.0);
+            col
+        });
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
-        Area::here(ui, cx.room).scroll(ui, "##clip-graph-overlays", |column| column.put(|_| {
-            if kind.overlays.is_empty() {
-                crate::ui::kit::words::muted(ui, "This set has no overlays");
-            }
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |_| {
+            let tip = Tip::new("Only what is missing", "Show overlays with no clip or an invalid clip reference");
+            button::check(ui, "clip-only-missing", &tip, &mut cx.app.anim.bench.only_missing_overlays, false, None);
+        });
+        pane.top(size::BAND, |_| row::table_labels(ui, &columns));
+        let only_missing = cx.app.anim.bench.only_missing_overlays;
+        pane.rest().scroll(ui, "##clip-graph-overlays", |column| column.put(|_| {
+            let mut shown = false;
             for (i, overlay) in kind.overlays.iter().enumerate() {
-                let clip = local(graph, overlay.clip);
-                let length = clip.map(|c| format!("{} frames", c.frames)).unwrap_or_default();
-                if Row::new(&format!("clip-graph-overlay-{i}"), &overlay.name)
-                    .note(&length).icon(Icon::Film).does(clip.map_or(why(overlay.clip), |c| c.name.as_str())).show(ui).clicked
-                {
-                    self.picked = None;
-                    self.select(cx.app, graph, overlay.clip);
+                let reference = overlay.clip;
+                let clip = local(graph, reference);
+                let inherited = reference.clip >= 0
+                    && usize::try_from(reference.graph).ok()
+                        .and_then(|n| graph.parents.get(n))
+                        .is_some_and(|id| cx.app.shown_tags().tag(TagId(*id)).is_some());
+                if only_missing && (clip.is_some() || inherited) {
+                    continue;
                 }
+                shown = true;
+                let clip_name = clip.map_or_else(
+                    || if inherited { "Inherited clip" } else if reference.clip < 0 { "No clip" } else { "Clip unavailable" },
+                    |clip| clip.name.as_str(),
+                );
+                let frames = clip.map(|c| c.frames.to_string()).unwrap_or_default();
+                let how = clip.map_or("", |clip| match clip.kind {
+                    ClipType::Base => "Whole body",
+                    ClipType::Replacement => "In place of",
+                    ClipType::Overlay => "On top of the rest",
+                    ClipType::Unknown(_) => "Unknown",
+                });
+                let (moments, sounds) = clip.map(|clip| overlay_events(cx.app, graph, clip)).unwrap_or_default();
+                let cells = [overlay.name.as_str(), clip_name, &frames, how, &moments, &sounds];
+                let selected = reference.local().is_some_and(|n| cx.app.anim.bench.clip == Shown::Retail(n));
+                let id = format!("clip-graph-overlay-{i}");
+                if row::table_row_with(ui, &id, Some(Icon::Film), &columns, &cells, selected, cx.focused, None).clicked {
+                    self.picked = None;
+                    if inherited || clip.is_some() {
+                        self.select(cx.app, graph, reference);
+                    } else {
+                        self.unavailable = Some(if reference.clip < 0 { "No clip" } else { "Clip unavailable" });
+                    }
+                }
+            }
+            if !shown {
+                let empty = if only_missing { "No overlays are missing a clip" } else { "This set has no overlays" };
+                crate::ui::kit::words::muted(ui, empty);
             }
         }));
     }
 
-    pub(super) fn properties(&mut self, ui: &Ui, graph: &Graph) -> bool {
-        let Some((mode, kind)) = self.scope(graph) else { return false };
+    pub(super) fn properties(&mut self, cx: &mut Cx<'_, '_>, graph: &Graph) -> bool {
+        let Some((mode, class, kind)) = self.scope(graph) else { return false };
+        let set = Set::new(mode, class, &kind.name);
         let net = Network::read(kind, mode);
+        let ui = cx.ui;
+        if let Some((from, to)) = self.joining {
+            if ui.is_key_pressed(Key::Escape) && !ui.is_popup_open("##clip-route-name-list") {
+                self.joining = None;
+                return false;
+            }
+            if net.states.get(from as usize).is_none() {
+                self.joining = None;
+                return false;
+            }
+            if let Some(to) = to {
+                if net.states.get(to as usize).is_none() {
+                    self.joining = None;
+                    return false;
+                }
+                let source = &net.states[from as usize].0;
+                let (mode, target) = net.destination(to, &set.mode);
+                let title = format!("{source} to {target}");
+                let mut open = !self.route_folded;
+                crate::ui::kit::form::band(ui, "clip-graph-route", "Goes through", &title, &mut open);
+                self.route_folded = !open;
+                if open
+                    && let Some(n) = route_clip(ui, graph, ClipRef::NONE)
+                {
+                    let edit = Edit::AddTransition {
+                        from: source.clone(), to: format!("{mode}:{target}"), set, clip: Pick::Index(n), link: 0,
+                    };
+                    if self.edit_route(cx.app, edit, n as usize) {
+                        self.joining = None;
+                    }
+                }
+            } else {
+                let options: Vec<_> = net.states.iter().enumerate()
+                    .filter(|(i, _)| net.can_join(graph, &set, from, *i as u32).is_ok())
+                    .map(|(i, (name, _))| (i as u32, name.as_str())).collect();
+                let names: Vec<_> = options.iter().map(|(_, name)| *name).collect();
+                let tip = Tip::new("Goes to", "Choose the destination of this transition");
+                super::super::model::parts::property(ui, "clip-route-to-row", tip, "", None, |width| {
+                    if let Some(n) = Combo::new("clip-route-to", tip, "Choose a state", width).choose(ui, &names, names.len()) {
+                        self.joining = Some((from, Some(options[n].0)));
+                    }
+                });
+            }
+            return true;
+        }
         let Some(route) = self.picked.and_then(|n| net.routes.get(n)) else { return false };
         let [from, to] = [route.from, route.to].map(|n| net.states[n as usize].0.as_str());
         let title = format!("{from} to {to}");
@@ -277,14 +427,32 @@ impl Routes {
         if open {
             let fact = super::super::parts::fact;
             let clip = local(graph, route.clip);
-            let name = clip.map_or(why(route.clip), |c| c.name.as_str());
-            fact(ui, "clip-graph-route-name", "Clip", "The clip played during this transition", name);
+            if let Some(n) = route_clip(ui, graph, route.clip) {
+                let edit = Edit::Play {
+                    at: Place { set: set.to_string(), state: Some(from.to_owned()), to: Some(route.destination.clone()), ..Place::default() },
+                    clip: Pick::Index(n),
+                };
+                self.edit_route(cx.app, edit, n as usize);
+            }
             if let Some(clip) = clip {
                 fact(ui, "clip-graph-route-length", "Lasts", "How long this clip takes", &format!("{} frames", clip.frames));
             }
         }
         self.route_folded = !open;
         true
+    }
+
+    fn edit_route(&mut self, app: &mut App, edit: Edit, clip: usize) -> bool {
+        let Some(tag) = app.clip_graph() else { return false };
+        let done = app.edit_anim_graph(tag, &[edit]).map(|words| words.join(". "));
+        let changed = done.is_ok();
+        if changed {
+            app.clip_follow(tag);
+            app.clip_pick(Shown::Retail(clip));
+            self.unavailable = None;
+        }
+        app.anim.bench.said = Some(done);
+        changed
     }
 
     fn select(&mut self, app: &mut App, graph: &Graph, clip: ClipRef) -> bool {
@@ -294,6 +462,40 @@ impl Routes {
         app.clip_pick(Shown::Retail(index));
         true
     }
+}
+
+fn route_clip(ui: &Ui, graph: &Graph, current: ClipRef) -> Option<i16> {
+    let names: Vec<_> = graph.clips.iter().map(|clip| clip.name.as_str()).collect();
+    let tip = Tip::new("Clip", "Choose the clip played during this transition");
+    let picked = current.local().unwrap_or(names.len());
+    let showing = local(graph, current).map_or(why(current), |clip| clip.name.as_str());
+    let mut next = None;
+    super::super::model::parts::property(ui, "clip-route-clip-row", tip, "", None, |width| {
+        next = Combo::new("clip-route-name", tip, showing, width)
+            .off(names.is_empty().then_some("This graph has no clips"))
+            .choose(ui, &names, picked).filter(|&n| n != picked).and_then(|n| i16::try_from(n).ok());
+    });
+    next
+}
+
+fn overlay_events(app: &App, graph: &Graph, clip: &Clip) -> (String, String) {
+    let mut moments = Vec::new();
+    let mut sounds = Vec::new();
+    for event in &clip.events {
+        let frame = event.frame;
+        match &event.what {
+            What::Frame(event) => moments.push(format!("{} at {frame}", event_words(*event))),
+            What::Sound { sound, .. } => {
+                let sound = usize::try_from(*sound).ok().and_then(|n| graph.sounds.get(n));
+                let name = sound.and_then(|id| app.shown_tags().tag(TagId(*id)))
+                    .map(|tag| tag.name.rsplit('\\').next().unwrap_or(&tag.name)).unwrap_or("Missing sound");
+                sounds.push(format!("{name} at {frame}"));
+            }
+            What::Effect(_) => {}
+        }
+    }
+    let join = |words: Vec<String>| if words.is_empty() { "none".into() } else { words.join(", ") };
+    (join(moments), join(sounds))
 }
 
 fn local(graph: &Graph, clip: ClipRef) -> Option<&Clip> {

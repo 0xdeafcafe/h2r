@@ -435,6 +435,9 @@ and with the tag's unsaved edits.
   events in each clip. They see the tag's unsaved edits, and a batch of
   edits is one undo step, all or none
   ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-graph)).
+- `clip.view {only_missing_overlays?}` reads or changes the **Only what is
+  missing** filter in the **Also plays** pane. It answers the current
+  `only_missing_overlays` setting and leaves the graph untouched.
 - `anim.clip.edit {doc, edits, model?}` changes a whole document as one
   undo step, all or none: `insert`, `cut`, `trim`, `retime`, `warp`,
   `reverse`, `loop`, `mirror`, `foot_lock`, `reach`, `follow`, `limit`
@@ -564,7 +567,11 @@ Code: `api/anim/player.rs`.
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?, two}` |
 | `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, smaller?, paint?, room?}` | `{faces, said}` |
-| `model.view` | `{tag, bench?, wrap?, brighter?, shows?, selection?: {part?, damage_step?}, shape_tool?}` | `{tag, bench, benches, wrap, brighter, shows}` |
+| `model.view` | `{tag, bench?, wrap?, each?, bends?, gap?, brighter?, shows?, selection?: {part?, damage_step?}, shape_tool?}` | `{tag, bench, benches, wrap, each, bends, gap, brighter, shows}` |
+
+`model.view` sets the bend angle (`bends`, 1 to 180 degrees) and requested
+spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
+`flat` operation.
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
 | `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |

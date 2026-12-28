@@ -7,6 +7,7 @@ use map::TagId;
 
 use crate::app::App;
 use crate::app::anim::GraphKey;
+use crate::app::lips::FaceTrack;
 use crate::app::art_reads::is_reading;
 use crate::app::lipsync_face::{FaceRenderer, FaceView, MAX_DRAWN};
 use crate::viewport::Gpu;
@@ -29,6 +30,7 @@ fn pixels(room: [f32; 2], scale: f32) -> [u32; 2] {
 struct Of {
     actor: GraphKey,
     byte: u8,
+    facial: Option<[f32; 2]>,
     view: FaceView,
     size: [u32; 2],
     lit: bool,
@@ -73,9 +75,13 @@ impl Portrait {
     /// The face of `actor`, its mouth open by `byte` of 255, in `room`
     /// points of `scale` pixels. While `held` it keeps the size it has.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn face(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, byte: u8, room: [f32; 2], scale: f32, held: bool) -> Result<Shot, String> {
+    pub(super) fn face(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, s: &crate::app::lips::Showing, room: [f32; 2], scale: f32, held: bool) -> Result<Shot, String> {
         let was = self.shown.as_ref().map(|s| s.0.size).filter(|_| held);
-        let of = Of { actor: app.anim_graph_key(actor), byte, view: app.lips.view, size: was.unwrap_or_else(|| pixels(room, scale)), lit: app.lit() };
+        let at = app.lips.head;
+        let byte = (s.open(at) * 255.0).round() as u8;
+        let values = FaceTrack::ALL.map(|track| s.sheet.face_at(track, at));
+        let facial = (values != FaceTrack::ALL.map(FaceTrack::neutral)).then_some(values);
+        let of = Of { actor: app.anim_graph_key(actor), byte, facial, view: app.lips.view, size: was.unwrap_or_else(|| pixels(room, scale)), lit: app.lit() };
         self.shot(app, gpu, actor, of)
     }
 
@@ -84,7 +90,7 @@ impl Portrait {
     /// why it does not draw.
     pub(in crate::ui) fn front(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, side: f32, scale: f32) -> Result<(TextureId, [u32; 2]), String> {
         let size = pixels([side; 2], scale);
-        let of = Of { actor: app.anim_graph_key(actor), byte: 0, view: FaceView::default(), size, lit: app.lit() };
+        let of = Of { actor: app.anim_graph_key(actor), byte: 0, facial: None, view: FaceView::default(), size, lit: app.lit() };
         self.shot(app, gpu, actor, of).map(|shot| (shot.picture, size))
     }
 
@@ -105,7 +111,9 @@ impl Portrait {
     }
 
     fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, of: &Of) -> Result<Shot, String> {
-        let face = app.face_pose_with(actor, f32::from(of.byte) / 255.0, None, true).map_err(|e| e.to_string())?;
+        let rig = of.facial.map(|_| app.lips_face_rig()).transpose()?;
+        let facial = rig.as_deref().zip(of.facial);
+        let face = app.face_pose_at(actor, f32::from(of.byte) / 255.0, None, true, facial).map_err(|e| e.to_string())?;
         let Some(model) = face.pose.model.as_ref() else { return Err(face.pose.notes.join(". ")) };
         if !self.upload.as_ref().is_some_and(|u| u.renderer.matches(model, of.size)) {
             self.clear(gpu);

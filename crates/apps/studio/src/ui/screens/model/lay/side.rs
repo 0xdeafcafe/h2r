@@ -11,6 +11,7 @@ use super::super::side::Side;
 use super::hand::Hold;
 use super::{Lay, ONE_POINT, What, Wrong, page, repeats, sheet_of, sheet_word};
 use crate::app::frame::plural;
+use crate::app::model_view::bench::Wearing;
 use crate::app::model_view::laid::points::project::Seen;
 use crate::app::model_view::laid::{EVEN, Laid, Row as Piece, Survey};
 use crate::app::model_view::wrap_edit::{NO_EDGE, WrapOp, percent};
@@ -37,7 +38,9 @@ const JOIN: &str = "Lays the smaller piece along the larger where they are one e
 const MIRROR: (&str, &str, &str, WrapOp) = ("lay-mirror", "Mirror", "Turns the whole piece over, left to right", WrapOp::Mirror);
 const STRAIGHTEN: (&str, &str, &str, WrapOp) = ("lay-straighten", "Straighten", "The least turn of the whole piece that lines the edge that is picked up with the picture, or else its longest side", WrapOp::Straighten);
 const CUT: (&str, &str, &str, &str, WrapOp) = ("lay-cut", "Cut here", "Cuts the piece along the edges that are picked, or round the faces. Nothing moves yet: what is cut off is a piece of its own", "C", WrapOp::Cut);
-const FLAT: (&str, &str, &str, &str, WrapOp) = ("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend and where you cut", "U", WrapOp::Flat);
+fn flat(wearing: Wearing) -> (&'static str, &'static str, &'static str, &'static str, WrapOp) {
+    ("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend and where you cut", "U", wearing.flat())
+}
 const PROJECT: [(&str, &str, &str, Seen); 3] = [
     ("lay-ahead", "From ahead", "Lays the picked faces out as one, as they are seen from where they look to", Seen::Ahead),
     ("lay-sides", "From six sides", "Lays each of the picked faces out from the side it looks to", Seen::Sides),
@@ -382,7 +385,7 @@ impl Lay {
                 asked = Some(WrapOp::Even);
             }
             if !separate_cuts {
-                for (id, words, does, key, op) in [CUT, FLAT] {
+                for (id, words, does, key, op) in [CUT, flat(cx.app.model_view.wearing)] {
                     let why = if op == WrapOp::Cut { no_edge } else { off };
                     if menu::MenuRow::from_label(&format!("{words}###{id}")).does(does).key(Bound::Own(key)).off(why.or((!has_piece).then_some("Pick a piece"))).show(ui) {
                         asked = Some(op);
@@ -418,11 +421,22 @@ impl Lay {
         }
         let off = self.off.as_deref().or((!picked).then_some("Pick a piece"));
         let seam = off.or(self.edges().is_empty().then_some(NO_EDGE));
-        let gap = crate::app::model_view::laid::held::GAP;
-        fact(ui, "lay-gap", "Gap", "The clearance between packed pieces", &format!("{gap} dots"));
+        let wearing = &mut cx.app.model_view.wearing;
+        let bends = Tip::new("Bends over", "Lay flat cuts between faces that bend further than this");
+        property(ui, "lay-bends-row", bends, "", off, |w| {
+            if let Some(angle) = self.draft.number(ui, "lay-bends", bends, wearing.bends(), w, |n| n.step(1.0, 0).unit("°").ends(Wearing::BEND_RANGE).off(off)) {
+                let _ = wearing.set_bends(angle);
+            }
+        });
+        let gap = Tip::new("Gap", "The requested dots between pieces that Lay flat makes").note("The square limits how wide a gap can fit");
+        property(ui, "lay-gap-row", gap, "", off, |w| {
+            if let Some(dots) = self.draft.number(ui, "lay-gap", gap, wearing.gap(), w, |n| n.step(1.0, 0).unit(" dots").ends(Wearing::GAP_RANGE).off(off)) {
+                let _ = wearing.set_gap(dots);
+            }
+        });
         let mut asked = None;
         actions(ui, |row| {
-            for (id, words, does, key, op) in [CUT, FLAT] {
+            for (id, words, does, key, op) in [CUT, flat(*wearing)] {
                 let (off, tone) = if op == WrapOp::Cut { (seam, Tone::Plain) } else { (off, Tone::Primary) };
                 if row.show(Button::new(id, words, does).tone(tone).key(Bound::Own(key)).off(off)) {
                     asked = Some(op);

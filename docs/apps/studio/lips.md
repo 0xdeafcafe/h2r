@@ -11,6 +11,9 @@ of them and the curve the game plays.
 The bar over the face holds **Speaker** and **Seen from**. **Show** picks
 what is drawn over the face. The timeline's **Take** switches the sound
 and mouth together, stopping the line and returning to the start.
+**Speed** changes the preview's playback rate and pitch, with the ruler
+and loop staying in the line's own time. **Clips** shows brows and blinks
+as keys and **Curves** also shows their values between keys.
 
 ```text
  Wave|Lips | Speaker | from the sound, or from, from the words | undo | Seen from | Show | light
@@ -24,6 +27,9 @@ and mouth together, stopping the line and returning to the start.
 |   a line    | Words         [ To ][ war ]                      |                    |
 | v c05     2 | Mouth shapes  [t][o][w][ar]                      |                    |
 |   a line    | Mouth open    o----o--o-----o                    |                    |
+|             | Looks at                                         |                    |
+|             | Brows         ◇           ◇                     |                    |
+|             | Blinks             ◇◇◇                         |                    |
 +-------------+--------------------------------------------------+--------------------+
 ```
 
@@ -49,7 +55,7 @@ words and their shapes are Studio's own (`Sheet`).
 |---|---|---|
 | The curve of a line that came with one or without | `sources/mouths/<sound>.mouth.yaml` of the package that is saved to, and a `raw` patch of the sound, on Save (`App::mouths_keep`). The file has only the takes that were drawn. Drawn back to what the sound came with, a take goes out of it on the next Save | with the level that is built. The sound's audio is not touched |
 | The curve of a line whose mouth is in a shared cache | the same file and patch, with a copy of every mouth the sound has (`whole: true`). Drawn back to what the sound came with, the copy goes on the next Save | with the level that is built. The shared cache is not written, so other levels keep the mouth they have |
-| The words, their shapes, the gain | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they do not |
+| The words, their shapes, the gain, the way mouth keys join, the brow and blink keys | `lips/<sound>-<range>-<take>.yaml` of the package that is saved to, on Save (`App::lips_keep`) | they are Studio editing and portrait data |
 
 Save from Lips keeps the mouth and its timing sheet. At the end of the
 line the preview holds the last mouth sample, which **Key it here** uses.
@@ -107,7 +113,10 @@ The curve is what was drawn, opened further and softened
 | The sound came with it | the disc's curve | leaves it |
 | **From the words** | each shape's part of the jaw | draws it again |
 | **From the sound** | how loud the line is, or a file, or the new line a voice said | leaves it |
-| A hand's keys | straight lines between them | leaves it |
+| A hand's keys | **Straight lines** or **Smooth**, chosen under **Between keys** | leaves it |
+
+**Smooth** eases into and out of each mouth key. It keeps the key values and
+bakes the opening between them to the same 30 ticks per second.
 
 - A key on a curve that was drawn takes the curve as it is seen: its gain and
   softness are then in the keys.
@@ -138,9 +147,19 @@ there goes to the first.
 
 The speaker is the one picked for the sound, else the one the sound names
 ([rich-editors.md](rich-editors.md#lipsync-face) has how). **Face** in
-Properties says how the speaker was found. With neither, the picture points
+Properties holds the brow and blink weights at the playhead. Without a speaker, the picture points
 to **Speaker** or explains that this level has no faces. A face whose model has no mouth that moves
 says so, and the line gets its curve all the same.
+
+**Brows** raises or lowers the rig's paired brow bones. **Blinks** moves
+each upper lid towards the corresponding lower lid. A slider explains when
+the speaker's rig has no bones for it. Changing a value adds a key at the
+playhead.
+
+Double-click a key to go to its tick, drag to move it or press Delete to
+remove it. Values blend linearly between keys and use the neutral pose
+before the first key. The portrait uses these keys even when the mouth is
+redrawn.
 
 The picture is drawn at twice the size it is shown and only when something in
 it changed (`Portrait`). A frame that does not show it lets it go.
@@ -162,7 +181,7 @@ The Shortcuts page and the cheat sheet have them all, under Lips
 | Space, Home, End | play or stop, to the start, to the end |
 | J, L | the key before, the key after |
 | Comma, full stop | a tick back, a tick on |
-| K | keys how open it is here |
+| K | keys the picked facial track, or how open the mouth is here |
 | I, O | the part that repeats starts, ends here |
 | Delete | takes the picked keys away |
 | F | shows all of it |
@@ -178,6 +197,12 @@ The Shortcuts page and the cheat sheet have them all, under Lips
 | `lipsync.*`, `sound.mouth` | the curve alone, without words |
 | `lipsync.face` | the face as a PNG |
 
+In `lips.do`, `face_key` keys a `brows` or `blinks` track at a tick
+or at the playhead. `face_keys` replaces its keys. Values run from 0 to 1:
+for brows, 0 is lowered, 0.5 is at rest and 1 is raised. For blinks, 0 is
+open and 1 is closed. `lips.view` reports both tracks and accepts
+`face_keys` as pairs of track and tick to pick.
+
 Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.md).
 
 ## Limits
@@ -186,9 +211,7 @@ Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.m
 |---|---|
 | The shapes on the face | the picture and the game show how far open the mouth is. The shapes make that curve and are kept with the words |
 | Pictures in the grid of mouths | icons |
-| **Looks at**, **Brows**, **Blinks** | not there: the sound's facial sequence is neither read nor written |
-| **Between keys** | shows how hand-drawn keys join, always in straight lines, a byte a tick |
-| A slower line | not there: it plays at the speed it has |
+| **Looks at** | the line's portrait has no staged target |
 | Another length | not there: a curve is as long as its line |
 | A line whose mouth is in a shared cache | changed for the level that is open, not for every level at once. Most lines of the campaign are |
 | The words the level shows | not changed by what is typed here. Its strings are |
