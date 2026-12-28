@@ -863,6 +863,12 @@ impl App {
         let mut doc = std::mem::take(&mut self.tags);
         let failed = self.fold_saved(&mut doc, &map);
         self.tags = doc;
+        #[cfg(feature = "native")]
+        let failed = {
+            let mut failed = failed;
+            failed.extend(self.lay_saved_pictures(&map));
+            failed
+        };
         self.push_tag_patches();
         if !was_dirty {
             self.session.mark_saved();

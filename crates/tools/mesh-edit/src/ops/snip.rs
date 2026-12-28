@@ -91,7 +91,7 @@ impl Mesh {
             let p = self.position(v);
             let how = if list.len() == 1 { "ends" } else { "crosses itself" };
             return Err(MeshError::BadInput(format!(
-                "{what} is not a closed loop: it {how} at ({:.2}, {:.2}, {:.2})",
+                "{what} is not a closed loop, so no face can fill it: it {how} at ({:.2}, {:.2}, {:.2})",
                 p[0], p[1], p[2]
             )));
         }
