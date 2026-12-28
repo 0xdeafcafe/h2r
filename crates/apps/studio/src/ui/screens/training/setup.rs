@@ -255,7 +255,7 @@ fn ready(ui: &Ui, app: &App, w: f32) {
         return;
     }
     column_wide(ui, w, |column| {
-        for why in app.training.form.problems().iter().take(2) {
+        for why in app.training_problems(&app.training.form).iter().take(2) {
             column.inset(Pad::sides(space::EDGE, space::GROUP), |note| {
                 note.put(|width| feedback::explain(ui, Level::Warning, why, width));
             });

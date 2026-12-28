@@ -87,6 +87,9 @@ folder the runner makes has two made-up recordings of the game, `1` and `2`,
 the second with slower physics. They are in `scripts/studio-run/made-up` and
 compiled in (`madeup.go`).
 
+`$O/any.ttf` is Selawik, a font under the SIL Open Font License, for steps that
+make a game font from a font file. Its licence is beside it in `made-up/`.
+
 ## Interfaces
 
 | Flag | Meaning |

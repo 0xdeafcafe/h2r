@@ -782,7 +782,23 @@ impl App {
         if self.training.active() {
             return Some("It is training already: pause it first".into());
         }
-        self.training.form.problems().into_iter().next()
+        self.training_problems(&self.training.form).into_iter().next()
+    }
+
+    /// What stops `setup` from being played, each in a line: its own numbers,
+    /// and a map that is neither on the open disc nor made here.
+    pub fn training_problems(&self, setup: &Setup) -> Vec<String> {
+        let mut out = setup.problems();
+        let lacks = |map: &&String| {
+            let stem = map.strip_prefix("halo2/").unwrap_or(map);
+            // Another Halo's levels are not on this disc's list.
+            !stem.contains('/')
+                && !self.maps.is_empty()
+                && !self.maps.iter().any(|m| m.eq_ignore_ascii_case(stem))
+                && !hostfs::exists(content::store::maps_dir(&self.data_root()).join(stem)).unwrap_or(false)
+        };
+        out.extend(setup.maps.iter().filter(lacks).map(|map| format!("There is no level called {map}: pick one under Maps")));
+        out
     }
 
     /// Something to play the rounds with. Tests give their own: this never
@@ -937,7 +953,7 @@ impl App {
             (None, &self.training.form)
         };
         let setup = Setup { side: Side::Both, itself: false, learner: a.clone(), rival: b.clone(), rounds, ..original.clone() };
-        if let Some(why) = setup.problems().into_iter().next() {
+        if let Some(why) = self.training_problems(&setup).into_iter().next() {
             return Err(why);
         }
         self.training_source()?;
