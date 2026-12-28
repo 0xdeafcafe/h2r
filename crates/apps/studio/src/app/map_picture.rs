@@ -165,6 +165,8 @@ pub(crate) struct MapPicture {
     /// The frame is up over the World, since then.
     up: Option<Instant>,
     pub crop: Crop,
+    /// Composition aids are editor-only and never change the captured image.
+    pub hide_thirds: bool,
     /// The shape the previews are drawn in.
     #[cfg(any(feature = "native", feature = "web-screens"))]
     pub shape: Shape,

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use building_chunks::{Kind, Part, Pulls, Puts};
+use building_chunks::{Axis, Kind, Part, Pulls, Puts, Side, Step};
 use dear_imgui_rs::Ui;
 
 use super::{OFFER, facts, picture, run, told};
@@ -12,7 +12,7 @@ use crate::app::building::{Ask, COUNT, InHand, Like, Move, is_name, pulled};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::card::{BUILDING, Card};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Number, TextField};
+use crate::ui::kit::field::{Number, Shown, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::{self, Draft};
@@ -20,7 +20,7 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::{bar, tabs, words};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::screens::world::metres::METRES;
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
@@ -33,6 +33,7 @@ const STILL: f32 = 0.1;
 pub(super) struct Form {
     shape: bool,
     floor: bool,
+    outline_open: bool,
     floor_rows: bool,
     edge_rows: bool,
     checks: bool,
@@ -42,8 +43,9 @@ pub(super) struct Form {
     files: bool,
     history: bool,
     seek_checks: bool,
-    /// The heights of the storeys on their way to the building.
+    /// The heights of the storeys in world units on their way to the building.
     heights: Vec<land::Draft<f32>>,
+    filter: Option<&'static str>,
     find: String,
     name: Option<Draft<(u64, String)>>,
 }
@@ -53,6 +55,7 @@ impl Default for Form {
         Self {
             shape: true,
             floor: true,
+            outline_open: true,
             floor_rows: true,
             edge_rows: true,
             checks: true,
@@ -63,6 +66,7 @@ impl Default for Form {
             history: false,
             seek_checks: false,
             heights: Vec::new(),
+            filter: None,
             find: String::new(),
             name: None,
         }
@@ -109,7 +113,12 @@ impl Form {
         let mut marked = floor.filter(|_| view != BuildingView::Outside).map(|p| p.id.clone());
 
         name(cx, &mut self.name, files);
-        readout(ui, "building-built-like", "Built like", "The style used for this building", &hand.ready.style.name);
+        let style = Tip::new("Built like", "The style used for this building. Opens the styles for the next offer").note(&hand.ready.style.name);
+        form::Property { id: "building-built-like", tip: style, fixed: true, ..Default::default() }.show(ui, |width, _| {
+            if Shown::opens("building-built-like", style, &hand.ready.style.name, width).show(ui).clicked {
+                cx.show_pane(OFFER);
+            }
+        });
         let source = &hand.ready.styled.sources[hand.held.base];
         readout(ui, "building-taken-from", "Taken from", "The structure the building began with", &source.name);
 
@@ -131,7 +140,7 @@ impl Form {
         }
 
         if let Some(part) = floor {
-            let title = hand.called_part(part);
+            let title = floor_name(floor_index);
             form::band(ui, "building-floor-detail", &title, "", &mut self.floor);
             if self.floor || view != BuildingView::Outside {
                 floor_detail(cx, hand, part, view, self.floor);
@@ -212,10 +221,11 @@ impl Form {
 
         bar::gap(ui);
         bar::word(ui, "Floor");
-        let name = hand.called_part(storeys[world.building_floor]);
-        Combo::new("building-floor", Tip::new("Floor", "Choose the floor to inspect"), &name, size::COMBO_MIN).bar().list(ui, || {
-            for (n, floor) in storeys.iter().enumerate() {
-                if MenuRow::new(&format!("building-floor-{n}"), &hand.called_part(floor)).mark(n == world.building_floor)
+        let name = floor_name(world.building_floor);
+        let name = name.strip_suffix(" floor").unwrap_or(&name);
+        Combo::new("building-floor", Tip::new("Floor", "Choose the floor to inspect"), name, size::COMBO_MIN).bar().list(ui, || {
+            for n in 0..storeys.len() {
+                if MenuRow::new(&format!("building-floor-{n}"), &floor_name(n)).mark(n == world.building_floor)
                     .does("Inspect this floor").show(ui)
                 {
                     world.building_floor = n;
@@ -230,13 +240,26 @@ impl Form {
         let Some(hand) = cx.app.building.hand().cloned() else { return };
         let busy = cx.app.building.is_busy();
         land::inspector(ui, "##building-outline", cx.room, || {
-            form::band(ui, "building-outline-floors", "Floors", "", &mut self.floor_rows);
+            crate::ui::screens::parts::inset(ui, Pad { top: space::GROUP, ..Pad::default() }, |_| {
+                let _bold = words::push_bold(ui);
+                branch(ui, "building-outline-root", cx.app.building.name(), &hand.ready.style.name, Icon::Building, 0, &mut self.outline_open);
+            });
+            if !self.outline_open {
+                return;
+            }
+            let floors: Vec<_> = hand.parts.iter().filter(|p| p.kind == Kind::Storey).collect();
+            let fitting = cx.app.building.fitting().map(|f| f.handle.clone());
+            if floors.is_empty() {
+                Row::new("building-outline-floors", "Floors").tree(1, None).icon(Icon::Layers).note("none").dim(true).show(ui);
+            } else {
+                branch(ui, "building-outline-floors", "Floors", &floors.len().to_string(), Icon::Layers, 1, &mut self.floor_rows);
+            }
             if self.floor_rows {
-                for (index, part) in hand.parts.iter().filter(|p| p.kind == Kind::Storey).enumerate() {
-                    let name = hand.called_part(part);
+                for (index, part) in floors.into_iter().enumerate() {
+                    let name = floor_name(index);
                     let id = format!("building-inspect-{}", part.id);
-                    let row = Row::new(&id, &name).list().icon(Icon::Layers)
-                        .selected(index == cx.app.world.building_floor, cx.focused).does("Inspect this floor in Building");
+                    let row = Row::new(&id, &name).tree(2, None).icon(Icon::Room)
+                        .selected(index == cx.app.world.building_floor, cx.focused && fitting.is_none()).does("Inspect this floor in Building");
                     if row.show(ui).clicked {
                         cx.app.world.building_floor = index;
                         self.floor = true;
@@ -246,9 +269,8 @@ impl Form {
             }
             let count = hand.handles.iter().filter(|h| h.pulls == Pulls::Joint).count();
             if count > 0 {
-                form::band(ui, "building-outline-edges", "Open edges", &count.to_string(), &mut self.edge_rows);
-                let fitting = cx.app.building.fitting().map(|f| f.handle.as_str());
-                if self.edge_rows && let Some(asked) = open_edges(ui, &hand, busy, fitting, cx.focused) {
+                branch(ui, "building-outline-edges", "Open edges", &count.to_string(), Icon::Warning, 1, &mut self.edge_rows);
+                if self.edge_rows && let Some(asked) = open_edges(ui, &hand, busy, fitting.as_deref(), cx.focused) {
                     run(cx.app, &asked);
                 }
             }
@@ -263,10 +285,34 @@ impl Form {
         let at = hand.called_by(&handle);
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let count = fitting.list.len();
+        let all = format!("Fits here {}", words::thousands(count));
+        let mut kinds = Vec::new();
+        for (fit, _) in &fitting.list {
+            let kind = fit_kind(&fit.step);
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
+        }
+        // When all the results are alike, the count alone describes the shelf.
+        if kinds.len() < 2 {
+            kinds.clear();
+        }
+        self.filter = self.filter.filter(|kind| kinds.contains(kind));
+        let current = kinds.iter().position(|&kind| Some(kind) == self.filter).map_or(0, |n| n + 1);
+        let categories: Vec<_> = std::iter::once(all.as_str()).chain(kinds.iter().copied()).collect();
         dock.top(size::PANE_TOOLS, |bar| {
             let search_width = bar.columns(&[Len::REST; 2], space::WORD)[1].width().min(size::SHELF_SEARCH);
-            bar::pane_tools(ui, bar.width(), search_width, |end| match end {
-                bar::End::Left => bar::said(ui, &format!("Fits here {}", words::thousands(count))),
+            bar::pane_bar(ui, "building-fits-more", bar.width(), search_width, |end, w| match end {
+                bar::End::Left => {
+                    let tips = ["Show all the changes that fit here", "Only show changes of this kind"];
+                    if kinds.is_empty() {
+                        bar::said(ui, &all);
+                    } else if let Some(n) = bar::centred(ui, size::field(), || {
+                        tabs::choice(ui, "Pieces", &categories, &tips, "building-fits-view", current, w)
+                    }) {
+                        self.filter = n.checked_sub(1).map(|i| kinds[i]);
+                    }
+                }
                 bar::End::Right => {
                     let tip = Tip::new("Search pieces", "Match the change, size or triangle count").note(&at);
                     crate::ui::kit::field::search(ui, "building-fits-find", tip, "Search pieces", &mut self.find, search_width);
@@ -274,6 +320,9 @@ impl Form {
             });
         });
         let list: Vec<_> = fitting.list.iter().enumerate().filter_map(|(n, (fit, shown))| {
+            if self.filter.is_some_and(|kind| kind != fit_kind(&fit.step)) {
+                return None;
+            }
             let (says, note) = (fit.step.says(), facts(&fit.held.judged));
             (self.find.trim().is_empty() || crate::ui::kit::find::fits(&format!("{says} {note}"), self.find.trim()).is_some())
                 .then(|| (n, says, note, shown.clone()))
@@ -296,27 +345,31 @@ impl Form {
             }
             return;
         }
-        room.scroll(ui, "##building-fits", |column| column.put(|_| self.cards(cx, &handle, &list)));
+        let inset = Pad { bottom: space::GROUP, ..Pad::all(space::EDGE) };
+        room.scroll(ui, "##building-fits", |column| column.inset(inset, |body| {
+            body.put(|width| self.cards(cx, width, &handle, &list));
+        }));
     }
 
-    pub(super) fn clear_find(&mut self) { self.find.clear() }
+    pub(super) fn clear_find(&mut self) {
+        self.filter = None;
+        self.find.clear();
+    }
 
-    fn cards(&mut self, cx: &mut Cx<'_, '_>, handle: &str, list: &[(usize, String, String, Option<Arc<super::Picture>>)]) {
+    fn cards(&mut self, cx: &mut Cx<'_, '_>, width: f32, handle: &str, list: &[(usize, String, String, Option<Arc<super::Picture>>)]) {
         let ui = cx.ui;
         let off = cx.app.building.is_busy().then_some(WAIT);
         let mut pressed = None;
-        layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
-            body.put(|width| layout::flow(ui, width, [space::WORD; 2], &vec![BUILDING; list.len()], |n, slot| {
-                let (index, says, note, shown) = &list[n];
-                let picture = picture(cx, &format!("fit-{index}"), shown.as_ref());
-                let id = format!("building-fit-{index}");
-                let tip = Tip::new(says, "Takes it for what is there now").note(note);
-                let card = Card { id: &id, tip, note, picture, icon: Icon::Building, selected: false, off };
-                if card.building(ui, slot.width()).clicked {
-                    pressed = Some(*index);
-                }
-            }));
-        }));
+        layout::flow(ui, width, [space::WORD; 2], &vec![BUILDING; list.len()], |n, slot| {
+            let (index, says, note, shown) = &list[n];
+            let picture = picture(cx, &format!("fit-{index}"), shown.as_ref());
+            let id = format!("building-fit-{index}");
+            let tip = Tip::new(says, "Takes it for what is there now").note(note);
+            let card = Card { id: &id, tip, note, picture, icon: Icon::Building, selected: false, off };
+            if card.building(ui, slot.width()).clicked {
+                pressed = Some(*index);
+            }
+        });
         if let Some(n) = pressed.filter(|_| off.is_none()) {
             let done = cx.app.building_step(handle, Move::Swap(n));
             told(cx.app, done);
@@ -352,9 +405,43 @@ impl Form {
 }
 
 fn readout(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
-    land::property(ui, id, Tip::new(name, does).note(value), None, |w| {
-        words::readout(ui, &words::fit(ui, value, w), None);
+    let tip = Tip::new(name, does).note(value);
+    form::Property { id, tip, fixed: true, ..Default::default() }.show(ui, |w, _| {
+        Shown::new(id, tip, value, w).show(ui);
     });
+}
+
+/// A fitting describes a change to the structure, not a tagged library piece.
+fn fit_kind(step: &Step) -> &'static str {
+    match step {
+        Step::Swap { puts: Puts::Wall, .. } => "Walls",
+        Step::Swap { puts: Puts::Opening, .. } => "Openings",
+        Step::Swap { puts: Puts::Stairs, .. } => "Stairs",
+        Step::Join { cut, .. } if cut.axis == Axis::Z && cut.side == Side::High => "Roofs",
+        Step::Join { cut, .. } if cut.axis == Axis::Z => "Floors",
+        Step::Join { cut, .. } if cut.wing.is_some() => "Wings",
+        Step::Join { .. } => "Ends",
+        Step::Attach { .. } => "Joints",
+        Step::Mirror { .. } => "Mirrors",
+        Step::Repeat { .. } | Step::Drop { .. } => "Size",
+    }
+}
+
+fn branch(ui: &Ui, id: &str, name: &str, note: &str, icon: Icon, depth: usize, open: &mut bool) {
+    let hit = Row::new(id, name).tree(depth, Some(*open)).icon(icon).note(note).does("Folds or opens this group").show(ui);
+    if let Some(next) = hit.fold.or_else(|| hit.clicked.then_some(!*open)) {
+        *open = next;
+    }
+}
+
+fn floor_name(index: usize) -> String {
+    match index {
+        0 => "Ground floor".to_owned(),
+        1 => "First floor".to_owned(),
+        2 => "Second floor".to_owned(),
+        3 => "Third floor".to_owned(),
+        n => format!("Floor {n}"),
+    }
 }
 
 fn building_floor(hand: &InHand, index: usize) -> Option<&Part> {
@@ -363,17 +450,18 @@ fn building_floor(hand: &InHand, index: usize) -> Option<&Part> {
 
 fn floor_height(ui: &Ui, part: &Part, draft: &mut land::Draft<f32>, busy: bool, marked: &mut Option<String>) -> Option<Asked> {
     let id = format!("building-{}", part.id);
-    let ends = part.ends.map(|high| high * METRES);
-    let now = (part.block.high[2] - part.block.low[2]) * METRES;
-    let off = busy.then_some(WAIT).or((ends[1] - ends[0] < STILL).then_some("Nothing repeats on the way up"));
-    let tip = Tip::new("Floor height", "The distance from this floor to the next");
+    let ends = part.ends;
+    let now = part.block.high[2] - part.block.low[2];
+    let off = busy.then_some(WAIT).or(((ends[1] - ends[0]) * METRES < STILL).then_some("Nothing repeats on the way up"));
+    let metres = format!("{:.1} m", now * METRES);
+    let tip = Tip::new("Floor height", "The distance from this floor to the next").note(&metres);
     let mut asked = None;
     mark(ui, &part.id, marked, || {
         land::property(ui, &id, tip, None, |w| {
             let field = format!("{id}-high");
-            let field = Number::new(&field, tip, w).step(0.05, 1).ends(ends).unit("m").off(off);
+            let field = Number::new(&field, tip, w).step(0.05, 1).ends(ends).unit("units").off(off);
             if let Some(high) = draft.show(ui, &now, |high| field.show(ui, high)) {
-                asked = Some(Asked::Height(part.id.clone(), high / METRES));
+                asked = Some(Asked::Height(part.id.clone(), high));
             }
         });
     });
@@ -404,7 +492,7 @@ fn open_edges(ui: &Ui, hand: &InHand, busy: bool, fitting: Option<&str>, focused
     for handle in hand.handles.iter().filter(|h| h.pulls == Pulls::Joint) {
         let id = format!("building-edge-{}", handle.id);
         let name = hand.called(handle);
-        let row = Row::new(&id, &name).list().icon(Icon::Warning).selected(fitting == Some(handle.id.as_str()), focused)
+        let row = Row::new(&id, &name).tree(2, None).icon(Icon::Edge).selected(fitting == Some(handle.id.as_str()), focused)
             .does("Show pieces that fit this open edge").off(busy.then_some(WAIT));
         let hit = row.show(ui);
         if hit.clicked {
@@ -461,27 +549,37 @@ fn place(cx: &mut Cx<'_, '_>) {
     } else {
         cx.app.building_place_off()
     };
-    pair(ui, |w, buttons| {
-        if buttons.show(Button::new("building-like", &format!("Show {COUNT} more"), "Makes other buildings that go on from this one").width(w).off(busy.then_some(WAIT))) {
-            let seed = cx.app.building.offer().seed.wrapping_add(1);
-            let ask = Ask { seed, count: COUNT, like: Some(Like::Hand), ..Ask::default() };
-            let done = cx.app.building_offer(None, ask);
-            if told(cx.app, done).is_some() {
-                cx.show_pane(OFFER);
-            }
+    let (words, does) = if stands {
+        ("Update", "Builds the map again with the building as it is now")
+    } else {
+        ("Place", "Builds the map again with the building in it, and joins the ground to it")
+    };
+    let more = format!("Show {COUNT} more");
+    let like = Button::new("building-like", &more, "Makes other buildings that go on from this one").off(busy.then_some(WAIT));
+    let place = Button::new("building-place", words, does).tone(Tone::Primary).off(off.as_deref());
+    let width = like.natural(ui) + space::word() + place.natural(ui);
+    let pad = Pad { top: space::GROUP, ..Pad::sides(space::EDGE + space::FIELD, 0.0) };
+    let (others, stand) = layout::column(ui, |column| column.inset(pad, |body| {
+        body.band(size::button(), |line| {
+            line.stick(Stick::Right, [width, line.height()]).draw(ui, |_| {
+                bar::action_group_spaced(ui, space::word(), |buttons| (buttons.show(like), buttons.show(place)))
+            })
+        })
+    })).flatten().unwrap_or_default();
+    if others {
+        let seed = cx.app.building.offer().seed.wrapping_add(1);
+        let ask = Ask { seed, count: COUNT, like: Some(Like::Hand), ..Ask::default() };
+        let done = cx.app.building_offer(None, ask);
+        if told(cx.app, done).is_some() {
+            cx.show_pane(OFFER);
         }
-        let (words, does) = if stands {
-            ("Update", "Builds the map again with the building as it is now")
-        } else {
-            ("Place", "Builds the map again with the building in it, and joins the ground to it")
-        };
-        if buttons.show(Button::new("building-place", words, does).tone(Tone::Primary).width(w).off(off.as_deref())) {
-            let done = cx.app.building_stand();
-            if let Some(why) = told(cx.app, done).and_then(|placed| placed.apart) {
-                cx.app.info(format!("The ground does not meet the building: {why}"));
-            }
+    }
+    if stand {
+        let done = cx.app.building_stand();
+        if let Some(why) = told(cx.app, done).and_then(|placed| placed.apart) {
+            cx.app.info(format!("The ground does not meet the building: {why}"));
         }
-    });
+    }
 }
 
 fn acts(cx: &mut Cx<'_, '_>) {

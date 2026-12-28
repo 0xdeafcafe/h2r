@@ -39,7 +39,14 @@ fn buildings_are_made_under_the_picture_and_one_pressed_is_in_hand() {
     done(&mut h, &mut app);
     assert!(app.building.hand().is_some() && app.building.is_carried());
     assert!(h.scene.find("pane-world-buildings>###building-card-0").is_err(), "the offer gives the World its space back");
-    assert!(h.scene.find("pane-world-building-outline>###building-outline-floors").is_ok());
+    let root = "pane-world-building-outline>###building-outline-root";
+    let floors = "pane-world-building-outline>###building-outline-floors";
+    let root_top = h.scene.find(root).unwrap().0[1];
+    assert_eq!(h.scene.find(floors).unwrap().0[1] - root_top, crate::ui::kit::tokens::size::row());
+    click(&mut h, &mut app, root);
+    assert!(h.scene.find(floors).is_err());
+    click(&mut h, &mut app, root);
+    assert!(h.scene.find(floors).is_ok());
     assert!(h.scene.find("pane-world-building>###building-look").is_err(), "the World is the default preview");
     let row = |id| h.scene.find(&format!("pane-world-building>###{id}")).unwrap().0[1];
     assert!(row("building-shape") < row("building-place"));
@@ -72,7 +79,8 @@ fn a_handle_is_pulled_from_its_row_and_undo_takes_it_back() {
     click(&mut h, &mut app, "pane-world-building>###building-x-high-fits");
     done(&mut h, &mut app);
     let first = "pane-world-building-fits>###building-fit-0";
-    assert!(h.scene.find(first).is_ok());
+    let [x, y, right, bottom] = h.scene.find(first).unwrap().0;
+    assert_eq!([right - x, bottom - y], crate::ui::kit::card::BUILDING);
     click(&mut h, &mut app, "pane-world-building-fits>##building-fits-find");
     h.step(&mut app, &Step::Type("zzzz-no-such-piece".into())).unwrap();
     h.step(&mut app, &Step::Wait(2)).unwrap();

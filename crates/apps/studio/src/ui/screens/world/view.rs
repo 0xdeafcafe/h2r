@@ -25,21 +25,21 @@ use crate::ui::shell::Cx;
 
 const VIEW_W: f32 = size::LABEL_W;
 const GAME_W: f32 = VIEW_W + crate::ui::kit::tokens::space::WORD;
-pub(in crate::ui::screens) const NAV_W: f32 = VIEW_W + bar::NEXT + SHOW_W;
+pub(in crate::ui::screens) const NAV_W: f32 = VIEW_W + bar::DOCUMENT_NEXT + SHOW_W;
 pub(in crate::ui::screens) const SHOW_W: f32 = size::VALUE_ROW_INLINE + crate::ui::kit::tokens::space::WORD;
 #[cfg(feature = "native")]
 const MODE_W: f32 = SHOW_W;
 
 /// How wide [`light`] is.
 #[cfg(feature = "native")]
-pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL + bar::NEXT + MODE_W;
+pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL + bar::DOCUMENT_NEXT + MODE_W;
 #[cfg(not(feature = "native"))]
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL;
 /// The right end of the bar with Preview as under Show.
-pub(super) const WIDTH: f32 = NAV_W + bar::GAP + LIGHT_W;
+pub(super) const WIDTH: f32 = NAV_W + bar::DOCUMENT_GAP + LIGHT_W;
 
 fn compact(app: &App) -> bool {
-    matches!(app.world_tool(), WorldTool::Squad | WorldTool::Event | WorldTool::Creature)
+    matches!(app.world_tool(), WorldTool::Squad | WorldTool::Event | WorldTool::Creature | WorldTool::Building)
 }
 
 fn request_from_keys(cx: &mut Cx<'_, '_>) {
@@ -75,11 +75,11 @@ fn request_from_keys(cx: &mut Cx<'_, '_>) {
 pub(super) fn width(cx: &mut Cx<'_, '_>, round: bool) -> f32 {
     request_from_keys(cx);
     if round {
-        GAME_W + bar::NEXT + SHOW_W
+        GAME_W + bar::DOCUMENT_NEXT + SHOW_W
     } else if compact(cx.app) && cx.app.world.view_menu != Some(WorldViewMenu::Perspective)
         && !cx.ui.is_popup_open("##world-view-list")
     {
-        SHOW_W + bar::GAP + LIGHT_W
+        SHOW_W + bar::DOCUMENT_GAP + LIGHT_W
     } else {
         WIDTH
     }
@@ -121,7 +121,10 @@ pub(super) fn play_options(cx: &mut Cx<'_, '_>) -> bool {
     let cameras = Mode::PLAY;
     let at = cameras.iter().position(|m| *m == cx.app.pairing.view.mode()).unwrap_or(cameras.len());
     let choices = cameras.map(|m| (m.label(), m.does()));
-    if let Some(n) = tabs::named(ui, "world-play-camera", &["world-play-player", "world-play-editor"], &choices, at) {
+    let selected = bar::centred(ui, size::field(), || {
+        tabs::named(ui, "world-play-camera", &["world-play-player", "world-play-editor"], &choices, at)
+    });
+    if let Some(n) = selected {
         crate::ui::game_view::choose_play_camera(cx.app, cameras[n]);
     }
     bar::gap(ui);

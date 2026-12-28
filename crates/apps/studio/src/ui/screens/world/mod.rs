@@ -687,7 +687,7 @@ impl Screen for World {
         let n = self.at(cx.app.world_tool());
         let round = self.game.is_some() && (self.player_view(cx.app) || cx.app.world_tool() == WorldTool::Select);
         let width = view::width(cx, round);
-        let right_width = width + if cx.app.scenario_bsps().len() > 1 { crate::ui::areas::BSP_WIDTH + bar::NEXT } else { 0.0 };
+        let right_width = width + if cx.app.scenario_bsps().len() > 1 { crate::ui::areas::BSP_WIDTH + bar::DOCUMENT_NEXT } else { 0.0 };
         let rests = playing(cx.app);
         let _rests = crate::ui::kit::touch::disabled::off(ui, rests);
         #[cfg(feature = "native")]

@@ -2,7 +2,6 @@
 
 use scenario_edit::volumes::{BspSwitch, Frame, Holder, VolumeKind};
 
-use super::placed::halves;
 use super::{Steps, shown};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
@@ -84,7 +83,17 @@ impl Volume {
         shown(ui, "volume-kind", Tip::new("Kind", "The base kind. Links below can give it other uses"), "Trigger");
 
         let mut next = None;
-        form::band(ui, "volume", "Box", "", &mut self.open[0]);
+        form::band_with(ui, "volume", "Box", "", &mut self.open[0], 2.0 * size::TOOL, || {
+            let go = Tool::new("#volume-go", Icon::Target, "Go to it", "Brings it to the middle of the picture");
+            if go.key(Bound::Shell(Command::Frame)).off(unplaced).show(ui) {
+                cx.actions.push(Action::FocusSelected);
+            }
+            ui.same_line_with_spacing(0.0, 0.0);
+            let delete = Tool::new("#volume-delete", Icon::Delete, "Delete", "Takes it out of the level");
+            if delete.key(Bound::Shell(Command::Delete)).off(kept.as_deref()).show(ui) {
+                cx.actions.push(Action::RemoveVolume(VolumeKind::Trigger, index));
+            }
+        });
         if self.open[0] {
             if let Some(why) = unplaced {
                 land::say(ui, Level::Info, why);
@@ -113,17 +122,6 @@ impl Volume {
             let (level, words) = box_check(&v.frame);
             land::say(ui, level, words);
         }
-        land::action_row(ui, |w, buttons| {
-            let half = halves(w, 2);
-            let go = Button::new("volume-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame));
-            if buttons.show(go.width(half).off(unplaced)) {
-                cx.actions.push(Action::FocusSelected);
-            }
-            let delete = Button::new("volume-delete", "Delete", "Takes it out of the level").key(Bound::Shell(Command::Delete));
-            if buttons.show(delete.width(half).off(kept.as_deref())) {
-                cx.actions.push(Action::RemoveVolume(VolumeKind::Trigger, index));
-            }
-        });
     }
 
     /// Properties can also edit a trigger picked with Select.
@@ -162,7 +160,7 @@ impl Volume {
         let tip = Tip::new("Side", "Choose a side in the box's own axes");
         land::property(ui, "volume-side", tip, None, |width| {
             let face = view.volume_face.min(sides.len() - 1);
-            if let Some(i) = Combo::new("volume-side", tip, sides[face], width).choose(ui, &sides, face) {
+            if let Some(i) = Combo::new("volume-side", tip, sides[face], width).icon(Icon::Face).choose(ui, &sides, face) {
                 view.volume_face = i;
             }
         });
@@ -202,20 +200,17 @@ impl Volume {
                 }
             }
         }
-        form::band(ui, "volume-uses", "Used by", &events.len().to_string(), &mut self.open[1]);
+        let off = cx.app.world_tool_off(WorldTool::Event);
+        form::band_with(ui, "volume-uses", "Used by", &events.len().to_string(), &mut self.open[1], size::TOOL, || {
+            let tool = Tool::new("#volume-find-events", Icon::Add, "Open Events", "Find events or use Area to link an event to this trigger");
+            if tool.off(off.as_deref()).show(ui)
+                && let Err(why) = cx.app.take_world_tool(WorldTool::Event)
+            {
+                cx.app.info(why);
+            }
+        });
         if !self.open[1] {
             return;
-        }
-        if events.is_empty() {
-            let off = cx.app.world_tool_off(WorldTool::Event);
-            land::acts(ui, |w| {
-                let button = Button::new("volume-find-events", "Open Events", "Find events or use Area to link an event to this trigger");
-                if button.width(w).off(off.as_deref()).show(ui)
-                    && let Err(why) = cx.app.take_world_tool(WorldTool::Event)
-                {
-                    cx.app.info(why);
-                }
-            });
         }
         let only = events.len() == 1;
         for (index, event, at_trigger, actions) in events {

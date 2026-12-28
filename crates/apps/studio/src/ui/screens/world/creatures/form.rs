@@ -13,6 +13,7 @@ use crate::app::{Action, App};
 use crate::ui::kit::button::{self, Button, Tool};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number, TextField, Vector};
+use crate::ui::kit::flags::{Flag, Flags};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -490,21 +491,19 @@ fn rules(cx: &mut Cx<'_, '_>, flock: &Flock, sheet: &mut Sheet, set: &dyn Fn(Cha
 
 fn rule_ticks(ui: &Ui, flock: &Flock, mut edit: impl FnMut(Rule, bool)) {
     let rules = [Rule::Middle, Rule::Forward, Rule::Align, Rule::Wander, Rule::Apart, Rule::Danger, Rule::Level, Rule::Sink];
-    let widest = rules.iter().map(|r| ui.calc_text_size(r.name())[0]).fold(0.0, f32::max);
-    let least = widest + size::CHECK + space::tab() + space::ICON;
-    crate::ui::screens::parts::inset(ui, Pad::sides(space::EDGE, space::GROUP), |width| {
-        layout::tiles(ui, width, [least.max(size::FACT_LABEL[1]), size::ROW], 0.0, rules.len(), |i, cell| {
-            let rule = rules[i];
-            let id = format!("flock-rule-{}", rule.id());
-            let mut on = flock.has(rule);
-            let tile = cell.paint(crate::ui::kit::tokens::FIELD);
-            tile.pad(Pad { left: space::ICON, ..Pad::default() }).draw(ui, |_| {
-                if button::check(ui, &id, &Tip::new(rule.name(), rule.does()), &mut on, false, None) {
-                    edit(rule, on);
-                }
-            });
-        });
+    let ids = rules.map(|rule| format!("flock-rule-{}", rule.id()));
+    let list: [Flag<'_>; 8] = std::array::from_fn(|i| Flag { bit: i as u32, name: rules[i].name(), does: rules[i].does() });
+    let mut bits = rules.iter().enumerate().fold(0u64, |bits, (i, &rule)| bits | u64::from(flock.has(rule)) << i);
+    crate::ui::screens::parts::inset(ui, Pad::sides(space::EDGE, 0.0), |width| {
+        let flags = Flags { id: "flock-rules", list: &list, width, was: None, off: None };
+        flags.show_named(ui, &mut bits, &ids.each_ref().map(String::as_str));
     });
+    for (i, rule) in rules.into_iter().enumerate() {
+        let on = bits & (1 << i) != 0;
+        if on != flock.has(rule) {
+            edit(rule, on);
+        }
+    }
 }
 
 fn speed(ui: &Ui, flock: &Flock, open: &mut bool, mut edit: impl FnMut(Change)) {
@@ -568,6 +567,11 @@ mod tests {
         flock.rule(Rule::Middle, false);
         let mut open = false;
         draw(&mut h, &mut flock, &mut open);
+        let cell = |rule: &str| h.scene.find(&format!("###flock-rule-{rule}")).unwrap().0;
+        let [middle, forward, align] = ["middle", "forward", "align"].map(cell);
+        assert!(middle[2] <= forward[0]);
+        assert_eq!(middle[1], forward[1]);
+        assert_eq!(align[1] - middle[1], size::FLAG);
         click(&mut h, &mut flock, &mut open, "###flock-rule-middle");
         assert!(flock.has(Rule::Middle));
         assert!(h.scene.find("##flock-max_throttle-press").is_err());

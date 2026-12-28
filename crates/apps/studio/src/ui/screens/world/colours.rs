@@ -121,7 +121,7 @@ pub(super) fn width(ui: &Ui, app: &App) -> f32 {
         return 0.0;
     }
     let word = ui.calc_text_size("Shows")[0].ceil() + 2.0 * space::ICON;
-    size::TOOL + bar::GAP + word + switch_width(ui, &SHOWS) + bar::GAP
+    size::TOOL + bar::DOCUMENT_GAP + word + switch_width(ui, &SHOWS) + bar::DOCUMENT_GAP
 }
 
 /// The eyedropper, and which level the picture shows.
@@ -135,7 +135,8 @@ pub(super) fn tools(ui: &Ui, app: &App) {
     let off = app.colours_no_picture();
     {
         let _off = crate::ui::kit::touch::disabled::off(ui, off);
-        if let Some(n) = switch(ui, "world-colours-shows", &SHOWS, on).filter(|_| off.is_none()) {
+        let choice = bar::centred(ui, size::field(), || switch(ui, "world-colours-shows", &SHOWS, on));
+        if let Some(n) = choice.filter(|_| off.is_none()) {
             many::show(Shows::ALL[n]);
         }
     }

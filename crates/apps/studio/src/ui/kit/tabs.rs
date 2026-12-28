@@ -229,7 +229,7 @@ pub(crate) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
 
 /// A segmented switch. The target and its field share one height.
 pub(crate) fn switch(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -> Option<usize> {
-    switch_with(ui, id, &[], words.len(), on, false, None, |n| (words[n].0, words[n].1, None))
+    switch_with(ui, id, &[], &[], words.len(), on, false, None, |n| (words[n].0, words[n].1, None))
 }
 
 /// A choice between views named by their labels.
@@ -248,7 +248,7 @@ pub(crate) fn segmented_all(ui: &Ui, options: &[&str], tips: &[&str], off: &[Opt
     if options.len() <= 1 {
         return None;
     }
-    switch_with(ui, id, &[], options.len(), selected, true, None, |n| {
+    switch_with(ui, id, &[], &[], options.len(), selected, true, None, |n| {
         (options[n], choice_tip(tips, n), off.get(n).copied().flatten())
     })
 }
@@ -266,12 +266,20 @@ pub(crate) fn named(ui: &Ui, id: &str, ids: &[&str], words: &[(&str, &str)], on:
 pub(crate) fn named_choices(
     ui: &Ui, id: &str, ids: &[&str], words: &[(&str, &str)], off: &[Option<&str>], on: usize, width: Option<f32>,
 ) -> Option<usize> {
-    switch_with(ui, id, ids, words.len(), on, true, width, |n| (words[n].0, words[n].1, off.get(n).copied().flatten()))
+    switch_with(ui, id, ids, &[], words.len(), on, true, width, |n| (words[n].0, words[n].1, off.get(n).copied().flatten()))
+}
+
+/// Joined tool choices with one icon before each name. The whole segment
+/// keeps its ID, tooltip and keyboard target.
+pub(crate) fn named_icons(
+    ui: &Ui, id: &str, ids: &[&str], words: &[(&str, &str)], off: &[Option<&str>], on: usize, icons: &[Icon],
+) -> Option<usize> {
+    switch_with(ui, id, ids, icons, words.len(), on, true, None, |n| (words[n].0, words[n].1, off.get(n).copied().flatten()))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn switch_with<'a>(
-    ui: &Ui, id: &str, ids: &[&str], count: usize, on: usize, audit: bool,
+    ui: &Ui, id: &str, ids: &[&str], icons: &[Icon], count: usize, on: usize, audit: bool,
     width: Option<f32>,
     choice: impl Fn(usize) -> (&'a str, &'a str, Option<&'a str>),
 ) -> Option<usize> {
@@ -285,7 +293,9 @@ fn switch_with<'a>(
         if !first {
             ui.same_line_with_spacing(0.0, 0.0);
         }
-        let w = columns.as_ref().map_or_else(|| segment_width(ui, word) + if last { 1.0 } else { 0.0 }, |c| c[n].1);
+        let icon = icons.get(n).copied();
+        let lead = if icon.is_some() { size::ICON + space::icon() } else { 0.0 };
+        let w = columns.as_ref().map_or_else(|| segment_width(ui, word) + lead + if last { 1.0 } else { 0.0 }, |c| c[n].1);
         if w < 1.0 {
             continue;
         }
@@ -320,7 +330,10 @@ fn switch_with<'a>(
         }
         let ink = if disabled { t::DISABLED } else if selected { t::TEXT } else if at.held { t::ON_SELECTED } else { t::LABEL };
         let inset = if columns.is_some() { ((w - ui.calc_text_size(word)[0]) * 0.5).max(space::FIELD) } else { space::word() };
-        text(ui, &dl, a[0] + inset, top, height, w - 2.0 * inset, ink, word);
+        if let Some(icon) = icon {
+            icon::draw_at(ui, icon, [a[0] + inset, mid(top, height, size::ICON)], size::ICON, if disabled { 0.35 } else { 1.0 });
+        }
+        text(ui, &dl, a[0] + inset + lead, top, height, w - 2.0 * inset - lead, ink, word);
         finish(ui, &dl, a, b, at.focused, false);
         if !disabled {
             let step = tab_step(ui, id, at.focused, n, count, |to| choice(to).2.is_none());

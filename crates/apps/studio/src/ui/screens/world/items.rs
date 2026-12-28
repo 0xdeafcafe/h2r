@@ -39,7 +39,7 @@ impl Kind {
         match self {
             Self::Vehicle => Icon::Vehicle,
             Self::Weapon => Icon::Weapon,
-            Self::Grenade => Icon::Effect,
+            Self::Grenade => Icon::Grenade,
             Self::Powerup => Icon::Star,
             Self::Item => Icon::Weapon,
         }
@@ -121,6 +121,13 @@ pub(super) fn names(app: &App, s: &Scenario, kind: BlockKind) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pickups_have_distinct_tree_and_reference_icons() {
+        assert_eq!(Kind::Grenade.icon(), Icon::Grenade);
+        assert_ne!(Kind::Grenade.icon(), Kind::Weapon.icon());
+        assert_ne!(Kind::Grenade.icon(), Kind::Powerup.icon());
+    }
+
     #[test]
     fn only_a_clear_side_gets_a_base_name() {
         let both = [(0, [-2.0, 0.0, 0.0]), (1, [2.0, 0.0, 0.0])];

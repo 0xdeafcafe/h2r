@@ -72,7 +72,7 @@ script finds it by its name. An object with none is refused.
 ### The tool
 
 ```text
- [area][squad][place][door] | [Try this event][Put the script back]
+ [area][squad][place][door] | [Play][Restore] Try this event
  +---------------------------------------+  +-- Event -----------------+
  | the picture                           |  | Name                     |
  |                                       |  | When       happens, area |

@@ -32,9 +32,7 @@ const SIDES: [(&str, &str); 3] = [
     ("Tags", "Every tag, by folder or class"),
 ];
 
-/// The games whose pieces are listed. The first is Halo 2.
-#[cfg(feature = "native")]
-const GAMES: [&str; 3] = ["Halo 2", Game::Halo1.label(), Game::Halo3.label()];
+/// Other discs that can supply pieces.
 #[cfg(feature = "native")]
 const OTHERS: [Game; 2] = [Game::Halo1, Game::Halo3];
 
@@ -71,8 +69,7 @@ fn scopes(level: bool) -> &'static [(LibraryScope, &'static str)] {
 
 impl SharedPane for Library {
     fn pane(&self) -> Pane {
-        let width = if self.pieces { size::DIALOG_PREVIEW } else { size::LEFT.0 };
-        Pane::new("library", "Library", Icon::Folder, Place::Left).size(width).key(Bound::Own("Cmd+L"))
+        Pane::new("library", "Library", Icon::Folder, Place::Left).size(size::LEFT.0).key(Bound::Own("Cmd+L"))
     }
 
     /// Home and the pages that open no tags have it while it is
@@ -145,6 +142,11 @@ impl Library {
         let ui = cx.ui;
         let on = if self.pieces { 0 } else if cx.app.frame.tags_home.objects { 1 } else { 2 };
         let strip = head.pad(Pad::sides(space::icon(), 0.0));
+        #[cfg(feature = "native")]
+        if self.pieces && strip.width() >= tabs::switch_width(ui, &[SIDES[0], SIDES[2]]) + space::ICON + size::COMBO_MIN {
+            self.piece_header(cx, strip);
+            return;
+        }
         let mut dock = Dock::new(ui, strip.stick(Stick::Centre, [strip.width(), size::TOOL]));
         dock.gap(space::icon());
         let tools = dock.cut(Edge::Right, Len::Is(size::TOOL));
@@ -183,6 +185,57 @@ impl Library {
         tools.draw(ui, |_| self.options(cx, on, compact));
     }
 
+    #[cfg(feature = "native")]
+    fn piece_header(&mut self, cx: &mut Cx<'_, '_>, strip: Area) {
+        let ui = cx.ui;
+        let mut row = Dock::new(ui, strip.stick(Stick::Centre, [strip.width(), size::field()]));
+        let levels = row.cut(Edge::Right, Len::Is(size::COMBO_MIN));
+        row.fill(|_| {
+            let ids = ["library-side-0", "library-side-2"];
+            if tabs::named(ui, "library-side", &ids, &[SIDES[0], SIDES[2]], 0) == Some(1) {
+                self.pieces = false;
+                cx.studio.library.choose_objects(cx.app, false);
+            }
+        });
+        levels.draw(ui, |area| self.piece_scope(cx, area.width(), true));
+    }
+
+    #[cfg(feature = "native")]
+    fn piece_scope(&mut self, cx: &mut Cx<'_, '_>, width: f32, more: bool) {
+        let ui = cx.ui;
+        if !cx.app.session.is_open() {
+            cx.studio.pieces.this_level = false;
+        }
+        let here = cx.studio.pieces.this_level;
+        let title = self.game.map_or(if here { "This level" } else { "All levels" }, |game| game.label());
+        let tip = Tip::new("Pieces of", "Choose which levels or game to take pieces from");
+        Combo::new("library-game", tip, title, width).list(ui, || {
+            for (id, name, local) in [("library-game-0", "All levels", false), ("library-game-here", "This level", true)] {
+                let off = (local && !cx.app.session.is_open()).then_some("Open a level first");
+                if MenuRow::new(id, name).radio(self.game.is_none() && here == local).off(off)
+                    .does(if local { "Pieces used in the open level" } else { "Pieces from all Halo 2 levels" }).show(ui)
+                {
+                    self.game = None;
+                    cx.studio.pieces.this_level = local;
+                }
+            }
+            for (n, game) in OTHERS.into_iter().enumerate() {
+                if MenuRow::new(&format!("library-game-{}", n + 1), game.label())
+                    .radio(self.game == Some(game)).does("Pieces from this game's disc").show(ui)
+                {
+                    self.game = Some(game);
+                }
+            }
+            if !more { return }
+            menu::rule(ui);
+            if MenuRow::from_label("Objects###library-side-1").does(SIDES[1].1).show(ui) {
+                self.pieces = false;
+                cx.studio.library.choose_objects(cx.app, true);
+            }
+            menu::sub(ui, "library-more", "Library options", "Art and larger pictures", None, || self.extras(cx));
+        });
+    }
+
     fn options(&mut self, cx: &mut Cx<'_, '_>, on: usize, compact: bool) {
         let ui = cx.ui;
         let _menu = if on == 2 {
@@ -213,13 +266,19 @@ impl Library {
         {
             if on == 0 {
                 menu::group(ui, "Pieces of");
-                game(cx, &mut self.game, size::COMBO_MIN);
+                self.piece_scope(cx, size::COMBO_MIN, false);
                 menu::rule(ui);
             }
-            if reference::ready(cx.app) && MenuRow::new("library-art", "Art").icon(Icon::Reference)
-                .does("Browse reference cards and articles").show(ui) {
-                cx.studio.library.show_bible(true);
-            }
+        }
+        self.extras(cx);
+    }
+
+    fn extras(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        #[cfg(feature = "native")]
+        if reference::ready(cx.app) && MenuRow::new("library-art", "Art").icon(Icon::Reference)
+            .does("Browse reference cards and articles").show(ui) {
+            cx.studio.library.show_bible(true);
         }
         if MenuRow::new("larger-pictures", "Larger pictures").icon(Icon::Picture)
             .does("Make larger textures on this computer").show(ui) {
@@ -242,7 +301,7 @@ fn browser_pieces(cx: &mut Cx<'_, '_>, find: &mut String, focus: bool, body: Are
     let mut dock = Dock::new(ui, body);
     dock.top(size::SEARCH, |bar| {
         if focus { ui.set_keyboard_focus_here(); }
-        field::search(ui, "library-pieces-find", Tip::new("Find a piece", "Searches what Place can add"), "Search the Library", find, bar.width());
+        field::search(ui, "library-pieces-find", Tip::new("Find a piece", "Searches what Place can add"), "Search pieces (⌘;)", find, bar.width());
     });
     let text = find.trim().to_lowercase();
     dock.rest().scroll(ui, "##library-pieces-list", |list| list.put(|_| {
@@ -274,16 +333,6 @@ fn scope(cx: &mut Cx<'_, '_>, width: f32) {
     }
 }
 
-/// Which game's pieces are listed.
-#[cfg(feature = "native")]
-fn game(cx: &mut Cx<'_, '_>, game: &mut Option<Game>, width: f32) {
-    let on = game.and_then(|g| OTHERS.iter().position(|o| *o == g)).map_or(0, |n| n + 1);
-    let tip = Tip::new("Pieces of", "Lists what Halo 2 has, or what Halo 1 and Halo 3 have on your own discs");
-    if let Some(n) = Combo::new("library-game", tip, GAMES[on], width).choose(cx.ui, &GAMES, on) {
-        *game = n.checked_sub(1).and_then(|n| OTHERS.get(n)).copied();
-    }
-}
-
 /// What Place can put down, under a search of its own. `ask` puts the
 /// keyboard in it.
 #[cfg(feature = "native")]
@@ -299,7 +348,7 @@ fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, game: &mut Option<Game>, ask: 
         if ask {
             ui.set_keyboard_focus_here();
         }
-        field::search(ui, "library-pieces-find", tip, "Search the Library", find, bar.width());
+        field::search(ui, "library-pieces-find", tip, "Search pieces (⌘;)", find, bar.width());
     });
     dock.rest().scroll(ui, "##library-pieces-list", |list| list.put(|_| {
         match *game {

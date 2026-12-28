@@ -376,4 +376,6 @@ icons! {
         r##"<path fill='#d0d0d0' d='M1 2h2.500v12H1zM14 2v12L4.500 8z'/>"##
     ToEnd "To the end."
         r##"<path fill='#d0d0d0' d='M12.500 2H15v12h-2.500zM2 2v12L11.500 8z'/>"##
+    Grenade "A grenade."
+        r##"<path fill='#d0d0d0' d='M5 1h6l3 5-1.5.8L10 3H9v2H5z'/><circle cx='3.5' cy='3' r='1.8' fill='none' stroke='#d0d0d0' stroke-width='1.2'/><path fill='#7cc36e' d='M5 5h4l3 3v4l-3 3H5l-3-3V8z'/><path fill='#2d2d30' d='M5 7h1v6H5zM8 7h1v6H8zM3 9h8v1H3z'/>"##
 }

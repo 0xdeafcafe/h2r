@@ -510,12 +510,12 @@ impl Sheet<'_> {
         let takes: Vec<_> = ITEM_GROUPS.iter().filter_map(|g| std::str::from_utf8(g).ok()).collect();
         let field = TagField {
             id: look.id, tip: look.tip, icon: items::Kind::of(self.scenario, self.index).icon(),
-            path: if r.is_none() && !look.differ { "" } else { look.words }, class: &class,
+            path: if look.differ { DIFFER } else if r.is_none() { "" } else { path.unwrap_or(look.words) }, class: &class,
             missing: !r.is_none() && path.is_none() && !look.differ, takes: &takes,
             width: look.w, change: look.change, off: None,
         };
         let list = "##placed-item-list";
-        match field.show(ui) {
+        match field.show_named(ui, look.words) {
             Some(TagHit::Open) if !look.differ => self.open(r.id),
             Some(TagHit::Clear) => self.set(f, Value::Tag(TagRef::NONE)),
             Some(TagHit::Pick) => {
@@ -1058,7 +1058,11 @@ impl Placed {
         }
         if named {
             use crate::play::select::{BIPED, VEHICLE};
-            shown(ui, "placed-live-Health", Tip::new("Health", "How much health it has left"), &format!("{:.0}%", object.body * 100.0));
+            let tip = Tip::new("Health", "How much health it has left");
+            let health = format!("{:.0}%", object.body * 100.0);
+            land::property(ui, "placed-live-Health", tip, None, |width| {
+                Shown::new("placed-live-Health", tip, &health, width).meter(ui, object.body, t::VALUE, "");
+            });
             if let Some(sample) = &app.pairing.shown
                 && sample.objects.iter().any(|o| o.id == object.id && o.kind == VEHICLE)
             {

@@ -36,15 +36,15 @@ they come** shows each trigger, delay and repeat setting. Select a row or choose
 scripts or calls the event reader cannot understand.
 
 ```text
- [new squad][member][point] | [move][turn][drop] | snap
+ [New squad | Member | Firing point] | [move][turn][drop] | snap
  +---------------------------------------+  +-- Squad -----------------+
  | the picture                           |  | Name                     |
  |                                       |  | Who     character, team  |
  |                                       |  | Starts  3    + rows      |
  |                                       |  | Member 2    its values   |
  +-- Squads -----------------------------+  | Orders                   |
- | + delete go bind | views     [search] |  | When they come           |
- | Name  Who  Weapon  Team  Members ...  |  | In a match  gold, red    |
+ | + delete go | views          [search] |  | When they come           |
+ | Squad  Members  Team  Character ...   |  | In a match  gold, red    |
  | Type here to add a squad              |  | [Ask Agent]              |
  +---------------------------------------+  +--------------------------+
 ```
@@ -56,6 +56,8 @@ scripts or calls the event reader cannot understand.
 | **Drop to the ground** | lowers it onto the ground under it. End does the same |
 | **In the game** in the list below the picture | reads the running game's AI ([Live AI](#live-ai)). Grey with no paired game |
 | The Squad pane | what is picked. A member keeps its squad over it and a firing point its area, and has its own rows in a band under theirs. Pick its squad or area in the list to return to the parent |
+| **Character** and weapon fields | Pick from the level’s palette. A direct reference has buttons to open the tag, pick another or clear the assignment. Drop a tag of the same kind from the palette to replace it |
+| **Bind to the walkable ground** in **Areas by zone** and **Problems** | Associates each firing point with the piece of ground it stands on |
 | The square at the right of a value | filled when the value is not the map's own. A press puts it back. Members and firing points have none: their place in the map moves as others come and go |
 | **Fill the area** | adds firing points round an area, by count, room and ground ([below](#on-the-picture)) |
 | **Primary areas**, **Secondary areas** | an order's areas. Add picks from every zone's areas, and Delete takes one off |

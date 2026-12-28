@@ -1116,7 +1116,7 @@ fn a_volume_is_worked_on_in_the_same_pane() {
         app.dispatch(Action::SelectVolume(Some(0)));
         frames(h, app, 3);
         assert_eq!(app.session.selected_volume(), Some(0));
-        for part in ["###volume", "###volume-middle", "###volume-size", "###volume-go", "###volume-uses"] {
+        for part in ["###volume", "###volume-middle", "###volume-size", "###volume-go", "###volume-delete", "###volume-uses", "###volume-find-events"] {
             assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
         }
         let size = |app: &App| app.session.volumes().unwrap().triggers[0].frame.size;
@@ -1274,7 +1274,7 @@ fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
         press(h, app, &format!("pane-world-library>###{}", palette.key()));
         let card = format!("pane-world-library>###{}-tag:scen:objects\\test\\rock", palette.key());
         let (at, _) = h.scene.find(&card).unwrap_or_else(|e| panic!("{e:?}"));
-        assert!(at[3] - at[1] >= crate::ui::kit::card::PICTURE_ROW - 1.0, "with room for its picture");
+        assert!((at[3] - at[1] - crate::ui::kit::card::PLACE[1]).abs() <= 1.0, "68 point picture with its name and source");
         press(h, app, &card);
         assert_eq!(app.world.piece.as_deref(), Some("tag:scen:objects\\test\\rock"));
     });
@@ -1330,6 +1330,9 @@ fn the_library_lists_another_game_and_says_what_is_missing() {
             app.other_games_wait_for_test();
             frames(h, app, 3);
         };
+        press(h, app, "pane-world-library>###library-game");
+        press(h, app, "###menu-library-game-here");
+        assert!(h.studio.pieces.this_level);
         pick(h, app, 1);
         press(h, app, "pane-world-library>###weapons");
         press(h, app, "pane-world-library>###tag:weap:halo1\\weapons\\pistol\\pistol");
@@ -1339,6 +1342,7 @@ fn the_library_lists_another_game_and_says_what_is_missing() {
         assert!(h.scene.find("pane-world-library>###other-again").is_ok(), "there is no Halo 3, and a way to look again");
         assert!(h.scene.find("pane-world-library>###weapons").is_err());
         pick(h, app, 0);
+        assert!(!h.studio.pieces.this_level);
         assert!(h.scene.find("pane-world-library>###new-entries").is_ok(), "Halo 2's own again");
     });
 }

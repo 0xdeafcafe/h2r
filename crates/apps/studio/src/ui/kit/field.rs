@@ -478,7 +478,10 @@ impl<'a> Combo<'a> {
     }
 
     fn choose_impl(&self, ui: &Ui, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
-        let at = self.face(ui);
+        self.choose_at(ui, self.face(ui), options, on, footer)
+    }
+
+    fn choose_at(&self, ui: &Ui, at: Touch, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
         let list = format!("##{}-list", self.id);
         let field = crate::ui::kit::popup_anchor::Rect { min: at.min, max: at.max };
         let long = options.len() > LONG;
@@ -1318,6 +1321,21 @@ impl TagField<'_> {
     }
 
     pub(crate) fn show_measured(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> Option<TagHit> {
+        self.face(ui, name, bounds).0
+    }
+
+    /// A tag backed by a palette uses the same searchable list and step
+    /// keys as a combo. Return the choice index separately from tag actions.
+    pub(crate) fn choose_named(&self, ui: &Ui, name: &str, options: &[&str], on: usize) -> (Option<TagHit>, Option<usize>) {
+        let (hit, at) = self.face(ui, name, &mut ActionBounds::default());
+        let combo = Combo::new(self.id, self.tip, name, self.width).off(self.off).open(hit == Some(TagHit::Pick));
+        // Let the tag distinguish a drag and Command-Return from a pick.
+        let opener = Touch { pressed: false, clicked: false, max: [at.min[0] + self.width, at.max[1]], ..at };
+        let choice = combo.choose_at(ui, opener, options, on, None::<fn(f32)>);
+        (hit, choice)
+    }
+
+    fn face(&self, ui: &Ui, name: &str, bounds: &mut ActionBounds) -> (Option<TagHit>, Touch) {
         *bounds = ActionBounds::default();
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
@@ -1400,7 +1418,7 @@ impl TagField<'_> {
         {
             hit = Some(TagHit::Drop(path));
         }
-        hit
+        (hit, on)
     }
 
     /// Whether what is dragged over it may be dropped here.
@@ -1492,16 +1510,27 @@ impl Limit<'_> {
     pub(crate) fn show(&self, ui: &Ui) {
         let now = crate::ui::kit::words::thousands(self.now);
         let most = format!("of {}", crate::ui::kit::words::thousands(self.most));
-        let on = touch(ui, &label(&now, self.id), [self.width, size::field()], &self.tip);
+        let along = if self.most == 0 { 1.0 } else { self.now as f32 / self.most as f32 };
+        Shown::new(self.id, self.tip, &now, self.width).meter(ui, along, self.ink(), &most);
+    }
+}
+
+impl Shown<'_> {
+    /// A read-only value with its own scale. Health and similar measurements
+    /// share a limit's frame without implying that a full bar is an alarm.
+    pub(crate) fn meter(&self, ui: &Ui, fraction: f32, ink: [f32; 4], suffix: &str) {
+        let on = touch(ui, &label(self.words, self.id), [self.width, size::field()], &self.tip);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, t::FIELD);
-        let along = if self.most == 0 { 1.0 } else { (self.now as f32 / self.most as f32).min(1.0) };
-        fill(&dl, on.min, [on.min[0] + (self.width * along).round(), on.max[1]], self.ink());
+        let along = (self.width * fraction.clamp(0.0, 1.0)).round();
+        fill(&dl, on.min, [on.min[0] + along, on.max[1]], ink);
         line(&dl, on.min, on.max, t::FIELD_LINE);
-        let w = ui.calc_text_size(&most)[0].ceil();
+        let w = ui.calc_text_size(suffix)[0].ceil();
         let x = on.min[0] + space::FIELD;
-        text(ui, &dl, x, on.min[1], size::field(), on.max[0] - w - 2.0 * space::FIELD - x, t::TEXT, &now);
-        text(ui, &dl, on.max[0] - w - space::FIELD, on.min[1], size::field(), w + 1.0, t::DIM, &most);
+        text(ui, &dl, x, on.min[1], size::field(), on.max[0] - w - 2.0 * space::FIELD - x, t::TEXT, self.words);
+        if !suffix.is_empty() {
+            text(ui, &dl, on.max[0] - w - space::FIELD, on.min[1], size::field(), w + 1.0, t::DIM, suffix);
+        }
         PLAIN.set(true);
         on.ring(ui, &dl, false);
     }
