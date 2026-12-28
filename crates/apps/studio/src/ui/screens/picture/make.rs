@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bitmap_edit::LayerId;
-use dear_imgui_rs::Ui;
 
 use super::{Front, bring};
 use crate::app::App;
@@ -18,27 +17,22 @@ use crate::app::map_pack::Picture;
 use crate::app::picture_files;
 use crate::app::texture_editor::Clip;
 use crate::imagegen::{Alpha, GenError};
-use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, area};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Dock, Edge, Len, Pad, Stick};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
-use crate::ui::screens::parts::named;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
 const KEY: &str = "picture-make";
-/// How wide what is asked for and what comes of it are at most.
-const WIDE: f32 = 640.0;
-const WORDS_H: f32 = 64.0;
 /// The most pictures that go with the words.
 const FROM: usize = 4;
-/// The least a picture to choose from is across.
-const LEAST: f32 = 96.0;
 pub(super) const HINT: &str = "Say what the picture is, or bring in one of your own. The one you press becomes a layer.";
 
 /// Pictures that were asked for together.
@@ -108,16 +102,22 @@ impl Make {
         for path in std::mem::take(&mut cx.app.pixels.dropped) {
             self.add(path);
         }
-        let mut chosen = None;
-        scroll(ui, "##picture-make", room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            let w = (room[0] - 4.0 * space::EDGE).clamp(LEAST, WIDE);
-            let left = x + ((room[0] - w) * 0.5).max(0.0).floor();
-            ui.set_cursor_screen_pos([left, y + 2.0 * space::EDGE]);
-            self.ask(cx, left, w, of, off);
-            // The page ends here until four were asked for.
-            end_at(ui, ui.cursor_screen_pos());
-            chosen = self.four(cx, left, w, room[1], of, off);
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        let has_results = self.batch.as_ref().is_some_and(|b| b.of == of);
+        let results = has_results.then(|| dock.cut(Edge::Bottom, Len::Part {
+            share: 0.38, least: size::SCREEN_THUMB[1], most: size::SCREEN_STRIP[1],
+        }));
+        dock.fill(|request| {
+            request.stick(Stick::Top, [size::DIALOG_CREATION, request.height()])
+                .pad(Pad::all(space::EDGE))
+                .scroll(ui, "##picture-make", |column| self.ask(cx, column, of, off));
+        });
+        let chosen = results.and_then(|results| {
+            let mut choice = None;
+            results.pad(Pad::all(space::EDGE)).scroll(ui, "##picture-make-results", |column| {
+                choice = column.put(|width| self.four(cx, width, of, off));
+            });
+            choice
         });
         chosen
     }
@@ -131,56 +131,50 @@ impl Make {
     }
 
     /// What it is made from.
-    fn ask(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32, of: (Front, LayerId), off: Option<&str>) {
+    fn ask(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>, of: (Front, LayerId), off: Option<&str>) {
         let ui = cx.ui;
-        let next = |gap: f32| {
-            let [_, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([left, y + gap]);
-        };
-        text_row(ui, w, t::LABEL, "What it is");
-        next(0.0);
-        area(ui, "make-words", Tip::new("What it is", "In your own words: what it is of, its colours, how worn it is"), &mut self.words, [w, WORDS_H]);
-        next(space::WORD);
+        column.gap(space::WORD);
+        column.put(|_| words::section(ui, "What do you want?"));
+        column.put(|w| {
+            let tip = Tip::new("What do you want?", "In your own words: what it is of, its colours, how worn it is");
+            area(ui, "make-words", tip, &mut self.words, [w, size::SCREEN_THUMB[1]]);
+        });
         let mut gone = None;
         for (n, path) in self.from.iter().enumerate() {
-            let [x, y] = ui.cursor_screen_pos();
-            text_row(ui, w - size::FIELD - space::ICON, t::TEXT, &format!("From {}", own(path)));
-            ui.set_cursor_screen_pos([x + w - size::FIELD, y]);
-            if Tool::new(&format!("make-from-{n}-off"), Icon::Close, "Take it off", "Makes them without this picture").key(Bound::None).side(size::FIELD).show(ui) {
-                gone = Some(n);
-            }
-            ui.set_cursor_screen_pos([left, y + size::ROW]);
+            column.put(|w| layout::across(ui, [w, size::ROW], &[Len::REST, Len::Is(size::FIELD)], space::ICON, |i, cell| {
+                if i == 0 {
+                    let name = own(path);
+                    Row::new(&format!("make-from-{n}"), &name).icon(Icon::Picture).does("Reference picture").show_width(ui, cell.width());
+                } else if Tool::new(&format!("make-from-{n}-off"), Icon::Close, "Take it off", "Makes them without this picture").key(Bound::None).side(size::FIELD).show(ui) {
+                    gone = Some(n);
+                }
+            }));
         }
         if let Some(n) = gone {
             self.from.remove(n);
         }
-        next(space::ICON);
         let why_not = self.why_not(cx.app, off);
-        if Button::new("make-four", "Make four", "Makes four pictures of the size of this one, to choose from").tone(Tone::Primary).off(why_not.as_deref()).show(ui) {
-            self.why = self.start(cx.app, of).err();
-        }
-        bar::next(ui);
-        let full = (self.from.len() >= FROM).then_some("Four pictures at most go with the words");
-        let add = Button::new("make-from", "From a picture\u{2026}", "A picture of your own for them to look like. Or drop one here").off(full);
-        if add.show(ui) && cx.studio.dialogs
-            && let Some(path) = bring::ask(cx.app, bring::For::Make)
-        {
-            self.add(path);
-        }
-        next(space::WORD);
-        self.how(cx, left, w);
-        next(space::ICON);
+        column.put(|_| bar::action_group(ui, |row| {
+            if row.show(Button::new("make-four", "Make", "Makes four pictures of the size of this one, to choose from").tone(Tone::Primary).off(why_not.as_deref())) {
+                self.why = self.start(cx.app, of).err();
+            }
+            let full = (self.from.len() >= FROM).then_some("Four pictures at most go with the words");
+            if row.show(Button::new("make-from", "From a picture\u{2026}", "A picture of your own for them to look like. Or drop one here").off(full))
+                && cx.studio.dialogs
+                && let Some(path) = bring::ask(cx.app, bring::For::Make)
+            {
+                self.add(path);
+            }
+        }));
+        self.how(cx, column);
         if let Some(why) = &self.why {
-            feedback::explain(ui, Level::Error, why, w);
-            next(space::ICON);
+            column.put(|w| feedback::explain(ui, Level::Error, why, w));
         }
-        next(space::WORD);
     }
 
     /// Who makes them, and the look they hold to.
-    fn how(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32) {
+    fn how(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>) {
         let ui = cx.ui;
-        let [_, y] = ui.cursor_screen_pos();
         let set = cx.app.imagegen.source_name();
         let mut makers = vec![("codex", "Codex"), ("claude", "Claude, as shapes")];
         if !makers.iter().any(|(id, _)| *id == set) {
@@ -188,26 +182,27 @@ impl Make {
         }
         let now = self.by.unwrap_or(set);
         let at = makers.iter().position(|(id, _)| *id == now).unwrap_or(0);
-        let half = ((w - space::WORD) * 0.5).floor();
-        named(ui, "Made by", half, |w| {
+        column.put(|w| layout::across(ui, [w, size::FIELD], &[Len::REST, Len::REST], space::WORD, |n, cell| {
+            let w = cell.width();
+            if n == 1 {
+                self.brief_field(ui, cx.app, w);
+                return;
+            }
             let names: Vec<&str> = makers.iter().map(|(_, name)| *name).collect();
             let tip = Tip::new("Made by", "What makes these pictures. Others go on being made as they were");
             if let Some(n) = Combo::new("make-by", tip, names[at], w).choose(ui, &names, at) {
                 self.by = Some(makers[n].0).filter(|id| *id != set);
             }
-        });
-        ui.set_cursor_screen_pos([left + half + space::WORD, y]);
-        named(ui, "Art brief", half, |w| self.brief_field(ui, cx.app, w));
-        ui.set_cursor_screen_pos([left, y + size::FIELD + space::ICON]);
+        }));
         let goes = match now {
             "codex" => "The words, the brief and your pictures go to Codex",
             "claude" => "The words and the brief go to Claude, which draws them as shapes. It takes no pictures",
             "openai" => "The words, the brief and your pictures go to OpenAI",
             _ => host_shell::words::fixed("Made on this Mac"),
         };
-        text_row(ui, w, t::DIM, goes);
+        column.put(|w| words::paragraph(ui, goes, crate::theme::DIM, w));
         if now == "codex"
-            && let Some(why) = sign_in(cx, left, w)
+            && let Some(why) = column.put(|w| sign_in(cx, w))
         {
             self.why = Some(why);
         }
@@ -271,26 +266,20 @@ impl Make {
         self.came.insert(id, read);
     }
 
-    /// The four that were asked for last for this picture, two by two.
-    fn four(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32, tall: f32, of: (Front, LayerId), off: Option<&str>) -> Option<(String, Clip)> {
+    /// The four that were asked for last for this picture.
+    fn four(&mut self, cx: &mut Cx<'_, '_>, w: f32, of: (Front, LayerId), off: Option<&str>) -> Option<(String, Clip)> {
         let batch = self.batch.clone().filter(|b| b.of == of)?;
         let ui = cx.ui;
-        let top = ui.cursor_screen_pos()[1];
-        let under = size::BUTTON + size::ROW + 2.0 * space::ICON;
-        // Both rows are in sight when there is room for them.
-        let high = (tall * 0.5 - under).min((w - space::WORD) * 0.5);
-        let side = high.max(LEAST).floor();
         let mut press = None;
-        for (n, id) in batch.jobs.iter().enumerate() {
+        for id in &batch.jobs {
             self.read(cx.app, *id);
-            let at = [left + (n % 2) as f32 * (side + space::WORD), top + (n / 2) as f32 * (side + under)];
-            ui.set_cursor_screen_pos(at);
-            if let Some(what) = self.one(cx, n, *id, at, side, off) {
-                press = Some((n, *id, what));
-            }
         }
-        ui.set_cursor_screen_pos([left, top + 2.0 * (side + under)]);
-        ui.dummy([1.0, 1.0]);
+        layout::tiles(ui, w, [size::COMBO_MIN, size::SCREEN_STRIP[0]], space::WORD, batch.jobs.len(), |n, cell| {
+            let id = batch.jobs[n];
+            if let Some(what) = self.one(cx, n, id, cell, off) {
+                press = Some((n, id, what));
+            }
+        });
         let (n, id, what) = press?;
         match what {
             Press::Stop => {
@@ -318,7 +307,7 @@ impl Make {
 
     /// One of them: its picture, and under it how far it is or what went
     /// wrong.
-    fn one(&self, cx: &mut Cx<'_, '_>, n: usize, id: u64, at: [f32; 2], side: f32, off: Option<&str>) -> Option<Press> {
+    fn one(&self, cx: &mut Cx<'_, '_>, n: usize, id: u64, cell: Area, off: Option<&str>) -> Option<Press> {
         let ui = cx.ui;
         let job = cx.app.imagegen.job(id);
         let running = job.is_some_and(|j| j.state_name() == "running");
@@ -339,7 +328,11 @@ impl Make {
         };
         let size_of = made.map_or([1, 1], |(p, _)| [p.width, p.height]);
         let name = format!("Picture {}", n + 1);
-        let hit = Small { id: &format!("make-{n}"), tip: Tip::new(&name, does), picture, size: size_of, on: false }.show(ui, side);
+        let mut tile = Dock::new(ui, cell);
+        tile.gap(space::ICON);
+        let hit = tile.top(size::LEVEL_PICTURE, |picture_room| {
+            Small { id: &format!("make-{n}"), tip: Tip::new(&name, does), picture, size: size_of, on: false }.show_in(ui, picture_room.size())
+        })?;
         let mut press = (hit.clicked && picture.is_some()).then_some(Press::Take);
         if press.is_some()
             && let Some(why) = off
@@ -347,30 +340,33 @@ impl Make {
             cx.app.info(why);
             press = None;
         }
-        let y = at[1] + side + space::ICON;
-        ui.set_cursor_screen_pos([at[0], y]);
-        if running {
-            feedback::progress(ui, side, None);
-            ui.set_cursor_screen_pos([at[0], y + space::ICON]);
-            text_row(ui, side, t::DIM, &format!("{secs} s"));
-            if under(ui, at[0] + side, y + space::ICON, n, "Stop", "Leaves this one unmade") {
-                press = Some(Press::Stop);
-            }
-        } else if let Some(why) = why {
-            let level = if stopped { Level::Info } else { Level::Error };
-            feedback::message(ui, level, &why, side);
-            if known && under(ui, at[0] + side, y + size::ROW, n, "Try again", "Asks for this one once more") {
-                press = Some(Press::Again);
-            }
-        }
+        tile.fill(|details| {
+            layout::column_wide(ui, details.width(), |column| {
+                column.gap(space::ICON);
+                let id = format!("make-{n}-act");
+                if running {
+                    column.put(|w| feedback::progress(ui, w, None));
+                    column.put(|_| words::muted(ui, format!("{secs} s")));
+                    if column.put(|_| Button::new(&id, "Stop", "Leaves this one unmade").show(ui)) {
+                        press = Some(Press::Stop);
+                    }
+                } else if let Some(why) = why {
+                    let level = if stopped { Level::Info } else { Level::Error };
+                    column.put(|w| feedback::message(ui, level, &why, w));
+                    if known && column.put(|_| Button::new(&id, "Try again", "Asks for this one once more").show(ui)) {
+                        press = Some(Press::Again);
+                    }
+                }
+            });
+        });
         press
     }
 }
 
-/// Codex is not ready, and what to do about that, from `left` and `w` wide.
+/// Codex is not ready, and what to do about that.
 /// Why the sign-in failed, if it did. Nothing is asked by an editor with no
 /// window.
-pub(in crate::ui::screens) fn sign_in(cx: &mut Cx<'_, '_>, left: f32, w: f32) -> Option<String> {
+pub(in crate::ui::screens) fn sign_in(cx: &mut Cx<'_, '_>, w: f32) -> Option<String> {
     if !cx.studio.dialogs {
         return None;
     }
@@ -378,41 +374,28 @@ pub(in crate::ui::screens) fn sign_in(cx: &mut Cx<'_, '_>, left: f32, w: f32) ->
     cx.app.codex_settings();
     cx.app.codex.refresh_if_stale();
     let (st, _) = cx.app.codex.status_cached().filter(|(st, _)| !st.ready())?;
-    let [_, y] = ui.cursor_screen_pos();
     let going = cx.app.codex.signing_in();
     let (words, does) = if going { ("Cancel", "Gives the sign-in up") } else { ("Sign in", "Opens your browser for ChatGPT's sign-in") };
     let button = Button::new("make-sign-in", words, does);
-    let room = if st.installed { button.natural(ui) + space::WORD } else { 0.0 };
     let why = match going {
         true => "Finish signing in, in your browser".to_owned(),
         false => st.fix().unwrap_or_else(|| "Codex is signed out".to_owned()),
     };
-    feedback::message(ui, if going { Level::Info } else { Level::Warning }, &why, w - room);
     let mut failed = None;
+    let mut dock = Dock::new(ui, Area::here(ui, [w, size::ROW]));
+    dock.gap(space::WORD);
     if st.installed {
-        ui.set_cursor_screen_pos([left + w - room + space::WORD, y]);
-        if button.show(ui) {
+        dock.right(Len::Is(button.natural(ui)), |_| {
+            if !button.show(ui) {
+                return;
+            }
             if going {
                 cx.app.codex.cancel_sign_in();
             } else if let Err(e) = cx.app.codex.sign_in() {
                 failed = Some(e.message);
             }
-        }
+        });
     }
-    ui.set_cursor_screen_pos([left, y + size::BUTTON + space::ICON]);
+    dock.fill(|left| feedback::message(ui, if going { Level::Info } else { Level::Warning }, &why, left.width()));
     failed
-}
-
-/// The button under one of the four, its right side at `right`.
-fn under(ui: &Ui, right: f32, y: f32, n: usize, words: &str, does: &str) -> bool {
-    let id = format!("make-{n}-act");
-    let button = Button::new(&id, words, does);
-    ui.set_cursor_screen_pos([right - button.natural(ui), y]);
-    button.show(ui)
-}
-
-fn text_row(ui: &Ui, w: f32, ink: [f32; 4], words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    text(ui, &theme::paint(), x, y, size::ROW, w, ink, words);
-    ui.set_cursor_screen_pos([x, y + size::ROW]);
 }

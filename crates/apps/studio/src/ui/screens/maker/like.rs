@@ -223,7 +223,7 @@ impl Like {
             let left = x + ((room[0] - w) * 0.5).max(0.0).floor();
             ui.set_cursor_screen_pos([left, y + 2.0 * space::EDGE]);
             if cx.app.imagegen.source_name() == "codex"
-                && let Some(why) = sign_in(cx, left, w)
+                && let Some(why) = sign_in(cx, w)
             {
                 cx.app.maker.ui.said = Some(Err(why));
             }
