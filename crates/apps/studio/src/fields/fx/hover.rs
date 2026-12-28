@@ -53,7 +53,12 @@ impl FxUi {
                 self.picture(ui, app, gpu, &[Batch { particle: tag, look: Look::ONE, births: render::strip(LIVES, 1.0, spacing) }], Framing::Strip { spacing }, size);
             }
             Ok(Read::Decal(d)) => {
-                let tint = std::array::from_fn(|i| if i < 3 { (d.colour_lower[i] + d.colour_upper[i]) * 0.5 } else { d.opacity(0.0) });
+                let rgb: [f32; 3] = std::array::from_fn(|i| {
+                    let lo = d.colour_lower[i];
+                    let colour = lo + (d.colour_upper[i] - lo) * 0.5;
+                    if colour.is_finite() { colour.clamp(0.0, 1.0) } else { 0.0 }
+                });
+                let tint = [rgb[0], rgb[1], rgb[2], d.opacity(0.0)];
                 let bitmap = d.bitmap;
                 let Some(tex) = thumb(app, gpu, pictures, self, bitmap) else {
                     words::muted(ui, "Decal bitmap unavailable");

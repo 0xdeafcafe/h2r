@@ -1,6 +1,5 @@
 //! Window navigation and the shell's frame. All documents and panes are
 //! laid out by `ui::shell` (docs/apps/studio/frame.md).
-use crate::ui::kit::words;
 use dear_imgui_rs::{Key, StyleVar, Ui};
 
 use super::{Studio, map_is_visible};
