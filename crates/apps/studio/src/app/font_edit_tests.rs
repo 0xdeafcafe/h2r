@@ -415,9 +415,14 @@ fn the_write_chip_counts_what_differs_from_the_file() {
     assert_eq!(o.changes, 1, "one glyph, however many steps");
     o.set_kerning(&[]).unwrap();
     assert_eq!(o.changes, 2);
+    let c = o.changed.unwrap();
+    assert_eq!((c.characters, c.kerning, c.line), (1, true, false));
+    assert_eq!(c.pairs, font::Font::parse(&invented()).unwrap().header.kerning.len(), "every pair is gone");
+    assert!(c.words().starts_with("1 character, "), "{}", c.words());
     o.step(false);
     o.step(false);
     o.step(false);
+    assert_eq!(o.changed.unwrap(), Changes::default());
     assert_eq!(o.changes, 0, "undone back to the file");
     assert_eq!(count_changes(&o.bytes, &invented()), 0);
 }

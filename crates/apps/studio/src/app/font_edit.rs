@@ -330,13 +330,47 @@ pub fn count_changes(now: &[u8], was: &[u8]) -> usize {
     if now == was {
         return 0;
     }
-    let (Ok(a), Ok(b)) = (font::Font::parse(now), font::Font::parse(was)) else { return 1 };
+    let Some(c) = changes_between(now, was) else { return 1 };
+    (c.characters + usize::from(c.kerning) + usize::from(c.line)).max(1)
+}
+
+/// What differs between two font files, by kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// The characters whose pixels, size or numbers differ.
+    pub characters: usize,
+    /// The kerning pairs added, taken away or moved.
+    pub pairs: usize,
+    /// The kerning table differs, if only in its order.
+    pub kerning: bool,
+    /// The ascent, the descent or the leading differs.
+    pub line: bool,
+}
+
+impl Changes {
+    /// As a row says it: `1 character, 2 pairs`.
+    pub fn words(&self) -> String {
+        let many = |n: usize, one: &str| match n {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            n => Some(format!("{n} {one}s")),
+        };
+        let order = (self.kerning && self.pairs == 0).then(|| "the order of the pairs".to_owned());
+        let line = self.line.then(|| "the line height".to_owned());
+        let said: Vec<String> = [many(self.characters, "character"), many(self.pairs, "pair"), order, line].into_iter().flatten().collect();
+        if said.is_empty() { "Bytes no character uses".to_owned() } else { said.join(", ") }
+    }
+}
+
+/// What `now` holds over `was`, or none where either is no font.
+pub fn changes_between(now: &[u8], was: &[u8]) -> Option<Changes> {
+    let (a, b) = (font::Font::parse(now).ok()?, font::Font::parse(was).ok()?);
     let shape = |r: &GlyphRow| (r.width, r.height, r.advance, r.x_offset, r.y_offset);
     let (ra, rb) = (rows(&a), rows(&b));
     let ma: std::collections::BTreeMap<u16, &GlyphRow> = ra.iter().map(|r| (r.unit, r)).collect();
     let mb: std::collections::BTreeMap<u16, &GlyphRow> = rb.iter().map(|r| (r.unit, r)).collect();
     let units: std::collections::BTreeSet<u16> = ma.keys().chain(mb.keys()).copied().collect();
-    let mut n = units
+    let characters = units
         .into_iter()
         .filter(|u| match (ma.get(u), mb.get(u)) {
             (Some(x), Some(y)) => {
@@ -345,10 +379,16 @@ pub fn count_changes(now: &[u8], was: &[u8]) -> usize {
             _ => true,
         })
         .count();
-    n += usize::from(a.header.kerning != b.header.kerning);
+    let pairs = |h: &font::Header| -> std::collections::BTreeMap<_, _> { h.kerning.iter().map(|p| ((p.first, p.second), p.amount)).collect() };
+    let (pa, pb) = (pairs(&a.header), pairs(&b.header));
+    let keys: std::collections::BTreeSet<_> = pa.keys().chain(pb.keys()).collect();
     let line = |h: &font::Header| (h.ascent, h.descent, h.leading);
-    n += usize::from(line(&a.header) != line(&b.header));
-    n.max(1)
+    Some(Changes {
+        characters,
+        pairs: keys.into_iter().filter(|k| pa.get(k) != pb.get(k)).count(),
+        kerning: a.header.kerning != b.header.kerning,
+        line: line(&a.header) != line(&b.header),
+    })
 }
 
 /// ARGB4444 from straight RGBA8: alpha snapped to a run level.
@@ -595,6 +635,8 @@ pub struct OpenFont {
     /// The changes not yet written ([`count_changes`] of the bytes against
     /// the last save, or the source before one): the write chip's count.
     pub changes: usize,
+    /// The same by kind, or none where they cannot be told apart.
+    pub changed: Option<Changes>,
 }
 
 impl OpenFont {
@@ -614,6 +656,7 @@ impl OpenFont {
             saved: None,
             saved_bytes: None,
             changes: 0,
+            changed: Some(Changes::default()),
         })
     }
 
@@ -662,7 +705,9 @@ impl OpenFont {
     }
 
     fn recount(&mut self) {
-        self.changes = count_changes(&self.bytes, self.saved_bytes.as_deref().unwrap_or(&self.source));
+        let was = self.saved_bytes.as_deref().unwrap_or(&self.source);
+        self.changed = changes_between(&self.bytes, was);
+        self.changes = count_changes(&self.bytes, was);
     }
 
     /// Take `bytes` as the font, one undo step named `label`, or more of the
@@ -865,6 +910,7 @@ impl OpenFont {
         self.saved = Some(out.to_path_buf());
         self.saved_bytes = Some(self.bytes.clone());
         self.changes = 0;
+        self.changed = Some(Changes::default());
     }
 
     /// Write the edited font to `out`. Refused over a disc image, inside a
