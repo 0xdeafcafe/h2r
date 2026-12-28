@@ -1286,7 +1286,7 @@ impl Lay {
                 }
             }
             if !weapon && crate::ui::kit::menu::MenuRow::new("model-lay-diagnostic", "Compare stretch and squares")
-                .does("Shows the diagnostic comparison below the model").check(self.diagnostic()).show(ui)
+                .does("Splits the model between stretch and squares").check(self.diagnostic()).show(ui)
             {
                 self.compare_model = Some(!self.diagnostic());
             }
@@ -1356,6 +1356,12 @@ impl Lay {
         if let Some(n) = wears {
             self.wear(cx, WEARING[n].2);
         }
+    }
+
+    /// A weapon keeps its normal view above a second, split model.
+    /// On other models the comparison fills the model view itself.
+    pub(super) fn split_model(&self, ui: &Ui) -> bool {
+        !self.weapon && self.diagnostic() && self.live(ui) && self.shows.is_some()
     }
 
     fn diagnostic(&self) -> bool {

@@ -45,7 +45,7 @@ impl Model {
         let sides = cut(room[0], self.lay.wide, weapon);
         let models = sides.map_or(room[0], |s| s[0]);
         let stacked = sides.is_none();
-        let diagnostic = !stacked && (weapon || self.lay.diagnostic()) && height >= 2.0 * LEAST_VIEW + gap;
+        let diagnostic = !stacked && weapon && height >= 2.0 * LEAST_VIEW + gap;
         let split = stacked || diagnostic;
         let least = LEAST_VIEW.min(((height - gap) * 0.5).max(1.0));
         let ends = [least, (height - gap - least).max(least)];
@@ -65,7 +65,7 @@ impl Model {
             ui.set_cursor_screen_pos([x, y + tall + gap]);
             cx.room = [models, (height - tall - gap).max(1.0)];
             if diagnostic {
-                self.view.beneath(cx, f, &mut self.desk, &mut self.lay);
+                self.view.comparison(cx, f, &mut self.desk, &mut self.lay, false);
             }
         }
         if let Some([_, flat]) = sides {

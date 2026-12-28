@@ -376,6 +376,11 @@ impl View {
         let faces = bench == Bench::Wrap;
         let size = texels(ui, room);
         self.redraw(cx, f, size, room, shaping && shape.holds(), lay);
+        if faces && lay.split_model(ui) && matches!(&self.drawn, Some(Ok(_))) {
+            self.over = None;
+            self.dropped(cx, f, desk, corner);
+            return self.comparison(cx, f, desk, lay, true);
+        }
         // The Wrap bench says what is picked at the top.
         let facts = !faces && (self.over.is_some() || desk.part.is_some() || desk.point.is_some());
         let mut lacks = Vec::new();
@@ -556,9 +561,10 @@ impl View {
         }
     }
 
-    /// The model again under itself, seen from the same place: its stretch
-    /// at the left of a line, the squares at its right.
-    pub(super) fn beneath(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lay: &mut Lay) {
+    /// Stretch to the left of a draggable line, squares to the right.
+    /// Both the full model view and the secondary weapon view pick faces
+    /// with the camera used to draw this comparison.
+    pub(super) fn comparison(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lay: &mut Lay, primary: bool) {
         let ui = cx.ui;
         let (room, corner) = (cx.room, ui.cursor_screen_pos());
         let end = [corner[0], corner[1] + room[1]];
@@ -578,8 +584,9 @@ impl View {
         }
         let picture = self.beneath.as_ref().and_then(|b| b.texture.id(cx.gpu, &mut cx.studio.map_list, BENEATH));
         let tip = Tip::new("Stretch and squares", "Drag the line to see more of one. Click a face to pick it. Drag beside the line to turn the model");
-        let stage = Stage { id: BENEATH, tip, picture, icon: Icon::Picture, words: "", busy: false };
-        let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: None }));
+        let id = if primary { "model-picture" } else { BENEATH };
+        let stage = Stage { id, tip, picture, icon: Icon::Picture, words: "", busy: false };
+        let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: primary.then_some("Goes to what is picked") }));
         let Some(beneath) = &self.beneath else { return end_at(ui, end) };
 
         let over = Over::new(corner, room);
@@ -601,6 +608,12 @@ impl View {
         if let Some(at) = hit.at.filter(|_| !was_held) {
             desk.pick(drawn.part_from(cx, f.tag, &camera, aspect, at));
             lay.press(drawn.face_from(&camera, aspect, at), ui.io().key_shift(), desk.part.as_deref());
+        }
+        if primary && (hit.picked || lay.near) {
+            lay.near = true;
+            if let Some(near) = lay.looks_at(&beneath.faces) {
+                cx.app.model_view.state.orbit.go_to(Some(near));
+            }
         }
         lay.on_model(&over, &beneath.faces, &camera, aspect);
         over.divide(ui, self.split.at, ["Stretch", "Squares"], on_line || self.split.held);
