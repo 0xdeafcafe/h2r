@@ -608,6 +608,11 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
             [p[0] - size[0] - 9.0, p[1] - size[1] * 0.5],
             [p[0] - size[0] * 0.5, p[1] - size[1] - 8.0],
             [p[0] - size[0] * 0.5, p[1] + 8.0],
+            // Past the corner of whatever lies beside it.
+            [p[0] + 9.0, p[1] + 8.0],
+            [p[0] - size[0] - 9.0, p[1] + 8.0],
+            [p[0] + 9.0, p[1] - size[1] - 8.0],
+            [p[0] - size[0] - 9.0, p[1] - size[1] - 8.0],
         ];
         if let Some(at) = candidates.into_iter().find(|&at| {
             s.contains(at, size) && dots.iter().all(|&(other, span)| {
