@@ -296,7 +296,7 @@ pub(super) fn edit(cx: &mut Cx<'_, '_>, id: TagId, st: &mut SoundUi, change: Opt
     // A part of the take is that part of its tracks only while the take lies
     // there whole. Never cut another part of a document that was edited.
     let clips: Vec<&Part> = m.project().tracks.iter().flat_map(|t| &t.clips).collect();
-    let same = matches!(clips[..], [c] if c.at == 0 && c.from == 0 && c.len == whole && c.frames() == c.len);
+    let same = matches!(clips.as_slice(), [c] if c.at == 0 && c.from == 0 && c.len == whole && c.frames() == c.len);
     if !same {
         let placed = st.span.stretch.is_some() || matches!(change, Some(Edit::Split { .. } | Edit::Paste { .. } | Edit::Repeat(_)));
         if change.is_some() && placed {
