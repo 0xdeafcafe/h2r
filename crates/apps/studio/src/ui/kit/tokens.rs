@@ -81,6 +81,8 @@ pub(crate) const VALUE: [f32; 4] = [0.122, 0.29, 0.42, 1.0];
 /// The entries picked in a list.
 pub(crate) const PICKED: [f32; 4] = [0.145, 0.322, 0.502, 1.0];
 /// A value set for one level alone.
+pub(crate) const LIMIT_FULL: [f32; 4] = rgb(113, 51, 47);
+pub(crate) const LIMIT_WARN: [f32; 4] = rgb(116, 97, 45);
 pub(crate) const GOLD: [f32; 4] = WARN;
 /// A category band's top edge.
 pub(crate) const BAND_EDGE: [f32; 4] = [0.29, 0.29, 0.31, 1.0];

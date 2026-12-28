@@ -1295,6 +1295,11 @@ pub(crate) struct TagField<'a> {
 
 impl TagField<'_> {
     pub(crate) fn show(&self, ui: &Ui) -> Option<TagHit> {
+        self.show_named(ui, self.path)
+    }
+
+    /// Show a friendly name without changing the path used for drag and drop.
+    pub(crate) fn show_named(&self, ui: &Ui, name: &str) -> Option<TagHit> {
         let [x, y] = ui.cursor_screen_pos();
         let max = [x + self.width, y + size::field()];
         let none = self.path.is_empty();
@@ -1302,7 +1307,7 @@ impl TagField<'_> {
         let well = Well::at(ui, [x, y], max);
         let dl = theme::paint();
         fill(&dl, [x, y], max, well.face());
-        let shown = if none { "None" } else { self.path };
+        let shown = if none { "None" } else { name };
         let buttons = if none || well.disabled { 1 } else { 3 };
         let tools = max[0] - BORDER - buttons as f32 * action_pitch();
         let left = x + VALUE_PAD;
@@ -1436,7 +1441,7 @@ impl<'a> Shown<'a> {
 
 /// How near a count is to the most there can be: a bar behind the number,
 /// and the most at its right. It turns gold at nine in ten and red when it is
-/// full. Nothing here changes it, so it has no edge.
+/// full. The frame stays visible even when the value is zero.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limit<'a> {
     pub id: &'a str,
@@ -1449,11 +1454,10 @@ pub(crate) struct Limit<'a> {
 impl Limit<'_> {
     /// The colour of its bar.
     fn ink(&self) -> [f32; 4] {
-        let shade = |[r, g, b, _]: [f32; 4]| [r * 0.5, g * 0.5, b * 0.5, 1.0];
         if self.now >= self.most {
-            shade(t::ERROR)
-        } else if self.now * 10 >= self.most * 9 {
-            shade(t::GOLD)
+            t::LIMIT_FULL
+        } else if self.now >= self.most - self.most / 10 {
+            t::LIMIT_WARN
         } else {
             t::VALUE
         }
@@ -1467,6 +1471,7 @@ impl Limit<'_> {
         fill(&dl, on.min, on.max, t::FIELD);
         let along = if self.most == 0 { 1.0 } else { (self.now as f32 / self.most as f32).min(1.0) };
         fill(&dl, on.min, [on.min[0] + (self.width * along).round(), on.max[1]], self.ink());
+        line(&dl, on.min, on.max, t::FIELD_LINE);
         let w = ui.calc_text_size(&most)[0].ceil();
         let x = on.min[0] + space::FIELD;
         text(ui, &dl, x, on.min[1], size::field(), on.max[0] - w - 2.0 * space::FIELD - x, t::TEXT, &now);
@@ -1527,8 +1532,8 @@ mod tests {
         let ink = |now, most| Limit { id: "faces", tip: Tip::new("Faces", ""), now, most, width: 100.0 }.ink();
         assert_eq!(ink(61, 100), t::VALUE);
         assert_eq!(ink(89, 100), t::VALUE);
-        assert_ne!(ink(90, 100), t::VALUE);
-        assert_ne!(ink(90, 100), ink(100, 100));
+        assert_eq!(ink(90, 100), t::LIMIT_WARN);
+        assert_eq!(ink(100, 100), t::LIMIT_FULL);
         assert_eq!(ink(100, 100), ink(120, 100));
     }
 
