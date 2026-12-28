@@ -19,7 +19,7 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::{self, Row};
+use crate::ui::kit::row::{self, Row, Rows, TableRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{Touch, tight};
@@ -28,9 +28,6 @@ use crate::ui::kit::words::paragraph;
 /// Narrower than this, the list is a combo among the tools.
 const WIDE: f32 = size::DIALOG_REPORT;
 const PICK_W: f32 = size::LEFT.0;
-const JOBS_W: f32 = size::SCREEN_STRIP[1];
-const FILTER_W: f32 = size::SCREEN_THUMB[1];
-const PREVIEW_W: f32 = size::RIGHT.0;
 
 /// A job state's icon and word.
 fn look(state: &str) -> (Icon, &'static str) {
@@ -180,7 +177,7 @@ impl ConsoleUi {
                 bar::gap(ui);
                 let choices = ["All jobs", "Running", "Failed"];
                 let tip = Tip::new("Jobs", "Shows all jobs, running work or failures");
-                let choose = Combo::new("output-filter", tip, choices[self.output_filter], FILTER_W).bar()
+                let choose = Combo::new("output-filter", tip, choices[self.output_filter], size::OUTPUT_FILTER).bar()
                     .choose_with_footer(ui, &choices, self.output_filter, |width| {
                         let count = summary(rows, tasks.len());
                         if !count.is_empty() {
@@ -215,8 +212,8 @@ impl ConsoleUi {
             return;
         }
         if wide {
-            let ends = [size::LEVEL_CARD, (w - PREVIEW_W).min(size::LEFT.1[1])];
-            if self.output_width == 0.0 { self.output_width = JOBS_W; }
+            let ends = [size::LEVEL_CARD, (w - size::OUTPUT_PREVIEW).min(size::LEFT.1[1])];
+            if self.output_width == 0.0 { self.output_width = size::OUTPUT_JOBS; }
             let list = self.output_width.clamp(ends[0], ends[1]);
             dock.left(Len::Is(list), |list| {
                 list.scroll(ui, "##output-list", |column| {
@@ -224,7 +221,7 @@ impl ConsoleUi {
                 });
             });
             dock.left(Len::Is(size::PANE_GAP), |gap| {
-                Splitter { id: "output-divider", upright: true, length: gap.height(), after: false, usual: &[JOBS_W], ends }.show(ui, &mut self.output_width);
+                Splitter { id: "output-divider", upright: true, length: gap.height(), after: false, usual: &[size::OUTPUT_JOBS], ends }.show(ui, &mut self.output_width);
             });
         }
         dock.fill(|room| match (task, job) {
@@ -259,21 +256,24 @@ impl ConsoleUi {
                         let note = if amount.is_empty() { "Running" } else { &amount };
                         let line = task.line();
                         let id = format!("task-row-{}", task.key);
-                        let hit = Row::new(&id, &task.name).list().icon(Icon::Play).note(note).does(&line).selected(lit, focused).show(ui);
+                        let hit = Row::new(&id, &task.name).list().icon(Icon::Play).subtitle(&task.step)
+                            .note(note).does(&line).selected(lit, focused).show(ui);
                         under(ui, &hit.at, task.amount.share());
                         hit
                     }
                     Entry::Job(job) => {
                         let id = format!("job-row-{}", job["id"]);
-                        let (icon, _) = look(job["state"].as_str().unwrap_or_default());
+                        let state = job["state"].as_str().unwrap_or_default();
+                        let (icon, _) = look(state);
                         let line = state_line(job);
                         // A running one's step and share are its task's.
                         let task = tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64());
                         let step = task.map_or("", |t| &t.step);
                         let failed = job["reason"].as_str();
-                        let map = job["id"].as_u64().and_then(|id| app.light_bake.run(id)).map(|r| r.ask.map.as_str());
-                        let subtitle = failed.map(|_| "Could not finish").or(map).unwrap_or(step);
-                        let state = job["state"].as_str().unwrap_or_default();
+                        let map = job["id"].as_u64().and_then(|id| app.light_bake.run(id))
+                            .map(|r| app.name_of_map(&r.ask.map));
+                        let icon = if state == "running" && map.is_some() { Icon::Light } else { icon };
+                        let subtitle = failed.map(|_| "Could not finish").or(map.as_deref()).unwrap_or(step);
                         let amount = task.map(|t| t.amount.text()).filter(|s| !s.is_empty());
                         let end = amount.unwrap_or_else(|| {
                             if state == "success" && let (Some(start), Some(end)) = (job["started_at"].as_u64(), job["ended_at"].as_u64()) {
@@ -283,7 +283,7 @@ impl ConsoleUi {
                         });
                         let detail = if step.is_empty() { line } else { format!("{line}\n{step}") };
                         let hit = Row::new(&id, label(job)).icon(icon).note(&end).does(failed.unwrap_or(&detail))
-                            .list().of(&crate::ui::kit::lines::short_paths(subtitle)).selected(lit, focused).show(ui);
+                            .list().subtitle(&crate::ui::kit::lines::short_paths(subtitle)).selected(lit, focused).show(ui);
                         if let Some(_menu) = menu::context(ui, &id, &hit.at)
                         {
                             if MenuRow::new("open-job", "Open log").does("Shows the job's full output").show(ui) {
@@ -293,7 +293,7 @@ impl ConsoleUi {
                                 && let Some(id) = job["id"].as_u64() && let Err(why) = app.jobs.stop(id) { app.error(why); }
                             if let Some(path) = job["log_path"].as_str() { file_rows(ui, app, path); }
                         }
-                        if job["state"] == "running" {
+                        if state == "running" && map.is_none() {
                             under(ui, &hit.at, task.and_then(|t| t.amount.share()));
                         }
                         hit
@@ -389,7 +389,7 @@ impl ConsoleUi {
         let shown = map.as_deref().and_then(|map| preview(app, id, map, &self.log.lines, gpu, pictures));
         let mut dock = Dock::new(ui, room);
         if let Some((picture, title, area, sheet)) = shown.filter(|_| room.width() >= size::FORM_W) {
-            let width = if self.enlarged { Len::Is(room.width()) } else { Len::Part { share: 0.5, least: 0.0, most: PREVIEW_W } };
+            let width = if self.enlarged { Len::Is(room.width()) } else { Len::Part { share: 0.5, least: 0.0, most: size::OUTPUT_PREVIEW } };
             let stage = crate::ui::kit::stage::Stage {
                 id: "output-preview", picture: Some(picture.0), icon: Icon::Light,
                 tip: Tip::new(&title, "Click or press Space to change the picture size"),
@@ -430,40 +430,50 @@ impl ConsoleUi {
         let left = latest.and_then(|step| step["left_s"].as_f64()).filter(|left| *left > 0.0);
         let share = percent.map(|percent| percent as f32 / 100.0);
         let mut reveal = None;
-        dock.rest().scroll(ui, "##output-steps", |column| column.put(|width| {
-            let heading = map.as_deref().unwrap_or_else(|| label(job));
+        dock.rest().scroll(ui, "##output-steps", |column| column.inset(Pad::sides(space::edge(), 0.0), |column| {
+            let heading = map.as_deref().map(|map| app.name_of_map(map)).unwrap_or_else(|| label(job).to_owned());
             let amount = match (running, percent, left) {
                 (true, Some(percent), Some(left)) => format!("About {left:.0} s left   {percent}%"),
                 (_, Some(percent), _) => format!("{percent}%"),
                 _ => state_line(job),
             };
-            bar::pane_tools(ui, width, ui.calc_text_size(&amount)[0].ceil(), |end| match end {
-                End::Left => {
-                    let _bold = words::push_bold(ui);
-                    bar::centred(ui, ui.text_line_height(), || words::body(ui, heading));
-                }
-                End::Right => bar::said(ui, &amount),
+            column.band(size::BAND, |head| {
+                bar::ends(ui, head.width(), ui.calc_text_size(&amount)[0].ceil(), |end| match end {
+                    End::Left => {
+                        let _bold = words::push_bold(ui);
+                        bar::centred(ui, ui.text_line_height(), || words::body(ui, &heading));
+                    }
+                    End::Right => bar::said(ui, &amount),
+                });
             });
-            if running { feedback::progress(ui, ui.content_region_avail()[0], share); }
-            tight(ui, || {
-                for (n,line) in steps.iter().enumerate() {
-                    let elapsed = line["at"].as_u64().unwrap_or(started).saturating_sub(started) / 1000;
-                    let elapsed = format!("{:02}:{:02}", elapsed / 60, elapsed % 60);
-                    let step = &line["step"];
-                    let counts = step["done"].as_u64().zip(step["total"].as_u64());
-                    let name = counts.map_or_else(|| step["name"].as_str().unwrap_or_default(), |_| "Write lightmap sheets");
-                    let detail = match (counts, step["area"].as_u64()) {
-                        (Some((done, total)), _) => format!("{done} of {total}"),
-                        (None, Some(area)) => format!("Area {}", area + 1),
-                        (None, None) => String::new(),
-                    };
-                    let last = n+1 == steps.len();
-                    let icon = if last { look(job["state"].as_str().unwrap_or_default()).0 } else { Icon::Done };
-                    let at = Row::new(&format!("output-step-{n}"), &format!("{elapsed}    {name}")).list()
-                        .icon(icon).note(&detail).does("Opens this step in the log").show(ui);
-                    if at.clicked || at.opened { reveal = line["seq"].as_u64(); }
+            if running {
+                column.put(|width| feedback::progress(ui, width, share));
+            }
+            for (n, line) in steps.iter().enumerate() {
+                let elapsed = line["at"].as_u64().unwrap_or(started).saturating_sub(started) / 1000;
+                let elapsed = format!("{:02}:{:02}", elapsed / 60, elapsed % 60);
+                let step = &line["step"];
+                let counts = step["done"].as_u64().zip(step["total"].as_u64());
+                let name = step["name"].as_str().unwrap_or_default();
+                let detail = match (counts, step["area"].as_u64()) {
+                    (Some((done, total)), _) => format!("{done} of {total}"),
+                    (None, Some(area)) => format!("Area {}", area + 1),
+                    (None, None) => String::new(),
+                };
+                let icon = if n + 1 < steps.len() {
+                    Icon::Done
+                } else if running {
+                    Icon::Clock
+                } else {
+                    look(job["state"].as_str().unwrap_or_default()).0
+                };
+                let hit = column.put(|width| Rows::default().table(width).within(ui, || {
+                    TableRow::step(ui, &format!("output-step-{n}"), name, &elapsed, icon, &detail)
+                }));
+                if hit.clicked || hit.return_pressed(ui) {
+                    reveal = line["seq"].as_u64();
                 }
-            });
+            }
         }));
         if reveal.is_some() { self.select_job(id, reveal); }
     }

@@ -12,7 +12,7 @@ use crate::device_build::State;
 use crate::devices::{Board, Device, Holds, Reach, Stage};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
-use crate::ui::kit::device::{DeviceRow, Model};
+use crate::ui::kit::device::{DeviceRow, DeviceRowDetails, Model};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad};
@@ -51,6 +51,7 @@ fn says(hub: &Hub, device: &Device) -> (String, Option<f32>) {
         (Some(run), _) if run.failed() => ("Couldn't start".into(), None),
         (Some(run), _) => (told::doing(run), Some(told::share(run))),
         (_, Some(live)) if live.paused => ("Paused".into(), None),
+        (_, Some(live)) if !live.plays.is_empty() => (format!("Playing {}", live.plays), None),
         (_, Some(_)) => ("Running".into(), None),
         _ if device.never.is_some() => ("Unavailable".into(), None),
         _ => (connection(device.reach), None),
@@ -154,22 +155,23 @@ impl Devices {
         // The Devices band's title is supplied by the dock above this body.
         // The lower Connection view needs room even when the window shrinks.
         let cards = if has_connection {
-            dock.cut(Edge::Top, Len::Part { share: 0.6, least: size::PANE_TOOLS, most: size::FORM_W - size::PANE_TITLE })
+            dock.cut(Edge::Top, Len::Part { share: 0.6, least: size::PANE_TOOLS, most: size::DEVICE_LIST_HEIGHT - size::PANE_TITLE })
         } else {
             area
         };
         cards.scroll(ui, "##devices-list", |column| {
             column.put(|_| self.add(cx));
-            column.put(|_| self.cards(cx));
+            column.put(|width| self.cards(cx, width));
             column.put(|_| computers(cx));
             column.put(|_| self.blind(cx));
         });
         if has_connection {
+            dock.cut(Edge::Top, Len::Is(size::PANE_GAP));
             dock.rest().scroll(ui, "##devices-connection", |column| { column.put(|_| self.connection(cx)); });
         }
     }
 
-    fn cards(&mut self, cx: &mut Cx<'_, '_>) {
+    fn cards(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
         let hub = &cx.app.devices;
         let shown = self.connection_device(hub).map(|d| d.id.as_str());
@@ -177,9 +179,9 @@ impl Devices {
         let mut picked = None;
         for (n, device) in ordered(&hub.board).enumerate() {
             if n == here {
-                crate::ui::kit::start::section_note(ui, "Not here", &(hub.board.devices.len() - here).to_string(), ui.content_region_avail()[0]);
+                crate::ui::kit::start::section_note(ui, "Not here", &(hub.board.devices.len() - here).to_string(), width);
             } else if n == 0 {
-                crate::ui::kit::start::section_note(ui, "Devices here", &here.to_string(), ui.content_region_avail()[0]);
+                crate::ui::kit::start::section_note(ui, "Devices here", &here.to_string(), width);
             }
             let (status, progress) = says(hub, device);
             let note = match hub.board.live(&device.id) {
@@ -197,7 +199,9 @@ impl Devices {
                 away: away(device),
                 progress,
             };
-            let on = row.show(ui, &cx.studio.fonts, cx.focused);
+            let on = row.show_in(ui, &cx.studio.fonts, cx.focused, DeviceRowDetails {
+                width, model: (!device.model.is_empty()).then_some(device.model.as_str()), status_ink: None,
+            });
             if on.clicked {
                 picked = Some((device.clone(), Pick::Show));
             }

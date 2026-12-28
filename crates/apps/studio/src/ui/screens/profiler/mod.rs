@@ -33,7 +33,7 @@ use crate::ui::kit::{bar, feedback, form, tabs, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 
-const AGAINST_W: f32 = size::LEVEL_CARD;
+const AGAINST_W: f32 = size::PROFILER_AGAINST;
 const LINE_W: f32 = size::FACT_LABEL[0];
 
 const VIEWS: [(&str, &str); 3] = [
@@ -381,11 +381,11 @@ impl Screen for Profiler {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![
             Pane::new("recordings", "Recordings", Icon::Record, Place::Left),
-            Pane::new("frame", "Frame", Icon::Clock, Place::Right),
-            Pane::new("hitches", "Hitches", Icon::Warning, Place::Right),
+            Pane::new("frame", "Frame", Icon::Clock, Place::Right).size(size::GAME_INSPECTOR),
+            Pane::new("hitches", "Hitches", Icon::Warning, Place::Right).size(size::GAME_INSPECTOR),
         ];
         if app.profiler.view == View::Frames && app.profiler.showing().is_some_and(|r| !r.frames.is_empty()) {
-            panes.push(Pane::new("costs", "What took the time", Icon::Profile, Place::Foot).size(size::DIALOG_CAP));
+            panes.push(Pane::new("costs", "Costs", Icon::Profile, Place::Foot).size(size::COSTS_PANE));
         }
         panes
     }
@@ -406,6 +406,10 @@ impl Screen for Profiler {
             _ => 0,
         };
         (n > 0).then(|| n.to_string())
+    }
+
+    fn pane_title(&self, _app: &App, id: &str) -> Option<String> {
+        (id == "costs").then(|| "What took the time".into())
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

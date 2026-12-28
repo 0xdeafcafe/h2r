@@ -29,17 +29,18 @@ costs the game a little of what it measures.
 
 | Size | Points |
 |---|---|
-| The frames | 35% of the document, capped at 160 with a selection. 49% without a selection |
+| Recordings | Initially 488 tall when Beside Studio is visible |
+| The frames | 35% of the document, capped at 144 with a selection. 49% without a selection |
 | The GPU's frames | Up to 84 |
-| The threads of a picked frame | Up to 124, scrolls |
-| What took the time | Resizable lower pane, initially 252 |
+| The threads of a picked frame | Up to 136, scrolls |
+| Costs | Resizable lower pane, initially 264 |
 
 ## Frames
 
-A bar is a frame, the newest at the right. The lines are at 16.7 and 8.3 ms;
-**Line** moves the first to 30 or 120 fps. A gold bar is over it. A red bar is a
-**hitch**: twice as long as the frames before it, and 8 ms longer. The strip has
-the last 30 seconds.
+A bar is a frame, the newest at the right. Frame numbers run along the bottom
+and guides mark 33.3, 16.7 and 8.3 ms. **Line** chooses the rate a gold bar
+misses. A red bar is a **hitch**, twice as long as the frames before it and
+8 ms longer. The strip has the last 30 seconds.
 
 | Gesture | Does |
 |---|---|
@@ -54,7 +55,7 @@ The game says how long each part of a frame took and not when it began, so the
 bars of a thread stand end to end. The page says so above them. A trace has the
 starts, and its bars are where they ran.
 
-**What took the time** compares means across recordings. The toolbar names
+The **Costs** pane shows what took the time and compares means across recordings. The toolbar names
 the reference recording, and the comparison column uses the same name. A bar extends left
 of zero when the cost fell and right when it rose. Every row uses the same
 scale. A blank comparison means the reference lacks that measurement.

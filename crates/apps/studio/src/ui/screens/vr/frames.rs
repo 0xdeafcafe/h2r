@@ -23,17 +23,14 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Pad};
+use crate::ui::kit::layout::{Area, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Timeline, Track};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, ink, size, space};
-use crate::ui::kit::{feedback, live, row, touch, words};
+use crate::ui::kit::{bar, feedback, live, row, touch, words};
 use crate::ui::shell::Cx;
-
-const REFRESH_CHART: f32 = size::LEVEL_CARD;
-const FRAME_TIMELINE: f32 = size::RULER + VrLane::ALL.len() as f32 * size::PANE_TOOLS;
 
 struct Strip {
     of: Rc<Told>,
@@ -147,6 +144,7 @@ fn comparison(cx: &mut Cx<'_, '_>, run: &Run, told: &Told, was: Option<&Told>) {
     };
     let saved = frames.against.as_ref().and_then(|id| frames.runs.entry(id));
     let Some(table) = row::Table::data(ui, "##vr-comparison", 8, [0.0; 2]) else { return };
+    let pitch = row::TableRow::Dense.height();
     table.column("Medians (ms)", Some(TableColumnWidth::Stretch(2.4)));
     for name in ["Refreshes", "Repeated", "Latency", "Game", "Encoder", "Network", "Headset"] {
         table.column(name, Some(TableColumnWidth::Stretch(1.0)));
@@ -156,7 +154,7 @@ fn comparison(cx: &mut Cx<'_, '_>, run: &Run, told: &Told, was: Option<&Told>) {
     for (name, sample, other) in std::iter::once((current, told, None)).chain(
         saved.zip(was).map(|(e, t)| (e.head.name.as_str(), t, Some(e)))
     ) {
-        table.row(size::row());
+        table.row(pitch);
         table.next_cell();
         let origin = source(sample);
         if let Some(e) = other {
@@ -165,7 +163,7 @@ fn comparison(cx: &mut Cx<'_, '_>, run: &Run, told: &Told, was: Option<&Told>) {
             let assumed = if sample.refresh_said { shown } else { format!("{:.0} Hz assumed · {shown}", sample.refresh_hz) };
             let label = words::fit(ui, &assumed, ui.content_region_avail()[0]);
             let tip = Tip::new(name, "Inspect this saved measurement").note(&origin);
-            if table.pick(&format!("{label}##vr-compare-saved"), &tip, false, size::row()) {
+            if table.pick(&format!("{label}##vr-compare-saved"), &tip, false, pitch) {
                 inspect = Some(e.id.clone());
             }
         } else {
@@ -297,11 +295,9 @@ impl Frames {
                 VrSeenAt::Headset => "At headset arrival",
                 VrSeenAt::Socket => "At the Mac",
             };
-            let facts = format!("Time between pictures  ·  {place}  ·  {:.0} Hz{}", told.refresh_hz, if told.refresh_said { "" } else { " assumed" });
-            let late = format!("On time    Late above {:.1} ms", told.refresh_ms() * 1.5);
-            column.put(|w| crate::ui::kit::start::section_note(ui, &facts, &late, w));
+            column.band(size::BAND, |area| refresh_key(ui, area, place, &told));
             column.inset(Pad::sides(space::edge(), 0.0), |column| {
-                column.band(REFRESH_CHART, |area| self.strip(cx, &told, area, step));
+                column.band(size::VR_REFRESH, |area| self.strip(cx, &run, &told, area, step));
             });
             column.put(|w| self.frame(cx, &run, &told, w));
             if !verdict.change.is_empty() {
@@ -311,7 +307,7 @@ impl Frames {
         });
     }
 
-    fn strip(&self, cx: &mut Cx<'_, '_>, told: &Told, area: Area, step: Option<chart::Step>) {
+    fn strip(&self, cx: &mut Cx<'_, '_>, run: &Run, told: &Told, area: Area, step: Option<chart::Step>) {
         let ui = cx.ui;
         let Some(strip) = &self.strip else { return };
         let refresh = told.refresh_ms();
@@ -319,9 +315,10 @@ impl Frames {
         let late = format!("{} ms · late", ms(Some(refresh * 1.5)));
         let rules = [Rule { at: refresh * 1.5, name: &late }, Rule { at: refresh, name: &normal }];
         let does = "Drag across the gaps to inspect frames. Red marks a repeated picture. The latest is on the right";
-        let chart = Chart { id: "vr-gaps", name: "Picture gaps", does, bars: &strip.bars, rules: &rules, top: refresh * 3.0, colour: ink::PICTURE, picks: true };
+        let chart = Chart { id: "vr-gaps", name: "Picture gaps", does, bars: &strip.bars, rules: &rules, top: refresh * 3.0, colour: t::INFO, picks: true };
         let frames = &mut cx.app.vr_desk.frames;
-        let hit = chart.show(ui, area.size(), frames.picked);
+        let frame_number = |id| run.row(id).map_or(id, |row| row.frame);
+        let hit = chart.show_numbered_as(ui, area.size(), frames.picked, &frame_number);
         if let Some(n) = hit.picked.or_else(|| chart::stepped(&strip.bars, frames.picked, step?)) {
             frames.pick(Some(n));
         }
@@ -358,7 +355,7 @@ impl Frames {
         let labels = clip_names(&spans);
         let tracks = tracks(&spans, &labels, &totals);
         let length = spans.last().map_or(0.0, |s| s.to) / 1000.0;
-        let room = [w, FRAME_TIMELINE];
+        let room = [w, size::VR_FRAME_TIMELINE];
         let timeline = Timeline {
             id: "vr-frame",
             length: length.max(0.001),
@@ -501,6 +498,24 @@ impl Frames {
             self.focus = Some(rate);
         }
     }
+}
+
+fn refresh_key(ui: &Ui, area: Area, place: &str, told: &Told) {
+    let title = "Time between pictures";
+    let facts = format!("{place} · {:.0} Hz{}", told.refresh_hz, if told.refresh_said { "" } else { " assumed" });
+    let late = format!("Late above {:.1} ms", told.refresh_ms() * 1.5);
+    let entries = [("On time", t::INFO), (late.as_str(), t::ERROR)];
+    let title_w = ui.calc_text_size(title)[0].ceil();
+    let key_w = chart::legend_width(ui, &entries);
+    let inside = area.pad(Pad::sides(space::edge(), 0.0));
+    let columns = inside.columns(&[Len::Is(title_w), Len::REST, Len::Is(key_w)], space::WORD);
+    bar::ground(ui, area.width(), area.height());
+    let dl = crate::theme::paint();
+    for (column, (label, ink)) in columns.iter().zip([(title, t::TEXT), (facts.as_str(), t::DIM)]) {
+        let ([x, y], _) = column.corners();
+        touch::text(ui, &dl, x, y, column.height(), column.width(), ink, label);
+    }
+    columns[2].draw(ui, |key| chart::legend(ui, key.width(), key.height(), &entries));
 }
 
 fn labelled_band(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, colour: [f32; 4], w: f32) {

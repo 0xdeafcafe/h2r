@@ -24,9 +24,9 @@ use crate::ui::shell::Cx;
 /// The object name has what the details leave.
 const COLUMNS: [Column<'static>; 5] = [
     Column { title: "Object", width: 0.0, right: false },
-    Column { title: "Kind", width: size::FACT_LABEL[1], right: false },
+    Column { title: "Kind", width: size::RUNNING_OBJECT_COLUMNS[0], right: false },
     Column { title: "ID", width: size::LIST_SIDE_MIN, right: false },
-    Column { title: "Position", width: size::SCREEN_STRIP[1], right: true },
+    Column { title: "Position", width: size::RUNNING_OBJECT_COLUMNS[1], right: true },
     Column { title: "Team", width: size::DIALOG_MIN_BUTTON, right: true },
 ];
 
@@ -198,7 +198,7 @@ impl Objects {
         let (at, team) = (position(r.position), team(r));
         let cells = [leaf(&r.definition), &r.kind, &r.id, &at, &team];
         let id = format!("running-object-{}", r.id);
-        let on = row::table_row_with(ui, &id, Some(icon(&r.kind)), &COLUMNS, &cells, picked, cx.focused, None);
+        let on = row::TableRow::Dense.show_with(ui, &id, Some(icon(&r.kind)), &COLUMNS, &cells, picked, cx.focused, None);
         if self.ring.came(&on, &id) || (on.asks_menu(ui) && !picked) {
             cx.app.pairing.engine_live.select(Some(r.id.clone()));
         }

@@ -133,22 +133,25 @@ impl Controls {
     fn desktop(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
         let ui = cx.ui;
         let [w, h] = area.size();
-        let gap = size::TOOL.min(w * 0.1);
-        let selector = size::TOOL + space::icon();
-        let canvas = size::EMPTY_WIDTH;
-        let menu = [size::DIALOG_WIDTH, size::DIALOG_WIDTH * 3.0 / 4.0];
-        let scale = ((w - gap) / (canvas + menu[0])).min((h - selector) / menu[1]).clamp(0.0, 1.0);
+        let gap = space::CURSOR_PICTURES.min(w * 0.1);
+        let selector = size::field() + space::edge();
+        let canvas = size::CURSOR_CANVAS;
+        let menu = size::CURSOR_PREVIEW;
+        let scale = ((w - gap) / (canvas + menu[0]))
+            .min((h - selector) / canvas.max(menu[1]))
+            .clamp(0.0, 1.0);
         let side = (canvas * scale).floor();
         let [menu_w, menu_h] = menu.map(|d| (d * scale).floor());
         if side < 1.0 || menu_h < 1.0 {
             return;
         }
-        let pair = area.stick(Stick::Centre, [side + gap + menu_w, selector + side.max(menu_h)]);
+        let pictures_h = side.max(menu_h);
+        let pair = area.stick(Stick::Centre, [side + gap + menu_w, pictures_h + 2.0 * selector]);
         let mut dock = Dock::new(ui, pair);
         dock.top(selector, |_| Self::desktop_state(cx));
-        let mut pictures = Dock::new(ui, dock.rest());
+        let mut pictures = Dock::new(ui, dock.rest().stick(Stick::Top, [pair.width(), pictures_h]));
         pictures.gap(gap).left(Len::Is(side), |canvas| {
-            canvas.stick(Stick::TopLeft, [side; 2]).draw(ui, |canvas| self.hot_spot(cx, canvas.width()));
+            canvas.stick(Stick::Centre, [side; 2]).draw(ui, |canvas| self.hot_spot(cx, canvas.width()));
         });
         let pressed = cx.app.controls.pressed;
         let set = cx.app.controls.cursor_set().clone();
@@ -220,11 +223,15 @@ impl Screen for Controls {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let (sets, props) = match app.controls.view {
-            View::Screen | View::Headset => ("Cursor sets", "Properties"),
-            View::Buttons => ("Button sets", glyphs::name(app.controls.unit)),
+        let sets = match app.controls.view {
+            View::Screen | View::Headset => "Cursor sets",
+            View::Buttons => "Button sets",
         };
-        vec![Pane::new(LEFT, sets, Icon::List, Place::Left), Pane::new(RIGHT, props, Icon::Info, Place::Right)]
+        vec![Pane::new(LEFT, sets, Icon::List, Place::Left), Pane::new(RIGHT, "Properties", Icon::Info, Place::Right)]
+    }
+
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        (id == RIGHT && app.controls.view == View::Buttons).then(|| glyphs::name(app.controls.unit).to_owned())
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {

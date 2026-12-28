@@ -77,8 +77,25 @@ struct PlotArea {
     numbered: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Trace { Bars, Numbered, Trend }
+#[derive(Clone, Copy)]
+enum Trace<'a> {
+    Bars,
+    Numbered(&'a dyn Fn(u64) -> u64),
+    Trend,
+}
+
+impl Trace<'_> {
+    fn number(self, id: u64) -> u64 {
+        match self {
+            Self::Numbered(number) => number(id),
+            _ => id,
+        }
+    }
+
+    fn numbered(self) -> bool {
+        matches!(self, Self::Numbered(_))
+    }
+}
 
 impl PlotArea {
     fn new([x, y]: [f32; 2], [w, h]: [f32; 2], numbered: bool) -> Self {
@@ -170,7 +187,12 @@ impl Chart<'_> {
     /// A time-series page that supplies its own time axis uses [`Self::show`].
     #[allow(dead_code)] // For the Profiler and VR page layouts.
     pub(crate) fn show_numbered(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>) -> ChartHit {
-        self.trace(ui, size, picked, "ms", Trace::Numbered)
+        self.show_numbered_as(ui, size, picked, &std::convert::identity)
+    }
+
+    /// Number the readings independently of the stable IDs used to pick them.
+    pub(crate) fn show_numbered_as(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, number: &dyn Fn(u64) -> u64) -> ChartHit {
+        self.trace(ui, size, picked, "ms", Trace::Numbered(number))
     }
 
     /// The same time scale, selection and keyboard behaviour as the bars.
@@ -179,14 +201,14 @@ impl Chart<'_> {
         self.trace(ui, size, picked, unit, Trace::Trend)
     }
 
-    fn trace(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str, trace: Trace) -> ChartHit {
+    fn trace(&self, ui: &Ui, size: [f32; 2], picked: Option<u64>, unit: &str, trace: Trace<'_>) -> ChartHit {
         let frame = Area::here(ui, size);
-        let plot = PlotArea::new(ui.cursor_screen_pos(), size, trace == Trace::Numbered);
+        let plot = PlotArea::new(ui.cursor_screen_pos(), size, trace.numbered());
         let fit = Fit::new(self.bars.len(), plot.width());
         let [mx, my] = ui.io().mouse_pos();
         let under = (mx >= plot.min[0] && (!plot.numbered || my >= plot.min[1] && my < plot.max[1]))
             .then(|| fit.at(mx, plot.max[0])).flatten().and_then(|n| longest(self.bars, &fit, n));
-        let said = under.map(|b| said(&b, &fit, unit)).unwrap_or_default();
+        let said = under.map(|b| said(&b, &fit, unit, trace.number(b.id))).unwrap_or_default();
         let mut tip = Tip::new(self.name, self.does).note(&said);
         if self.picks {
             tip = tip.key(Bound::Focused("Left, Right"));
@@ -203,12 +225,13 @@ impl Chart<'_> {
                 }
             }
         }
-        self.paint(ui, frame, &fit, hit.plot, picked, under.filter(|_| on.hovered), trace == Trace::Trend);
+        self.paint(ui, frame, &fit, hit.plot, picked, under.filter(|_| on.hovered), trace);
         on.ring(ui, &theme::paint(), false);
         hit
     }
 
-    fn paint(&self, ui: &Ui, frame: Area, fit: &Fit, plot: PlotArea, picked: Option<u64>, under: Option<Bar>, trend: bool) {
+    fn paint(&self, ui: &Ui, frame: Area, fit: &Fit, plot: PlotArea, picked: Option<u64>, under: Option<Bar>, trace: Trace<'_>) {
+        let trend = matches!(trace, Trace::Trend);
         let (a, b) = frame.corners();
         let dl = theme::paint();
         fill(&dl, a, b, t::DOCUMENT);
@@ -270,7 +293,7 @@ impl Chart<'_> {
         }
         if plot.numbered {
             fill(&dl, [start, foot], [right, foot + 1.0], t::LINE);
-            self.numbers(ui, &dl, fit, plot);
+            self.numbers(ui, &dl, fit, plot, trace);
         }
         // The picked one may be inside a bar that stands for several.
         if let Some(n) = picked.and_then(|id| self.bars.iter().position(|b| b.id == id)) {
@@ -281,16 +304,16 @@ impl Chart<'_> {
         line(&dl, a, b, t::LINE);
     }
 
-    fn numbers(&self, ui: &Ui, dl: &Paint, fit: &Fit, plot: PlotArea) {
+    fn numbers(&self, ui: &Ui, dl: &Paint, fit: &Fit, plot: PlotArea, trace: Trace<'_>) {
         let [right, foot] = plot.max;
         let Some(last) = fit.drawn.checked_sub(1) else { return };
         let longest_id = self.bars.iter().map(|b| b.id).max().unwrap_or_default();
-        let pitch = ui.calc_text_size(&longest_id.to_string())[0].ceil() + space::WORD;
+        let pitch = ui.calc_text_size(&trace.number(longest_id).to_string())[0].ceil() + space::WORD;
         let ticks = ((last as f32 * fit.wide / pitch) as usize + 1).min(MAX_TICKS).min(fit.drawn);
         for i in 0..ticks {
             let n = tick_bar(i, ticks, last);
             let at = if n == last { self.bars.len() - 1 } else { n * fit.each };
-            let number = self.bars[at].id.to_string();
+            let number = trace.number(self.bars[at].id).to_string();
             let w = ui.calc_text_size(&number)[0].ceil();
             let x = fit.x(n, right) + (fit.wide - w) * 0.5;
             text(ui, dl, x.max(plot.min[0]), foot + space::ICON, WORDS, w, t::DIM, &number);
@@ -323,8 +346,12 @@ fn trend_fill(dl: &Paint, points: &[[f32; 2]], foot: f32, colour: [f32; 4]) {
     super::plot::Stroke::Joined.draw(dl, points, colour, 1.6);
 }
 
+pub(crate) fn legend_width(ui: &Ui, entries: &[(&str, [f32; 4])]) -> f32 {
+    entries.iter().map(|(label, _)| ui.calc_text_size(label)[0].ceil() + space::ICON + SWATCH).sum::<f32>()
+        + entries.len().saturating_sub(1) as f32 * space::WORD
+}
+
 /// Paint a right-aligned key at the cursor. Keep whole entries on narrow bands.
-#[allow(dead_code)] // The page supplies the series and threshold names.
 pub(crate) fn legend(ui: &Ui, width: f32, height: f32, entries: &[(&str, [f32; 4])]) {
     let [x, y] = ui.cursor_screen_pos();
     let mut right = x + width;
@@ -341,13 +368,13 @@ pub(crate) fn legend(ui: &Ui, width: f32, height: f32, entries: &[(&str, [f32; 4
 }
 
 /// The bar under the pointer, in words.
-fn said(bar: &Bar, fit: &Fit, unit: &str) -> String {
+fn said(bar: &Bar, fit: &Fit, unit: &str, number: u64) -> String {
     if !bar.value.is_finite() {
         return "No reading at this time".into();
     }
     let of = if fit.each > 1 { format!(", the longest of {}", fit.each) } else { String::new() };
     let gap = if bar.gap { ". Some before it are missing" } else { "" };
-    format!("{:.1} {unit}, number {}{of}{gap}", bar.value, bar.id)
+    format!("{:.1} {unit}, number {number}{of}{gap}", bar.value)
 }
 
 /// Where the keyboard goes.

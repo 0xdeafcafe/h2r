@@ -10,6 +10,7 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::layout::{Area, Pad, Stick};
+use crate::ui::kit::row::TableRow;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::screens::changes::parts::Sight;
 use crate::ui::kit::icon::Icon;
@@ -33,12 +34,14 @@ impl Default for Values {
 
 /// What `scored` did, a bot, beside its rival. `who` names the two.
 pub(super) fn did(ui: &Ui, id: &str, scored: &Scored, who: [&str; 2], focused: bool) {
-    let columns = [("Per bot per round", 0.0), (who[0], size::VALUE_ROW_NUMBER), (who[1], size::FACT_LABEL[0])]
-        .map(|(title, width)| row::Column { title, width, right: width > 0.0 });
+    let titles = ["Per bot per round", who[0], who[1]];
+    let columns = [0, 1, 2].map(|i| {
+        row::Column { title: titles[i], width: size::TRAINING_STEP_SCORES[i], right: i > 0 }
+    });
     let _ = row::table_head(ui, id, &columns, None);
     let won = [percent(scored.win), percent(1.0 - scored.win)];
     let line = |key: &str, name: &str, [a, b]: [&str; 2]| {
-        row::table_row(ui, &format!("{id}-{key}"), &columns, &[name, a, b], false, focused, None);
+        TableRow::Dense.show(ui, &format!("{id}-{key}"), &columns, &[name, a, b], false, focused, None);
     };
     line("won", "Rounds won", won.each_ref().map(String::as_str));
     for r in REWARDS.iter().filter(|r| r.key != "win") {
@@ -83,12 +86,14 @@ impl Values {
         let mut on_from = false;
         Area::here(ui, room).scroll(ui, "##training-values", |column| column.put(|width| {
             if opens(ui, "training-numbers", &format!("After step {}", step.n), "", &mut self.open[0]) {
-                let columns = [("Setting", 0.0), ("At first", size::VALUE_ROW_NUMBER), ("After", size::VALUE_ROW_NUMBER)]
-                    .map(|(title, width)| row::Column { title, width, right: width > 0.0 });
+                let titles = ["Setting", "At first", "After"];
+                let columns = [0, 1, 2].map(|i| {
+                    row::Column { title: titles[i], width: size::TRAINING_SETTINGS[i], right: i > 0 }
+                });
                 let _ = row::table_head(ui, "training-numbers-head", &columns, None);
                 for (m, was, now) in run.moved(&step.params) {
                     let cells = [number(m, was), number(m, now)];
-                    row::table_row(ui, &format!("training-number-{}", m.key), &columns, &[m.name, &cells[0], &cells[1]], false, focused, None);
+                    TableRow::Dense.show(ui, &format!("training-number-{}", m.key), &columns, &[m.name, &cells[0], &cells[1]], false, focused, None);
                 }
                 let does = "The next run starts from these numbers. It is set up at once, and starts when you say";
                 let button = Button::new("training-on-from", "Train on from here", does).icon(Icon::Graph);
@@ -149,7 +154,7 @@ impl Values {
                     };
                     let tip = format!("Watch the best try in the World. {more}");
                     let hit = row::Row::new(&format!("training-trace-{i}"), &label)
-                        .list().icon(Icon::Film).note(side).does(&tip).show(ui);
+                        .list().pitch(size::PANE_TOOLS).icon(Icon::Film).note(side).does(&tip).show(ui);
                     if hit.clicked {
                         watch = Some(round.clone());
                     }

@@ -7,7 +7,7 @@ Tests: `ui::screens::devices`, `app::device_hub`, `api::tests::devices_tests`, `
 
 | Devices | Game | What is on it |
 |---|---|---|
-| Name and status, model on hover | Transport, current game and live picture | Free space |
+| Picture, name, model and status | Transport, current game and live picture | Free space |
 | Other computers | Frame times and memory | Maps, packages and saves |
 | Connection and Details | Game log and Command | Next start with Play latest, Crashes |
 
@@ -142,9 +142,10 @@ stack: the game's own functions bright, the system's dim.
 
 ## What is on it
 
-Maps, packages and saves with their size, beside what is here, and the room
-left. What is ticked can be sent, removed or, for saves, brought back. A save
-that only the device has is asked about before it is removed.
+The **Contents** tab shows maps, packages and saves with their size, beside
+what is here, and the room left. What is ticked can be sent, removed or, for
+saves, brought back. A save that only the device has is asked about before it
+is removed.
 **Next start** shows the open level and its game type when Play will send
 the level. **Play latest on** the device builds and sends changes, then
 starts the game there.
@@ -157,11 +158,11 @@ opens the same choices. **Continue setup** returns to unfinished checks.
 The connection pane shows a single matching device or the confirmed one.
 
 Choosing a kind opens its steps (`Need::of`). **Another kind…** returns to the device choices,
-and **Leave for later** keeps the progress. A step
-ticks itself off when it is seen to be done. One that can't be seen from here
-waits for **It is done**. **Setup checks** shows pairing, signing on this Mac,
-game access and disc images. **Output** records elapsed time, the check name
-and its outcome.
+and **Leave for later** keeps the progress. A step ticks itself off and shows
+its outcome when it is seen to be done. One that can't be seen from here waits
+for **It is done**. **Setup checks** shows pairing, signing on this Mac,
+game access and disc images. The setup **Output** table records elapsed time,
+the check that emitted each message and the outcome.
 Only **Allow** grants game access. Trust is given on the unlocked phone.
 A manual team ID stays a draft until **Use this team** or Return. It takes
 ten letters or digits. Undo restores the previous choice. Xcode determines

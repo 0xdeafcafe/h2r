@@ -11,7 +11,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Len};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::{self, Column};
+use crate::ui::kit::row::{self, Column, TableRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
@@ -113,14 +113,15 @@ impl Table {
         let area = Area::here(ui, [w, h]);
         let mut dock = Dock::new(ui, area);
         let part = |share, most| Len::Part { share, least: size::VALUE_ROW_INLINE, most };
+        let [frame, location, time, usual, extra, missed] = size::VR_LATE_COLUMNS;
         let lengths = [
-            part(0.105, size::COMBO_MIN),
-            part(0.136, size::FORM_INLINE_MIN),
+            part(0.105, frame),
+            part(0.136, location),
             Len::REST,
-            part(0.122, size::DIALOG_LABEL),
-            part(0.122, size::DIALOG_LABEL),
-            part(0.127, size::DIALOG_LABEL),
-            part(0.136, size::FORM_INLINE_MIN),
+            part(0.122, time),
+            part(0.122, usual),
+            part(0.127, extra),
+            part(0.136, missed),
         ];
         let titles = ["Frame", "Where", "Stage", "Time", "Usual", "Extra", "Missed"];
         let columns: Vec<_> = titles.into_iter().zip(area.columns(&lengths, 0.0)).map(|(title, area)| {
@@ -139,7 +140,8 @@ impl Table {
         self.revealed = picked;
         let mut focus = None;
         dock.rest().scroll(ui, "##vr-late", |column| column.put(|_| {
-            let mut clip = ListClipper::new(rows.len()).items_height(size::row()).begin(ui);
+            let pitch = TableRow::Dense.height();
+            let mut clip = ListClipper::new(rows.len()).items_height(pitch).begin(ui);
             if reveal && let Some(i) = rows.iter().position(|l| Some(l.n) == picked) {
                 clip.include_item_by_index(i);
             }
@@ -151,8 +153,8 @@ impl Table {
                 let why = late.why.words();
                 let tip = Tip::new(&name, "Inspect this frame and its four timing tracks").note(&why);
                 let text = cells(late);
-                let hit = row::drawn_row(ui, &id, &tip, &columns, selected, cx.focused, |n, at, width, ink| {
-                    row::cell(ui, &columns[n], at, width, size::row(), ink, &text[n]);
+                let hit = TableRow::Dense.drawn(ui, &id, &tip, &columns, selected, cx.focused, |n, at, width, ink| {
+                    row::cell(ui, &columns[n], at, width, pitch, ink, &text[n]);
                 });
                 if selected && reveal {
                     ui.set_scroll_here_y(0.5);

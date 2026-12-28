@@ -33,12 +33,15 @@ use their built-in sets.
 
 Try the pointer on Quick options. Click or press Space to choose a row,
 use the arrows to change a value and Escape to leave its choices.
+The 352-point square canvas and 472 × 354 menu sit side by side with a
+24-point gap. Both pictures scale together as the document narrows.
 The small browser build needs `web-screens` for this menu.
 
 ## Headset
 
 Press 2. Try the same set in one eye or press B for both. The preview
-uses a simulated hand and 64 mm eye spacing. **Picture** uses the
+uses a simulated hand and 64 mm eye spacing. At the reference stage width
+of 880 points, the default panel is 768 × 576 points. **Picture** uses the
 built-in centred motif or the package's two states. **Dot** uses a white
 disc. Size is angular. The laser has a hand, colour and thickness in
 millimetres. Panel distance and width are in metres. Scrub or type a
@@ -57,6 +60,9 @@ Drop on a tile in the selected column, press Return to replace it, or
 copy that control from another set. **Restore Xbox** clears the tile.
 The grid dims the fallback. Prompts draw it at full strength. Open the
 disc or maps folder for Xbox glyphs and the game's own lettering.
+The normal grid uses 136 × 144 tiles with 48-point picture wells and
+76-point prompt previews. The Properties pane heading follows the
+selected control.
 
 Choose **Pressed by** (P), release the controls, then press or move one
 on the pad. Escape stops listening. This records the device and swaps two

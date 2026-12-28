@@ -14,12 +14,14 @@ use crate::ui::kit::field::launcher::{Trail, field_button};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Column, Dock, Len, Pad, Stick};
+use crate::ui::kit::row::TableRow;
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, dialog, find, row, words};
 use crate::ui::shell::Cx;
 
 const SLOTS: [&str; 2] = ["training-first-player-value", "training-second-player-value"];
+const SCORE_COLUMNS: [&str; 7] = ["Bot", "Won", "Kills", "Deaths", "Damage", "Accuracy", "Stuck"];
 
 #[derive(Default)]
 pub(super) struct Pair {
@@ -125,12 +127,20 @@ impl Pair {
             if let Some(v) = &training.versus {
                 let include_map = !map_shown || v.setup.maps != draft.setup.maps;
                 self.result(ui, cx.app, v, cx.focused, column, include_map);
-            } else if draft.setup.maps.is_empty() {
-                column.put(|width| feedback::message(ui, Level::Info, "Compare two bots over the same rounds from both sides.", width));
             } else {
-                let rounds = draft.setup.maps.len() * VERSUS_ROUNDS as usize * 2;
-                let hint = format!("{} across both sides. Drag a step or a kept bot to either slot.", plural(rounds, "round", "rounds"));
-                column.put(|width| feedback::message(ui, Level::Info, draft.off.unwrap_or(&hint), width));
+                let hint;
+                let message = if draft.setup.maps.is_empty() {
+                    "Compare two bots over the same rounds from both sides."
+                } else {
+                    let rounds = draft.setup.maps.len() * VERSUS_ROUNDS as usize * 2;
+                    let rounds = plural(rounds, "round", "rounds");
+                    hint = format!("{rounds} across both sides. Drag a step or a kept bot to either slot.");
+                    draft.off.unwrap_or(&hint)
+                };
+                column.band(size::MESSAGE_ROW, |area| {
+                    let area = area.pad(Pad::sides(space::EDGE, 0.0));
+                    result_line(ui, Level::Info, message, area, None);
+                });
             }
         });
         self.pick(ui, training, &draft);
@@ -155,19 +165,24 @@ impl Pair {
         let maps = format!("{} · Both sides", maps(app, draft.setup));
         let map_width = ui.calc_text_size(&maps)[0].ceil();
         let labels = ["Play", "against"];
-        let label_widths = labels.map(|label| ui.calc_text_size(label)[0].ceil() + 2.0 * space::icon());
+        let label_widths = labels.map(|label| ui.calc_text_size(label)[0].ceil());
         let button_width = button.natural(ui);
-        let cells = [label_widths[0] + size::LEVEL_CARD, label_widths[1] + size::LIST_SIDE_MIN, button_width];
+        let [first, second] = size::TRAINING_MATCH_SLOTS;
+        let cells = [label_widths[0] + space::icon() + first, label_widths[1] + space::icon() + second, button_width];
         let sizes = cells.map(|width| [width, size::PANE_TOOLS]);
         let mut pressed = false;
-        let show_map = column.inset(Pad::sides(space::ICON, 0.0), |controls| {
-            let mut fields = |width| layout::flow(ui, width, [space::ICON, space::GROUP], &sizes, |n, cell| {
+        let show_map = column.inset(Pad::sides(space::EDGE, 0.0), |controls| {
+            let mut fields = |width| layout::flow(ui, width, [space::icon(), 0.0], &sizes, |n, cell| {
                 if let Some(label) = labels.get(n) {
                     let parts = [Len::Is(label_widths[n]), Len::REST];
                     let settings = cell.stick(Stick::Left, [cell.width(), size::TOOL]);
                     settings.draw(ui, |area| {
-                        layout::across(ui, area.size(), &parts, 0.0, |part, area| match part {
-                            0 => bar::word(ui, label),
+                        layout::across(ui, area.size(), &parts, space::icon(), |part, area| match part {
+                            0 => {
+                                let ink = if n == 0 { t::TEXT } else { t::DIM };
+                                area.stick(Stick::Left, [area.width(), ui.text_line_height()])
+                                    .draw(ui, |line| words::coloured(ui, ink, words::fit(ui, label, line.width())));
+                            }
                             _ => self.slot(ui, draft, n, area.width()),
                         });
                     });
@@ -177,12 +192,12 @@ impl Pair {
                     }).unwrap_or(false);
                 }
             });
-            let total = cells.iter().sum::<f32>() + cells.len() as f32 * space::ICON + map_width;
+            let total = cells.iter().sum::<f32>() + cells.len() as f32 * space::icon() + map_width;
             let show_map = !draft.setup.maps.is_empty() && total <= controls.width();
             if show_map {
                 controls.band(size::PANE_TOOLS, |area| {
                     let mut line = Dock::new(ui, area);
-                    line.gap(space::ICON).right(Len::Is(map_width), |area| {
+                    line.gap(space::icon()).right(Len::Is(map_width), |area| {
                         area.stick(Stick::Right, [map_width, size::TOOL]).draw(ui, |_| {
                             bar::said(ui, &maps);
                             let source = if draft.run.is_some() { "Uses this run's maps, rules and rewards" } else { "Uses the maps, rules and rewards in Setup" };
@@ -290,11 +305,10 @@ impl Pair {
                 _ => (Level::Info, format!("Stopped after {progress}")),
             };
             let message = format!("{} against {} · {status}", v.a.name, v.b.name);
-            column.band(size::row(), |area| {
-                feedback::message(ui, level, &message, area.width());
-                if let Some(why) = v.state.why() {
-                    tips::last(ui, &Tip::new(&message, why));
-                }
+            column.band(size::MESSAGE_ROW, |area| {
+                let tip = v.state.why().map(|why| Tip::new(&message, why));
+                let area = area.pad(Pad::sides(space::EDGE, 0.0));
+                result_line(ui, level, &message, area, tip.as_ref());
             });
             if v.state.active() {
                 column.band(space::GROUP, |area| feedback::progress(ui, area.width(), Some(v.done as f32 / v.total.max(1) as f32)));
@@ -305,12 +319,13 @@ impl Pair {
 
     fn scores(&mut self, ui: &Ui, names: [&str; 2], score: &Scored, focused: bool, w: f32) {
         let keys = ["win", "kills", "deaths", "damage_dealt", "accuracy", "stuck_s"];
-        let cols = [("Bot", 0.0), ("Won", size::DIALOG_LABEL), ("Kills", size::LABEL_W), ("Deaths", size::LABEL_W),
-            ("Damage", size::DIALOG_LABEL), ("Accuracy", size::LABEL_W), ("Stuck", size::FORM_INLINE_MIN)];
-        let part = Len::Part { share: 1.0 / cols.len() as f32, least: size::VALUE_ROW_INLINE, most: size::FORM_INLINE_MIN };
+        let part = Len::Part { share: 1.0 / SCORE_COLUMNS.len() as f32, least: size::VALUE_ROW_INLINE, most: size::FORM_INLINE_MIN };
         let available = layout::solve(&[part], w, 0.0)[0].1.max(1.0);
-        let count = (((w - size::LABEL_W) / available) as usize + 1).clamp(2, cols.len());
-        let columns = cols.map(|(title, width)| row::Column { title, width: width.min(available), right: width > 0.0 });
+        let count = (((w - size::LABEL_W) / available) as usize + 1).clamp(2, SCORE_COLUMNS.len());
+        let columns: [_; SCORE_COLUMNS.len()] = std::array::from_fn(|i| {
+            let width = size::TRAINING_MATCH_SCORES[i].min(available);
+            row::Column { title: SCORE_COLUMNS[i], width, right: width > 0.0 }
+        });
         let columns = &columns[..count];
         if let Some(by) = row::table_head(ui, "training-versus-head", columns, self.sorted) {
             row::sort_by(&mut self.sorted, by);
@@ -334,7 +349,7 @@ impl Pair {
             let mut cells = vec![names[i]];
             cells.extend(values.iter().map(String::as_str));
             let id = format!("training-versus-{i}");
-            if row::table_row(ui, &id, columns, &cells[..count], i == self.selected, focused, None).clicked {
+            if TableRow::Dense.show(ui, &id, columns, &cells[..count], i == self.selected, focused, None).clicked {
                 self.selected = i;
             }
         }
@@ -375,7 +390,7 @@ fn outcome(ui: &Ui, names: [&str; 2], score: &Scored, area: Area) {
 }
 
 fn result_line(ui: &Ui, level: Level, result: &str, area: Area, tip: Option<&Tip<'_>>) {
-    area.stick(Stick::Left, [area.width(), size::row()]).draw(ui, |line| {
+    area.stick(Stick::Left, [area.width(), size::MESSAGE_ROW]).draw(ui, |line| {
         feedback::message(ui, level, result, line.width());
         if let Some(tip) = tip {
             tips::last(ui, tip);

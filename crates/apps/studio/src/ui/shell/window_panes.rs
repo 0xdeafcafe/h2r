@@ -8,6 +8,7 @@ use super::{Cx, Pane, Place, changes, review};
 use crate::app::App;
 use crate::app::frame::Drawer;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tokens::size;
 use crate::ui::{Studio, problems};
 
 pub(super) type WindowPane = Drawer;
@@ -24,6 +25,7 @@ impl Drawer {
         };
         let height = match self {
             Drawer::Problems => 184.0,
+            Drawer::Jobs => size::OUTPUT_PANE,
             _ => 280.0,
         };
         Pane::new(self.id(), self.label(), icon, Place::Foot).size(height)
