@@ -65,58 +65,6 @@ pub(super) fn open_in_tags(app: &mut App, library: &mut super::library::LibraryU
     });
 }
 
-/// The live rows with no game to read: what it starts for, or the button
-/// that starts it.
-fn no_game(ui: &Ui, app: &mut App) {
-    use crate::play::need::{self, Need};
-    if let Some(need) = need::waiting(app) {
-        return super::states::loading_step(ui, need.reason());
-    }
-    if !need::can_wait(app, Need::Values) {
-        return super::states::empty(ui, "Start or pair a game to inspect live objects.");
-    }
-    if super::states::empty_action(ui, "No game is running. Its live values are read from the game.", "Start the game")
-        && let Err(why) = need::ask(app, Need::Values)
-    {
-        app.error(why);
-    }
-}
-
-/// What the running game holds of `a`: `bench.live`'s rows, at the cursor.
-pub(in crate::ui) fn live_rows(ui: &Ui, app: &mut App, a: &Address) {
-    let v = match crate::api::bench::live_json(app, a) {
-        Ok(v) if v["paired"] == false => return no_game(ui, app),
-        Ok(v) => v,
-        Err(why) => return words::muted(ui, why),
-    };
-    app.pairing.reads_game(std::time::Instant::now());
-    if let Some(note) = v["note"].as_str() {
-        words::wrapped(ui, note);
-    }
-    if let Some(needs) = v["needs"].as_str() {
-        words::muted(ui, format!("Needs {needs}"));
-    }
-    if let Some(s) = v.get("summary").filter(|s| !s.is_null()) {
-        words::body(ui, format!("{} players", s["players"]));
-        words::muted(ui, format!("{}", s["by_type"]));
-    }
-    let objects = v["objects"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-    if objects.is_empty() {
-        words::muted(ui, "No live objects");
-        return;
-    }
-    // The full table belongs to Running game. Carry the exact definition
-    // and select the hit, even on a later page.
-    let first = &objects[0];
-    let filter = if matches!(a, Address::Tag { .. }) { first["tag_handle"].as_str() } else { None };
-    if crate::ui::kit::button::Tool::new("live-open", crate::ui::kit::icon::Icon::Show,
-        "Show in Running game", "Open the matching objects and follow the first one in Properties")
-        .show(ui)
-    {
-        super::inspect::show_objects(app, first["address"].as_str(), filter);
-    }
-}
-
 /// A tag heads with one head in every lens: the name and where it lives
 /// with the asks at the right, then the lens tabs. A level's scenario is a
 /// tag like any other in its tag lenses (Tag data, Bytes, Live, Changes); its
@@ -378,6 +326,11 @@ mod page_tests {
         h.step(&mut app, &Step::Click("##studio-bar>##bar-forward".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.front_page(), Page::Link(LinkPage::Objects));
+        let before = app.frame.chain.links.len();
+        app.hop_to(Address::Other { kind: "game".into(), rest: String::new() }, "passes");
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Rendering));
+        assert_eq!(app.frame.chain.links.len(), before + 1, "an older link occupies one history entry");
     }
 
     #[test]

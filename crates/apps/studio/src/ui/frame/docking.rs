@@ -20,14 +20,14 @@ impl SharedPane for Inspect {
         Pane::new("inspect", "Inspect", Icon::Eyedrop, Place::Right)
     }
 
-    fn beside(&self, app: &App, _: Page) -> bool {
+    fn beside(&self, app: &App, page: Page) -> bool {
         level_panel::face(app).is_some()
+            && !(page == Page::World && app.world_tool() == crate::app::world_tool::WorldTool::Inspect)
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         if let Some(rest) = level_panel::face(cx.app).map(str::to_owned) {
-            let at = room(cx);
-            crate::ui::inspect::face_window(cx.ui, cx.app, at, &rest);
+            kit::touch::scroll(cx.ui, "##inspect-address", cx.room, || crate::ui::inspect::pane(cx, Some(&rest), true));
         }
     }
 }
@@ -83,7 +83,13 @@ impl Studio {
                     }
                     app.pairing.engine_live.select(picked);
                 } else {
-                    self.shell.reveal(app, "inspect");
+                    app.pairing.inspect.lens = usize::from(rest.starts_with("pixel/"));
+                    if app.world_tool() == crate::app::world_tool::WorldTool::Inspect {
+                        app.pairing.inspect.landed = Some(Address::Other { kind: "game".into(), rest: rest.to_owned() });
+                        self.shell.reveal(app, "inspect-details");
+                    } else {
+                        self.shell.reveal(app, "inspect");
+                    }
                 }
             }
         }
@@ -244,9 +250,6 @@ impl Screen for Document {
                     }
                     _ => self.tag.document(cx),
                 }
-            }
-            Some(frame::Link { address, lens, .. }) if lens == "live" => {
-                kit::pane::window::inset(ui, "##live-values", at.size, || live_rows(ui, app, &address));
             }
             _ => match app.visible_doc() {
                 Some(doc @ Doc::SourceAsset(_)) => {

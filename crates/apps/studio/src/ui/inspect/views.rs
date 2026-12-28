@@ -1,12 +1,11 @@
 //! Inspect views whose readings have a source today.
 use super::*;
-use crate::play::engine;
 use crate::ui::kit::{field::Combo, menu::MenuRow, row::Row, tips::Tip};
 
 const VIEWS: [(&str, &str, Option<&str>); 7] = [
     ("Face", "Compare adjacent triangles and their lightmap coordinates", None),
     ("Why", "Read the last hit and the light samples from a pixel pick", None),
-    ("Layers", "Show, hide or isolate render passes in the paired game", None),
+    ("Layers", "Opens Rendering for render passes and timings", None),
     ("Values", "Read Studio's renderer settings and copy their values", None),
     ("Mind", "Follow a paused actor", Some("The game cannot report the actor’s goal and current target together")),
     ("Targets", "Examine the buffers used to draw a frame", Some("The renderer cannot list its colour, depth and floating-point buffers")),
@@ -15,14 +14,18 @@ const VIEWS: [(&str, &str, Option<&str>); 7] = [
 
 pub(super) fn choose(ui: &Ui, app: &mut App) {
     let lens = &mut app.pairing.inspect.lens;
+    let mut rendering = false;
     Combo::new("inspect-view", Tip::new("View", "Choose what to inspect"), VIEWS[*lens].0, ui.content_region_avail()[0])
         .list(ui, || {
             for (i, (name, does, off)) in VIEWS.iter().copied().enumerate() {
                 if MenuRow::new(&format!("inspect-{i}"), name).does(does).off(off).radio(i == *lens).show(ui) {
-                    *lens = i;
+                    if i == 2 { rendering = true; } else { *lens = i; }
                 }
             }
         });
+    if rendering {
+        app.open_tool_page(crate::app::shell::LinkPage::Rendering);
+    }
 }
 
 fn leaf(name: &str) -> String {
@@ -35,7 +38,7 @@ fn copied(ui: &Ui, id: &str, title: &str, shown: &str, detail: &str) {
     }
 }
 
-pub(super) fn why(ui: &Ui, app: &mut App) {
+pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>) {
     let Some(answer) = &app.pairing.inspect.sample else {
         words::wrapped(ui, "Shift-click in the game to sample a pixel.");
         return;
@@ -44,13 +47,28 @@ pub(super) fn why(ui: &Ui, app: &mut App) {
         words::group_header(ui, &format!("Last pick · Frame {frame}"));
     }
     let mut material = None;
-    if let Some(hit) = answer["hits"].as_array().and_then(|hits| hits.first()) {
+    let mut live = None;
+    let hit = picked
+        .and_then(|rest| app.pairing.inspect.hits.get(&format!("game:{rest}")))
+        .or_else(|| answer["hits"].as_array().and_then(|hits| hits.first()));
+    if let Some(hit) = hit {
         if let Some(distance) = hit["distance"].as_f64() {
             let test = if hit["tested"] == "bounding_sphere" { "Object bounds" } else { "Surface" };
             copied(ui, "inspect-distance", test, &format!("{distance:.3} units"), "Distance along the ray");
         }
         if let Some(name) = hit["definition"].as_str() {
-            copied(ui, "inspect-object", "Object", &leaf(name), name);
+            if let Some(address) = hit_address(hit) {
+                if Row::new("inspect-object", &leaf(name)).note("Running game").does("Opens this object and follows it in Properties").list().show(ui).clicked {
+                    live = Some(address);
+                }
+            } else {
+                copied(ui, "inspect-object", "Object", &leaf(name), name);
+            }
+        }
+        for (key, name) in [("point", "Hit position"), ("bary", "Corner weights")] {
+            if let Some(value) = hit.get(key).and_then(|value| serde_json::from_value::<[f32; 3]>(value.clone()).ok()) {
+                copied(ui, &format!("inspect-{key}"), name, &v3(value), name);
+            }
         }
         if let Some(shader) = hit["shader"].as_str() {
             // The name has to identify one shader of this level, never an
@@ -103,43 +121,7 @@ pub(super) fn why(ui: &Ui, app: &mut App) {
         }
     }
     words::wrapped(ui, "The renderer does not report the colour change at each pass.");
-    if let Some(a) = material { frame::hop(app, a); }
-}
-
-pub(super) fn layers(ui: &Ui, app: &mut App) {
-    if app.pairing.published.is_none() {
-        words::wrapped(ui, "Pair a running game to see its render passes.");
-        return;
-    }
-    let e = &mut app.pairing.engine;
-    e.wanted = true;
-    let Some(groups) = e.passes.as_ref().and_then(|v| v["passes"].as_array()).filter(|g| !g.is_empty()) else {
-        words::wrapped(ui, "No render passes have been reported.");
-        if let Some(why) = &e.note { tips::says(ui, why); }
-        return;
-    };
-    words::group_header(ui, "Render passes");
-    for (i, g) in groups.iter().enumerate() {
-        let Some(id) = g["id"].as_str() else { continue };
-        let title = id.trim_start_matches("pass.").replace(['.', '_'], " ");
-        let modes = ["on", "off", "solo"];
-        let labels = ["On", "Off", "Solo"];
-        let Some(current) = modes.iter().position(|m| g["requested"] == *m) else { continue };
-        let does = if g["scheduled"] == false { "Not scheduled in this frame" } else { "Change this pass for the game view only" };
-        let shown = format!("{title}    {}", labels[current]);
-        if let Some(n) = Combo::new(&format!("inspect-pass-{i}"), Tip::new(&title, does), &shown, ui.content_region_avail()[0])
-            .choose(ui, &labels, current).filter(|n| *n != current)
-        {
-            e.asks.push(engine::Ask::Set { id: id.into(), mode: modes[n].into() });
-        }
-    }
-    if Button::new("inspect-reset", "Reset passes", "Clears all temporary render pass overrides in the game").show(ui) {
-        e.asks.push(engine::Ask::Reset);
-    }
-    if let Some(why) = &e.note {
-        words::warning(ui, "The game could not update the passes");
-        tips::says(ui, why);
-    }
+    if let Some(a) = live.or(material) { frame::hop(app, a); }
 }
 
 pub(super) fn values(ui: &Ui, app: &mut App) {

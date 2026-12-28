@@ -161,7 +161,8 @@ Return opens the neighbour. Vertices shows the three corners. A gap
 suggests where to look for a seam. Check all faces sends geometry
 findings to Problems. Instances still use definition space.
 
-Layers controls pass groups through the game's pass overrides. Values
+Layers opens [Running game → Rendering](design/running-game.md#rendering)
+for pass groups, overrides and timing. Values
 shows numeric settings from Studio's renderer for copying. It cannot
 infer a writable tag field from a number. The browser has no paired game
 and disables Inspect. The following designs describe the remaining probes
@@ -230,8 +231,8 @@ marks the source. In **Pick details**, a pixel links to its surface. Other hits 
 own details and object hits open [Running game](design/running-game.md).
 The pane groups vertices and neighbours separately and lists findings only
 when it detects a seam. A neighbouring edge opens its face. Its tooltip
-includes the angle and the texture and lightmap gaps. **Time** holds the
-speed and step controls.
+includes the angle and the texture and lightmap gaps. The Inspect toolbar
+holds the speed and step controls.
 
 | Studio method | Params | Result |
 |---|---|---|
@@ -313,9 +314,8 @@ so the plates are there at the moment that matters.
 
 ## Layers
 
-One tree, one rule for every row: `On  Off  Solo` as a segmented control,
-drawn by `tabs::segmented`. It replaces the Render passes panel's
-buttons and moves the tree from **Level tools** to the game's Layers lens.
+The Rendering page owns pass overrides. Inspect opens that page from its
+Layers choice. The tree below describes the planned per-layer controls.
 
 ```text
 LAYERS                                          frame 5120  tick 9120
