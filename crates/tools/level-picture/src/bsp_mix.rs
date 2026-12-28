@@ -195,7 +195,7 @@ impl Mixer {
         });
         let mut encoder = device.create_command_encoder(&Default::default());
         let target = picture.create_view(&Default::default());
-        let depth = self.depth().create_view(&Default::default());
+        let depth = self.depth.as_ref().expect("made with the picture").create_view(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("BSP mix"),
