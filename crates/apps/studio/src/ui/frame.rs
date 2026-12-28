@@ -390,7 +390,7 @@ pub(super) fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
             vec![("primary", "Place"), ("live", "Live"), ("changes", "Changes")]
         }
         Address::Other { kind, rest } if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other => {
-            vec![("primary", "Face")]
+            vec![("primary", "Pick details")]
         }
         Address::Other { kind, rest } if kind == "game" && rest == "vr" => vec![("primary", "VR")],
         Address::Other { kind, .. } if kind == "game" => Vec::new(),
@@ -563,6 +563,9 @@ impl Studio {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
             Bench::Empty | Bench::Level => 0.0,
+            // A pick already has a title and has no edit destination.
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, rest }
+                if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other) => 0.0,
             // Strings owns its one title.
             Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text") => 0.0,
             // A tag's head measures itself (`tag_header::height`).

@@ -11,7 +11,12 @@ use crate::app::graph::Address;
 use crate::app::inspect::{self, Explained, Place, hit_address};
 use crate::play::inspect::{Ask, SPEEDS, STEPS};
 use crate::theme;
-use crate::ui::kit::{bar::{ActionGroup, action_group}, button::inline::chip_width, tabs, words};
+use crate::ui::kit::bar::action_group;
+use crate::ui::kit::form::Property;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::{self, Tip};
+use crate::ui::kit::{disclosure, field, tabs, words};
 
 /// The stream calls a hit by its salted datum. The query service calls a
 /// player by index and everything else by kind and full datum.
@@ -98,114 +103,132 @@ fn face_of(app: &App, rest: &str) -> Result<String, String> {
     }
 }
 
-/// The Face lens of link `rest` in `r`.
-pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
-    let window = pinned(ui.window("Face###bench-face"), r, WindowFlags::empty());
-    window.build(|| {
-        let explained = face_of(app, rest).and_then(|face| app.explain_face(&face));
-        strip(ui, app);
-        match &explained {
-            Ok(e) => face(ui, app, e),
-            Err(why) => {
-                crate::ui::kit::words::group_header(ui, &format!("Face {rest}"));
-                crate::ui::kit::words::note(ui, why, Some(theme::WARN));
-            }
-        }
-        rail(ui, app);
+fn fact(ui: &Ui, id: &str, name: &str, text: &str) {
+    let tip = Tip::new(name, text);
+    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        field::note(ui, &words::fit(ui, text, w));
     });
 }
 
-fn face(ui: &Ui, app: &mut App, e: &Explained) {
-    let f = &e.face;
-    let short = e.address.strip_prefix("game:face/").unwrap_or(&e.address);
-    crate::ui::kit::words::group_header(ui, &format!("Face {short} · Draft geometry"));
-    let material = e.material.map_or("none".to_owned(), |m| m.to_string());
-    crate::ui::kit::words::note(
-        ui,
-        &format!(
-            "Area {:.3}   Normal {}   Material {material}",
-            f.area,
-            v3(f.face_normal)
-        ),
-        None,
-    );
-    crate::ui::kit::words::note(
-        ui,
-        &format!(
-            "Lightmap {} to {}   {:.3} of the page per unit",
-            v2(e.lightmap_rect[0]),
-            v2(e.lightmap_rect[1]),
-            f.lightmap_uv_per_unit
-        ),
-        None,
-    );
-    crate::ui::kit::words::group_header(ui, "Vertices");
-    for k in 0..3 {
-        crate::ui::kit::words::note(
-            ui,
-            &format!(
-                "v{k}  {}   n {}   uv {}   lm {}",
-                v3(f.positions[k]),
-                v3(f.normals[k]),
-                v2(f.uvs[k]),
-                v2(f.lightmap_uvs[k])
-            ),
-            None,
-        );
+fn title(rest: &str) -> String {
+    match inspect::place_of(rest) {
+        Place::Face(f) => format!("Face {} · Part {}", f.triangle, f.part),
+        Place::Pixel => {
+            let at = rest.rsplit('/').next().unwrap_or_default();
+            at.split_once('@').map_or_else(|| "Pixel".into(), |(xy, frame)| format!("Pixel {xy} · Frame {frame}"))
+        }
+        Place::Other => rest.strip_prefix("object/").map_or_else(|| "Object".into(), |id| format!("Object {id}")),
     }
-    crate::ui::kit::words::group_header(ui, "Neighbours");
-    for (n, address) in &e.neighbours {
-        let facts = format!(
-            "edge {}  {}  angle {:.1} degrees  uv gap {:.3}  lightmap gap {:.3}",
-            n.edge,
-            n.shared.name(),
-            n.normal_angle.to_degrees(),
-            n.uv_gap,
-            n.lightmap_gap
-        );
-        action_group(ui, |row| {
-            row.item(ui.calc_text_size(&facts)[0], |ui| words::note(ui, &facts, None));
-            if let Some(a) = address.as_deref().and_then(|a| Address::parse(a).ok()) {
-                hop_chip(row, app, a, &format!("face-neighbour-{}", n.edge));
+}
+
+/// Keep the pick beside the World. A pixel can still name the surface
+/// under it when the level that supplied that surface is no longer open.
+pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
+    let window = pinned(ui.window("Pick details###bench-face"), r, WindowFlags::empty());
+    window.build(|| {
+        let pixel = inspect::place_of(rest) == Place::Pixel;
+        words::group_header(ui, &title(rest));
+        let hit = app.pairing.inspect.hits.get(&format!("game:{rest}"));
+        if let Some(hit) = hit {
+            if let Some(distance) = hit["distance"].as_f64() {
+                fact(ui, "pick-distance", "Distance", &format!("{distance:.3} world units"));
             }
+            if let Some(point) = hit.get("point").and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok()) {
+                fact(ui, "pick-point", "Hit position", &v3(point));
+            }
+            if let Some(weights) = hit.get("bary").and_then(|v| serde_json::from_value::<[f32; 3]>(v.clone()).ok()) {
+                fact(ui, "face-bary", "Corner weights", &v3(weights));
+            }
+        }
+        let source = face_of(app, rest);
+        if pixel && let Ok(face) = &source {
+            let hit = Row::new("pick-face", &title(face)).list().icon(Icon::Mesh).does("Open the surface under this pixel").show(ui);
+            if hit.clicked {
+                frame::hop(app, Address::Other { kind: "game".into(), rest: face.clone() });
+            }
+        }
+        let pick = &app.pairing.inspect;
+        let others: Vec<_> = pick.landed.iter().chain(&pick.rail).cloned().collect();
+        let other_hits = others.iter().enumerate().filter(|(_, a)| {
+            !matches!(a, Address::Other { rest: link, .. } if link == rest || source.as_ref().ok() == Some(link))
         });
+        for (i, a) in other_hits {
+            let Address::Other { rest, .. } = a else { continue };
+            let hit = Row::new(&format!("pick-rail-{i}"), &title(rest)).list().icon(Icon::Target)
+                .does("Open another hit from the same pick").show(ui);
+            if hit.clicked {
+                frame::hop(app, a.clone());
+            }
+        }
+        match source {
+            Err(_) => words::note(ui, "No surface was recorded at this pixel.", None),
+            Ok(face_id) => match app.explain_face(&face_id) {
+                Ok(e) => face(ui, app, e),
+                Err(why) => {
+                    words::note(ui, "Open the level this face belongs to for its geometry.", Some(theme::WARN));
+                    tips::last(ui, &Tip::new("Geometry unavailable", &why));
+                }
+            },
+        }
+        if disclosure::fold(ui, "Time###pick-time", app.pairing.published.is_some()) {
+            strip(ui, app);
+        }
+    });
+}
+
+fn face(ui: &Ui, app: &mut App, e: Explained) {
+    let f = &e.face;
+    words::group_header(ui, "Draft geometry");
+    if let Some(Place::Face(at)) = e.address.strip_prefix("game:").map(inspect::place_of) {
+        let part = match at.area {
+            inspect::Area::Cluster(n) => format!("Cluster {n}"),
+            inspect::Area::Instance(n) => format!("Placement {n}"),
+        };
+        fact(ui, "face-source", "Structure", &format!("{} · {part}", at.bsp));
+    }
+    fact(ui, "face-area", "Area", &format!("{:.3}", f.area));
+    fact(ui, "face-normal", "Normal", &v3(f.face_normal));
+    fact(ui, "face-material", "Material", &e.material.map_or_else(|| "None".into(), |m| m.to_string()));
+    fact(ui, "face-rectangle", "Lightmap", &format!("{} to {}", v2(e.lightmap_rect[0]), v2(e.lightmap_rect[1])));
+    fact(ui, "face-density", "Page per unit", &format!("{:.3}", f.lightmap_uv_per_unit));
+    if disclosure::fold_count(ui, "Vertices###face-vertices", 3, false) {
+        for k in 0..3 {
+            for (name, value) in [
+                ("Position", v3(f.positions[k])), ("Normal", v3(f.normals[k])),
+                ("Texture", v2(f.uvs[k])), ("Lightmap", v2(f.lightmap_uvs[k])),
+            ] {
+                fact(ui, &format!("face-{k}-{name}"), &format!("{} · {name}", k + 1), &value);
+            }
+        }
+    }
+    if disclosure::fold(ui, "Neighbours###face-neighbours", true) {
+        for (n, address) in &e.neighbours {
+            let name = format!("Edge {} · {}", n.edge, n.shared.name());
+            let measurements = format!("Angle {:.1}° · UV gap {:.3} · Lightmap gap {:.3}", n.normal_angle.to_degrees(), n.uv_gap, n.lightmap_gap);
+            let target = address.as_deref().and_then(|a| Address::parse(a).ok());
+            let does = if target.is_some() { "Open the neighbouring face" } else { "No neighbouring face" };
+            let id = format!("face-neighbour-{}", n.edge);
+            let hit = Row::new(&id, &name).list().icon(Icon::Mesh).note(&format!("{:.1}°", n.normal_angle.to_degrees()))
+                .does(does).off(target.is_none().then_some("No neighbouring face")).show(ui);
+            tips::last(ui, &Tip::new(&name, does).note(&measurements));
+            if hit.clicked && let Some(a) = target {
+                frame::hop(app, a);
+            }
+        }
     }
     if e.findings.is_empty() {
-        crate::ui::kit::words::readout(ui, "No seam on this face", None);
-        return;
-    }
-    crate::ui::kit::words::group_header(ui, &format!("Findings ({})", e.findings.len()));
-    for finding in &e.findings {
-        let tone = (inspect::severity(finding.kind) == "warning").then_some(theme::WARN);
-        crate::ui::kit::words::note(ui, &format!("{}  {}", finding.kind.name(), finding.why), tone);
-    }
-}
-
-/// The other hits of the last pick: each a chip that hops.
-fn rail(ui: &Ui, app: &mut App) {
-    let rail = app.pairing.inspect.rail.clone();
-    if rail.is_empty() {
-        return;
-    }
-    crate::ui::kit::words::group_header(ui, "Other hits");
-    action_group(ui, |row| {
-        for (i, a) in rail.into_iter().enumerate() {
-            hop_chip(row, app, a, &format!("pick-rail-{i}"));
+        words::readout(ui, "No seam on this face", None);
+    } else if disclosure::fold_count(ui, "Findings###face-findings", e.findings.len(), true) {
+        for finding in &e.findings {
+            let tone = (inspect::severity(finding.kind) == "warning").then_some(theme::WARN);
+            words::note(ui, &format!("{}  {}", finding.kind.name(), finding.why), tone);
         }
-    });
-}
-
-fn hop_chip(row: &mut ActionGroup<'_>, app: &mut App, a: Address, id: &str) {
-    let width = chip_width(row.ui(), theme::type_glyph::address(&a).0, &crate::app::frame::short_name(&a));
-    if row.item(width, |ui| frame::chip(ui, app, &a, id)) {
-        frame::hop(app, a);
     }
 }
 
 /// The strip: the speed and the step size. The speed is the game's, so it
 /// is off with no game; the game refuses it unless it is Studio's own.
 fn strip(ui: &Ui, app: &mut App) {
-    crate::ui::kit::words::group_header(ui, "Time");
     let paired = app.pairing.published.is_some();
     let speeds: Vec<String> = SPEEDS.iter().map(|s| s.0.to_owned()).collect();
     let labels: Vec<&str> = speeds.iter().map(String::as_str).collect();

@@ -55,6 +55,25 @@ fn a_pick_on_the_fake_game_hops_to_the_hits_address_and_leaves_the_rest_as_rows(
 }
 
 #[test]
+fn the_pixel_detail_opens_its_face_in_the_same_pane() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("pick-face-link");
+    let (_api, mut app, _) = textured(&t);
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    app.land_pick(&canned_pick(), [0.5, 0.25], true);
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.find("bench-face>###pick-face").is_ok());
+    h.step(&mut app, &Step::Click("###pick-face".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(here(&app), "game:face/0/c0/0/1");
+    assert!(h.scene.find("bench-face>###face-area").is_ok());
+    assert!(h.scene.find("###pick-face").is_err());
+    assert!(h.scene.find("win:##bench-head").is_err());
+}
+
+#[test]
 fn the_pick_and_the_strip_are_calls_for_the_game_and_refused_without_one() {
     let t = Temp::new("inspect-asks");
     let (mut api, mut app, _) = textured(&t);
