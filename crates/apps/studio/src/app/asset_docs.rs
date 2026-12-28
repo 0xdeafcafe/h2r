@@ -350,7 +350,8 @@ impl App {
         self.asset_open(package, name)
     }
 
-    /// Writes the document in its package, as one change of its journal.
+    /// Writes the document in its package, and has the package list it with
+    /// what its tags are built from: only a listed file is read or shared.
     pub fn asset_save(&mut self, id: u64) -> Result<(), String> {
         let open = self.asset_docs.get(id)?;
         let (package, asset) = (open.package.clone(), open.asset().clone());
@@ -360,7 +361,26 @@ impl App {
         let mut puts = Puts::new(&dir);
         puts.file(&asset.file(), text.as_bytes())?;
         puts.record(&package)?;
+        self.asset_listed(&package, &dir, &asset)?;
         self.asset_docs.get_mut(id)?.history.mark_saved();
+        Ok(())
+    }
+
+    fn asset_listed(&self, package: &str, dir: &Path, asset: &Asset) -> Result<(), String> {
+        use ::content::package::{Item, Kind as ItemKind};
+        let data = self.data_root();
+        let (loaded, _) = package_doc::loaded_local(&data, package).map_err(|e| e.to_string())?;
+        let source = asset.file();
+        let had = loaded.package.manifest.items.iter().find(|i| i.kind == ItemKind::Data && i.source.as_deref() == Some(source.as_str())).cloned();
+        let mut inputs = asset.inputs();
+        // What the model builder listed beside its recipe stays.
+        let recipe = format!("{}/recipe/", asset.folder());
+        inputs.extend(had.iter().flat_map(|i| &i.inputs).filter(|f| f.starts_with(&recipe)).cloned());
+        inputs.sort();
+        inputs.dedup();
+        inputs.retain(|f| dir.join(f).is_file());
+        let item = had.unwrap_or(Item { kind: ItemKind::Data, source: Some(source.clone()), inputs: Vec::new(), tag: None, maps: Default::default(), replaces: None, was: None, like: None, preset: None });
+        package_doc::keep_item(&data, package, ItemKind::Data, &source, Some(Item { inputs, ..item })).map_err(|e| e.to_string())?;
         Ok(())
     }
 

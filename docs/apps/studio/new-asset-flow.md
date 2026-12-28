@@ -26,6 +26,8 @@ It is saved in the open package as `assets/<name>/asset.yaml`
 (`asset_flow::doc::Asset`), with its pictures and models in folders beside it.
 Every change is one undo step with a name (`asset_flow::History`), and a file a
 change brings in is never written over, so Undo finds the one before.
+Saving lists the document in the package with the files its tags are built from
+(`Asset::inputs`). The concept's pictures stay in the folder and are not listed.
 
 Home's Continue lists an asset with the other documents. Opening one shows the
 first step that is missing.

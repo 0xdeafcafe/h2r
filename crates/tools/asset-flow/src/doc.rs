@@ -293,6 +293,18 @@ impl Asset {
         format!("{}/asset.yaml", self.folder())
     }
 
+    /// The files of the package its tags are built from, each once. The
+    /// concept's pictures are not among them: nothing in the game is made
+    /// from those.
+    pub fn inputs(&self) -> Vec<String> {
+        let model = [&self.model.file, &self.model.recipe, &self.model.bumps];
+        let materials = self.materials.values().flat_map(|m| [&m.colour, &m.bumps, &m.shine]);
+        // A tag of the game has its class before a colon; a file has none.
+        let attached = self.effects.iter().chain(&self.sounds).map(|a| &a.what).filter(|what| !what.contains(':'));
+        let all = model.into_iter().chain(materials).flatten().chain(self.damage.shown.values()).chain(attached);
+        all.cloned().collect::<BTreeSet<_>>().into_iter().collect()
+    }
+
     /// The tag path everything it becomes is under.
     pub fn tag_path(&self) -> String {
         let folder = match self.kind {

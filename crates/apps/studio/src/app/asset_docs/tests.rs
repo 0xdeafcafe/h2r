@@ -139,3 +139,20 @@ fn what_stops_it_is_said_before_it_is_tried() {
     let why = app.asset_try_off(id).unwrap();
     assert_eq!(app.asset_try(id).unwrap_err(), why);
 }
+
+#[test]
+fn a_saved_asset_is_listed_with_what_its_tags_are_built_from() {
+    let t = Temp::new("asset-listed");
+    let mut app = app(&t);
+    let id = app.asset_make("mine", "truck", Kind::Vehicle, Start::Scratch).unwrap();
+    app.asset_own_picture(id, &picture(&t, "own.png")).unwrap();
+    app.asset_model_file(id, &t.path("truck.obj")).unwrap();
+    app.asset_save(id).unwrap();
+    let asset = app.asset_docs.get(id).unwrap().asset().clone();
+    let (loaded, _) = package_doc::loaded_local(&app.data_root(), "mine").unwrap();
+    let text = loaded.files.get(&asset.file()).expect("the document is listed");
+    assert_eq!(serde_yaml_ng::from_slice::<Asset>(text).unwrap(), asset);
+    assert!(loaded.files.contains_key(asset.model.file.as_ref().unwrap()));
+    // The concept is the maker's own: it stays in the folder alone.
+    assert!(!loaded.files.contains_key(&asset.picture().unwrap().picture));
+}
