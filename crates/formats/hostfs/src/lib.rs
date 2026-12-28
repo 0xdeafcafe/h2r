@@ -20,6 +20,17 @@ pub use mem::MemFs;
 pub use overlay::{Overlay, ReadOnly};
 pub use pack::{AUTO_SYNC, Backing, Opened, PackFs, Synced};
 
+/// A relative file name or virtual filesystem path as written into a
+/// portable document. Only the host's path separator is converted.
+pub fn slash_path(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy();
+    if std::path::MAIN_SEPARATOR == '/' {
+        text.into_owned()
+    } else {
+        text.replace(std::path::MAIN_SEPARATOR, "/")
+    }
+}
+
 /// The `std::fs`-shaped functions over a [`Fs`], on every target: host
 /// tests run the browser's code through this.
 pub mod portable {

@@ -2998,8 +2998,8 @@ mod off_tests {
         sources(&root, &mut files);
         let mut raw = Vec::new();
         for path in files {
-            let rel = path.strip_prefix(&root).unwrap().display().to_string();
-            if matches!(rel.as_str(), "theme.rs" | "ui/kit/raw.rs") {
+            let rel = path.strip_prefix(&root).unwrap();
+            if rel == Path::new("theme.rs") || rel == Path::new("ui/kit/raw.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
@@ -3013,7 +3013,7 @@ mod off_tests {
                     "begin_popup_context_item",
                 ] {
                     if line.contains(call) {
-                        raw.push(format!("{rel}:{}: {call}: use kit::menu::MenuRow / kit::menu::context", n + 1));
+                        raw.push(format!("{}:{}: {call}: use kit::menu::MenuRow / kit::menu::context", rel.display(), n + 1));
                     }
                 }
             }

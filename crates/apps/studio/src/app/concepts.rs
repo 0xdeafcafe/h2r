@@ -1625,7 +1625,7 @@ impl App {
             rollback(&changes);
             return Err(e);
         }
-        let rel = |p: &Path| p.strip_prefix(&package).unwrap_or(p).display().to_string();
+        let rel = |p: &Path| hostfs::slash_path(p.strip_prefix(&package).unwrap_or(p));
         let receipt = json!({
             "set": id,
             "map": map,

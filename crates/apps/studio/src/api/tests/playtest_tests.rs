@@ -374,10 +374,7 @@ fn playtest_run_status_result_and_cancel_over_a_fake_sim() {
         (json!("slayer"), json!(1), json!(false))
     );
     assert_eq!(r["seeds"], json!([1, 2]));
-    assert!(
-        r["match_file"].as_str().unwrap().ends_with("r1/match.json"),
-        "{r}"
-    );
+    assert_eq!(Path::new(r["match_file"].as_str().unwrap()), t.path("playtest/r1/match.json"), "{r}");
     assert_eq!(r["measures"]["heat"], json!({"ok": true}));
     assert_eq!(r["measures"]["spawns"]["ok"], false);
     assert_eq!(r["measures"]["spawns"]["refused"]["need"], 8);

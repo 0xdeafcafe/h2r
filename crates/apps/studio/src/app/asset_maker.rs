@@ -546,7 +546,7 @@ impl App {
         // Where the import and the recipe go, checked before anything is written.
         let target = check_target(&data, package, made_as, tag).map_err(refused)?;
         let dir = recipe_dir(&target.dir, &target.file);
-        let rel = dir.strip_prefix(&target.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+        let rel = hostfs::slash_path(dir.strip_prefix(&target.dir).unwrap_or(&dir));
         let ext = script.extension().and_then(|e| e.to_str()).unwrap_or("go");
         let (script_file, params_file) = (format!("{name}.{ext}"), format!("{name}.params.json"));
         let record = json!({

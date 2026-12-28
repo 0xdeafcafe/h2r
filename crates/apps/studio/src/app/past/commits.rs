@@ -53,7 +53,7 @@ fn repo_of(dir: &Path, data: &Path) -> Option<(Repo, String)> {
     }
     let repo = Repo::open(&dir).ok()?;
     let root = hostfs::canonicalize(repo.root()).ok()?;
-    let within = dir.strip_prefix(&root).ok()?.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+    let within = hostfs::slash_path(dir.strip_prefix(&root).ok()?);
     Some((repo, within))
 }
 

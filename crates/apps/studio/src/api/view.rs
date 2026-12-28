@@ -69,7 +69,7 @@ fn camera_json(c: &Camera) -> Value {
 /// receipt: a card's captures are stale when it differs
 /// (docs/apps/studio/visual-bible.md, "Rules and limits"). Bump it with any
 /// change to what the viewport draws for a fixed camera.
-pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+go3");
+pub const RENDERER: &str = concat!("studio-viewport/", env!("CARGO_PKG_VERSION"), "+go4");
 
 /// A scale bar's length in world units: `scale_bar` as a number, or for
 /// `true` the largest 1, 2 or 5 times a power of ten that is at most a

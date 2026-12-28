@@ -617,7 +617,7 @@ impl App {
             }
         }
         let package = sources.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_else(|| sources.clone());
-        let rel = |p: &Path| p.strip_prefix(&package).unwrap_or(p).display().to_string();
+        let rel = |p: &Path| hostfs::slash_path(p.strip_prefix(&package).unwrap_or(p));
         let file_rows: Vec<Value> = std::iter::once(json!({
             "path": rel(&blockout_path),
             "before": blockout_sha,
