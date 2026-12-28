@@ -32,7 +32,7 @@ use crate::app::vr_desk::dials::Group;
 use crate::app::vr_desk::frames::Shown;
 use crate::app::vr_desk::hold::{LookFrom, Moves, Point, Way, held_with};
 use crate::app::vr_desk::wear::Shows;
-use crate::app::vr_desk::{Ask, Fitting, See, View, words};
+use crate::app::vr_desk::{Ask, Fitting, See, View};
 use crate::play::pair::Request;
 use crate::play::vr::VrOp;
 use crate::play::vr_bench::{Ab, BenchOp};
@@ -49,9 +49,8 @@ use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{bar, form, live, row, tabs, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-const WEAPON_W: f32 = 136.0;
 const AGAINST_W: f32 = 136.0;
-const NO_HOLD: &str = "No weapon has a grip in content/vr";
+const NO_HOLD: &str = "No weapon has a grip yet";
 
 const VIEWS: [(&str, &str); 4] = [
     ("Look", "The open level through a headset, with comfort, the menu and the HUD (1)"),
@@ -83,11 +82,12 @@ const MOVES: [(&str, &str); 4] = [
 
 /// A key of the screen, the view it works in where it is one view's, and
 /// what it does. The tools and their tooltips name the same ones.
-const KEYS: [(Key, Option<View>, Does); 35] = [
+const KEYS: [(Key, Option<View>, Does); 41] = [
     (Key::Key1, None, Does::View(View::Look)),
     (Key::Key2, None, Does::View(View::Weapons)),
     (Key::Key3, None, Does::View(View::Controls)),
     (Key::Key4, None, Does::View(View::Speed)),
+    (Key::D, None, Does::Devices),
     (Key::S, None, Does::Start),
     (Key::V, None, Does::Stream),
     (Key::L, None, Does::Listen),
@@ -102,6 +102,11 @@ const KEYS: [(Key, Option<View>, Does); 35] = [
     (Key::C, Some(View::Look), Does::Centre),
     (Key::R, Some(View::Look), Does::Rest),
     (Key::U, Some(View::Look), Does::Stand),
+    (Key::I, Some(View::Weapons), Does::Hud),
+    (Key::Q, Some(View::Weapons), Does::Rest),
+    (Key::J, Some(View::Weapons), Does::Sit),
+    (Key::U, Some(View::Weapons), Does::Stand),
+    (Key::N, Some(View::Weapons), Does::Shows),
     (Key::W, Some(View::Weapons), Does::Weapon),
     (Key::P, Some(View::Weapons), Does::Point),
     (Key::T, Some(View::Weapons), Does::NextWay),
@@ -125,6 +130,7 @@ const KEYS: [(Key, Option<View>, Does); 35] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Does {
     View(View),
+    Devices,
     /// Start the chosen scene in VR.
     Start,
     /// The stream to the headset, on or off.
@@ -195,14 +201,10 @@ fn run(cx: &mut Cx<'_, '_>, does: Does) {
     let done = match does {
         Does::View(view) => {
             cx.app.vr_desk.view = view;
-            for pane in match view {
-                View::Look => ["headset", "comfort"],
-                View::Weapons => ["weapons", "hold"],
-                View::Controls => ["headset", "controls"],
-                View::Speed => ["kept", "late"],
-            } {
-                cx.show_pane(pane);
-            }
+            Ok(())
+        }
+        Does::Devices => {
+            headset::devices(cx);
             Ok(())
         }
         Does::Start => {
@@ -262,7 +264,7 @@ fn run(cx: &mut Cx<'_, '_>, does: Does) {
             let at = names.iter().position(|n| Some(n) == desk.hold.weapon.as_ref());
             match names.get(at.map_or(0, |n| (n + 1) % names.len())).cloned() {
                 Some(next) => desk.choose_weapon(&next),
-                None => Err("No weapon has a grip in content/vr".into()),
+                None => Err(NO_HOLD.into()),
             }
         }
         Does::Point => {
@@ -320,7 +322,11 @@ fn run(cx: &mut Cx<'_, '_>, does: Does) {
             }
         }
         Does::Fit => {
-            cx.app.vr_desk.hold.orbit = None;
+            let hold = &mut cx.app.vr_desk.hold;
+            hold.from = LookFrom::Outside;
+            hold.play(Moves::Rest, Instant::now());
+            hold.orbit = None;
+            cx.show_pane("grip");
             Ok(())
         }
         Does::Still => {
@@ -344,7 +350,7 @@ fn run(cx: &mut Cx<'_, '_>, does: Does) {
         }
     };
     if let Err(why) = done {
-        cx.app.info(why);
+        cx.app.info(crate::plain::told(&why));
     }
 }
 
@@ -522,6 +528,7 @@ fn trouble(cx: &Cx<'_, '_>) -> Option<String> {
 
 #[derive(Default)]
 pub(in crate::ui) struct Vr {
+    visible: Option<View>,
     look: look::Look,
     picture: picture::Picture,
     hold: hold::Gun,
@@ -533,6 +540,28 @@ pub(in crate::ui) struct Vr {
 }
 
 impl Vr {
+    // Menu, keys and vr.show all land on the same docks. Leave manual
+    // changes to the dock layout alone until a different view is picked.
+    fn show_view(&mut self, cx: &mut Cx<'_, '_>) {
+        let view = cx.app.vr_desk.view;
+        if self.visible == Some(view) {
+            return;
+        }
+        let first = self.visible.replace(view).is_none();
+        if first && view == View::Look {
+            return;
+        }
+        let panes: &[&'static str] = match view {
+            View::Look => &["headset", "comfort"],
+            View::Weapons => &["weapons", "hold", "grip"],
+            View::Controls => &["headset", "controls"],
+            View::Speed => &["kept", "late"],
+        };
+        for &id in panes {
+            cx.show_pane(id);
+        }
+    }
+
     fn keys(&mut self, cx: &mut Cx<'_, '_>, document: bool) {
         let ui = cx.ui;
         let io = ui.io();
@@ -540,16 +569,18 @@ impl Vr {
             return;
         }
         let view = cx.app.vr_desk.view;
+        if view == View::Weapons && ui.is_key_pressed_with_repeat(Key::K, false) {
+            self.look.toggle_hands();
+        }
         for (key, only, does) in KEYS {
             if only.is_none_or(|v| v == view) && ui.is_key_pressed_with_repeat(key, false) {
-                run(cx, does);
+                run(cx, if document && does == Does::CopyHold { Does::Centre } else { does });
             }
         }
         if document {
             match view {
                 // Its arrows walk the stand-in ([`look`]).
-                View::Look | View::Controls => {}
-                View::Weapons => hold::nudge(ui, cx.app),
+                View::Look | View::Controls | View::Weapons => {}
                 View::Speed => self.frames.steps(ui, cx.app),
             }
         }
@@ -626,28 +657,71 @@ fn picture_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     asked
 }
 
+/// All the preview controls share the Look pose and tuning history.
+fn fit_dials(cx: &mut Cx<'_, '_>, sections: &mut [bool; 4]) {
+    let ui = cx.ui;
+    let (state, why) = if cx.studio.play.play.vr_grip_confirmed(cx.app) {
+        ("Applied in solo play", "The game accepted this weapon’s right hand position")
+    } else {
+        ("Editor", "Live changes need the weapon equipped in a paired solo game")
+    };
+    fact(ui, "hand-confirmed", "Right hand", state, why);
+    fact(ui, "other-contacts", "Other contacts", "On level load", "The left hand, stock, muzzle and roll apply when the level loads");
+    let [seat, rest @ ..] = sections;
+    part(ui, "vr-seat", "Seat", "Stand-in", seat, || {
+        let choices = [("Standing", "Stand at full height (J)"), ("Seated", "Lower the stand-in’s eyes (J)")];
+        let wear = &mut cx.app.vr_desk.wear;
+        let mut chosen = None;
+        buttons(ui, || chosen = tabs::switch(ui, "vr-position", &choices, usize::from(wear.head_m < -0.2)));
+        if let Some(position) = chosen {
+            wear.sit(position == 1);
+        }
+        dials::rows(cx, Group::Height);
+    });
+    for (group, open) in Group::PLACED.into_iter().zip(rest) {
+        dials::group(cx, group, open);
+    }
+}
+
+fn desk_tools(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let wear = cx.app.vr_desk.wear;
+    let mut asked = None;
+    bar::pane_bar(ui, "vr-desk-tools", cx.room[0], 0.0, |end, _| {
+        if end == bar::End::Right {
+            return;
+        }
+        let views = [
+            ("In play", "See the open level (N)"),
+            ("Menu", "Place the menu in front of the stand-in (N)"),
+            ("Cutscene", "See the cutscene panel (N)"),
+        ];
+        if let Some(n) = tabs::switch(ui, "vr-desk-shows", &views, wear.shows as usize) {
+            cx.app.vr_desk.wear.show(Shows::ALL[n]);
+        }
+        bar::gap(ui);
+        for (id, icon, name, tip, key, act) in [
+            ("vr-desk-stand", Icon::Pin, "Stand here", "Stand under the World camera", "U", Does::Stand),
+            ("vr-desk-centre", Icon::Target, "Centre", "Face ahead at standing height", "C", Does::Centre),
+            ("vr-desk-rest", Icon::Repeat, "Reset hands", "Return the hands to their starting positions", "Q", Does::Rest),
+            ("vr-desk-hud", Icon::Layers, "HUD", "Show the HUD in the stand-in", "I", Does::Hud),
+        ] {
+            let off = (act == Does::Stand && !cx.app.session.is_open()).then_some("Open a level to stand in it");
+            let tool = Tool::new(id, icon, name, tip).key(Bound::Own(key)).off(off);
+            let tool = if act == Does::Hud { tool.switch(wear.hud) } else { tool };
+            if tool.show(ui) {
+                asked = Some(act);
+            }
+            bar::next(ui);
+        }
+    });
+    if let Some(does) = asked {
+        run(cx, does);
+    }
+}
+
 fn hold_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     let ui = cx.ui;
-    let mut asked = None;
-    let desk = &mut cx.app.vr_desk;
-    let names: Vec<String> = desk.hold.names.iter().map(|n| words(n)).collect();
-    let shown: Vec<&str> = names.iter().map(String::as_str).collect();
-    let on = desk.hold.names.iter().position(|n| Some(n) == desk.hold.weapon.as_ref()).unwrap_or(usize::MAX);
-    let tip = Tip::new("Weapon", "The weapon whose hold and scope are edited").key(Bound::Own("W"));
-    let none = shown.is_empty().then_some(NO_HOLD);
-    let combo = Combo::new("vr-weapon", tip, shown.get(on).copied().unwrap_or("No weapon"), WEAPON_W).bar().off(none);
-    if let Some(n) = combo.choose(ui, &shown, on) {
-        let name = desk.hold.names[n].clone();
-        if let Err(why) = desk.choose_weapon(&name) {
-            cx.app.info(why);
-        }
-    }
-    bar::next(ui);
-    let way = cx.app.vr_desk.hold.docs().map(Way::of);
-    if let Some(n) = tabs::switch(ui, "vr-ways", &hold::WAYS, way.map_or(usize::MAX, |w| w as usize)) {
-        asked = Some(Does::Way(Way::ALL[n]));
-    }
-    bar::gap(ui);
     let hold = &mut cx.app.vr_desk.hold;
     if let Some(n) = tabs::switch(ui, "vr-from", &FROMS, hold.from as usize) {
         hold.from = LookFrom::ALL[n];
@@ -656,7 +730,7 @@ fn hold_tools(cx: &mut Cx<'_, '_>) -> Option<Does> {
     if let Some(n) = tabs::switch(ui, "vr-moves", &MOVES, hold.moves as usize) {
         hold.play(Moves::ALL[n], Instant::now());
     }
-    asked
+    None
 }
 
 fn hold_actions(cx: &mut Cx<'_, '_>) {
@@ -676,7 +750,7 @@ fn hold_actions(cx: &mut Cx<'_, '_>) {
         asked = Some(Does::Worn);
     }
     bar::next(ui);
-    if Tool::new("vr-fit", Icon::Fit, "Fit", "Looks at the whole gun from its left side").key(Bound::Own("F")).off(none).show(ui) {
+    if Tool::new("vr-fit", Icon::Fit, "Fit", "Frame the whole weapon at rest").key(Bound::Own("F")).off(none).show(ui) {
         asked = Some(Does::Fit);
     }
     if let Some(does) = asked {
@@ -742,8 +816,8 @@ impl Screen for Vr {
         page == Page::Link(LinkPage::Vr)
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let mut panes = vec![
             Pane::new("headset", "Headset", Icon::Headset, Place::Left),
             Pane::new("motion", "Motion", Icon::Record, Place::Left),
             Pane::new("kept", "Measurements", Icon::Measure, Place::Left),
@@ -755,7 +829,11 @@ impl Screen for Vr {
             Pane::new("hold", "Hold", Icon::Weapon, Place::Right),
             Pane::new("stream", "Stream", Icon::Link, Place::Right),
             Pane::new("late", "Late pictures", Icon::Warning, Place::Right),
-        ]
+        ];
+        if app.vr_desk.view == View::Weapons {
+            panes.push(Pane::new("grip", "Grip", Icon::Weapon, Place::Foot).size(292.0));
+        }
+        panes
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
@@ -790,7 +868,21 @@ impl Screen for Vr {
             "kept" => self.frames.kept(cx),
             "comfort" => self.comfort.draw(cx),
             "placed" => self.placed.pane(cx),
-            "weapons" => self.hold.weapons(cx),
+            "weapons" => {
+                let room = cx.room;
+                if cx.app.vr_desk.view == View::Weapons {
+                    headset::brief(cx);
+                }
+                self.hold.weapons(cx);
+                cx.room = room;
+            }
+            "grip" => {
+                let io = cx.ui.io();
+                if cx.focused && free(cx.ui) && !io.key_super() && !io.key_ctrl() && !io.key_alt() {
+                    hold::nudge(cx.ui, cx.app);
+                }
+                self.hold.draw(cx);
+            }
             "view" => self.picture.pane(cx),
             "hold" => self.hold.pane(cx),
             "stream" => self.frames.stream(cx),
@@ -821,7 +913,8 @@ impl Screen for Vr {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         interact::panel(ui, interact::Panel::Page);
-        cx.app.vr_desk.look(Instant::now());
+        cx.app.vr_desk.look_document(Instant::now());
+        self.show_view(cx);
         if !holding(ui) {
             cx.app.vr_desk.settle();
             cx.studio.play.play.vr.flush_wide();
@@ -833,7 +926,11 @@ impl Screen for Vr {
         match cx.app.vr_desk.view {
             View::Look if cx.app.vr_desk.see == See::Here => self.look.draw(cx),
             View::Look => self.picture.draw(cx),
-            View::Weapons => self.hold.draw(cx),
+            View::Weapons => {
+                cx.room[1] = (cx.room[1] - size::PANE_TOOLS).max(1.0);
+                self.picture.fitting(cx, &mut self.look);
+                desk_tools(cx);
+            }
             View::Controls => self.controls.board(cx),
             View::Speed => self.frames.draw(cx),
         }

@@ -42,14 +42,18 @@ fn row(ui: &Ui, dial: &Dial, desk: &VrDesk) -> Option<f32> {
 pub(super) fn group(cx: &mut Cx<'_, '_>, group: Group, open: &mut bool) {
     let ui = cx.ui;
     part(ui, &format!("vr-dials-{}", group.id()), group.name(), "", open, || {
-        for dial in DIALS.iter().filter(|d| d.group == group) {
-            if let Some(v) = row(ui, dial, &cx.app.vr_desk)
-                && let Err(why) = cx.app.vr_desk.turn_dial(dial.id, v, true)
-            {
-                cx.app.info(why);
-            }
-        }
+        rows(cx, group);
     });
+}
+
+pub(super) fn rows(cx: &mut Cx<'_, '_>, group: Group) {
+    for dial in DIALS.iter().filter(|d| d.group == group) {
+        if let Some(v) = row(cx.ui, dial, &cx.app.vr_desk)
+            && let Err(why) = cx.app.vr_desk.turn_dial(dial.id, v, true)
+        {
+            cx.app.info(crate::plain::told(&why));
+        }
+    }
 }
 
 /// Where a change shows, when that is not on the screen now.

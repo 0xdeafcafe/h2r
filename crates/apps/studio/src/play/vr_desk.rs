@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use workspace::vr_tuning::{Pacing, Tuning};
 
 use super::Play;
+use super::grip::Target;
 use super::link::Purpose;
 use super::vr_bench::{BenchOp, HoldPatch};
 use super::vr_editor::{EditorOp, plain_words};
@@ -42,8 +43,6 @@ pub(super) struct State {
     settings_at: Option<Instant>,
     /// The page turned the body's camera on, and turns it off.
     body: bool,
-    /// The page asked for the eyes' picture.
-    eyes: bool,
     /// A recorded motion plays for the stand-in.
     motion: bool,
     fit: Fit,
@@ -55,8 +54,10 @@ struct Fit {
     /// The game was told they do.
     told: bool,
     asked_at: Option<Instant>,
-    reading: bool,
-    /// The last edit read.
+    /// The load and local hand edit at the start of the read.
+    reading: Option<(Target, u64)>,
+    /// Only read edits after the first answer from this level load.
+    epoch: Option<u64>,
     since: Option<u64>,
 }
 
@@ -64,6 +65,7 @@ impl Play {
     /// Once a frame, after the VR stream, the bench and the editor.
     pub(super) fn vr_desk_pump(&mut self, app: &mut App, now: Instant) {
         let session = self.is_paired().then(|| app.pairing.resolver.current().map(|s| s.nonce)).flatten();
+        self.grip_follow(app);
         app.vr_desk.frames.follow(session);
         if self.vr_desk.session != session {
             self.vr_desk = State { session, ..State::default() };
@@ -124,11 +126,17 @@ impl Play {
         let (on, fit) = (app.vr_desk.fitting.on, &mut self.vr_desk.fit);
         let due = fit.asked_at.is_none_or(|t| now >= t + FIT_EVERY);
         // Turned off, it is told so once, and says what was done last.
-        if fit.reading || !due || !(on || fit.told) || !self.is_paired() {
+        if fit.reading.is_some() || !due || !(on || fit.told) || !self.is_paired() {
             return;
         }
+        let Some(target) = Target::new(self, app) else { return };
         let fit = &mut self.vr_desk.fit;
-        (fit.told, fit.reading, fit.asked_at) = (on, true, Some(now));
+        if fit.epoch != self.edits.epoch {
+            fit.epoch = self.edits.epoch;
+            fit.since = None;
+        }
+        fit.reading = Some((target, app.vr_desk.grip_revision));
+        (fit.told, fit.asked_at) = (on, Some(now));
         let params = VrFitParams { on, since: fit.since };
         self.call(method::VR_FIT, json!(params), Purpose::VrDesk("fit"));
     }
@@ -140,7 +148,7 @@ impl Play {
                 Ask::Grip(doc) => {
                     // With no game the file is what counts.
                     if self.is_paired() {
-                        self.grip_preview(app, &doc);
+                        self.grip_desk_preview(app, &doc);
                     }
                 }
 
@@ -203,22 +211,15 @@ impl Play {
         }
     }
 
-    /// The eyes' picture and the body's camera run while the page shows them.
+    /// The body's camera runs while the page shows it. The editor takes
+    /// the document's demand for eye pictures before it reads each frame.
     fn vr_desk_view(&mut self, app: &mut App, looked_at: bool) {
-        let shows = |see: &[See]| looked_at && app.vr_desk.view == View::Look && see.contains(&app.vr_desk.see);
-        let (eyes, body) = (shows(&[See::Eye, See::Both]), shows(&[See::Body]));
+        let body = looked_at && app.vr_desk.view == View::Look && app.vr_desk.see == See::Body;
         let can = self.is_paired() && self.has_method(agent_proto_render::method::RENDER_VIEW);
         if body != self.vr_desk.body && (can || !body) {
             self.vr_desk.body = body;
             if self.bench.mirror != body {
                 self.bench_request(app, BenchOp::Mirror(body));
-            }
-        }
-        let eyes = eyes && self.vr.on() && self.can_stream_eyes();
-        if eyes != self.vr_desk.eyes {
-            self.vr_desk.eyes = eyes;
-            if self.editor.stream.on != eyes {
-                self.editor_request(app, EditorOp::Stream { on: Some(eyes), fps: None });
             }
         }
     }
@@ -308,15 +309,26 @@ impl Play {
                 }
             },
             "fit" => {
-                self.vr_desk.fit.reading = false;
+                let Some((target, revision)) = self.vr_desk.fit.reading.take() else { return };
+                if !target.current(self, app) {
+                    self.vr_desk.fit.since = None;
+                    return;
+                }
                 match said.and_then(|v| serde_json::from_value::<VrFitReply>(v).map_err(|e| e.to_string())) {
                     Ok(reply) => {
-                        self.vr_desk.fit.since = Some(reply.at);
+                        let since = self.vr_desk.fit.since.replace(reply.at);
+                        let settled = !reply.moving && reply.trouble.is_none() && revision == app.vr_desk.grip_revision;
                         let fitting = &mut app.vr_desk.fitting;
                         (fitting.moving, fitting.trouble) = (reply.moving, reply.trouble.map(|t| plain_words(&t)));
-                        for edit in &reply.edits {
+                        for edit in reply.edits.iter().filter(|e| since.is_some_and(|n| n < e.n && e.n <= reply.at)) {
                             if let Err(why) = app.vr_desk.fitted(edit) {
                                 app.info(why);
+                            } else if settled
+                                && edit.did == agent_proto_vr::VrFitDid::Right
+                                && edit.n == reply.at
+                            {
+                                self.grip_fitted(app, target, edit);
+                                break;
                             }
                         }
                     }

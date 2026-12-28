@@ -261,12 +261,15 @@ pub struct VrDesk {
     /// The last step still grows: a handle or a field is held.
     growing: bool,
     asks: Vec<Ask>,
+    /// Distinguish a new edit from an old answer at the same coordinates.
+    pub(crate) grip_revision: u64,
     /// The `content/vr` edited.
     root: Option<PathBuf>,
     opened: bool,
     /// Why the files did not read.
     pub trouble: Option<String>,
     seen: Option<Instant>,
+    document: bool,
     lease: Option<Instant>,
 }
 
@@ -317,6 +320,19 @@ impl VrDesk {
         self.seen = Some(now);
     }
 
+    /// Only the visible document needs eye pictures. A pane may stay open
+    /// beside another document, and the measurements have a separate lease.
+    pub fn look_document(&mut self, now: Instant) {
+        self.look(now);
+        self.document = true;
+    }
+
+    /// Consume one frame of demand before the editor asks for an eye.
+    pub(crate) fn take_eyes(&mut self) -> bool {
+        std::mem::take(&mut self.document)
+            && (self.view == View::Weapons || (self.view == View::Look && matches!(self.see, See::Eye | See::Both)))
+    }
+
     pub fn looked_at(&self, now: Instant) -> bool {
         self.seen.is_some_and(|t| now.saturating_duration_since(t) < HIDDEN_AFTER)
     }
@@ -337,6 +353,9 @@ impl VrDesk {
     }
 
     pub fn ask(&mut self, what: Ask) {
+        if matches!(what, Ask::Grip(_)) {
+            self.grip_revision += 1;
+        }
         self.asks.push(what);
     }
 
@@ -618,6 +637,10 @@ impl VrDesk {
         let step = |docs| Edit::Docs(vec![(weapon.clone(), docs)]);
         self.record(format!("Move {} in the headset", point.name().to_lowercase()), step(was), step(docs.clone()), false);
         // The game has it: it is where the change was made.
+        if point == Point::Hand {
+            self.grip_revision += 1;
+            self.asks.retain(|a| !matches!(a, Ask::Grip(_)));
+        }
         if let Some(open) = self.hold.open.get_mut(&weapon) {
             open.docs = docs;
         }

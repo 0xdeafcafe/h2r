@@ -877,6 +877,15 @@ impl Studio {
         if matches!(app.front_page(), Page::Link(LinkPage::Session | LinkPage::Rendering | LinkPage::Objects)) {
             return Context::Running;
         }
+        if app.front_page() == Page::Link(LinkPage::Vr) {
+            use crate::app::vr_desk::View;
+            return match app.vr_desk.view {
+                View::Look => Context::VrLook,
+                View::Weapons => Context::VrWeapons,
+                View::Controls => Context::VrControls,
+                View::Speed => Context::VrSpeed,
+            };
+        }
         if screens::games::has_keys(app) {
             return Context::Games;
         }

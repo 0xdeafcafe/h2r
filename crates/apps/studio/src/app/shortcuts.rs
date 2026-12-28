@@ -46,6 +46,12 @@ pub enum Context {
     Games,
     /// Devices and the game on the selected device.
     Devices,
+    /// Keys shared by the four views of the VR page.
+    Vr,
+    VrLook,
+    VrWeapons,
+    VrControls,
+    VrSpeed,
     /// Profiling a running game or a saved recording.
     Profiler,
     /// The running game's objects, drawing passes and session.
@@ -100,12 +106,17 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 37] = [
+    pub const ALL: [Context; 42] = [
         Context::Global,
         Context::Home,
         Context::Guide,
         Context::Games,
         Context::Devices,
+        Context::Vr,
+        Context::VrLook,
+        Context::VrWeapons,
+        Context::VrControls,
+        Context::VrSpeed,
         Context::Profiler,
         Context::Running,
         Context::Scene,
@@ -146,6 +157,7 @@ impl Context {
             Context::Global => None,
             Context::Viewport | Context::Outliner | Context::MeshEdit => Some(Context::Scene),
             Context::Fog => Some(Context::Viewport),
+            Context::VrLook | Context::VrWeapons | Context::VrControls | Context::VrSpeed => Some(Context::Vr),
             // What a package changes is on its own page.
             Context::Package => Some(Context::Changes),
             Context::Scene
@@ -155,6 +167,7 @@ impl Context {
             | Context::Guide
             | Context::Games
             | Context::Devices
+            | Context::Vr
             | Context::Profiler
             | Context::Running
             | Context::Cinematic
@@ -217,6 +230,11 @@ impl Context {
             Context::Guide => "guide",
             Context::Games => "games",
             Context::Devices => "devices",
+            Context::Vr => "vr",
+            Context::VrLook => "vr-look",
+            Context::VrWeapons => "vr-weapons",
+            Context::VrControls => "vr-controls",
+            Context::VrSpeed => "vr-speed",
             Context::Profiler => "profiler",
             Context::Running => "running",
             Context::Cinematic => "cinematic",
@@ -260,6 +278,11 @@ impl Context {
             Context::Guide => "Guide",
             Context::Games => "Games",
             Context::Devices => "Devices",
+            Context::Vr => "VR",
+            Context::VrLook => "VR · Look",
+            Context::VrWeapons => "VR · Weapons",
+            Context::VrControls => "VR · Controls",
+            Context::VrSpeed => "VR · Speed",
             Context::Profiler => "Profiler",
             Context::Running => "Running game",
             Context::Cinematic => "Cinematic",
@@ -887,6 +910,83 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Right"), X::Devices, "Next sample on the focused chart"),
     panel(key("Escape"), X::Devices, "Follow the latest reading"),
     panel(shift("F10"), X::Devices, "Open the actions for a device, file, log line or crash report"),
+    // The VR page and its active view (`ui::screens::vr`).
+    panel(key("1"), X::Vr, "Look through the headset or the stand-in"),
+    panel(key("2"), X::Vr, "Edit weapon holds"),
+    panel(key("3"), X::Vr, "Edit controller buttons"),
+    panel(key("4"), X::Vr, "Inspect frame times and comfort settings"),
+    panel(key("D"), X::Vr, "Open the headset in Devices"),
+    panel(key("S"), X::Vr, "Start a VR test"),
+    panel(key("V"), X::Vr, "Start or stop streaming to the headset"),
+    panel(key("L"), X::Vr, "Start or stop listening for a controller button"),
+    panel(key("M"), X::Vr, "Start or stop measuring with a stand-in"),
+    panel(key("F12"), X::Vr, "Save a wide shot"),
+    panel(key("Escape"), X::Vr, "Cancel assignment, stop movement or clear selection"),
+    panel(key("E"), X::VrLook, "Next picture source"),
+    panel(key("N"), X::VrLook, "Cycle through play, menu and cutscene"),
+    panel(key("O"), X::VrLook, "Show one eye or both"),
+    panel(key("H"), X::VrLook, "Show or hide the HUD"),
+    panel(key("J"), X::VrLook, "Sit or stand"),
+    panel(key("C"), X::VrLook, "Centre the stand-in"),
+    panel(key("R"), X::VrLook, "Reset both hands"),
+    panel(key("U"), X::VrLook, "Stand where the World looks"),
+    panel(key("Up"), X::VrLook, "Walk forwards"),
+    panel(key("Down"), X::VrLook, "Walk backwards"),
+    panel(key("Left"), X::VrLook, "Turn left"),
+    panel(key("Right"), X::VrLook, "Turn right"),
+    panel(shift("Left"), X::VrLook, "Step left"),
+    panel(shift("Right"), X::VrLook, "Step right"),
+    panel(key("W"), X::VrWeapons, "Next weapon"),
+    typed(panel(key("Enter"), X::VrWeapons, "Open a weapon or choose the first search result")),
+    panel(shift("F10"), X::VrWeapons, "Open the actions for a weapon without a hold"),
+    panel(key("P"), X::VrWeapons, "Next point"),
+    panel(key("T"), X::VrWeapons, "Next hold"),
+    panel(key("O"), X::VrWeapons, "Next viewpoint"),
+    panel(key("R"), X::VrWeapons, "Next movement"),
+    panel(key("G"), X::VrWeapons, "Give the weapon to the player"),
+    panel(key("B"), X::VrWeapons, "Switch between reach settings A and B"),
+    panel(key("H"), X::VrWeapons, "Start or stop fitting in the headset"),
+    panel(key("F"), X::VrWeapons, "Fit the whole weapon in view"),
+    panel(key("K"), X::VrWeapons, "Show or hide the stand-in’s hands"),
+    panel(key("Y"), X::VrWeapons, "In Grip, cycle through side, top and orbit"),
+    panel(key("X"), X::VrWeapons, "In Grip, switch between moving and rotating"),
+    panel(key("Q"), X::VrWeapons, "Reset the stand-in’s hands"),
+    panel(key("I"), X::VrWeapons, "Show or hide the stand-in’s HUD"),
+    panel(key("J"), X::VrWeapons, "Sit or stand"),
+    panel(key("N"), X::VrWeapons, "Cycle through play, menu and cutscene"),
+    panel(key("U"), X::VrWeapons, "Stand where the World looks"),
+    panel(key("C"), X::VrWeapons, "Centre the stand-in or copy the focused grip to similar weapons"),
+    panel(key("Left"), X::VrWeapons, "Move the point back 0.5 cm or turn left in the stand-in"),
+    panel(key("Right"), X::VrWeapons, "Move the point forwards 0.5 cm or turn right in the stand-in"),
+    panel(key("Up"), X::VrWeapons, "Raise the point 0.5 cm or walk forwards in the stand-in"),
+    panel(key("Down"), X::VrWeapons, "Lower the point 0.5 cm or walk backwards in the stand-in"),
+    panel(key("PageUp"), X::VrWeapons, "Move the point left 0.5 cm"),
+    panel(key("PageDown"), X::VrWeapons, "Move the point right 0.5 cm"),
+    panel(shift("Left"), X::VrWeapons, "Move the point back 0.1 cm or step left in the stand-in"),
+    panel(shift("Right"), X::VrWeapons, "Move the point forwards 0.1 cm or step right in the stand-in"),
+    panel(shift("Up"), X::VrWeapons, "Raise the point 0.1 cm"),
+    panel(shift("Down"), X::VrWeapons, "Lower the point 0.1 cm"),
+    panel(shift("PageUp"), X::VrWeapons, "Move the point left 0.1 cm"),
+    panel(shift("PageDown"), X::VrWeapons, "Move the point right 0.1 cm"),
+    panel(key("X"), X::VrControls, "Cycle through on foot, in a vehicle and dual wielding"),
+    panel(key("Enter"), X::VrControls, "Listen for a button for the focused action"),
+    panel(shift("F10"), X::VrControls, "Open the menu for the focused action"),
+    panel(key("Delete"), X::VrControls, "Restore the focused action’s button"),
+    panel(key("Backspace"), X::VrControls, "Restore the focused action’s button"),
+    panel(key("H"), X::VrSpeed, "Hold or resume live readings"),
+    panel(key("K"), X::VrSpeed, "Keep the live frames as a measurement"),
+    panel(key("A"), X::VrSpeed, "Compare with the latest other measurement or stop comparing"),
+    panel(key("T"), X::VrSpeed, "Start or stop comparing current and saved settings"),
+    panel(key("Left"), X::VrSpeed, "Previous frame"),
+    panel(key("Right"), X::VrSpeed, "Next frame"),
+    panel(key("Home"), X::VrSpeed, "First frame"),
+    panel(key("End"), X::VrSpeed, "Last frame"),
+    panel(key(","), X::VrSpeed, "Previous late picture"),
+    panel(key("."), X::VrSpeed, "Next late picture"),
+    panel(shift("F10"), X::VrSpeed, "Open the menu for the focused measurement"),
+    panel(key("F2"), X::VrSpeed, "Rename the focused measurement"),
+    panel(key("Delete"), X::VrSpeed, "Delete the focused measurement"),
+    panel(key("Backspace"), X::VrSpeed, "Delete the focused measurement"),
     // The Running game screen (`ui::screens::running`).
     panel(key("1"), X::Running, "Show objects"),
     panel(key("2"), X::Running, "Show drawing passes"),
@@ -1532,6 +1632,27 @@ mod tests {
         // A window that runs fewer commands lists fewer.
         let fewer = here(X::Global, Typing::No, |_, run| run == Run::Shell(C::FoldPanes));
         assert_eq!(fewer, [(X::Global, vec![("F11".to_owned(), "Fold every pane away, or bring them back".to_owned())])]);
+    }
+
+    #[test]
+    fn vr_keys_follow_the_view_and_leave_text_fields_alone() {
+        for (view, keys) in [
+            (X::VrLook, &["E", "H", "O", "Shift+Left"][..]),
+            (X::VrWeapons, &["W", "P", "H", "K", "J", "C", "N", "U", "PageUp", "Shift+Down"][..]),
+            (X::VrControls, &["X", "Enter", "Shift+F10"][..]),
+            (X::VrSpeed, &["H", "K", "A", "T", "Home", "End", ",", "."][..]),
+        ] {
+            let sheet = here(view, Typing::No, |_, _| true);
+            assert_eq!(sheet.iter().map(|(place, _)| *place).collect::<Vec<_>>(), [view, X::Vr, X::Global]);
+            for &key in keys {
+                assert!(sheet[0].1.iter().any(|(chord, _)| chord == key), "{view:?} lacks {key}");
+            }
+            for key in ["1", "2", "3", "4", "D", "M", "Esc"] {
+                assert!(sheet[1].1.iter().any(|(chord, _)| chord == key), "VR lacks {key}");
+            }
+            let typing = here(view, Typing::Field, |_, _| true);
+            assert!(!typing.iter().any(|(place, _)| place.within(X::Vr)));
+        }
     }
 
     #[test]

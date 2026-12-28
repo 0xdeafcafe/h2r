@@ -160,8 +160,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "VR",
-        why: "how a weapon is held is set against a game that runs in a headset",
-        instead: "h2studio has it under Game > VR",
+        why: "the browser cannot connect to the running game to read headset pictures or frame times",
+        instead: "open Game > Inspect > VR in the desktop app to fit weapons with a headset or stand-in, set up controls, adjust comfort and compare frame times",
     },
     Gated {
         name: "Films and pictures of a game",
