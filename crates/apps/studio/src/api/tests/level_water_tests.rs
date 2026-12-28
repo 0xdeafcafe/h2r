@@ -117,7 +117,7 @@ fn low_ground_put_under_water_is_the_halo_picked_last() {
     let (mut api, mut app) = (Api::new(), app(&t));
     terrain_tests::setup(&mut api, &mut app);
     assert_eq!(app.water_next_of(), Halo::Halo3, "until one is picked");
-    call(&mut api, &mut app, m::LEVEL_WATER_OF, json!({"of": "halo2"}));
+    call(&mut api, &mut app, "level_water.of", json!({"of": "halo2"}));
     let flood = json!({"ops": [{"op": "water", "level": 2.0}]});
     call(&mut api, &mut app, m::TERRAIN_DO, flood);
     assert_eq!(app.level_water().expect("kept with the level").level.of, Halo::Halo2);
