@@ -346,6 +346,9 @@ impl Screen for Tag {
 
     fn status(&self, app: &App) -> Status {
         let mut cells = entry(app).map(|t| cells(app, t.id)).unwrap_or_default();
+        if view_of(app) == Some(View::Form) && entry(app).is_some_and(|t| !app.doc_dirty(Doc::Tag(t.id))) {
+            cells.push(Cell { id: "tag-clean", words: "No changes".to_owned(), does: "This tag has no unsaved changes", acts: false });
+        }
         cells.extend(crate::ui::tags::receipt::foot(app));
         if view_of(app) == Some(View::Bytes) {
             cells.extend(self.bytes.cells());

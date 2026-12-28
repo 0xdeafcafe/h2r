@@ -1244,6 +1244,58 @@ fn looks(w: &mut Walk<'_>, id: TagId) -> Result<Vec<String>> {
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn model_lists_the_role_of_a_vehicle_seat_marker() -> Result<()> {
+    walk("assets-model-point", |run| {
+        let mut w = run.open_with_world(false)?;
+        w.level("coagulation");
+        w.step("driver-point", |w| {
+            let vehicle = tag(w, *b"vehi", WARTHOG)?;
+            w.until("model picture", |w| w.h.scene.find("###model-picture").is_ok())?;
+            let marker = "seats[0].seat_marker_name";
+            let (at, _, f) = tag_api::resolve(w.app.shown_tags(), vehicle, marker).map_err(anyhow::Error::msg)?;
+            let value = tag_api::value(w.app.shown_tags(), vehicle, at, &f);
+            let marker = value.as_str().context("the driver's seat has no marker name")?;
+            let row = format!("###model-point-{marker}");
+            w.reveal("##model-tree", &row)?;
+            w.words("##model-tree", "Driver");
+            let rev = w.app.shown_tags().rev();
+            w.click(&row)?;
+            ensure!(w.app.shown_tags().rev() == rev, "picking the driver point edited the model");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn tag_search_finds_the_weapon_fields_for_spread() -> Result<()> {
+    const RIFLE: &str = r"objects\weapons\rifle\battle_rifle\battle_rifle";
+    walk("assets-tag-spread", |run| {
+        let mut w = run.open_with_world(false)?;
+        w.level("coagulation");
+        w.step("search-spread", |w| {
+            let id = tag(w, *b"weap", RIFLE)?;
+            form(w)?;
+            w.words("##status-row", "No changes");
+            let before = w.app.shown_tags().rev();
+            w.click("##field-search")?;
+            w.input(Step::Type("spread".to_owned()))?;
+            let error = "###tag-hit-*barrels[].error_angle";
+            w.until("firing error", |w| w.h.scene.find(error).is_ok())?;
+            w.click(error)?;
+            let location = w.app.nav_location();
+            ensure!(location.tag() == Some(id) && location.path.as_deref() == Some("barrels[0].error_angle"),
+                "Spread opened another field");
+            ensure!(w.app.shown_tags().rev() == before, "the search edited the rifle");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn model_duplicates_and_names_a_look() -> Result<()> {
     const NAME: &str = "walk_warthog";
     walk("assets-model", |run| {

@@ -25,6 +25,18 @@ pub fn team_name(team: i64) -> String {
     }
 }
 
+/// A seat's control flags take precedence over its AI role.
+pub(crate) fn seat_role(flags: &serde_json::Value, ai: &serde_json::Value) -> Option<String> {
+    let has = |name| flags.as_array().is_some_and(|bits| bits.iter().any(|bit| bit.as_str() == Some(name)));
+    if has("driver") {
+        Some("Driver".to_owned())
+    } else if has("gunner") {
+        Some("Gunner".to_owned())
+    } else {
+        ai.as_str().filter(|name| *name != "none").map(crate::fields::row::words)
+    }
+}
+
 /// A team value's swatch (display sRGB): the team's stand-in colour, the
 /// neutral blue for any other value.
 pub fn team_swatch(team: i64) -> [f32; 3] {

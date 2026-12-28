@@ -447,6 +447,9 @@ In Shape:
 
 ## States
 
+The Model tree's **Points** group names the driver, gunner and other seat
+roles beside the markers that the vehicle's seats use.
+
 Drop a GLB, glTF or OBJ on the blank Model page, or choose **Bring in a
 model**. The file preview shows the size, axes and changes before **Bring
 it in** gives the object its model in one undo step.

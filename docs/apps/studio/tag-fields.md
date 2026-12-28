@@ -481,6 +481,9 @@ and the available room. It holds a working copy (`view_as::Draft`).
 
 ## Finding a field
 
+On a weapon, searching for **spread** finds firing error, projectile
+distribution and aim-assist angles under their field names.
+
 **Find a field** stands at the right of the tag's bar
 ([The path bar](tag-editing.md#the-path-bar)). The menu beside it says what
 the search looks in and what the form shows (`bar::view_menu`): **Names and

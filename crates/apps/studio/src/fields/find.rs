@@ -99,6 +99,18 @@ impl Query {
     }
 }
 
+/// People search for the firing spread, the tag's fields name its angles
+/// and errors. Keep the results attached to the fields the weapon stores.
+fn weapon_search(doc: &TagDoc, tag: TagId, field: &str) -> Option<&'static str> {
+    let keyword = match field {
+        "minimum_error" | "error_angle" | "dual_minimum_error" | "dual_error_angle_min"
+        | "dual_error_angle_max" | "distribution_angle" => "spread",
+        "autoaim_angle" | "magnetism_angle" | "aim_magnetism_angle" | "deviation_angle" => "spread aim assist",
+        _ => return None,
+    };
+    doc.tag(tag).filter(|tag| tag.group.0 == *b"weap").map(|_| keyword)
+}
+
 /// Hits best first ([`On`]), the walk's order kept within a class.
 pub fn rank(hits: &mut [Hit]) {
     hits.sort_by_key(|h| h.on);
@@ -318,6 +330,9 @@ impl Walk<'_> {
         if let Some(doc) = &r.field.doc {
             out.push((On::Text, doc.clone()));
         }
+        if let Some(name) = weapon_search(self.doc, self.tag, &r.field.name) {
+            out.push((On::Text, name.to_owned()));
+        }
         out.push((On::Text, r.type_words.to_owned()));
         let names = match &r.field.kind {
             Kind::Enum { values, .. } => values.as_slice(),
@@ -424,6 +439,7 @@ pub struct SchemaField {
     pub named: bool,
     /// The definition's description, which a query matches too.
     pub doc: Option<String>,
+    keyword: Option<&'static str>,
     flag_names: Vec<String>,
 }
 
@@ -493,6 +509,9 @@ impl Schema {
                 if let Some(d) = &f.doc {
                     c.push((On::Text, d.clone()));
                 }
+                if let Some(keyword) = f.keyword {
+                    c.push((On::Text, keyword.to_owned()));
+                }
                 let on = match_words(&q.words, &f.label, &c).map(|(on, _)| on);
                 let flags = f.flag_names.iter().any(|name| crate::ui::kit::flags::name_matches(name, &flags_query));
                 on.or(flags.then_some(On::Text)).map(|on| NameHit { at, on })
@@ -530,6 +549,7 @@ impl SchemaWalk<'_> {
                 elements: held,
                 named: f.named,
                 doc: f.doc.clone(),
+                keyword: weapon_search(self.doc, self.tag, &f.name),
                 flag_names: match &f.kind {
                     Kind::Flags { bytes, bits } => bits.iter().enumerate()
                         .take(usize::from(*bytes) * 8)
