@@ -130,6 +130,12 @@ impl To {
                 picture.tint = tint.into();
                 self.notes.push("The picture behind this sky stays: it is dimmed and coloured to match".into());
             }
+            // Scenery is all round and hides it, but the light and the fog
+            // have their colours from it.
+            Backdrop::Plain(_) if self.sky.layers.iter().any(|l| matches!(l.kind, Kind::Piece(_))) => {
+                self.sky.backdrop = backdrop;
+                self.notes.push("The level's own sky stays, and the weather is over it".into());
+            }
             Backdrop::Plain(_) => {
                 self.notes.push("The colour behind this sky stays as it is: it has no gradient to match to the weather".into());
             }

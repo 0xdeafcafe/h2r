@@ -1,0 +1,23 @@
+[package]
+name = "level-mood"
+description = "The whole look of a level in one pick: twelve moods as light, sky, fog, weather, wind, water and picture, given to a level by a share, mixed two at a time, with rows that are left alone, and read from plain words"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/level-mood.md"]
+
+[dependencies]
+# Colours and numbers that change over the day.
+key-curves = { path = "../../formats/key-curves" }
+# The sky that is changed.
+sky-edit = { path = "../sky-edit" }
+# The hours and the weathers words may ask for beside a mood.
+sky-weather = { path = "../sky-weather" }
+# The looks of the level's water.
+water-edit = { path = "../water-edit" }
+
+[lints]
+workspace = true

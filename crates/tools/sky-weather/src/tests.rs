@@ -363,3 +363,14 @@ fn names_and_keys_are_found_again() {
         assert_eq!(Row::named(row.key()), Some(row));
     }
 }
+
+#[test]
+fn a_sky_made_of_scenery_keeps_every_piece_and_is_lit_by_the_weather() {
+    let piece = sky_edit::Piece::new(sky_edit::Cut::Own { mesh: "dome".into() }, [0.0, 0.0, 1.0]);
+    let dome = sky_edit::Layer::new("dome", Kind::Piece(piece));
+    let was = Sky { backdrop: Backdrop::Plain([0.0; 3].into()), horizon: false, layers: vec![dome.clone()], ..Sky::default() };
+    let is = change(&was, &Pick::of(Weather::Rain, 0.7), 13.0, &[]).unwrap().sky;
+    assert_eq!(is.layer("dome"), Some(&dome));
+    let above = is.at(13.0, 0.0, None).unwrap().light().above;
+    assert!(above.iter().all(|v| *v > 0.05), "the light is not the black behind it: {above:?}");
+}
