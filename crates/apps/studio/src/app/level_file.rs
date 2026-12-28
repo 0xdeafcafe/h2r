@@ -244,7 +244,7 @@ impl App {
                     ops: read.ops,
                     merge: None,
                 };
-                self.session.apply(command).err().map(|e| e.to_string())
+                self.session.apply_saved_rows(command).err().map(|e| e.to_string())
             }
         };
         if let Some(why) = refused {

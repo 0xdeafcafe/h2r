@@ -22,6 +22,7 @@
 //! P11). Those surfaces are classified with the structure's.
 use std::collections::HashMap;
 use std::io::{Read, Seek};
+use std::sync::Arc;
 
 use map::{Map, TagId};
 use tags::collision::Bsp;
@@ -378,10 +379,10 @@ fn clip(subject: &[P2], clip: &[P2; 3]) -> Vec<P2> {
 /// docs. Sets [`CollisionSurface::class`] and [`CollisionSurface::covered`].
 pub fn classify(surfaces: &mut [CollisionSurface], render: &[Tri]) {
     let grid = Grid::new(render, 8.0);
-    classify_range(surfaces, render, &grid, &mut vec![0u32; render.len()], 0);
+    classify_range(surfaces, render, &[], &grid, &mut vec![0u32; render.len()], 0);
 }
 
-fn classify_range(surfaces: &mut [CollisionSurface], render: &[Tri], grid: &Grid, stamp: &mut [u32], start: usize) {
+fn classify_range(surfaces: &mut [CollisionSurface], render: &[Tri], glass: &[Tri], grid: &Grid, stamp: &mut [u32], start: usize) {
     for (k, s) in surfaces.iter_mut().enumerate() {
         let area = s.area();
         let fan3 = s.triangles();
@@ -399,7 +400,8 @@ fn classify_range(surfaces: &mut [CollisionSurface], render: &[Tri], grid: &Grid
         let mut covering = false;
         let mark = (start + k) as u32 + 1;
         for i in grid.near(&s.ring, PLANE_TOLERANCE, stamp, mark) {
-            let t = &render[i as usize];
+            let i = i as usize;
+            let t = render.get(i).unwrap_or_else(|| &glass[i - render.len()]);
             if dot(t.n, n).abs() < NORMAL_COS
                 || t.p
                     .iter()
@@ -528,28 +530,39 @@ pub struct CollisionRead {
     level: LevelCollision,
     next: usize,
     classified: usize,
-    render: Vec<Tri>,
+    render: Arc<Vec<Tri>>,
+    transparent: Vec<WorldPart>,
+    glass: Vec<Tri>,
     index: RenderIndex,
     stamp: Vec<u32>,
 }
 
 impl CollisionRead {
-    pub fn new<R: Read + Seek>(
-        map: &mut Map<R>, mut index: RenderIndex, mut render: Vec<Tri>, parts: &[WorldPart],
+    pub fn new(
+        index: RenderIndex, render: Arc<Vec<Tri>>, parts: Vec<WorldPart>, bsps: Vec<TagId>,
     ) -> Self {
-        let opaque = render.len();
-        for part in parts.iter().filter(|part| part.transparent) {
-            render.extend(render_triangles(std::slice::from_ref(part)));
-        }
-        index.grid.extend(opaque, &render[opaque..]);
-        let bsps = geometry::scenario_bsps(map).unwrap_or_default();
         Self {
             level: LevelCollision { bsps, ..Default::default() },
-            next: 0, classified: 0, stamp: vec![0; render.len()], render, index,
+            next: 0,
+            classified: 0,
+            stamp: Vec::new(),
+            render,
+            index,
+            transparent: parts.into_iter().filter(|part| part.transparent).collect(),
+            glass: Vec::new(),
         }
     }
 
     pub fn step<R: Read + Seek>(&mut self, map: &mut Map<R>) -> Option<LevelCollision> {
+        if !self.transparent.is_empty() {
+            let at = self.glass.len();
+            while let Some(part) = self.transparent.pop() {
+                self.glass.extend(render_triangles(&[part]));
+                if self.glass.len() - at >= 4096 { break; }
+            }
+            self.index.grid.extend(self.render.len() + at, &self.glass[at..]);
+            return None;
+        }
         if self.next < self.level.bsps.len() {
             self.level.read_part(map, self.next);
             self.next += 1;
@@ -558,7 +571,8 @@ impl CollisionRead {
         if self.classified < self.level.surfaces.len() {
             let at = self.classified;
             let end = (at + 512).min(self.level.surfaces.len());
-            classify_range(&mut self.level.surfaces[at..end], &self.render,
+            self.stamp.resize(self.render.len() + self.glass.len(), 0);
+            classify_range(&mut self.level.surfaces[at..end], &self.render, &self.glass,
                 &self.index.grid, &mut self.stamp, at);
             self.level.index_floor_range(at..end);
             self.classified = end;

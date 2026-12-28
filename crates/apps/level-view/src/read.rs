@@ -536,7 +536,8 @@ impl Job {
         current()?;
         let collision = self.timed("the collision", || {
             let map = open.as_mut()?;
-            let mut read = CollisionRead::new(map, index, world, &parts);
+            let bsps = geometry::scenario_bsps(map).unwrap_or_default();
+            let mut read = CollisionRead::new(index, Arc::new(world), parts, bsps);
             while self.is_current() {
                 if let Some(level) = read.step(map) { return Some(level); }
             }

@@ -2107,6 +2107,7 @@ impl Api {
         wait: std::time::Duration,
     ) -> bool {
         use std::sync::mpsc::RecvTimeoutError;
+        app.poll_loads();
         match rx.recv_timeout(wait) {
             Ok(inc) => {
                 self.lend(play);

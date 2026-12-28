@@ -1,14 +1,8 @@
-//! Opening a level on a worker thread, so the window never waits on the
-//! disc (docs/apps/studio/loading.md). The read
-//! ([`scenario_edit::session::read_map`]: the scenario, the structure, the
-//! collision, the pathfinding, the art) runs on its own thread; its result
-//! is taken between frames ([`App::poll_loads`]) and made the open level
-//! there. One open is in flight at a time: a newer one supersedes it, its
-//! thread stops at the next stage and its result is dropped unread.
-//!
-//! The window turns this on ([`Loads::background`]). Without it (tests,
-//! `--serve`, scripted shots) the same read runs inline, so an action has
-//! its result when it returns.
+//! Opening a level (docs/apps/studio/loading.md). The window reads the
+//! structure and tags on a worker. The socket server reads them inline.
+//! Both hand the remaining collision and art to a cancellable worker and
+//! take its replies between frames. Scripted shots and inline tests read
+//! the whole level before returning.
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
@@ -19,7 +13,7 @@ use h1_view::view::{self as halo1, H1Source, H1View};
 use scenario_edit::Reference;
 use scenario_edit::MapSource as EditSource;
 use scenario_edit::save::PreviewSnapshot;
-use scenario_edit::session::{ReadMap, ReadStage, package_source, read_map_offering};
+use scenario_edit::session::{MapDetail, ReadDetails, ReadMap, ReadStage, package_source, read_map_offering};
 
 use crate::play::PlayCopy;
 
@@ -228,11 +222,27 @@ struct Pending {
     rx: mpsc::Receiver<Result<Landed, String>>,
 }
 
+/// A shape is already on screen. Dropping its receiver cancels the rest.
+struct PendingDetails {
+    world: u64,
+    cancel: Arc<AtomicBool>,
+    rx: mpsc::Receiver<Option<MapDetail>>,
+}
+
+impl Drop for PendingDetails {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
 /// The open in flight, and how opens run.
 #[derive(Default)]
 pub struct Loads {
     /// Read on a worker thread (the window) rather than inline.
     pub background: bool,
+    /// The socket server opens inline but can draw as soon as the shape lands.
+    pub stream_details: bool,
+    details: Option<PendingDetails>,
     /// Only the interactive window owns an idle renderer.
     pub keep_renderer_warm: bool,
     pending: Option<Pending>,
@@ -280,7 +290,7 @@ impl Loads {
             label: p.label.clone(),
             stage,
             step: at,
-            of: PREP_STAGES + ReadStage::COUNT,
+            of: PREP_STAGES + ReadStage::Collision.index(),
             elapsed: p.started.elapsed(),
         })
     }
@@ -391,6 +401,7 @@ impl Loads {
     /// Stop the open in flight: its thread stops at its next stage and
     /// its result is dropped unread.
     pub(super) fn supersede(&mut self, why: &str) {
+        self.details = None;
         self.play_copy = None;
         if let Some(ready) = self.source_ready.take() {
             let msg = format!("{}: {why}", ready.path.display());
@@ -411,7 +422,7 @@ impl Loads {
 
 fn stage_at(i: usize) -> Option<ReadStage> {
     use ReadStage::*;
-    [Scenario, Structure, Collision, Pathfinding, Objects, Art]
+    [Scenario, Structure, Pathfinding, Objects, Collision, Art]
         .get(i)
         .copied()
 }
@@ -515,7 +526,7 @@ fn work(
     let Some(plan) = tags else {
         let read = read_map_offering(source, &name, cache_key, options, &mut progress, offer)
             .map_err(|e| e.to_string())?;
-        log_times(&read);
+        if !options.defer_details { log_times(&read); }
         return Ok(Landed::Level { read, package, laid, tags: None, copy: early });
     };
     // The tag document reads beside the level, from its own cursor over
@@ -539,7 +550,7 @@ fn work(
         (read, tags)
     });
     let read = read.map_err(|e| e.to_string())?;
-    log_times(&read);
+    if !options.defer_details { log_times(&read); }
     Ok(Landed::Level { read, package, laid, tags, copy: early })
 }
 
@@ -593,6 +604,7 @@ impl App {
         self.session.bake_roots = self.bake_roots();
         let mut options = self.session.read_options();
         options.opening_aspect = self.opening_aspect();
+        options.defer_details = self.loads.background || self.loads.stream_details;
         let stage = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
         if !self.loads.background || self.loads.replaying {
@@ -673,10 +685,62 @@ impl App {
     /// ([`super::side_reads`]) and the save that is written
     /// ([`super::saves`]). The window calls this between frames.
     pub fn poll_loads(&mut self) -> bool {
+        let details = self.poll_details();
         let source = self.poll_source_open();
         let level = self.poll_level();
         let saved = self.poll_saves();
-        self.poll_reads() || saved || level || source
+        self.poll_reads() || saved || level || source || details
+    }
+
+    fn start_details(&mut self, name: String, mut details: Box<ReadDetails>) {
+        let world = self.session.world_rev();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let (tx, rx) = mpsc::channel();
+        let started = std::thread::Builder::new()
+            .name("studio-level-details".into())
+            .spawn(move || {
+                let stopped = || flag.load(Ordering::Relaxed);
+                while !stopped() && details.stage().is_some() {
+                    if let Some(detail) = details.step(&stopped) {
+                        if stopped() || tx.send(Some(detail)).is_err() { return; }
+                        super::new_map::wake();
+                    }
+                }
+                if !stopped() {
+                    eprintln!("studio: {name} read: {}", details.times());
+                    let _ = tx.send(None);
+                    super::new_map::wake();
+                }
+            });
+        match started {
+            Ok(_) => self.loads.details = Some(PendingDetails { world, cancel, rx }),
+            Err(e) => self.error(format!("Could not start reading the level's collision and art: {e}")),
+        }
+    }
+
+    fn poll_details(&mut self) -> bool {
+        let mut changed = false;
+        while let Some(p) = &self.loads.details {
+            if !self.session.is_open() || self.session.world_rev() != p.world {
+                self.loads.details = None;
+                break;
+            }
+            match p.rx.try_recv() {
+                Ok(Some(detail)) => {
+                    self.session.install_detail(p.world, detail);
+                    changed = true;
+                }
+                Ok(None) => self.loads.details = None,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.loads.details = None;
+                    self.error("Reading the level's collision and art stopped early".to_owned());
+                    return true;
+                }
+            }
+        }
+        changed
     }
 
     fn poll_level(&mut self) -> bool {
@@ -712,7 +776,7 @@ impl App {
     /// Wait for the open in flight, and the reads and the save beside it
     /// (tests, `--screenshot`).
     pub fn wait_loads(&mut self) {
-        while self.loads.busy() || self.reads.busy() || self.saves.busy() {
+        while self.loads.busy() || self.loads.details.is_some() || self.reads.busy() || self.saves.busy() {
             if !self.poll_loads() {
                 std::thread::sleep(Duration::from_millis(2));
             }
@@ -735,7 +799,17 @@ impl App {
             Ok(mut landed) => {
                 let tags = landed.take_tags();
                 let copy = landed.take_copy();
+                let details = match &mut landed {
+                    Landed::Level { read, .. } => read.take_details().map(|d| (read.name().to_owned(), d)),
+                    Landed::Halo1 { .. } => None,
+                };
+                let before = self.session.world_rev();
                 let r = self.install_read(&open, landed, tool);
+                if let Some((name, details)) = details
+                    && self.session.world_rev() != before
+                {
+                    self.start_details(name, details);
+                }
                 // Of the revision just installed; Play checks the rest.
                 self.loads.play_copy = copy.filter(|_| r.is_ok()).map(|mut copy| {
                     copy.landed(self.session.world_rev());

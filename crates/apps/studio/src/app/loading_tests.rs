@@ -54,6 +54,32 @@ fn logged(app: &App) -> Vec<String> {
 }
 
 #[test]
+fn the_shape_lands_first_and_a_new_level_cancels_the_details() {
+    let t = Temp::new("details");
+    let mut app = folder_app(&t);
+    app.loads.background = false;
+    app.loads.stream_details = true;
+    app.dispatch(Action::SelectMap("alpha".into()));
+    assert_eq!(app.loaded_map(), Some("alpha"));
+    assert!(!app.loads.busy());
+    assert!(app.session.collision().is_none() && app.session.scene().is_none());
+    let cancelled = app.loads.details.as_ref().unwrap().cancel.clone();
+
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert!(cancelled.load(Ordering::Relaxed));
+    assert_eq!(app.loaded_map(), Some("beta"));
+    assert!(app.session.collision().is_none());
+    let rev = app.session.world_rev();
+    app.session.camera_mut().target[1] += 3.;
+    let view = *app.session.camera();
+    app.wait_loads();
+    assert!(app.session.collision().is_some() && app.session.scene().is_some());
+    assert_eq!(app.session.world_rev(), rev);
+    assert_eq!(*app.session.camera(), view);
+    assert!(!app.is_dirty());
+}
+
+#[test]
 fn a_level_read_on_the_worker_lands_between_frames() {
     let t = Temp::new("lands");
     let mut app = folder_app(&t);

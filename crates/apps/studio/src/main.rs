@@ -424,6 +424,7 @@ fn run() -> Result<()> {
         .unwrap_or_else(content::store::default_data_root);
     mem_watch::start(&data, option_env!("H2_BUILD_SHA"));
     let mut app = App::new();
+    app.loads.stream_details = args.serve || window_session;
     // Edits are lines in the edit target (docs/apps/studio/studio-redesign.md).
     app.edits_to_target();
     if let Some(d) = &args.data {
