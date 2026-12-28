@@ -440,8 +440,8 @@ impl Rows<'_> {
                 line.note = match &c.what {
                     What::Sound(s) => match &s.source {
                         SoundSource::Mix { .. } => "mix",
-                        SoundSource::Tag { looped: true, .. } => "loops",
-                        SoundSource::Tag { .. } => "sound",
+                        SoundSource::Tag { looped: true, .. } => "music",
+                        SoundSource::Tag { .. } => "noises",
                     },
                     _ => "",
                 }

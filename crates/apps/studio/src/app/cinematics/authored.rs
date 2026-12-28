@@ -156,6 +156,12 @@ impl Authored {
         self.index(name).map(|i| &self.docs[i])
     }
 
+    /// `doc` as the package holds it: for a new one, with nothing in it.
+    pub fn kept(&self, doc: &Cinematic) -> Cinematic {
+        let saved = self.saved.get(&doc.script.to_ascii_lowercase()).cloned();
+        saved.unwrap_or_else(|| Cinematic { script: doc.script.clone(), ..Cinematic::new(&doc.title, &doc.map) })
+    }
+
     /// Whether `doc` differs from what the package holds (a new one does).
     pub fn unsaved(&self, doc: &Cinematic) -> bool {
         self.saved.get(&doc.script.to_ascii_lowercase()) != Some(doc)
@@ -597,6 +603,15 @@ impl App {
     /// undo step: the index of what it added or changed.
     pub fn cinematic_author(&mut self, name: Option<&str>, edit: Edit) -> Result<usize, Refusal> {
         self.cinematic_change(name, |doc| apply(doc, &edit))
+    }
+
+    /// Makes `part` of document `name` as the package holds it, as one undo
+    /// step.
+    pub fn cinematic_put_back(&mut self, name: &str, part: &cine::differs::Part) -> Result<(), Refusal> {
+        let i = self.cinematic_authored_index(Some(name))?;
+        let a = &self.cinematics.authored;
+        let saved = a.kept(&a.docs[i]);
+        self.cinematic_change(Some(name), |doc| cine::differs::put_back(doc, &saved, part).map_err(Refusal::Refused))
     }
 
     /// Runs `f` on the document `name` names (else the shown one) as one

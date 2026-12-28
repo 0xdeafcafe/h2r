@@ -20,7 +20,7 @@ use crate::ui::shell::Cx;
 
 /// The ways a value goes from one key to the next, as the page writes them.
 pub(super) const EASES: [(Ease, &str, &str); 6] = [
-    (Ease::EaseInOut, "Gently", "Sets off slowly and arrives slowly"),
+    (Ease::EaseInOut, "In and out", "Sets off slowly and arrives slowly"),
     (Ease::Linear, "Evenly", "At one speed all the way"),
     (Ease::EaseIn, "Slow start", "Sets off slowly and arrives at speed"),
     (Ease::EaseOut, "Slow stop", "Sets off at speed and arrives slowly"),
