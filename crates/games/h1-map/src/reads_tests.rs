@@ -53,10 +53,10 @@ fn the_globals_bytes_the_list_of_tags_and_a_tag_not_there_are_noted() {
         map.reads_end()
     };
     assert_eq!(read(&|| { map.tag_data(&globals).unwrap(); }).tags, [globals.id].into());
-    assert_eq!(read(&|| drop(map.find(Group::new(b"matg"), "globals\\globals"))).tags, [globals.id].into());
-    assert!(read(&|| drop(map.find(Group::new(b"matg"), "none"))).listed);
-    assert!(read(&|| drop(map.tags().len())).listed);
-    assert!(read(&|| drop(map.scenario())).listed);
+    assert_eq!(read(&|| assert!(map.find(Group::new(b"matg"), "globals\\globals").is_some())).tags, [globals.id].into());
+    assert!(read(&|| assert!(map.find(Group::new(b"matg"), "none").is_none())).listed);
+    assert!(read(&|| assert!(!map.tags().is_empty())).listed);
+    assert!(read(&|| assert_eq!(map.scenario().group, Group::new(b"scnr"))).listed);
     assert_eq!(read(&|| { map.holds(Group::new(b"matg"), "none"); }), Reads::default());
 }
 

@@ -1814,8 +1814,9 @@ fn b30_waves_install_four_uvs_and_a_transparent_pass() {
     assert!(h1_convert::store::to_store(&mut ctx, source, &env).unwrap().is_empty());
     let trace = ctx.store.trace_end();
     let fp = h1_store::Fingerprint([0x30; 32]);
-    store.memo_put(fp, trace);
-    assert!(store.memo_apply(&fp, &src).unwrap().unwrap().is_empty());
+    store.memo_put(h1_store::Converter::Assets, fp, Vec::new(), trace);
+    let again = store.memo_apply(h1_store::Converter::Assets, &fp, &src, &mut |_| None);
+    assert!(again.unwrap().unwrap().is_empty());
 
     let (_, offset, size) = h2_maps(&h2_disc).into_iter().find(|m| m.0 == "05a_deltaapproach").unwrap();
     let mut base = open(&h2_disc, offset, size);
