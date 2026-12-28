@@ -40,6 +40,22 @@ pub const PARTS: [&str; 11] = [
 ];
 /// The frame events with a word, from 0.
 pub const EVENTS: [&str; 4] = ["primary_key", "secondary_key", "left_foot", "right_foot"];
+/// A transition the game takes whichever frame the clip being left is on.
+pub const LINK_NONE: u8 = 0;
+/// The frame events a transition can be tied to, by its link from 1. The
+/// game asks for each at the frame being played, and takes the transition
+/// when the event is that frame or up to [`CHANGE_LEAD`] after it
+/// (`1ccda0`, docs/tools/anim-edit/animation-documents.md, "Ways between states").
+pub const CHANGE_POINTS: [i16; 4] = [5, 6, 7, 8];
+/// How many frames before its change point a tied transition is taken.
+pub const CHANGE_LEAD: i16 = 2;
+
+/// The frame event the link names, none for [`LINK_NONE`].
+pub fn change_point(link: u8) -> Option<i16> {
+    let n = usize::from(link).checked_sub(1)?;
+    CHANGE_POINTS.get(n).copied()
+}
+
 /// More entries than any list has: a count past it is not a list.
 const MOST: u32 = 0x4000;
 
@@ -240,6 +256,18 @@ pub struct Clip {
     pub movement: u8,
     /// Every event, by frame.
     pub events: Vec<Event>,
+}
+
+impl Clip {
+    /// The frames a transition with `link` can be taken at the end of, in
+    /// order. Empty for [`LINK_NONE`], and for a point this clip lacks.
+    pub fn change_frames(&self, link: u8) -> Vec<i16> {
+        let Some(point) = change_point(link) else {
+            return Vec::new();
+        };
+        let at = |e: &&Event| e.what == What::Frame(point);
+        self.events.iter().filter(at).map(|e| e.frame).collect()
+    }
 }
 
 /// A name and the clip it plays: an action or an overlay.
