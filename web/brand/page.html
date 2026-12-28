@@ -1,58 +1,46 @@
 <!doctype html>
 <!-- `bun run brand`'s drawing page (run.ts serves it). icon() draws one
-     square icon from a source into a PNG data URL; with ?card it is the
-     link-preview card, which run.ts photographs at 1200 x 630. -->
+     square icon from a source into a PNG data URL; ?card=ick is the
+     editor's link-preview card, which run.ts photographs at 1200 x 630. -->
 <html>
 <head>
 <meta charset="utf-8" />
 <style>
-  @font-face { font-family: "Orbitron"; src: url("/src/orbitron") format("truetype"); font-weight: 400 900; }
-  @font-face { font-family: "Barlow Condensed"; src: url("/src/barlow") format("truetype"); font-weight: 600; }
+  @font-face { font-family: Inter; font-weight: 600; src: url("/src/inter") format("truetype"); }
+  @font-face { font-family: Selawik; font-weight: 400; src: url("/src/selawik") format("truetype"); }
+  @font-face { font-family: Mono; src: url("/src/mono") format("truetype"); }
   html, body { margin: 0; background: transparent; }
-  .card { position: relative; width: 1200px; height: 630px; overflow: hidden; background: #000; font-family: "Orbitron", sans-serif; }
-  /* The top shelf, cropped to the 2 and the Earth's limb. */
-  .card .scene { position: absolute; left: -110px; top: -40px; width: 1820px; height: 682px; background: url("/src/shelf") 0 0 / 100% 100% no-repeat; }
-  .card .shade { position: absolute; inset: 0; background:
-      linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0) 46%, rgba(1,6,14,.72) 64%, rgba(1,6,14,.9) 100%),
-      linear-gradient(0deg, rgba(1,6,14,.85) 0%, rgba(1,6,14,0) 34%); }
-  .card .words { position: absolute; right: 70px; top: 0; bottom: 0; width: 470px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; color: #e6ffc0; }
-  .card .mark { font-weight: 800; font-size: 104px; letter-spacing: 2px; line-height: 1; color: #f2fbff;
-      text-shadow: 0 0 22px rgba(126,255,48,.35), 0 2px 0 rgba(0,0,0,.6); }
-  .card .mark b { color: #b9f66e; font-weight: 800; }
-  .card .rule { margin: 26px 0 22px; height: 4px; width: 330px; background: linear-gradient(90deg, #7fe230 0 62%, #2f7fd0 62% 100%); box-shadow: 0 0 14px rgba(126,255,48,.5); }
-  .card .line { font-family: "Barlow Condensed", sans-serif; font-weight: 600; font-size: 38px; line-height: 1.12; color: #dfe9f2; letter-spacing: .3px; }
-  .card .sides { margin-top: 26px; display: flex; gap: 14px; font-size: 19px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; }
-  .card .sides span { padding: 9px 16px 8px; border-radius: 4px; }
-  .card .sides .dash { background: linear-gradient(#1f7a0e, #0c4406); color: #e6ffc0; box-shadow: inset 0 0 0 1px #7fe230; }
-  .card .sides .stats { background: linear-gradient(#23426f, #0e1f3d); color: #fff; box-shadow: inset 0 0 0 1px #4d76ad; }
+  #ick { position: relative; width: 1200px; height: 630px; overflow: hidden; }
+  #ick, #ick * { box-sizing: border-box; }
+  #ick[hidden] { display: none; }
+
+  /* The editor's window, in its own colours. */
+  #ick { background: #2d2d30; color: #f1f1f1; font: 400 26px/40px Selawik; -webkit-font-smoothing: antialiased; }
+  #ick > div { position: absolute; }
+  #ick .title { left: 18px; top: 0; height: 56px; display: flex; align-items: center; gap: 14px; }
+  #ick .tab { left: 0; top: 56px; width: 230px; height: 46px; padding: 0 16px 0 22px; display: flex; align-items: center; justify-content: space-between; background: #007acc; }
+  #ick .script { left: 0; top: 102px; width: 748px; height: 478px; background: #0c1118; border-top: 4px solid #007acc; }
+  #ick canvas { display: block; width: 748px; height: 474px; }
+  #ick .side { left: 756px; top: 56px; width: 444px; height: 524px; background: #252526; }
+  #ick .name { padding: 62px 0 0 34px; font: 600 200px/.8 Inter; letter-spacing: -.045em; color: #eef4fb; }
+  #ick dl { position: absolute; left: 0; right: 20px; top: 296px; margin: 0; display: grid; grid-template-columns: 104px 1fr; gap: 10px 14px; padding-top: 5px; font-size: 25px; }
+  #ick dt { text-align: right; color: #d0d0d0; }
+  #ick dd { margin: 0; height: 40px; padding: 0 12px; line-height: 37px; background: #333337; border: 1px solid #434346; }
+  #ick .status { left: 0; right: 0; bottom: 0; height: 50px; padding: 0 22px; font-size: 28px; line-height: 50px; background: #007acc; }
 </style>
 </head>
 <body>
-<div class="card" id="card" hidden>
-  <div class="scene"></div>
-  <div class="shade"></div>
-  <div class="words">
-    <div class="mark" id="site"></div>
-    <div class="rule"></div>
-    <div class="line">Online play for h2recomp: live games, service records, clans and matchmaking.</div>
-    <div class="sides"><span class="dash">Dashboard</span><span class="stats" id="stats"></span></div>
+<div id="ick" hidden>
+  <div class="title"><img src="/src/ick" width="42" alt="" />cortana - ick</div>
+  <div class="tab">cortana <svg width="17" height="17" viewBox="0 0 17 17" stroke="#f1f1f1" stroke-width="1.8"><path d="M1 1L16 16M16 1L1 16" /></svg></div>
+  <div class="script"><canvas id="face" width="1496" height="948"></canvas></div>
+  <div class="side">
+    <div class="name">ick</div>
+    <dl><dt>Edits</dt><dd>Halo 2, all of it</dd><dt>Runs in</dt><dd>Your browser</dd><dt>Needs</dt><dd>Your own disc</dd></dl>
   </div>
+  <div class="status">Ready</div>
 </div>
 <script>
-const params = new URLSearchParams(location.search);
-if (params.has("card")) {
-  document.getElementById("card").hidden = false;
-  // "h2 live": the first word lit green, as the dashboard's brand is.
-  const [first, ...rest] = params.get("site").split(" ");
-  const site = document.getElementById("site");
-  site.append(document.createTextNode(first + " "));
-  const b = document.createElement("b"); b.textContent = rest.join(" "); site.append(b);
-  document.getElementById("stats").textContent = params.get("stats");
-  const img = new Image();
-  img.src = "/src/shelf";
-  window.cardReady = Promise.all([img.decode(), document.fonts.ready, document.fonts.load('800 104px "Orbitron"'), document.fonts.load('600 38px "Barlow Condensed"')]).then(() => true);
-}
-
 const load = (src) => new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error("could not load " + src)); i.src = src; });
 
 // Halves until within 2x of the target, then one last step: a box-ish
@@ -94,6 +82,57 @@ window.icon = async ({ src, size, svg, scale = 1 }) => {
   x.drawImage(pic, off, off, inner, inner);
   return out.toDataURL("image/png");
 };
+
+// A picture (a PNG data URL) scaled to width x height and made a JPEG.
+window.jpeg = async ({ src, width, height, quality }) => {
+  return downscale(await load(src), width, height).toDataURL("image/jpeg", quality / 100);
+};
+
+// Cortana's face in the ick card, written out: a grid of letters from a
+// made-up level script, each coloured by the part of the portrait under it.
+async function writeFace(canvas) {
+  const SCRIPT = "(script startup cortana (sleep_until (volume_test_players tv_beach)) (ai_place squad_marines) (object_create warthog) (wake music_02) (cinematic_start) (game_save) (effect_new rain) (unit_enter_vehicle chief hog driver) (ai_allegiance player human) ";
+  const [img] = await Promise.all([load("/src/cortana"), document.fonts.load("600 12px Mono")]);
+  const S = 700, px = downscale(img, S, S).getContext("2d").getImageData(0, 0, S, S).data;
+  const g = canvas.getContext("2d");
+  // A letter's cell, the portrait's scale, and where the window sits on it.
+  const cw = 7.2, ch = 12, zoom = 2.5, left = -150, top = 330;
+  g.font = "600 12px Mono";
+  let k = 0;
+  for (let y = 0, line = 1; y < canvas.height; y += ch, line++) {
+    g.fillStyle = "#3f5d78"; g.textAlign = "right";
+    if (line % 2) g.fillText(String(line), 58, y + 10);
+    g.textAlign = "left";
+    for (let x = 78; x < canvas.width; x += cw) {
+      let r = 0, gr = 0, b = 0, a = 0, n = 0;
+      for (let i = 1; i < cw; i += 3) for (let j = 1; j < ch; j += 3) {
+        const u = (x + i - left) / zoom, v = (y + j + top) / zoom;
+        n++;
+        if (u < 0 || u >= S || v < 0 || v >= S) continue;
+        const at = ((v | 0) * S + (u | 0)) * 4, alpha = px[at + 3] / 255;
+        r += px[at] * alpha; gr += px[at + 1] * alpha; b += px[at + 2] * alpha; a += alpha;
+      }
+      r /= n; gr /= n; b /= n; a /= n;
+      const letter = SCRIPT[k++ % SCRIPT.length], light = (r * .3 + gr * .5 + b * .2) / 255;
+      if (a > .3 && light > .03) {
+        g.fillStyle = `rgb(${r * .62 | 0}, ${gr * .66 | 0}, ${b * .78 | 0})`;
+        g.fillRect(x, y, cw, ch);
+        g.fillStyle = `rgb(${Math.min(255, r * 1.25 + 8) | 0}, ${Math.min(255, gr * 1.2 + 16) | 0}, ${Math.min(255, b * 1.12 + 34) | 0})`;
+      } else g.fillStyle = "rgba(86, 140, 196, .2)";
+      g.fillText(letter, x, y + 10);
+    }
+  }
+}
+
+if (new URLSearchParams(location.search).get("card") === "ick") {
+  const el = document.getElementById("ick");
+  el.hidden = false;
+  window.cardReady = Promise.all([
+    writeFace(document.getElementById("face")),
+    document.fonts.load("600 200px Inter"), document.fonts.load("400 26px Selawik"),
+    ...[...el.querySelectorAll("img")].map((i) => i.decode()),
+  ]).then(() => true);
+}
 window.brandReady = true;
 </script>
 </body>

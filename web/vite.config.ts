@@ -95,7 +95,7 @@ export default defineConfig({
   // also reads them for link previews.
   plugins: [solid(), { name: "h2-brand-names", transformIndexHtml: fillNames }, basisTranscoder(), bodyFinder(), agentRelay()],
   base: "/",
-  optimizeDeps: { entries: ["index.html", "couch/halo2/edit/index.html"] },
+  optimizeDeps: { entries: ["index.html", "ick.html"] },
   // h2r in the browser's workers (src/halo2/) are ES modules.
   worker: { format: "es" },
   server: {
@@ -125,8 +125,8 @@ export default defineConfig({
     // never on first paint. Warn above that, not 500 kB.
     chunkSizeWarningLimit: 800,
     // Two pages: the app (index.html; the room, /couch and /sofa, is its
-    // route) and Studio in the browser at /couch/halo2/edit/ (couch/halo2/edit/index.html,
+    // route) and Studio in the browser at /ick (ick.html,
     // docs/apps/studio-web/web-editor.md), a page of its own.
-    rolldownOptions: { input: { main: here("index.html"), editor: here("couch/halo2/edit/index.html") } },
+    rolldownOptions: { input: { main: here("index.html"), editor: here("ick.html") } },
   },
 });

@@ -1,7 +1,7 @@
 // What the Games screen (src/xdash/games.ts) shows, from the site's own data
 // (docs/live/web/dash-concepts.md): one row, Halo 2, its pod the
 // box art. Its first line: badges to open an ISO (or play the one remembered
-// in this browser), to use the editor and to open h2 Uplink. Its next lines,
+// in this browser), to use the editor and to open h2 live's stats. Its next lines,
 // read only: the signed-in player's cloud saves, or what the cloud keeps.
 // Each badge shows its kind's picture from Halo 2's menus (`GLYPH_ART`).
 
@@ -73,7 +73,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /** The model from plain data, for the dashboard and the tests. One row,
  * Halo 2. Its first line: a badge to open an ISO (to play it once one is
- * remembered), one for the editor once there is one, and one for h2 Uplink.
+ * remembered), one for the editor once there is one, and one for the stats site.
  * Its next lines, read only: the signed-in player's cloud saves, each kind
  * with its icon, or one slot for each kind the cloud keeps. */
 export function gamesModelFrom(input: {
@@ -95,7 +95,7 @@ export function gamesModelFrom(input: {
       ? { key: PICK.play, name: "Play Halo 2", lines: ["in the browser", input.disc.name], badge: "PLAY", glyph: "disc" }
       : { key: PICK.open, name: "Open your ISO", lines: ["to play in the browser,", "or use the editor"], badge: "OPEN ISO", glyph: "disc" },
     ...(input.disc ? [{ key: PICK.editor, name: "Halo 2 editor", lines: ["Studio, on the", "room's PC"], badge: "EDITOR", glyph: "editor" as const }] : []),
-    { key: PICK.uplink, name: STATS_NAME, lines: ["Games, players and", "leaderboards"], badge: "UPLINK", glyph: "stats" },
+    { key: PICK.uplink, name: STATS_NAME, lines: ["Games, players and", "leaderboards"], badge: "H2 LIVE", glyph: "stats" },
   ];
   const blocksOf = (n: number) => plural(n, "block", "blocks");
   const saved: GamesItem[] = input.saves.map((s) => ({

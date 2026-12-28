@@ -1,7 +1,6 @@
 // What `bun run brand` makes (run.ts draws it): the web app's icons, its
-// manifest and the default link-preview card, all from the project's own
-// app icon art (content/app-icon/README.md: hand-drawn, NASA Blue Marble
-// albedo, nothing from the game). Everything here is pure, for tests.
+// manifest and the link-preview cards, all from pictures and fonts in
+// the repository. Everything here is pure, for tests.
 
 import { BACKGROUND, DASH_NAME, STATS_NAME, THEME } from "../src/brand";
 import { STATS_ROOT, statsPath } from "../src/routes";
@@ -14,11 +13,15 @@ export const SOURCES = {
   scene: "ship/platform/ios/H2iOS/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
   /** The Mac icon: the scene on a rounded plate, transparent around it. */
   plated: "crates/apps/app-icon/assets/AppIcon-512.png",
-  /** The Apple TV top shelf: the scene, wide. */
-  shelf: "ship/platform/tvos/H2TV/Assets.xcassets/App Icon & Top Shelf Image.brandassets/Top Shelf Image.imageset/TopShelf@2x.png",
-  /** The fonts the card's words are set in (OFL, in the repository). */
-  orbitron: "web/src/dash/fonts/Orbitron-wght.ttf",
-  barlow: "web/src/dash/fonts/BarlowCondensed-SemiBold.ttf",
+  /** The editor's card: its icon, its splash portrait and its own fonts
+   *  (THIRD_PARTIES.md, "Halo 2 material"). */
+  ick: "crates/apps/app-icon/assets/ick.png",
+  cortana: "crates/apps/studio/assets/about/cortana.png",
+  inter: "crates/apps/studio/assets/fonts/Inter-SemiBold.ttf",
+  selawik: "crates/apps/studio/assets/fonts/Selawik-Regular.ttf",
+  mono: "crates/apps/studio/assets/fonts/JetBrainsMono-Regular.ttf",
+  /** The h2 live card's metal: the stats site's strip art. */
+  shell: "web/public/art/stats/header-shell@2x.webp",
 } as const;
 
 export type Source = keyof typeof SOURCES;
@@ -49,8 +52,17 @@ export const ICONS: Icon[] = [
 /** Icons only the ICO holds: not written on their own. */
 export const ICO_PARTS = ICONS.filter((i) => i.file.startsWith("ico-"));
 
-/** The link-preview card: Open Graph's and X's large image. */
-export const CARD = { file: "og/default.jpg", width: 1200, height: 630, quality: 88 } as const;
+/** The link-preview cards, Open Graph's and X's large image. page_meta.rs
+ *  says which page shows which, and holds the same paths and size. */
+export const CARD = { width: 1200, height: 630, quality: 88 } as const;
+export const CARDS = {
+  /** The editor's (/ick): its window, Cortana's face written in script. page.html draws it. */
+  ick: "og/ick.jpg",
+  /** The stats site's (/games/halo2): "h2 live" over its header's metal. card-live.html draws it. */
+  live: "og/h2-live.jpg",
+  /** Every other page's: the dashboard's orb. card-dash.html draws it. */
+  dash: "og/dash.jpg",
+} as const;
 
 /** `favicon.svg` is the micro source as it is, minus its fixed size, so
  *  it scales to the tab. */
@@ -120,6 +132,6 @@ export function outputs(): string[] {
     "favicon.svg",
     ...ICONS.filter((i) => !ICO_PARTS.includes(i)).map((i) => i.file),
     "manifest.webmanifest",
-    CARD.file,
+    ...Object.values(CARDS),
   ];
 }

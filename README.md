@@ -18,7 +18,7 @@ You can also play Blood Gulch from Halo 1, with Halo 2's vehicles, in VR. Or pla
 
 **Xbox Live.** Microsoft turned it off for the original Xbox in 2010, so I wrote another one. [h2 live](docs/live/live.md) does gamertags, friends, invites, OptiMatch, ranked games, custom games and cloud saves. You can even [play the campaign co-op over Live](docs/live/coop/live-coop.md) (the original only did split screen).
 
-[h2 Uplink](https://live.forbes.red/games/halo2) is the stats site. Look someone up, go through their games and watch one back. The whole thing runs on Cloudflare Workers, or you can [host it yourself](docs/live/live-server/live-hosting.md).
+Its [stats site](https://live.forbes.red/games/halo2) is where you look someone up, go through their games and watch one back. The whole thing runs on Cloudflare Workers, or you can [host it yourself](docs/live/live-server/live-hosting.md).
 
 **Clankers.** [Bots](docs/live/bots/bots.md) that join the lobby as players. You can fill a game with them and still have all four controller ports free.
 

@@ -276,7 +276,7 @@ Limits:
   first), uploading the screenshots kept outside git.
 - **Web.** The Mods tab shows a release's cover, original authors, map
   count and download size. Players can open the pack, follow its source,
-  inspect each map's screenshots or report the release. Uplink moderators
+  inspect each map's screenshots or report the release. h2 live's moderators
   expand a pack to inspect its member maps. Retail map pictures carry a
   fallback label.
 

@@ -206,11 +206,12 @@ What the Mac's server serves, and where it comes from on the Worker:
 |---|---|---|
 | `/v1/*`, `/healthz`, `/.well-known/h2live.json` | the router | the router, in the hub (`run_worker_first`) |
 | `/assets/*` | `web/dist`, `public, max-age=31536000, immutable` | static assets, the same header from `web/public/_headers` |
-| App routes | `web/dist/index.html` with page metadata, `no-cache` | the Worker injects the page metadata into the static `index.html`, `no-cache` |
+| App routes, `/couch` and `/sofa` (h2r in the browser) among them | `web/dist/index.html` with page metadata, `no-cache` | the Worker injects the page metadata into the static `index.html`, `no-cache` |
+| `/ick` (Studio in the browser) | `web/dist/ick.html` with page metadata | the same, from the static `ick.html`; `/ick/`, `/couch/halo2/edit`, `/sofa/halo2/edit` and `/halo2/editor` are a 301 to it from both |
 | `/art/*` (the web's own art pack) | `web/dist` | static assets |
 | `/art/game/*` (art from the owner's disc) | served from `game-art/` (`--share-game-art`) | a redirect to the published copy (`H2_LIVE_GAME_ART_URL`), answered by the Worker without waking the hub, else a JSON 404 |
 | `/art/emblem/*` | composed from local game art, under the same sharing rules | composed from the published art in the Worker, without waking the hub |
-| `/couch`, `/sofa` and `/halo2/*` (h2r in the browser) | not served | the app's `index.html` for the room's routes, `web/dist/couch/halo2/edit/` for Studio's page, and static assets from `web/dist/halo2` for its public files; `/halo2/blob/*` is the Worker's ([web-play.md](../../apps/h2-web/web-play.md#on-liveforbesred)) |
+| `/halo2/*` (h2r in the browser's and Studio's public files) | `web/dist/halo2` | static assets from `web/dist/halo2`; `/halo2/blob/*` is the Worker's ([web-play.md](../../apps/h2-web/web-play.md#on-liveforbesred)) |
 | `/halo2/blob/<sha256>` (its heavy files) | not served | the Worker (`run_worker_first`), from R2 `site/<sha256>`, without waking the hub: the stored content type, a year's `immutable` cache, the hash as `ETag`, ranges, CORP `same-origin`; 404 for anything else ([web-play.md](../../apps/h2-web/web-play.md#heavy-files)) |
 
 A game page's header model travels with the hub's existing

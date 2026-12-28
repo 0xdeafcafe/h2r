@@ -1,49 +1,33 @@
-// The stats site's "h2 | UPLINK" wordmark (STATS_NAME, src/brand.ts), drawn
-// here as SVG strokes: a squared chrome "h2" on a 30px cap line, a thin rule,
-// and small spaced capitals in pale blue. No font is involved, so it stays
-// crisp at any size. Original art: no real logo is traced.
+// The stats site's name, "h2 live" (STATS_NAME, src/brand.ts), as its mark:
+// the letters of Inter SemiBold, set 0.035em tight, one flat colour
+// (`.wordmark`, styles/stats.css). They are drawn as paths, so the site
+// loads no font for them. The outlines are those of
+// crates/apps/studio/assets/fonts/Inter-SemiBold.ttf (SIL Open Font
+// License, THIRD_PARTIES.md), in its units: 2048 to the em, y down, the
+// baseline at 0.
 
-import { createUniqueId, type JSX } from "solid-js";
+import type { JSX } from "solid-js";
 import { STATS_NAME } from "../brand";
 
-// Centre lines on a grid: ascender 4, x-height 14, baseline 30.
-const H = "M3 4V30M3 18Q3 14 7 14H13Q17 14 17 18V30";
-const TWO = "M25 6H35Q39 6 39 10V14Q39 18 35 18H29Q25 18 25 22V28H39.500";
+/** h, 2, l, i, v, e. */
+const LETTERS = [
+  "M260-655L260 0L0 0L0-1490L256-1490L256-842L229-842Q276-987 367-1059Q458-1132 595-1132Q710-1132 796-1083Q883-1034 930-940Q978-846 978-711L978 0L717 0L717-671Q717-783 659-847Q601-911 499-911Q430-911 376-881Q322-851 291-793Q260-736 260-655",
+  "M1178 0L1178-192L1695-701Q1768-776 1817-834Q1867-892 1892-946Q1918-1001 1918-1065Q1918-1135 1885-1186Q1853-1237 1797-1264Q1742-1292 1671-1292Q1596-1292 1540-1262Q1485-1232 1455-1176Q1425-1121 1425-1044L1170-1044Q1170-1185 1234-1290Q1299-1395 1412-1452Q1526-1510 1674-1510Q1823-1510 1936-1454Q2049-1398 2112-1300Q2175-1203 2175-1078Q2175-995 2144-916Q2113-837 2033-737Q1953-638 1807-498L1548-234L1548-223L2197-223L2197 0L1178 0",
+  "M3091-1490L3091 0L2831 0L2831-1490L3091-1490",
+  "M3295 0L3295-1118L3555-1118L3555 0L3295 0M3425-1276Q3363-1276 3318-1318Q3274-1360 3274-1418Q3274-1478 3318-1519Q3363-1561 3425-1561Q3488-1561 3532-1519Q3577-1478 3577-1419Q3577-1360 3532-1318Q3488-1276 3425-1276",
+  "M4077 0L3661-1118L3939-1118L4143-510Q4179-403 4205-295Q4231-187 4258-76L4193-76Q4221-187 4246-295Q4272-403 4307-510L4510-1118L4786-1118L4368 0L4077 0",
+  "M5346 23Q5177 23 5055-48Q4934-119 4868-248Q4803-377 4803-552Q4803-725 4867-855Q4932-985 5050-1058Q5169-1132 5329-1132Q5431-1132 5523-1099Q5616-1066 5687-997Q5759-928 5799-821Q5840-715 5840-568L5840-486L4926-486L4926-663L5711-663L5589-611Q5589-705 5560-776Q5531-848 5473-888Q5416-928 5330-928Q5244-928 5184-887Q5124-847 5092-779Q5061-712 5061-629L5061-507Q5061-401 5097-328Q5133-255 5198-218Q5263-181 5349-181Q5406-181 5452-197Q5499-214 5533-246Q5567-279 5584-326L5823-277Q5796-187 5731-119Q5666-52 5568-14Q5471 23 5346 23",
+].join("");
 
-/** "UPLINK" in capitals from `t` to `b`, starting at `x`: letters 8 wide
- *  (L 7, I a stroke) with 6.5 between them, small rounded corners. */
-function uplink(x: number, t: number, b: number): string {
-  const m = (t + b) / 2;
-  const at = [0, 14.5, 29, 42.5, 49, 63.5].map((d) => x + d);
-  const [u, p, l, i, n, k] = at as [number, number, number, number, number, number];
-  return [
-    `M${u} ${t}V${b - 2}Q${u} ${b} ${u + 2} ${b}H${u + 6}Q${u + 8} ${b} ${u + 8} ${b - 2}V${t}`,
-    `M${p} ${b}V${t}H${p + 6}Q${p + 8} ${t} ${p + 8} ${t + 2}V${m - 2}Q${p + 8} ${m} ${p + 6} ${m}H${p}`,
-    `M${l} ${t}V${b}H${l + 7}`,
-    `M${i} ${t}V${b}`,
-    `M${n} ${b}V${t}L${n + 8} ${b}V${t}`,
-    `M${k} ${t}V${b}M${k + 8} ${t}L${k + 1.500} ${m}L${k + 8} ${b}`,
-  ].join("");
-}
-
-/** The viewBox's width: the word ends at 55 + 71.5, plus half a stroke and a margin. */
-export const WORDMARK_WIDTH = 129;
+/** The box, in the font's units: the letters' width, and a height in which
+ *  the h stands 26/34 tall with 4/34 under the baseline. */
+const BOX = { top: -1719, width: 5840, height: 1948 };
 
 export default function Wordmark(props: { height?: number; class?: string }): JSX.Element {
-  const id = createUniqueId();
   const h = () => props.height ?? 34;
-  const stroke = { fill: "none", "stroke-linejoin": "round", "stroke-linecap": "butt" } as const;
   return (
-    <svg class={`wordmark ${props.class ?? ""}`} viewBox={`0 0 ${WORDMARK_WIDTH} 34`} width={(WORDMARK_WIDTH * h()) / 34} height={h()} role="img" aria-label={STATS_NAME}>
-      <defs>
-        <linearGradient id={`${id}c`} gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2="31">
-          <stop offset="0" stop-color="#fff" /><stop offset=".47" stop-color="#c9d2dc" /><stop offset=".5" stop-color="#93a0b0" /><stop offset="1" stop-color="#e4e9ef" />
-        </linearGradient>
-      </defs>
-      <path d={`${H}${TWO}`} {...stroke} stroke="#000" stroke-opacity=".7" stroke-width="5.400" transform="translate(0 1.200)" />
-      <path d={`${H}${TWO}`} {...stroke} stroke={`url(#${id}c)`} stroke-width="5.400" />
-      <path d="M48.500 4V30" {...stroke} stroke="#5d7696" stroke-width="1" />
-      <path d={uplink(55, 17.500, 29)} {...stroke} stroke="#9fc6ea" stroke-width="2.200" />
+    <svg class={`wordmark ${props.class ?? ""}`} viewBox={`0 ${BOX.top} ${BOX.width} ${BOX.height}`} width={Math.round((BOX.width * h()) / BOX.height)} height={h()} role="img" aria-label={STATS_NAME}>
+      <path d={LETTERS} />
     </svg>
   );
 }

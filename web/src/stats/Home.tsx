@@ -533,7 +533,7 @@ export function HomeView(props: { win: StatsWindow; week: StatsSummary | null; w
       <Strip kind="home" />
       <div class="s-cols s-cols--over">
         <aside class="s-left">
-          <Title>{STATS_NAME}</Title>
+          <Title>Halo 2</Title>
           <Pills label={STATS_NAME} items={[
             { label: `Live Now (${liveGames(live.state).length})`, href: "#live" },
             { label: "Games Spotlight", href: statsPath("/games") },

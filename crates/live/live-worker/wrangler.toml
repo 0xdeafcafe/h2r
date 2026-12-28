@@ -78,13 +78,14 @@ new_sqlite_classes = ["HostRoom", "LargeHostRoom"]
 # ahead of the Worker: any path that is not a file is index.html (the app
 # routes in the browser). The API, discovery, the health check and the
 # game art go to the Worker first; so do the app's pages, which the Worker
-# answers with index.html (read through ASSETS) carrying the page's link
-# preview (live_server::page_meta; keep this list to its `is_page`).
-# h2r in the browser is the app's /halo2/ route (index.html, by the same
-# fallback); its public files are in web/dist/halo2 (the editor, the
-# manifest, the basis transcoder), served from the assets. Its heavy files
+# answers with index.html, or the editor's ick.html at /ick (read through
+# ASSETS), carrying the page's link preview (live_server::page_meta; keep
+# this list to its `is_page`).
+# h2r in the browser is the app's /couch and /sofa routes; its public files
+# are in web/dist/halo2 (the editor's modules, the manifest, the basis
+# transcoder), served from the assets. Its heavy files
 # are in R2 instead (site/<sha256> in BLOBS, deploy.sh), and /halo2/blob/*
-# alone goes to the Worker, which streams them (src/siteblob.rs). Cache
+# goes to the Worker, which streams them (src/siteblob.rs). Cache
 # rules: web/public/_headers.
 [assets]
 directory = "../../../web/dist"
@@ -95,7 +96,8 @@ run_worker_first = [
     "/art/emblem", "/art/emblem/*",
     "/", "/dash", "/dash/*", "/stats", "/stats/*", "/players", "/players/*",
     "/games", "/games/*", "/events", "/events/*", "/signin", "/signin/*",
-    "/theater/*", "/halo2/blob/*",
+    "/theater/*", "/couch", "/couch/*", "/sofa", "/sofa/*", "/ick", "/ick/*",
+    "/halo2/editor", "/halo2/editor/*", "/halo2/blob/*",
 ]
 
 # ---- staging: a server of its own, never confused with production ----

@@ -10,7 +10,7 @@ does for those three, and which of that can be skipped with the match
 left bit for bit the same. The rule: a skip is **safe** only if it is
 safe for all three consumers of a sim: the game state
 (`state_hashes_v1` equal with `impl.sim.arena-hash` on, by
-`h2 sim diff`), films, and the Uplink viewer. It is one lever family of
+`h2 sim diff`), films, and h2 live's viewer. It is one lever family of
 [sim-10x.md](sim-10x.md) (its lever 8).
 
 The answer in one paragraph: **the title already skips nearly all of it
@@ -158,7 +158,7 @@ consequences (**Code**):
   back, not recomputed ([input-film.md](../film/input-film.md)). Aim
   assist is film state.
 
-**The viewer.** Uplink draws a sim from telemetry frames
+**The viewer.** h2 live draws a sim from telemetry frames
 (`crates/live/live-proto/src/game.rs`, `Frame`). Every field comes from
 the object table, the player array, engine globals, or one of three
 hooks: `WEAPON_FIRE`, `DAMAGE_REPORT`, `PLAYER_KILLED`

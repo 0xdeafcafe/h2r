@@ -592,9 +592,10 @@ fn with_web(api: Router, live: Arc<Live>, dir: Option<&std::path::Path>) -> Rout
         return api.fallback(|| async { not_found("no such endpoint") });
     };
     let index = dir.join("index.html");
+    let editor = dir.join(crate::page_meta::EDITOR_HTML);
     let page = get(move |State(live): Shared, req: Request| {
-        let index = index.clone();
-        async move { app_page(&live, &index, req).await }
+        let (index, editor) = (index.clone(), editor.clone());
+        async move { app_page(&live, &index, &editor, req).await }
     })
     .with_state(live);
     // `/` too: the app's HTML is always the page's, never the bare file.
@@ -605,19 +606,32 @@ fn with_web(api: Router, live: Arc<Live>, dir: Option<&std::path::Path>) -> Rout
 }
 
 /// The app's HTML for a page: `index.html` with the page's link preview
-/// ([`crate::page_meta`]), read afresh so a new build shows at once.
+/// ([`crate::page_meta`]), read afresh so a new build shows at once. The
+/// editor's page has HTML of its own, `editor`, where the build holds it.
 #[cfg(feature = "native")]
-async fn app_page(live: &Live, index: &std::path::Path, req: Request) -> Response {
-    // Old stats and whole-film URLs lead to their canonical pages.
+async fn app_page(
+    live: &Live,
+    index: &std::path::Path,
+    editor: &std::path::Path,
+    req: Request,
+) -> Response {
+    // Old editor, stats and whole-film URLs lead to their canonical pages.
     if let Some(to) = crate::page_meta::moved(req.uri().path(), req.uri().query())
         && let Ok(to) = HeaderValue::from_str(&to)
     {
         return (StatusCode::MOVED_PERMANENTLY, [(header::LOCATION, to)]).into_response();
     }
-    let Ok(html) = tokio::fs::read_to_string(index).await else {
+    let path = req.uri().path();
+    let mut html = None;
+    if path == crate::page_meta::EDITOR_PAGE {
+        html = tokio::fs::read_to_string(editor).await.ok();
+    }
+    if html.is_none() {
+        html = tokio::fs::read_to_string(index).await.ok();
+    }
+    let Some(html) = html else {
         return not_found("no web app").into_response();
     };
-    let path = req.uri().path();
     let sent = |name: &str| req.headers().get(name).and_then(|v| v.to_str().ok());
     let origin = crate::page_meta::origin(
         live.policy().public.get().as_deref(),

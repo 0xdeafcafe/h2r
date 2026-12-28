@@ -130,10 +130,10 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [lab-runs.md](apps/cli/lab-runs.md): the lab: the agent API on a run, own-data play, the dedicated System Link host, sim benchmarks, Theater runs, recordings
 - The [agent API skill](../.claude/skills/h2-agent-api/SKILL.md) and [lab skill](../.claude/skills/h2-lab/SKILL.md) guide coding agents through live checks and remote runs.
 - [checkpoints.md](runtime/checkpoints.md): the checkpoint save and revert acceptance test
-- [sim.md](live/sim-bench/sim.md): headless bot matches, tuning comparisons and uploads to Clanker Training in Uplink
+- [sim.md](live/sim-bench/sim.md): headless bot matches, tuning comparisons and uploads to Clanker Training on h2 live
 - [sim-match-setup.md](live/sim-bench/sim-match-setup.md): sim mode: the playerless host and start, the match file, rules scripts, Firefight, bot parameters
 - [sim-metrics.md](live/sim-bench/sim-metrics.md): sim mode: the tally and report, the spatial trace, sim stores, shared guest RAM
-- [sim-parallel.md](live/sim-bench/sim-parallel.md): sim mode: batches, arm swaps, Uplink watching, batches on hosts
+- [sim-parallel.md](live/sim-bench/sim-parallel.md): sim mode: batches, arm swaps, watching on h2 live, batches on hosts
 - [sim-bounce.md](live/sim-bench/sim-bounce.md): sim mode: bounce practice, the drill, sweeps, site training, seam drops
 - [sim-determinism.md](live/sim-bench/sim-determinism.md): sim mode: post-tick state hashes, finding the first differing state, bot navigation cost, host audit corpus
 - [sim-rig.md](apps/boot/sim-rig.md): the played game's tick in a test process on a snapshot fixture, for one-function simulation checks

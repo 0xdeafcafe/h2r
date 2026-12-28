@@ -52,7 +52,7 @@ flowchart LR
     Local["local server<br/>live-server"]
     CF["Cloudflare Workers<br/>live-worker"]
     Hosts["dedicated hosts<br/>h2host"]
-    Uplink["Uplink web app"]
+    Site["h2 live web app"]
   end
 
   Image --> Guest
@@ -67,8 +67,8 @@ flowchart LR
   LiveHLE <--> CF
   Hosts <--> CF
   Hosts --> Guest
-  Uplink <--> CF
-  Uplink <--> Local
+  Site <--> CF
+  Site <--> Local
   Studio --> Store
 ```
 
@@ -460,7 +460,7 @@ the workspace checks are in
 | `studio` (bin `h2studio`) | apps | h2studio: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists | [editor.md](apps/studio/editor.md) | in progress |
 | `studio-director` (bin `region-export`, bin `region-train`) | apps | Studio Director observations, encounter planning and offline Incursion geometry |  |  |
 | `studio-proto` | apps | The studio agent API's names, short forms and client: JSON-RPC 2.0 over a local Unix socket, as the game's agent API (docs/apps/studio/agent-api/agent-api.md) | [agent-api.md](apps/studio/agent-api/agent-api.md) |  |
-| `studio-web` (cdylib `studio_web`) | apps | Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/apps/studio-web/web-editor.md) | [web-editor.md](apps/studio-web/web-editor.md) | in progress |
+| `studio-web` (cdylib `studio_web`) | apps | Studio in the browser: the wasm32-unknown-unknown module of the editor at /ick (docs/apps/studio-web/web-editor.md) | [web-editor.md](apps/studio-web/web-editor.md) | in progress |
 | `uwp-host` (bin `h2uwp`) | apps | The Xbox (UWP, Dev Mode) app: a CoreApplication view that runs the game into a composition swap chain, and the Mac-side packaging helpers (AppxManifest, package identity, the app-container API check) | [xbox.md](apps/uwp-host/xbox.md) | in progress: boots on a Series X (DX12, audio); out of memory in App mode |
 | `web-runtime` (cdylib `web_runtime`) | apps | The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/apps/web-runtime/web-runtime.md) | [web-runtime.md](apps/web-runtime/web-runtime.md) | in progress |
 
