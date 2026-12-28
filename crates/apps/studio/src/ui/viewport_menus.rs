@@ -329,7 +329,7 @@ fn swap_rows(ui: &Ui, app: &App, forge: bool, empty: Option<&str>, actions: &mut
     menu::sub_with_icon(ui, "pie-swap", "Swap for\u{2026}", "Puts another thing of its kind in its place", off, Some(Icon::Vehicle), || {
         let rows = found.as_deref().unwrap_or_default();
         let tall = rows.len().clamp(1, SWAP_ROWS) as f32 * size::MENU_ROW;
-        touch::scroll(ui, "##pie-swap-rows", [size::LEFT.0, tall], || {
+        menu::scroll_rows(ui, "##pie-swap-rows", [size::LEFT.0, tall], true, || {
             for (at, name, now) in rows {
                 if menu::MenuRow::new(&format!("swap-{at}"), name).does("Stands where the other stood").radio(*now).show(ui) && !now {
                     actions.extend(swap(*at, app));

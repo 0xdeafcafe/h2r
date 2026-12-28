@@ -13,7 +13,7 @@ pub(super) fn follow(ui: &Ui, following: bool, cursor: bool) -> bool {
         .selected(cursor, false)
         .does("Follow the game, shot, selection or camera")
         .list()
-        .pitch(t::size::MENU_ROW)
+        .pitch(t::size::LINK_ROW)
         .show(ui)
         .clicked
 }
@@ -25,7 +25,7 @@ pub(super) const LEADING: f32 = t::size::ICON + ART[0] + 2.0 * t::space::WORD + 
 
 impl Region<'_> {
     pub(super) fn show(&self, ui: &Ui, current: Option<u16>, pointer: bool, choice: &mut Choice) {
-        let height = t::size::MENU_ROW;
+        let height = t::size::LINK_ROW;
         let tip = Tip::new(&self.name, "Go here and hold until Follow me is on again").beside();
         let id = label(&self.name, &format!("menu-bsp-pick-{}", self.index));
         let on = tight(ui, || touch(ui, &id, [ui.content_region_avail()[0].max(1.), height], &tip));

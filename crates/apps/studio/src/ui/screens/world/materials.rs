@@ -19,7 +19,7 @@ use crate::ui::shell::Cx;
 const ACROSS: usize = 4;
 const GAP: f32 = space::ICON;
 /// The list's width, with room for its scroll bar, and its height.
-const LIST: [f32; 2] = [ACROSS as f32 * (SMALL[0] + GAP) + GAP + size::ICON, 3.0 * (SMALL[1] + size::MENU_ROW)];
+const LIST: [f32; 2] = [ACROSS as f32 * (SMALL[0] + GAP) + GAP + size::ICON, 3.0 * (SMALL[1] + size::LINK_ROW)];
 /// The group of what is of no level.
 const OTHER: &str = "Forerunner";
 

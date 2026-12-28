@@ -20,7 +20,7 @@ use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
 /// The list's width and height.
-const LIST: [f32; 2] = [14.0 * size::ROW, 12.0 * size::MENU_ROW];
+const LIST: [f32; 2] = [14.0 * size::ROW, 12.0 * size::LINK_ROW];
 /// The most sets listed until something is typed.
 const FEW: usize = 40;
 

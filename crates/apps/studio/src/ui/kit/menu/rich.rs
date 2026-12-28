@@ -8,8 +8,8 @@ use super::super::icon::{self, Icon};
 use super::super::popup_anchor::{self, AnchoredPopup, Rect};
 use super::super::tips::{Bound, Tip};
 use super::super::tokens::{self as t, rich_menu::*, space};
-use super::super::touch::{Touch, tight, touch};
-use crate::{theme::{self, Chevron, Face, Press, eased_ink, ink, motion, on_select, paint}, ui::kit::words::caption_text, ui::kit::words::caption_width, ui::kit::icon::chevron_on, ui::kit::words::fit, ui::kit::words::fit_caption, ui::kit::touch::paint_face, ui::kit::words::text_top};
+use super::super::touch::{Touch, fill_value, touch};
+use crate::{theme::{self, Chevron, Face, Press, ink, motion, on_select, paint}, ui::kit::words::caption_text, ui::kit::words::caption_width, ui::kit::icon::chevron_on, ui::kit::words::fit, ui::kit::words::fit_caption, ui::kit::touch::paint_face, ui::kit::words::text_top};
 
 /// A menu button and its named list. `text` is the visible label.
 pub(crate) fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<AnchoredPopup<'ui>> {
@@ -518,19 +518,30 @@ fn caption_line(ui: &Ui) -> f32 {
 fn draw_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>, tip: &Tip<'_>) -> (bool, bool) {
     let _paint = crate::paint_probe::role("menu-item");
     let h = if row.explain.is_empty() { MENU_ROW_H_BARE } else { MENU_ROW_H };
-    let hit = tight(ui, || touch(ui, label, [width, h], tip));
-    let Touch { hovered, held, min: [x, y], .. } = hit;
+    let (hit, body) = super::reaching(ui, [width, h], |size| touch(ui, label, size, &Tip { row: true, ..*tip }));
+    let Touch { hovered, held, .. } = hit;
+    let [x, y] = body.min;
     let dl = paint();
     let off = crate::ui::kit::touch::disabled::off_now().is_some();
-    paint_face(&dl, hit.min, hit.max, Face::Bare, Press { selected: row.current, hovered, held });
     let sel = row.current;
+    // The faces of a menu row, at once: see `MenuRow::show_row`.
+    let face = match (sel, held && !off, hovered && !off) {
+        (true, ..) => Some(t::SELECTED),
+        (_, true, _) => Some(theme::RULE),
+        (_, _, true) => Some(t::MENU_HOVER),
+        _ => None,
+    };
+    if let Some(face) = face {
+        fill_value(&dl, hit.min, hit.max, theme::look_colour(face));
+    }
+    let lift = |rest, over| if hovered || held { over } else { rest };
     {
         let _icon = crate::ui::kit::icon::font_size(ui, MENU_ICON_SIZE);
         let top = y + ((h - MENU_ICON_SIZE) * 0.5).round();
         let colour = if row.danger {
             t::ERROR
         } else {
-            row.colour.unwrap_or(if row.current { t::TEXT } else { eased_ink(t::DIM, t::TEXT, hovered, held) })
+            row.colour.unwrap_or(if row.current { t::TEXT } else { lift(t::DIM, t::TEXT) })
         };
         dl.add_text([x + MENU_PAD_X, top], ink(on_select(sel, colour)), row.icon);
     }
@@ -574,7 +585,7 @@ fn draw_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>, tip: &Tip<'
         // The knob slides across as the track fills.
         let along = motion::slide_ui(ui, motion::salted(ui.item_id().raw(), 3), if on { 1.0 } else { 0.0 }, theme::ANIM_SWITCH);
         dl.add_rect(a, b, ink(motion::blend(t::FIELD, if sel { theme::SELECT_PRESS } else { t::SELECTED }, along))).filled(true).build();
-        let edge = motion::blend(eased_ink(theme::BOX_HOVER, t::DIM, hovered, held), t::ON_SELECTED, if sel { 1.0 } else { 0.0 });
+        let edge = motion::blend(lift(theme::BOX_HOVER, t::DIM), t::ON_SELECTED, if sel { 1.0 } else { 0.0 });
         dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(edge)).build();
         let knob = a[0] + SWITCH_INSET + (MENU_SWITCH_W - MENU_SWITCH_H) * along;
         let size = MENU_SWITCH_H - 2.0 * SWITCH_INSET;
@@ -592,7 +603,7 @@ fn draw_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>, tip: &Tip<'
         // the key glyphs are too small to read in the caption font.
         let keys = host_shell::words::keys(row.shortcut);
         let w = ui.calc_text_size(&keys)[0];
-        dl.add_text([right - w, title_y], ink(on_select(sel, t::DIM)), &keys);
+        dl.add_text([right - w, title_y], ink(on_select(sel, lift(t::DIM, t::LABEL))), &keys);
     }
     hit.ring(ui, &dl, sel);
     (hit.clicked && !off, cut)

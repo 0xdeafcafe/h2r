@@ -213,8 +213,8 @@ mod tests {
             let first = head.scene.find("###menu-bsp-pick-0").unwrap().0;
             let second = head.scene.find("###menu-bsp-pick-1").unwrap().0;
             assert!(follow_row[0] > plan[2] && first[1] > follow_row[3]);
-            assert_eq!(follow_row[3] - follow_row[1], size::MENU_ROW);
-            assert_eq!(second[1] - first[1], size::MENU_ROW);
+            assert_eq!(follow_row[3] - follow_row[1], size::LINK_ROW);
+            assert_eq!(second[1] - first[1], size::LINK_ROW);
             let (_, at) = head.scene.find(row).unwrap();
             for down in [false, true, false] {
                 head.mouse(at, down);

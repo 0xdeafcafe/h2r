@@ -47,7 +47,7 @@ pub(super) fn levels(cx: &mut Cx<'_, '_>, id: &str, typed: &mut String, on: &[u3
     let enter = find(cx, id, "Find a level", typed);
     let found: Vec<(u32, &str)> = every().filter(|(_, name)| has(name, typed)).collect();
     let mut picked = None;
-    let tall = if found.is_empty() { card::SMALL[1] } else { found.len().min(LEVELS) as f32 * size::row() + size::MENU_ROW };
+    let tall = if found.is_empty() { card::SMALL[1] } else { found.len().min(LEVELS) as f32 * size::row() + size::LINK_ROW };
     Area::here(ui, [LIST_W, tall]).scroll(ui, &format!("##{id}-levels"), |_| {
         if found.is_empty() {
             feedback::empty(ui, &format!("{id}-none"), Icon::Search, "No level by that name", "", None, [LIST_W, card::SMALL[1]]);

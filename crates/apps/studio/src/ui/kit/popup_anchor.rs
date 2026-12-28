@@ -337,6 +337,13 @@ fn place_against(ui: &Ui, popup: sys::ImGuiID, anchor: Rect) {
     }
 }
 
+/// The size popup `id` had when it was last up, once it has been drawn.
+pub(super) fn known_size(ui: &Ui, id: &str) -> Option<[f32; 2]> {
+    // SAFETY: reads the popup's window on the UI thread's context.
+    let size = unsafe { window_size(popup_id(ui, id)) };
+    (size[0] > 0.0 && size[1] > 0.0).then_some(size)
+}
+
 /// The size popup `popup`'s window wants from last frame: its content
 /// and padding, or its size when larger. Zero when it has no window yet.
 unsafe fn window_size(popup: sys::ImGuiID) -> [f32; 2] {
