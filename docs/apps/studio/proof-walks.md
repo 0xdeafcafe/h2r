@@ -64,6 +64,10 @@ adds a named event and edits **After**. It compares all event fields before
 and after Undo and Redo, then opens the saved script from Game types and
 checks the text and parsed events.
 
+`open_sky_pieces` cancels once, opens Coagulation's sky and leaves out
+one piece and its light. It checks the resulting layers and their order
+through Undo, Redo and a fresh launch.
+
 `key_the_sun_in_skybox` switches from Clouds to Sun, presses the evening
 light sample, looks at the sun and keys it a quarter of an hour later.
 It compares the whole document after Undo, Redo and reopening the level.

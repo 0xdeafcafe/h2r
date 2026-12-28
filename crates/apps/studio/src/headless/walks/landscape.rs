@@ -694,6 +694,65 @@ fn set_sky_starting_hour() -> Result<()> {
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn open_sky_pieces() -> Result<()> {
+    walk("landscape-skybox-open", |run| {
+        let mut w = run.open()?;
+        new_ground(&mut w);
+        w.step("open-and-cancel", |w| {
+            skybox(w)?;
+            let before = sky(&w.app)?.clone();
+            w.click("##skybox-open")?;
+            w.click("###skybox-open-cancel")?;
+            ensure!(!w.app.sky_screen.window && sky(&w.app)? == &before, "Cancel changed the sky or left the window open");
+            Ok(())
+        });
+        let before = sky(&w.app)?.clone();
+        w.step("coagulation-pieces", |w| {
+            w.click("##skybox-open")?;
+            w.click("##skybox-open-find")?;
+            w.input(Step::Type("coagulation".into()))?;
+            w.until("Coagulation sky", |w| w.app.sky_looked("coagulation").is_some())?;
+            w.input(Step::Wait(3))?;
+            let looked = w.app.sky_looked("coagulation").context("no sky read")?.as_ref().map_err(|why| anyhow::anyhow!("{why}"))?.clone();
+            let of = looked.opened.sky.layers.len();
+            ensure!(of >= 2, "need two pieces to test leaving one out");
+            action(w, "##skybox-open-side", &format!("###skybox-open-piece-{}", of - 1))?;
+            action(w, "##skybox-open-side", "###skybox-open-light")?;
+            ensure!(sky(&w.app)? == &before, "ticking a piece edited the level before Add");
+            let bring = skybox::Bring { keep: Some((0..of - 1).collect()), light: false, fog: false };
+            let (ops, _) = skybox::take::on_top(&looked.opened, &bring, &before)?;
+            let mut expected = before.clone();
+            for op in ops {
+                expected.apply(&op)?;
+            }
+            w.click("###skybox-open-add")?;
+            ensure!(sky(&w.app)? == &expected, "Add changed more than the ticked pieces");
+            ensure!(expected.layers.len() == before.layers.len() + of - 1, "wrong piece count");
+            ensure!(expected.layers.starts_with(&before.layers), "Add replaced a layer");
+            ensure!(expected.day == before.day && expected.light == before.light && expected.fog == before.fog, "Add changed the day, light or fog");
+            Ok(())
+        });
+        let together = sky(&w.app)?.clone();
+        ensure!(together != before, "the pieces did not reach the sky");
+        sky_history(&mut w, &before, &together);
+        w.step("save-and-build", |w| {
+            wait_sky(w, &together)?;
+            build_sky(w)
+        });
+        drop(w);
+        let mut w = run.open()?;
+        reopen_ground(&mut w);
+        w.step("pieces-reopened", |w| {
+            ensure!(sky(&w.app)? == &together, "saved sky pieces did not reopen");
+            skybox(w)?;
+            w.until("pieces read back", |w| w.app.level_sky_reading().is_empty())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
 fn key_the_sun_in_skybox() -> Result<()> {
     walk("landscape-skybox-day", |run| {
         let mut w = run.open()?;

@@ -374,8 +374,11 @@ with its clouds, and fog in one step of Undo (`App::look_give`).
 
 ⌘O or the open button over the list opens a window with every level by its
 picture under **All**, **Multiplayer** and **Campaign**, and the maker's own
-under **Mine**. A press on one shows its sky from outside, and the page's
-large picture has it over the level's place until the window closes. Its sky
+under **Mine**. A press on one shows its sky from outside. Hovering over
+a level previews its sky in the large picture. A double click uses the sky
+as soon as the read finishes. Changing the search, tab or selection or
+closing the window cancels that request. An empty search result clears
+the selection. Its sky
 model comes in as pieces, each part one, at their own places, over what colour
 the level clears to. Any of the pieces may be left out, and its light and its
 fog are each ticked to come or not. A row dragged out of the window puts only
