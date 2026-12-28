@@ -70,7 +70,7 @@ pub(super) const POPUP: &str = concat!("About ", crate::product!(), "###about");
 pub(crate) const FRAME_W: f32 = size::LEFT.0;
 pub(crate) const FRAME_H: f32 = size::DIALOG_WIDTH;
 /// The caption band's height, below the photo.
-pub(crate) const CAPTION_H: f32 = 36.0;
+pub(crate) const CAPTION_H: f32 = size::DIALOG_LINE_H * 2.0;
 /// The caption: H2EK's ".ASS Error!", groaned at the second time round.
 pub(crate) const CAPTION: &str = "Not this .ASS again";
 /// The caption's size in the full-size card, SemiBold.
