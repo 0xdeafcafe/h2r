@@ -14,10 +14,5 @@ status = "in progress"
 # The document's rain, snow, wind and dry places.
 sky-edit = { path = "../sky-edit" }
 
-[dev-dependencies]
-# The disc's own weather, read from the tag tree by the test that needs it.
-tags.workspace = true
-content.workspace = true
-
 [lints]
 workspace = true

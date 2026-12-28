@@ -8026,6 +8026,7 @@ dependencies = [
  "gfx",
  "key-curves",
  "level-frame",
+ "level-weather",
  "native-render",
  "scenario-edit",
  "serde",
@@ -8100,6 +8101,7 @@ dependencies = [
  "level-mist",
  "level-objects",
  "level-picture",
+ "level-weather",
  "libc",
  "map",
  "mem-watch",
@@ -8111,6 +8113,7 @@ dependencies = [
  "sky-edit",
  "tags",
  "timeline",
+ "weather-plates",
  "wgpu 30.0.2",
  "xbe",
 ]
@@ -8119,9 +8122,7 @@ dependencies = [
 name = "level-weather"
 version = "0.1.0"
 dependencies = [
- "content",
  "sky-edit",
- "tags",
 ]
 
 [[package]]
@@ -15725,6 +15726,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "weather-plates"
+version = "0.1.0"
+
+[[package]]
 name = "web-runtime"
 version = "0.1.0"
 dependencies = [
@@ -17026,6 +17031,7 @@ dependencies = [
  "indexmap",
  "level-packs",
  "level-store",
+ "level-weather",
  "live-proto",
  "logging",
  "map",

@@ -2,11 +2,8 @@
 //! (docs/apps/studio/weather.md), read back from the built file. Writes no map.
 //!
 //! ```sh
-//! H2_TAGS=<data>/tags cargo xtask test -p workspace --disc -E 'test(weather_on_disc)'
+//! NEXTEST_SUCCESS_OUTPUT=immediate H2_TAGS=<data>/tags cargo xtask test -p workspace --disc -E 'test(weather_on_disc)'
 //! ```
-//!
-//! `H2_WEATHER_MAPS` names the levels, by commas; `H2_WEATHER_SAY=1` fails the
-//! test at its end, so that what it printed is shown.
 
 // The tag definitions for these tests (`tags::defs::install`).
 tag_defs_data::install_for_tests!();
@@ -25,7 +22,7 @@ use workspace::{Loaded, Target};
 
 /// The levels looked at: small and large, with roofs and without, one with
 /// rain of its own (warlock) and one with snow (lockout).
-const LEVELS: &str = "ascension,zanzibar,headlong,warlock,lockout,03b_newmombasa";
+const LEVELS: [&str; 6] = ["ascension", "zanzibar", "headlong", "warlock", "lockout", "03b_newmombasa"];
 
 /// What a built level has.
 #[derive(Debug, Default)]
@@ -40,13 +37,11 @@ struct Has {
 #[ignore = "needs the tag tree of the owner's disc (H2_TAGS)"]
 fn weather_on_disc() {
     let tree = PathBuf::from(std::env::var("H2_TAGS").expect("H2_TAGS is the tag tree"));
-    let levels = std::env::var("H2_WEATHER_MAPS").unwrap_or(LEVELS.into());
-    for name in levels.split(',') {
+    for name in LEVELS {
         for snow in [false, true] {
             lays(&tree, name, snow).unwrap_or_else(|why| panic!("{name}: {why:#}"));
         }
     }
-    assert!(std::env::var_os("H2_WEATHER_SAY").is_none(), "said, as asked");
 }
 
 fn lays(tree: &Path, name: &str, snow: bool) -> anyhow::Result<()> {

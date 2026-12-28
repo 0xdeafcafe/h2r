@@ -54,8 +54,6 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
-        "//crates/formats/content:content",
-        "//crates/formats/tags:tags",
         "//crates/tools/sky-edit:sky-edit",
     ],
 )
