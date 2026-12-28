@@ -102,6 +102,11 @@ fn the_bar_changes_what_a_click_and_a_drag_take() {
     let top = |id: &str| h.scene.find(&format!("pane-world-geometry>###{id}")).unwrap().0[1];
     assert!(top("geometry-piece") < top("geometry-move-cut"));
     assert!(top("geometry-move-cut") < top("geometry-limits"));
+    let rect = |id: &str| h.scene.find(&format!("pane-world-geometry>###{id}")).unwrap().0;
+    let [take, move_it, copy] = ["geometry-rest", "geometry-piece-move", "geometry-piece-copy"].map(rect);
+    assert_eq!(move_it[1], copy[1], "the two commands share a line");
+    assert_eq!(take[2], copy[2], "the action groups share a right edge");
+    assert!(move_it[0] < take[0], "the commands can use the space beneath the property names");
     assert!(h.scene.find("pane-world-geometry>###geometry-surface").is_err());
     assert_eq!(mode(&mut app), Some(SelectMode::Face), "a piece is faces");
     click(&mut h, &mut app, "tools-world>###geometry-pick-1");

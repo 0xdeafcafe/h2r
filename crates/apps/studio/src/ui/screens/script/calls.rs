@@ -188,7 +188,8 @@ mod tests {
         press(&mut h, &mut app, &format!("pane-scripts-calls>###script-call-name-{peer}"));
         assert_eq!(app.scripts.selected, Some(Item::Script(0)));
         assert!(h.scene.find("screen-scripts>##script-text-false-helper").is_ok());
-        press(&mut h, &mut app, "tools-scripts>##script-back");
+        press(&mut h, &mut app, "tools-scripts>##script-actions");
+        press(&mut h, &mut app, "##script-back");
         assert_eq!(app.scripts.selected, Some(Item::Script(1)));
     }
 

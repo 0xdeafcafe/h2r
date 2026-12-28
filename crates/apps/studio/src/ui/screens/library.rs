@@ -88,6 +88,13 @@ impl SharedPane for Library {
         cx.app.frame.library.inside = cx.focused;
         let find = interact::find_asked(interact::Panel::Library);
         let place = std::mem::take(&mut cx.app.world.pieces_asked);
+        #[cfg(feature = "native")]
+        if place && (cx.app.world.browse_structures || cx.app.structure_shelf.picked.is_some()) {
+            self.game = None;
+            self.find.clear();
+            cx.app.frame.library.focus = false;
+            cx.studio.pieces.this_level = false;
+        }
         let asked = cx.app.frame.library.focus;
         if find || asked || place {
             self.larger = false;
@@ -190,7 +197,8 @@ impl Library {
     fn piece_header(&mut self, cx: &mut Cx<'_, '_>, strip: Area) {
         let ui = cx.ui;
         let mut row = Dock::new(ui, strip.stick(Stick::Centre, [strip.width(), size::field()]));
-        let levels = row.cut(Edge::Right, Len::Is(size::COMBO_MIN));
+        let available = strip.width() - tabs::switch_width(ui, &[SIDES[0], SIDES[2]]) - space::icon();
+        let levels = row.cut(Edge::Right, Len::Is(available.min(size::EXTRACT_KIND)));
         row.fill(|_| {
             let ids = ["library-side-0", "library-side-2"];
             if tabs::named(ui, "library-side", &ids, &[SIDES[0], SIDES[2]], 0) == Some(1) {
@@ -349,7 +357,9 @@ fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, game: &mut Option<Game>, ask: 
         if ask {
             ui.set_keyboard_focus_here();
         }
-        field::search(ui, "library-pieces-find", tip, &tag_explorer::hint("Search the Library"), find, bar.width());
+        let structures = game.is_none() && (cx.app.world.browse_structures || cx.app.structure_shelf.picked.is_some());
+        let search = if structures { "Search structures" } else { "Search pieces" };
+        field::search(ui, "library-pieces-find", tip, &tag_explorer::hint(search), find, bar.width());
     });
     dock.rest().scroll(ui, "##library-pieces-list", |list| list.put(|_| {
         match *game {

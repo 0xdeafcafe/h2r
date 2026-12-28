@@ -193,13 +193,15 @@ impl Studio {
         let d = catalogue::get("play");
         let why = catalogue::off(app, d);
         let playing = app.pairing.input.captured();
+        let view = self.play.play.displayed_link(app);
+        let paused = app.devices.target_live().map_or(view.paired && view.session_paused(self.play.play.rest(app)), |live| live.paused);
         let on = app.devices.target_name().map(|name| format!("Play on {name}"));
         let named = on.or_else(|| app.play_with().map(|with| format!("Play with {}", with.name)));
-        let name = if playing { "Playing" } else { named.as_deref().unwrap_or("Play") };
+        let name = if paused { "Paused" } else if playing { "Playing" } else { named.as_deref().unwrap_or("Play") };
         let compact = width < NARROW;
-        let short = if playing { "Playing" } else { "Play" };
+        let short = if paused { "Paused" } else if playing { "Playing" } else { "Play" };
         let tip = Tip::new(short, d.explain).key(bound(d)).note(if name == short { "" } else { name });
-        let hit = button::split(ui, "bar-play", Icon::Play, &tip, playing, why.as_deref());
+        let hit = button::split(ui, "bar-play", if paused { Icon::Pause } else { Icon::Play }, &tip, playing || paused, why.as_deref());
         if hit == Some(Split::Main) {
             self.run_command(ui, app, "play", actions);
         }
@@ -214,7 +216,6 @@ impl Studio {
             crate::ui::play_setup::popup(ui, app);
         }
         bar::next(ui);
-        let view = self.play.play.displayed_link(app);
         if app.devices.target_live().map_or(view.paused, |live| live.paused) {
             self.command(ui, app, "resume", Icon::Play, actions);
         } else {

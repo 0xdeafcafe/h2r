@@ -189,6 +189,8 @@ pub struct WorldState {
     /// Place was taken: the Library brings its pieces in front, and clears
     /// this.
     pub pieces_asked: bool,
+    /// Browse the structure pack before selecting a specific cut.
+    pub(crate) browse_structures: bool,
     /// What Place puts down at a press: `tag:<class>:<path>`, as the
     /// palettes name an entry, or `kind:<block>` for a new entry of a block
     /// that has no tag. None before one is picked.
@@ -290,6 +292,9 @@ impl App {
         let creatures = tool == WorldTool::Creature;
         if creatures || self.creatures.on {
             self.creatures_in_hand(creatures);
+        }
+        if tool != WorldTool::Place {
+            self.world.browse_structures = false;
         }
         self.pairing.inspect.on = tool == WorldTool::Inspect;
         self.world.hand = tool;

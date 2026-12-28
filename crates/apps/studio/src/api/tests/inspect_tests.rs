@@ -168,3 +168,21 @@ fn check_run_geometry_seams_reads_the_whole_level() {
         code::INVALID_PARAMS
     );
 }
+
+#[test]
+fn draft_pixel_and_face_at_the_same_point_share_the_surface_without_a_game() {
+    let t = Temp::new("inspect-draft-pixel");
+    let (mut api, mut app, _) = textured(&t);
+    call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool":"inspect"}));
+    call(&mut api, &mut app, m::VIEW_CAMERA, json!({"target":[1,2,0],"pitch":80,"distance":5}));
+    let mut request = json!({"source":"draft","x":0.5,"y":0.5,"size":[800,500],"shift":true});
+    let pixel = call(&mut api, &mut app, m::INSPECT_PICK, request.clone());
+    assert_eq!(pixel["lens"], "Why");
+    assert!(pixel["landed"].as_str().unwrap().starts_with("game:pixel/draft/400,250@"));
+    assert!(pixel["rail"][0].as_str().unwrap().starts_with("game:face/"));
+    request["shift"] = json!(false);
+    let face = call(&mut api, &mut app, m::INSPECT_PICK, request);
+    assert_eq!(face["lens"], "Face");
+    assert_eq!(face["landed"], pixel["rail"][0]);
+    assert!(app.pairing.inspect.asks.is_empty());
+}

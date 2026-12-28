@@ -7,10 +7,12 @@ use crate::app::graph::Address;
 use crate::app::inspect::{Area, Explained, FaceAddr};
 use crate::ui::frame;
 use crate::ui::kit::{
+    icon::{self, Icon},
+    layout::{self, Len},
     row::{Table, TableRow},
     tabs,
     tips::{self, Tip},
-    tokens::{self as t, space},
+    tokens::{self as t, size, space},
     touch::label,
     words,
 };
@@ -27,16 +29,63 @@ pub(super) fn show(ui: &Ui, app: &mut App, e: &Explained, edge: &mut usize, vert
     body(ui, app, e, edge, *vertices, [0.0; 2]);
 }
 
-pub(super) fn foot_tabs(ui: &Ui, vertices: &mut bool, width: f32) {
-    if let Some(tab) = tabs::foot_tabs_told(ui, "face-table", &TABS, &TIPS, usize::from(*vertices), width) {
-        *vertices = tab == 1;
-    }
-}
-
 pub(super) fn body(ui: &Ui, app: &mut App, e: &Explained, edge: &mut usize, vertices: bool, room: [f32; 2]) {
     if vertices {
         vertex_table(ui, e, room);
     } else if let Some(address) = neighbour_table(ui, e, edge, room) {
+        frame::hop(app, address);
+    }
+}
+
+/// The pick reports intersections in distance order, not the colours of
+/// individual draw passes. Keep object bounds distinct from exact surfaces.
+pub(super) fn hits(ui: &Ui, app: &mut App, room: [f32; 2]) {
+    let Some(hits) = app.pairing.inspect.sample.as_ref()
+        .and_then(|v| v["hits"].as_array()).filter(|hits| !hits.is_empty()) else {
+        super::inspector_note(ui, "No surface or object was hit.");
+        return;
+    };
+    let Some(table) = Table::data(ui, "##inspect-hits", 4, room) else { return };
+    for (heading, weight) in [("Hit", 1.0), ("Distance", 1.0), ("Tested", 1.0), ("Material or object", 2.0)] {
+        table.column(heading, Some(TableColumnWidth::Stretch(weight)));
+    }
+    table.freeze_head();
+    table.head(&[]);
+    let mut hop = None;
+    let face = super::current(app).map(|rest| Address::Other { kind: "game".into(), rest });
+    let selected = face.as_ref().or(app.pairing.inspect.landed.as_ref());
+    for (i, hit) in hits.iter().enumerate() {
+        let address = super::hit_address(hit);
+        let target = match &address {
+            Some(Address::Other { rest, .. }) => super::title(rest),
+            _ => hit["kind"].as_str().unwrap_or("Unknown").to_owned(),
+        };
+        let source = hit["shader"].as_str().or_else(|| hit["definition"].as_str()).unwrap_or("–");
+        let distance = hit["distance"].as_f64().map(|d| format!("{d:.2} units")).unwrap_or_else(|| "–".to_owned());
+        let tested = match hit["tested"].as_str() {
+            Some("triangles") => "Surface",
+            Some("bounding_sphere") => "Object bounds",
+            Some(other) => other,
+            None => "–",
+        };
+        table.row(ROW.height());
+        table.next_cell();
+        if let Some(address) = address {
+            let item = label(&target, &format!("inspect-hit-{i}"));
+            let tip = Tip::new(&target, "Opens this hit").note(source);
+            if table.pick(&item, &tip, selected == Some(&address), 0.0) {
+                hop = Some(address);
+            }
+        } else {
+            coloured_cell(ui, &target, t::DIM);
+        }
+        for value in [distance.as_str(), tested, source] {
+            table.next_cell();
+            text_cell(ui, value);
+        }
+    }
+    drop(table);
+    if let Some(address) = hop {
         frame::hop(app, address);
     }
 }
@@ -110,6 +159,7 @@ fn neighbour_table(ui: &Ui, e: &Explained, edge: &mut usize, room: [f32; 2]) -> 
         table.next_cell();
         let ends = edge_ends(e, i);
         let item = label(&ends, &format!("face-neighbour-{i}"));
+        let details = if finding.is_empty() { details } else { format!("{details} {finding}") };
         let selected = table.pick(&item, &Tip::new(&name, action).note(&details), *edge == i, 0.0);
         let focused = ui.is_item_focused();
         let enter = ui.is_key_pressed_with_repeat(Key::Enter, false)
@@ -137,6 +187,17 @@ fn neighbour_table(ui: &Ui, e: &Explained, edge: &mut usize, room: [f32; 2]) -> 
         table.next_cell();
         if finding.is_empty() {
             coloured_cell(ui, "None", t::DIM);
+        } else if let Some(first) = e.findings.iter().find(|f| on_edge(e, f, i))
+            && ui.content_region_avail()[0] > size::TOOL
+        {
+            let room = [ui.content_region_avail()[0], size::ICON];
+            layout::across(ui, room, &[Len::Is(size::ICON), Len::REST], space::ICON, |n, cell| {
+                if n == 0 {
+                    icon::draw(ui, finding_icon(first.kind), cell.corners().0);
+                } else {
+                    text_cell(ui, &finding);
+                }
+            });
         } else {
             text_cell(ui, &finding);
         }
@@ -182,6 +243,14 @@ pub(super) fn finding_name(kind: Kind) -> &'static str {
     }
 }
 
+pub(super) fn finding_icon(kind: Kind) -> Icon {
+    if kind == Kind::LightmapSeam || crate::app::inspect::severity(kind) == "warning" {
+        Icon::Warning
+    } else {
+        Icon::Info
+    }
+}
+
 fn vertex_table(ui: &Ui, e: &Explained, room: [f32; 2]) {
     let Some(table) = Table::data(ui, "##face-vertices", 5, room) else { return };
     for (heading, weight) in [
@@ -204,7 +273,7 @@ fn vertex_table(ui: &Ui, e: &Explained, room: [f32; 2]) {
         let [lu, lv] = f.lightmap_uvs[i];
         table.row(ROW.height());
         for value in [
-            i.to_string(),
+            (i + 1).to_string(),
             format!("{x:.2} {y:.2} {z:.2}"),
             format!("{nx:.2} {ny:.2} {nz:.2}"),
             format!("{u:.3} {v:.3}"),
@@ -240,6 +309,7 @@ mod tests {
         explained: Explained,
         edge: usize,
         vertices: bool,
+        findings: bool,
     }
 
     impl FaceTable {
@@ -250,7 +320,15 @@ mod tests {
             ui.window("Face table test")
                 .position([0.0, 0.0], Condition::Always)
                 .size([760.0, 260.0], Condition::Always)
-                .build(|| show(ui, &mut self.app, &self.explained, &mut self.edge, &mut self.vertices));
+                .build(|| {
+                    if self.findings {
+                        layout::column(ui, |column| {
+                            column.put(|_| super::super::face_findings(ui, &self.explained, &mut self.edge));
+                        });
+                    } else {
+                        show(ui, &mut self.app, &self.explained, &mut self.edge, &mut self.vertices);
+                    }
+                });
             let items = crate::probe::items();
             let _ = ctx.render_legacy();
             items
@@ -277,6 +355,30 @@ mod tests {
     }
 
     #[test]
+    fn findings_are_contiguous_and_picking_one_selects_its_edge() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([800.0, 400.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        let face = FaceAddr::parse("face/0/c4/1/0").unwrap();
+        let mut explained = explain(&level(), &face, None).unwrap();
+        let seam = explained.findings.iter().find(|f| f.kind == Kind::LightmapSeam).unwrap().clone();
+        let [a, b, _] = explained.face.positions;
+        explained.findings = vec![Finding { edge: Some([a, b]), ..seam.clone() }, seam];
+        let mut table = FaceTable { app: App::new(), explained, edge: 0, vertices: false, findings: true };
+        let items = table.frame(&mut ctx);
+        let row = |id: &str| items.iter().find(|item| item.label.ends_with(id)).unwrap().rect;
+        let first = row("###inspect-finding-0");
+        let second = row("###inspect-finding-1");
+        assert_eq!(first[0], second[0]);
+        assert_eq!(second[1] - first[1], ROW.height());
+        table.point_at(&mut ctx, "###inspect-finding-1");
+        table.click(&mut ctx);
+        assert_eq!(table.edge, 2);
+    }
+
+    #[test]
     fn face_tabs_select_edges_and_open_the_neighbour_from_the_row() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let (mut ctx, _fonts) = crate::context(None);
@@ -289,6 +391,7 @@ mod tests {
             explained: explain(&level(), &face, None).unwrap(),
             edge: 1,
             vertices: false,
+            findings: false,
         };
         table.app.hop_to(face.address(), "primary");
 

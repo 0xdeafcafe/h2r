@@ -11,7 +11,6 @@ use crate::app::shortcuts::Command;
 use crate::app::standing::{Stage, StandAction};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::field::{Change, Number, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -38,7 +37,7 @@ impl Structure {
         if self.open[0] {
             facts(cx, id, across);
             let turn = degrees(yaw);
-            if let Some((at, turn)) = place(cx, at, turn) {
+            if let Some((at, turn)) = structures::transform(cx, at, turn, None) {
                 cx.actions.push(Action::Stand(StandAction::Drag { id, at, turn }));
             }
             acts(cx);
@@ -75,22 +74,6 @@ fn facts(cx: &Cx<'_, '_>, id: u32, across: Option<Vec3>) {
     shown(ui, "structure-from", Tip::new("From", "The level of your disc it is cut from"), &is.from);
     shown(ui, "structure-size", Tip::new("Size", "Its width, its depth and its height"), &structures::size(is.size));
     shown(ui, "structure-faces", Tip::new("Triangles", "What it adds to the level's shape"), &crate::ui::kit::words::thousands(is.triangles));
-}
-
-/// Its place and its turn, when either was changed.
-fn place(cx: &Cx<'_, '_>, mut at: Vec3, mut turn: f32) -> Option<(Vec3, f32)> {
-    let ui = cx.ui;
-    let mut changed = false;
-    let tip = Tip::new("Position", "Where its middle stands on the ground").note("World units");
-    land::property(ui, "structure-at", tip, None, |width| {
-        let field = Vector { id: "structure-at", tip, width, speed: 0.05, decimals: 2, unit: "", steers: false, change: Change::None, off: None };
-        changed |= field.show(ui, &mut at).changed;
-    });
-    let tip = Tip::new("Turn", "Which way its front faces, round from X towards Y").note("Degrees");
-    land::property(ui, "structure-turn", tip, None, |w| {
-        changed |= Number::new("structure-turn", tip, w).step(0.5, 1).unit("\u{b0}").show(ui, &mut turn);
-    });
-    changed.then_some((at, turn))
 }
 
 fn acts(cx: &mut Cx<'_, '_>) {

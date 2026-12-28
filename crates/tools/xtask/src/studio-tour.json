@@ -661,10 +661,11 @@
       ["doc.save",{"doc":"map"}],
       ["shell.open",{"asset":"package:blue-base"}],
       ["shell.open",{"page":"world"}],
+      ["view.camera",{"target":[2,2,0.5],"distance":7,"yaw":45,"pitch":30,"fov":70}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true,"focus":"geometry-structure"}},
-    "reference": {"theme":"dark","gaps":[]},
+    "reference": {"theme":"dark","gaps":["The private cut fixture has no named room pieces or disc scenery."]},
     "width": 1440,
     "height": 900
   },
@@ -823,14 +824,14 @@
       ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"inspect"}],
-      ["inspect.face",{"address":"game:face/0/c0/0/0","show":true}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"paused"}],
+      ["inspect.pick",{"source":"draft","x":0.38,"y":0.50,"shift":true,"size":[846,534]}]
     ],
     "after": [
       ["world.tool",{"tool":"select"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["Inspect needs a paused pixel-pick sample. The current tool only has a Face foot pane and cannot show the drawing’s Passes at this pixel pane."]},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"inspect-details","closed":["properties"]}},
+    "reference": {"theme":"dark","gaps":["The draft pick supplies level surfaces. The renderer does not supply pixel colours or a history of passes."]},
     "width": 1440,
     "height": 900
   },
@@ -844,14 +845,14 @@
       ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"inspect"}],
-      ["inspect.face",{"address":"game:face/0/c0/0/0","show":true}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"paused"}],
+      ["inspect.pick",{"source":"draft","x":0.50,"y":0.62,"size":[846,534]}]
     ],
     "after": [
       ["world.tool",{"tool":"select"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Face lens shows Neighbours, but has no Pixel colour band. Its Other hits also needs a second hit from a paused pick."]},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"inspect-details","closed":["properties"]}},
+    "reference": {"theme":"dark","gaps":["The draft pick supplies level surfaces. The renderer does not supply pixel colours or a history of passes."]},
     "width": 1440,
     "height": 900
   },
@@ -869,8 +870,8 @@
       ["script.source",{"name":"e1_main"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"calls"}},
-    "reference": {"theme":"dark","gaps":["Studio can select the script and show Calls. The live pane groups sampled threads and globals, but has no Watch group for selected expressions."]},
+    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "reference": {"theme":"dark","gaps":["The stand-in supplies no script samples, executing line or wait conditions."]},
     "width": 1440,
     "height": 900
   },
@@ -895,7 +896,7 @@
     "after": [
       ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"library"}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"library","closed":["properties"]}},
     "reference": {"theme":"dark","gaps":[],"omissions":[{"kind":"drag","reason":"The floating Sniper rifle drag card is omitted. The actual rifle remains selected and expanded in Objects.","selector":".tip"}]},
     "width": 1440,
     "height": 900
@@ -908,16 +909,16 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"place"}],
       ["shell.panel",{"panel":"library"}],
-      ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"}}],
+      ["chain.layout",{"library":{"open":true,"width":280,"scope":"all"}}],
+      ["world.tool",{"tool":"place","browse_structures":true}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [
       ["world.tool",{"tool":"select"}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["Properties can list compatible openings from a local structure pack, but Studio has no standalone Matching doorways pane or active snap-to-opening mode."],"omissions":[{"kind":"drag","reason":"The pointer-held structure piece is omitted. Its Matching doorways pane remains required."}]},
+    "reference": {"theme":"dark","gaps":["The private tour data needs an installed structure pack to select a walkway and show compatible doorways."],"omissions":[{"kind":"drag","reason":"The pointer-held structure piece is omitted. Its Matching doorways pane remains required."}]},
     "width": 1440,
     "height": 900
   },

@@ -366,9 +366,11 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 
 In the Library choose **Objects** and expand **Weapons**, then **Sniper
 rifle**. **Weapon** opens the rifle's settings. Its tooltip names the file.
-Open a part to see its tags. A mounted gun links to a weapon with its own parts.
+Open a part to see its tags. Private parts omit the object’s name.
+A repeated name includes the type of tag or its folder. Search accepts
+the display name as well as the tag path. A mounted gun links to a weapon with its own parts.
 
-**Recent** keeps the last five objects opened, newest first. The list
+**Recent** keeps the last five objects opened, newest first. It shows zero before the first one opens. The list
 continues with Weapons, Vehicles, Characters, Equipment and Scenery.
 Object rows use a small model cut-out when available. Parts show their
 kind's icon. Hover over the object for its picture, name and levels.
@@ -404,7 +406,7 @@ into** uses the existing copy operation with dependencies.
 
 Three relationships need more than the class of the target.
 
-- **In your hands** joins the model and animation graph in
+- **First person** joins the model and animation graph in
   `weap.first_person` to the hands from `matg.player_representations`.
   Multiplayer representations 2 and 3 use weapon entries 0 and 1
   (`app/in_hands.rs`). A representation's hands and body also belong

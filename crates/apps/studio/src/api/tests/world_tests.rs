@@ -443,13 +443,17 @@ fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     for (name, id) in [("turn", "rotate"), ("size", "scale"), ("move", "move"), ("select", "select")] {
         assert_eq!(call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": name}))["tool"], id);
     }
-    for bad in [json!({"tool": "hammer"}), json!({"tool": 3}), json!({"piece": "rock"}), json!({"structure": "yes"}), json!({"tool":"move", "inspect":"bridge"})] {
+    for bad in [json!({"tool": "hammer"}), json!({"tool": 3}), json!({"piece": "rock"}), json!({"structure": "yes"}), json!({"tool":"move", "inspect":"bridge"}), json!({"tool":"move","browse_structures":true})] {
         assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
 
     let t = Temp::new("world-tool");
     let mut app = super::app(&t);
+    app.frame.library.focus = true;
+    call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool":"place","browse_structures":true}));
+    assert!(app.world.browse_structures && app.world.pieces_asked && !app.frame.library.focus);
     let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"piece": "kind:scenery"}));
+    assert!(!app.world.browse_structures);
     assert_eq!((v["tool"].as_str(), v["piece"].as_str()), (Some("place"), Some("kind:scenery")), "a piece takes Place");
     call(&mut api, &mut app, m::WORLD_TOOL, json!({"menu":"show"}));
     assert_eq!(app.world.view_menu, Some(crate::app::world_tool::WorldViewMenu::Show));

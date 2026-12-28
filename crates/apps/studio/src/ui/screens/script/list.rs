@@ -11,12 +11,12 @@ use crate::app::scripts::nav::{self, Draft, Filter, Hit, Key as DraftKey};
 use crate::app::scripts::{Entry, Loaded};
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::interact;
-use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::{bar, feedback, form};
 use crate::ui::kit::field::{Combo, search};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::MenuRow;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
@@ -156,6 +156,15 @@ fn gone(l: &Loaded, drafts: &BTreeMap<DraftKey, Draft>) -> Vec<DraftKey> {
 }
 
 impl List {
+    pub(super) fn group(&self, e: &Entry) -> String {
+        Group::of(e, self.by_kind).title()
+    }
+
+    pub(super) fn reveal(&mut self, item: Item) {
+        self.find.clear();
+        self.follow = Some(item);
+    }
+
     /// The rows: by group with nothing searched for, else the hits as they
     /// match, each with its line.
     fn rows(&self, l: &Loaded, gone: Vec<DraftKey>) -> Vec<At> {
@@ -197,7 +206,7 @@ impl List {
         if io.key_shift() || io.key_alt() || io.key_ctrl() || io.key_super() {
             return None;
         }
-        let page = (ui.content_region_avail()[1] / size::ROW).max(1.0) as i32;
+        let page = (ui.content_region_avail()[1] / size::row()).max(1.0) as i32;
         let by = [(Key::DownArrow, 1), (Key::UpArrow, -1), (Key::PageDown, page), (Key::PageUp, -page), (Key::Enter, 0)];
         let by = by.into_iter().find(|(key, _)| ui.is_key_pressed(*key))?.1;
         let visible: Vec<_> = rows.iter().filter_map(|row| match row {
@@ -225,14 +234,12 @@ impl List {
                     bar::word(ui, "Group by");
                     let tip = Tip::new("Group by", "Choose how the script list is grouped");
                     let width = w.min(size::SCRIPT_GROUP_BY);
-                    bar::centred(ui, size::field(), || {
-                        Combo::new("scripts-group", tip, GROUPING[current].0, width).list(ui, || {
-                            for (i, (words, help)) in GROUPING.into_iter().enumerate() {
-                                if MenuRow::new(&format!("scripts-group-{i}"), words).does(help).check(i == current).show(ui) {
-                                    mode = Some(i);
-                                }
+                    Combo::new("scripts-group", tip, GROUPING[current].0, width).list(ui, || {
+                        for (i, (words, help)) in GROUPING.into_iter().enumerate() {
+                            if MenuRow::new(&format!("scripts-group-{i}"), words).does(help).check(i == current).show(ui) {
+                                mode = Some(i);
                             }
-                        });
+                        }
                     });
                 }
             }));
@@ -264,46 +271,48 @@ impl List {
         }
         let selected = app.scripts.selected;
         let (mut fold, mut drop) = (None, None);
-        area.scroll(ui, "##scripts-list", |col| col.put(|_| {
+        area.draw(ui, |area| Rows::default().rooted().scroll(ui, "##scripts-list", area.size(), || {
             if changed && !grouped {
                 ui.set_scroll_y(0.0);
             }
             let reveal = self.follow.take().and_then(|item| rows.iter().position(|r| matches!(r, At::Def(h, _) if h.item == item)));
-            let mut seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
-            if let Some(at) = reveal {
-                seen.include_item_by_index(at);
-            }
-            for n in seen.iter() {
-                let Some(row) = rows.get(n) else { continue };
+            let mut draw = |n: usize| {
+                let Some(row) = rows.get(n) else { return };
                 match row {
-                    At::Group(n, many, open) => {
-                        let words = n.title();
-                        let does = if *open { "Fold this group. Left folds and Right opens" } else { "Open this group. Left folds and Right opens" };
-                        let hit = Row::new(&n.id(), &words).tree(0, Some(*open)).note(&many.to_string()).does(does).show(ui);
-                        if hit.clicked || hit.fold.is_some() || hit.opened {
-                            fold = Some((*n, hit.fold.unwrap_or(!open)));
+                    At::Group(group, many, open) => {
+                        let mut expanded = *open;
+                        let title = group.title();
+                        if form::band(ui, &group.id(), &title, &many.to_string(), &mut expanded) {
+                            fold = Some((*group, expanded));
                         }
+                        let does = if *open { "Fold this group. Left folds and Right opens" } else { "Open this group. Left folds and Right opens" };
+                        crate::ui::kit::tips::last(ui, &Tip::new(&title, does).key(Bound::Focused("Space")));
                     }
                     At::Def(hit, depth) => {
                         let e = &l.entries[hit.entry];
                         let changed = drafts.get(&DraftKey::of(&l.map, e)).is_some_and(Draft::changed);
                         let id = format!("script-{:?}", hit.item);
                         let note = if matches!(hit.item, Item::Global(_)) {
-                            crate::fields::row::words(&e.type_name)
+                            e.type_name.replace('_', " ")
                         } else if grouped && (self.by_kind || Group::purpose(&e.source.name).is_none()) {
                             String::new()
                         } else {
-                            crate::fields::row::words(&e.kind)
+                            e.kind.replace('_', " ")
                         };
                         let does = if changed { "Has changes that are not in the level yet" } else { super::side::kind_words(&e.kind) };
-                        let line = Row::new(&id, &e.source.name).tree(*depth, None).icon(icon(hit.item)).note(&note).changed(changed).does(does);
+                        let mark = match Group::of(e, false) {
+                            Group::Cinematics => Icon::Film,
+                            Group::Objectives => Icon::Flag,
+                            _ => icon(hit.item),
+                        };
+                        let line = Row::new(&id, &e.source.name).tree(*depth, None).icon(mark).note(&note).changed(changed).does(does);
                         let row = line.selected(selected == Some(hit.item), focused).show(ui);
                         if row.clicked || row.opened {
                             go = Some(hit.item);
                         }
                     }
                     At::Line(hit) => {
-                        let Some((n, words)) = &hit.line else { continue };
+                        let Some((n, words)) = &hit.line else { return };
                         let id = format!("script-line-{:?}", hit.item);
                         let line = Row::new(&id, words).tree(1, None).note(&format!("line {}", n + 1)).dim(true).does("Goes to the line").show(ui);
                         if line.clicked || line.opened {
@@ -330,6 +339,24 @@ impl List {
                 if reveal == Some(n) && !ui.is_item_visible() {
                     ui.set_scroll_here_y(0.5);
                 }
+            };
+            // Only clip runs of definitions. A folding band is taller than a row.
+            let mut first = 0;
+            let bands = rows.iter().enumerate().filter_map(|(i, row)| matches!(row, At::Group(..)).then_some(i));
+            for i in bands.chain(std::iter::once(rows.len())) {
+                if i > first {
+                    let mut seen = ListClipper::new(i - first).items_height(size::row()).begin(ui);
+                    if let Some(at) = reveal.filter(|n| (first..i).contains(n)) {
+                        seen.include_item_by_index(at - first);
+                    }
+                    for n in seen.iter() {
+                        draw(first + n);
+                    }
+                }
+                if i < rows.len() {
+                    draw(i);
+                }
+                first = i + 1;
             }
         }));
         if let Some(key) = drop {

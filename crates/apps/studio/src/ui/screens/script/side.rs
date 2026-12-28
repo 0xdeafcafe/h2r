@@ -57,7 +57,6 @@ fn link_icon(kind: LinkKind) -> Icon {
 fn head(ui: &Ui, cx: &Cx<'_, '_>, e: &Entry) {
     layout::column(ui, |col| {
         col.inset(Pad::all(space::EDGE), |col| {
-            col.gap(space::ICON);
             col.put(|w| layout::across(ui, [w, size::ROW], &[Len::Is(size::ICON), Len::REST], space::ICON, |n, cell| {
                 if n == 0 {
                     let at = cell.stick(Stick::Centre, [size::ICON; 2]).corners().0;
@@ -97,6 +96,12 @@ impl About {
                     fact(ui, "script-type", "Answers", "The type of the value it gives to the script that calls it", &e.type_name);
                 }
                 fact(ui, "script-nodes", "Nodes", "The room it takes in the level: a node for each name and value", &e.nodes.to_string());
+                fact(ui, "script-free", "Nodes free", "The room left for scripts. A script takes a node for each name and value in it",
+                    &crate::ui::kit::words::thousands(l.free_nodes()));
+                if let Some(changed) = super::shown(app, |_, _, d| d.changed()) {
+                    let source = if changed { "Not in the level yet" } else { "As the level has it" };
+                    fact(ui, "script-draft", "Source", "Read out of the level: comments, layout and the source's file name are not in it", source);
+                }
             }
             let refers = self.refers_to(ui, cx, l, e);
             go = self.used_by(ui, l, e).or(refers);

@@ -166,7 +166,22 @@ impl Studio {
             }
         }
         let view = self.play.play.displayed_link(app);
-        let state = view.in_short(self.play.play.rest(app), |map| app.name_of_map(map));
+        let rest = self.play.play.rest(app);
+        let paused = view.paired && view.session_paused(rest);
+        let mut state = view.in_short(rest, |map| app.name_of_map(map));
+        if paused {
+            use crate::play::LinkState;
+            let tick = match &view.state {
+                LinkState::Viewing { tick, .. } => *tick,
+                LinkState::Editing { tick, .. } => Some(*tick),
+                _ => None,
+            };
+            if let Some(tick) = tick {
+                let words = format!("Tick {}", crate::ui::kit::words::thousands(tick as usize));
+                cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-tick", words, "The tick the game is paused on") });
+                state = "Paused".into();
+            }
+        }
         let link_width = if compact { size::FACT_LABEL[1] + space::WORD } else { WORDS_MAX };
         let does = "The running game: pause it, step it, follow its aim, send it your edits";
         let mut tip = view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned());
@@ -203,7 +218,7 @@ impl Studio {
                 _ => "Ready".to_owned(),
             }
         };
-        let mode = match (playing, nothing || no_disc) {
+        let mode = match (playing || paused, nothing || no_disc) {
             (true, _) => Mode::Playing,
             (_, true) => Mode::Nothing,
             _ => Mode::Ready,

@@ -2,6 +2,55 @@ use super::*;
 use crate::app::graph::Gathered;
 
 #[test]
+fn weapon_sections_keep_their_fold_keys_and_follow_the_library_order() {
+    let mut parts = [
+        Part::Animation, Part::Hands, Part::Model, Part::Shared, Part::Sounds,
+        Part::Shots, Part::Pictures, Part::Effects, Part::Hud,
+    ];
+    parts.sort();
+    assert_eq!(
+        parts.map(Part::label),
+        [
+            "Models", "First person", "Animations", "Pictures and materials", "Shots and damage",
+            "Effects", "Sounds", "HUD and text", "Shared with others",
+        ]
+    );
+    assert_eq!(Part::Model.key(), "Model and collision");
+    assert_eq!(Part::Hands.key(), "In your hands");
+}
+
+#[test]
+fn part_labels_distinguish_siblings_and_sort_by_what_the_reader_sees() {
+    let mut maps = Gathered::default();
+    let tag = |group, path| TagKey::new(FourCC(group), path);
+    maps.add("one", None, vec![
+        (tag(*b"weap", "rifles/sniper_rifle"), (1..=10).collect()),
+        (tag(*b"shad", "sniper rifle stock"), vec![]),
+        (tag(*b"bitm", "sniper_rifle_scope_mask"), vec![]),
+        (tag(*b"shad", r"sniper_rifle\shaders\scope"), vec![]),
+        (tag(*b"shad", r"sniper_rifle\fp\shaders\scope"), vec![]),
+        (tag(*b"shad", "sniper_rifle_casing"), vec![]),
+        (tag(*b"bitm", "sniper_rifle_bkd"), vec![]),
+        (tag(*b"bitm", "sniper_rifle_lod"), vec![]),
+        (tag(*b"shad", "sniper_rifle_lod"), vec![]),
+        (tag(*b"bitm", "sniper_rifle"), vec![]),
+        (tag(*b"bitm", "sniper_rifles"), vec![]),
+        (tag(*b"weap", "smg"), vec![]),
+    ]);
+    let book = maps.finish().gather(None).finish();
+    assert_eq!(book.objects[0].name, "SMG");
+    let pictures = &book.objects[1].parts[&Part::Pictures];
+    assert_eq!(
+        pictures.iter().map(|&id| book.part_names[id].as_str()).collect::<Vec<_>>(),
+        [
+            "Background", "Casing", "Level of detail (Material)", "Level of detail (Picture)",
+            "Picture", "Scope", "Scope (First person)", "Scope mask", "Sniper rifles", "Stock",
+        ]
+    );
+    assert_eq!(book.addresses[pictures[6]], r"tag:shad:sniper_rifle\fp\shaders\scope");
+}
+
+#[test]
 fn links_stop_at_owners_and_shared_loops_count_distinct_objects() {
     let b = fixture();
     assert_eq!(b.objects.iter().map(|o| o.kind.singular()).collect::<Vec<_>>(), ["Weapon", "Weapon", "Vehicle", "Character"]);

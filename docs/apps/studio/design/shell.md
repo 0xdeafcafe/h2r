@@ -92,7 +92,7 @@ every pane away and back. What is open where is kept for each kind of document.
 | Colour | Means |
 |---|---|
 | Blue | Editing |
-| Orange | You have the controls of the game. Escape gives them back |
+| Orange | You have the controls of the game, or the session is paused. Escape gives back the controls. A paused session shows its tick when available |
 | Violet | Nothing is open |
 
 The left says what the tool in hand does and with which keys, or what is

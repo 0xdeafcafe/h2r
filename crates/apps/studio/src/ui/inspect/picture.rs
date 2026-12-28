@@ -1,0 +1,107 @@
+//! Inspect marks on the actual picture, using its camera and visible crop.
+use super::*;
+use crate::ui::kit::marks::{Corners, Over};
+use scenario_edit::geometry::Camera;
+
+pub(crate) fn overlay(ui: &Ui, app: &mut App, view: Area, camera: Option<&Camera>) {
+    view.overlay(ui, |area| {
+        let origin = area.corners().0;
+        let size = area.size();
+        let marks = Over::new(origin, size);
+        let point = app.pairing.inspect.point.map(|point| {
+            let rect = crate::play::pane_size::pick_rect(app);
+            [0, 1].map(|i| (point[i] - rect[i]) / (rect[i + 2] - rect[i]).max(f32::EPSILON))
+        }).filter(visible);
+        if app.pairing.published.as_ref().is_some_and(|s| s["paused"] == true)
+            || crate::api::tour_state::paused_tick().is_some()
+        {
+            marks.facts(ui, "Paused", tick_label(app).as_deref().unwrap_or(""));
+        }
+        let face = current(app);
+        if let Some(at) = face.as_deref().and_then(|s| inspect::FaceAddr::parse(s).ok()) {
+            marks.count(ui, &format!("Face {}", at.triangle));
+        }
+        if app.pairing.inspect.lens == 0
+            && let (Some(rest), Some(camera)) = (face.as_deref(), camera)
+            && draw_face(ui, app, &marks, area, camera, rest)
+        {
+            return;
+        }
+        if let Some(uv) = point {
+            face_pair::crosshair(origin, size, uv);
+            if let Some(Address::Other { rest, .. }) = &app.pairing.inspect.landed
+                && let Some(pixel) = rest.strip_prefix("pixel/")
+                && let Some((xy, _)) = pixel.rsplit('/').next().and_then(|s| s.split_once('@'))
+            {
+                let [x, y] = screen(area, uv);
+                marks.chip(ui, [x + size::TOOL, y - size::TOOL], &xy.replace(',', ", "), t::TEXT);
+            }
+        }
+    });
+}
+
+fn visible(uv: &[f32; 2]) -> bool {
+    uv.iter().all(|n| (0.0..=1.0).contains(n))
+}
+
+fn screen(area: Area, uv: [f32; 2]) -> [f32; 2] {
+    [0, 1].map(|i| area.corners().0[i] + area.size()[i] * uv[i])
+}
+
+fn projected(app: &mut App, camera: &Camera, aspect: f32, rest: &str) -> Option<(Explained, Corners)> {
+    // Instance vertices are in definition space. Only cluster vertices
+    // can go straight through this camera.
+    let at = inspect::FaceAddr::parse(rest).ok()?;
+    if !matches!(at.area, inspect::Area::Cluster(_)) {
+        return None;
+    }
+    let e = app.explain_face(rest).ok()?;
+    let [a, b, c] = e.face.positions.map(|p| camera.project(p, aspect));
+    let points = [a?, b?, c?];
+    points.iter().flatten().all(|n| n.is_finite()).then_some((e, points))
+}
+
+fn draw_face(ui: &Ui, app: &mut App, marks: &Over, area: Area, camera: &Camera, rest: &str) -> bool {
+    let aspect = area.width() / area.height();
+    let Some((e, face)) = projected(app, camera, aspect, rest) else { return false };
+    select_edge(app, &e);
+    let edge = app.pairing.inspect.edge;
+    let Some((_, address)) = e.neighbours.iter().find(|(n, _)| n.edge as usize == edge) else { return false };
+    let label = |rest: &str, points: Corners| {
+        let middle = [0, 1].map(|i| (points[0][i] + points[1][i] + points[2][i]) / 3.0);
+        let at = inspect::FaceAddr::parse(rest).ok()?;
+        let words = format!("Face {}", at.triangle);
+        let extent = [ui.calc_text_size(&words)[0].ceil() + 2.0 * t::space::WORD, size::TOOL];
+        let centre = screen(area, middle);
+        // Avoid hiding the selected edge under a label on a distant face.
+        let fits = [0, 1].into_iter().all(|i| {
+            let coords = points.map(|p| p[i]);
+            let span = coords.into_iter().fold(f32::NEG_INFINITY, f32::max)
+                - coords.into_iter().fold(f32::INFINITY, f32::min);
+            span * area.size()[i] >= extent[i]
+        });
+        (visible(&middle) && fits).then(|| (words, [0, 1].map(|i| centre[i] - extent[i] * 0.5), extent))
+    };
+    let selected = label(rest, face);
+    if let Some(next) = address.as_deref().and_then(|s| s.strip_prefix("game:"))
+        && let Some((_, other)) = projected(app, camera, aspect, next)
+    {
+        marks.wash(&[other], theme::faded(t::LABEL, 0.04));
+        marks.outline(&[other.to_vec()], true);
+        if let Some((words, at, size)) = label(next, other)
+            && selected.as_ref().is_none_or(|(_, p, s)| {
+                (0..2).any(|i| at[i] + size[i] <= p[i] || p[i] + s[i] <= at[i])
+            })
+        {
+            marks.chip(ui, at, &words, t::TEXT);
+        }
+    }
+    marks.wash(&[face], t::MESH_FACE);
+    marks.outline(&[face.to_vec()], false);
+    marks.lines(&[[face[edge], face[(edge + 1) % 3]]], t::GOLD, true);
+    marks.dots(&face, t::TEXT);
+    if let Some((words, at, _)) = selected {
+        marks.chip(ui, at, &words, t::LINK);
+    }
+    true
+}

@@ -31,6 +31,11 @@ pub(crate) struct StructureShelf {
 }
 
 impl StructureShelf {
+    pub(crate) fn picked_summary(&self) -> Option<&starter_map::placed::Summary> {
+        let pack = self.read.as_ref()?.1.as_ref().ok()?;
+        Some(&pack.index.get(self.picked.as_deref()?)?.summary)
+    }
+
     /// The picture of `key`, once [`App::read_structure_picture`] has read it.
     pub(crate) fn picture(&self, key: &str) -> Option<&Option<Arc<Picture>>> {
         self.pictures.get(key)
@@ -73,7 +78,7 @@ impl App {
 }
 
 /// The way from `at` to `eye`, in degrees from +x towards +y.
-pub(super) fn facing(at: [f32; 3], eye: [f32; 3]) -> f32 {
+pub(crate) fn facing(at: [f32; 3], eye: [f32; 3]) -> f32 {
     let turn = (eye[1] - at[1]).atan2(eye[0] - at[0]).to_degrees();
     // Adding nothing turns -0 to 0.
     ((turn / STEP).round() * STEP).rem_euclid(360.0) + 0.0

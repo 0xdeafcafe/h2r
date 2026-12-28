@@ -57,9 +57,14 @@ fn source(app: &App, name: &str) -> String {
 fn the_page_has_its_list_its_text_and_its_panes() {
     page("scripts-page", true, |h, app| {
         for part in [
-            "tools-scripts>##script-new",
+            "tools-scripts>##script-actions",
             "tools-scripts>##script-check",
-            "tools-scripts>###script-save",
+            "tools-scripts>##script-revert",
+            "tools-scripts>##script-insert",
+            "tools-scripts>##script-open-in",
+            "tools-scripts>###script-path-crumb-0",
+            "tools-scripts>###script-path-crumb-1",
+            "tools-scripts>##script-test",
             "screen-scripts>##script-text-true-count",
             "pane-scripts-scripts>##scripts-find",
             HELPER,
@@ -69,7 +74,13 @@ fn the_page_has_its_list_its_text_and_its_panes() {
         ] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
+        assert!(h.scene.find("tools-scripts>###script-save").is_err());
         assert_eq!(on(app), "count", "the first one shows");
+        let (band, _) = h.scene.find("pane-scripts-scripts>###scripts-group-start").unwrap();
+        let (main, _) = h.scene.find(MAIN).unwrap();
+        assert_eq!(band[3] - band[1], size::BAND);
+        assert_eq!(main[1], band[3]);
+        assert_eq!(main[3] - main[1], size::row());
     });
 }
 
@@ -79,7 +90,8 @@ fn a_press_in_the_list_shows_a_script_and_back_goes_back() {
         press(h, app, MAIN);
         assert_eq!(on(app), "main");
         assert!(h.scene.find("screen-scripts>##script-text-false-main").is_ok());
-        press(h, app, "tools-scripts>##script-back");
+        press(h, app, "tools-scripts>##script-actions");
+        press(h, app, "##script-back");
         assert_eq!(on(app), "count");
     });
 }
@@ -89,6 +101,7 @@ fn what_a_script_refers_to_and_what_uses_it_are_a_press_away() {
     page("scripts-links", true, |h, app| {
         press(h, app, HELPER);
         press(h, app, "pane-scripts-running>###script-properties");
+        assert!(h.scene.find("pane-scripts-about>###script-free-name").is_ok());
         press(h, app, "pane-scripts-about>###script-use-Script(1)");
         assert_eq!(on(app), "main");
         let link = shown(app, |_, e, _| nav::references(&e.links).into_iter().find(|r| r.name == "helper").unwrap().link).unwrap();
@@ -126,7 +139,8 @@ fn a_change_stays_with_its_script_while_another_is_shown() {
         frames(h, app, 2);
         press(h, app, MAIN);
         assert_eq!(unsaved(app), 1);
-        press(h, app, "tools-scripts>##script-back");
+        press(h, app, "tools-scripts>##script-actions");
+        press(h, app, "##script-back");
         assert_eq!(shown(app, |_, _, d| d.text.clone()).as_deref(), Some(COUNT));
         assert_eq!(app.scripts.drafts.borrow().len(), 1, "main was only read");
     });
@@ -167,10 +181,25 @@ fn the_search_looks_in_the_text_and_says_when_nothing_has_it() {
 }
 
 #[test]
+fn the_path_reveals_the_current_definition_after_a_search() {
+    page("scripts-path", true, |h, app| {
+        press(h, app, MAIN);
+        press(h, app, "pane-scripts-scripts>##scripts-find");
+        h.step(app, &Step::Type("nothing_matches_this".into())).unwrap();
+        frames(h, app, 2);
+        assert!(h.scene.find(MAIN).is_err());
+        press(h, app, "tools-scripts>###script-path-crumb-0");
+        assert!(h.scene.find(MAIN).is_ok());
+        assert_eq!(on(app), "main");
+    });
+}
+
+#[test]
 fn new_asks_a_name_and_shows_what_it_made() {
     page("scripts-new", true, |h, app| {
         app.session.set_allow_growth(true);
-        press(h, app, "tools-scripts>##script-new");
+        press(h, app, "tools-scripts>##script-actions");
+        press(h, app, "##script-new");
         press(h, app, "##script-new-name");
         h.step(app, &Step::Type("door_opens".into())).unwrap();
         frames(h, app, 2);

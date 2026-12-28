@@ -96,6 +96,7 @@ struct Now {
     /// Why the level cannot be saved.
     save_off: Option<String>,
     cut_cost: Option<geometry_edit::Fill>,
+    cut_materials: Option<usize>,
     pivot: Option<&'static str>,
 }
 
@@ -150,7 +151,26 @@ impl Now {
         self.materials.sort_by_key(|(index, faces)| (std::cmp::Reverse(*faces), *index));
         self.save_off = app.bsp_save_refusal();
         let session = &app.modeling.session;
-        self.cut_cost = app.surgery.last(session).and_then(|cut| session.saved_room_corners(cut.room));
+        let cut = app.surgery.last(session);
+        self.cut_cost = cut.and_then(|cut| session.saved_room_corners(cut.room));
+        // A placed piece has its own mesh. Its old room face IDs no
+        // longer identify it, and the selection may have moved on.
+        self.cut_materials = cut.and_then(|cut| {
+            use std::collections::HashSet;
+            if let Some((definition, _)) = cut.placed {
+                let mesh = &session.snipped().get(definition)?.mesh;
+                return Some(mesh.face_ids().map(|f| mesh.face_material(f)).collect::<HashSet<_>>().len());
+            }
+            let mesh = session.mesh(cut.room)?;
+            let mut materials = HashSet::new();
+            for &f in &cut.faces {
+                if !mesh.is_face(f) {
+                    return None;
+                }
+                materials.insert(mesh.face_material(f));
+            }
+            Some(materials.len())
+        });
     }
 
     /// Why `op` cannot be done.
@@ -299,33 +319,50 @@ impl Hand for Geometry {
         }
         let was = cx.app.bsp.whole_tools.clone();
         let mut tools = was.clone();
+        let drag = |index: usize, tools: &mut WholeTools| {
+            let (tool, id, icon, name, does, keys) = DRAGS[index];
+            let on = if part.is_some() {
+                (tools.select == SelectTool::Lasso) == (tool == SelectTool::Lasso)
+            } else {
+                tools.select == tool && !tools.paint
+            };
+            if Tool::new(id, icon, name, does).key(key(keys)).on(on).show(ui) {
+                (tools.select, tools.paint) = (tool, false);
+            }
+        };
+        let handle = |index: usize, op: &mut GizmoOp| {
+            let (handle, id, icon, name, does, keys) = HANDLES[index];
+            if Tool::new(id, icon, name, does).key(key(keys)).on(*op == handle).show(ui) {
+                *op = handle;
+            }
+        };
         if !pieces { bar::gap(ui); }
         if part.is_none_or(|t| t.kind == TargetKind::Cluster) {
-            for (n, (tool, id, icon, name, does, keys)) in DRAGS.into_iter().take(if part.is_some() { 2 } else { 3 }).enumerate() {
-                if n > 0 {
-                    bar::next(ui);
-                }
-                if Tool::new(id, icon, name, does).key(key(keys)).on(if part.is_some() { (tools.select == SelectTool::Lasso) == (tool == SelectTool::Lasso) } else { tools.select == tool && !tools.paint }).show(ui) {
-                    (tools.select, tools.paint) = (tool, false);
-                }
+            if !pieces {
+                drag(0, &mut tools);
+                bar::next(ui);
+            }
+            drag(1, &mut tools);
+            if part.is_none() {
+                bar::next(ui);
+                drag(2, &mut tools);
             }
             bar::gap(ui);
         }
-        {
-            let op = &mut cx.studio.viewport.op;
-            for (n, (handle, id, icon, name, does, keys)) in HANDLES.into_iter().enumerate() {
-                if n > 0 {
-                    bar::next(ui);
-                }
-                if Tool::new(id, icon, name, does).key(key(keys)).on(*op == handle).show(ui) {
-                    *op = handle;
-                }
-            }
-            bar::gap(ui);
-        }
+        handle(0, &mut cx.studio.viewport.op);
+        bar::next(ui);
+        handle(1, &mut cx.studio.viewport.op);
         if pieces {
+            bar::gap(ui);
             form::make_placed(cx, &self.now);
             bar::gap(ui);
+            // Box and Size go into overflow before the piece command.
+            drag(0, &mut tools);
+        }
+        bar::next(ui);
+        handle(2, &mut cx.studio.viewport.op);
+        bar::gap(ui);
+        if pieces {
             self.form.tools(cx, &self.now, part);
             bar::gap(ui);
         }
@@ -372,6 +409,13 @@ impl Hand for Geometry {
             let kind = app.desk().geometry_kind(picked);
             return Some((app.areas.chip(picked)?, kind.label().to_owned()));
         };
+        if app.bsp.build.piece && s.trying.is_none() && self.transform.is_none()
+            && app.surgery.last(&app.modeling.session).is_some_and(|cut| cut.room.tag == s.tag)
+            && app.modeling.session.placed_pieces() == 0 && !app.session.is_geometry_dirty()
+            && self.now.health.as_ref().is_some_and(|h| h.is_well())
+        {
+            return Some(("Saved as room faces".into(), String::new()));
+        }
         let mut facts = Vec::new();
         if let Some(health) = &self.now.health {
             facts.push(sealed(health));
@@ -391,6 +435,27 @@ impl Hand for Geometry {
         if self.now.health.as_ref().is_some_and(|h| !h.is_well()) {
             let does = "Shows why the game would not take the level as it is";
             cells.push(Cell { id: "geometry-checks", words: "The game would refuse this".into(), does, acts: true });
+        }
+        if let Some(s) = &self.now.status
+            && app.bsp.build.piece && s.trying.is_none() && self.transform.is_none()
+            && let Some(cut) = app.surgery.last(&app.modeling.session).filter(|cut| cut.room.tag == s.tag)
+        {
+            cells.push(Cell { id: "geometry-piece-count", words: count(cut.faces.len(), "face", "faces"), does: "Faces in the last cut", acts: false });
+            let words = if s.keep_collision && matches!(s.collision, CollisionState::InStep { .. }) {
+                "Collision follows"
+            } else {
+                collision(s.collision)
+            };
+            cells.push(Cell { id: "geometry-piece-collision", words: words.into(), does: "What players walk into", acts: false });
+            if !app.session.is_geometry_dirty() && app.modeling.session.placed_pieces() == 0
+                && !app.bsp.whole_tools.paint && app.bsp.whole_tools.select == SelectTool::Box
+            {
+                let mut hint = format!("Saved in Room {}.", cut.room.index);
+                if cut.reason.is_some() && cut.placed.is_none() {
+                    hint.push_str(" The foot stays closed until it fits on one face.");
+                }
+                return Status { hint, cells };
+            }
         }
         Status { hint: self.transform.clone().unwrap_or_else(|| hint(app)), cells }
     }

@@ -247,8 +247,13 @@ pub(super) struct Readings {
 }
 
 impl Readings {
-    pub(super) fn show(app: &mut App, playing: bool, driving: bool) -> Self {
-        let fixture = readings(app.loaded_map(), playing);
+    pub(super) fn show(app: &mut App, game: super::Game) -> Self {
+        let playing = game == super::Game::Playing;
+        let driving = game == super::Game::Drive;
+        let mut fixture = readings(app.loaded_map(), playing);
+        if let Some(session) = &mut fixture.session {
+            session.paused = Some(game == super::Game::Paused);
+        }
         let pair = &mut app.pairing;
         let old = Self {
             live: std::mem::replace(&mut pair.engine_live, fixture),

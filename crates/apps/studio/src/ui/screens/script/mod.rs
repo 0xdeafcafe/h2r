@@ -24,16 +24,17 @@ use crate::app::scripts::{Entry, Loaded};
 use crate::app::shell::Page;
 use crate::app::{Action, App, ScriptAction, rules_edit};
 use crate::ui::interact;
-use crate::ui::kit::bar;
+use crate::ui::kit::{bar, form};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
+const SCRIPT_MENU: &str = "##script-commands";
 const OPEN_IN: &str = "##script-open-in-list";
 /// The editors Open in names: its row, what it says, and the program.
 #[cfg(feature = "native")]
@@ -267,47 +268,58 @@ impl Scripts {
         }
     }
 
-    /// The commands of the bar's left end.
-    fn verbs(&mut self, cx: &mut Cx<'_, '_>) {
+    /// Less frequent commands live under the folder beside the path.
+    fn commands(&mut self, cx: &mut Cx<'_, '_>, unread: Option<&str>, none: Option<&str>) {
         let ui = cx.ui;
-        let any = has_any(cx.app);
-        let unread = any.is_err().then_some("The level's scripts could not be read");
-        if Tool::new("script-new", Icon::Add, "Add script", "Starts a script, or a value scripts share").off(unread).show(ui) {
-            self.new.open();
+        if Tool::new("script-actions", Icon::FolderOpen, "Script commands", "Add a script, go back or ask the assistant").more().answer(ui).is_some() {
+            menu::open_below(ui, SCRIPT_MENU, false);
         }
-        bar::gap(ui);
-        let changed = shown(cx.app, |_, _, d| d.changed());
+        let mut ask = false;
+        if let Some(_menu) = menu::popup(ui, SCRIPT_MENU) {
+            if MenuRow::from_label("Add script…##script-new").icon(Icon::Add)
+                .does("Starts a script, or a value scripts share").off(unread).show(ui)
+            {
+                self.new.open();
+            }
+            if MenuRow::from_label("Back##script-back").icon(Icon::Back).does("Shows the one before this")
+                .off(self.history.last().is_none().then_some("This is the first one")).show(ui)
+                && let Some(item) = self.history.back()
+            {
+                cx.actions.push(Action::Script(ScriptAction::Select(item)));
+            }
+            let assistant = MenuRow::from_label("Ask AI…##script-ai").icon(Icon::Chat)
+                .does("Asks the assistant to change it, on your own Claude or Codex account");
+            #[cfg(not(feature = "native"))]
+            let none = none.or(Some(NO_ASSISTANT));
+            ask = assistant.off(none).show(ui);
+        }
+        #[cfg(feature = "native")]
+        self.ask.show(ui, cx.app, cx.actions, ask);
+        #[cfg(not(feature = "native"))]
+        let _ = ask;
+    }
+
+    fn verbs(&mut self, cx: &mut Cx<'_, '_>, room: f32, changed: Option<bool>) {
+        let ui = cx.ui;
+        let reserved = ui.content_region_avail()[0] - room;
+        let unread = has_any(cx.app).is_err().then_some("The level's scripts could not be read");
         let none = changed.is_none().then_some("Pick a script first");
-        let back = self.history.last();
-        if Tool::new("script-back", Icon::Back, "Back", "Shows the one before this").off(back.is_none().then_some("This is the first one")).show(ui)
-            && let Some(item) = self.history.back()
-        {
-            cx.actions.push(Action::Script(ScriptAction::Select(item)));
-        }
-        bar::gap(ui);
-        let check = Tool::new("script-check", Icon::Done, "Check", "Asks the compiler what is wrong with it, and what saving it would take");
-        if check.key(Bound::Own("Cmd+Return")).off(none).show(ui) {
+        let check = Button::new("script-check", "Check", "Asks the compiler what is wrong with it, and what saving it would take")
+            .item_label("##script-check").key(Bound::Own("Cmd+Return"));
+        if check.off(none).show(ui) {
             send(cx.app, cx.actions, Send::Check);
         }
         bar::next(ui);
         let same = none.or((changed == Some(false)).then_some("It is as the level has it"));
-        if Tool::new("script-revert", Icon::Undo, "Revert", "Lets its changes go and puts the level's text back").off(same).show(ui) {
+        if Button::new("script-revert", "Revert", "Lets its changes go and puts the level's text back").item_label("##script-revert").off(same).show(ui) {
             shown(cx.app, |_, e, d| d.take_map(&e.source.source));
         }
-        bar::gap(ui);
-        let pressed = Tool::new("script-insert", Icon::Insert, "Insert", "Finds a function, a script or a name and puts it in at the cursor").more().off(none).show(ui);
+        bar::next(ui);
+        let pressed = Button::new("script-insert", "Insert…", "Finds a function, a script or a name and puts it in at the cursor")
+            .item_label("##script-insert").off(none).show(ui);
         self.text.insert(ui, cx.app, pressed);
         bar::next(ui);
-        let ask = Tool::new("script-ai", Icon::Chat, "Ask AI", "Asks the assistant to change it, on your own Claude or Codex account").more();
-        #[cfg(feature = "native")]
-        {
-            let pressed = ask.off(none).show(ui);
-            self.ask.show(ui, cx.app, cx.actions, pressed);
-        }
-        #[cfg(not(feature = "native"))]
-        ask.off(Some(NO_ASSISTANT)).show(ui);
-        bar::gap(ui);
-        if Tool::new("script-open-in", Icon::Open, "Open in", OPENS_IN).more().off(unread).show(ui) {
+        if Button::new("script-open-in", "Open in…", OPENS_IN).item_label("##script-open-in").off(unread).show(ui) {
             menu::open_below(ui, OPEN_IN, false);
         }
         if let Some(_list) = menu::popup(ui, OPEN_IN) {
@@ -324,24 +336,24 @@ impl Scripts {
                 }
             }
         }
-        bar::next(ui);
-        let off = cx.app.can_apply_script_to_test().err();
-        let off = if cfg!(feature = "native") { none.or(off) } else { off };
-        let pressed = Tool::new("script-test", Icon::Play, "Put in test", "Saves it to the level and loads the level again in the running test").off(off).show(ui);
-        #[cfg(feature = "native")]
-        if pressed {
-            send(cx.app, cx.actions, Send::Test);
+        bar::gap(ui);
+        self.commands(cx, unread, none);
+        if let Ok(l) = cx.app.scripts_loaded()
+            && let Some(e) = cx.app.scripts.selected.and_then(|i| l.entry(i))
+        {
+            bar::next(ui);
+            let remaining = ui.content_region_avail()[0] - reserved;
+            if remaining >= size::TOOL {
+                let group = self.list.group(e);
+                let path = [(group.as_str(), t::DIM), (e.source.name.as_str(), t::TEXT)];
+                let hit = bar::centred(ui, size::BUTTON, || form::crumb_row(ui, "script-path", &path, None, remaining));
+                if hit.is_some() {
+                    self.list.reveal(e.source.item);
+                    cx.show_pane("scripts");
+                }
+            }
         }
-        #[cfg(not(feature = "native"))]
-        let _ = pressed;
     }
-}
-
-fn save(off: Option<&str>) -> Button<'_> {
-    Button::new("script-save", "Compile into level", SAVES)
-        .tone(Tone::Primary)
-        .beside_field()
-        .off(off)
 }
 
 impl Screen for Scripts {
@@ -449,7 +461,7 @@ impl Screen for Scripts {
         cx.app.sync_scripts();
         match id {
             "scripts" => self.list.draw(cx),
-            "running" => self.running.draw(cx),
+            "running" => self.running.draw(cx, &self.list),
             "calls" => self.calls.draw(cx),
             "about" => self.about.draw(cx),
             "builtins" => self.builtins.draw(cx),
@@ -468,17 +480,28 @@ impl Screen for Scripts {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let wide = save(None).natural(ui) + space::ICON;
-        bar::ends(ui, cx.room[0], wide, |end| match end {
-            bar::End::Left => self.verbs(cx),
+        let changed = shown(cx.app, |_, _, d| d.changed());
+        let off = cx.app.can_apply_script_to_test().err();
+        let off = if cfg!(feature = "native") { changed.is_none().then_some("Pick a script first").or(off) } else { off };
+        let test = Button::new("script-test", "Put in test", "Saves it to the level and loads the level again in the running test")
+            .item_label("##script-test").off(off);
+        let save = (changed == Some(true)).then(|| Button::new("script-save", "Compile into level", SAVES).tone(Tone::Primary));
+        let wide = test.natural(ui) + save.map_or(0.0, |button| bar::gap_width() + button.natural(ui));
+        bar::tools(ui, "script-more", cx.room[0], wide, |end, w| match end {
+            bar::End::Left => self.verbs(cx, w, changed),
             bar::End::Right => {
-                let off = match shown(cx.app, |_, _, d| d.changed()) {
-                    None => Some("Pick a script first"),
-                    Some(false) => Some("It is as the level has it"),
-                    Some(true) => None,
-                };
-                if bar::centred(ui, size::FIELD, || save(off).show(ui)) {
-                    send(cx.app, cx.actions, Send::Save);
+                let pressed = test.show(ui);
+                #[cfg(feature = "native")]
+                if pressed {
+                    send(cx.app, cx.actions, Send::Test);
+                }
+                #[cfg(not(feature = "native"))]
+                let _ = pressed;
+                if let Some(save) = save {
+                    bar::gap(ui);
+                    if save.show(ui) {
+                        send(cx.app, cx.actions, Send::Save);
+                    }
                 }
             }
         });
@@ -486,32 +509,27 @@ impl Screen for Scripts {
     }
 
     fn status(&self, app: &App) -> Status {
-        let Ok(l) = app.scripts_loaded() else { return Status::default() };
         let mut cells = Vec::new();
         let hint = shown(app, |_, _, d| {
             let at = rules_edit::position_at(&d.text, d.caret.at);
             cells.push(Cell { id: "at", words: format!("Ln {}, Col {}", at.line + 1, at.character + 1), does: "Where the cursor is", acts: false });
             let words = match self.wrong.len() {
+                0 if matches!(said_of(app, d), Some(Outcome::Done(_))) => "Checked".to_owned(),
+                0 if matches!(said_of(app, d), Some(Outcome::Failed(_))) => "Check failed".to_owned(),
                 0 => "No problems".to_owned(),
                 1 => "1 problem".to_owned(),
                 n => format!("{n} problems"),
             };
             cells.push(Cell { id: "problems", words, does: "Shows what is wrong with it", acts: true });
-            let (words, does) = if d.changed() {
-                ("Not in the level yet", "Save to the level compiles it in")
-            } else {
-                ("As the level has it", "Read out of the level: comments, layout and the source's file name are not in it")
-            };
-            cells.push(Cell { id: "draft", words: words.to_owned(), does, acts: false });
+            if d.changed() {
+                cells.push(Cell { id: "draft", words: "Not in the level yet".to_owned(), does: "Save to the level compiles it in", acts: false });
+            }
         })
-        .and_then(|()| self.text.signature.clone())
+        .map(|()| self.text.signature.clone().unwrap_or_else(|| {
+            let key = if host_shell::words::apple_keys() { "Command" } else { "Control" };
+            format!("Select a call to follow it. Hold {key} and click a volume to see it in the level.")
+        }))
         .unwrap_or_default();
-        cells.push(Cell {
-            id: "free",
-            words: format!("{} nodes free", l.free_nodes()),
-            does: "The room left for scripts. A script takes a node for each name and value in it",
-            acts: false,
-        });
         Status { hint, cells }
     }
 

@@ -18,8 +18,8 @@ use crate::play::inspect::{Ask, SPEEDS, STEPS};
 
 const PICK: MethodDef = def(
     m::INSPECT_PICK,
-    "What a click of the Inspect tool does (docs/apps/studio/inspect.md, \"Pick anything\"): `render.pick` at a point of the World's picture, sent to the paired game once a frame; its answer selects in World with Inspect active, otherwise hops the chain to the nearest hit's `game:` address (a structure hit `game:face/<bsp>/<c cluster or i placement>/<part>/<triangle>`, an object `game:object/<handle>`) and leaves the other hits as the rail's rows. `shift` samples dynamic lights and transparent surfaces and picks the pixel (`game:pixel/<view>/<x>,<y>@<frame>`) instead. `x` and `y` are fractions of the picture, 0 to 1. Answers what the last pick did (`landed`, `rail`, `note`); REFUSED with no game paired",
-    r#"{"x":"number","y":"number","shift?":"boolean"}"#,
+    "What a click of the Inspect tool does (docs/apps/studio/inspect.md, \"Pick anything\"): `render.pick` at a point of the World's picture, sent to the paired game once a frame; its answer selects in World with Inspect active, otherwise hops the chain to the nearest hit's `game:` address (a structure hit `game:face/<bsp>/<c cluster or i placement>/<part>/<triangle>`, an object `game:object/<handle>`) and leaves the other hits as the rail's rows. `shift` samples dynamic lights and transparent surfaces and picks the pixel (`game:pixel/<view>/<x>,<y>@<frame>`) instead. `x` and `y` are fractions of the picture, 0 to 1. Answers what the last pick did (`landed`, `rail`, `note`); With source draft, trace the open level’s BSP cluster triangles from the editor camera immediately, without a paired game or colour readings. REFUSED with no game paired for source game",
+    r#"{"x":"number","y":"number","shift?":"boolean","source?":"game|draft","size?":"[width,height]","bsp?":"integer"}"#,
     r#"{"asked":"boolean","on":"boolean","speed":"number","step":"integer","landed":"string|null","rail":"[string]","note":"string|null"}"#,
     r#"{"x":0.5,"y":0.5}"#,
 );
@@ -67,14 +67,50 @@ fn pick(app: &mut App, p: &P) -> Reply {
     if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
         return Err(err(code::INVALID_PARAMS, "x and y are fractions of the picture, 0 to 1"));
     }
+    let shift = p.bool("shift")?;
+    match p.opt_str("source")? {
+        Some("draft") => return draft_pick(app, p, [x, y], shift),
+        None | Some("game") => {}
+        _ => return Err(err(code::INVALID_PARAMS, "source must be game or draft")),
+    }
     if app.pairing.published.is_none() {
         return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
     }
-    let shift = p.get("shift").and_then(Value::as_bool).unwrap_or(false);
     app.pairing.inspect.asks.push(Ask::Pick { at: [x, y], shift });
     let mut v = app.pairing.inspect.json();
     v["asked"] = json!(true);
     Ok(v)
+}
+
+/// A draft pick has a geometric answer only. Use the same landing path as
+/// render.pick so a pixel can lead back to the face and its neighbours.
+fn draft_pick(app: &mut App, p: &P, at: [f32; 2], shift: bool) -> Reply {
+    let size = super::view::size_param(p, [960, 540])?;
+    let bsp = u16::try_from(p.opt_u64("bsp")?.unwrap_or(0)).map_err(|_| err(code::INVALID_PARAMS, "Invalid BSP index"))?;
+    let ray = app.session.camera().ray(at[0], at[1], size[0] as f32 / size[1] as f32);
+    let level = app.level_soup(bsp, None).map_err(|why| err(code::FAILED, why))?;
+    let source = &level.source;
+    let mut hits: Vec<_> = source.triangles.iter().enumerate().filter_map(|(i, tri)| {
+        let [a, b, c] = tri.map(|v| source.positions.get(v as usize).copied());
+        let distance = ray.triangle(&[a?, b?, c?])?;
+        distance.is_finite().then_some((distance, i as u32))
+    }).collect();
+    hits.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let hits: Vec<_> = hits.into_iter().filter_map(|(distance, i)| {
+        let face = level.address_of(bsp, i)?;
+        let Area::Cluster(cluster) = face.area else { return None };
+        Some(json!({"kind":"structure", "bsp":bsp, "cluster":cluster, "part":face.part,
+            "triangle":face.triangle, "distance":distance}))
+    }).collect();
+    let sample = json!({
+        "view":"draft", "frame":app.session.world_rev(), "window":size, "hits":hits,
+        "notes":["The draft shows the level geometry. A live pick is needed for light samples."]
+    });
+    app.land_pick(&sample, at, shift);
+    let mut result = app.pairing.inspect.json();
+    result["asked"] = json!(false);
+    result["source"] = json!("draft");
+    Ok(result)
 }
 
 fn face(app: &mut App, p: &P) -> Reply {

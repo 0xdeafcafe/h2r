@@ -50,6 +50,7 @@ pub(super) struct Outline {
     rows: Vec<Entry>,
     owners: Vec<usize>,
     link_names: HashMap<usize, String>,
+    part_names: HashMap<usize, String>,
     pub shown: usize,
     pub total: usize,
     incomplete: bool,
@@ -94,7 +95,7 @@ impl Outline {
         }
         let mut count = 0;
         for (&part, members) in &object.parts {
-            let group = self.branch(2, part.label(), format!("{path}|{}", part.label()), None);
+            let group = self.branch(2, part.label(), format!("{path}|{}", part.key()), None);
             self.rows[group].icon = Some(part_icon(part));
             for &id in members {
                 if let Some(tag) = visible[id] && (direct || self.hits.contains(&tag)) {
@@ -135,6 +136,10 @@ impl Outline {
             total: tags.len(),
             shown: tags.len(),
             owners,
+            part_names: visible.iter().zip(&book.part_names)
+                .filter(|(_, name)| !name.is_empty())
+                .filter_map(|(&tag, name)| Some((tag?, name.clone())))
+                .collect(),
             link_names: book.objects.iter().filter_map(|t| Some((visible[t.root]?, t.name.clone()))).collect(),
             incomplete: book.incomplete,
             search: !query.is_empty(),
@@ -144,14 +149,14 @@ impl Outline {
             let hits = ranked(tags.clone(), query, |a| here.contains_key(a));
             out.hits.extend(hits.iter().map(|tag| ids[tag.address.as_str()]));
             let words = query.to_lowercase();
-            for (&id, name) in &out.link_names {
+            for (&id, name) in out.link_names.iter().chain(&out.part_names) {
                 let name = name.to_lowercase();
                 if words.split_whitespace().all(|word| name.contains(word)) {
                     out.hits.insert(id);
                 }
             }
             out.shown = out.hits.len();
-        } else if !recent.is_empty() {
+        } else {
             let start = out.branch(0, "Recent", "objects:recent".into(), None);
             out.rows[start].icon = Some(Icon::Clock);
             let mut count = 0;
@@ -161,7 +166,10 @@ impl Outline {
                     count += 1;
                 }
             }
-            out.end(start, count);
+            // Recent keeps its place even in a fresh Library.
+            if count > 0 {
+                out.end(start, count);
+            }
         }
         // The graph orders by use, then by the name of the object.
         let mut objects = book.objects.as_slice();
@@ -250,6 +258,9 @@ impl Outline {
         if row.part == Some(Part::Links)
             && let Some(name) = self.link_names.get(&row.tag.unwrap())
         {
+            return name;
+        }
+        if row.part.is_some() && let Some(name) = self.part_names.get(&row.tag.unwrap()) {
             return name;
         }
         row.branch.as_ref().map_or_else(|| leaf(&self.tags[row.tag.unwrap()]), |b| &b.name)
@@ -358,10 +369,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
         pictures.forget(gpu, "library:objects:");
         st.cutout_rev = st.level_rev;
     }
-    if app.frame.tags_home.show_object.as_deref().is_some_and(|address| out.is_object(address))
-        && let Some(address) = app.frame.tags_home.show_object.take()
+    let revealing = app.frame.tags_home.show_object.as_deref().is_some_and(|address| out.is_object(address));
+    if revealing && let Some(address) = app.frame.tags_home.show_object.take()
     {
-        folds.reveal([format!("object:{address}|{}", Part::Pictures.label())]);
+        folds.reveal([format!("object:{address}|{}", Part::Pictures.key())]);
         st.reveal = Some(address);
     }
     let mut asked = Asked::default();
@@ -380,7 +391,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
     }
     let visible = out.visible(&folds);
     let at = st.object_cursor.and_then(|id| visible.binary_search(&id).ok());
-    let open = |i: usize| out.rows[i].branch.as_ref().map(|b| folds.is_open(&b.path));
+    let open = |i: usize| out.rows[i].branch.as_ref().filter(|b| b.count > 0).map(|b| folds.is_open(&b.path));
     let inside = app.frame.library.inside;
     let searching =
         out.search && ui.io().want_text_input() && ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS);
@@ -417,7 +428,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
     }
     row::Rows::default().scroll(ui, "##library-objects", [0.0, height], || {
         if let Some(pos) = target.and_then(|i| visible.binary_search(&i).ok()) {
-            tag_explorer::scroll_to(ui, pos);
+            // Keep Recent and the category in view when the requested owner
+            // already fits on the first page. Keyboard jumps still centre it.
+            if revealing && (pos + 1) as f32 * size::row() <= height {
+                ui.set_scroll_y(0.0);
+            } else {
+                tag_explorer::scroll_to(ui, pos);
+            }
         }
         if visible.is_empty() {
             row::group(ui, if out.search { "No tags match" } else { "No tags" });
@@ -439,7 +456,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
                 let (_, mark) = edit_mark(app, local, st.package_mark(address));
                 let shipped = st.shipped_by(address).filter(|_| mark.is_none());
                 let code = group_code(&tag.group);
-                let name = if object || entry.settings.is_some() || entry.part == Some(Part::Links) {
+                let name = if object || entry.settings.is_some() || entry.part.is_some() {
                     out.label(i).to_owned()
                 } else {
                     leaf(tag).replace('_', " ")
@@ -512,9 +529,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
                     .note(count.as_deref().unwrap_or(""))
                     .tree(entry.depth, open(i))
                     .selected(on, inside)
-                    .does("Shows or hides the tags inside")
+                    .does(if branch.is_some_and(|b| b.count == 0) { "Open an object to find it here again" } else { "Shows or hides the tags inside" })
                     .show(ui);
-                if hit.clicked || hit.opened {
+                if (hit.clicked || hit.opened) && open(i).is_some() {
                     fold = Some(i);
                 }
                 hit
@@ -608,7 +625,7 @@ mod tests {
         assert_eq!(search.addresses().len(), 2);
         let part = build(tags, "spark");
         let names = part.visible(&part.search_folds).into_iter().map(|at| part.label(at)).collect::<Vec<_>>();
-        assert_eq!(names.iter().filter(|&&name| name == "spark").count(), 2);
+        assert_eq!(names.iter().filter(|&&name| name == "Spark").count(), 2);
         assert_eq!(part.addresses().len(), 1);
     }
 
@@ -620,11 +637,11 @@ mod tests {
         let mut folds = tag_tree::Folds::default();
         let out = build(&[]);
         let names: Vec<_> = out.visible(&folds).iter().map(|&at| out.label(at)).collect();
-        assert_eq!(names, ["Weapons", "Vehicles", "Characters", "Everything else"]);
+        assert_eq!(names, ["Recent", "Weapons", "Vehicles", "Characters", "Everything else"]);
         let address = &book.addresses[book.objects[0].root];
         let recent = build(std::slice::from_ref(address));
         assert_eq!(recent.label(0), "Recent");
-        assert_eq!(recent.visible(&folds).len(), names.len() + 1);
+        assert_eq!(recent.visible(&folds).len(), names.len());
         folds.toggle("objects:recent");
         let selected = recent.reveal(address, &mut folds).unwrap();
         assert_eq!(recent.label(1), recent.label(selected));

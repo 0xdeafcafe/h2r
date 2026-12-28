@@ -79,6 +79,7 @@
 1 ui/screens/world/sky/dials.rs
 2 ui/screens/world/sky/skies.rs
 1 ui/screens/world/sky/volume/pictures.rs
+2 ui/screens/world/structures.rs
 1 ui/screens/world/water/body.rs
 3 ui/screens/world/water/look.rs
 2 ui/tag_preview.rs
