@@ -96,7 +96,10 @@ fn pack(cx: &mut Cx<'_, '_>, info: &Summary, width: f32) {
             let percent = format!("{:.0}%", fraction * 100.0);
             let right = ui.calc_text_size(&percent)[0].ceil();
             bar::ends(ui, width, right, |end| match end {
-                bar::End::Left => words::section(ui, format!("{done} of {all} pictures")),
+                bar::End::Left => {
+                    let _bold = words::push_bold(ui);
+                    words::body(ui, format!("{done} of {all} pictures"));
+                }
                 bar::End::Right => words::body(ui, &percent),
             });
             feedback::progress(ui, width, Some(fraction));

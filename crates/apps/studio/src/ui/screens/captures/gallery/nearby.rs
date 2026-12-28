@@ -11,12 +11,12 @@ use crate::app::Action;
 use crate::app::films::{self, Films, Item, Key, Kind};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
-use crate::ui::kit::card::{CHOICE, Card, Shown, cover_uv};
+use crate::ui::kit::card::{CHOICE, Card, picture};
 use crate::ui::kit::field::search;
-use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::touch::{fill, line, scroll, tight};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::{scroll, tight};
 use crate::ui::kit::{focus, form, keys, menu, rename};
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
@@ -187,7 +187,11 @@ impl Nearby {
             selected,
             off: None,
         };
-        let on = card.drawn(ui, width, THUMB_WIDTH, |centre, room| thumbnail(ui, picture, card.icon, centre, room));
+        let on = card.drawn(ui, width, THUMB_WIDTH, |centre, room| {
+            let min = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
+            let max = [0, 1].map(|i| min[i] + room[i]);
+            picture::preview(ui, &crate::theme::paint(), min, max, picture, card.icon);
+        });
         if (follow == Some(key) || move_focus) && !visible {
             ui.set_scroll_here_y(0.5);
         }
@@ -229,20 +233,6 @@ impl Nearby {
     }
 }
 
-fn thumbnail(ui: &dear_imgui_rs::Ui, picture: Option<Shown>, icon: Icon, centre: [f32; 2], room: [f32; 2]) {
-    let a = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
-    let b = [0, 1].map(|i| a[i] + room[i]);
-    let dl = crate::theme::paint();
-    fill(&dl, a, b, t::WELL);
-    if let Some((texture, pixels)) = picture {
-        let (uv, uv_max) = cover_uv(pixels, room, [0.5; 2]);
-        dl.image(texture, a, b, uv, uv_max, crate::theme::IMAGE);
-    } else {
-        icon::draw(ui, icon, centre.map(|v| (v - size::ICON * 0.5).round()));
-    }
-    line(&dl, a, b, t::LINE);
-}
-
 fn caption(app: &crate::app::App, thing: &Thing) -> (String, String) {
     match thing {
         Thing::Film(film) => {
@@ -277,8 +267,8 @@ fn caption(app: &crate::app::App, thing: &Thing) -> (String, String) {
 }
 
 fn film_title(app: &crate::app::App, film: &films::FilmRow) -> String {
-    let map = Thing::Film(film.clone()).name(app);
-    film.game_type.as_ref().map_or_else(|| map.clone(), |game| format!("{game} on {map}"))
+    let map = film.map_title(Some(&super::level(app, &film.map)));
+    if let Some(game) = film.game_type.as_deref() { format!("{game} on {map}") } else { map }
 }
 
 /// The same ID when a row moves, its group folds, or its title changes.
