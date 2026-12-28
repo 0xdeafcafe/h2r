@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+#[cfg(feature = "native")]
+use std::sync::mpsc::{self, TryRecvError};
 
 use hud_edit::{HudSession, HudState};
 #[cfg(feature = "native")]
@@ -33,6 +35,9 @@ pub struct Drawn {
 pub struct Small {
     #[cfg(feature = "native")]
     open: Option<(String, Result<HudSession, String>)>,
+    /// The one a thread is opening.
+    #[cfg(feature = "native")]
+    opening: Option<(String, mpsc::Receiver<Result<HudSession, String>>)>,
     /// By their name, and by the edits they were drawn with.
     drawn: BTreeMap<String, (u64, Drawn)>,
     count: u64,
@@ -103,19 +108,67 @@ impl App {
         of(MapGroup::Multiplayer).or_else(|| of(MapGroup::Campaign)).or(level)
     }
 
-    /// Opens the map they are read from, unless it is.
+    /// Opens the map they are read from, unless it is. In the window a thread
+    /// does, and there is nothing until it has.
     fn menus_hud_open(&mut self) -> Option<&mut HudSession> {
         let map = self.menus_hud_map()?;
+        self.menus_hud_opened(&map);
         if self.menus.huds.open.as_ref().is_none_or(|(open, _)| *open != map) {
+            if self.menus.huds.opening.is_some() {
+                crate::perf::keep_drawing("opening the map the HUDs are of");
+                return None;
+            }
             let own = self.hud.own().map(|s| s.source.clone());
             let level = self.session.source().cloned().filter(|_| self.loaded_map() == Some(map.as_str()));
             let source = own.or(level).map(Ok).or_else(|| self.map_location(&map).map(|s| s.map_err(|e| e.to_string())));
-            let source = source.unwrap_or_else(|| Err("its map is not on the disc".to_owned()));
-            let session = source.and_then(|s| HudSession::open(self.hud_source(s), &map).map_err(|e| format!("{e:#}")));
-            self.menus.huds.forget();
-            self.menus.huds.open = Some((map, session));
+            let source = source.unwrap_or_else(|| Err("its map is not on the disc".to_owned())).map(|s| self.hud_source(s));
+            let name = map.clone();
+            let open = move || {
+                crate::perf::reads_files("the map the HUDs are of");
+                source.and_then(|s| HudSession::open(s, &name).map_err(|e| format!("{e:#}")))
+            };
+            if !self.aside() {
+                self.menus.huds.forget();
+                self.menus.huds.open = Some((map, open()));
+            } else {
+                let (tx, rx) = mpsc::channel();
+                let run = move || {
+                    // Nobody listens once Studio closes.
+                    let _ = tx.send(open());
+                    crate::app::new_map::wake();
+                };
+                // With no thread to be had it is asked again the next frame.
+                if std::thread::Builder::new().name("studio-hud-map".into()).spawn(run).is_ok() {
+                    self.menus.huds.opening = Some((map, rx));
+                }
+                return None;
+            }
         }
         self.menus.huds.open.as_mut()?.1.as_mut().ok()
+    }
+
+    /// Takes the map a thread has opened, if it is still `map` that is asked
+    /// for. An agent's call waits for it.
+    fn menus_hud_opened(&mut self, map: &str) {
+        let wait = !self.aside();
+        let huds = &mut self.menus.huds;
+        let Some((of, rx)) = huds.opening.take_if(|(of, _)| of.as_str() == map) else {
+            huds.opening = None;
+            return;
+        };
+        let got = if wait { rx.recv().map_err(|_| TryRecvError::Disconnected) } else { rx.try_recv() };
+        let session = match got {
+            Err(TryRecvError::Empty) => return huds.opening = Some((of, rx)),
+            Err(TryRecvError::Disconnected) => Err("reading its map stopped; the Log says why".to_owned()),
+            Ok(session) => session,
+        };
+        huds.forget();
+        huds.open = Some((of, session));
+    }
+
+    /// Whether the map they are read from is still being opened.
+    pub fn menus_huds_reading(&self) -> bool {
+        self.menus.huds.opening.is_some()
     }
 
     /// Why there are none to list, when their map did not open.
@@ -137,6 +190,9 @@ impl App {
         let (say, typed) = (self.menus.said(), self.menus_hud_words());
         let edited = (self.menus_hud_rev(name) > 0).then(|| self.hud_widgets_of(name)).flatten();
         if self.menus_hud_open().is_none() {
+            if self.menus_huds_reading() {
+                return None;
+            }
             return Some(Err(self.menus_huds_why().unwrap_or("There is no map to read it from").to_owned()));
         }
         let session = self.menus_hud_open()?;
@@ -157,6 +213,10 @@ impl App {
 impl App {
     pub fn menus_hud_map(&self) -> Option<String> {
         self.loaded_map().map(str::to_owned)
+    }
+
+    pub fn menus_huds_reading(&self) -> bool {
+        false
     }
 
     pub fn menus_huds_why(&self) -> Option<&str> {

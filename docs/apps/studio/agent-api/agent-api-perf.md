@@ -46,8 +46,8 @@ parent's too.
 | `viewport.render`, `viewport.live`, `viewport.labels` | the 3D view's render, the game's mirrored scene, the labels and overlays |
 | `play.sync` | the game link's update |
 | `poll.*` | the background polls (jobs, conversions, outside saves) |
-| `io.package_set` | a read of the package set from disk (`app::package_set`) |
-| `gpu.acquire`, `gpu.render`, `gpu.present` | the surface texture (includes the vsync wait), Dear ImGui's draw, the present |
+| `io.package_set` | a read of the package set from disk on the window's thread (`app::package_set`). An action reads none: the package thread does |
+| `gpu.acquire`, `gpu.render`, `gpu.present` | the surface texture (includes the vsync wait, and waits for as long as the two frames before it are not shown yet), Dear ImGui's draw, the present |
 | `agent.pump` | agent calls answered between frames, counted in the next frame |
 | `actions` | the frame's actions run |
 
