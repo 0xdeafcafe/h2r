@@ -6,7 +6,7 @@ use crate::{theme::{self, Face, Press}, ui::kit::tokens::density::Density};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::touch;
+use crate::ui::kit::touch::{cut_to, touch};
 
 /// The mark at the end of a field whose value opens a list or picker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,16 +33,13 @@ pub fn field_button(ui: &Ui, id: &str, words: &str, trail: Trail, width: f32) ->
     let pad = space::WORD;
     let room = if trail == Trail::None { 2.0 * pad } else { space::FIELD_LAUNCHER_TRAIL };
     let shown = crate::ui::kit::words::fit(ui, words, (w - room).max(0.0));
+    cut_to(words, &shown);
     let locked = crate::ui::kit::field::state::read_only_now();
     let form = crate::ui::kit::tokens::density::current_density() == Density::Form;
     let press = Press { selected: false, hovered: on.hovered, held: on.held };
     if form {
         let (fill, _) = crate::ui::kit::field::state::form_well(on.hovered || on.held);
         dl.add_rect(on.min, on.max, theme::ink(fill)).filled(true).build();
-        #[cfg(feature = "native")]
-        if shown != words {
-            crate::probe::shown_last_item(&shown);
-        }
     } else if !locked {
         crate::ui::kit::touch::paint_face(&dl, on.min, on.max, Face::Field, press);
     }

@@ -12,7 +12,7 @@ use super::drag::{self, Cargo, Carried};
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::Tip;
-use super::touch::{cut_to, end_at, fill, finish, label, line, mid, over, text, tight, touch, wash};
+use super::touch::{cut_to, end_at, fill, finish, label, line, mid, name_of, over, text, tight, touch, wash};
 use crate::theme;
 use crate::ui::interact::{tab_focus, tab_step};
 
@@ -114,7 +114,9 @@ impl DocTab<'_> {
         super::focus::row(ui);
         let at = x + self.name_at();
         let (name, room) = (self.shown(), (width - self.after_name(tools) - self.name_at()).max(0.0));
-        cut_to(&name, &crate::ui::kit::words::fit(ui, &name, room));
+        // The mark of a change is not part of the name, and not in the tip.
+        let fits = crate::ui::kit::words::fit(ui, &name, room);
+        cut_to(if fits == name { &name } else { self.words }, &fits);
         let dl = theme::paint();
         let _paint = crate::paint_probe::role("tab");
         let accent = (self.on && self.focused) || on.held;
@@ -431,7 +433,7 @@ pub(crate) fn foot_tabs_told(ui: &Ui, id: &str, words: &[&str], tips: &[&str], o
             fill(&dl, [left, foot - 1.0], [right, foot], t::LINE);
         }
         let ink = if shown { t::LINK } else { at.ease(t::LABEL, t::ACCENT_HOVER, t::LINK) };
-        text(ui, &dl, left + inset, y, 22.0, w - 2.0 * inset, ink, word);
+        name_of(ui, &dl, &at, [left + inset, y], 22.0, w - 2.0 * inset, ink, word);
         at.ring(ui, &dl, false);
         hit = at.clicked.then_some(n).or(tab_step(ui, id, at.focused, n, words.len(), |_| true)).or(hit);
         left += w;

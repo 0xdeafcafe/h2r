@@ -22,7 +22,7 @@
 //! [`check_items`] and [`check_text`] find the other three for the gate and
 //! the frame's screens (`headless::gate`, `headless::frame_shots`).
 
-use crate::probe::{Item, Window};
+use crate::probe::{Cut, Item, Window};
 
 /// What a finding is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,16 +315,27 @@ pub fn check_items(items: &[Item], windows: &[Window]) -> Vec<Finding> {
     out
 }
 
+/// Whether words the kit shortened on purpose are right: what is left of
+/// them fits the widget, and its tooltip says them in full.
+fn shortened_well(i: &Item, cut: &Cut) -> bool {
+    let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    cut.width <= size(i.rect)[0] + SLOP && one_line(&i.tip).contains(&one_line(&cut.whole))
+}
+
 /// Widgets narrower than the text their label shows ([`Kind::TextCut`]).
 /// `width_of` measures a text in the frame's font, in points; a text it
-/// cannot measure is not judged.
+/// cannot measure is not judged. Words the kit says it shortened
+/// ([`crate::probe::cut_last_item`]) are held to [`shortened_well`] instead.
 pub fn check_text(items: &[Item], width_of: impl Fn(&str) -> Option<f32>) -> Vec<Finding> {
     items
         .iter()
         .filter(|i| is_widget(i) && !i.exact)
         .filter_map(|i| {
-            let text = visible_text(&i.label)?;
-            (width_of(text)? > size(i.rect)[0] + SLOP).then(|| Finding {
+            let cut = match &i.cut {
+                Some(cut) => !shortened_well(i, cut),
+                None => width_of(visible_text(&i.label)?)? > size(i.rect)[0] + SLOP,
+            };
+            cut.then(|| Finding {
                 kind: Kind::TextCut,
                 window: i.window.clone(),
                 item: i.label.clone(),
@@ -344,7 +355,7 @@ mod tests {
             label: label.into(),
             window: window.into(),
             rect,
-            exact: false,
+            ..Item::default()
         }
     }
 
@@ -494,6 +505,27 @@ mod tests {
         assert_eq!(visible_text("Scene###outliner"), Some("Scene"));
         assert_eq!(visible_text("##name"), None);
         assert_eq!(visible_text("#CLOSE"), None);
+    }
+
+    /// A name shortened with a … is right only while what is left fits and
+    /// the tooltip has all of it.
+    #[test]
+    fn words_shortened_on_purpose_need_to_fit_and_to_be_whole_in_the_tooltip() {
+        let whole = "Rebuild the whole map";
+        let cut = |width: f32, tip: &str| Item {
+            tip: tip.into(),
+            cut: Some(Cut { width, whole: whole.into() }),
+            ..item("Rebuil…##Rebuild the whole map###rebuild", "w", [0.0, 0.0, 60.0, 24.0])
+        };
+        let found = |i: Item| check_text(&[i], width_of).iter().map(|f| f.kind).collect::<Vec<_>>();
+        assert_eq!(found(cut(49.0, "Rebuild the whole map\nMakes it again\n")), []);
+        assert_eq!(found(cut(49.0, "Rebuild\nMakes the whole\nmap again")), [Kind::TextCut], "the tooltip lacks the name");
+        assert_eq!(found(cut(49.0, "")), [Kind::TextCut], "it has no tooltip");
+        assert_eq!(found(cut(80.0, whole)), [Kind::TextCut], "what is left still does not fit");
+        // One that is only too wide, with all of it in its tooltip: nothing
+        // shortened it, so it is cut by the widget's edge.
+        let wide = Item { tip: whole.into(), ..item("Rebuild the whole map###rebuild", "w", [0.0, 0.0, 60.0, 24.0]) };
+        assert_eq!(found(wide), [Kind::TextCut]);
     }
 
     #[test]

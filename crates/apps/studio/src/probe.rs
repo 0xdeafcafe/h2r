@@ -40,6 +40,19 @@ pub struct Item {
     /// Its place and its width are as they should be, however near another
     /// and however narrow ([`exact_last_item`]).
     pub exact: bool,
+    /// What its tooltip says: the last one it was given, its name first.
+    pub tip: String,
+    /// The kit shortened its words on purpose ([`cut_last_item`]).
+    pub cut: Option<Cut>,
+}
+
+/// Words shortened to fit, as the kit drew them.
+#[derive(Clone, Debug, Default)]
+pub struct Cut {
+    /// How wide the shortened words are, in the font they are drawn in.
+    pub width: f32,
+    /// All of them.
+    pub whole: String,
 }
 
 impl Window {
@@ -165,7 +178,7 @@ unsafe extern "C" fn item_add(
                 label,
                 window: window.clone(),
                 rect,
-                exact: false,
+                ..Item::default()
             });
         }
         f.added.insert(id, (rect, window));
@@ -193,7 +206,7 @@ unsafe extern "C" fn item_info(
                 label,
                 window,
                 rect,
-                exact: false,
+                ..Item::default()
             });
         }
     });
@@ -213,16 +226,44 @@ pub fn label_last_item(label: &str) {
     }
 }
 
-/// Tells the probe the last item shows `shown`, its label cut to fit (a
-/// tree row's name ending in …): its recorded label becomes
-/// `<shown>##<label>`, so the text checks measure what is drawn and a find
-/// by the whole label still matches its part. Idle while nothing records.
+/// Tells the probe the last item shows `shown` and not its label (the first
+/// line of a name on two): its recorded label becomes `<shown>##<label>`,
+/// so the text checks measure what is drawn and a find by the whole label
+/// still matches its part. Words shortened with a … are said with
+/// [`cut_last_item`]. Idle while nothing records.
 pub fn shown_last_item(shown: &str) {
     last_item(|item| {
         if !item.label.starts_with(&format!("{shown}##")) {
             item.label = format!("{shown}##{}", item.label);
         }
     });
+}
+
+/// Tells the probe the kit shortened the last item's words on purpose, from
+/// `whole` to `shown`, in the font in hand. The text check then holds that
+/// `shown` fits and that the item's tooltip has all of `whole`. A part that
+/// a bar left out is not the last item, whose label then lacks `whole`.
+/// Idle while nothing records.
+pub fn cut_last_item(shown: &str, whole: &str) {
+    let mut its = false;
+    last_item(|item| its = item.label.contains(whole));
+    if its || !shown.is_empty() {
+        shown_last_item(shown);
+    }
+    if !its {
+        return;
+    }
+    last_item(|item| {
+        let from = shown.as_ptr().cast::<c_char>();
+        // SAFETY: measures `shown` in the frame being built, on its thread.
+        let width = unsafe { sys::igCalcTextSize(from, from.add(shown.len()), false, -1.0) }.x;
+        item.cut = Some(Cut { width, whole: whole.to_owned() });
+    });
+}
+
+/// Tells the probe what the last item's tooltip says, line by line.
+pub fn tip_last_item(said: [&str; 3]) {
+    last_item(|item| item.tip = said.join("\n"));
 }
 
 /// Tells the probe that what decides where the last item is and how wide is
