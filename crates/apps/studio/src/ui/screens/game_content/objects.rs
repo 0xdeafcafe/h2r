@@ -115,7 +115,7 @@ impl Objects {
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let pick = &cx.app.game_setup.objects;
-        let Some(row) = self.rows.iter().find(|r| Some(r.id) == pick.id).cloned() else { return };
+        let Some(row) = self.rows.iter().find(|r| Some(r.id) == pick.id) else { return };
         let in_level = pick.place.is_some();
         let empty = row.places.is_empty().then_some("There are no placements of this object in the open level");
         let (kind, icon) = kind(row.group);
@@ -124,10 +124,10 @@ impl Objects {
         let model = Button::new("object-model", "Edit model…", "Opens the model used by this object").icon(Icon::Volume)
             .off(row.model.is_none().then_some("The object has no readable model"));
         let tools = tag.natural(ui) + model.natural(ui) + bar::NEXT;
-        bar::tools(ui, "object-preview-more", cx.room[0], tools, |end, _| match end {
+        bar::tools(ui, "content-view-options", cx.room[0], tools, |end, _| match end {
             bar::End::Left => {
                 let views = [("Model", "Turns the model"), ("In level", empty.unwrap_or("Shows its place in the open level"))];
-                let view = bar::centred(ui, size::BUTTON, || crate::ui::kit::tabs::switch(ui, "object-view", &views, usize::from(in_level)));
+                let view = crate::ui::kit::tabs::named(ui, "object-preview-view", &["object-view", "object-in-level"], &views, usize::from(in_level));
                 if let Some(view) = view.filter(|&view| view == 0 || empty.is_none()) {
                     cx.app.game_setup.objects.place = (view == 1).then_some(0);
                 }
@@ -162,7 +162,7 @@ impl Objects {
         scroll(ui, "##objects", [w, (h - size::SEARCH).max(1.0)], || {
             let count = self.rows.iter().filter(|r| matches(r, &filter)).count().to_string();
             let [objects, .., levels] = &mut self.sections;
-            let all = Row::new("content-objects", "Objects").tree(0, Some(*objects)).icon(Icon::FolderOpen)
+            let all = Row::new("content-collection-0", "Objects").tree(0, Some(*objects)).icon(Icon::FolderOpen)
                 .note(&count).selected(self.group.is_none(), cx.focused).does("Shows objects of every kind").show(ui);
             if let Some(open) = all.fold { *objects = open; }
             if all.clicked {
