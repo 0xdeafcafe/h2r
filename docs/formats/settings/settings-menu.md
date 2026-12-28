@@ -226,6 +226,8 @@ Settings            Video               Display
   Voice                         |         HUD Position
   Forge Body                    |         LOD Distance
                                 |         VR Headset
+                                |         Rebuild Lighting in the Background
+                                |         Soften Flashes
                                 |
                                 |       Graphics
                                 +-->      Graphics (the preset)
@@ -320,8 +322,10 @@ Display's rows:
 | HUD Position | Pinned (default), Centred (drawn as `Centered`) | `[graphics] hud_position` (`"pinned"`, `"centered"`) | live | `H2_HUD_POSITION` |
 | LOD Distance | Retail, 0.5x, 1x, 1.5x, 2x, 3x, 4x, Highest (default) | `[graphics] lod_distance` (number, `"retail"` or `"highest"`); also sets the reach of [object and decorator distances](../../engine/engine/occlusion-culling.md#reach) | next view | `H2_LOD_DISTANCE` |
 | VR Headset | Ask (default), Always Switch, Never | `[vr] on_headset` (`"ask"`, `"always"`, `"never"`) | next headset plugged in ([vr-head-look.md, "Switching from `h2 play`"](../../extensions/game/vr-head-look.md#switching-from-h2-play)); the "Switch to VR?" dialog sets Always and Never too | none: a player choice, no variable |
+| Rebuild Lighting in the Background | On, Off (default) | `[lighting] background_rebuild` | live | `H2_LIGHTING_BACKGROUND_REBUILD` |
+| Soften Flashes | On, Off (default) | `[graphics] soften_flashes` (`"on"`, `"off"`); lightning swells once, a quarter as bright ([weather.md](../../engine/native-render/post/weather.md#soften-flashes)) | live | none: a player choice, no variable |
 
-A on any Display row opens a select dialog, as a Graphics row with three or more values does; no row steps with arrows. A confirms the
+A on any Display row opens a select dialog, as a Graphics row with three or more values does; the two On and Off rows switch. No row steps with arrows. A confirms the
 highlighted option and saves it to `<data>/settings.toml`. B cancels.
 
 Native follows the physical viewport on each frame, including the backing pixels

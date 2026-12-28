@@ -1,4 +1,4 @@
-//! What falevel.lamps.iter().chain(seen.moving).collect()ls through a level's air: rain, snow and ash, and its lightning
+//! What falls through a level's air: rain, snow and ash, and its lightning
 //! (docs/engine/native-render/post/weather.md). The shader is `falling.wgsl`.
 //!
 //! Whoever loads a level puts its weather here ([`set`]), in this module's own

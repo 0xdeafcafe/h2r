@@ -49,10 +49,13 @@ goes through it.
 
 ### In the picture
 
-The World draws the same sheets from the same document, with the tag read from
-the tag tree on a thread of its own. Nothing falls while the eye is in one of
-the document's dry places. The roofs' dry places are worked out by a build and
-the picture does not have them, so indoors it still shows rain before the eye.
+Under Evolve the World draws the document as the game does
+([weather in the air](../../engine/native-render/post/weather.md)), and it is dry
+under the level's roofs. Under Retail it draws the sheets from the same
+document, with the tag read from the tag tree on a thread of its own. Nothing
+falls while the eye is in one of the document's dry places. The roofs' dry
+places are worked out by a build and the sheets do not have them, so indoors
+Retail still shows rain before the eye.
 
 ## Rules and limits
 
