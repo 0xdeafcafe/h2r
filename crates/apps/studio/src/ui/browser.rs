@@ -175,7 +175,7 @@ impl Studio {
         restart_scroll::begin(scroll_key, std::mem::take(&mut self.restart_scroll));
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
-        bring::dialog(ui, app);
+        bring::draw(ui, app);
         new_map_dialog::modal(ui, app, &mut actions);
         xbox_dialog::modal(ui, app);
         package_dialogs::import_dialog(ui, app);

@@ -3,17 +3,14 @@
 //! a person says where it goes. What stops it names what to change
 //! (`app::xbox`). In the browser it says first what the work takes, and
 //! begins when it is told to (`app/browser/xbox.rs`).
-use dear_imgui_rs::{ChildFlags, Key, Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
 #[cfg(feature = "native")]
-use super::kit::button::Button;
-use super::kit::feedback::{self, Level};
-use super::kit::menu;
-#[cfg(feature = "native")]
-use super::kit::menu::Foot;
-use super::kit::words;
-#[cfg(feature = "native")]
 use super::file_dialog;
+use super::kit::button::Button;
+use super::kit::dialog::{Body, Dialog, Foot};
+use super::kit::feedback::{self, Level};
+use super::kit::words;
 #[cfg(feature = "native")]
 use super::problems::ProblemsUi;
 use super::states;
@@ -28,9 +25,6 @@ use crate::ui::kit::tokens as t;
 use ::workspace::xbox::{Check, Fate};
 
 const POPUP: &str = "Export for the original Xbox (2004)###xbox-export";
-const WIDTH: f32 = 560.0;
-/// The most of the work area the rows take before they scroll.
-const ROWS: f32 = 0.5;
 
 fn level(fate: Fate) -> Level {
     match fate {
@@ -51,25 +45,39 @@ pub(super) fn modal(ui: &Ui, app: &mut App) {
     if !app.xbox.asks {
         return;
     }
-    if !ui.is_popup_open(POPUP) {
-        ui.open_popup(POPUP);
+    let mut shown = true;
+    let working = matches!(app.xbox_state(), State::Step(..));
+    let mut stop = false;
+    let level = app.xbox.level().or_else(|| app.session.map_name()).unwrap_or("the open level");
+    let lead = format!("Export *{level}* for the original Xbox.");
+    Dialog::new(POPUP).lead(&lead).show(ui, &mut shown, |d| {
+        let offered = matches!(app.xbox_state(), State::Offered(_));
+        let off = d.body_named("##xbox-rows", || body(ui, d, app));
+        if working {
+            let picked = d.background(Some(Button::new("xbox-export-cancel", "Stop", "Stops making the Xbox file")));
+            stop = picked == Some(Foot::Other);
+            return picked.is_some();
+        }
+        let does = if offered { "Make the file" } else { "Save to downloads" };
+        match d.action("xbox-export", does, false, off) {
+            Some(true) if offered => {
+                app.begin_xbox();
+                false
+            }
+            Some(true) => {
+                app.save_xbox();
+                true
+            }
+            picked => picked.is_some(),
+        }
+    });
+    if !shown {
+        if working && !stop {
+            app.xbox.asks = false;
+        } else {
+            app.leave_xbox_export();
+        }
     }
-    // A press beside it ends no work: only Cancel and Escape do.
-    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, POPUP, None) else { return };
-    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
-    let offered = matches!(app.xbox_state(), State::Offered(_));
-    let off = body(ui, app, width);
-    ui.spacing();
-    let does = if offered { "Make the file" } else { "Save to downloads" };
-    match menu::dialog_foot(ui, "xbox-export", does, false, off) {
-        Some(true) if offered => return app.begin_xbox(),
-        Some(true) => app.save_xbox(),
-        Some(false) => {}
-        None if ui.is_key_pressed(Key::Escape) => {}
-        None => return,
-    }
-    app.leave_xbox_export();
-    ui.close_current_popup();
 }
 
 /// Draws the window while `app.xbox.asks`.
@@ -78,49 +86,44 @@ pub(super) fn modal(ui: &Ui, app: &mut App, problems: &mut ProblemsUi) {
     if !app.xbox.asks {
         return;
     }
-    if !ui.is_popup_open(POPUP) {
-        ui.open_popup(POPUP);
-    }
     let mut shown = true;
-    let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, POPUP, Some(&mut shown)) else {
-        if !shown {
+    let working = matches!(app.xbox_state(), State::Working);
+    let lead = format!("Export *{}* for the original Xbox.", app.session.map_name().unwrap_or("the open level"));
+    Dialog::new(POPUP).lead(&lead).show(ui, &mut shown, |d| {
+        let off = d.body_named("##xbox-rows", || body(ui, d, app));
+        if working {
+            return d.background(None).is_some();
+        }
+        let problems_button = Button::new("xbox-problems", "Show in Problems", "Lists the checks in Problems and watches for changes");
+        match d.actions("xbox-export", "Choose where to save…", false, off, Some(problems_button)) {
+            Some(Foot::Does) => save(app),
+            Some(Foot::Other) => {
+                app.watch_xbox(true);
+                app.frame.drawer = Some(Drawer::Problems);
+                problems.source = Some(AREA);
+                true
+            }
+            picked => picked.is_some(),
+        }
+    });
+    if !shown {
+        if working {
+            app.xbox.asks = false;
+        } else {
             app.leave_xbox_export();
         }
-        return;
-    };
-    let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
-    let off = body(ui, app, width);
-    ui.spacing();
-    let problems_button = Button::new(
-        "xbox-problems",
-        "Show in Problems",
-        "Lists them in Problems, where each opens what it is about, and checks the level again as you change it",
-    )
-    .dialog(ui);
-    let hit =
-        menu::dialog_foot_after(ui, "xbox-export", "Choose where to save\u{2026}", false, off, Some(&problems_button));
-    let done = match hit {
-        Some(Foot::Does) => save(app),
-        Some(Foot::Other) => {
-            app.watch_xbox(true);
-            app.frame.drawer = Some(Drawer::Problems);
-            problems.source = Some(AREA);
-            true
-        }
-        Some(Foot::Leaves) => true,
-        None => ui.is_key_pressed(Key::Escape),
-    };
-    if done {
-        app.leave_xbox_export();
-        ui.close_current_popup();
     }
 }
 
 /// Asks where the file goes and writes it. Whether it was written.
 #[cfg(feature = "native")]
 fn save(app: &mut App) -> bool {
-    let dialog = file_dialog::FileDialog::new().set_title("Export for the original Xbox").add_filter("Map", &["map"]);
-    let Some(path) = dialog.set_file_name(app.xbox_save_name()).save_file() else { return false };
+    let dialog = file_dialog::FileDialog::new()
+        .set_title("Export for the original Xbox")
+        .add_filter("Map", &["map"]);
+    let Some(path) = dialog.set_file_name(app.xbox_save_name()).save_file() else {
+        return false;
+    };
     match app.write_xbox(&path) {
         Ok(_) => true,
         Err(why) => {
@@ -131,7 +134,8 @@ fn save(app: &mut App) -> bool {
 }
 
 /// What the file is. Why it can't be written yet, if it can't.
-fn body(ui: &Ui, app: &App, width: f32) -> Option<&'static str> {
+fn body(ui: &Ui, d: &Body<'_>, app: &App) -> Option<&'static str> {
+    let width = d.width();
     match app.xbox_state() {
         #[cfg(not(feature = "native"))]
         State::Offered(says) => {
@@ -144,13 +148,14 @@ fn body(ui: &Ui, app: &App, width: f32) -> Option<&'static str> {
         }
         #[cfg(not(feature = "native"))]
         State::Step(doing, share) => {
-            states::loading_step(ui, doing);
-            feedback::progress(ui, width, Some(share));
+            words::body(ui, doing);
+            d.working(Some(share), app.xbox.elapsed(), "Open Export again to save the file.");
             Some("The level is being made")
         }
         #[cfg(feature = "native")]
         State::Working => {
-            states::loading_step(ui, "Making the level for the original Xbox");
+            words::body(ui, "Making the level for the original Xbox");
+            d.working(None, app.xbox.elapsed(), "Open Export again to save the file.");
             // Its width as it will be, so the window does not jump.
             ui.dummy([width, 0.0]);
             Some("The level is being made")
@@ -172,29 +177,17 @@ fn told(ui: &Ui, made: &Made, width: f32) -> Option<&'static str> {
     if made.check.rows.is_empty() {
         feedback::explain(ui, Level::Done, "All of the level is in it, as it is here", width);
     }
-    let tallest = ui.main_viewport().work_size()[1] * ROWS;
-    crate::ui::kit::popup_anchor::next_popup_size([0.0, 0.0], [f32::MAX, tallest]);
-    let inner = width - ui.clone_style().scrollbar_size();
-    theme::scroll_region(
-        ui,
-        "##xbox-rows",
-        [width, 0.0],
-        WindowFlags::empty(),
-        ChildFlags::AUTO_RESIZE_Y,
-        "what is not in the file, which scrolls",
-        || {
-            for fate in Fate::ALL {
-                let mut rows = made.check.of(fate).peekable();
-                if rows.peek().is_none() {
-                    continue;
-                }
-                theme::section(ui, fate.label());
-                for row in rows {
-                    feedback::explain(ui, level(fate), &row.told(), inner);
-                }
-            }
-        },
-    );
+    let inner = width;
+    for fate in Fate::ALL {
+        let mut rows = made.check.of(fate).peekable();
+        if rows.peek().is_none() {
+            continue;
+        }
+        theme::section(ui, fate.label());
+        for row in rows {
+            feedback::explain(ui, level(fate), &row.told(), inner);
+        }
+    }
     if made.of_disc {
         let says = "It holds geometry of your own disc, so it goes to your own Xbox and to nobody else. A file beside it says so";
         feedback::explain(ui, Level::Info, says, width);
@@ -209,8 +202,16 @@ mod tests {
 
     #[test]
     fn a_file_with_something_to_change_is_not_offered() {
-        let row = |fate| Row { fate, what: "x".into(), why: "y".into(), place: Place::Map };
-        let of = |fates: &[Fate]| Check { rows: fates.iter().map(|f| row(*f)).collect(), gauges: Vec::new() };
+        let row = |fate| Row {
+            fate,
+            what: "x".into(),
+            why: "y".into(),
+            place: Place::Map,
+        };
+        let of = |fates: &[Fate]| Check {
+            rows: fates.iter().map(|f| row(*f)).collect(),
+            gauges: Vec::new(),
+        };
         assert_eq!(stopped(&of(&[Fate::LeftOut, Fate::Turned, Fate::Kept])), None);
         assert!(stopped(&of(&[Fate::Stops, Fate::Kept])).is_some());
         assert_eq!(Fate::ALL.map(level).map(|l| l == Level::Error), [true, false, false, false]);

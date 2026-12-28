@@ -19,7 +19,16 @@ pub(crate) use crate::theme::{
 /// A field's label, a pane's title at rest: between [`TEXT`] and [`DIM`].
 pub(crate) const LABEL: [f32; 4] = grey(0xd0);
 /// The outer edge of a dialog.
-pub(crate) const DIALOG_LINE: [f32; 4] = crate::theme::RULE_STRONG;
+pub(crate) const DIALOG_LINE: [f32; 4] = rgb(74, 74, 80);
+pub(crate) const DIALOG_HEAD: [f32; 4] = rgb(53, 53, 58);
+pub(crate) const DIALOG_FOOT: [f32; 4] = rgb(37, 37, 39);
+pub(crate) const DIALOG_RULE: [f32; 4] = rgb(28, 28, 30);
+pub(crate) const DIALOG_WELL: [f32; 4] = rgb(30, 30, 32);
+pub(crate) const DIALOG_PICK: [f32; 4] = rgb(14, 99, 156);
+pub(crate) const DIALOG_LABEL: [f32; 4] = rgb(180, 180, 184);
+pub(crate) const DIALOG_DANGER: [f32; 4] = rgb(194, 85, 72);
+pub(crate) const DIALOG_LOSS: [f32; 4] = rgb(255, 180, 168);
+pub(crate) const DIALOG_ERROR: [f32; 4] = rgb(255, 157, 143);
 /// The selected row of a pane that has not got the keyboard.
 pub(crate) const SELECTED_IDLE: [f32; 4] = LINE;
 /// The dots of a pane's grip, and on a focused pane's title.
@@ -254,11 +263,38 @@ pub(crate) mod size {
     /// A button, a dialog's, a tool.
     pub(crate) const BUTTON: f32 = 20.0;
     pub(crate) const DIALOG_BUTTON: [f32; 2] = [80.0, 24.0];
-    pub(crate) const DIALOG_TITLE: f32 = crate::theme::PANE_HEAD_H;
-    pub(crate) const DIALOG_TITLE_FONT: f32 = crate::theme::PANE_TITLE_SIZE;
+    pub(crate) const DIALOG_TITLE: f32 = 32.0;
+    draw_number!("size", dialog_title, DIALOG_TITLE);
+    pub(crate) const DIALOG_FOOT: f32 = 48.0;
+    draw_number!("size", dialog_footer, DIALOG_FOOT);
+    pub(crate) const DIALOG_WIDTH: f32 = 480.0;
+    draw_number!("size", modal_width, DIALOG_WIDTH);
+    pub(crate) const DIALOG_WIDE: f32 = 760.0;
+    draw_number!("size", dialog_wide, DIALOG_WIDE);
+    pub(crate) const DIALOG_PREVIEW: f32 = 280.0;
+    draw_number!("size", dialog_preview, DIALOG_PREVIEW);
+    pub(crate) const DIALOG_ROW: f32 = 28.0;
+    draw_number!("size", dialog_row, DIALOG_ROW);
+    pub(crate) const DIALOG_CONTROL: f32 = 26.0;
+    draw_number!("size", dialog_control, DIALOG_CONTROL);
+    pub(crate) const DIALOG_MIN_BUTTON: f32 = 88.0;
+    draw_number!("size", dialog_min_button, DIALOG_MIN_BUTTON);
+    pub(crate) const DIALOG_LABEL: f32 = 112.0;
+    draw_number!("size", dialog_label, DIALOG_LABEL);
+    pub(crate) const DIALOG_INSET: f32 = 16.0;
+    draw_number!("size", dialog_inset, DIALOG_INSET);
+    pub(crate) const DIALOG_LINE_H: f32 = 18.0;
+    draw_number!("size", dialog_line_h, DIALOG_LINE_H);
+    pub(crate) const DIALOG_CAP: f32 = 252.0;
+    draw_number!("size", dialog_cap, DIALOG_CAP);
+    pub(crate) const DIALOG_CLOSE: f32 = 24.0;
+    draw_number!("size", dialog_close, DIALOG_CLOSE);
+    pub(crate) const DIALOG_COLUMN: f32 = 12.0;
+    draw_number!("size", dialog_column, DIALOG_COLUMN);
+    pub(crate) const DIALOG_PAD: f32 = 14.0;
+    draw_number!("size", dialog_pad, DIALOG_PAD);
     pub(crate) const DIALOG_BORDER: f32 = 1.0;
-    pub(crate) const DIALOG_RADIUS: f32 = crate::theme::CONTAINER_R;
-    pub(crate) const DIALOG_BODY_MIN: f32 = 180.0;
+    draw_number!("size", dialog_border, DIALOG_BORDER);
     /// The one thing a page is there to do.
     pub(crate) const BIG_BUTTON: f32 = 32.0;
     pub(crate) const TOOL: f32 = 24.0;

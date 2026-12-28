@@ -220,12 +220,12 @@ impl History {
         // While the past is looked at the banner has what can be done.
         let verbs = if looking || cx.app.past.page.choosing { Vec::new() } else { verbs(entry) };
         let tall = size::dialog_button_height();
-        let widths: Vec<f32> = verbs.iter().map(|v| v.control().dialog(ui).natural(ui).max(size::DIALOG_BUTTON[0])).collect();
+        let widths: Vec<f32> = verbs.iter().map(|v| v.control().wide(ui).natural(ui).max(size::DIALOG_BUTTON[0])).collect();
         let all: f32 = widths.iter().sum::<f32>() + space::WORD * widths.len().saturating_sub(1) as f32;
         let mut at = x + wide - all;
         for (verb, w) in verbs.iter().zip(&widths) {
             ui.set_cursor_screen_pos([at, y]);
-            if verb.control().dialog(ui).show(ui) {
+            if verb.control().wide(ui).show(ui) {
                 self.asks.push(verb.ask.clone());
             }
             at += w + space::WORD;

@@ -24,8 +24,7 @@ use crate::theme::{self, icon};
 #[cfg(feature = "native")]
 #[cfg(feature = "native")]
 use crate::ui::kit::button::{Button, Tone};
-#[cfg(feature = "native")]
-use tips::Bound;
+
 
 /// What the passes read so far are of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,6 +172,7 @@ fn override_box(
         crate::ui::kit::words::note(ui, why, None);
     }
     let confirm = format!("Discard shader edits?###discard-{}-{}", o.key.tag.0, o.key.pass);
+    let mut want = ui.is_popup_open(&confirm);
     crate::ui::kit::bar::action_group(ui, |row| {
         let push_id = format!("{id}-push");
         let push = Button::new(&push_id, "Push", "Sends this WGSL to the connected game, in place of the pass's own").tone(Tone::Primary).off(push_off);
@@ -189,26 +189,18 @@ fn override_box(
         let discard_id = format!("{id}-discard");
         let discard = Button::new(&discard_id, "Discard edits…", "Throws the draft away, once you say so").off((!edited).then_some("No draft to discard"));
         if row.item(discard.natural(ui), |ui| discard.show(ui)) {
-            ui.open_popup(&confirm);
+            want = true;
         }
     });
-    if let Some(_modal) = crate::ui::kit::dialog::auto_dialog(ui, &confirm, None) {
-        let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + crate::ui::kit::dialog::dialog_width(ui, 360.0));
-        words::body(ui, format!("Discard the WGSL draft for pass {}?", o.key.pass));
-        words::muted(ui, "This cannot be undone. Any override already pushed stays in the game.");
-        drop(wrap);
-        let (cancel, discard) = crate::ui::kit::bar::action_group(ui, |row| {
-            let cancel = Button::new("shader-discard-cancel", "Cancel", "Keeps the draft").key(Bound::Own("Escape"));
-            let discard = Button::new("shader-discard-ok", "Discard draft", "Throws away what was typed for this pass").tone(Tone::Danger);
-            (row.item(cancel.natural(ui), |ui| cancel.show(ui)), row.item(discard.natural(ui), |ui| discard.show(ui)))
-        });
-        if cancel || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-            ui.close_current_popup();
-        } else if discard {
+    crate::ui::kit::dialog::Dialog::new(&confirm).show(ui, &mut want, |d| {
+        d.body(|| d.ask(&format!("Discard the WGSL draft for pass {}?", o.key.pass),
+            "This cannot be undone. Any override already pushed stays in the game."));
+        let answer = d.action("shader-discard", "Discard draft", true, None);
+        if answer == Some(true) {
             actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(o.key)));
-            ui.close_current_popup();
         }
-    }
+        answer.is_some()
+    });
     for (p, pushed) in pushed {
         let line = format!("{}: {}", ovr::program_text(p), pushed.state.id());
         match pushed.state.why() {

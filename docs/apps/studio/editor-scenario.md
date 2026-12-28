@@ -443,15 +443,15 @@ the shared controls (`ui/new_map_dialog.rs`):
 
 | Part | What it is |
 |---|---|
-| **Name (required)** | The field starts empty with **Hill** in faint ink as an example. The line under the starters asks for a name, explains a refusal or shows where the map goes (`maps/<name>/`) |
+| **Name (required)** | The field starts empty with **Hill** in faint ink as an example. A refusal appears below the field. The footer shows where the map goes (`maps/<name>/`) |
 | **Replace** | Shown when a map has the name already, with what that one holds and that it is kept ([In place of another map](#in-place-of-another-map)). **Build map** is off until it is on, and reads **Replace and build** then |
 | **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
-| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Ground**, picked at first, **Empty**, **Courtyard**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length; the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
-| **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
+| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Ground**, picked at first, **Empty**, **Courtyard**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length; the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the body scrolls between the fixed head and foot |
+| **Build map** and **Cancel** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
-(`[base] derived = true`) in `<data>/maps/<name>/`. When the build ends the
-dialog closes and the new map opens with its first tool in hand
+(`[base] derived = true`) in `<data>/maps/<name>/`. **Carry on behind** dismisses the progress dialog while the build runs.
+When the build ends the new map opens with its first tool in hand
 (`App::land_new_map`), and the status line gives the next step. A map with
 ground opens with the Ground tool. Any other opens in block-out with the Plan
 tool on: draw the plan, then build the block-out. If the map has no block-out

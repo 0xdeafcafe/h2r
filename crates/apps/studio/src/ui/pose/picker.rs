@@ -47,7 +47,7 @@ pub(super) fn catalog_list(
     ui: &Ui,
     app: &mut App,
     query: &str,
-    height: f32,
+    dialog: Option<&crate::ui::kit::dialog::Body<'_>>,
     id: &str,
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
@@ -72,7 +72,7 @@ pub(super) fn catalog_list(
         let _ = (gpu, pictures, shown);
         |_: &mut App, _: &str, _: TagId| None
     };
-    let picked = catalog_rows(ui, app, &cat, query, height, id, picture);
+    let picked = catalog_rows(ui, app, &cat, query, dialog, id, picture);
     app.pose.catalog = cat;
     picked
 }
@@ -82,7 +82,7 @@ fn catalog_rows(
     app: &mut App,
     cat: &Catalog,
     query: &str,
-    height: f32,
+    dialog: Option<&crate::ui::kit::dialog::Body<'_>>,
     id: &str,
     mut picture: impl FnMut(&mut App, &str, TagId) -> Option<dear_imgui_rs::TextureId>,
 ) -> Option<(String, TagId)> {
@@ -105,11 +105,12 @@ fn catalog_rows(
         return None;
     }
     let mut picked = None;
-    // A height of 0 fills what is left of the window.
-    let size = if height > 0.0 { [0.0, height.max(80.0)] } else { [0.0, 0.0] };
-    theme::fixed_pane(ui, &format!("##{id}-list"), size, || {
+    let count = groups.iter().map(|g| g.rows.len()).sum::<usize>();
+    let at = dialog.map(|d| d.selection(count));
+    let mut i = 0;
+    let draw = || {
         for g in &groups {
-            crate::ui::kit::disclosure::list_caption(ui, g.map);
+            if dialog.is_none() { crate::ui::kit::disclosure::list_caption(ui, g.map); }
             for r in &g.rows {
                 let mut four = [b' '; 4];
                 for (o, b) in four.iter_mut().zip(r.group.bytes()) {
@@ -122,20 +123,37 @@ fn catalog_rows(
                 });
                 let item = format!("{id}-{}-{:x}", g.map, r.object.0);
                 let thumb = picture(app, g.map, r.object).map_or(RowThumb::Glyph(glyph.0, glyph.1), RowThumb::Image);
+                let detail = format!("{} · {}", g.map, r.name);
                 let row = ThumbRow {
                     thumb: Some(thumb),
                     title: short,
-                    meta: &r.name,
+                    meta: if dialog.is_some() { &detail } else { &r.name },
                     chips: &[],
                     trailing: None,
-                    selected: current,
+                    selected: at.map_or(current, |at| at == i),
                 };
-                if thumb_row(ui, &item, row).row {
+                let hit = thumb_row(ui, &item, row).row;
+                if let Some(d) = dialog {
+                    if hit { d.select(i); d.accept_on_double_click(); }
+                    if at == Some(i) || hit {
+                        picked = Some((g.map.to_owned(), r.object));
+                        if !hit && (ui.is_key_pressed(dear_imgui_rs::Key::DownArrow) || ui.is_key_pressed(dear_imgui_rs::Key::UpArrow)) {
+                            ui.set_scroll_here_y(0.5);
+                        }
+                    }
+                } else if hit {
                     picked = Some((g.map.to_owned(), r.object));
                 }
+                i += 1;
             }
         }
-    });
+    };
+    let list = format!("##{id}-list");
+    if let Some(d) = dialog {
+        if count > 0 { d.well(&list, count as f32 * ROW_H, draw); }
+    } else {
+        theme::fixed_pane(ui, &list, [0.0, 0.0], draw);
+    }
     picked
 }
 
@@ -150,12 +168,14 @@ pub(super) fn characters_dialog(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictu
     let mut want = app.pose.characters.open;
     let mut query = std::mem::take(&mut app.pose.characters.query);
     let mut picked = None;
-    crate::ui::kit::dialog::dialog(ui, CHARACTERS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
-        let width = ui.content_region_avail()[0];
-        crate::ui::kit::field::Search::new("pose-character-search", "Search characters", width).show(ui, &mut query, &mut false).0;
-        let height = ui.content_region_avail()[1].max(160.0);
-        picked = catalog_list(ui, app, &query, height, "pose-character", gpu, pictures, shown);
-        false
+    crate::ui::kit::dialog::Dialog::new(CHARACTERS).lead("Choose a character to pose.").show(ui, &mut want, |d| {
+        let choice = d.body(|| {
+            if d.search("pose-character-search", "Search characters", &mut query) { d.select(0); }
+            catalog_list(ui, app, &query, Some(d), "pose-character", gpu, pictures, shown)
+        });
+        let answer = d.action("pose-character", "Choose", false, choice.is_none().then_some("Find a character first"));
+        if answer == Some(true) { picked = choice; }
+        answer.is_some()
     });
     app.pose.characters.open = want;
     app.pose.characters.query = query;
@@ -173,44 +193,38 @@ pub(super) fn sounds_dialog(ui: &Ui, app: &mut App) {
     let rows = picker.rows.take();
     let on = app.pose.mouth.sound.as_ref().map(|s| s.0);
     let mut picked = None;
-    crate::ui::kit::dialog::dialog(ui, SOUNDS, &mut want, [440.0, 320.0], [640.0, 680.0], || {
-        let width = ui.content_region_avail()[0];
-        crate::ui::kit::field::Search::new("pose-sound-search", "Search sounds", width).show(ui, &mut query, &mut false).0;
-        let rows = match &rows {
-            Some(Ok(rows)) => rows.as_slice(),
-            Some(Err(why)) => {
-                crate::ui::states::empty(ui, why);
-                return false;
-            }
-            None => &[],
-        };
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        let shown: Vec<&(TagId, String)> =
-            rows.iter().filter(|(_, n)| words.iter().all(|w| n.to_lowercase().contains(w.as_str()))).collect();
-        if shown.is_empty() {
-            crate::ui::states::empty(ui, if rows.is_empty() { "This map has no sounds" } else { "No sound matches" });
-        }
-        let folder = |n: &str| n.rsplit_once(['\\', '/']).map_or(String::new(), |(f, _)| f.to_owned());
-        let mut count = shown.len();
-        count += shown.windows(2).filter(|w| folder(&w[0].1) != folder(&w[1].1)).count() + 1;
-        theme::bounded_list(ui, "##pose-sound-list", width, 38.0, count, 10, || {
-            let inner = ui.content_region_avail()[0];
-            let mut last: Option<String> = None;
-            for (id, name) in &shown {
-                let f = folder(name);
-                if last.as_deref() != Some(f.as_str()) {
-                    crate::ui::kit::disclosure::list_caption(ui, if f.is_empty() { "Sounds" } else { &f });
-                    last = Some(f);
+    crate::ui::kit::dialog::Dialog::new(SOUNDS).lead("Choose a sound for lip sync.").show(ui, &mut want, |d| {
+        let choice = d.body(|| {
+            if d.search("pose-sound-search", "Search sounds", &mut query) { d.select(0); }
+            let rows = match &rows {
+                Some(Ok(rows)) => rows.as_slice(),
+                Some(Err(why)) => {
+                    crate::ui::states::empty(ui, why);
+                    return None;
                 }
-                let short = name.rsplit(['\\', '/']).next().unwrap_or(name);
-                let item = crate::ui::kit::menu::rich::MenuItem::new((), format!("pose-sound-{:x}", id.0), icon::SOUND, short, name.clone())
-                    .current(on == Some(*id));
-                if crate::ui::kit::menu::rich::rich_row(ui, &item, inner) {
-                    picked = Some(*id);
-                }
+                None => &[],
+            };
+            let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+            let shown: Vec<&(TagId, String)> =
+                rows.iter().filter(|(_, n)| words.iter().all(|w| n.to_lowercase().contains(w.as_str()))).collect();
+            if shown.is_empty() {
+                crate::ui::states::empty(ui, if rows.is_empty() { "This map has no sounds" } else { "No sound matches" });
             }
+            let current = shown.iter().position(|(id, _)| Some(*id) == on).unwrap_or_default();
+            let mut at = d.cursor(shown.len(), current);
+            d.list("##pose-sound-list", shown.len(), false, || {
+                for (i, (id, name)) in shown.iter().enumerate() {
+                    let (folder, short) = name.rsplit_once(['\\', '/']).unwrap_or(("", name));
+                    let key = format!("pose-sound-{:x}", id.0);
+                    if d.pick(crate::ui::kit::row::Row::new(&key, short).of(folder).does("Uses this sound"), at == i) { at = i; }
+                }
+            });
+            d.select(at);
+            shown.get(at).map(|(id, _)| *id)
         });
-        false
+        let answer = d.action("pose-sound", "Choose", false, choice.is_none().then_some("Find a sound first"));
+        if answer == Some(true) { picked = choice; }
+        answer.is_some()
     });
     let picker = &mut app.pose.sounds;
     picker.open = want;

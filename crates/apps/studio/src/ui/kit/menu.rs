@@ -745,92 +745,20 @@ pub(crate) fn popup_face(ui: &Ui, body: impl FnOnce()) {
     ui.dummy([b[0] - x, b[1] - y]);
 }
 
-/// A dialog's foot: the action that Return runs, and Cancel, at the right.
-/// `Some(true)` to go ahead, `Some(false)` to leave.
-pub(crate) fn dialog_foot(ui: &Ui, id: &str, does: &str, danger: bool, off: Option<&str>) -> Option<bool> {
-    dialog_foot_after(ui, id, does, danger, off, None).filter(|hit| *hit != Foot::Other).map(|hit| hit == Foot::Does)
-}
-
-/// [`dialog_foot`] under a field that is typed in: `returned` is Return
-/// pressed there (`field::returned`), which runs the action too.
-pub(crate) fn dialog_foot_typed(ui: &Ui, id: &str, does: &str, off: Option<&str>, returned: bool) -> Option<bool> {
-    dialog_foot(ui, id, does, false, off).or((returned && off.is_none()).then_some(true))
-}
-
-/// What the foot of a dialog with a third answer was asked
-/// ([`dialog_foot_after`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Foot {
-    Does,
-    Leaves,
-    Other,
-}
-
-/// [`dialog_foot`] with one more button before the two: what puts the
-/// dialog back as it opened.
-pub(crate) fn dialog_foot_after(ui: &Ui, id: &str, does: &str, danger: bool, off: Option<&str>, other: Option<&Button<'_>>) -> Option<Foot> {
+/// The two actions under the contents of a small anchored popup.
+pub(crate) fn popup_actions(ui: &Ui, id: &str, does: &str, danger: bool, off: Option<&str>) -> Option<bool> {
     let ok = format!("{id}-ok");
     let cancel = format!("{id}-cancel");
     let tone = if danger { Tone::Danger } else { Tone::Primary };
     let go = Button::new(&ok, does, does).tone(tone).key(Bound::Own("Return")).off(off);
     let leave = Button::new(&cancel, "Cancel", "Closes it and changes nothing").key(Bound::Own("Escape"));
-    let on_return = off.is_none().then_some(Foot::Does);
-    if let Some(other) = other {
-        dialog_foot_buttons(ui, &[(Foot::Other, *other), (Foot::Does, go), (Foot::Leaves, leave)], on_return, None)
+    let (yes, no) = super::bar::action_group(ui, |row| (row.show(go), row.show(leave)));
+    let keys = theme::posed().is_none() && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
+    if no || (keys && ui.is_key_pressed(Key::Escape)) {
+        Some(false)
     } else {
-        dialog_foot_buttons(ui, &[(Foot::Does, go), (Foot::Leaves, leave)], on_return, None)
+        (yes || (keys && off.is_none() && super::popup_anchor::enter_pressed(ui))).then_some(true)
     }
-}
-
-/// A foot whose caller supplies button labels, explanations and order.
-/// Key targets are supplied only when their action can run.
-pub(crate) fn dialog_foot_buttons(
-    ui: &Ui,
-    buttons: &[(Foot, Button<'_>)],
-    on_return: Option<Foot>,
-    on_escape: Option<Foot>,
-) -> Option<Foot> {
-    let measured = buttons.iter().copied().map(|(answer, button)| {
-        let button = button.big();
-        let width = button.natural(ui).max(size::DIALOG_BUTTON[0]);
-        (answer, button.width(width), width)
-    });
-    let total = measured.clone().map(|(_, _, width)| width).sum::<f32>()
-        + buttons.len().saturating_sub(1) as f32 * space::edge();
-    let room = ui.content_region_avail()[0];
-    let [x, y] = ui.cursor_screen_pos();
-    if total > 0.0 && total < room {
-        ui.set_cursor_screen_pos([x + room - total, y]);
-    }
-    let spacing = ui.clone_style().item_spacing();
-    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([space::edge(), spacing[1]]));
-    let picked = super::bar::action_group(ui, |row| {
-        let mut picked = None;
-        for (answer, mut button, width) in measured {
-            let default = Some(answer) == on_return;
-            if default {
-                button = button.key(Bound::Own("Return"));
-            } else if Some(answer) == on_escape {
-                button = button.key(Bound::Own("Escape"));
-            }
-            let clicked = row.item(width, |ui| {
-                let clicked = button.show(ui);
-                if default {
-                    theme::enter_ring(ui);
-                }
-                clicked
-            });
-            if clicked && picked.is_none() {
-                picked = Some(answer);
-            }
-        }
-        picked
-    });
-    if theme::posed().is_some() || ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID) {
-        return picked;
-    }
-    let escape = on_escape.filter(|_| ui.is_key_pressed_with_repeat(Key::Escape, false));
-    escape.or(picked).or_else(|| on_return.filter(|_| popup_anchor::enter_pressed(ui)))
 }
 
 #[cfg(test)]

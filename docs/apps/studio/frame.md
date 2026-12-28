@@ -389,7 +389,7 @@ level. Closing `home` or `world` through `shell.close` is refused. A chain
 close that would drop Home is also refused (`chain.close`).
 
 A setup tab asks first in the pending-edits
-list (Cancel, Discard, Save and close), named in it ("closing the Skulls tab"),
+list (Save and close, Discard, Cancel), named in it ("closing the Skulls tab"),
 about only the drafts the close leaves with no editor (`App::doc_edits`):
 a skull set's or a campaign's edits (`PendingEdit::Doc`), and on the game
 type page its file, rules and presets in one row with its own Save and

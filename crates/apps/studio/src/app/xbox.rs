@@ -119,6 +119,10 @@ pub(crate) struct Xbox {
 }
 
 impl Xbox {
+    pub(crate) fn elapsed(&self) -> f32 {
+        self.running.as_ref().map_or(0.0, |r| r.job.started.elapsed().as_secs_f32())
+    }
+
     /// A file is being made. The check says nothing: it runs time and again.
     pub(crate) fn exporting(&self) -> bool {
         self.running.as_ref().is_some_and(|r| r.job.keep)
@@ -126,6 +130,7 @@ impl Xbox {
 }
 
 struct Job {
+    started: Instant,
     of: Of,
     map: String,
     /// Keep the file, not the check alone.
@@ -329,7 +334,7 @@ impl App {
         })?;
         // What can't be read counts as marked.
         let of_disc = self.open_map_stays(Way::Export).is_some();
-        let job = Job { of: Of::level(self), map, keep, of_disc };
+        let job = Job { started: Instant::now(), of: Of::level(self), map, keep, of_disc };
         self.xbox.running = Some(Running { job, stage: Stage::Copy(copy) });
         Ok(())
     }
