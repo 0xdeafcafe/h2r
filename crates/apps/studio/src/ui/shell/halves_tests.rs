@@ -10,6 +10,7 @@ use crate::app::tag_tests::weap_id;
 use crate::app::{Action, Doc};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
+use crate::ui::kit::layout::Area;
 use crate::ui::screens::tag;
 
 struct Rig {
@@ -152,19 +153,35 @@ fn a_page_that_cannot_stand_beside_another_says_why() {
 
 #[test]
 fn a_document_is_cut_in_two_at_each_side() {
-    let r = Rect::new(100.0, 50.0, 804.0, 604.0);
+    let r = Area::new([100.0, 50.0], [804.0, 604.0]);
     for side in Side::ALL {
         for share in [0.0, 0.3, 0.5, 1.0] {
             let [front, gap, rests] = cut(r, side, share);
             let along = usize::from(!side.upright());
             let (first, second) = if side.first() { (rests, front) } else { (front, rests) };
-            assert_eq!(first.pos, r.pos);
-            assert_eq!(first.pos[along] + first.size[along], gap.pos[along]);
-            assert_eq!(gap.pos[along] + size::PANE_GAP, second.pos[along]);
-            assert_eq!(second.pos[along] + second.size[along], r.pos[along] + r.size[along]);
-            assert!(first.size[along] >= LEAST && second.size[along] >= LEAST);
+            assert_eq!(first.corners().0, r.corners().0);
+            assert_eq!(first.corners().1[along], gap.corners().0[along]);
+            assert_eq!(gap.size()[along], size::PANE_GAP);
+            assert_eq!(gap.corners().1[along], second.corners().0[along]);
+            assert_eq!(second.corners().1, r.corners().1);
+            assert!(first.size()[along] >= size::LIST_SIDE_MIN && second.size()[along] >= size::LIST_SIDE_MIN);
         }
     }
-    let [front, _, rests] = cut(Rect::new(0.0, 0.0, 60.0, 40.0), Side::Left, 0.5);
-    assert!(front.size[0] > 0.0 && rests.size[0] > 0.0, "a room with no space for both");
+    let [front, _, rests] = cut(Area::new([0.0, 0.0], [60.0, 40.0]), Side::Left, 0.5);
+    assert!(front.width() > 0.0 && rests.width() > 0.0, "a room below both minima");
+}
+
+#[test]
+fn a_split_gap_is_clipped_to_its_room() {
+    let r = Area::new([10.0, 20.0], [2.0, 2.0]);
+    for side in Side::ALL {
+        let [front, gap, rests] = cut(r, side, 0.5);
+        assert_eq!(gap, r);
+        assert!(front.is_empty() && rests.is_empty());
+        let (from, to) = r.corners();
+        for half in [front, rests] {
+            let (start, end) = half.corners();
+            assert!((0..2).all(|i| start[i] >= from[i] && end[i] <= to[i]), "{half:?} outside {r:?}");
+        }
+    }
 }

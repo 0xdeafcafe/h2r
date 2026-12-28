@@ -691,7 +691,7 @@ impl Studio {
         // clear it: an open peek closes when it moves to another row.
         app.frame.hovered_before = app.frame.hovered.clone();
         let bar_span = span("ui.bar");
-        let top = self.chrome(ui, app, &mut actions);
+        let body = self.chrome(ui, app, &mut actions);
         // The page picks the device when it is drawn.
         if app.device_build.open_target.is_some() {
             screens::devices::open(app);
@@ -723,7 +723,7 @@ impl Studio {
             app.info(format!("{asset}: open it from the Library"));
         }
         self.command_panel(app);
-        self.frame_body(ui, app, gpu, top, &mut actions);
+        self.frame_body(ui, app, gpu, body, &mut actions);
         self.previous_scope = Some(scope);
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
@@ -1526,23 +1526,22 @@ impl Studio {
             && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
             && !app.pairing.input.captured()
             && ui.is_key_pressed(Key::Escape);
+        let picture = kit::layout::Area::here(ui, game_view::pane(ui).0);
         if shown.engine {
-            let [[x, y], [w, h]] = [ui.cursor_screen_pos(), ui.content_region_avail()];
             play.level_game(ui, app, gpu, &mut self.viewport, &mut self.hint, cancel, actions);
-            areas::rendered_note(ui, app, [x, y, w, h]);
+            areas::rendered_note(ui, app, picture);
         } else if shown.level {
-            let [[x, y], [w, h]] = [ui.cursor_screen_pos(), ui.content_region_avail()];
             play.level_drawn(ui, app, gpu, &mut self.viewport, &mut self.hint, cancel, actions);
-            areas::rendered_note(ui, app, [x, y, w, h]);
+            areas::rendered_note(ui, app, picture);
         } else {
             // The footer owns the cancellable read.
             self.viewport.hide_surface();
             if map_is_visible(app) {
-                let [x, y] = ui.cursor_screen_pos();
-                let ([w, h], _) = game_view::pane(ui);
-                ui.dummy([w, h]);
-                play.overlay(ui, app, Some([x, y, w, h]));
-                areas::rendered_note(ui, app, [x, y, w, h]);
+                picture.draw(ui, |area| {
+                    let [x, y] = area.corners().0;
+                    play.overlay(ui, app, Some([x, y, area.width(), area.height()]));
+                });
+                areas::rendered_note(ui, app, picture);
             } else {
                 // A ready panel with no level on show (a source open, no
                 // level picked) draws nothing.

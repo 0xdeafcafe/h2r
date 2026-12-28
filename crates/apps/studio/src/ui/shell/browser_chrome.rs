@@ -9,15 +9,12 @@ use super::window_panes::{Panes, WindowPane};
 use super::{Status, row};
 use crate::app::App;
 use crate::plain;
-use crate::theme;
 use crate::ui::Studio;
-use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Mode};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::lines;
-
-/// The widest an error's words are drawn.
-const WORDS_MAX: f32 = 320.0;
+use crate::ui::kit::tokens::size;
 
 /// What the frame keeps between frames.
 #[derive(Default)]
@@ -40,12 +37,14 @@ enum Does {
 }
 
 impl Studio {
-    /// Draw the status bar over `r`.
-    pub(super) fn status_row(&mut self, ui: &Ui, app: &mut App, r: Rect) {
-        row(ui, "##status-row", r, || self.status_bar(ui, app, r));
+    /// Draw the status bar in the shell's pinned window.
+    pub(super) fn status_row(&mut self, ui: &Ui, app: &mut App, area: Area) {
+        row(ui, "##status-row", area, || {
+            area.draw(ui, |area| self.status_bar(ui, app, area.width()));
+        });
     }
 
-    fn status_bar(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+    fn status_bar(&mut self, ui: &Ui, app: &mut App, width: f32) {
         for raw in plain::taken() {
             app.log_only(raw);
         }
@@ -53,7 +52,7 @@ impl Studio {
         let one_line = |text: &str| lines::short_paths(text).replace(['\n', '\r', '\t'], " ");
         let reading = app.start.reading.as_ref().map(|name| format!("Reading {name}"));
         let error = app.unseen_error().map(plain::said);
-        let short = error.as_deref().map(|e| crate::ui::kit::words::fit(ui, &one_line(e), WORDS_MAX));
+        let short = error.as_deref().map(|e| crate::ui::kit::words::fit(ui, &one_line(e), size::RIGHT.0));
         let mut cells: Vec<(Does, bar::Status<'_>)> = Vec::new();
         if let Some(words) = &reading {
             let cell = bar::Status { id: "status-work", words, does: "Its bytes come from your disc, on this computer", acts: false, icon: None, work: Some(None) };
@@ -77,7 +76,7 @@ impl Studio {
         let hint = info.unwrap_or_else(|| if said.hint.is_empty() { "Ready".to_owned() } else { host_shell::words::say(&said.hint).into_owned() });
         let mode = if nothing { Mode::Nothing } else { Mode::Ready };
         let shown: Vec<bar::Status<'_>> = cells.iter().map(|(_, cell)| *cell).collect();
-        let hit = bar::status(ui, mode, r.size[0], &hint, &shown).map(|n| cells[n].0);
+        let hit = bar::status(ui, mode, width, &hint, &shown).map(|n| cells[n].0);
         match hit {
             Some(Does::Error) => {
                 app.error_seen();

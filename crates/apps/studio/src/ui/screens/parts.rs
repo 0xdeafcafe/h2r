@@ -16,21 +16,20 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Boxed, search};
 use crate::ui::kit::form::{Property, RowHit, band};
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick, column, column_wide, flow};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, label, line, mid, scroll, still, text, touch};
+use crate::ui::kit::touch::{label, line, still, text, touch};
+use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 use crate::ui::tags::go_to_tag;
 
 /// Objects, and the collections that stand for their first.
 const OBJECTS: [FourCC; 3] = [FourCC(*b"obje"), FourCC(*b"itmc"), FourCC(*b"vehc")];
-const LIST_W: f32 = 280.0;
 /// Rows of the list of objects seen at once, and how many it finds.
 const LIST_ROWS: usize = 12;
 const FOUND: usize = 60;
-/// The room at each end of words on glass.
-const GLASS_IN: f32 = space::EDGE;
 
 /// The edits of a field that is typed in or dragged are one undo step until
 /// it is let go. Every one of them has the same number.
@@ -84,22 +83,25 @@ pub(super) fn open_tag(app: &mut App, group: FourCC, path: &str, actions: &mut V
 
 /// Words over the sheet, on glass with their corner at `at`.
 pub(super) fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, parts: &[(&str, [f32; 4])]) {
-    let gaps = 2.0 * space::WORD * parts.len().saturating_sub(1) as f32;
+    let gap = 2.0 * space::WORD;
     let lead = if level.is_some() { size::ICON + space::ICON } else { 0.0 };
-    let wide = parts.iter().map(|(w, _)| ui.calc_text_size(w)[0].ceil()).sum::<f32>() + gaps + lead + 2.0 * GLASS_IN;
-    ui.set_cursor_screen_pos(at);
-    still(ui, &format!("##{id}"), [wide, size::TOOL], || {
-        bar::glass(ui, [wide, size::TOOL]);
-        let [mut x, y] = ui.cursor_screen_pos();
-        x += GLASS_IN;
-        if let Some(level) = level {
-            icon::draw(ui, level.icon(), [x, mid(y, size::TOOL, size::ICON)]);
-            x += lead;
-        }
-        let dl = theme::paint();
-        for (words, ink) in parts {
-            x += text(ui, &dl, x, y, size::TOOL, wide, *ink, words).ceil() + 2.0 * space::WORD;
-        }
+    let widths: Vec<_> = parts.iter().map(|(words, _)| ui.calc_text_size(words)[0].ceil()).collect();
+    let wide = widths.iter().sum::<f32>() + gap * parts.len().saturating_sub(1) as f32 + lead + 2.0 * space::EDGE;
+    Area::new(at, [wide, size::TOOL]).draw(ui, |area| {
+        still(ui, &format!("##{id}"), area.size(), || {
+            bar::glass(ui, [wide, size::TOOL]);
+            let face = Area::here(ui, [wide, size::TOOL]).pad(Pad::sides(space::EDGE, 0.0));
+            let mut row = Dock::new(ui, face);
+            if let Some(level) = level {
+                let mark = row.gap(space::ICON).cut(Edge::Left, Len::Is(size::ICON));
+                let mark = mark.stick(Stick::Left, [size::ICON; 2]);
+                icon::draw(ui, level.icon(), mark.corners().0);
+            }
+            let cells: Vec<_> = widths.into_iter().map(Len::Is).collect();
+            for (cell, &(words, ink)) in row.rest().columns(&cells, gap).into_iter().zip(parts) {
+                text_in(ui, cell, ink, words);
+            }
+        });
     });
 }
 
@@ -110,16 +112,22 @@ pub(super) fn left_out(cx: &mut Cx<'_, '_>, id: &str, corner: [f32; 2], room: [f
     let ui = cx.ui;
     let wide = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD;
     let note = lacks.join(". ");
-    let mut pressed = false;
-    ui.set_cursor_screen_pos([corner[0] + room[0] - wide - space::WORD, corner[1] + space::WORD]);
-    still(ui, &format!("##{id}-glass"), [wide, size::TOOL], || {
-        bar::glass(ui, [wide, size::TOOL]);
-        let on = touch(ui, &label(&words, id), [wide, size::TOOL], &Tip::new(&words, "Lists them in Problems").note(&note));
-        let dl = theme::paint();
-        text(ui, &dl, on.min[0] + space::WORD, on.min[1], size::TOOL, wide, on.ease(t::LABEL, t::LINK, t::ACCENT_PRESS), &words);
-        on.ring(ui, &dl, false);
-        pressed = on.clicked;
-    });
+    let badge = Area::new(corner, room).pad(Pad::all(space::WORD)).stick(Stick::TopRight, [wide, size::TOOL]);
+    let pressed = badge
+        .draw(ui, |badge| {
+            let mut pressed = false;
+            still(ui, &format!("##{id}-glass"), badge.size(), || {
+                bar::glass(ui, badge.size());
+                let face = Area::here(ui, badge.size());
+                let tip = Tip::new(&words, "Lists them in Problems").note(&note);
+                let on = touch(ui, &label(&words, id), face.size(), &tip);
+                text_in(ui, face.pad(Pad::sides(space::WORD, 0.0)), on.ease(t::LABEL, t::LINK, t::ACCENT_PRESS), &words);
+                on.ring(ui, &theme::paint(), false);
+                pressed = on.clicked;
+            });
+            pressed
+        })
+        .unwrap_or(false);
     // A page has no Problems, and nothing of its pictures is said to lack.
     #[cfg(not(feature = "native"))]
     let _ = (cx, pressed);
@@ -133,20 +141,31 @@ pub(super) fn left_out(cx: &mut Cx<'_, '_>, id: &str, corner: [f32; 2], room: [f
 /// The level's objects under a search, in a list that is open: the one
 /// picked. `now` is the one that is on.
 pub(super) fn objects(ui: &Ui, app: &App, typed: &mut String, now: Option<TagId>) -> Option<TagId> {
-    let mut to = None;
-    search(ui, "objects-find", Tip::new("Find an object", "Shows only the objects with these words"), "Find an object", typed, LIST_W);
-    let found = picker::tags(app.shown_tags(), &OBJECTS, None, typed);
-    let rows = found.len().clamp(1, LIST_ROWS);
-    scroll(ui, "##objects", [LIST_W, rows as f32 * size::dialog_row()], || {
-        if found.is_empty() {
-            menu::group(ui, "No object by that name");
-        }
-        for t in found.iter().take(FOUND) {
-            let icon = crate::ui::tags::class::icon(t.group);
-            if MenuRow::new(&format!("on-{:x}", t.id.0), leaf(&t.name)).does(&t.name).icon(icon).check(now == Some(t.id)).show(ui) {
-                to = Some(t.id);
-            }
-        }
+    let to = column_wide(ui, size::DIALOG_PREVIEW, |pane| {
+        pane.gap(ui.clone_style().item_spacing()[1]);
+        pane.put(|width| {
+            let tip = Tip::new("Find an object", "Shows only the objects with these words");
+            search(ui, "objects-find", tip, "Find an object", typed, width);
+        });
+        let found = picker::tags(app.shown_tags(), &OBJECTS, None, typed);
+        let rows = found.len().clamp(1, LIST_ROWS);
+        let mut to = None;
+        pane.put(|width| {
+            Area::here(ui, [width, rows as f32 * size::dialog_row()]).scroll(ui, "##objects", |list| {
+                if found.is_empty() {
+                    list.put(|_| menu::group(ui, "No object by that name"));
+                }
+                for t in found.iter().take(FOUND) {
+                    let icon = crate::ui::tags::class::icon(t.group);
+                    let picked =
+                        list.put(|_| MenuRow::new(&format!("on-{:x}", t.id.0), leaf(&t.name)).does(&t.name).icon(icon).check(now == Some(t.id)).show(ui));
+                    if picked {
+                        to = Some(t.id);
+                    }
+                }
+            });
+        });
+        to
     });
     if to.is_some() {
         ui.close_current_popup();
@@ -162,30 +181,36 @@ pub(super) fn row(ui: &Ui, wide: bool, p: &Property<'_>, field: impl FnOnce(f32)
 /// A picture `wide` by `tall` of its own pixels in a well of `side`, large
 /// in its tooltip (`tip.picture`). Whether it was pressed.
 pub(super) fn thumbnail(ui: &Ui, id: &str, tip: &Tip<'_>, picture: Option<TextureId>, [wide, tall]: [u32; 2], side: [f32; 2]) -> bool {
-    let at = ui.cursor_screen_pos();
-    let on = touch(ui, &format!("##{id}"), side, tip);
-    let dl = theme::paint();
-    fill(&dl, on.min, on.max, t::WELL);
-    match picture {
-        Some(picture) => {
-            ui.set_cursor_screen_pos(at);
-            icon::fitted(ui, picture, [wide as f32, tall as f32], side);
-        }
-        None => icon::draw_at(ui, Icon::Picture, [mid(at[0], side[0], size::ICON), mid(at[1], side[1], size::ICON)], size::ICON, 0.5),
-    }
-    line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
-    on.ring(ui, &dl, false);
-    end_at(ui, [on.min[0], on.max[1]]);
-    on.clicked
+    Area::here(ui, side)
+        .draw(ui, |well| {
+            let on = touch(ui, &format!("##{id}"), well.size(), tip);
+            well.paint(t::WELL);
+            match picture {
+                Some(picture) => {
+                    crate::ui::kit::card::picture::fitted(ui, picture, [wide as f32, tall as f32], [well.corners().0, well.size()], 2.0, theme::IMAGE)
+                }
+                None => {
+                    let mark = well.stick(Stick::Centre, [size::ICON; 2]);
+                    icon::draw_at(ui, Icon::Picture, mark.corners().0, mark.width(), 0.5);
+                }
+            }
+            let dl = theme::paint();
+            line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
+            on.ring(ui, &dl, false);
+            on.clicked
+        })
+        .unwrap_or(false)
 }
 
 /// A field with its name before it, in `w` points.
 pub(super) fn named(ui: &Ui, words: &str, w: f32, field: impl FnOnce(f32)) {
-    let [x, y] = ui.cursor_screen_pos();
-    let said = ui.calc_text_size(words)[0].ceil() + space::ICON;
-    text(ui, &theme::paint(), x, y, size::FIELD, said, t::LABEL, words);
-    ui.set_cursor_screen_pos([x + said, y]);
-    field((w - said).max(1.0));
+    let said = ui.calc_text_size(words)[0].ceil();
+    let row = Area::here(ui, [w, size::field()]);
+    row.draw(ui, |row| {
+        let cells = row.columns(&[Len::Is(said), Len::REST], space::ICON);
+        text_in(ui, cells[0], t::LABEL, words);
+        cells[1].draw(ui, |value| field(value.width()));
+    });
 }
 
 /// A band, and whether what is under it shows.
@@ -198,41 +223,42 @@ pub(super) fn opens(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool)
 pub(super) fn fact(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
     let line = Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() };
     line.show(ui, |w, _| {
-        let [x, y] = ui.cursor_screen_pos();
-        text(ui, &theme::paint(), x, y, size::FIELD, w, t::TEXT, value);
-        ui.dummy([w, size::FIELD]);
+        let area = Area::here(ui, [w, size::FIELD]);
+        text_in(ui, area, t::TEXT, value);
+        ui.dummy(area.size());
     });
+}
+
+fn text_in(ui: &Ui, area: Area, ink: [f32; 4], words: &str) {
+    let ([x, y], _) = area.corners();
+    text(ui, &theme::paint(), x, y, area.height(), area.width(), ink, words);
 }
 
 /// A line of dim words across the pane.
 pub(super) fn words_in(ui: &Ui, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y]);
-    {
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room.max(40.0));
-        crate::ui::kit::words::muted(ui, crate::plain::shown(words));
-    }
-    end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
+    column(ui, |pane| {
+        pane.inset(Pad { bottom: space::ICON, ..Pad::sides(space::EDGE, 0.0) }, |inset| {
+            let tall = inset.put(|width| {
+                words::paragraph(ui, words, t::DIM, width);
+                ui.item_rect_size()[1]
+            });
+            inset.space((size::ROW - space::ICON - tall).max(0.0));
+        });
+    });
 }
 
 /// A button on a line of a pane, no wider than the pane.
 pub(super) fn button(ui: &Ui, button: Button<'_>) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let hit = button.width(button.natural(ui).min(room.max(1.0))).show(ui);
-    end_at(ui, [x, y + space::ICON + size::BUTTON + space::ICON]);
-    hit
+    column(ui, |pane| pane.inset(Pad::sides(space::EDGE, space::ICON), |inset| inset.put(|width| button.width(button.natural(ui).min(width)).show(ui))))
 }
 
 /// A message in a pane, as long as it needs to be.
 pub(super) fn says(ui: &Ui, level: Level, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    ui.group(|| feedback::explain(ui, level, words, room.max(40.0)));
-    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+    column(ui, |pane| {
+        pane.inset(Pad::sides(space::EDGE, space::ICON), |inset| {
+            inset.put(|width| feedback::explain(ui, level, words, width));
+        });
+    });
 }
 
 /// Text that is stored when its field is left, not letter by letter: the
@@ -263,4 +289,54 @@ pub(super) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
         let _face = crate::ui::kit::pane::window::face(ui);
         body();
     });
+}
+
+/// Wide actions shared by Games, Getting started and the browser disc picker.
+pub(super) fn buttons(ui: &Ui, column: &mut Column<'_>, all: &[Button<'_>]) -> Option<usize> {
+    let wide: Vec<_> = all.iter().map(|b| b.big()).collect();
+    button_flow(ui, column, &wide, size::DIALOG_BUTTON[0], size::dialog_button_height())
+}
+
+/// Keep each action whole, moving it to the next line when space runs out.
+pub(super) fn button_flow(ui: &Ui, column: &mut Column<'_>, all: &[Button<'_>], least: f32, height: f32) -> Option<usize> {
+    let sizes: Vec<_> = all.iter().map(|b| [b.natural(ui).max(least), height]).collect();
+    let mut hit = None;
+    column.put(|width| {
+        flow(ui, width, [space::WORD; 2], &sizes, |n, cell| {
+            if all[n].width(cell.width()).show(ui) {
+                hit = Some(n);
+            }
+        });
+    });
+    hit
+}
+
+#[cfg(all(test, feature = "native"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_named_field_stays_inside_its_row() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = crate::headless::Headless::new([600.0, 400.0], 1.0).unwrap();
+        h.draw(|ui| {
+            ui.window("##named-field").build(|| {
+                let label = "Art brief";
+                let label_width = ui.calc_text_size(label)[0].ceil();
+                let width = label_width + space::ICON + size::COMBO_MIN;
+                let row = Area::here(ui, [width, size::field()]);
+                let ([left, top], [right, _]) = row.corners();
+                let mut drawn = false;
+                named(ui, label, width, |width| {
+                    drawn = true;
+                    let ([x, y], [end, _]) = Area::here(ui, [width, size::field()]).corners();
+                    assert_eq!([x, y, end], [left + label_width + space::ICON, top, right]);
+                    ui.dummy([width, size::field()]);
+                });
+                assert!(drawn);
+                named(ui, label, label_width, |_| panic!("a field with no room was drawn"));
+            });
+        })
+        .unwrap();
+    }
 }

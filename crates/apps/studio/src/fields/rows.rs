@@ -23,10 +23,11 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Change;
 use crate::ui::kit::form::{Head, Property, RowHit, top_rail};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row as list_row;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{finish, row_drawn, row_light};
 use crate::ui::tags::keys;
 
@@ -191,11 +192,6 @@ impl Cx<'_, '_> {
         }
     }
 
-    pub(super) fn grid(&self) -> sheet::Grid {
-        let inset = (self.ui.cursor_screen_pos()[0] - self.body_x).max(0.0);
-        sheet::Grid::inset(self.ui.content_region_avail()[0], inset)
-    }
-
     /// The line that shows or hides an element's empty lists (`empties`,
     /// their names).
     fn empty_toggle(&mut self, key: (map::TagId, u32), empties: &[&str], hidden: bool) {
@@ -208,9 +204,20 @@ impl Cx<'_, '_> {
         }
         let does = format!("Lists with no entries: {names}");
         let keyed = self.fold_line(Place::Empties(key.1), !hidden, &does);
-        ui.indent_by(sheet::LEAD);
-        let pressed = Button::new(&format!("empty-lists-{:x}", key.1), &words, &does).tone(Tone::Link).beside_field().show(ui);
-        self.fold_ring(&Place::Empties(key.1));
+        let id = format!("empty-lists-{:x}", key.1);
+        let button = Button::new(&id, &words, &does).tone(Tone::Link).beside_field();
+        let gap = ui.clone_style().item_spacing()[1];
+        let pressed = layout::column(ui, |column| {
+            let pressed = column.inset(Pad { left: sheet::LEAD, ..Pad::default() }, |body| {
+                body.put(|width| {
+                    let pressed = button.width(button.natural(ui).min(width)).show(ui);
+                    self.fold_ring(&Place::Empties(key.1));
+                    pressed
+                })
+            });
+            column.space(gap);
+            pressed
+        });
         if pressed || keyed.is_some_and(|open| open == hidden) {
             if hidden {
                 self.st.show_empty.insert(key);
@@ -218,7 +225,6 @@ impl Cx<'_, '_> {
                 self.st.show_empty.remove(&key);
             }
         }
-        ui.unindent_by(sheet::LEAD);
     }
 
     /// The keys moved the cursor to the line about to be drawn: scroll to
@@ -228,10 +234,11 @@ impl Cx<'_, '_> {
             return;
         }
         let ui = self.ui;
-        let y = ui.cursor_screen_pos()[1];
+        let row = Area::here(ui, [ui.content_region_avail()[0], size::form_row()]);
+        let ([_, y], [_, bottom]) = row.corners();
         // The header that stays covers the form's first line.
         let top = ui.window_pos()[1] + size::BLOCK;
-        if y < top || y + size::form_row() > ui.window_pos()[1] + ui.window_size()[1] {
+        if y < top || bottom > ui.window_pos()[1] + ui.window_size()[1] {
             self.jump_y = Some(y);
         }
     }
@@ -276,22 +283,23 @@ impl Cx<'_, '_> {
             }
         }
         self.st.drawn.push(r.drawn());
-        self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
-        let [x, y] = ui.cursor_screen_pos();
-        let right = x + ui.content_region_avail()[0];
+        let line = Area::here(ui, [ui.content_region_avail()[0], size::form_row()]);
+        let (start, [right, foot]) = line.corners();
+        self.st.drawn_y.push(start[1]);
         let list = matches!(r.field.kind, Kind::Block(_));
         let row = ui.get_id("row").raw();
         if !list {
-            row_light(ui, row, [x, y], right);
+            row_light(ui, row, start, right);
         }
         self.field(at, layout, r);
+        let end = Area::here(ui, [line.width(), 0.0]).corners().0;
+        let bottom = [right, end[1].max(foot)];
         if !list {
-            let bottom = ui.cursor_screen_pos()[1].max(y + size::field());
-            row_drawn(ui, row, [x, y], [right, bottom]);
+            row_drawn(ui, row, start, bottom);
             // A click reaches the row while another control is held or being
             // typed in: Dear ImGui's plain window hover is off then.
             let over = ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
-                && ui.is_mouse_hovering_rect([x, y], [right, bottom]);
+                && ui.is_mouse_hovering_rect(start, bottom);
             if over && ui.is_mouse_clicked(MouseButton::Left) {
                 if self.form && !self.st.cursor.field(r.address) {
                     self.st.cursor.choose(Place::Field(r.address));
@@ -313,8 +321,8 @@ impl Cx<'_, '_> {
             // line stays for a row the pointer made current. A list's
             // header draws its own.
             if self.st.cursor.by_keys && !list {
-                let bottom = (ui.cursor_screen_pos()[1] - 2.0).max(y + size::form_row());
-                finish(ui, &theme::paint(), [x, y - 1.0], [right, bottom], true, false);
+                let bottom = [right, (end[1] - size::form_field()).max(foot)];
+                finish(ui, &theme::paint(), start, bottom, true, false);
             }
             if self.st.cursor.marked {
                 self.st.help_line = self.help_body(at, r);
@@ -323,7 +331,7 @@ impl Cx<'_, '_> {
         (self.mark_field)(self.tag, r.address);
         if focused {
             if self.form {
-                self.jump_y = Some(y);
+                self.jump_y = Some(start[1]);
             } else {
                 ui.set_scroll_here_y(0.5);
             }
@@ -407,46 +415,83 @@ impl Cx<'_, '_> {
         bytes(self.doc, self.tag, at, r.field)
     }
 
-    /// The start of a row ([`sheet::Grid`]): the bar that marks a change
-    /// and the name (a click selects the row, a right-click or the menu key
-    /// opens its menu, a changed one drags its value), then the cursor
-    /// where the field goes. A field with no room beside its name goes
-    /// under it. [`Cx::tail`] ends the row.
-    pub(super) fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+    /// Draw a field of natural height in the row's value column.
+    pub(super) fn with_value(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, body: impl FnOnce(&mut Self, f32)) {
         let ui = self.ui;
-        let [x, top] = ui.cursor_screen_pos();
-        let wx = ui.cursor_pos()[0];
-        let grid = self.grid();
+        let spacing = ui.clone_style().item_spacing();
+        layout::column(ui, |column| {
+            let row = self.row_head(at, layout, r);
+            self.row = Some(row);
+            let top = row.value.corners().0[1] - row.line.corners().0[1];
+            column.inset(Pad { left: row.place.x, top, ..Pad::default() }, |value| {
+                value.put(|_| {
+                    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing(spacing));
+                    body(self, row.value.width());
+                });
+            });
+        });
+    }
+
+    fn row_head(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) -> RowAt {
+        let ui = self.ui;
+        let [width, _] = ui.content_region_avail();
+        let height = size::form_row();
+        let first = Area::here(ui, [width, height]);
+        let inset = (first.corners().0[0] - self.body_x).max(0.0);
+        let grid = sheet::Grid::inset(width, inset);
         let place = grid.place();
+        let (line, value_line) = if place.under {
+            let line = Area::here(ui, [width, height + height]);
+            let mut rows = Dock::new(ui, line);
+            rows.cut(Edge::Top, Len::Is(height));
+            (line, rows.rest())
+        } else {
+            (first, first)
+        };
+        let mut label = Dock::new(ui, first);
+        let name = label.cut(Edge::Left, Len::Is(grid.label_w));
+        let value_line = value_line.pad(Pad { left: place.x, ..Pad::sides(0.0, size::form_field()) });
+        let mut fields = Dock::new(ui, value_line);
+        fields.gap(space::WORD);
+        let value = fields.cut(Edge::Left, Len::Is(place.w));
+        let row = RowAt { line, value, trail: fields.rest(), grid, place, value_item: None };
+        self.row_name(at, layout, r, row, name);
+        row
+    }
+
+    fn row_name(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, row: RowAt, area: Area) {
+        let ui = self.ui;
         let facts = self.facts(r);
         let change = self.change(r);
         // The value as `tag.set` takes it, so another row can.
         let value = if change != Change::None && plain(r) { tag_api::value(self.doc, self.tag, at, r.field).to_string() } else { String::new() };
         let mut hit = RowHit::default();
         let name = Property { id: &r.path, tip: tip(r, &facts), change, value: &value, selected: self.is_selected(r), off: None, was: "", note: "", fixed: false };
-        let on = name.lead(ui, grid.label_w, &mut hit);
-        if hit.selected {
-            self.click(at, layout, r);
-        }
-        if hit.edit && self.form {
-            self.st.cursor.choose(Place::Field(r.address));
-            self.st.cursor.key = Some("edit");
-        }
-        if self.row_key(r, "menu") || on.key(ui, Key::Menu) {
-            self.select(at, layout, r);
-            menu::open_below(ui, ROW_MENU, false);
-        }
-        self.row_menu(at, layout, r);
+        let spacing = ui.clone_style().item_spacing();
+        area.draw(ui, |area| {
+            let on = name.lead(ui, area.width(), &mut hit);
+            let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing(spacing));
+            if hit.selected {
+                self.click(at, layout, r);
+            }
+            if hit.edit && self.form {
+                self.st.cursor.choose(Place::Field(r.address));
+                self.st.cursor.key = Some("edit");
+            }
+            if self.row_key(r, "menu") || on.key(ui, Key::Menu) {
+                self.select(at, layout, r);
+                menu::open_below(ui, ROW_MENU, false);
+            }
+            self.row_menu(at, layout, r);
+        });
         if plain(r) && r.read_only.is_none() {
-            let end = [x + place.x + place.w, top + size::form_row()];
-            name.take_value(ui, [x, top], end, &mut hit);
+            let start = row.line.corners().0;
+            let right = row.value.corners().1[0];
+            name.take_value(ui, start, [right, area.corners().1[1]], &mut hit);
         }
         if let Some(text) = hit.copied {
             self.take_copied(r, &text);
         }
-        let control_y = size::form_field() + if place.under { top + size::form_row() } else { top };
-        ui.set_cursor_screen_pos([x + place.x, control_y]);
-        self.row = Some(RowAt { x, top, wx, grid, place, control_y });
     }
 
     /// Another row's value, dropped on this one, as one undo step.
@@ -463,9 +508,9 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// The width of the row's field ([`Cx::label`]).
+    /// The width of the row's value column.
     pub(super) fn value_width(&self) -> f32 {
-        self.row.map_or_else(|| self.ui.content_region_avail()[0].max(1.0), |row| row.place.w)
+        self.row.map_or_else(|| self.ui.content_region_avail()[0].max(1.0), |row| row.value.width())
     }
 
     /// After the field: how the running game has it, then what the value
@@ -473,32 +518,31 @@ impl Cx<'_, '_> {
     pub(super) fn tail(&mut self, r: &Row) {
         let ui = self.ui;
         let Some(row) = self.row.take() else { return };
-        // The field's own line left the form's spacing after it: the row has
-        // the same room under the field as over it.
-        let (foot, cursor) = (ui.item_rect_max()[1], ui.cursor_screen_pos()[1]);
-        let spaced = (cursor - foot - ui.clone_style().item_spacing()[1]).abs() < 0.5;
-        let end = if spaced { foot + size::form_field() } else { cursor };
-        let bottom = end.max(row.control_y - size::form_field() + size::form_row());
-        let mut x = row.x + row.place.x + row.place.w + 8.0;
-        let right = row.x + row.grid.avail;
+        // Some value controls draw in fixed areas. Their actual item is
+        // saved before the area advances past it.
+        let item = row.value_item.unwrap_or_else(|| Rect { min: ui.item_rect_min(), max: ui.item_rect_max() });
+        let cursor = Area::here(ui, [row.line.width(), 0.0]).corners().0[1];
+        let spaced = (cursor - item.max[1] - ui.clone_style().item_spacing()[1]).abs() < 0.5;
+        let end = if row.value_item.is_some() || spaced { item.max[1] + size::form_field() } else { cursor };
+        let ([left, top], [right, foot]) = row.line.corners();
+        let bottom = end.max(foot);
         if crate::paint_probe::active() {
-            let [field_left, field_top] = ui.item_rect_min();
-            let field_right = ui.item_rect_max()[0];
-            crate::paint_probe::form_row(&r.label, [row.x, row.top, right, bottom],
+            crate::paint_probe::form_row(&r.label, [left, top, right, bottom],
                 if row.place.under { 0.0 } else { row.grid.label_w },
-                [field_left, field_top, field_right, foot]);
+                [item.min[0], item.min[1], item.max[0], item.max[1]]);
         }
+        let mut trail = Dock::new(ui, row.trail);
         if let Some(chip) = r.chip {
-            let w = feedback::state_width(ui, chip);
-            if x + w <= right {
+            let width = feedback::state_width(ui, chip);
+            if width <= row.trail.width() {
                 let warn = r.effect == Effect::Reload || r.sending == Some(row::Sending::NotSent);
                 let tip = match &r.live {
                     Some(live) => Tip::new(chip, &live.text),
                     None => Tip::new(chip, r.effect.sentence()).note(r.why),
                 };
-                ui.set_cursor_screen_pos([x, row.control_y]);
-                feedback::state(ui, &format!("state-{}", r.path), warn.then_some(Level::Warning), &tip);
-                x += w + 6.0;
+                trail.gap(space::FIELD).left(Len::Is(width), |_| {
+                    feedback::state(ui, &format!("state-{}", r.path), warn.then_some(Level::Warning), &tip);
+                });
             }
         }
         let change = self.change(r);
@@ -515,14 +559,19 @@ impl Cx<'_, '_> {
             .or(own.as_ref().and_then(|o| o.why.as_deref()))
             .or((!plain(r)).then_some("Its entries are put back one at a time"));
         let words = Property { id: &r.path, tip: Tip::new(&r.label, ""), change, was: &was, note: &numbers_note(r.field), value: "", selected: false, off: fixed, fixed: false };
-        ui.set_cursor_screen_pos([x, row.control_y]);
-        words.trail(ui, (right - x).max(0.0), &mut hit);
+        trail.rest().draw(ui, |area| words.trail(ui, area.width(), &mut hit));
         if hit.reset && own.is_some() {
             self.st.level.ask(self.tag, &r.path, level::Ask::Clear);
         } else if hit.reset {
             self.reset_row(r, disc);
         }
-        crate::ui::kit::touch::end_at(ui, [row.x, bottom]);
+        crate::ui::kit::touch::end_at(ui, [left, bottom]);
+    }
+
+    pub(super) fn remember_value_item(&mut self) {
+        if let Some(row) = &mut self.row {
+            row.value_item = Some(Rect { min: self.ui.item_rect_min(), max: self.ui.item_rect_max() });
+        }
     }
 
     /// Put the row's value back to the disc's, else to the saved one.
@@ -824,11 +873,11 @@ impl Cx<'_, '_> {
     /// was refused, or what is odd about the value.
     pub(super) fn under_note(&self, row: RowAt, text: &str, ink: [f32; 4]) {
         let ui = self.ui;
-        let [_, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([row.x + row.place.x, y]);
-        let _wrap = ui.push_text_wrap_pos(row.wx + row.place.x + row.place.w);
-        crate::ui::kit::words::coloured(ui, ink, text);
-        crate::ui::kit::touch::end_at(ui, [row.x, ui.item_rect_max()[1] + 4.0]);
+        layout::column_wide(ui, row.line.width(), |column| {
+            column.inset(Pad { left: row.place.x, bottom: space::FIELD, ..Pad::default() }, |note| {
+                note.put(|_| crate::ui::kit::words::paragraph(ui, text, ink, row.value.width()));
+            });
+        });
     }
 }
 

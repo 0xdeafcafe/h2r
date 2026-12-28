@@ -32,6 +32,7 @@ use crate::ui::kit::{
     field::{Combo, Number, Shown},
     form::{self, Settings},
     icon::Icon,
+    layout::{self, Area, Dock, Len, Pad, Stick},
     menu::MenuRow,
     number,
     plot::{Canvas, Plot, Point, Stroke},
@@ -57,10 +58,8 @@ const ENGINE_WAVE: &str = "needs the game's wave tables. The preview gives 0 wit
 /// inspect any of the samples, including both ends.
 const ROW_COLUMNS: usize = 49;
 const PLOT_COLUMNS: usize = 193;
-const ROW_WIDTH: f32 = 96.0;
-
 fn plot_size(width: f32) -> [f32; 2] {
-    [width.max(1.0), (width * 0.5).clamp(110.0, 190.0)]
+    [width.max(1.0), (width * 0.5).clamp(size::DIALOG_LABEL, size::LEFT.1[0])]
 }
 
 /// The cursor's readout over the plot: the input and its output.
@@ -296,27 +295,29 @@ impl Open {
 /// field (`parts[1] › Speed`).
 pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f: Function) {
     let ui = cx.ui;
-    cx.label(at, layout, r);
-    let Some(place) = cx.row else { return };
-    let width = place.place.w;
-    let preview = ROW_WIDTH.min((width * 0.35).floor());
-    let words = well_words(&f);
-    let facts = cx.facts(r);
-    let tip = Tip::new(&r.label, "Opens the curve editor").note(&facts);
-    let on = Shown { change: cx.change(r), lead: preview, ..Shown::opens("curve", tip, &words, width) }.show(ui);
-    let origin = on.min.map(|v| v + 2.0);
-    let size = [(preview - 4.0).max(1.0), on.max[1] - on.min[1] - 4.0];
-    let blend = if f.is_ranged() { 0.5 } else { 0.0 };
-    sparkline(origin, size, &f, blend);
-    if on.clicked || (cx.form && cx.st.cursor.entering(r.address)) {
-        let element = cx.prefix.trim_end_matches('.');
-        let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
-        cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &title));
-    }
-    cx.tail(r);
-    if !f.kind.is_evaluated() {
-        cx.under_note(place, EVALUATED_AS_ZERO, theme::DIM);
-    }
+    cx.with_value(at, layout, r, |cx, width| {
+        let Some(place) = cx.row else { return };
+        let mut row = Dock::new(ui, Area::here(ui, [width, size::field()]));
+        let lead = row.cut(layout::Edge::Left, Len::Part { share: 0.35, least: 0.0, most: size::DIAL_ENTRY });
+        let words = well_words(&f);
+        let facts = cx.facts(r);
+        let tip = Tip::new(&r.label, "Opens the curve editor").note(&facts);
+        let on = Shown { change: cx.change(r), lead: lead.width(), ..Shown::opens("curve", tip, &words, width) }.show(ui);
+        let picture = lead.pad(Pad::all(size::FORM_FIELD));
+        if !picture.is_empty() {
+            let blend = if f.is_ranged() { 0.5 } else { 0.0 };
+            sparkline(picture.corners().0, picture.size(), &f, blend);
+        }
+        if on.clicked || (cx.form && cx.st.cursor.entering(r.address)) {
+            let element = cx.prefix.trim_end_matches('.');
+            let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
+            cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &title));
+        }
+        cx.tail(r);
+        if !f.kind.is_evaluated() {
+            cx.under_note(place, EVALUATED_AS_ZERO, theme::DIM);
+        }
+    });
 }
 
 /// A curve row's well: the type, and its output range unless the output
@@ -344,17 +345,8 @@ pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Actio
         && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
         && !ui.io().want_text_input()
         && !ui.is_any_item_active();
-    let width = ui.content_region_avail()[0];
-    bar::pane_tools(ui, width, size::TOOL, |end| match end {
-        bar::End::Left => {
-            let room = (width - size::TOOL - 2.0 * space::EDGE).max(0.0);
-            bar::said(ui, &words::fit_middle(ui, &open.title, room));
-            tips::says(ui, &open.title);
-        }
-        bar::End::Right => {
-            close |= Tool::new("curve-close", Icon::Close, "Close curve", "Leaves the changes in the tag")
-                .key(Bound::Own("Escape")).show(ui);
-        }
+    layout::column(ui, |column| {
+        close |= column.band(size::PANE_TOOLS, |area| heading(ui, area, &open.title)).unwrap_or(false);
     });
     if close {
         st.curve = None;
@@ -371,7 +363,34 @@ pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Actio
         words::warning(ui, reason);
     }
 
-    plot(ui, open, &f);
+    layout::column(ui, |column| {
+        column.put(|width| plot(ui, width, open, &f));
+        column.put(|_| settings(ui, open, actions, start, refusal, off, &f));
+    });
+}
+
+fn heading(ui: &Ui, area: Area, title: &str) -> bool {
+    let area = area.pad(Pad::sides(size::FORM_FIELD, 0.0));
+    let mut bar = Dock::new(ui, area);
+    let close = bar.right(Len::Is(size::TOOL), |cell| {
+        let side = cell.width();
+        cell.stick(Stick::Centre, [side; 2]).draw(ui, |_| {
+            Tool::new("curve-close", Icon::Close, "Close curve", "Leaves the changes in the tag")
+                .side(side).key(Bound::Own("Escape")).show(ui)
+        }).unwrap_or(false)
+    }).unwrap_or(false);
+    let text = bar.rest();
+    text.stick(Stick::Left, [text.width(), size::TOOL]).draw(ui, |cell| {
+        bar::said(ui, &words::fit_middle(ui, title, cell.width()));
+        tips::says(ui, title);
+    });
+    close
+}
+
+fn settings(
+    ui: &Ui, open: &mut Open, actions: &mut Vec<Action>, start: u32,
+    refusal: Option<&str>, off: Option<&str>, f: &Function,
+) {
     let longest = match f.kind {
         FunctionType::LinearKey => "Key 3 inverse span",
         FunctionType::Spline2 => "Point 4 across",
@@ -414,16 +433,13 @@ pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Actio
     }
     if f.is_raw_output() {
         // The range words can be packed ARGB, including NaN bit patterns.
-        colour_controls(ui, rows, open, actions, start, off, &f);
+        colour_controls(ui, rows, open, actions, start, off, f);
     } else {
         rows.show(ui, "Output range", |width| {
-            let each = ((width - space::FIELD) * 0.5).floor().max(1.0);
             let mut next = f.clone();
             let mut edits = Edits::default();
-            bar::action_group_spaced(ui, space::FIELD, |row| {
-                for (i, value) in next.range.iter_mut().enumerate() {
-                    row.item(each, |ui| edits.number(ui, ["lo", "hi"][i], each, off, value));
-                }
+            layout::across(ui, [width, size::field()], &[Len::REST; 2], space::FIELD, |i, cell| {
+                edits.number(ui, ["lo", "hi"][i], cell.width(), off, &mut next.range[i]);
             });
             edits.finish(actions, open, start, &next);
         });
@@ -439,7 +455,7 @@ pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Actio
                 continue;
             }
         }
-        handles(ui, rows, open, actions, start, off, &f, set);
+        handles(ui, rows, open, actions, start, off, f, set);
     }
 }
 
@@ -457,12 +473,12 @@ struct Rows(Settings);
 
 impl Rows {
     fn show(self, ui: &Ui, name: &str, body: impl FnOnce(f32)) {
-        let a = ui.cursor_screen_pos();
-        let right = a[0] + ui.content_region_avail()[0];
+        let row = Area::here(ui, [ui.content_region_avail()[0], Settings::height(1)]);
+        let (a, b) = row.corners();
         let id = ui.get_id(name).raw();
-        touch::row_light(ui, id, a, right);
-        self.0.show(ui, name, body);
-        touch::row_drawn(ui, id, a, [right, ui.cursor_screen_pos()[1]]);
+        touch::row_light(ui, id, a, b[0]);
+        row.draw(ui, |_| self.0.show(ui, name, body));
+        touch::row_drawn(ui, id, a, b);
     }
 }
 
@@ -475,7 +491,7 @@ fn samples(f: &Function, blend: f32) -> Vec<Point> {
 
 /// The line is the evaluator's 0..1 result, before mapping it to the
 /// output range. The rows below supply those limits or the colour stops.
-fn plot(ui: &Ui, open: &mut Open, f: &Function) {
+fn plot(ui: &Ui, width: f32, open: &mut Open, f: &Function) {
     let points = samples(f, open.blend);
     let mut others = Vec::new();
     if f.is_ranged() {
@@ -495,7 +511,7 @@ fn plot(ui: &Ui, open: &mut Open, f: &Function) {
             value
         }
     };
-    let hit = Plot {
+    let plot = Plot {
         id: "curve-plot",
         name: &open.title,
         does: "Pick an input to see the output before its range is applied",
@@ -506,14 +522,18 @@ fn plot(ui: &Ui, open: &mut Open, f: &Function) {
         value: &|v| format!("{v:.2}"),
         said: &said,
         feet: ["Input 0", "1"],
-    }.show(ui, plot_size(ui.content_region_avail()[0]), open.picked);
-    if let Some(i) = hit.picked {
+    };
+    let area = Area::here(ui, plot_size(width));
+    if let Some(i) = area.draw(ui, |room| plot.show(ui, room.size(), open.picked)).and_then(|hit| hit.picked) {
         open.picked = Some(i);
     }
-    if let Some(i) = open.picked {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        words::muted(ui, said(i));
-    }
+    layout::column_wide(ui, width, |column| {
+        column.space(space::GROUP);
+        if let Some(i) = open.picked {
+            column.put(|width| words::paragraph(ui, &said(i), theme::DIM, width));
+            column.space(space::GROUP);
+        }
+    });
 }
 
 fn gradient(stops: &[u32]) -> Option<Keyed<[f32; 4]>> {
@@ -543,7 +563,9 @@ fn colour_controls(
     rows.show(ui, "Colour stops", |width| {
         // The kit interpolates the editable stops. Read the packed value
         // through the game's fixed-point sampler, as function.colours does.
-        let x = ((ui.io().mouse_pos()[0] - ui.cursor_screen_pos()[0]) / width).clamp(0.0, 1.0);
+        let field = Area::here(ui, [width, size::field()]);
+        let left = field.corners().0[0];
+        let x = ((ui.io().mouse_pos()[0] - left) / field.width()).clamp(0.0, 1.0);
         let sample = format!("At {x:.3} the game gives #{:08X}", f.output_colour(x));
         let tip = Tip::new("Colour stops", "Edit the colours at their fixed places. Only colour properties use them")
             .note(&sample);
@@ -803,8 +825,8 @@ mod tests {
     #[test]
     fn the_plot_fits_its_panel_and_names_its_axes() {
         assert_eq!(plot_size(320.0), [320.0, 160.0]);
-        assert_eq!(plot_size(900.0), [900.0, 190.0]);
-        assert_eq!(plot_size(100.0), [100.0, 110.0]);
+        assert_eq!(plot_size(900.0), [900.0, size::LEFT.1[0]]);
+        assert_eq!(plot_size(100.0), [100.0, size::DIALOG_LABEL]);
         assert_eq!(readout(0.25, 1.5), "input 0.250 → output 1.500");
     }
 
