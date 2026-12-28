@@ -199,6 +199,13 @@ impl App {
             .collect()
     }
 
+    /// A command search can compare stable identities before reading any maps.
+    pub(super) fn recent_command_tags(&self) -> Vec<String> {
+        self.favourites.list(&self.shelf(true, self.browsing().is_some())).iter()
+            .map(|(map, _, group, path)| format!("tag:{map}:{group}:{path}"))
+            .collect()
+    }
+
     /// Across all maps, using the browser's index so outdated bookmarks
     /// cannot open a different tag that reused the same datum.
     pub(crate) fn disc_saved_tags(&self, recent: bool, index: &DiscIndex) -> Vec<(String, TagId)> {

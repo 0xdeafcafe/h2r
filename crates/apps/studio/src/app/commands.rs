@@ -11,7 +11,9 @@ use scenario_edit::layout::{self, Role};
 use scenario_edit::{BlockKind, Command, Value};
 
 mod bar;
-pub(crate) use bar::{BarEntry, BarTarget, CommandSources, command_rows, open_tag, prefixed, user_rows};
+pub(crate) use bar::{BarEntry, BarTarget, CommandSources, Content, Snapshot, open_tag};
+#[cfg(test)]
+pub(crate) use bar::command_rows;
 pub(crate) mod catalogue;
 pub(crate) mod menu_bar;
 pub(crate) mod panels;
@@ -306,6 +308,20 @@ fn other_assets(
     cap: usize,
     out: &mut Palette,
 ) {
+    package_assets(&app.tags_root(), query, set, scan, cap, out);
+    let v = app.voice_asset_list(query, scan);
+    out.count(Kind::Voice, v["total"].as_u64().unwrap_or(0) as usize);
+    for row in v["rows"].as_array().into_iter().flatten() {
+        let Some(asset) = row["asset"].as_str() else { continue };
+        out.push_row(
+            cap, Kind::Voice, row["name"].as_str().unwrap_or(asset).to_owned(),
+            format!("voice · {}", row["label"].as_str().unwrap_or("")),
+            Action::OpenAsset { asset: asset.to_owned(), map: None },
+        );
+    }
+}
+
+fn package_assets(root: &std::path::Path, query: &str, set: &::workspace::GameSet, scan: usize, cap: usize, out: &mut Palette) {
     let q = |root: Root, package: Option<String>| Query {
         root,
         package,
@@ -318,7 +334,7 @@ fn other_assets(
         v["rows"].as_array().map(Vec::as_slice).unwrap_or(&[])
     }
     // The set's packages.
-    if let Ok(v) = assets::list(&app.tags_root(), set, &q(Root::Packages, None)) {
+    if let Ok(v) = assets::list(root, set, &q(Root::Packages, None)) {
         out.count(Kind::Package, v["total"].as_u64().unwrap_or(0) as usize);
         for row in rows(&v) {
             let Some(asset) = row["asset"].as_str() else {
@@ -346,7 +362,7 @@ fn other_assets(
     let mut items = 0usize;
     for listed in set.listed.iter().filter(|l| l.on) {
         let Ok(v) = assets::list(
-            &app.tags_root(),
+            root,
             set,
             &q(Root::Packages, Some(listed.id.clone())),
         ) else {
@@ -375,24 +391,6 @@ fn other_assets(
         }
     }
     out.count(Kind::Item, items);
-    // The voices, each opening its document.
-    let v = app.voice_asset_list(query, scan);
-    out.count(Kind::Voice, v["total"].as_u64().unwrap_or(0) as usize);
-    for row in rows(&v) {
-        let Some(asset) = row["asset"].as_str() else {
-            continue;
-        };
-        out.push_row(
-            cap,
-            Kind::Voice,
-            row["name"].as_str().unwrap_or(asset).to_owned(),
-            format!("voice · {}", row["label"].as_str().unwrap_or("")),
-            Action::OpenAsset {
-                asset: asset.to_owned(),
-                map: None,
-            },
-        );
-    }
 }
 
 /// The levels available to open, with the action for each source: one per
