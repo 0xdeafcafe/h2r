@@ -103,7 +103,7 @@ fn two_lines_per_game_and_two_complete_rows_of_levels() {
         let action = bounds(&format!("###games-row-{}-act", ids[0]));
         assert_eq!(row[3] - row[1], 36.0);
         assert_eq!((action[1], action[3]), (row[1], row[3]));
-        assert!(has(h, "###games-file-name"), "Details keeps the source information beside the list");
+        assert!(has(h, "###games-size-name"), "Details keeps the source size beside the full table");
         let levels = bounds("win:pane-games-levels");
         let first = bounds("###games-level-0");
         let last = bounds("###games-level-11");
