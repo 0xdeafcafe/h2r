@@ -840,6 +840,7 @@ pub enum Action {
     /// toolbar's Save, File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
+    SavePose,
     /// Save the cursors, headset pointer settings and button sets together.
     SaveControls,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
@@ -2778,6 +2779,9 @@ impl App {
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SavePose => {
+                self.save_pose();
+            }
             Action::SaveControls => {
                 if let Err(why) = self.controls_save() {
                     self.error(why);

@@ -561,6 +561,7 @@ pub enum Action {
     OpenFont(String),
     /// Give the visitor the open font as it is.
     SaveFont,
+    SavePose,
     /// Save the cursors, headset pointer settings and button sets together.
     SaveControls,
     /// The picker of a game type, for a playlist's entries.
@@ -1542,6 +1543,9 @@ impl App {
             Action::DownloadPlaylists => self.download_playlists(),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SavePose => {
+                self.save_pose();
+            }
             Action::SaveControls => {
                 if let Err(why) = self.controls_save() {
                     self.error(why);

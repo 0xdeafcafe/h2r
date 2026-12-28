@@ -282,7 +282,7 @@ impl Films {
     /// Take the last edit of a clip back, or do it again.
     pub fn step(&mut self, undo: bool) -> Result<String, String> {
         let steps = if undo { &mut self.steps.undo } else { &mut self.steps.redo };
-        let step = steps.pop().ok_or_else(|| format!("nothing to {}", if undo { "undo" } else { "redo" }))?;
+        let step = steps.last().ok_or_else(|| format!("nothing to {}", if undo { "undo" } else { "redo" }))?;
         let (from, to) = if undo { (&step.now, &step.was) } else { (&step.was, &step.now) };
         let mut same = false;
         boot::theater_ui::adapter::update_clips(&clips_file(&step.root), |clips| {
@@ -291,6 +291,8 @@ impl Films {
                 *clips = to.clone();
             }
         })?;
+        let step = steps.pop().expect("the list was written for this step");
+        let (from, to) = if undo { (&step.now, &step.was) } else { (&step.was, &step.now) };
         // Trim edits one range in place. Adds and deletions change the length.
         if same && from.len() == to.len() {
             for (was, now) in from.iter().zip(to) {

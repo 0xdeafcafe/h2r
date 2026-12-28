@@ -433,8 +433,7 @@ pub struct Anim {
     posing: std::collections::HashSet<u64>,
     /// What the Clip screen shows ([`bench`]).
     pub(crate) bench: bench::Bench,
-    /// What a page has of the clips in its packages.
-    #[cfg(not(feature = "native"))]
+    /// What the editor has read of the clips in its packages.
     kept: document::kept::Kept,
 }
 

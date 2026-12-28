@@ -49,6 +49,7 @@ brows and gaze controls where the character supports them.
 | Click | He takes it |
 | Hover | He tries it |
 | Add | Keeps this one, named |
+| Save (Cmd+S) or Add in Poses | Names the working pose and keeps it on the Poses shelf |
 | Save as a clip | One frame, ready for [Animation](animation.md) |
 
 **Show** holds the bone overlay, views and a link to **Light and background**.

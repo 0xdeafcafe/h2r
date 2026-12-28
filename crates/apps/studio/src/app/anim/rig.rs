@@ -558,7 +558,7 @@ impl App {
         let saved = self.anim.saved.get(&doc).cloned();
         let revision = entry.clip.revision();
         let edited = match &saved {
-            Some(mark) => mark.revision != revision,
+            Some(mark) => mark.revision != revision || self.clip_placement_dirty(doc),
             None => revision != 0,
         };
         Ok(DocStatus {

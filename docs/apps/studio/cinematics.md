@@ -242,7 +242,7 @@ followed. A level with one BSP has nothing to switch.
 | The game | the seek that starts a scrub, after the start is saved, before the first burst (`seek::Session::bsp`, `Job::with_bsp`) | `sim.bsp.switch {bsp, queue: true}` with the scene's BSP (2, else 3 of the first shot), when it renders another; the burst's ticks take the switch and Stop's load puts the old one back. A game that will not switch runs nothing and keeps no start |
 | The game | playing it from the start, before `cinematic.play` | the same switch; a refusal plays nothing and says why |
 | The game | the scene's own switches (1) | it runs them itself |
-| Studio's view | the playhead goes into another shot (`App::cinematic_view_bsp`), once a shot | with `cine.set {follow: true}`, a shot whose camera is an animation is framed at the cutscene flag it is put at |
+| Studio's view | the playhead goes into another shot or across a literal BSP switch (`App::cinematic_view_bsp`) | with `cine.set {follow: true}`, a shot whose camera is an animation is framed at the cutscene flag it is put at |
 
 The ruler and `cinematic.scrub {in_game: true, tick}` hold the playhead to
 the static length (a lower bound when a wait could not be timed) or the

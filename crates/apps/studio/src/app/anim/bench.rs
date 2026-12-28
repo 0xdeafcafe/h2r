@@ -449,6 +449,10 @@ impl App {
         let key = self.anim_graph_key(tag);
         if self.anim.bench.key.as_ref() != Some(&key) {
             let info = self.anim_info(tag).map(Arc::new).map_err(|e| e.to_string());
+            #[cfg(feature = "native")]
+            if info.is_ok() {
+                self.clips_come_back(tag);
+            }
             if let Err(why) = &info
                 && is_reading(why)
             {
