@@ -1088,7 +1088,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Right"), X::UiScreens, "Follow a link, choose the next placement or move right"),
     panel(key("Up"), X::UiScreens, "Previous button, Kit item or string, or move a piece up"),
     panel(key("Down"), X::UiScreens, "Next button, Kit item or string, or move a piece down"),
-    panel(key("Escape"), X::UiScreens, "Cancel a drag, clear the selection or finish playing"),
+    panel(key("Escape"), X::UiScreens, "Cancel a drag or icon preview, clear the selection or finish playing"),
     panel(key("G"), X::UiScreens, "Show or hide the safe area"),
     panel(key("A"), X::UiScreens, "Compare all sizes"),
     panel(key("I"), X::UiScreens, "Switch between words and string IDs"),

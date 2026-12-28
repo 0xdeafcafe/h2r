@@ -183,6 +183,8 @@ pub struct Menus {
     /// The Kit pane is to come in front, on this.
     pub kit: Option<kit::Ask>,
     pub(crate) icon_preview: Option<kit::IconPreview>,
+    /// A focused Kit row can try the fixed header target without a pointer drag.
+    pub(crate) header_trial: Option<(usize, Front, String)>,
     /// How many icons were put on a piece.
     icons_put: u64,
 }
@@ -219,6 +221,7 @@ impl Default for Menus {
             level_icons: HashMap::new(),
             kit: None,
             icon_preview: None,
+            header_trial: None,
             icons_put: 0,
         }
     }
@@ -620,6 +623,12 @@ impl App {
 
 #[cfg(feature = "native")]
 impl App {
+    /// The word drafts are shared by Screens, Design and the strings table.
+    pub(crate) fn menus_save_words(&mut self) {
+        self.string_drafts.seal();
+        self.dispatch(crate::app::Action::SaveAllStrings);
+    }
+
     /// Ask the normal map opener to return to this screen after the load.
     pub(crate) fn menus_open_map(&mut self, tag: &str, map: &str, actions: &mut Vec<Action>) {
         let screen = Address::tag(&TagKey::new(FourCC(*b"wgit"), tag));

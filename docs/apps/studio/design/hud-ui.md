@@ -475,7 +475,9 @@ the selected icon's size, ink, tint, source and destination. Dragging over a
 valid destination previews the replacement in green and names the outgoing
 picture. The HUD uses the icon's source colours during the drag. The final
 material can change its colour and crop. Release checks the destination again.
-Escape cancels the drag.
+In a settings dialog, selecting an icon with the pointer or arrow keys
+also previews it in the header. **Use it** or Return applies it. Escape
+cancels the preview or drag.
 
 By group, or by the words typed with the best match first. Each stands on black, on a
 panel and on the row that has the focus, both cut from the kit's own pages. Under it is

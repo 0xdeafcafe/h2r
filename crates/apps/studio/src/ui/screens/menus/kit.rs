@@ -71,6 +71,7 @@ pub(super) struct Kit {
     /// The screen the view was last picked for.
     of: Option<Front>,
     icon: Option<String>,
+    try_header: bool,
     /// It was gone to by its name, whatever the screen is on.
     asked: bool,
     /// Bring the one picked into sight.
@@ -102,6 +103,7 @@ impl Default for Kit {
             options: Options::new(),
             of: None,
             icon: None,
+            try_header: false,
             asked: false,
             reveal: false,
             draft: Draft::default(),
@@ -200,6 +202,17 @@ pub(in crate::ui::screens) fn land(cx: &mut Cx<'_, '_>, front: &Front, over: Opt
     let part = drag::carries(PARTS);
     if !part && !drag::carries(ICONS) {
         cx.app.menus.icon_preview = None;
+        // A settings header has just one destination. Arrowing through
+        // compatible icons can therefore show the same trial as a drag.
+        if let Some((frame, screen, key)) = &cx.app.menus.header_trial
+            && *frame + 1 >= cx.ui.frame_count() && screen == front
+            && let Some(icon) = icons::named(key)
+            && let Some(art) = cx.studio.map_list.held(&format!("{KEY}icon-{key}"))
+            && let Ok(to) = cx.app.menus_icon_preview(front, None, [0.0; 2], icon)
+            && to.to == IconTo::Header
+        {
+            paint_trial(cx, view, corner, &to, Some(art));
+        }
         return;
     }
     let ui = cx.ui;
@@ -238,6 +251,7 @@ impl Kit {
         match tab {
             Tab::Icons => {
                 self.icon = Some(name.to_owned());
+                self.try_header = true;
                 if let Some(icon) = icons::named(name) {
                     self.folded.remove(&icon.group);
                     self.fits = false;
@@ -573,6 +587,11 @@ impl Kit {
             }
         });
         if let Some(icon) = self.icon.as_deref().and_then(icons::named) {
+            if drag::carries(ICONS) || ui.is_key_pressed(Key::Escape) || ui.is_key_pressed(Key::Enter) {
+                self.try_header = false;
+            }
+            cx.app.menus.header_trial = front.filter(|_| self.try_header && head && in_header(icon))
+                .map(|front| (ui.frame_count(), front.clone(), icon.name.clone()));
             cx.room = [room[0], foot];
             scroll(ui, "##menus-kit-one-icon", cx.room, || {
                 self.one(cx, glyphs, icon, front, piece.as_deref(), &mut wanted);
@@ -596,7 +615,12 @@ impl Kit {
             let picked = self.icon.as_ref() == Some(&icon.name);
             let id = format!("menus-kit-icon-{}", icon.name);
             let dimensions = format!("{} × {}", icon.size[0], icon.size[1]);
-            let tip = Tip::new(&icon.words, &icon.use_for).note(&dimensions);
+            let note = if in_header(icon) {
+                format!("{dimensions} px. Select to preview in a settings header. Return applies it, Escape cancels")
+            } else {
+                format!("{dimensions} px. Return uses the icon")
+            };
+            let tip = Tip::new(&icon.words, &icon.use_for).note(&note);
             let columns = [row::Column { title: "Icon", width: 0.0, right: false }];
             let hit = row::drawn_row(ui, &id, &tip, &columns, picked, cx.focused, |_, [x, y], w, ink| {
                 if !in_view {
@@ -620,6 +644,9 @@ impl Kit {
                 text(ui, &dl, end, y, h, width, if picked { ink } else { t::DIM }, &dimensions);
             });
             if hit.clicked || hit.pressed || hit.focused {
+                if !picked || hit.clicked {
+                    self.try_header = true;
+                }
                 self.icon = Some(icon.name.clone());
             }
             let list = menu::context(ui, &id, &hit);
@@ -675,6 +702,8 @@ impl Kit {
         let off = cx.app.menus_icon_to(front, piece, None, icon);
         let does = off.as_ref().map_or("Puts it on what is picked", |to| to.does());
         if button(ui, Button::new("menus-kit-use-icon", "Use it", does).tone(Tone::Primary).off(off.as_ref().err().map(String::as_str))) {
+            self.try_header = false;
+            cx.app.menus.header_trial = None;
             use_it(cx, front, piece, icon);
         }
         if shown.is_none() && !coming {

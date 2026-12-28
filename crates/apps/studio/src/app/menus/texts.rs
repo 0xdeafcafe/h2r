@@ -189,13 +189,6 @@ impl App {
     pub fn menus_unsaved_words(&self) -> usize {
         self.string_drafts.len()
     }
-
-    /// Writes every word that was typed to the package it is for.
-    #[cfg(feature = "native")]
-    pub(crate) fn menus_save_words(&mut self) {
-        self.string_drafts.seal();
-        self.dispatch(crate::app::Action::SaveAllStrings);
-    }
 }
 
 /// Where one use can be previewed. Item prompts are drawn by the game,

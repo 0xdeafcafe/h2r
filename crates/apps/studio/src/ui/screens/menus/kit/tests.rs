@@ -54,6 +54,11 @@ fn a_header_drop_previews_cancels_and_commits_once() {
         open(h, app, "clankers");
         let doc = |app: &mut App| app.ui_screens.edit.ours.doc("clankers").unwrap().clone();
         let was = doc(app);
+        assert!(app.menus.header_trial.as_ref().is_some_and(|(_, _, name)| name == "crown"));
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 3);
+        assert!(app.menus.header_trial.is_none());
+        assert_eq!(doc(app), was);
         carry(h, app);
         let trial = app.menus.icon_preview.as_ref().unwrap().target.as_ref().unwrap();
         assert_eq!(trial.to, IconTo::Header);
