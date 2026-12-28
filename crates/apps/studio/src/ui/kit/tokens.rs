@@ -280,6 +280,8 @@ pub(crate) mod size {
     pub(crate) const WINDOW_LIGHTS: f32 = 80.0;
     pub(crate) const WINDOW_SEARCH: f32 = 300.0;
     pub(crate) const WINDOW_SETUP: [f32; 2] = [90.0, 132.0];
+    /// Where Play plays: its icon alone, and with a name that is cut or whole.
+    pub(crate) const WINDOW_PLACE: [f32; 3] = [56.0, 104.0, 148.0];
     pub(crate) const WINDOW_SAVES: f32 = 168.0;
     pub(crate) const TAB_LIMIT: f32 = 180.0;
     pub(crate) const EMPTY_SHORTCUTS: f32 = 576.0;

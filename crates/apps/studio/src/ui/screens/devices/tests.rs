@@ -502,8 +502,7 @@ fn play_goes_to_the_device_picked_beside_it() {
     state("picker", board, |h, app, asked| {
         app.dispatch(Action::ShowHome);
         h.frames(app, 3).unwrap();
-        h.step(app, &click("##studio-bar>##bar-play-more")).unwrap();
-        h.step(app, &click("###menu-bar-play-on")).unwrap();
+        h.step(app, &click("##studio-bar>###bar-place")).unwrap();
         for id in ["tv", "phone", "quest", "xbox"] {
             assert!(has(h, &format!("###menu-play-on-{id}")), "{id}");
         }

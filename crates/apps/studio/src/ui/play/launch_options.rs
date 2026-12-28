@@ -54,14 +54,6 @@ impl Picker {
     }
 }
 
-pub(in crate::ui) fn setup_words(mode: &str, bots: u8) -> String {
-    match bots {
-        0 => mode.to_owned(),
-        1 => format!("{mode}, 1 bot"),
-        n => format!("{mode}, {n} bots"),
-    }
-}
-
 fn file_mode(path: &str) -> Option<Mode> {
     let path = path.trim();
     let extension = std::path::Path::new(path).extension()?.to_str()?;

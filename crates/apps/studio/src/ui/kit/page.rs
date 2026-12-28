@@ -444,7 +444,12 @@ fn buttons(ui: &Ui, s: &mut Sample) {
             Tile { id: "tile", icon: Icon::Raise, tip, on: state.on(), off: state.off() }.show(ui, 64.0);
         });
         row("Split button", &mut |state| {
-            button::split(ui, "split", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), state.on(), state.off());
+            let stands = match state {
+                State::Busy => button::Stands::Coming,
+                _ if state.on() => button::Stands::Runs,
+                _ => button::Stands::Rests,
+            };
+            button::split(ui, "split", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), stands, state.off());
         });
         row("Checkbox", &mut |state| {
             let mut on = if state == State::Live { s.ticked } else { state.on() };
@@ -935,7 +940,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
         bar::next(ui);
     }
     bar::gap(ui);
-    button::split(ui, "kit-play", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), false, None);
+    button::split(ui, "kit-play", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), button::Stands::Rests, None);
     bar::next(ui);
     // Retail and Evolve are the two ways Studio lights a level.
     let lights = ["Retail", "Evolve"];

@@ -11,8 +11,8 @@ const HALO: &str = "###mix-row-hud-halo1";
 const HALO_3: &str = "###mix-row-hud-halo3";
 
 fn open(w: &mut Walk<'_>) -> Result<()> {
-    w.click("###bar-setup")?;
-    w.click("###menu-bar-loadout")?;
+    w.click("##bar-play-more")?;
+    w.click("###menu-play-setup")?;
     w.click("###sandbox-mix")?;
     ensure!(
         w.h.scene.find("win:screen-sandbox").is_ok(),

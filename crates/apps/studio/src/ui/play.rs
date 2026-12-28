@@ -18,7 +18,8 @@ use std::path::PathBuf;
 use agent_proto::debug::View;
 use dear_imgui_rs::{Key, Ui};
 
-use crate::app::App;
+use crate::app::commands::menu_bar::WindowItem;
+use crate::app::{Action, App};
 use crate::app::world::Source;
 use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
@@ -31,6 +32,7 @@ use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
+use super::rebuild::{self, RebuildUi};
 
 /// The shortcut table's row for the key of the cursor's spot (`walk_key`).
 const PLAYER_HERE: &str = "Put the player under the cursor (a game running)";
@@ -38,22 +40,8 @@ const LINK_POPUP: &str = "##game-link-popup";
 /// The footer's hint over the World with no tool armed.
 const WORLD_HINT: &str = "RMB look and fly · Alt+LMB orbit · MMB drag pan, click for actions · Shift+A add · G R S transform";
 
-/// The ways into the level the Play tool's list has: a plain walk, a walk
-/// with the Superbounce assist, readout and guide on
-/// (`Pairing::superbounce`), or the level running with the free camera.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WalkPick {
-    Plain,
-    Superbounce,
-    Simulate,
-}
-
-impl WalkPick {
-    /// The `Pairing::superbounce` flag this pick walks with.
-    pub(crate) fn superbounce(self) -> bool {
-        self == Self::Superbounce
-    }
-}
+/// How many bots a round to watch has where none were picked.
+const WATCHED: u8 = 4;
 
 /// **Launch**'s rows for `search` (by name, any case): every mode but the
 /// map's default, which is no normal game of its own.
@@ -146,6 +134,25 @@ fn follow_halo1_way(app: &mut App, stem: &str, way: &crate::app::world::Halo1Way
 }
 
 /// **You**: the player at this machine, from the sample the picture has.
+/// Who you are in the running level, and who and what is near you to be or to
+/// drive (docs/apps/studio/editor-play.md, "Get in or take over").
+fn who_you_are(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    use crate::play::possession::{Op, off};
+    use crate::ui::kit::{field::Combo, form::Property, tips::Tip};
+    let state = &app.pairing.possession;
+    let shown = state.label().unwrap_or("Yourself").to_owned();
+    let why = off(app);
+    let tip = Tip::new("You are", "The vehicles and characters near you, to drive one or be one. Escape gives it back");
+    Property { id: "game-possess", tip, off: why.as_deref(), fixed: true, ..Default::default() }.show(ui, |width, _| {
+        Combo::new("game-possess-who", tip, &shown, width).off(why.as_deref()).list(ui, || {
+            if ui.is_window_appearing() && !app.pairing.possession.busy() {
+                possession::send(app, Op::Refresh);
+            }
+            possession::rows(ui, app, actions);
+        });
+    });
+}
+
 fn you_details(ui: &Ui, you: &play::live_object::LiveObject) {
     use crate::ui::kit::{field::Shown, form::Property, tips::Tip, tokens};
     let fact = |id: &str, name: &str, help: &str, text: &str| {
@@ -222,6 +229,7 @@ struct GameSections {
     next: bool,
     during: bool,
     stop: bool,
+    build: bool,
     player: bool,
     advanced: bool,
 }
@@ -256,7 +264,7 @@ impl Default for PlayUi {
     fn default() -> Self {
         Self {
             sections: GameSections {
-                playing: true, you: true, tries: true, bots: true, next: true, during: true, stop: true, player: false, advanced: false,
+                playing: true, you: true, tries: true, bots: true, next: true, during: true, stop: true, build: true, player: false, advanced: false,
             },
             play: Play::discovering(),
             step_ticks: 1,
@@ -382,7 +390,7 @@ pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
     Area::here(ui, cx.room).scroll(ui, "##round-game", |pane| {
         let play = &mut cx.studio.play;
         let view = play.play.displayed_link(cx.app);
-        pane.put(|_| play.game_details(ui, cx.app, &view));
+        pane.put(|_| play.game_details(ui, cx.app, &view, cx.actions, &mut cx.studio.rebuild));
         if play.sections.advanced && let Some(game) = crate::pads::shared(cx.app) {
             for (id, name, on) in [
                 ("view-pad-camera", "Controller flies the camera", !game),
@@ -405,13 +413,13 @@ impl PlayUi {
         app.apart_tick(std::time::Instant::now());
     }
 
-    /// The game's keys (`app::shortcuts`, the Play rows): F5 plays,
-    /// Shift+F5 stops the game this editor started, F6 switches Edit and
-    /// Play (`play::mode_switch`) and Shift+F6 resumes with the Spartan
-    /// at the camera. None runs while a text field has the keys or a menu
+    /// The game's keys (`app::shortcuts`, the Play rows): F5 does what the
+    /// Play button says, Shift+F5 stops the game or calls off what is on its
+    /// way, F6 switches Edit and Play (`play::mode_switch`) and Shift+F6
+    /// resumes with the Spartan at the camera. None runs while a text field has the keys or a menu
     /// or a dialog is open: the dialog owns the keyboard, as it does for
     /// the shell's level rows.
-    pub fn shortcuts(&mut self, ui: &Ui, app: &App) {
+    pub fn shortcuts(&mut self, ui: &Ui, app: &mut App) {
         if app.pairing.input.captured() {
             return;
         }
@@ -427,7 +435,9 @@ impl PlayUi {
         let f5 = ui.is_key_pressed_with_repeat(Key::F5, false);
         match play_key(held, f6, f5) {
             Some(PlayKey::Mode { here }) => self.pause_or_resume(app, here),
-            Some(PlayKey::Play) => self.play.request(Request::Play),
+            // As the button: the way that was picked, where Play goes.
+            Some(PlayKey::Play) => app.window_menus.queued.push(WindowItem::Play),
+            Some(PlayKey::Stop) if app.devices.target_busy() => app.window_menus.queued.push(WindowItem::Stop),
             Some(PlayKey::Stop) => self.play.request(Request::Stop),
             None => {}
         }
@@ -678,17 +688,6 @@ impl PlayUi {
         }
     }
 
-    /// A pick of the Play tool's list: walk with or without Superbounce,
-    /// which stays the choice for the next walk and key.
-    pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
-        if pick == WalkPick::Simulate {
-            self.play.request(Request::Simulate);
-            return;
-        }
-        app.pairing.superbounce = pick.superbounce();
-        self.walk_here(app, at);
-    }
-
     /// **Launch**: a fresh start of the level as a normal game in
     /// `variant` (a multiplayer game type's text; none for a campaign
     /// mission from its start), on the Spartan's camera.
@@ -707,18 +706,31 @@ impl PlayUi {
         self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign)
     }
 
-    /// **Launch** from the toolbar: a mission from its start, any other
-    /// level in the game type picked beside Play.
-    pub(super) fn launch_chosen(&mut self, app: &mut App) {
-        let Some(document) = app.session.map_name().map(str::to_owned) else { return };
+    /// **Play a round**: a mission from its start, any other level in the
+    /// game type picked beside Play. Whether it was asked for.
+    pub(super) fn launch_chosen(&mut self, app: &mut App) -> bool {
+        let Some(document) = app.session.map_name().map(str::to_owned) else { return false };
         if self.campaign(app) {
             self.launch(app, None);
-            return;
+            return true;
         }
         match app.pairing.modes.launch_mode(&document).variant_text() {
             Ok(text) => self.launch(app, text),
-            Err(why) => app.error(format!("Launch: {why}")),
+            Err(why) => {
+                app.error(format!("Launch: {why}"));
+                return false;
+            }
         }
+        true
+    }
+
+    /// **Watch the bots**: the same round, seen with the free camera. It has
+    /// bots, for there is nothing to watch without.
+    pub(super) fn launch_watched(&mut self, app: &mut App) {
+        if self.play.bots.is_none_or(|bots| bots.count == 0) {
+            self.play.bots = boot::editor_bots::Request::new(WATCHED, Default::default()).ok();
+        }
+        app.pairing.watch_next = self.launch_chosen(app);
     }
 
     /// Start the level in Forge, with the open map variant of it.
@@ -733,11 +745,12 @@ impl PlayUi {
             app.dispatch(crate::app::Action::Area(AreaAction::Mode(AreaMode::Objects)));
         }
         self.focus_level_game(app);
+        app.pairing.watch_next = false;
         self.play.request(start);
     }
 
-    /// F5: Walk here with a game at rest on the level or on its way there,
-    /// else Play.
+    /// **Walk here** as F5 and the button do it: into the game at rest on
+    /// the level or on its way there, else into one that is started.
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
         let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
@@ -842,7 +855,7 @@ impl PlayUi {
     }
 
     /// The round is separate from the choices for the next start.
-    fn game_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
+    fn game_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView, actions: &mut Vec<Action>, rebuild: &mut RebuildUi) {
         use crate::ui::kit::form::band;
         column(ui, |pane| {
             pane.put(|_| {
@@ -864,6 +877,7 @@ impl PlayUi {
                 pane.put(|_| {
                     band(ui, "Try things", "Try things", "", &mut self.sections.tries);
                     if self.sections.tries {
+                        who_you_are(ui, app, actions);
                         try_details(ui, app, self.play.own_game());
                     }
                 });
@@ -873,7 +887,7 @@ impl PlayUi {
                 band(ui, "Next start", "Next start", "", &mut self.sections.next);
                 if self.sections.next {
                     let mode = app.session.map_name().map(|doc| app.pairing.modes.launch_mode(doc).label()).unwrap_or_default();
-                    let shown = launch_options::setup_words(&mode, self.play.bots.map_or(0, |bots| bots.count));
+                    let shown = crate::app::play_way::setup_words(&mode, self.play.bots.map_or(0, |bots| bots.count));
                     let mission = self.campaign(app);
                     self.next_start.show(ui, app, &mut self.play, &shown, width, false, mission);
                 }
@@ -894,6 +908,21 @@ impl PlayUi {
                     band(ui, "When you stop", "When you stop", "", &mut self.sections.stop);
                     if self.sections.stop {
                         self.stop_details(ui, app, view);
+                    }
+                });
+            }
+            let offers = rebuild::offers(app);
+            if !offers.is_empty() {
+                pane.put(|_| {
+                    band(ui, "Your build", "Your build", "", &mut self.sections.build);
+                    if self.sections.build {
+                        pane::inset(ui, ui.content_region_avail()[0], |_| {
+                            for offer in offers {
+                                if Button::new(offer.id, offer.words, &offer.does).off(offer.off).show(ui) {
+                                    rebuild::press(app, rebuild, offer.id);
+                                }
+                            }
+                        });
                     }
                 });
             }
@@ -1422,23 +1451,25 @@ fn overlay_menu(ui: &Ui, app: &mut App, width: f32) {
 mod walk_split_tests {
     use super::*;
 
-    /// Only a walk changes the persistent Superbounce choice.
+    /// A walk leaves the Superbounces switch as it is. A round to watch has
+    /// bots, and is told from one to play.
     #[test]
-    fn the_walk_here_list_walks_with_or_without_superbounce() {
-        assert!(!WalkPick::Plain.superbounce() && WalkPick::Superbounce.superbounce());
-
-        let mut app = App::new();
+    fn a_walk_a_round_and_a_round_to_watch_ask_for_their_own() {
+        let t = crate::play::testing::Temp::new("walk-round-watch");
+        let mut app = crate::play::testing::editor(&t);
         let mut ui = PlayUi::default();
-        assert!(!app.pairing.superbounce);
-        ui.walk_pick(&mut app, WalkPick::Superbounce, Some([1.0, 2.0, 3.0]));
+        app.pairing.superbounce = true;
+        ui.walk_here(&mut app, Some([1.0, 2.0, 3.0]));
         assert!(app.pairing.superbounce);
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(Some([1.0, 2.0, 3.0])))));
-        ui.walk_pick(&mut app, WalkPick::Simulate, None);
-        assert!(app.pairing.superbounce);
-        assert!(matches!(ui.play.queued_last(), Some(Request::Simulate)));
-        ui.walk_pick(&mut app, WalkPick::Plain, None);
-        assert!(!app.pairing.superbounce);
-        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
+
+        assert!(ui.play.bots.is_none());
+        ui.launch_watched(&mut app);
+        assert!(matches!(ui.play.queued_last(), Some(Request::Launch(_))));
+        assert!(app.pairing.watch_next);
+        assert_eq!(ui.play.bots.map(|bots| bots.count), Some(WATCHED));
+        assert!(ui.launch_chosen(&mut app));
+        assert!(!app.pairing.watch_next, "a round to play has the player's camera");
     }
 
     /// The rows of the shortcut table the panel's tooltips name are there.

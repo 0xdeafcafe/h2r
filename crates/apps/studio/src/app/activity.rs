@@ -50,6 +50,8 @@ impl Amount {
 
 /// The key of the game on its way to a device, before the device's id.
 pub(crate) const ON_DEVICE: &str = "on-device:";
+/// The key of the level being put together with a package's changes.
+pub(crate) const PACKAGE_BUILD: &str = "package-build";
 
 pub(crate) const CANCEL_SOURCE: &str = "Stops opening the source. What is open stays";
 pub(crate) const CANCEL_DISC: &str = "Stops after the current map. Finished maps are kept";
@@ -61,7 +63,7 @@ pub(crate) const CANCEL_CONVERT: &str = "Stops after the current level or file";
 #[derive(Clone, Debug, PartialEq)]
 pub struct Task {
     /// Stable while it runs: `open`, `disc`, `index`, `palettes`, `building`, `share`, `job:7`, `training`, `import:3`,
-    /// `new-map`, `device`, `on-device:ID`, `capture`, `ai:12`.
+    /// `new-map`, `package-build`, `device`, `on-device:ID`, `capture`, `ai:12`.
     pub key: String,
     /// What it is: `Opening Guardian`, `Bake lightmaps`.
     pub name: String,
@@ -236,6 +238,9 @@ impl App {
                 super::rebuild::Part::Renderer => "Rebuilding the renderer",
             };
             out.push(Task::new("rebuild", title, step.trim_start_matches(" \u{b7} "), amount));
+        }
+        if let Some(build) = &self.pairing.package_build {
+            out.push(Task::new(PACKAGE_BUILD, build.line(), "", Amount::Unknown));
         }
         let device = &self.device_build;
         if matches!(device.state, crate::device_build::State::Running | crate::device_build::State::Cancelling) {

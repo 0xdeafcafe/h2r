@@ -38,6 +38,19 @@ pub(crate) struct Goes {
     pub(crate) name: String,
 }
 
+/// A walk that was asked for on a device: the player is put there once the
+/// level runs on it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Walk {
+    pub(crate) device: String,
+    /// Where the camera was when it was asked for.
+    pub(crate) at: [f32; 3],
+    /// The level was seen on its way there.
+    pub(crate) begun: bool,
+    /// Since when it is waited for: the run at first, then the game.
+    pub(crate) since: Instant,
+}
+
 /// Said where nothing can follow a device.
 const NOBODY: &str = "ick can't reach devices here";
 
@@ -69,11 +82,12 @@ pub struct Hub {
     /// again with each new start there, until its game has ended or that
     /// device was sent something else.
     pub(crate) mission: Option<(String, Box<LevelInfo>)>,
+    pub(crate) walk: Option<Walk>,
 }
 
 impl Default for Hub {
     fn default() -> Self {
-        Self { tour: None, board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false, performance: None, inspect: None, looked: None, mission: None }
+        Self { tour: None, board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None, adds: false, performance: None, inspect: None, looked: None, mission: None, walk: None }
     }
 }
 

@@ -5,6 +5,7 @@
 //! `launch-bots-<w>.png` (three bots, and how well they play).
 use super::package_shots::{SIZES, click, label_of, shots};
 use super::*;
+use crate::app::play_way::Way;
 use crate::app::forge_variants::{Open, Origin, tests::doc};
 use crate::app::{Action, App};
 use crate::play::pair::Request;
@@ -30,9 +31,11 @@ fn the_play_menu_offers_forge_in_the_open_variant_and_the_setup_has_bots() {
 
         click(&mut h, &mut app, "##bar-play-more");
         h.screenshot(&mut app, 4, &shots().join(format!("launch-forge-{w}.png"))).unwrap();
-        assert_eq!(label_of(&h, "###menu-launch-forge"), "Launch in Forge: Castle###menu-launch-forge", "{w}");
+        assert_eq!(label_of(&h, "###menu-way-forge"), "Forge: Castle###menu-way-forge", "{w}");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
 
+        // A round is played as a game type, so its box stands beside Play.
+        app.set_play_way(Way::Round).unwrap();
         app.pairing.requests.push(Request::Bots(boot::editor_bots::Request::new(3, Default::default()).ok()));
         h.frames(&mut app, 3).unwrap();
         let setup = label_of(&h, "###bar-setup");

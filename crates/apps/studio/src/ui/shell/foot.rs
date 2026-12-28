@@ -7,7 +7,7 @@ use dear_imgui_rs::Ui;
 use super::row;
 use crate::app::{Action, App};
 use crate::update::Restart;
-use crate::app::activity::Task;
+use crate::app::activity::{ON_DEVICE, PACKAGE_BUILD, Task};
 use crate::app::frame::Drawer;
 use crate::plain;
 use crate::play::LinkTone;
@@ -119,7 +119,13 @@ impl Studio {
         for raw in plain::taken() {
             app.log_only(raw);
         }
-        let tasks = app.activity();
+        // What Play waits for has the whole line, and its box beside Play.
+        let coming = app.play_bar().coming;
+        let mut tasks = app.activity();
+        if coming.is_some() {
+            let goes = app.devices.goes().device.as_deref();
+            tasks.retain(|task| task.key != PACKAGE_BUILD && (goes.is_none() || task.key.strip_prefix(ON_DEVICE) != goes));
+        }
         let mut cells = work_cells(&tasks);
         cells.extend(error_cells(app.unseen_error()));
         for cell in &mut cells {
@@ -208,6 +214,8 @@ impl Studio {
             opening
         } else if let Some(row) = crate::ui::kit::tips::row_said(ui) {
             row
+        } else if let Some(coming) = coming {
+            coming.line
         } else if let Some(hint) = self.hint.as_deref().filter(|s| !s.is_empty()) {
             host_shell::words::say(hint).into_owned()
         } else if let Some(map) = app.session.map_name().filter(|_| playing) {
