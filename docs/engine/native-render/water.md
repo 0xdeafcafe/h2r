@@ -170,8 +170,26 @@ rectangles. Adjacent parts share the wave phase and displacement direction
 even across seams in their source textures.
 
 Sloped surfaces keep their
-own mapping. Original restores the source mapping and reflection mode on
-reload. Presets affect drawing only.
+own mapping. Original keeps the source mapping and reflection mode. Presets
+affect drawing only.
+
+### Water nobody chose for
+
+A level's own water with no style in any package is drawn by the lighting and
+the game the level is from (`level_water::surfaces::Unchosen`,
+`level_packs::water_authored::usual_style`):
+
+| Level from | Evolve lighting | Retail lighting |
+|---|---|---|
+| Halo 2 | the `halo3` preset | as it was made |
+| Halo 1, Halo 3 | as it was made | as it was made |
+
+A style of `original` is a choice, and draws the water as it was made under
+both. `BuiltIn::chosen` tells the two apart. The game reads the Lighting row
+(`native_water_authored::note_lighting`) as it loads a world, and loads the
+world again when the row changes and that world has water nobody chose for
+(`Laid::keep_up`). Ripples, inlets and the effects of things in the water keep
+to the water as it was made.
 
 The bumps and Halo 3's arrays are sums of sines with whole cycles across a tile, each read from one sine table at whole indices, so they tile without a seam. Halo 3's sines also turn whole times over the 16 slices, so the 8 s main and 5.3 s aux loops have no seam.
 

@@ -475,8 +475,8 @@ loaded. The game's process bakes nothing.
 `water.state` (read) answers what the last BSP load did with the `water` items of the package stack: `loaded`, `map` (bare), `looks` (the water looks the level's own pack has, by name: what a placed surface may name beside `plain`), `plain`, `placed` (surfaces the packages gave), `added` (laid into the level's water), `skipped` (each with why: a look the level lacks), `from` (`<package>:<source>` of each item read) and `problems` (a package or item that did not read).
 
 `built_in` lists the BSP's original surfaces. Each entry gives its `id`
-(`bsp:<eight hexadecimal checksum digits>:<index>`), source `look`, `centre`
-and applied `style`. Supply `{"ray":{"origin":[0,0,10],"dir":[0,0,-1]}}`
+(`bsp:<eight hexadecimal checksum digits>:<index>`), source `look`, `centre`,
+applied `style` and whether a package chose it (`chosen`). Supply `{"ray":{"origin":[0,0,10],"dir":[0,0,-1]}}`
 for the nearest intersection with those triangles before wave displacement.
 `hit` is null on a miss or contains `id` and `distance` along the supplied ray.
 
