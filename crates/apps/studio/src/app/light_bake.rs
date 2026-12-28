@@ -19,7 +19,7 @@
 //! reads the bundle. `lighting.reload` also takes `pages` for a swap of
 //! some lightmap pages at a time (docs/extensions/agent/agent-api.md).
 //!
-//! Only a custom map bakes ([`gate`]): Halo 1, 2 and 3 maps keep the
+//! Only a level made in ick bakes ([`gate`]): Halo 1, 2 and 3 maps keep the
 //! lighting they shipped with, and [`App::light_bake_start`] and
 //! [`App::light_recipe_write`] refuse them, whoever asks.
 use std::path::PathBuf;
@@ -682,7 +682,7 @@ impl App {
             return Err(format!("tier is draft, standard or final, not {:?}", ask.tier));
         }
         if ask.map.trim().is_empty() {
-            return Err("no map to bake: open a level or name one".into());
+            return Err("no level to bake: open a level or name one".into());
         }
         self.light_bake_verdict(&ask.map)?;
         self.poll_jobs();

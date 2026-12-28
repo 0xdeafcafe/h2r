@@ -16,7 +16,7 @@ use crate::app::graph::Address;
 use crate::app::places;
 use crate::app::{clouds, sky_tags};
 use crate::app::world::Source;
-use crate::app::world_tool::{self, WorldTool};
+use crate::app::world_tool::{self, PickFrom, WorldTool};
 use crate::play::engine::{Ask, CLOUDS_PREFIX, Engine, Lighting, PROJECTIONS, projection_of};
 use crate::play::look;
 use agent_proto::RpcError;
@@ -48,8 +48,8 @@ const MOVE: MethodDef = def(
 const TOOL: MethodDef = def(
     m::WORLD_TOOL,
     "building_view sets outside, inside or cutaway for a building in hand, with optional zero-based floor. textures opens the level picture sheet with before, now or both. Taking Camera also lists the level cameras. camera picks a level camera index, through looks through it, frame_picture opens the level picture frame. With menu, open Perspective or Show on the next World bar. The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
-    r#"{"tool?":"string","piece?":"string","structure?":"boolean","browse_structures?":"open the Structures shelf in Place","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer"}"#,
-    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer"}"#,
+    r#"{"tool?":"string","piece?":"string","structure?":"boolean","browse_structures?":"open the Structures shelf in Place","inspect?":"structure.pack key to inspect in Place without adding it","menu?":"perspective|show","camera?":"integer","through?":"boolean","frame_picture?":"boolean","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer","pick_from?":"one|alike: what Place picks the next piece from, the piece itself or it and those like it"}"#,
+    r#"{"tool":"string","piece":"string|null","pick_from?":"one|alike","pool?":"[string]: the pieces the next one can be","structure":"boolean","tools":"[{id,key,off:string|null}]","cameras?":"[{index,name,opens}]","camera?":"integer|null","through?":"boolean","warning?":"string|null","textures?":"before|now|both","building_view?":"outside|inside|cutaway","floor?":"integer"}"#,
     r#"{"tool":"move"}"#,
 );
 
@@ -514,6 +514,13 @@ fn tool(app: &mut App, p: &P) -> Reply {
             return Err(err(code::INVALID_PARAMS, format!("piece is tag:<class>:<path> or kind:<block>, not {piece:?}")));
         }
     }
+    let from = match p.opt_str("pick_from")? {
+        None => None,
+        Some(id) => {
+            let known = PickFrom::ALL.into_iter().find(|f| f.id() == id);
+            Some(known.ok_or_else(|| err(code::INVALID_PARAMS, format!("pick_from is one or alike, not {id:?}")))?)
+        }
+    };
     let browse = p.bool("browse_structures")?;
     if browse && (asked != Some(WorldTool::Place) || piece.is_some()) {
         return Err(err(code::INVALID_PARAMS, "Browse structures with Place and no other piece"));
@@ -589,6 +596,14 @@ fn tool(app: &mut App, p: &P) -> Reply {
         app.structure_shelf.picked = None;
         app.world.piece = piece;
     }
+    if let Some(from) = from {
+        if from == PickFrom::Alike
+            && let Some(why) = app.pick_alike_off()
+        {
+            return Err(err(code::REFUSED, why));
+        }
+        app.pick_from(from);
+    }
     if browse || inspect.is_some() {
         app.world.browse_structures = browse;
         app.world.piece = None;
@@ -606,6 +621,10 @@ fn tool(app: &mut App, p: &P) -> Reply {
     }
     let tools: Vec<Value> = tools.into_iter().map(|t| json!({"id": t.id(), "key": t.key(), "off": app.world_tool_off(t)})).collect();
     let mut result = json!({"tool": app.world_tool().id(), "piece": app.world.piece, "structure": app.world.structure, "tools": tools});
+    if app.world_tool() == WorldTool::Place && app.world.piece.is_some() {
+        result["pick_from"] = json!(app.world.pick_from.id());
+        result["pool"] = json!(app.pick_pool(app.world.pick_from));
+    }
     if app.world_tool() == WorldTool::Building && app.building.hand().is_some() {
         result["building_view"] = json!(app.world.building_view.label().to_ascii_lowercase());
         if app.world.building_view != world_tool::BuildingView::Outside {

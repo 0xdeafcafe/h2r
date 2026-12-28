@@ -195,6 +195,11 @@ pub struct WorldState {
     /// palettes name an entry, or `kind:<block>` for a new entry of a block
     /// that has no tag. None before one is picked.
     pub piece: Option<String>,
+    /// What Place picks the next piece from, after each it puts down.
+    pub pick_from: PickFrom,
+    /// The piece that was picked, and the one Place gave after it. Another
+    /// one in hand since was picked by a person, and is the piece itself.
+    pub(crate) given: Option<(String, String)>,
     /// Last Library tag put down and number of successful presses on this level.
     pub(crate) last_piece: Option<(u64, String, usize)>,
     /// The structure is what is worked on: a press on the ground or a wall
@@ -205,6 +210,27 @@ pub struct WorldState {
     pub through: bool,
     /// The socket picked a face, to show on the next picture of this volume.
     pub picked_face: Option<(u64, usize, usize)>,
+}
+
+/// What the next piece in Place's hand is picked from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PickFrom {
+    /// The one that was picked, each time.
+    #[default]
+    One,
+    /// That one and those its **More like this** shows, by chance.
+    Alike,
+}
+
+impl PickFrom {
+    pub const ALL: [PickFrom; 2] = [PickFrom::One, PickFrom::Alike];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            PickFrom::One => "one",
+            PickFrom::Alike => "alike",
+        }
+    }
 }
 
 /// The piece that is a new entry of `kind`, with no tag of its own.

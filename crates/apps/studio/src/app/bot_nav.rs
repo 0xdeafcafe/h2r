@@ -28,6 +28,8 @@ use scenario_edit::nav_view::{
 
 use super::App;
 
+pub mod reach;
+
 /// The bots' data load for one open map.
 #[derive(Default)]
 pub struct BotNavLoad {
@@ -36,6 +38,8 @@ pub struct BotNavLoad {
     rx: Option<mpsc::Receiver<Result<BotNav, String>>>,
     /// Why the last load for this world failed.
     error: Option<String>,
+    /// Where the player starts get to on it ([`reach`]).
+    followed: reach::Followed,
 }
 
 /// Where a load stands, as `nav.bots` reports it.
@@ -117,6 +121,7 @@ impl App {
             world: Some(world),
             rx: Some(rx),
             error: None,
+            followed: reach::Followed::default(),
         };
         self.info("reading the bots' nav mesh...");
     }

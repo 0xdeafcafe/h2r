@@ -453,9 +453,9 @@ fn a_map_that_is_not_custom_is_never_scanned_asked_or_baked() {
     assert_eq!(app.light_bake_words(60_000), None);
     let v = app.light_bake_auto_json(true, 60_000);
     assert_eq!(v["phase"], "not_custom");
-    assert!(v["refused"].as_str().unwrap().contains("ascension is not a custom map"), "{v}");
+    assert!(v["refused"].as_str().unwrap().contains("ascension is not a level made in ick"), "{v}");
     assert!(!app.light_bake_running());
-    // A scheduler kept for a custom map is dropped when a disc map opens.
+    // A scheduler kept for a level made in ick is dropped when a disc map opens.
     let mut app = stale_level_app();
     app.light_bake_auto_tick(10_000);
     assert!(app.light_bake.auto.scheduler().is_some());

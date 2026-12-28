@@ -245,7 +245,7 @@ enter a signed distance and press **Move face**. Positive goes outwards.
 **Keep opposite** holds the far side still. Untick it to grow or shrink
 both sides equally. Each length stops at 0.01 units. **Isolate** hides other
 trigger outlines, and goes on with the first pick. The picked box is gold
-with its name over it, and its picked side is blue. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
+with a square on each corner and its name over it, and its picked side is blue. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
 picks the far face. Sides 0 to 5 are near, far, right, left, bottom and top.
 
 The picture gives the box dimensions and the first linked event, with a
@@ -255,7 +255,13 @@ through the faces. Return keeps a drag and Escape cancels it.
 The plus beside **Used by** opens Events to link a trigger.
 **Open event** in **Used by** opens the matching trigger, condition or action in the open
 events script. **Other uses** lists kill and structure links by volume index,
-including both BSPs of a switch. **Checks** follows the links. A sound action
+including both BSPs of a switch. **Checks** says whether the box has a
+usable shape and whether a player can reach the trigger. That follows the
+bots' mesh of the level from the player starts, on foot: ground in the box
+that no start gets to is a warning. It says it can't tell, and why, when
+the ground has changed since the level was built, when no ground is in the
+box, when the box moves with an object and when no player start stands on
+known ground. Vehicles, superbounces and placed objects are not counted. A sound action
 can use a named area as its source. **Sound** opens placed sound scenery,
 whose reach is a sphere or a vertical cylinder. **Fog** opens the mist
 document. Neither shape is stored on the trigger. Background sound, reverb
@@ -371,7 +377,8 @@ is seen where it will be before it is put down
 **How it lands** sets where the piece rests, how much it leans with the
 slope and how far it sinks. **Each one differs** sets the turn and the
 smallest and largest size for pieces that can scale. The preview and the
-placed piece use the same size and orientation. Undo removes the whole
+placed piece use the same size and orientation. A card with the piece's
+picture and **Place here** stands over the spot. Undo removes the whole
 placement. The picture reports the last piece placed and the number put
 down this session on the open level.
 
@@ -389,7 +396,7 @@ placement limits and which changes Undo can recover.
 |---|---|
 | The piece | Its picture, size, triangles and the levels that have it. A press goes to the Library |
 | How it lands | On the ground, with the slope, onto the marker near it. Scatter has its own ground and slope settings |
-| Each one differs | Turn, tilt and roll; in a scatter, turn and size |
+| Each one differs | Turn, tilt and roll; in a scatter, turn and size. **Pick from** takes the next piece from this piece only, or by chance from it and those like it that the level takes. The piece that was picked is kept, and comes back with **This piece only**. A scatter mixes pieces in its brush |
 | Scatter | Box, circle, volume or flag, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
 | More like this | One row of up to four pictures. A press takes that one |
 | Limits | The level-wide count against the engine limit and, where known, the original Xbox limit |

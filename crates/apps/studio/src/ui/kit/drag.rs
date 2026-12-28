@@ -24,6 +24,12 @@ const EDGE: f32 = 24.0;
 const EDGE_SPEED: f32 = 12.0;
 const CARD_INSET: f32 = 5.0;
 const CARD_GAP: f32 = 8.0;
+/// The card's picture, and its two lines.
+const PICTURE: [f32; 2] = [56.0, 40.0];
+const NAME_H: f32 = 16.0;
+const ANSWER_H: f32 = 14.0;
+/// How far a card over a picture stands above what it is of.
+const LIFT: f32 = 60.0;
 
 /// What is carried.
 #[derive(Clone, Debug, PartialEq)]
@@ -361,9 +367,6 @@ fn chip(ui: &Ui, carried: &Carried, pixels: [f32; 2], said: Option<&Result<Strin
 
 /// The card: its picture or icon, its name, its count, and what a drop does.
 fn card(ui: &Ui, carried: &Carried, said: Option<&Result<String, String>>, copies: bool) {
-    const PICTURE: [f32; 2] = [56.0, 40.0];
-    const NAME_H: f32 = 16.0;
-    const ANSWER_H: f32 = 14.0;
     let words_h = NAME_H + if said.is_some() { ANSWER_H } else { 0.0 };
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
@@ -400,6 +403,26 @@ fn card(ui: &Ui, carried: &Carried, said: Option<&Result<String, String>>, copie
         w = w.max(ui.calc_text_size(words)[0]);
     }
     ui.dummy([side + CARD_GAP + w.ceil(), h]);
+}
+
+/// The card over a picture, for a thing that goes down at the next press:
+/// `words` say so. Its foot stands above `at` and a little to the left, as
+/// far as `room` (its top left and its size) lets it.
+pub(crate) fn over(ui: &Ui, carried: &Carried, words: &str, at: [f32; 2], room: [f32; 4]) {
+    let wide = |text: &str, px: f32| {
+        let _size = ui.push_font_with_size(None, px);
+        ui.calc_text_size(text)[0]
+    };
+    let side = if carried.picture.is_some() { PICTURE[0] } else { size::ICON };
+    let w = side + CARD_GAP + wide(&carried.name, 12.0).max(wide(words, 11.0)).ceil() + 2.0 * CARD_INSET;
+    let h = if carried.picture.is_some() { PICTURE[1] } else { NAME_H + ANSWER_H } + 2.0 * CARD_INSET;
+    let x = (at[0] - w * 0.75).min(room[0] + room[2] - w).max(room[0]).round();
+    let y = (at[1] - h - LIFT).max(room[1]).round();
+    let cursor = ui.cursor_screen_pos();
+    bar::glass_face(&theme::paint(), [x, y], [x + w, y + h]);
+    ui.set_cursor_screen_pos([x + CARD_INSET, y + CARD_INSET]);
+    card(ui, carried, Some(&Ok(words.to_owned())), false);
+    ui.set_cursor_screen_pos(cursor);
 }
 
 /// The card drawn in place, for the kit's page.

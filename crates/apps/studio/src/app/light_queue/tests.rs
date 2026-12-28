@@ -104,8 +104,8 @@ fn the_percents_the_summary_and_the_estimate() {
     assert_eq!((q.percent(), q.estimate_seconds()), (50, 6.0));
     let q = Queue::new(&plan(&["a", "b"]), |m| (m == "a").then_some(5));
     assert_eq!(q.items.iter().map(|i| i.total).collect::<Vec<_>>(), [5, ASSUMED_BSPS]);
-    assert_eq!(summary(12, 31, 31.0 * 6.0), "12 maps, 31 BSPs, about 4 min");
-    assert_eq!(summary(1, 1, 6.0), "1 map, 1 BSP, about 6 s");
+    assert_eq!(summary(12, 31, 31.0 * 6.0), "12 levels, 31 BSPs, about 4 min");
+    assert_eq!(summary(1, 1, 6.0), "1 level, 1 BSP, about 6 s");
 }
 
 #[test]
@@ -325,10 +325,10 @@ fn a_queue_naming_a_map_that_is_not_custom_is_refused_whole() {
     app.set_data_root(data);
     app.jobs.set_program(t.path().join("absent-h2"));
     let why = app.light_queue_start(plan(&["courtyard", "ascension"])).unwrap_err();
-    assert!(why.contains("ascension is not a custom map"), "{why}");
+    assert!(why.contains("ascension is not a level made in ick"), "{why}");
     assert!(!app.light_bake.queue.active() && app.light_bake.queue.items.is_empty(), "nothing queued");
     let why = app.light_queue_start(plan(&["lockout", "zanzibar"])).unwrap_err();
-    assert!(why.starts_with("2 maps are not custom maps"), "{why}");
+    assert!(why.starts_with("2 levels were not made in ick"), "{why}");
     // All maps: the custom ones alone.
     assert_eq!(app.light_queue_all_maps(), ["courtyard"]);
     assert!(app.light_queue_sections("").iter().all(|s| s.maps.iter().all(|(stem, _)| stem == "courtyard")));
@@ -364,7 +364,7 @@ fn the_api_lists_the_queue_and_takes_maps() {
     assert_eq!(e.code, code::INVALID_PARAMS);
     let e = api.call(&mut app, m::LIGHTING_BAKE, json!({"maps": ["a"], "tier": "ultra"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS);
-    // No custom map here: `all` finds none.
+    // No level made in ick here: `all` finds none.
     let e = api.call(&mut app, m::LIGHTING_BAKE, json!({"maps": "all"})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
     // Cancel with no queue and no bake is refused as before.

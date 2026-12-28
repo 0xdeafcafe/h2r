@@ -12,6 +12,7 @@ use dear_imgui_rs::Ui;
 
 pub(crate) use self::mesh::{Arms, Corners, Edge, Mesh};
 use super::bar::{self, glass};
+use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::touch::{fill, mid, text};
 use crate::theme;
@@ -37,6 +38,8 @@ const HANDLE: f32 = 5.0;
 const HANDLE_HIT: f32 = 10.0;
 /// A square that sizes, to each side, and a dash.
 const SQUARE: f32 = 3.5;
+/// Half a side of the mark on a box's corner, which is not pulled.
+const CORNER: f32 = 2.5;
 const DASH: f32 = 5.0;
 /// How far a kept part's corner runs along its two edges.
 const CORNER: f32 = 16.0;
@@ -181,6 +184,17 @@ impl Over {
         let r = if hot { SQUARE + 1.0 } else { SQUARE };
         fill(&dl, [x - r, y - r], [x + r, y + r], if hot { t::STAGE_LINK } else { t::MARK });
         dl.add_rect([x - r, y - r], [x + r, y + r], theme::ink(t::MARK_EDGE)).build();
+    }
+
+    /// The corners of a box that is picked.
+    pub(crate) fn corners(&self, at: &[[f32; 2]]) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for at in at {
+            let [x, y] = self.at(*at);
+            fill(&dl, [x - CORNER, y - CORNER], [x + CORNER, y + CORNER], t::GOLD);
+            dl.add_rect([x - CORNER, y - CORNER], [x + CORNER, y + CORNER], theme::ink(t::MARK_EDGE)).build();
+        }
     }
 
     pub(crate) fn bones(&self, bones: &[([f32; 2], [f32; 2])], joints: &[[f32; 2]]) {
@@ -351,7 +365,13 @@ impl Over {
     /// `words` in a glass chip whose top left is at `at`, in points, kept in
     /// the picture.
     pub(crate) fn chip(&self, ui: &Ui, at: [f32; 2], words: &str, ink: [f32; 4]) {
-        let w = ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD;
+        self.chip_of(ui, at, None, words, ink);
+    }
+
+    /// [`Self::chip`] with the icon of what it names before the words.
+    pub(crate) fn chip_of(&self, ui: &Ui, at: [f32; 2], icon: Option<Icon>, words: &str, ink: [f32; 4]) {
+        let lead = if icon.is_some() { icon::VIEW + space::ICON } else { 0.0 };
+        let w = lead + ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD;
         let x = at[0]
             .min(self.max[0] - w - space::ICON)
             .max(self.min[0] + space::ICON)
@@ -362,13 +382,16 @@ impl Over {
             .round();
         ui.set_cursor_screen_pos([x, y]);
         glass(ui, [w, size::TOOL]);
+        if let Some(icon) = icon {
+            icon::draw(ui, icon, [x + space::WORD, mid(y, size::TOOL, icon::VIEW)]);
+        }
         text(
             ui,
             &theme::paint(),
-            x + space::WORD,
+            x + space::WORD + lead,
             y,
             size::TOOL,
-            w - 2.0 * space::WORD + 1.0,
+            w - lead - 2.0 * space::WORD + 1.0,
             ink,
             words,
         );

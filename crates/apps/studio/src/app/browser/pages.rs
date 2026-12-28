@@ -291,7 +291,7 @@ impl App {
         match doc {
             Doc::Tag(id) => self.tags.is_changed(id) || self.picture_dirty(id) || self.clips_unsaved().iter().any(|(_, graph)| *graph == id) || self.lines_unsaved(Some(id)),
             Doc::SourceAsset(_) => self.own_picture(doc).is_some_and(|own| self.pixels.is_edited(&own.tag)),
-            Doc::Map => self.map_edited(),
+            Doc::Map => self.map_edited() || self.events_unsaved(),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Rules => self.rules.dirty(),
             Doc::Ui => self.screens_dirty(),

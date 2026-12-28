@@ -9,9 +9,9 @@ use super::pieces;
 use super::place::{Way, piece_words, preview};
 use super::properties::shown;
 use crate::app::piece_models::Model;
-use crate::app::place_piece::InHand;
+use crate::app::place_piece::{ALIKE, InHand};
 use crate::app::place_tools::{AreaKind, Item};
-use crate::app::world_tool::{self, WorldTool};
+use crate::app::world_tool::{self, PickFrom, WorldTool};
 use crate::ui::kit::words::thousands;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::Card;
@@ -28,8 +28,6 @@ use crate::ui::place_tools;
 use crate::ui::shell::Cx;
 use crate::viewport::scatter::{MAX_JITTER, MAX_POINTS, Spec, Yaw};
 
-/// Suggestions for the piece in hand.
-const LIKE: usize = 4;
 const AREAS: [AreaKind; 4] = [AreaKind::Box, AreaKind::Circle, AreaKind::Volume, AreaKind::Flag];
 const SCATTER_BLOCKS: [BlockKind; 9] = [
     BlockKind::Scenery, BlockKind::Crates, BlockKind::Weapons, BlockKind::Equipment,
@@ -134,7 +132,9 @@ impl Lay {
                 cx.app.place_scatter(true);
             }
         }
-        self.like(cx, &id);
+        // Those like the one that was picked, whichever of them is next.
+        let picked = cx.app.piece_picked().unwrap_or(&id).to_owned();
+        self.like(cx, &picked);
         let kind = block_of(cx, &id);
         if let Some(kind) = kind {
             form::band(ui, "place-room", "Limits", "", &mut self.open[4]);
@@ -203,7 +203,7 @@ impl Lay {
         if self.like.as_ref().is_none_or(|(of, _)| of != id) {
             // Not kept until the palettes are read: there will be some then.
             let Some(catalogue) = cx.app.palettes.held() else { return };
-            let found = catalogue.similar(id, LIKE).unwrap_or_default();
+            let found = catalogue.similar(id, ALIKE).unwrap_or_default();
             let like = found.into_iter().map(|s| Like { id: s.entry.id(), name: s.entry.name.clone(), why: s.why, icon: pieces::icon_of(s.entry) }).collect();
             self.like = Some((id.to_owned(), like));
         }
@@ -299,6 +299,21 @@ fn differs(cx: &mut Cx<'_, '_>, way: Way) {
                 }
             });
         });
+        let off = cx.app.pick_alike_off();
+        let words = ["This piece only", "This and those like it"];
+        let from = if off.is_some() { PickFrom::One } else { cx.app.world.pick_from };
+        let at = PickFrom::ALL.iter().position(|f| *f == from).unwrap_or(0);
+        let tip = Tip::new("Pick from", "What the next press puts down: this piece each time, or one of it and those under More like this, by chance");
+        let mut asked = None;
+        let was = (at != 0).then_some(words[0]);
+        if land::property(cx.ui, "place-pick", tip, was, |width| {
+            asked = Combo::new("place-pick-from", tip, words[at], width).off(off).choose(cx.ui, &words, at);
+        }) {
+            asked = Some(0);
+        }
+        if let Some(n) = asked {
+            cx.app.pick_from(PickFrom::ALL[n]);
+        }
         return;
     }
     let scales = match scatter_block(cx) {

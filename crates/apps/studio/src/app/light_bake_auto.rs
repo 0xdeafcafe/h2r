@@ -16,7 +16,7 @@
 //! packages over the disc. The scan reads the open map's source, so a
 //! scenario edit counts once it is saved ([`App::light_bake_saved`]).
 //!
-//! Only a custom map is kept (`light_bake::gate`): with any other map open
+//! Only a level made in ick is kept (`light_bake::gate`): with any other map open
 //! nothing is scanned, nothing is dirty, the chip never asks and nothing
 //! starts; the status reads `not_custom` with the reason.
 //!
@@ -108,7 +108,7 @@ pub struct Auto {
     dismissed: bool,
     /// When the last edit was taken in (the chip waits for it to settle).
     last_edit_ms: u64,
-    /// Why the open map is not kept: it is not a custom map
+    /// Why the open map is not kept: it is not a level made in ick
     /// (`light_bake::gate`). Nothing is scanned or baked while set.
     pub refused: Option<String>,
     /// The pages of each BSP out of date behind a partial bake: they hold
@@ -423,7 +423,7 @@ impl App {
         }
         let Some(map) = self.light_bake_map(None) else { return };
         if let Err(why) = self.light_bake_verdict(&map) {
-            // Not a custom map: its shipped lighting is kept, so there is
+            // Not a level made in ick: its shipped lighting is kept, so there is
             // nothing to scan, ask or bake. A scheduler of an earlier map
             // is dropped with what it held.
             let auto = &mut self.light_bake.auto;

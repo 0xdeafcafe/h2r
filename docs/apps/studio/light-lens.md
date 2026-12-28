@@ -52,7 +52,7 @@ takes the tool that has a section, opens its band and brings it into view:
 | `fog` | The air | Fog |
 | `world` | What it stands on | The day |
 | `bounce` | How the baked light is drawn | the same |
-| `bake` | [Baked light](#bake), on a [custom map](light-bake-background.md#which-maps-bake) | the same |
+| `bake` | [Baked light](#bake), on a [level made in ick](light-bake-background.md#which-maps-bake) | the same |
 | `more` | Everything else | the same |
 
 What a band could not do is said at the top of the pane until the next press.
@@ -353,7 +353,7 @@ definitions (`tag-defs-data/defs/clds.txt`, `wrld.txt`), so `edit.set` on
 ## Bake
 
 The Light tool's **Baked light** and the automatic bake queue are only for
-[custom maps](light-bake-background.md#which-maps-bake) created with **New map**;
+[levels made in ick](light-bake-background.md#which-maps-bake) created with **New map**;
 another level says why it is not baked.
 Retail maps use the shipped lightmaps for their game. `env.tab` omits
 `bake` on these levels and refuses requests to show it.

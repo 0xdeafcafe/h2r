@@ -1,9 +1,12 @@
 //! The events of an invented level whose trigger volume is named `yard`.
 use ::rules::events::{Action as Does, Audience, Condition, Door, Event, Placing, Repeat, Ticks, Trigger, Who};
 use agent_proto::rules::{ReloadResult, Reloaded};
+use scenario_edit::encounters::{Target, Val};
 use scenario_edit::{BlockKind, Command, Value, fixture};
 
 use super::*;
+use crate::app::encounters::EncounterAction;
+use crate::app::level_file::tests::{Temp as LevelTemp, said};
 use crate::app::shell_tests::Temp;
 use crate::app::{Action, ToolKind};
 
@@ -472,4 +475,91 @@ fn the_script_shows_the_picked_event() {
     assert!(at(&app).unwrap().contains("ambush"));
     app.event_apply(EventAction::Select(Some(1))).unwrap();
     assert!(at(&app).unwrap().contains("reward"));
+}
+
+#[test]
+fn the_levels_save_keeps_its_events_and_they_open_with_it() {
+    let t = LevelTemp::with("events-kept", &fixture::fixture_with_named_volumes());
+    let mut app = t.open();
+    app.event_apply(EventAction::Start).unwrap();
+    assert!(!app.events_unsaved() && !app.doc_dirty(Doc::Map));
+    add(&mut app, enters("ambush"));
+    assert!(app.events_unsaved() && app.doc_dirty(Doc::Map), "the level's tab says there is something to save");
+
+    app.dispatch(Action::Save);
+    let words = said(&app);
+    assert!(words.contains("the events (example.rules)"), "{words}");
+    assert!(!words.contains("no edits to save"), "{words}");
+    assert!(!app.events_unsaved() && !app.rules.dirty() && !app.doc_dirty(Doc::Map));
+    let file = t.package("mine").join("rules/example.rules");
+    assert_eq!(app.rules.path.as_deref(), Some(file.as_path()));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), app.rules.text);
+
+    // The next visit has them with the level, which stays in front.
+    let mut app = t.open();
+    assert_eq!(names(&mut app), ["ambush"]);
+    assert_eq!(app.rules.path.as_deref(), Some(file.as_path()));
+    assert!(app.front_doc() != Some(Doc::Rules) && !app.rules.show);
+    // A second save has nothing of theirs to write.
+    app.dispatch(Action::Save);
+    assert!(!said(&app).contains("the events"), "{}", said(&app));
+}
+
+#[test]
+fn starting_a_script_opens_the_one_the_level_has() {
+    let t = LevelTemp::with("events-again", &fixture::fixture_with_named_volumes());
+    let mut app = t.open();
+    app.event_apply(EventAction::Start).unwrap();
+    add(&mut app, enters("ambush"));
+    app.dispatch(Action::Save);
+    // Its tab was closed since.
+    app.rules.opened = false;
+    assert_eq!(app.events_now().reading, Reading::NoScript);
+    app.event_apply(EventAction::Start).unwrap();
+    assert_eq!(names(&mut app), ["ambush"]);
+}
+
+#[test]
+fn events_that_cannot_be_written_are_named_and_kept() {
+    let t = LevelTemp::with("events-held", &fixture::fixture_with_named_volumes());
+    let mut app = t.open();
+    app.event_apply(EventAction::Start).unwrap();
+    add(&mut app, enters("ambush"));
+    app.rules.conflict = Some("other".into());
+    app.dispatch(Action::Save);
+    let words = said(&app);
+    assert!(words.contains("Not saved: the events in the script example"), "{words}");
+    assert!(app.events_unsaved() && app.rules.show, "the script comes forward with its edits");
+}
+
+#[test]
+fn what_was_typed_beside_the_events_is_not_the_levels_to_save() {
+    let t = LevelTemp::with("events-beside", &fixture::fixture_with_named_volumes());
+    let mut app = t.open();
+    app.event_apply(EventAction::Start).unwrap();
+    app.events_now();
+    let text = format!("{}\n// a note\n", app.rules.text);
+    app.rules.set_text(text);
+    assert!(app.rules.dirty() && !app.events_unsaved());
+}
+
+#[test]
+fn an_event_has_its_squads_counted_at_the_skill() {
+    let t = Temp::new("events-skill");
+    let mut app = started_on(&t, fixture::fixture_with_encounters_at_end());
+    let squad = app.session.encounters().unwrap().now.squads.iter().position(|s| s.name() == "elites").unwrap();
+    let fields = vec![("normal_count".to_owned(), Val::Int(3)), ("legendary_count".to_owned(), Val::Int(6))];
+    app.encounter_apply(EncounterAction::Set { target: Target::Squad(squad), fields }).unwrap();
+    let sends = Event { actions: vec![Does::SpawnSquad { squad: "Elites".into(), order: None }], ..enters("ambush") };
+    add(&mut app, sends);
+    let at = |app: &mut App, skill: Skill| {
+        app.event_apply(EventAction::Skill(skill)).unwrap();
+        app.event_squads()
+    };
+    assert_eq!(at(&mut app, Skill::Normal), [(squad, "elites".to_owned(), 3)]);
+    assert_eq!(at(&mut app, Skill::Heroic), [(squad, "elites".to_owned(), 4)]);
+    assert_eq!(at(&mut app, Skill::Legendary), [(squad, "elites".to_owned(), 6)]);
+    // No event is picked: no squad is named.
+    app.event_apply(EventAction::Select(None)).unwrap();
+    assert!(app.event_squads().is_empty());
 }

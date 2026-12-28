@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::Key;
 use scenario_edit::{
@@ -10,7 +12,7 @@ use super::{
     Floor, MP, Walk, aim, close, hand_level, park, picture_bounds, save_level, show_marks,
     surface_click, walk,
 };
-use crate::app::world_tool::WorldTool;
+use crate::app::{bot_nav::reach::VolumeReach, world_tool::WorldTool};
 
 fn count(w: &Walk<'_>) -> usize {
     w.app.session.volumes().map_or(0, |v| v.triggers.len())
@@ -82,6 +84,26 @@ fn resize_and_link_trigger() -> Result<()> {
             w.click("tools-world>###volume-isolate")?;
             w.click("tools-world>###volume-box")?;
             ensure!(!w.h.studio.viewport.volume_faces && !w.h.studio.viewport.volume_isolate);
+            Ok(())
+        });
+        w.step("reach", |w| {
+            // The box stands on open floor of a level whose starts are known.
+            w.app.volume_reach(index);
+            w.until_for(Duration::from_secs(180), "the ways through the level", |w| {
+                w.app.session.bot_nav().is_some() || w.app.bot_nav_error().is_some()
+            })?;
+            let reach = w.app.volume_reach(index);
+            ensure!(matches!(reach, Some(VolumeReach::Way(_))), "the floor in view is not reached: {reach:?}");
+            w.reveal(pane, "###volume-checks")?;
+            w.words(pane, "A player can reach the trigger");
+            // Far over the level there is no ground to stand on.
+            let mut high = expected;
+            high.origin[2] += 500.;
+            w.app.dispatch(crate::app::Action::SetVolumeFrame { index, frame: high, merge: None });
+            let reach = w.app.volume_reach(index);
+            ensure!(matches!(reach, Some(VolumeReach::Unknown(_))), "a box in the sky says {reach:?}");
+            w.shortcut(Key::Z, false)?;
+            ensure!(frame(w, index)? == expected, "Undo did not bring the box back");
             Ok(())
         });
         w.step("kill-on-entry", |w| {

@@ -52,7 +52,7 @@ fn a_map_that_is_not_custom_shows_no_bakes_but_keeps_the_shadings() {
     app.set_data_root(t.0.clone());
     let v = app.lightmaps_json(Some("ascension"));
     assert_eq!((v["custom"].clone(), v["bsps"].clone(), v["baked"].clone(), v["bake"].clone()), (json!(false), json!([]), json!(0), Value::Null));
-    assert!(v["refused"].as_str().unwrap().contains("ascension is not a custom map"), "{v}");
+    assert!(v["refused"].as_str().unwrap().contains("ascension is not a level made in ick"), "{v}");
     assert_eq!(v["view"]["shadings"].as_array().unwrap().len(), shadings().len());
 }
 

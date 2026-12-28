@@ -172,14 +172,14 @@ fn a_map_that_is_not_custom_never_bakes_and_keeps_its_recipe() {
     let mut app = App::new();
     app.set_data_root(t.path().join("data"));
     let why = app.light_bake_start(ask(Bsps::All)).unwrap_err();
-    assert!(why.contains("ascension is not a custom map") && why.contains(gate::KEPT_WORDS), "{why}");
+    assert!(why.contains("ascension is not a level made in ick") && why.contains(gate::KEPT_WORDS), "{why}");
     assert!(app.light_bake.last().is_none(), "no run is kept");
     // A package that patches the disc's map is the disc's lighting too.
     let sha = content_hash::Sha256::of(b"disc");
     gate::write_package(&t.path().join("data"), "ascension-edit", "ascension", "tool = \"studio\"\n", &format!("sha256 = \"{sha}\"\n"));
     app.package_sets.changed();
     let why = app.light_bake_start(ask(Bsps::All)).unwrap_err();
-    assert!(why.contains("patches a disc map"), "{why}");
+    assert!(why.contains("patches a level on the disc"), "{why}");
     // Its recipe is not written either: it would feed no bake.
     app.light_bake.store = Box::new(PackageStore { checkout: Some(checkout(t.path(), false)) });
     let mut edit = app.light_recipe_read("ascension").unwrap();
