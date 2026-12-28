@@ -3,31 +3,31 @@
 
 use map::TagId;
 use scenario_edit::BlockKind;
+use scenario_edit::volumes::VolumeKind;
 
 use super::hand::Hand;
 #[cfg(feature = "native")]
 use super::lay::Lay;
 use super::parts;
 use super::path;
-use crate::app::App;
+use crate::app::{Action, App};
 #[cfg(feature = "native")]
 use crate::app::piece_models::{HELD, Model};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::{self, WorldTool};
-use crate::ui::kit::bar;
+use crate::ui::kit::{bar, button, feedback};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-#[cfg(feature = "native")]
 use crate::ui::kit::tabs;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place as Side, Status};
 #[cfg(feature = "native")]
 use crate::viewport::ghost::{Next, Stand, Way as Comes};
-use crate::viewport::tools::PLACEABLE;
+use crate::viewport::{GizmoOp, tools::PLACEABLE};
 
 const PANE: &str = "place";
 /// The most kinds of thing from other maps shown at once: a model is held
@@ -421,6 +421,12 @@ mod place_tests {
     }
 }
 
+const VOLUME_EMPTY: &str = "volume-empty";
+const VOLUME_MODES: [(&str, &str); 2] = [
+    ("Box", "Show the handles of the whole box"),
+    ("Faces", "Show a handle on each side"),
+];
+
 /// Volume: a box in the level that scripts and rules read.
 pub(super) struct Volume;
 
@@ -442,15 +448,91 @@ impl Hand for Volume {
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let selected = cx.app.session.selected_volume();
+        let add_off = cx.app.session.volume_add_refusal(VolumeKind::Trigger);
+        let face_off = if selected.is_none() {
+            Some("Select a trigger volume first".to_owned())
+        } else {
+            cx.app.session.scenario().and_then(|s| s.volume_refusal(VolumeKind::Trigger)).or_else(|| {
+                cx.app.session.selected_volume_frame().filter(|frame| frame.axes().is_some()).is_none()
+                    .then(|| "This volume has no usable box in the level".to_owned())
+            })
+        };
+        let view = &mut cx.studio.viewport;
+        if Tool::new("volume-draw", Icon::Add, "Draw trigger", "Start a new trigger volume")
+            .switch(view.drawing_volume).off(add_off.as_deref()).show(ui)
+        {
+            view.volume_faces = false;
+            view.arm_volume();
+        }
+        bar::gap(ui);
+        let mode = usize::from(view.volume_faces);
+        let mode = if let Some(why) = face_off.as_deref() {
+            tabs::segmented_all(ui, &VOLUME_MODES.map(|(words, _)| words), &VOLUME_MODES.map(|(_, does)| does),
+                &[None, Some(why)], "volume-mode", mode)
+        } else {
+            tabs::named(ui, "volume-mode", &["volume-box", "volume-faces"], &VOLUME_MODES, mode)
+        };
+        if let Some(mode) = mode {
+            view.volume_faces = mode == 1;
+            if selected.is_some() {
+                view.disarm();
+            }
+        }
+        let box_off = face_off.as_deref().or(view.volume_faces.then_some("Choose Box to move or turn it"));
+        for (id, icon, name, does, op) in [
+            ("volume-move", Icon::Move, "Move", "Moves the whole box", GizmoOp::Translate),
+            ("volume-turn", Icon::Rotate, "Turn", "Turns the whole box", GizmoOp::Rotate),
+        ] {
+            bar::next(ui);
+            if Tool::new(id, icon, name, does).switch(view.op == op && box_off.is_none()).off(box_off).show(ui) {
+                view.op = op;
+                view.disarm();
+            }
+        }
+        bar::gap(ui);
         parts::snap(cx);
+        bar::gap(ui);
+        let tip = Tip::new("Isolate", "Hide outlines of other trigger volumes");
+        let off = selected.is_none().then_some("Select a trigger volume first");
+        button::check(ui, "volume-isolate", &tip, &mut cx.studio.viewport.volume_isolate, false, off);
     }
 
-    fn facts(&self, app: &App) -> Option<(String, String)> {
-        app.session.selected_volume().and_then(|_| parts::selected(app))
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        if app.session.is_open() && app.session.selected_volume().is_none() {
+            vec![Pane::new(VOLUME_EMPTY, "Volume", Icon::Volume, Side::Right).size(size::RIGHT.0)]
+        } else {
+            Vec::new()
+        }
     }
 
-    fn status(&self, _app: &App) -> Status {
-        Status { hint: "Drag on the ground to draw a box. Choose Faces to resize it.".to_owned(), cells: Vec::new() }
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        let app = &cx.app;
+        let count = app.session.volumes().map_or(0, |v| v.triggers.len());
+        let off = app.session.volume_add_refusal(VolumeKind::Trigger);
+        let words = if count == 0 { "No trigger volumes" } else { "No volume selected" };
+        let hint = if count > 0 { "Choose a trigger in Level." } else { "" };
+        let (hint, act, action) = match off.as_deref() {
+            None => (hint, Some(("Add trigger", "Put a trigger box where the camera looks")), Some(Action::AddVolume { frame: None, kill: false })),
+            Some(scenario_edit::GROWTH_REFUSAL) => ("The level needs room for a trigger.",
+                Some(("Allow growth", "Let the level's full lists grow")), Some(Action::SetAllowGrowth(true))),
+            Some(why) => (why, None, None),
+        };
+        if feedback::empty(cx.ui, "volume-empty", Icon::Volume, words, hint, act, cx.room)
+            && let Some(action) = action
+        {
+            cx.actions.push(action);
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let hint = if app.session.selected_volume().is_some() {
+            "Drag a handle to edit the box.".to_owned()
+        } else {
+            app.session.volume_add_refusal(VolumeKind::Trigger).unwrap_or_else(|| "Drag on the ground to draw a box.".to_owned())
+        };
+        Status { hint, cells: Vec::new() }
     }
 
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
@@ -461,18 +543,76 @@ impl Hand for Volume {
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         let view = &mut cx.studio.viewport;
+        let selected = cx.app.session.selected_volume();
         if let Some((world, index, face)) = cx.app.world.picked_face.take()
-            && world == cx.app.session.world_rev() && cx.app.session.selected_volume() == Some(index)
+            && world == cx.app.session.world_rev() && selected == Some(index)
         {
             view.disarm();
             view.volume_faces = true;
             view.volume_face = face;
         }
-        if view.volume_faces && cx.app.session.selected_volume().is_some() {
-            return;
+        if selected.is_none() {
+            view.volume_faces = false;
+            view.volume_isolate = false;
+            if view.modal.is_none() && !view.tool_armed() && cx.app.session.volume_add_refusal(VolumeKind::Trigger).is_none() {
+                view.arm_volume();
+            }
         }
-        if view.modal.is_none() && !view.tool_armed() {
-            view.arm_volume();
-        }
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod volume_tests {
+    use super::*;
+    use crate::app::shell_tests::{Temp, level_app};
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+    use crate::ui::screens::world::tests::window;
+
+    fn press(h: &mut Headless, app: &mut App, part: &str) {
+        h.step(app, &Step::Click(part.to_owned(), Button::Left)).unwrap();
+        h.frames(app, 3).unwrap();
+    }
+
+    #[test]
+    fn volume_empty_action_adds_a_trigger_and_toolbar_modes_keep_it_selected() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = Temp::new("world-volume-modes");
+        let mut app = level_app(&temp.0);
+        app.dispatch(Action::SetAllowGrowth(true));
+        app.dispatch(Action::SelectVolume(None));
+        let mut h = window(&mut app, WorldTool::Volume);
+        let before = app.session.volumes().unwrap().triggers.len();
+
+        press(&mut h, &mut app, "pane-world-volume-empty>###volume-empty");
+        assert_eq!(app.session.volumes().unwrap().triggers.len(), before + 1);
+        let selected = app.session.selected_volume();
+        assert!(selected.is_some());
+
+        press(&mut h, &mut app, "tools-world>Faces###volume-faces");
+        assert!(h.studio.viewport.volume_faces);
+        assert!(!h.studio.viewport.drawing_volume);
+        assert!(h.scene.find("pane-world-properties>###volume-face").is_ok());
+        assert!(h.scene.find("pane-world-properties>###volume-edit-faces").is_err());
+
+        let frame = app.session.selected_volume_frame().unwrap();
+        let axis = h.studio.viewport.volume_face / 2;
+        h.step(&mut app, &Step::Click("pane-world-properties>##volume-distance".to_owned(), Button::Double)).unwrap();
+        h.step(&mut app, &Step::Type("0.5".to_owned())).unwrap();
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        let enlarged = app.session.selected_volume_frame().unwrap();
+        assert!((enlarged.size[axis] - frame.size[axis] - 0.5).abs() < 1e-3);
+        app.dispatch(Action::Undo);
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.session.selected_volume_frame(), Some(frame));
+
+        press(&mut h, &mut app, "tools-world>###volume-isolate");
+        assert!(h.studio.viewport.volume_isolate);
+        press(&mut h, &mut app, "tools-world>Box###volume-box");
+        assert!(!h.studio.viewport.volume_faces);
+        assert_eq!(app.session.selected_volume(), selected);
+        assert!(!h.studio.viewport.drawing_volume);
+        assert!(h.scene.find("pane-world-properties>###volume-face").is_err());
     }
 }
