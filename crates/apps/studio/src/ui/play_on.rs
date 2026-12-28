@@ -72,4 +72,3 @@ pub(in crate::ui) fn rows(ui: &Ui, app: &mut App, fonts: &Fonts) {
         super::screens::devices::open(app);
     }
 }
-
