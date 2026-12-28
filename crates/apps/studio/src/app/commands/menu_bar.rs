@@ -218,6 +218,9 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
                 "shortcut": words::say(&d.shortcut()), "kind": kind(d), "enabled": why.is_none(), "why": why,
                 "current": catalogue::current(app, d),
             });
+            if let Some(on) = catalogue::on(app, d) {
+                row["on"] = json!(on);
+            }
             if !d.group.is_empty() {
                 row["group"] = json!(d.group);
             }
@@ -493,6 +496,9 @@ mod tests {
         press(&mut app, "game-start-never").unwrap();
         assert_eq!(app.pairing.game_start(), GameStart::Never);
         assert_eq!(on(&app, "game-start-never"), Some(true));
+        let listed = list(&app, &P(&json!({"match": "game-start"}))).unwrap();
+        let ticked: Vec<_> = listed["items"].as_array().unwrap().iter().filter(|r| r["on"] == true).map(|r| r["id"].clone()).collect();
+        assert!(ticked.contains(&json!("game-start-never")) && !ticked.contains(&json!("game-start-play")), "{ticked:?}");
         assert!(app.window_menus.queued.is_empty());
         for id in ["open-source", "play"] {
             assert!(press(&mut app, id).unwrap_err().message.contains("window"), "{id}");
