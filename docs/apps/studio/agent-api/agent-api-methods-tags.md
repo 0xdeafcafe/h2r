@@ -471,6 +471,12 @@ Notes on some:
   number. `tag.set` of an angle to the degrees a row shows keeps the
   stored radians as they are
   ([tag-fields.md](../tag-fields.md#units-sliders-and-drags)).
+- **Pictures.** `tag.picture {tag, path, open?}` says which picture a
+  field's numbers have: `{picture, caption, words, shows: [{path, value}],
+  open}`. `picture` is `position`, `radius`, `range`, `cone`, `box`,
+  `times`, `chance`, `shares` or null. `open` opens or closes it under the
+  field's row; a field with none is refused. A drag in one is `tag.set` of
+  the fields in `shows` ([field-pictures.md](../field-pictures.md)).
 - **Kinds.** `tag.kinds {group?}` reads the kind registry
   ([live-editors.md](../live-editors.md), "The registry";
   `app::kinds::KINDS`). It returns `{kinds, default, groups, target}`:

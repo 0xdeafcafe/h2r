@@ -226,6 +226,9 @@ they are shown and set as they stand.
 
 Tests: `app/field_units.rs` and `api/tests/tag_units_tests.rs`.
 
+A row whose numbers mean a place, a size, a range, an angle, a time or a chance
+also opens as a picture ([field-pictures.md](field-pictures.md)).
+
 ## Unnamed fields
 
 A line at the foot of each section or list element opens its unnamed
