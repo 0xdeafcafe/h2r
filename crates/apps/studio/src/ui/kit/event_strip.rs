@@ -72,7 +72,7 @@ pub(crate) fn show(ui: &Ui, id: &str, room: [f32; 2], events: &[Event], picked: 
         }
         let dl = theme::paint();
         let active = picked == Some(n);
-        fill(&dl, hit.min, hit.max, hit.ease(if active { t::SELECTED_IDLE } else { t::BAND }, t::ROW_HOVER, t::SELECTED_CARD));
+        fill(&dl, hit.min, hit.max, hit.ease(if active { t::SELECTED_IDLE } else { t::FIELD }, t::ROW_HOVER, t::SELECTED_CARD));
         let middle = l + (w * 0.5).floor();
         let line = y + ((h - 18.0) * 0.5).floor();
         let aside = (w * 0.28).min(35.0).floor();

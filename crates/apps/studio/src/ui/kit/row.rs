@@ -438,14 +438,14 @@ impl<'a> Row<'a> {
         } else if !self.list && !picking {
             let rest = match (self.depth, self.open) {
                 (1, Some(true)) => t::TREE_OPEN,
-                (2, _) => [t::TREE_DEPTH_TWO; 2],
-                (3.., _) => [t::TREE_DEPTH_DEEP; 2],
-                _ => [theme::FLAT_BUTTON; 2],
+                (2, _) => t::TREE_DEPTH_TWO,
+                (3.., _) => t::TREE_DEPTH_DEEP,
+                _ => theme::FLAT_BUTTON,
             };
-            let colours = if lit || self.selected { [theme::ink(row_fill(&face, self.selected, self.focused)); 2] } else {
-                rest.map(|ink| face.at_once(theme::ink(ink), theme::ink(t::TREE_HOVER), theme::ink(t::SELECTED)))
+            let colour = if lit || self.selected { row_fill(&face, self.selected, self.focused) } else {
+                face.at_once(rest, t::TREE_HOVER, t::SELECTED)
             };
-            dl.add_rect_down(a, b, colours[0], colours[1]);
+            fill(&dl, a, b, colour);
         } else if !disabled {
             fill(&dl, a, b, if picking && lit && !self.landscape { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
         }
@@ -949,9 +949,7 @@ fn table_head_with(ui: &Ui, id: Option<&str>, columns: &[Column<'_>], sorted: Op
 pub(crate) fn binding_group(ui: &Ui, area: super::layout::Area, words: &str) {
     let (a, b) = area.corners();
     let dl = theme::paint();
-    let (top, bottom) = t::wash(t::BAND);
-    dl.add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
-    fill(&dl, a, [b[0], a[1] + 1.0], t::BAND_EDGE);
+    super::touch::band(&dl, a, b, t::BAND);
     let left = a[0] + space::icon();
     icon::draw_at(ui, Icon::Opened, [left, mid(a[1], area.height(), size::ICON)], size::ICON, 1.0);
     let name = left + size::ICON + space::icon();

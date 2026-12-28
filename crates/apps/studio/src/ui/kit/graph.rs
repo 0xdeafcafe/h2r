@@ -16,7 +16,7 @@ use super::icon::{self, Icon};
 use super::layout::{Area, Pad, Stick};
 use super::tips::Tip;
 use super::tokens as t;
-use super::touch::{Touch, aside, fill, glass, label, line, still, text, tight, touch};
+use super::touch::{Touch, aside, fill, label, line, still, text, tight, touch};
 #[cfg(feature = "native")]
 use crate::probe::{self, GraphHit};
 use crate::theme::{self, Paint, motion};
@@ -28,7 +28,6 @@ const SNAP: f32 = 8.0;
 const DOT: f32 = 5.0;
 const DOT_HIT: f32 = 20.0;
 const NODE_EDGE: [f32; 4] = t::NODE_EDGE;
-const TITLE_TOP: [f32; 4] = t::TITLE_TOP;
 #[inline(always)]
 fn port_inset() -> f32 {
     1.0 + t::space::edge()
@@ -505,7 +504,7 @@ pub(crate) fn legend(ui: &Ui, area: Area, parts: &[(&str, [f32; 4])]) -> Option<
     let (a, b) = key.corners();
     let [left, top] = a;
     let dl = theme::paint();
-    glass(&dl, a, b);
+    super::touch::plate(&dl, a, b);
     for (x, y, w, marker, words, colour) in entries {
         let x = left + pad + x;
         let y = top + y;
@@ -1397,7 +1396,7 @@ impl Canvas<'_> {
         let b = place.to([r.at[0] + r.size[0], r.at[1] + r.size[1]]);
         fill(dl, a, b, theme::faded(t::PANE, 0.55));
         let title = if place.clip.is_some() { canvas::TITLE } else { canvas::ROW };
-        fill(dl, a, [b[0], a[1] + title * place.zoom], theme::faded(eased(ui, on, t::BAND, t::BUTTON_HOVER), 0.8));
+        fill(dl, a, [b[0], a[1] + title * place.zoom], theme::faded(eased(ui, on, t::FIELD, t::BUTTON_HOVER), 0.8));
         line(dl, a, b, t::LINE);
         if named != Some(Naming::Group(g)) && place.zoom >= WORDS {
             let z = place.zoom;
@@ -1488,17 +1487,10 @@ impl Canvas<'_> {
         let ink = |c: [f32; 4]| theme::faded(c, faint);
         let head = [a[0] + z, a[1] + z];
         let title = [b[0] - z, head[1] + canvas::TITLE * z];
-        if ui.is_rect_visible_min_max(a.map(|p| p - 6.0), b.map(|p| p + 8.0)) {
-            super::bar::drop_shadow(a, b, 2.0, 6.0, 119.0 / 255.0, |a, b, ink| fill(dl, a, b, ink));
-        }
         let picked = view.picked.contains(&n.id);
         fill(dl, a, b, ink(t::WINDOW));
         let blue = picked && view.walks;
-        if blue {
-            super::touch::wash(dl, head, title, ink(t::ACCENT));
-        } else {
-            dl.add_rect_down(head, title, theme::ink(ink(TITLE_TOP)), theme::ink(ink(t::FIELD)));
-        }
+        fill(dl, head, title, ink(if blue { t::ACCENT } else { t::FIELD }));
         fill(dl, [head[0], title[1] - z], title, ink(NODE_EDGE));
 
         let edge = if n.wrong.is_some() { t::ERROR } else if picked { t::LINK } else { NODE_EDGE };

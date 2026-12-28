@@ -198,12 +198,6 @@ impl Area {
         self
     }
 
-    /// A two-colour ground for a toolbar control or status strip.
-    pub(crate) fn gradient(self, [top, bottom]: [[f32; 4]; 2]) {
-        let (a, b) = self.corners();
-        theme::paint().add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
-    }
-
     /// Draw in it, from its top left. The cursor ends under it, whatever
     /// was drawn. Nothing is drawn where there is no room.
     pub(crate) fn draw<T>(self, ui: &Ui, body: impl FnOnce(Self) -> T) -> Option<T> {

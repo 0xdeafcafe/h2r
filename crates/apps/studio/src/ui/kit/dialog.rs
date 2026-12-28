@@ -268,8 +268,7 @@ fn head(ui: &Ui, title: &str, lead: &str, close_id: &str, bounds: &Layout, frame
     crate::paint_probe::structure("band", title, [x, y, x + w, y + h], &[]);
     {
         let _paint = crate::paint_probe::role("band");
-        let [top, bottom] = frame.title_fill();
-        dl.add_rect_down([x, y], [x + w, y + h], theme::ink(top), theme::ink(bottom));
+        fill(&dl, [x, y], [x + w, y + h], frame.title_fill());
         let room = w - inset - side - space::edge();
         let title_width = {
             let _font = words::push_bold(ui);

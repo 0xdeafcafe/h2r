@@ -252,7 +252,7 @@ fn card(ui: &Ui, min: [f32; 2], max: [f32; 2], rows: &[(&str, &str)]) {
         return;
     }
     let dl = theme::paint();
-    fill(&dl, a, b, t::GLASS);
+    fill(&dl, a, b, t::WINDOW);
     for (n, (name, does)) in rows.iter().enumerate() {
         let y = a[1] + space::ICON + n as f32 * size::ROW;
         text(ui, &dl, a[0] + space::WORD, y, size::ROW, left + 1.0, t::TEXT, name);

@@ -98,7 +98,7 @@ impl PieceCard<'_> {
             let words = format!("\u{d7}{}", self.times);
             let w = ui.calc_text_size(&words)[0].ceil();
             let x = foot[0] - w - ART_PAD;
-            fill(&dl, [x - CARD_PAD, y + 1.0], [foot[0] - 1.0, y + 1.0 + FACTS], t::GLASS);
+            fill(&dl, [x - CARD_PAD, y + 1.0], [foot[0] - 1.0, y + 1.0 + FACTS], t::WINDOW);
             text(ui, &dl, x, y + 1.0, FACTS, w + 1.0, t::TEXT, &words);
         }
         if let Some(PieceLayout::Vehicle { coverage, faces, sharpness }) = layout {

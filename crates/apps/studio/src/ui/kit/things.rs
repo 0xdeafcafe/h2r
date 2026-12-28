@@ -76,7 +76,6 @@ const ICON_CELL: f32 = 22.0;
 const WIDE_ROW: f32 = 36.0;
 const COMPACT_ROW: f32 = 40.0;
 const TABLE_HEAD: f32 = 22.0;
-const SELECTED_EDGE: f32 = 2.0;
 /// A split can require compact rows even when the window is wide.
 const WIDE_TABLE_MIN: f32 = 576.0;
 const SIZE_CELL: f32 = 64.0;
@@ -214,7 +213,7 @@ pub(crate) fn heads(ui: &Ui, columns: &Columns, width: f32) {
 pub(crate) fn group(ui: &Ui, words: &str, note: &str, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + size::BAND], t::BAND);
+    super::touch::band(&dl, [x, y], [x + width, y + size::BAND], t::BAND);
     let grid = RowGrid::new(ui, x, width, 0, 0.0);
     let fit = grid.fit(ui, words, note);
     {
@@ -242,8 +241,7 @@ impl Thing<'_> {
         crate::ui::interact::copy_cursor_row(ui, &[self.tip.name, self.place, self.has, self.state, self.size], focused.then_some(selected));
         let dl = theme::paint();
         if selected {
-            fill(&dl, [x, y], [x + width, y + height], t::SELECTED_CARD);
-            fill(&dl, [x, y], [x + SELECTED_EDGE, y + height], if focused { t::ACCENT } else { t::LINE });
+            fill(&dl, [x, y], [x + width, y + height], if focused { t::SELECTED_CARD } else { t::SELECTED_IDLE });
         } else {
             fill(&dl, [x, y], [x + width, y + height], on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
         }

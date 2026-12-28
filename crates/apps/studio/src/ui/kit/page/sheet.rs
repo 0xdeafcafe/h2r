@@ -107,7 +107,7 @@ fn palette(ui: &Ui, fonts: &Fonts) {
         ("Changed", t::INFO, "Changed for every level"),
         ("Good", t::OK, "Fits, passed, add"),
         ("Bad", t::ERROR, "Error, remove, X axis"),
-        ("Playing", t::STATUS_PLAY[1], "The status bar while a level is played"),
+        ("Playing", t::PLAYING, "The status bar while a level is played"),
         ("Nothing open", t::SHEET_NONE, "The status bar with no document"),
         ("People", t::wire::DIRECTION, "Squads, characters, AI"),
         ("Orange", t::wire::COLOUR, "Picked faces, paint, effects"),
@@ -305,7 +305,7 @@ fn facts(ui: &Ui, [x, y]: [f32; 2], name: &str, value: &str) {
     let w = ui.calc_text_size(name)[0];
     let full = w + ui.calc_text_size(value)[0] + 30.0;
     ui.set_cursor_screen_pos([x, y]);
-    bar::glass(ui, [full, size::CHIP]);
+    bar::plate(ui, [full, size::CHIP]);
     label(ui, [x + 9.0, y], w, size::CHIP, t::TEXT, name);
     label(ui, [x + 21.0 + w, y], full, size::CHIP, t::DIM, value);
 }
@@ -341,12 +341,12 @@ fn floating(ui: &Ui, y: f32) {
 fn motion(ui: &Ui, top: f32) {
     let right = X + 700.0;
     section(ui, X, top, 660.0, "Motion");
-    section(ui, right, top, 660.0, "Gradient and glass");
+    section(ui, right, top, 660.0, "Flat faces");
     let mut y = top + 45.0;
     for (name, time, note) in [
         ("Hover, press, select", "0 ms", "At once, always"),
         ("Hover leaving", "80 ms", "Fades. In a menu or a list, at once"),
-        ("Tooltip", "400 ms", "Then whole. The next one in the group, at once"),
+        ("Tooltip", "500 ms", "Then whole. The next one in the group, at once"),
         ("Shortcut labels, ⌥ held", "300 ms", "Then at once. Gone on any key"),
         ("Menu, picker, command pane", "0 ms", "Open and close at once"),
         ("Section folding", "100 ms", "Slides"),
@@ -372,18 +372,17 @@ fn motion(ui: &Ui, top: f32) {
         right,
         top + 45.0,
         660.0,
-        "Gradient, never more than 4 in 100 from top to foot: title, menu and tool bars, pane titles, section bars, the front tab, the main button, the status bar.",
+        "Every face is one flat colour: bars, titles, sections, tabs, buttons, tooltips and the status bar. Only a ramp of values goes from one colour to another.",
     );
     words(
         ui,
         right,
         top + 85.0,
         660.0,
-        "Glass, a blur of 12 with a one point light edge: what floats over a 3D picture, the card that follows a drag, tooltips, and the command pane. Nowhere else.",
+        "What lies over a 3D picture, and the card that follows a drag, has the window's colour and a one point edge. Only a menu and a dialog cast a shadow.",
     );
     let y = top + 125.0;
-    let [a, b] = t::SAMPLE_VIEW;
-    theme::paint().add_rect_down([right, y], [right + 660.0, y + 120.0], a, b);
+    fill(&theme::paint(), [right, y], [right + 660.0, y + 120.0], t::SAMPLE_VIEW);
     facts(ui, [right + 16.0, y + 16.0], "16:20", "Sun 28° up, west");
     carried(ui, [right + 220.0, y + 16.0], true);
     words(ui, right, y + 132.0, 660.0, "No rounded corners, no shadows inside the window, no glow, no colour behind a word unless it is selected.");

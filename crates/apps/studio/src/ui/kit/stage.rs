@@ -145,7 +145,7 @@ impl Stage<'_> {
         paint_over(ui, &on, over);
         if self.picture.is_some() && !self.words.is_empty() && size[1] >= size::CHIP {
             let a = [on.min[0], on.max[1] - size::CHIP];
-            super::touch::glass(&dl, a, on.max);
+            super::touch::plate(&dl, a, on.max);
             text(ui, &dl, a[0] + space::EDGE, a[1], size::CHIP, size[0] - 2.0 * space::EDGE, t::TEXT, self.words);
         }
         if self.busy {

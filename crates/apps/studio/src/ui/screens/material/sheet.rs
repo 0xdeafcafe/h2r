@@ -796,7 +796,7 @@ impl Sheet {
         let mut pick_picture = false;
         card.overlay_controls(ui, "##material-call", |card| {
             let card = card.paint(t::PANE);
-            bar::glass(ui, card.size());
+            bar::plate(ui, card.size());
             layout::column_wide(ui, card.width(), |column| {
                 column.inset(pad, |column| {
                     column.put(|width| {

@@ -176,7 +176,7 @@ impl Preview {
         if area[0] >= lighting_width + 2.0 * space::EDGE && area[1] >= size::TOOL + 2.0 * space::EDGE {
             let lights = surface.inset(Stick::BottomRight, [lighting_width, size::TOOL], Pad::all(space::EDGE));
             lights.overlay_controls(ui, "##content-preview-lighting", |lights| {
-                bar::glass(ui, lights.size());
+                bar::plate(ui, lights.size());
                 lights.pad(Pad::sides(space::ICON, 0.0)).draw(ui, |_| {
                     lit_by::light_tools(cx, ["content-lit", "content-light"], [Bound::Panel("Toggle model lighting"), Bound::Panel("Cycle model lights")], false);
                 });

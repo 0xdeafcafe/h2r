@@ -72,7 +72,7 @@ impl Splash<'_> {
             }
         };
         if to > from {
-            dl.add_rect_across([from, y], [to, b[1]], theme::ink(t::ACCENT_PRESS), theme::ink(t::LINK));
+            fill(dl, [from, y], [to, b[1]], t::LINK);
         }
     }
 }

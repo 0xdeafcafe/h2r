@@ -314,19 +314,19 @@ pub(crate) fn line(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
     dl.outline(a, b, theme::ink(colour));
 }
 
-/// A translucent panel over a picture, with a second light rule along the top.
-pub(crate) fn glass(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
-    let [x, y] = a.map(f32::round);
-    let [r, foot] = b.map(f32::round);
-    dl.add_rect_down([x, y], [r, foot], theme::ink(t::GLASS_TOP), theme::ink(t::GLASS));
-    line(dl, a, b, t::GLASS_EDGE);
-    fill(dl, [x + 1.0, y + 1.0], [r - 1.0, y + 2.0], theme::white(20.0 / 255.0));
+/// The flat face and edge of what lies over a picture.
+pub(crate) fn plate(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
+    let (a, b) = (a.map(f32::round), b.map(f32::round));
+    fill(dl, a, b, t::WINDOW);
+    line(dl, a, b, t::LINE);
 }
 
-/// A bar's gradient over `a`..`b` ([`t::wash`]).
-pub(crate) fn wash(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
-    let (top, foot) = t::wash(colour);
-    dl.add_rect_down(a.map(f32::round), b.map(f32::round), theme::ink(top), theme::ink(foot));
+/// The flat face and edge of a section's heading, `face` at rest or under
+/// the pointer.
+pub(crate) fn band(dl: &Paint, a: [f32; 2], b: [f32; 2], face: [f32; 4]) {
+    let (a, b) = (a.map(f32::round), b.map(f32::round));
+    fill(dl, a, b, face);
+    line(dl, a, b, t::BAND_EDGE);
 }
 
 /// One line of text, centred down a row `h` tall from `y`, cut to `room`
@@ -506,17 +506,18 @@ pub(crate) fn down() {
 /// font in hand, and the check of the layout then wants all of `words` in
 /// the part's tooltip.
 pub(crate) fn cut_to(words: &str, shown: &str) {
-    #[cfg(feature = "native")]
-    if words != shown {
-        let dots = |s: &str| s.matches(theme::ELLIPSIS).count();
-        if shown.is_empty() || dots(shown) > dots(words) {
-            crate::probe::cut_last_item(shown, words);
-        } else {
-            crate::probe::shown_last_item(shown);
-        }
+    if words == shown {
+        return;
     }
-    #[cfg(not(feature = "native"))]
-    let _ = (words, shown);
+    let dots = |s: &str| s.matches(theme::ELLIPSIS).count();
+    if shown.is_empty() || dots(shown) > dots(words) {
+        tips::cut_short();
+        #[cfg(feature = "native")]
+        crate::probe::cut_last_item(shown, words);
+    } else {
+        #[cfg(feature = "native")]
+        crate::probe::shown_last_item(shown);
+    }
 }
 
 /// The parts drawn in one frame that the keyboard should reach, for the
@@ -592,17 +593,7 @@ fn paint_face_at_radius(dl: &crate::theme::Paint, a: [f32; 2], b: [f32; 2], face
     let (h, p) = crate::theme::motion::item_states(s.hovered, s.held);
     let (fill, border) = crate::theme::eased_face(face, s.selected, h, p);
     if let Some(fill) = fill {
-        let ramp = match face {
-            crate::theme::Face::Raised => Some(crate::ui::kit::tokens::BUTTON_GRADIENT),
-            crate::theme::Face::Primary => Some(crate::ui::kit::tokens::PRIMARY_GRADIENT),
-            _ => None,
-        };
-        if let Some([top, foot]) = ramp {
-            let at = |colour| crate::theme::ink(crate::theme::motion::blend(colour, fill, h.max(p)));
-            dl.add_rect_down(a, b, at(top), at(foot));
-        } else {
-            dl.add_rect(a, b, crate::theme::ink(fill)).rounding(radius).filled(true).build();
-        }
+        dl.add_rect(a, b, crate::theme::ink(fill)).rounding(radius).filled(true).build();
     }
     if let Some(border) = border {
         dl.outline(a, b, crate::theme::ink(border));

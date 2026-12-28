@@ -74,15 +74,15 @@ macro_rules! number {
 }
 
 // One name per built swatch at the shared paint boundary. For example
-// RAISED and RULE are the same swatch, and both follow theme.RULE.
+// WELL_HOVER and RULE are the same swatch, and both follow theme.RULE.
 pub(crate) const TOKENS: &[Token] = &[
     colour!(theme.CHROME),
     colour!(theme.PANE),
     colour!(theme.CANVAS),
-    colour!(theme.CARD_HEAD),
     colour!(theme.INPUT),
     colour!(theme.WELL),
     colour!(theme.RULE),
+    colour!(theme.RAISED),
     colour!(theme.RULE_STRONG),
     colour!(theme.CONTROL_BORDER),
     colour!(theme.CONTROL_BORDER_HOVER),
@@ -108,7 +108,6 @@ pub(crate) const TOKENS: &[Token] = &[
     colour!(kit.STAGE_GOLD),
     colour!(kit.STAGE_LINK),
     colour!(kit.DIALOG_LINE),
-    colour!(kit.DIALOG_HEAD),
     colour!(kit.DIALOG_FOOT),
     colour!(kit.DIALOG_RULE),
     colour!(kit.DIALOG_WELL),
@@ -140,9 +139,11 @@ pub(crate) const TOKENS: &[Token] = &[
     colour!(kit.LIST),
     colour!(kit.VALUE),
     colour!(kit.PICKED),
-    colour!(kit.GLASS),
-    colour!(kit.GLASS_TOP),
-    colour!(kit.GLASS_EDGE),
+    colour!(kit.TAB_INK),
+    colour!(kit.TIP),
+    colour!(kit.TIP_EDGE),
+    colour!(kit.PLAYING),
+    colour!(kit.NOTHING_OPEN),
     number!(size.BUTTON, 16.0, 40.0),
     number!(size.FORM_ROW, 16.0, 56.0),
     number!(size.FIELD, 16.0, 24.0),

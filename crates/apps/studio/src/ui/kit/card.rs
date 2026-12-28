@@ -220,7 +220,7 @@ impl Shot<'_> {
             if !tag.is_empty() && w > 2.0 * pad && foot - on.min[1] >= PICK_TAG + 2.0 * pad {
                 let b = [on.max[0] - pad, foot - pad];
                 let a = [b[0] - w, b[1] - PICK_TAG];
-                fill(&dl, a, b, t::GLASS);
+                fill(&dl, a, b, t::WINDOW);
                 text(ui, &dl, a[0] + pad, a[1], PICK_TAG, w - 2.0 * pad, t::LABEL, tag);
             }
         }

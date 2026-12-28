@@ -484,10 +484,8 @@ pub const CANVAS: [f32; 4] = rgb(30, 30, 30);
 pub const PANE: [f32; 4] = rgb(37, 37, 38);
 pub const SIDEBAR: [f32; 4] = PANE;
 
-/// A raised card on the canvas, its 30 pt head band, and the 1 pt light
-/// along its top edge inside the border.
+/// A card on the canvas, and the line that divides what it holds.
 pub const CARD: [f32; 4] = PANE;
-pub const CARD_HEAD: [f32; 4] = rgb(58, 58, 62);
 pub const CARD_LIGHT: [f32; 4] = INPUT;
 /// Where a film or screenshot is shown: near black, as a player's.
 pub const STAGE: [f32; 4] = rgb(10, 10, 10);
@@ -508,7 +506,7 @@ pub const WELL: [f32; 4] = rgb(27, 27, 28);
 /// A well under the pointer.
 pub const WELL_HOVER: [f32; 4] = RULE;
 /// A secondary button, a combo, a field button: a raised control.
-pub const RAISED: [f32; 4] = RULE;
+pub const RAISED: [f32; 4] = rgb(64, 64, 70);
 pub const RAISED_HOVER: [f32; 4] = rgb(74, 74, 82);
 /// A raised control takes the accent while held.
 pub const RAISED_PRESS: [f32; 4] = PRIMARY;
@@ -527,9 +525,9 @@ pub const PRIMARY_INK: [f32; 4] = rgb(255, 255, 255);
 pub const POPUP: [f32; 4] = WELL;
 pub const OVERLAY: [f32; 4] = POPUP;
 pub const POPUP_HOVER: [f32; 4] = rgb(51, 51, 52);
-/// The row pointed at in a menu, a submenu and a drop-down's list: far
-/// enough from [`POPUP`] to be seen at a glance.
-pub const MENU_HOVER: [f32; 4] = rgb(68, 68, 73);
+/// The row pointed at in a menu, a submenu and a drop-down's list, and a
+/// name of the menu bar: far enough from [`POPUP`] to be seen at a glance.
+pub const MENU_HOVER: [f32; 4] = rgb(62, 62, 64);
 /// Row separators, a waveform's centre line, table cell lines. Never on a
 /// card ([`RULE`] there).
 pub const LINE_SOFT: [f32; 4] = INPUT;
@@ -1190,7 +1188,7 @@ pub fn apply(style: &mut Style) {
             dear_imgui_rs::sys::igStyleColorsDark(style.raw_mut());
         }
     }
-    // A tooltip opens 0.4 s into a hover (docs/apps/studio/design-standards.md,
+    // A tooltip opens 0.5 s into a hover (docs/apps/studio/design-standards.md,
     // "Motion"). The wait is shared: moving on to a neighbour with a
     // tooltip shows its tip at once, as macOS does (`fade_floating`
     // swaps it in with no second fade).
@@ -1603,7 +1601,8 @@ impl Paint {
         unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), l, r, r, l) };
     }
     /// A rectangle filled from `top` at its top edge to `bottom` at its
-    /// foot (a card's wash).
+    /// foot: a colour ramp under `ui/kit/colour`, never a face
+    /// (`ui/kit/raw.rs`, `only_a_ramp_of_values_is_drawn_as_one`).
     pub(crate) fn add_rect_down(&self, a: [f32; 2], b: [f32; 2], top: [f32; 4], bottom: [f32; 4]) {
         let (t, f) = (u32_colour(top), u32_colour(bottom));
         crate::paint_probe::box_paint(self, a, b, Some(t), None, Some((f, "down")));
@@ -2064,7 +2063,7 @@ pub(crate) const RIBBON_INKS: [[f32; 4]; 4] = [
 pub const TOOLTIP_SWAP: f64 = 0.3;
 
 /// How long a hover waits before its tooltip opens (seconds).
-pub const TOOLTIP_DELAY: f32 = 0.4;
+pub const TOOLTIP_DELAY: f32 = 0.5;
 
 
 
@@ -2230,7 +2229,7 @@ mod tests {
             ("FILTER_MARK", FILTER_MARK), ("ACCENT_SOFT", ACCENT_SOFT),
             ("OK_SOFT", OK_SOFT), ("WARN_SOFT", WARN_SOFT), ("ERROR_SOFT", ERROR_SOFT),
             ("INFO_SOFT", INFO_SOFT), ("ACTIVITY_SOFT", ACTIVITY_SOFT),
-            ("CARD_HEAD", CARD_HEAD), ("CARD_LIGHT", CARD_LIGHT), ("WELL_HOVER", WELL_HOVER),
+            ("CARD_LIGHT", CARD_LIGHT), ("WELL_HOVER", WELL_HOVER),
             ("BYTES_NUMBER cell", bytes_cell(BYTES_NUMBER)),
         ];
         for (name, c) in fills {
@@ -2369,7 +2368,7 @@ mod tests {
     fn surfaces_lines_and_text_are_neutral() {
         for (name, c) in [
             ("BG", BG), ("CHROME", CHROME), ("SIDEBAR", SIDEBAR), ("CANVAS", CANVAS), ("CARD", CARD),
-            ("CARD_HEAD", CARD_HEAD), ("WELL", WELL), ("OVERLAY", OVERLAY), ("INPUT", INPUT), ("CONTROL", CONTROL),
+            ("WELL", WELL), ("OVERLAY", OVERLAY), ("INPUT", INPUT), ("CONTROL", CONTROL),
             ("LINE_SOFT", LINE_SOFT), ("RULE", RULE), ("RULE_STRONG", RULE_STRONG), ("RAIL_BG", RAIL_BG), ("TAB", TAB),
             ("CONTROL_BORDER_HOVER", CONTROL_BORDER_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
             ("HOVER", HOVER), ("PRESS", PRESS), ("VIEWPORT_BG", VIEWPORT_BG),
@@ -2933,14 +2932,6 @@ impl Paint {
                 }
             }
         }
-    }
-
-    /// A rectangle filled with one colour at each corner: top left, top
-    /// right, bottom right, bottom left.
-    pub(crate) fn add_gradient(&self, a: [f32; 2], b: [f32; 2], corners: [[f32; 4]; 4]) {
-        let [tl, tr, br, bl] = corners.map(u32_colour);
-        // SAFETY: draws on the frame's live draw list.
-        unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), tl, tr, br, bl) };
     }
 
     /// A stroked arc from `from` to `to` radians (0 is +x, clockwise on

@@ -274,7 +274,7 @@ official pictures are in the repository.
 
 **A map with no picture** draws one placeholder wherever a level is
 shown: the designed poster (`kit::card::poster::poster`, its tone by game and
-mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
+mode from `welcome::poster_of`: one flat tone, a ring's arc on the horizon and
 the level kind's glyph). The Games page's cards and the Open
 level picker's (`kit::card::level::map_card` with `MapCardLook::poster`) use
 it; Home draws the kit's (`kit::card::Shot`). A source card (Import, unsupported) keeps its glyph. The World

@@ -201,7 +201,7 @@ impl Mission<'_> {
         let end = if self.last { v } else { y + h };
         fill(dl, [u, start], [u + 1.0, end], t::BUTTON_LINE);
         let picked = self.card.selected;
-        dl.add_circle([u, v], radius, theme::ink(if picked { t::ACCENT } else { t::BAND })).filled(true).build();
+        dl.add_circle([u, v], radius, theme::ink(if picked { t::ACCENT } else { t::FIELD })).filled(true).build();
         dl.add_circle([u, v], radius, theme::ink(if picked { t::LINK } else { t::BUTTON_LINE })).build();
         let number = if radius > 10.0 { format!("{:02}", self.number) } else { self.number.to_string() };
         let n = ui.calc_text_size(&number)[0].ceil().min(2.0 * radius);

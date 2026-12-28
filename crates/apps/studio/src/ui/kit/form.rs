@@ -416,15 +416,9 @@ pub(crate) fn popup_under(ui: &Ui, id: &str, tool: &Tool<'_>, draw: impl FnOnce(
     }
 }
 
-const SECTION_HOVER: [f32; 4] = t::SECTION_HOVER;
-
 fn section_face(dl: &Paint, a: [f32; 2], b: [f32; 2], on: &Touch) {
     let _paint = crate::paint_probe::role("band");
-    let (top, bottom) = t::wash(t::BAND);
-    let top = on.ease(top, SECTION_HOVER, SECTION_HOVER);
-    let bottom = on.ease(bottom, SECTION_HOVER, SECTION_HOVER);
-    dl.add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
-    fill(dl, a, [b[0], a[1] + 1.0], t::BAND_EDGE);
+    super::touch::band(dl, a, b, on.ease(t::BAND, t::SECTION_HOVER, t::SECTION_HOVER));
 }
 
 /// A category of an inspector: a band that folds what is under it.

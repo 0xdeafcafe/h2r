@@ -363,7 +363,7 @@ impl ViewportView {
                 .add_rect([origin[0] + 0.5, origin[1] + 0.5], [origin[0] + size[0] - 0.5, origin[1] + size[1] - 0.5], crate::theme::BOX_HOVER)
                 .thickness(1.0)
                 .build();
-            ui.tooltip_text(sky_pick::hover_text(pick));
+            crate::ui::kit::tips::now(ui, sky_pick::hover_text(pick));
         }
         let depth = Some(self.picture_marks.depth());
         let structure = self.tools.structure_hover.filter(|_| live);

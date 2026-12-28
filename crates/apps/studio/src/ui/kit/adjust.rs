@@ -180,7 +180,7 @@ pub(crate) fn dial(ui: &Ui, id: &str, v: &mut f32, d: Dial<'_>) -> bool {
     }
     on.ring(ui, &dl, false);
     if active && crate::ui::kit::touch::posed().is_none() {
-        ui.tooltip_text(hint_number(*v, d.decimals, d.unit));
+        crate::ui::kit::tips::now(ui, hint_number(*v, d.decimals, d.unit));
     }
     exact(ui, &on, id, v, [d.lo, d.hi]) || changed
 }
@@ -264,7 +264,7 @@ pub(crate) fn direction_ball(ui: &Ui, id: &str, yaw: &mut f32, pitch: &mut f32, 
     }
     on.ring(ui, &dl, false);
     if active && crate::ui::kit::touch::posed().is_none() {
-        ui.tooltip_text(format!("{:.0}° round · {:.0}° up", *yaw, *pitch));
+        crate::ui::kit::tips::now(ui, format!("{:.0}° round · {:.0}° up", *yaw, *pitch));
     }
     changed
 }
@@ -339,7 +339,7 @@ pub(crate) fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [
     if hovered || active {
         ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
         if active && crate::ui::kit::touch::posed().is_none() {
-            ui.tooltip_text(format!("{lo:.2} to {hi:.2}"));
+            crate::ui::kit::tips::now(ui, format!("{lo:.2} to {hi:.2}"));
         }
     }
     (*lo, *hi) != was

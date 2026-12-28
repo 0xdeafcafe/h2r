@@ -346,7 +346,7 @@ pub(crate) fn spoken(ui: &Ui, area: Area, words: &[(&str, bool)]) {
     let mut y = foot - 3.0 * space::EDGE - high * lines.len() as f32;
     for (long, line) in lines {
         let left = mid(x, right - x, long);
-        fill(&dl, [left - space::WORD, y], [left + long + space::WORD, y + high], t::GLASS);
+        fill(&dl, [left - space::WORD, y], [left + long + space::WORD, y + high], t::WINDOW);
         for (at, word, now) in line {
             text(ui, &dl, left + at, y, high, room, if now { t::STAGE_GOLD } else { t::TEXT }, word);
         }

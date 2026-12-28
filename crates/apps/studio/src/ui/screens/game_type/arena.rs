@@ -271,7 +271,7 @@ impl Arena {
         }
         area.inset(Stick::BottomLeft, [info_w, size::CHIP], pad)
             .overlay_controls(ui, "match-base-controls", |area| {
-                bar::glass(ui, area.size());
+                bar::plate(ui, area.size());
                 let bits = area.columns(&[Len::Is(base_w), Len::Is(stand_w), Len::REST], 0.0);
                 bits[0].draw(ui, |area| {
                     let ([x, y], _) = area.corners();

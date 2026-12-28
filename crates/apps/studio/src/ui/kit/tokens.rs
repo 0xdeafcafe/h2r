@@ -10,7 +10,7 @@ pub(crate) mod density;
 use crate::theme::rgb;
 
 pub(crate) use crate::theme::{
-    ACCENT, ACCENT_BRIGHT as LINK, CANVAS as DOCUMENT, CARD_HEAD as BAND, CHROME as WINDOW, CONTROL_BORDER as FIELD_LINE,
+    ACCENT, ACCENT_BRIGHT as LINK, CANVAS as DOCUMENT, CHROME as BAND, CHROME as WINDOW, CONTROL_BORDER as FIELD_LINE,
     CONTROL_BORDER_RAISED as BUTTON_LINE, DIM, DISABLED, ERROR, INFO, INPUT as FIELD, MENU_HOVER, OK, PANE, POPUP, POPUP_HOVER, PRIMARY_HOVER as ACCENT_HOVER,
     PRIMARY_PRESS as ACCENT_PRESS, RAISED as BUTTON, RAISED_HOVER as BUTTON_HOVER, RAISED_PRESS as BUTTON_PRESS, RULE as LINE, SELECT as SELECTED,
     SELECT_INK as ON_SELECTED, SELECT_NOTE as ON_SELECTED_NOTE, TEXT, WARN, WELL, WELL_HOVER as FIELD_HOVER,
@@ -18,32 +18,29 @@ pub(crate) use crate::theme::{
 
 /// A field's label, a pane's title at rest: between [`TEXT`] and [`DIM`].
 pub(crate) const LABEL: [f32; 4] = grey(0xd0);
-/// A designed poster's tones: `lit` at its top, `deep` at its foot, and
-/// `ink` for its ring, glyph and eyebrow.
+/// A designed poster's tones: its flat `ground`, and `ink` for its ring,
+/// glyph and eyebrow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Poster {
-    pub lit: [f32; 4],
-    pub deep: [f32; 4],
+    pub ground: [f32; 4],
     pub ink: [f32; 4],
 }
 
 /// One tone a game and mode: cool for a campaign, warm for multiplayer,
 /// each game its own hue; slate for anything else.
-pub const POSTER_H2_CAMPAIGN: Poster = Poster { lit: rgb(48, 80, 124), deep: rgb(15, 22, 35), ink: ACCENT };
+pub const POSTER_H2_CAMPAIGN: Poster = Poster { ground: rgb(48, 80, 124), ink: ACCENT };
 pub const POSTER_H2_MULTIPLAYER: Poster =
-    Poster { lit: rgb(120, 86, 46), deep: rgb(34, 24, 15), ink: rgb(228, 191, 153) };
-pub const POSTER_H1_CAMPAIGN: Poster = Poster { lit: rgb(40, 94, 84), deep: rgb(13, 30, 28), ink: rgb(130, 208, 199) };
+    Poster { ground: rgb(120, 86, 46), ink: rgb(228, 191, 153) };
+pub const POSTER_H1_CAMPAIGN: Poster = Poster { ground: rgb(40, 94, 84), ink: rgb(130, 208, 199) };
 pub const POSTER_H1_MULTIPLAYER: Poster =
-    Poster { lit: rgb(88, 94, 50), deep: rgb(26, 28, 15), ink: rgb(206, 210, 146) };
-pub const POSTER_H3_CAMPAIGN: Poster = Poster { lit: rgb(78, 62, 122), deep: rgb(23, 19, 38), ink: rgb(195, 173, 235) };
+    Poster { ground: rgb(88, 94, 50), ink: rgb(206, 210, 146) };
+pub const POSTER_H3_CAMPAIGN: Poster = Poster { ground: rgb(78, 62, 122), ink: rgb(195, 173, 235) };
 pub const POSTER_H3_MULTIPLAYER: Poster =
-    Poster { lit: rgb(116, 58, 78), deep: rgb(34, 17, 24), ink: rgb(236, 170, 188) };
-pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23, 28), ink: DIM };
+    Poster { ground: rgb(116, 58, 78), ink: rgb(236, 170, 188) };
+pub const POSTER_OTHER: Poster = Poster { ground: rgb(60, 66, 76), ink: DIM };
 
-pub(crate) const TOOLTIP_LINE: [f32; 4] = rgb(90, 90, 96);
 /// The outer edge of a dialog.
 pub(crate) const DIALOG_LINE: [f32; 4] = rgb(74, 74, 80);
-pub(crate) const DIALOG_HEAD: [f32; 4] = rgb(53, 53, 58);
 pub(crate) const DIALOG_FOOT: [f32; 4] = rgb(37, 37, 39);
 pub(crate) const DIALOG_RULE: [f32; 4] = rgb(28, 28, 30);
 pub(crate) const DIALOG_WELL: [f32; 4] = rgb(30, 30, 32);
@@ -65,6 +62,8 @@ pub(crate) const GRIP: [f32; 4] = [0.275, 0.275, 0.29, 1.0];
 pub(crate) const GRIP_FOCUSED: [f32; 4] = [0.35, 0.66, 0.87, 1.0];
 /// Between two groups of tools.
 pub(crate) const TOOL_LINE: [f32; 4] = GRIP;
+/// The tab in front of the panes that share a place: its words.
+pub(crate) const TAB_INK: [f32; 4] = rgb(0, 151, 251);
 /// A tool under the pointer on the accent: a tab's pin and cross.
 pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
 /// A selected card, under its picture.
@@ -84,8 +83,8 @@ pub(crate) const PICKED: [f32; 4] = [0.145, 0.322, 0.502, 1.0];
 pub(crate) const LIMIT_FULL: [f32; 4] = rgb(113, 51, 47);
 pub(crate) const LIMIT_WARN: [f32; 4] = rgb(116, 97, 45);
 pub(crate) const GOLD: [f32; 4] = WARN;
-/// A category band's top edge.
-pub(crate) const BAND_EDGE: [f32; 4] = [0.29, 0.29, 0.31, 1.0];
+/// The line round a category's band.
+pub(crate) const BAND_EDGE: [f32; 4] = rgb(51, 51, 56);
 /// A track of the timeline that belongs to the one over it.
 pub(crate) const TRACK_SUB: [f32; 4] = [0.125, 0.125, 0.133, 1.0];
 /// A keyframe.
@@ -133,8 +132,8 @@ pub(crate) const ON_LIGHT: [f32; 4] = grey(0x1d);
 pub(crate) const SQUARES: [[f32; 4]; 2] = [[0.35, 0.35, 0.35, 1.0], [0.55, 0.55, 0.55, 1.0]];
 /// The lower half of a day's line: the ground under its sky.
 pub(crate) const DAY_GROUND: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
-/// The Kit page's stand-in for the 3D picture, top and foot.
-pub(crate) const SAMPLE_VIEW: [[f32; 4]; 2] = [[0.24, 0.42, 0.58, 1.0], [0.42, 0.42, 0.29, 1.0]];
+/// The Kit page's stand-in for the 3D picture.
+pub(crate) const SAMPLE_VIEW: [f32; 4] = [0.33, 0.42, 0.435, 1.0];
 
 /// The colours the Kit page's samples hold: a day's horizon from midnight
 /// to midnight, a fog as it goes away, a glow as it cools, and smoke.
@@ -160,7 +159,7 @@ pub(crate) const SPLASH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.165];
 pub(crate) const STEP_DONE: [f32; 4] = rgb(44, 90, 44);
 /// Between two rows of a box on a page.
 pub(crate) const ROW_LINE: [f32; 4] = [0.188, 0.188, 0.2, 1.0];
-pub(crate) const TREE_OPEN: [[f32; 4]; 2] = [rgb(48, 48, 53), rgb(43, 43, 47)];
+pub(crate) const TREE_OPEN: [f32; 4] = LIST;
 pub(crate) const TREE_DEPTH_TWO: [f32; 4] = rgb(32, 32, 35);
 pub(crate) const TREE_DEPTH_DEEP: [f32; 4] = rgb(27, 27, 30);
 pub(crate) const TREE_HOVER: [f32; 4] = rgb(55, 55, 61);
@@ -168,8 +167,8 @@ pub(crate) const TREE_GUIDE: [f32; 4] = rgb(85, 85, 92);
 pub(crate) const TREE_LINK: [f32; 4] = rgb(240, 180, 60);
 
 /// The status bar while a level is played, and with nothing open.
-pub(crate) const PLAYING: [f32; 4] = [0.796, 0.333, 0.012, 1.0];
-pub(crate) const NOTHING_OPEN: [f32; 4] = [0.431, 0.14, 0.46, 1.0];
+pub(crate) const PLAYING: [f32; 4] = rgb(202, 81, 0);
+pub(crate) const NOTHING_OPEN: [f32; 4] = rgb(104, 33, 122);
 /// Play while the game runs.
 pub(crate) const PLAY_ON: [f32; 4] = [0.353, 0.204, 0.063, 1.0];
 /// The cells of a grid that say what the picture shows.
@@ -192,46 +191,18 @@ pub(crate) const BUMP_SKIN: [f32; 4] = [0.925, 0.545, 0.318, 0.7];
 /// Under the pointer, and pressed, on a bar of any colour.
 pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];
-/// The window's top rows, from the title's top edge to the toolbar's foot:
-/// one gradient, with a step at each row's edge.
-pub(crate) const QUICK_ACTION: [f32; 4] = rgb(58, 58, 64);
-pub(crate) const COMMAND_FACE: [[f32; 4]; 2] = [rgb(47, 47, 51), WINDOW];
-pub(crate) const TOP: [[f32; 4]; 4] = [[0.216, 0.216, 0.231, 1.0], [0.196, 0.196, 0.212, 1.0], [0.184, 0.184, 0.2, 1.0], WINDOW];
 
-/// What a device stands on, top to foot: light enough for a black one.
-pub(crate) const PLATE: [[f32; 4]; 2] = [[0.47, 0.48, 0.51, 1.0], [0.31, 0.315, 0.335, 1.0]];
+/// What a device stands on: light enough for a black one.
+pub(crate) const PLATE: [f32; 4] = rgb(99, 101, 107);
 
 const fn grey(v: u8) -> [f32; 4] {
     let v = v as f32 / 255.0;
     [v, v, v, 1.0]
 }
 
-/// Drawn endpoints, top to bottom. Blue is a different ramp on the
-/// status bar, the selected tab or pane, and the default action.
-pub(crate) const STATUS_READY: [[f32; 4]; 2] = [rgb(10, 128, 208), rgb(0, 116, 196)];
-pub(crate) const STATUS_PLAY: [[f32; 4]; 2] = [rgb(212, 91, 8), rgb(196, 80, 0)];
-pub(crate) const STATUS_NONE: [[f32; 4]; 2] = [rgb(116, 41, 127), rgb(102, 32, 111)];
 pub(crate) const TICK_FILL: [f32; 4] = rgb(27, 111, 174);
 pub(crate) const TICK_LINE: [f32; 4] = rgb(63, 147, 207);
-pub(crate) const PRIMARY_LINE: [f32; 4] = rgb(42, 149, 224);
 pub(crate) const DANGER_LINE: [f32; 4] = rgb(201, 88, 76);
-pub(crate) const BUTTON_GRADIENT: [[f32; 4]; 2] = [rgb(70, 70, 77), rgb(61, 61, 68)];
-pub(crate) const PRIMARY_GRADIENT: [[f32; 4]; 2] = [rgb(26, 138, 216), rgb(0, 116, 196)];
-
-pub(crate) fn wash(fill: [f32; 4]) -> ([f32; 4], [f32; 4]) {
-    if fill == ACCENT {
-        (rgb(20, 136, 216), rgb(0, 116, 196))
-    } else if fill == WINDOW {
-        (FIELD, WINDOW)
-    } else if fill == BAND {
-        (rgb(62, 62, 67), rgb(56, 56, 60))
-    } else {
-        (fill, fill)
-    }
-}
-
-/// Glass over the picture. Small badges take its dark end alone.
-pub(crate) const GLASS: [f32; 4] = [40.0 / 255.0, 40.0 / 255.0, 44.0 / 255.0, 192.0 / 255.0];
 pub(crate) const LINE_NUMBER: [f32; 4] = rgb(146, 146, 154);
 pub(crate) const BYTE_OFFSET: [f32; 4] = rgb(119, 119, 124);
 pub(crate) const ZERO_BYTE: [f32; 4] = rgb(106, 106, 110);
@@ -240,9 +211,6 @@ pub(crate) const PROMPT_MENU: [f32; 4] = rgb(3, 21, 45);
 pub(crate) const HEADSET_EDGE: [f32; 4] = rgb(60, 70, 82);
 pub(crate) const HEADSET_CENTRE: [f32; 4] = rgb(40, 41, 45);
 pub(crate) const HEADSET_GROUND: [f32; 4] = rgb(20, 20, 22);
-pub(crate) const JOB_FACE: [f32; 4] = [GLASS[0], GLASS[1], GLASS[2], 240.0 / 255.0];
-pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
-pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
 /// A line the running game said, over its picture: as it lies, under the
 /// pointer, and the shade round the line that joins it to a thing.
 pub(crate) const SAID: [f32; 4] = [16.0 / 255.0, 18.0 / 255.0, 21.0 / 255.0, 0.72];
@@ -836,19 +804,17 @@ pub(crate) const GRIP_INK: [f32; 4] = rgb(95, 95, 100);
 pub(crate) const THUMB: [f32; 4] = rgb(26, 26, 28);
 pub(crate) const HOVER_EDGE: [f32; 4] = crate::theme::CONTROL_BORDER_HOVER;
 pub(crate) const TICK_EDGE: [f32; 4] = rgb(138, 138, 143);
-pub(crate) const SECTION_HOVER: [f32; 4] = rgb(71, 71, 77);
+pub(crate) const SECTION_HOVER: [f32; 4] = MENU_HOVER;
 pub(crate) const NODE_EDGE: [f32; 4] = rgb(70, 70, 76);
-pub(crate) const TITLE_TOP: [f32; 4] = rgb(58, 58, 63);
-pub(crate) const RULE_COLOUR: [f32; 4] = BAND;
+pub(crate) const RULE_COLOUR: [f32; 4] = BAND_EDGE;
 pub(crate) const ROW_HOVER: [f32; 4] = rgb(19, 19, 21);
 pub(crate) const CELL_LINE: [f32; 4] = rgb(46, 46, 49);
-pub(crate) const TIP_TOP: [f32; 4] = rgb(66, 66, 72);
-pub(crate) const TIP_BASE: [f32; 4] = rgb(44, 44, 48);
-pub(crate) const TIP_LABEL: [f32; 4] = grey(196);
-pub(crate) const TIP_EDGE: [f32; 4] = TOOLTIP_LINE;
+/// A tooltip: one flat face, its edge, and its words in [`TEXT`].
+pub(crate) const TIP: [f32; 4] = rgb(66, 66, 69);
+pub(crate) const TIP_EDGE: [f32; 4] = rgb(77, 77, 80);
 pub(crate) const MODAL_EDGE: [f32; 4] = rgb(85, 85, 90);
 pub(crate) const SHEET_RULE: [f32; 4] = rgb(42, 42, 45);
-pub(crate) const SHEET_NONE: [f32; 4] = rgb(104, 33, 122);
+pub(crate) const SHEET_NONE: [f32; 4] = NOTHING_OPEN;
 pub(crate) const SHEET_CLOSE: [f32; 4] = rgb(255, 90, 77);
 pub(crate) const SHEET_MARK: [f32; 4] = rgb(255, 217, 160);
 pub(crate) const CLIP_INK: [f32; 4] = crate::theme::black(119.0 / 255.0);

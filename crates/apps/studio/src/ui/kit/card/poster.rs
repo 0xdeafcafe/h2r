@@ -3,7 +3,7 @@ use std::f32::consts::PI;
 
 use dear_imgui_rs::Ui;
 
-use crate::theme::{self, Paint, value_ink, white};
+use crate::theme::{self, Paint, value_ink};
 use crate::ui::kit::icon::font_size;
 
 pub use crate::ui::kit::tokens::{
@@ -33,18 +33,16 @@ pub fn poster_of(game: &str, mode: level_sources::Mode) -> Poster {
 
 /// A designed poster over `a`..`b`, the one placeholder for a level with no
 /// picture wherever a level is shown ([`poster_of`] gives its tone): its
-/// tone's wash from lit at the top to deep at the foot, a sheen at the top
-/// left, a ring's arc on the horizon and `glyph` faint at the top right.
+/// tone's flat ground, a ring's arc on the horizon and `glyph` faint at the top right.
 /// `round_top` rounds the picture at the top of a card. The hero clips
 /// the complete composition after painting the scrim and rail.
 pub(crate) fn poster(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], p: Poster, glyph: &str, round_top: f32) {
     let (w, h) = (b[0] - a[0], b[1] - a[1]);
     if round_top > 0.0 {
-        dl.add_rect(a, [b[0], a[1] + round_top * 2.0], value_ink(p.lit)).rounding(round_top).filled(true).build();
+        dl.add_rect(a, [b[0], a[1] + round_top * 2.0], value_ink(p.ground)).rounding(round_top).filled(true).build();
     }
     let top = [a[0], a[1] + round_top];
-    dl.add_gradient(top, b, [value_ink(p.lit), value_ink(p.lit), value_ink(p.deep), value_ink(p.deep)]);
-    dl.add_gradient(top, b, [value_ink(white(0.08)), value_ink(white(0.0)), value_ink(white(0.0)), value_ink(white(0.0))]);
+    dl.add_rect(top, b, value_ink(p.ground)).filled(true).build();
     let _clip = dl.clip(a, b);
     // The ring: a wide arc rising from below the foot, as a horizon.
     let r = w.max(h) * 0.9;
@@ -67,7 +65,7 @@ mod tests {
 
     #[test]
     fn every_poster_keeps_its_name_readable() {
-        // White text on the poster's lit top and deep foot keeps 4.5:1.
+        // White text on the poster keeps 4.5:1.
         let lum = |c: [f32; 4]| {
             let ch = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
             0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2])
@@ -81,9 +79,7 @@ mod tests {
             POSTER_H3_MULTIPLAYER,
             POSTER_OTHER,
         ] {
-            for c in [p.lit, p.deep] {
-                assert!((1.05 / (lum(c) + 0.05)) >= 4.5, "{p:?}");
-            }
+            assert!((1.05 / (lum(p.ground) + 0.05)) >= 4.5, "{p:?}");
         }
     }
 }

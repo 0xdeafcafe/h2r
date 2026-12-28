@@ -403,7 +403,7 @@ fn look(ui: &Ui, fonts: &Fonts) {
         ui.set_cursor_screen_pos(at);
         ui.dummy([100.0, size::row()]);
         if ui.is_item_hovered() {
-            ui.set_item_tooltip(icon.says());
+            tips::now(ui, icon.says());
         }
     }
     end_at(ui, [x, y + Icon::ALL.len().div_ceil(12) as f32 * 24.0]);
@@ -990,11 +990,11 @@ fn panes(ui: &Ui, s: &mut Sample) {
     preview_settings(ui, &mut s.preview_light, &mut s.brightness);
     heading(ui, "Over the 3D view");
     let [gx, gy] = ui.cursor_screen_pos();
-    theme::paint().add_rect_down([gx, gy], [gx + 700.0, gy + 120.0], t::SAMPLE_VIEW[0], t::SAMPLE_VIEW[1]);
+    fill(&theme::paint(), [gx, gy], [gx + 700.0, gy + 120.0], t::SAMPLE_VIEW);
     // Parts that take each other's place are one choice; one that comes and
     // goes has a tick.
     ui.set_cursor_screen_pos([gx + 10.0, gy + 10.0]);
-    bar::glass(ui, [270.0, 34.0]);
+    bar::plate(ui, [270.0, 34.0]);
     let turrets = ["Chaingun", "Gauss", "Rockets", "None"];
     text(ui, &theme::paint(), gx + 20.0, gy + 10.0, 34.0, 50.0, t::LABEL, "Turret");
     ui.set_cursor_screen_pos([gx + 66.0, gy + 18.0]);
@@ -1004,7 +1004,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     ui.set_cursor_screen_pos([gx + 186.0, gy + 18.0]);
     button::check(ui, "kit-wheels", &Tip::new("Wheels", "Puts the wheels on"), &mut s.wheels, false, None);
     ui.set_cursor_screen_pos([gx + 572.0, gy + 10.0]);
-    bar::glass(ui, [118.0, size::TOOL]);
+    bar::plate(ui, [118.0, size::TOOL]);
     if let Some(n) = tabs::strip_tabs(ui, "kit-lit", &[("Lit", "Lights it as the game does"), ("No light", "Shows its textures as they are")], s.lit) {
         s.lit = n;
     }

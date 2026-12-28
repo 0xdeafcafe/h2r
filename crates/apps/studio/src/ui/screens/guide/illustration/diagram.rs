@@ -8,7 +8,7 @@ use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::prose;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{line, text, wash};
+use crate::ui::kit::touch::{band, line, text};
 use crate::ui::kit::words;
 
 /// The illustrated timeline uses 558 pt for the clips at its full width.
@@ -108,7 +108,7 @@ fn toolbar(ui: &Ui, bar: Area) -> Area {
             Clock => label(ui, cell.pad(Pad::sides(space::ICON, 0.0)), "0:01.284   of 0:02.910", t::LABEL),
             Button(name) => {
                 let button = cell.stick(Stick::Centre, [cell.width(), size::BUTTON]);
-                button.gradient(t::BUTTON_GRADIENT);
+                button.paint(t::BUTTON);
                 frame(button, t::BUTTON_LINE);
                 label(ui, button.pad(Pad::sides(space::WORD, 0.0)), name, t::TEXT);
                 if name.starts_with("Change") { change = cell; }
@@ -213,7 +213,7 @@ fn inspector(ui: &Ui, area: Area) -> [Area; 3] {
 fn group(ui: &Ui, dock: &mut Dock<'_>, title: &str, fields: &[(&str, &str)]) -> Area {
     let head = dock.cut(Edge::Top, Len::Is(size::BAND));
     let (a, b) = head.corners();
-    wash(&theme::paint(), a, b, t::BAND);
+    band(&theme::paint(), a, b, t::BAND);
     strong(ui, head.pad(Pad::sides(size::ICON + space::WORD, 0.0)), title);
     dock.cut(Edge::Top, Len::Is(space::GROUP));
     for (name, value) in fields {
@@ -237,7 +237,7 @@ fn group(ui: &Ui, dock: &mut Dock<'_>, title: &str, fields: &[(&str, &str)]) -> 
 }
 
 fn status(ui: &Ui, area: Area) -> Area {
-    area.gradient(t::STATUS_READY);
+    area.paint(t::ACCENT);
     let rate = "44,100 Hz";
     let level = "Loudest -1.0 dB";
     let cells = area.pad(Pad::sides(space::WORD, 0.0)).columns(

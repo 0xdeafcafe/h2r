@@ -95,7 +95,7 @@ pub(super) fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, pa
     let wide = glass_width(ui, level, parts);
     Area::new(at, [wide, size::TOOL]).draw(ui, |area| {
         still(ui, &format!("##{id}"), area.size(), || {
-            bar::glass(ui, [wide, size::TOOL]);
+            bar::plate(ui, [wide, size::TOOL]);
             let face = Area::here(ui, [wide, size::TOOL]).pad(Pad::sides(space::EDGE, 0.0));
             let mut row = Dock::new(ui, face);
             if let Some(level) = level {
@@ -123,7 +123,7 @@ pub(super) fn left_out(cx: &mut Cx<'_, '_>, id: &str, corner: [f32; 2], room: [f
         .draw(ui, |badge| {
             let mut pressed = false;
             still(ui, &format!("##{id}-glass"), badge.size(), || {
-                bar::glass(ui, badge.size());
+                bar::plate(ui, badge.size());
                 let face = Area::here(ui, badge.size());
                 let tip = Tip::new(&words, "Lists them in Problems").note(&note);
                 let on = touch(ui, &label(&words, id), face.size(), &tip);

@@ -14,7 +14,7 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::{Key, MouseButton, Ui, sys};
 
-use super::{bar, tokens as t};
+use super::tokens as t;
 use super::works::{self, Works};
 use crate::theme;
 
@@ -328,9 +328,6 @@ pub(super) fn draw(ui: &Ui) {
     for l in labels.iter().enumerate().filter(|(n, _)| !covered(*n)).map(|(_, l)| l) {
         let w = cap::label_width(ui, &l.chord) + 2.0 * PAD;
         let (a, b) = place(l.min, l.max, [w, cap::COMPACT_HEIGHT], screen, &placed);
-        bar::drop_shadow(a, b, 1.0, 3.0, 0.6, |a, b, ink| {
-            dl.add_rect(a, b, ink).filled(true).build();
-        });
         dl.add_rect(a, b, t::TEXT).filled(true).build();
         cap::label(ui, &l.chord, [a[0] + PAD, a[1]], cap::COMPACT_HEIGHT, |at, run| {
             dl.add_text(at, t::ON_LIGHT, run);

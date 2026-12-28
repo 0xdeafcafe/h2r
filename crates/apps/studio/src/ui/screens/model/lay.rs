@@ -1876,7 +1876,7 @@ impl Lay {
         let has_label = inner.width() >= labelled + size::VALUE_ROW_BAR;
         let width = if has_note { full } else if has_label { labelled + slider } else { bare + slider };
         inner.stick(Stick::BottomLeft, [width, size::CHIP]).overlay_controls(ui, "##model-lay-brighter", |chip| {
-            bar::glass(ui, chip.size());
+            bar::plate(ui, chip.size());
             let mut row = Dock::new(ui, Area::here(ui, chip.size()).pad(pad));
             row.gap(gap);
             if has_label {

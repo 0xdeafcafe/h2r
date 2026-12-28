@@ -150,7 +150,7 @@ pub(in crate::ui::screens) fn caption(ui: &Ui, words: &[Word], whole: &str, tick
     let tall = lines.len() as f32 * size::TOOL + 2.0 * space::ICON;
     area.stick(side, [wide, tall]).overlay(ui, |caption| {
         let ([left, top], end) = caption.corners();
-        bar::glass(ui, caption.size());
+        bar::plate(ui, caption.size());
         let dl = theme::paint();
         let _clip = dl.clip([left, top], end);
         for (n, line) in lines.iter().enumerate() {

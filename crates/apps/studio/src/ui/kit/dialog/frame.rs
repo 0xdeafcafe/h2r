@@ -49,13 +49,8 @@ impl Frame {
         }
     }
 
-    pub(super) fn title_fill(self) -> [[f32; 4]; 2] {
-        match self {
-            Self::New | Self::CardCreation | Self::Open => [t::TOP[0], t::WINDOW],
-            Self::Report => [t::TOP[0], t::TOP[1]],
-            Self::SkyPicker => [t::ACCENT, t::ACCENT],
-            _ => [t::DIALOG_HEAD, t::WINDOW],
-        }
+    pub(super) fn title_fill(self) -> [f32; 4] {
+        if self == Self::SkyPicker { t::ACCENT } else { t::WINDOW }
     }
 
     pub(super) fn border(self) -> [f32; 4] {
@@ -94,6 +89,7 @@ impl Frame {
             }
     }
 
+    /// The foot's ground, and the rule over it.
     pub(super) fn footer_fill(self) -> [[f32; 4]; 2] {
         match self {
             Self::New | Self::CardCreation | Self::Open => [t::PANE, t::DIALOG_RULE],

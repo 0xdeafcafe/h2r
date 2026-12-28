@@ -352,7 +352,7 @@ impl Objects {
                     let link_w = locate_button.natural(ui);
                     let chip = area.inset(Stick::BottomLeft, [name_w + link_w + 2.0 * space::EDGE, size::TOOL], Pad::all(space::EDGE));
                     chip.overlay_controls(ui, "##object-place-name", |chip| {
-                        bar::glass(ui, chip.size());
+                        bar::plate(ui, chip.size());
                         let cells = chip.pad(Pad::sides(space::EDGE, 0.0)).columns(&[Len::REST, Len::Is(link_w)], 0.0);
                         cells[0].draw(ui, |cell| {
                             let ([x, y], _) = cell.corners();

@@ -81,8 +81,8 @@ pub(crate) fn grid(ui: &Ui, cells: &[(&str, String, Option<String>)]) {
         if ui.is_mouse_hovering_rect(at, [at[0] + FACT_W, at[1] + line]) {
             match (tip, shown != *value) {
                 (Some(t), true) => crate::ui::kit::tips::tooltip_data_now(ui, &[value.as_str(), t.as_str()]),
-                (Some(t), false) => ui.tooltip_text(t),
-                (None, true) => ui.tooltip_text(value),
+                (Some(t), false) => crate::ui::kit::tips::now(ui, t),
+                (None, true) => crate::ui::kit::tips::now(ui, value),
                 (None, false) => {}
             }
         }

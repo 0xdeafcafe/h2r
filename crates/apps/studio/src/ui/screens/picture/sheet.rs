@@ -760,7 +760,7 @@ impl Sheet {
         let widths: Vec<_> = widths.into_iter().map(Len::Is).collect();
         stage.pad(Pad::all(space::EDGE)).stick(Stick::BottomLeft, [wide, size::TOOL]).draw(ui, |chip| {
             still(ui, "##picture-glass", chip.size(), || {
-                bar::glass(ui, chip.size());
+                bar::plate(ui, chip.size());
                 let content = Area::here(ui, chip.size()).pad(Pad::sides(space::WORD, 0.0));
                 let dl = theme::paint();
                 for (n, (words, cell)) in words.iter().zip(content.columns(&widths, gap)).enumerate() {

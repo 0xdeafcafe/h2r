@@ -224,9 +224,9 @@ reason.
 | State | Look |
 |---|---|
 | `Loading`, `Empty`, `NoMatches`, `NoSource` | In place of the content: glyph, bold title, dim hint and one action, centred. A page with its own mark passes it (`view_state_marked`) so its empty states show the shape of its tab |
-| `Failed` | A band above what still shows: red rail and glyph on the soft red fill, the cause and an action |
-| `Offline`, `Stale` | The same band in amber |
-| `ReadOnly` | The same band in blue |
+| `Failed` | A flat band above what still shows: a red glyph, the cause and an action |
+| `Offline`, `Stale` | The same band, its glyph amber |
+| `ReadOnly` | The same band, its glyph blue |
 | Notice | `controls::notice`: the same blue band under a glyph of its own, for something to know rather than something wrong (the install) |
 
 A band's action sits at its right while its text keeps 180 pt, else under

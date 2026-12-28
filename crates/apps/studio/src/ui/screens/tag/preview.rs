@@ -568,7 +568,7 @@ fn turret(cx: &mut Cx<'_, '_>, id: TagId, setup: &Setup, picture: Area) -> Optio
     let panel = picture.inset(Stick::TopLeft, [width, size::CHIP], inset);
     let mut picked = None;
     panel.overlay_controls(ui, "##tag-turret-controls", |area| {
-        bar::glass(ui, area.size());
+        bar::plate(ui, area.size());
         let mut line = Dock::new(ui, area.pad(Pad::sides(space::word(), 0.0)));
         line.gap(space::WORD).left(Len::Is(name_width), |cell| {
             let ([x, y], _) = cell.corners();

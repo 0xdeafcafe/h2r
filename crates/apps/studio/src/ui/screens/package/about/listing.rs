@@ -58,7 +58,7 @@ pub(super) fn picture(cx: &mut Cx<'_, '_>, pictures: &mut Pictures, read: &Value
     let change = action.draw(ui, |action| {
         let mut change = false;
         still(ui, "package-listing-picture-actions", action.size(), || {
-            bar::glass(ui, action.size());
+            bar::plate(ui, action.size());
             change = button.show(ui);
         });
         change
@@ -66,7 +66,7 @@ pub(super) fn picture(cx: &mut Cx<'_, '_>, pictures: &mut Pictures, read: &Value
     let caption_w = ui.calc_text_size(&caption)[0].ceil() + 2.0 * inset;
     if !caption.is_empty() && button_w + caption_w + inset <= inside.width() {
         inside.stick(Stick::BottomRight, [caption_w, size::CHIP]).draw(ui, |tag| {
-            bar::glass(ui, tag.size());
+            bar::plate(ui, tag.size());
             let text_area = tag.pad(Pad::sides(inset, 0.0));
             let ([x, y], _) = text_area.corners();
             text(ui, &theme::paint(), x, y, text_area.height(), text_area.width(), t::TEXT, &caption);

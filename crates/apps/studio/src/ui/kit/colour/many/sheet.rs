@@ -286,9 +286,7 @@ impl Open {
     fn texture_heading(&mut self, ui: &Ui, name: &str, here: &[usize], [x, y]: [f32; 2], width: f32, open: bool) {
         let end = [x + width, y + size::BAND];
         let dl = theme::paint();
-        let (top, bottom) = t::wash(t::BAND);
-        dl.add_rect_down([x, y], end, theme::ink(top), theme::ink(bottom));
-        fill(&dl, [x, y], [end[0], y + 1.0], t::BAND_EDGE);
+        crate::ui::kit::touch::band(&dl, [x, y], end, t::BAND);
         let ticked = here.iter().filter(|&&n| self.on[n]).count();
         let eligible = here.iter().filter(|&&n| self.items[n].off.is_none()).count();
         let count = format!("{ticked} of {}", here.len());

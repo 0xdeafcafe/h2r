@@ -350,18 +350,17 @@ pub(crate) enum ViewState {
 enum Look {
     /// In place of the content: centred glyph, title, hint and action.
     Centred,
-    /// A band above the content that still shows: its tone, as the rail
-    /// and glyph, over its soft fill.
-    Band([f32; 4], [f32; 4]),
+    /// A band above the content that still shows, its glyph in this tone.
+    Band([f32; 4]),
 }
 
 impl ViewState {
     fn look(self) -> Look {
         match self {
             Self::Loading | Self::Empty | Self::NoMatches | Self::NoSource => Look::Centred,
-            Self::Offline | Self::Stale => Look::Band(theme::WARN, theme::WARN_SOFT),
-            Self::ReadOnly => Look::Band(theme::INFO, theme::INFO_SOFT),
-            Self::Failed => Look::Band(theme::ERROR, theme::ERROR_SOFT),
+            Self::Offline | Self::Stale => Look::Band(theme::WARN),
+            Self::ReadOnly => Look::Band(theme::INFO),
+            Self::Failed => Look::Band(theme::ERROR),
         }
     }
 
@@ -396,23 +395,22 @@ fn view_state_marked(ui: &Ui, state: ViewState, mark: &str, title: &str, detail:
     let label = action.map(|(text, id)| format!("{text}###{id}"));
     match state.look() {
         Look::Centred => super::feedback::empty_inline(ui, mark, title, detail, label.as_deref()),
-        Look::Band(tone, soft) => band(ui, state.glyph(), (tone, soft), title, detail, label.as_deref()),
+        Look::Band(tone) => band(ui, state.glyph(), tone, title, detail, label.as_deref()),
     }
 }
 
-/// A band's inset on every side, and its rail's width.
+/// A band's inset on every side.
 const BAND_PAD: f32 = space::EDGE;
-const RAIL_W: f32 = 2.0;
 /// The text a band keeps beside its action before the action goes under it.
 const BAND_TEXT_MIN: f32 = 180.0;
 
-fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, detail: &str, action: Option<&str>) -> bool {
+fn band(ui: &Ui, glyph: &str, tone: [f32; 4], title: &str, detail: &str, action: Option<&str>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
     let gap = crate::ui::kit::tokens::density::space().item_spacing;
     let line = ui.text_line_height();
     let control_h = crate::ui::kit::tokens::density::control_h();
-    let inner_x = x + RAIL_W + BAND_PAD;
+    let inner_x = x + BAND_PAD;
     let glyph_w = if glyph.is_empty() { 0.0 } else { ui.calc_text_size(glyph)[0] + theme::TIGHT };
     let text_x = inner_x + glyph_w;
     let text_room = x + w - BAND_PAD - text_x;
@@ -434,8 +432,7 @@ fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, d
     let top = y + BAND_PAD + ((body_h - text_h) * 0.5).round();
     {
         let dl = theme::paint();
-        dl.add_rect([x, y], [x + w, y + h], ink(ui, soft)).rounding(theme::CONTAINER_R).filled(true).build();
-        dl.add_rect([x, y], [x + RAIL_W, y + h], ink(ui, tone)).filled(true).build();
+        super::touch::band(&dl, [x, y], [x + w, y + h], t::BAND);
         if !glyph.is_empty() {
             dl.add_text([inner_x, top], ink(ui, tone), glyph);
         }
@@ -536,7 +533,7 @@ mod tests {
                 assert!(!s.glyph().is_empty(), "{s:?}");
             }
         }
-        assert_eq!(Failed.look(), Look::Band(theme::ERROR, theme::ERROR_SOFT));
+        assert_eq!(Failed.look(), Look::Band(theme::ERROR));
         assert_eq!(NoMatches.look(), Look::Centred);
     }
 }
