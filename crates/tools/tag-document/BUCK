@@ -67,6 +67,7 @@ workspace_test(
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/map:map",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
         "//crates/tools/scenario-edit:scenario-edit",
     ],

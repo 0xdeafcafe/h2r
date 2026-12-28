@@ -14198,6 +14198,7 @@ dependencies = [
  "map",
  "scenario-edit",
  "serde_json",
+ "tag-defs-data",
  "tags",
 ]
 
