@@ -176,6 +176,7 @@ pub fn answer(data: &Path, text: &str, read: &mut dyn FnMut(u64, &mut [u8]) -> i
             });
             // The start looks the package up in the list.
             crate::levels::publish();
+            crate::levels::sync_data();
             map_variant::build_answered(&id, built);
         }
         Answer::Kits(made) => crate::firefight::answer(data, made, read),

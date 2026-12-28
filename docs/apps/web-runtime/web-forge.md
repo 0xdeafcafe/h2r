@@ -54,6 +54,9 @@ on (`Menu::configure_cache`).
 | Firefight's kits | `<data>/maps/firefight-*`, each with its stamp | the twelve of `firefight_kit::builtin::MAPS`, each a patch of its base map |
 | Built maps | `<data>/maps/forge-*`, in the [data root's pack](web-content.md) | 512 MB (`KEPT_MAPS`); one that goes is built again when it is picked |
 
+The data root's index is written as soon as a built map or the kits are in it
+(`levels::sync_data`).
+
 The page's file is the truth: the runtime's `map-variants` and
 `forge/prefabs` folders are emptied and filled from it before each boot
 (`h2rt_forge_put`). After a step that saved, renamed or deleted one

@@ -65,6 +65,7 @@ pub fn answer(data: &Path, made: Kits, read: &mut dyn FnMut(u64, &mut [u8]) -> i
     let failures = put(data, made, read);
     // The lobby looks for a kit map in the list when it hears.
     crate::levels::publish();
+    crate::levels::sync_data();
     lobby_start::kit_build_finished(failures);
 }
 

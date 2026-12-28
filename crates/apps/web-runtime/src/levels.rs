@@ -164,7 +164,9 @@ fn campaigns(data: &Path, disc: &ReaderDisc) -> Result<game::campaigns::State> {
 
 /// Commit small changes before the worker can terminate, even when
 /// their size falls below the pack's automatic sync threshold.
-fn sync_data() {
+/// Writes the data root's index, so what was put in it is there at the next
+/// visit; the pack does it by itself only every [`hostfs::AUTO_SYNC`] bytes.
+pub(crate) fn sync_data() {
     if let Err(error) = crate::data_root::sync() {
         log(&error);
     }
