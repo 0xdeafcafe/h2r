@@ -227,17 +227,16 @@ impl Assistant {
             tools_w: add.natural(ui) + space::icon(),
             ..Default::default()
         }.show(ui, &mut skills, |_| (), || {
-            let popup = "##settings-skill-source";
             if add.show(ui) {
-                menu::open_below(ui, popup, false);
-            }
-            if let Some(_popup) = menu::popup(ui, popup) {
-                add_folder = menu::MenuRow::new("settings-skill-folder", "Add from a folder")
-                    .does("Shows the skills in the folder before you add one").icon(Icon::Folder).off(no_dialogs).show(ui);
-                add_link = menu::MenuRow::new("settings-skill-link", "Add from a link")
-                    .does("Shows the skills at the link before you add one").icon(Icon::Link).show(ui);
+                menu::open_below(ui, "##settings-skill-source", false);
             }
         }, || self.skills(cx));
+        if let Some(_popup) = menu::popup(ui, "##settings-skill-source") {
+            add_folder = menu::MenuRow::new("settings-skill-folder", "Add from a folder")
+                .does("Shows the skills in the folder before you add one").icon(Icon::Folder).off(no_dialogs).show(ui);
+            add_link = menu::MenuRow::new("settings-skill-link", "Add from a link")
+                .does("Shows the skills at the link before you add one").icon(Icon::Link).show(ui);
+        }
         if add_folder && let Some(folder) = FileDialog::new().set_title("A folder with a skill").pick_folder() {
             self.begin_skill();
             cx.app.assistant_look_at(&folder.display().to_string());

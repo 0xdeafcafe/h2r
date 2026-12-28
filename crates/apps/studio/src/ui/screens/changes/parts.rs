@@ -157,7 +157,8 @@ pub(in crate::ui::screens) fn level(
             tips::last(ui, &tip);
         });
         caption.draw(ui, |line| {
-            words::caption_label(ui, &words::fit(ui, status, line.width()));
+            let _font = words::push_caption(ui);
+            words::readout(ui, &words::fit(ui, status, line.width()), None);
             tips::last(ui, &tip);
         });
         if let Some(mark) = mark {

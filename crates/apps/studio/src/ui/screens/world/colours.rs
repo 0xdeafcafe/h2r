@@ -128,11 +128,11 @@ pub(super) fn width(ui: &Ui, app: &App) -> f32 {
     }
     let word = ui.calc_text_size("Shows")[0].ceil() + 2.0 * space::ICON;
     let pick = if many::textures_open() {
-        bar::NEXT + ui.calc_text_size("Pick from the level")[0].ceil()
+        bar::next_width() + ui.calc_text_size("Pick from the level")[0].ceil()
     } else {
         0.0
     };
-    word + switch_width(ui, &SHOWS) + bar::GAP + size::TOOL + pick + bar::GAP
+    word + switch_width(ui, &SHOWS) + bar::gap_width() + size::TOOL + pick + bar::gap_width()
 }
 
 /// The eyedropper, and which level the picture shows.
