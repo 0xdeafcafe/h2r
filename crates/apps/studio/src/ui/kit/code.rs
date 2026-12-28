@@ -538,6 +538,29 @@ pub(crate) fn doc_blocks(ui: &Ui, fonts: &Fonts, blocks: &[HoverBlock], width: f
 mod tests {
     use super::*;
 
+    #[cfg(feature = "native")]
+    #[test]
+    fn script_font_changes_line_pitch_without_widening_glyphs() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([400.0, 240.0], 1.0) else { return };
+        let fonts = h.studio.fonts();
+        h.draw(|ui| {
+            ui.window("Script type").build(|| {
+                let sample = "let score = 20";
+                let body_width = {
+                    let _font = ui.push_font(fonts.code);
+                    ui.calc_text_size(sample)[0]
+                };
+                let _font = ui.push_font(fonts.editor_code);
+                assert_eq!(ui.text_line_height(), 18.0);
+                assert_eq!(ui.calc_text_size(sample)[0], body_width);
+                assert_eq!([NUMBER_LANE, MARK_LANE], [48.0, 24.0]);
+            });
+        }).unwrap();
+    }
+
     #[test]
     fn line_numbers_only_widen_their_own_lane() {
         assert_eq!(number_lane(7.0) + MARK_LANE, 72.0);

@@ -59,7 +59,7 @@ fn folded(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, view: Projection, changed
     let code = ui.push_font(fonts.editor_code);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
-    let gutter = gutter_width(ui, r.text.split('\n').count(), pad[0]);
+    let gutter = SCRIPT_GUTTER;
     let captions: Vec<_> = view.hidden.iter().map(|&(row, count)| rules_edit::LineNote {
         line: row,
         text: if count == 1 { "… 1 line".into() } else { format!("… {count} lines") },
