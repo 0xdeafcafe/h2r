@@ -25,7 +25,6 @@ const GAME_TYPES: [(&str, &str, &str); 7] = [
 
 /// The most rooms one part of a level can have
 /// (`scene_extract::visibility::graph::MAX_CLUSTERS`).
-#[cfg(feature = "native")]
 const ROOMS: usize = 512;
 
 /// The header of a map file, and the game types of its edited scenario.
@@ -110,10 +109,6 @@ impl App {
             .filter(|(_, kind, _)| kinds.contains(kind))
             .map(|(name, _, _)| *name)
             .collect();
-        let mut solid = std::collections::HashMap::<usize, usize>::new();
-        for s in self.session.collision().iter().flat_map(|c| &c.surfaces).filter(|s| s.instance.is_none()) {
-            *solid.entry(s.bsp).or_default() += 1;
-        }
         Some(MapFacts {
             name: header.name.clone(),
             scenario_path: header.scenario_path.clone(),
@@ -121,7 +116,7 @@ impl App {
             checksum: header.checksum,
             kind: header.cache_type,
             game_types,
-            solid: solid.into_values().max().unwrap_or(0),
+            solid: self.session.collision().map_or(0, |c| c.most_solid_faces()),
         })
     }
 
@@ -146,13 +141,8 @@ impl App {
     /// How near the open level is to its limits, from the `facts` held of it.
     pub(crate) fn level_limits(&mut self, facts: &MapFacts) -> LevelLimits {
         use map::limits::Limits;
-        #[cfg(feature = "native")]
-        let (parts, rooms) = {
-            let groups = self.bsp_groups();
-            (groups.len(), groups.iter().map(|g| g.clusters.len()).max().map(|n| [n, ROOMS]))
-        };
-        #[cfg(not(feature = "native"))]
-        let (parts, rooms) = (self.session.scenario().and_then(|s| s.structure_bsps().ok()).map_or(0, |b| b.len()), None);
+        let parts = self.scenario_bsps().len();
+        let rooms = self.session.max_clusters().map(|n| [n, ROOMS]);
         let items = self.session.scenario().map_or(0, |s| s.block(scenario_edit::BlockKind::NetgameEquipment).len());
         LevelLimits {
             parts,

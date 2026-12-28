@@ -446,6 +446,7 @@ fn run() -> Result<()> {
     if args.isolated {
         app.live_account = studio::app::live_account::LiveAccount::isolated();
     }
+    app.loads.stream_details = args.serve || window_session;
     // Edits are lines in the edit target (docs/apps/studio/studio-redesign.md).
     app.edits_to_target();
     if let Some(d) = &args.data {

@@ -4,17 +4,15 @@ Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new m
 Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/side_reads.rs` (`App::read_waits`, `App::poll_reads`), `crates/apps/studio/src/app/saves.rs` (`App::poll_saves`), `crates/tools/scenario-edit/src/save_job.rs` (`SaveJob`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's waiting line), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/app/side_reads_tests.rs`, `crates/apps/studio/src/app/saves_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
 Switch: none (`Loads::background`, set by the window).
 
-Opening a level reads its scenario, structure, collision, pathfinding,
-sky and object models: seconds on a large map. It reads no world textures,
-lightmap pages or bake: the World is the game's picture, and Studio reads the
-native art (`Session::native_world`, `native_models`: decoded textures,
-lightmap pages, our bake, the objects' models) the first time something draws
-the level itself (`view.snapshot`, `card.render`, the comparison view), once
-per open map (`Session::native_loaded`). The window does that read on
-a worker thread and stays live while it runs: it draws every frame, shows
-what it is reading, and takes the result between frames. The rule: nothing
-the read does touches the `App` or the `Session`; only the landing does,
-on the UI thread.
+Studio opens the level as soon as its shape, placements and starting view
+are ready. The window reads these and the tags on workers. A second read
+delivers collision, then the sky and models, while the level is visible.
+Only the UI thread changes the session.
+
+The game renderer supplies the World picture. Tools that draw the level
+themselves (`view.snapshot`, `card.render`, comparison) load the native
+textures, lightmaps and bake on first use (`Session::native_loaded`).
+Asking for a placement's bounds only consults models already in memory.
 
 ## How it works
 
@@ -38,6 +36,10 @@ App::poll_loads (Studio::frame, Runner::about_to_wait)     UI thread
         v
 App::land -> Session::install / install_package / install_derived / open_reference
            -> App::adopt_tags (the Tags tool's document)
+           -> App::start_details                          studio-level-details
+                   | collision, then scene
+                   v
+App::poll_details -> Session::install_detail               UI thread
 ```
 
 1. The action finds where the bytes are (`App::map_location`: the
@@ -59,31 +61,48 @@ App::land -> Session::install / install_package / install_derived / open_referen
    (`ReadStage`). Each stage stores its index for the progress line and
    checks the cancel flag. Beside it, a second thread reads the level's
    tag document ("The tag document" below). Studio's log gets the time of
-   each part (`ReadMap::times`) and of the tags:
+   each part (including the shared structure index) when the details finish, and a separate line for the tags. The read line looks like
    `studio: <level> read: the scenario <n> ms, the structure <n> ms, …`.
 4. `App::poll_loads` takes the result between frames and lands it
    (`App::land`): the read becomes the open level, the log says
    `opened <map>: ...`, and the tabs follow (`sync_tool_tabs`). A failed
    read logs `<map>: <why>` and, for a map of the source, shows its tags
    in the Tags tool when they read.
+5. The open finishes here for the window and agent calls.
+   `ReadMap::take_details` transfers the open file and the structure index
+   to `studio-level-details`. It classifies collision in batches, then builds
+   the scene unless the map already has one in the cache. A new open drops
+   the receiver and cancels work between batches and models. Each reply
+   carries the original world revision through its receiver. Installing it
+   updates the overlays without changing the level, selection or camera.
+   Placement changes that need point location wait for collision. A package's
+   saved rows already carry their structure assignments.
 
 `Session::open_named` is `read_map` and `Session::install` back to back,
 so tests and tools that open a map inline read it the same way.
 
 ### Opening camera
 
-Studio passes the viewport aspect and `cinematics::opening_camera` to
-`read_map`. The worker reads the first authored multiplayer pose from the
-open map. With a valid pose it skips building the camera's triangle index
-and tracing sightlines through the structure. The worker reads the disc's map,
-so where the level's document has the first point somewhere else, the view goes
-there once the document is open (`App::see_moved_opening`).
+Studio and level-view use `scenario_edit::session::OpeningPoses`.
+A multiplayer level tries the first camera point first. A campaign tries
+player starts at eye height, then authored camera points. Other candidates
+include turns at a start, placed items and, in Studio, samples of walkable
+pathfinding sectors. A moved multiplayer camera in the level document
+uses the same checks before the first frame.
 
-Otherwise the worker fits a clear view to the play space and hands back
-the aspect it used. `App::accept_opening_camera` keeps that fit for the
-first frame. A change in viewport aspect or newly loaded structure can
-refit an automatic view until the user moves the camera. An authored pose
-stays fixed on resize.
+The structure read keeps the BSP node, plane and cluster tables for
+point location. The collision classifier's grid indexes the opaque
+triangles, including placed pieces. Probes check playable leaves where
+available, clearance around the eye, ground below a standing view and
+visible geometry beyond the near wall limit. The entire search shares
+48 rays, 32,768 exact triangle tests and 131,072 grid entries. An
+unfinished probe rejects the view. With no safe candidate the camera
+looks down from above the structure. With no structure an authored camera
+or the placement bounds supply the view.
+
+The grid takes transparent faces after the opening view. The camera reads
+no files and builds no separate index. The timing line lists the structure
+index and the camera separately. A resize keeps the chosen eye.
 
 ### The tag document
 
@@ -338,15 +357,15 @@ call cannot wait on the worker without stopping the window. Instead:
   open been inline. A failed or superseded open fails the replayed call
   with the same reason; nothing is read twice.
 - While a level loads, every call waits its turn in order (`Api::held`),
-  `session.status` and `log` included. A client sees a slow answer, never
-  a half-open level.
+  `session.status` and `log` included. Once the shape lands the queue runs
+  while collision and art finish.
 - `tag.browse` of a map not read yet is held the same way while its tags
   read (`App::reads_for_call`). Every other call reads and saves inline:
   its answer needs what it read or wrote, and one that does several
   things is never run twice.
 
-`--serve`, the tests and scripted shots leave `Loads::background` off:
-opens there run inline and a call answers with the level in.
+`--serve` reads the shape inline and polls the detail worker between calls.
+Inline tests and scripted shots finish the details before returning.
 
 ## Starting
 
@@ -357,7 +376,7 @@ Map Pack, Halo 1) and then restores the last session or the restart's
 level (`Startup::run` in `main.rs`); the level reads on the worker. A
 start that names what to show (`--pick`, `--package`, `--tool`,
 `--select`, `--camera` and the rest) opens everything before the window,
-inline.
+inline through the shape. The window receives collision and art as usual.
 
 ## Rules and limits
 

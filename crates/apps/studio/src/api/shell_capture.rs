@@ -29,6 +29,7 @@ use crate::{App, layout_check};
 
 /// How long a capture waits for the renderer's first picture of the level,
 /// and after that for the whole level to settle.
+const PREVIEW: Duration = Duration::from_secs(5);
 const FIRST_PICTURE: Duration = Duration::from_secs(20);
 const WHOLE_LEVEL: Duration = Duration::from_secs(10);
 /// The picture is asked for this often, and has settled when nothing more
@@ -36,11 +37,11 @@ const WHOLE_LEVEL: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 const STILL: Duration = Duration::from_millis(250);
 
-/// Draws until the renderer's picture of the level has settled at the
+/// Draws until the first current picture or, on request, a settled one at the
 /// World's size, where the World has a place for it
 /// (docs/apps/studio/level-view.md, "Who reads the picture"). The capture is
 /// of what there is once its wait is over.
-fn wait_for_level(h: &mut Headless, app: &mut App) -> anyhow::Result<()> {
+fn wait_for_level(h: &mut Headless, app: &mut App, settle: bool) -> anyhow::Result<()> {
     let world = app.session.world_rev();
     let started = Instant::now();
     let (mut shown, mut still) = (None, None);
@@ -56,7 +57,12 @@ fn wait_for_level(h: &mut Headless, app: &mut App) -> anyhow::Result<()> {
         if view.shows(world) {
             shown.get_or_insert(now);
         }
-        if view.catching_up(world) {
+        // A cold open can spend seconds loading art behind a perfectly
+        // usable sketch. A warm view still gets time to apply a camera move.
+        if !settle && now.saturating_duration_since(started) >= PREVIEW {
+            return Ok(());
+        }
+        if view.catching_up(world) && (settle || !view.sketch_ready(world)) {
             still = None;
         } else {
             still.get_or_insert(now);
@@ -239,6 +245,10 @@ pub(super) fn call(
         Some(_) => return Err(err(code::INVALID_PARAMS, "settle_timeout_ms must be 1 to 120000")),
         None => None,
     };
+    let settle = p.bool("settle")?;
+    if window && settle {
+        return Err(err(code::REFUSED, "settle requires a serve capture"));
+    }
     if window {
         if theme.is_some() {
             return Err(err(code::REFUSED, "Use shell.theme for a window, or capture in serve mode"));
@@ -297,7 +307,7 @@ pub(super) fn call(
         // new ImGui context, even when the level itself is already warm.
         let picker = app.areas.rendered.open_menu.take();
         if settle_timeout.is_none() && app.pairing.level_view.enabled {
-            wait_for_level(&mut h, app).map_err(frame_error)?;
+            wait_for_level(&mut h, app, settle).map_err(frame_error)?;
         }
         if menu.is_some() || picker == Some(true) {
             // Initial focus goes to the restored document. Opening a popup

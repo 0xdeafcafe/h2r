@@ -12,6 +12,7 @@ pub(crate) struct Pictures {
     layers: Vec<Layer>,
     warning: Option<String>,
     pub open: bool,
+    pub requested: std::cell::Cell<bool>,
     plan: Option<(Pose, Arc<Picture>)>,
     pub texture: Option<TextureId>,
 }
@@ -34,7 +35,7 @@ struct Pose {
 
 impl App {
     pub(crate) fn prepare_bsp_map(&mut self) {
-        if self.areas.rendered.pictures.atlas.is_some() || self.session.scenario().is_none() {
+        if self.areas.rendered.pictures.atlas.is_some() || self.session.collision().is_none() {
             return;
         }
         let atlas = Atlas::new(&self.session);
@@ -56,7 +57,12 @@ impl App {
     }
 
     pub(crate) fn bsp_thumbnail(&self, index: u16) -> Option<TextureId> {
-        self.areas.rendered.pictures.layers.get(usize::from(index))?.texture
+        let pictures = &self.areas.rendered.pictures;
+        if pictures.atlas.is_none() {
+            pictures.requested.set(true);
+            crate::perf::keep_drawing("BSP preview");
+        }
+        pictures.layers.get(usize::from(index))?.texture
     }
 
     pub(crate) fn bsp_map_texture(&self) -> Option<TextureId> {

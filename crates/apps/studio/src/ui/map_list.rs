@@ -34,6 +34,12 @@ impl MapListUi {
             self.bsp_world = Some(world);
         }
         if app.scenario_bsps().len() < 2 { return; }
+        let r = &app.areas.rendered;
+        if r.pictures.atlas.is_none() && !r.pictures.open && r.open_menu != Some(true)
+            && !r.pictures.requested.replace(false)
+        {
+            return;
+        }
         app.prepare_bsp_map();
         let r = &mut app.areas.rendered;
         r.pictures.upload_rows(|i, pic| self.picture(gpu, &format!("bsp/{i}"), pic));

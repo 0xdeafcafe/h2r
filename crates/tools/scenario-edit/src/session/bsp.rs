@@ -30,6 +30,15 @@ fn field(block: BlockKind, row: &[u8]) -> Option<(&'static str, usize)> {
     }
 }
 
+pub(super) fn needs_location(s: &Scenario, command: &Command) -> bool {
+    command.ops.iter().any(|op| match op {
+        Op::Add { block, entry } => field(*block, entry).is_some(),
+        Op::Set(set) if set.field == "position" => s.block(set.block).entry(set.index)
+            .is_some_and(|row| field(set.block, row).is_some()),
+        _ => false,
+    })
+}
+
 pub(super) fn place(s: &Scenario, level: &LevelCollision, current: Option<usize>, command: &mut Command) {
     if level.bsps.is_empty() { return; }
     let resolve = |p| i16::try_from(level.locate(p, current)?.bsp).ok();
@@ -156,7 +165,7 @@ mod tests {
         let mut s = Session::new();
         s.build_scenes = false;
         s.open(MapSource::file(&path)).unwrap();
-        s.doc.as_mut().unwrap().collision.bsps = vec![TagId(1), TagId(2)];
+        s.doc.as_mut().unwrap().collision.as_mut().unwrap().bsps = vec![TagId(1), TagId(2)];
         s.set_current_bsp(Some(1));
         let weapon = BlockKind::Weapons;
         let old = s.scenario().unwrap().block(weapon).entry(0).unwrap().to_vec();

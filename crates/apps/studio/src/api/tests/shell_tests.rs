@@ -373,8 +373,10 @@ fn shell_capture_draws_the_state_and_answers_its_geometry() {
     assert!(got["items"].as_array().is_some_and(|i| !i.is_empty() && i.iter().all(|i| i["rect"].is_array())), "{got}");
     assert!(got["body"].is_string(), "{got}");
     assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["body"], got["body"]);
-    let lean = call(&mut api, &mut app, m::SHELL_CAPTURE, json!({"size": [1024, 700], "items": false, "out": out.display().to_string()}));
+    let lean = call(&mut api, &mut app, m::SHELL_CAPTURE, json!({"size": [1024, 700], "items": false, "settle": true, "out": out.display().to_string()}));
     assert_eq!(lean["items"], json!([]));
+    let bad = api.call(&mut app, m::SHELL_CAPTURE, json!({"settle": "no"})).unwrap_err();
+    assert_eq!(bad.code, code::INVALID_PARAMS);
     // A size or scale off the table is refused.
     let bad = api.call(&mut app, m::SHELL_CAPTURE, json!({"scale": 3})).unwrap_err();
     assert_eq!(bad.code, code::INVALID_PARAMS);
