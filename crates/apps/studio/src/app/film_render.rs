@@ -185,6 +185,7 @@ impl Exports {
             "Choose a valid start and end for the video."
         );
         let frames = frames as u64;
+        let path = std::path::absolute(path).context("Resolving the video output path.")?;
         let progress = Progress { frame: 0, frames, picture: None, time_left: None };
         let latest = Arc::new(Mutex::new(None));
         let stop = Stop::default();
@@ -256,6 +257,7 @@ fn render<F, S: FrameSource<F>>(
     let settings = options.settings();
     let stop = &job.stop;
     let mut encoder = Encoder::open(&path, settings, stop.clone())?;
+    stop.check()?;
     let mut source = make_source()?;
     stop.check()?;
     let samples_per_frame = settings.samples_per_frame();
@@ -326,24 +328,7 @@ fn preview(pixels: &[u8], (width, height): (u32, u32)) -> Picture {
 /// Convert the signed PCM stored in a film recording to stereo at 48 kHz.
 pub fn recording_pcm(samples: &[i16], rate: u32, channels: u16) -> Result<Vec<Stereo>> {
     ensure!(rate > 0 && matches!(channels, 1 | 2), "The recording must be mono or stereo with a valid sample rate.");
-    let channels = usize::from(channels);
-    ensure!(samples.len().is_multiple_of(channels), "The recording ends in an incomplete sample.");
-    let frames = samples.len() / channels;
-    let count = u64::try_from(frames)?.checked_mul(u64::from(SAMPLE_RATE)).context("The recording is too long.")?;
-    let out = usize::try_from(count.div_ceil(u64::from(rate)))?;
-    let mut result = Vec::new();
-    result.try_reserve_exact(out).context("Not enough memory to read the recording.")?;
-    for frame in 0..out {
-        let pos = frame as u64 * u64::from(rate);
-        let first = (pos / u64::from(SAMPLE_RATE)) as usize;
-        let next = (first + 1).min(frames - 1);
-        let weight = (pos % u64::from(SAMPLE_RATE)) as f32 / SAMPLE_RATE as f32;
-        let sample = |channel: usize| {
-            let a = f32::from(samples[first * channels + channel]);
-            let b = f32::from(samples[next * channels + channel]);
-            (a + (b - a) * weight) / 32768.0
-        };
-        result.push([sample(0), sample(channels - 1)]);
-    }
-    Ok(result)
+    ensure!(samples.len().is_multiple_of(usize::from(channels)), "The recording ends in an incomplete sample.");
+    let clip = super::audition::Clip { rate, channels, pcm: Arc::from(samples) };
+    Ok(clip.stereo(SAMPLE_RATE).as_chunks::<2>().0.to_vec())
 }
