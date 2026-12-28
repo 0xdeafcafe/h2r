@@ -13,6 +13,7 @@ use crate::script::{Button, Step};
 
 mod geometry;
 mod picture;
+mod placement;
 mod world;
 
 const SIZE: [f32; 2] = [1440., 900.];
