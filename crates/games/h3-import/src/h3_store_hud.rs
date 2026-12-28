@@ -26,8 +26,9 @@ use h3_map::resource::MapSet;
 use map::FourCC;
 use tags::repo::TagKey;
 
-use crate::h3_store_import::{CONVERTER, Counts, MapReport};
+use crate::h3_store_import::{Counts, MapReport};
 use crate::h3_store_level::note_variant;
+use crate::h3_store_parts::HUD;
 
 /// The player's biped, by the last part of its path.
 const PLAYER: &str = "mp_masterchief";
@@ -126,7 +127,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
         let c = &sheet.bitmap;
         let b = Built::new_in(Game::Halo3, key.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
             .map_err(|e| e.to_string())?;
-        let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+        let o = store.put_built(source, HUD, &b).map_err(|e| e.to_string())?;
         note_variant(variants, &b.tag.key, &o);
         step.tints.add(&o);
         Ok(hud::DigitAtlas { key, registration_y: (sheet.ink_top + sheet.ink_bottom) * 0.5 / sheet.height })
@@ -203,7 +204,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 .map_err(|e| e.to_string())?;
                 let b = Built::new_in(Game::Halo3, rkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
-                let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                let o = store.put_built(source, HUD, &b).map_err(|e| e.to_string())?;
                 note_variant(variants, &b.tag.key, &o);
                 step.ramps.add(&o);
                 ramps.insert((bitmap.0, p.sequence, legacy), (rkey, h));
@@ -253,7 +254,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 let c = h3_assets::ramp::baked(w, h, &hud::half_texels(&hud::tinted(&texels, &t), w, p)).map_err(|e| e.to_string())?;
                 let b = Built::new_in(Game::Halo3, tkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
-                let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                let o = store.put_built(source, HUD, &b).map_err(|e| e.to_string())?;
                 note_variant(variants, &b.tag.key, &o);
                 step.tints.add(&o);
                 match half {
@@ -290,7 +291,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 let c = h3_assets::ramp::baked(w, h, &hud::backing_texels(&texels, unfilled)).map_err(|e| e.to_string())?;
                 let b = Built::new_in(Game::Halo3, bkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
-                let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                let o = store.put_built(source, HUD, &b).map_err(|e| e.to_string())?;
                 note_variant(variants, &b.tag.key, &o);
                 step.tints.add(&o);
                 backings.insert((bitmap.0, p.sequence, unfilled.to_bits()), bkey);
@@ -317,7 +318,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 let c = h3_assets::ramp::baked(w, h, &texels).map_err(|e| e.to_string())?;
                 let b = Built::new_in(Game::Halo3, gkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
-                let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                let o = store.put_built(source, HUD, &b).map_err(|e| e.to_string())?;
                 note_variant(variants, &b.tag.key, &o);
                 step.tints.add(&o);
                 glows.insert((bitmap.0, p.sequence), gkey);
@@ -353,7 +354,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
         match built {
             Ok(Ok(None)) => {}
             Ok(Ok(Some((b, plan, unit)))) => {
-                match store.put_built(source, CONVERTER, &b) {
+                match store.put_built(source, HUD, &b) {
                     Ok(o) => {
                         note_variant(variants, &b.tag.key, &o);
                         step.huds.add(&o);
