@@ -425,7 +425,9 @@ mod tests {
                     assert!(check_rows(&h.controls).is_empty());
                     assert!(crate::probe::says("grid-rows", "you see 150 units"));
                     assert!(crate::probe::says("grid-rows", "42"));
-                    assert_eq!(crate::probe::says("grid-rows", "A description"), width > 300.0);
+                    // The name is read first: a long note is whole only where there is room.
+                    assert!(crate::probe::says("grid-rows", "Sky"));
+                    assert_eq!(crate::probe::says("grid-rows", long), width > 300.0);
                     assert_eq!(*baseline.get_or_insert(grids[0]), grids[0]);
                 }
                 assert!(saw_bar && saw_clear);
