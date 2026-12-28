@@ -821,7 +821,6 @@ impl Sky {
         if self.band(ui, Part::Wind, "sky-wind", "Wind", "") {
             let asked = dials.show(cx, "wind", &[]);
             self.edit(cx, asked.as_slice());
-            air::not_drawn(cx, dials.sky, &[("wind", "the wind")]);
         }
     }
 

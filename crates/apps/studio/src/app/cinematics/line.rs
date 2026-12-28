@@ -483,7 +483,7 @@ fn lens(lenses: &[Lens], at: u32, len: u32) -> Option<Keyed<f64>> {
     if times.iter().all(|t| *t == end || now(*t) == now(at)) && now(end - 1) == now(at) {
         return Some(Keyed::Fixed(now(at)));
     }
-    let key = |t: u32| CurveKey { at: f64::from(t - at), value: now(t), ease: Ease::Linear, before: None, after: None };
+    let key = |t: u32| CurveKey { at: f64::from(t - at), value: now(t), ease: Ease::Linear, before: None, after: None, split: false };
     Curve::new(times.into_iter().map(key).collect()).ok().map(Keyed::Curve)
 }
 
