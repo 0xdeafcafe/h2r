@@ -737,6 +737,22 @@ impl App {
         Ok(fog.rounded())
     }
 
+    /// The fog a level has under the weather of `sky`: the mist of its own
+    /// stays. `air` and `wind` say which of them the weather sets.
+    pub(super) fn fog_of_weather(&self, sky: &Sky, air: bool, wind: bool) -> Result<LevelFog, String> {
+        let mut fog = self.session.fog().cloned().ok_or(NO_LEVEL)?;
+        if air && !self.fog_in_sky() {
+            let shafts = fog.air.as_ref().is_some_and(|a| a.shafts);
+            let of = air_of(sky);
+            fog.air = Some(LevelAir { near: of.near.map(kept), beyond: of.beyond.map(kept), shafts, ..LevelAir::default() });
+        }
+        if wind {
+            let [towards, speed] = wind_of(sky);
+            fog.blow(towards, speed);
+        }
+        Ok(fog.rounded())
+    }
+
     /// The level's mist is as `look` has it.
     pub(super) fn fog_is_of(&self, look: &Look) -> bool {
         let made = self.level_sky().and_then(|sky| self.fog_of_look(look, sky).ok());
@@ -777,7 +793,11 @@ impl App {
     /// What the picture has of a ready-made look that is pointed at: its mist
     /// as volumes, as the lighting it is given with has them.
     fn haze_of_look(&self, worn: &Worn) -> Option<(Option<Veils>, Option<Shown>)> {
-        let fog = self.fog_of_look(worn.look, &worn.sky).ok()?;
+        let fog = match worn.look {
+            Some(look) => self.fog_of_look(look, &worn.sky),
+            None => self.fog_of_weather(&worn.sky, true, true),
+        };
+        let fog = fog.ok()?;
         let veils = Veils { airs: Standing::built(air_of(&worn.sky)).into_iter().collect(), by_depth: true, ..Veils::default() };
         let volumes = fog.mist.is_some() || !fog.places.is_empty();
         let shown = volumes.then(|| Shown { fog: LevelFog { air: None, ..fog }, hour: worn.sky.day.hour(0.0) });

@@ -685,7 +685,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     let pieces = app.pairing.environment.own.sky.doc.as_ref().is_some_and(|s| s.pieces().next().is_some());
     let skies = if pieces { app.skies() } else { None };
     app.sky_waits_tick();
-    let looks = level_look::follow(app, seen);
+    let looks = level_look::follow(app, seen, skies.clone());
     let own = &app.pairing.environment.own;
     // Asking on is what brings a piece's level in.
     if let (Some(skies), Some(sky), Some(drawn)) = (&skies, &own.sky.doc, &own.sky_drawn.made)

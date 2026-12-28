@@ -354,6 +354,8 @@ pub mod ui_flow;
 #[cfg(feature = "web-screens")]
 pub mod ui_screens;
 pub mod water;
+/// Weather in one pick.
+pub mod weather;
 pub(crate) mod word_match;
 pub mod working_package;
 pub(crate) mod world_cameras;
@@ -724,6 +726,8 @@ pub struct App {
     pub sky_list: sky_list::State,
     /// The ready-made look that is pointed at (`app::looks`).
     looks: looks::Looks,
+    /// What the Weather tab has that is no part of the level.
+    weather: weather::Desk,
     sky_scene: sky_scene::State,
     /// The Skybox screen, and its shelf of the game's skies.
     pub sky_screen: sky_screen::State,
@@ -930,6 +934,7 @@ impl App {
             fog: Default::default(),
             sky_list: Default::default(),
             looks: Default::default(),
+            weather: Default::default(),
             sky_scene: Default::default(),
             sky_screen: Default::default(),
             sky_shelf: Default::default(),

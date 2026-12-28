@@ -515,8 +515,10 @@ impl App {
     }
 
     /// Gives the level a sky, its fog and, with `clouds`, another layer of them as
-    /// one step of Undo. All of it is done, or none.
-    pub(super) fn level_look_change(&mut self, sky: Sky, fog: LevelFog, clouds: Option<clouds::Layer>) -> Result<(), String> {
+    /// one step of Undo, and every call with the same `run`
+    /// ([`Self::environment_run`]) as that step. All of it is done, or none.
+    /// `what` names it in the status line.
+    pub(super) fn level_look_change(&mut self, run: u64, what: &'static str, sky: Sky, fog: LevelFog, clouds: Option<clouds::Layer>) -> Result<(), String> {
         let sky_was = env::level_sky::wear_unlisted(self, sky)?;
         let back = |app: &mut App, was: Option<env::level_sky::Before>| was.map_or(Ok(()), |was| was.put_back(app).map(drop));
         let fog_was = match self.session.swap_fog(fog) {
@@ -536,7 +538,6 @@ impl App {
         };
         let fog_was = Some(fog_was).filter(|was| self.session.fog() != Some(was));
         if sky_was.is_some() || fog_was.is_some() || clouds_was.is_some() {
-            let (run, what) = (self.environment_run(), "the ready-made look");
             note_many(self, ManyBefore { run, sky: sky_was, water: None, fog: fog_was, clouds: clouds_was, tags: Vec::new(), what });
         }
         Ok(())

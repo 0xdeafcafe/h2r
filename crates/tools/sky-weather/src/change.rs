@@ -13,6 +13,8 @@ pub struct Change {
     pub ops: Vec<Op>,
     /// The sky they give.
     pub sky: Sky,
+    /// What the pick sets, the same as before or not.
+    pub sets: Vec<Row>,
     /// What they change.
     pub rows: Vec<Row>,
     /// What of the pick did not go, in words.
@@ -51,7 +53,7 @@ pub fn change(sky: &Sky, pick: &Pick, hour: f32, locked: &[Row]) -> Result<Chang
     for op in &ops {
         check.apply(op)?;
     }
-    Ok(Change { ops, sky: check, rows, notes })
+    Ok(Change { ops, sky: check, sets: sets(pick, locked), rows, notes })
 }
 
 fn amount(sky: &Sky, weather: Weather, asked: Amount, hour: f32) -> f32 {
@@ -245,6 +247,21 @@ fn sound(weather: Weather) -> Option<&'static str> {
         Weather::Snow => Some(r"sound\ambience\sentinelhq\sentinel_snow\sentinel_snow"),
         _ => None,
     }
+}
+
+/// What a pick sets with the `locked` rows left alone.
+fn sets(pick: &Pick, locked: &[Row]) -> Vec<Row> {
+    let asked = |row: Row| match row {
+        Row::Hour => pick.hour.is_some(),
+        Row::Fog => pick.fog.is_some(),
+        Row::Wind => pick.wind.is_some(),
+        Row::Clouds => pick.wind.is_some(),
+        Row::Lightning => pick.lightning.is_some(),
+        _ => false,
+    };
+    let weather = |row: Row| pick.weather.is_some() && row != Row::Hour;
+    let set = |row: &Row| weather(*row) || asked(*row) || pick.without.contains(row);
+    Row::ALL.into_iter().filter(set).filter(|row| !locked.contains(row)).collect()
 }
 
 /// Whether a number or a colour that had keys over the day has none. A low

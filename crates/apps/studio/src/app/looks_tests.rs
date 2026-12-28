@@ -45,7 +45,7 @@ fn until_shown(app: &mut App, look: &'static Look) {
     for _ in 0..4_000 {
         app.look_show(look);
         level_docs::tick(app, Instant::now());
-        if app.pairing.environment.own.look().is_some_and(|worn| worn.look == look) {
+        if app.pairing.environment.own.look().is_some_and(|worn| worn.look == Some(look)) {
             return;
         }
         std::thread::sleep(Duration::from_millis(5));

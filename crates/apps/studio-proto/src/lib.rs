@@ -1158,6 +1158,7 @@ pub mod method {
     pub const LEVEL_SKY_STATE: &str = "level_sky.state";
     pub const LEVEL_SKY_START: &str = "level_sky.start";
     pub const LEVEL_SKY_DO: &str = "level_sky.do";
+    pub const LEVEL_SKY_WEATHER: &str = "level_sky.weather";
     pub const LEVEL_SKY_DROP: &str = "level_sky.drop";
     pub const LEVEL_SKY_PICTURE: &str = "level_sky.picture";
     pub const LEVEL_SKY_UNDO: &str = "level_sky.undo";

@@ -59,6 +59,16 @@ fn the_edits_are_the_sky_and_undo_to_the_one_before() {
 }
 
 #[test]
+fn what_it_sets_is_said_when_nothing_is_different() {
+    let once = made(&Sky::default(), Weather::Rain, USUAL);
+    let again = change(&once, &Pick::of(Weather::Rain, USUAL), HOUR, &[Row::Fog]).expect("again");
+    assert_eq!(again.sets.len(), Row::ALL.len() - 2);
+    assert!(!again.sets.contains(&Row::Fog) && !again.sets.contains(&Row::Hour));
+    let hour = change(&once, &pick("dusk"), HOUR, &[]).expect("dusk");
+    assert_eq!(hour.sets, [Row::Hour]);
+}
+
+#[test]
 fn rain_is_what_the_drawing_shows() {
     let sky = made(&Sky::default(), Weather::Rain, 0.7);
     let Some(Kind::Clouds(clouds)) = sky.layer("clouds").map(|l| &l.kind) else { panic!("clouds") };

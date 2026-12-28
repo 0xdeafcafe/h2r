@@ -206,6 +206,8 @@ pub mod place_tools;
 pub mod plants;
 pub mod rocks;
 pub mod water;
+/// Weather in one pick.
+pub mod weather;
 pub mod mesh_tool;
 pub mod model_damage;
 pub mod model_edit;
@@ -1625,6 +1627,8 @@ pub struct App {
     pub sky_list: sky_list::State,
     /// The ready-made look that is pointed at (`app::looks`).
     looks: looks::Looks,
+    /// What the Weather tab has that is no part of the level.
+    weather: weather::Desk,
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
     /// Where the Skybox screen looks from, and what it has hold of.
@@ -1768,6 +1772,7 @@ impl App {
             sky_library: Default::default(),
             sky_list: Default::default(),
             looks: Default::default(),
+            weather: Default::default(),
             my_skies: Default::default(),
             sky_scene: Default::default(),
             sky_screen: Default::default(),
