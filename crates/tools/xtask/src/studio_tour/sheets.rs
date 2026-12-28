@@ -114,11 +114,7 @@ pub(super) fn finish<'a>(
 fn drawing_for(dir: &Path, record: &Record<'_>) -> Option<PathBuf> {
     let folders = [dir.join(record.area), dir.to_path_buf()];
     // A drawing of this state wins over a general one for the page.
-    for id in [record.drawing_stem, Some(record.id), record.page.as_deref()]
-        .into_iter()
-        .flatten()
-    {
-        let id = id.replace(':', "-");
+    for id in record.drawing_stems() {
         for name in [format!("{id}-{}", record.theme), id] {
             for folder in &folders {
                 for extension in ["png", "jpg", "jpeg"] {

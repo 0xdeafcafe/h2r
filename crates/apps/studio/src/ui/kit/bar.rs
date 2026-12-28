@@ -58,6 +58,11 @@ pub(crate) enum Top {
 /// gradient. The cursor goes to where the row's first part sits.
 pub(crate) fn top(ui: &Ui, row: Top, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
+    let _paint = crate::paint_probe::role(match row {
+        Top::Title => "title",
+        Top::Menu => "menu",
+        Top::Tools => "toolbar",
+    });
     let (n, height, part) = match row {
         Top::Title => (0, size::TITLE, size::SEARCH),
         Top::Menu => (1, size::MENU_BAR, size::MENU_BAR),
@@ -208,7 +213,7 @@ pub(crate) fn grip(ui: &Ui) {
     let dl = theme::paint();
     let top = mid(y, size::TOOL, RULE_LENGTH);
     for row in 0..4 {
-        dl.add_circle([x + GRIP_MARGIN + 2.0, top + 2.0 + row as f32 * 4.0], 1.4, theme::ink(GRIP_INK)).build();
+        dl.add_circle([x + GRIP_MARGIN + 2.0, top + 2.0 + row as f32 * 4.0], 1.0, theme::ink(GRIP_INK)).build();
     }
     ui.dummy([GRIP_WIDTH + 2.0 * GRIP_MARGIN, size::TOOL]);
     next(ui);
@@ -305,6 +310,9 @@ impl Mode {
 /// Beside a cell's words: 24 lie between those of two cells.
 const CELL: f32 = 12.0;
 
+/// What stands between the facts of one status cell.
+pub(crate) const FACTS: &str = "   ";
+
 /// The status bar, `width` wide: what the pointer would do at the left,
 /// then `right` from the window's edge in. The one pressed.
 pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Status<'_>]) -> Option<usize> {
@@ -319,7 +327,10 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
         let after = if n + 1 == right.len() { space::edge() } else { CELL };
         let icon_w = if part.icon.is_some() { size::ICON + space::icon() } else { 0.0 };
         let work_w = if part.work.is_some() { WORK_W + space::WORD } else { 0.0 };
-        let w = (ui.calc_text_size(part.words)[0] + icon_w + work_w + CELL + after).ceil();
+        // Facts of one cell stand as far apart as cells do.
+        let facts: Vec<(&str, f32)> = part.words.split(FACTS).map(|fact| (fact, ui.calc_text_size(fact)[0])).collect();
+        let words_w = facts.iter().map(|(_, w)| w).sum::<f32>() + (facts.len() - 1) as f32 * 2.0 * CELL;
+        let w = (words_w + icon_w + work_w + CELL + after).ceil();
         if end - w < x + 120.0 {
             continue;
         }
@@ -353,7 +364,10 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
             fill(&dl, [a[0] + WORK_W * from, a[1]], [a[0] + WORK_W * to, b[1]], t::ON_SELECTED);
             at += work_w;
         }
-        text(ui, &dl, at, y, size::STATUS, w, t::ON_SELECTED, part.words);
+        for (fact, fact_w) in facts {
+            text(ui, &dl, at, y, size::STATUS, fact_w + 1.0, t::ON_SELECTED, fact);
+            at += fact_w + 2.0 * CELL;
+        }
     }
     text(ui, &dl, x + space::edge(), y, size::STATUS, end - x - space::edge(), t::ON_SELECTED, hint);
     end_at(ui, [x, y + size::STATUS]);
