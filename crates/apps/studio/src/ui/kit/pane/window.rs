@@ -144,7 +144,7 @@ fn child(
         .size(size)
         .flags(flags)
         .child_flags(child_flags)
-        .build(ui, draw);
+        .build(ui, || super::super::row::tree::scope(ui, draw));
 }
 
 /// Room kept free at the right of what is drawn, so fields stop short of

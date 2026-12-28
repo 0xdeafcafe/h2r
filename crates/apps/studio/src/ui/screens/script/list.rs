@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dear_imgui_rs::{Key, ListClipper, Ui};
+use dear_imgui_rs::{Key, Ui};
 use hs::Item;
 
 use crate::app::scripts::nav::{self, Draft, Filter, Hit, Key as DraftKey};
@@ -345,13 +345,11 @@ impl List {
             let bands = rows.iter().enumerate().filter_map(|(i, row)| matches!(row, At::Group(..)).then_some(i));
             for i in bands.chain(std::iter::once(rows.len())) {
                 if i > first {
-                    let mut seen = ListClipper::new(i - first).items_height(size::row()).begin(ui);
-                    if let Some(at) = reveal.filter(|n| (first..i).contains(n)) {
-                        seen.include_item_by_index(at - first);
-                    }
-                    for n in seen.iter() {
-                        draw(first + n);
-                    }
+                    crate::ui::kit::row::tree::clipped(ui, first..i, reveal, |n| match &rows[n] {
+                        At::Def(hit, depth) => (*depth, None, selected == Some(hit.item)),
+                        At::Line(_) | At::Gone(_) => (1, None, false),
+                        At::GoneHead | At::Group(..) => (0, None, false),
+                    }, &mut draw);
                 }
                 if i < rows.len() {
                     draw(i);

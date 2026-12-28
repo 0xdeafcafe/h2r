@@ -401,7 +401,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
     let mut cursor = st.object_cursor;
     let mut activate = None;
     if keyed {
-        let page = (height / size::row()) as usize;
+        let page = (height / size::TREE_ROW) as usize;
         let movement = if searching {
             interact::result_step(ui, at, visible.len(), page).map(Step::Move)
         } else {
@@ -430,16 +430,20 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
         if let Some(pos) = target.and_then(|i| visible.binary_search(&i).ok()) {
             // Keep Recent and the category in view when the requested owner
             // already fits on the first page. Keyboard jumps still centre it.
-            if revealing && (pos + 1) as f32 * size::row() <= height {
+            if revealing && (pos + 1) as f32 * size::TREE_ROW <= height {
                 ui.set_scroll_y(0.0);
             } else {
-                tag_explorer::scroll_to(ui, pos);
+                row::tree::scroll_to(ui, pos);
             }
         }
         if visible.is_empty() {
             row::group(ui, if out.search { "No tags match" } else { "No tags" });
         }
-        for pos in ListClipper::new(visible.len()).items_height(size::row()).begin(ui).iter() {
+        let picked = cursor;
+        row::tree::clipped(ui, 0..visible.len(), None, |pos| {
+            let i = visible[pos];
+            (out.rows[i].depth, open(i), picked == Some(i))
+        }, |pos| {
             let i = visible[pos];
             let entry = &out.rows[i];
             let id = format!("library-object-{i}");
@@ -542,7 +546,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
             if hit.at.focused || hit.at.asks_menu(ui) || hit.clicked || hit.fold.is_some() {
                 cursor = Some(i);
             }
-        }
+        });
     });
     if let Some(i) = activate {
         cursor = Some(i);

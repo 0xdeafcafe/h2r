@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use dear_imgui_rs::{ListClipper, Ui};
+use dear_imgui_rs::Ui;
 use tags::registry::Kind;
 
 use super::{Bytes, at};
@@ -31,7 +31,7 @@ pub(super) fn draw(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &
     let doc = app.shown_tags();
     let focused = ui.is_window_focused();
     let rows = if b.tree_shut { Vec::new() } else { visible(&b.map, &b.open) };
-    let pitch = size::row();
+    let pitch = size::TREE_ROW;
     if std::mem::take(&mut b.to_node)
         && let Some(nth) = b.node.and_then(|n| rows.iter().position(|r| *r == n))
     {
@@ -41,11 +41,19 @@ pub(super) fn draw(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &
         }
     }
     let (mut picked, mut fold, mut opened) = (None, None, false);
-    for k in ListClipper::new(rows.len() + 1).items_height(pitch).begin(ui).iter() {
+    let current = b.current();
+    let root = (!b.map.nodes.is_empty()).then_some(!b.tree_shut);
+    let metadata: Vec<_> = rows.iter().map(|&i| {
+        let n = &b.map.nodes[i];
+        (usize::from(n.depth) + 1, n.has_children(i).then(|| b.open.contains(&i)), current == Some(i))
+    }).collect();
+    crate::ui::kit::row::tree::clipped(ui, 0..rows.len() + 1, None, |k| {
+        k.checked_sub(1).map_or((0, root, false), |k| metadata[k])
+    }, |k| {
         let Some(&i) = k.checked_sub(1).and_then(|k| rows.get(k)) else {
             let long = at(b.map.size);
             let head = Row::new("tag-bytes-tag", tag_tree::leaf(&tag.name))
-                .tree(1, (!b.map.nodes.is_empty()).then_some(!b.tree_shut))
+                .tree(0, root)
                 .icon(class::icon(tag.group))
                 .note(&long)
                 .does("Goes to its first byte");
@@ -58,7 +66,7 @@ pub(super) fn draw(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &
                 b.go(0);
                 b.tree_shut = shut;
             }
-            continue;
+            return;
         };
         let n = &b.map.nodes[i];
         let words = match n.field().map(|f| &f.kind) {
@@ -86,7 +94,7 @@ pub(super) fn draw(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &
             picked = Some(i);
             opened = hit.opened;
         }
-    }
+    });
     let w = ui.content_region_avail()[0];
     if b.map.nodes.is_empty() {
         feedback::message(ui, Level::Info, "ick has no field names for this tag", w);

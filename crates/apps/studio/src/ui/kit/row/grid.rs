@@ -61,7 +61,7 @@ impl Rows {
             }
         }
         let _restore = Restore(LIST.replace(Some((window(ui), self))));
-        draw()
+        super::tree::scope(ui, draw)
     }
 
     pub(super) fn table_grid(self, ui: &Ui) -> RowGrid {
@@ -102,9 +102,28 @@ impl RowGrid {
     }
 
     pub fn at(left: f32, right: f32, level: usize, action: f32) -> Self {
+        Self::with_indent(left, right, level, action, size::INDENT)
+    }
+
+    pub fn tree(_ui: &Ui, left: f32, width: f32, level: usize, action: f32) -> Self {
+        Self::tree_at(left, left + width.max(1.0), level, action)
+    }
+
+    fn tree_at(left: f32, right: f32, level: usize, action: f32) -> Self {
+        // Keep space for the label and tools in a narrow pane. Past that
+        // point, cap the visual indent while the hierarchy keeps its depth.
+        let width = right - left;
+        let room = (width - 96.0).max(0.0);
+        let pitch = ((width - 100.0) / 8.75).clamp(2.0, size::INDENT);
+        let preferred = (level.saturating_sub(1) as f32 * pitch).min(room);
+        let base = Self::at(left, right, level.min(1), action);
+        Self { level, arrow: base.arrow + preferred, icon: base.icon + preferred, name: base.name + preferred, ..base }
+    }
+
+    fn with_indent(left: f32, right: f32, level: usize, action: f32, indent: f32) -> Self {
         let first = left + super::row_inset();
         // An arrow and the space after it lead to the icon.
-        let arrow = first + (level as f32 - 1.0) * size::INDENT;
+        let arrow = first + (level as f32 - 1.0) * indent;
         let icon = if level == 0 { first } else { arrow + size::ICON + space::icon() };
         let end = (right - space::WORD).max(left + 1.0);
         let action = (end - action).max(left + 1.0);
@@ -148,4 +167,18 @@ pub(in crate::ui::kit) struct Fit<'a> {
     pub value: &'a str,
     pub x: f32,
     pub width: f32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn twelve_levels_keep_a_label_and_an_action_in_a_120_point_pane() {
+        let grid = RowGrid::tree_at(0.0, 120.0, 13, 22.0);
+        let parent = RowGrid::tree_at(0.0, 120.0, 12, 0.0);
+        assert!(grid.arrow > parent.arrow);
+        assert!(grid.name < grid.value);
+        assert_eq!(grid.end, parent.end);
+    }
 }

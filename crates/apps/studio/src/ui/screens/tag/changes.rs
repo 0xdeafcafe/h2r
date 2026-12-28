@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dear_imgui_rs::{ListClipper, Ui};
+use dear_imgui_rs::Ui;
 use map::TagId;
 use serde_json::Value;
 use ::tags::registry::{Field, Kind};
@@ -405,15 +405,20 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
 
 fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2], focused: bool, actions: &mut Vec<Action>) {
     let items = tree(shown, &view.shut);
-    let room = [room[0], room[1].min(items.len() as f32 * size::row())];
+    let room = [room[0], room[1].min(items.len() as f32 * size::TREE_ROW)];
     let mut fold = None;
     let (mut back, mut turned, mut levels) = (None, None, None);
     crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-changes-rows", room, || {
-        for i in ListClipper::new(items.len()).items_height(size::row()).begin(ui).iter() {
+        let picked = view.picked.clone();
+        let shut = &view.shut;
+        crate::ui::kit::row::tree::clipped(ui, 0..items.len(), None, |i| match &items[i] {
+            Item::Tag(tag, _) => (0, Some(!shut.contains(tag)), false),
+            Item::Change(l) => (1, None, picked.as_ref().is_some_and(|(tag, path)| *tag == l.tag && *path == l.path)),
+        }, |i| {
             match &items[i] {
                 Item::Tag(tag, n) => {
                     let doc = app.shown_tags();
-                    let Some(t) = doc.tag(*tag) else { continue };
+                    let Some(t) = doc.tag(*tag) else { return };
                     let name = tag_api::display_name(doc, *tag);
                     let open = !view.shut.contains(tag);
                     let _bold = crate::ui::kit::words::push_bold(ui);
@@ -451,7 +456,7 @@ fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2]
                     }
                 }
             }
-        }
+        });
     });
     if let Some((tag, open)) = fold {
         if open {
