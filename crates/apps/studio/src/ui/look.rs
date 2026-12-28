@@ -13,44 +13,42 @@ use crate::ui::kit::row::{self, Table};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::words;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 
 use dear_imgui_rs::{TableColumnWidth::Stretch, Ui};
 
 use super::small_picture::picture;
 use super::map_list::MapListUi;
 use crate::app::look::{LookAction, Proposal};
-use crate::app::map_pack::Picture;
+use crate::app::file_pictures::{FilePictures, Seen};
 use crate::app::{Action, App};
 use crate::viewport::Gpu;
 
 /// The pictures on the GPU, by file.
-#[derive(Default)]
 pub struct LookUi {
     pictures: MapListUi,
     folded: std::collections::BTreeSet<(String, &'static str)>,
-    read: Vec<(PathBuf, Option<Arc<Picture>>)>,
+    read: FilePictures,
+    /// Whether a file is read on a thread (`App::reads_kept_aside`).
+    aside: bool,
+}
+
+impl Default for LookUi {
+    fn default() -> Self {
+        Self { pictures: MapListUi::default(), folded: Default::default(), read: FilePictures::at_most(32), aside: false }
+    }
 }
 
 impl LookUi {
-    fn get(&mut self, path: &Path) -> Option<Arc<Picture>> {
-        if let Some((_, p)) = self.read.iter().find(|(f, _)| f == path) {
-            return p.clone();
-        }
-        let p = picture(path);
-        self.read.push((path.to_owned(), p.clone()));
-        if self.read.len() > 32 {
-            self.read.remove(0);
-        }
-        p
-    }
-
     fn image(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, key: &str, path: &Path, title: &str, height: f32) {
-        let Some(pic) = self.get(path) else {
-            words::warning(ui, "Picture unavailable");
-            tips::says(ui, path.display().to_string());
-            return;
+        let pic = match self.read.get(path, None, self.aside, picture) {
+            Seen::Is(pic) => pic,
+            Seen::Reading => return words::muted(ui, "The picture is being read"),
+            Seen::Unreadable => {
+                words::warning(ui, "Picture unavailable");
+                tips::says(ui, path.display().to_string());
+                return;
+            }
         };
         let Some(tex) = self.pictures.picture(gpu, key, &pic) else {
             words::muted(ui, "Preview unavailable");
@@ -225,6 +223,7 @@ fn cell(ui: &Ui, value: &str, detail: &str) {
 
 /// The owner's confirmations are reversible until the proposal closes.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LookUi, id: &str, actions: &mut Vec<Action>, gpu: &mut Gpu<'_>) -> bool {
+    st.aside = app.reads_kept_aside();
     let Some(p) = app.look.proposal(id) else {
         words::muted(ui, "Generate this look again to review it in this session.");
         return false;

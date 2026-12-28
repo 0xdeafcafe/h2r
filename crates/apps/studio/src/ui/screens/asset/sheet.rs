@@ -8,6 +8,7 @@ use asset_flow::{Asset, View};
 use super::concept::{fitted, picture_file};
 use super::{act, nothing, say};
 use crate::app::asset_docs::AssetAction;
+use crate::app::file_pictures::Seen;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::icon::Icon;
@@ -43,8 +44,12 @@ impl SheetPage {
     pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, id: u64, area: Area) {
         let ui = cx.ui;
         let Some(sheet) = cx.app.asset_docs.get(id).ok().and_then(|o| o.asset().concept.sheet.clone()) else { return };
-        let Some(picture) = cx.app.asset_picture(id, &sheet.picture) else {
-            return nothing(ui, area, Icon::Picture, "The sheet does not read", "Make it again, or bring in another");
+        let picture = match cx.app.asset_picture_seen(id, &sheet.picture) {
+            Seen::Is(picture) => picture,
+            Seen::Reading => return super::reads(ui, area),
+            Seen::Unreadable => {
+                return nothing(ui, area, Icon::Picture, "The sheet does not read", "Make it again, or bring in another");
+            }
         };
         let size = [picture.width as f32, picture.height as f32];
         fitted(area, [picture.width, picture.height]).draw(ui, |area| {

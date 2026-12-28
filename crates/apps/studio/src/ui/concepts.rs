@@ -11,8 +11,7 @@
 //! [`ConceptAction`]: only the window gives these.
 
 use crate::ui::kit::words;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 
 use dear_imgui_rs::Ui;
 
@@ -20,36 +19,35 @@ use super::small_picture::picture;
 use super::map_list::MapListUi;
 use crate::ai::budget;
 use crate::app::concepts::{Cell, CellState, ConceptAction, Outcome, Set};
-use crate::app::map_pack::Picture;
+use crate::app::file_pictures::{FilePictures, Seen};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::ui::kit::{bar::action_group, button::{Button, ButtonKind}, layout::{self, Area}, row::Table, tips, tokens::{size, space}};
 use crate::viewport::Gpu;
 
 /// The pictures on the GPU, by file.
-#[derive(Default)]
 pub struct ConceptUi {
     pictures: MapListUi,
-    read: Vec<(PathBuf, Option<Arc<Picture>>)>,
+    read: FilePictures,
+    /// Whether a file is read on a thread (`App::reads_kept_aside`).
+    aside: bool,
+}
+
+impl Default for ConceptUi {
+    fn default() -> Self {
+        Self { pictures: MapListUi::default(), read: FilePictures::at_most(64), aside: false }
+    }
 }
 
 impl ConceptUi {
-    fn get(&mut self, path: &Path) -> Option<Arc<Picture>> {
-        if let Some((_, p)) = self.read.iter().find(|(f, _)| f == path) {
-            return p.clone();
-        }
-        let p = picture(path);
-        self.read.push((path.to_owned(), p.clone()));
-        if self.read.len() > 64 {
-            self.read.remove(0);
-        }
-        p
-    }
-
     fn show(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, key: &str, path: &Path, width: f32) {
-        let Some(pic) = self.get(path) else {
-            words::coloured(ui, theme::ERROR, format!("{} does not read", path.display()));
-            return;
+        let pic = match self.read.get(path, None, self.aside, picture) {
+            Seen::Is(pic) => pic,
+            Seen::Reading => return words::muted(ui, "The picture is being read"),
+            Seen::Unreadable => {
+                words::coloured(ui, theme::ERROR, format!("{} does not read", path.display()));
+                return;
+            }
         };
         let aspect = pic.width.max(1) as f32 / pic.height.max(1) as f32;
         let height = size::SCREEN_THUMB[1].min(width / aspect);
@@ -75,6 +73,7 @@ pub(super) fn draw(
     actions: &mut Vec<Action>,
     gpu: &mut Gpu<'_>,
 ) -> bool {
+    st.aside = app.reads_kept_aside();
     app.concepts.poll();
     let pending = budget::pending(&app.ai.root());
     let Some(set) = app.concepts.set(id) else {

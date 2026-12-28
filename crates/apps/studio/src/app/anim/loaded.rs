@@ -272,11 +272,16 @@ impl App {
     /// The shown map's metadata and strings with their unsaved edits: what
     /// a graph is read from.
     pub(super) fn anim_space(&self, map: &AnyMap, ctx: &Context) -> DraftSpace {
-        self.shown_tags().draft_space().unwrap_or_else(|| DraftSpace {
-            bytes: ctx.meta.bytes.to_vec(),
-            base: ctx.meta.base,
-            strings: map.strings().to_vec(),
-        })
+        self.shown_tags().draft_space().unwrap_or_else(|| saved_space(map, ctx))
+    }
+}
+
+/// What the graphs of `map` are read of when no document has it open.
+pub(super) fn saved_space(map: &AnyMap, ctx: &Context) -> DraftSpace {
+    DraftSpace {
+        bytes: ctx.meta.bytes.to_vec(),
+        base: ctx.meta.base,
+        strings: map.strings().to_vec(),
     }
 }
 

@@ -99,6 +99,19 @@ fn zone_and_play() {
     assert_eq!(play.source(&play.pages[2]).unwrap(), PageSource::External("shared.map".into()));
 }
 
+/// Each texture and model of a map asks for both, thousands of times for a
+/// level, so they are taken out of the map once.
+#[test]
+fn the_zone_and_play_tags_are_read_once_for_a_map() {
+    let (main, _) = fixture();
+    let mut m = H3Map::open(Cursor::new(main)).unwrap();
+    let (zone, play) = (m.zone().unwrap(), m.play().unwrap());
+    for _ in 0..3 {
+        assert!(std::sync::Arc::ptr_eq(&zone, &m.zone().unwrap()), "the zone tag was read again");
+        assert!(std::sync::Arc::ptr_eq(&play, &m.play().unwrap()), "the play tag was read again");
+    }
+}
+
 #[test]
 fn reads_stored_deflate_and_shared_pages() {
     let (main, shared) = fixture();

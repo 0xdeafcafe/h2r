@@ -1370,7 +1370,7 @@ fn disc_the_sound_index_resolves_blank_rows_only_with_matching_layout() {
 fn disc_narrows_blank_sounds_require_their_own_takes() {
     use crate::sound::{Gestalt, available_samples, samples};
     let mut set = disc_indexed_set("chill").expect("set H3_ISO");
-    let mut zone = set.main.zone().unwrap();
+    let mut zone = Arc::unwrap_or_clone(set.main.zone().unwrap());
     let play = set.main.play().unwrap();
     let gestalt = Gestalt::read(&mut set.main).unwrap();
     let mut local = 0;
@@ -1480,8 +1480,8 @@ fn disc_campaign_empty_sound_segments_require_exact_indexed_samples() {
         ("120_halo", 37, 2),
     ] {
         let mut set = disc_indexed_set(stem).expect("set H3_ISO");
-        let mut zone = set.main.zone().unwrap();
-        let mut play = set.main.play().unwrap();
+        let mut zone = Arc::unwrap_or_clone(set.main.zone().unwrap());
+        let mut play = Arc::unwrap_or_clone(set.main.play().unwrap());
         let gestalt = Gestalt::read(&mut set.main).unwrap();
         let mut counts = (0, 0);
         let mut checked_door = false;

@@ -1,6 +1,5 @@
 //! The details and owner controls for a review entry in History.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use bitmap_edit::LayerId;
@@ -9,6 +8,7 @@ use map::TagId;
 
 use super::small_picture::{picture, sample};
 use super::map_list::MapListUi;
+use crate::app::file_pictures::{FilePictures, Seen};
 use crate::app::map_pack::Picture;
 use crate::app::review::{Item, Kind, ReviewAction, State, Target};
 use crate::device_build::android_key::KeyOp;
@@ -35,8 +35,8 @@ pub struct ReviewUi {
     prompt: String,
     drafts_for: Option<(u64, Option<u64>)>,
     pictures: MapListUi,
-    /// The candidate's picture, by its file.
-    candidate: Option<(PathBuf, Option<Arc<Picture>>)>,
+    /// The candidates' pictures, by their files.
+    candidate: Option<FilePictures>,
     /// The slot's bitmap, by the item and the map's revision.
     slot: Option<((u64, u64), Result<TagId, String>)>,
     /// What the slot holds now, by the bitmap's generation, tag, image and
@@ -274,15 +274,20 @@ fn candidate(ui: &Ui, app: &App, st: &mut ReviewUi, item: &Item, gpu: &mut Gpu<'
         }
         return None;
     };
-    if st.candidate.as_ref().is_none_or(|(p, _)| p != path) {
-        st.candidate = Some((path.clone(), picture(path)));
-    }
-    let Some((_, Some(pic))) = &st.candidate else {
-        feedback::explain(ui, Level::Error, &format!("{} does not read", path.display()), w);
-        return None;
+    let read = st.candidate.get_or_insert_with(|| FilePictures::at_most(2));
+    let pic = match read.get(path, None, app.reads_kept_aside(), picture) {
+        Seen::Is(pic) => pic,
+        Seen::Reading => {
+            paragraph(ui, "The picture is being read", t::DIM, w);
+            return None;
+        }
+        Seen::Unreadable => {
+            feedback::explain(ui, Level::Error, &format!("{} does not read", path.display()), w);
+            return None;
+        }
     };
-    let size = sized(pic, w);
-    st.pictures.picture(gpu, "review/candidate", pic).map(|tex| (tex, size))
+    let size = sized(&pic, w);
+    st.pictures.picture(gpu, "review/candidate", &pic).map(|tex| (tex, size))
 }
 
 /// An image item: what the slot holds now, and the candidate beside it.

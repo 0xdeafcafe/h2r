@@ -92,6 +92,7 @@ impl App {
             return Ok(None);
         };
         let path = dir.join(&own.source);
+        crate::perf::reads_files("a picture of a package");
         let bytes = hostfs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let p = ::workspace::decode_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Some((u32::from(p.width), u32::from(p.height), p.rgba)))

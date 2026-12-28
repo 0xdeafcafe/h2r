@@ -73,6 +73,7 @@ fn help_text(bin: &Path, parents: &[&str]) -> Option<String> {
 /// `bin <parents> --help`, stdout and stderr together (an old `h2` prints its
 /// usage on stderr and exits 1). None when it cannot run or does not answer.
 fn run_help(bin: &Path, parents: &[&str]) -> Option<String> {
+    crate::perf::reads_files("what the h2 tool says it can do");
     let mut cmd = Command::new(bin);
     cmd.args(parents)
         .arg("--help")

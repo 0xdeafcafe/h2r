@@ -11,6 +11,7 @@ use map::FourCC;
 use super::things::Things;
 use super::{Way, act, edit, nothing, sheet, ways};
 use crate::app::asset_docs::{AssetAction, JobSort, LIKES, TRIES, group_of, tag_of};
+use crate::app::file_pictures::Seen;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;
@@ -93,15 +94,16 @@ impl Concept {
             Self::keys(cx, id, asset.concept.tries.len(), looks_at);
         }
         dock.fill(|area| {
-            let shown = asset.concept.tries.get(looks_at).and_then(|t| Some((t, cx.app.asset_picture(id, &t.picture)?)));
+            let shown = asset.concept.tries.get(looks_at).map(|t| (t, cx.app.asset_picture_seen(id, &t.picture)));
             match shown {
-                Some((t, picture)) => fitted(area, [picture.width, picture.height]).draw(ui, |area| {
+                Some((t, Seen::Is(picture))) => fitted(area, [picture.width, picture.height]).draw(ui, |area| {
                     let texture = cx.studio.map_list.picture(cx.gpu, &format!("asset-{id}-main"), &picture);
                     let stage = Stage { id: "asset-concept", tip: Tip::new("The picture", if t.words.is_empty() { "Yours" } else { t.words.as_str() }), picture: texture, icon: Icon::Picture, words: "", busy: false };
                     stage.show_as(ui, area.size(), &[], None);
                 }).unwrap_or_default(),
+                Some((_, Seen::Reading)) => super::reads(ui, area),
                 None if asset.concept.tries.is_empty() => nothing(ui, area, Icon::Picture, "No picture yet", "Say what you want at the right and press Make, or bring in one of yours"),
-                None => nothing(ui, area, Icon::Picture, "This picture does not read", "Make it again, or bring in another"),
+                _ => nothing(ui, area, Icon::Picture, "This picture does not read", "Make it again, or bring in another"),
             }
             if !asked.is_empty() {
                 let words = if asked.contains(&JobSort::Sheet) { "Drawing it from each side".to_owned() } else { format!("Making {waits} pictures") };

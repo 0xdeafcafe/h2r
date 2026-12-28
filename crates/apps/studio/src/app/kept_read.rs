@@ -69,6 +69,11 @@ impl<K: Clone + PartialEq, T: Send + 'static> Kept<K, T> {
         self.have.is_some()
     }
 
+    /// Takes in what the thread has read, for whoever counts the reads.
+    pub(crate) fn settle(&mut self) {
+        self.take(false);
+    }
+
     /// Whether one is being read.
     pub(crate) fn reads(&self) -> bool {
         self.due.is_some()

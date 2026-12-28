@@ -28,9 +28,11 @@ use tags::object::Context;
 
 use super::AnimError;
 use super::face;
-use super::loaded::{Loaded, Raw, read_graph};
+use super::loaded::{GraphKey, Loaded, Raw, read_graph, saved_space};
 use crate::app::App;
 use crate::app::art_reads::is_reading;
+use crate::app::edited_map::AnyMap;
+use crate::app::tag_doc::DraftSpace;
 
 /// The most graphs an inheritance chain is followed through.
 const MAX_GRAPHS: usize = 8;
@@ -81,6 +83,10 @@ pub struct Chain {
     pub notes: Vec<String>,
 }
 
+fn map_error(why: String) -> AnimError {
+    AnimError::Failed(format!("the map: {why}"))
+}
+
 fn kind_of(t: AnimationType) -> &'static str {
     match t {
         AnimationType::Base => "base",
@@ -121,12 +127,20 @@ impl Chain {
     /// inherits from. A parent that does not read is a note, not an
     /// error; the model's own graph must read.
     pub fn read(app: &App, graph: TagId) -> Result<Self, AnimError> {
-        let mut map = app
-            .open_shown_map()
-            .map_err(|e| AnimError::Failed(format!("the map: {e}")))?;
+        let map = app.open_shown_map().map_err(map_error)?;
+        let read = Self::of_map(map, app.shown_tags().draft_space(), app.anim_graph_key(graph))?;
+        Ok(read.placed(app))
+    }
+
+    /// The graphs of `map` with the edits in `draft`, `key` the model's own:
+    /// what can be read away from the app. [`Self::placed`] adds what only
+    /// the app knows.
+    pub(in crate::app) fn of_map(mut map: AnyMap, draft: Option<DraftSpace>, key: GraphKey) -> Result<Self, AnimError> {
+        crate::perf::reads_files("the animations of a model");
         let ctx = Context::read(&mut map)
             .map_err(|e| AnimError::Failed(format!("the map's tags: {e}")))?;
-        let space = app.anim_space(&map, &ctx);
+        let space = draft.unwrap_or_else(|| saved_space(&map, &ctx));
+        let graph = key.tag;
         let mut graphs: Vec<Loaded> = Vec::new();
         let mut notes = Vec::new();
         let mut seen = HashSet::new();
@@ -139,7 +153,7 @@ impl Chain {
                 notes.push(format!("the inheritance goes past {MAX_GRAPHS} graphs; the rest are not listed"));
                 break;
             }
-            let loaded = match read_graph(&map, &space, app.anim_graph_key(id)) {
+            let loaded = match read_graph(&map, &space, GraphKey { tag: id, ..key.clone() }) {
                 Ok(loaded) => loaded,
                 Err(e) if !graphs.is_empty() => {
                     notes.push(format!("an inherited graph does not read: {e}"));
@@ -170,23 +184,33 @@ impl Chain {
                 });
             }
         }
-        // The session's documents on the model's graph, after the clips.
-        for (doc, info) in app.played_docs(graph) {
-            animations.push(Entry {
-                name: info.name,
-                clip: Clip::Doc(doc),
-                graph,
-                graph_name: graphs[0].name.clone(),
-                kind: info.kind,
-                frames: info.frames,
-                inherited: false,
-            });
-        }
         Ok(Self {
             graphs,
             animations,
             notes,
         })
+    }
+
+    /// With each graph under the key it has in `app`, and the session's
+    /// documents on the model's graph after the clips.
+    pub(in crate::app) fn placed(mut self, app: &App) -> Self {
+        for loaded in &mut self.graphs {
+            loaded.key = app.anim_graph_key(loaded.key.tag);
+        }
+        let graph = self.graph();
+        let graph_name = self.graphs[0].name.clone();
+        for (doc, info) in app.played_docs(graph) {
+            self.animations.push(Entry {
+                name: info.name,
+                clip: Clip::Doc(doc),
+                graph,
+                graph_name: graph_name.clone(),
+                kind: info.kind,
+                frames: info.frames,
+                inherited: false,
+            });
+        }
+        self
     }
 
     /// Whether a graph it read has been edited since, or a document's
