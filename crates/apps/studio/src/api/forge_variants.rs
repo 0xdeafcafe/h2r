@@ -149,8 +149,8 @@ const PREFAB_PLACE: MethodDef = def(
 
 const PREFAB_SAVE: MethodDef = def(
     m::FORGE_PREFAB_SAVE,
-    "Save the selected Forge entries as a named .h2prefab file in the data directory.",
-    r#"{"name":"string"}"#,
+    "Save the selected Forge entries as a named .h2prefab file in the data directory. `targets` selects them first. Only added entries that place a tag can be in one.",
+    r#"{"name":"string","targets?":"[string] (added:<op>)"}"#,
     r#"{"name":"string","parts":"integer"}"#,
     r#"{"name":"outpost"}"#,
 );
@@ -379,6 +379,22 @@ fn prefab_place(app: &mut App, p: &P) -> Reply {
 }
 
 fn prefab_save(app: &mut App, p: &P) -> Reply {
+    if let Some(targets) = p.get("targets").filter(|v| !v.is_null()) {
+        let targets: Vec<String> =
+            serde_json::from_value(targets.clone()).map_err(|_| err(code::INVALID_PARAMS, "targets is a list of targets"))?;
+        if targets.is_empty() {
+            return Err(err(code::INVALID_PARAMS, "targets names at least one entry"));
+        }
+        for target in &targets {
+            parse_target(target).map_err(|e| err(code::INVALID_PARAMS, e))?;
+        }
+        open_asset(app)?;
+        // As pressing the first and adding each of the others does.
+        run(app, Action::Forge(ForgeAction::Select(None)))?;
+        for target in targets {
+            run(app, Action::Forge(ForgeAction::ToggleSelection(target)))?;
+        }
+    }
     app.forge_prefab_save(p.str("name")?).map_err(|e| err(code::REFUSED, e))
 }
 

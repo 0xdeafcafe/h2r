@@ -700,7 +700,7 @@ Code: `api/forge_variants.rs`.
 | `forge.variant.picker {open?}` | act | shows or closes the Open variant dialog of the Forge document (searchable, grouped by map; `forge.variant.list` has its rows and `shell.open {asset}` picks one); `REFUSED` with no variant open; answers `{open}` |
 | `forge.export {path}` | act | the open variant as a variant file at `path` (`.h2mapvariant` added to a path with no extension), after the variant checks and a read back |
 | `forge.palette {category?, query?}`, `forge.items {query?, map?, custom?, limit?}` | read | `forge.palette` returns display `label` alongside canonical `name`, excludes debris and gib tags and accepts `weapons`, `vehicles`, `equipment`, `scenery`, `crates`, `machines`, `spawns`, `goals`, `blockout` (Structure), `natural` or `prefabs`. Omit `category` for all groups. The window opens on Weapons |
-| `forge.prefab.place {name, at}`, `forge.prefab.save {name}` | act | a saved group of items |
+| `forge.prefab.place {name, at}`, `forge.prefab.save {name, targets?}` | act | a saved group of items: those selected, or `targets` |
 
 `session.methods` gives each method's params and result.
 

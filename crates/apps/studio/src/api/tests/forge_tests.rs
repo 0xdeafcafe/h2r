@@ -212,6 +212,21 @@ fn an_item_placed_with_no_block_goes_where_the_palette_puts_it() {
 }
 
 #[test]
+fn several_things_are_kept_as_one_group_and_placed_again() {
+    let (_t, mut app, mut api) = setup("forge-group");
+    open_castle(&mut api, &mut app);
+    let mut place = |x: i32| {
+        let doc = call(&mut api, &mut app, m::FORGE_VARIANT_PLACE, json!({"item":"bloc:objects\\invented\\crate","at":[x,2,3]}));
+        (doc["selected"].clone(), doc["things"].as_array().unwrap().len())
+    };
+    let ((one, _), (two, many)) = (place(1), place(5));
+    let kept = call(&mut api, &mut app, m::FORGE_PREFAB_SAVE, json!({"name":"pair","targets":[one, two]}));
+    assert_eq!(kept["parts"], 2);
+    let doc = call(&mut api, &mut app, m::FORGE_PREFAB_PLACE, json!({"name":"pair","at":[20,2,3]}));
+    assert_eq!(doc["things"].as_array().unwrap().len(), many + 2);
+}
+
+#[test]
 fn a_field_edit_is_one_undo_step_and_save_writes_the_package_item() {
     let (_t, mut app, mut api) = setup("forge-set");
     let asset = open_castle(&mut api, &mut app);
