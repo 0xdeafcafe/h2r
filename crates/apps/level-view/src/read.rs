@@ -813,6 +813,7 @@ mod tests {
             Step::Lit(_) => "lit",
             Step::Decals(_) => "decals",
             Step::Plants(_) => "plants",
+            Step::Water(_) => "water",
         })
         .collect()
     }
