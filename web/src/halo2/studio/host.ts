@@ -18,14 +18,16 @@ import { canRemember, type PlaceMode } from "../remember";
 import { browserDisc, plainFolder, placeAction, type DiscChoice } from "../browserDisc";
 import { pick } from "../files";
 import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder, type GameFolder } from "../gameFolder";
+import { discImage } from "../liftedRun";
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
+import { StudioPlay } from "./play";
 import { stopLists, tagLists } from "./tagLists";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
-import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type StructureAsk, type XboxAsk } from "./model";
+import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type PlayAsk, type StructureAsk, type XboxAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -45,6 +47,8 @@ let kept: DiscChoice | null = null;
 let discTurn = 0;
 let opening = false;
 let readAbort: AbortController | null = null;
+/** The browser's own game, which plays what is open (play.ts). */
+let play: StudioPlay | null = null;
 
 async function read(name: string, run: (signal: AbortSignal) => Promise<void>) {
   readAbort?.abort();
@@ -164,6 +168,14 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
   made = null;
   queue.push(...hostEvents(name, opened.report));
   if (note) push({ kind: "discNote", text: note });
+  // The game of the disc before is of another disc. This one's is made ready
+  // now, so the first Play need not wait for it.
+  play?.stop();
+  const image = discImage(opened);
+  if (typeof image === "string") {
+    play?.ready.stop();
+    push({ kind: "playReady", state: "off", words: image });
+  } else play?.ready.start(image);
 }
 
 /** The package Studio hands over, its files out of `bytes`. */
@@ -246,6 +258,28 @@ async function readBytes(q: BytesAsk) {
   } catch (e) {
     push({ kind: "bytes", id: q.id, why: (e as Error).message ?? String(e) });
   }
+}
+
+/** Play the open level as it is here: the disc's own as the disc has it, and
+ * one with changes, or one made here, as the whole map the worker writes. */
+async function startPlay({ setup, changed, size }: PlayAsk, patches: Uint8Array) {
+  const disc = opened;
+  const map = current;
+  if (!play) return;
+  if (!disc || !map) {
+    push({ kind: "playEnded", why: "Open a level first" });
+    return;
+  }
+  const image = discImage(disc);
+  if (typeof image === "string") {
+    push({ kind: "playEnded", why: image });
+    return;
+  }
+  const own = changed || laid?.map === map || made?.map === map;
+  const at = whereIs(disc, map);
+  const bytes = patches.slice().buffer;
+  const whole = async () => (await ask<DocSaved>({ op: "doc.save", ...at, patches: bytes })).blob;
+  await play.start(image, setup, own ? whole : null, size);
 }
 
 async function save(name: string, patches: Uint8Array) {
@@ -611,6 +645,25 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "save":
       await save(text, bytes ?? new Uint8Array());
       break;
+    case "play":
+      await startPlay(JSON.parse(text) as PlayAsk, bytes ?? new Uint8Array());
+      break;
+    case "playStop":
+      play?.stop();
+      break;
+    case "playFocus":
+      play?.focus(text === "true");
+      break;
+    case "playSize": {
+      const [width, height] = JSON.parse(text) as [number, number];
+      play?.size(width, height);
+      break;
+    }
+    case "playCall": {
+      const { id, method, params } = JSON.parse(text) as { id: number; method: string; params: unknown };
+      play?.call(id, method, params);
+      break;
+    }
     case "exportStructure":
       await read("structure for export", (signal) => exportStructure(JSON.parse(text) as StructureAsk, bytes ?? new Uint8Array(), signal));
       break;
@@ -667,10 +720,13 @@ function listenForDrops(target: EventTarget) {
 export interface StudioHost {
   take(): HostEvent[];
   request(kind: string, text: string, bytes?: Uint8Array): void;
+  /** The newest frame of the game that plays, Studio's to close; null when none came since the last. */
+  frame(): ImageBitmap | null;
 }
 
 /** Install the host for Studio, before its module starts. */
 export function install(canvas: HTMLElement) {
+  play = new StudioPlay(push, canvas);
   const host: StudioHost = {
     take() {
       const out = queue;
@@ -680,6 +736,7 @@ export function install(canvas: HTMLElement) {
     request(kind, text, bytes) {
       request(kind, text, bytes).catch(fail);
     },
+    frame: () => play?.take() ?? null,
   };
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
