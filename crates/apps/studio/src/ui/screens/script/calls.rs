@@ -171,6 +171,8 @@ mod tests {
             h.step(app, &Step::Click(part.into(), Button::Left)).unwrap();
             h.frames(app, 3).unwrap();
         };
+        // The foot shows its problems first.
+        press(&mut h, &mut app, "pane-scripts-problems>Calls");
         press(&mut h, &mut app, "pane-scripts-calls>###script-call-line-0");
         assert_eq!(app.scripts.selected, Some(Item::Script(1)));
         assert!(h.scene.find("screen-scripts>##script-text-false-main").is_ok());

@@ -144,6 +144,7 @@ fn a_handler_is_read_and_changed_as_steps_over_its_text() {
     click(&mut h, &mut app, "tools-game-type>###rules-view-1");
     assert!(h.scene.items.iter().any(|i| i.label.contains("rules-step-0")), "the handler's steps show");
     assert!(h.scene.find("screen-game-type>##rules-text").is_ok(), "over its text");
+    h.into_sight(&mut app, "##rules-steps", "##rules-add-do");
     click(&mut h, &mut app, "##rules-add-do");
     click(&mut h, &mut app, "###menu-rules-add-score");
     assert_eq!(rules_steps::gaps(&app.rules.text).len(), 1, "{}", app.rules.text);

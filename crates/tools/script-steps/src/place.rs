@@ -62,6 +62,16 @@ pub fn moved(old: &str, new: &str, byte: usize) -> Option<usize> {
     (byte >= old.len() - after).then(|| new.len() - (old.len() - byte))
 }
 
+/// Where the word at `at` of `old` starts in `new`, while it is still that
+/// whole word there: a longer or a shorter one may be typed over it.
+pub fn word_moved(old: &str, new: &str, at: Range<usize>) -> Option<usize> {
+    let to = moved(old, new, at.start)?;
+    let apart = |c: char| c.is_whitespace() || "();\"".contains(c);
+    let rest = new.get(to..)?.strip_prefix(old.get(at)?)?;
+    let whole = new[..to].chars().next_back().is_none_or(apart) && rest.chars().next().is_none_or(apart);
+    whole.then_some(to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,5 +111,10 @@ mod tests {
         assert_eq!(moved(TEXT, &TEXT.replace("sleep_until", "wake"), at + 3), None);
         assert_eq!(moved(TEXT, TEXT, at), Some(at));
         assert_eq!(moved("ab", "", 1), None);
+        let word = at..at + "sleep_until".len();
+        assert!(new[word_moved(TEXT, &new, word.clone()).unwrap()..].starts_with("sleep_until"));
+        for typed in ["sleep", "sleep_until_x", "x_sleep_until"] {
+            assert_eq!(word_moved(TEXT, &TEXT.replace("sleep_until", typed), word.clone()), None, "{typed}");
+        }
     }
 }

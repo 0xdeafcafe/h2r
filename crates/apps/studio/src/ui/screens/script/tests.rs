@@ -347,7 +347,11 @@ fn the_finder_goes_through_the_level_and_replaces_in_the_texts() {
         press(h, app, "screen-scripts>##script-find-into");
         h.step(app, &Step::Type("invented_select".into())).unwrap();
         frames(h, app, 2);
-        press(h, app, "screen-scripts>###script-replace-all");
+        // The bar beside the panes has no room for it: it is under the arrow.
+        press(h, app, "screen-scripts>##script-finder");
+        press(h, app, "###script-replace-all");
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 2);
         let text = shown(app, |_, _, d| d.text.clone()).unwrap();
         assert!(text.contains("(invented_select zone)") && !text.contains("invented_watch"), "{text}");
         press(h, app, "screen-scripts>##script-find-close");
@@ -360,8 +364,9 @@ fn a_step_added_to_the_events_is_a_line_of_the_text_with_a_gap_to_fill() {
     page("scripts-events", true, |h, app| {
         press(h, app, MAIN);
         press(h, app, "tools-scripts>###script-view-1");
+        h.into_sight(app, "##script-steps", "screen-scripts>###script-add-do");
         press(h, app, "screen-scripts>###script-add-do");
-        press(h, app, "###script-add-start");
+        press(h, app, "###menu-script-add-start");
         let text = shown(app, |_, _, d| d.text.clone()).unwrap();
         assert!(text.contains("(wake "), "{text}");
         assert_eq!(script_steps::gaps(&text).len(), 1);

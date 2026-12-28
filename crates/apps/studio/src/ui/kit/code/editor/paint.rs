@@ -104,6 +104,11 @@ impl Rows {
         matches!(self.rows.get(n), Some(Row::Source(found)) if *found == line).then_some(n)
     }
 
+    /// The row under source row `row` and what is said of its line.
+    pub fn after(&self, row: usize) -> usize {
+        row + 1 + self.rows.iter().skip(row + 1).take_while(|under| matches!(under, Row::Fault(..))).count()
+    }
+
     fn line_row(&self, line: usize) -> usize {
         // Marks in folded text point to the last visible source row.
         let after = self.rows.partition_point(|row| row.line() < line);
