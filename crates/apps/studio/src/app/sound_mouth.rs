@@ -118,6 +118,7 @@ impl Place {
 struct Edit {
     place: Place,
     drawn: Arc<[u8]>,
+    facial: Option<Arc<[u8]>>,
 }
 
 /// What a package has of a sound.
@@ -213,6 +214,7 @@ struct Step {
     after: Option<Arc<[u8]>>,
     /// The line's words before and after, for a step that has them.
     sheets: Option<[Option<Arc<Sheet>>; 2]>,
+    facial: Option<[Arc<[u8]>; 2]>,
     /// The drag it is of: while it goes on it is one step.
     run: Option<u64>,
     serial: u64,
@@ -226,6 +228,7 @@ struct Shown {
     drawn: Option<Arc<[u8]>>,
     /// The words to show, for a step that has them.
     sheet: Option<Option<Arc<Sheet>>>,
+    facial: Option<Arc<[u8]>>,
 }
 
 /// The redrawn curves of the shown map and their steps, not undone and
@@ -274,6 +277,7 @@ impl Edits {
                 .sheets
                 .as_ref()
                 .map(|s| s[usize::from(!undo)].clone()),
+            facial: step.facial.as_ref().map(|f| f[usize::from(!undo)].clone()),
         };
         to.push(step);
         Some(shown)
@@ -409,12 +413,24 @@ impl App {
             place,
             drawn,
             sheet,
+            facial,
         } = shown;
         // As the package has it is no edit. One that does not read has none.
         let own = matches!(place, Place::Package { .. })
             .then(|| self.sound_mouth_own(&place, slot.1, slot.2, slot.3).ok())
             .flatten();
-        let drawn = drawn.filter(|drawn| own.as_ref() != Some(drawn));
+        let facial = match facial {
+            Some(facial) => {
+                let saved = self.sound_facial_own(slot.1, slot.2, slot.3).ok();
+                (saved.as_deref() != Some(&*facial)).then_some(facial)
+            }
+            None => self.audition.mouth.edits.get(&slot).and_then(|edit| edit.facial.clone()),
+        };
+        let drawn = if facial.is_some() {
+            drawn.or(own)
+        } else {
+            drawn.filter(|drawn| own.as_ref() != Some(drawn))
+        };
         let mouth = &mut self.audition.mouth;
         match sheet {
             Some(Some(sheet)) => {
@@ -427,7 +443,7 @@ impl App {
         }
         match drawn {
             Some(drawn) => {
-                mouth.edits.insert(slot, Edit { place, drawn });
+                mouth.edits.insert(slot, Edit { place, drawn, facial });
             }
             None => {
                 mouth.edits.remove(&slot);
@@ -650,7 +666,10 @@ impl App {
         let given = kept.mouths.get(range, permutation).filter(|c| !c.is_empty());
         let Some(given) = given else { return Ok(None) };
         // A shut one is no mouth, but for a line that would have its own.
-        let said = opens(given) || kept.mouths.whole || self.sound_mouth_stored(id, range, permutation)?.is_some();
+        let with_face = kept.mouths.takes.iter().any(|take| {
+            (take.range, take.permutation) == (range, permutation) && !take.facial.is_empty()
+        });
+        let said = opens(given) || with_face || kept.mouths.whole || self.sound_mouth_stored(id, range, permutation)?.is_some();
         Ok(said.then(|| given.into()))
     }
 
@@ -677,6 +696,16 @@ impl App {
     fn sound_kept(&mut self, id: TagId, package: &str) -> Result<Kept, String> {
         let Some(path) = self.shown_tags().tag(id).map(|t| t.name.clone()) else { return Ok(Kept::default()) };
         self.sounds_kept(package)?.of(&path)
+    }
+
+    fn sound_facial_own(&mut self, id: TagId, range: usize, permutation: usize) -> Result<Arc<[u8]>, SoundError> {
+        let package = self.write_target_name();
+        let kept = self.sound_kept(id, &package).map_err(SoundError::Failed)?;
+        let stored = kept.mouths.takes.iter().find(|t| (t.range, t.permutation) == (range, permutation));
+        if let Some(take) = stored && (kept.mouths.whole || !take.facial.is_empty()) {
+            return Ok(take.facial.as_slice().into());
+        }
+        self.sound_mouth_held(id, range, permutation).map(|(_, facial)| facial.into())
     }
 
     fn sounds_kept(&mut self, package: &str) -> Result<&mut InPackage, String> {
@@ -768,7 +797,15 @@ impl App {
                 Place::Package { came: Some(came), .. } => own.is_some() || *came != e.drawn,
                 _ => opens(&e.drawn),
             };
-            mouths.put(slot.2, slot.3, said.then_some(&*e.drawn));
+            let existing = mouths.takes.iter().find(|t| (t.range, t.permutation) == (slot.2, slot.3));
+            let facial = e.facial.as_deref().or_else(|| existing.map(|t| t.facial.as_slice()));
+            let keep = said || facial.is_some_and(|facial| !facial.is_empty());
+            mouths.put(slot.2, slot.3, keep.then_some(&*e.drawn));
+            if let Some(facial) = &e.facial
+                && let Some(take) = mouths.takes.iter_mut().find(|t| (t.range, t.permutation) == (slot.2, slot.3))
+            {
+                take.facial = facial.to_vec();
+            }
         }
         if own.is_some_and(|own| *own == mouths.takes[..]) {
             mouths.takes.clear();
@@ -886,15 +923,47 @@ impl App {
         sheet: Option<Arc<Sheet>>,
         run: Option<u64>,
     ) -> Result<MouthWrite, SoundError> {
+        self.sound_performance_put(id, range, permutation, curve, sheet.map(|sheet| (None, sheet)), run, None)
+    }
+
+    /// Apply the facial payload, jaw curve and Lips sheet together.
+    #[cfg(feature = "native")]
+    pub(super) fn sound_face_put(
+        &mut self,
+        id: TagId,
+        range: usize,
+        permutation: usize,
+        curve: &[u8],
+        previous: Arc<Sheet>,
+        sheet: Arc<Sheet>,
+        facial: Option<Arc<[u8]>>,
+    ) -> Result<MouthWrite, SoundError> {
+        self.sound_performance_put(id, range, permutation, curve, Some((Some(previous), sheet)), None, facial)
+    }
+
+    fn sound_performance_put(
+        &mut self,
+        id: TagId,
+        range: usize,
+        permutation: usize,
+        curve: &[u8],
+        sheets: Option<(Option<Arc<Sheet>>, Arc<Sheet>)>,
+        run: Option<u64>,
+        facial: Option<Arc<[u8]>>,
+    ) -> Result<MouthWrite, SoundError> {
         let place = self.sound_mouth_open(id, range, permutation)?;
         place.check(curve).map_err(SoundError::Refused)?;
         let own = self.sound_mouth_own(&place, id, range, permutation)?;
         let given = matches!(place, Place::Package { .. });
+        if facial.is_some() && !given {
+            return Err(SoundError::Refused("Open the level as a package to give the sound a facial sequence.".into()));
+        }
         if given {
             // So that a save has nothing left to read of the disc.
             self.sound_mouths_copied(id)?;
         }
         let key = self.sound_key(id).0;
+        let stored_facial = facial.as_ref().map(|_| self.sound_facial_own(id, range, permutation)).transpose()?;
         // Other maps' edits are gone with their map.
         self.audition.mouth.edits.retain(|s, _| s.0 == key);
         self.audition.mouth.undo.retain(|s| s.slot.0 == key);
@@ -902,6 +971,14 @@ impl App {
         self.audition.mouth.sheets.retain(|s, _| s.0 == key);
         self.audition.mouth.copied.retain(|s, _| s.0 == key);
         let slot = (key, id, range, permutation);
+        let pending_facial = self.audition.mouth.edits.get(&slot).and_then(|e| e.facial.clone());
+        let facial_step = facial.as_ref().zip(stored_facial.as_ref()).map(|(new, saved)| {
+            [pending_facial.clone().unwrap_or_else(|| saved.clone()), new.clone()]
+        });
+        let facial = match (facial, stored_facial) {
+            (Some(new), Some(saved)) => (new != saved).then_some(new),
+            _ => pending_facial,
+        };
         let shown: Arc<[u8]> = self
             .audition
             .mouth
@@ -910,18 +987,22 @@ impl App {
             .map_or_else(|| own.clone(), |e| e.drawn.clone());
         let changed = shown.iter().zip(curve).filter(|(a, b)| a != b).count();
         let before = if given { Some(shown) } else { self.mouth_edited(id, range, permutation) };
-        let edited = curve != &*own;
-        let was = self.audition.mouth.sheets.get(&slot).cloned();
+        let edited = curve != &*own || facial.is_some();
+        let sheets = sheets.map(|(previous, sheet)| {
+            let before = self.audition.mouth.sheets.get(&slot).cloned().or(previous);
+            [before, Some(sheet)]
+        });
         self.audition.mouth.note(Step {
             serial: self.tags.next_step(),
             slot: slot.clone(),
             place: place.clone(),
             before,
             after: (given || edited).then_some(curve.into()),
-            sheets: sheet.clone().map(|sheet| [was, Some(sheet)]),
+            sheets: sheets.clone(),
+            facial: facial_step,
             run,
         });
-        if let Some(sheet) = sheet {
+        if let Some([_, Some(sheet)]) = sheets {
             self.audition.mouth.sheets.insert(slot.clone(), sheet);
         }
         // Permutations that share a descriptor share the bytes: the last
@@ -936,6 +1017,7 @@ impl App {
                 Edit {
                     place,
                     drawn: curve.into(),
+                    facial,
                 },
             );
         } else {
@@ -974,13 +1056,21 @@ impl App {
         permutation: usize,
     ) -> Result<bool, SoundError> {
         let slot = (self.sound_key(id).0, id, range, permutation);
-        let Some(old) = self.audition.mouth.edits.remove(&slot) else {
+        let Some(place) = self.audition.mouth.edits.get(&slot).map(|edit| edit.place.clone()) else {
             return Ok(false);
         };
-        let after = match &old.place {
+        let after = match &place {
             Place::Map(_) => None,
             place => Some(self.sound_mouth_own(place, id, range, permutation)?),
         };
+        let old = self.audition.mouth.edits.remove(&slot).expect("checked above");
+        if let (Some(facial), Some(drawn)) = (old.facial, &after) {
+            self.audition.mouth.edits.insert(slot.clone(), Edit {
+                place: old.place.clone(),
+                drawn: drawn.clone(),
+                facial: Some(facial),
+            });
+        }
         self.audition.mouth.note(Step {
             serial: self.tags.next_step(),
             slot,
@@ -988,6 +1078,7 @@ impl App {
             before: Some(old.drawn),
             after,
             sheets: None,
+            facial: None,
             run: None,
         });
         self.push_sound_changes();
@@ -1096,7 +1187,7 @@ impl App {
             }
         }
         for (slot, span, drawn) in laid {
-            self.audition.mouth.edits.insert(slot, Edit { place: Place::Map(span), drawn });
+            self.audition.mouth.edits.insert(slot, Edit { place: Place::Map(span), drawn, facial: None });
         }
         self.hand_sound_changes();
     }
@@ -1114,7 +1205,7 @@ impl App {
             Place::Package { came, .. } => package && came.is_some(),
         };
         let edits = self.audition.mouth.edits.iter();
-        edits.filter(|(slot, e)| slot.0 == key && over(&e.place)).map(|(slot, _)| slot.clone()).collect()
+        edits.filter(|(slot, e)| slot.0 == key && e.facial.is_none() && over(&e.place)).map(|(slot, _)| slot.clone()).collect()
     }
 
     /// Have each redraw go where saves go, which a map saved under a name of

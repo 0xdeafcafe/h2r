@@ -635,8 +635,10 @@ animation graph (**E**, [sounds.md](../../games/h1/assets/sounds.md)):
   weight keys per frame of a facial pose animation, of which the engine
   blends the 12 largest as overlays (**E** `0x10de40`, `0x10e530`; slice
   A5, [the note](../../formats/tags/notes/2026-11-24-facial-sequences.md)).
-  Whether any retail sound has one is not known (**S**). Nothing below
-  reads or edits it.
+  Whether any retail sound has one is not known (**S**). The Lips curve editor
+  operates on the jaw curve.
+  [Face capture](../../tools/mocap/face-capture.md) writes a sequence for
+  a bound facial pose animation.
 
 So facial animation in Halo 2 is a jaw track per line of dialogue plus
 one authored overlay per character, and an editor for it is a sound

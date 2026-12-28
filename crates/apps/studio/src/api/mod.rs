@@ -217,6 +217,7 @@ pub(crate) mod tour_state;
 pub mod server;
 pub(crate) mod sound;
 pub(crate) mod lsnd;
+mod face_take;
 mod lips;
 mod lipsync;
 #[cfg(feature = "native")]

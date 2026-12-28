@@ -30,7 +30,7 @@ default = ["native", "decline"]
 # test-engine: the item hooks the headless screenshots aim input with.
 # Native only: dear-imgui-rs refuses it on wasm32.
 native = [
-    "dep:mesh-recipe", "dep:play-check",
+    "dep:mesh-recipe", "dep:play-check", "dep:body-camera",
     "dep:texture-upscale",
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",

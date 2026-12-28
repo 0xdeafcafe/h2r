@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod face;
 mod motion;
 mod rig;
 pub use motion::{Live, solve};
