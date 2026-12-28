@@ -876,14 +876,16 @@ impl Panel {
         if self.rated.as_deref() == Some(run) {
             quiet(ui, w, "Rated. Rate it again to replace that");
         }
-        for (i, (name, _)) in FEELS.iter().enumerate() {
-            if i > 0 {
-                ui.same_line_with_spacing(0.0, space::EDGE);
+        crate::ui::kit::bar::action_group_spaced(ui, space::edge(), |row| {
+            for (i, (name, _)) in FEELS.iter().enumerate() {
+                let width = (size::CHECK + space::tab() + ui.calc_text_size(name)[0]).ceil();
+                let id = format!("director-feel-{i}");
+                let tip = Tip::new(name, "How hard the run was");
+                if row.item(width, |ui| button::radio(ui, &id, &tip, self.feel == Some(i), false, None)) {
+                    self.feel = Some(i);
+                }
             }
-            if button::radio(ui, &format!("director-feel-{i}"), &Tip::new(name, "How hard the run was"), self.feel == Some(i), false, None) {
-                self.feel = Some(i);
-            }
-        }
+        });
         let good = Button::new("director-good", "Good", "Keeps the run as a good one, with how hard it was");
         let bad = Button::new("director-not-good", "Not good", "Keeps the run as a bad one, with how hard it was");
         buttons(ui, w, &[good, bad]).map(|n| Intent::Rate(n == 0))

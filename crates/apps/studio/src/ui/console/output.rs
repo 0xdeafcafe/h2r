@@ -140,28 +140,31 @@ impl ConsoleUi {
                 }
                 return;
             }
-            let run = Button::new("console-run-job", "Run a job\u{2026}", "Picks one of the jobs, and what it needs").key(Bound::Own("Cmd+R"));
-            if bar::centred(ui, size::BUTTON, || run.show(ui)) {
-                self.form.open();
-            }
-            let converting = job.and_then(|job| tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64()));
-            if let Some(task) = converting
-                && let Some(tip) = task.cancel
-            {
-                ui.same_line_with_spacing(0.0, space::WORD);
-                if bar::centred(ui, size::BUTTON, || Button::new("jobs-convert-cancel", "Cancel", tip).show(ui)) {
-                    app.cancel_work(task);
+            bar::action_group_spaced(ui, space::word(), |row| {
+                let run = Button::new("console-run-job", "Run a job\u{2026}", "Picks one of the jobs, and what it needs").key(Bound::Own("Cmd+R"));
+                if row.item(run.natural(ui), |ui| bar::centred(ui, size::button(), || run.show(ui))) {
+                    self.form.open();
                 }
-            }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            if wide {
-                bar::said(ui, &summary(rows, tasks.len()));
-            } else if let Some(on) = on {
-                let words: Vec<String> = all.iter().map(Entry::words).collect();
-                let words: Vec<&str> = words.iter().map(String::as_str).collect();
-                let tip = Tip::new("What ran", "Shows the output of another one");
-                picked = Combo::new("output-pick", tip, words[on], PICK_W).bar().choose(ui, &words, on);
-            }
+                let converting = job.and_then(|job| tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64()));
+                if let Some(task) = converting
+                    && let Some(tip) = task.cancel
+                {
+                    let cancel = Button::new("jobs-convert-cancel", "Cancel", tip);
+                    let hit = row.item(cancel.natural(ui), |ui| bar::centred(ui, size::button(), || cancel.show(ui)));
+                    if hit {
+                        app.cancel_work(task);
+                    }
+                }
+                if wide {
+                    let count = summary(rows, tasks.len());
+                    row.item(ui.calc_text_size(&count)[0].ceil(), |ui| bar::said(ui, &count));
+                } else if let Some(on) = on {
+                    let words: Vec<String> = all.iter().map(Entry::words).collect();
+                    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+                    let tip = Tip::new("What ran", "Shows the output of another one");
+                    picked = row.item(PICK_W, |ui| Combo::new("output-pick", tip, words[on], PICK_W).bar().choose(ui, &words, on));
+                }
+            });
         });
         let h = (h - size::PANE_TOOLS).max(1.0);
         if all.is_empty() {

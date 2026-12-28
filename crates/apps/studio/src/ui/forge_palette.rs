@@ -236,12 +236,15 @@ impl Palette {
             if let Some(e) = &self.error {
                 crate::ui::states::failed(ui, "The prefab was not saved", e)
             }
-            let cancel = tips::told(ui, crate::ui::kit::button::ghost(ui, "Cancel", "forge-prefab-cancel"), "Closes this without saving a prefab") || ui.is_key_pressed(Key::Escape);
-            ui.same_line();
-            let save = tips::told(ui, crate::ui::kit::button::primary_action_off(ui, "Save", "forge-prefab-ok", None), "Saves the picked pieces as one prefab to place again");
-            if cancel {
+            use crate::ui::kit::button::{Button, Tone};
+            use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
+
+            let cancel = Button::new("forge-prefab-cancel", "Cancel", "Closes this without saving a prefab").tone(Tone::Ghost);
+            let save = Button::new("forge-prefab-ok", "Save", "Saves the picked pieces as one prefab to place again").tone(Tone::Primary);
+            let picked = dialog_foot_buttons(ui, &[(Foot::Leaves, cancel), (Foot::Does, save)], None, Some(Foot::Leaves));
+            if picked == Some(Foot::Leaves) {
                 ui.close_current_popup();
-            } else if save {
+            } else if picked == Some(Foot::Does) {
                 match app.forge_prefab_save(self.prefab_name.trim()) {
                     Ok(_) => {
                         self.library = None;

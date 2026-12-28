@@ -151,14 +151,24 @@ impl super::PlayUi {
     }
 
     fn local_games(&mut self, ui: &Ui) {
+        use crate::ui::kit::bar::{self, End};
+        use crate::ui::kit::button::{Button, Tone};
+        use crate::ui::kit::tokens::size;
+
         let finder = &mut self.play.finder;
-        let reserve = crate::ui::kit::button::button_width(ui, "Rescan");
-        let x = ui.cursor_pos()[0] + ui.content_region_avail()[0] - reserve;
-        theme::group_header_reserving(ui, "Local games", reserve + 8.0);
-        ui.same_line_with_pos(x.max(ui.calc_text_size("Local games")[0] + 20.0));
-        if tips::told(ui, crate::ui::kit::button::ghost(ui, "Rescan", "local-rescan"), "Looks for games running on this Mac again") {
-            finder.look_again();
-        }
+        let rescan = Button::new("local-rescan", "Rescan", "Looks for games running on this Mac again").tone(Tone::Ghost);
+        theme::section_gap(ui);
+        bar::ends(ui, ui.content_region_avail()[0], rescan.natural(ui), |end| match end {
+            End::Left => {
+                let _medium = theme::push_medium(ui);
+                bar::said(ui, "Local games");
+            }
+            End::Right => {
+                if bar::centred(ui, size::button(), || rescan.show(ui)) {
+                    finder.look_again();
+                }
+            }
+        });
         let games = finder.running();
         if games.is_empty() {
             let note = if !finder.scanned {
@@ -174,15 +184,18 @@ impl super::PlayUi {
         crate::ui::kit::words::note(ui, "Connect in View mode. Edits stay in Ick.", None);
         for game in games {
             let id = format!("local-connect-{}", game.path.display());
-            let clicked = crate::ui::kit::button::action(ui, "Connect", &id);
-            tips::says(ui, game.path.display().to_string());
-            ui.same_line();
             let map = game.map().unwrap_or("No map yet");
             let identity = game.pid.map_or_else(
                 || game.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
                 |pid| format!("PID {pid}"),
             );
-            words::body(ui, format!("{map} · {identity}"));
+            let text = format!("{map} · {identity}");
+            let clicked = crate::ui::kit::bar::action_group(ui, |row| {
+                let clicked = row.action_off("Connect", &id, None);
+                tips::says(ui, game.path.display().to_string());
+                row.item(ui.calc_text_size(&text)[0], |ui| words::body(ui, &text));
+                clicked
+            });
             if clicked {
                 let endpoint = game.endpoint();
                 self.play.request(Request::Pair(endpoint));

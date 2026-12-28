@@ -135,29 +135,37 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         }
         if state["has_more"] == true { words::muted(ui, "Receiving results…"); }
         if let Some(error) = &rows.error { words::wrapped(ui, error); }
-        let kinds = ["Halo tags", "All package files"];
-        let kind_tip = Tip::new("Contents", "Shows the Halo tags or all the files in the packages");
-        if let Some(kind) = Combo::from_label("##campaign-evolved-kind", kind_tip, kinds[rows.kind], 140.0).choose(ui, &kinds, rows.kind)
-            && kind != rows.kind
-        {
-            rows.kind = kind;
-            rows.class.clear();
-        }
-        ui.same_line();
-        let states = ["All states", "Ready", "On demand", "Errors"];
-        let state_tip = Tip::new("State", "Filters the entries by whether they are ready, on demand or have errors");
-        if let Some(status) = Combo::from_label("##campaign-evolved-state", state_tip, states[rows.status], 140.0).choose(ui, &states, rows.status) {
-            rows.status = status;
-        }
-        if ui.content_region_avail()[0] >= 440.0 { ui.same_line(); }
-        let mut classes: Vec<_> = std::iter::once("All types".to_owned()).chain(rows.classes[rows.kind].iter().cloned()).collect();
-        if !rows.class.is_empty() && !classes.contains(&rows.class) { classes.push(rows.class.clone()); }
-        let class = if rows.class.is_empty() { 0 } else { classes.iter().position(|c| *c == rows.class).unwrap_or(0) };
-        let labels: Vec<_> = classes.iter().map(String::as_str).collect();
-        let type_tip = Tip::new("Type", "Shows every type or only the selected type");
-        if let Some(class) = Combo::from_label("##campaign-evolved-type", type_tip, labels[class], 140.0).choose(ui, &labels, class) {
-            rows.class = if class == 0 { String::new() } else { classes[class].clone() };
-        }
+        const FILTER_WIDTH: f32 = 140.0;
+        crate::ui::kit::bar::action_group(ui, |row| {
+            let kinds = ["Halo tags", "All package files"];
+            let tip = Tip::new("Contents", "Shows the Halo tags or all the files in the packages");
+            let kind = row.item(FILTER_WIDTH, |ui| {
+                Combo::from_label("##campaign-evolved-kind", tip, kinds[rows.kind], FILTER_WIDTH).choose(ui, &kinds, rows.kind)
+            });
+            if let Some(kind) = kind.filter(|&kind| kind != rows.kind) {
+                rows.kind = kind;
+                rows.class.clear();
+            }
+            let states = ["All states", "Ready", "On demand", "Errors"];
+            let tip = Tip::new("State", "Filters the entries by whether they are ready, on demand or have errors");
+            if let Some(status) = row.item(FILTER_WIDTH, |ui| {
+                Combo::from_label("##campaign-evolved-state", tip, states[rows.status], FILTER_WIDTH).choose(ui, &states, rows.status)
+            }) {
+                rows.status = status;
+            }
+            let mut classes: Vec<_> = std::iter::once("All types".to_owned()).chain(rows.classes[rows.kind].iter().cloned()).collect();
+            if !rows.class.is_empty() && !classes.contains(&rows.class) {
+                classes.push(rows.class.clone());
+            }
+            let class = if rows.class.is_empty() { 0 } else { classes.iter().position(|c| *c == rows.class).unwrap_or(0) };
+            let labels: Vec<_> = classes.iter().map(String::as_str).collect();
+            let tip = Tip::new("Type", "Shows every type or only the selected type");
+            if let Some(class) = row.item(FILTER_WIDTH, |ui| {
+                Combo::from_label("##campaign-evolved-type", tip, labels[class], FILTER_WIDTH).choose(ui, &labels, class)
+            }) {
+                rows.class = if class == 0 { String::new() } else { classes[class].clone() };
+            }
+        });
         let wide = ui.content_region_avail()[0] >= 650.0;
         let height = ui.content_region_avail()[1].max(theme::row_h() * 4.0);
         if wide {

@@ -16,7 +16,7 @@ use crate::app::agent_edit::{AgentAction, Ask, AskScope, Phase, RequestView, Sub
 use crate::app::review::{ReviewAction, State as Verdict};
 use crate::app::{Action, App, ScriptAction};
 use crate::theme;
-use crate::ui::kit::tips;
+use crate::ui::kit::{bar::action_group, tips};
 
 const MAX_REQUEST_BYTES: usize = 4096;
 
@@ -82,28 +82,31 @@ pub(super) fn button(
 ) {
     let popup = format!("Ask Agent###{id}-box");
     let why = subject.is_none().then_some(off);
-    let mut open = crate::ui::kit::button::action_off(ui, label, id, why);
-    tips::says(ui, "Asks the assistant for a change to this. It answers in its own panel");
-    if let Some(view) = &view
-        && chip_width.is_none_or(|w| w >= ui.calc_text_size("…")[0])
-    {
-        ui.same_line();
-        if chip_width.is_some() {
-            ui.align_text_to_frame_padding();
-        }
+    let open = action_group(ui, |row| {
+        let open = row.action_off(label, id, why);
+        tips::says(ui, "Asks the assistant for a change to this. It answers in its own panel");
+        let Some(view) = view.as_ref().filter(|_| chip_width.is_none_or(|w| w >= ui.calc_text_size("…")[0])) else {
+            return open;
+        };
         let colour = match view.phase {
             Phase::Working | Phase::Proposed if !view.notes.is_empty() => theme::WARN,
             Phase::Working | Phase::Proposed => theme::OK,
             Phase::RolledBack | Phase::Ended => theme::DIM,
         };
         let full = chip(view);
-        let shown = chip_width.map(|w| crate::ui::kit::overlay::fit_text(ui, &full, w));
-        words::coloured(ui, colour, shown.as_deref().unwrap_or(&full));
-        if ui.is_item_clicked() {
-            open = true;
-        }
-        tips::says(ui, format!("{full} · Click to compare and review"));
-    }
+        let clipped = chip_width.map(|w| crate::ui::kit::overlay::fit_text(ui, &full, w));
+        let shown = clipped.as_deref().unwrap_or(&full);
+        let clicked = row.item(ui.calc_text_size(shown)[0], |ui| {
+            if chip_width.is_some() {
+                ui.align_text_to_frame_padding();
+            }
+            words::coloured(ui, colour, shown);
+            let clicked = ui.is_item_clicked();
+            tips::says(ui, format!("{full} · Click to compare and review"));
+            clicked
+        });
+        open || clicked
+    });
     if open {
         DRAFT.with_borrow_mut(|draft| {
             // Another subject starts empty: a request never moves over.
@@ -147,12 +150,15 @@ pub(super) fn button(
                 draft.request.clear();
             }
         }
-        ui.set_next_item_width(420.0);
-        let entered = crate::ui::kit::field::TextField::new(&format!("{id}-request"), crate::ui::kit::tips::Tip::new("Request", "What the assistant is to change here, in your own words. Enter sends it"), "Describe the change", ui.calc_item_width()).on_return().show(ui, &mut draft.request);
+        let entered = crate::ui::kit::field::TextField::new(&format!("{id}-request"), crate::ui::kit::tips::Tip::new("Request", "What the assistant is to change here, in your own words. Enter sends it"), "Describe the change", 420.0).on_return().show(ui, &mut draft.request);
         let sent_ask = ask(&opened, subject.as_ref(), &draft.request);
-        let sent = tips::told(ui, crate::ui::kit::button::action_off(ui, "Send", &format!("{id}-send"), sent_ask.as_ref().err().copied()), "Asks the assistant to make the change to what is named above");
-        ui.same_line();
-        words::coloured(ui, theme::DIM, "It stages the change here and leaves it for your review");
+        let sent = action_group(ui, |row| {
+            let sent = row.action_off("Send", &format!("{id}-send"), sent_ask.as_ref().err().copied());
+            tips::says(ui, "Asks the assistant to make the change to what is named above");
+            let note = "It stages the change here and leaves it for your review";
+            row.item(ui.calc_text_size(note)[0], |ui| words::coloured(ui, theme::DIM, note));
+            sent
+        });
         if (sent || entered)
             && let Ok(ask) = sent_ask
         {
@@ -202,27 +208,29 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
     for note in &view.notes {
         words::warning(ui, note);
     }
-    if let Some((review, _)) = view.review {
-        if crate::ui::kit::button::action_off(ui, "Open review", &format!("{id}-review"), None) {
-            actions.push(Action::Review(ReviewAction::Open(review)));
-        }
-        tips::says(ui, "Accept, ask for changes or discard it in the Review panel");
-        ui.same_line();
-    }
     let agent = |a: AgentAction| Action::Script(ScriptAction::Agent(a));
     let off = |r: &Result<(), String>| r.as_ref().err().cloned();
-    if tips::told(ui, crate::ui::kit::button::action_off(ui, "Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()), "Undoes every edit the assistant made for this request") {
-        actions.push(agent(AgentAction::RollBack(view.id)));
-    }
-    ui.same_line();
-    if tips::told(ui, crate::ui::kit::button::action_off(ui, "One undo step", &format!("{id}-group"), off(&view.group).as_deref()), "Joins the assistant's edits for this request, so one Undo takes them all back") {
-        actions.push(agent(AgentAction::Group(view.id)));
-    }
-    ui.same_line();
-    let end = (!view.phase.open()).then_some("The request is closed");
-    if tips::told(ui, crate::ui::kit::button::action_off(ui, "End request", &format!("{id}-end"), end), "Stops the assistant from editing for this request. What it changed stays") {
-        actions.push(agent(AgentAction::End(view.id)));
-    }
+    action_group(ui, |row| {
+        if let Some((review, _)) = view.review {
+            if row.action_off("Open review", &format!("{id}-review"), None) {
+                actions.push(Action::Review(ReviewAction::Open(review)));
+            }
+            tips::says(ui, "Accept, ask for changes or discard it in the Review panel");
+        }
+        let rollback = row.action_off("Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref());
+        if tips::told(ui, rollback, "Undoes every edit the assistant made for this request") {
+            actions.push(agent(AgentAction::RollBack(view.id)));
+        }
+        let group = row.action_off("One undo step", &format!("{id}-group"), off(&view.group).as_deref());
+        if tips::told(ui, group, "Joins the assistant's edits for this request, so one Undo takes them all back") {
+            actions.push(agent(AgentAction::Group(view.id)));
+        }
+        let end = (!view.phase.open()).then_some("The request is closed");
+        let end = row.action_off("End request", &format!("{id}-end"), end);
+        if tips::told(ui, end, "Stops the assistant from editing for this request. What it changed stays") {
+            actions.push(agent(AgentAction::End(view.id)));
+        }
+    });
 }
 
 /// The scope for the tag in front, if it can be edited.

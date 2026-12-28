@@ -105,38 +105,43 @@ impl Stream {
     /// The room [`Self::tools`] takes.
     pub(super) fn tools_width(&self, ui: &Ui, job: &Value) -> f32 {
         let tools = 1 + usize::from(job["state"] == "running") + usize::from(job["log_path"].is_string());
-        let recent = self.recent().map_or(0.0, |b| b.natural(ui) + space::WORD);
+        let recent = self.recent().map_or(0.0, |b| b.natural(ui) + space::word());
         recent + tools as f32 * size::TOOL + (tools - 1) as f32 * bar::NEXT
     }
 
     /// What can be done with the picked job and its output.
     pub(super) fn tools(&mut self, ui: &Ui, app: &mut App, job: &Value) {
-        if let Some(recent) = self.recent() {
-            if bar::centred(ui, size::BUTTON, || recent.show(ui)) {
-                (self.saved, self.highlight) = (None, None);
-                self.pick.clear();
-                self.show = self.lines.len().checked_sub(1);
+        bar::action_group_spaced(ui, space::word(), |row| {
+            if let Some(recent) = self.recent() {
+                if row.item(recent.natural(ui), |ui| bar::centred(ui, size::button(), || recent.show(ui))) {
+                    (self.saved, self.highlight) = (None, None);
+                    self.pick.clear();
+                    self.show = self.lines.len().checked_sub(1);
+                }
             }
-            ui.same_line_with_spacing(0.0, space::WORD);
-        }
-        if job["state"] == "running" {
-            if Tool::new("job-stop", Icon::Stop, "Stop", "Stops the job").show(ui)
-                && let Some(id) = self.id
-                && let Err(why) = app.jobs.stop(id)
-            {
-                self.error = Some(why);
-            }
-            bar::next(ui);
-        }
-        let words = self.pick.copy_words(self.shown().len(), "Copy the output");
-        if Tool::new("job-copy", Icon::Copy, &words, "Copies the lines picked, or every line there is").key(Bound::Own("Cmd+C")).show(ui) {
-            self.copy(ui);
-        }
-        if let Some(path) = job["log_path"].as_str() {
-            bar::next(ui);
-            let open = Tool::new("job-log-file", Icon::FolderOpen, "The log file", path).show(ui);
-            fly_out(ui, "job-log-file", open, || super::output::file_rows(ui, app, path));
-        }
+            let count = 1 + usize::from(job["state"] == "running") + usize::from(job["log_path"].is_string());
+            let width = count as f32 * size::TOOL + (count - 1) as f32 * bar::NEXT;
+            row.item(width, |ui| ui.group(|| {
+                if job["state"] == "running" {
+                    if Tool::new("job-stop", Icon::Stop, "Stop", "Stops the job").show(ui)
+                        && let Some(id) = self.id
+                        && let Err(why) = app.jobs.stop(id)
+                    {
+                        self.error = Some(why);
+                    }
+                    bar::next(ui);
+                }
+                let words = self.pick.copy_words(self.shown().len(), "Copy the output");
+                if Tool::new("job-copy", Icon::Copy, &words, "Copies the lines picked, or every line there is").key(Bound::Own("Cmd+C")).show(ui) {
+                    self.copy(ui);
+                }
+                if let Some(path) = job["log_path"].as_str() {
+                    bar::next(ui);
+                    let open = Tool::new("job-log-file", Icon::FolderOpen, "The log file", path).show(ui);
+                    fly_out(ui, "job-log-file", open, || super::output::file_rows(ui, app, path));
+                }
+            }));
+        });
     }
 
     /// The lines over `room`, under why the job failed.

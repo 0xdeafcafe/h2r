@@ -71,7 +71,7 @@ impl PlayUi {
         let none = (count == 0).then_some("Nothing waits for the game");
         let reloads = app.pairing.pending.sorted().any(Effect::is_reload);
         let respawns = self.play.can_respawn() || self.play.can_respawn_definitions(app);
-        let mut buttons = vec![
+        let buttons = [
             (Button::new("patches-send", "Send", "Sends the waiting edits to the game").off(none), Apply::Send),
             (
                 Button::new("patches-reload", "Reload the map", "Loads the map again with the edits that need it")
@@ -89,20 +89,19 @@ impl PlayUi {
         let does = format!("Goes to the Changes page of {}", app.working_summary().name);
         let page = (unsaved > 0).then(|| Button::new("sync-changes", &words, &does).icon(Icon::Save).tone(Tone::Link));
         bar::pane_tools(ui, w, page.map_or(0.0, |b| b.natural(ui)), |end| match end {
-            End::Left => {
-                for (button, does) in buttons.drain(..) {
-                    if bar::centred(ui, size::BUTTON, || button.show(ui)) {
-                        action = Some(does);
+            End::Left => bar::action_group_spaced(ui, space::icon(), |row| {
+                for (button, does) in &buttons {
+                    if row.item(button.natural(ui), |ui| bar::centred(ui, size::button(), || button.show(ui))) {
+                        action = Some(does.clone());
                     }
-                    ui.same_line_with_spacing(0.0, space::ICON);
                 }
                 if count > 0 {
-                    ui.same_line_with_spacing(0.0, space::WORD);
-                    bar::said(ui, &format!("{} for the game", plural(count, "edit waits", "edits wait")));
+                    let words = format!("{} for the game", plural(count, "edit waits", "edits wait"));
+                    row.item(ui.calc_text_size(&words)[0].ceil(), |ui| bar::said(ui, &words));
                 }
-            }
+            }),
             End::Right => {
-                if page.is_some_and(|page| bar::centred(ui, size::BUTTON, || page.show(ui))) {
+                if page.is_some_and(|page| bar::centred(ui, size::button(), || page.show(ui))) {
                     let rest = app.write_target_name();
                     frame::hop(app, Address::Other { kind: "pkg".into(), rest });
                 }
@@ -208,16 +207,18 @@ fn waits(ui: &Ui, app: &App, focused: bool) -> Option<Apply> {
 /// Two answers under the rows they are for.
 fn pair(ui: &Ui, answers: [(Button<'_>, Apply); 2]) -> Option<Apply> {
     let [x, y] = ui.cursor_screen_pos();
-    let mut hit = None;
-    let mut at = x + space::EDGE + size::ICON + space::ICON;
-    for (button, does) in answers {
-        ui.set_cursor_screen_pos([at, y + space::ICON]);
-        at += button.natural(ui) + space::ICON;
-        if button.show(ui) {
-            hit = Some(does);
+    let inset = space::edge() + size::ICON + space::icon();
+    ui.set_cursor_screen_pos([x + inset, y + space::icon()]);
+    let hit = bar::action_group_spaced(ui, space::icon(), |row| {
+        let mut hit = None;
+        for (button, does) in answers {
+            if row.show(button) {
+                hit = Some(does);
+            }
         }
-    }
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+        hit
+    });
+    end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
     hit
 }
 
@@ -230,16 +231,17 @@ fn leaving(ui: &Ui, app: &App) -> Option<Apply> {
     let _modal = crate::ui::kit::dialog::auto_dialog(ui, LEAVE, None)?;
     let w = crate::ui::kit::dialog::dialog_width(ui, size::FORM_W);
     paragraph(ui, "The game holds edits sent from here. It can keep them, or have back the values it had.", t::TEXT, w);
+    use crate::ui::kit::menu::{Foot, dialog_foot_buttons};
+
     let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::WORD]);
-    let mut action = None;
-    if Button::new("leave-keep", "Keep them in the game", "Leaves the game as it is").tone(Tone::Primary).dialog(ui).show(ui) {
-        action = Some(Apply::Keep);
-    }
-    ui.same_line_with_spacing(0.0, space::EDGE);
-    if Button::new("leave-restore", "Put the values back", "Gives the game the values it had before").dialog(ui).show(ui) {
-        action = Some(Apply::Restore);
-    }
+    end_at(ui, [x, y + space::word()]);
+    let keep = Button::new("leave-keep", "Keep them in the game", "Leaves the game as it is").tone(Tone::Primary);
+    let restore = Button::new("leave-restore", "Put the values back", "Gives the game the values it had before");
+    let action = match dialog_foot_buttons(ui, &[(Foot::Does, keep), (Foot::Other, restore)], None, None) {
+        Some(Foot::Does) => Some(Apply::Keep),
+        Some(Foot::Other) => Some(Apply::Restore),
+        _ => None,
+    };
     if action.is_some() || !app.pairing.leaving {
         ui.close_current_popup();
     }

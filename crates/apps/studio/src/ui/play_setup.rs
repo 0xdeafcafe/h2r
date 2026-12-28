@@ -270,8 +270,7 @@ fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) 
     let back = tips::told(ui, crate::ui::kit::button::ghost(ui, "Back", "play-setup-back"), "Goes back to the setup without choosing");
     theme::section(ui, FIELDS[field].1);
     if choices.len() > SEARCH_OVER {
-        ui.set_next_item_width(ui.content_region_avail()[0]);
-        crate::ui::kit::field::TextField::new("play-setup-search", crate::ui::kit::tips::Tip::new("Search", "Shows only the choices with these letters in their name"), "Search", ui.calc_item_width()).show(ui, &mut draft.query);
+        crate::ui::kit::field::TextField::new("play-setup-search", crate::ui::kit::tips::Tip::new("Search", "Shows only the choices with these letters in their name"), "Search", ui.content_region_avail()[0]).show(ui, &mut draft.query);
     }
     let current = value(&draft.staged, field).clone();
     let mut picked: Option<Option<String>> = None;

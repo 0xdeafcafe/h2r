@@ -26,7 +26,7 @@ pub(super) fn bots_picker(ui: &Ui, play: &mut Play) {
         }
     }
     tips::says(ui, "Bots in the own game, from its next start");
-    states::help(
+    crate::ui::kit::words::help(
         ui,
         "play-bots",
         "With bots, the level is hosted as a System Link lobby on this Mac only, and you play \

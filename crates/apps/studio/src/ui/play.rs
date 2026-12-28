@@ -341,11 +341,12 @@ impl PlayUi {
                 ),
             };
             words::body(ui, message);
-            let choice = if tips::told(ui, crate::ui::kit::button::primary_action_off(ui, &yes, "play-confirm", None), yes_does) {
-                Some(prompt.ask.name())
-            } else {
-                ui.same_line();
-                tips::told(ui, crate::ui::kit::button::action(ui, &no, "play-other"), no_does).then_some(alternative)
+            let confirm = Button::new("play-confirm", &yes, yes_does).tone(crate::ui::kit::button::Tone::Primary);
+            let other = Button::new("play-other", &no, no_does);
+            let choice = match dialog_foot_buttons(ui, &[(Foot::Does, confirm), (Foot::Other, other)], None, None) {
+                Some(Foot::Does) => Some(prompt.ask.name()),
+                Some(Foot::Other) => Some(alternative),
+                _ => None,
             };
             if let Some(choice) = choice {
                 self.play.request(Request::PlayAnswer(prompt, choice.into()));
@@ -739,10 +740,9 @@ impl PlayUi {
             }
         });
         ui.separator();
-        ui.set_next_item_width(320.0);
         crate::ui::kit::field::TextField::new("start-mode-file",
             crate::ui::kit::tips::Tip::new("Game type file", "The path of a .h2variant or .rules file on this Mac"),
-            "a .h2variant or .rules file", ui.calc_item_width()).show(ui, &mut self.mode_file);
+            "a .h2variant or .rules file", 320.0).show(ui, &mut self.mode_file);
         let path = self.mode_file.trim();
         let use_file = Button::from_label("Use file", ButtonKind::Primary)
             .does("Starts the game with this file's rules")
@@ -849,19 +849,20 @@ impl PlayUi {
         if done {
             self.play.grip_end_drag(app);
         }
-        {
-            let _disabled = theme::off_if(ui, !self.play.grip.can_undo(), "Nothing to undo");
-            if tips::told(ui, Button::from_label("Undo##grip", ButtonKind::Secondary).show(ui), "Takes back the last change to the grip") {
+        crate::ui::kit::bar::action_group(ui, |row| {
+            let undo = Button::from_label("Undo##grip", ButtonKind::Secondary)
+                .off((!self.play.grip.can_undo()).then_some("Nothing to undo"))
+                .does("Takes back the last change to the grip");
+            if row.show(undo) {
                 self.play.grip_undo(app);
             }
-        }
-        ui.same_line();
-        {
-            let _disabled = theme::off_if(ui, !self.play.grip.dirty(), "No change to save");
-            if tips::told(ui, Button::from_label("Save##grip", ButtonKind::Primary).show(ui), "Keeps the grip for the next time the game runs") {
+            let save = Button::from_label("Save##grip", ButtonKind::Primary)
+                .off((!self.play.grip.dirty()).then_some("No change to save"))
+                .does("Keeps the grip for the next time the game runs");
+            if row.show(save) {
                 self.play.request(Request::Grip(play::pair::GripOp::Save));
             }
-        }
+        });
         match self.play.grip.outcome() {
             Outcome::Local(why) => words::muted(ui, format!("Not sent: {}", crate::plain::said(why))),
             Outcome::Sent => words::muted(ui, "Sent"),

@@ -96,9 +96,13 @@ impl Terminal {
                     return;
                 }
                 if let Some(status) = &session.exit {
-                    crate::ui::kit::words::body(ui, format!("Shell exited ({status})."));
-                    ui.same_line();
-                    if tips::told(ui, crate::ui::kit::button::ghost(ui, "New shell", "console-again"), "Starts it again in this panel, with an empty screen") {
+                    let message = format!("Shell exited ({status}).");
+                    let start = crate::ui::kit::bar::action_group(ui, |row| {
+                        row.item(ui.calc_text_size(&message)[0], |ui| crate::ui::kit::words::body(ui, &message));
+                        let clicked = row.ghost("New shell", "console-again");
+                        tips::told(ui, clicked, "Starts it again in this panel, with an empty screen")
+                    });
+                    if start {
                         self.session = None;
                         self.selection = Default::default();
                         return;

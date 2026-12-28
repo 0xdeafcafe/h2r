@@ -216,48 +216,54 @@ impl PlayUi {
     fn level_line(&mut self, ui: &Ui, app: &mut App, link: &LinkView, line: &Line) {
         let gap = ui.clone_style().item_spacing()[0];
         let button = line.way.map(Way::button);
-        let words = |text: &str| ui.calc_text_size(text)[0] + 2.0 * ui.clone_style().frame_padding()[0] + gap;
-        let kept = button.map_or(0.0, |(label, _)| words(label))
-            + if line.details { words("Details") } else { 0.0 }
+        let kind = crate::ui::kit::button::ButtonKind::Secondary;
+        let action_width = button.map_or(0.0, |(label, _)| crate::ui::kit::bar::action_width(ui, label, kind));
+        let detail_width = crate::ui::kit::bar::action_width(ui, "Details", crate::ui::kit::button::ButtonKind::Ghost);
+        let kept = action_width + if button.is_some() { gap } else { 0.0 }
+            + if line.details { detail_width + gap } else { 0.0 }
             + line.share.map_or(0.0, |_| BAR[0] + gap);
-        let row = ui.cursor_screen_pos();
-        if button.is_some() || line.details {
-            ui.align_text_to_frame_padding();
-        }
+        let top = ui.cursor_screen_pos()[1];
         let text = theme::fit(ui, &line.text, (ui.content_region_avail()[0] - kept).max(1.0));
-        crate::ui::kit::words::readout(ui, &text, line.warn.then_some(theme::WARN));
-        if text != line.text {
-            tips::says(ui, &line.text);
-        }
-        if let Some(share) = line.share {
-            ui.same_line();
-            let [bx, _] = ui.cursor_screen_pos();
-            let height = if button.is_some() { ui.frame_height() } else { ui.text_line_height() };
-            let top = row[1] + ((height - BAR[1]) * 0.5).round();
-            crate::ui::kit::feedback::progress_at(ui, [bx, top], [bx + BAR[0], top + BAR[1]], Some(share));
-            ui.dummy([BAR[0], ui.text_line_height()]);
-        }
-        if let (Some(way), Some((label, id))) = (line.way, button) {
-            ui.same_line();
-            let off = match way {
-                Way::Recover(offer) => self.recover_off(app, link, offer.act),
-                Way::OpenGameMap | Way::Cancel => None,
-            };
-            if tips::told(ui, crate::ui::kit::button::action_off(ui, label, id, off), way.does()) {
-                match way {
-                    Way::Recover(offer) => self.recover(app, offer.act),
-                    Way::OpenGameMap => self.play.open_game_map(app),
-                    Way::Cancel => app.pairing.play_due = None,
+        crate::ui::kit::bar::action_group(ui, |row| {
+            row.item(ui.calc_text_size(&text)[0], |ui| {
+                if button.is_some() || line.details {
+                    ui.align_text_to_frame_padding();
+                }
+                crate::ui::kit::words::readout(ui, &text, line.warn.then_some(theme::WARN));
+                if text != line.text {
+                    tips::says(ui, &line.text);
+                }
+            });
+            if let Some(share) = line.share {
+                row.item(BAR[0], |ui| {
+                    let x = ui.cursor_screen_pos()[0];
+                    let height = if button.is_some() { ui.frame_height() } else { ui.text_line_height() };
+                    let y = top + ((height - BAR[1]) * 0.5).round();
+                    crate::ui::kit::feedback::progress_at(ui, [x, y], [x + BAR[0], y + BAR[1]], Some(share));
+                    ui.dummy([BAR[0], ui.text_line_height()]);
+                });
+            }
+            if let (Some(way), Some((label, id))) = (line.way, button) {
+                let off = match way {
+                    Way::Recover(offer) => self.recover_off(app, link, offer.act),
+                    Way::OpenGameMap | Way::Cancel => None,
+                };
+                let clicked = row.action_off(label, id, off);
+                if tips::told(ui, clicked, way.does()) {
+                    match way {
+                        Way::Recover(offer) => self.recover(app, offer.act),
+                        Way::OpenGameMap => self.play.open_game_map(app),
+                        Way::Cancel => app.pairing.play_due = None,
+                    }
                 }
             }
-        }
-        if line.details {
-            ui.same_line();
-            if crate::ui::kit::button::ghost(ui, "Details", "world-game-details") {
-                self.level_details = !self.level_details;
+            if line.details {
+                if row.ghost("Details", "world-game-details") {
+                    self.level_details = !self.level_details;
+                }
+                tips::says(ui, "Why the game is not there, its log and the other ways on");
             }
-            tips::says(ui, "Why the game is not there, its log and the other ways on");
-        }
+        });
     }
 }
 
