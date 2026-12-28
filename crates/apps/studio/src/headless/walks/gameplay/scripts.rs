@@ -99,7 +99,7 @@ fn script_write_find_and_run() -> Result<()> {
                 let source = format!("(script startup {NAME} (begin (sleep 30) (sleep {ticks})))");
                 json!(["hs.swap", {"source": source, "threads": "start_again", "run_finished": again}])
             };
-            package_doc::local_dir(&w.app.data_root(), super::PACKAGE).map_err(super::string_error)?;
+            package_doc::local_dir(&w.app.data_root(), super::PACKAGE).map_err(|e| anyhow::anyhow!("{e}"))?;
             w.hand_over(super::PACKAGE, json!({
                 "level": MAP,
                 "package": "packages/scratch",
