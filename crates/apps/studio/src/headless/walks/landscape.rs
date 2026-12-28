@@ -53,6 +53,7 @@ fn new_ground(w: &mut Walk<'_>) {
     w.step("new-ground-level", |w| {
         w.click("##studio-bar>##bar-new")?;
         w.click("##new-map-name")?;
+        w.shortcut(Key::A, false)?;
         w.input(Step::Type(MAP.into()))?;
         w.click("###new-map-build")?;
         ground_ready(w)
