@@ -33,9 +33,16 @@ workspaces call them `presets` and `rules`. Match puts the preset list and
 test levels on the left, options on the right, and the level and starting
 light between them. Preset rows show the game type's icon, the name and
 the description. With no preset, Options shows the game type's own values
-and offers **New preset**. Test level rows show a 64 × 36 point picture when available.
-**Flags** toggles the match
-markers. **View** frames the level or an objective. **Map setup** keeps the level's
+and offers **New preset**. The test level list starts with **Find a level** and
+its rows show a 64 × 36 point picture when available.
+**Flags** toggles the match markers. **View** frames the level or an objective.
+Capture the Flag opens close behind a team's flag stand, looking across the
+level to the other team's flag. The base chip jumps to the other stand and the
+camera chip switches between perspective and overhead.
+The desktop clock shows the same area at midnight, dawn, noon and dusk, with
+midnight at both ends. Drag the clock or use Left and Right when focused to set
+the whole starting hour. The starting hour uses Evolve light in the preview.
+**Map setup** keeps the level's
 own settings separate ([game-setup.md](../game-setup.md#game-type-page)).
 
 ## The bar

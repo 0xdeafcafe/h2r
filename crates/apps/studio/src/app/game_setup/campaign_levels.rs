@@ -216,6 +216,14 @@ impl App {
 pub(crate) struct MatchView {
     open: Option<MatchLevel>,
     texture: Option<dear_imgui_wgpu::ExternalTextureId>,
+    stills: [Option<MatchStill>; 4],
+    still_subject: Option<(scenario_edit::geometry::Camera, u64, crate::viewport::level::Inputs)>,
+    still_next: usize,
+}
+
+struct MatchStill {
+    texture: wgpu::Texture,
+    id: dear_imgui_wgpu::ExternalTextureId,
 }
 
 struct MatchLevel {
@@ -231,6 +239,13 @@ impl MatchView {
         if let Some(texture) = self.texture.take() {
             let _ = gpu.renderer.unregister_external_texture(texture);
         }
+        for still in &mut self.stills {
+            if let Some(still) = still.take() {
+                let _ = gpu.renderer.unregister_external_texture(still.id);
+            }
+        }
+        self.still_subject = None;
+        self.still_next = 0;
     }
 
     pub(crate) fn draw(
@@ -265,6 +280,7 @@ impl MatchView {
         inputs.look = scenario_edit::native_view::Lighting::Game;
         if let Some(h) = hour {
             inputs.sun = level_frame::Sun::Hour((h % 24) as f32);
+            inputs.lighting = native_render::Lighting::Dynamic;
         }
         let frame = (camera, size, app.session.placement_rev(), inputs);
         if open.drawn.as_ref() == Some(&frame) {
@@ -288,6 +304,71 @@ impl MatchView {
             open.drawn = Some(frame);
         }
         Some(texture.texture_id())
+    }
+
+    /// Keep a still for midnight, dawn, noon and dusk. Both ends of the clock
+    /// use midnight. Draw one per frame using the match's warmed level renderer.
+    pub(crate) fn stills(
+        &mut self,
+        app: &App,
+        gpu: &mut crate::viewport::Gpu<'_>,
+        camera: scenario_edit::geometry::Camera,
+        size: [u32; 2],
+    ) -> [Option<dear_imgui_rs::TextureId>; 4] {
+        self.draw_still(app, gpu, camera, size);
+        std::array::from_fn(|i| self.stills[i].as_ref().map(|still| still.id.texture_id()))
+    }
+
+    fn draw_still(
+        &mut self,
+        app: &App,
+        gpu: &mut crate::viewport::Gpu<'_>,
+        camera: scenario_edit::geometry::Camera,
+        size: [u32; 2],
+    ) -> Option<()> {
+        let ctx = gpu.ctx?;
+        let open = self.open.as_mut()?;
+        let mut inputs = open.drawn.as_ref()?.3.clone();
+        inputs.sun = level_frame::Sun::Hour(0.0);
+        inputs.lighting = native_render::Lighting::Dynamic;
+        let subject = (camera, app.session.placement_rev(), inputs.clone());
+        if self.still_subject.as_ref() != Some(&subject) {
+            self.still_subject = Some(subject);
+            self.still_next = 0;
+        }
+        let i = self.still_next;
+        let hour = [0.0, 6.0, 12.0, 18.0].get(i)?;
+        inputs.sun = level_frame::Sun::Hour(*hour);
+        let frame = open.view.draw(ctx, &app.session, &open.viewport, &Default::default(), &inputs, &camera, size, app.session.collision())?;
+        let colour = &frame.colour;
+        let extent = colour.size();
+        if self.stills[i].is_none() {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("match hour still"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: colour.format(),
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let id = gpu.renderer.register_external_texture(&texture.create_view(&Default::default())).ok()?;
+            self.stills[i] = Some(MatchStill { texture, id });
+        }
+        let still = self.stills[i].as_ref()?;
+        let mut enc = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("match hour still copy"),
+        });
+        enc.copy_texture_to_texture(colour.as_image_copy(), still.texture.as_image_copy(), extent);
+        gpu.queue.submit([enc.finish()]);
+        if !open.view.warming {
+            self.still_next += 1;
+        }
+        if self.still_next < self.stills.len() {
+            crate::perf::keep_drawing("the match clock's pictures");
+        }
+        Some(())
     }
 }
 
