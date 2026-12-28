@@ -19,7 +19,8 @@ model, no account and no sign-in of its own.
 ## The panel
 
 `Shift+Cmd+J`, or **Assistant** in the View menu, brings the pane out beside
-any page (`AssistantPane` on the frame). It has three views: the
+any page (`AssistantPane` on the frame). Press the shortcut in the message
+box to put the pane away and keep the draft. It has three views: the
 conversations, one conversation, and the connections.
 
 | Part | What it does |

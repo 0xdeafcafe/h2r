@@ -24,7 +24,8 @@ and every address and call that asks for `imports`.
 Converting is not a page of its own. A conversion is a state one of these games
 is in, its results are levels in the same list, and its failures are fixed
 where the game is. What a conversion writes and the `imports.*` calls are in
-[imports.md](../imports.md).
+[imports.md](../imports.md). Cmd+F focuses the Games search. It matches games,
+levels and the folders that hold them.
 
 | Size | Points |
 |---|---|

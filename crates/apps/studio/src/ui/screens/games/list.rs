@@ -83,6 +83,7 @@ impl Games {
                 }
             }
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
+                crate::ui::interact::find_here(ui, crate::ui::interact::Panel::Page);
                 search(ui, "games-find", Tip::new(FIND, "By a game, a level or the folder it is in"), FIND, &mut cx.app.imports.query, FIND_W);
             }),
         });

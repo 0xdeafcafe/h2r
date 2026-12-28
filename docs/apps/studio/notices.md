@@ -70,8 +70,9 @@ covers storage and the other ways to choose.
 whether notifications can be seen here. Where the browser or system has not
 been asked, **Allow notifications** asks. Nothing else does in a browser.
 
-The kinds that are off are kept in `studio/notices.json` under the data root
-(`app/kept.rs`), for every window. A kind that is new is on.
+The kinds that are off are kept in `studio/notices.json` under the active
+data root (`App::set_data_root`, `app/kept.rs`). Windows using that root
+share the file. A kind that is new is on.
 
 On the desktop, **General** includes **Restart when built**. **Assistant**
 chooses who answers new conversations, opens Connections and shares
