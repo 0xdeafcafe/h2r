@@ -217,3 +217,13 @@ fn a_page_with_no_level_says_so() {
     h.frames(&mut app, 4).unwrap();
     assert!(h.scene.find(&format!("{PAGE}###strings-closed")).is_ok());
 }
+
+#[test]
+fn words_the_windows_font_cannot_show_are_told_from_those_it_can() {
+    for shown in ["Battle Rifle", "Fusil à précision", "Hold \u{e102} to swap", ""] {
+        assert!(side::letters_show(shown), "{shown}");
+    }
+    for hidden in ["バトルライフル", "배틀 라이플", "戰鬥步槍"] {
+        assert!(!side::letters_show(hidden), "{hidden}");
+    }
+}

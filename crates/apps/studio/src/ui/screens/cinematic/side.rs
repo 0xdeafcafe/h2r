@@ -90,6 +90,34 @@ pub(super) struct Side {
 struct Of<'a> {
     doc: &'a Document,
     line: &'a Timeline,
+    /// The same as the package holds it.
+    kept: Option<(&'a Document, &'a Timeline)>,
+}
+
+impl<'a> Of<'a> {
+    /// `clip` as the package holds it, where it holds one.
+    fn was(&self, clip: &Clip) -> Option<&'a Clip> {
+        self.kept?.1.main.clip(clip.id).ok()
+    }
+}
+
+/// What a value was when it was saved, where it is another now, and whether
+/// its mark was pressed to put that back.
+#[derive(Default)]
+struct Was {
+    words: Option<String>,
+    back: bool,
+}
+
+impl Was {
+    /// `was` in words, unless that is what the row says `now`.
+    fn of(was: Option<String>, now: &str) -> Self {
+        Self { words: was.filter(|was| was != now), back: false }
+    }
+
+    fn row(&mut self, ui: &Ui, id: &str, tip: Tip<'_>, field: impl FnOnce(f32)) {
+        self.back |= land::property(ui, id, tip, self.words.as_deref(), field);
+    }
 }
 
 /// The edit that puts `words` where `whose` says, or none for a name that
@@ -252,19 +280,30 @@ fn about(prop: &str) -> &'static str {
 
 /// A row with a number. The number it was changed to.
 fn number(ui: &Ui, id: &str, tip: Tip<'_>, value: f32, look: impl FnOnce(Number<'_>) -> Number<'_>) -> Option<f32> {
+    number_was(ui, id, tip, value, &mut Was::default(), look)
+}
+
+/// The same with the mark of one that is not as it was saved.
+fn number_was(ui: &Ui, id: &str, tip: Tip<'_>, value: f32, was: &mut Was, look: impl FnOnce(Number<'_>) -> Number<'_>) -> Option<f32> {
     let mut shown = value;
     let mut changed = false;
-    land::property(ui, id, tip, None, |w| changed = look(Number::new(id, tip, w)).show(ui, &mut shown));
+    was.row(ui, id, tip, |w| changed = look(Number::new(id, tip, w)).show(ui, &mut shown));
     (changed && shown.is_finite()).then_some(shown)
 }
 
 /// A row with a number to an axis. What they were changed to, and whether
 /// the 3D view was asked to take over.
 fn vector(ui: &Ui, id: &str, tip: Tip<'_>, value: [f32; 3], unit: &str, steers: bool, off: Option<&str>) -> (Option<[f32; 3]>, bool) {
+    vector_was(ui, id, tip, value, unit, steers, off, &mut Was::default())
+}
+
+/// The same with the mark of one that is not as it was saved.
+#[allow(clippy::too_many_arguments)]
+fn vector_was(ui: &Ui, id: &str, tip: Tip<'_>, value: [f32; 3], unit: &str, steers: bool, off: Option<&str>, was: &mut Was) -> (Option<[f32; 3]>, bool) {
     let mut shown = value;
     let mut hit = field::VectorHit::default();
     let (speed, decimals) = if unit.is_empty() { (0.02, 2) } else { (0.5, 1) };
-    land::property(ui, id, tip, None, |width| hit = Vector { id, tip, width, speed, decimals, unit, steers, change: Mark::None, off }.show(ui, &mut shown));
+    was.row(ui, id, tip, |width| hit = Vector { id, tip, width, speed, decimals, unit, steers, change: Mark::None, off }.show(ui, &mut shown));
     ((hit.changed && shown.iter().all(|v| v.is_finite())).then_some(shown), hit.steer)
 }
 
@@ -278,9 +317,20 @@ fn said(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, off: Option<&str>) {
 /// A row that picks one of `words`. `now` is what is in effect in words,
 /// for one that is none of them.
 fn pick(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: Option<usize>, now: &str, off: Option<&str>) -> Option<usize> {
+    pick_was(ui, id, tip, words, on, now, off, None, &mut Was::default())
+}
+
+/// The same with an icon, and with the mark of one that is not as it was
+/// saved.
+#[allow(clippy::too_many_arguments)]
+fn pick_was(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: Option<usize>, now: &str, off: Option<&str>, icon: Option<Icon>, was: &mut Was) -> Option<usize> {
     let shown = on.and_then(|n| words.get(n)).copied().unwrap_or(now);
     let mut picked = None;
-    land::property(ui, id, tip, None, |w| picked = Combo::new(id, tip, shown, w).off(off).choose(ui, words, on.unwrap_or(words.len())));
+    was.row(ui, id, tip, |w| {
+        let combo = Combo::new(id, tip, shown, w).off(off);
+        let combo = if let Some(icon) = icon { combo.icon(icon) } else { combo };
+        picked = combo.choose(ui, words, on.unwrap_or(words.len()));
+    });
     picked.filter(|n| Some(*n) != on)
 }
 
@@ -362,7 +412,10 @@ impl Side {
         }
         let mut finished = false;
         let title = whose == Words::Title;
-        Property { id, tip, fixed: title, ..Property::default() }.show(ui, |w, label| {
+        let saved = if let Words::Clip(clip) = whose { of.kept.and_then(|(_, line)| line.main.clip(clip).ok()) } else { None };
+        let saved = saved.map(|clip| clip.name.as_str()).filter(|was| !was.trim().is_empty() && *was != now);
+        let change = if saved.is_some() { Mark::Everywhere } else { Mark::None };
+        let hit = Property { id, tip, fixed: title, change, was: saved.unwrap_or_default(), value: now, ..Property::default() }.show(ui, |w, label| {
             let field = TextField::new(id, tip, hint, w);
             finished = draft.show_checked(ui, field, |name| {
                 if let Words::Actor(actor) = &whose {
@@ -381,6 +434,12 @@ impl Side {
                 }
             }
         });
+        if hit.reset
+            && let Some(edit) = saved.and_then(|was| wrote(of.doc, of.line, &whose, was))
+        {
+            finished = true;
+            cx.actions.push(act(CinematicAction::Author { name: None, edit }));
+        }
         if finished {
             self.name = None;
         }
@@ -390,8 +449,12 @@ impl Side {
         let ui = cx.ui;
         let room = cx.room;
         let mine = own(cx.app).map(|(doc, line)| (doc.clone(), line));
+        // One that no package holds yet has nothing to go back to.
+        let saved = mine.as_ref().and_then(|(doc, _)| cx.app.cinematics.authored.saved.get(&doc.script.to_ascii_lowercase()));
+        let saved = saved.map(|doc| (doc.clone(), doc.to_timeline()));
+        let kept = saved.as_ref().map(|(doc, line)| (doc, line));
         scroll(ui, "##cine-side", room, || match &mine {
-            Some((doc, line)) => self.mine(cx, &Of { doc, line }),
+            Some((doc, line)) => self.mine(cx, &Of { doc, line, kept }),
             None if cx.app.cinematics.row().is_some() => self.scripted(cx),
             None => land::say(ui, Level::Info, "Pick a cinematic at the left, or make one"),
         });
@@ -486,7 +549,13 @@ impl Side {
             Start::Script { .. } => 2,
         };
         let mut start = None;
-        if let Some(n) = pick(ui, "cine-start", Tip::new("Plays", "What starts it in the game"), &words, Some(on), "", None) {
+        let starts = |start: &Start| match start {
+            Start::Event => "When a script says".to_owned(),
+            Start::Level => "As the level starts".to_owned(),
+            Start::Script { script } => format!("After {script}"),
+        };
+        let mut was = Was::of(of.kept.map(|(doc, _)| starts(&doc.start)), &starts(&of.doc.start));
+        if let Some(n) = pick_was(ui, "cine-start", Tip::new("Plays", "What starts it in the game"), &words, Some(on), "", None, None, &mut was) {
             start = match n {
                 0 => Some(Start::Event),
                 1 => Some(Start::Level),
@@ -499,6 +568,9 @@ impl Side {
             if let Some(n) = pick(ui, "cine-start-script", Tip::new("After", "It plays when this script has ended"), &names, at, script, None) {
                 start = others.get(n).map(|script| Start::Script { script: script.clone() });
             }
+        }
+        if was.back {
+            start = of.kept.map(|(doc, _)| doc.start.clone());
         }
         if let Some(start) = start {
             cx.actions.push(act(CinematicAction::Author { name: None, edit: Edit::About { title: None, start: Some(start), watching: None } }));
@@ -522,13 +594,28 @@ impl Side {
         let mut to = now;
         let words = ["Hidden, cannot move", "Seen, cannot move", "As free as the level has them"];
         let on = WAYS.iter().position(|w| *w == now.player);
-        if let Some(n) = pick(ui, "cine-player", Tip::new("Player", "What the player is meanwhile"), &words, on, "", None) {
+        let kept = of.kept.map(|(doc, _)| doc.watching);
+        let word = |way: Watcher| WAYS.iter().position(|w| *w == way).map_or("", |n| words[n]);
+        let mut was = Was::of(kept.map(|w| word(w.player).to_owned()), word(now.player));
+        if let Some(n) = pick_was(ui, "cine-player", Tip::new("Player", "What the player is meanwhile"), &words, on, "", None, None, &mut was) {
             to.player = WAYS[n];
+        }
+        if let (true, Some(kept)) = (was.back, kept) {
+            to.player = kept.player;
         }
         let mut skips = true;
         let always = "Any button skips a cinematic in the game, and it has no switch for it";
         check(ui, "cine-skips", Tip::new("Skips", "The player can end it early"), "with any button", &mut skips, Some(always));
-        Property { id: "cine-bars", tip: Tip::new("Black bars", "Black above and below, as in a cinema"), ..Property::default() }.tick(ui, &mut to.bars);
+        let tip = Tip::new("Black bars", "Black above and below, as in a cinema");
+        let bars = |on: bool| if on { "on" } else { "off" }.to_owned();
+        let was = Was::of(kept.map(|w| bars(w.bars)), &bars(now.bars)).words;
+        let mark = if was.is_some() { Mark::Everywhere } else { Mark::None };
+        let row = Property { id: "cine-bars", tip, change: mark, was: was.as_deref().unwrap_or_default(), ..Property::default() };
+        let hit = row.show(ui, |_, _| _ = button::tick(ui, "cine-bars", &tip, &mut to.bars, None));
+        // Its name and its mark both turn it over: there are two ways to be.
+        if hit.selected || hit.edit || hit.reset {
+            to.bars = !now.bars;
+        }
         if to != now {
             let watching: Watching = to;
             cx.actions.push(act(CinematicAction::Author { name: None, edit: Edit::About { title: None, start: None, watching: Some(watching) } }));
@@ -545,8 +632,13 @@ impl Side {
         let longest = secs(of.line.main.ticks());
         let off = (longest <= 0.0).then_some("There is nothing in it yet");
         for (end, id, name, does) in [(0, "cine-fades-in", "Fades in", "How long the picture takes to come out of black"), (1, "cine-fades-out", "Fades out", "How long it takes to go to black at the end")] {
-            if let Some(v) = number(ui, id, Tip::new(name, does), secs(now[end]), |n| n.ends([0.0, longest.min(10.0)]).step(0.02, 1).unit("s").off(off)) {
+            let kept = of.kept.map(|(_, line)| acts::whole(line)[end]);
+            let mut was = Was::of(kept.map(seconds), &seconds(now[end]));
+            if let Some(v) = number_was(ui, id, Tip::new(name, does), secs(now[end]), &mut was, |n| n.ends([0.0, longest.min(10.0)]).step(0.02, 1).unit("s").off(off)) {
                 cx.actions.push(drag(acts::set_whole(of.line, end, ticks(v))));
+            }
+            if let (true, Some(kept)) = (was.back, kept) {
+                cx.actions.push(change(acts::set_whole(of.line, end, kept)));
             }
         }
     }
@@ -563,8 +655,16 @@ impl Side {
         let now = acts::comes(of.line, clip);
         let on = Come::ALL.iter().position(|c| *c == now);
         let tip = Tip::new("Comes in", "How the picture goes from the shot before to this one");
-        if let Some(n) = pick(ui, "cine-shot-in", tip, &Come::WORDS, on, "", None) {
+        let saved = of.was(clip);
+        let way = of.kept.and_then(|(_, line)| Some(acts::comes(line, saved?)));
+        let word = |way: Come| Come::ALL.iter().position(|c| *c == way).map_or("", |n| Come::WORDS[n]);
+        let mut was = Was::of(way.map(|way| word(way).to_owned()), word(now));
+        if let Some(n) = pick_was(ui, "cine-shot-in", tip, &Come::WORDS, on, "", None, None, &mut was) {
             cx.actions.push(change(acts::come(of.line, clip, Come::ALL[n], acts::SOON)));
+        }
+        if let (true, Some(way), Some(saved)) = (was.back, way, saved) {
+            let over = if saved.fade_in.ticks > 0 { saved.fade_in.ticks } else { acts::SOON };
+            cx.actions.push(change(acts::come(of.line, clip, way, over)));
         }
         if now == Come::Moves {
             let tip = Tip::new("Over", "How long the camera takes to come over");
@@ -572,26 +672,31 @@ impl Side {
                 cx.actions.push(drag(acts::come(of.line, clip, Come::Moves, ticks(v).max(1))));
             }
         }
-        lasts(cx, clip);
+        lasts(cx, clip, saved);
         // Where it goes, and how it sets off.
         let moves = acts::moves(of.doc, camera);
         let mut words = vec!["Stands still".to_owned()];
         words.extend(of.doc.points.iter().map(|p| format!("Travels to {}", p.name)));
         let refs: Vec<&str> = words.iter().map(String::as_str).collect();
-        let (on, other) = match &moves {
-            Moves::Still => (Some(0), String::new()),
-            Moves::To(name) => (of.doc.points.iter().position(|p| p.name.eq_ignore_ascii_case(name)).map(|n| n + 1), format!("Travels to {name}")),
-            Moves::Keys => (None, "As its keys say".to_owned()),
-            Moves::Path => (None, "Along its path".to_owned()),
-            Moves::Recorded => (None, "As it was recorded".to_owned()),
-            Moves::With(name) => (None, format!("Along with {name}")),
+        let on = match &moves {
+            Moves::Still => Some(0),
+            Moves::To(name) => of.doc.points.iter().position(|p| p.name.eq_ignore_ascii_case(name)).map(|n| n + 1),
+            _ => None,
         };
-        if let Some(n) = pick(ui, "cine-shot-moves", Tip::new("Moves", "Where the camera goes while the shot lasts"), &refs, on, &other, None) {
+        let other = goes(&moves);
+        let was_camera = saved.and_then(camera_in);
+        let kept = of.kept.and_then(|(doc, _)| Some(goes(&acts::moves(doc, was_camera?))));
+        let mut was = Was::of(kept, &other);
+        let tip = Tip::new("Moves", "Where the camera goes while the shot lasts");
+        if let Some(n) = pick_was(ui, "cine-shot-moves", tip, &refs, on, &other, None, Some(Icon::Path), &mut was) {
             let to = n.checked_sub(1).and_then(|i| of.doc.points.get(i)).map(|p| p.name.as_str());
             put(cx, acts::go(of.doc, clip, to));
         }
+        if was.back {
+            cx.actions.extend(stands_back(clip, camera, was_camera));
+        }
         let ease = acts::ease(camera);
-        eases(cx, "cine-shot-ease", clip, ease);
+        eases(cx, "cine-shot-ease", clip, ease, was_camera.map(acts::ease));
     }
 
     /// A shot's camera at `tick`.
@@ -601,6 +706,7 @@ impl Side {
         if !self.band(ui, "cine-camera", "Camera") {
             return;
         }
+        let was_camera = of.was(clip).and_then(camera_in);
         let eye = stage::eye(cx.app, tick);
         let off = match acts::hand(of.doc, of.line, tick) {
             Hand::Off(why) => Some(why),
@@ -612,10 +718,25 @@ impl Side {
                 _ => String::new(),
             };
             let tip = Tip::new("Stands at", "Where the camera is").note(&on_point);
-            let (at, steer) = vector(ui, "cine-camera-at", tip, eye.at, "", true, off);
+            // The same moment of the shot as it was saved.
+            let saved = of.kept.zip(of.was(clip)).and_then(|((doc, _), was)| {
+                let into = tick.saturating_sub(clip.at).min(was.len.saturating_sub(1));
+                stage::eye_in(doc, was.at + into)
+            });
+            let three = |v: [f32; 3], decimals: usize| v.map(|v| format!("{v:.decimals$}")).join(", ");
+            let turned = |turn: [f32; 3]| three(turn.map(f32::to_degrees), 1);
+            let mut at_was = Was::of(saved.map(|e| three(e.at, 2)), &three(eye.at, 2));
+            let (at, steer) = vector_was(ui, "cine-camera-at", tip, eye.at, "", true, off, &mut at_was);
             let looks = camera.look.is_some().then_some("It is turned to what it looks at");
             let tip = Tip::new("Turned", "Round, up or down, and over to a side").note(&on_point);
-            let (turn, _) = vector(ui, "cine-camera-turn", tip, eye.turn.map(f32::to_degrees), "\u{b0}", false, off.or(looks));
+            let mut turn_was = Was::of(saved.map(|e| turned(e.turn)), &turned(eye.turn));
+            let (turn, _) = vector_was(ui, "cine-camera-turn", tip, eye.turn.map(f32::to_degrees), "\u{b0}", false, off.or(looks), &mut turn_was);
+            if let (true, Some(saved)) = (at_was.back || turn_was.back, saved) {
+                let at = if at_was.back { saved.at } else { eye.at };
+                let turn = if turn_was.back { saved.turn } else { eye.turn };
+                let edit = acts::moved(of.doc, of.line, tick, at, turn);
+                cx.actions.extend(edit.map(|edit| act(CinematicAction::Author { name: None, edit })));
+            }
             if at.is_some() || turn.is_some() {
                 let turn = turn.map_or(eye.turn, |t| t.map(f32::to_radians));
                 let edit = acts::moved(of.doc, of.line, tick, at.unwrap_or(eye.at), turn);
@@ -625,8 +746,13 @@ impl Side {
                 cx.actions.extend([act(CinematicAction::See(crate::app::cinematics::See::Shot)), act(CinematicAction::Steer(true))]);
             }
             let tip = Tip::new("Lens", "How wide the camera sees. Where the shot has keys for it, this puts one at the playhead");
-            if let Some(v) = number(ui, "cine-camera-lens", tip, eye.lens, |n| n.ends(tools::LENS).step(0.25, 0).unit("\u{b0}")) {
+            let degrees = |v: f32| format!("{v:.0}\u{b0}");
+            let mut was = Was::of(saved.map(|e| degrees(e.lens)), &degrees(eye.lens));
+            if let Some(v) = number_was(ui, "cine-camera-lens", tip, eye.lens, &mut was, |n| n.ends(tools::LENS).step(0.25, 0).unit("\u{b0}")) {
                 cx.actions.extend(acts::lens(clip, tick, f64::from(v)).map(|c| drag(vec![c])));
+            }
+            if let (true, Some(kept)) = (was.back, was_camera) {
+                cx.actions.push(change(vec![acts::with(clip.id, What::Camera(Camera { fov: kept.fov.clone(), ..camera.clone() }))]));
             }
         }
         // What it is turned to.
@@ -641,7 +767,15 @@ impl Side {
             Some(Look::Place { .. }) => (None, "A place in the level".to_owned()),
         };
         let recorded = matches!(camera.stand, Stand::Recorded { .. }).then_some("This camera is a recording: it is as it was made");
-        if let Some(n) = pick(ui, "cine-camera-look", Tip::new("Looks at", "Keeps somebody, or a mark, in the middle"), &words, on, &other, recorded) {
+        let named = |look: &Option<Look>| match look {
+            None => "none".to_owned(),
+            Some(Look::Actor { actor, .. }) => actor.clone(),
+            Some(Look::Flag { flag }) => flag.clone(),
+            Some(Look::Place { .. }) => "A place in the level".to_owned(),
+        };
+        let mut was = Was::of(was_camera.map(|c| named(&c.look)), &named(&camera.look));
+        let tip = Tip::new("Looks at", "Keeps somebody, or a mark, in the middle");
+        if let Some(n) = pick_was(ui, "cine-camera-look", tip, &words, on, &other, recorded, Some(Icon::Target), &mut was) {
             let look = match n {
                 0 => None,
                 n if n <= people => Some(Look::Actor { actor: words[n].to_owned(), lift: HEAD }),
@@ -649,10 +783,18 @@ impl Side {
             };
             cx.actions.extend(acts::look(clip, look).map(|c| change(vec![c])));
         }
+        if let (true, Some(kept)) = (was.back, was_camera) {
+            cx.actions.extend(acts::look(clip, kept.look.clone()).map(|c| change(vec![c])));
+        }
         let time = clip.content(f64::from(tick));
         let tip = Tip::new("Shakes", "As one held in the hand does. At 100% it is an explosion near by");
-        if let Some(v) = number(ui, "cine-camera-shake", tip, acts::shakes(camera, time) as f32, |n| n.ends([0.0, 100.0]).step(0.25, 0).unit("%")) {
+        let percent = |v: f64| format!("{v:.0}%");
+        let mut was = Was::of(was_camera.map(|c| percent(acts::shakes(c, time))), &percent(acts::shakes(camera, time)));
+        if let Some(v) = number_was(ui, "cine-camera-shake", tip, acts::shakes(camera, time) as f32, &mut was, |n| n.ends([0.0, 100.0]).step(0.25, 0).unit("%")) {
             cx.actions.push(drag(vec![acts::with(clip.id, What::Camera(Camera { shake: acts::shake(f64::from(v)), ..camera.clone() }))]));
+        }
+        if let (true, Some(kept)) = (was.back, was_camera) {
+            cx.actions.push(change(vec![acts::with(clip.id, What::Camera(Camera { shake: kept.shake.clone(), ..camera.clone() }))]));
         }
         let mut names = vec!["none"];
         names.extend(of.line.cast.iter().map(|a| a.name.as_str()));
@@ -660,8 +802,14 @@ impl Side {
             Stand::With { actor, .. } => (of.line.cast.iter().position(|a| a.name.eq_ignore_ascii_case(actor)).map(|n| n + 1), actor.as_str()),
             _ => (Some(0), ""),
         };
-        if let Some(n) = pick(ui, "cine-camera-with", Tip::new("Follows", "Goes along with somebody, as far off as it is now"), &names, on, other, recorded) {
+        let with = |c: &Camera| if let Stand::With { actor, .. } = &c.stand { actor.clone() } else { "none".to_owned() };
+        let mut was = Was::of(was_camera.map(with), &with(camera));
+        let tip = Tip::new("Follows", "Goes along with somebody, as far off as it is now");
+        if let Some(n) = pick_was(ui, "cine-camera-with", tip, &names, on, other, recorded, Some(Icon::Target), &mut was) {
             put(cx, acts::follow(of.doc, clip, (n > 0).then(|| names[n])));
+        }
+        if was.back {
+            cx.actions.extend(stands_back(clip, camera, was_camera));
         }
         // The rest shows once the shot has it.
         props(cx, clip, tick, &["position", "turn", "fov", "shake_shift", "shake_turn"]);
@@ -703,7 +851,7 @@ impl Side {
         }
         // A moment has no length.
         if kind != Kind::Event {
-            lasts(cx, clip);
+            lasts(cx, clip, of.was(clip));
         }
         let (comes, goes) = kind.fades();
         for (end, has, id, name, does, now) in [
@@ -1077,21 +1225,63 @@ impl Side {
 }
 
 /// How long a bar is. What is after it moves along.
-fn lasts(cx: &mut Cx<'_, '_>, clip: &Clip) {
+fn lasts(cx: &mut Cx<'_, '_>, clip: &Clip, saved: Option<&Clip>) {
     let tip = Tip::new("Lasts", "What comes after it moves along");
-    if let Some(v) = number(cx.ui, "cine-clip-lasts", tip, secs(clip.len), |n| n.ends([0.1, 3600.0]).step(0.02, 1).unit("s")) {
+    let mut was = Was::of(saved.map(|c| seconds(c.len)), &seconds(clip.len));
+    if let Some(v) = number_was(cx.ui, "cine-clip-lasts", tip, secs(clip.len), &mut was, |n| n.ends([0.1, 3600.0]).step(0.02, 1).unit("s")) {
         cx.actions.push(drag(vec![acts::lasts(clip, ticks(v))]));
+    }
+    if let (true, Some(saved)) = (was.back, saved) {
+        cx.actions.push(change(vec![acts::lasts(clip, saved.len)]));
     }
 }
 
-/// How a shot that moves sets off and arrives.
-fn eases(cx: &mut Cx<'_, '_>, id: &str, clip: &Clip, now: Option<Ease>) {
+/// The camera of a clip that is a shot.
+fn camera_in(clip: &Clip) -> Option<&Camera> {
+    if let What::Camera(camera) = &clip.what { Some(camera) } else { None }
+}
+
+/// Where a shot's camera goes, in the words its row says.
+fn goes(moves: &Moves) -> String {
+    match moves {
+        Moves::Still => "Stands still".to_owned(),
+        Moves::To(name) => format!("Travels to {name}"),
+        Moves::Keys => "As its keys say".to_owned(),
+        Moves::Path => "Along its path".to_owned(),
+        Moves::Recorded => "As it was recorded".to_owned(),
+        Moves::With(name) => format!("Along with {name}"),
+    }
+}
+
+/// How a shot's camera sets off, in the words its row says.
+fn eased(now: Option<Ease>) -> &'static str {
+    match now {
+        None => "At once",
+        Some(now) => EASES.iter().find(|(e, ..)| *e == now).map_or("By hand", |(_, words, _)| *words),
+    }
+}
+
+/// `clip`'s camera where `saved` has it stand and go, with the rest as it is.
+fn stands_back(clip: &Clip, camera: &Camera, saved: Option<&Camera>) -> Option<Action> {
+    let stand = saved?.stand.clone();
+    Some(change(vec![acts::with(clip.id, What::Camera(Camera { stand, ..camera.clone() }))]))
+}
+
+/// How a shot that moves sets off and arrives. `kept` is what it was saved
+/// with.
+fn eases(cx: &mut Cx<'_, '_>, id: &str, clip: &Clip, now: Option<Ease>, kept: Option<Option<Ease>>) {
     let words = EASES.map(|(_, words, _)| words);
     let on = now.and_then(|now| EASES.iter().position(|(e, ..)| *e == now));
-    let other = if now.is_some() { "By hand" } else { "At once" };
+    // One with nothing to ease has nothing to put back either.
+    let kept = kept.flatten().filter(|_| now.is_some());
+    let mut was = Was::of(kept.map(|e| eased(Some(e)).to_owned()), eased(now));
     let off = now.is_none().then_some("It has nothing to ease: the camera does not go from one place to another");
-    if let Some(n) = pick(cx.ui, id, Tip::new("Eases", "How it sets off and arrives"), &words, on, other, off) {
+    let tip = Tip::new("Eases", "How it sets off and arrives");
+    if let Some(n) = pick_was(cx.ui, id, tip, &words, on, eased(now), off, Some(Icon::Curve), &mut was) {
         cx.actions.extend(acts::set_ease(clip, EASES[n].0).map(|c| change(vec![c])));
+    }
+    if let (true, Some(kept)) = (was.back, kept) {
+        cx.actions.extend(acts::set_ease(clip, kept).map(|c| change(vec![c])));
     }
 }
 

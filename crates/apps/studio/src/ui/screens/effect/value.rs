@@ -22,6 +22,7 @@ pub(super) struct Unit {
 impl Unit {
     pub(super) const NONE: Self = Self { words: "", by: 1.0 };
     pub(super) const SECONDS: Self = Self { words: " s", by: 1.0 };
+    pub(super) const UNITS_A_SECOND: Self = Self { words: " units/s", by: 1.0 };
     pub(super) const DEGREES: Self = Self { words: "\u{b0}", by: 1.0 };
     pub(super) const TURN: Self = Self { words: "\u{b0}/s", by: 1.0 };
     pub(super) const PERCENT: Self = Self { words: "%", by: 100.0 };

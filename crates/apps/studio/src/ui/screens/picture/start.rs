@@ -10,6 +10,7 @@ use std::path::Path;
 #[cfg(feature = "native")]
 use std::sync::Arc;
 
+use ::workspace::stored_picture::Stored;
 use bitmap_edit::MAX_SIZE;
 use dear_imgui_rs::Key;
 use map::TagId;
@@ -67,6 +68,8 @@ enum Way {
 pub(in crate::ui) struct NewPicture {
     /// The size, once it is not the usual one of what it is for.
     size: Option<[u32; 2]>,
+    /// How it is to be kept, once that is not the usual way.
+    stored: Option<Stored>,
     import: super::import::Import,
     importing: bool,
     /// The name nobody typed: what it is called follows where it is from.
@@ -207,10 +210,19 @@ impl NewPicture {
     fn begin(&mut self, app: &mut App, [w, h]: [u32; 2], rgba: &[u8]) -> Result<(), String> {
         self.check.clear();
         let path = self.path(app)?;
+        if let Some(stored) = self.stored {
+            stored.suits([w, h])?;
+        }
         let form = &app.new_asset.form;
         let named = Some(form.package.clone()).filter(|p| !p.is_empty());
         let package = app.save_package(named.as_deref())?;
         app.own_picture_new(&package, &path, (w, h), rgba)?;
+        // The picture is there whatever comes of this.
+        if let Some(stored) = self.stored
+            && let Err(why) = app.own_picture_keep(&tag_text(&path), Some(stored))
+        {
+            app.error(format!("The picture is kept the usual way: {why}"));
+        }
         self.done(app);
         Ok(())
     }
@@ -219,7 +231,7 @@ impl NewPicture {
     fn done(&mut self, app: &mut App) {
         let form = &mut app.new_asset.form;
         (form.name, form.prompt) = Default::default();
-        (self.size, self.why) = (None, None);
+        (self.size, self.stored, self.why) = (None, None, None);
         self.check.clear();
         app.close_tool_page(LinkPage::NewPicture);
     }
@@ -330,7 +342,7 @@ impl NewPicture {
                 self.size = Some(size);
             }
             let path = format!("{}\\{}", kind(app).folder, app.new_asset.form.name);
-            side::own_facts(ui, app, &path, size);
+            side::own_facts(ui, app, &path, size, &mut self.stored);
         }
         self.folded = !open;
     }

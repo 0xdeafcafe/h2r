@@ -474,14 +474,25 @@ fn about_font(ui: &Ui, fe: &mut FontEdit) {
     fact(ui, "font-line-height", "Line height", "The ascent, descent and leading combined", &format!("{height} px"));
     fact(ui, "font-fact-drawn", "Characters", "The ones it draws", &open.rows.len().to_string());
     if open.changes > 0 {
-        fact(ui, "font-changes", "Changed", "Changes since the last save, with kerning and line metrics counted together by kind",
-            &open.changes.to_string());
+        let words = open.changed.map_or_else(|| open.changes.to_string(), |c| c.words());
+        fact(ui, "font-changes", "Changed", "What differs from the file since the last save", &words);
     }
     #[cfg(feature = "native")]
     {
         let tip = Tip::new("Saves to", "The file Save writes this font to").note(SAVES);
         let row = Property { id: "font-save-to", tip, fixed: true, ..Property::default() };
-        row.show(ui, |w, _| _ = TextField::new("font-save-to", tip, "No file yet", w).show(ui, &mut fe.save_path));
+        let name = open.name.clone();
+        row.show(ui, |w, _| {
+            layout::across(ui, [w, size::field()], &[Len::REST, Len::Is(size::field())], space::FIELD, |n, cell| {
+                if n == 0 {
+                    TextField::new("font-save-to", tip, "No file yet", cell.width()).show(ui, &mut fe.save_path);
+                } else if Tool::new("font-save-browse", Icon::Open, "Pick where it saves\u{2026}", "Opens a file dialog. Nothing is written until you save").side(cell.width()).show(ui)
+                    && let Some(file) = super::ask_where(&name, &fe.save_path)
+                {
+                    fe.save_path = file.display().to_string();
+                }
+            });
+        });
     }
 }
 

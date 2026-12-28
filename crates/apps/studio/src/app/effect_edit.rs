@@ -8,11 +8,11 @@ use effect_edit::{
 };
 use map::TagId;
 use serde_json::{Value, json};
-use tags::defs::{self, Defs, Record, Val};
+use tags::defs::{self, Defs, Record, StructDef, Val};
 use tags::effects::function::Function;
 use tags::repo::{Body, LooseTag};
 
-use super::tag_record::batch_label;
+use super::tag_record::{State, batch_label, loose_in};
 use super::{App, fx, tag_api};
 
 /// What a paste puts in.
@@ -63,6 +63,12 @@ pub enum EffectAction {
         shape: Shape,
         run: Option<u64>,
     },
+    /// One of them put back to the bytes it had.
+    CurveBack {
+        tag: TagId,
+        field: &'static str,
+        bytes: Vec<u8>,
+    },
 }
 
 /// The curves a particle tag (`prt3`) has of its own, over its life: the
@@ -95,15 +101,21 @@ fn own_function<'a>(particle: &'a mut Record, field: &str) -> Result<&'a mut Vec
     }
 }
 
-/// `loose` with the function of its curve `field` written from `shape`.
-fn with_curve(loose: &LooseTag, field: &str, shape: &Shape) -> Result<LooseTag, String> {
+/// `loose` through its definition.
+fn decoded(loose: &LooseTag) -> Result<(&'static StructDef, Record), String> {
     let def = Defs::builtin()
         .group(loose.key.group)
         .ok_or("no layout for this group")?;
+    let record = defs::decode(def, loose).map_err(|e| e.to_string())?;
+    Ok((def, record))
+}
+
+/// `loose` with the function of its curve `field` written from `shape`.
+fn with_curve(loose: &LooseTag, field: &str, shape: &Shape) -> Result<LooseTag, String> {
     let Body::Tree(tree) = &loose.body else {
         return Err("its bytes are part of another tag, so change that one instead".into());
     };
-    let mut record = defs::decode(def, loose).map_err(|e| e.to_string())?;
+    let (def, mut record) = decoded(loose)?;
     let bytes = own_function(&mut record, field)?;
     let was = Function::parse(bytes).map_err(|e| e.to_string())?;
     let written = effect_edit::fit(shape, &was, own_carries(field)).map_err(|e| e.to_string())?;
@@ -129,6 +141,44 @@ impl App {
     pub(crate) fn effect(&self, tag: TagId) -> Result<EffectTag, String> {
         self.is_effect(tag)?;
         EffectTag::open(self.loose_tag(tag)?).map_err(|e| e.to_string())
+    }
+
+    /// The tag `tag` before what it is now, the last state first: as it is
+    /// saved when it has unsaved edits, and as the disc has it when a
+    /// package changes it.
+    fn loose_before(&self, tag: TagId) -> Vec<LooseTag> {
+        let doc = self.shown_tags();
+        let states = [
+            (State::Saved, doc.is_changed(tag)),
+            (State::Disc, doc.is_edited(tag)),
+        ];
+        let there = states.into_iter().filter(|(_, differs)| *differs);
+        there
+            .filter_map(|(state, _)| loose_in(doc, tag, state).ok())
+            .collect()
+    }
+
+    /// The effect `tag` in each state before what it is now, the last first.
+    pub(crate) fn effect_before(&self, tag: TagId) -> Vec<EffectTag> {
+        let before = self.loose_before(tag).into_iter();
+        before.filter_map(|t| EffectTag::open(t).ok()).collect()
+    }
+
+    /// The own curves of the particle `tag` in each state before what it is
+    /// now, the last first: each by its field in [`OWN_CURVES`].
+    pub(crate) fn own_curves_before(&self, tag: TagId) -> Vec<Vec<(&'static str, Function)>> {
+        let curves = |loose: LooseTag| {
+            let (_, mut record) = decoded(&loose).ok()?;
+            let read = |(field, _): &(&'static str, u32)| {
+                let f = Function::parse(own_function(&mut record, field).ok()?).ok()?;
+                Some((*field, f))
+            };
+            Some(OWN_CURVES.iter().filter_map(read).collect())
+        };
+        self.loose_before(tag)
+            .into_iter()
+            .filter_map(curves)
+            .collect()
     }
 
     /// How long a tag an effect names goes on by itself, in seconds, when
@@ -256,6 +306,11 @@ impl App {
                 self.edit_own_curve(tag, field, &shape, run)
                     .map(|()| Vec::new()),
             ),
+            EffectAction::CurveBack { tag, field, bytes } => (
+                tag,
+                self.put_own_curve_back(tag, field, bytes)
+                    .map(|()| Vec::new()),
+            ),
         };
         match made {
             Ok(items) if !items.is_empty() => self.effect_made = Some((tag, items)),
@@ -276,6 +331,26 @@ impl App {
         let label = format!("change the particle's {field}");
         self.edit_loose(tag, label, run, |loose| {
             Ok((with_curve(&loose, field, shape)?, ()))
+        })
+    }
+
+    /// Writes `bytes` over the particle `tag`'s own curve `field`, one undo
+    /// step.
+    fn put_own_curve_back(
+        &mut self,
+        tag: TagId,
+        field: &str,
+        bytes: Vec<u8>,
+    ) -> Result<(), String> {
+        let label = format!("put the particle's {field} back");
+        self.edit_loose(tag, label, None, |loose| {
+            let (def, mut record) = decoded(&loose)?;
+            let Body::Tree(tree) = &loose.body else {
+                return Err("its bytes are part of another tag, so change that one instead".into());
+            };
+            *own_function(&mut record, field)? = bytes;
+            let new = defs::encode_as(def, loose.key.clone(), &record, tree.region, tree.format);
+            Ok((new.map_err(|e| e.to_string())?, ()))
         })
     }
 

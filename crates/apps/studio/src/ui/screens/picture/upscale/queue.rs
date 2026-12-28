@@ -22,11 +22,15 @@ pub(super) struct Queue {
     excluded: bool,
     filter: String,
     follow: bool,
+    /// The whole list, and not only what comes next.
+    all: bool,
+    /// The first of those, while it is not the whole list.
+    from: usize,
 }
 
 impl Default for Queue {
     fn default() -> Self {
-        Self { pack: true, rows: true, excluded: false, filter: String::new(), follow: true }
+        Self { pack: true, rows: true, excluded: false, filter: String::new(), follow: true, all: false, from: 0 }
     }
 }
 
@@ -34,7 +38,24 @@ fn amount(n: u64) -> String {
     if n < 1 << 30 {
         super::super::side::bytes(n)
     } else {
-        format!("{:.1} GiB", n as f64 / (1 << 30) as f64)
+        format!("{:.1} GB", n as f64 / 1e9)
+    }
+}
+
+/// `31.2 of 50.4 GB`: what is written, and what there is room kept for.
+fn written(done: u64, all: u64) -> String {
+    if all < 1 << 30 {
+        return format!("{} of {}", amount(done), amount(all));
+    }
+    format!("{:.1} of {}", done as f64 / 1e9, amount(all))
+}
+
+/// `About 16 min left`.
+fn left(seconds: u64) -> String {
+    match seconds.div_ceil(60) {
+        0 | 1 => "About a minute left".to_owned(),
+        n if n < 90 => format!("About {n} min left"),
+        n => format!("About {} hours left", (n + 30) / 60),
     }
 }
 
@@ -97,6 +118,9 @@ fn pictures(cx: &mut Cx<'_, '_>, state: &mut Queue, column: &mut Column<'_>) {
             return;
         }
         let height = ui.content_region_avail()[1].max(THUMB_ROW_H);
+        if !state.all && state.filter.is_empty() && next(cx, state, &info, [width, height]) {
+            return;
+        }
         Area::here(ui, [width, height]).scroll(ui, "##upscale-rows", |rows| {
             rows.put(|_| {
                 if state.follow {
@@ -116,6 +140,42 @@ fn pictures(cx: &mut Cx<'_, '_>, state: &mut Queue, column: &mut Column<'_>) {
             });
         });
     });
+}
+
+/// The ones that come next, as many as there is room for, and how many more
+/// there are. Not when all of them have room.
+fn next(cx: &mut Cx<'_, '_>, state: &mut Queue, info: &Summary, [width, height]: [f32; 2]) -> bool {
+    let ui = cx.ui;
+    let fit = (((height - size::row()) / THUMB_ROW_H) as usize).max(1);
+    if info.count <= fit {
+        return false;
+    }
+    if state.follow {
+        let open = cx.app.upscale.position(
+            cx.app.shown_map_name().unwrap_or_default(),
+            cx.app.pixels.tag.as_deref().unwrap_or_default(),
+            cx.app.pixels.at.image,
+        );
+        state.from = open.or(info.active).unwrap_or_default();
+        state.follow = false;
+    }
+    let from = state.from.min(info.count - fit);
+    for n in from..from + fit {
+        if let Some(item) = cx.app.upscale.item(n) {
+            entry(cx, n, item, info.busy);
+        }
+    }
+    let more = format!("{} more", words::thousands(info.count - fit));
+    let all = Button::new("upscale-all", "Show all", "Shows every picture of the disc in this list").tone(Tone::Link);
+    let sizes = [Len::REST, Len::Is(all.natural(ui))];
+    layout::across(ui, [width, size::row()], &sizes, space::word(), |n, cell| {
+        if n == 0 {
+            cell.pad(Pad::sides(space::edge(), 0.0)).draw(ui, |_| words::muted(ui, &more));
+        } else if all.show(ui) {
+            (state.all, state.follow) = (true, true);
+        }
+    });
+    true
 }
 
 fn left_out(cx: &mut Cx<'_, '_>, width: f32, busy: bool) {
@@ -165,12 +225,20 @@ fn pack(cx: &mut Cx<'_, '_>, info: &Summary, column: &mut Column<'_>) {
                 });
             });
             column.put(|w| feedback::progress(ui, w, Some(fraction)));
-            let space = if info.phase == "done" { format!("{bytes} on disk") } else { format!("Allow {bytes} on disk") };
-            column.put(|w| words::paragraph(ui, &space, t::DIM, w));
+            let space = match info.phase {
+                "done" => format!("{bytes} on disk"),
+                "building" => written(info.written, info.bytes),
+                _ => format!("Allow {bytes} on disk"),
+            };
+            let time = info.left.map(left).unwrap_or_default();
+            let right = ui.calc_text_size(&time)[0].ceil();
+            column.band(size::row(), |row| {
+                layout::across(ui, row.size(), &[Len::REST, Len::Is(right)], space::word(), |n, cell| {
+                    words::paragraph(ui, if n == 0 { &space } else { &time }, t::DIM, cell.width());
+                });
+            });
         }
-        if let Some(left) = info.left_words() {
-            column.put(|w| words::paragraph(ui, &left, t::DIM, w));
-        } else if matches!(info.phase, "building" | "estimated") && info.seconds[1] > 0 {
+        if matches!(info.phase, "building" | "estimated") && info.left.is_none() && info.seconds[1] > 0 {
             let [low, high] = info.seconds.map(|s| s.div_ceil(60));
             column.put(|w| words::paragraph(ui, &format!("Whole build · about {low} to {high} min"), t::DIM, w));
         }
@@ -311,5 +379,16 @@ fn entry(cx: &mut Cx<'_, '_>, n: usize, item: Item, busy: bool) {
         } else {
             cx.app.error("This picture is not in the open level");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn how_much_is_written_and_how_long_it_takes_are_in_words() {
+        assert_eq!(written(31_200_000_000, 50_400_000_000), "31.2 of 50.4 GB");
+        assert_eq!([left(30), left(16 * 60), left(3 * 3600)], ["About a minute left", "About 16 min left", "About 3 hours left"]);
     }
 }

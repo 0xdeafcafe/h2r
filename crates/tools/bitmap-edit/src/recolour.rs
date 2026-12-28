@@ -1,7 +1,7 @@
 //! A recipe that changes a picture's colours and nothing else
 //! (docs/tools/bitmap-edit/picture-document.md, "Recolouring"): a turn of
-//! the hue, more or less richness, more or less light, a tint and a gradient
-//! laid from the dark pixels to the light ones, in that order.
+//! the hue, more or less richness, more or less light, more or less contrast,
+//! a tint and a gradient laid from the dark pixels to the light ones, in that order.
 //!
 //! Each colour goes to one other colour wherever it is, so a stored picture
 //! can be recoloured in place: every size and side of it the same way.
@@ -16,6 +16,8 @@ pub const MAX_STOPS: usize = 16;
 const LIGHTER: f32 = 4.0;
 /// How many times richer a weak colour is at the end of `richness`.
 const RICHER: f32 = 4.0;
+/// How many times further from the middle the ends of `contrast` are.
+const STARKER: f32 = 4.0;
 /// Colours remembered while a picture is worked through.
 const REMEMBERED: usize = 4096;
 
@@ -33,6 +35,10 @@ pub struct Recolour {
     /// white white.
     #[serde(skip_serializing_if = "none")]
     pub light: f32,
+    /// How far the darks and the lights are from the middle: -1 is all one
+    /// grey level, 1 four times as far.
+    #[serde(skip_serializing_if = "none")]
+    pub contrast: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tint: Option<Tint>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -179,6 +185,7 @@ impl Recolour {
         turn == 0.0
             && self.richness == 0.0
             && self.light == 0.0
+            && self.contrast == 0.0
             && self.tint.is_none_or(|t| share(t.how_far) == 0.0)
             && self
                 .gradient
@@ -198,6 +205,7 @@ impl Recolour {
         within("the hue", self.hue, -360.0, 360.0)?;
         within("the richness", self.richness, -1.0, 1.0)?;
         within("the light", self.light, -1.0, 1.0)?;
+        within("the contrast", self.contrast, -1.0, 1.0)?;
         let colour =
             |what: &str, c: [f32; 3]| c.into_iter().try_for_each(|v| within(what, v, 0.0, 1.0));
         if let Some(t) = &self.tint {
@@ -252,6 +260,11 @@ impl Recolour {
                 1.0 - (1.0 - v).powf(by)
             };
             c = rgb([h, s, v]);
+        }
+        if self.contrast != 0.0 {
+            let k = self.contrast.clamp(-1.0, 1.0);
+            let by = if k < 0.0 { 1.0 + k } else { 1.0 + (STARKER - 1.0) * k };
+            c = c.map(|v| share(0.5 + (v - 0.5) * by));
         }
         if let Some(t) = &self.tint {
             c = t.of(c);

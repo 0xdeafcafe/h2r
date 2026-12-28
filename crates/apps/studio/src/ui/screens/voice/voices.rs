@@ -229,7 +229,7 @@ fn voice(cx: &mut Cx<'_, '_>, v: &Person) {
     };
     let selected = cx.app.voices.doc.as_deref() == Some(v.id.as_str());
     let id = format!("voices-{}", v.id);
-    let hit = Row::new(&id, &v.name).icon(Icon::Mic).note(&note).tree(1, None).selected(selected, cx.focused).does(&does).show(ui);
+    let hit = Row::new(&id, &v.name).icon(if v.own { Icon::Mic } else { Icon::Players }).note(&note).tree(1, None).selected(selected, cx.focused).does(&does).show(ui);
     if hit.clicked {
         cx.app.open_voice(&v.id);
     }

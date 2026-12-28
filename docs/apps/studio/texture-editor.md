@@ -47,7 +47,7 @@ An image `bitmap.read` marks locked is read only.
 | `bitmap.adjust.preview` | `bitmap.adjust`'s, or `clear: true` | `showing`, `kind`, `rect`, `before` and `after` (each channel's mean over `rect`) |
 | `bitmap.move` | `bitmap`, `rect`, `by: [dx, dy]` or `to: [x, y]`, `copy?`, `fill?` | `dirty`, `tiles`, `edited`, `moved_to` |
 | `bitmap.save` | `bitmap`, `image?`, `package?` | `package`, `patch`, `source`, `width`, `height` |
-| `bitmap.recolour` | `set?`: a list of `{bitmap, hue?, richness?, light?, tint?, gradient?}` ([level-colours.md](../../tools/workspace/level-colours.md)) | `said`, `pictures`: every recipe the open level's package keeps. One step of Undo. `colour.pictures` lists the pictures there are ([colour.md](design/colour.md#for-agents)) |
+| `bitmap.recolour` | `set?`: a list of `{bitmap, hue?, richness?, light?, contrast?, tint?, gradient?}` ([level-colours.md](../../tools/workspace/level-colours.md)) | `said`, `pictures`: every recipe the open level's package keeps. One step of Undo. `colour.pictures` lists the pictures there are ([colour.md](design/colour.md#for-agents)) |
 
 ```sh
 h2 studio bitmap.adjust.preview '{"bitmap":"floor","blur":{"radius":2,"wrap":true}}'

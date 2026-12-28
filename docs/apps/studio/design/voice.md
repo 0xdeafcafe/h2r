@@ -71,7 +71,7 @@ is told how its lines end, or which folder they are in, under
 | Field | Is |
 |---|---|
 | She says | The line, up to 500 characters |
-| What is happening | Where they are and what just went on. Only the assistant reads it |
+| What is happening, for the Chat to write from | Where they are and what just went on. Only the assistant reads it |
 | Sounds like | A real line of the voice whose way of saying it is copied. With none, each take follows another line |
 | Takes | How many ways it is said, 1 to 6. Three to start with |
 | Speed | Half to double. With no line to copy, each take goes a little about it |
@@ -124,7 +124,7 @@ A sound that is said in more ways than one has no subtitle of its own.
 | Lips | From the words it says, from how loud it is, or shut ([lips.md](../lips.md#a-line-without-a-mouth)) |
 | Voice | Another voice takes the line over. Takes already made stay in the list of the voice that said them |
 | Loudness | Set by itself, to the middle of the voice's own lines, or for the announcer to the game's |
-| Played by | The events of the level that play it |
+| Played by | The events of the level that play it, each with its level. **See** goes to the event |
 
 While a line of the list is picked, what is known of that one is here instead.
 
@@ -148,7 +148,8 @@ when there is room.
 
 
 The step that runs shows how far it is, about how long is left and, while it
-listens, the line it is on. One step runs at a time on this Mac, whichever
+listens, the line it is on. The status bar says the same from any part of the
+page. One step runs at a time on this Mac, whichever
 voice it is for. A step that cannot be done says why and keeps its button,
 off. The announcer has the last step only: Fish Audio has its own voice for
 it.

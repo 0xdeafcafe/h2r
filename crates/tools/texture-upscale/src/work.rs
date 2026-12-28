@@ -172,7 +172,8 @@ pub enum Frame<'a> {
     Excluded,
     Waiting { hash: &'a str, rgba: &'a [u8] },
     Making,
-    Ready { hash: &'a str, blob: &'a str },
+    /// `bytes` is what was written for it now, none for one that was there.
+    Ready { hash: &'a str, blob: &'a str, bytes: u64 },
     Refused,
 }
 
@@ -318,7 +319,8 @@ pub fn run_watching(
             }
         }
         if build {
-            observe(src, Frame::Ready { hash: &source, blob: &blob });
+            let bytes = if cached || !fresh { 0 } else { bytes };
+            observe(src, Frame::Ready { hash: &source, blob: &blob, bytes });
         }
         index.insert(&src.map, &src.tag, src.image, Entry { source, blob });
         Ok(())

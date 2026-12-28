@@ -4,6 +4,7 @@
 //! | Module | Has |
 //! |---|---|
 //! | [`doc`] | the `.cine.yaml` document, and what its shots compile to |
+//! | [`differs`] | what a document has that its saved copy has not, and one part put back |
 //! | [`timeline`] | tracks, clips and what they hold |
 //! | [`play`] | the picture at any time |
 //! | [`compile`] | the timeline as a script, and what the game can't play of it |
@@ -20,6 +21,7 @@
 mod change;
 mod check;
 pub mod compile;
+pub mod differs;
 pub mod doc;
 mod edit;
 mod ending;
@@ -36,6 +38,8 @@ pub mod walk;
 mod change_tests;
 #[cfg(test)]
 mod compile_tests;
+#[cfg(test)]
+mod differs_tests;
 #[cfg(test)]
 mod doc_tests;
 #[cfg(test)]

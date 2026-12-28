@@ -305,6 +305,28 @@ impl Links {
     }
 }
 
+/// One thing that uses the tag in front, for a list of them in another pane.
+pub(in crate::ui) struct User {
+    pub(in crate::ui) name: String,
+    pub(in crate::ui) icon: Icon,
+    /// The fields that name the tag.
+    pub(in crate::ui) does: String,
+    target: Target,
+}
+
+impl Links {
+    /// The first `most` things that use the tag.
+    pub(super) fn users(&self, most: usize) -> Vec<User> {
+        let all = self.used_by.iter().flat_map(|g| g.items.iter().map(move |i| (g.icon, i)));
+        all.take(most).map(|(icon, i)| User { name: i.name.clone(), icon, does: through(i), target: i.target.clone() }).collect()
+    }
+}
+
+/// Open `user` of the tag `key`, in a tab `beside` the front one or its own.
+pub(super) fn open_user(app: &mut App, key: &TagKey, user: &User, beside: bool, actions: &mut Vec<Action>) {
+    open(app, &Address::tag(key), &user.target, beside, actions);
+}
+
 /// A row of a pane.
 enum Line<'a> {
     Group(&'a Group),

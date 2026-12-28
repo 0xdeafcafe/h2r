@@ -213,7 +213,7 @@ impl References {
         } else if self.done() {
             "Left and Right try a finish. K keeps it."
         } else if self.has_model(app) {
-            "Click a part to change just that part. Escape returns to the whole picture."
+            "Click a part to change just that part. Make sends your words and the pictures you pick."
         } else {
             "Make sends your words and the pictures you pick."
         };

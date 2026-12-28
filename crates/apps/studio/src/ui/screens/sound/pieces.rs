@@ -13,7 +13,7 @@ use sound_edit::Looping;
 use crate::app::{App, lsnd, map_pack::Picture, mixes::MixAction, tag_doc::Access, tags_side::waveform};
 use crate::ui::kit::graph::{Canvas, Dot, End, Hit as GraphHit, Node, View, Wire};
 use crate::ui::kit::{
-    button::Button, icon::Icon, row::{Row, facts::kv}, timeline::{Clock, Clip, Hit, Item, Span, Timeline, Track, Wave, ink},
+    button::Button, icon::Icon, row::facts::kv, timeline::{Clock, Clip, Hit, Item, Span, Timeline, Track, Wave, ink},
     tokens::size, touch::scroll, words,
 };
 use crate::ui::shell::Cx;
@@ -23,6 +23,8 @@ use super::disc;
 type Pick = (usize, usize);
 pub(super) type Peaks = Result<(f64, Vec<[f32; 2]>), String>;
 pub(super) type Waves = BTreeMap<TagId, Peaks>;
+/// How many takes each sound that was read has.
+pub(super) type Counts = BTreeMap<TagId, usize>;
 const DETAIL: usize = usize::MAX;
 const PIECES: [&str; 7] = ["Start", "Loop", "End", "Into the other loop", "Other loop", "Back again", "Other end"];
 
@@ -83,9 +85,11 @@ pub(super) fn measure(read: &Read, take: Take) -> Option<Peaks> {
 
 /// The reader has one pending slot. Never evict the request that is still
 /// reading the picked piece. Other pieces keep just peaks and exact length.
-pub(super) fn collect(app: &mut App, m: &lsnd::Looping, pick: Pick, selected: Option<&Read>, waves: &mut Waves) {
+pub(super) fn collect(app: &mut App, m: &lsnd::Looping, pick: Pick, selected: Option<&Read>, waves: &mut Waves, counts: &mut Counts) {
+    let mut count = |id: TagId, read: &Read| if let Read::Ready(bank) = read { counts.insert(id, bank.rows.len()); };
     if let (Some(id), Some(read)) = (sound(m, pick), selected) {
         if matches!(read, Read::Loading(_)) { return; }
+        count(id, read);
         if let std::collections::btree_map::Entry::Vacant(slot) = waves.entry(id)
             && let Some(result) = measure(read, (0, 0))
         {
@@ -93,7 +97,9 @@ pub(super) fn collect(app: &mut App, m: &lsnd::Looping, pick: Pick, selected: Op
         }
     }
     if let Some((_, id)) = assigned(m).find(|(_, id)| !waves.contains_key(id)) {
-        if let Some(answer) = measure(&read(app, id), (0, 0)) { waves.insert(id, answer); }
+        let read = read(app, id);
+        count(id, &read);
+        if let Some(answer) = measure(&read, (0, 0)) { waves.insert(id, answer); }
         crate::perf::keep_drawing("music");
     }
 }
@@ -102,31 +108,65 @@ fn name(i: usize, words: &str, kind: &str) -> String {
     if words.is_empty() { format!("{kind} {}", i + 1) } else { words.replace('_', " ") }
 }
 
-pub(super) fn list(cx: &mut Cx<'_, '_>, m: &lsnd::Looping, pick: &mut Pick, waves: &Waves) {
-    let ui = cx.ui;
-    scroll(ui, "##sound-parts", cx.room, || {
-        let mut last = None;
-        for ((i, p), id) in assigned(m) {
-            if last != Some(i) {
-                let title = if i == DETAIL { "Occasional sounds".into() } else { name(i, &m.tracks[i].name, "Track") };
-                words::section(ui, title);
-                last = Some(i);
-            }
-            let title = if i == DETAIL { name(p, &m.details[p].name, "Sound") } else { PIECES[p].to_owned() };
-            let length = match waves.get(&id) {
-                Some(Ok((ms, _))) => format!("{:.2} s", ms * 0.001),
-                Some(Err(_)) => "Can't play".into(),
-                None => "Reading".into(),
-            };
-            let what = cx.app.shown_tags().tag(id).map(|t| t.name.as_str()).unwrap_or("Missing recording");
-            if Row::new(&format!("sound-piece-{i}-{p}"), &title).tree(1, None).icon(Icon::Wave)
-                .selected(*pick == (i, p), cx.focused).does(what).note(&length).show(ui).clicked
-            {
-                *pick = (i, p);
-            }
+/// A row of the tree a loop has at the left: a track, one of its pieces, or
+/// what plays over it now and then.
+pub(super) struct TreeRow {
+    pub id: String,
+    pub words: String,
+    pub note: String,
+    pub does: String,
+    pub icon: Icon,
+    /// A piece, under its track.
+    pub leaf: bool,
+    /// What a press on it picks.
+    pub pick: Option<Pick>,
+}
+
+/// How many takes there are of sound `id`, once it is read.
+fn takes(counts: &Counts, id: TagId) -> usize {
+    counts.get(&id).copied().unwrap_or(1)
+}
+
+/// The rows of `m`: each track with its pieces, then what plays now and then.
+pub(super) fn rows(app: &App, m: &lsnd::Looping, waves: &Waves, counts: &Counts, mut each: impl FnMut(TreeRow)) {
+    let leaf = |pick: Pick, id: TagId, what: String| {
+        let path = app.shown_tags().tag(id).map_or("Missing recording", |t| t.name.as_str());
+        let note = match (takes(counts, id), waves.get(&id)) {
+            (_, Some(Err(_))) => "Can't play".into(),
+            (_, None) => "Reading".into(),
+            (1, Some(Ok((ms, _)))) => format!("{:.1} s", ms * 0.001),
+            (n, _) => format!("{n} takes"),
+        };
+        TreeRow { id: format!("sound-piece-{}-{}", pick.0, pick.1), words: disc::leaf(path).to_owned(), note, does: format!("{what}: {path}"), icon: Icon::Sound, leaf: true, pick: Some(pick) }
+    };
+    for t in &m.tracks {
+        let first = t.pieces.iter().position(|p| *p != TagId::NULL).map(|p| (t.index, p));
+        each(TreeRow {
+            id: format!("sound-track-{}", t.index),
+            words: name(t.index, &t.name, "Track"),
+            note: format!("track {}", t.index + 1),
+            does: "Shows this track's pieces and the way through them".into(),
+            icon: Icon::Wave,
+            leaf: false,
+            pick: first,
+        });
+        for (p, &id) in t.pieces.iter().enumerate().filter(|(_, id)| **id != TagId::NULL) {
+            each(leaf((t.index, p), id, PIECES[p].to_owned()));
         }
-        if last.is_none() { words::wrapped(ui, "There are no sounds assigned to this tag."); }
+    }
+    let details: Vec<_> = m.details.iter().filter(|d| d.sound != TagId::NULL).collect();
+    each(TreeRow {
+        id: "sound-now-and-then".into(),
+        words: "Now and then".into(),
+        note: if details.is_empty() { "none".into() } else { details.len().to_string() },
+        does: "Sounds that play over the loop now and then".into(),
+        icon: Icon::Clock,
+        leaf: false,
+        pick: details.first().map(|d| (DETAIL, d.index)),
     });
+    for d in details {
+        each(leaf((DETAIL, d.index), d.sound, name(d.index, &d.name, "Sound")));
+    }
 }
 
 fn lanes(m: &lsnd::Looping) -> Vec<(String, Vec<Pick>)> {
@@ -176,7 +216,7 @@ impl Arrangement {
     /// The main and alternate paths of the track in hand. A missing
     /// transition goes directly to the next assigned piece. Details have
     /// their own clock and sit apart from the two paths.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, m: &lsnd::Looping, pick: &mut Pick, waves: &Waves, chosen: Option<&Peaks>) -> bool {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, m: &lsnd::Looping, pick: &mut Pick, waves: &Waves, counts: &Counts, chosen: Option<&Peaks>) -> bool {
         const PLACES: [[f32; 2]; 7] = [
             [32.0, 44.0], [320.0, 44.0], [608.0, 44.0],
             [32.0, 318.0], [320.0, 318.0], [420.0, 182.0], [608.0, 318.0],
@@ -204,11 +244,13 @@ impl Arrangement {
         };
         let notes: Vec<_> = pieces.iter().map(|&(piece, id)| {
             match measure(piece, id) {
+                Some(Ok(_)) if takes(counts, id) > 1 => format!("{} takes", takes(counts, id)),
                 Some(Ok((ms, _))) => format!("{:.1} s", ms * 0.001),
                 Some(Err(why)) => why.clone(),
                 None => String::new(),
             }
         }).collect();
+        let leaves: Vec<_> = pieces.iter().map(|&(_, id)| cx.app.shown_tags().tag(id).map(|t| disc::leaf(&t.name).to_owned()).unwrap_or_default()).collect();
         let dot = |colour| Dot { name: "", does: "A path through the loop", colour, joined: true, ..Dot::default() };
         if self.thumbnails.len() > pieces.len() {
             self.drop_thumbnails(cx);
@@ -226,7 +268,7 @@ impl Arrangement {
             Node {
                 id: n as u32, at, icon: Icon::Sound, name: &names[n],
                 does: "Pick this piece. Double click to hear it", picture, screen: false, middle: false,
-                takes: if detail { Vec::new() } else { vec![dot(colour)] },
+                takes: if detail { Vec::new() } else { vec![Dot { name: &leaves[n], ..dot(colour) }] },
                 gives: vec![Dot { name: &notes[n], ..dot(colour) }], wrong: None, off: false,
             }
         }).collect();

@@ -107,6 +107,27 @@ fn light_keeps_black_black_and_white_white_as_it_lifts() {
 }
 
 #[test]
+fn contrast_leaves_the_middle_and_goes_to_one_grey() {
+    let of = |contrast: f32, c| {
+        Recolour {
+            contrast,
+            ..Recolour::default()
+        }
+        .of(c)
+    };
+    assert!(near(of(-1.0, [0.8, 0.3, 0.1]), [0.5; 3], 1e-5));
+    assert!(near(of(0.5, [0.5; 3]), [0.5; 3], 1e-5));
+    let more = of(0.2, [0.6, 0.5, 0.4]);
+    assert!(near(more, [0.66, 0.5, 0.34], 1e-5), "{more:?}");
+    assert_eq!(of(1.0, [0.9, 0.1, 0.5]), [1.0, 0.0, 0.5]);
+    let past = Recolour {
+        contrast: 2.0,
+        ..Recolour::default()
+    };
+    assert!(past.check().unwrap_err().contains("the contrast is 2"));
+}
+
+#[test]
 fn a_tint_that_keeps_the_brightness_does() {
     let how = |keep_brightness| Recolour {
         tint: Some(Tint {

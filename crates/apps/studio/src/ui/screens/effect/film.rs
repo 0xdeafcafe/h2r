@@ -284,6 +284,12 @@ impl Film {
         (self.time, self.playing) = (at.max(0.0), false);
     }
 
+    /// Stops the clock a tick of the game before or after where it is.
+    pub(super) fn tick(&mut self, by: f32, length: f32) {
+        let tick = effect_edit::TICK as f32;
+        self.go((((self.time / tick).round() + by) * tick).min(length));
+    }
+
     /// Moves the clock. Once a frame.
     pub(super) fn step(&mut self, seconds: f32, length: f32) {
         if !self.playing {

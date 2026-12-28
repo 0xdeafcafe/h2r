@@ -24,7 +24,7 @@ const SLOPE_WORDS: [&str; 4] = ["Gentle", "Steeper", "Steep", "Very steep"];
 const REMOVE_W: f32 = size::VALUE_ROW_INLINE;
 
 /// What an effect is called, and what it does.
-fn words(effect: &Effect) -> (&'static str, &'static str) {
+pub(super) fn words(effect: &Effect) -> (&'static str, &'static str) {
     match effect {
         Effect::Gain { .. } => ("Volume", "Louder or quieter"),
         Effect::NormalisePeak { .. } => ("Even out", "Brings its loudest point to a level"),

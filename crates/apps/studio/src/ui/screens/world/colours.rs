@@ -114,9 +114,9 @@ pub(super) fn status(app: &App) -> Option<(String, Cell)> {
     let kind = if many::textures_open() { "pictures" } else { "colours" };
     let cell = Cell { id: "world-colours", words: format!("{changed} of {all} {kind}, this level only"), does, acts: false };
     #[cfg(feature = "native")]
-    let hint = "The level follows as you drag. Keep makes it one undo step.";
+    let hint = "The level follows as you drag. Keep makes it one step of Undo.";
     #[cfg(not(feature = "native"))]
-    let hint = "Keep applies the colours in one undo step.";
+    let hint = "Keep makes it one step of Undo.";
     Some((hint.to_owned(), cell))
 }
 
@@ -237,9 +237,10 @@ impl Together {
         let card = if same {
             whole
         } else {
-            self.faces.show(cx, &format!("{}-card", tag.0), &[before, now], |[before, now]| cornered(&worn.small, before, now, worn.size))
+            self.faces.show(cx, &format!("{}-card", tag.0), &[before.clone(), now], |[before, now]| cornered(&worn.small, before, now, worn.size))
         };
-        Face { card, now: whole, elsewhere }
+        let was = if same { whole } else { self.faces.show(cx, &format!("{}-was", tag.0), &[before.clone(), before.clone()], |[_, how]| recoloured(&worn.small, how)) };
+        Face { card, now: whole, was, elsewhere }
     }
 
     /// The level as it was over the World's picture, whose room is `size`

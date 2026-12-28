@@ -556,6 +556,12 @@ impl Shell {
         } else if self.library_has_keys(&items, &seen) && cx.studio.library.objects_shown {
             said.hint = "Drag a weapon into the level to place it. Return opens it.".to_owned();
         }
+        if let Some((hint, on)) = crate::ui::kit::colour::says(ui) {
+            said.hint = hint.to_owned();
+            if let Some(words) = on {
+                said.cells.insert(0, super::Cell { id: "colour", words, does: "What the colour picker is open on", acts: false });
+            }
+        }
         cx.studio.chrome.said = said;
         cx.studio.status_row(ui, cx.app, status);
         if let Some(pick) = picked {

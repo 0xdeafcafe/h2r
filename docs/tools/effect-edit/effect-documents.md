@@ -51,6 +51,8 @@ keep their times.
 
 An event that loses its last item goes, and its time becomes a wait. The
 last event of an effect that loops stays, since its time is the loop's.
+`play_once` takes the loop away and `loop_to` gives one: the timeline answers
+`loops` beside `loops_to`.
 
 ## Editing
 

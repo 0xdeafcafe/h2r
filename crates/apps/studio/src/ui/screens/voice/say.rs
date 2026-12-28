@@ -125,7 +125,7 @@ impl Say {
                         }
                     });
                 } else {
-                    column.put(|w| over(ui, "What is happening, for the assistant to write from", w));
+                    column.put(|w| over(ui, "What is happening, for the Chat to write from", w));
                     let tip = Tip::new("What is happening", "Where they are and what just went on. The assistant writes lines that fit it; the voice does not read it");
                     if column.put(|w| field::area(ui, "voice-scene", tip, &mut scene, [w, WORDS_H]))
                         && let Some(d) = draft_mut(cx.app, voice)

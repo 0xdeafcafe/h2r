@@ -202,14 +202,17 @@ impl Strip {
                     Tip::new("Stops", "Press the bar for a new one. Drag one along, off the bar to take it out, with Option to copy it")
                         .key(Bound::Own("Left, Right, Tab, A, Backspace, M"))
                 };
-                let on = touch(ui, "##colour-stops", area.size(), &tip);
+                // The end stops stand on the bar's ends, and reach past them.
+                let ([x, _], _) = area.corners();
+                let run = Run { along, left: x + HALF, wide: (area.width() - 2.0 * HALF).max(1.0) };
+                let under = run.at(ui.io().mouse_pos()[0]);
+                let there = self.kept.read(self.past.at(&self.stops, &along, under));
+                let said = format!("{}, {}, at {}", there.hex(), there.name(), along.say(under));
+                let on = touch(ui, "##colour-stops", area.size(), &tip.note(&said));
                 face::pressed(&on);
                 if HAND.get() == FIRST {
                     HAND.set(on.id);
                 }
-                // The end stops stand on the bar's ends, and reach past them.
-                let ([x, _], _) = area.corners();
-                let run = Run { along, left: x + HALF, wide: (area.width() - 2.0 * HALF).max(1.0) };
                 if crate::ui::kit::touch::disabled::off_now().is_none() && crate::ui::kit::touch::posed().is_none() {
                     self.steer(ui, &on, &run);
                 }
@@ -496,14 +499,16 @@ impl Strip {
                 }
                 1 => {
                     let said = along.say(at);
-                    let mut to = at as f32;
+                    let by = along.by();
+                    let mut to = (at * by) as f32;
                     let tip = Tip::new(along.name, "Where the stop is. Press the stop twice to type it").note(&said);
                     if std::mem::take(&mut self.types) {
                         ui.set_keyboard_focus_here();
                     }
-                    let ends = [along.ends[0].min(along.ends[1]) as f32, along.ends[0].max(along.ends[1]) as f32];
-                    if Number::new("colour-stop-at", tip, field.width()).ends(ends).step(along.step as f32 * 0.25, along.decimals).show(ui, &mut to)
-                        && let Some(n) = stops::moved(&mut self.stops, along, self.on, f64::from(to))
+                    let ends = [along.ends[0].min(along.ends[1]), along.ends[0].max(along.ends[1])].map(|end| (end * by) as f32);
+                    let unit = if along.unit == "%" { "%" } else { "" };
+                    if Number::new("colour-stop-at", tip, field.width()).ends(ends).step((along.step * by) as f32 * 0.25, along.decimals).unit(unit).show(ui, &mut to)
+                        && let Some(n) = stops::moved(&mut self.stops, along, self.on, f64::from(to) / by)
                     {
                         self.on = n;
                     }

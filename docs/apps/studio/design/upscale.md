@@ -56,8 +56,13 @@ A 4× pack supplies the 2× sample from its first smaller level when it
 has one. Missing sizes show **Waiting**. The comparison uploads only
 tiles visible in a strip or in the loupe. It leaves the paint layers alone.
 
-The Queue shows the pack's completed and total pictures and lists the
-frames from the disc check, with each frame’s status at the right of its row.
+The Queue shows the pack's completed and total pictures, the gigabytes
+written of those it needs, and the time left. The time goes by the pace of
+the pictures made in this run and shows once eight are made. Under it are the
+first frames of the disc check, each with its status at the right of its row.
+**Show all** lists every one. **Properties**, the tab beside Queue, has the
+same rows Picture has for the one in front: its size, how it is kept and what
+it takes.
 Search by picture or level. Click a frame
 from the open level or press Return to compare it. Open the corresponding
 level first for pictures on another map. The context menu offers Open,

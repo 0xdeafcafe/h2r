@@ -33,7 +33,7 @@ A string table (`unic`) opens on its own page. **Form** shows the tag's fields.
 | Icons | Inserts a glyph at the cursor. A, B, X and Y are also beside the picker. X appears as `‹E102›` in the field and counts as one unit |
 | Put back | Drops the draft and shows the saved words |
 | The game's words | Compares the original with the draft or saved replacement. **Use them** restores the original. Undo brings the edited text back as a draft |
-| Languages | Lists the translations this table holds and marks drafts. Choose a language to edit that translation without losing the others |
+| Languages | Lists the translations this table holds and marks drafts. One in letters ick's font does not have (Japanese, Korean, Chinese) says **On disc**. Choose a language to edit that translation without losing the others |
 | Used by | Opens a listed screen or HUD with the same search and draft. A direct reference selects its piece. An item prompt appears as a sample over the receiving HUD |
 | Not saved | Groups drafts by level, language and package. Each group has **Save** and **Drop**. Choose a draft from this level and package to go to it |
 

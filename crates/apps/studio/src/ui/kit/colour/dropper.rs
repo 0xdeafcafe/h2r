@@ -1,6 +1,7 @@
 //! The eyedropper: while it is up nothing in the window takes the pointer,
 //! and a loupe beside it shows the points under it, their colour and what
-//! they are part of. Letting a press go takes the colour, for the field
+//! they are part of. Letting a press go takes the colour, a drag the middle
+//! colour of the square it went over, for the field
 //! whose picker is open, else for Recent and the clipboard. Escape or a
 //! right click puts it away.
 //!
@@ -39,6 +40,20 @@ struct Still {
     at: f64,
 }
 
+/// A press that goes this far takes a square, and one that does not a dot.
+const DRAG: f32 = 4.0;
+
+/// The corners of the square dragged from `from` towards `to`, as long each
+/// way as the longer of the two.
+fn square(from: [f32; 2], to: [f32; 2]) -> Option<[[f32; 2]; 2]> {
+    let by = [to[0] - from[0], to[1] - from[1]];
+    let side = by[0].abs().max(by[1].abs());
+    (side >= DRAG).then(|| {
+        let far = [0, 1].map(|i| from[i] + side.copysign(by[i]));
+        [[0, 1].map(|i| from[i].min(far[i])), [0, 1].map(|i| from[i].max(far[i]))]
+    })
+}
+
 /// What the pointer is over: its window, and the smallest named part there.
 #[derive(Default)]
 struct Over {
@@ -56,6 +71,8 @@ struct Up {
     wants: bool,
     /// The left button went down since it came up.
     pressed: bool,
+    /// Where it went down: a drag from there takes a square.
+    from: [f32; 2],
     released: bool,
     gone: bool,
     pointer: [f32; 2],
@@ -141,6 +158,19 @@ impl Still {
         let rgb = self.rgba.get(at..at + 3)?;
         Some(Colour::plain([0, 1, 2].map(|i| f32::from(rgb[i]) / 255.0)))
     }
+
+    /// The middle colour of the dots from one corner to the other.
+    fn middle(&self, a: [i32; 2], b: [i32; 2]) -> Option<Colour> {
+        let last = self.size.map(|n| n as i32 - 1);
+        let ends = |i: usize| (a[i].min(b[i]).max(0), a[i].max(b[i]).min(last[i]));
+        let ((left, right), (top, bottom)) = (ends(0), ends(1));
+        let (mut sum, mut count) = ([0.0f64; 3], 0.0);
+        for c in (top..=bottom).flat_map(|y| (left..=right).map(move |x| [x, y])).filter_map(|at| self.read(at)) {
+            sum = [0, 1, 2].map(|i| sum[i] + f64::from(c.shown[i]));
+            count += 1.0;
+        }
+        (count > 0.0).then(|| Colour::plain(sum.map(|s| (s / count) as f32)))
+    }
 }
 
 /// The part of a window's or a part's label that is read.
@@ -157,7 +187,9 @@ pub(super) fn begin(ui: &Ui) {
         u.begun = true;
         u.now = ui.time();
         u.pointer = ui.io().mouse_pos();
-        u.pressed |= ui.is_mouse_clicked(MouseButton::Left);
+        if ui.is_mouse_clicked(MouseButton::Left) {
+            (u.pressed, u.from) = (true, u.pointer);
+        }
         u.released = u.pressed && ui.is_mouse_released(MouseButton::Left);
         u.gone = ui.is_key_pressed(Key::Escape) || ui.is_mouse_clicked(MouseButton::Right);
         let stale = u.still.as_ref().is_none_or(|s| u.now - s.at > FRESH);
@@ -243,7 +275,11 @@ pub(super) fn end(ui: &Ui) {
         return;
     }
     let display = ui.io().display_size();
-    let c = up.still.as_ref().and_then(|s| s.read(s.dot(up.pointer, display)));
+    let dragged = up.pressed.then(|| square(up.from, up.pointer)).flatten();
+    let c = up.still.as_ref().and_then(|s| match dragged {
+        Some([a, b]) => s.middle(s.dot(a, display), s.dot(b, display)),
+        None => s.read(s.dot(up.pointer, display)),
+    });
     if up.released {
         let Some(c) = c else { return };
         let from = up.over.says();
@@ -260,15 +296,21 @@ pub(super) fn end(ui: &Ui) {
         return;
     }
     if !up.wants {
-        loupe(ui, &up, c, display);
+        loupe(ui, &up, c, dragged, display);
     }
     up.released = false;
     // `start` can have been pressed again: that is the same one.
     UP.with(|u| *u.borrow_mut() = Some(up));
 }
 
-fn loupe(ui: &Ui, up: &Up, c: Option<Colour>, display: [f32; 2]) {
+fn loupe(ui: &Ui, up: &Up, c: Option<Colour>, dragged: Option<[[f32; 2]; 2]>, display: [f32; 2]) {
     let Some(still) = &up.still else { return };
+    if let Some([a, b]) = dragged {
+        let dl = ui.get_foreground_draw_list();
+        for (out, ink) in [(1.0, t::BLACK), (0.0, t::MARK)] {
+            dl.add_rect([a[0] - out, a[1] - out], [b[0] + out, b[1] + out], theme::ink(ink)).build();
+        }
+    }
     let side = ACROSS as f32 * EACH;
     let words = c.map_or_else(String::new, |c| format!("{}  {}", c.hex(), c.name()));
     let from = up.over.says();
@@ -323,6 +365,17 @@ mod tests {
         assert_eq!(at(0.1, 0.9).as_deref(), Some("#0000FF"));
         assert_eq!(at(0.6, 0.9).as_deref(), Some("#808080"), "how much there is of a dot is not the window's");
         assert_eq!((at(-0.1, 0.5), at(1.0, 0.5)), (None, None), "outside there is nothing");
+    }
+
+    #[test]
+    fn a_drag_takes_the_middle_colour_of_a_square() {
+        let s = still();
+        let hex = |a, b| s.middle(a, b).map(Colour::hex);
+        assert_eq!(hex([0, 0], [1, 0]).as_deref(), Some("#808000"), "red and green");
+        assert_eq!(hex([1, 0], [-5, 0]).as_deref(), Some("#808000"), "what is off the window is left out");
+        assert_eq!(hex([4, 4], [6, 6]), None);
+        assert_eq!(square([10.0, 10.0], [12.0, 11.0]), None, "a click");
+        assert_eq!(square([10.0, 10.0], [4.0, 30.0]), Some([[-10.0, 10.0], [10.0, 30.0]]));
     }
 
     #[test]

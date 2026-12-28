@@ -233,6 +233,11 @@ fn a_particles_own_curve_is_read_and_written() {
     assert_eq!(keys(&function(&app, dust, "size"), own_carries("size")), Shape::number(2.0));
     let colour = keys(&function(&app, dust, "color"), own_carries("color"));
     assert!(matches!(colour, Shape::Colour { .. }), "a colour stays one: {colour:?}");
+
+    let was = Alone::read(&app, dust).own.into_iter().find(|o| o.field == "size").and_then(|o| o.was).expect("it was changed");
+    app.dispatch(Action::Effect(EffectAction::CurveBack { tag: dust, field: "size", bytes: was.to_bytes() }));
+    assert_eq!(function(&app, dust, "size"), was);
+    assert!(Alone::read(&app, dust).own.iter().all(|o| o.was.is_none()), "nothing is changed any more");
 }
 
 #[test]

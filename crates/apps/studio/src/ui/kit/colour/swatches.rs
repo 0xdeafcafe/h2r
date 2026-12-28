@@ -119,6 +119,8 @@ pub(crate) enum Ask {
     Read,
     /// Change the colours of a source together (`many`).
     Many(Source),
+    /// Show what of a source has a colour.
+    Find(Source, Colour),
 }
 
 thread_local! {
@@ -477,6 +479,11 @@ fn chip(ui: &Ui, set: &Set, n: usize, s: &Swatch, now: Colour) -> bool {
         }
         if set.source != Source::Own && MenuRow::new("keep", "Keep in Yours").icon(Icon::Star).show(ui) {
             ask(Ask::Keep(s.colour));
+        }
+        // What is on the page a set is not of is looked for in the level.
+        let where_used = if set.source == Source::Tag { Source::Tag } else { Source::Level };
+        if MenuRow::new("find", "Find where it is used").icon(Icon::Search).does("Shows everything of the level, or of the tag these are of, that has it").show(ui) {
+            ask(Ask::Find(where_used, s.colour));
         }
         if matches!(set.source, Source::Tag | Source::Level) && MenuRow::new("many", "Change it everywhere...").does("Opens every colour here, to change several at once").show(ui) {
             ask(Ask::Many(set.source));
