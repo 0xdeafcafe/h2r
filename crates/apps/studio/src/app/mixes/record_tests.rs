@@ -69,6 +69,21 @@ fn no_take_begins_until_a_person_has_turned_the_microphone_on() {
 }
 
 #[test]
+fn an_api_input_confirmation_cannot_open_another_input() {
+    let (mut app, id) = new();
+    let heard = on(&mut app, id);
+    app.mixes.kept.inputs.push(Input { id: "another".into(), name: "Another".into() });
+    assert!(app.mix_confirm_input(id, None).is_ok());
+    assert!(app.mix_confirm_input(id, Some(0)).unwrap_err().contains("Only a person"));
+    app.mix_take_begin(id, None, None).unwrap();
+    heard.lock().unwrap().extend([0.25; 8000]);
+    app.mix_take_cancel(id).unwrap();
+    assert!(app.mix_recorder(id).is_some());
+    assert!(!app.mix_recorder(id).unwrap().is_taking());
+    assert_eq!(app.mixes.get(id).unwrap().steps().count(), 0);
+}
+
+#[test]
 fn a_take_is_a_clip_where_it_began_and_the_next_one_over_it_is_heard_in_its_place() {
     let (mut app, id) = new();
     let heard = on(&mut app, id);

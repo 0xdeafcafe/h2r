@@ -23,7 +23,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, TrackSet, Whose, heard_at};
+use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, PlaySpeed, SoundPage, TrackSet, Whose, heard_at};
 
 use recording::{RECORD, record};
 
@@ -73,8 +73,8 @@ const UNDO: MethodDef = def(
 const PLAY: MethodDef = def(
     m::MIX_PLAY,
     "Play a sound in Studio, at once: what is behind is heard as it was. from and to are the part, else it is the picked stretch or from the playhead. repeat plays the part of mix.mark over and over, else the stretch, else all of it; with to it plays once. join plays the end of the loop into its start over and over, as it is saved. away turns it down as the game does at that many world units (null is close up); heard_db is by how much, null close up, where it is silent and with no open level to say how far the sound goes. To hear it in the game, save it, start the level with game.play, and game.preview takes doc mix:<id>",
-    r#"{"mix?":"integer","from?":"integer","to?":"integer","repeat?":"boolean","join?":"boolean","away?":"number|null"}"#,
-    r#"{"mix":"integer","playing":"boolean","behind":"integer","heard_db":"number|null"}"#,
+    r#"{"mix?":"integer","from?":"integer","to?":"integer","repeat?":"boolean","join?":"boolean","away?":"number|null","game_variation?":"boolean"}"#,
+    r#"{"mix":"integer","playing":"boolean","behind":"integer","heard_db":"number|null","variation":"[pitch_st,gain_db]|null"}"#,
     r#"{"from":0,"to":320}"#,
 );
 
@@ -96,9 +96,9 @@ const PICK: MethodDef = def(
 
 const LOOK: MethodDef = def(
     m::MIX_LOOK,
-    "How the screen draws a sound: lines is whose volume lines are over the tracks, spectrograms the tracks that show their frequencies in place of a waveform, and scale how those are spread from foot to top (mel is as they sound, octaves gives each octave the same height, even each Hz). What is left out stays, and with nothing it only says. No step of undo",
-    r#"{"mix?":"integer","lines?":"none|clips|tracks","spectrograms?":"[integer] (track ids)","scale?":"mel|octaves|even"}"#,
-    r#"{"mix":"integer","lines":"string","spectrograms":"[integer]","scale":"string"}"#,
+    "Set the sound page, pencil, zoom, snap and audition speed. Visiting Record leaves the microphone off. lines shows volume automation. spectrograms names tracks that show pitches; with_wave shows both. scale sets the frequency axis. Leave everything out to read the settings. No undo step",
+    r#"{"mix?":"integer","page?":"edit|record|game","pencil?":"boolean","zoom?":"number (0 to 100)","snap?":"boolean","speed?":"0.5|0.75|1|1.5|2","lines?":"none|clips|tracks","spectrograms?":"[integer] (track ids)","with_wave?":"[integer] (track ids)","scale?":"mel|octaves|even"}"#,
+    r#"{"mix":"integer","page":"string","pencil":"boolean","snap":"boolean","speed":"number","lines":"string","spectrograms":"[integer]","with_wave":"[integer]","scale":"string"}"#,
     r#"{"lines":"clips","scale":"octaves"}"#,
 );
 
@@ -479,6 +479,10 @@ fn heard(app: &mut App, id: u64) -> Option<f64> {
 
 fn play(app: &mut App, p: &P) -> Reply {
     let (from, to) = (p.opt_u64("from")?, p.opt_u64("to")?);
+    let (join, varied) = (p.bool("join")?, p.bool("game_variation")?);
+    if varied && (join || from.is_some() || to.is_some()) {
+        return Err(invalid("Game variation plays the picked stretch or from the playhead"));
+    }
     let away = p.0.get("away").map(|_| number(p, "away")).transpose()?;
     if let Some(Some(away)) = away
         && away < 0.0
@@ -490,19 +494,21 @@ fn play(app: &mut App, p: &P) -> Reply {
     let mix = app.mixes.get_mut(id).map_err(refused)?;
     mix.away = away.unwrap_or(mix.away);
     mix.repeat = repeat.unwrap_or(mix.repeat);
-    if p.bool("join")? {
+    if join {
         if from.is_some() || to.is_some() {
             return Err(invalid("join plays the loop's own end and start: from and to go without it"));
         }
         // What it is cut from is worked out first.
         app.mix_finish(id).map_err(|e| err(code::FAILED, e))?;
         app.mix_join(id).map_err(refused)?;
+    } else if varied {
+        app.mix_game_audition(id).map_err(refused)?;
     } else {
         app.mix_play_part(id, from, to).map_err(refused)?;
     }
     let heard = heard(app, id);
     let behind = app.mixes.get(id).map_or(0, |m| m.behind());
-    Ok(json!({"mix": id, "playing": app.mix_playing() == Some(id), "behind": behind, "heard_db": heard}))
+    Ok(json!({"mix": id, "playing": app.mix_playing() == Some(id), "behind": behind, "heard_db": heard, "variation": app.mix_game_variation(id)}))
 }
 
 fn pick(app: &mut App, p: &P) -> Reply {
@@ -542,19 +548,45 @@ fn look(app: &mut App, p: &P) -> Reply {
     const SCALES: [(&str, Scale); 3] = [("mel", Scale::Mel), ("octaves", Scale::Log), ("even", Scale::Linear)];
     let id = named(app, p)?;
     let (lines, scale, tracks) = (one_of(p, "lines", LINES)?, one_of(p, "scale", SCALES)?, ids(p, "spectrograms")?);
-    let mix = app.mixes.get_mut(id).map_err(refused)?;
-    if let Some(tracks) = &tracks {
-        tracks.iter().try_for_each(|t| mix.project().track(*t).map(drop)).map_err(refused)?;
+    let both = ids(p, "with_wave")?;
+    let page = p.get("page").map(|v| of::<SoundPage>("page", v)).transpose()?;
+    if page.is_some_and(|page| page != SoundPage::Record) && app.mix_recorder(id).is_some_and(|r| r.is_taking()) {
+        return Err(refused("Stop the recording before leaving this page"));
     }
+    let zoom = p.opt_f32("zoom")?;
+    if zoom.is_some_and(|zoom| !(0.0..=100.0).contains(&zoom)) {
+        return Err(invalid("Zoom is from 0 to 100"));
+    }
+    let speed = number(p, "speed")?.map(|speed| {
+        PlaySpeed::ALL.into_iter().find(|value| value.factor() == speed).ok_or_else(|| invalid("Choose a playback speed of 0.5, 0.75, 1, 1.5 or 2"))
+    }).transpose()?;
+    let (pencil, snap) = (p.has("pencil").then(|| p.bool("pencil")).transpose()?, p.has("snap").then(|| p.bool("snap")).transpose()?);
+    let mix = app.mixes.get_mut(id).map_err(refused)?;
+    for track in tracks.iter().flatten().chain(both.iter().flatten()) {
+        mix.project().track(*track).map_err(refused)?;
+    }
+    if let Some(speed) = speed {
+        app.mix_speed(id, speed).map_err(refused)?;
+    }
+    let mix = app.mixes.get_mut(id).map_err(refused)?;
     let look = &mut mix.look;
+    look.page = page.unwrap_or(look.page);
+    look.pencil = pencil.unwrap_or(look.pencil);
+    look.free = snap.map_or(look.free, |snap| !snap);
+    look.zoom_request = zoom.or(look.zoom_request);
     look.lines = lines.unwrap_or(look.lines);
     look.scale = scale.unwrap_or(look.scale);
     if let Some(tracks) = tracks {
         look.spectrograms = tracks.into_iter().collect();
+        look.spectrogram_with_wave.retain(|t| look.spectrograms.contains(t));
+    }
+    if let Some(both) = both {
+        look.spectrograms.extend(&both);
+        look.spectrogram_with_wave = both.into_iter().collect();
     }
     let lines = LINES.iter().find(|l| l.1 == look.lines).map(|l| l.0);
     let scale = SCALES.iter().find(|s| s.1 == look.scale).map(|s| s.0);
-    Ok(json!({"mix": id, "lines": lines, "spectrograms": look.spectrograms, "scale": scale}))
+    Ok(json!({"mix": id, "page": look.page, "pencil": look.pencil, "snap": !look.free, "speed": look.speed.factor(), "lines": lines, "spectrograms": look.spectrograms, "with_wave": look.spectrogram_with_wave, "scale": scale}))
 }
 
 fn clip(app: &mut App, p: &P) -> Reply {

@@ -5,7 +5,7 @@ mod clean;
 mod comp;
 
 pub use clean::{Cleanup, analyse};
-pub use comp::{CompPart, comp, punch, punch_clips};
+pub use comp::{CompPart, CompSettings, comp, comp_with, place_comp, punch, punch_clips};
 
 use crate::Wave;
 use crate::pool::{BUS, Pool};

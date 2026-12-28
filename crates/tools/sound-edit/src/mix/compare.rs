@@ -4,6 +4,51 @@ use audio::meter::{Meter, SILENCE_DB};
 use super::{BLOCK, Mixer};
 use crate::pool::BUS;
 
+impl Mixer {
+    /// Average spectrum over a few measured windows of a timeline stretch.
+    /// Each value is one FFT bin as [Hz, dBFS], with stereo measured in
+    /// power so opposite channels cannot cancel.
+    pub fn comparison_spectrum(&self, from: u64, to: u64) -> Result<Vec<[f64; 2]>, String> {
+        use crate::fft::{Fft, hann};
+
+        const SIZE: usize = 4096;
+        const WINDOWS: u64 = 4;
+        let count = (to.saturating_sub(from).min(SIZE as u64)) as usize;
+        if count < 4 {
+            return Ok(Vec::new());
+        }
+        let fft = Fft::new(SIZE);
+        let mut mixer = self.clone();
+        let window = hann(count);
+        let normal = 2.0 / window.iter().sum::<f64>();
+        let mut block = vec![0.0; count * BUS];
+        let (mut real, mut imaginary) = (vec![0.0; SIZE], vec![0.0; SIZE]);
+        let mut power = vec![0.0; SIZE / 2 + 1];
+        let travel = to - from - count as u64;
+        let windows = if travel == 0 { 1 } else { WINDOWS };
+        for n in 0..windows {
+            mixer.seek(from + travel * n / (windows - 1).max(1))?;
+            mixer.render(&mut block);
+            for side in 0..BUS {
+                real.fill(0.0);
+                imaginary.fill(0.0);
+                for i in 0..count {
+                    real[i] = f64::from(block[i * BUS + side]) * window[i] * normal;
+                }
+                fft.forward(&mut real, &mut imaginary);
+                for (i, bin) in power.iter_mut().enumerate() {
+                    *bin += real[i].powi(2) + imaginary[i].powi(2);
+                }
+            }
+        }
+        let hz = f64::from(self.project().rate) / SIZE as f64;
+        let divided_by = windows as f64 * BUS as f64;
+        Ok(power.into_iter().enumerate().skip(1).map(|(i, value)| {
+            [i as f64 * hz, 10.0 * (value / divided_by).max(1.0e-12).log10()]
+        }).collect())
+    }
+}
+
 /// The levels and playback gain of one side of a comparison.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct Compared {
@@ -70,6 +115,30 @@ impl Comparison {
 mod tests {
     use super::*;
     use crate::{Pool, Project, Wave, fx::Effect};
+
+    #[test]
+    fn a_stereo_tone_keeps_its_frequency_when_its_channels_are_opposite() {
+        let rate = 8192;
+        let mut project = Project::new(rate);
+        let mut pool = Pool::new();
+        let wave = Wave {
+            rate,
+            channels: 2,
+            pcm: (0..rate).flat_map(|i| {
+                let tone = (std::f64::consts::TAU * f64::from(i) / 32.0).sin();
+                let sample = (16_384.0 * tone).round() as i16;
+                [sample, -sample]
+            }).collect(),
+        };
+        pool.add(&mut project, "tone", "tone.wav", &wave, &[]).unwrap();
+        let track = project.add_track("Track");
+        project.insert_clip(track, "tone", 0).unwrap();
+        let mixer = Mixer::new(&project, &pool).unwrap();
+        let spectrum = mixer.comparison_spectrum(0, rate.into()).unwrap();
+        let [hz, db] = spectrum.into_iter().max_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+        assert_eq!(hz, 256.0);
+        assert!((db - 20.0 * 0.5_f64.log10()).abs() < 0.02);
+    }
 
     #[test]
     fn comparison_matches_a_gain_difference_without_boosting_either_side() {

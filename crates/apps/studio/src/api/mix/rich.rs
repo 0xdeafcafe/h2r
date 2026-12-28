@@ -17,7 +17,7 @@ pub(super) const GENERATE: MethodDef = def(
 pub(super) const COMPARE: MethodDef = def(
     m::MIX_COMPARE,
     "Meter before and after the chosen clip, track or finished sound's effect stack. Use from and to, the picked stretch, or all the sound. play auditions either side at matched loudness where both have audible signal. No undo step",
-    r#"{"mix?":"integer","on":"{clip|track|finished}","from?":"integer","to?":"integer","play?":"before|after"}"#,
+    r#"{"mix?":"integer","on":"{clip|track|finished}","from?":"integer","to?":"integer","play?":"before|after","matched?":"boolean (default true)","band?":"{shape?,hz,gain_db,q?} (audition only)"}"#,
     r#"{"mix":"integer","before":"{lufs,peak_dbfs,gain_db}","after":"{lufs,peak_dbfs,gain_db}","matched":"boolean"}"#,
     r#"{"on":{"finished":true},"play":"before"}"#,
 );
@@ -51,6 +51,14 @@ pub(super) fn compare(app: &mut App, p: &P) -> Reply {
         _ => return Err(invalid("Give both comparison ends")),
     };
     let side = p.get("play").map(|v| of::<CompareSide>("play", v)).transpose()?;
-    let result = app.mix_compare(id, whose(p)?, range, side).map_err(refused)?;
+    let scope = whose(p)?;
+    if let Some(band) = p.get("band") {
+        if side.is_some() {
+            return Err(invalid("Choose an EQ point or a before and after audition"));
+        }
+        app.mix_hear_band(id, scope, &of("band", band)?, range).map_err(refused)?;
+        return Ok(json!({"mix":id,"playing":true}));
+    }
+    let result = app.mix_compare_with(id, scope, range, side, (!p.has("matched") || p.bool("matched")?)).map_err(refused)?;
     Ok(json!({"mix":id,"before":result.before,"after":result.after,"matched":result.matched}))
 }

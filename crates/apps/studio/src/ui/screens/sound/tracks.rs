@@ -4,31 +4,128 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dear_imgui_rs::TextureId;
+use dear_imgui_rs::{TextureId, Ui};
 use sound_edit::Project;
 use sound_edit::envelope::Fade;
 use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
 
 use super::line::Points;
-use super::{Held, MENU, PROPERTIES, SPECTROGRAM, act, ask, edit, heard, says_db};
+use super::{Held, MENU, PROPERTIES, act, ask, edit, heard, look};
 use crate::app::App;
-use crate::app::mixes::{ClipSet, Edit, LineOp, Lines, Look, Mix, MixAction, TrackSet, Whose};
+use crate::app::mixes::{ClipSet, Edit, Editing, LineOp, Lines, Look, Mix, MixAction, TrackSet, Whose};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::drag::{Cargo, Carried};
+use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu;
-use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Stretch, Switch, Timeline, Track, Wave, ink};
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::{form::Property, layout, menu, words};
+use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Stretch, Timeline, Track, Wave, ink};
+use crate::ui::kit::timeline::{audio, labels};
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::KEYFRAME;
 use crate::ui::shell::Cx;
 
-/// How tall a track starts.
-const HIGH: f32 = 72.0;
 /// The most columns a waveform is worked out in.
 const COLUMNS: f32 = 4096.0;
 /// The timeline's number for the take that is being recorded.
 const GROWING: u32 = u32::MAX;
-/// The time on the ruler with less than that in it, s.
-const LEAST: f32 = 1.0;
+const LABEL_MENU: &str = "##sound-label";
+
+/// One label's draft belongs to this view until saved or dismissed.
+#[derive(Default)]
+pub(super) struct Labels {
+    draft: Option<Draft>,
+}
+
+struct Draft {
+    id: Option<u64>,
+    from: u64,
+    to: u64,
+    text: String,
+}
+
+impl Labels {
+    pub(super) fn band(
+        ui: &Ui,
+        project: &Project,
+        room: [f32; 2],
+        rail: f32,
+        sight: [f64; 2],
+        head: f64,
+    ) -> Option<labels::Hit> {
+        let rate = f64::from(project.rate);
+        let marks: Vec<_> = project.marks.iter().map(|mark| labels::Label {
+            id: mark.id, from: mark.from as f64 / rate, to: mark.to as f64 / rate, text: &mark.text,
+        }).collect();
+        labels::show(ui, room, rail, sight, head, &marks)
+    }
+
+    pub(super) fn input(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, hit: Option<labels::Hit>) {
+        let ui = cx.ui;
+        if let Some(hit) = hit {
+            let (draft, anchor) = match hit {
+                labels::Hit::Add(anchor) => {
+                    let head = cx.app.mix_head(id);
+                    let (from, to) = cx.app.mixes.get(id).ok().and_then(|mix| mix.stretch.as_ref())
+                        .map_or((head, head), |s| (s.from, s.to));
+                    (Draft { id: None, from, to, text: String::new() }, anchor)
+                }
+                labels::Hit::Edit(id, anchor) => {
+                    let Some(mark) = project.marks.iter().find(|mark| mark.id == id) else { return };
+                    (Draft { id: Some(id), from: mark.from, to: mark.to, text: mark.text.clone() }, anchor)
+                }
+            };
+            self.draft = Some(draft);
+            menu::open_at(ui, LABEL_MENU, Some(anchor));
+        }
+        let Some(_menu) = menu::popup(ui, LABEL_MENU) else {
+            self.draft = None;
+            return;
+        };
+        let Some(draft) = &mut self.draft else { return };
+        let rate = project.rate;
+        let (save, remove) = layout::column_wide(ui, 240.0, |col| {
+            let named = col.put(|w| TextField::new("sound-label-name", Tip::new("Label", "Name of this part of the sound"), "Label", w)
+                .on_return().select_all().show(ui, &mut draft.text));
+            for (key, name, value) in [("sound-label-from", "From", &mut draft.from), ("sound-label-to", "To", &mut draft.to)] {
+                let tip = Tip::new(name, "Time in the sound. Use the same time for a point label");
+                col.put(|_| {
+                    Property { id: key, tip, ..Property::default() }.show(ui, |width, _| {
+                        let mut seconds = secs(*value, rate);
+                        let high = secs(project.end().max(*value), rate);
+                        if Number::new(key, tip, width).step(0.01, 4).unit("s").ends([0.0, high]).show(ui, &mut seconds) {
+                            *value = frames(seconds, rate);
+                        }
+                    });
+                });
+            }
+            let off = if draft.text.trim().is_empty() {
+                Some("Give the label a name")
+            } else if draft.from > draft.to {
+                Some("The label ends before it starts")
+            } else {
+                None
+            };
+            if let Some(why) = off {
+                col.put(|_| words::muted(ui, why));
+            }
+            let save = col.put(|w| Button::new("sound-label-save", "Save label", "Keeps the name and times as one change")
+                .width(w).off(off).show(ui));
+            let remove = draft.id.is_some() && col.put(|w| Button::new("sound-label-remove", "Remove label", "Removes the label and leaves the audio")
+                .width(w).show(ui));
+            (save || (named && off.is_none()), remove)
+        });
+        if save || remove {
+            let op = if remove {
+                Editing::RemoveLabel(draft.id.expect("only an existing label can be removed"))
+            } else {
+                Editing::Label { id: draft.id, from: draft.from, to: draft.to, text: draft.text.trim().to_owned() }
+            };
+            ask(cx, id, Edit::Editing(op));
+            ui.close_current_popup();
+            self.draft = None;
+        }
+    }
+}
 
 pub(super) fn secs(frames: u64, rate: u32) -> f32 {
     (frames as f64 / f64::from(rate.max(1))) as f32
@@ -109,11 +206,12 @@ pub(super) struct View {
     made: Option<(u64, (Whose, LineOp))>,
     /// Spectrograms were on show.
     pictured: bool,
+    labels: Labels,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { span: Span::sweeping_ruler(), highs: BTreeMap::new(), picked: Picked::default(), taken: None, points: Points::default(), made: None, pictured: false }
+        Self { span: Span::sound_editor(), highs: BTreeMap::new(), picked: Picked::default(), taken: None, points: Points::default(), made: None, pictured: false, labels: Labels::default() }
     }
 }
 
@@ -180,8 +278,8 @@ impl View {
     }
 
     /// How tall a track is.
-    fn high(&self, track: u32) -> f32 {
-        self.highs.get(&track).copied().unwrap_or(HIGH)
+    fn high(&self, track: u32, selected: bool) -> f32 {
+        self.highs.get(&track).copied().unwrap_or(if selected { audio::DETAIL } else { audio::COMPACT })
     }
 
     fn point_ids(&self) -> impl Iterator<Item = u32> + '_ {
@@ -264,8 +362,15 @@ impl View {
         }
         let rate = project.rate;
         let taken = cx.app.mix_recorder(id).filter(|r| r.is_taking()).map_or(0, |_| cx.app.mix_head(id));
-        let length = secs(project.end().max(taken), rate).max(LEAST);
+        let length = secs(project.end().max(taken), rate);
         let ([left, right], wide) = self.span.lane(cx.room[0], length);
+        let selected = self.picked.lane.or_else(|| project.tracks.first().map(|t| t.id));
+        let detail = |id| selected == Some(id);
+        let display = |id| {
+            if !look.spectrograms.contains(&id) { audio::Display::Wave }
+            else if look.spectrogram_with_wave.contains(&id) { audio::Display::Both }
+            else { audio::Display::Pitches }
+        };
         let sharp = cx.ui.io().display_framebuffer_scale().map(|s| s.clamp(1.0, 2.0));
         let mut waves: BTreeMap<u64, Drawn> = BTreeMap::new();
         if let Ok(mix) = cx.app.mixes.get_mut(id) {
@@ -275,12 +380,13 @@ impl View {
                 if to > from {
                     let width = (to - from) / (right - left) * wide;
                     let own = drawn.over.map(|at| f64::from(at) * f64::from(rate) - c.at as f64);
-                    if look.spectrograms.contains(&t.id) {
-                        let tall = Wave::body(self.high(t.id as u32));
+                    if display(t.id).pitches() {
+                        let tall = display(t.id).wave_height(Wave::body(self.high(t.id as u32, detail(t.id))));
                         let size = [width * sharp[0], tall * sharp[1]].map(|v| v.ceil().clamp(1.0, COLUMNS) as usize);
                         let picture = mix.spectrogram(c.id, own[0], own[1], size);
                         drawn.picture = picture.and_then(|p| cx.studio.map_list.picture(cx.gpu, &format!("{}{}", picture_of(id), c.id), &p));
-                    } else {
+                    }
+                    if display(t.id).wave() || drawn.picture.is_none() {
                         drawn.columns = mix.columns(c.id, own[0], own[1], width.ceil().clamp(1.0, COLUMNS) as usize);
                     }
                 }
@@ -292,13 +398,16 @@ impl View {
         if was && !self.pictured {
             cx.studio.map_list.forget(cx.gpu, &picture_of(id));
         }
-        let scales: Vec<Vec<(f32, &str)>> = project.tracks.iter().map(|t| if look.spectrograms.contains(&t.id) { hertz(&look, rate, Wave::body(self.high(t.id as u32))) } else { Vec::new() }).collect();
-        let under: Vec<String> = project.tracks.iter().map(|t| [(t.solo, "only this".to_owned()), (t.gain_db != 0.0, says_db(t.gain_db))].into_iter().filter_map(|(on, words)| on.then_some(words)).collect::<Vec<_>>().join(", ")).collect();
+        let scales: Vec<Vec<(f32, &str)>> = project.tracks.iter().map(|t| {
+            let mode = display(t.id);
+            if mode.pitches() { hertz(&look, rate, mode.wave_height(Wave::body(self.high(t.id as u32, detail(t.id))))) }
+            else { Vec::new() }
+        }).collect();
         let tracks: Vec<Track<'_>> = project
             .tracks
             .iter()
-            .zip(under.iter().zip(&scales))
-            .map(|(t, (under, scale))| {
+            .zip(&scales)
+            .map(|(t, scale)| {
                 let silent = !project.audible(t);
                 // The take that is heard is drawn over the others.
                 let mut order: Vec<&sound_edit::project::Clip> = t.clips.iter().collect();
@@ -333,13 +442,11 @@ impl View {
                     icon: Some(Icon::Wave),
                     name: &t.name,
                     does: "A track of sound. Paste and Import go on the picked one",
-                    under,
-                    high: self.high(t.id as u32),
+                    high: self.high(t.id as u32, detail(t.id)),
                     scale,
-                    switch: Some(Switch {
-                        icon: Icon::Ramp,
-                        on: look.spectrograms.contains(&t.id),
-                        tip: Tip::new("Spectrogram", "Shows which notes are in it in place of its waveform: low ones at the foot, loud ones light. Everything is picked and cut on it the same").key(Bound::Panel(SPECTROGRAM)),
+                    audio: Some(audio::Controls {
+                        gain_db: t.gain_db as f32, pan: t.pan as f32, mute: t.mute, solo: t.solo,
+                        display: display(t.id), detail: detail(t.id), pencil: false,
                     }),
                     clips: clips.chain(growing).collect(),
                     muted: Some(t.mute),
@@ -362,10 +469,18 @@ impl View {
             takes: Some(&takes),
             off: None,
         };
-        let hits = line.show(cx.ui, cx.room, &mut self.span);
+        let mut label = None;
+        let head = cx.app.mix_head(id) as f64 / f64::from(rate);
+        let (hits, controls) = line.show_with_band(cx.ui, cx.room, &mut self.span, labels::HEIGHT, |room, rail, sight| {
+            label = Labels::band(cx.ui, project, room, rail, sight.map(f64::from), head);
+        });
+        self.labels.input(cx, id, project, label);
         let mut menu = None;
         for hit in hits {
             menu = self.hit(cx, id, project, held, look.lines, hit).or(menu);
+        }
+        for (track, hit) in controls {
+            mix_control(cx, id, u64::from(track), held, hit);
         }
         menu
     }
@@ -465,6 +580,47 @@ impl View {
             None => self.span.fit(),
         }
     }
+
+    /// The zoom slider spans the whole sound down to a window of 64 samples.
+    pub(super) fn zoom(&mut self, project: &Project, head: u64, fraction_set: Option<f32>) -> f32 {
+        let full = secs(project.end(), project.rate);
+        let close = secs(64, project.rate).min(full);
+        if close <= 0.0 || full <= close {
+            return 0.0;
+        }
+        let range = (full / close).ln();
+        if let Some(fraction) = fraction_set {
+            let fraction = fraction.clamp(0.0, 1.0);
+            if fraction == 0.0 {
+                self.span.fit();
+            } else {
+                let shown = full * (-range * fraction).exp();
+                let from = (secs(head, project.rate) - shown * 0.5).clamp(0.0, (full - shown).max(0.0));
+                self.span.look(Some([from, from + shown]));
+            }
+            return fraction;
+        }
+        self.span.sight().map_or(0.0, |[from, to]| ((full / (to - from)).ln() / range).clamp(0.0, 1.0))
+    }
+}
+
+/// Apply the same mixer controls on the timeline and sample view.
+pub(super) fn mix_control(cx: &mut Cx<'_, '_>, id: u64, track: u64, held: &mut Held, hit: audio::Hit) {
+    let mut set = TrackSet::default();
+    let run = match hit {
+        audio::Hit::Mute(mute) => { set.mute = Some(mute); None }
+        audio::Hit::Solo(solo) => { set.solo = Some(solo); None }
+        audio::Hit::Volume(db) => { set.gain_db = Some(f64::from(db)); Some(held.run()) }
+        audio::Hit::Pan(pan) => { set.pan = Some(f64::from(pan)); Some(held.run()) }
+        audio::Hit::Display(mode) => {
+            look(cx.app, id, |look| {
+                if mode.pitches() { look.spectrograms.insert(track); } else { look.spectrograms.remove(&track); }
+                if mode == audio::Display::Both { look.spectrogram_with_wave.insert(track); } else { look.spectrogram_with_wave.remove(&track); }
+            });
+            return;
+        }
+    };
+    cx.actions.push(edit(id, Edit::Track { track, set }, run));
 }
 
 /// What a change with no stretch and no clip picked is on: everything.

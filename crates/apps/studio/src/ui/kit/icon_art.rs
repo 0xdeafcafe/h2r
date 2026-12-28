@@ -56,6 +56,8 @@ icons! {
         r##"<path fill='none' stroke='#4ea6ea' stroke-width='1.8' d='M2.500 12.500C5 3 10 13 13.500 3.500'/><path fill='#fff' d='M1 11h3v3H1zM12 2h3v3h-3zM6.500 6.500h3v3h-3z'/>"##
     Ground "Ground: sculpting, terrain."
         r##"<path fill='#8a6a45' d='M0 14L5 6l3 4 2-3 6 7z'/><path fill='#7cc36e' d='M5 6L0 14h4l3-5.300zM10 7l-2 3 1.500 2L11 8.500z'/><path fill='#d0d0d0' d='M11.500 0L15 3.500h-2.300V6h-2.400V3.500H8z'/>"##
+    Pencil "Draw samples."
+        r##"<path fill='#e8c15a' d='M10.500 2.200l3.300 3.300-8 8-3.300-3.300z'/><path fill='#d0d0d0' d='M11.500 1.200l1-.9 3.200 3.200-.9 1zM2 10.800l3.200 3.200L1 15z'/><path fill='#1b1b1c' d='M1.400 13.400l1.200 1.200L1 15z'/>"##
     Paint "Paint."
         r##"<path fill='#d99a4e' d='M1 13c2 0 1.500-3 3.500-4L7 11.500C6 14 3 15 1 13z'/><path fill='#d0d0d0' d='M5.300 8.200L12.500 1c1-.8 3 1 2.200 2.200L7.800 10.700z'/>"##
     Water "Water."

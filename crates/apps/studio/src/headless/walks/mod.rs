@@ -19,6 +19,7 @@ mod mocap;
 mod motion;
 mod picture;
 mod placement;
+mod sound;
 mod world;
 mod workspace;
 

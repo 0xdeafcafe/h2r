@@ -24,12 +24,12 @@ const SLOPE_WORDS: [&str; 4] = ["Gentle", "Steeper", "Steep", "Very steep"];
 const REMOVE_W: f32 = size::VALUE_ROW_INLINE;
 
 /// What an effect is called, and what it does.
-fn words(effect: &Effect) -> (&'static str, &'static str) {
+pub(super) fn words(effect: &Effect) -> (&'static str, &'static str) {
     match effect {
         Effect::Gain { .. } => ("Volume", "Louder or quieter"),
         Effect::NormalisePeak { .. } => ("Even out", "Brings its loudest point to a level"),
         Effect::NormaliseLoudness { .. } => ("Loudness", "Brings how loud it is on the whole to a level"),
-        Effect::Eq { .. } => ("Tone", "Turns the lows, the middle and the highs up or down"),
+        Effect::Eq { .. } => ("EQ", "Turns the lows, the middle and the highs up or down"),
         Effect::HighPass { .. } => ("Cut the lows", "Takes out what is under a pitch: rumble, wind"),
         Effect::LowPass { .. } => ("Cut the highs", "Takes out what is over a pitch, as a wall does"),
         Effect::Compressor { .. } => ("Hold it even", "Turns the loud parts down, so the quiet ones stand out"),
@@ -69,10 +69,17 @@ fn words(effect: &Effect) -> (&'static str, &'static str) {
 }
 
 /// Each effect as it is added.
-fn starts() -> [Effect; 13] {
-    let band = |shape, hz| Band { shape, hz, gain_db: 0.0, q: 0.7 };
+fn starts(rate: u32) -> [Effect; 13] {
+    let band = |shape, hz: f64| Band { shape, hz: hz.max(10.0), gain_db: 0.0, q: 0.7 };
+    let high = (f64::from(rate) * 0.45).clamp(20.0, 10_000.0);
     [
-        Effect::Eq { bands: vec![band(BandShape::LowShelf, 150.0), band(BandShape::Peak, 1_000.0), band(BandShape::HighShelf, 6_000.0)] },
+        Effect::Eq { bands: vec![
+            band(BandShape::LowShelf, high * 0.01),
+            band(BandShape::Peak, high * 0.04),
+            band(BandShape::Peak, high * 0.14),
+            band(BandShape::Peak, high * 0.45),
+            band(BandShape::HighShelf, high),
+        ] },
         Effect::HighPass { hz: 120.0, slope: 24 },
         Effect::LowPass { hz: 4_000.0, slope: 24 },
         Effect::Compressor { threshold_db: -18.0, ratio: 3.0, attack_ms: 10.0, release_ms: 120.0, knee_db: 6.0, makeup_db: 0.0 },
@@ -255,34 +262,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, whose: Whose, chain: &Chain, no
             ask(cx, id, on(EffectOp::Remove(slot_index)));
             return;
         }
-        if !slot.on {
-            continue;
-        }
-        let mut now = slot.effect.clone();
-        let mut changed = false;
-        for d in dials(&mut now) {
-            let mut shown = (*d.value * d.times) as f32;
-            let field = format!("{at}-{}", d.id);
-            let tip = Tip::new(d.name, d.does);
-            if land::number(ui, &field, tip, shown, &mut shown, |f| f.ends(d.ends).step((d.ends[1] - d.ends[0]) / 400.0, d.places).unit(d.unit)) {
-                *d.value = f64::from(shown) / d.times;
-                changed = true;
-            }
-        }
-        if let Some(slope) = slope(&mut now) {
-            let tip = Tip::new("How steep", "How soon past it nothing is left");
-            let was = SLOPES.iter().position(|s| s == slope).unwrap_or(0);
-            let mut picked = None;
-            let field = format!("{at}-slope");
-            land::property(ui, &field, tip, None, |w| picked = Combo::new(&field, tip, SLOPE_WORDS[was], w).choose(ui, &SLOPE_WORDS, was));
-            if let Some(to) = picked {
-                *slope = SLOPES[to];
-                changed = true;
-            }
-        }
-        if changed {
-            let set = EffectOp::Set { index: slot_index, effect: Some(now), on: None };
-            cx.actions.push(edit(id, on(set), Some(held.run())));
+        if slot.on {
+            parameters(cx, id, whose, slot_index, &slot.effect, held);
         }
     }
     let list = format!("##sound-fx-{key}-list");
@@ -296,12 +277,44 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, whose: Whose, chain: &Chain, no
     });
 }
 
+pub(super) fn parameters(cx: &mut Cx<'_, '_>, id: u64, whose: Whose, slot_index: usize, effect: &Effect, held: &mut Held) {
+    let ui = cx.ui;
+    let at = format!("sound-fx-{whose:?}-{slot_index}");
+    let mut now = effect.clone();
+    let mut changed = false;
+    for (n, d) in dials(&mut now).into_iter().enumerate() {
+        let mut shown = (*d.value * d.times) as f32;
+        let field = format!("{at}-{}-{n}", d.id);
+        let tip = Tip::new(d.name, d.does);
+        if land::number(ui, &field, tip, shown, &mut shown, |f| f.ends(d.ends).step((d.ends[1] - d.ends[0]) / 400.0, d.places).unit(d.unit)) {
+            *d.value = f64::from(shown) / d.times;
+            changed = true;
+        }
+    }
+    if let Some(slope) = slope(&mut now) {
+        let tip = Tip::new("How steep", "How soon past it nothing is left");
+        let was = SLOPES.iter().position(|s| s == slope).unwrap_or(0);
+        let mut picked = None;
+        let field = format!("{at}-slope");
+        land::property(ui, &field, tip, None, |w| picked = Combo::new(&field, tip, SLOPE_WORDS[was], w).choose(ui, &SLOPE_WORDS, was));
+        if let Some(to) = picked {
+            *slope = SLOPES[to];
+            changed = true;
+        }
+    }
+    if changed {
+        let op = EffectOp::Set { index: slot_index, effect: Some(now), on: None };
+        cx.actions.push(edit(id, Edit::Effect { on: whose, op }, Some(held.run())));
+    }
+}
+
 /// The rows that add an effect.
-fn add(cx: &mut Cx<'_, '_>, id: u64, whose: Whose, noise: Result<SourceRange, &str>) {
+pub(super) fn add(cx: &mut Cx<'_, '_>, id: u64, whose: Whose, noise: Result<SourceRange, &str>) {
     let ui = cx.ui;
     let clip = matches!(whose, Whose::Clip(_));
     let one = |effect| Edit::Effect { on: whose, op: EffectOp::Add { effect, at: None } };
-    for effect in starts() {
+    let rate = cx.app.mixes.get(id).map(|mix| mix.rate()).unwrap_or_default();
+    for effect in starts(rate) {
         let (name, does) = words(&effect);
         // On a track they would play when the picture says otherwise.
         let moves = matches!(effect, Effect::Speed { .. } | Effect::Reverse);

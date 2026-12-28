@@ -3,22 +3,21 @@
 Status: Built. One sound as tracks of waveforms: cut it, mix it, put it into
 a sound of the game and hear it there.
 Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,ears,files,look,loop_save,looping,open,play,record,save}.rs`, `crates/platform/audio/src/input.rs` (`Microphone`), `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
-Tests: `crates/apps/studio/src/ui/screens/sound/tests.rs`, `crates/apps/studio/src/app/mixes_tests.rs`, `crates/apps/studio/src/api/tests/mix_tests.rs`.
+Tests: `crates/apps/studio/src/ui/screens/sound/tests.rs`, `crates/apps/studio/src/app/mixes_tests.rs`, `crates/apps/studio/src/api/tests/mix_tests.rs`, `crates/apps/studio/src/headless/walks/sound.rs`.
 Switch: none.
 
 ```text
- [play] [loop] [record]  0:01.284 / 0:04.310 | cut copy paste | silence fade in, out, across | [Change]  new track | snap  fit      [Import]
-+---------------+--------------------------------------------------------------+  +-----------------------+
-| 1.284 of 4.31 | 0         0.5   v      1.0        1.5         2.0            |  | Goes into             |
-| Voice         | +-door_open_1----|--------+  +-door_open_1-----------------+ |  |  Sound   door_open    |
-|   -3.0 dB     | | .:|||||||:.    |  .:||: |  | ::|||||||||:..              | |  |  Take    2 of 4       |
-| Hum           | +-hum------------#########--------------------------------+  |  |  Kind    A door       |
-|   mute  -12dB | | ||||||||||||||||#######|||||||||||||||||||||||||||||||||   |  |  Full to   2 units    |
-|               |                  0.30 s picked                               |  |  Gone by   30 units   |
-|               |                                                              |  | In the game           |
-|               |                                                              |  |  From  10 units  Hear |
-+---------------+--------------------------------------------------------------+  +-----------------------+
- 0:00.300 of 2 tracks. Delete closes the gap, Shift+Delete leaves silence.                  Loudest -6.0 dB  44100 Hz
+ Edit  Record  In the game  |  Fade in  Fade out  Silence  Louder  Keep only this  Take out the noise  Change
+ Start  Play  End  Repeat   |  Speed  Snap                                                     Zoom  Fit
+ +--------------+--------------------------------------------------------------------------------------+
+ | Labels       |  button       gives way                                    slams                     |
+ | Gate     M S |  [=========================waveform=============================]                    |
+ | Hum      M S |        [~~~~~~~~~~~~~~~~~~~~~~~~~~~~]                                                |
+ +--------------+------------------------------+---------------------------------+---------------------+
+ | Effects     On Gate     After  Before      Same loudness for both                                   |
+ | EQ                    5 points             EQ response                        Point                |
+ | Add an effect                               Before / After spectra            Shape  At  By  Width  |
+ +-----------------------------------------------------------------------------------------------------+
 ```
 
 A disc tag opens a view of Sound. The view keeps its tag address. The
@@ -29,7 +28,9 @@ middle of the document and its docks follow one selection.
 | Wave (`snd!`) | Pitch ranges and takes | One wave per channel on a 24-point ruler beside a 160-point name rail | Takes, 220 high to start, with 36-point rows for levels, length, playback chance and mouth ticks | Take, playback, carrying distance, encoding, replacement and preview |
 | Lines (`udlg`) | Search the recorded lines by name or sound | The chosen line's Wave | Takes of that line | Character, linked sound, take and playback |
 | Music (`lsnd`) | Tracks, pieces and occasional sounds | Graph with waveform previews of the main and alternate paths, or Waves along those paths | Takes and, on desktop, a 248-point Timeline rehearsal with a 24-point ruler and 34-point waveform rows | Piece, track and rehearsal settings |
-| Tracks | Library | Editable clips and volume lines | Imported clips and recorded takes | Selection, destination and final sound |
+| Edit | Library available from the edge | Editable clips, labels, volume lines and sample pencil | Effects and Takes | Selection and destination available from the edge |
+| Record | Microphone | Meter, growing take, recorded takes, Best parts and cleanup comparison | | Clean it up and Properties |
+| In the game | What is it? | Textured level from above with distance rings and listener | Takes and Effects | Sound destination, playback and variation |
 
 `disc.rs` reads the dialogue's assigned vocalisations and follows their
 sound references. `ui/sound.rs` reads the takes and their levels once for
@@ -67,6 +68,9 @@ saved edits on one track. Opening the same item again focuses that document.
 | Drag a clip's top corner | Fades it in or out |
 | Click on a volume line | Adds a point, which the same drag moves. A double click beside the line adds one there |
 | Drag a volume point | Moves it. Shift keeps it level or upright. It stops short of the next one |
+| Select Draw samples or press D | Opens the picked clip at sample scale. Arrow keys move between sample points or adjust their amplitude |
+| Drag over the sample dots | Draws a stroke on the clip. Page Up or Page Down brings the next group into view |
+| Press Labels or an existing label | Names the stretch or playhead, or edits and removes a label |
 | Click or drag on the ruler | Puts the playhead there. It is heard as it is dragged |
 | Shift and a drag on the ruler | Sets the part that repeats |
 | Right click | Everything that can be done there |
@@ -74,6 +78,9 @@ saved edits on one track. Opening the same item again focuses that document.
 | Drop a sound from the Library | Adds its first take to the track under the pointer |
 
 Every drag is one step of Undo. Escape puts back what is in hand.
+
+The transport keeps playback speed, repeat, snapping and zoom with the
+open sound. Speed changes the rate of audition. It leaves the edit intact.
 
 ## What a change is on
 
@@ -242,40 +249,38 @@ looping sound of the level is told of it by changes in the package, called
 
 ## Recording
 
-**Record** turns the microphone on. Its level shows in Properties, and it
-records nothing yet. Pressed again it starts a take at the playhead, and once
-more it ends it.
+**Record** opens the recording desk. Its Microphone pane lists the local
+inputs without opening them. Press the recording button or choose an input
+there to arm the microphone. The meter shows the current and highest
+recorded sample levels.
 
-```text
- | Recording              A take |
- |  Microphone  USB headset      |
- |  Level       -14 dB, loudest -8 dB
- |  [=================--------]  |
- |  Meanwhile   [x] Play the rest|
- |  [End the take] [Turn it off] |
-```
+Press **Record** again to begin with the chosen count-in. Space starts or
+keeps a take. Escape drops an unfinished take and turns the microphone off
+when there is no take in progress. A switch to a different document keeps
+a take already in progress and disarms the input.
 
-| Part | Is |
+| Control | What it does |
 |---|---|
-| Microphone | The system's choice, or one by name. It is remembered while Studio is open |
-| Level | How loud it hears now, and the loudest it has heard. It says when that is near the most there is, and when it hears nothing at all, which is how a Mac refuses a program it has not been told to allow |
-| Play the rest | The sound plays from the playhead as you record. The take is put where it was heard, less what the computer took to hear it |
-| A take | A clip, on the picked track when there is nothing but takes there, else on a track of its own. It is drawn as it grows. Ten minutes is the longest |
-| **Take**, in Clip | Which of the takes that lie over one another is heard. The last one is, until another is picked here or with **Use this take** on it |
-| Count in | Runs the chosen lead-in before keeping microphone samples |
-| Punch | Records in the picked stretch, with its own start and end. The other tracks keep playing during the punch and the destination track is quiet in the monitor |
-| Comp | Uses chosen sections of recorded takes. The raw clips stay available and the comp is one step of Undo |
-| Clean it up | Measures quiet parts for hum, hiss and isolated peaks. It can place editable effects for the measured problems and a loudness target |
+| What is on this Mac | Refreshes the list of capture devices |
+| Count in | Waits before keeping input samples |
+| Hear the rest | Plays the other tracks alongside the take. A punch excludes its destination track |
+| How loud | Sets digital gain before the meter and recorded samples |
+| Goes on to | Chooses the destination for the next take |
+| Round again | Keeps a take at the end of the marked loop or stretch and begins another there |
+| Best parts | Drag over a take to mark a range, or use **Use this part**. Play the Best parts lane to hear a draft. Drag a part's edge to move its join as the draft plays. |
+| Pick for me | Proposes a take by the measured difference between signal peak and the quiet floor |
+| Blend the joins | Switches short fades at the joins. The Clean it up pane sets the duration and can move a shared join to a nearby quiet point |
+| Put it on the track | Applies the chosen parts in one undo step. The Clean it up pane sets their destination, start, loudness matching and whether to keep unused alternate parts |
+| Clean it up | Measures the take and lays down suggested effects for the measured problems. Its rows switch individual effects. **Put it all back** removes the suggestions in one step |
+| Before and after | Auditions one take on its own with or without its effects. **Same loudness for both** matches the two measured levels when possible. Drag the divider or use its arrow keys to inspect both spectrograms |
 
 Recordings are PCM sources in the local project. The input and output clocks
-supply the monitor alignment estimate. A person arms the microphone in the Studio window. The input can then
-be chosen while the microphone is idle.
+supply the monitor alignment estimate. A person in the Studio window is the
+only one who can open an input, including a different microphone.
 
-Only a person can turn the microphone on, in the window
-(`app::mixes::ByHand`). `mix.record` starts and ends takes while it is on and
-is refused while it is not, and says so. It goes off with **Turn it off** or
-Escape, when another tab comes to the front, and when the sound is closed. A
-take that is under way is kept.
+`mix.record` can refresh the list or confirm the armed device without
+opening anything. After a person arms it, the call can begin, keep or drop
+a take. Comping, cleanup and comparison use takes already in the document.
 
 ## Properties
 
@@ -294,6 +299,22 @@ Escape restores it. A refused name stays in the field with the reason beside
 it (`ui::kit::rename`).
 
 ### Effects
+
+The Effects pane shows the chain for the selected track. **On** selects a
+track, a picked clip or the finished mix. Drag a row to change the order,
+or focus it and press Alt with Up or Down. Its tick bypasses the effect.
+
+**EQ** shows the mixer's filter response over logarithmic frequency.
+Drag a point or focus it and use the arrows. Double-click empty space or
+press Insert to add a bell. Delete removes the focused point. A drag
+auditions the edit and groups the changes for Undo. **Hear only this**
+plays a short audition through a band-pass around the selected point.
+
+**Before** and **After** audition the same stretch with the chain bypassed
+or active. **B** switches them while Effects has focus. **Same loudness
+for both** turns the louder side down to the quieter side while listening.
+The graph and **How loud** measure up to one second from the start of the
+stretch or sound.
 
 The clip, track and finished sound each have an ordered stack. Turn
 individual effects on or off, reorder them, and save a stack under a name
@@ -324,6 +345,19 @@ over the same stretch. Where both have audible signal it turns them down
 to a shared integrated loudness with peak headroom.
 
 ## Goes into
+
+**In the game** shows the sound's destination alongside the open level.
+**What is it?** reads the class, carrying distance, variation and encoding
+from a matching sound in that level. Choose a reference to read these
+settings from another sound of the same kind. With no level open, choosing
+a kind sets the class alone.
+
+Drag the listener to hear the sound at that distance and drag either ring
+to change the carrying distance. The pitch and loudness box edits the
+game's variation bounds. **Play** draws from those bounds and follows the
+same draw as the bounds change. **Hear it in the game** previews the saved
+sound through the paired game. The **Takes** pane measures duration and
+loudness and reports play frequency once the paired game returns a take.
 
 | Field | Is |
 |---|---|
@@ -460,12 +494,14 @@ open again with the sound. Nothing is saved until **Save**.
 | Call | Command |
 |---|---|
 | `mix.effect` | Adds, changes, bypasses, moves and names stacks. `catalog` gives starting settings for the additional effects |
-| `mix.compare` | Measures and auditions a stack before or after |
+| `mix.look` | Selects the page, pencil, zoom, snap, playback speed, frequency scale and Wave/Both/Pitches tracks |
+| `mix.compare` | Measures and auditions a stack before or after, with optional loudness matching, or auditions an EQ band |
 | `mix.labels` | Lists, edits and exports labels |
 | `mix.editing` | Repeats, aligns, joins, converts, edits quiet stretches and samples, and finds zero crossings |
 | `mix.generate` | Makes an original signal at the project's rate |
-| `mix.record` | Reads input state, starts and stops an armed capture, and edits and cleans takes |
-| `mix.game` | Reads kind defaults and uses, applies defaults, and picks label takes |
+| `mix.record` | Lists input devices, controls an armed capture, chooses and places take parts, and measures or plays a take before and after cleanup |
+| `mix.game` | Declares a kind, reads or applies defaults from the open disc, and picks label takes |
+| `mix.play` | Auditions an edit, with `game_variation` to draw pitch and loudness from the sound's game settings |
 
 Editing calls use the document revision and share Undo with the Sound
 screen. The audio and export calls report their results independently of

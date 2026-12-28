@@ -1,6 +1,8 @@
 //! Shared commands for the Generate and Before/After controls.
 use sound_edit::generate::Generator;
+use sound_edit::fx::{Band, Effect};
 use sound_edit::mix::Comparison;
+use sound_edit::Mixer;
 
 use super::super::App;
 use super::{Mix, Whose};
@@ -56,6 +58,97 @@ impl App {
         range: Option<(u64, u64)>,
         play: Option<CompareSide>,
     ) -> Result<Comparison, String> {
+        self.mix_compare_with(id, scope, range, play, true)
+    }
+
+    pub fn mix_compare_with(
+        &mut self,
+        id: u64,
+        scope: Whose,
+        range: Option<(u64, u64)>,
+        play: Option<CompareSide>,
+        matched: bool,
+    ) -> Result<Comparison, String> {
+        let ([before, after], [from, to]) = self.mix_comparison(id, scope, range)?;
+        let compared = Comparison::measure(&before, &after, from, to)?;
+        if let Some(side) = play {
+            let (mixer, level) = match side {
+                CompareSide::Before => (before, compared.before),
+                CompareSide::After => (after, compared.after),
+            };
+            let gain = if matched { level.gain_db } else { 0.0 };
+            self.mix_play_compared(id, mixer, from, to, gain)?;
+        }
+        Ok(compared)
+    }
+
+    /// Measure the same short part for the effect inspector's two traces.
+    pub fn mix_compare_plot(
+        &self,
+        id: u64,
+        scope: Whose,
+        range: (u64, u64),
+    ) -> Result<(Comparison, [Vec<[f64; 2]>; 2]), String> {
+        let ([before, after], [from, to]) = self.mix_comparison(id, scope, Some(range))?;
+        Ok((Comparison::measure(&before, &after, from, to)?, [
+            before.comparison_spectrum(from, to)?,
+            after.comparison_spectrum(from, to)?,
+        ]))
+    }
+
+    /// An isolated listen through a band-pass around the selected EQ point.
+    pub fn mix_hear_band(
+        &mut self,
+        id: u64,
+        scope: Whose,
+        band: &Band,
+        range: Option<(u64, u64)>,
+    ) -> Result<(), String> {
+        Effect::Eq { bands: vec![band.clone()] }.check()?;
+        if self.mix_recorder(id).is_some_and(|r| r.is_taking()) {
+            return Err("Finish the take before listening to the EQ point".into());
+        }
+        let mix = self.mixes.get(id)?;
+        let mut heard = mix.project().clone();
+        match scope {
+            Whose::Track(id) => {
+                heard.track(id)?;
+                for track in &mut heard.tracks {
+                    track.solo = track.id == id;
+                }
+            }
+            Whose::Clip(id) => {
+                heard.clip(id)?;
+                for track in &mut heard.tracks {
+                    track.solo = false;
+                    for clip in &mut track.clips {
+                        clip.mute |= clip.id != id;
+                    }
+                }
+            }
+            Whose::Mix => {}
+        }
+        let rate = mix.rate();
+        let width = (0.5 / band.q).asinh().exp();
+        let inside = |hz: f64| hz.clamp(10.0, (f64::from(rate) * 0.49).clamp(10.0, 24_000.0));
+        heard.effects.insert(Effect::HighPass { hz: inside(band.hz / width), slope: 36 }, None)?;
+        heard.effects.insert(Effect::LowPass { hz: inside(band.hz * width), slope: 36 }, None)?;
+        let mut player = mix.mixer().ok_or("The sources are still being read")?.clone();
+        player.update(&heard, &mix.pool)?;
+        let end = player.frames();
+        let (from, to) = range.or_else(|| mix.stretch.as_ref().map(|s| (s.from, s.to))).unwrap_or((0, end));
+        if from >= to || to > end {
+            return Err("Choose a listening stretch within the sound".into());
+        }
+        self.mix_play_compared(id, player, from, to, 0.0)
+    }
+
+    fn mix_comparison(
+        &self,
+        id: u64,
+        scope: Whose,
+        range: Option<(u64, u64)>,
+    ) -> Result<([Mixer; 2], [u64; 2]), String> {
         if self.mix_recorder(id).is_some_and(|r| r.is_taking()) {
             return Err("Finish the take before comparing effects".into());
         }
@@ -76,14 +169,6 @@ impl App {
         before.update(&dry, &mix.pool)?;
         let end = before.frames().max(after.frames());
         let (from, to) = range.or_else(|| mix.stretch.as_ref().map(|s| (s.from, s.to))).unwrap_or((0, end));
-        let compared = Comparison::measure(&before, &after, from, to)?;
-        if let Some(side) = play {
-            let (mixer, gain) = match side {
-                CompareSide::Before => (before, compared.before.gain_db),
-                CompareSide::After => (after, compared.after.gain_db),
-            };
-            self.mix_play_compared(id, mixer, from, to, gain)?;
-        }
-        Ok(compared)
+        Ok(([before, after], [from, to]))
     }
 }

@@ -129,6 +129,15 @@ Wrap, Sound, Effects, Damage and Fonts walks. These use the asset previews.
 scripts/agent-build cargo xtask test --lib --disc --no-ledger -p studio -E 'test(headless::walks::assets::)'
 ```
 
+The sound editing walk generates tones in its temporary project and uses
+the editor to cut, fade, drag an EQ point, choose the best parts of two
+takes, declare a door sound, save, undo and reopen. It needs no disc or
+microphone.
+
+```sh
+scripts/agent-build cargo xtask test --lib --no-ledger -p studio -E 'test(headless::walks::sound::)'
+```
+
 ## Rules and limits
 
 `picture.rs` measures labels and checks layout, overlaps, overlay text and

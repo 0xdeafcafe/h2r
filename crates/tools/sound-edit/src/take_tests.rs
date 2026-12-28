@@ -145,6 +145,29 @@ fn a_comp_picks_multiple_takes_without_muting_their_unselected_parts() {
 }
 
 #[test]
+fn placed_comp_keeps_the_join_and_matches_measured_levels() {
+    let (mut project, mut pool, track) = setup();
+    let destination = project.add_track("Chosen");
+    let mut add = |name, db| {
+        let wave = crate::generate::Generator::Tone { hz: 400.0 }.render(8000, 8000, db).unwrap();
+        Take::finish_wave(wave, &mut project, &mut pool, (track, 0), name, name, None).unwrap().clip
+    };
+    let (left, right) = (add("left", -8.0), add("right", -14.0));
+    let parts = [CompPart { clip: left, from: 800, to: 3210 }, CompPart { clip: right, from: 3210, to: 7200 }];
+    let settings = CompSettings { join_frames: 80, quiet_joins: true, match_loudness: true,
+        place: Some((destination, 4000)), discard_unused: true };
+    let chosen = place_comp(&mut project, &pool, &parts, settings).unwrap();
+    let (a, b) = (project.clip(chosen[0]).unwrap(), project.clip(chosen[1]).unwrap());
+    assert_eq!((a.at, a.end(), b.end()), (4000, b.at, 10400));
+    assert_eq!((a.fade_out.len, b.fade_in.len), (80, 80));
+    assert!((-6.2..-5.8).contains(&a.gain_db));
+    assert_eq!(b.gain_db, 0.0);
+    assert_eq!(project.track(destination).unwrap().clips.len(), 2);
+    assert!(project.track(track).unwrap().clips.iter().all(|clip| clip.end() <= 800 || clip.at >= 7200));
+    project.check().unwrap();
+}
+
+#[test]
 fn cleaning_measures_hum_and_clicks_and_proposes_editable_settings() {
     let rate = 8_000;
     for hz in [50, 60] {

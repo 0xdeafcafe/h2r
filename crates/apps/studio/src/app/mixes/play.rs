@@ -50,6 +50,8 @@ struct Wants {
     until: AtomicU64,
     /// An `f32`'s bits.
     gain: AtomicU32,
+    /// Semitones and dB, as f32 bits, chosen within the game's ranges.
+    variation: [AtomicU32; 2],
     /// Something else plays the mixer.
     over: AtomicBool,
 }
@@ -57,8 +59,16 @@ struct Wants {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PlayMode {
     Editor,
+    Game { sample: [u32; 2] },
     Comparison,
+    BestParts,
     Recording { without: Option<u64> },
+}
+
+impl PlayMode {
+    fn follows_edits(self) -> bool {
+        matches!(self, Self::Editor | Self::Game { .. })
+    }
 }
 
 /// The sound that plays.
@@ -70,6 +80,7 @@ pub(super) struct Playing {
     wants: Arc<Wants>,
     /// The loop's join is what plays, cut out of these.
     round: Option<Arc<Mutex<Arc<LoopParts>>>>,
+    parts: Option<Arc<Mutex<Mixer>>>,
     mode: PlayMode,
 }
 
@@ -92,7 +103,8 @@ impl Player {
 
 impl Source for Player {
     fn rate(&self) -> u32 {
-        self.rate
+        let pitch = f32::from_bits(self.wants.variation[0].load(Relaxed));
+        (f64::from(self.rate) * (f64::from(pitch) / 12.0).exp2()).round() as u32
     }
 
     fn pull(&mut self, out: &mut [f32]) -> usize {
@@ -111,10 +123,10 @@ impl Source for Player {
             None => {
                 let until = self.wants.until.load(Relaxed);
                 match self.mode {
-                    PlayMode::Editor => until.min(mixer.frames()),
+                    PlayMode::Editor | PlayMode::Game { .. } => until.min(mixer.frames()),
                     // The click of stopping playback must not lose the
                     // recording clock at the last of the backing audio.
-                    PlayMode::Recording { .. } | PlayMode::Comparison => until,
+                    PlayMode::Recording { .. } | PlayMode::Comparison | PlayMode::BestParts => until,
                 }
             }
         };
@@ -129,7 +141,7 @@ impl Source for Player {
         let step = (to - self.gain) / frames.max(1) as f32;
         for frame in out.as_chunks_mut::<2>().0 {
             self.gain += step;
-            *frame = if self.mode == PlayMode::Comparison {
+            *frame = if matches!(self.mode, PlayMode::Comparison | PlayMode::BestParts | PlayMode::Game { .. }) {
                 frame.map(|s| (s * self.gain).clamp(-1.0, 1.0))
             } else {
                 frame.map(|s| s.clamp(-1.0, 1.0) * self.gain)
@@ -333,6 +345,41 @@ impl App {
     /// Plays sound `id`: the stretch when one is picked, else from the
     /// playhead to the end, and over again when it repeats.
     pub fn mix_play(&mut self, id: u64) -> Result<(), String> {
+        self.mix_play_mode(id, PlayMode::Editor)
+    }
+
+    /// Play the current edit with a draw from the game's variation ranges.
+    pub fn mix_game_audition(&mut self, id: u64) -> Result<(), String> {
+        use std::hash::{BuildHasher, RandomState};
+        let word = RandomState::new().hash_one(id);
+        let sample = [word as u32, (word >> 32) as u32];
+        self.mix_play_mode(id, PlayMode::Game { sample })
+    }
+
+    /// The actual playback draw. Moves stay on that draw as its bounds change.
+    pub fn mix_game_variation(&self, id: u64) -> Option<[f32; 2]> {
+        let playing = self.mixes.playing.as_ref()?;
+        (playing.mix == id && matches!(playing.mode, PlayMode::Game { .. }) && self.mix_playing() == Some(id))
+            .then(|| std::array::from_fn(|i| f32::from_bits(playing.wants.variation[i].load(Relaxed))))
+    }
+
+    fn game_variation(&mut self, id: u64, mode: PlayMode) -> [f32; 2] {
+        let PlayMode::Game { sample } = mode else { return [0.0; 2] };
+        let target = self.mixes.get(id).ok().and_then(|mix| mix.project().target.clone());
+        let own = self.mix_own(id).and_then(|own| own.info.playback);
+        let pitch = target.as_ref().and_then(|t| t.pitch_cents).or_else(|| own.as_ref().map(|p| p.pitch_cents));
+        let volume = target.as_ref().and_then(|t| t.volume_db).or_else(|| own.as_ref().map(|p| {
+            let low = f64::from(p.gain_db);
+            [low, low + f64::from(p.gain_range_db)]
+        }));
+        let draw = |[lo, hi]: [f64; 2], word: u32| (lo + (hi - lo) * f64::from(word) / f64::from(u32::MAX)) as f32;
+        [
+            pitch.map_or(0.0, |p| draw(p.map(|c| f64::from(c) / 100.0), sample[0])),
+            volume.map_or(0.0, |db| draw(db, sample[1])),
+        ]
+    }
+
+    fn mix_play_mode(&mut self, id: u64, mode: PlayMode) -> Result<(), String> {
         let mix = self.mixes.get(id)?;
         let end = mix.end();
         if end == 0 {
@@ -346,7 +393,10 @@ impl App {
             Some(sel) => (sel.from, Some(sel.to)),
             None => (if mix.head < end { mix.head } else { 0 }, None),
         };
-        self.mix_start(id, at, until, at)
+        if self.mix_recorder(id).is_some_and(|r| r.is_taking()) {
+            return Err("finish the take before changing playback".into());
+        }
+        self.mix_start_with(id, at, until, at, mode)
     }
 
     /// Plays sound `id` from `from` (else the playhead) up to `to` (else its
@@ -363,6 +413,23 @@ impl App {
         self.mix_start(id, from, to, from)
     }
 
+    /// Change the audition clock while keeping the playhead in the document.
+    pub fn mix_speed(&mut self, id: u64, speed: super::PlaySpeed) -> Result<(), String> {
+        let restart = self.mixes.playing.as_ref().is_some_and(|p| p.mix == id && p.mode == PlayMode::Editor && p.round.is_none())
+            && self.mix_playing() == Some(id);
+        let at = self.mix_head(id);
+        let mix = self.mixes.get_mut(id)?;
+        if mix.look.speed == speed {
+            return Ok(());
+        }
+        mix.look.speed = speed;
+        if restart {
+            mix.head = at;
+            self.mix_play(id)?;
+        }
+        Ok(())
+    }
+
     /// Plays from `at` up to `until`. The playhead goes back to `began`.
     pub(super) fn mix_start(&mut self, id: u64, at: u64, until: Option<u64>, began: u64) -> Result<(), String> {
         if self.mix_recorder(id).is_some_and(|r| r.is_taking()) {
@@ -377,13 +444,14 @@ impl App {
     }
 
     fn mix_start_with(&mut self, id: u64, at: u64, until: Option<u64>, began: u64, mode: PlayMode) -> Result<(), String> {
-        let gain = self.mix_loudness(id);
+        let variation = self.game_variation(id, mode);
+        let gain = self.mix_loudness(id) * 10.0_f64.powf(f64::from(variation[1]) / 20.0);
         let mix = self.mixes.get(id)?;
         let Some(mixer) = mix.mixer.clone() else {
             return Err("its sounds are still being read".into());
         };
         let mixer = match mode {
-            PlayMode::Editor | PlayMode::Comparison => mixer,
+            PlayMode::Editor | PlayMode::Game { .. } | PlayMode::Comparison | PlayMode::BestParts => mixer,
             PlayMode::Recording { without } => {
                 let mut monitor = mixer.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 if let Some(track) = without {
@@ -405,17 +473,23 @@ impl App {
             to: AtomicU64::new(0),
             until: AtomicU64::new(until.unwrap_or(u64::MAX)),
             gain: AtomicU32::new(0),
+            variation: variation.map(|v| AtomicU32::new(v.to_bits())),
             over: AtomicBool::new(false),
         });
         // A moment of a dragged playhead does not repeat.
-        if mode == PlayMode::Editor && (until.is_none() || !mix.repeat) {
+        if mode.follows_edits() && (until.is_none() || !mix.repeat) {
             mix.wants(&wants, gain);
         } else {
             wants.gain.store((gain as f32).to_bits(), Relaxed);
         }
-        let player = Player { mixer, wants: wants.clone(), rate: mix.rate(), gain: gain as f32, mode };
+        let rate = if mode == PlayMode::Editor {
+            (f64::from(mix.rate()) * mix.look.speed.factor()).round() as u32
+        } else {
+            mix.rate()
+        };
+        let player = Player { mixer, wants: wants.clone(), rate, gain: gain as f32, mode };
         let turn = self.sound_stream(Box::new(player)).map_err(|e| e.to_string())?;
-        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: None, mode });
+        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: None, parts: None, mode });
         if let Ok(mix) = self.mixes.get_mut(id) {
             mix.head = began;
         }
@@ -425,10 +499,41 @@ impl App {
     pub(super) fn mix_play_compared(
         &mut self,
         id: u64,
+        mixer: Mixer,
+        from: u64,
+        to: u64,
+        gain_db: f64,
+    ) -> Result<(), String> {
+        self.mix_play_snapshot(id, mixer, from, to, gain_db, PlayMode::Comparison)
+    }
+
+    pub fn mix_playing_parts(&self, id: u64) -> bool {
+        self.mix_playing() == Some(id) && self.mixes.playing.as_ref().is_some_and(|p| p.mode == PlayMode::BestParts)
+    }
+
+    pub(super) fn mix_play_parts(&mut self, id: u64, mut mixer: Mixer, from: u64, to: u64) -> Result<(), String> {
+        if self.mix_playing_parts(id)
+            && let Some(playing) = self.mixes.playing.as_ref()
+            && let Some(previous) = &playing.parts
+        {
+            let mut active = previous.lock().unwrap_or_else(PoisonError::into_inner);
+            let next = active.position();
+            mixer.seek(if (from..to).contains(&next) { next } else { from })?;
+            playing.wants.until.store(to, Relaxed);
+            *active = mixer;
+            return Ok(());
+        }
+        self.mix_play_snapshot(id, mixer, from, to, 0.0, PlayMode::BestParts)
+    }
+
+    fn mix_play_snapshot(
+        &mut self,
+        id: u64,
         mut mixer: Mixer,
         from: u64,
         to: u64,
         gain_db: f64,
+        mode: PlayMode,
     ) -> Result<(), String> {
         mixer.seek(from)?;
         let gain = 10.0_f64.powf(gain_db / 20.0) as f32;
@@ -438,15 +543,17 @@ impl App {
             to: AtomicU64::new(0),
             until: AtomicU64::new(to),
             gain: AtomicU32::new(gain.to_bits()),
+            variation: std::array::from_fn(|_| AtomicU32::new(0)),
             over: AtomicBool::new(false),
         });
-        let mode = PlayMode::Comparison;
-        let player = Player { mixer: Arc::new(Mutex::new(mixer)), wants: wants.clone(), rate, gain, mode };
+        let mixer = Arc::new(Mutex::new(mixer));
+        let parts = (mode == PlayMode::BestParts).then(|| mixer.clone());
+        let player = Player { mixer, wants: wants.clone(), rate, gain, mode };
         let turn = self.sound_stream(Box::new(player)).map_err(|e| e.to_string())?;
         if let Some(last) = &self.mixes.playing {
             last.wants.over.store(true, Relaxed);
         }
-        self.mixes.playing = Some(Playing { mix: id, turn, began: from, wants, round: None, mode });
+        self.mixes.playing = Some(Playing { mix: id, turn, began: from, wants, round: None, parts, mode });
         Ok(())
     }
 
@@ -469,12 +576,13 @@ impl App {
             to: AtomicU64::new(0),
             until: AtomicU64::new(u64::MAX),
             gain: AtomicU32::new((gain as f32).to_bits()),
+            variation: std::array::from_fn(|_| AtomicU32::new(0)),
             over: AtomicBool::new(false),
         });
         let round = Arc::new(Mutex::new(parts));
         let join = Join { parts: round.clone(), wants: wants.clone(), rate, at: 0, times };
         let turn = self.sound_stream(Box::new(join)).map_err(|e| e.to_string())?;
-        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: Some(round), mode: PlayMode::Editor });
+        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: Some(round), parts: None, mode: PlayMode::Editor });
         Ok(())
     }
 
@@ -539,11 +647,16 @@ impl App {
 
     /// What plays goes by how sound `id` is set now.
     pub fn mix_follow(&mut self, id: u64) {
-        if self.mix_playing() != Some(id) || self.mixes.playing.as_ref().is_some_and(|p| p.mode != PlayMode::Editor) {
+        if self.mix_playing() != Some(id) {
             return;
         }
-        let gain = self.mix_loudness(id);
+        let Some(mode) = self.mixes.playing.as_ref().map(|p| p.mode).filter(|m| m.follows_edits()) else { return };
+        let variation = self.game_variation(id, mode);
+        let gain = self.mix_loudness(id) * 10.0_f64.powf(f64::from(variation[1]) / 20.0);
         if let (Some(p), Ok(mix)) = (&self.mixes.playing, self.mixes.get(id)) {
+            for (to, value) in p.wants.variation.iter().zip(variation) {
+                to.store(value.to_bits(), Relaxed);
+            }
             match (&p.round, mix.project().loop_points) {
                 (Some(_), Some(points)) => {
                     p.wants.from.store(points.from, Relaxed);

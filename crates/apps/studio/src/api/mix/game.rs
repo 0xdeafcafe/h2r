@@ -5,8 +5,8 @@ use super::{App, MethodDef, P, Reply, def, invalid, m, mine, named, of, refused,
 
 pub(super) const GAME: MethodDef = def(
     m::MIX_GAME,
-    "Prepare a mix as a game sound. kinds lists available sound kinds and their reference classes. defaults reads class, distance, rate and format from a sound of the chosen kind in the open level (reference optionally names one). use_kind applies those settings to the current Target in one undo step. If the reference format cannot be written, pass an explicit Xbox ADPCM format or choose a different reference. labels sets the label IDs to save in timeline order as consecutive takes starting at the Target's take; an empty list restores saving a single mix. uses lists the disc tags that refer to the current Target",
-    r#"{"mix?":"integer","revision?":"integer","op":"kinds|defaults|use_kind|labels|uses","kind?":"gun|footstep|speech|loop|door|impact|ambience|music|ui","reference?":"string","format?":"{rate,channels}","labels?":"[integer]"}"#,
+    "Prepare a mix as a game sound. kinds lists the sound kinds and their reference classes. defaults reads class, distance, rate and format from a sound of this kind in the open level. use_kind applies those settings in one undo step. If the reference format cannot be written, pass an explicit Xbox ADPCM format or choose another reference. declare_kind sets just the kind and its primary class, or clears the kind if omitted, in one undo step. labels sets the label IDs to save in timeline order as consecutive takes starting at the target take. uses lists the disc tags that refer to the target",
+    r#"{"mix?":"integer","revision?":"integer","op":"kinds|defaults|use_kind|declare_kind|labels|uses","kind?":"gun|footstep|speech|loop|door|impact|ambience|music|ui","reference?":"string","format?":"{rate,channels}","labels?":"[integer]"}"#,
     r#"{"kinds?":"[{kind,classes}]","defaults?":"{kind,reference,class,distance,pitch_cents,volume_db,rate,encoding,compression,format}","mix?":"integer","revision?":"integer","target?":"object|null","changed?":"boolean","uses?":"[string]"}"#,
     r#"{"op":"defaults","kind":"gun"}"#,
 );
@@ -37,11 +37,18 @@ pub(super) fn game(app: &mut App, p: &P) -> Reply {
             app.mix_game_labels(id, labels).map_err(refused)?;
             Ok(changed(app, id, was))
         }
+        "declare_kind" => {
+            let id = mine(app, p)?;
+            let was = revision(app, id);
+            let kind = p.get("kind").map(|v| of("kind", v)).transpose()?;
+            app.mix_declare_kind(id, kind).map_err(refused)?;
+            Ok(changed(app, id, was))
+        }
         "uses" => {
             let id = named(app, p)?;
             Ok(json!({"mix": id, "uses": app.mix_game_uses(id).map_err(refused)?}))
         }
-        _ => Err(invalid("Choose kinds, defaults, use_kind, labels or uses")),
+        _ => Err(invalid("Choose kinds, defaults, use_kind, declare_kind, labels or uses")),
     }
 }
 

@@ -3,11 +3,12 @@
 //! number moves, and is one step of Undo when the panel closes.
 
 use sound_edit::Project;
+use sound_edit::fx::Effect;
 use sound_edit::envelope::Shape;
 use sound_edit::project::{Change, Loop, On, Ripple};
 
-use super::{EVEN, Held, PROPERTIES, RECORD, SPECTROGRAM, act, ask, edit, heard, import, line, look, needs, on, picked, play, remove, repeat, says_time, side, tracks};
-use crate::app::mixes::{ClipSet, Edit, LineOp, Lines, MixAction, TrackSet, Whose};
+use super::{EVEN, Held, RECORD, SPECTROGRAM, act, ask, edit, heard, import, line, look, needs, on, picked, remove, repeat, tracks};
+use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, MixAction, PlaySpeed, SoundPage, TrackSet, Whose};
 use crate::theme;
 use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::button::{Button, Tool};
@@ -25,7 +26,6 @@ const ASKED: &str = "##sound-asked";
 const LINES: &str = "##sound-lines-menu";
 /// The panel a number is asked for in.
 const ASKED_W: f32 = size::LEFT.0;
-const IMPORT_W: f32 = size::VALUE_ROW_INLINE;
 const CHANGE_W: f32 = size::VALUE_ROW_INLINE;
 
 /// A change that asks for a number.
@@ -109,86 +109,98 @@ fn clear(cx: &mut Cx<'_, '_>, id: u64, project: &Project, whose: Whose) {
 }
 
 impl Tools {
-    /// The bar. Whether the tracks are to be looked at as near as fits.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, free: &mut bool) -> bool {
-        let (ui, w) = (cx.ui, cx.room[0]);
-        let mut fit = false;
-        bar::ends(ui, w, IMPORT_W, |end| match end {
-            bar::End::Left => fit = self.left(cx, id, project, held, free),
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held) -> (Option<SoundPage>, bool) {
+        let ui = cx.ui;
+        let mut destination = None;
+        let add = Button::new("sound-new-track", "New track", "Add a track under the others").icon(Icon::Add).key(Bound::Panel("A new track"));
+        let recording = cx.app.mix_recorder(id).is_some_and(|r| r.is_taking());
+        let record = Button::new("sound-record", "Record", "Open the microphone on the Record page")
+            .icon(Icon::Record).key(Bound::Panel(RECORD))
+            .off(crate::app::mixes::ByHand::of(cx.studio).is_none().then_some("The microphone needs a Studio window"));
+        let commands = add.natural(ui) + record.natural(ui) + bar::next_width();
+        let mut begin = false;
+        bar::tools(ui, "sound-edit-tools", cx.room[0], commands, |end, _| match end {
+            bar::End::Left => {
+                destination = pages(ui, SoundPage::Edit, recording).or(destination);
+                bar::gap(ui);
+                self.editing(cx, id, project, held);
+            }
             bar::End::Right => {
-                let does = "Puts a WAV or a FLAC on the picked track, at the playhead";
-                let shown = bar::centred(ui, size::BUTTON, || Button::new("sound-bring", "Import", does).width(IMPORT_W).key(Bound::Panel("Import a sound")).show(ui));
-                if shown {
-                    import(cx, id);
+                if bar::centred(ui, size::BUTTON, || add.show(ui)) {
+                    ask(cx, id, Edit::AddTrack { name: None });
                 }
+                bar::next(ui);
+                begin |= bar::centred(ui, size::BUTTON, || record.show(ui));
             }
         });
-        fit
+        (if begin { Some(SoundPage::Record) } else { destination }, begin)
     }
 
-    fn left(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, free: &mut bool) -> bool {
+    fn editing(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held) {
         let ui = cx.ui;
+        let (pencil, lines) = cx.app.mixes.get(id).map(|m| (m.look.pencil, m.look.lines)).unwrap_or_default();
         let nothing = (project.end() == 0).then_some("There is no sound in it yet");
-        let playing = cx.app.mix_playing() == Some(id);
-        let (icon, name, does) = if playing { (Icon::Stop, "Stop", "Goes back to where it began. With Shift, stays where it is") } else { (Icon::Play, "Play", "Plays the stretch, or from the playhead") };
-        if Tool::new("sound-play", icon, name, does).key(Bound::Panel("Play it, or stop")).off(nothing).show(ui) {
-            play(cx, id);
+        if Tool::new("sound-select", Icon::Select, "Select", "Drag over a clip to select a stretch").switch(!pencil && lines == Lines::None).show(ui) {
+            look(cx.app, id, |l| {
+                l.pencil = false;
+                l.lines = Lines::None;
+            });
         }
         bar::next(ui);
-        let over = cx.app.mixes.get(id).is_ok_and(|m| m.repeat);
-        if Tool::new("sound-repeat", Icon::Repeat, "Repeat", "Plays the marked part over and over, else the stretch, else all of it").switch(over).key(Bound::Panel("Repeat, or not")).show(ui) {
-            repeat(cx.app, id);
+        if Tool::new("sound-split", Icon::Split, "Split", "Cut the clips in two at the playhead").key(Bound::Panel("Split at the playhead")).off(nothing).show(ui) {
+            ask(cx, id, Edit::Split { clips: None, at: None });
         }
         bar::next(ui);
-        let (on, taking) = cx.app.mix_recorder(id).map_or((false, false), |r| (true, r.is_taking()));
-        let (name, does) = match (on, taking) {
-            (false, _) => ("Record", "Turns the microphone on and shows how loud it hears. Pressed again, it starts a take at the playhead"),
-            (true, false) => ("Start a take", "Records from the playhead, on the picked track"),
-            (true, true) => ("End the take", "Keeps it, as a clip"),
-        };
-        #[cfg(feature = "native")]
-        let never = None;
-        #[cfg(not(feature = "native"))]
-        let never = Some(crate::app::mixes::NOT_HERE);
-        if Tool::new("sound-record", if taking { Icon::Stop } else { Icon::Record }, name, does).switch(on).key(Bound::Panel(RECORD)).off(never).show(ui) {
-            side::press(cx, id);
-            cx.show_pane(PROPERTIES);
+        if Tool::new("sound-lines", Icon::Curve, "Volume lines", "Draw how loud a clip or track is over its waveform")
+            .key(Bound::Panel("Volume lines of clips, of tracks or none")).switch(lines != Lines::None && !pencil).more().off(nothing).show(ui)
+        {
+            menu::open_below(ui, LINES, false);
         }
-        bar::next(ui);
-        let rate = project.rate;
-        bar::word(ui, &format!("{} / {}", says_time(cx.app.mix_head(id), rate), says_time(project.end(), rate)));
-        bar::gap(ui);
-        let some = picked(cx.app, id);
-        if Tool::new("sound-cut", Icon::Split, "Cut", "Takes it out and closes the gap").key(Bound::Panel("Cut what is picked")).off(needs(some)).show(ui) {
-            ask(cx, id, Edit::Cut(None));
-        }
-        bar::next(ui);
-        if Tool::new("sound-copy", Icon::Copy, "Copy", "For this sound or another").key(Bound::Panel("Copy what is picked")).off(needs(some)).show(ui) {
-            ask(cx, id, Edit::Copy(None));
-        }
-        bar::next(ui);
-        let to = crate::app::interact::PasteTo::Sound { id, at: None, track: None, ripple: Ripple::Tracks };
-        let system = crate::ui::interact::system_text(ui);
-        let none = cx.app.editor_paste_refusal(&to, system.as_deref());
-        if Tool::new("sound-paste", Icon::Paste, "Paste", "Puts it at the playhead, and moves what is after it along").key(Bound::Panel("Paste at the playhead")).off(none.as_deref()).show(ui) {
-            ask(cx, id, Edit::Paste { at: None, track: None, ripple: Ripple::Tracks });
-        }
-        bar::gap(ui);
-        if Tool::new("sound-silence", Icon::Eraser, "Silence", "Takes the sound out and leaves the gap").key(Bound::Panel("Leave silence there")).off(needs(some)).show(ui) {
-            ask(cx, id, Edit::Remove { on: None, ripple: Ripple::Off });
-        }
-        for (id_, icon, name, does, key, one) in [
-            ("sound-rise", Icon::FadeIn, "Fade in", "From silence, across all that is picked", "Fade in", tracks::change(Change::FadeIn { shape: Shape::Linear })),
-            ("sound-fall", Icon::FadeOut, "Fade out", "To silence, across all that is picked", "Fade out", tracks::change(Change::FadeOut { shape: Shape::Linear })),
-            ("sound-across", Icon::FadeAcross, "Fade across", "Turns one clip into the next, over the stretch or 20 ms", "Fade across", Edit::Across { on: None, frames: None, shape: Shape::EqualPower }),
-        ] {
-            bar::next(ui);
-            if Tool::new(id_, icon, name, does).key(Bound::Panel(key)).off(nothing).show(ui) {
-                ask(cx, id, one);
+        if let Some(_list) = menu::popup(ui, LINES) {
+            for which in Lines::ALL {
+                let (key, words, does) = line::words(which);
+                if row(key, words, does, Icon::Curve).radio(lines == which).show(ui) {
+                    look(cx.app, id, |l| {
+                        l.lines = which;
+                        l.pencil = false;
+                    });
+                }
             }
         }
+        bar::next(ui);
+        let draw_off = if pencil { None } else { super::pencil::available(cx.app, id) };
+        if Tool::new("sound-draw", Icon::Pencil, "Draw samples", "Zoom to individual samples and draw the sound by hand")
+            .key(Bound::Own("D")).switch(pencil).off(draw_off).show(ui)
+        {
+            look(cx.app, id, |l| l.pencil = !pencil);
+        }
         bar::gap(ui);
-        let change = || Button::new("sound-change", "Change", "Volume, pitch, length and more").width(CHANGE_W).off(nothing).show(ui);
+        for (key, name, does, bound, off, one) in [
+            ("sound-rise", "Fade in", "Rise from silence across what is picked", "Fade in", nothing, tracks::change(Change::FadeIn { shape: Shape::Linear })),
+            ("sound-fall", "Fade out", "Fall to silence across what is picked", "Fade out", nothing, tracks::change(Change::FadeOut { shape: Shape::Linear })),
+            ("sound-silence", "Silence", "Take it out and leave the gap", "Leave silence there", needs(picked(cx.app, id)), Edit::Remove { on: None, ripple: Ripple::Off }),
+            ("sound-keep", "Keep only this", "Trim the selected tracks to the stretch", "Keep the picked stretch", cx.app.mixes.get(id).ok().and_then(|m| m.stretch.is_none().then_some("Pick a stretch first")), Edit::Keep(None)),
+        ] {
+            if key == "sound-keep" {
+                if bar::centred(ui, size::BUTTON, || Button::new("sound-louder", "Louder", "Adjust the level and listen to it as it changes").off(nothing).show(ui)) {
+                    self.want = Some(Ask::Volume);
+                }
+                bar::next(ui);
+            }
+            if bar::centred(ui, size::BUTTON, || Button::new(key, name, does).key(Bound::Panel(bound)).off(off).show(ui)) {
+                ask(cx, id, one);
+            }
+            bar::next(ui);
+        }
+        let noise = super::effects::noise(cx.app, id);
+        if bar::centred(ui, size::BUTTON, || Button::new("sound-noise", "Take out the noise", "Learn the noise from the selected stretch").off(noise.as_ref().err().copied()).show(ui))
+            && let Ok(sample) = noise
+        {
+            let on = cx.app.mixes.get(id).ok().and_then(|m| m.stretch.as_ref()).and_then(|s| s.tracks.first()).copied().map_or(Whose::Mix, Whose::Track);
+            ask(cx, id, Edit::Effect { on, op: EffectOp::Add { effect: Effect::NoiseRemoval { sample, reduce_db: 18.0, sensitivity_db: 6.0, smooth_bins: 3 }, at: None } });
+        }
+        bar::next(ui);
+        let change = || Button::new("sound-change", "Change", "Volume, pitch, length and more").icon(Icon::Down).width(CHANGE_W).off(nothing).show(ui);
         if bar::centred(ui, size::BUTTON, change) {
             menu::open_below(ui, CHANGES, false);
         }
@@ -196,30 +208,65 @@ impl Tools {
         if let Some(_list) = menu::popup(ui, CHANGES) {
             self.changes(cx, id);
         }
-        bar::next(ui);
-        if Tool::new("sound-new-track", Icon::Add, "New track", "Under the others").key(Bound::Panel("A new track")).show(ui) {
-            ask(cx, id, Edit::AddTrack { name: None });
-        }
-        bar::gap(ui);
-        let lines = cx.app.mixes.get(id).map(|m| m.look.lines).unwrap_or_default();
-        let does = "Draws how loud each clip or each track is over its waveform, to drag up and down";
-        if Tool::new("sound-lines", Icon::Curve, "Volume lines", does).key(Bound::Panel("Volume lines of clips, of tracks or none")).switch(lines != Lines::None).more().off(nothing).show(ui) {
-            menu::open_below(ui, LINES, false);
-        }
-        if let Some(_list) = menu::popup(ui, LINES) {
-            for which in Lines::ALL {
-                let (key, words, does) = line::words(which);
-                if row(key, words, does, Icon::Curve).radio(lines == which).show(ui) {
-                    look(cx.app, id, |l| l.lines = which);
+    }
+
+    pub(super) fn transport(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, view: &mut tracks::View) {
+        use crate::ui::kit::field::{Combo, Slider};
+        let ui = cx.ui;
+        let nothing = (project.end() == 0).then_some("There is no sound in it yet");
+        let (repeat_on, free, speed) = cx.app.mixes.get(id).map(|m| (m.repeat, m.look.free, m.look.speed)).unwrap_or_default();
+        const SPEEDS: [&str; 5] = ["0.5×", "0.75×", "1×", "1.5×", "2×"];
+        let chosen = PlaySpeed::ALL.iter().position(|&s| s == speed).unwrap_or(2);
+        bar::ends(ui, cx.room[0], 120.0 + 2.0 * size::TOOL + 3.0 * bar::next_width(), |end| match end {
+            bar::End::Left => {
+                if Tool::new("sound-first", Icon::ToStart, "To the start", "Move the playhead to the start").key(Bound::Own("Home")).off(nothing).show(ui) {
+                    cx.actions.push(act(MixAction::Seek { mix: id, at: 0, heard: false }));
+                }
+                bar::next(ui);
+                let playing = cx.app.mix_playing() == Some(id);
+                let (icon, name) = if playing { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
+                if Tool::new("sound-play", icon, name, "Play the stretch or from the playhead").key(Bound::Panel("Play it, or stop")).off(nothing).show(ui) {
+                    cx.actions.push(act(if playing { MixAction::Stop { stay: true } } else { MixAction::Play(id) }));
+                }
+                bar::next(ui);
+                if Tool::new("sound-last", Icon::ToEnd, "To the end", "Move the playhead to the end").key(Bound::Own("End")).off(nothing).show(ui) {
+                    cx.actions.push(act(MixAction::Seek { mix: id, at: project.end(), heard: false }));
+                }
+                bar::next(ui);
+                if Tool::new("sound-repeat", Icon::Repeat, "Repeat", "Play the marked part, the stretch, or all of it repeatedly").switch(repeat_on).key(Bound::Panel("Repeat, or not")).off(nothing).show(ui) {
+                    repeat(cx.app, id);
+                }
+                bar::next(ui);
+                bar::word(ui, "Speed");
+                bar::next(ui);
+                if let Some(n) = Combo::new("sound-play-speed", Tip::new("Speed", "Play at this rate without editing the sound"), SPEEDS[chosen], 60.0).off(nothing).choose(ui, &SPEEDS, chosen)
+                    && let Err(why) = cx.app.mix_speed(id, PlaySpeed::ALL[n])
+                {
+                    cx.app.error(why);
+                }
+                bar::gap(ui);
+                if Tool::new("sound-snap", Icon::Snap, "Snap", "What is dragged catches on the ends of clips and the playhead").switch(!free).show(ui) {
+                    look(cx.app, id, |l| l.free = !free);
+                }
+                bar::next(ui);
+                if Tool::new("sound-effects", Icon::Curve, "Effects", "Show the effects, EQ and comparison").show(ui) {
+                    cx.show_pane(super::EFFECTS);
                 }
             }
-        }
-        bar::next(ui);
-        if Tool::new("sound-snap", Icon::Snap, "Snap", "What is dragged catches on the ends of clips and the playhead").switch(!*free).show(ui) {
-            *free = !*free;
-        }
-        bar::next(ui);
-        Tool::new("sound-fit", Icon::Fit, "Fit", "Shows the stretch, the picked clip or all of it").key(Bound::Panel("Fit what is picked, or all of it")).off(nothing).show(ui)
+            bar::End::Right => {
+                let head = cx.app.mix_head(id);
+                let mut fraction = view.zoom(project, head, None);
+                if (Slider { id: "sound-zoom", tip: Tip::new("Zoom", "Show more or less of the timeline around the playhead"), width: 120.0, ends: [0.0, 100.0], decimals: 0, unit: "%", usual: 0.0, off: nothing }).show(ui, &mut fraction) {
+                    view.zoom(project, head, Some(fraction));
+                    look(cx.app, id, |l| l.pencil = false);
+                }
+                bar::next(ui);
+                if Tool::new("sound-fit", Icon::Fit, "Fit", "Show the stretch, the picked clip or all of it").key(Bound::Panel("Fit what is picked, or all of it")).off(nothing).show(ui) {
+                    view.find(project);
+                    look(cx.app, id, |l| l.pencil = false);
+                }
+            }
+        });
     }
 
     /// The changes, as rows of a menu.
@@ -435,4 +482,15 @@ mod tests {
         assert_eq!(Ask::Volume.change(Ask::Volume.number().0), Change::Volume { db: 0.0 });
         assert_eq!(Ask::Length.change(Ask::Length.number().0), Change::Stretch { percent: 100.0 });
     }
+}
+
+pub(super) fn pages(ui: &dear_imgui_rs::Ui, page: SoundPage, taking: bool) -> Option<SoundPage> {
+    let pages = [SoundPage::Edit, SoundPage::Record, SoundPage::Game];
+    let on = pages.iter().position(|&p| p == page).unwrap_or(0);
+    let off = taking.then_some("Stop the recording before leaving this page");
+    crate::ui::kit::tabs::named_choices(
+        ui, "sound-page", &["sound-page-edit", "sound-page-record", "sound-page-game"],
+        &[("Edit", "Cut, mix and add effects to the sound"), ("Record", "Record, clean and choose the best parts of takes"), ("In the game", "Set what plays the sound and how it is heard")],
+        &[off, None, off], on, None,
+    ).map(|n| pages[n])
 }

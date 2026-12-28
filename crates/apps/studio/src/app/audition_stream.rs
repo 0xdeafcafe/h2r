@@ -92,7 +92,7 @@ impl Streaming {
             return None;
         }
         let here = self.held[REACH];
-        let frame = if self.step == 1.0 {
+        let frame = if self.step == 1.0 && self.past == 0.0 {
             here
         } else {
             Frame { sides: self.between(), ..here }
@@ -131,6 +131,7 @@ impl Streaming {
 
     /// Top the sink's queue up; the frames written.
     pub fn feed(&mut self, sink: &mut dyn AudioSink) -> usize {
+        self.step = f64::from(self.source.rate().max(1)) / f64::from(sink.sample_rate().max(1));
         let target = (u64::from(sink.sample_rate()) * u64::from(Playback::TARGET_MS) / 1000) as usize;
         let want = target.saturating_sub(sink.queued_frames()).min(sink.free_frames());
         let mut out = Vec::with_capacity(want * 2);
