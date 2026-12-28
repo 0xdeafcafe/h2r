@@ -61,6 +61,7 @@ const ABOUT: [(&str, &str); 3] = [
     ("Its foot", "The middle of what is picked, at its lowest"),
     ("The model", "Where the model stands: nought"),
 ];
+const OPTION_W: f32 = 88.0;
 
 /// The part in hand this frame.
 struct Now {
@@ -396,26 +397,27 @@ impl Shape {
             bar::word(ui, "Turn about");
             let tip = Tip::new("Turn about", "What stays where it is while the rest is turned or sized");
             let words = ABOUT.map(|a| a.0);
-            if let Some(n) = Combo::new("shape-about", tip, words[self.about as usize], size::DIALOG_MIN_BUTTON).bar().off(off).choose(ui, &words, self.about as usize) {
+            if let Some(n) = Combo::new("shape-about", tip, words[self.about as usize], OPTION_W).bar().off(off).choose(ui, &words, self.about as usize) {
                 self.about = [About::Middle, About::Lowest, About::Model][n];
             }
         }
-        bar::gap(ui);
+        bar::next(ui);
         let does = "Moves go by a hundredth, turns by 5 degrees and sizes by a tenth. A number typed is as typed";
         if Tool::new("shape-steps", Icon::Snap, "In steps", does).switch(self.steps).off(off).show(ui) {
             self.steps = !self.steps;
         }
+        bar::next(ui);
         let does = "What is moved, turned, sized or brushed on one side is done on the other too";
         if Tool::new("shape-both", Icon::Mirror, "Both sides", does).switch(self.both).off(off).show(ui) {
             self.both = !self.both;
         }
         bar::next(ui);
         bar::word(ui, "Seen from");
-        bar::centred(ui, size::FIELD, || self.seen_from(cx, "shape-seen", size::DIALOG_MIN_BUTTON));
+        self.seen_from(cx, "shape-seen", OPTION_W, true);
     }
 
     /// Which copy, by distance, is in hand.
-    pub(super) fn seen_from(&mut self, cx: &mut Cx<'_, '_>, id: &str, width: f32) {
+    pub(super) fn seen_from(&mut self, cx: &mut Cx<'_, '_>, id: &str, width: f32, on_bar: bool) {
         let now = self.now();
         let of = now.as_ref().map_or(0, |n| n.sections.len());
         let names: Vec<String> = (0..of).map(|n| seen_words(n, of)).collect();
@@ -427,6 +429,7 @@ impl Shape {
         };
         let tip = Tip::new("Seen from", "Which copy you change, near or far");
         let combo = Combo::new(id, tip, names.get(self.copy).copied().unwrap_or("Near"), width).off(off);
+        let combo = if on_bar { combo.bar() } else { combo };
         if let Some(n) = combo.choose(cx.ui, &names, self.copy) {
             self.copy = n;
         }
@@ -499,6 +502,12 @@ impl Shape {
 
     // ---- What the status bar and the picture say ----
 
+    pub(super) fn title(&self) -> Option<String> {
+        let now = self.now()?;
+        let (n, _, one, many) = picked(&now.mesh);
+        Some(if n == 0 { now.part.clone() } else { frame::plural(n, one, many) })
+    }
+
     pub(super) fn cells(&self, f: &Facts, cells: &mut Vec<Cell>) {
         let Some(now) = self.now() else { return };
         let (n, of, _, many) = picked(&now.mesh);
@@ -537,11 +546,10 @@ impl Shape {
     /// What is picked, for the foot of the picture.
     pub(super) fn facts(&self) -> Option<(String, String)> {
         let now = self.now()?;
-        let (n, _, one, many) = picked(&now.mesh);
         let (lo, hi) = ops::extent(&now.mesh)?;
-        let what = if n == 0 { now.part.clone() } else { frame::plural(n, one, many) };
-        let of = if n == 0 { now.version.clone() } else { format!("{}, {}", now.part, now.version) };
-        Some((what, format!("{of}   {}", ops::across(lo, hi))))
+        let what = self.title()?;
+        let of = if now.mesh.selection().is_empty() { now.version.clone() } else { format!("{}, {}", now.part, now.version) };
+        Some((what, format!("{of}{}{}", bar::FACTS, ops::across(lo, hi))))
     }
 
     /// The part in hand, whose mesh stands in place of an outline.

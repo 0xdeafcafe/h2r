@@ -2,16 +2,16 @@
 
 Status: Partly built, in the desktop window and in the browser. One thing's
 parts, its looks, what damage does to it, its shape and what it bumps into.
-Looks, Damage, Shape, Bumps, the clips, bringing clips, starting from a thing
-of the game and bringing in a model are built. Building one from a box is not:
-its card rests and says so. Nothing here makes a model from words, since no
-generator Studio can ask makes one.
+Looks, Damage, Shape, Bumps, playing and bringing clips, starting from a
+thing in the game and bringing in a model work on both platforms. Desktop
+can also build a model from pieces and drawn outlines. **Have one made**
+shows why model generation is unavailable.
 Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/mesh_model.rs` (`App::bring_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
 Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`, `api::anim::bench_tests`.
 Switch: none.
 
 ```text
- [Looks|Damage|Shape|Bumps] Look [default] Turret [base] [+ New from this] Show Light
+ [Looks|Damage|Shape|Bumps] Look [default] [+ New from this] Turret [base] Show Light
 +--------------------------------------------------------------+  +----------------+
 | the thing itself, the picked part outlined                   |  | the part       |
 | lf_wheel  base  31.3 of 250 health                           |  |  its versions, |
@@ -28,11 +28,19 @@ document's menu, beside its **Form**. The left pane is
 **Model**: parts, what is fitted, points, materials, bones, what it bumps into
 and how it moves.
 
+The right pane's heading follows what is picked. Looks names the part or
+fitting point, Damage names the part and its selected step, and Shape shows
+the number and kind of elements picked or the part in hand. Its tab is
+always **Properties**.
+
 | Size | Points |
 |---|---|
-| Looks and Damage | 304 high, drags 120 to 600 |
-| Part, Health | 136, 88 |
+| Foot pane | Starts at 304 high, or 184 with no model. Drag to resize |
+| Looks Part and Health | 136, 88 |
 | A look's column | 120, drags 80 to 240 |
+| Damage Part, Health and New | 112, 96, 96 |
+| Minor, Medium, Major and Destroyed | 144, 144, 144, 142 |
+| Table heading and rows | 24 and 20 |
 | A version's picture | 88 by 52, three across |
 | Health tag over the picture | 20 high, its bar 40 by 4 |
 
@@ -431,7 +439,7 @@ In Shape:
 
 | State | Shows |
 |---|---|
-| Nothing yet | Bring in a model, start from one in the game, build it here. The right pane lists what it still needs, and the other panes say what will be there |
+| Nothing yet | Four 52-point choices in a stack up to 400 wide. The right pane lists each need and its status in a two-line, 44-point row. **Pick** can bring in a file, and **See** opens the linked physics model |
 | Just brought in | The same list, with what came with the model ticked and a field on the rest. A copy of yours shows it until it is whole |
 | Loading | The last picture, then the plain shape, then its pictures. Not built: the model is read before the page draws |
 | A picture is missing | That part in plain grey. **Made of** in Properties takes another. Magenta is not built |
@@ -446,8 +454,7 @@ both, and ick says so. It starts with the look the other does, and it is one
 step of Undo.
 
 **Have one made** would use words or a picture. It is disabled on desktop and in the browser.
-`make.kinds` reports no model generator. Opening the list starts no job
-and sends no picture. The right pane checks the actual model links,
+`make.kinds` reports no model generator. The right pane checks the actual model links,
 including shots, movement, clips and seats where the object needs them.
 
 **Bring in a model** asks for a `.glb`, `.gltf` or `.obj` and shows it where
@@ -467,11 +474,10 @@ package, and the row says so. What is made of the file and its limits are in
 [structure-import.md](../structure-import.md#a-model-of-its-own).
 
 **Build it here** puts a model together of pieces, on squares of the ground
-where the three ways were (`ui/screens/model/build.rs`, `app/model_build.rs`).
+where the starting choices were (`ui/screens/model/build.rs`, `app/model_build.rs`).
 A piece is a part of a game model with its pictures, or an outline drawn on the
-ground and pulled up. It is for a thing you made, as a file is. In a
-browser the card rests and says why: the pieces are read by Extract, which is
-`h2studio`'s.
+ground and pulled up. It is for a thing you made, as a file is. The browser
+card says why it is disabled. Extract reads the pieces in `h2studio`.
 
 | In Properties | Does |
 |---|---|
@@ -480,7 +486,7 @@ browser the card rests and says why: the pieces are read by Extract, which is
 | **Draw one** | A click on the ground is a corner, on a square of the ground. Return or a click on the first corner closes it. Backspace takes the last corner out, Escape leaves it |
 | The one picked | **Place**, **Turn**, **Size**, **Tall** for one that is drawn. **Another like it**, **Take it out** |
 | **Build it** | Makes the model and goes to [Shape](#shape), as one step of Undo |
-| **Not this** | Back to the three ways. The pieces stay until another level is opened |
+| **Not this** | Back to the starting choices. The pieces stay until another level is opened |
 
 In the picture a click picks a piece and a drag moves the one that is picked
 along the ground. A drag elsewhere turns the picture. F shows it whole, ⌘D
