@@ -21,17 +21,16 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{scroll, tight};
+use crate::ui::kit::touch::tight;
 use crate::ui::shell::Cx;
 use crate::ui::{interact, states};
 
 /// The levels over the list, in its order.
 const LEVELS: [Severity; 3] = [Severity::Error, Severity::Warning, Severity::Note];
-const SEARCH_W: f32 = 200.0;
-const SOURCE_W: f32 = 140.0;
 const MENU: &str = "##problem-menu";
 
 /// The pane's own state.
@@ -171,25 +170,25 @@ enum Line<'a> {
 /// search over the list of findings.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
     let ui = cx.ui;
-    let [w, h] = cx.room;
-    let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+    let area = Area::here(ui, cx.room);
     st.shown.clear();
     if !cx.app.problems.checked && cx.app.problems.rows.is_empty() {
-        states::pane(ui, &cx.app.panel_state(Panel::Problems), "problems-none", Icon::Warning, [w, h]);
+        states::pane(ui, &cx.app.panel_state(Panel::Problems), "problems-none", Icon::Warning, area.size());
         return;
     }
-    tools(cx, st, w);
-    list(cx, st, room);
+    let mut dock = Dock::new(ui, area);
+    dock.top(size::PANE_TOOLS, |bar| tools(cx, st, bar.width()));
+    list(cx, st, dock.rest());
 }
 
 fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
     let ui = cx.ui;
     let problems = &cx.app.problems;
     let (mut check, mut watch) = (false, None);
-    let search_w = (w - 438.0).clamp(0.0, SEARCH_W);
+    let search_w = (w - size::FORM_W).clamp(0.0, size::LEFT.1[0]);
     bar::pane_tools(ui, w, search_w, |end| {
         if end == End::Right {
-            if search_w >= 72.0 {
+            if search_w >= size::FORM_LABEL_MIN {
                 let tip = Tip::new("Search problems", "Finds a problem by its words, where it is or its code");
                 field::search(ui, "problems-find", tip, "Search problems", &mut st.find, search_w);
             }
@@ -211,7 +210,7 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
         let sources: Vec<&str> = sources.iter().map(String::as_str).collect();
         let on = SOURCES.iter().position(|s| Some(*s) == st.source).map_or(0, |i| i + 1);
         let tip = Tip::new("Found by", "Lists what one check found, or everything");
-        if let Some(i) = Combo::new("problems-source", tip, sources[on], SOURCE_W).bar().choose(ui, &sources, on) {
+        if let Some(i) = Combo::new("problems-source", tip, sources[on], size::FACT_LABEL[1]).bar().choose(ui, &sources, on) {
             st.selected = None;
             st.source = i.checked_sub(1).map(|i| SOURCES[i]);
         }
@@ -254,8 +253,9 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
     }
 }
 
-fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
+fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, area: Area) {
     let ui = cx.ui;
+    let [w, h] = area.size();
     let problems = &cx.app.problems;
     let typed = st.find.trim().to_lowercase();
     let finds = |p: &Problem| typed.split_whitespace().all(|word| [&p.message, &p.target, &p.code].iter().any(|s| s.to_lowercase().contains(word)));
@@ -294,24 +294,42 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
     // With warnings and no errors the photo H2EK's Error Report showed
     // stands beside the list (`ui::about`).
     let of = |s: Severity| problems.of(st.source).any(|p| p.severity == s);
-    let photo = (problems.checked && !of(Severity::Error) && of(Severity::Warning) && w > 760.0).then(|| (h - 2.0 * space::WORD).clamp(60.0, 160.0));
-    let list_w = photo.map_or(w, |tall| w - super::about::card(tall).0 - 2.0 * space::WORD);
-    let [x, y] = ui.cursor_screen_pos();
-    scroll(ui, "##problems", [list_w, h], || {
-        if let Some(by) = findings::head(ui, "problems-head", st.sorted) {
-            // A third press gives the worst first again.
-            st.sorted = match st.sorted {
-                Some((was, true)) if was == by => Some((by, false)),
-                Some((was, false)) if was == by => None,
-                _ => Some((by, true)),
-            };
-        }
-        let [head_w, head_h] = [ui.content_region_avail()[0], (h - size::BAND).max(1.0)];
-        scroll(ui, "##problem-rows", [head_w, head_h], || rows(ui, cx.app, cx.actions, cx.focused, st, &groups));
+    let photo = problems.checked && !of(Severity::Error) && of(Severity::Warning) && w > size::DIALOG_WIDE;
+    let mut dock = Dock::new(ui, area);
+    let picture = if photo {
+        let inset = area.pad(Pad { right: space::word(), ..Pad::default() });
+        let height = inset.pad(Pad::sides(0.0, space::word())).height().clamp(size::VALUE_ROW_INLINE, size::LIST_SIDE_MIN);
+        let width = super::about::card(height).0;
+        dock = Dock::new(ui, inset);
+        let pane = dock.gap(space::word()).cut(Edge::Right, Len::Is(width));
+        Some(pane.pad(Pad { top: space::word(), ..Pad::default() }).stick(Stick::Top, [width, height]))
+    } else {
+        None
+    };
+    let list = dock.rest();
+    list.scroll(ui, "##problems", |body| {
+        body.put(|width| {
+            let room = Area::here(ui, [width, list.height()]);
+            let mut table = Dock::new(ui, room);
+            table.top(size::BAND, |_| head(ui, st));
+            table.rest().scroll(ui, "##problem-rows", |column| {
+                column.put(|_| rows(ui, cx.app, cx.actions, cx.focused, st, &groups));
+            });
+        });
     });
-    if let Some(tall) = photo {
-        ui.set_cursor_screen_pos([x + list_w + space::WORD, y + space::WORD]);
-        super::about::ass_error(ui, tall);
+    if let Some(picture) = picture {
+        picture.draw(ui, |area| super::about::ass_error(ui, area.height()));
+    }
+}
+
+fn head(ui: &Ui, st: &mut ProblemsUi) {
+    if let Some(by) = findings::head(ui, "problems-head", st.sorted) {
+        // A third press gives the worst first again.
+        st.sorted = match st.sorted {
+            Some((was, true)) if was == by => Some((by, false)),
+            Some((was, false)) if was == by => None,
+            _ => Some((by, true)),
+        };
     }
 }
 
