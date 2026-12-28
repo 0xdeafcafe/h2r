@@ -68,7 +68,7 @@ game puts a sky tag's `fog_a` and `fog_b` together
 | The pointer on it | a faint ring in the picture, as far off as the pointer is along the curve |
 | Its colours | a stop for each fog, where it is full. A second stop is a second fog, and one taken out is a fog less. A third is not taken |
 | **You see**, in the air band's menu | the distance at which nine tenths is hidden, or where the fog is full when it never hides so much. Setting it scales every distance |
-| The numbers | the same as fields. On a map made here each has a key for the hour, as the Sky tool's do |
+| The numbers | **Starts, full** shows both distances side by side for fixed fog. The air band's menu has the second fog's numbers when there are two. On a map made here each field has a key for the hour, as the Sky tool's do |
 
 Colours are shown as a screen has them, and end at white: the game has no fog
 brighter than that. There is no colour by height, since the game has none.
@@ -110,8 +110,9 @@ that meet add up, whichever is higher.
 
 Picking mist in one place brings its list and inspector to the top of the
 Fog pane. **Show the air**, in the Mist band's menu, also shows the air and
-ready-made presets. The picked mist's band menu holds its name, shape,
-ground attachment, exclusion and removal.
+ready-made presets. The picked mist's band menu holds its name, shape, ground
+attachment, exclusion, patch size and removal. **In a game** says how the
+game draws the picked mist.
 
 The bar's tools, the handles and the numbers are there while the level is lit
 as Evolve (`App::mist_off`, **Test**
@@ -178,9 +179,9 @@ level as well:
 
 | Band | Holds |
 |---|---|
-| Torn and moving | Patches: how torn it is. With any, the size of a patch, its drift and the way it drifts |
+| Torn and moving | Patches: how torn it is. With any, how fast it drifts and the way it drifts. Patch size is in the mist's band menu |
 | Light in it | how much light it takes, how much brighter it is towards the light, whether the level's shadows show in it, and its own glow. The lamp beside the first has the picture without that light while it is held down (**Test** `a_mist_whose_light_is_held_off_is_dark_in_the_picture_alone`) |
-| Painted | what the brush did, seen from over it. **Fill** makes all of it as thick as its thickest. **Clear** takes the paint off: a shape is whole again, and mist that is all paint is empty |
+| Painted | what the brush did, seen from above in the mist's colour. **Fill** makes all of it as thick as its thickest. **Clear** takes the paint off: a shape is whole again, and mist that is all paint is empty |
 
 A level holds 32 (`MAX_PLACES`). A row's menu also lays one over the whole
 level, where that has no mist yet.
