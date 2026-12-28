@@ -429,7 +429,7 @@ impl Poses {
                 count: 1,
             });
         }
-        if !drag::carrying() && (hit.clicked || hit.opened || hit.at.key(ui, Key::KeypadEnter)) {
+        if !drag::carrying() && (hit.clicked || hit.opened || hit.at.return_pressed(ui)) {
             self.apply(cx, c, key, item.clone());
         }
         if let Item::Saved(saved) = &item

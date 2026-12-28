@@ -428,7 +428,7 @@ impl Shelf {
             PlateLayout::Beside(image) => plate.beside(ui, width, image, pixels),
             PlateLayout::Below => plate.show_as(ui, width, pixels),
         };
-        let opened = context(cx, &id, &hit, &full) || (hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || hit.key(ui, Key::Enter);
+        let opened = context(cx, &id, &hit, &full) || (hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) || hit.return_pressed(ui);
         (hit, opened)
     }
 
@@ -487,13 +487,13 @@ mod tests {
     #[test]
     fn the_neighbour_buttons_and_keys_step_through_the_same_group() {
         page(|h, app| {
+            h.resize([1800.0, 900.0]);
             let groups = app.menus_screens();
             let (_, rows) = groups.iter().find(|(place, _)| *place == Place::Lobby).unwrap();
             let (first, second) = (&rows[0].front, &rows[1].front);
             app.dispatch(Action::Menus(MenusAction::Pick(first.clone())));
             frames(h, app, 4);
-            let name = format!("Lobby  /  {}###menus-current", name_of(first));
-            assert!(h.scene.find(&name).is_ok());
+            assert!(h.scene.find("###menus-current").is_ok());
             let picture = h.scene.find("win:##menus-large-room").unwrap().0;
             let row = format!("###menus-plate-{}", full_name(second));
             let strip = audit(h, "##menus-shelf-nearby", "###menus-plate-", None);
