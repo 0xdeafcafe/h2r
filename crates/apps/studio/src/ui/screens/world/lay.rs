@@ -9,7 +9,7 @@ use super::pieces;
 use super::place::{Way, piece_words, preview};
 use super::properties::shown;
 use crate::app::App;
-use crate::app::map_facts::limit_of;
+use crate::app::limit_of;
 use crate::app::piece_models::Model;
 use crate::app::place_piece::{ALIKE, InHand};
 use crate::app::place_tools::{AreaKind, Item};

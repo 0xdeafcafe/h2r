@@ -143,7 +143,7 @@ pub fn lets_go_after(machine: &Machine) -> Duration {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use host_shell::{Memory, Power, Pressure};
+    use host_shell::{Heat, Memory, Power, Pressure};
 
     pub(in crate::play) fn quiet() -> Machine {
         Machine {
@@ -151,6 +151,7 @@ pub(super) mod tests {
             load: Some(0.1),
             memory: Memory { total: Some(32 * GIB), free: Some(20 * GIB), pressure: Pressure::Normal },
             power: Power::default(),
+            heat: Heat::Fine,
         }
     }
 

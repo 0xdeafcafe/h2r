@@ -27,7 +27,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, view: View) {
     match view {
         View::Live => return live(cx, t),
         View::Grips => return grips(cx, t),
-        View::Form | View::Bytes => return,
+        View::Form | View::Bytes | View::Values => return,
         View::Kind if cx.app.shows_model(cx.page) => return,
         View::Kind => {
             show(cx.app, View::Form.id());

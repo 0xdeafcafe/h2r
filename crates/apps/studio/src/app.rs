@@ -130,7 +130,7 @@ mod map_facts;
 pub mod limits;
 /// The globals by what each value does.
 pub mod globals;
-pub use map_facts::MapFacts;
+pub use map_facts::{MapFacts, limit_of};
 pub(crate) use map_facts::placed_now;
 pub mod map_pack;
 pub mod map_text;

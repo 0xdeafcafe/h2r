@@ -572,6 +572,8 @@ impl LevelView {
             dressing: inputs.dressing.0.clone(),
             air: inputs.air.veils.as_ref().map(|air| (Arc::clone(air), drifted)),
             mist: inputs.air.mist.as_ref().map(|mist| (self.mists.shown(mist), drifted)),
+            // Rain and snow are the level view's own (`level_view::weather`).
+            falling: None,
             scene,
         };
         let level_picture::Drawn { frame: hosted, names, game_world, gaps: mut all } = self.picture.draw(ctx, level, &look, size);

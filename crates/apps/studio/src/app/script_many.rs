@@ -22,6 +22,7 @@ use super::App;
 const OWNED: u64 = 1 << 63;
 
 /// What a step did to one text.
+#[derive(Debug)]
 struct Moved {
     /// Whose text it is before and after: a rename changes that.
     keys: [Key; 2],
@@ -31,6 +32,7 @@ struct Moved {
 }
 
 /// What a step did to the texts, and what it is called.
+#[derive(Debug)]
 pub(super) struct Texts {
     pub title: String,
     moved: Vec<Moved>,

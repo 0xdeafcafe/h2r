@@ -192,7 +192,7 @@ fn live(r: &mut RulesEditor, p: &P) -> Reply {
         "value": l.value,
         "did": l.did.map(|d| json!({ "words": d.words, "seconds": d.ago, "handler": d.handler })),
     })).collect();
-    let sides: Vec<Value> = r.watch.sides().into_iter()
+    let sides: Vec<Value> = r.match_watch.sides().into_iter()
         .map(|s| json!({ "name": s.name, "team": s.team, "who": s.who, "score": s.score })).collect();
     let lit: Vec<Value> = r.lit().into_iter().map(|l| json!({ "line": l.line + 1, "seconds": l.ago })).collect();
     Ok(json!({

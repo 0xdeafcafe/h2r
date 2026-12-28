@@ -133,7 +133,7 @@ impl App {
     pub fn limit_counts(&mut self) -> Vec<Count> {
         let Some(kind) = self.session.cache_type() else { return Vec::new() };
         let limits = list::level(kind);
-        self.read_held(&limits);
+        self.limits_read(&limits);
         limits
             .into_iter()
             .map(|limit| {
@@ -218,7 +218,7 @@ impl App {
 
     /// The file's size and the structure's lists, read again once the level
     /// or its tags change.
-    fn read_held(&mut self, limits: &[Limit]) {
+    fn limits_read(&mut self, limits: &[Limit]) {
         let structure = self.inspected_structure().map(|(_, tag)| tag);
         let of = (self.session.world_rev(), self.tags.rev(), structure.map(|t| t.0));
         if self.limits.held.of == Some(of) {

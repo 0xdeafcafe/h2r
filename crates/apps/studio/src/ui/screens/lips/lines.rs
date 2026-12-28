@@ -361,7 +361,7 @@ mod tests {
         let ids = |all: &[u32]| all.iter().map(|n| TagId(*n)).collect::<BTreeSet<_>>();
         assert_eq!(between(&rows, &lines, Some(TagId(3)), 0), ids(&[1, 2, 3]), "over the head of a scene");
         assert_eq!(between(&rows, &lines, None, 3), ids(&[4]));
-        let two = toggled(&none, Some(TagId(1)), TagId(4));
+        let two = toggled(&BTreeSet::new(), Some(TagId(1)), TagId(4));
         assert_eq!(two, ids(&[1, 4]));
         assert_eq!(toggled(&two, Some(TagId(1)), TagId(4)), ids(&[1]));
         assert_eq!(toggled(&two, Some(TagId(1)), TagId(1)), two, "the one in front stays");

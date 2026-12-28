@@ -29,6 +29,7 @@ impl References {
     }
 }
 
+#[derive(Debug)]
 pub(in crate::app) struct Buffer {
     before: String,
     after: String,

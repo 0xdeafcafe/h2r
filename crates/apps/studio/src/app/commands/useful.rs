@@ -15,6 +15,7 @@ pub(super) fn on(page: Page) -> &'static [&'static str] {
         Page::Cinematics => &["new-cinematic", "save", "play", "cinematic-drafts", "films", "scripts"],
         Page::Sky => &["sky-tool", "fog-tool", "light-tool", "save", "lightmaps", "play"],
         Page::Tag | Page::Doc(Doc::Tag(_) | Doc::SourceAsset(_)) => &["save", "preview-in-game", "only-here", "new-like", "extract", "tags"],
+        Page::Doc(Doc::Asset(_)) => &["save", "preview-in-game", "new-asset", "extract", "tags"],
         Page::Doc(Doc::Material(_)) => &["save", "preview-in-game", "new-material", "new-asset", "tags"],
         Page::Doc(Doc::Sound(_) | Doc::Voice) => &["save", "preview-in-game", "new-sound", "new-sound-file", "game-audio"],
         Page::Doc(Doc::Package) => &["save", "new-asset", "open-package", "check", "share-map", "history"],
@@ -49,7 +50,7 @@ mod tests {
         let links = [
             LinkPage::Home, LinkPage::Session, LinkPage::Films, LinkPage::Fonts, LinkPage::Make, LinkPage::Settings,
         ];
-        let docs = [Doc::Map, Doc::Voice, Doc::Package, Doc::Rules, Doc::Skulls, Doc::Forge, Doc::Hud, Doc::Material(1), Doc::Sound(1), Doc::SourceAsset(0)];
+        let docs = [Doc::Map, Doc::Voice, Doc::Package, Doc::Rules, Doc::Skulls, Doc::Forge, Doc::Hud, Doc::Asset(1), Doc::Material(1), Doc::Sound(1), Doc::SourceAsset(0)];
         let pages = [Page::World, Page::Scripts, Page::Cinematics, Page::Sky, Page::Tag].into_iter()
             .chain(links.map(Page::Link)).chain(docs.map(Page::Doc));
         for page in pages {

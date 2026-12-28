@@ -256,6 +256,6 @@ fn every_kind_and_group_has_plain_words() {
         assert!(!why.ends_with('.') && why.is_ascii(), "{why}");
         assert!(sentence(why).starts_with(|c: char| c.is_uppercase()), "{why}");
     }
-    assert_eq!(megabytes(0x500_0001), "80.1");
-    assert_eq!(megabytes(0x500_0000), "80.0");
+    assert_eq!(list::megabytes(0x500_0001), "80.1");
+    assert_eq!(list::megabytes(0x500_0000), "80.0");
 }
