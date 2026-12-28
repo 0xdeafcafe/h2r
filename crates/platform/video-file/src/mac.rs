@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::ffi::{CStr, CString, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,9 @@ use objc2_core_audio_types::{
 use objc2_core_foundation::CFRetained;
 use objc2_core_media::{
     CMAudioFormatDescription, CMAudioFormatDescriptionCreate, CMBlockBuffer, CMSampleBuffer,
-    CMSampleTimingInfo, CMTime, kCMBlockBufferAssureMemoryNowFlag, kCMTimeInvalid,
+    CMSampleTimingInfo, CMTime, CMVideoFormatDescription,
+    CMVideoFormatDescriptionCreateForImageBuffer, kCMBlockBufferAssureMemoryNowFlag,
+    kCMTimeInvalid,
 };
 use objc2_core_video::{
     CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow,
@@ -73,6 +76,9 @@ pub(super) struct Writer {
     writer: Retained<AnyObject>,
     video: Retained<AnyObject>,
     adaptor: Retained<AnyObject>,
+    video_format: Option<CFRetained<CMVideoFormatDescription>>,
+    pending_video: VecDeque<CFRetained<CMSampleBuffer>>,
+    pending_audio: VecDeque<CFRetained<CMSampleBuffer>>,
     audio: Option<AudioInput>,
     settings: Settings,
 }
@@ -219,6 +225,9 @@ impl Writer {
                 writer,
                 video,
                 adaptor,
+                video_format: None,
+                pending_video: VecDeque::new(),
+                pending_audio: VecDeque::new(),
                 audio,
                 settings,
             })
@@ -235,12 +244,10 @@ impl Writer {
         autoreleasepool(|_| self.append(frame, pixels, audio, stop))
     }
 
-    fn append(&self, frame: u64, pixels: &[u8], samples: &[Stereo], stop: &Stop) -> Result<()> {
-        self.ready(&self.video, stop)?;
+    fn append(&mut self, frame: u64, pixels: &[u8], samples: &[Stereo], stop: &Stop) -> Result<()> {
         // SAFETY: the adaptor owns the pool while the session is writing.
-        // CoreVideo transfers ownership of the new pixel buffer to us. The
-        // adaptor retains the buffer if needed after append returns.
-        unsafe {
+        // CoreVideo transfers ownership of the new pixel buffer to us.
+        let picture = unsafe {
             let pool: *const CVPixelBufferPool = msg_send![&*self.adaptor, pixelBufferPool];
             let pool = pool
                 .as_ref()
@@ -250,62 +257,145 @@ impl Writer {
                 CVPixelBufferPool::create_pixel_buffer(None, pool, NonNull::from(&mut pixel));
             let pixel = retained(status, pixel, "Allocating a picture")?;
             copy_pixels(&pixel, self.settings, pixels)?;
-            let time = CMTime::new(frame as i64, self.settings.fps as i32);
-            let accepted: Bool =
-                msg_send![&*self.adaptor, appendPixelBuffer: &*pixel, withPresentationTime: time];
-            if !accepted.as_bool() {
-                return Err(writer_error(
-                    &self.writer,
-                    "The Mac's encoder refused a picture.",
-                ));
+            if self.video_format.is_none() {
+                let mut format = null();
+                let status = CMVideoFormatDescriptionCreateForImageBuffer(
+                    None,
+                    &pixel,
+                    NonNull::from(&mut format),
+                );
+                self.video_format =
+                    Some(retained(status, format.cast_mut(), "Describing a picture")?);
             }
-        }
+            let fps = self.settings.fps as i32;
+            let mut timing = CMSampleTimingInfo {
+                duration: CMTime::new(1, fps),
+                presentationTimeStamp: CMTime::new(frame as i64, fps),
+                decodeTimeStamp: kCMTimeInvalid,
+            };
+            let mut sample = null_mut();
+            let format = self
+                .video_format
+                .as_deref()
+                .expect("picture format is set above");
+            let status = CMSampleBuffer::create_ready_with_image_buffer(
+                None,
+                &pixel,
+                format,
+                NonNull::from(&mut timing),
+                NonNull::from(&mut sample),
+            );
+            retained(status, sample, "Preparing a picture")?
+        };
+        self.pending_video.push_back(picture);
         if let Some(audio) = &self.audio {
-            self.ready(&audio.input, stop)?;
             let sample = pcm_sample(&audio.format, frame * samples.len() as u64, samples)?;
-            // SAFETY: the sample's retained block owns its PCM. AVFoundation
-            // retains the sample if it needs it after append returns.
-            let accepted: Bool = unsafe { msg_send![&*audio.input, appendSampleBuffer: &*sample] };
-            if !accepted.as_bool() {
-                return Err(writer_error(
-                    &self.writer,
-                    "The Mac's encoder refused sound samples.",
-                ));
-            }
+            self.pending_audio.push_back(sample);
         }
-        Ok(())
+
+        // AVFoundation applies backpressure to the tracks independently.
+        // Feed whichever input is ready while keeping picture memory bounded.
+        let (width, height) = storage_size(self.settings);
+        let pending_frames =
+            (128 * 1024 * 1024 / (width as usize * height as usize * 4)).clamp(4, 120);
+        let mut last_sent = Instant::now();
+        loop {
+            let sent = self.pump(stop)?;
+            if self.pending_video.len() <= pending_frames
+                && self.pending_audio.len() <= 4 * self.settings.fps as usize
+            {
+                return Ok(());
+            }
+            wait_for_input(sent, &mut last_sent).with_context(|| {
+                format!(
+                    "Encoding picture {} ({} pictures and {} audio blocks queued).",
+                    frame + 1,
+                    self.pending_video.len(),
+                    self.pending_audio.len()
+                )
+            })?;
+        }
     }
 
-    fn ready(&self, input: &AnyObject, stop: &Stop) -> Result<()> {
-        let started = Instant::now();
-        loop {
-            stop.check()?;
-            // SAFETY: these are the status selectors of the retained writer and its input.
-            let (status, ready): (isize, Bool) = unsafe {
-                (
-                    msg_send![&*self.writer, status],
-                    msg_send![input, isReadyForMoreMediaData],
-                )
-            };
+    fn pump(&mut self, stop: &Stop) -> Result<bool> {
+        stop.check()?;
+        // SAFETY: the writer owns these inputs. It retains any appended
+        // buffers it needs after the append call returns.
+        unsafe {
+            let status: isize = msg_send![&*self.writer, status];
             if status != WRITING {
                 return Err(writer_error(
                     &self.writer,
                     "The Mac's video writer stopped early.",
                 ));
             }
-            if ready.as_bool() {
+            let mut sent = false;
+            while let Some(picture) = self.pending_video.front() {
+                let ready: Bool = msg_send![&*self.video, isReadyForMoreMediaData];
+                if !ready.as_bool() {
+                    break;
+                }
+                let accepted: Bool = msg_send![&*self.video, appendSampleBuffer: &**picture];
+                if !accepted.as_bool() {
+                    return Err(writer_error(
+                        &self.writer,
+                        "The Mac's encoder refused a picture.",
+                    ));
+                }
+                self.pending_video.pop_front();
+                sent = true;
+            }
+            if let Some(audio) = &self.audio {
+                while let Some(sample) = self.pending_audio.front() {
+                    let ready: Bool = msg_send![&*audio.input, isReadyForMoreMediaData];
+                    if !ready.as_bool() {
+                        break;
+                    }
+                    let accepted: Bool = msg_send![&*audio.input, appendSampleBuffer: &**sample];
+                    if !accepted.as_bool() {
+                        return Err(writer_error(
+                            &self.writer,
+                            "The Mac's encoder refused sound samples.",
+                        ));
+                    }
+                    self.pending_audio.pop_front();
+                    sent = true;
+                }
+            }
+            Ok(sent)
+        }
+    }
+
+    fn drain(&mut self, stop: &Stop) -> Result<()> {
+        let mut video_done = false;
+        let mut audio_done = self.audio.is_none();
+        let mut last_sent = Instant::now();
+        loop {
+            let sent = self.pump(stop)?;
+            // SAFETY: an input is marked finished only once, after all of
+            // that input's samples have been sent. This frees the other
+            // input to make progress while the writer finalises.
+            unsafe {
+                if !video_done && self.pending_video.is_empty() {
+                    let () = msg_send![&*self.video, markAsFinished];
+                    video_done = true;
+                }
+                if !audio_done && self.pending_audio.is_empty() {
+                    let audio = self.audio.as_ref().expect("writing sound");
+                    let () = msg_send![&*audio.input, markAsFinished];
+                    audio_done = true;
+                }
+            }
+            if video_done && audio_done {
                 return Ok(());
             }
-            ensure!(
-                started.elapsed() < Duration::from_secs(30),
-                "The Mac's video encoder stopped accepting data."
-            );
-            thread::sleep(Duration::from_millis(1));
+            wait_for_input(sent, &mut last_sent)?;
         }
     }
 
     pub(super) fn finish(&mut self, dir: &Path, frames: u64, stop: &Stop) -> Result<PathBuf> {
         autoreleasepool(|_| {
+            self.drain(stop)?;
             let (tx, rx) = mpsc::channel();
             let completed = RcBlock::new(move || {
                 let _ = tx.send(());
@@ -315,10 +405,6 @@ impl Writer {
             unsafe {
                 let end = CMTime::new(frames as i64, self.settings.fps as i32);
                 let () = msg_send![&*self.writer, endSessionAtSourceTime: end];
-                let () = msg_send![&*self.video, markAsFinished];
-                if let Some(audio) = &self.audio {
-                    let () = msg_send![&*audio.input, markAsFinished];
-                }
                 let () = msg_send![&*self.writer, finishWritingWithCompletionHandler: &*completed];
             }
             let started = Instant::now();
@@ -348,6 +434,19 @@ impl Writer {
             Ok(dir.join("video.mp4"))
         })
     }
+}
+
+fn wait_for_input(sent: bool, last_sent: &mut Instant) -> Result<()> {
+    if sent {
+        *last_sent = Instant::now();
+    } else {
+        ensure!(
+            last_sent.elapsed() < Duration::from_secs(30),
+            "The Mac's video encoder stopped accepting data."
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    Ok(())
 }
 
 impl Drop for Writer {

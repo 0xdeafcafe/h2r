@@ -320,7 +320,10 @@ fn check(path: &Path, settings: Settings, seconds: u32) -> Result<()> {
         Ok(())
     })?;
     assert_eq!(count, frame_count);
-    assert!((video_end - f64::from(seconds)).abs() <= interval);
+    assert!(
+        (video_end - f64::from(seconds)).abs() <= interval,
+        "picture ended at {video_end}, sound at {audio_end}, expected {seconds}"
+    );
     assert!(
         (audio_end - video_end).abs() <= interval,
         "sound ended at {audio_end}, picture at {video_end}"
@@ -396,6 +399,10 @@ fn read_track(
                         return Ok(None);
                     };
                     let sample = CFRetained::from_raw(ptr);
+                    if sample.num_samples() == 0 {
+                        return Ok(Some(true));
+                    }
+                    saw_sample = true;
                     visit(&sample).map(Some)
                 })?;
                 let Some(visit) = visit else {
@@ -408,7 +415,6 @@ fn read_track(
                     );
                     break;
                 };
-                saw_sample = true;
                 if !visit {
                     let () = msg_send![&*reader, cancelReading];
                     break;
