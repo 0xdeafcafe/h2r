@@ -560,6 +560,7 @@ fn mixes(cx: &mut Cx<'_, '_>) {
             for (id, name, icon) in PRESETS {
                 let at = Row::new(&format!("mix-preset-{id}"), name)
                     .list()
+                    .pitch(size::PROPERTY)
                     .icon(icon)
                     .selected(selected_name.is_none() && selected_id == id, cx.focused)
                     .does("Uses this preset for the multiplayer and campaign choices")
@@ -588,6 +589,7 @@ fn mixes(cx: &mut Cx<'_, '_>) {
                 for (name, id) in rows {
                     let at = Row::new(&format!("mix-saved-{name}"), &name)
                         .list()
+                        .pitch(size::PROPERTY)
                         .icon(Icon::Layers)
                         .selected(
                             selected_name.as_deref() == Some(name.as_str()) && selected_id == id,
@@ -898,7 +900,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
     let off = (!cx.app.session.is_open()).then_some("Open a level first");
     let mut mixer = std::mem::take(&mut cx.app.sandbox_design.mixer);
     let change = axes.draw(ui, |axes| {
-        rows(ui, axes.width(), size::PROPERTY, off, &mut mixer, || setup::sources(cx.app))
+        rows(ui, axes.width(), off, &mut mixer, || setup::sources(cx.app))
     }).flatten();
     if let Some(change) = change {
         mixer.row_edit(change);
@@ -912,7 +914,6 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
 fn rows(
     ui: &Ui,
     width: f32,
-    row_height: f32,
     off: Option<&str>,
     mixer: &mut Mixer,
     sources: impl Fn() -> Vec<SandboxOffer>,
@@ -921,9 +922,15 @@ fn rows(
     let mode = mixer.mode;
     let mut change = None;
     let baseline = mixer.launched.as_deref().and_then(|id| Choices::parse(id).ok());
-    let mut parts = [Len::REST; PRESETS.len() + 3];
-    parts[0] = Len::Part { share: 0.18, least: 0.0, most: size::LEVEL_CARD };
-    parts[PRESETS.len() + 2] = Len::Part { share: 0.16, least: 0.0, most: size::LIST_SIDE_MIN };
+    let [names, notes] = size::MATRIX_COLUMNS;
+    let own_index = PRESETS.len();
+    let choices: [(&str, &str); PRESETS.len() + 1] = std::array::from_fn(|i| match PRESETS.get(i).copied() {
+        Some((NATIVE, _, _)) => ("Map", "Uses the level’s own sandbox for this part"),
+        Some((_, name, _)) => (name, "Uses this game’s sandbox for this part"),
+        None => ("Own…", "Lists installed sandbox sources for this part"),
+    });
+    let fit = ((width - tabs::switch_width(ui, &choices)) / (names + notes)).clamp(0.0, 1.0);
+    let parts = [Len::Is(names * fit), Len::REST, Len::Is(notes * fit)];
     layout::column_wide(ui, width, |column| {
         for axis in Axis::ALL {
             let prefix = format!("mix-row-{}", axis.key());
@@ -939,57 +946,64 @@ fn rows(
                 axis.does().to_owned()
             };
             let mut asks_menu = false;
-            column.band(row_height, |line| {
+            column.band(size::PROPERTY, |line| {
                 let cells = line.columns(&parts, 0.0);
-                cells[0].stick(Stick::Left, [cells[0].width(), size::row()]).draw(ui, |name| {
+                let [name, sources_cell, note_cell] = cells[..] else { unreachable!() };
+                name.draw(ui, |name| {
                     let hit = Row::new(&prefix, axis.words()).list().icon(axis.icon())
+                        .pitch(size::PROPERTY)
                         .selected(mixer.axis == axis, true).does(&detail).show_width(ui, name.width());
                     asks_menu = hit.at.asks_menu(ui);
                     if hit.clicked || hit.at.focused || asks_menu {
                         mixer.axis = axis;
                     }
                 });
-                for ((id, words, _), cell) in PRESETS.into_iter().zip(&cells[1..]) {
-                    cell.stick(Stick::Left, [cell.width(), size::button()]).draw(ui, |cell| {
-                    let words = if id == NATIVE { "Map" } else { words };
-                    let id_label = format!("{prefix}-{id}");
-                    let button = Button::new(&id_label, words, axis.does())
-                        .width(cell.width())
-                        .tone(if explicit == Some(id) { Tone::Primary } else { Tone::Plain })
-                        .key(RETURN)
-                        .off(off);
-                    if button.show(ui) {
-                        mixer.axis = axis;
-                        change = Some(RowEdit::Source(axis, Some(id.to_owned())));
-                    }
-                    if ui.is_item_focused() {
-                        mixer.axis = axis;
-                    }
-                    asks_menu |= cell_menu(ui, words, &id_label);
+                sources_cell.stick(Stick::Left, [sources_cell.width(), size::field()]).draw(ui, |cell| {
+                    let ids: [String; PRESETS.len() + 1] = std::array::from_fn(|i| {
+                        let source = PRESETS.get(i).map_or("own", |(id, _, _)| *id);
+                        format!("{prefix}-{source}")
                     });
-                }
-                let cell = cells[PRESETS.len() + 1];
-                cell.stick(Stick::Left, [cell.width(), size::button()]).draw(ui, |cell| {
-                    let own = format!("{prefix}-own");
-                    let custom = explicit.is_some_and(|source| !PRESETS.iter().any(|p| p.0 == source));
-                    let open = Button::new(&own, "Own…", "Lists installed sandbox sources for this part")
-                            .width(cell.width())
-                            .tone(if custom { Tone::Primary } else { Tone::Plain })
-                            .key(RETURN)
-                            .off(off).show(ui);
-                    asks_menu |= cell_menu(ui, "Own…", &own);
-                    if open {
+                    let selected = explicit.map_or(usize::MAX, |source| {
+                        PRESETS.iter().position(|(id, _, _)| *id == source).unwrap_or(own_index)
+                    });
+                    let pick = tabs::named_choices(
+                        ui, &prefix, &ids.each_ref().map(String::as_str), &choices,
+                        &[off; PRESETS.len() + 1], selected, Some(cell.width()),
+                    );
+                    let focused = ids.iter().enumerate().find_map(|(i, id)| {
+                        let id = ui.get_id(&touch::label(choices[i].0, id)).raw();
+                        crate::ui::kit::focus::owns(ui, id).then_some((i, touch::Touch { id, ..Default::default() }))
+                    });
+                    let (min, max) = cell.corners();
+                    asks_menu |= touch::Touch {
+                        hovered: ui.is_window_hovered() && ui.is_mouse_hovering_rect(min, max),
+                        ..Default::default()
+                    }.right_click(ui);
+                    let key_pick = focused.and_then(|(i, hit)| {
                         mixer.axis = axis;
+                        asks_menu |= hit.menu_key(ui);
+                        (off.is_none() && hit.return_pressed(ui)).then_some(i)
+                    });
+                    let pick = pick.or(key_pick);
+                    if let Some(i) = pick {
+                        mixer.axis = axis;
+                        if let Some((id, _, _)) = PRESETS.get(i) {
+                            change = Some(RowEdit::Source(axis, Some((*id).to_owned())));
+                        }
+                    }
+                    let own = &ids[own_index];
+                    let open = pick == Some(own_index);
+                    if open {
                         mixer.offers = sources();
                     }
-                    button::fly_out(ui, &own, open, || {
-                        change = custom_source(ui, &mixer.offers, mode, axis, explicit, &own).or(change.take());
+                    button::fly_out(ui, own, open, || {
+                        change = custom_source(ui, &mixer.offers, mode, axis, explicit, own).or(change.take());
                     });
                 });
                 let pending = baseline.as_ref().is_some_and(|c| c.source(mode, axis) != source);
                 if pending || explicit.is_none() {
                     let note = if pending { "Next load" } else { "Follows" };
-                    cells[PRESETS.len() + 2].draw(ui, |cell| {
+                    note_cell.stick(Stick::Left, [note_cell.width(), size::row()]).draw(ui, |cell| {
                         let note = crate::ui::kit::words::fit(ui, note, cell.width());
                         crate::ui::kit::words::muted(ui, &note);
                         tips::says(ui, &detail);
@@ -1034,15 +1048,6 @@ fn custom_source(ui: &Ui, offers: &[SandboxOffer], mode: Mode, axis: Axis, expli
         feedback::message(ui, Level::Info, "No other sources for this part", 204.0);
     }
     None
-}
-
-fn cell_menu(ui: &Ui, words: &str, id: &str) -> bool {
-    touch::Touch {
-        hovered: ui.is_item_hovered(),
-        id: ui.get_id(&touch::label(words, id)).raw(),
-        ..Default::default()
-    }
-    .asks_menu(ui)
 }
 
 fn row_menu(ui: &Ui, mode: Mode, axis: Axis, edit: &Edit, off: Option<&str>) -> Option<RowEdit> {

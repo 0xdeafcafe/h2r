@@ -70,7 +70,7 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
     )
     .key(KEY);
     let views = tabs::switch_width(ui, &PICTURE);
-    let right = view.natural(ui) + if mode == Mode::Weapons { 0.0 } else { bar::NEXT + views };
+    let right = view.natural(ui) + bar::NEXT + views;
     bar::pane_bar(
         ui,
         "hud-sandbox-tools",
@@ -127,13 +127,11 @@ pub(super) fn bar(cx: &mut Cx<'_, '_>) {
                 problem(cx);
             }
             bar::End::Right => {
-                if mode != Mode::Weapons {
-                    let before = usize::from(cx.app.sandbox_design.before);
-                    if let Some(to) = tabs::switch(ui, "sandbox-picture-view", &PICTURE, before) {
-                        cx.app.sandbox_design.before = to == 1;
-                    }
-                    bar::next(ui);
+                let before = usize::from(cx.app.sandbox_design.before);
+                if let Some(to) = tabs::switch(ui, "sandbox-picture-view", &PICTURE, before) {
+                    cx.app.sandbox_design.before = to == 1;
                 }
+                bar::next(ui);
                 let pressed = view.show(ui);
                 button::fly_out(ui, "hud-view-list", pressed, || view_menu(cx));
             }
