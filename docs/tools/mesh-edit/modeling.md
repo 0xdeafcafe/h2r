@@ -196,6 +196,7 @@ selected face on one side only), `Vb` the verts on `B`.
 | `Merge` | selected verts become one, at the centre, the first, the last, or the cursor; faces left with under three verts, doubled edges and doubled faces go. Corner attributes of the kept corner win | V -(n-1) |
 | `Weld` | verts of the selection within `distance` are clustered (grid hash, lowest id first) and each cluster merged at its lowest id | as `Merge` per cluster |
 | `LoopCut` | the ring of `SelectRing` from an edge; each ring edge gets `cuts` new verts at `factor`, each quad becomes `cuts + 1` quads. Position, coordinates and skin interpolate; weights are renormalised to 255 | ring of k edges, m quads: V +cuts·k, E +cuts·(k+m), F +cuts·m |
+| `CutAcross` | the mesh cut by planes across `normal`, each walked from its own edge (`PlaneStart`) through the connected faces it comes to, up to open edges and edges with more than two faces. Corners interpolate along each edge; triangles stay triangles, made once when every plane is through. `LoopCut` does this where its edge has no ring of four-sided faces (`ops/across.rs`) | k edges and m faces crossed by a plane: V +k, E +k+m, F +m, and the triangles' diagonals |
 | `Fill` | one face from an ordered vert cycle or a closed chain of selected edges, else one for each opening whose every edge is selected; attributes from the neighbouring corners | F +1, E +missing edges |
 | `Flip` | reverses the selected faces' loop order and negates their corner normals | none |
 | `RecalcNormals` | per connected component, orient faces alike across two-face edges; a closed component faces out (positive volume), an open one agrees with the majority of its source normals. Then every fan is recomputed | none |
@@ -1135,7 +1136,7 @@ Tests: `api/tests/areas_tests.rs` and `geometry-edit/src/areas.rs`.
   | E | `ExtrudeFaces` in face mode, else `ExtrudeEdges`, by the panel's distance along the selection's normal; the gizmo then moves the result |
   | I | `Inset` |
   | Ctrl+B | `Bevel` |
-  | Ctrl+R | `LoopCut` through the edge under the cursor, else the lowest selected edge |
+  | Ctrl+R | `LoopCut` through the edge under the cursor, else the lowest selected edge. On triangles it is a plane across the edge |
   | X, Delete | `Delete`: the mode's kind, or the panel's choice |
   | Ctrl+X | `Dissolve` |
   | M | `Merge` at the panel's choice |

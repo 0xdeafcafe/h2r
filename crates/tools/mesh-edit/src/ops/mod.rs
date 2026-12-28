@@ -9,6 +9,8 @@
 mod across;
 #[cfg(test)]
 mod across_tests;
+#[cfg(test)]
+mod bridge_tests;
 mod add;
 mod bevel;
 mod cut;

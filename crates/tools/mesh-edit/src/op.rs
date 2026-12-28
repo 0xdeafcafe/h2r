@@ -211,7 +211,8 @@ pub enum MeshOp {
         #[serde(default)]
         verts: Option<Vec<VertId>>,
     },
-    /// A band of quads joining the boundary loops through two edges.
+    /// A band joining the boundary loops through two edges: quads, or
+    /// triangles where the loops have not as many corners each.
     Bridge { a: EdgeId, b: EdgeId },
     /// Reverses the selected faces.
     Flip,

@@ -173,23 +173,27 @@ impl Mesh {
         Ok(cycle)
     }
 
-    /// `Bridge`: a band of quads joining the boundary loops through `a`
-    /// and `b`, which must be distinct, disjoint and of equal length. The
-    /// loops are paired at the rotation that puts matching verts closest.
+    /// `Bridge`: a band joining the boundary loops through `a` and `b`,
+    /// which must be distinct and disjoint. The loops are paired at the
+    /// rotation that puts matching verts closest: quads where they have as
+    /// many corners each, else triangles, each loop's corners taken where
+    /// they come along its length.
     pub(crate) fn bridge(&mut self, a: EdgeId, b: EdgeId) -> Result<(), MeshError> {
         let la = self.boundary_cycle(a)?;
-        let lb = self.boundary_cycle(b)?;
-        let n = la.len();
+        let mut lb = self.boundary_cycle(b)?;
+        let (n, m) = (la.len(), lb.len());
         let set_a: BTreeSet<VertId> = la.iter().copied().collect();
-        if lb.len() != n || n < 3 || lb.iter().any(|v| set_a.contains(v)) {
+        if n < 3 || m < 3 || lb.iter().any(|v| set_a.contains(v)) {
             return Err(MeshError::LoopMismatch);
         }
         // Both loops run against their faces, so facing each other they
-        // run in opposite senses: la[i] pairs with lb[s - i].
+        // run in opposite senses.
+        lb.reverse();
         let pa: Vec<Vec3> = la.iter().map(|&v| self.position(v)).collect();
         let pb: Vec<Vec3> = lb.iter().map(|&v| self.position(v)).collect();
-        let cost = |s: usize| -> f32 { (0..n).map(|i| math::dist2(pa[i], pb[(s + n - i) % n])).sum() };
-        let s = (0..n).min_by(|&x, &y| cost(x).total_cmp(&cost(y))).unwrap_or(0);
+        let cost = |s: usize| -> f32 { (0..n).map(|i| math::dist2(pa[i], pb[(s + i * m / n) % m])).sum() };
+        let s = (0..m).min_by(|&x, &y| cost(x).total_cmp(&cost(y))).unwrap_or(0);
+        lb.rotate_left(s);
         let near = |mesh: &Mesh, ring: &[VertId], i: usize| {
             let m = ring.len();
             let edges = [mesh.find_edge(ring[(i + m - 1) % m], ring[i]), mesh.find_edge(ring[i], ring[(i + 1) % m])];
@@ -197,17 +201,23 @@ impl Mesh {
         };
         let fallback = (Corner::default().fresh(), 0, 0);
         let ca: Vec<_> = (0..n).map(|i| near(self, &la, i).unwrap_or(fallback)).collect();
-        let cb: Vec<_> = (0..n).map(|i| near(self, &lb, i).unwrap_or(fallback)).collect();
-        let mut band = Vec::with_capacity(n);
-        for i in 0..n {
-            let i1 = (i + 1) % n;
-            let j0 = (s + n - i) % n;
-            let j1 = (s + 2 * n - i - 1) % n;
+        let cb: Vec<_> = (0..m).map(|i| near(self, &lb, i).unwrap_or(fallback)).collect();
+        // Each face by its corners: true for the first loop's.
+        let round: Vec<Vec<(bool, usize)>> = if n == m {
+            (0..n).map(|i| vec![(true, i), (true, i + 1), (false, i + 1), (false, i)]).collect()
+        } else {
+            self.uneven_band(&la, &lb)
+        };
+        let mut band = Vec::with_capacity(round.len());
+        for face in round {
+            let at = |&(first, i): &(bool, usize)| if first { (la[i % n], ca[i % n]) } else { (lb[i % m], cb[i % m]) };
+            let corners: Vec<_> = face.iter().map(at).collect();
+            let (_, material, group) = corners[0].1;
             let poly = Poly {
-                verts: vec![la[i], la[i1], lb[j1], lb[j0]],
-                corners: vec![ca[i].0, ca[i1].0, cb[j1].0, cb[j0].0],
-                material: ca[i].1,
-                group: ca[i].2,
+                verts: corners.iter().map(|c| c.0).collect(),
+                corners: corners.iter().map(|c| c.1.0).collect(),
+                material,
+                group,
                 flags: face_flags::LIGHTMAP_STALE,
                 src: None,
             };
@@ -217,6 +227,36 @@ impl Mesh {
         }
         self.select_result(&[], &[], &band);
         Ok(())
+    }
+
+    /// Triangles between two rings that run the same way from corners that
+    /// match: whichever ring's next corner comes sooner along its length is
+    /// taken next. Each face starts at a corner of the first ring.
+    fn uneven_band(&self, la: &[VertId], lb: &[VertId]) -> Vec<Vec<(bool, usize)>> {
+        let along = |ring: &[VertId]| -> Vec<f32> {
+            let mut sum = 0.0;
+            let mut at: Vec<f32> = (0..ring.len())
+                .map(|i| {
+                    sum += math::length(math::sub(self.position(ring[(i + 1) % ring.len()]), self.position(ring[i])));
+                    sum
+                })
+                .collect();
+            at.iter_mut().for_each(|d| *d /= sum.max(f32::MIN_POSITIVE));
+            at
+        };
+        let (da, db) = (along(la), along(lb));
+        let (mut i, mut j) = (0, 0);
+        let mut out = Vec::with_capacity(la.len() + lb.len());
+        while i < la.len() || j < lb.len() {
+            if j == lb.len() || (i < la.len() && da[i] <= db[j]) {
+                out.push(vec![(true, i), (true, i + 1), (false, j)]);
+                i += 1;
+            } else {
+                out.push(vec![(true, i), (false, j + 1), (false, j)]);
+                j += 1;
+            }
+        }
+        out
     }
 
     /// `Flip`: reverses the selected faces; corner normals turn round. A

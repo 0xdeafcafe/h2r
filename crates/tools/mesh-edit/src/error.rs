@@ -21,7 +21,7 @@ pub enum MeshError {
     NotBoundary,
     /// There is no face on the edge to cut across.
     NothingToCut,
-    /// Two loops to bridge differ in length, share vertices, or are not
+    /// Two loops to bridge share vertices, or are not
     /// closed boundary loops.
     LoopMismatch,
     /// The two vertices are not non-adjacent corners of one face.
@@ -46,7 +46,7 @@ impl fmt::Display for MeshError {
             MeshError::NothingSelected => write!(f, "nothing is picked"),
             MeshError::NotBoundary => write!(f, "it needs open sides: ones with a face on one side only"),
             MeshError::NothingToCut => write!(f, "there is no face there to cut across"),
-            MeshError::LoopMismatch => write!(f, "the two do not join: they need as many sides each, all open, and no point in common"),
+            MeshError::LoopMismatch => write!(f, "the two do not join: each needs to be open all the way round, with no point in common"),
             MeshError::NoSharedFace => write!(f, "the two points are not across one face from each other"),
             MeshError::Stroke(why) => write!(f, "sculpt: {why}"),
             MeshError::Weights(why) => write!(f, "weights: {why}"),

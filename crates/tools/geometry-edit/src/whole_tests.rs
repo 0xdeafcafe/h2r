@@ -472,3 +472,24 @@ fn a_cut_through_four_sided_faces_still_goes_round_their_ring() {
     let steps = Whole::new(&refs(&m)).cut(cl(0), edge, 2, 0.5).unwrap();
     assert_eq!(steps, vec![(cl(0), vec![MeshOp::LoopCut { edge, cuts: 2, factor: 0.5 }])]);
 }
+
+#[test]
+fn smooth_and_flatten_work_on_triangles_over_a_seam() {
+    let mut m = triangle_terrain();
+    let before = mesh_edit::seal::seal(&[&m[0], &m[1]]);
+    select_plateau(&mut m);
+    let steps = Whole::new(&refs(&m)).raise(2.0, None, 0.0, Falloff::Smooth);
+    run(&mut m, steps);
+    assert_eq!(z_at(&m, 5.0, 5.0), vec![2.0, 2.0]);
+    let steps = Whole::new(&refs(&m)).smooth(3, 0.5, 0.0, Falloff::Smooth);
+    run(&mut m, steps);
+    let z = z_at(&m, 5.0, 5.0);
+    assert!(z[0] < 2.0 && (z[0] - z[1]).abs() < 1e-6, "{z:?}");
+    assert_eq!(z_at(&m, 5.0, 2.0), vec![0.0, 0.0], "only what is selected is smoothed");
+    let steps = Whole::new(&refs(&m)).dab(Dab::Flatten, [5.0, 5.0, 0.0], 3.0, 1.0, Falloff::Constant, [0.0, 0.0, 1.0]);
+    run(&mut m, steps);
+    for mesh in &m {
+        assert!(mesh.vert_ids().all(|v| mesh.position(v)[2].abs() < 1e-5));
+    }
+    assert_eq!(opened(&m, &before), 0);
+}
