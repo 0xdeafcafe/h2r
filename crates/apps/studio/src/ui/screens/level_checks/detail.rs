@@ -269,7 +269,7 @@ pub(super) fn world(cx: &mut Cx<'_, '_>, area: Area, result: &LevelReport) -> Op
                 let dims = [frame.width, frame.height];
                 let pose = crate::play::camera::Pose::of(cx.app.session.camera(), room[0] / room[1]);
                 if let Some(pose) = pose {
-                    let crop = crate::play::pane_size::crop(room, dims, 1.0);
+                    let crop = crate::play::pane_size::cover(room, dims);
                     let camera = crate::ui::game_view::picture_camera(pose, frame.camera, dims, crop);
                     world = Some(World { area: surface, camera });
                 }

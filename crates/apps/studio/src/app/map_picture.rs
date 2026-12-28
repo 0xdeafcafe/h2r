@@ -740,7 +740,7 @@ impl App {
     /// Whether the World's picture is the game's.
     #[cfg(feature = "native")]
     fn picture_of_game(&self) -> bool {
-        self.world_shown().source == super::world::Source::Game && self.pairing.picture.as_ref().is_some_and(|p| p.frame().is_some())
+        !self.pairing.level_view.is_seen() && self.world_shown().source == super::world::Source::Game && self.pairing.picture.as_ref().is_some_and(|p| p.frame().is_some())
     }
 
     /// Why the still is not to be taken this moment. The game's picture has

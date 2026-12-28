@@ -24,7 +24,6 @@ pub mod cost;
 pub mod latest;
 pub mod level_view;
 pub mod link_watch;
-pub mod predict;
 pub(crate) mod display;
 pub mod crash_report;
 pub mod effect;

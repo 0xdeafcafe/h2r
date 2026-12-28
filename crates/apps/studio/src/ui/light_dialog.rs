@@ -858,7 +858,7 @@ fn level(ui: &Ui, studio: &mut Studio, app: &mut App, gpu: &mut Gpu<'_>, map: &s
         if let Some((picture,display,pose)) = source
             && let Some(f) = picture.frame() && let Some(id) = display.upload(picture,gpu) {
             let dims = [f.width,f.height];
-            let cam = pose.map(|p| super::game_view::picture_camera(p,f.camera,dims,crate::play::pane_size::crop(size,dims,1.0)));
+            let cam = pose.map(|p| super::game_view::picture_camera(p,f.camera,dims,crate::play::pane_size::cover(size,dims)));
             return Some(((id,dims),cam));
         }
     }
@@ -997,7 +997,7 @@ fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
             let draw = dims.map(|d| (scale*d as f32).max(1.0));
             frame_area.stick(Stick::Centre, draw).draw(ui, |sheet| stage.show(ui, sheet.size())).unwrap_or_default()
         } else {
-            let [l,t,r,b] = crate::play::pane_size::crop(size,dims,1.0);
+            let [l,t,r,b] = crate::play::pane_size::cover(size,dims);
             stage.show_part(ui,size,&[],[[l,t],[r,b]])
         }
     } else { stage.show(ui,size) };

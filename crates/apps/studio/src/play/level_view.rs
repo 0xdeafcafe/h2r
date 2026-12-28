@@ -874,7 +874,7 @@ pub struct LevelView {
     /// Why the last one ended on its own, since [`Self::restart`].
     last_end: Option<String>,
     /// The World shows this picture, not the game's.
-    run_seen: bool,
+    seen: bool,
     /// `view.compare_renderers`.
     pub(crate) compare: Comparison,
     lenses: Option<Lenses>,
@@ -907,7 +907,7 @@ impl Default for LevelView {
             asked: None,
             hidden: None,
             last_end: None,
-            run_seen: false,
+            seen: false,
             compare: Comparison::default(),
             lenses: None,
             turned: None,
@@ -942,6 +942,12 @@ impl LevelView {
     /// ick draws the level itself, not a renderer in another process.
     pub fn is_here(&self) -> bool {
         self.own().is_some()
+    }
+
+    /// The World shows this picture, or waits for it, and not the running
+    /// game's.
+    pub fn is_seen(&self) -> bool {
+        self.seen
     }
 
     /// How long drawing the last frame held the window.
@@ -1206,7 +1212,7 @@ impl LevelView {
 
     /// [`Self::run_lacks`] while the World shows this picture.
     pub fn run_undrawn(&self) -> Option<&[u32]> {
-        let (world, _) = self.asked.filter(|_| self.run_seen)?;
+        let (world, _) = self.asked.filter(|_| self.seen)?;
         self.run_lacks(world)
     }
 
@@ -1599,7 +1605,7 @@ impl Play {
         view.step(app, self.world_size, now);
         // The running game has the creatures of its own copy.
         let by_game = self.picture_shown(app) && self.game_has_the_world(app);
-        view.run_seen = !by_game;
+        view.seen = !by_game;
         app.creatures.drawn = !by_game && view.shows(app.session.world_rev());
         // Where the game draws the World, the plants are as its last build
         // had them.

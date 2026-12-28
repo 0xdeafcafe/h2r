@@ -760,8 +760,7 @@ fn strip(ui: &Ui, app: &mut App, width: f32) {
     });
 }
 
-/// Arrow keys move by one texel of the reported game window. Convert
-/// back to the pane's fractions before the transport applies overscan.
+/// Arrow keys move by one texel of the reported game window.
 pub(super) fn keys(ui: &Ui, app: &mut App) {
     use dear_imgui_rs::Key;
     let state = &app.pairing.inspect;
@@ -772,9 +771,7 @@ pub(super) fn keys(ui: &Ui, app: &mut App) {
         .find_map(|(key, axis, dir)| ui.is_key_pressed(key).then_some((axis, dir))) else { return };
     let Some(span) = answer["window"][axis].as_u64().filter(|s| *s > 0) else { return };
     point[axis] += dir / span as f32;
-    let rect = crate::play::pane_size::pick_rect(app);
-    let uv = [0, 1].map(|i| (point[i] - rect[i]) / (rect[i + 2] - rect[i]).max(f32::EPSILON));
-    click(app, uv, true);
+    click(app, point, true);
 }
 
 /// The Inspect tool's click on the picture at `uv` (fractions): a pick, sent

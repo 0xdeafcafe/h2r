@@ -15,7 +15,7 @@
 //! until the game has answered it, so a move never reaches the game before
 //! the view it moves.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -173,9 +173,6 @@ pub struct LiveCamera {
     /// camera's connection. Set from the link's answer, cleared when a
     /// placement or a reset is sent.
     pub placed: AtomicBool,
-    /// World frames drawn with the camera predicted over a late game frame
-    /// (`play::predict`, `ui::game_view`).
-    pub predicted: AtomicU64,
 }
 
 impl LiveCamera {
@@ -221,9 +218,8 @@ impl LiveCamera {
 
     /// `game.status`' `live.camera`.
     pub fn json(&self) -> Value {
-        let predicted = self.predicted.load(Ordering::Relaxed);
         let Some(link) = &self.link else {
-            return serde_json::json!({"connection": "link", "predicted_draws": predicted});
+            return serde_json::json!({"connection": "link"});
         };
         let s = link.stats();
         serde_json::json!({
@@ -235,7 +231,6 @@ impl LiveCamera {
             "rtt_ms": s.rtt_ms,
             "rtt_max_ms": s.rtt_max_ms,
             "failed": s.failed,
-            "predicted_draws": predicted,
         })
     }
 }

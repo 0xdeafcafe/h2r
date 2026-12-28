@@ -257,14 +257,18 @@ impl GameViewUi {
         let (size, pane_px) = pane(ui);
         let view = Area::here(ui, size);
         let camera = *app.session.camera();
-        app.pairing.level_view.draw_from(&camera, pane_px, Instant::now());
+        let now = Instant::now();
+        app.pairing.level_view.draw_from(&camera, pane_px, now);
+        // A game at rest behind it has the pane's shape already when Play
+        // shows it, and picks by the same fractions until then.
+        app.pairing.pane.want(Some(app.xbox_picture().unwrap_or(pane_px)), now);
         // The VR page's lenses are out of a rebuilt renderer's a frame or two
         // after the page.
         let picture = app.pairing.level_view.picture().filter(|_| app.pairing.level_view.by_camera())?;
         let texture = self.upload(picture, gpu)?;
         let frame = picture.frame()?;
         let (w, h, drawn_cam) = (frame.width, frame.height, frame.camera);
-        let crop = pane_size::crop(size, [w, h], 1.0);
+        let crop = pane_size::cover(size, [w, h]);
         app.frame.world.drawn = Some(pane_size::Drawn::cropped(pane_px, [w, h], crop));
         let (origin, _) = view.corners();
         let aspect = size[0] / size[1];
@@ -305,8 +309,8 @@ impl GameViewUi {
             }
             actions.extend(crate::viewport::action::queued(asked));
             if before != *app.session.camera() {
-                // Both are sent it before this frame is submitted, so the
-                // game's picture takes over from the same place.
+                // A game at rest follows, so Play takes over from the same
+                // place, and so does a renderer in another process.
                 let camera = *app.session.camera();
                 app.pairing.level_view.look_from(&camera, Instant::now());
                 play.camera_moved(app);

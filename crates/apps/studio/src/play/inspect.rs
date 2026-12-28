@@ -143,7 +143,6 @@ impl Play {
         if asks.is_empty() {
             return;
         }
-        let rect = super::pane_size::pick_rect(app);
         let state = &mut app.pairing.inspect;
         if !self.is_paired() {
             state.note = Some("no game is paired".into());
@@ -156,8 +155,8 @@ impl Play {
                         state.note = Some(format!("the game does not offer {PICK}"));
                         continue;
                     }
-                    let [x, y] = super::pane_size::in_frame(rect, at);
-                    state.pending.push(([x, y], shift));
+                    let [x, y] = at;
+                    state.pending.push((at, shift));
                     // The light probe replays the lights. Only ask for it on
                     // a deliberate pixel pick, never on a normal click.
                     let params = json!({"x": x, "y": y, "unit": "fraction", "lights": shift, "transparents": shift});
