@@ -2114,6 +2114,7 @@ impl ApplicationHandler for Runner {
             .or(self.app.loads.busy().then_some("loading"))
             .or(self.app.reads.busy().then_some("reading"))
             .or(self.app.saves.busy().then_some("saving"))
+            .or(self.app.face_take.busy().then_some("face capture"))
             .or(self.app.cinematics.seek.busy().then_some("cinematic seek"))
             .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {

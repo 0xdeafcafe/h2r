@@ -79,7 +79,7 @@ fn main() -> Result<(), String> {
     }
     let calibration = Calibration::from_observations(&take.observations, first)?;
     let start = first + Calibration::SECONDS;
-    let end = last + 1.0 / f64::from(mocap::FPS);
+    let end = take.end_time().expect("non-empty observations");
     let cleaned = clean(
         &take,
         &calibration,

@@ -465,3 +465,37 @@ fn a_time_is_in_the_tick_that_starts_there() {
     }
     assert_eq!(tick_at(-1.0), 0);
 }
+
+#[test]
+fn a_face_payload_with_a_shut_jaw_saves_and_undoes_with_its_lips_sheet() {
+    use mocap::face::{Channel, PoseBinding, Sample, Tracks};
+
+    let t = Temp::new("lips-face-save");
+    let mut app = bench_of(&t, line_map());
+    let line = shown(&mut app);
+    let mut sample = Sample::default();
+    sample.track.set(Channel::LeftBrowUp, 0.8);
+    let tracks = Tracks { start: 0.0, samples: vec![sample; line.ticks()] };
+    let binding = vec![PoseBinding { frame: 2, channel: Channel::LeftBrowUp, gain: 1.0 }];
+    let facial = tracks.facial(&binding).unwrap();
+
+    let mut sheet = (*line.sheet).clone();
+    sheet.capture(tracks, binding);
+    app.lips_use_face(&line, sheet, Some(facial.clone().into())).unwrap();
+    assert_eq!(shown(&mut app).sheet.by, By::Face);
+    assert!(app.sound_mouth_is_edited(line.id, line.take.0, line.take.1));
+    app.dispatch(Action::Save);
+
+    let source = "sources/mouths/objects/test/blaster.mouth.yaml";
+    let package = app.data_root().join(::workspace::PACKAGES_DIR).join(app.patch_package(None));
+    let mouths = sound_edit::Mouths::from_yaml(&std::fs::read_to_string(package.join(source)).unwrap()).unwrap();
+    assert_eq!(mouths.takes[0].facial, facial);
+    assert_eq!(&mouths.takes[0].curve[..], &line.curve[..]);
+
+    undo(&mut app);
+    assert!(shown(&mut app).sheet.performance.is_none());
+    app.dispatch(Action::Save);
+    assert!(given_in(&app).is_empty());
+    let sheet = read_sheet(&package.join(file_of(&line.path, line.take))).unwrap();
+    assert!(sheet.performance.is_none());
+}

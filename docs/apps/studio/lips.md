@@ -197,5 +197,6 @@ Shapes are in [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.m
 ## Related
 
 - [design/animation.md](design/animation.md): the drawing.
+- [Face capture](../../tools/mocap/face-capture.md) for recording a face take and applying it to the line.
 - [rich-editors.md](rich-editors.md#sounds-and-facial-animation): the sound's data, and the curve from a sound.
 - [mouth-keys.md](../../tools/cine-edit/mouth-keys.md): shapes as keys, for a cinematic.

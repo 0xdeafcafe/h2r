@@ -68,6 +68,8 @@ pub struct Audio {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Observation {
     pub time: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
     pub face: Option<FaceFrame>,
 }
 
@@ -79,6 +81,23 @@ pub struct FaceTake {
 }
 
 impl FaceTake {
+    /// End of the last picture on the source clock. Live buffers may
+    /// omit their duration, so use the nearest observed frame interval.
+    pub fn end_time(&self) -> Option<f64> {
+        let last = self.observations.last()?;
+        let interval = self
+            .observations
+            .iter()
+            .rev()
+            .skip(1)
+            .map(|before| last.time - before.time)
+            .find(|delta| *delta > 0.0 && *delta <= 0.25);
+        let duration = last
+            .duration
+            .filter(|duration| duration.is_finite() && *duration > 0.0);
+        Some(last.time + duration.or(interval).unwrap_or(1.0 / f64::from(crate::FPS)))
+    }
+
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
         rmp_serde::to_vec_named(self).map_err(|why| why.to_string())
     }
