@@ -19,7 +19,8 @@ const RULE_MARGIN: f32 = 4.0;
 const GRIP_INK: [f32; 4] = t::GRIP_INK;
 const GRIP_WIDTH: f32 = 5.0;
 const GRIP_MARGIN: f32 = 2.0;
-const PANE_INSET: f32 = 2.0;
+/// Side inset for a pane toolbar whose contents use a dock.
+pub(crate) const PANE_INSET: f32 = 2.0;
 
 /// The ground of a bar `width` wide and `height` tall, with a line under
 /// it. The cursor goes to where its first tool sits.
