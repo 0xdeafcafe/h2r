@@ -208,7 +208,7 @@ impl Devices {
             let there: u64 = items.iter().filter(|item| item.beside != Beside::Here).map(|item| item.bytes).sum();
             let id = format!("device-contents-{}", sort.key());
             if fold_band(ui, &id, told::sort(sort), &told::size(there), &mut self.holds.folded[n])
-                && let Some(action) = self.items(ui, &items, sort, off, cx.focused, swept, paint.zip(Some(&mut found)))
+                && let Some(action) = self.items(ui, &store.items, &items, sort, off, cx.focused, swept, paint.zip(Some(&mut found)))
             {
                 picked = Some(action);
             }
@@ -313,6 +313,7 @@ impl Devices {
     fn items(
         &mut self,
         ui: &Ui,
+        all: &[Item],
         items: &[&Item],
         sort: Sort,
         unavailable: Option<&str>,
@@ -349,7 +350,7 @@ impl Devices {
                 // A menu outside the ticks acts on its row alone. Dismissing
                 // it leaves the original selection intact.
                 let one = BTreeSet::from([item.id.clone()]);
-                let can = choices(&store.items, if on { &self.holds.ticked } else { &one });
+                let can = choices(all, if on { &self.holds.ticked } else { &one });
                 let [send, remove, bring] = commands(&can, unavailable.or(off));
                 for cmd in [send, bring, remove] {
                     let mut entry = MenuRow::new(cmd.id, &cmd.label).icon(cmd.icon).does(cmd.does).off(cmd.off);

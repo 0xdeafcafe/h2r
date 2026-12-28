@@ -574,7 +574,7 @@ mod tests {
         for (i, node) in sheet.nodes.iter().enumerate() {
             let bounds = rect(&node.node(None, false));
             for other in &sheet.nodes[..i] {
-                assert!(!bounds.meets(rect(&other.node(None, false))), "{} overlaps {}", node.name, other.name);
+                assert!(!bounds.meets(&rect(&other.node(None, false))), "{} overlaps {}", node.name, other.name);
             }
         }
         let expanded = show(BTreeSet::from([main, players]));

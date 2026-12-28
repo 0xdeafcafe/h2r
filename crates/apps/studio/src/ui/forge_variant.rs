@@ -276,7 +276,7 @@ fn document(cx: &mut Cx<'_, '_>) {
         *st = ForgeVariantUi { shown: Some(asset), ..Default::default() };
         if ready && cx.app.forge_mode_on() && open.selection.is_empty()
             && let Some(key) = &open.selected
-            && parse_target(key).is_ok()
+            && crate::app::forge_variants::parse_target(key).is_ok()
         {
             cx.actions.extend([Action::Forge(ForgeAction::Select(Some(key.clone()))), Action::FocusSelected]);
         }

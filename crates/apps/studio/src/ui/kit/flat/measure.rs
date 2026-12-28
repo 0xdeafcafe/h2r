@@ -128,7 +128,7 @@ impl Flat<'_> {
         let _small = push_caption(ui);
         let offset = offset_words(from, to);
         let wide = plate_width(ui, part.name).min(200.0);
-        let side = |w| if b[0] + space::EDGE + w <= right { b[0] + space::EDGE } else { (a[0] - space::EDGE - w).max(place.corner[0]) };
+        let side = |w: f32| if b[0] + space::EDGE + w <= right { b[0] + space::EDGE } else { (a[0] - space::EDGE - w).max(place.corner[0]) };
         let foot = bottom - size::CAPTION_LINE;
         let top = (a[1] + 2.0).min(foot - size::CAPTION_LINE).max(place.corner[1]);
         caption(ui, dl, [side(wide), top], wide, t::MARK, part.name);

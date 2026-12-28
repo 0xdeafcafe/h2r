@@ -89,7 +89,8 @@ pub(super) fn live(ui: &Ui, app: &App, view: &mut ForgeVariantUi, actions: &mut 
 pub(super) fn placement_tools(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let open = cx.app.forge_variants.open.as_ref();
-    let key = open.filter(|open| open.selection.len() <= 1).and_then(|open| open.selected.as_deref());
+    let picked = open.filter(|open| open.selection.len() <= 1).and_then(|open| open.selected.clone());
+    let key = picked.as_deref();
     let target = key.and_then(|key| parse_target(key).ok());
     let shown = cx.app.session.selected().and_then(|(block, index)| cx.app.forge_target_at(block, index));
     let position = (target.is_some() && target == shown).then(|| cx.app.session.selected_transform()).flatten();

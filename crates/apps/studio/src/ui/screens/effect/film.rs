@@ -549,7 +549,7 @@ impl Film {
         self.paint(cx.gpu, &camera, &draws, size);
         faces.extend(over.iter().filter_map(|seg| view.line(seg)));
         if let Some(spacing) = strip {
-            faces.extend(lines::strip_at(self.time, spacing, aspect));
+            faces.push(lines::strip_at(self.time, spacing, aspect));
         }
         let tip = Tip::new("The effect", "Drag to turn it, wheel to go nearer").key(Bound::Own("F"));
         let picture = self.face.as_ref().map(|f| f.id.texture_id());
