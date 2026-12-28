@@ -37,7 +37,7 @@ pub(crate) mod stage;
 pub(crate) mod terrain_tool;
 pub(crate) mod tools;
 mod volume_faces;
-pub(crate) use volume_faces::resize_face;
+pub(crate) use volume_faces::{FACE_NAMES, resize_face};
 mod used_marks;
 #[cfg(any(test, not(feature = "native")))]
 mod water_picture;

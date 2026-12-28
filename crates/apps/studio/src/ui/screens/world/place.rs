@@ -543,7 +543,11 @@ const VOLUME_MODES: [(&str, &str); 2] = [
 ];
 
 /// Volume: a box in the level that scripts and rules read.
-pub(super) struct Volume;
+#[derive(Default)]
+pub(super) struct Volume {
+    face: Option<usize>,
+    event: Option<(usize, String)>,
+}
 
 impl Volume {
     fn new_volume(cx: &mut Cx<'_, '_>, why: Option<&str>) {
@@ -677,7 +681,31 @@ impl Hand for Volume {
         }
     }
 
+    fn facts(&self, app: &App) -> Option<(String, String)> {
+        let index = app.session.selected_volume()?;
+        let volumes = app.session.volumes()?;
+        let [x, y, z] = app.session.selected_volume_frame()?.size;
+        let kill = volumes.holders(index).iter().any(|holder| matches!(holder, Holder::Kill(_)));
+        let kind = if kill { "Kill" } else { "Trigger" };
+        let mut detail = format!("{x:.2} × {y:.2} × {z:.2} units");
+        if let Some((_, name)) = self.event.as_ref().filter(|(i, _)| *i == index) {
+            detail.push_str(" · ");
+            detail.push_str(name);
+        }
+        Some((kind.to_owned(), detail))
+    }
+
     fn status(&self, app: &App) -> Status {
+        if app.session.selected_volume().is_some()
+            && let Some(face) = self.face.and_then(|i| crate::viewport::FACE_NAMES.get(i))
+        {
+            return Status {
+                hint: "Drag a square to move one face. Type a distance, Return keeps it, Esc puts it back.".to_owned(),
+                cells: vec![Cell {
+                    id: "volume-face-name", words: (*face).to_owned(), does: "Tab chooses the next face", acts: false,
+                }],
+            };
+        }
         let hint = if app.session.selected_volume().is_some() {
             "Drag a handle to edit the box.".to_owned()
         } else {
@@ -689,6 +717,8 @@ impl Hand for Volume {
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
         cx.studio.viewport.volume_faces = false;
         cx.studio.viewport.volume_isolate = false;
+        self.face = None;
+        self.event = None;
         cx.studio.viewport.disarm();
     }
 
@@ -709,6 +739,8 @@ impl Hand for Volume {
                 view.arm_volume();
             }
         }
+        self.face = view.volume_faces.then_some(view.volume_face);
+        self.event = selected.and_then(|i| super::properties::volume_event_name(cx.app, i).map(|name| (i, name)));
     }
 }
 

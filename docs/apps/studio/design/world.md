@@ -244,6 +244,10 @@ both sides equally. Each length stops at 0.01 units. **Isolate** hides other
 trigger outlines. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
 picks the far face. Sides 0 to 5 are near, far, right, left, bottom and top.
 
+The picture gives the box dimensions and the first linked event, with a
+count of any others. The status bar names the chosen face. Tab cycles
+through the faces. Return keeps a drag and Escape cancels it.
+
 The plus beside **Used by** opens Events to link a trigger.
 **Open event** in **Used by** opens the matching trigger, condition or action in the open
 events script. **Other uses** lists kill and structure links by volume index,

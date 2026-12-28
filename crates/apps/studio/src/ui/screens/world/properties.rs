@@ -12,6 +12,7 @@ mod seen;
 #[cfg(feature = "native")]
 mod structure;
 mod volume;
+pub(super) use volume::volume_event_name;
 
 #[cfg(feature = "native")]
 use agent_proto_render::{PickKind, PickRecord, short_tag_name};
