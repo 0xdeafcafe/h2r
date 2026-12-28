@@ -113,6 +113,12 @@ fn library_objects_on_the_disc() -> Result<()> {
             view.step(&mut app, &Step::Hover(owner.clone()))?;
             view.screenshot(&mut app, 5, &take("hover"))?;
             ensure!(view.studio.map_list.held("library:objects:preview").is_some(), "no cutout for {leaf}");
+            view.step(&mut app, &Step::Down)?;
+            view.step(&mut app, &Step::Move(format!("{},{}", w * 0.53, h * 0.53)))?;
+            view.screenshot(&mut app, 3, &take("drag"))?;
+            // End over the source, without placing anything in this capture.
+            view.step(&mut app, &Step::Move(owner.clone()))?;
+            view.step(&mut app, &Step::Up)?;
             view.step(&mut app, &Step::Click(owner, Button::Right))?;
             view.scene.find("###menu-library-object-place")?;
             view.screenshot(&mut app, 3, &take("actions"))?;
