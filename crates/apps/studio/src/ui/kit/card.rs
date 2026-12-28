@@ -16,7 +16,7 @@ use super::button::{Mark, box_face};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, fill, label, line, mid, text, touch};
+use super::touch::{Touch, fill, label, line, mid, name_of, text, touch};
 use crate::theme::{self, Paint};
 
 /// A picture on the GPU, and its own size in pixels.
@@ -232,7 +232,7 @@ fn card_caption(ui: &Ui, dl: &Paint, on: &Touch, foot: f32, inset: f32, name: &s
     let x = on.min[0] + inset;
     let y = foot + CAPTION_PAD;
     let room = on.max[0] - x - inset;
-    text(ui, dl, x, y, NAME_LINE, room, t::TEXT, name);
+    name_of(ui, dl, on, [x, y], NAME_LINE, room, t::TEXT, name);
     let _caption = crate::ui::kit::words::push_caption(ui);
     text(ui, dl, x, y + NAME_LINE, CAPTION_LINE, room, t::DIM, note);
 }
@@ -486,14 +486,15 @@ impl Card<'_> {
         }
         let pitch = if self.note.is_empty() || h < NAME_LINE + CAPTION_LINE { NAME_LINE } else { NAME_LINE + CAPTION_LINE };
         let y = mid(on.min[1], h, pitch);
-        text(ui, &dl, x, y, NAME_LINE, room, t::TEXT, self.tip.name);
+        name_of(ui, &dl, on, [x, y], NAME_LINE, room, t::TEXT, self.tip.name);
         if pitch > NAME_LINE {
             let _caption = super::words::push_caption(ui);
             text(ui, &dl, x, y + NAME_LINE, CAPTION_LINE, room, t::DIM, self.note);
         }
     }
 
-    /// Its picture alone, as large as `size`.
+    /// Its picture alone, as large as `size`. Its name is not drawn, and is
+    /// in its tooltip.
     pub(crate) fn plain(&self, ui: &Ui, size: [f32; 2]) -> Touch {
         if size.into_iter().any(|side| side <= 0.0) { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
@@ -566,11 +567,11 @@ impl Card<'_> {
             CardCaption::Pair => card_caption(ui, &dl, &on, foot[1], CAPTION_PAD, self.tip.name, self.note),
             CardCaption::Small => {
                 let _small = super::words::push_caption(ui);
-                text(ui, &dl, on.min[0], y, CAPTION_LINE, width, t::LABEL, self.tip.name);
+                name_of(ui, &dl, &on, [on.min[0], y], CAPTION_LINE, width, t::LABEL, self.tip.name);
             }
             CardCaption::Name => {
                 let room = (width - 2.0 * CAPTION_PAD).max(0.0);
-                text(ui, &dl, on.min[0] + CAPTION_PAD, y, NAME_LINE, room, t::TEXT, self.tip.name);
+                name_of(ui, &dl, &on, [on.min[0] + CAPTION_PAD, y], NAME_LINE, room, t::TEXT, self.tip.name);
             }
         }
         on.ring(ui, &dl, false);

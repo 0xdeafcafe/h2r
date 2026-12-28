@@ -204,25 +204,21 @@ impl Piece {
             });
         }
         let mut blocks = vec![block];
-        if block == BlockKind::Weapons {
+        // Multiplayer levels put weapons and vehicles down as collections.
+        let collections: &[&str] = match block {
+            BlockKind::Weapons => &["rifle", "needler", "plasma_pistol", "shotgun", "smg", "magnum"],
+            BlockKind::Vehicles => &["warthog", "ghost", "banshee", "scorpion", "wraith", "spectre"],
+            _ => &[],
+        };
+        if !collections.is_empty() {
             blocks.push(BlockKind::NetgameEquipment);
         }
         for kind in blocks {
             let entry = (0..s.block(kind).len()).find_map(|i| {
                 let tag = s.object_tag(kind, i)?;
                 let leaf = s.tag_name(tag.id)?;
-                // Multiplayer weapons often use a netgame item collection.
-                let is_weapon = [
-                    "rifle",
-                    "needler",
-                    "plasma_pistol",
-                    "shotgun",
-                    "smg",
-                    "magnum",
-                ]
-                .iter()
-                .any(|word| leaf.contains(word));
-                (kind != BlockKind::NetgameEquipment || is_weapon).then_some((i, leaf))
+                let of_kind = collections.iter().any(|word| leaf.contains(word));
+                (kind != BlockKind::NetgameEquipment || of_kind).then_some((i, leaf))
             });
             if let Some((i, leaf)) = entry {
                 return Ok(Self {
@@ -356,6 +352,8 @@ fn placed(
     block: BlockKind,
     query: &str,
     marks: Option<(LayerId, usize)>,
+    // About the size the piece is drawn at, so the picture round it is
+    // held still and the piece is most of what may change.
     pad: f32,
     game_expect: &str,
 ) -> Result<()> {
@@ -497,7 +495,7 @@ fn place_scenery() -> Result<()> {
         BlockKind::Scenery,
         "",
         None,
-        130.,
+        40.,
         "Find both scenery copies. Check their model and collision at the recorded positions.",
     )
 }
@@ -510,7 +508,7 @@ fn place_weapon() -> Result<()> {
         BlockKind::Weapons,
         "",
         None,
-        55.,
+        20.,
         "Pick up the placed weapons in the match and check that both use the recorded type.",
     )
 }

@@ -16,7 +16,7 @@ use super::icon::{self, Icon};
 use super::menu::{self, MenuRow};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
+use super::touch::{Touch, cut_to, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
 use crate::{theme::{self, Paint}, ui::kit::touch::Pose};
 
 /// How a value stands against what the game shipped.
@@ -403,7 +403,19 @@ impl<'a> Combo<'a> {
         let h = if self.cell { size::row() } else { super::dialog::field_height(size::field()) };
         super::dialog::first_field(ui, !self.cell && !self.bar && super::touch::disabled::off_now().is_none());
         let default_label = label(self.shown, self.id);
-        let part = || touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &self.tip);
+        // A value too long for it is all in its tip.
+        let lead = VALUE_PAD + if self.icon.is_some() { size::ICON + space::icon() } else { 0.0 };
+        let room = self.width - lead - VALUE_PAD - TRAIL_ICON - space::icon();
+        let fits = crate::ui::kit::words::fit(ui, self.shown, room.max(0.0));
+        let mut note = String::new();
+        let tip = if fits == self.shown { self.tip } else { self.tip.telling(self.shown, &mut note) };
+        let part = || {
+            let on = touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &tip);
+            if on.id != 0 {
+                cut_to(self.shown, &fits);
+            }
+            on
+        };
         let on = if self.bar { super::bar::centred(ui, h, part) } else { super::bar::stand(ui, h, part) };
         let dl = theme::paint();
         let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
@@ -1396,7 +1408,14 @@ impl TagField<'_> {
         let tools = max[0] - BORDER - buttons as f32 * action_pitch();
         let left = x + VALUE_PAD;
         let name_x = left + size::ICON + space::icon();
-        let on = touch(ui, &label(shown, self.id), [(tools - x).max(1.0), size::field()], &self.tip);
+        // A long path keeps its end, the tag's own name, and its tip has
+        // all of it.
+        let room = tools - name_x - space::icon() * 0.5;
+        let path = crate::ui::kit::words::fit_middle(ui, shown, room.max(0.0));
+        let mut note = String::new();
+        let tip = if path == shown { self.tip } else { self.tip.telling(shown, &mut note) };
+        let on = touch(ui, &label(shown, self.id), [(tools - x).max(1.0), size::field()], &tip);
+        cut_to(shown, &path);
         if name_x <= max[0] {
             icon::draw_at(ui, self.icon, [left, mid(y, size::field(), size::ICON)], size::ICON, if well.disabled { 0.35 } else { 1.0 });
         }
@@ -1410,9 +1429,6 @@ impl TagField<'_> {
                 count: 1,
             });
         }
-        // A long path keeps its end, the tag's own name.
-        let room = tools - name_x - space::icon() * 0.5;
-        let path = crate::ui::kit::words::fit_middle(ui, shown, room.max(0.0));
         let ink = if well.disabled { t::DISABLED } else if self.missing { t::ERROR } else if none { t::DIM } else { t::TEXT };
         text(ui, &dl, name_x, y, size::field(), room, ink, &path);
         drop(off);

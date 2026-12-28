@@ -148,6 +148,7 @@ impl BlockList<'_> {
                 let tip = Tip::new(&current, "Folds and opens the list").note(&entry.facts);
                 let width = (ui.calc_text_size(&count)[0] + 8.0).min(widths.choice);
                 let on = touch(ui, &label, [width, size::field()], &tip);
+                touch::cut_to(&shown, &count);
                 text(ui, &theme::paint(), left, top, size::field(), width, t::DIM, &count);
                 on
             } else if self.count > 1 {
@@ -156,7 +157,7 @@ impl BlockList<'_> {
             } else {
                 let tip = Tip::new(&shown, if self.count == 0 { "The list is empty" } else { "Folds and opens this entry" }).note(&entry.facts);
                 let on = touch(ui, &label, [widths.choice, size::field()], &tip);
-                text(ui, &theme::paint(), left, top, size::field(), widths.choice, t::DIM, &shown);
+                touch::name_of(ui, &theme::paint(), &on, [left, top], size::field(), widths.choice, t::DIM, &shown);
                 on
             };
             fold = (side || self.count == 1) && on.clicked;

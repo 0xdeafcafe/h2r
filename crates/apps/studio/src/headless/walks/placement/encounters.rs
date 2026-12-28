@@ -105,7 +105,10 @@ fn place_squad_members() -> Result<()> {
         let mut w = run.open()?;
         w.level(MAP);
         let squad = read(&w.app)?.squads.len();
-        let floor = Floor::find(&w.app, |p| quiet(&w.app, p) && here(&w.app, p).is_some())?;
+        // Both members on the ground of the structure in view: where two
+        // overlap, a squad's zone is in one of them only.
+        let view = w.app.session.current_bsp().context("no structure in view")?;
+        let floor = Floor::find(&w.app, |p| quiet(&w.app, p) && here(&w.app, p) == Some(view))?;
         w.step("before", |w| {
             squad_tool(w, false)?;
             floor.look(w)?;
@@ -187,7 +190,7 @@ fn place_squad_members() -> Result<()> {
             w.compare(&edited, field, edit, false)
         });
         w.step("game", |w| hand_level(w, MAP, floor, json!({
-            "squad": squad, "name": read(&w.app)?.squads[squad].name(), "starts": floor.at,
+            "squad": squad, "name": read(&w.app)?.squads.get(squad).context("missing new squad")?.name(), "starts": floor.at,
         }), "Read sim.ai.squads to verify both authored starts. Check whether the campaign activates this squad and observe the actors in its BSP."));
         Ok(())
     })

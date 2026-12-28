@@ -482,3 +482,30 @@ fn the_tick_says_whether_the_page_shows_when_ick_opens() {
         assert_eq!(app.frame.start_hidden, hidden);
     }
 }
+
+/// The empty document area names Cmd+O and Cmd+N, and Home is not drawn to
+/// answer them there: they are the shell's.
+#[test]
+fn with_nothing_open_the_shell_answers_the_keys_the_empty_page_names() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new(WIDE, 1.0) else { return };
+    let t = Temp::new("home-empty-keys");
+    let mut app = crate::app::level_catalog_tests::scanned(&t);
+    h.capture(&mut app, 4).unwrap();
+    assert!(crate::ui::shell::is_empty(&app));
+    assert!(h.scene.find("###empty-open").is_ok() && h.scene.find("###empty-new").is_ok());
+    let press = |h: &mut Headless, app: &mut App, key| {
+        h.hold(Key::ModCtrl, true);
+        h.step(app, &Step::Key(key, 1)).unwrap();
+        h.hold(Key::ModCtrl, false);
+        h.capture(app, 3).unwrap();
+        crate::probe::popups()
+    };
+    assert!(!press(&mut h, &mut app, Key::O).is_empty(), "Cmd+O opens the level picker");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    h.capture(&mut app, 3).unwrap();
+    assert!(crate::probe::popups().is_empty());
+    assert!(!app.dialog_open("new-map"));
+    press(&mut h, &mut app, Key::N);
+    assert!(app.dialog_open("new-map"), "Cmd+N opens New");
+}

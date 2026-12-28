@@ -640,6 +640,52 @@ fn the_item_checks_reject_a_broken_panel() {
     assert!(tidy.is_empty(), "{tidy:?}");
 }
 
+/// The kit's own shortened words pass, as each part has all of them in its
+/// tooltip. One whose tooltip lacks them, and one nobody shortened, fail.
+#[test]
+fn the_text_check_takes_words_shortened_on_purpose_only_with_a_tooltip() {
+    use crate::ui::kit::{card::Card, field::{Change, Combo, TagField}, icon::Icon, tips::Tip, touch};
+    use dear_imgui_rs::Condition;
+    const PATH: &str = "objects\\vehicles\\warthog\\warthog";
+    let Some((_turn, mut h)) = headless() else {
+        return;
+    };
+    let frame = |ui: &dear_imgui_rs::Ui| {
+        ui.window("Kit###shortened").size([400.0, 500.0], Condition::Always).position([20.0, 20.0], Condition::Always).build(|| {
+            let tip = Tip::new("Shader", "Finds another");
+            let _ = Combo::new("short-combo", tip, "a value far too long for its box", 90.0).choose(ui, &["one"], 0);
+            let field = TagField {
+                id: "short-tag", tip, icon: Icon::Label, path: PATH, class: "vehi", missing: false, takes: &[], width: 160.0, change: Change::None, off: None,
+            };
+            let _ = field.show(ui);
+            let card = Card { id: "short-card", tip: Tip::new("a_material_with_a_long_name", "Picks it"), note: "", picture: None, icon: Icon::Picture, selected: false, off: None };
+            card.swatch(ui, [64.0, 48.0]);
+            Card { id: "bare-card", ..card }.plain(ui, [64.0, 48.0]);
+            let part = |id: &str, tip: Tip<'_>, says: bool| {
+                touch::touch(ui, &touch::label("Rebuild the whole map", id), [60.0, 24.0], &tip);
+                if says {
+                    touch::cut_to("Rebuild the whole map", "Rebu\u{2026}");
+                }
+            };
+            part("told", Tip::new("Rebuild the whole map", "Makes it again"), true);
+            part("untold", Tip::new("Rebuild", "Makes it again"), true);
+            part("unsaid", Tip::new("Rebuild the whole map", "Makes it again"), false);
+        });
+    };
+    h.draw(frame).unwrap();
+    h.draw(frame).unwrap();
+    let items = h.scene.items.clone();
+    let widths = text_widths(&mut h, items.iter());
+    for id in ["short-combo", "short-tag", "short-card", "bare-card", "told"] {
+        let item = items.iter().find(|i| i.label.ends_with(&format!("###{id}"))).unwrap_or_else(|| panic!("no {id}"));
+        assert!(item.cut.is_some(), "{id} says it is shortened: {item:?}");
+    }
+    let found = layout_check::check_text(&items, |t| widths.get(t).copied());
+    let mut got: Vec<_> = found.iter().filter_map(|f| f.item.rsplit("###").next()).collect();
+    got.sort_unstable();
+    assert_eq!(got, ["unsaid", "untold"], "{found:?}");
+}
+
 /// docs/apps/studio/frame.md, "Controls": in every fixture and workspace,
 /// every labelled widget of the global bar, document strip, Bench header
 /// and edge row is one of `ui::kit::audit`'s kinds, each control looks

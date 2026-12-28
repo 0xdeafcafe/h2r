@@ -327,6 +327,18 @@ pub(crate) fn text(ui: &Ui, dl: &Paint, x: f32, y: f32, h: f32, room: f32, colou
     ui.calc_text_size(&shown)[0]
 }
 
+/// [`text`] that is the name of the part `on`, just drawn: shortened to
+/// `room`, it says so ([`cut_to`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn name_of(ui: &Ui, dl: &Paint, on: &Touch, [x, y]: [f32; 2], h: f32, room: f32, colour: [f32; 4], name: &str) -> f32 {
+    // SAFETY: reads the last item's id on the UI thread's context.
+    if on.id != 0 && unsafe { dear_imgui_rs::sys::igGetItemID() } == on.id {
+        let shown = if room > 0.0 { crate::ui::kit::words::fit(ui, name, room) } else { String::new() };
+        cut_to(name, &shown);
+    }
+    text(ui, dl, x, y, h, room, colour, name)
+}
+
 /// Where a part `part` tall starts, to stand centred in a row `row` tall
 /// that starts at `y`.
 pub(crate) fn mid(y: f32, row: f32, part: f32) -> f32 {
@@ -465,12 +477,19 @@ pub(crate) fn exact(on: Touch) -> Touch {
     on
 }
 
-/// The part just drawn shows `shown`, its words cut to fit: what the tests
-/// measure is what is on the screen.
+/// The part just drawn shows `shown` of `words`: what the tests measure is
+/// what is on the screen. Words shortened with a … are said to be, in the
+/// font in hand, and the check of the layout then wants all of `words` in
+/// the part's tooltip.
 pub(crate) fn cut_to(words: &str, shown: &str) {
     #[cfg(feature = "native")]
     if words != shown {
-        crate::probe::shown_last_item(shown);
+        let dots = |s: &str| s.matches(theme::ELLIPSIS).count();
+        if shown.is_empty() || dots(shown) > dots(words) {
+            crate::probe::cut_last_item(shown, words);
+        } else {
+            crate::probe::shown_last_item(shown);
+        }
     }
     #[cfg(not(feature = "native"))]
     let _ = (words, shown);

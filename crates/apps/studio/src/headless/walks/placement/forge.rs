@@ -62,7 +62,9 @@ fn enter(w: &mut Walk<'_>) -> Result<()> {
 }
 
 fn clear(w: &mut Walk<'_>, floor: Floor) -> Result<()> {
-    surface_click(w, floor.centre)?;
+    // The far point: a piece at the near one, or a metre along from it, has
+    // its gizmo over the ground between them.
+    surface_click(w, floor.at[1])?;
     ensure!(
         w.app.session.selected().is_none(),
         "blank ground did not clear the Forge selection"
@@ -94,6 +96,11 @@ fn forge_spawn_variant() -> Result<()> {
             w.input(super::Step::Type("Player spawn".into()))?;
             w.click("##marker:spawn")?;
             surface_click(w, at)?;
+            w.input(super::Step::Wait(3))?;
+            ensure!(
+                w.app.front_doc() == Some(Doc::Forge),
+                "placing a piece left the Forge variant"
+            );
             marker(&w.app, start, at, 1)?;
             clear(w, floor)
         });

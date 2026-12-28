@@ -73,6 +73,19 @@ impl<'a> Tip<'a> {
         self
     }
 
+    /// With all of `whole`, which its part has no room for, kept in `room`:
+    /// as it was if it says that already.
+    pub(crate) fn telling<'b>(self, whole: &str, room: &'b mut String) -> Tip<'b>
+    where
+        'a: 'b,
+    {
+        if [self.name, self.does, self.note].iter().any(|said| said.contains(whole)) {
+            return self;
+        }
+        *room = if self.note.is_empty() { whole.to_owned() } else { format!("{}\n{whole}", self.note) };
+        Tip { note: room, ..self }
+    }
+
     pub(crate) fn key(mut self, key: Bound) -> Self {
         self.key = key;
         self
@@ -331,6 +344,8 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     if tip.name.is_empty() {
         TIPS.with(|s| s.borrow_mut().nameless.push(format!("{min:?}")));
     }
+    #[cfg(feature = "native")]
+    crate::probe::tip_last_item([tip.name, tip.does, tip.note]);
     // SAFETY: reads the last item's state on the UI thread's context.
     let (id, visible) = unsafe { (sys::igGetItemID(), sys::igIsItemVisible()) };
     #[cfg(test)]
@@ -586,7 +601,19 @@ pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bound, due, named, words};
+    use super::{Bound, Tip, due, named, words};
+
+    #[test]
+    fn a_tip_tells_the_whole_of_what_its_part_shortened_once() {
+        let mut room = String::new();
+        let said = Tip::new("Shader", "Picks it").telling("objects\\warthog\\warthog", &mut room);
+        assert_eq!(said.note, "objects\\warthog\\warthog");
+        let mut room = String::new();
+        let noted = Tip::new("Shader", "Picks it").note("Used twice").telling("warthog", &mut room);
+        assert_eq!(noted.note, "Used twice\nwarthog");
+        let mut room = String::new();
+        assert_eq!(Tip::new("warthog", "Picks it").telling("warthog", &mut room).note, "");
+    }
 
     /// A row renamed in the table leaves no part naming the old one, which
     /// would show no key.

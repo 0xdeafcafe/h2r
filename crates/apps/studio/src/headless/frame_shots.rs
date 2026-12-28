@@ -1716,6 +1716,30 @@ impl Asked {
     }
 }
 
+/// Brought out from the View menu, the box takes what is typed at once,
+/// though the menu gives the keyboard back as it closes. Its key then puts
+/// it away, and the draft stays.
+#[test]
+fn the_assistant_picked_from_a_menu_is_typed_in_at_once() {
+    use dear_imgui_rs::Key;
+    let Some(mut it) = Asked::new("menu", [1440.0, 900.0]) else {
+        return;
+    };
+    it.step(Step::Click("##menu-row>###menus-head-2".into(), Button::Left));
+    it.step(Step::Click("###menu-assistant".into(), Button::Left));
+    it.frames(4);
+    assert!(it.app.frame.assistant.out);
+    it.step(Step::Type("what is this".into()));
+    it.frames(2);
+    assert_eq!(it.app.assistant.draft.text, "what is this");
+    it.chord(Key::J, true);
+    assert!(!it.app.frame.assistant.out, "its key puts it away");
+    it.chord(Key::J, true);
+    it.step(Step::Type("?".into()));
+    it.frames(2);
+    assert_eq!(it.app.assistant.draft.text, "what is this?");
+}
+
 /// The panel by the keyboard alone: its key, a message, an answer with its
 /// tools, a change with its card, a question and the next message, which
 /// waits (docs/apps/studio/assistant.md, "The panel").

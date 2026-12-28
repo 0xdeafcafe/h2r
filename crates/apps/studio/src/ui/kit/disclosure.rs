@@ -155,10 +155,7 @@ pub(crate) fn tree_node_with_glyph<'ui>(
     }
     let text = fit(ui, label, (grid.value - grid.name).max(0.0));
     // The probe measures what the row shows, not the whole name.
-    #[cfg(feature = "native")]
-    if text != label {
-        crate::probe::shown_last_item(&text);
-    }
+    super::touch::cut_to(label, &text);
     dl.add_text([grid.name, top], ink(on_select(sel, TREE_INK.with(Cell::get).unwrap_or(TEXT))), text);
     let folds = !flags.intersects(TreeNodeFlags::LEAF | TreeNodeFlags::BULLET);
     tips::last(ui, &Tip::new(label, if folds { "Folds and opens what is in it" } else { "Picks it" }));

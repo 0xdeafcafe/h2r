@@ -11,7 +11,7 @@ use dear_imgui_rs::{FocusedFlags, Key, MouseButton, MouseCursor, TextureId, Ui, 
 use super::icon::{self, Icon};
 use super::tips::{self, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, aside, end_at, fill, label, line, still, text, tight, touch};
+use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, still, text, tight, touch};
 use crate::theme::{self, Paint};
 
 mod measure;
@@ -530,6 +530,8 @@ impl Flat<'_> {
                     ui.set_cursor_screen_pos(a);
                     let tip = Tip::new(part.name, part.does).note(part.stays.unwrap_or(""));
                     let on = touch(ui, &label(part.name, &format!("{}-{}", self.id, part.id)), [b[0] - a[0], b[1] - a[1]], &tip);
+                    // The picture has its look, and only the tip its name.
+                    cut_to(part.name, "");
                     if on.hovered {
                         ui.set_mouse_cursor(Some(if part.stays.is_none() { MouseCursor::ResizeAll } else { MouseCursor::Arrow }));
                     }
