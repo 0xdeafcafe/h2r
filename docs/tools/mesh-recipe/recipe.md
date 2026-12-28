@@ -88,10 +88,12 @@ visual evidence for the writer.
 | `job.stop {id}` | Stops the writer and discards any pending result |
 
 `Work::save` checks the inputs and existing outputs again before writing
-one package journal change. Under `assets/<name>/recipe/` it keeps
+one package journal change. Each build has its own numbered folder under
+`assets/<name>/recipe/` so Undo can open the previous model. It keeps
 `model.yaml`, `model.glb`, `colour.png` and one difference PNG named
 after each view. The asset document records the parts, the model and
-recipe paths and the first colour for materials still without one.
+recipe paths and the first colour for materials still without one. A
+rebuild updates the generated colour and keeps hand-picked textures.
 The next steps of New asset own the other tags and the game preview.
 
 ## Evidence

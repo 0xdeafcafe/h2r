@@ -21,7 +21,7 @@ flowchart LR
 | `decal` | 512 x 512 | clear | `decals\` |
 | `sprite` | 256 x 256 | clear | `effects\sprites\` |
 
-A model is not made here: Codex draws pictures, not meshes. `asset.kinds` says so under `not_made`; a model's skin is a texture, and its mesh is the Modeling tool's.
+New picture makes textures for models. For the mesh, use [Build it with AI](../../tools/mesh-recipe/recipe.md) on the Model step or bring in a model with `import.model`. The `not_made` entry in `asset.kinds` points to both routes.
 
 ## The page
 

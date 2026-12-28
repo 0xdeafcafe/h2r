@@ -77,6 +77,7 @@ impl App {
 
 struct Input {
     asset: Asset,
+    folder: String,
     sheet: Vec<u8>,
     concept: Option<Vec<u8>>,
     recipe: Option<String>,
@@ -175,16 +176,14 @@ impl Work {
             before.insert(file.to_owned(), Some(bytes.clone()));
             (None, Some(String::from_utf8(bytes).map_err(|_| "Save the recipe as UTF-8 YAML")?))
         };
-        for file in outputs(&asset) {
-            if file == drawing.picture || asset.concept.tries.iter().any(|t| t.picture == file) {
-                return Err(format!("{file} is a concept picture. Choose a separate model folder"));
-            }
-            before.insert(file.clone(), snapshot(&directory, &file)?);
+        let folder = next_folder(&directory, &asset)?;
+        for file in outputs(&folder) {
+            before.insert(file, None);
         }
         let stop = Arc::new(Stop::default());
         let signal = stop.clone();
         let (tx, rx) = mpsc::channel();
-        let input = Input { asset, sheet, concept, recipe, agent };
+        let input = Input { asset, folder, sheet, concept, recipe, agent };
         thread::Builder::new().name("model recipe".into()).spawn(move || {
             let result = input.build(signal, &tx);
             let _ = tx.send(Update::End(result));
@@ -263,9 +262,22 @@ impl Drop for Work {
     }
 }
 
-fn outputs(asset: &Asset) -> [String; 7] {
+// The tab's undo restores paths. Keep older files intact so they still
+// show the right shape and paint when that happens.
+fn next_folder(dir: &Path, asset: &Asset) -> Result<String, String> {
+    let root = format!("{}/recipe", asset.folder());
+    for n in 1..=u32::MAX {
+        let folder = format!("{root}/{n}");
+        if !path(dir, &folder)?.try_exists().map_err(|e| format!("{folder}: {e}"))? {
+            return Ok(folder);
+        }
+    }
+    Err("There is no free model number".into())
+}
+
+fn outputs(folder: &str) -> [String; 7] {
     ["model.glb", "model.yaml", "colour.png", "left.png", "front.png", "top.png", "back.png"]
-        .map(|file| format!("{}/recipe/{file}", asset.folder()))
+        .map(|file| format!("{folder}/{file}"))
 }
 
 fn png(image: &RgbaImage) -> Result<Vec<u8>, String> {
@@ -315,7 +327,7 @@ impl Input {
         let source = structure_import::model::read(&glb).map_err(|e| e.to_string())?;
         let plan = structure_import::model::plan(&source, &self.asset.name, None).map_err(|e| e.to_string())?;
         plan.model.check().map_err(|e| e.to_string())?;
-        let [model, recipe, texture, left, front, top, back] = outputs(&self.asset);
+        let [model, recipe, texture, left, front, top, back] = outputs(&self.folder);
         let mut files = Files::new();
         let mut views = Vec::new();
         for (d, file) in draft.differences.iter().zip([left, front, top, back]) {
@@ -324,6 +336,9 @@ impl Input {
         }
         let matched = draft.worst_overlap() >= steps::TARGET;
         let way = if self.agent.is_some() { Way::Ai } else { Way::Build };
+        let previous_colour = self.asset.model.recipe.as_deref()
+            .and_then(|path| path.strip_suffix("/model.yaml"))
+            .map(|dir| format!("{dir}/colour.png"));
         self.asset.model.way = way;
         self.asset.model.file = Some(model.clone());
         self.asset.model.recipe = Some(recipe.clone());
@@ -333,7 +348,7 @@ impl Input {
             counts.insert(&part.info.name, part.triangles.len());
             for triangle in &part.triangles {
                 let m = self.asset.materials.entry(triangle.material.clone()).or_insert_with(Material::default);
-                if m.colour.is_none() && m.shader.is_none() {
+                if m.shader.is_none() && (m.colour.is_none() || m.colour == previous_colour) {
                     m.colour = Some(texture.clone());
                     m.way = way;
                 }
@@ -379,7 +394,7 @@ mod tests {
         let (sheet, bytes) = drawing();
         let mut asset = Asset::new("block", Kind::Weapon, Start::Scratch).unwrap();
         asset.concept.sheet = Some(sheet);
-        let input = Input { asset, sheet: bytes, concept: None, agent: None, recipe: Some(BOX.into()) };
+        let input = Input { asset, folder: "assets/block/recipe/1".into(), sheet: bytes, concept: None, agent: None, recipe: Some(BOX.into()) };
         let (tx, _rx) = mpsc::channel();
         let output = input.build(Arc::default(), &tx).unwrap();
         let result = &output.result;
@@ -396,6 +411,39 @@ mod tests {
         assert!(plan.model.parts[0].vertices.iter().all(|v| v.bones[0] == (bone as i16, 1.)));
         assert_eq!(plan.model.paints[0].name, "paint");
         assert_eq!(output.files[result["recipe"].as_str().unwrap()].as_deref(), Some(BOX.as_bytes()));
+    }
+
+    #[test]
+    fn two_rigid_parts_and_their_paints_reach_the_game_tags() {
+        use ::workspace::{base::Base, brought};
+        let tmp = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(tmp.path().join("data"));
+        app.session.build_scenes = false;
+        let map = tmp.path().join("court.map");
+        let bytes = content_kit::fixture::fixture(0);
+        fs::write(&map, &bytes).unwrap();
+        app.dispatch(crate::app::Action::OpenSource(map));
+        let text = format!("{BOX}  - name: lid\n    role: door\n    pivot: [0,-0.5,0.5]\n    shapes:\n      - {{type: plate, size: [1,1,0.125], at: [0,0,0.5625], material: trim}}");
+        let mesh = mesh_recipe::build(&text).unwrap();
+        let atlas = RgbaImage::from_pixel(32, 32, Rgba([81, 103, 200, 255]));
+        let glb = mesh_recipe::glb(&mesh, &atlas).unwrap();
+        let path = r"mine\block";
+        let plan = app.read_mesh(path, glb.clone()).unwrap().plan.unwrap();
+        assert_eq!(plan.model.parts.len(), 2);
+        assert_eq!(plan.model.paints.len(), 2);
+        assert!((plan.size[2] - 1.125).abs() < 1e-5);
+        let lid = plan.model.parts.iter().find(|p| p.name == "lid").unwrap();
+        let joint = plan.model.bones.iter().position(|b| b.name == "lid").unwrap();
+        assert!((plan.model.places()[joint].t[1] + 0.5).abs() < 1e-5);
+        assert!(lid.vertices.iter().all(|v| v.bones[0] == (joint as i16, 1.)));
+        let paint = &plan.model.paints[lid.faces[0].paint];
+        assert_eq!(paint.name, "trim");
+        assert_eq!(&paint.picture.pixels[..4], &[81, 103, 200, 255]);
+        let built = brought::build(Base::Bytes(&bytes), &[brought::Mesh { path, glb: &glb }]).unwrap();
+        for group in ["hlmt", "mode", "bitm", "shad"] {
+            assert!(built.models[0].iter().any(|(g, _, _)| g.to_string() == group), "{group}");
+        }
     }
 
     #[test]
@@ -423,6 +471,23 @@ mod tests {
         send();
         job.cancel();
         assert_eq!(job.advance(&mut app, |_| {}).unwrap(), Some(()));
-        assert_eq!(fs::read(dir.join(file)).unwrap(), b"edited");
+        assert_eq!(fs::read(dir.join(&file)).unwrap(), b"edited");
+        let prior = ::workspace::journal::read(&dir).unwrap().changes.len();
+        let asset = Asset::new("block", Kind::Weapon, Start::Scratch).unwrap();
+        let folder = next_folder(&dir, &asset).unwrap();
+        let glb = format!("{folder}/model.glb");
+        let output = Output {
+            files: BTreeMap::from([(file.clone(), Some(b"new".to_vec())), (glb.clone(), Some(vec![1]))]),
+            result: json!({}),
+        };
+        job.stop = Arc::default();
+        tx.send(Update::End(Ok(output))).unwrap();
+        job.advance(&mut app, |_| {}).unwrap();
+        let changes = ::workspace::journal::read(&dir).unwrap().changes;
+        assert_eq!(changes.len(), prior + 1);
+        assert_eq!(app.asset_model_ai.result["change"], changes[prior].id);
+        assert_eq!(fs::read(dir.join(file)).unwrap(), b"new");
+        assert_eq!(fs::read(dir.join(glb)).unwrap(), [1]);
+        assert_ne!(next_folder(&dir, &asset).unwrap(), folder);
     }
 }
