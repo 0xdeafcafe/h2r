@@ -1347,6 +1347,23 @@ fn a_level_that_lands_late_does_not_take_the_front() {
     assert_eq!(app.front_page(), Page::World);
 }
 
+/// The page opened last is in front, though no frame drew the document
+/// opened before it.
+#[test]
+fn a_page_opened_before_a_frame_draws_the_last_document_stays_in_front() {
+    let t = Temp::new("link-after-doc");
+    let mut app = app(&t.0);
+    for doc in ["ui", "rules", "skulls"] {
+        app.open_page(doc).unwrap();
+        for page in ["fonts", "history", "make"] {
+            app.open_page(page).unwrap();
+            app.sync_bench();
+            assert_eq!(app.front_page(), Page::Link(LinkPage::from_key(page).unwrap()), "{page} after {doc}");
+            app.open_page(doc).unwrap();
+        }
+    }
+}
+
 /// A level opened from a link page takes the front from it; one opened
 /// after the level is in keeps it.
 #[test]

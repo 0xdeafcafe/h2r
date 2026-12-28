@@ -1049,6 +1049,8 @@ impl App {
                 });
             }
         }
+        // The document behind it came first, though no frame has drawn it.
+        self.frame.front_seen = self.front_doc();
         self.sync_pages();
     }
 
