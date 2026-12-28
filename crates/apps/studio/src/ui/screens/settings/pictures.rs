@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::ListClipper;
+use dear_imgui_rs::{ListClipper, TableColumnWidth};
 use map::{FourCC, TagId};
 use tags::{DecodedTag, TagData};
 
@@ -16,10 +16,9 @@ use crate::ui::kit::compare::{Compare, Sight, Way};
 use crate::ui::kit::dialog::Dialog;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{Row, Table};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::kit::words;
 use crate::ui::screens::settings::{Part, Sections};
 use crate::ui::shell::Cx;
@@ -29,6 +28,7 @@ use crate::viewport::level::Loading;
 const BEFORE: &str = "settings-sample-before";
 const AFTER: &str = "settings-sample-after";
 const CROP: [u32; 2] = [160, 64];
+const PREVIEW_HEIGHT: f32 = 188.0;
 
 #[derive(Default)]
 pub(super) struct Sample {
@@ -147,23 +147,46 @@ fn contrast_crop(source: &Picture) -> Option<Picture> {
 impl Sample {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, sections: &mut Sections) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let width = ui.content_region_avail()[0];
-        let left = form::PAGE_FIELD + size::FORM_W + 2.0 * space::edge();
-        let beside = width - left >= 2.0 * size::FORM_INLINE_MIN;
-        let form_w = width.min(left);
+        let left = form::PAGE_FIELD + size::FORM_W + space::edge() + space::field();
+        let gap = 3.0 * space::edge();
+        if width - left - gap >= 2.0 * size::FORM_INLINE_MIN {
+            let _padding = crate::theme::push_cell_padding([0.0, 0.0]);
+            if let Some(cols) = Table::plain(ui, "settings-picture-columns", 3, [width, 0.0]) {
+                cols.column("Pack", Some(TableColumnWidth::Fixed(left)));
+                cols.column("Gap", Some(TableColumnWidth::Fixed(gap)));
+                cols.column("Preview", Some(TableColumnWidth::Stretch(1.0)));
+                cols.row(0.0);
+                cols.cell(0);
+                Self::choices(cx, sections, left);
+                cols.cell(2);
+                self.show(cx, ui.content_region_avail()[0]);
+            }
+        } else {
+            Self::choices(cx, sections, width);
+            self.show(cx, width);
+        }
+    }
+
+    fn choices(cx: &mut Cx<'_, '_>, sections: &mut Sections, width: f32) {
+        let ui = cx.ui;
         sections.mark(ui, Part::Larger);
-        controls::choices(ui, cx.app, form_w);
+        controls::choices(ui, cx.app, width);
         sections.mark(ui, Part::Cost);
-        controls::estimate(ui, cx.app, form_w);
-        let bottom = ui.cursor_screen_pos()[1];
-        let right = if beside { left } else { space::edge() };
-        let w = (width - right - space::edge()).min(left).max(1.0);
-        ui.set_cursor_screen_pos([x + right, if beside { y } else { bottom }]);
-        ui.group(|| self.show(cx, w));
-        let foot = bottom.max(ui.item_rect_max()[1]) + space::icon();
-        end_at(ui, [x, foot]);
-        controls::progress(ui, cx.app, form_w);
+        controls::estimate(ui, cx.app, width);
+    }
+
+    pub(super) fn progress(&self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let width = ui.content_region_avail()[0];
+        let inset = form::PAGE_FIELD.min((width - size::FORM_W).max(0.0));
+        ui.indent_by(inset);
+        let same_map = self.map.as_ref().is_some_and(|(key, name)| {
+            *key == cx.app.picture_world() && name.as_deref() == cx.app.shown_map_name()
+        });
+        let tag = self.chosen.filter(|_| same_map).and_then(|n| self.choices.get(n)).map(|choice| choice.tag);
+        controls::progress(ui, cx.app, ui.content_region_avail()[0], tag);
+        ui.unindent_by(inset);
     }
 
     fn refresh(&mut self, app: &App) {
@@ -253,11 +276,10 @@ impl Sample {
         let ui = cx.ui;
         self.refresh(cx.app);
         if !self.choices.is_empty() {
-            let caption = if cx.app.upscale.job().busy { "Show queue" } else { "Compare sizes" };
-            let compare = Button::new("settings-upscale", caption, "Open this texture and its queue in Upscale").tone(Tone::Link)
+            let compare = Button::new("settings-upscale", "Compare sizes", "Open this texture and its queue in Upscale").tone(Tone::Link)
                 .off(self.original.is_none().then_some("Choose a texture with a preview"));
             let name = self.chosen.map_or("Choose a texture", |n| self.choices[n].name());
-            let [x, y] = ui.cursor_screen_pos();
+            let x = ui.cursor_screen_pos()[0];
             let compare_w = compare.natural(ui);
             let name_room = width - compare_w - space::word();
             let inline = name_room >= size::COMBO_MIN;
@@ -268,7 +290,7 @@ impl Sample {
                 self.query.clear();
             }
             if inline {
-                ui.set_cursor_screen_pos([x + width - compare_w, y]);
+                ui.same_line_with_spacing(0.0, (x + width - compare_w - ui.item_rect_max()[0]).max(space::word()));
             }
             if compare.width(compare_w.min(width)).show(ui)
                 && let Some(n) = self.chosen
@@ -318,8 +340,7 @@ impl Sample {
             ghosts: &[],
             way: Way::Line,
         };
-        let height = (width * CROP[1] as f32 / CROP[0] as f32).max(size::PANE_TITLE);
-        preview.show(ui, [width, height], &mut self.sight);
+        preview.show(ui, [width, PREVIEW_HEIGHT], &mut self.sight);
         if cx.app.upscale.settings.network {
             words::paragraph(ui, "This sample uses Sharpen. Compare the model result after the build.", t::DIM, width);
         }

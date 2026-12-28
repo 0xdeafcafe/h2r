@@ -4,14 +4,16 @@
 
 use crate::App;
 use crate::ui::kit::{
+    bar,
     button::{self, Button, Tone},
     feedback::{self, Level},
-    field::Shown,
+    field::{Boxed, Shown},
     form::Property,
+    icon::{self, Icon},
     tabs,
     tips::Tip,
     tokens::{self as t, size, space},
-    touch::{disabled, end_at},
+    touch::{disabled, mid, text},
     words::{self, Words},
 };
 use dear_imgui_rs::Ui;
@@ -31,7 +33,9 @@ fn field(ui: &Ui, w: f32, id: &str, tip: Tip, body: impl FnOnce(f32)) {
     if w >= size::form_label_w() + 180.0 {
         Property { id, tip, ..Property::default() }.form(ui, |room, _| body(room));
     } else {
-        words::paragraph(ui, tip.name, Words::Dim.colour(), w);
+        if !tip.name.is_empty() {
+            words::paragraph(ui, tip.name, Words::Dim.colour(), w);
+        }
         body(w);
     }
 }
@@ -52,27 +56,21 @@ const KINDS: [(Kind, &str, &str); 7] = [
     (Kind::Menu, "Menus", "Enlarge menu art and buttons"),
 ];
 
-fn kinds(ui: &Ui, room: f32, s: &mut Settings) {
-    let [x, mut y] = ui.cursor_screen_pos();
-    let mut left = x;
-    for (kind, name, help) in KINDS {
-        let need = (size::CHECK + space::tab() + ui.calc_text_size(name)[0]).ceil();
-        if left > x && left + need > x + room {
-            left = x;
-            y += size::form_row();
-        }
-        ui.set_cursor_screen_pos([left, y]);
-        let mut on = s.kinds.contains(&kind);
-        if button::check(ui, &format!("large-{kind:?}"), &Tip::new(name, help), &mut on, false, None) {
-            if on {
-                s.kinds.insert(kind);
-            } else {
-                s.kinds.remove(&kind);
+fn kinds(ui: &Ui, s: &mut Settings, kinds: &[(Kind, &str, &str)]) {
+    bar::action_group_spaced(ui, space::word(), |items| {
+        for &(kind, name, help) in kinds {
+            let width = (size::CHECK + space::tab() + ui.calc_text_size(name)[0]).ceil();
+            let id = format!("large-{kind:?}");
+            let mut on = s.kinds.contains(&kind);
+            if items.item(width, |ui| button::check(ui, &id, &Tip::new(name, help), &mut on, false, None)) {
+                if on {
+                    s.kinds.insert(kind);
+                } else {
+                    s.kinds.remove(&kind);
+                }
             }
         }
-        left = ui.item_rect_max()[0] + space::word();
-    }
-    end_at(ui, [x, y + size::field()]);
+    });
 }
 
 pub(crate) fn choices(ui: &Ui, app: &mut App, w: f32) {
@@ -109,7 +107,9 @@ pub(crate) fn choices(ui: &Ui, app: &mut App, w: f32) {
             words::paragraph(ui, note, t::DIM, room);
         }
     });
-    field(ui, w, "large-kinds", Tip::new("Include", "Which kinds of picture go into the pack"), |room| kinds(ui, room, s));
+    let tip = Tip::new("Include", "Which kinds of picture go into the pack");
+    field(ui, w, "large-kinds", tip, |_| kinds(ui, s, &KINDS[..4]));
+    field(ui, w, "large-kinds-interface", Tip { name: "", ..tip }, |_| kinds(ui, s, &KINDS[4..]));
 }
 
 pub(crate) fn estimate(ui: &Ui, app: &mut App, w: f32) {
@@ -135,13 +135,44 @@ pub(crate) fn estimate(ui: &Ui, app: &mut App, w: f32) {
     } else {
         None
     };
+    let ready = app.upscale.ready();
+    let job = app.upscale.job();
+    let wanted = job.proposal.as_deref().unwrap_or(&job);
+    let matching = wanted.phase == "estimated" && wanted.settings.as_ref() == Some(&settings) && wanted.disc == disc;
+    let failed = wanted.phase == "failed" && job.proposal.is_some();
+    let estimate = wanted.report.as_ref().filter(|_| matching).map(|report| {
+        let count = format!("{} pictures", words::thousands(report.all.images as usize));
+        let skipped = format!("{} included, {} skipped, {} refused", report.all.images, report.skipped, report.refused);
+        let largest = report.maps.iter().max_by_key(|(_, c)| c.gpu_bytes)
+            .map(|(name, c)| (name.clone(), c.gpu_bytes, c.rgba_bytes));
+        (count, skipped, report.examples.first().cloned(), report.additional_bytes, report.seconds.map(|s| s.div_ceil(60)), largest)
+    });
+    drop(job);
+
+    let mut counted_inline = false;
     field(ui, w, "large-disc", Tip::new("Disc", "Count the matching pictures without building"), |room| {
-        let check = Button::new("check-large", "Check space and time", "Checks the selected size, method and kinds on the open disc").off(off);
-        let [x, y] = ui.cursor_screen_pos();
+        let check = Button::new("check-large", "Check space and time", "Checks the selected size, method and kinds on the open disc")
+            .beside_field().off(off);
+        let x = ui.cursor_screen_pos()[0];
         let check_width = check.natural(ui);
-        if disc.is_some() && room >= check_width + space::word() + ui.calc_text_size("Halo 2")[0] {
-            words::paragraph(ui, "Halo 2", t::TEXT, room - check_width - space::word());
-            ui.set_cursor_screen_pos([x + room - check_width, y]);
+        let lead = size::ICON + space::icon();
+        let disc_width = lead + ui.calc_text_size("Halo 2")[0].ceil() + space::FIELD;
+        if disc.is_some() && room >= check_width + disc_width + space::word() {
+            let tip = Tip::new("Halo 2", "The disc used to build this pack");
+            let disc = Shown { lead, ink: t::TEXT, ..Shown::new("large-disc-name", tip, "Halo 2", disc_width) };
+            let at = disc.show(ui);
+            icon::draw_at(ui, Icon::Disc, [at.min[0], mid(at.min[1], size::field(), size::ICON)], size::ICON, 1.0);
+            if let Some((count, skipped, issue, ..)) = &estimate {
+                let count_width = ui.calc_text_size(count)[0].ceil() + space::FIELD;
+                let gap = room - check_width - count_width - disc_width - space::word();
+                if gap >= space::word() {
+                    ui.same_line_with_spacing(0.0, gap);
+                    let tip = Tip::new("Pictures", skipped).note(issue.as_deref().unwrap_or_default());
+                    Shown::new("large-count-value", tip, count, count_width).show(ui);
+                    counted_inline = true;
+                }
+            }
+            ui.same_line_with_spacing(0.0, (x + room - check_width - ui.item_rect_max()[0]).max(space::word()));
         }
         if check.show(ui) && let Err(why) = app.start_upscale(settings.clone(), false) {
             app.error(why);
@@ -154,42 +185,24 @@ pub(crate) fn estimate(ui: &Ui, app: &mut App, w: f32) {
         crate::perf::keep_drawing("larger-pictures");
         return;
     }
-    let ready = app.upscale.ready();
-    let job = app.upscale.job();
-    let wanted = job.proposal.as_deref().unwrap_or(&job);
-    let matches = wanted.settings.as_ref() == Some(&settings) && wanted.disc == disc;
-    if wanted.phase == "failed" && job.proposal.is_some() {
+    if failed {
         feedback::explain(ui, Level::Error, "The next pack could not be checked. Check the disc and try again.", w);
     }
-    if !matches || wanted.phase != "estimated" {
-        return;
+    let Some((_, skipped, issue, extra, minutes, largest)) = estimate else { return };
+    if !counted_inline {
+        let tip = Tip::new("Pictures", "The last check of this disc").note(issue.as_deref().unwrap_or_default());
+        fact(ui, w, "large-count", tip, &skipped);
     }
-    let Some(report) = &wanted.report else { return };
-    let count = format!("{} included, {} skipped, {} refused", report.all.images, report.skipped, report.refused);
-    let extra = report.additional_bytes;
-    let minutes = report.seconds.map(|s| s.div_ceil(60));
-    let largest = report.maps.iter().max_by_key(|(_, c)| c.gpu_bytes)
-        .map(|(name, c)| (name.clone(), c.gpu_bytes, c.rgba_bytes));
-    let issue = report.examples.first().cloned();
-    drop(job);
-    let tip = Tip::new("Pictures", "The last check of this disc").note(issue.as_deref().unwrap_or_default());
-    fact(ui, w, "large-count", tip, &count);
     let free = app.upscale.free_bytes();
-    field(ui, w, "large-disk", Tip::new("Extra disk space", "Space needed for the pictures still to make"), |room| {
-        if let Some(free) = free {
-            let ratio = (extra as f32 / free.max(1) as f32).min(1.0);
-            let ink = if extra > free { t::ERROR } else { t::ACCENT };
-            let label = format!("{} of {} free", amount(extra), amount(free));
-            feedback::progress_labelled(ui, [room, size::field()], Some(ratio), ink, &label);
-        } else {
-            words::paragraph(ui, &format!("{} needed. Free space unavailable.", amount(extra)), t::DIM, room);
-        }
-    });
+    let disk = free.map(|bytes| format!("of {} free", amount(bytes))).unwrap_or_default();
+    cost(ui, w, "large-disk", Tip::new("Extra disk space", "Space needed for the pictures still to make"), extra, free, &disk);
     if let Some((name, gpu, unpacked)) = largest {
-        let tip = Tip::new("Graphics memory", "The largest level with the new pictures loaded");
-        fact(ui, w, "large-gpu", tip, &format!("{} for {name}", amount(gpu)));
+        let tip = Tip::new("Graphics memory", "The largest level with the new pictures loaded").note(&name);
+        cost(ui, w, "large-gpu", tip, gpu, None, "Largest level");
         let tip = Tip::new("Unpacked", "Memory for that level with each picture expanded to four channels");
-        fact(ui, w, "large-rgba", tip, &amount(unpacked));
+        let ram = host_shell::machine().memory.total;
+        let note = ram.map(|bytes| format!("of {} memory", amount(bytes))).unwrap_or_default();
+        cost(ui, w, "large-rgba", tip, unpacked, ram, &note);
     }
     let blocked = if queued {
         Some("The next pack is already in the queue")
@@ -206,12 +219,12 @@ pub(crate) fn estimate(ui: &Ui, app: &mut App, w: f32) {
         let time = format!("{} to {} min plus reading", minutes[0], minutes[1]);
         let build = Button::new("make-large", &label, "Make the missing pictures on this computer").tone(Tone::Primary).off(blocked);
         let button_w = build.natural(ui);
-        let [x, y] = ui.cursor_screen_pos();
+        let x = ui.cursor_screen_pos()[0];
         let together = room > button_w + space::word() + ui.calc_text_size(&time)[0];
         let time_w = if together { room - button_w - space::word() } else { room };
-        words::paragraph(ui, &time, t::TEXT, time_w);
+        Shown { ink: t::TEXT, ..Shown::new("large-time-value", Tip::new("Estimated time", "The disc also needs time to be read"), &time, time_w) }.show(ui);
         if together {
-            ui.set_cursor_screen_pos([x + room - button_w, y]);
+            ui.same_line_with_spacing(0.0, (x + room - button_w - ui.item_rect_max()[0]).max(space::word()));
         }
         if build.show(ui) && let Err(why) = app.start_upscale(settings, true) {
             app.error(why);
@@ -219,8 +232,30 @@ pub(crate) fn estimate(ui: &Ui, app: &mut App, w: f32) {
     });
 }
 
+/// Draw the cost in a filled value field when its capacity is known.
+fn cost(ui: &Ui, w: f32, id: &str, tip: Tip<'_>, bytes: u64, capacity: Option<u64>, context: &str) {
+    field(ui, w, id, tip, |room| {
+        let value = amount(bytes);
+        let along = capacity.filter(|&total| total > 0).map(|total| bytes as f32 / total as f32);
+        let context_width = ui.calc_text_size(context)[0].ceil() + space::FIELD;
+        let fits = room >= ui.calc_text_size(&value)[0] + context_width + 2.0 * space::word();
+        Boxed { tip, width: room, along, ..Default::default() }.show(ui, |room| {
+            let id = format!("{id}-value");
+            let value = Shown {
+                lead: space::FIELD,
+                ink: if capacity.is_some_and(|total| bytes > total) { t::ERROR } else { t::TEXT },
+                ..Shown::new(&id, tip, &value, room)
+            };
+            let at = value.show(ui);
+            if fits {
+                text(ui, &crate::theme::paint(), at.max[0] - context_width, at.min[1], size::field(), context_width, t::DIM, context);
+            }
+        });
+    });
+}
+
 /// Progress is never inferred from the editable size or the next check.
-pub(crate) fn progress(ui: &Ui, app: &mut App, w: f32) {
+pub(crate) fn progress(ui: &Ui, app: &mut App, w: f32, queue: Option<map::TagId>) {
     let state = app.upscale.job();
     let job = if !state.busy && state.proposal.as_ref().is_some_and(|p| p.busy) {
         state.proposal.as_deref().unwrap_or(&state)
@@ -243,23 +278,40 @@ pub(crate) fn progress(ui: &Ui, app: &mut App, w: f32) {
     if busy {
         crate::perf::keep_drawing("larger-pictures");
         let done = p.written + p.reused;
-        let (words, ratio) = match totals {
+        let (caption, count, ratio) = match totals {
             Some((total, _)) if phase == "building" => {
                 let fraction = (done as f32 / total.max(1) as f32).min(1.0);
-                (format!("Building {scale}× · {done} of {total} · {:.0}%", fraction * 100.0), Some(fraction))
+                let count = format!("{} of {} · {:.0}%", words::thousands(done as usize), words::thousands(total as usize), fraction * 100.0);
+                (format!("Building the {scale}× pack"), count, Some(fraction))
             }
-            _ => (format!("Checking {scale}× · {} seen", p.visited), None),
+            _ => (format!("Checking the {scale}× pack"), format!("{} seen", p.visited), None),
         };
         let name = p.tag.rsplit(['/', '\\']).next().unwrap_or_default();
-        let tip = Tip::new("On this computer", "Stopping keeps finished pictures for the next build").note(&p.tag);
-        field(ui, w, "large-progress", tip, |room| {
-            feedback::progress_labelled(ui, [room, size::field()], ratio, t::ACCENT, &words);
-            if !name.is_empty() {
-                words::paragraph(ui, &format!("{} · {name}", p.map), t::DIM, room);
+        let caption = if name.is_empty() { caption } else { format!("{caption} · {name}") };
+        let show = Button::new("settings-show-queue", "Show queue", "Open the picture and its queue in Upscale");
+        let stop = Button::new("stop-large", "Stop", "Stop this job and clear the queue. Finished pictures are kept").icon(Icon::Stop);
+        let actions = stop.natural(ui) + queue.map_or(0.0, |_| show.natural(ui) + space::word());
+        let inline = w - actions >= size::FORM_INLINE_MIN + 2.0 * space::word();
+        let room = if inline { w - actions - space::word() } else { w };
+        bar::action_group_spaced(ui, space::word(), |items| {
+            items.item(room, |ui| {
+                ui.group(|| {
+                    let tip = Tip::new(&p.map, "Stopping keeps finished pictures for the next build").note(&p.tag);
+                    let count_w = ui.calc_text_size(&count)[0].ceil() + space::FIELD;
+                    let together = room >= count_w + size::FORM_INLINE_MIN;
+                    let name_w = if together { room - count_w - space::word() } else { room };
+                    Shown { ink: t::TEXT, ..Shown::new("large-progress", tip, &caption, name_w) }.show(ui);
+                    if together {
+                        ui.same_line_with_spacing(0.0, space::word());
+                    }
+                    Shown::new("large-progress-count", tip, &count, count_w.min(room)).show(ui);
+                    feedback::progress(ui, room.max(1.0), ratio);
+                });
+            });
+            if let Some(tag) = queue && items.show(show) && let Err(why) = app.open_upscale_picture(tag, 0) {
+                app.error(why);
             }
-            if Button::new("stop-large", "Stop", "Stop this job and clear the queue. Finished pictures are kept").show(ui)
-                && let Err(why) = app.upscale.cancel()
-            {
+            if items.show(stop) && let Err(why) = app.upscale.cancel() {
                 app.error(why);
             }
         });
@@ -267,7 +319,8 @@ pub(crate) fn progress(ui: &Ui, app: &mut App, w: f32) {
         match (phase, totals) {
             ("done", Some((_, stored))) => {
                 let words = format!("{scale}× · {} made, {} kept, {} refused · {}", p.written, p.reused, p.refused, amount(stored));
-                fact(ui, w, "large-done", Tip::new("On this computer", "Only completed packs replace the previous one"), &words);
+                let tip = Tip::new("On this computer", "Only completed packs replace the previous one");
+                Shown::new("large-done-value", tip, &words, w).show(ui);
             }
             ("stopped", _) => words::paragraph(ui, "Stopped. Check again to carry on.", t::DIM, w),
             ("failed", _) if error.as_deref() == Some(super::MISSING_RUNNER) => {
@@ -279,7 +332,7 @@ pub(crate) fn progress(ui: &Ui, app: &mut App, w: f32) {
             }
             ("failed", _) => {
                 let tip = Tip::new("Pack stopped", "Check the disc and free space, then try again").note(error.as_deref().unwrap_or_default());
-                fact(ui, w, "large-error", tip, "Check the disc and free space, then try again.");
+                Shown::new("large-error-value", tip, "Check the disc and free space, then try again.", w).show(ui);
             }
             _ => {}
         }
@@ -289,6 +342,6 @@ pub(crate) fn progress(ui: &Ui, app: &mut App, w: f32) {
 pub(crate) fn panel(ui: &Ui, app: &mut App, w: f32) {
     choices(ui, app, w);
     estimate(ui, app, w);
-    progress(ui, app, w);
+    progress(ui, app, w, None);
     words::paragraph(ui, "Built from your disc. Stays on this computer.", t::DIM, w);
 }

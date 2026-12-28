@@ -77,17 +77,20 @@ share the file. A kind that is new is on.
 On the desktop, **General** includes **Restart when built**. **Assistant**
 chooses who answers new conversations, opens Connections and shares
 **Work in a copy** with the [Assistant pane](agent-api/studio-tools.md#a-copy-of-its-own).
-Right-click a [skill or server](assistant.md#skills) to see its scope.
-For servers and imported skills this menu also copies the source or removes
-the entry. A server key is entered separately and kept in the system keychain.
+The scope picker on each [skill or server](assistant.md#skills) sets where it
+is available. Open More or right-click the name for its other actions. For
+servers and imported skills the menu can copy the source or remove the entry.
+A server key is entered separately and kept in the system keychain.
 
 **Pictures** shares the [local pack](design/upscale.md) with the Library.
 Choose the size, colour detail and kinds of picture. **Check space and time**
 counts the disc pictures, estimates additional disk space and shows the
-largest level's graphics and unpacked memory costs. Check again after changing
-the choices. A running build keeps its original settings. One checked pack
-can wait behind it, with free space checked again when it starts.
-**Stop** cancels the queued build as well. **Show queue** opens Upscale on
-the sample picture. The draggable sample uses a local Sharpen crop from
-the disc. Packs stay on this computer. The browser explains which settings
-need the desktop app.
+largest level's graphics and unpacked memory costs. The disk and unpacked
+values show their share of available disk space and total system memory
+when those capacities are known. Check again after changing the choices.
+**On this computer** shows the running build with its original settings.
+One checked pack can wait behind it, with free space checked again when
+it starts. **Stop** cancels the queued build as well. **Show queue** opens
+Upscale on the sample picture when one is available. The draggable sample
+uses a local Sharpen crop from the disc. Packs stay on this computer.
+The browser explains which settings need the desktop app.

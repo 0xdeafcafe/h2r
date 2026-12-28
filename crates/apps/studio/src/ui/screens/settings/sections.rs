@@ -82,15 +82,11 @@ impl Sections {
 
     pub(super) fn hint(&self) -> &'static str {
         match self.selected {
-            Pictures | Larger | Cost => "A build in progress keeps its original picture settings.",
-            Skills | Tools => "Right-click a name for more options.",
+            Pictures | Larger | Cost => "Changing the size changes the estimate. A running job keeps its own settings.",
+            Skills | Tools => "More options are at the end of each row.",
             Notices => "These switches apply to every window.",
             _ => "Select a section or search for a setting.",
         }
-    }
-
-    pub(super) fn aims_at(&self, part: Part) -> bool {
-        self.to == Some(part)
     }
 
     pub(super) fn go(&mut self, to: Part) {
@@ -103,8 +99,8 @@ impl Sections {
         let ui = cx.ui;
         let w = cx.room[0];
         interact::find_here(ui, Panel::Page);
-        let tip = Tip::new("Find a setting", "Searches section names and the settings in them");
-        field::search(ui, "settings-find", tip, "Find a setting", &mut self.find, w);
+        let tip = Tip::new("Search settings", "Searches section names and the settings in them");
+        field::search(ui, "settings-find", tip, "Search settings", &mut self.find, w);
         let query = self.find.trim().to_lowercase();
         let desktop = cx.app.upscale.desktop();
         let available = |part: Part| desktop || part.parent().is_none();
@@ -172,7 +168,7 @@ impl Sections {
     pub(super) fn mark(&mut self, ui: &Ui, part: Part) -> bool {
         // A field needs room above it for the form's pinned heading.
         let inset = match part {
-            Appearance | Connections | Larger | Cost => size::BLOCK,
+            Connections | Larger | Cost => size::BLOCK,
             _ => 0.0,
         };
         let y = ui.cursor_screen_pos()[1] - ui.window_pos()[1] - inset;
