@@ -11,11 +11,12 @@ use crate::app::graph::Address;
 use crate::app::inspect::{self, Explained, Place, hit_address};
 use crate::play::inspect::{Ask, SPEEDS, STEPS};
 use crate::theme;
-use crate::ui::kit::bar::action_group;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{self, Tip};
-use crate::ui::kit::{tabs, words};
+use crate::ui::kit::layout::{self, Area};
+use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::{field::Shown, form, tabs, words};
 
 mod table;
 mod views;
@@ -38,11 +39,11 @@ impl crate::ui::screens::world::Hand for Tool {
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
-        strip(cx.ui, cx.app);
+        views::choose(cx.ui, cx.app, cx.room[0]);
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let mut panes = vec![Pane::new("inspect-details", "Inspect", Icon::Search, Dock::Right).size(336.0)];
+        let mut panes = vec![Pane::new("inspect-details", "Inspect", Icon::Search, Dock::Right).size(size::RIGHT.0)];
         if app.pairing.inspect.lens == 0 && current(app).is_some() {
             panes.push(Pane::new("inspect-face", "Face", Icon::Graph, Dock::Foot).size(172.0));
         }
@@ -62,7 +63,9 @@ impl crate::ui::screens::world::Hand for Tool {
             Address::Other { rest, .. } => Some(rest.clone()),
             _ => None,
         });
-        crate::ui::kit::touch::scroll(cx.ui, "##inspect-pick", cx.room, || pane(cx, picked.as_deref(), false));
+        Area::here(ui, cx.room).scroll(ui, "##inspect-pick", |column| {
+            column.put(|_| pane(cx, picked.as_deref(), false));
+        });
     }
 
     fn status(&self, app: &App) -> Status {
@@ -124,41 +127,87 @@ fn title(rest: &str) -> String {
 pub(super) fn pane(cx: &mut Cx<'_, '_>, picked: Option<&str>, show_comparison: bool) {
     let (ui, app) = (cx.ui, &mut *cx.app);
     let source = picked.and_then(|rest| face_of(app, rest).ok());
-    if let Some(rest) = picked.filter(|rest| inspect::place_of(rest) == Place::Pixel) {
-        words::group_header(ui, &title(rest));
-        if let Some(face) = &source
-            && Row::new("pick-face", &title(face)).list().icon(Icon::Mesh).does("Open the surface under this pixel").show(ui).clicked
-        {
-            app.pairing.inspect.lens = 0;
-            frame::hop(app, Address::Other { kind: "game".into(), rest: face.clone() });
+    layout::column(ui, |column| {
+        if show_comparison {
+            column.put(|width| views::choose(ui, app, width));
         }
-    }
-    views::choose(ui, app);
-    match app.pairing.inspect.lens {
-        1 => views::why(ui, app, picked),
-        2 => {
-            if Button::new("inspect-rendering", "Open Rendering", "Shows the running game's passes and timing").show(ui) {
-                app.open_tool_page(crate::app::shell::LinkPage::Rendering);
-            }
-        }
-        3 => views::values(ui, app),
-        _ => {
-            if let Some(rest) = &source {
-                if let Some(explained) = details(ui, app, rest)
-                    && show_comparison
+        let lens = app.pairing.inspect.lens;
+
+        if let Some(rest) = picked.filter(|rest| inspect::place_of(rest) == Place::Pixel) {
+            let heading = title(rest);
+            column.put(|_| {
+                if band(ui, "inspect-pixel", &heading, "", true)
+                    && (lens != 1 || app.pairing.inspect.sample.is_none())
+                    && let Some(face) = &source
                 {
-                    comparison(ui, app, &explained);
+                    open_face(ui, app, face, &title(face));
                 }
-            } else {
-                words::wrapped(ui, "Pick a surface in the game or open a face from Problems.");
-            }
-            if check(ui, app) {
-                cx.studio.problems.only("check", "geometry.seams");
+            });
+        }
+        match lens {
+            1 => column.put(|_| views::why(ui, app, picked, source.as_deref())),
+            2 => column.put(|_| {
+                if Button::new("inspect-rendering", "Open Rendering", "Shows the running game's passes and timing").show(ui) {
+                    app.open_tool_page(crate::app::shell::LinkPage::Rendering);
+                }
+            }),
+            3 => column.put(|_| views::values(ui, app)),
+            _ => {
+                column.put(|_| {
+                    if let Some(rest) = &source {
+                        if let Some(explained) = details(ui, app, rest)
+                            && show_comparison
+                        {
+                            comparison(ui, app, &explained);
+                        }
+                    } else {
+                        words::wrapped(ui, "Pick a surface in the game or open a face from Problems.");
+                    }
+                });
+                if column.put(|_| check(ui, app)) {
+                    cx.studio.problems.only("check", "geometry.seams");
+                }
             }
         }
-    }
-    rail(ui, app, picked, source.as_deref());
+        column.put(|_| rail(ui, app, picked, source.as_deref()));
+        if !show_comparison {
+            column.put(|width| {
+                if band(ui, "inspect-time", "Time", "", false) {
+                    strip(ui, app, width);
+                }
+            });
+        }
+    });
 }
+
+/// A fold belongs to its pane's ImGui window and ID scope.
+fn band(ui: &Ui, id: &str, title: &str, note: &str, initially_open: bool) -> bool {
+    let key = ui.get_id(id);
+    let mut open = ui.with_current_state_storage(|state| state.get_bool(key, initially_open));
+    if form::band(ui, id, title, note, &mut open) {
+        ui.with_current_state_storage(|mut state| state.set_bool(key, open));
+    }
+    open
+}
+
+fn property(ui: &Ui, id: &str, tip: Tip<'_>, value: &str, link: bool) -> bool {
+    let mut clicked = false;
+    form::Property { id, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
+        let mut shown = Shown::new(id, tip, value, width);
+        shown.ink = if link { t::LINK } else { t::TEXT };
+        clicked = shown.show(ui).clicked;
+    });
+    clicked
+}
+
+fn open_face(ui: &Ui, app: &mut App, rest: &str, words: &str) {
+    let tip = Tip::new("Face", "Open the surface under this pixel");
+    if property(ui, "pick-face", tip, words, true) {
+        app.pairing.inspect.lens = 0;
+        frame::hop(app, Address::Other { kind: "game".into(), rest: rest.to_owned() });
+    }
+}
+
 
 fn details(ui: &Ui, app: &mut App, rest: &str) -> Option<Explained> {
     let e = match app.explain_face(rest) {
@@ -254,7 +303,9 @@ fn rail(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&str>) {
     if hits.is_empty() {
         return;
     }
-    words::group_header(ui, "Other hits");
+    if !band(ui, "inspect-other-hits", "Other hits", &hits.len().to_string(), true) {
+        return;
+    }
     for (i, address, name) in hits {
         if Row::new(&format!("pick-rail-{i}"), &name).list().icon(Icon::Target)
             .does("Open another hit from the same pick").show(ui).clicked
@@ -266,34 +317,46 @@ fn rail(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&str>) {
 
 /// The strip: the speed and the step size. The speed is the game's, so it
 /// is off with no game; the game refuses it unless it is Studio's own.
-fn strip(ui: &Ui, app: &mut App) {
-
+fn strip(ui: &Ui, app: &mut App, width: f32) {
     let paired = app.pairing.published.as_ref().is_some_and(|s| s["paused"].is_boolean());
-    let speeds: Vec<String> = SPEEDS.iter().map(|s| s.0.to_owned()).collect();
-    let labels: Vec<&str> = speeds.iter().map(String::as_str).collect();
-    let off: Vec<Option<&str>> = labels.iter().map(|_| (!paired).then_some("No game is paired")).collect();
+    let speeds = SPEEDS.map(|(label, _)| label.to_owned());
+    let steps = STEPS.map(|step| step.to_string());
+    let speed_labels = speeds.each_ref().map(String::as_str);
+    let step_labels = steps.each_ref().map(String::as_str);
+    let off = [(!paired).then_some("No game is paired"); SPEEDS.len()];
+    let sizes = [
+        [ui.calc_text_size("Step")[0].ceil(), size::TOOL],
+        [tabs::segmented_width(ui, &steps), size::TOOL],
+        [ui.calc_text_size("ticks")[0].ceil(), size::TOOL],
+        [ui.calc_text_size("Speed")[0].ceil(), size::TOOL],
+        [tabs::segmented_width(ui, &speeds), size::TOOL],
+    ];
     let speed = app.pairing.inspect.speed;
-    let steps: Vec<String> = STEPS.iter().map(|s| s.to_string()).collect();
-    let step_labels: Vec<&str> = steps.iter().map(String::as_str).collect();
-    action_group(ui, |row| {
-        let picked = row.item(tabs::segmented_width(ui, &speeds), |ui| {
-            tabs::segmented_all(ui, &labels, &["Runs the game at its own speed", "Runs the game at half speed", "Runs the game at a quarter of its speed", "Runs the game at a tenth of its speed"], &off, "inspect-speed", speed)
-        });
-        if let Some(i) = picked && i != speed {
-            app.pairing.inspect.asks.push(Ask::Speed(i));
+    layout::flow(ui, width, [t::space::ICON, t::space::GROUP], &sizes, |cell, area| match cell {
+        0 => flow_word(ui, area, "Step"),
+        1 => {
+            if let Some(i) = tabs::segmented_tips(ui, &step_labels, &["Ticks the game advances when Step is pressed"], "inspect-step", app.pairing.inspect.step) {
+                app.pairing.inspect.step = i;
+            }
         }
-        let picked = row.item(tabs::segmented_width(ui, &steps), |ui| {
-            tabs::segmented_tips(ui, &step_labels, &["Ticks the game advances when Step is pressed"], "inspect-step", app.pairing.inspect.step)
-        });
-        if let Some(i) = picked {
-            app.pairing.inspect.step = i;
+        2 => flow_word(ui, area, "ticks"),
+        3 => flow_word(ui, area, "Speed"),
+        _ => {
+            if let Some(i) = tabs::segmented_all(ui, &speed_labels, &["Runs the game at its own speed", "Runs the game at half speed", "Runs the game at a quarter of its speed", "Runs the game at a tenth of its speed"], &off, "inspect-speed", speed)
+                && i != speed
+            {
+                app.pairing.inspect.asks.push(Ask::Speed(i));
+            }
         }
-        let unit = "ticks per step";
-        row.item(ui.calc_text_size(unit)[0], |ui| words::readout(ui, unit, None));
     });
     if let Some(note) = &app.pairing.inspect.note {
-        crate::ui::kit::words::readout(ui, &crate::plain::told(note), Some(theme::WARN));
+        words::note(ui, &crate::plain::told(note), Some(theme::WARN));
     }
+}
+
+fn flow_word(ui: &Ui, area: Area, word: &str) {
+    let ([left, top], _) = area.corners();
+    crate::ui::kit::touch::text(ui, &theme::paint(), left, top, area.height(), area.width(), t::DIM, word);
 }
 
 /// Arrow keys move by one texel of the reported game window. Convert
