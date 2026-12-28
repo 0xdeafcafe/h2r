@@ -8,7 +8,9 @@ use dear_imgui_rs::Ui;
 
 use super::sheet::{said, told};
 use super::{FlowView, Route, Pictures, Small};
-use crate::ui::kit::tile::Plate;
+use crate::ui::kit::card::Shot;
+use crate::ui::kit::form::Property;
+use crate::ui::kit::graph;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::app::Action;
 use crate::app::menus::{MenusAction, WalkStep};
@@ -101,7 +103,8 @@ impl FlowView {
         let screen = &graph.screens[n];
         let exits = graph.buttons(n).filter(|(_, l)| l.to != To::Back).collect::<Vec<_>>();
         if band(ui, "flow-source", &screen.name, "") {
-            fact(ui, "flow-place", "Place", "Where the screen appears", super::AREAS[screen.area].1);
+            let place = screen.front().map(|front| crate::app::menus::places::Place::of(&front).words().0);
+            fact(ui, "flow-place", "Place", "Where the screen appears", place.unwrap_or(super::AREAS[screen.area].1));
             let opens: BTreeSet<_> = exits.iter().filter_map(|(_, l)| if let To::Screen(to) = l.to { Some(to) } else { None }).collect();
             fact(ui, "flow-exits", "Opens", "Different screens reached from this one", &counted(opens.len(), "screen"));
             let from: BTreeSet<_> = graph.openers(n).map(|(_, l)| graph.screens[l.from].name.as_str()).collect();
@@ -117,13 +120,17 @@ impl FlowView {
         for (i, link) in exits {
             let id = format!("flow-goes-{i}");
             let does = told(&graph, link);
-            let press = if link.press == "event" { "Automatic" } else { &link.press };
-            let words = format!("{press}  {}", link.words);
+            let press = if link.press == "event" { "Automatic" } else { link.press.as_str() };
+            let words = match press {
+                "A" | "B" | "X" | "Y" => link.words.clone(),
+                _ => format!("{press}  {}", link.words),
+            };
             let button = Row::new(&id, &words).list().selected(self.edge == Some(i), cx.focused).does(&does);
-            let hit = match link.to {
+            let button = match link.to {
                 To::Screen(_) => button.trail(Icon::Forward, "Follow", "Go to the screen this button opens"),
                 _ => button,
-            }.show(ui);
+            };
+            let hit = graph::press_row(ui, button, press);
             if hit.trail && let To::Screen(to) = link.to {
                 self.pick(cx, to);
                 return;
@@ -132,7 +139,8 @@ impl FlowView {
             }
         }
         if back {
-            row(ui, "flow-goes-back", "B  Back", "Previous screen", "Returns to whichever screen opened this one", Icon::Back);
+            let row = Row::new("flow-goes-back", "Back").note("Previous screen").does("Returns to whichever screen opened this one");
+            graph::press_row(ui, row, "B");
         }
     }
 
@@ -145,12 +153,24 @@ impl FlowView {
         }
         let from = &graph.screens[link.from].name;
         fact(ui, "flow-from", "From", "The screen this button is on", from);
-        let press = if link.press == "event" { "Automatic" } else { &link.press };
-        fact(ui, "flow-press", "Press", "The controller button or event that follows this link", &format!("{press}  {}", link.words));
+        let press = if link.press == "event" { "Automatic" } else { link.press.as_str() };
+        let tip = Tip::new("Press", "The controller button or event that follows this link");
+        Property { id: "flow-press", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+            graph::press_value(ui, w, press, &link.words);
+        });
         if let Some(row) = &link.row && let Some(number) = row.strip_prefix("row.") {
             fact(ui, "flow-row", "Row", row, number.split(':').next().unwrap_or(number));
         }
-        fact(ui, "flow-to", "Goes to", "The screen it opens", &goal(&graph, &link.to));
+        if let To::Screen(to) = link.to {
+            let tip = Tip::new("Goes to", "The screen it opens");
+            Property { id: "flow-to", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+                if graph::destination_link(ui, w, &graph.screens[to].name) {
+                    self.pick(cx, to);
+                }
+            });
+        } else {
+            fact(ui, "flow-to", "Goes to", "The screen it opens", &goal(&graph, &link.to));
+        }
         let mut known = told(&graph, link);
         if !link.note.is_empty() && !link.at.is_empty() {
             known.push_str(&format!(". {}", link.note));
@@ -173,7 +193,7 @@ impl FlowView {
         if let To::Screen(to) = link.to {
             let off = cx.app.flow_open_off(&graph.screens[to]);
             layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| column.put(|_| {
-                bar::action_group(ui, |row| {
+                bar::action_group_spaced(ui, space::WORD, |row| {
                     if row.show(Button::new("flow-follow-side", "Go where it goes", "Picks the screen it opens").icon(Icon::Forward)) {
                         self.pick(cx, to);
                     }
@@ -186,18 +206,18 @@ impl FlowView {
                 && band(ui, "flow-target", "Destination", "")
             {
                 let (picture, nothing) = match pictures.get(cx, &front) {
-                    Small::Ready(texture, _) => (Some(texture), ""),
+                    Small::Ready(texture, pixels) => (Some((texture, pixels)), ""),
                     Small::Coming => (None, "Drawing the screen"),
                     Small::Failed(_) => (None, "Preview unavailable"),
                 };
                 let tip = Tip::new(&graph.screens[to].name, "Follow this button to its destination").key(Bound::Focused("Return"));
-                let plate = Plate { id: "flow-destination", tip, picture, nothing, mark: None, selected: false };
+                let shot = Shot { id: "flow-destination", tip: tip.note(nothing), picture, note: "", icon: Icon::Picture, off: None };
                 layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |column| {
                     let width = column.width().min(size::MENU_DESTINATION);
-                    let height = Plate::height(width);
+                    let height = (width * 0.75).round();
                     column.band(height, |row| {
                         row.stick(Stick::Top, [width, height]).draw(ui, |area| {
-                            if plate.show(ui, area.width()).clicked {
+                            if shot.alone(ui, area.size()).clicked {
                                 self.pick(cx, to);
                             }
                         });
@@ -207,8 +227,8 @@ impl FlowView {
         }
         if link.site.is_some() && graph.screens[link.from].tag.is_some() {
             let package = cx.app.package_name(&cx.app.write_target_name());
-            fact(ui, "flow-package", "Package", "The game reads the saved route when it next starts", &package);
-            words_in(ui, "Applies next game");
+            Row::new("flow-package", &package).icon(Icon::Package).note("Applies next game")
+                .does("The game reads the saved route when it next starts").show(ui);
         }
     }
 

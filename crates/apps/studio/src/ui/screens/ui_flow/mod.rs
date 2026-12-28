@@ -320,17 +320,7 @@ impl FlowView {
         self.lay();
         let area = Area::here(ui, cx.room);
         area.draw(ui, |area| {
-            let unread = format!("Unknown ({})", self.graph.share().unread);
-            let parts = [
-                ("Game code", sheet::ink(How::Code)),
-                ("Tag", sheet::ink(How::Tag)),
-                ("Our code", sheet::ink(How::Rust)),
-                ("Screen file", sheet::ink(How::File)),
-                ("Assumed", sheet::ink(How::Guess)),
-                (unread.as_str(), t::ERROR),
-            ];
             let hits = self.canvas(cx, pictures, area.size());
-            let _ = crate::ui::kit::graph::legend(ui, area, &parts);
             for hit in hits {
                 self.answer(cx, hit);
             }
@@ -367,7 +357,15 @@ impl FlowView {
         let groups: Vec<Group<'_>> = self.sheet.groups.iter().map(|(a, nodes)| Group { name: AREAS[*a].1, nodes }).collect();
         let sheet = &self.sheet;
         let joins = |from: End, to: End| may(graph, sheet, from, to).map(|_| ());
-        Canvas { id: "menu-flow", nodes: &nodes, wires: &wires, groups: &groups, joins: &joins, off: None }.show(ui, room, &mut self.view)
+        let key = [
+            ("Game code", sheet::ink(How::Code)),
+            ("Tag", sheet::ink(How::Tag)),
+            ("Our code", sheet::ink(How::Rust)),
+            ("Screen file", sheet::ink(How::File)),
+            ("Assumed", sheet::ink(How::Guess)),
+            ("Unknown", t::ERROR),
+        ];
+        Canvas { id: "menu-flow", nodes: &nodes, wires: &wires, groups: &groups, joins: &joins, off: None }.show_with_key(ui, room, &mut self.view, &key)
     }
 
     /// Does what the canvas was asked.
@@ -575,7 +573,8 @@ impl FlowView {
         self.follow(cx.app);
         let count = self.found.len();
         let words = format!("Checks  {count}");
-        let does = format!("{count} things to look at: screens nothing opens, those with no way back, and presses nobody has read");
+        let unread = self.graph.share().unread;
+        let does = format!("{count} things to look at: screens nothing opens, those with no way back, and presses nobody has read. Unknown ({unread})");
         let checks = Button::new("menu-flow-checks", &words, &does)
             .icon(if count == 0 { Icon::Done } else { Icon::Warning }).beside_field();
         let export = Button::new("menu-flow-export", "Export", "Writes the map to a file").icon(Icon::Upload).beside_field();
