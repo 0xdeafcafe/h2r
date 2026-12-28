@@ -16,6 +16,7 @@ use crate::app::{Doc, package_doc, tag_api, tag_structure};
 mod film_and_text;
 mod sounds;
 mod effects;
+mod globals;
 mod pictures;
 mod materials;
 mod models;
