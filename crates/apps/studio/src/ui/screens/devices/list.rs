@@ -8,7 +8,6 @@ use crate::app::device_hub::{Hub, told};
 use crate::app::panel_state::Fix;
 use crate::app::shell::LinkPage;
 use crate::app::Action;
-use crate::device_build::State;
 use crate::devices::{Board, Device, Holds, Met, Need, Reach, Stage};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -313,7 +312,7 @@ impl Devices {
             if bar.show(Button::new("devices-details", "Details…", "Shows or hides build and install options").key(Bound::Own("D"))) {
                 self.details.toggle();
             }
-            let off = (cx.app.device_build.state == State::Idle).then_some("No build command yet");
+            let off = (!self.command_available(cx.app)).then_some("No build command yet");
             if bar.show(Button::new("devices-command", "Command", "Shows what the last build command said").off(off)) {
                 cx.show_pane("log");
             }

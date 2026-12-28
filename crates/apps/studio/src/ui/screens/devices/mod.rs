@@ -212,6 +212,12 @@ impl Devices {
         done.is_ok()
     }
 
+    fn command_available(&self, app: &App) -> bool {
+        app.device_build.state != State::Idle || app.devices.shown().is_some_and(|device| {
+            app.devices.board.live(&device.id).is_some() || self.performance(app, device)
+        })
+    }
+
     fn play(&mut self, app: &mut App, device: &Device) {
         self.said = false;
         self.details.keep(app);
@@ -340,7 +346,7 @@ impl Screen for Devices {
             let height = if performance { size::DEVICE_LOG } else { size::DEVICE_GAME_LOG };
             panes.push(Pane::new("game-log", "Game log", Icon::Console, Place::Foot).size(height));
         }
-        if app.device_build.state != State::Idle {
+        if app.device_build.state != State::Idle || (!adding && self.command_available(app)) {
             panes.push(Pane::new("log", "Command", Icon::Console, Place::Foot));
         }
         panes
@@ -365,7 +371,6 @@ impl Screen for Devices {
         let hub = &app.devices;
         match id {
             "crashes" => hub.shown().map(|d| hub.board.crashes(&d.id).len()).filter(|n| *n > 0).map(|n| n.to_string()),
-            "running" => hub.shown().and_then(|d| hub.board.live(&d.id)).map(|l| told::clock(l.for_s)),
             "log" => app.device_build.busy().then(|| told::clock(app.device_build.elapsed_s() as f32)),
             _ => None,
         }
