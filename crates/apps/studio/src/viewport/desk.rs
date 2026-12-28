@@ -21,10 +21,12 @@ use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation,
-    map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, tag_doc::TagDoc, training::Watching,
+    map_text::MapText, physics_lab::PhysicsLab, playtest_shown::Shown,
+    playtest_static::Readiness, training::Watching,
 };
+use crate::app::place_tools::PlaceTools;
 use crate::app::standing::Standing;
+use crate::app::tag_doc::TagDoc;
 use crate::app::textures::Textures;
 use crate::app::blockout::Blockout;
 use crate::app::blockout_plan::Plans;
@@ -65,7 +67,6 @@ pub(crate) struct Desk<'a> {
     /// when it shows none (`LevelView::run_undrawn`).
     #[cfg(feature = "native")]
     pub(crate) undrawn: Option<&'a [u32]>,
-    #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
     pub(crate) map_text: &'a MapText,
@@ -79,7 +80,6 @@ pub(crate) struct Desk<'a> {
     /// The open level's tab, with a level open.
     pub(crate) level_tab: Option<LevelTab>,
     /// Forge mode is on: its panel places, not the level's tools.
-    #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
     /// Water.
     pub(crate) water: &'a Water,
@@ -87,7 +87,6 @@ pub(crate) struct Desk<'a> {
     pub(crate) terrain: &'a TerrainTool,
     pub(crate) building: &'a BuildingTool,
     /// Scatter and the launcher.
-    #[cfg(feature = "native")]
     pub(crate) place_tools: &'a PlaceTools,
     pub(crate) blockout: &'a Blockout,
     /// Block-out's plan layer and its drafts.
@@ -223,7 +222,6 @@ pub(crate) struct DeskMut<'a> {
     /// when it shows none (`LevelView::run_undrawn`).
     #[cfg(feature = "native")]
     pub(crate) undrawn: Option<&'a [u32]>,
-    #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
     pub(crate) map_text: &'a MapText,
@@ -233,7 +231,6 @@ pub(crate) struct DeskMut<'a> {
     #[cfg(feature = "native")]
     pub(crate) browsing: Option<&'a str>,
     pub(crate) level_tab: Option<LevelTab>,
-    #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
     /// The map open in the scenario tool, by the name it was loaded under.
     pub(crate) loaded_map: Option<&'a str>,
@@ -245,7 +242,6 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) terrain: &'a mut TerrainTool,
     pub(crate) building: &'a mut BuildingTool,
     /// Scatter and the launcher.
-    #[cfg(feature = "native")]
     pub(crate) place_tools: &'a mut PlaceTools,
     pub(crate) blockout: &'a mut Blockout,
     /// Block-out's plan layer and its drafts.
@@ -290,7 +286,6 @@ impl DeskMut<'_> {
             apart: self.apart,
             #[cfg(feature = "native")]
             undrawn: self.undrawn,
-            #[cfg(feature = "native")]
             tags: self.tags,
             #[cfg(feature = "native")]
             map_text: self.map_text,
@@ -300,12 +295,10 @@ impl DeskMut<'_> {
             #[cfg(feature = "native")]
             browsing: self.browsing,
             level_tab: self.level_tab,
-            #[cfg(feature = "native")]
             forge_mode: self.forge_mode,
             water: self.water,
             terrain: self.terrain,
             building: self.building,
-            #[cfg(feature = "native")]
             place_tools: self.place_tools,
             blockout: self.blockout,
             plan: self.plan,

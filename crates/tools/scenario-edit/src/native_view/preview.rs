@@ -559,19 +559,6 @@ pub fn picked_model(
     built
 }
 
-/// Base texels are encoded for display. Give saturated colours some credit
-/// for their strongest channel. An opaque shader can use alpha for gloss.
-fn base_value(image: &Image) -> f32 {
-    let count = (image.rgba.len() / 4).max(1);
-    let stride = (count / 2048).max(1);
-    let (sum, samples) = image.rgba.as_chunks::<4>().0.iter().step_by(stride).fold((0.0, 0), |(sum, n), &[r, g, b, _]| {
-        let peak = f32::from(r.max(g).max(b));
-        let luma = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
-        (sum + (0.55 * peak + 0.45 * luma) / 255.0, n + 1)
-    });
-    sum / samples.max(1) as f32
-}
-
 /// The least mean brightness (0..1) a preview's base map is lifted to. The
 /// preview renderer is unlit (flat base maps), so a dark map (a black
 /// rifle) would vanish on the dark well; this stands for the 0.40 ambient
@@ -909,7 +896,7 @@ fn finish_cached<R: Read + Seek>(
                     load::decode_image(map, files, surface.0, surface.1)
                 });
                 let picture = picture.map(|image| {
-                    let value = base_value(&image);
+                    let value = crate::scene::base_value(&image.rgba);
                     (lift_dark(image), value)
                 });
                 decoded.insert(m, picture.clone());

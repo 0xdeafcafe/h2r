@@ -8,7 +8,7 @@ use dear_imgui_rs::Ui;
 use level_palettes::{Catalogue, Entry, Filter, Palette, Route, Within};
 use map::FourCC;
 
-use super::super::{land, pieces};
+use super::super::{entries, land};
 use super::{span, texture};
 use crate::app::App;
 use crate::app::terrain::coat::{THINGS, material_words, usual_room};
@@ -48,6 +48,8 @@ struct Thing {
 struct Key {
     /// Why this level takes no rocks.
     rocks: Option<&'static str>,
+    /// Why it takes nothing of another map.
+    brings: Option<&'static str>,
     palette: Option<usize>,
     find: String,
     level: (u64, usize),
@@ -117,24 +119,25 @@ pub(super) fn hint(app: &App) -> String {
 
 /// Why the brush cannot lay a thing whose way into the level is `route`.
 /// One of another level comes in as it is picked. `rocks` is why a rock of
-/// another level's ground cannot.
-fn cannot(route: &Route<'_>, rocks: Option<&'static str>) -> Option<&'static str> {
+/// another level's ground cannot, and `brings` why nothing else of one can.
+fn cannot(route: &Route<'_>, rocks: Option<&'static str>, brings: Option<&'static str>) -> Option<&'static str> {
     match route {
-        Route::Here { .. } | Route::Bring { .. } => None,
+        Route::Here { .. } => None,
+        Route::Bring { .. } => brings,
         Route::Structure(_) => rocks,
         Route::No(why) => Some(why),
     }
 }
 
-fn thing(catalogue: &Catalogue, entry: &Entry, held: &HashSet<(FourCC, &str)>, rocks: Option<&'static str>) -> Thing {
+fn thing(catalogue: &Catalogue, entry: &Entry, held: &HashSet<(FourCC, &str)>, rocks: Option<&'static str>, brings: Option<&'static str>) -> Thing {
     let holds = |group: &str, path: &str| tags::defs::parse_fourcc(group).is_some_and(|g| held.contains(&(g, path)));
     Thing {
         id: entry.id(),
         name: entry.own_name().to_owned(),
         from: catalogue.from(entry),
-        does: pieces::does(entry),
-        icon: pieces::icon_of(entry),
-        off: cannot(&entry.route(holds), rocks),
+        does: entries::does(entry),
+        icon: entries::icon_of(entry),
+        off: cannot(&entry.route(holds), rocks, brings),
     }
 }
 
@@ -162,6 +165,8 @@ impl Things {
             }
         }
         rocks(ui, cx.app);
+        #[cfg(not(feature = "native"))]
+        plants_wait(ui, cx.app);
         form::band(ui, "paint-how", "How they lie", "", &mut self.open[2]);
         if self.open[2] {
             lie(ui, cx.app);
@@ -283,17 +288,17 @@ impl Things {
     /// the brush can lay come first.
     fn list(&mut self, app: &mut App) {
         app.sync_tags();
-        let rocks = app.rocks_refusal();
+        let (rocks, brings) = (app.rocks_refusal(), app.brings_nothing());
         let Some(catalogue) = app.palettes.known() else { return };
         let level = (app.session.world_rev(), app.tags.tags().len());
-        let key = Key { rocks, palette: self.palette, find: self.find.trim().to_owned(), level, entries: catalogue.entries.len() };
+        let key = Key { rocks, brings, palette: self.palette, find: self.find.trim().to_owned(), level, entries: catalogue.entries.len() };
         if self.listed.as_ref().is_some_and(|(was, _)| *was == key) {
             return;
         }
         let within = self.palette.map_or(Within::Palettes, |n| Within::One(Palette::ALL[n]));
         let filter = Filter { within, text: key.find.clone(), ..Filter::default() };
         let held: HashSet<(FourCC, &str)> = app.tags.tags().iter().map(|t| (t.group, t.name.as_str())).collect();
-        let mut things: Vec<Thing> = catalogue.entries.iter().filter(|e| filter.takes(e)).map(|e| thing(catalogue, e, &held, rocks)).collect();
+        let mut things: Vec<Thing> = catalogue.entries.iter().filter(|e| filter.takes(e)).map(|e| thing(catalogue, e, &held, rocks, brings)).collect();
         things.sort_by_key(|t| t.off.is_some());
         self.listed = Some((key, things));
     }
@@ -327,6 +332,23 @@ fn rocks(ui: &Ui, app: &mut App) {
         let back = Button::new("paint-rocks-back", "Take back", "Takes up every rock that is not in the ground yet");
         if row.show(back.width(half).beside_field()) {
             app.place_tools.rocks.clear();
+        }
+    });
+}
+
+/// The saved plants of a map made here that no build has put in it yet.
+#[cfg(not(feature = "native"))]
+fn plants_wait(ui: &Ui, app: &mut App) {
+    if !app.plants_wait() || app.new_map_running().is_some() {
+        return;
+    }
+    land::say(ui, Level::Info, "The plants you saved are not in the built map yet");
+    land::acts(ui, |_| {
+        let build = Button::new("paint-plants-build", "Build them in", "Saves the level and builds it again with its plants, so the game has them");
+        if build.show(ui)
+            && let Err(why) = app.plants_build()
+        {
+            app.info(why);
         }
     });
 }
@@ -432,8 +454,9 @@ mod tests {
 
     #[test]
     fn a_thing_of_another_level_can_be_picked() {
-        assert_eq!(cannot(&Route::Here { group: "scen", path: "a" }, Some("no rocks")), None);
-        assert_eq!(cannot(&Route::Bring { group: "scen", path: "a" }, Some("no rocks")), None);
-        assert_eq!(cannot(&Route::No("why not"), None), Some("why not"));
+        assert_eq!(cannot(&Route::Here { group: "scen", path: "a" }, Some("no rocks"), Some("no brings")), None);
+        assert_eq!(cannot(&Route::Bring { group: "scen", path: "a" }, Some("no rocks"), None), None);
+        assert_eq!(cannot(&Route::Bring { group: "scen", path: "a" }, None, Some("no brings")), Some("no brings"));
+        assert_eq!(cannot(&Route::No("why not"), None, None), Some("why not"));
     }
 }

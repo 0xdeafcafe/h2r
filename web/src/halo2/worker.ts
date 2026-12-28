@@ -6,7 +6,7 @@
 
 import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, ForgeMade, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, StructuresCut, TagsListed, XboxMade } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, ForgeMade, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, PalettesJoined, PicturesDrawn, StructuresCut, TagsListed, ValuesFound, VariantBuilt, XboxMade } from "./protocol";
 
 /** Said when the browser kept the module from before the site changed. */
 const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
@@ -31,6 +31,7 @@ interface Exports {
   // Studio's disc reader (docs/apps/studio-web/web-editor.md, "How files get in").
   h2w_doc_open(handle: number, ptr: number, len: number): number;
   h2w_structure_export?(ptr: number, len: number, fromDisc: number): number;
+  h2w_variant_build?(filesPtr: number, filesLen: number, variantPtr: number, variantLen: number, typePtr: number, typeLen: number): number;
   h2w_scenario_open(ptr: number, len: number): number;
   h2w_files_read(ptr: number, len: number): number;
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
@@ -58,6 +59,15 @@ interface Exports {
   // module the browser kept from before it was there.
   h2w_tag_list_key?(handle: number, pathPtr: number, pathLen: number): number;
   h2w_tag_list?(handle: number, pathPtr: number, pathLen: number): number;
+  // The values of a map that match (crates/apps/h2-web/src/values.rs); as above.
+  h2w_values_find?(handle: number, pathPtr: number, pathLen: number, askPtr: number, askLen: number): number;
+  // What a map adds to the palettes (crates/apps/h2-web/src/palettes.rs); as above.
+  h2w_palettes_key?(handle: number, pathPtr: number, pathLen: number): number;
+  h2w_palettes_part?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
+  h2w_palettes_join?(filesPtr: number, filesLen: number, nonePtr: number, noneLen: number): number;
+  // The game's pictures (crates/apps/h2-web/src/pictures.rs); as above.
+  h2w_pictures_key?(handle: number, pathPtr: number, pathLen: number): number;
+  h2w_pictures_draw?(filesPtr: number, filesLen: number, asksPtr: number, asksLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -275,6 +285,15 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         }
         break;
       }
+      case "variant.build": {
+        const build = m.h2w_variant_build;
+        if (!build) throw new Error(OLD_MODULE);
+        const enc = new TextEncoder();
+        const info = callWith(m, ([fp, fl, vp, vl, tp, tl]) => build(fp!, fl!, vp!, vl!, tp!, tl!), enc.encode(JSON.stringify(q.files)), enc.encode(q.variant), enc.encode(q.gameType)) as Omit<VariantBuilt, "blob">;
+        const blob = new Blob([takeSaved(m)], { type: "application/octet-stream" });
+        reply({ ok: { ...info, blob } satisfies VariantBuilt });
+        break;
+      }
       case "files.read": {
         call(m, (p, n) => m.h2w_files_read(p, n), JSON.stringify(q.files));
         const files = takeSaved(m).buffer as ArrayBuffer;
@@ -346,6 +365,48 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         } finally {
           files.delete(h);
         }
+        break;
+      }
+      case "values.find": {
+        const read = m.h2w_values_find;
+        if (!read) throw new Error(OLD_MODULE);
+        const h = hold(q.file.file);
+        const enc = new TextEncoder();
+        try {
+          reply({ ok: callWith(m, ([pp, pl, ap, al]) => read(h, pp!, pl!, ap!, al!), enc.encode(q.file.inside ?? ""), enc.encode(q.ask)) as ValuesFound });
+        } finally {
+          files.delete(h);
+        }
+        break;
+      }
+      case "palettes.key": {
+        const read = m.h2w_palettes_key;
+        if (!read) throw new Error(OLD_MODULE);
+        reply({ ok: call(m, (p, n) => read(q.handle, p, n), q.inside ?? "") });
+        break;
+      }
+      case "palettes.part": {
+        withDisc(m, m.h2w_palettes_part, q.files, q.level, OLD_MODULE);
+        const part = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: part }, [part]);
+        break;
+      }
+      case "palettes.join": {
+        const info = withDisc(m, m.h2w_palettes_join, q.parts, "", OLD_MODULE) as Omit<PalettesJoined, "catalogue">;
+        const catalogue = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, catalogue } satisfies PalettesJoined }, [catalogue]);
+        break;
+      }
+      case "pictures.key": {
+        const read = m.h2w_pictures_key;
+        if (!read) throw new Error(OLD_MODULE);
+        reply({ ok: call(m, (p, n) => read(q.handle, p, n), q.inside ?? "") });
+        break;
+      }
+      case "pictures.draw": {
+        const drawn = withDisc(m, m.h2w_pictures_draw, q.files, JSON.stringify(q.asks), OLD_MODULE) as PicturesDrawn["drawn"];
+        const pixels = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { drawn, pixels } satisfies PicturesDrawn }, [pixels]);
         break;
       }
       case "buildings.key":

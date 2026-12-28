@@ -1,12 +1,13 @@
 // What Studio made of the visitor's own disc, kept in this browser so that it
 // is made once (docs/apps/studio-web/web-editor.md, "What is kept"): the
 // buildings cut out of a level (buildings.ts), its ready-made structures
-// (structures.ts), the tags each map holds (tagLists.ts) and the maps the
-// visitor builds (madeMaps.ts). Each record is marked as built from the
-// visitor's disc. It is never sent anywhere, and Studio does not put it in what
-// it downloads.
+// (structures.ts), the tags each map holds (tagLists.ts), what each can place
+// (palettes.ts), the game's pictures (pictures.ts) and the maps the visitor
+// builds (madeMaps.ts). Each record is marked as built from the visitor's
+// disc. It is never sent anywhere, and Studio does not put it in what it
+// downloads.
 
-const STORES = ["levels", "tags", "maps", "structures"] as const;
+const STORES = ["levels", "tags", "maps", "structures", "palettes", "pictures"] as const;
 export type Store = (typeof STORES)[number];
 
 /** The mark on each record. */
@@ -23,7 +24,7 @@ interface Row {
 function db(): Promise<IDBDatabase> {
   return new Promise((ok, err) => {
     // A database of its own, so it can be dropped without the visitor's work.
-    const r = indexedDB.open("h2studio-from-your-disc", 4);
+    const r = indexedDB.open("h2studio-from-your-disc", 5);
     r.onupgradeneeded = () => {
       for (const store of STORES) if (!r.result.objectStoreNames.contains(store)) r.result.createObjectStore(store);
     };

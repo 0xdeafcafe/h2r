@@ -1,7 +1,7 @@
 # Click to edit: one editor for placements, tags and Halo 1 tags
 
 Status: C1 to C6 are implemented. The remaining slices are design.
-Code: C1 lives in studio's `app.rs`, `app/tag_api/chain.rs`, `ui/screens/world/properties.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `app/tag_api/uses.rs` (the reverse index, cached in `app/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), the tag's **Used by** pane and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). C4 lives in `app/map_undo.rs` (the timeline) and `crates/tools/scenario-core/src/edit.rs` (`History::share_steps`). C5 lives in `play/select.rs` (the pick), `play/live_object.rs` and `ui/screens/world/properties/placed.rs` (`live_rows`, **In the game**). C6 lives in `app/own_tags.rs`, `ui/screens/tag/reach.rs`, `api/own_tags.rs` and `app/tag_doc/copies.rs`. The full design changes `crates/apps/studio/src` (`app.rs`, `app/tag_doc.rs`, `fields.rs`, `ui/screens/world/properties`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/games/h1-map`, `crates/games/h1-objects` and `crates/games/h1-convert`; each slice names its files and tests.
+Code: C1 lives in studio's `app.rs`, `crates/tools/tag-document/src/tag_api/chain.rs`, `ui/screens/world/properties.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `crates/tools/tag-document/src/tag_api/uses.rs` (the reverse index, cached in `crates/tools/tag-document/src/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), the tag's **Used by** pane and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). C4 lives in `app/map_undo.rs` (the timeline) and `crates/tools/scenario-core/src/edit.rs` (`History::share_steps`). C5 lives in `play/select.rs` (the pick), `play/live_object.rs` and `ui/screens/world/properties/placed.rs` (`live_rows`, **In the game**). C6 lives in `app/own_tags.rs`, `ui/screens/tag/reach.rs`, `api/own_tags.rs` and `crates/tools/tag-document/src/tag_doc/copies.rs`. The full design changes `crates/apps/studio/src` (`app.rs`, `crates/tools/tag-document/src/tag_doc.rs`, `fields.rs`, `ui/screens/world/properties`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/games/h1-map`, `crates/games/h1-objects` and `crates/games/h1-convert`; each slice names its files and tests.
 Switch: none.
 
 The Scenario and Tags tools become one Map tool. Clicking anything in the
@@ -19,7 +19,7 @@ no Halo 2 counterpart is shown as that and never mapped quietly.
 | Part | State | Where |
 |---|---|---|
 | The World: the Level pane, picking in the picture, Properties | Built | `ui/screens/world`, `viewport.rs`, `scenario_edit::Session` |
-| The Tags tool: every field of every tag, blocks, string IDs, its own undo stack, saved with the map | Built | `app/tag_doc.rs` (`TagDoc`), `ui/tags.rs`, [editor.md](editor.md), "Tags" |
+| The Tags tool: every field of every tag, blocks, string IDs, its own undo stack, saved with the map | Built | `crates/tools/tag-document/src/tag_doc.rs` (`TagDoc`), `ui/tags.rs`, [editor.md](editor.md), "Tags" |
 | A field panel any tool can draw | Built | `fields::panel` over `tags::registry` |
 | Object to `hlmt` to `mode`, `coll`, `phmo`, `jmad` | Built | `tags::object` (`Context::resolve_object`, `resolve_model`) |
 | A tag's references, and following one | Built | `tag.refs`, `tag.follow` ([agent-api.md](agent-api/agent-api.md)) |

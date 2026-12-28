@@ -105,13 +105,39 @@ pub fn base_fields<R: Read + Seek>(
     block: BlockKind,
     index: u32,
 ) -> forge_doc::Result<Vec<Value>> {
+    fields_by(scenario, block, index, |id| tag_key(map, id))
+}
+
+fn fields_by(
+    scenario: &scenario_edit::Scenario,
+    block: BlockKind,
+    index: u32,
+    key: impl FnMut(TagId) -> forge_doc::Result<TagKey>,
+) -> forge_doc::Result<Vec<Value>> {
     let data = scenario.block(block);
     let row = data
         .source_entries()
         .get(index as usize)
         .ok_or_else(|| invalid(block.name(), "names no entry of the base map"))?;
     let palette: Vec<TagId> = data.palette.iter().map(|r| r.id).collect();
-    entry_fields(block, row, &palette, |id| tag_key(map, id))
+    entry_fields(block, row, &palette, key)
+}
+
+/// [`base_print`] with no map to read: the scenario names the map's tags
+/// too. For a host that holds only parts of the map.
+pub fn scenario_print(
+    scenario: &scenario_edit::Scenario,
+    block: BlockKind,
+    index: u32,
+) -> forge_doc::Result<Print> {
+    let fields = fields_by(scenario, block, index, |id| {
+        let tag = scenario.tags.get(&id).ok_or_else(|| invalid("tag reference", "the map has no such tag"))?;
+        Ok(TagKey {
+            group: tags::defs::fourcc_text(tag.group),
+            path: tag.name.clone().ok_or_else(|| invalid("tag reference", "the tag has no name"))?,
+        })
+    })?;
+    forge_doc::print(block, &fields)
 }
 
 /// The print of the base map's entry `index` of `block`.

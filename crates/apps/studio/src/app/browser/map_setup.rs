@@ -64,6 +64,8 @@ type OfDisc = (u32, String);
 pub(super) struct Sums {
     has: Option<(OfDisc, Sha256)>,
     waits: Option<(OfDisc, Vec<Saved>)>,
+    /// Forge mode comes on when it is here.
+    forge: bool,
 }
 
 impl App {
@@ -81,18 +83,26 @@ impl App {
     /// none. What waited for it is saved.
     pub(crate) fn map_summed(&mut self, file: &str, got: Result<String, String>) {
         let Some((of, waits)) = self.game_setup.sums.waits.take() else { return };
+        let forge = std::mem::take(&mut self.game_setup.sums.forge);
         let modes = waits.iter().filter_map(|what| what.mode()).map(MapMode::label).collect::<Vec<_>>().join(" and ");
         let sum = got.and_then(|sum| sum.parse::<Sha256>().map_err(|e| e.to_string()));
         let same = of.1 == file && self.map_of_disc().as_ref() == Some(&of);
+        let failed = |why: &str| {
+            let saves = (!waits.is_empty()).then(|| format!("{modes} on {} was not saved: {why}", of.1));
+            saves.into_iter().chain(forge.then(|| format!("Forge did not open on {}: {why}", of.1))).collect::<Vec<_>>()
+        };
         match sum {
-            _ if !same => self.error(format!("{modes} on {} was not saved: another map was opened first", of.1)),
-            Err(why) => self.error(format!("{modes} on {file} was not saved: {why}")),
+            _ if !same => failed("another map was opened first").into_iter().for_each(|said| self.error(said)),
+            Err(why) => failed(&why).into_iter().for_each(|said| self.error(said)),
             Ok(sum) => {
                 self.game_setup.sums.has = Some((of, sum));
                 for what in waits {
                     if let Err(why) = self.save_setup(what) {
                         self.error(why);
                     }
+                }
+                if forge && let Err(why) = self.forge_mode_set(true) {
+                    self.error(format!("Forge: {why}"));
                 }
             }
         }
@@ -117,6 +127,23 @@ impl App {
         self.packages_changed();
         self.info(format!("Saved {path} in {}, which this browser keeps", package_label(&package)));
         Ok(())
+    }
+
+    /// Whether Forge mode has to wait for the open map's sum, by which a
+    /// variant names the map it is for. It comes on when the sum is here.
+    pub(super) fn forge_sum_first(&mut self) -> Result<bool, String> {
+        if self.map_sum().is_some() {
+            return Ok(false);
+        }
+        let of = self.map_of_disc().filter(|_| self.opened_package().is_none()).ok_or("A variant is of a level as the disc has it, and this one was built here")?;
+        self.game_setup.sums.forge = true;
+        if self.game_setup.sums.waits.as_ref().is_some_and(|(waited, _)| *waited == of) {
+            return Ok(true);
+        }
+        self.info(format!("Reading {} whole, once: a Forge variant names the map it is for by its sum. Forge opens after", of.1));
+        self.game_setup.sums.waits = Some((of, Vec::new()));
+        self.start.ask(Ask::Sum);
+        Ok(true)
     }
 
     /// Ask for the open map's sum, and save `what` when it is here.
@@ -209,5 +236,9 @@ impl App {
         if open.is_none() {
             self.game_setup.shown = None;
         }
+        // What Forge mode showed went with the level. The variant is open
+        // still, with its edits.
+        self.forge_mode = Default::default();
+        self.forge_variants.armed = None;
     }
 }

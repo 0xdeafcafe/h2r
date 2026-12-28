@@ -80,6 +80,18 @@ pub enum Ask {
     Lists { read: bool },
     /// End that reading.
     StopLists,
+    /// What every map of the disc can place: `kept` for what this browser has
+    /// when it has all, `read` to read the maps it lacks, `again` every map.
+    Palettes(&'static str),
+    /// End that reading. The maps that are read stay kept.
+    StopPalettes,
+    /// Draw these of the disc's pictures: a list of `tag_pictures::ask::Ask`
+    /// as JSON.
+    Pictures(String),
+    /// Look through the levels' values, as `app::disc::Asked` in JSON says.
+    Values(String),
+    /// End that search.
+    StopValues,
     /// Build a map of the visitor's own out of the disc
     /// (`h2_web::made_maps::Ask`, as JSON), or the package `own` again. The
     /// ready-made structures of the levels `structures` go with it.
@@ -102,8 +114,8 @@ pub enum Ask {
     /// Give the visitor the file that was made, under this name.
     SaveXbox(String),
     /// Let go of the map the browser keeps for the package of this name,
-    /// which is gone.
-    ForgetMade(String),
+    /// which is gone. Those of these SHA-256s can be brought back, and stay.
+    ForgetMade(String, Vec<String>),
     /// The picker for a disc of this game, or the one the site remembers.
     OtherDisc(Game),
     /// The picker for a folder with discs and loose maps of Halo in it.

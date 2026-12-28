@@ -266,7 +266,7 @@ pub(crate) fn add_while(
 }
 
 /// Those of `recipes` the pack lacks, or has cut another way, each once.
-fn missing<'a>(index: &Index, recipes: &'a [Recipe]) -> Vec<&'a Recipe> {
+pub(crate) fn missing<'a>(index: &Index, recipes: &'a [Recipe]) -> Vec<&'a Recipe> {
     let mut out: Vec<&Recipe> = Vec::new();
     for r in recipes {
         let has = index
@@ -338,7 +338,7 @@ fn marked(png: &[u8]) -> Result<Vec<u8>> {
 /// that does not read.
 pub fn had(dir: &Path) -> Result<Index> {
     let at = dir.join(INDEX);
-    let file = match std::fs::read(&at) {
+    let file = match hostfs::read(&at) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Index::default()),
         Err(e) => return Err(e).with_context(|| at.display().to_string()),

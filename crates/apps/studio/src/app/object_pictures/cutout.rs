@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use tag_pictures::draw::cropped;
 use tags::repo::TagKey;
 
 use crate::app::art_reads::{MapKey, Reads};
@@ -22,9 +23,7 @@ pub(crate) enum Stands {
     Never,
 }
 
-/// The kinds of tag that are drawn as a model: a model, and an object.
-pub(super) const MODELS: [&[u8; 4]; 14] =
-    [b"mode", b"hlmt", b"weap", b"vehi", b"bipd", b"scen", b"eqip", b"proj", b"bloc", b"mach", b"ctrl", b"crea", b"lifi", b"ssce"];
+pub(super) use tag_pictures::MODELS;
 
 /// Bounded separately from the native worker's on-disc cache. At most
 /// 128 cropped versions of the large preview can be live here at once.
@@ -145,52 +144,9 @@ fn icon(crop: &Picture, weapon: bool) -> Picture {
     draw::resized(&Picture { width: SIDE, height: SIDE, rgba }, [EDGE; 2])
 }
 
-pub(super) fn cropped(picture: &Picture) -> Option<Picture> {
-    let (width, height) = (picture.width as usize, picture.height as usize);
-    let stride = width.checked_mul(4)?;
-    if stride == 0 || picture.rgba.len() != stride.checked_mul(height)? {
-        return None;
-    }
-    let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
-    for (y, row) in picture.rgba.chunks_exact(stride).enumerate() {
-        let pixels = row.as_chunks::<4>().0;
-        if let Some(x) = pixels.iter().position(|p| p[3] != 0) {
-            left = left.min(x);
-            top = top.min(y);
-            right = right.max(pixels.iter().rposition(|p| p[3] != 0)? + 1);
-            bottom = y + 1;
-        }
-    }
-    if bottom == 0 {
-        return None;
-    }
-    let mut rgba = Vec::with_capacity((right - left) * (bottom - top) * 4);
-    for row in picture.rgba[top * stride..bottom * stride].chunks_exact(stride) {
-        rgba.extend_from_slice(&row[left * 4..right * 4]);
-    }
-    Some(Picture { width: (right - left) as u32, height: (bottom - top) as u32, rgba })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_empty_margins_go_and_soft_edges_keep_their_colour() {
-        let mut src = Picture { width: 7, height: 6, rgba: vec![0; 7 * 6 * 4] };
-        assert!(cropped(&src).is_none());
-        let dot = [210, 135, 32, 63];
-        for (x, y) in [(1, 2), (3, 3), (4, 2)] {
-            let at = (y * 7 + x) * 4;
-            src.rgba[at..at + 4].copy_from_slice(&dot);
-        }
-        let crop = cropped(&src).unwrap();
-        assert_eq!([crop.width, crop.height], [4, 2]);
-        let clear = [0; 4];
-        assert_eq!(crop.rgba, [dot, clear, clear, dot, clear, clear, dot, clear].concat());
-        src.rgba.truncate(3);
-        assert!(cropped(&src).is_none());
-    }
 
     #[test]
     fn a_long_weapon_uses_the_diagonal_without_rotating_the_hover() {

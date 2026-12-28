@@ -2,7 +2,9 @@
 mod objects;
 mod session;
 
-use crate::app::{dock, shell::Page};
+#[cfg(feature = "native")]
+use crate::app::dock;
+use crate::app::shell::Page;
 use crate::ui::{appears_in::Draft, kit::{bar, feedback, icon::Icon}, screens::world::Variant, shell::{Cell, Cx, Status}};
 use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::button::{Button, Tone};
@@ -67,11 +69,15 @@ fn files(ui: &Ui, open: &Open, actions: &mut Vec<Action>) -> bool {
         tips::says(row.ui(), "Another Forge variant, of this map or any other");
         if picker(row, "Export", "forge-export") {
             let name = format!("{}.{}", open.file, forge::files::variants::VARIANT_EXT);
+            #[cfg(feature = "native")]
             let picked = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Export the map variant")
                 .add_filter("Map variant", &[forge::files::variants::VARIANT_EXT])
                 .set_file_name(name)
                 .save_file();
+            // The browser asks where, or puts it with the downloads.
+            #[cfg(not(feature = "native"))]
+            let picked = Some(std::path::PathBuf::from(name));
             if let Some(path) = picked {
                 actions.push(Action::Forge(ForgeAction::Export(path)));
             }
@@ -187,6 +193,7 @@ fn status(app: &App) -> Status {
             acts: false,
         });
     }
+    #[cfg(feature = "native")]
     if let Some(fps) = app.picture_fps() {
         cells.push(Cell {
             id: "world-fps",
@@ -205,10 +212,10 @@ fn tools(cx: &mut Cx<'_, '_>) {
     let Some(open) = &cx.app.forge_variants.open else { return };
     let ready = cx.app.session.map_name() == Some(open.map.as_str());
     let on = cx.app.forge_mode_on();
-    let running = cx.app.forge_game();
-    let never = cx.app.pairing.game_never;
-    let captured = cx.app.pairing.input.captured();
-    let _off = crate::ui::kit::touch::disabled::off(ui, captured.then_some(crate::ui::game_view::CAPTURED_REASON));
+    #[cfg(feature = "native")]
+    let (running, never) = (cx.app.forge_game(), cx.app.pairing.game_never);
+    let captured = captured(cx.app);
+    let _off = crate::ui::kit::touch::disabled::off(ui, captured);
     let off = (!ready).then_some("Open the variant's level first");
     let selection = usize::from(on);
     bar::tools(ui, "forge-more", cx.room[0], crate::ui::screens::world::VARIANT_LOOKS_WIDTH, |end, _| {
@@ -233,18 +240,30 @@ fn tools(cx: &mut Cx<'_, '_>) {
         crate::ui::screens::world::variant_snap(cx);
         bar::gap(ui);
         session::placement_tools(cx);
-        bar::gap(ui);
-        let why = off.or(never.then_some(crate::play::pair::GAME_NEVER))
-            .or(running.then_some("The game is already running in Forge"));
-        if Button::new("forge-live-start", "Start in Forge", "Starts this level in Forge with the open variant")
-            .beside_field().icon(Icon::Play).off(why).show(ui)
+        // Play in the window's own bar plays the variant in the browser.
+        #[cfg(feature = "native")]
         {
-            cx.actions.push(Action::Forge(ForgeAction::Play));
+            bar::gap(ui);
+            let why = off.or(never.then_some(crate::play::pair::GAME_NEVER))
+                .or(running.then_some("The game is already running in Forge"));
+            if Button::new("forge-live-start", "Start in Forge", "Starts this level in Forge with the open variant")
+                .beside_field().icon(Icon::Play).off(why).show(ui)
+            {
+                cx.actions.push(Action::Forge(ForgeAction::Play));
+            }
         }
     });
-    if !captured {
+    if captured.is_none() {
         crate::ui::interact::viewport(ui);
     }
+}
+
+/// Why the tools rest: the game has the keyboard and the mouse.
+fn captured(app: &App) -> Option<&'static str> {
+    #[cfg(feature = "native")]
+    return app.pairing.input.captured().then_some(crate::ui::game_view::CAPTURED_REASON);
+    #[cfg(not(feature = "native"))]
+    crate::ui::screens::world::playing(app)
 }
 
 fn strip(cx: &mut Cx<'_, '_>) {
@@ -252,8 +271,8 @@ fn strip(cx: &mut Cx<'_, '_>) {
     use crate::ui::kit::button::Tool;
 
     let ui = cx.ui;
-    let captured = cx.app.pairing.input.captured();
-    let _off = crate::ui::kit::touch::disabled::off(ui, captured.then_some(crate::ui::game_view::CAPTURED_REASON));
+    let captured = captured(cx.app);
+    let _off = crate::ui::kit::touch::disabled::off(ui, captured);
     let now = cx.app.world_tool();
     for (tool, icon, name, does) in [
         (WorldTool::Select, Icon::Select, "Select", "Picks a placement"),
@@ -280,15 +299,22 @@ fn strip(cx: &mut Cx<'_, '_>) {
         (MonitorTool::Ai, "forge-strip-ai", Icon::Encounter, "AI", "Work with AI markers"),
     ] {
         let off = cx.app.forge_tool_off();
-        if Tool::new(id, icon, name, does).off(off).on(cx.app.forge_variants.live.tool == Some(kind)).show(ui) {
+        let pressed = Tool::new(id, icon, name, does).off(off).on(cx.app.forge_variants.live.tool == Some(kind)).show(ui);
+        #[cfg(feature = "native")]
+        if pressed {
             cx.actions.push(Action::Forge(ForgeAction::Tool(kind)));
         }
+        #[cfg(not(feature = "native"))]
+        let _ = pressed;
     }
+    #[cfg(feature = "native")]
     let lit = cx.app.lighting == scenario_edit::native_view::Lighting::Game;
+    #[cfg(not(feature = "native"))]
+    let lit = cx.app.lit();
     if Tool::new("forge-strip-light", Icon::Light, "Light", "Switches the level lighting").switch(lit).show(ui) {
         cx.actions.push(cx.app.other_light());
     }
-    if !captured {
+    if captured.is_none() {
         crate::ui::interact::viewport(ui);
     }
 }
@@ -322,12 +348,19 @@ fn document(cx: &mut Cx<'_, '_>) {
             feedback::empty(ui, "forge-empty", Icon::Crate, "Map variant", hint, None, area.size());
             return;
         }
-        let ([x, y], _) = area.corners();
-        let [w, h] = area.size();
-        cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
-        cx.studio.play.prepare_world(cx.app);
-        let shown = cx.studio.take_world_picture(cx.app);
-        cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+        #[cfg(feature = "native")]
+        {
+            let ([x, y], _) = area.corners();
+            let [w, h] = area.size();
+            cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
+            cx.studio.play.prepare_world(cx.app);
+            let shown = cx.studio.take_world_picture(cx.app);
+            cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+        }
+        #[cfg(not(feature = "native"))]
+        if !crate::ui::screens::world::variant_level(cx) {
+            return;
+        }
         variant_caption(ui, area, &title, &from);
     });
 }
@@ -360,6 +393,7 @@ fn pane(id: &str, cx: &mut Cx<'_, '_>) {
                 }
                 objects::draw(ui, cx.app, state, cx.actions, degrees);
                 variant_files(ui, cx.app, state, cx.actions);
+                #[cfg(feature = "native")]
                 session::live(ui, cx.app, state, cx.actions);
             });
         }
@@ -378,7 +412,7 @@ fn variant_files(ui: &Ui, app: &mut App, state: &mut ForgeVariantUi, actions: &m
         return;
     }
     let Some(open) = &app.forge_variants.open else { return };
-    let package = open.package().map(|p| p.to_string()).unwrap_or_else(|| "Saved in the game".into());
+    let package = open.package().map(|p| p.to_string()).unwrap_or_else(|| if cfg!(feature = "native") { "Saved in the game" } else { "In no package yet" }.into());
     let detail = if open.doc.author.is_empty() { package } else { format!("{package} · by {}", open.doc.author) };
     let width = ui.content_region_avail()[0];
     match forge_doc::play_form(&open.doc).check_variant() {

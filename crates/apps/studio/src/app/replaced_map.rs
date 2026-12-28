@@ -13,22 +13,34 @@
 //! ```
 //!
 //! Each of them is an entry in History (`app::past::maps`).
+//!
+//! In the browser a build has no map to move: `app::made_maps` moves the one
+//! that is there. The map itself, tens of megabytes, stays with the page, which
+//! is told by the folder of each which ones to keep (`web::made::kept_layers`).
 
 use std::path::{Path, PathBuf};
 
 use hostfs as fs;
 use starter_map::replaced::{self, Replaced};
 
+#[cfg(feature = "native")]
 use super::pending_edits::Scope;
-use super::structure::{StructureError, read_report};
-use super::structure::StructureError::{Failed, NoDocument, Refused};
-use super::{Action, App, light_bake, map_text, package_doc};
+#[cfg(feature = "native")]
+use super::structure::read_report;
+use super::structure::StructureError::{self, Failed, NoDocument, Refused};
+use super::{App, package_doc};
+#[cfg(feature = "native")]
+use super::{Action, light_bake, map_text};
 
 /// What was taken out of the packages, in a replaced map's folder.
 const RECORD: &str = "packages.yaml";
 /// The files of it, by package.
 const FILES: &str = "packages";
+/// There when its plants were not built in yet, in the browser.
+#[cfg(not(feature = "native"))]
+const PLANTS: &str = "plants-wait";
 
+#[cfg(feature = "native")]
 /// Moves the labels put on map `name`, whose package is under `from`, to where
 /// they go in the other of the two folders: they are kept by the map's name
 /// and its scenario's (`app::map_text`).
@@ -78,8 +90,10 @@ impl App {
         if self.opened_package() != Some(name) {
             return None;
         }
-        let edits = self.pending_edits(Scope::Map);
-        let what: Vec<String> = edits.iter().map(|e| e.label(self)).collect();
+        #[cfg(feature = "native")]
+        let what: Vec<String> = self.pending_edits(Scope::Map).iter().map(|e| e.label(self)).collect();
+        #[cfg(not(feature = "native"))]
+        let what: Vec<String> = self.unsaved_rows().into_iter().filter(|(e, _)| e.goes_with_the_map()).map(|(_, words)| words).collect();
         (!what.is_empty()).then(|| {
             format!("{name} has unsaved edits ({}): save them or let them go first. A map that is replaced is kept as it was saved", what.join(", "))
         })
@@ -99,6 +113,7 @@ impl App {
         if let Some(why) = self.replace_refusal(name) {
             return Err(why);
         }
+        #[cfg(feature = "native")]
         if let Some((map, _)) = self.light_bake_active()
             && light_bake::same_map(&map, name)
             && let Some(job) = self.light_bake.running_job()
@@ -119,6 +134,7 @@ impl App {
         if self.opened_package() == Some(name) {
             self.desk_mut().terrain_forget();
         }
+        #[cfg(feature = "native")]
         self.forget_map_text();
         self.standing.forget(name);
         self.building.forget(name);
@@ -131,10 +147,18 @@ impl App {
     pub(super) fn rest_aside(&mut self, name: &str, id: u32) {
         let data = self.data_root();
         let folder = replaced::folder(&data, name, id);
+        #[cfg(feature = "native")]
         if let Err(why) = move_labels(name, &folder, &data, &folder) {
             self.error(why);
         }
+        #[cfg(not(feature = "native"))]
+        self.plants_aside(name, &folder);
         // A level of the disc has the name too, and edits of its own.
+        #[cfg(not(feature = "native"))]
+        if self.disc_has(name) {
+            return;
+        }
+        #[cfg(feature = "native")]
         if self.maps().iter().any(|m| m.eq_ignore_ascii_case(name)) {
             return;
         }
@@ -173,7 +197,10 @@ impl App {
     /// and answers what could not be.
     fn rest_back(&mut self, name: &str, folder: &Path, shares: &[package_doc::Share]) -> Vec<String> {
         let data = self.data_root();
+        #[cfg(feature = "native")]
         let mut left: Vec<String> = move_labels(name, &data, folder, &data).err().into_iter().collect();
+        #[cfg(not(feature = "native"))]
+        let mut left: Vec<String> = self.plants_back(name, folder).err().into_iter().collect();
         for share in shares {
             match package_doc::give_share(&data, share, name, &folder.join(FILES).join(&share.package)) {
                 Ok(not) => left.extend(not),
@@ -202,7 +229,7 @@ impl App {
         })?;
         let title = map.title.clone();
         let back = self.swap_map(name, map, true)?;
-        self.dispatch(Action::OpenPackageEntry(name.to_owned()));
+        self.open_made_map(name);
         self.info(match back.replaced {
             Some(_) => format!("{title} is back as it was. How it was until now can be brought back the same way"),
             None => format!("{title} is back"),
@@ -210,15 +237,49 @@ impl App {
         Ok(back)
     }
 
+    /// Opens map `name`, which was made here.
+    pub(super) fn open_made_map(&mut self, name: &str) {
+        #[cfg(feature = "native")]
+        self.dispatch(Action::OpenPackageEntry(name.to_owned()));
+        #[cfg(not(feature = "native"))]
+        self.start.ask(crate::web::start::Ask::Map(crate::web::made::path_of(name)));
+    }
+
+    /// Notes with the map `name` that goes to `folder` that its plants wait to
+    /// be built in, and that the next one's do not.
+    #[cfg(not(feature = "native"))]
+    fn plants_aside(&mut self, name: &str, folder: &Path) {
+        if !self.plants_wait.has(name) {
+            return;
+        }
+        let noted = fs::write(folder.join(PLANTS), "").and_then(|()| self.plants_wait.set(name, false));
+        if let Err(why) = noted {
+            self.error(format!("that {name} has plants to build in was not kept: {why}"));
+        }
+    }
+
+    /// The other way.
+    #[cfg(not(feature = "native"))]
+    fn plants_back(&mut self, name: &str, folder: &Path) -> Result<(), String> {
+        let waits = fs::exists(folder.join(PLANTS)).unwrap_or(false);
+        self.plants_wait.set(name, waits).map_err(|why| format!("that its plants wait to be built in: {why}"))
+    }
+
     /// Whether maps can be moved now, or why not.
     pub(super) fn swaps_now(&self) -> Result<(), String> {
         if self.new_map_running().is_some() {
             return Err("a map is being built: ask again when it is done".into());
         }
-        if self.loads.busy() {
+        #[cfg(feature = "native")]
+        let opening = self.loads.busy();
+        #[cfg(not(feature = "native"))]
+        let opening = self.start.reading.is_some();
+        if opening {
             return Err("a level is opening: ask again when it is there".into());
         }
-        self.held_by_sharing()
+        #[cfg(feature = "native")]
+        self.held_by_sharing()?;
+        Ok(())
     }
 
     /// Puts replaced map `map` of `name` where the one of that name is, which
@@ -255,9 +316,15 @@ impl App {
         if !left.is_empty() {
             self.error(format!("{name} is back, but for {}. That is still in {}", left.join("; "), folder.display()));
         }
+        #[cfg(feature = "native")]
         self.refresh_packages();
+        #[cfg(not(feature = "native"))]
+        self.made_maps.look();
         self.forget_map(name);
-        self.game_maps_stale = true;
+        #[cfg(feature = "native")]
+        {
+            self.game_maps_stale = true;
+        }
         self.past_map_changed(super::past::MapChange {
             map: name.to_owned(),
             title: map.title.clone(),
@@ -274,6 +341,7 @@ impl App {
         if self.new_map_running().is_some() {
             return Some("A new map is building");
         }
+        #[cfg(feature = "native")]
         if self.sharing().is_some() {
             return Some("A map is being shared");
         }
@@ -296,6 +364,6 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "replaced_map_tests.rs"]
 mod tests;

@@ -7,7 +7,7 @@
 import { ownedPads } from "../../lib/pads";
 import { gameSound, type GameSound } from "../gameSound";
 import { LIFTER_MODULE, RUNTIME_GLUE, RUNTIME_MODULE, outcomeName, parseStep, type GameReply, type GameRequest } from "../liftedRun";
-import { Held, portNames, portReports } from "../pageInput";
+import { Held, portNames, portReports, wheelNotches } from "../pageInput";
 import { padPorts } from "../padPorts";
 import { publicPath, siteFile } from "../siteBlobs";
 import { GameCalls, cannotPlay, playFailure, type PlaySetup } from "../studioPlay";
@@ -113,7 +113,7 @@ class Game {
   private raf = 0;
   readonly calls = new GameCalls((text) => this.post({ op: "agent", text }));
 
-  constructor(private readonly push: Push, private readonly view: HTMLElement, private sound: GameSound | null) {}
+  constructor(private readonly push: Push, private readonly view: HTMLElement, private sound: GameSound | null, private readonly forgeKept: () => void) {}
 
   private post(q: GameRequest, transfer: Transferable[] = []) {
     this.worker.postMessage(q, transfer);
@@ -153,7 +153,8 @@ class Game {
         this.pictured = true;
         this.push({ kind: "playStarted" });
       }
-    } else if (r.kind === "log" || r.kind === "notice") console.info(`[play] ${r.text}`);
+    } else if (r.kind === "forge-kept") this.forgeKept();
+    else if (r.kind === "log" || r.kind === "notice") console.info(`[play] ${r.text}`);
     else if (r.kind === "error") this.fail(r.message);
     else if (r.kind === "end") {
       const detail = parseStep(r.report)?.detail;
@@ -233,7 +234,8 @@ class Game {
       if (this.locked()) this.held.motion(e.movementX, e.movementY);
     });
     // winit listens to these.
-    for (const type of ["pointerdown", "pointerup", "pointermove", "wheel", "contextmenu"] as const) on(type, () => {});
+    for (const type of ["pointerdown", "pointerup", "pointermove", "contextmenu"] as const) on(type, () => {});
+    on("wheel", (e) => this.held.wheel(wheelNotches(e)));
     const lock = () => {
       // The browser's own Escape lets the mouse go and sends no key.
       if (this.focused && !this.locked()) this.focus(false);
@@ -269,7 +271,8 @@ export class StudioPlay {
   private game: Game | null = null;
   private turn = 0;
 
-  constructor(private readonly push: Push, private readonly view: HTMLElement) {
+  /** `forgeKept` hears that a game saved a map or a prefab in Forge. */
+  constructor(private readonly push: Push, private readonly view: HTMLElement, private readonly forgeKept: () => void) {
     this.ready = new Ready(push);
   }
 
@@ -297,7 +300,7 @@ export class StudioPlay {
         return;
       }
       if (!player) this.push({ kind: "playNote", text: "This browser would not start the game's sound: it plays silently" });
-      this.game = new Game(this.push, this.view, player);
+      this.game = new Game(this.push, this.view, player, this.forgeKept);
       await this.game.start(disc, setup, file, size);
     } catch (e) {
       this.game?.stop();

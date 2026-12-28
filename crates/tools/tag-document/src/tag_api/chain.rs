@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tags::registry::{Kind, Layout};
 
 use super::{TagDoc, le};
-use crate::app::tag_doc::Access;
+use crate::tag_doc::Access;
 
 pub const DEFAULT_DEPTH: usize = 3;
 pub const MAX_DEPTH: usize = 8;
@@ -21,7 +21,7 @@ const MAX_BLOCK_DEPTH: usize = 16;
 
 /// A reference from a placement or tag. The path on a tag uses the same
 /// spelling as tag.set and tag.read.
-pub(crate) struct Link {
+pub struct Link {
     pub tag: TagId,
     pub via: String,
     /// Offset path for callers of tag.follow.
@@ -33,7 +33,7 @@ pub(crate) struct Link {
 }
 
 #[derive(Default)]
-pub(crate) struct References {
+pub struct References {
     pub links: Vec<Link>,
     pub incomplete: bool,
 }
@@ -62,7 +62,7 @@ impl Chain {
 }
 
 impl Node {
-    pub(crate) fn path_to(&self, tag: TagId, path: &mut Vec<TagId>) -> bool {
+    pub fn path_to(&self, tag: TagId, path: &mut Vec<TagId>) -> bool {
         path.push(self.tag);
         if self.tag == tag || self.children.iter().any(|child| child.path_to(tag, path)) {
             return true;
@@ -98,7 +98,7 @@ impl Node {
 impl TagDoc {
     /// Find aligned (group, datum) pairs whose group fits the indexed tag.
     /// The scan is confined to this tag's readable payload.
-    pub(crate) fn scan_refs(&self, tag: TagId) -> Vec<Link> {
+    pub fn scan_refs(&self, tag: TagId) -> Vec<Link> {
         let Some(t) = self
             .tag(tag)
             .filter(|t| t.bsp.is_none() && !matches!(t.access, Access::None(_)))
@@ -141,7 +141,7 @@ impl TagDoc {
 
     /// Direct links through the same layout walk or scan as the inspector.
     /// The scenario session owns the reference fields in its placement blocks.
-    pub(crate) fn tag_refs(&self, tag: TagId, scenario: Option<&Scenario>) -> References {
+    pub fn tag_refs(&self, tag: TagId, scenario: Option<&Scenario>) -> References {
         let mut walk = Walk::new(self);
         let mut links = walk.links(tag, None);
         if let Some(scenario) = scenario.filter(|s| s.tag == tag) {
@@ -156,7 +156,7 @@ impl TagDoc {
     /// What the scenario names beside its placements and their palettes: a
     /// sky, the squads' characters, a sound of a place, what a script asks
     /// for. A palette lists what may be placed, and is no use by itself.
-    pub(crate) fn level_refs(&self, scenario: &Scenario) -> Vec<Link> {
+    pub fn level_refs(&self, scenario: &Scenario) -> Vec<Link> {
         let mut out = self.tag_refs(scenario.tag, None).links;
         let mut placing = Vec::new();
         for block in &scenario.blocks {
@@ -356,7 +356,7 @@ impl<'a> Walk<'a> {
 
     fn element(
         &mut self,
-        tag: &crate::app::tag_doc::TagEntry,
+        tag: &crate::tag_doc::TagEntry,
         at: u32,
         layout: &Layout,
         prefixes: (&str, &str),

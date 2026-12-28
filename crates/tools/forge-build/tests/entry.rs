@@ -4,7 +4,7 @@
 use std::io::Cursor;
 
 use content_hash::Sha256;
-use forge_build::{Built, Error, VERSIONS, base_print, build};
+use forge_build::{Built, Error, VERSIONS, base_print, build, scenario_print};
 use forge_doc::{
     BlockKind, Edit, Endpoint, EntryOp, F32, FieldWrite, ForgeDoc, MapRef, Op, OpId, Print,
     Printed, TagKey, Value, print,
@@ -134,6 +134,7 @@ fn the_materialisers_print_is_the_print_of_the_editors_fields() {
                 "{} {index}",
                 def.kind.name()
             );
+            assert_eq!(scenario_print(&scenario, def.kind, index as u32).unwrap(), base_print(&map, &scenario, def.kind, index as u32).unwrap());
             compared += 1;
         }
     }

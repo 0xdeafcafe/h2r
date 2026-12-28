@@ -64,7 +64,9 @@ The page's file is the truth: the runtime's `map-variants` and
 writes what changed over what is kept, so two tabs keep each other's maps. A
 file that does not read back is said and never written over.
 
-A game ick plays reads and writes the same file.
+A game ick plays reads and writes the same file, and so does ick itself, which
+hears of each save (`forge-kept`, `web/src/halo2/studio/forgeFiles.ts`,
+[web-editor.md](../studio-web/web-editor.md#a-forge-map)).
 
 ## To and from the desktop
 
@@ -80,6 +82,12 @@ it under its desktop name; **Add a Forge map** takes `.h2mapvariant` and
 (`h2rt_forge_prepare`) and answers what Forge asks before the boot, and the
 game starts on the built map. A map file the page hands over is edited as it
 is: it has the kit only when it was built with one.
+
+With `PlaySetup.forgeMap`, a map variant's text, Forge opens with that variant
+on the built map (`h2rt_forge_open`, `forge_glue::request_draft_bytes`), as the
+desktop's `--forge --map-variant` does. Its saves are variants of the disc's
+map. ick starts its Forge maps this way
+([web-play.md](../studio-web/web-play.md#a-forge-map)).
 
 ## Firefight
 

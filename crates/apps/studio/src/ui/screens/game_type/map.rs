@@ -19,7 +19,7 @@ fn shown(app: &mut App) -> Option<MapMode> {
 }
 
 /// What the button of a game type with no map setup says and does, when it
-/// has one: Forge is h2studio's.
+/// has one.
 fn way_out(open: bool) -> Option<(&'static str, &'static str)> {
     if !open {
         return Some(("Open a level", "Lists the levels there are"));

@@ -25,6 +25,8 @@ export interface RangeAsk {
 export interface PlayAsk {
   setup: PlaySetup;
   changed: boolean;
+  /** A Forge variant of the level, as its file holds it: the game's Forge opens it (`setup.forge`), or it plays in place of the level. */
+  variant?: string;
   size: [number, number];
   /** The grid room is played in place of the level, for this tag to be tried in. */
   range?: RangeAsk;
@@ -71,6 +73,14 @@ export type HostEvent =
   | { kind: "listing"; map: string; done: number; of: number }
   | { kind: "listed"; map: string; bytes: Uint8Array }
   | { kind: "lists"; missing: number; of: number; failed: string[]; unkept?: string }
+  | { kind: "valuesReading"; map: string; done: number; of: number }
+  | { kind: "valuesFound"; map: string; found: string }
+  | { kind: "valuesDone"; why?: string }
+  | { kind: "palettesReading"; map: string; done: number; of: number }
+  | { kind: "palettes"; catalogue: Uint8Array; problems: string[]; unkept?: string }
+  | { kind: "palettes"; why: string }
+  | { kind: "picture"; id: string; width: number; height: number; pixels: Uint8Array }
+  | { kind: "picture"; id: string; why: string }
   | { kind: "building"; doing: string; done: number; of: number }
   | { kind: "built"; name: string; notes: string[]; files: OwnFile[]; bytes: Uint8Array; gone: string[]; unkept?: string }
   | { kind: "built"; why: string }
@@ -94,6 +104,8 @@ export type HostEvent =
   | { kind: "discStorage"; data: string }
   | { kind: "discNote"; text: string }
   | { kind: "kept"; path: string; bytes: Uint8Array }
+  /** A Forge map or a prefab as a game or another tab saved it, or with no bytes when it is gone (./forgeFiles.ts). */
+  | { kind: "forgeFile"; path: string; bytes?: Uint8Array }
   | { kind: "startupFinished" }
   | { kind: "openFailed"; why: string }
   | { kind: "failed"; why: string };
@@ -125,8 +137,9 @@ export function hostEvents(name: string, report: DiscReport): HostEvent[] {
 export interface OwnFile { path: string; len: number }
 
 /** The package of a map built here (madeMaps.ts): `files` are in the buffer
- * beside it. `layer` is the SHA-256 of its map, which this browser keeps. */
-export interface MadeAsk { name: string; layer: string; files: OwnFile[] }
+ * beside it. `layer` is the SHA-256 of its map, which this browser keeps, as
+ * it does those of the maps it took the place of (`kept`). */
+export interface MadeAsk { name: string; layer: string; kept: string[]; files: OwnFile[] }
 
 /** What Studio asks to open: a map's path, and the SHA-256 of the map that
  * the patch beside it was made for. A map built here comes with its package,

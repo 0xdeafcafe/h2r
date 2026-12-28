@@ -390,7 +390,9 @@ the workspace checks are in
 | `starter-templates` | tools | Built-in map template sources and their multiplayer shader roles |  |  |
 | `structure-import` | tools | Structure import and export: reads a mesh file (glTF, OBJ) with its materials into a neutral scene, builds the scene into a brushed structure (render faces, materials, collision) for the content stage's fresh build, and writes a scene back out as a GLB (docs/apps/studio/structure-import.md) | [structure-import.md](apps/studio/structure-import.md) | in progress |
 | `structure-pack` | tools | Ready-made structures cut from a level, file-free: the recipe that names and bounds each, the finder that proposes them, and the cut that takes one out (docs/apps/studio/structure-pack.md) | [structure-pack.md](apps/studio/structure-pack.md) | in progress |
+| `tag-document` | tools | A level's tags as the tag editor holds them: fields by name, edits and undo, what uses what, and the search of a level's values, for Studio and the browser's workers | [editor-tags.md](apps/studio/editor-tags.md) | in progress |
 | `tag-links` | tools | Field paths and usage for Studio's tag link picker |  |  |
+| `tag-pictures` | tools | Small pictures of a map's own things, drawn on the CPU: a bitmap's image, a model at rest in Studio light, and the game's picture for each kind of thing, for Studio and the browser's workers | [component-kit.md](apps/studio/component-kit.md), [web-editor.md](apps/studio-web/web-editor.md) | in progress |
 | `texture-upscale` | tools | Local texture processing and disc pack builder |  |  |
 | `texture-upscale-run` (bin `texture-upscale-run`) | tools | Local Real-ESRGAN texture inference program |  |  |
 | `texture-upscale-wire` | tools | Local texture inference pipe protocol |  |  |

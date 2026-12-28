@@ -20,7 +20,6 @@ use super::points::folder;
 use super::read::{MAP as MARK, Source, who};
 use super::{Detail, Entry, Kind, Stands, Thing, Value};
 use crate::App;
-use crate::app::Action;
 use crate::app::dates::date_line;
 
 const FILE: &str = "maps.json";
@@ -368,7 +367,7 @@ impl App {
     /// Opens the map event `n` was done to.
     pub(super) fn past_map_open(&mut self, n: u64) -> Result<(), String> {
         let map = self.past.reading.maps.get(n).ok_or("That is not in the history by now")?.did.map.clone();
-        self.dispatch(Action::OpenPackageEntry(map));
+        self.open_made_map(&map);
         Ok(())
     }
 
@@ -383,7 +382,7 @@ impl App {
     fn past_map_opens(&mut self, maps: &[String]) {
         let open = self.opened_package().filter(|open| maps.iter().any(|map| map == open)).map(str::to_owned);
         if let Some(open) = open {
-            self.dispatch(Action::OpenPackageEntry(open));
+            self.open_made_map(&open);
         }
     }
 

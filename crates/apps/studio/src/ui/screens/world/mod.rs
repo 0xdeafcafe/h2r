@@ -22,6 +22,7 @@ mod goto;
 mod ground;
 mod hand;
 mod keyed;
+mod entries;
 mod items;
 mod joining;
 pub(super) mod land;
@@ -123,14 +124,30 @@ pub(in crate::ui) fn shows(app: &App) -> bool {
     app.front_page() == Page::World && app.loaded_halo1().is_none() && app.campaign_evolved_view().is_none() && Studio::world_has(app)
 }
 
-#[cfg(feature = "native")]
 pub(in crate::ui) fn variant_looks(cx: &mut Cx<'_, '_>) {
-    view::show(cx);
-    bar::gap(cx.ui);
-    view::light(cx);
+    #[cfg(feature = "native")]
+    {
+        view::show(cx);
+        bar::gap(cx.ui);
+        view::light(cx);
+    }
+    #[cfg(not(feature = "native"))]
+    view::draw(cx, false);
 }
 
+#[cfg(feature = "native")]
 pub(in crate::ui) const VARIANT_LOOKS_WIDTH: f32 = view::SHOW_W + bar::DOCUMENT_GAP + view::LIGHT_W;
+#[cfg(not(feature = "native"))]
+pub(in crate::ui) const VARIANT_LOOKS_WIDTH: f32 = view::WIDTH;
+
+/// The level with the open Forge variant shown on it, or the game's picture
+/// while that plays. False when there is none.
+#[cfg(not(feature = "native"))]
+pub(in crate::ui) fn variant_level(cx: &mut Cx<'_, '_>) -> bool {
+    cx.app.apply_camera_lens();
+    let game = page_game::picture(cx);
+    level_by(cx, game)
+}
 
 pub(in crate::ui) fn variant_snap(cx: &mut Cx<'_, '_>) {
     parts::snap(cx);
@@ -234,7 +251,7 @@ fn playing(app: &App) -> Option<&'static str> {
 
 /// Why they rest while the game in the page has them.
 #[cfg(not(feature = "native"))]
-fn playing(app: &App) -> Option<&'static str> {
+pub(in crate::ui) fn playing(app: &App) -> Option<&'static str> {
     app.pairing.game.focused().then_some(crate::play::game::CAPTURED)
 }
 
@@ -276,6 +293,10 @@ fn load(cargo: &Cargo) -> Option<Load> {
 }
 
 impl World {
+    fn variant(app: &App) -> Option<Variant> {
+        crate::ui::forge_variant::page(app)
+    }
+
     fn caption(ui: &dear_imgui_rs::Ui, frame: Area, name: &str, facts: &str) {
         let inset = frame.pad(Pad::all(space::WORD));
         let (min, max) = inset.corners();
@@ -982,10 +1003,6 @@ impl World {
         Some((place::piece_words(piece), what.to_owned()))
     }
 
-    fn variant(_app: &App) -> Option<Variant> {
-        None
-    }
-
     /// The level drawn by the page, and the viewport over it. False when
     /// there is none.
     fn picture(&mut self, cx: &mut Cx<'_, '_>) -> bool {
@@ -1051,10 +1068,6 @@ impl World {
             }
             (format!("{} placed", place::piece_words(id)), said)
         })
-    }
-
-    fn variant(app: &App) -> Option<Variant> {
-        crate::ui::forge_variant::page(app)
     }
 
     /// The question a change of the level's shape asks: its baked light is

@@ -48,6 +48,25 @@ pub fn read_set(data_root: &Path) -> GameSet {
     GameSet::read(baked, data_root, &|_| true)
 }
 
+/// Identify a saved document by its full package source path.
+pub(super) fn item_at_path(set: &GameSet, kind: content::package::Kind, path: &Path) -> Option<String> {
+    for entry in &set.on {
+        let id = entry.loaded.package.name();
+        let Some(dir) = set.listed.iter().find(|entry| entry.id == id)
+            .and_then(|entry| entry.dir.as_deref())
+        else {
+            continue;
+        };
+        let Ok(rel) = path.strip_prefix(dir) else { continue; };
+        if let Some(index) = entry.loaded.package.manifest.items.iter().position(|item| {
+            item.kind == kind && item.source.as_deref().is_some_and(|source| Path::new(source) == rel)
+        }) {
+            return Some(format!("item:{id}:{index}"));
+        }
+    }
+    None
+}
+
 /// How often the background thread stamps the packages folder.
 pub const STAMP_EVERY: Duration = Duration::from_secs(1);
 

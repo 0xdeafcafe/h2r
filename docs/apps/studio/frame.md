@@ -880,7 +880,7 @@ name and show the folder at the right. A folder has the
 number of tags under it there. A changed tag has a `*` after its name, and a
 tag that cannot be written is dim.
 
-A class is named from one table (`app/kinds.rs` `GROUP_WORDS`, through
+A class is named from one table (`crates/tools/tag-document/src/kinds.rs` `GROUP_WORDS`, through
 `kinds::group_label`). A group code is normalised to lower case, so `bipd`,
 `BIPD` and `bipd ` are one class: **Biped**, the code in the tooltip. A class
 with no word shows its lower-case code. Search takes the code in any case, the

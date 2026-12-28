@@ -343,6 +343,36 @@ impl Editor {
         self.app.maps_listed(missing, of, failed, unkept);
     }
 
+    /// The level `map` is next of those looked through for a value.
+    pub fn values_reading(&mut self, map: String, done: usize, of: usize) {
+        self.app.values_reading(map, done, of);
+    }
+
+    /// What was found in one.
+    pub fn values_found(&mut self, found: &str) {
+        self.app.values_found(found);
+    }
+
+    /// There are no more levels to look through, or why not.
+    pub fn values_done(&mut self, why: Option<String>) {
+        self.app.values_done(why);
+    }
+
+    /// The map `map` is next of those read for the palettes.
+    pub fn palettes_reading(&mut self, map: String, done: usize, of: usize) {
+        self.app.palettes_reading(map, done, of);
+    }
+
+    /// The palettes of the disc, or why there are none.
+    pub fn palettes_came(&mut self, got: Result<(Vec<u8>, Vec<String>), String>, unkept: Option<String>) {
+        self.app.palettes_came(got, unkept);
+    }
+
+    /// The picture `id` of the disc, or why there is none.
+    pub fn picture_came(&mut self, id: String, got: Result<tag_pictures::Picture, String>) {
+        self.app.picture_came(id, got);
+    }
+
     pub fn structure_export_off(&self) -> Option<&'static str> {
         if self.app.start.reading.is_some() {
             return Some("Wait until the open level is ready");
@@ -494,6 +524,34 @@ impl Editor {
         self.app.blockout.on
     }
 
+    pub fn bring_back_off(&self) -> Option<&'static str> {
+        self.app.bring_back_off()
+    }
+
+    /// The open map and the one it took the place of swap.
+    pub fn bring_back(&mut self) {
+        self.app.run_bring_back();
+    }
+
+    pub fn forging(&self) -> bool {
+        self.app.forge_mode_on()
+    }
+
+    pub fn forge_off(&self) -> Option<&'static str> {
+        self.app.forge_off()
+    }
+
+    /// The game or another tab saved a Forge map or a prefab, or took it away.
+    pub fn forge_file_came(&mut self, path: &str) {
+        self.app.forge_file_came(path);
+    }
+
+    /// Turn Forge mode on for the open level, or off. The variant stays open.
+    pub fn switch_forge(&mut self) {
+        let turn = if self.app.forge_mode_on() { Action::LeaveForge } else { Action::OpenForge };
+        self.app.dispatch(turn);
+    }
+
     /// Block out the open level, or stop.
     pub fn switch_blockout(&mut self) {
         self.app.blockout_toggle(!self.app.blockout.on);
@@ -639,6 +697,20 @@ impl Editor {
     /// The playlists, in front.
     pub fn show_playlists(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::Playlists));
+    }
+
+    /// Whether Save, Undo and Redo are a Forge variant's.
+    pub fn forge_in_front(&self) -> bool {
+        self.app.forge_takes_keys()
+    }
+
+    /// Save it into the package saves go to. Whether it is.
+    pub fn save_forge(&mut self) -> bool {
+        let front = self.forge_in_front();
+        if front {
+            self.app.dispatch(Action::Save);
+        }
+        front
     }
 
     /// Whether the playlists that are open are in front.
@@ -988,9 +1060,11 @@ impl Editor {
         }
         self.app.read_tables();
         self.app.poll_mixes();
+        self.app.paint_along();
         self.app.poll_reads();
         self.app.poll_building();
         self.app.poll_every_map();
+        self.app.poll_disc_values();
         self.app.poll_new_map();
         self.app.poll_structure_cuts();
         self.app.poll_structures();

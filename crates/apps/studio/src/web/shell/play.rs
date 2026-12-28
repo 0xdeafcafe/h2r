@@ -68,7 +68,8 @@ impl WebStudio {
             return None;
         }
         let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-        Some(Level { stem: stem.to_owned(), mission })
+        let stem = stem.to_owned();
+        Some(Level { stem, mission, forge: self.editor.forging() })
     }
 
     fn on_a_mission(&self) -> bool {
@@ -110,10 +111,20 @@ impl WebStudio {
         }
     }
 
+    /// The page the game's picture is in: the Forge variant's while it is
+    /// what plays, else the level's.
+    fn show_played(&mut self) {
+        if self.editor.app().forge_mode_on() {
+            self.editor.app().dispatch(crate::app::Action::OpenForge);
+        } else {
+            self.show_level();
+        }
+    }
+
     fn start_game(&mut self, ui: &Ui) {
         let Some(level) = self.level() else { return };
         let Some(place) = self.place_to_start(false) else { return };
-        self.show_level();
+        self.show_played();
         self.editor.game().play(level, place, ui.time());
     }
 
@@ -140,7 +151,7 @@ impl WebStudio {
             return self.say(super::Tone::Info, TRIED);
         }
         let place = place_of(self.editor.app());
-        self.show_level();
+        self.show_played();
         let game = self.editor.game();
         game.walk_here(place, ui.time());
         game.focus(true);
@@ -155,10 +166,15 @@ impl WebStudio {
         if self.editor.game().nobody() {
             return self.walk_here(ui);
         }
-        self.show_level();
+        self.show_played();
         let game = self.editor.game();
         game.see(View::Spartan);
         game.focus(true);
+    }
+
+    /// What a way to play is called and does, on a Forge map or on a level.
+    fn way_says(&self, way: Way, mission: bool) -> (&'static str, &'static str) {
+        if self.editor.forging() { (way.forge_words(), way.forge_does()) } else { (way.words(mission), way.does(mission)) }
     }
 
     /// Play and what goes with it, then Pause, Stop and Restart, as the
@@ -173,9 +189,10 @@ impl WebStudio {
             Some(share) => format!("{words}, {:.0}%", share * 100.0),
             None => words.to_owned(),
         });
+        let (way_words, way_does) = self.way_says(way, mission);
         let (words, does) = match press {
-            Press::Start => (way.words(mission), way.does(mission).to_owned()),
-            Press::Wait => (way.words(mission), step.unwrap_or_default()),
+            Press::Start => (way_words, way_does.to_owned()),
+            Press::Wait => (way_words, step.unwrap_or_default()),
             Press::GoOn => ("Go on", "Goes on with the game that is paused".to_owned()),
             Press::Walk => ("Walk here", "Puts your Spartan where the camera is".to_owned()),
             Press::Focus => ("Take controls", "Gives the game the mouse and keys. Escape gives them back".to_owned()),
@@ -275,7 +292,8 @@ impl WebStudio {
         let now = self.editor.game().way;
         for way in Way::ALL {
             let key = if way == now { Bound::Panel(PLAY) } else { Bound::None };
-            let row = MenuRow::new(way.id(), way.words(mission)).does(way.does(mission)).icon(way_icon(way)).key(key);
+            let (words, does) = self.way_says(way, mission);
+            let row = MenuRow::new(way.id(), words).does(does).icon(way_icon(way)).key(key);
             // A way that is picked becomes the button's, and starts.
             if row.radio(way == now).off(off.as_deref()).show(ui) {
                 self.editor.game().way = way;
@@ -451,6 +469,22 @@ impl WebStudio {
         // What is painted goes in beside bytes that may be on their way.
         if self.editor.save_waits() {
             return self.editor.game().not_yet(start);
+        }
+        // In Forge mode the variant plays, on the level as the disc has it. A
+        // tag that is tried has its own room.
+        if start.range.is_none() && let Some(variant) = self.editor.app().forge_played(start.in_forge()) {
+            return match variant {
+                Ok(variant) => {
+                    // The game has the variant and none of the level's own edits.
+                    self.editor.app().pairing.sync = page_sync::PageSync::default();
+                    let ask = serde_json::json!({ "setup": start.setup(), "changed": true, "variant": variant, "size": start.size });
+                    self.requests.push(Request::Play { ask: ask.to_string(), patches: Vec::new() });
+                }
+                Err(why) => {
+                    self.editor.game().stop();
+                    self.say(super::Tone::Bad, format!("The Forge variant was not started: {why}"));
+                }
+            };
         }
         match self.editor.play_copy(&start.level.stem) {
             Ok(changes) => {

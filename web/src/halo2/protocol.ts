@@ -28,6 +28,10 @@ export type Request = Base &
     | { op: "scenario.open"; files: LevelFile[] }
     /** The first BSP of the saved map and its shared caches as a GLB. */
     | { op: "structure.export"; files: LevelFile[]; fromDisc: boolean }
+    /** The first map of `files`, whole, with a Forge variant built into it
+     * for a round of `gameType` (`VariantBuilt`). `variant` is what the
+     * variant's file holds. */
+    | { op: "variant.build"; files: LevelFile[]; variant: string; gameType: string }
     /** Parts of a level's files that a picture, a model or a sound is made of,
      * read when Studio shows one (`FilesRead`). */
     | { op: "files.read"; files: FileParts[] }
@@ -96,6 +100,23 @@ export type Request = Base &
     /** The tags of a map and which of them each names (`TagsListed`), for a
      * worker of its own (side.ts). */
     | { op: "tags.list"; file: DiscFile }
+    /** What the part of a map is kept under, a string (crates/tools/level-read/src/palettes.rs, `part_key`). */
+    | { op: "palettes.key"; handle: number; inside?: string }
+    /** What the map `level`, the first of `files`, adds to the palettes: an
+     * ArrayBuffer, transferred. A level takes its while, so it has a worker of
+     * its own (side.ts). */
+    | { op: "palettes.part"; files: DiscFile[]; level: string }
+    /** The palettes' catalogue of `parts`, named in the order the disc has
+     * their maps (`PalettesJoined`). */
+    | { op: "palettes.join"; parts: DiscFile[] }
+    /** What a picture of a map is kept under, a string (crates/apps/h2-web/src/pictures.rs). */
+    | { op: "pictures.key"; handle: number; inside?: string }
+    /** Pictures of what the first of `files` holds (`PicturesDrawn`), each as
+     * Studio asked for it (crates/tools/tag-pictures/src/ask.rs). */
+    | { op: "pictures.draw"; files: DiscFile[]; asks: { level: string; asks: unknown[] } }
+    /** The values of a map that match `ask` (crates/apps/h2-web/src/values.rs,
+     * `Ask`), `ValuesFound`, for a worker of its own (side.ts). */
+    | { op: "values.find"; file: DiscFile; ask: string }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
      * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
     | { op: "movie.open"; handle: number; inside: string }
@@ -105,6 +126,8 @@ export type Request = Base &
     | { op: "movie.close" }
   );
 
+/** What `variant.build` answers: the built map and its size. */
+export interface VariantBuilt { bytes: number; blob: Blob }
 export interface StructureExported { bsp: string; notes: string[]; blob: Blob }
 
 /** A movie's picture size, rate (`fps_num / fps_den`), frames and sound (0 channels: none). */
@@ -184,6 +207,18 @@ export interface XboxMade { check: unknown; file: Blob | null; of_disc: boolean 
 /** What `tags.list` answers: how many tags there are, and the list
  * (crates/apps/h2-web/src/tag_lists.rs, `MapTags::encode`), transferred. */
 export interface TagsListed { tags: number; list: ArrayBuffer }
+
+/** What `values.find` answers (crates/tools/tag-document/src/values.rs,
+ * `Results::json`), handed on to Studio as it is. */
+export interface ValuesFound { hits: unknown[]; truncated: boolean; problems: string[] }
+
+/** What `palettes.join` answers: how many maps it is of, what did not decode,
+ * and the catalogue (crates/tools/level-palettes) as JSON, transferred. */
+export interface PalettesJoined { maps: number; problems: string[]; catalogue: ArrayBuffer }
+
+/** What `pictures.draw` answers: each asked for, or why there is none, and the
+ * pixels of those there are, one after the other, transferred. */
+export interface PicturesDrawn { drawn: { id: string; width: number; height: number; why?: string }[]; pixels: ArrayBuffer }
 
 /** What `scenario.open` answers: how much the level holds, the bytes sent,
  * and the files buffer (crates/apps/h2-web/src/scenario.rs, `encode`), transferred. */

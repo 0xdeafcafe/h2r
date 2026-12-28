@@ -40,7 +40,6 @@ pub struct LevelFile {
     /// packages: each package, and its patches' ids with their text then.
     pub patches: Vec<(String, BTreeMap<String, String>)>,
     /// Where its plants are kept ([`super::plants`]).
-    #[cfg(feature = "native")]
     pub plants: super::plants::PlantsFile,
     /// Where its fog is kept ([`super::level_fog`]). The page keeps it as it
     /// is changed.
@@ -118,7 +117,7 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if cfg!(not(feature = "native")) {
-            "tag edits, placements, areas, AI marks, squads, scripts, camera points, recordings, creatures and level geometry only"
+            "tag edits, placements, areas, AI marks, squads, scripts, camera points, recordings, plants, other maps' things, creatures and level geometry only"
         } else if self.level_goes_to_package() {
             "tag edits, pictures, placements, areas, AI marks, squads, scripts, camera points, recordings, plants, creatures, fog and level geometry only"
         } else {
@@ -164,8 +163,8 @@ impl App {
             self.lighting_tool.in_play = Default::default();
             self.fog = Default::default();
             self.creatures.forget_copy();
-            self.forget_brought();
         }
+        self.forget_brought();
         // What the packages give the map is without the patches read here.
         self.edits.level_index = None;
         if !self.level_goes_to_package() {
@@ -175,15 +174,12 @@ impl App {
             #[cfg(not(feature = "native"))]
             self.expect_copies();
             self.expect_package_lights(&map);
-            #[cfg(feature = "native")]
             self.expect_package_takes(&map);
         }
         self.open_level_item();
+        self.open_plants_item();
         #[cfg(feature = "native")]
-        {
-            self.open_plants_item();
-            self.open_fog_item();
-        }
+        self.open_fog_item();
         self.open_creatures_item();
         let keep = self.level_file.unread.as_ref().map(|_| "the saved level is not shown");
         self.read_level_patches(keep);

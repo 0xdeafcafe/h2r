@@ -665,7 +665,6 @@ impl Desk<'_> {
         if self.session.scenario().is_none() {
             return Some(NO_LEVEL);
         }
-        #[cfg(feature = "native")]
         if self.forge_mode {
             return Some(super::forge_mode::USE_PANEL);
         }

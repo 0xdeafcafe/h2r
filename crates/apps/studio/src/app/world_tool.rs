@@ -265,8 +265,8 @@ impl App {
 
     /// Why `tool` cannot be taken here, in the user's words.
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
-        if self.forge_mode_on() && tool == WorldTool::Scale {
-            return Some("A map variant has no scale".into());
+        if let Some(why) = self.forge_tool_refusal(tool) {
+            return Some(why.into());
         }
         if tool.arranges() {
             return None;
@@ -277,12 +277,6 @@ impl App {
         match tool {
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
             WorldTool::Water => self.water_off(),
-            WorldTool::Ground | WorldTool::Paint | WorldTool::Building if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
-            WorldTool::Volume if self.forge_mode_on() => Some(super::forge_mode::VOLUMES.into()),
-            WorldTool::Creature if self.forge_mode_on() => Some("A map variant holds no creatures".into()),
-            WorldTool::Camera if self.forge_mode_on() => Some("A map variant holds no cameras".into()),
-            WorldTool::Geometry if self.forge_mode_on() => Some(super::forge_mode::GEOMETRY.into()),
-            WorldTool::Place if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             _ => None,
         }
     }
@@ -364,6 +358,25 @@ impl App {
 
 /// The browser's: the tools `viewport/no_tools.rs` leaves, and no level
 /// closed (docs/apps/studio-web/viewport-desk.md, "The shell").
+impl App {
+    /// Why Forge mode does not take `tool`: a map variant holds nothing it
+    /// makes.
+    fn forge_tool_refusal(&self, tool: WorldTool) -> Option<&'static str> {
+        if !self.forge_mode_on() {
+            return None;
+        }
+        match tool {
+            WorldTool::Scale => Some("A map variant has no scale"),
+            WorldTool::Ground | WorldTool::Paint | WorldTool::Building | WorldTool::Place => Some(super::forge_mode::USE_PANEL),
+            WorldTool::Volume => Some(super::forge_mode::VOLUMES),
+            WorldTool::Creature => Some("A map variant holds no creatures"),
+            WorldTool::Camera => Some("A map variant holds no cameras"),
+            WorldTool::Geometry => Some(super::forge_mode::GEOMETRY),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(not(feature = "native"))]
 impl App {
     pub fn world_tool(&self) -> WorldTool {
@@ -377,6 +390,9 @@ impl App {
     }
 
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
+        if let Some(why) = self.forge_tool_refusal(tool) {
+            return Some(why.into());
+        }
         match tool {
             WorldTool::Inspect => Some("Inspect needs a game paired with the desktop editor".into()),
             tool if tool.arranges() => None,

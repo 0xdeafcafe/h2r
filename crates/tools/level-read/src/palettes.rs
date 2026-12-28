@@ -158,6 +158,71 @@ pub fn read(
     })
 }
 
+/// What one map adds to the palettes, for a caller that reads a map at a time
+/// and keeps each (Studio in the browser). [`join`] makes the catalogue of
+/// them.
+#[derive(Serialize, Deserialize)]
+pub struct Part {
+    map: String,
+    evidence: Vec<Evidence>,
+    loose: Vec<Loose>,
+    /// Each thing, or section, that did not decode, and why.
+    problems: Vec<String>,
+}
+
+impl Part {
+    /// A part as it was kept. An error when another version kept it.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Part> {
+        serde_json::from_slice(bytes).context("it was kept by another version")
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec(self)?)
+    }
+}
+
+/// What a part of `name` is kept under beside the map's own key: the reader
+/// that made it.
+pub fn part_key(key: &str) -> String {
+    format!("{key}/palettes-{PARTS}")
+}
+
+/// Reads the map `name`: its placeable tags, and when it is a level, the loose
+/// rocks and plants of its own geometry.
+pub fn part(source: &MapSource, name: &str) -> Result<Part> {
+    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed levels: {e}"))?;
+    let found = tags(source, name)?;
+    let (loose, failed) = match recipes.level(name) {
+        Some(row) => level(source, row)?,
+        None => (Vec::new(), 0),
+    };
+    let mut problems = found.failed;
+    if failed > 0 {
+        problems.push(format!("{name}: {failed} sections did not decode"));
+    }
+    Ok(Part { map: name.to_owned(), evidence: found.evidence, loose, problems })
+}
+
+/// The catalogue of `parts`, whatever order they were read in: the same as
+/// [`read`] makes of those maps.
+pub fn join(parts: Vec<Part>, names: &dyn Fn(&[String]) -> Vec<String>) -> Result<Found> {
+    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed levels: {e}"))?;
+    let order = in_order(parts.iter().map(|p| p.map.clone()).collect(), &recipes, &[])?;
+    let mut parts = parts;
+    parts.sort_by_key(|p| order.iter().position(|m| *m == p.map));
+    let maps = parts.len();
+    let (mut evidence, mut loose, mut problems) = (Vec::new(), Vec::new(), Vec::new());
+    for part in parts {
+        evidence.extend(part.evidence);
+        loose.extend(part.loose);
+        problems.extend(part.problems);
+    }
+    if evidence.is_empty() && loose.is_empty() {
+        bail!("no map holds anything to place");
+    }
+    Ok(Found { catalogue: Catalogue::build(evidence, loose, &recipes.levels, names), maps, problems })
+}
+
 /// The maps to read: the levels first, in the recipe file's order, then the
 /// menu and the shared ones, so that an entry is described by a real level.
 fn in_order(on_disc: Vec<String>, recipes: &Recipes, wanted: &[String]) -> Result<Vec<String>> {
@@ -533,5 +598,36 @@ mod part_tests {
         assert_eq!((read.get(), turns.load(Ordering::Relaxed)), (1, 1), "what is kept waits for no turn");
         assert!(ask.part::<u32>("broken", || bail!("it does not read")).is_err());
         assert_eq!(ask.part("broken", || Ok(3)).unwrap(), 3, "a failure is not kept");
+    }
+}
+
+#[cfg(test)]
+mod join_tests {
+    use super::*;
+
+    fn part(map: &str, path: &str) -> Part {
+        let evidence = vec![Evidence::new(Kind::Scenery, "scen", path, map)];
+        Part { map: map.into(), evidence, loose: Vec::new(), problems: vec![format!("{map}: a thing")] }
+    }
+
+    #[test]
+    fn the_catalogue_is_the_same_whatever_order_the_maps_were_read_in() {
+        let made = |parts: Vec<Part>| {
+            let found = join(parts, &|paths| paths.to_vec()).expect("both have something");
+            (found.maps, found.problems, serde_json::to_string(&found.catalogue).expect("it writes"))
+        };
+        let (a, b) = (("lockout", r"objects\crate"), ("shared", r"objects\barrel"));
+        let one = made(vec![part(a.0, a.1), part(b.0, b.1)]);
+        assert_eq!(one, made(vec![part(b.0, b.1), part(a.0, a.1)]));
+        assert_eq!((one.0, one.1.len()), (2, 2));
+        assert!(join(Vec::new(), &|paths| paths.to_vec()).is_err());
+    }
+
+    #[test]
+    fn a_part_reads_as_it_was_kept() {
+        let kept = part("lockout", r"objects\crate").to_bytes().expect("it writes");
+        assert_eq!(Part::from_bytes(&kept).expect("the same version").to_bytes().expect("it writes"), kept);
+        assert!(Part::from_bytes(b"[]").is_err());
+        assert_ne!(part_key("a"), part_key("b"));
     }
 }

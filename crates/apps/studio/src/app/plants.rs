@@ -250,7 +250,7 @@ impl App {
     fn plants_kept(&self, map: &str) -> Vec<(String, Result<String, String>)> {
         let Some(sources) = made_sources(self) else { return self.level_items(map, Kind::Plants) };
         let file = sources.join(starter_map::plants::FILE);
-        match std::fs::read_to_string(&file) {
+        match hostfs::read_to_string(&file) {
             Ok(text) => vec![(map.to_owned(), Ok(text))],
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => vec![(map.to_owned(), Err(format!("{}: {e}", file.display())))],
@@ -259,6 +259,7 @@ impl App {
 
     /// All the plants a save of `level`, the open map made here, lays in its
     /// map. `None` when the map has them as they are, and for any other map.
+    #[cfg(feature = "native")]
     pub(super) fn plants_to_lay(&self, level: &Scenario) -> Result<Option<PlantsDoc>, String> {
         if !is_made_here(self) || self.session.opened_plants() == Some(level.plants()) {
             return Ok(None);
@@ -270,6 +271,7 @@ impl App {
 
     /// `level` is saved in the map made here that is open: its plants are
     /// written down for the next build of it.
+    #[cfg(feature = "native")]
     pub(super) fn plants_built_in(&mut self, level: &Scenario) {
         if self.level_file.plants.unread.is_some() {
             return;
@@ -291,6 +293,10 @@ impl App {
     pub(super) fn save_plants(&mut self, target: &str) -> Result<Option<String>, String> {
         let map = self.session.map_name().ok_or("no map is open")?.to_owned();
         let doc = self.session.plants_doc().map_err(|e| format!("the plants ({e})"))?;
+        #[cfg(not(feature = "native"))]
+        if let Some(sources) = made_sources(self) {
+            return self.save_made_plants(&sources, &map, doc.as_ref());
+        }
         let home = self.level_file.plants.package.clone();
         if home.is_none() {
             if doc.is_none() {
@@ -322,6 +328,21 @@ impl App {
         }
         self.packages_changed();
         Ok(Some(if n > 0 { format!("saved {map}'s {} in {pkg}", words(n)) } else { format!("took {map}'s plants out of {pkg}") }))
+    }
+
+    /// The page saves a map made here to the package saves go to, but for its
+    /// plants: they go beside its ground, where the next build of it reads
+    /// them and it opens with them.
+    #[cfg(not(feature = "native"))]
+    fn save_made_plants(&mut self, sources: &std::path::Path, map: &str, doc: Option<&PlantsDoc>) -> Result<Option<String>, String> {
+        if self.level_file.plants.unread.is_some() || !self.session.plants_unsaved() {
+            return Ok(None);
+        }
+        starter_map::plants::write(sources, doc).map_err(|e| format!("the plants ({e})"))?;
+        let n = doc.map_or(0, |d| d.plants.count());
+        self.level_file.plants.package = (n > 0).then(|| map.to_owned());
+        self.plants_wait.set(map, true).map_err(|e| format!("that {map} has plants to build in ({e})"))?;
+        Ok(Some(format!("saved {map}'s {}: Build them in, under Paint, puts them in the map the game plays", words(n))))
     }
 }
 

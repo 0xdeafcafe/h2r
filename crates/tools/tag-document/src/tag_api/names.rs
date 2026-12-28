@@ -33,7 +33,7 @@ pub fn block_name(kind: BlockKind) -> String {
 
 /// The tag the `bytes` of a field of `kind` name, when it is one that names
 /// a tag.
-pub(crate) fn reference_target(kind: &Kind, bytes: &[u8]) -> Option<TagId> {
+pub fn reference_target(kind: &Kind, bytes: &[u8]) -> Option<TagId> {
     let datum = match kind {
         Kind::TagRef { .. } => bytes.get(4..8)?,
         Kind::Datum { .. } => bytes.get(..4)?,
@@ -81,7 +81,7 @@ fn type_name(registry: &Registry, group: FourCC) -> String {
         b"jmad" => "Animation graph",
         b"effe" => "Effect",
         b"ligh" => "Light",
-        _ => return format!("{} tag", crate::app::kinds::group_id(group)),
+        _ => return format!("{} tag", crate::kinds::group_id(group)),
     };
     name.to_owned()
 }
@@ -281,15 +281,6 @@ pub fn placement_label(scenario: &Scenario, kind: BlockKind, index: usize) -> St
     format!("{index}: {name}")
 }
 
-/// The placement `target` names by its `block` and `index`, if the open level
-/// has it.
-pub fn placement_at(app: &crate::App, target: &serde_json::Value) -> Option<(BlockKind, usize)> {
-    let block = target["block"].as_str()?;
-    let index = usize::try_from(target["index"].as_u64()?).ok()?;
-    let kind = scenario_edit::layout::BLOCKS.iter().map(|def| def.kind).find(|kind| block_name(*kind) == block)?;
-    (index < app.session.scenario()?.block(kind).len()).then_some((kind, index))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,7 +388,7 @@ mod tests {
 
 /// Only explicit names. Animation keys, pickup prompts and variant names
 /// describe something else, even when they are the first string in a tag.
-pub(crate) fn authored_name(doc: &TagDoc, id: TagId) -> Option<String> {
+pub fn authored_name(doc: &TagDoc, id: TagId) -> Option<String> {
     let tag = doc.tag(id)?;
     let layout = doc.layout(id)?;
     layout.fields.iter()

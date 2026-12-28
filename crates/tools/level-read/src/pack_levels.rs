@@ -5,6 +5,7 @@
 //! keeps what it cut level by level, so each level has a list of its own
 //! beside its files, and [`gather`] makes the pack's list of those that are
 //! there.
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -16,7 +17,7 @@ use structure_pack::pack::{FORMAT, INDEX, Row};
 use structure_pack::{Index, Recipe, Recipes};
 
 use crate::chunks::marks;
-use crate::pack::{Portrait, cut, in_order};
+use crate::pack::{Portrait, cut, had, in_order, missing};
 
 /// The folder of the pack that the lists of its levels are in.
 const LISTS: &str = "levels";
@@ -101,6 +102,29 @@ pub fn gather(dir: &Path) -> Result<Index> {
     Ok(index)
 }
 
+/// Cuts those of `recipes` that the pack in `dir` lacks, and puts them on its
+/// list: what [`crate::pack::add`] does for a computer's pack, with no lock
+/// and no package round it. Answers how many it cut.
+pub fn add(source: &MapSource, dir: &Path, wanted: &[Recipe]) -> Result<usize> {
+    let mut index = had(dir)?;
+    let missing = missing(&index, wanted);
+    if missing.is_empty() {
+        return Ok(0);
+    }
+    let all = recipes()?;
+    let names: BTreeSet<&str> = missing.iter().map(|r| r.level.as_str()).collect();
+    let mut rows = Vec::new();
+    for name in names {
+        let row = all.level(name).with_context(|| format!("no structure is cut from a level called {name}"))?;
+        let here: Vec<&Recipe> = missing.iter().copied().filter(|r| r.level == name).collect();
+        rows.extend(cut(source, row, &here, dir, None).with_context(|| name.to_owned())?);
+    }
+    index.renew(rows);
+    in_order(&mut index, &all);
+    write_atomic(&dir.join(INDEX), &disc_mark::seal(&index.encode()))?;
+    Ok(missing.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +177,22 @@ mod tests {
         assert_eq!(keys, want.map(|r| r.key.as_str()).collect::<Vec<_>>());
         assert_eq!(crate::pack::had(t.path()).unwrap(), list);
         assert!(disc_mark::holds(&std::fs::read(t.path().join(INDEX)).unwrap()));
+    }
+
+    #[test]
+    fn what_the_pack_has_is_not_cut_again_and_an_unknown_level_is_named() {
+        let t = tempfile::tempdir().unwrap();
+        let all = recipes().unwrap();
+        let level = levels().unwrap()[0].name.clone();
+        keep_list(t.path(), &level, of_level(&all, &level).into_iter().map(row).collect()).unwrap();
+        gather(t.path()).unwrap();
+        // No map is there to cut from, and none is needed.
+        let source = MapSource::Folder(t.path().join("maps"));
+        let have: Vec<Recipe> = of_level(&all, &level).into_iter().cloned().collect();
+        assert_eq!(add(&source, t.path(), &have).unwrap(), 0);
+        let other = Recipe { key: "a-rock".into(), level: "nowhere".into(), ..have[0].clone() };
+        let why = add(&source, t.path(), &[other]).unwrap_err();
+        assert!(why.to_string().contains("nowhere"), "{why}");
     }
 
     #[test]

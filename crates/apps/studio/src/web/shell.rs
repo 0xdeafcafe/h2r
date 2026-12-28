@@ -174,6 +174,22 @@ pub enum Incoming {
     /// still to be read, `failed` could not be, and `unkept` is why the
     /// browser does not have them for the next visit.
     Lists { missing: usize, of: usize, failed: Vec<String>, unkept: Option<String> },
+    /// The level `map` is next of those looked through for a value, after
+    /// `done` of `of`.
+    ValuesReading { map: String, done: usize, of: usize },
+    /// What was found in one (`tag_document::values::Results` as JSON).
+    ValuesFound(String),
+    /// Every level is looked through, or why not.
+    ValuesDone(Option<String>),
+    /// The map `map` is next of those read for the palettes, after `done` of
+    /// `of`.
+    PalettesReading { map: String, done: usize, of: usize },
+    /// The palettes' catalogue (`level_palettes::Catalogue` as JSON) and what of
+    /// the maps did not decode, or why there is none. `unkept` is why the browser
+    /// does not have it for the next visit.
+    Palettes { got: Result<(Vec<u8>, Vec<String>), String>, unkept: Option<String> },
+    /// The picture asked for as `id`, or why there is none.
+    Picture { id: String, got: Result<tag_pictures::Picture, String> },
     /// The step the build of a map is at: `done` of `of` are behind it.
     Building { doing: String, done: usize, of: usize },
     /// The map asked for by [`Request::Build`], or why there is none. A build
@@ -211,6 +227,9 @@ pub enum Incoming {
     Others(others::Told),
     /// A file of the tools' own that the page kept from the last visit.
     Kept { path: String, bytes: Vec<u8> },
+    /// A file the page's games have too, a Forge map or a prefab, as another
+    /// wrote it; no bytes when it is gone.
+    ForgeFile { path: String, bytes: Option<Vec<u8>> },
     /// The host has checked for a disc it can reopen.
     StartupFinished,
     /// A map or its scenario could not be read.
@@ -316,6 +335,18 @@ pub enum Request {
     Lists { read: bool },
     /// End that reading, which then sends nothing.
     StopLists,
+    /// What every map of the disc can place
+    /// (docs/apps/studio-web/web-editor.md, "What every map has"), as
+    /// [`super::start::Ask::Palettes`] asks for it.
+    Palettes(&'static str),
+    /// End that reading, which then sends nothing.
+    StopPalettes,
+    /// Draw pictures of the disc's things: [`super::start::Ask::Pictures`].
+    Pictures(String),
+    /// Look through the levels' values: [`super::start::Ask::Values`].
+    Values(String),
+    /// End that search.
+    StopValues,
     /// Build a map out of the open disc (docs/apps/studio-web/web-editor.md,
     /// "A map made here"), or the package `own` again, with the ready-made
     /// structures of the levels `structures`, which the page has.
@@ -339,7 +370,7 @@ pub enum Request {
     /// Download that file under this name.
     SaveXbox(String),
     /// Let go of the maps built for the package of this name.
-    ForgetMade(String),
+    ForgetMade(String, Vec<String>),
     /// Show the picker for a disc of this game, or open the one the site
     /// remembers (docs/apps/studio-web/web-editor.md, "Halo and Halo 3").
     PickOther(others::Game),
@@ -611,6 +642,12 @@ impl WebStudio {
             Incoming::Listing { map, done, of } => self.editor.map_listing(&map, done, of),
             Incoming::Listed { map, got } => self.editor.map_listed(&map, got),
             Incoming::Lists { missing, of, failed, unkept } => self.editor.maps_listed(missing, of, failed, unkept),
+            Incoming::ValuesReading { map, done, of } => self.editor.values_reading(map, done, of),
+            Incoming::ValuesFound(found) => self.editor.values_found(&found),
+            Incoming::ValuesDone(why) => self.editor.values_done(why),
+            Incoming::PalettesReading { map, done, of } => self.editor.palettes_reading(map, done, of),
+            Incoming::Palettes { got, unkept } => self.editor.palettes_came(got, unkept),
+            Incoming::Picture { id, got } => self.editor.picture_came(id, got),
             Incoming::Building { doing, done, of } => self.editor.map_building(doing, done, of),
             Incoming::Built(got) => self.editor.map_built(got),
             Incoming::Packing { doing, done, of } => self.editor.package_building(doing, done, of),
@@ -652,6 +689,12 @@ impl WebStudio {
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
                 Ok(()) => self.editor.files_came_back(),
                 Err(why) => self.say(Tone::Bad, format!("{path} did not come back from the last visit: {why}")),
+            },
+            Incoming::ForgeFile { path, bytes } => match self.kept.take(&self.files, &path, bytes.as_deref()) {
+                Ok(true) => self.editor.forge_file_came(&path),
+                // Changed here in the meantime, and on its way to the host.
+                Ok(false) => {}
+                Err(why) => self.say(Tone::Bad, format!("{path} was not taken from the game's Forge: {why}")),
             },
             Incoming::StartupFinished => {
                 self.restart.host_ready = true;
@@ -1182,6 +1225,11 @@ impl WebStudio {
                 Ask::StopStructures => self.requests.push(Request::StopStructures),
                 Ask::Lists { read } => self.requests.push(Request::Lists { read }),
                 Ask::StopLists => self.requests.push(Request::StopLists),
+                Ask::Palettes(how) => self.requests.push(Request::Palettes(how)),
+                Ask::StopPalettes => self.requests.push(Request::StopPalettes),
+                Ask::Pictures(asks) => self.requests.push(Request::Pictures(asks)),
+                Ask::Values(asked) => self.requests.push(Request::Values(asked)),
+                Ask::StopValues => self.requests.push(Request::StopValues),
                 Ask::Build { ask, own, mesh, structures } => self.requests.push(Request::Build { ask, own, mesh, structures }),
                 Ask::StopBuild => self.requests.push(Request::StopBuild),
                 Ask::Pack { ask, files } => self.requests.push(Request::Pack { ask, files }),
@@ -1190,7 +1238,7 @@ impl WebStudio {
                 Ask::Xbox { ask, own, files } => self.requests.push(Request::Xbox { ask, own, files }),
                 Ask::StopXbox => self.requests.push(Request::StopXbox),
                 Ask::SaveXbox(name) => self.requests.push(Request::SaveXbox(name)),
-                Ask::ForgetMade(name) => self.requests.push(Request::ForgetMade(name)),
+                Ask::ForgetMade(name, kept) => self.requests.push(Request::ForgetMade(name, kept)),
                 Ask::OtherDisc(game) => self.requests.push(Request::PickOther(game)),
                 Ask::OtherFolder => self.requests.push(Request::PickOtherFolder),
                 Ask::ForgetOther(game) => self.requests.push(Request::ForgetOther(game)),
@@ -1242,6 +1290,7 @@ impl WebStudio {
         else if editor.picture_in_front() { ("Save the picture", None) }
         else if editor.screen_in_front() { ("Keep the UI screens", None) }
         else if let Some(words) = editor.setup_in_front() { (words, None) }
+        else if editor.forge_in_front() { ("Save the Forge variant", None) }
         else if editor.playlists_in_front() { ("Save the playlists", None) }
         else if editor.controls_in_front() {
             ("Save cursors and buttons", (!editor.controls_dirty()).then_some("No cursor or button sets have changed"))
@@ -1267,7 +1316,7 @@ impl WebStudio {
     fn save_in_front(&mut self) {
         let handled = self.editor.save_material() || self.editor.save_script() || self.editor.save_sound()
             || self.editor.save_picture() || self.editor.save_screen() || self.editor.save_setup()
-            || self.editor.save_playlists() || self.editor.save_controls() || self.editor.save_font()
+            || self.editor.save_forge() || self.editor.save_playlists() || self.editor.save_controls() || self.editor.save_font()
             || self.editor.save_film() || self.editor.save_mocap()
             || self.editor.save_pose() || self.editor.save_strings();
         if !handled {
@@ -1431,6 +1480,9 @@ impl WebStudio {
         {
             self.save_map();
         }
+        if menu_item(ui, "Bring back the replaced map", None, false, self.editor.bring_back_off()) {
+            self.editor.bring_back();
+        }
         menu::sub(ui, "file-export", "Export", "Downloads a file", None, || {
             if self.editor.sound_in_front() && menu_item(ui, "Download the sound", None, false, None) {
                 self.editor.download_sound();
@@ -1544,6 +1596,9 @@ impl WebStudio {
         }
         if menu_item(ui, "Block-out", None, self.editor.blocking_out(), no_level) {
             self.editor.switch_blockout();
+        }
+        if menu_item(ui, "Forge", None, self.editor.forging(), self.editor.forge_off()) {
+            self.editor.switch_forge();
         }
         if menu_item(ui, "Scripts", None, false, no_level) {
             self.editor.show_scripts();

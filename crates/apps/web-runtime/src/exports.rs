@@ -351,6 +351,20 @@ pub unsafe extern "C" fn h2rt_forge_prepare(ptr: *const u8, len: u32) -> u32 {
     }
 }
 
+/// The game that `h2rt_init` starts in Forge opens with this map variant, what
+/// its file holds (`crate::forge::open`). Returns 0, or 1 with the reason in the
+/// result buffer.
+///
+/// # Safety
+/// `ptr..ptr+len` is readable.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2rt_forge_open(ptr: *const u8, len: u32) -> u32 {
+    // SAFETY: the caller's contract.
+    let text = std::str::from_utf8(unsafe { bytes(ptr, len) }).map_err(|_| "the map variant is not UTF-8".to_owned());
+    answer(text.and_then(crate::forge::open).map(|()| Vec::new()))
+}
+
 /// What Forge or Firefight asks of the page's worker next (JSON,
 /// `crate::forge`, `crate::firefight`), in the result buffer: its length, or 0
 /// for nothing. Between steps.

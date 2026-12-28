@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::TextureId;
 use level_palettes::{Entry, Filter, Kind, Palette, Place as Spot, Source, Within};
 
+pub(super) use super::entries::{does, icon, icon_of};
 use crate::app::world_tool::{self, WorldTool};
 use crate::theme;
 use crate::ui::interact;
@@ -63,29 +64,6 @@ enum Did {
     Star(String, bool),
 }
 
-/// Each palette's icon.
-fn icon(palette: Palette) -> Icon {
-    match palette {
-        Palette::Rocks => Icon::Rock,
-        Palette::Plants | Palette::Cover => Icon::Scenery,
-        Palette::Animals => Icon::Creature,
-        Palette::Vehicles => Icon::Vehicle,
-        Palette::Weapons => Icon::Weapon,
-        Palette::Lights => Icon::Light,
-        Palette::Game => Icon::Flag,
-        Palette::Decals => Icon::Decal,
-        Palette::Human | Palette::Covenant | Palette::Forerunner | Palette::Flood | Palette::Wreckage => Icon::Crate,
-    }
-}
-
-/// The icon of `entry`'s palette.
-pub(super) fn icon_of(entry: &Entry) -> Icon {
-    match entry.place {
-        Spot::Palette(palette) => icon(palette),
-        _ => Icon::Crate,
-    }
-}
-
 /// The picture of piece `id`, once it is drawn.
 pub(super) fn picture(cx: &mut Cx<'_, '_>, id: &str) -> Option<TextureId> {
     let picture = cx.app.object_picture(id);
@@ -97,17 +75,6 @@ pub(super) fn picture(cx: &mut Cx<'_, '_>, id: &str) -> Option<TextureId> {
         crate::perf::keep_drawing("piece pictures");
     }
     cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}{id}"), &picture?)
-}
-
-/// What a tip says of `entry`: its tag, or what a level's own thing is, how
-/// large it is and the maps it is in.
-pub(super) fn does(entry: &Entry) -> String {
-    let path = match &entry.source {
-        Source::Tag { path, .. } => path.as_str(),
-        Source::Level(_) => entry.why.as_str(),
-    };
-    let size = entry.extents.map_or_else(String::new, |[x, y, z]| format!(" {x:.1} \u{d7} {y:.1} \u{d7} {z:.1} units."));
-    format!("{path}.{size} In {}", entry.maps.join(", "))
 }
 
 /// Why `entry` cannot be put down, if it cannot.

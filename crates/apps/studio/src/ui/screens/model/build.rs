@@ -14,9 +14,10 @@ use super::parts::{actions, property, short, thousands, words_in};
 use super::picture::texels;
 use super::{Bench, Desk, free};
 use crate::app::App;
+use crate::app::art_reads::is_reading;
 use crate::app::frame::plural;
 use crate::app::map_pack::Picture;
-use crate::app::model_build::{Body, Drawn, Inks, Pieces, SIZES, TAKE_OFF, TALL, on_level, outline_refusal};
+use crate::app::model_build::{Body, Drawn, Inks, Pieces, SIZES, TALL, on_level, outline_refusal};
 use crate::app::model_view::Orbit;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::field::{Change, Number, Vector};
@@ -63,6 +64,8 @@ pub(in crate::ui::screens) struct Build {
     pick: Pick,
     /// The model whose parts are listed.
     from: Option<Pieces>,
+    /// The one whose bytes are on their way.
+    wants: Option<TagId>,
     grab: Option<Grab>,
     picture: Option<(DrawnOf, Arc<Picture>)>,
 }
@@ -104,7 +107,7 @@ impl Build {
             Some((on, body)) if *on == tag => body.open = true,
             other => {
                 *other = Some((tag, Body::boxed()));
-                self.from = None;
+                (self.from, self.wants) = (None, None);
             }
         }
         (self.grab, self.picture) = (None, None);
@@ -190,7 +193,7 @@ impl Build {
         if body.drawing.is_some() {
             over.hint(ui, "Click to put corners down. Return, or a click on the first one, closes it");
         } else if body.pieces().is_empty() {
-            over.hint(ui, if TAKE_OFF.is_none() { "Take a piece of a game model at the right, or draw one" } else { "Draw a piece, or add a box, at the right" });
+            over.hint(ui, "Take a piece of a game model at the right, or draw one");
         }
         if let (Some(n), Some((lo, hi))) = (body.picked(), body.bounds()) {
             let long = [0, 1, 2].map(|i| structure_import::model::length(hi[i] - lo[i])).join(" by ");
@@ -332,24 +335,21 @@ impl Build {
             body.pick(pick);
         }
         if body.pieces().is_empty() {
-            words_in(ui, match TAKE_OFF {
-                None => "None yet. Take a part of any model on the level, with its pictures, or draw one of your own.",
-                Some(_) => "None yet. Draw one, or add a box.",
-            });
+            words_in(ui, "None yet. Take a part of any model on the level, with its pictures, or draw one of your own.");
         }
     }
 
     /// Where the pieces come from: the models of the game, and then drawing.
     fn sources(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, body: &mut Body) {
         let ui = cx.ui;
-        let first = if body.pieces().is_empty() && TAKE_OFF.is_none() { Tone::Primary } else { Tone::default() };
+        let first = if body.pieces().is_empty() { Tone::Primary } else { Tone::default() };
         let outline = if let Some(round) = &body.drawing {
             Button::new("build-close", "Close it", "Joins the last corner to the first and pulls the outline up").key(Bound::Own("Return")).off(outline_refusal(round))
         } else {
             Button::new("build-draw", "Draw one", "Click corners on the ground, and pull the outline up").icon(Icon::Extrude)
         };
         actions(ui, space::ICON, [
-            Button::new("build-take", "Take a piece", "Lists the models of the level, to take parts of one").icon(Icon::Search).tone(first).off(TAKE_OFF),
+            Button::new("build-take", "Take a piece", "Lists the models of the level, to take parts of one").icon(Icon::Search).tone(first),
             outline,
             Button::new("build-box", "Add a box", "Puts a box one unit across in the middle").icon(Icon::Crate),
         ], |n| {
@@ -368,9 +368,24 @@ impl Build {
         if let Some(path) = self.pick.show(ui, cx.app.shown_tags(), LIST, &[FourCC(*b"hlmt")], "") {
             let doc = cx.app.shown_tags();
             let from = doc.tags().iter().find(|t| t.group == FourCC(*b"hlmt") && t.name.eq_ignore_ascii_case(&path)).map(|t| t.id);
-            match from.ok_or_else(|| format!("{} is not on the level", short(&path))).and_then(|id| cx.app.pieces_of(id)) {
-                Ok(from) => (self.from, desk.refused) = (Some(from), None),
-                Err(why) => desk.said(cx.app, &why),
+            match from {
+                Some(from) => self.wants = Some(from),
+                None => desk.said(cx.app, &format!("{} is not on the level", short(&path))),
+            }
+        }
+        if let Some(from) = self.wants {
+            match cx.app.pieces_of(from) {
+                Err(why) if is_reading(&why) => {
+                    crate::perf::keep_drawing("parts of a model");
+                    words_in(ui, &why);
+                }
+                got => {
+                    self.wants = None;
+                    match got {
+                        Ok(from) => (self.from, desk.refused) = (Some(from), None),
+                        Err(why) => desk.said(cx.app, &why),
+                    }
+                }
             }
         }
         let Some(from) = &self.from else { return };

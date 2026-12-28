@@ -104,11 +104,9 @@ pub mod field_units;
 pub(crate) mod flat_picture;
 pub mod frame;
 pub mod fx;
-/// The op that places a thing in a Forge document. The variants are h2studio's.
-mod forge_variants {
-    mod placed;
-    pub(crate) use placed::spawner_add;
-}
+pub mod forge_mode;
+pub mod forge_palette;
+pub mod forge_variants;
 /// The game type page: its lenses, and where its script and a level's setup
 /// for Firefight or Siege are saved. The skull set and the campaign that are
 /// open.
@@ -219,6 +217,7 @@ pub mod package_doc {
     mod load_set;
     mod manifest;
     mod map_patch;
+    mod map_share;
     pub mod method;
     mod patches_file;
     mod read;
@@ -232,6 +231,7 @@ pub mod package_doc {
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore};
     pub use map_patch::{kept_map_patches, put_map_patch};
+    pub(super) use map_share::{Share, give_share, share_of, take_share};
     pub(super) use patches_file::{put_patches_from, read_patches_of};
     pub use patches_file::{put_patches, read_patches};
     pub(super) use read::edits_of;
@@ -253,6 +253,11 @@ pub mod panel_state {
 mod own_picture;
 pub mod panes;
 pub mod path_tool;
+pub mod brush_tool;
+pub mod place_bring;
+pub mod place_tools;
+pub mod plants;
+pub mod rocks;
 pub mod patch_store;
 pub mod playlist_edit;
 pub mod playlist_live;
@@ -326,6 +331,7 @@ pub(crate) mod standing;
 #[path = "browser/structure_cuts.rs"]
 pub(crate) mod structure_cuts;
 pub(crate) mod structure_shelf;
+mod replaced_map;
 /// Why a building's call came to nothing.
 pub mod structure {
     mod error;
@@ -418,12 +424,20 @@ mod campaign_levels;
 mod cinematic_files;
 #[path = "browser/disc.rs"]
 pub mod disc;
+/// What a level's values are searched with, by the native build's name.
+pub mod disc_values {
+    pub use ::tag_document::values::*;
+}
 #[path = "browser/disc_reads.rs"]
 pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
 #[path = "browser/every_map.rs"]
 pub(crate) mod every_map;
+#[path = "browser/forge.rs"]
+mod forge_page;
+#[path = "browser/ground_builds.rs"]
+mod ground_builds;
 #[path = "browser/made_maps.rs"]
 pub(crate) mod made_maps;
 #[path = "browser/package_levels.rs"]
@@ -450,12 +464,16 @@ pub(crate) mod level_sound;
 pub mod links;
 #[path = "browser/materials.rs"]
 mod materials;
+#[path = "browser/model_parts.rs"]
+mod model_parts;
 #[path = "browser/object_picture.rs"]
 pub(crate) mod object_picture;
 #[path = "object_pictures/browser.rs"]
 pub(crate) mod object_pictures;
 #[path = "browser/packages.rs"]
 pub(crate) mod packages;
+#[path = "browser/palettes.rs"]
+pub(crate) mod palettes;
 #[path = "browser/sky_parts.rs"]
 mod sky_parts;
 #[path = "browser/pages.rs"]
@@ -490,13 +508,7 @@ mod ui_page;
 
 /// What a picture for the GPU is made of.
 pub mod map_pack {
-    /// A picture as RGBA, top row first.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Picture {
-        pub width: u32,
-        pub height: u32,
-        pub rgba: Vec<u8>,
-    }
+    pub use tag_pictures::Picture;
 }
 
 pub use cinematics::{CinematicAction, CinematicsTool};
@@ -701,6 +713,12 @@ pub enum Action {
     ChooseEditTarget(EditChoice),
     /// Open a tag, a package or an item of one where it is edited, on `map`.
     OpenAsset { asset: String, map: Option<String> },
+    /// Forge mode on for the open level, with its variant in front.
+    OpenForge,
+    /// Forge mode off. The variant stays open while it has edits.
+    LeaveForge,
+    /// An edit, a save or a selection of the open Forge variant.
+    Forge(forge_variants::ForgeAction),
     /// A `package.*` call of the Package page.
     PackageCommand { method: &'static str, params: serde_json::Value },
     /// A step of one document's own edits.
@@ -735,6 +753,8 @@ enum Steps {
     Ground,
     /// The building in hand.
     Building,
+    /// The rocks Paint laid that wait to be built in.
+    Rocks,
     /// The cameras the Camera tool moved.
     Cameras,
     /// The level's own sky, light and water.
@@ -794,6 +814,14 @@ pub struct App {
     my_skies: sky_place::Mine,
     /// Path.
     pub path_tool: path_tool::PathTool,
+    /// Scatter, the brush of things, and the launcher.
+    pub place_tools: Box<place_tools::PlaceTools>,
+    /// What the level has from other maps.
+    pub(crate) place_bring: place_bring::PlaceBring,
+    /// The maps made here whose plants wait for a build.
+    plants_wait: ground_builds::PlantsWait,
+    /// What every map of the disc can place.
+    pub(crate) palettes: palettes::Palettes,
     /// Geometry: the areas of the level, what is open of them and its edits.
     pub areas: bsp_areas::BspAreas,
     structure_cache: level_structure::Cache,
@@ -954,6 +982,8 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The tags of every map of the disc.
     pub(crate) every_map: every_map::EveryMap,
+    /// The search of every level's values.
+    pub disc: disc::DiscState,
     pub(crate) objects: graph::objects::Cache,
     pub(crate) object_thumbnails: object_pictures::ObjectPictures,
     /// The maps the visitor built, and the one that is being built.
@@ -983,6 +1013,9 @@ pub struct App {
     pub past: past::Past,
     /// The package on the Package page.
     pub(crate) package_document: package_doc::Document,
+    /// The Forge variant that is open, and the level shown as it changes it.
+    pub forge_variants: Box<forge_variants::ForgeVariants>,
+    pub forge_mode: forge_mode::ForgeMode,
 }
 
 impl App {
@@ -1013,6 +1046,10 @@ impl App {
             sky_shelf: Default::default(),
             my_skies: Default::default(),
             path_tool: Default::default(),
+            place_tools: Default::default(),
+            place_bring: Default::default(),
+            palettes: Default::default(),
+            plants_wait: Default::default(),
             areas: Default::default(),
             structure_cache: Default::default(),
             bsp: Default::default(),
@@ -1066,6 +1103,7 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             every_map: Default::default(),
+            disc: Default::default(),
             objects: Default::default(),
             object_thumbnails: Default::default(),
             made_maps: Default::default(),
@@ -1134,6 +1172,8 @@ impl App {
             geometry_in: None,
             recent: Vec::new(),
             start: Default::default(),
+            forge_variants: Default::default(),
+            forge_mode: Default::default(),
         };
         app.edits_to_target();
         app
@@ -1167,6 +1207,9 @@ impl App {
     /// the World in hand changes, or else the map, its level or its tags, can
     /// undo and redo.
     pub(crate) fn can_step(&self) -> (bool, bool) {
+        if self.forge_takes_keys() {
+            return self.forge_variants.open.as_ref().map_or((false, false), |open| open.can());
+        }
         if let Some(id) = self.front_material() {
             return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
         }
@@ -1345,6 +1388,9 @@ impl App {
         if self.world_tool() == world_tool::WorldTool::Building {
             chain.push(Steps::Building);
         }
+        if self.world_tool() == world_tool::WorldTool::Paint {
+            chain.push(Steps::Rocks);
+        }
         if self.cameras_take_undo() {
             chain.push(Steps::Cameras);
         }
@@ -1358,6 +1404,10 @@ impl App {
             Steps::Water => if undo { map_undo } else { map_redo },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
             Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
+            Steps::Rocks => {
+                let (can_undo, can_redo) = self.place_tools.rocks.can(self.session.step_serial());
+                if undo { can_undo } else { can_redo }
+            }
             Steps::Cameras => if undo { self.cinematic_can().0 } else { self.cinematic_can().1 },
             Steps::Environment => self.environment_can_undo(undo),
         })
@@ -1376,6 +1426,7 @@ impl App {
                     self.error(why.to_string());
                 }
             }
+            Steps::Rocks => self.place_tools.rocks.step(undo),
             Steps::Cameras => self.run_cinematic(CinematicAction::Undo { redo: !undo }),
             Steps::Environment => {
                 self.environment_step(undo);
@@ -1463,7 +1514,15 @@ impl App {
         if !matches!(action, Action::CloseDoc(_)) {
             self.closes_after_all();
         }
+        let Some(action) = self.forge_gate(action) else { return };
         match action {
+            Action::OpenForge => self.open_forge(),
+            Action::LeaveForge => {
+                if let Err(why) = self.forge_mode_set(false) {
+                    self.error(format!("Forge: {why}"));
+                }
+            }
+            Action::Forge(action) => self.run_forge(action),
             Action::Undo | Action::Redo if self.front_material().is_some() => {
                 if let Some(id) = self.front_material() {
                     self.step_material(id, action == Action::Undo);
@@ -1737,6 +1796,9 @@ impl App {
 
     /// One step of `doc`'s own edits: a tag's, else the map's.
     fn step_doc(&mut self, doc: Doc, undo: bool) {
+        if doc == Doc::Forge {
+            return self.forge_undo_redo(undo);
+        }
         if doc == Doc::Rules {
             return self.step_rules(undo);
         }
@@ -1796,13 +1858,9 @@ impl App {
         Ok(said)
     }
 
-    /// The browser has no Forge mode, which hides what stands in a level.
-    pub(crate) fn forge_mode_on(&self) -> bool {
-        false
-    }
-
     pub(crate) fn desk(&self) -> Desk<'_> {
         Desk {
+            forge_mode: self.forge_mode_on(),
             session: &self.session,
             highlighted: &self.highlighted,
             layers: &self.layers,
@@ -1818,6 +1876,8 @@ impl App {
             modeling: &self.modeling,
             surgery: &self.surgery,
             lighting_tool: &self.lighting_tool,
+            tags: &self.tags,
+            place_tools: &self.place_tools,
             path_tool: &self.path_tool,
             standing: &self.standing,
             encounters: &self.encounters,
@@ -1838,9 +1898,11 @@ impl App {
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
         self.log.front = Some(Doc::Map);
         let store = self.tool_store();
+        let forge_mode = self.forge_mode_on();
         let level_tab = self.level_tab();
         let water_next = self.water_next_of();
         DeskMut {
+            forge_mode,
             session: &mut self.session,
             highlighted: &self.highlighted,
             layers: &self.layers,
@@ -1858,6 +1920,8 @@ impl App {
             modeling: &self.modeling,
             surgery: &self.surgery,
             lighting_tool: &mut self.lighting_tool,
+            tags: &self.tags,
+            place_tools: &mut self.place_tools,
             path_tool: &mut self.path_tool,
             standing: &self.standing,
             encounters: &self.encounters,
@@ -1906,6 +1970,34 @@ impl Stage for App {
 
     fn authored_menu(&mut self, ui: &dear_imgui_rs::Ui, id: &str) {
         crate::ui::cinematic_menu(ui, self, id);
+    }
+
+    fn brush_laid(&mut self) {
+        App::brush_laid(self);
+    }
+
+    fn forge_armed(&self) -> bool {
+        crate::ui::forge_palette::armed(self)
+    }
+
+    fn forge_block(&self) -> Option<scenario_edit::BlockKind> {
+        crate::ui::forge_palette::armed_block(self)
+    }
+
+    fn forge_place(&mut self, hit: Option<geometry::Vec3>, repeat: bool) {
+        crate::ui::forge_palette::place_at_hit(self, hit, repeat);
+    }
+
+    fn forge_dragging(&self) -> bool {
+        crate::ui::kit::drag::carries(crate::ui::forge_palette::DRAG_SOURCE)
+    }
+
+    fn forge_drop(&mut self, ui: &dear_imgui_rs::Ui, bounds: [[f32; 2]; 2], hit: Option<geometry::Vec3>) -> bool {
+        crate::ui::forge_palette::drop_at_hit(ui, self, bounds, hit)
+    }
+
+    fn forge_disarm(&mut self) {
+        self.forge_variants.armed = None;
     }
 
     fn desk(&self) -> Desk<'_> {

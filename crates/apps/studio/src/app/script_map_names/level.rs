@@ -94,7 +94,6 @@ fn add_label(builder: &mut Builder, name: &Name, class: Class) {
     }
 }
 
-#[cfg(feature = "native")]
 pub(super) fn add_forge_labels(builder: &mut Builder, labels: Vec<forge_doc::ActiveLabel>) {
     for row in labels {
         let (class, kind) = match row.block {

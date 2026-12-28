@@ -209,7 +209,7 @@ search.
 **By folder** and **By class** in the filter's menu group the rows by the tag
 path's folders, or under a folder for each class. A named class's folder shows
 its word (**Biped**) and its tooltip gives the code; a class with no word shows its lower-case code alone. A
-type is named from one table (`app/kinds.rs`
+type is named from one table (`crates/tools/tag-document/src/kinds.rs`
 `GROUP_WORDS`, through `kinds::group_label`), after normalising the stored
 group code to lower case, so `bipd`, `BIPD` and `bipd ` are one Biped folder.
 

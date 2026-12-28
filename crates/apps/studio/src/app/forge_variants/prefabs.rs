@@ -64,9 +64,7 @@ impl App {
         open.undo.push(std::mem::replace(&mut open.doc, doc));
         open.redo.clear();
         if driving {
-            self.pairing
-                .requests
-                .push(crate::play::pair::Request::ForgeProposeBatch(batch.ops));
+            self.forge_propose_batch(batch.ops);
         }
         Ok(open.json())
     }

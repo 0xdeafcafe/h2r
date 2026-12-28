@@ -6,6 +6,10 @@ use super::disc_values;
 use super::side_reads::Then;
 use super::{App, NavAction, TagAction, tag_api, tag_doc::TagDoc};
 
+/// Whether a search can be stopped with what it found kept: here what it
+/// finds comes when it is through.
+pub const STOPS: bool = false;
+
 #[derive(Default)]
 pub struct DiscState {
     pub query: String,
@@ -17,6 +21,13 @@ pub struct DiscState {
     pub browse_field: Option<(String, TagId, String)>,
 }
 
+impl DiscState {
+    /// How far the search of every level's values is, while it runs.
+    pub fn reading(&self) -> Option<String> {
+        self.value_job.is_some().then(|| "Reading every level".to_owned())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum DiscAction {
     Search {
@@ -25,6 +36,8 @@ pub enum DiscAction {
     },
     Group(Grouping),
     Values,
+    /// End the search of the values.
+    Stop,
     Names,
     Favourite {
         tag: TagId,
@@ -67,6 +80,7 @@ impl App {
                     200,
                 )?);
             }
+            DiscAction::Stop => self.disc.value_job = None,
             DiscAction::Favourite { tag, on } => self.set_tag_favourite(tag, on)?,
             DiscAction::Open { map, tag, field } => self.open_disc_tag(&map, tag, field)?,
         }

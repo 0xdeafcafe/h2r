@@ -1,6 +1,6 @@
 # Play in Studio's page
 
-Status: Partly built. Forge, a match of bots alone, one step of the game's time, the Profiler, Running game and Level checks are not here ("Rules and limits"). It has not been run in a browser ("Not verified").
+Status: Partly built. A match of bots alone, one step of the game's time, the Profiler, Running game and Level checks are not here ("Rules and limits"). It has not been run in a browser ("Not verified").
 Code: `crates/tools/page-play/src/lib.rs` (`Game`), `src/trial.rs` (what is tried), `crates/apps/studio/src/play/browser_game.rs`, `src/web/shell/play.rs` (the bar, the keys, the asks), `src/web/run/game.rs` (`GamePicture`), `src/ui/screens/world/page_game.rs`, `src/play/page_sync.rs` (the edits), `src/play/try_it/page.rs`, `src/ui/screens/tag/page_trial.rs`, `src/ui/shell/page_facts.rs` (Changes), `src/ui/console/game.rs` with `game/page_wire.rs` (Console); `web/src/halo2/studio/play.ts` (`StudioPlay`, `Ready`), `web/src/halo2/studio/host.ts` (`startPlay`), `web/src/halo2/studioPlay.ts`, `web/src/halo2/gameSound.ts`, `web/src/halo2/gameWorker.ts`; `crates/apps/web-runtime/src/play.rs`. Tests: `crates/tools/page-play/src/tests.rs`, `crates/apps/web-runtime/src/play.rs`, `web/test/halo2/studioPlay.test.ts`, `web/test/halo2/folderImage.test.ts`.
 Switch: none.
 
@@ -27,6 +27,7 @@ A person opens a level in the browser, presses Play and is in it as the Spartan,
 | Way | Starts | You are |
 |---|---|---|
 | **Walk here** | the level, with no game type | at the camera |
+| **Play in Forge**, in place of Walk here on a [Forge map](#a-forge-map) | the game's own Forge on that map | at the camera |
 | **Play a round**, **Play the mission** | the game type picked, or the mission | at **Spawn**: the level's own, the editor's camera or the placement that is picked |
 | **Run the level** | the level, which never ends | out of it: 200 units over the camera, unseen, unhurt, with no HUD (`cheat.set`), as the game always makes one Spartan |
 
@@ -95,11 +96,25 @@ The calls go over a link inside the page (`pageLink`), by the agent API the desk
 - A sun dragged off the day's path is not sent: the game keeps the map's.
 - Studio keeps its own picture of the level in memory while the game plays.
 
+### A Forge map
+
+With a [Forge map](web-editor.md#a-forge-map) open, Play plays it in place of the level (`WebStudio::ask_start`).
+
+| Way | How it starts |
+|---|---|
+| **Play in Forge** | `PlaySetup.forge`, with the variant's text as `forgeMap`. The game makes the disc's level with Forge's kit and opens the variant on it, as the desktop's `--forge --map-variant` does ([web-forge.md](../web-runtime/web-forge.md#a-start-in-forge)). A built map is never handed over for this: Forge would take it for a level of its own, and what is saved on it would be no map of the disc's |
+| **Play a round**, **Run the level** | the variant is built into the disc's level for the game type (`crates/apps/h2-web/src/forge_variant.rs`) and handed over as a changed level is |
+
+- What is saved in Forge is kept at once, and goes to ick.
+- An edit made in ick while the game runs is in it after **Restart**.
+- The wheel is the game's while it has the mouse: Forge's tools use it (`Held.wheel`).
+
 ## Not verified
 
 - Everything in a browser: the start, the picture, its colours, the sound, the keys, the memory it takes and the time a first start takes.
 - A made map, an edited level or the grid room opened by the browser's game.
 - A round with bots, how long they take to find their way, and an edit taken while it plays.
+- A Forge map opened in Forge, saved there and back in ick, and one played as a round.
 
 ## Related
 

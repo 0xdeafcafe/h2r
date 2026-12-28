@@ -682,14 +682,12 @@ impl App {
             return Some("The map is built once the World is in front again");
         }
         #[cfg(feature = "native")]
-        {
-            if self.pairing.play_state == PlayState::Playing {
-                return Some("The map is built once you stop playing");
-            }
-            // Opening the map anew would lose them.
-            if self.place_tools.rocks.marks().next().is_some() {
-                return Some("The map is built once the rocks that wait in it are built in, or cleared");
-            }
+        if self.pairing.play_state == PlayState::Playing {
+            return Some("The map is built once you stop playing");
+        }
+        // Opening the map anew would lose them.
+        if self.place_tools.rocks.marks().next().is_some() {
+            return Some("The map is built once the rocks that wait in it are built in, or cleared");
         }
         None
     }
@@ -697,10 +695,10 @@ impl App {
     /// A drag, or a file being read or written, is in the way for a moment.
     fn structures_held(&self) -> bool {
         #[cfg(feature = "native")]
-        if self.saves.busy() || self.place_tools.rocks.asked_for() {
+        if self.saves.busy() {
             return true;
         }
-        self.structures_loading() || self.session.in_gesture() || self.standing.dragging
+        self.place_tools.rocks.asked_for() || self.structures_loading() || self.session.in_gesture() || self.standing.dragging
     }
 
     #[cfg(feature = "native")]

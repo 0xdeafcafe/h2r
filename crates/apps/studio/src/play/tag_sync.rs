@@ -77,7 +77,7 @@ impl super::Play {
                     app.live.owed.send = true;
                     app.live.owed.build = true;
                 }
-                Route::HostReload(host) => match host.method() {
+                Route::HostReload(host) => match reload_method(host) {
                     Some(method) if self.has_method(method) => {
                         let purpose = if host == Host::Rules {
                             Purpose::Rules

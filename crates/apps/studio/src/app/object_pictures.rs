@@ -14,7 +14,6 @@
 mod ahead;
 mod assemble;
 mod cutout;
-mod draw;
 mod kinds;
 
 use std::cell::RefCell;
@@ -41,7 +40,7 @@ use super::flat_picture::bitmap_picture;
 use super::store_models::{self, StoreHome};
 use super::tags_side::{Job, Located, Thumb, ThumbCache, ThumbKey};
 use assemble::{draw_thumbnail, model};
-use draw::{Skin, Tri};
+use tag_pictures::draw::{self, Skin, Tri};
 
 /// Goes up when a thing is drawn another way, so the kept ones are not used.
 const RULES: u32 = 5;

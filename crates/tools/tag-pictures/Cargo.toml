@@ -1,0 +1,25 @@
+[package]
+name = "tag-pictures"
+description = "Small pictures of a map's own things, drawn on the CPU: a bitmap's image, a model at rest in Studio light, and the game's picture for each kind of thing, for Studio and the browser's workers"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/component-kit.md", "apps/studio-web/web-editor.md"]
+status = "in progress"
+
+[dependencies]
+assets.workspace = true
+map.workspace = true
+# A model's meshes and textures without a renderer (src/model.rs).
+scenario-core = { path = "../scenario-core" }
+serde.workspace = true
+tags.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

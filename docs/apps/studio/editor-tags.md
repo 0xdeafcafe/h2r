@@ -60,7 +60,7 @@ each field label directly from those layouts.
 
 ### The document
 
-`app/tag_doc.rs` (`TagDoc`) holds the open map's tags, ordinary metadata
+`crates/tools/tag-document/src/tag_doc.rs` (`TagDoc`) holds the open map's tags, ordinary metadata
 and BSP regions. `App::sync_tags` loads them when the tool first opens
 for a map revision. The BSP buffers use file offsets as keys because
 their virtual addresses can overlap.
@@ -101,7 +101,7 @@ data"):
 | A list's elements removed, added, moved | `block` lines in that order (`remove index`, `add`, `move index to`), from the element origins (`TagDoc::origins_at`); a new element's fields are `set` lines |
 | A raw pointer, a word, a BSP descriptor, bytes no walk reaches | none: **Needs export** |
 
-Every change has an address (`app/field_addr.rs`, `FieldAddr`: tag, path,
+Every change has an address (`crates/tools/tag-document/src/field_addr.rs`, `FieldAddr`: tag, path,
 region, bytes). A path names a field by its sections (`object.flags`,
 `item.flags`), `+0x<offset>` where the definition has no name or two
 fields share one, and `#data` for a payload. The Changes account
@@ -280,7 +280,7 @@ Each row shows the tag's leaf name, its group chip and its map.
 For a missing path, Studio reads the tag's name or string ID and falls
 back to its type. The tag sheet's path row holds the full path, and its
 **Links** section the references.
-The naming rules live in `app/tag_api/names.rs`.
+The naming rules live in `crates/tools/tag-document/src/tag_api/names.rs`.
 
 | Find a tag | Use |
 | --- | --- |
@@ -386,7 +386,7 @@ In the [Library](frame.md#the-library), a click on a folder
 expands or folds its branch. Click a tag to preview it in the editor,
 or double-click to keep its tab. The fields and links belong to that tab.
 
-The tree names every tag type from `app/kinds.rs` `GROUP_WORDS`
+The tree names every tag type from `crates/tools/tag-document/src/kinds.rs` `GROUP_WORDS`
 through `kinds::group_label`: one word per group, whatever case the stored
 code arrived in, with the code in the tooltip of a class's folder
 and a lower-case code for a group with no word ([The Library](frame.md#the-library),

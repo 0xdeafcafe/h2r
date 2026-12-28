@@ -75,8 +75,15 @@ pub fn request_draft(name: Option<String>) {
 /// returned, for the caller to check against the level it boots.
 pub fn request_draft_file(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let doc = ForgeDoc::from_bytes(&bytes, &forge_doc::Limits::default())
-        .map_err(|e| format!("{} is not a map variant: {e}", path.display()))?;
+    request_draft_bytes(&bytes, &path.display().to_string())
+}
+
+/// [`request_draft_file`] for what such a file holds, called `what` in a
+/// refusal: the page's Studio hands its open variant over with no file
+/// (docs/apps/web-runtime/web-forge.md, "A start in Forge").
+pub fn request_draft_bytes(bytes: &[u8], what: &str) -> Result<String, String> {
+    let doc = ForgeDoc::from_bytes(bytes, &forge_doc::Limits::default())
+        .map_err(|e| format!("{what} is not a map variant: {e}"))?;
     let map = doc.base.map.clone();
     *DRAFT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Draft::Doc(Box::new(doc)));
     Ok(map)

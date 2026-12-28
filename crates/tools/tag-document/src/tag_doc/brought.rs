@@ -17,7 +17,7 @@ use super::*;
 
 /// A mesh file as a model.
 #[derive(Clone, Debug)]
-pub(crate) struct Brought {
+pub struct Brought {
     /// The path of its tags.
     pub path: String,
     /// The file, with how it is taken in it.
@@ -30,27 +30,27 @@ pub(crate) struct Brought {
 
 impl Brought {
     /// The tag that is the model.
-    pub(crate) fn model(&self) -> Option<TagId> {
+    pub fn model(&self) -> Option<TagId> {
         self.tags.iter().find(|(g, _, _)| g.0 == *b"hlmt").map(|(_, _, id)| *id)
     }
 
-    pub(crate) fn vehicle(&self) -> Option<TagId> {
+    pub fn vehicle(&self) -> Option<TagId> {
         self.tags.iter().find(|(g, _, _)| g.0 == *b"vehi").map(|(_, _, id)| *id)
     }
 
     /// The tag the bring patch is filed under.
-    pub(crate) fn root(&self) -> Option<TagId> {
+    pub fn root(&self) -> Option<TagId> {
         self.vehicle().or_else(|| self.model())
     }
 
-    pub(crate) fn all_tags(&self) -> impl Iterator<Item = &(FourCC, String, TagId)> {
+    pub fn all_tags(&self) -> impl Iterator<Item = &(FourCC, String, TagId)> {
         self.tags.iter().chain(&self.loaned)
     }
 }
 
 /// The open map with the models brought in built into it.
 #[derive(Debug)]
-pub(crate) struct BroughtMap {
+pub struct BroughtMap {
     /// In the order they were built in, those undone with them: an id is
     /// by its place, and a redo has to find its tags again.
     pub models: Vec<Brought>,
@@ -155,11 +155,11 @@ impl Lay<'_> {
 impl TagDoc {
     /// The open map with the models brought in built into it; `None` with
     /// none, when the map is its file.
-    pub(crate) fn brought(&self) -> Option<&Arc<BroughtMap>> {
+    pub fn brought(&self) -> Option<&Arc<BroughtMap>> {
         self.loaded.as_ref()?.brought.as_ref()
     }
 
-    pub(crate) fn brought_reserved(&self) -> usize {
+    pub fn brought_reserved(&self) -> usize {
         self.brought().into_iter()
             .chain(self.redo.iter().flat_map(|step| step.brought_append.iter()))
             .flat_map(|map| &map.models)
@@ -169,7 +169,7 @@ impl TagDoc {
     }
 
     /// The model `id` is one of the tags of, when it was brought in.
-    pub(crate) fn brought_as(&self, id: TagId) -> Option<&Brought> {
+    pub fn brought_as(&self, id: TagId) -> Option<&Brought> {
         self.copied(id).filter(|c| c.like == id)?;
         self.brought()?.models.iter().find(|m| m.all_tags().any(|(_, _, t)| *t == id))
     }
@@ -178,11 +178,11 @@ impl TagDoc {
     /// `set` holds them, with its raw resources at `raw`. One undo step;
     /// `map` stays when it is undone, for the redo. With `filed` a package
     /// makes them, and there is no step.
-    pub(crate) fn lay_brought(&mut self, map: BroughtMap, set: &TagSet, raw: &[u32], first: usize, filed: bool) -> Result<(), String> {
+    pub fn lay_brought(&mut self, map: BroughtMap, set: &TagSet, raw: &[u32], first: usize, filed: bool) -> Result<(), String> {
         self.lay_brought_models(map, set, raw, first, filed, None)
     }
 
-    pub(crate) fn replace_brought(&mut self, map: BroughtMap, set: &TagSet, raw: &[u32], index: usize) -> Result<(), String> {
+    pub fn replace_brought(&mut self, map: BroughtMap, set: &TagSet, raw: &[u32], index: usize) -> Result<(), String> {
         let before = self.brought().cloned().ok_or("There is no vehicle to replace")?;
         self.lay_brought_models(map, set, raw, index, false, Some(before))
     }

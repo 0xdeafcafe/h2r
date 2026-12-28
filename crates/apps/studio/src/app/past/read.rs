@@ -13,11 +13,10 @@ use ::workspace::journal::{self, Change};
 use hostfs as fs;
 
 #[cfg(not(feature = "native"))]
-use super::alone::{Coming, Commits, Maps, Shots};
+use super::alone::{Coming, Commits, Shots};
 #[cfg(feature = "native")]
 use super::commits::Commits;
 use super::kept::{Kept, Listed, Of, Reader, stamp_of};
-#[cfg(feature = "native")]
 use super::maps::Maps;
 #[cfg(feature = "native")]
 use super::pages::Coming;

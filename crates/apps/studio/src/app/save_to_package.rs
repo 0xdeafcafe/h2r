@@ -110,7 +110,6 @@ impl App {
         self.settle_level_home();
         // What the level places of other maps goes in before the level,
         // which names it.
-        #[cfg(feature = "native")]
         let brought = if self.level_goes_to_package() {
             self.save_brought(id).unwrap_or_else(|e| {
                 missed.push(format!("other maps' things ({e})"));
@@ -127,7 +126,6 @@ impl App {
         } else {
             None
         };
-        #[cfg(feature = "native")]
         let plants = if self.level_goes_to_package() {
             self.save_plants(id).unwrap_or_else(|e| {
                 missed.push(e);
@@ -166,10 +164,8 @@ impl App {
         if !held.is_empty() {
             said.push(format!("saved {} in {to}", held.join(" and ")));
         }
-        #[cfg(feature = "native")]
         said.extend(brought);
         said.extend(level);
-        #[cfg(feature = "native")]
         said.extend(plants);
         #[cfg(feature = "native")]
         said.extend(fog);

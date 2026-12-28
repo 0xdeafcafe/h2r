@@ -306,6 +306,9 @@ opt-level = 2
 # A level's read: the collision against what is drawn, and the opening view.
 [profile.dev.package.scenario-core]
 opt-level = 2
+# The CPU pictures of models, a pixel at a time.
+[profile.dev.package.tag-pictures]
+opt-level = 2
 
 # The structure import compiles a level's collision BSP and cuts its faces
 # into rooms (the starter-map disc tests); unoptimised that is half a minute

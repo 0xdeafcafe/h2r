@@ -5,7 +5,10 @@ import { joined, layerPath, parted } from "../../src/halo2/studio/madeMaps";
 import { builtLevel } from "../../src/halo2/studio/packageLevels";
 import { boxed, forStudio, structureFiles, unboxed } from "../../src/halo2/studio/structures";
 import { NO_ROOM, why, xboxFile } from "../../src/halo2/studio/xbox";
+import { palettes } from "../../src/halo2/studio/palettes";
+import { packed, pictures, unpacked } from "../../src/halo2/studio/pictures";
 import { tagLists } from "../../src/halo2/studio/tagLists";
+import { findValues, stopValues } from "../../src/halo2/studio/values";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { HostEvent } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
@@ -207,5 +210,77 @@ describe("tagLists", () => {
     const events: HostEvent[] = [];
     await tagLists([listed("bad.map", () => Promise.reject(new Error("cut short")))], true, (e) => events.push(e));
     expect(events).toMatchObject([{ kind: "lists", missing: 0, of: 1, failed: ["bad.map: cut short"] }]);
+  });
+});
+
+describe("findValues", () => {
+  const map = (name: string) => ({ name, file: async () => ({ name: `${name}.map`, file: new File([], name) }) });
+  /** A reader that finds as many values as it is told to in each map. */
+  const reader = (hits: Record<string, number>, asked: string[] = []) => () => ({
+    ask: async <T,>(q: { op: string; ask?: string }) => {
+      const { map, room } = JSON.parse(q.ask!) as { map: string; room: number };
+      asked.push(`${map} ${room}`);
+      if (!(map in hits)) throw new Error("cut short");
+      return { hits: Array(Math.min(hits[map]!, room)).fill({}), truncated: hits[map]! > room, problems: [] } as T;
+    },
+    stop: () => {},
+  });
+  const ask = { query: "speed", any: false, room: 5 };
+  const names = (events: HostEvent[]) => events.map((e) => (e.kind === "valuesFound" ? `${e.map} ${(JSON.parse(e.found) as { hits: unknown[] }).hits.length}` : e.kind));
+
+  test("each map is handed over as it is done, and one that does not read holds up none", async () => {
+    const events: HostEvent[] = [];
+    await findValues([map("lockout"), map("bad"), map("turf")], ask, (e) => events.push(e), reader({ lockout: 2, turf: 1 }));
+    expect(names(events)).toEqual(["valuesReading", "lockout 2", "valuesReading", "bad 0", "valuesReading", "turf 1", "valuesDone"]);
+    expect(JSON.stringify(events)).toContain("bad: cut short");
+  });
+
+  test("no more maps are read once the list is full", async () => {
+    const events: HostEvent[] = [], asked: string[] = [];
+    await findValues([map("lockout"), map("turf"), map("coagulation")], ask, (e) => events.push(e), reader({ lockout: 3, turf: 9, coagulation: 1 }, asked));
+    expect(asked).toEqual(["lockout 5", "turf 2"]);
+    expect(names(events)).toEqual(["valuesReading", "lockout 3", "valuesReading", "turf 2", "valuesDone"]);
+  });
+
+  test("a stop says nothing more", async () => {
+    const events: HostEvent[] = [];
+    await findValues([map("lockout"), map("turf")], ask, (e) => { events.push(e); stopValues(); }, reader({ lockout: 1, turf: 1 }));
+    expect(names(events)).toEqual(["valuesReading"]);
+  });
+});
+
+describe("the game's pictures", () => {
+  test("what is kept comes back whole, or not at all", () => {
+    const all = packed(2, 1, Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8));
+    expect(unpacked(all)).toEqual({ width: 2, height: 1, pixels: Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8) });
+    expect(unpacked(all.slice(0, 12))).toBeNull();
+    expect(unpacked(new Uint8Array(3))).toBeNull();
+  });
+
+  test("one whose map does not read, or that no map has, says why and holds up none", async () => {
+    const events: HostEvent[] = [];
+    const ask = (id: string, maps: string[]) => ({ id, maps, what: { is: "art" } });
+    const disc = { files: () => [], key: (map: string) => Promise.reject(new Error(`${map} is cut short`)) };
+    await pictures([ask("game:sound", ["mainmenu"]), ask("game:sky", [])], disc, (e) => events.push(e));
+    expect(events).toEqual([
+      { kind: "picture", id: "game:sound", why: "mainmenu is cut short" },
+      { kind: "picture", id: "game:sky", why: "no map has it" },
+    ]);
+  });
+});
+
+describe("palettes", () => {
+  const map = (name: string, key: () => Promise<string>) => ({ name, files: () => [], key });
+
+  test("what is not all kept is not read before it is asked for, and says nothing", async () => {
+    const events: HostEvent[] = [];
+    await palettes([map("lockout", async () => "1"), map("zanzibar", async () => "2")], { go: false }, (e) => events.push(e));
+    expect(events).toEqual([]);
+  });
+
+  test("a disc none of whose maps read says why", async () => {
+    const events: HostEvent[] = [];
+    await palettes([map("bad", () => Promise.reject(new Error("cut short")))], { go: true }, (e) => events.push(e));
+    expect(events).toEqual([{ kind: "palettes", why: "bad: cut short" }]);
   });
 });

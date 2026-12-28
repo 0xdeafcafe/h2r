@@ -133,6 +133,13 @@ pub fn prepare(data: &Path, map: &str) {
     map_variant::follow_mode(true, None, Some(map), || game::skulls::DEFAULT_PROFILE.to_owned());
 }
 
+/// The game that starts in Forge opens with the map variant `text`, what its
+/// file holds, as the desktop's `--forge --map-variant` does. One of another
+/// map, or of another copy of it, is refused by the session, in the game.
+pub fn open(text: &str) -> Result<(), String> {
+    game::forge_glue::request_draft_bytes(text.as_bytes(), "What ick handed over").map(drop)
+}
+
 /// `level` started in Forge: on the kit [`prepare`] had built, else on the
 /// level as it is, as the desktop's `--forge` starts a level it was handed.
 pub fn start(level: &mut game::level_boot::Request) -> Result<(), String> {

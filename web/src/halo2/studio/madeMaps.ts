@@ -22,6 +22,8 @@ export interface Package {
   name: string;
   /** The SHA-256 of its map. */
   layer: string;
+  /** Those of the maps it took the place of, which can be brought back. */
+  kept: string[];
   files: Named[];
 }
 
@@ -123,10 +125,10 @@ export async function whole(p: Package): Promise<File> {
   }
 }
 
-/** Lets go of every map kept for `name` but `layer`, or of all of them. */
-export async function forget(name: string, layer?: string): Promise<void> {
-  const stays = layer && idOf(name, layer);
-  const goes = (id: string) => id.startsWith(`${name}/`) && id !== stays;
+/** Lets go of every map kept for `name` but those of `layers`. */
+export async function forget(name: string, layers: readonly string[]): Promise<void> {
+  const stays = new Set(layers.map((layer) => idOf(name, layer)));
+  const goes = (id: string) => id.startsWith(`${name}/`) && !stays.has(id);
   for (const id of [...built.keys()].filter(goes)) built.delete(id);
   for (const id of [...(await ids("maps"))].filter(goes)) await drop("maps", id);
 }

@@ -87,7 +87,10 @@ impl MadeHere {
         Dialog::new("Delete local level?###made-confirm").show(ui, &mut shown, |d| {
             let Some(level) = level else { return true };
             let question = format!("Delete {} for good?", level.title);
-            let detail = format!("The folder maps/{}/ will be removed from this browser.", level.name);
+            let detail = match made::kept_layers(&level.name).is_empty() {
+                true => format!("The folder maps/{}/ will be removed from this browser.", level.name),
+                false => format!("The folder maps/{}/ will be removed from this browser. The level it took the place of stays, and History puts it back.", level.name),
+            };
             d.body(|| d.ask(&question, &detail));
             let delete = Button::new("made-sure", "Delete", "Permanently deletes this level from this browser").tone(Tone::Danger);
             let keep = Button::new("made-keep", "Keep it", "Keeps the level in this browser");

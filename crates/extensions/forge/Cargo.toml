@@ -11,9 +11,9 @@ timeline = { path = "../../runtime/timeline" }
 content-hash.workspace = true
 content.workspace = true
 forge-doc.workspace = true
-# The page's file system too: the browser's map variants.
-hostfs.workspace = true
 forge-shapes = { path = "../../formats/forge-shapes" }
+# The files of the data root, in the browser too.
+hostfs.workspace = true
 map.workspace = true
 serde.workspace = true
 serde_json.workspace = true

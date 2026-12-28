@@ -1,7 +1,7 @@
 # String IDs
 
 Status: Built. A map saved with new strings has not been loaded by the game yet.
-Code: `crates/apps/studio/src/ui/kit/string_id.rs` (the field), `crates/apps/studio/src/fields/string_id.rs` (what it finds and writes), `crates/apps/studio/src/ui/string_ids.rs` (the **String IDs** window, rename and merge), `crates/apps/studio/src/app/string_ids.rs` (every name and its uses, rename and merge), `crates/apps/studio/src/api/string_ids.rs`, `crates/apps/studio/src/app/tag_doc/strings.rs` (search and check), `TagDoc::{string_matches, check_new_string, set_string}`, `tag_api::string_choices`. Tests: those files, `a_string_the_map_lacks_is_added_and_saved` and `string_ids_are_suggested_and_new_ones_checked` in `crates/apps/studio/src/app/tag_tests.rs`, `a_string_opens_what_uses_it` in `crates/apps/studio/src/headless/tag_page.rs`.
+Code: `crates/apps/studio/src/ui/kit/string_id.rs` (the field), `crates/apps/studio/src/fields/string_id.rs` (what it finds and writes), `crates/apps/studio/src/ui/string_ids.rs` (the **String IDs** window, rename and merge), `crates/apps/studio/src/app/string_ids.rs` (every name and its uses, rename and merge), `crates/apps/studio/src/api/string_ids.rs`, `crates/tools/tag-document/src/tag_doc/strings.rs` (search and check), `TagDoc::{string_matches, check_new_string, set_string}`, `tag_api::string_choices`. Tests: those files, `a_string_the_map_lacks_is_added_and_saved` and `string_ids_are_suggested_and_new_ones_checked` in `crates/apps/studio/src/app/tag_tests.rs`, `a_string_opens_what_uses_it` in `crates/apps/studio/src/headless/tag_page.rs`.
 Switch: none.
 
 A string ID field picks from the open map's string table and the strings
@@ -23,7 +23,7 @@ that lists the names without typing:
 ```
 
 Typing opens a list under the box, searched by `TagDoc::string_matches`
-(`app/tag_doc/strings.rs`):
+(`crates/tools/tag-document/src/tag_doc/strings.rs`):
 
 ```
  my_markr                New string [open] [v]

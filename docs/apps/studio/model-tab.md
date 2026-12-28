@@ -179,7 +179,7 @@ makes a look a thing of its own, in one step of Undo:
 | the object `<path>_<look>` | the object in front | `model` names the copied `hlmt`, `default_variant` the look |
 
 - A copy is in the tag document (`TagDoc::copy_tag`,
-  `app/tag_doc/copies.rs`), its lists and data laid past the metadata, so
+  `crates/tools/tag-document/src/tag_doc/copies.rs`), its lists and data laid past the metadata, so
   every read and edit works on it as on a tag of the map. It has the edits of
   the tag it is of, saved or not.
 - A save writes a `new` patch for each, first in the package's list, then the

@@ -69,7 +69,6 @@ pub(crate) fn level_picture(app: &App, map: &str) -> Option<std::sync::Arc<crate
     app.test_level_picture(map).or_else(|| app.campaign_level_picture("halo2", map))
 }
 
-#[cfg(feature = "native")]
 pub(crate) fn select_in_forge(app: &mut App, place: &Place) -> Result<(), String> {
     use crate::app::forge_variants::{ForgeAction, target_text};
     use crate::app::Action;
@@ -78,6 +77,10 @@ pub(crate) fn select_in_forge(app: &mut App, place: &Place) -> Result<(), String
     // the endpoint of the placement originally picked in Game content.
     let target = app.forge_target_at(place.kind, place.index).ok_or("The placement is gone")?;
     app.forge_mode_set(true)?;
+    // The browser reads the level whole first, and says so.
+    if !app.forge_mode_on() {
+        return Ok(());
+    }
     app.open_forge();
     app.dispatch(Action::Forge(ForgeAction::Select(Some(target_text(target)))));
     if app.session.selected().is_none() {
@@ -85,11 +88,6 @@ pub(crate) fn select_in_forge(app: &mut App, place: &Place) -> Result<(), String
     }
     app.dispatch(Action::FocusSelected);
     Ok(())
-}
-
-#[cfg(not(feature = "native"))]
-pub(crate) fn select_in_forge(_app: &mut App, _place: &Place) -> Result<(), String> {
-    Err("Forge needs desktop Studio".to_owned())
 }
 
 fn group(class: FourCC) -> Option<&'static str> {

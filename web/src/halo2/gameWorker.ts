@@ -112,6 +112,8 @@ interface Runtime {
   /** Feature `services`: Forge (src/forge.rs). The files kept (./forgeKeep.ts), before `h2rt_init`; the changed ones after a step, their length. */
   h2rt_forge_put?(ptr: number, len: number): number;
   h2rt_forge_files?(): number;
+  /** The variant a game that starts in Forge opens with (`PlaySetup.forgeMap`), before `h2rt_init`. */
+  h2rt_forge_open?(ptr: number, len: number): number;
   /** The kit of the disc's map named, asked for before a start in Forge. */
   h2rt_forge_prepare?(ptr: number, len: number): number;
   /** What Forge asks next (./forgeMaker.ts), its length; and an answer, with the file `handle`. */
@@ -566,7 +568,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     const before = forgeFiles;
     forgeFiles = after;
     if (!forgeKept) return;
-    forgeSaves = forgeSaves.then(() => saveForge(forgeStore!, before, after)).catch((e) => {
+    forgeSaves = forgeSaves.then(() => saveForge(forgeStore!, before, after)).then(() => post({ kind: "forge-kept" })).catch((e) => {
       post({ kind: "notice", text: `The Forge map was not kept in this browser: ${message(e)}` });
     });
   };
@@ -584,6 +586,11 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     }
     forge(m, maker);
     log(`Built the Forge kit for ${q.studio.stem} in ${seconds(t)}`);
+    if (q.studio.forgeMap !== undefined) {
+      if (!m.h2rt_forge_open) throw new Error("This build of the game cannot open a map in Forge");
+      withBytes(m, encoder.encode(q.studio.forgeMap), (ptr, len) => { code = m.h2rt_forge_open!(ptr, len); });
+      if (code !== 0) throw new Error(decoder.decode(result(m)));
+    }
   }
   if (playMap) {
     if (!m.h2rt_play_map) throw new Error("This build of the game cannot take a level from the editor");

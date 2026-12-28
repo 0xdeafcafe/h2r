@@ -5,9 +5,9 @@ use level_objects::host;
 #[cfg(feature = "native")]
 use level_objects::host::{FloorTexels, HostLight};
 use level_objects::host::ObjectLight;
-use scenario_edit::geometry::{Camera, cross, normalize};
-use scenario_edit::geometry::dot;
+use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::{self, Lamp, ShapeLight};
+pub(crate) use tag_pictures::light::{DEFAULT_BRIGHTNESS, auto_brightness, brighten};
 
 #[cfg(any(test, not(feature = "native")))]
 use super::App;
@@ -17,7 +17,6 @@ pub(crate) const DAYLIGHT: &str = "Daylight";
 
 /// Brightness as a percentage, as shown in the field and the API.
 pub(crate) const BRIGHTNESS: [f32; 2] = [25.0, 400.0];
-pub(crate) const DEFAULT_BRIGHTNESS: f32 = 100.0;
 
 pub(crate) fn checked_brightness(value: f32) -> Result<f32, &'static str> {
     (BRIGHTNESS[0]..=BRIGHTNESS[1]).contains(&value).then_some(value)
@@ -57,14 +56,6 @@ impl Brightness {
             _ => Self::Auto,
         }
     }
-}
-
-/// Display value around 0.30 is already readable under the Studio rig.
-/// A very dark base map gets at most three times the shadow exposure.
-pub(crate) fn auto_brightness(value: Option<f32>) -> f32 {
-    let Some(value) = value.filter(|v| v.is_finite()) else { return DEFAULT_BRIGHTNESS };
-    let dark = ((0.31 - value) / 0.18).clamp(0.0, 1.0);
-    (100.0 + 200.0 * dark * dark * (3.0 - 2.0 * dark)).round()
 }
 
 /// Meter the same default piece that its thumbnail uses. This runs on the
@@ -224,41 +215,16 @@ impl LightKey {
     }
 }
 
-/// Neutral fill, a broad key from above camera left and a rim from the far
-/// side. Halo's object pass doubles these colours. Even a surface receiving
-/// both lamps in full stays below 1.0 at the standard brightness.
+/// [`tag_pictures::light::studio`] as the object pass takes it.
 pub(crate) fn studio_light(camera: &Camera) -> ObjectLight {
-    let [forward, mut right, mut up] = camera.basis();
-    if right == [0.0; 3] {
-        let (sine, cosine) = camera.yaw.sin_cos();
-        right = [-sine, cosine, 0.0];
-        up = cross(right, forward);
-    }
-    let travels = |along: f32, across: f32, height: f32| {
-        normalize(std::array::from_fn(|i| along * forward[i] + across * right[i] - height * up[i]))
-    };
+    let light = tag_pictures::light::studio(camera);
     ObjectLight {
-        ambient: [0.30; 3],
-        primary: [0.125; 3],
-        primary_direction: travels(0.82, 0.43, 0.48),
-        secondary: [0.055; 3],
-        secondary_direction: travels(-0.88, -0.41, 0.26),
+        ambient: light.ambient,
+        primary: light.key,
+        primary_direction: light.key_travels,
+        secondary: light.rim,
+        secondary_direction: light.rim_travels,
     }
-}
-
-/// Diffuse lighting for the lightweight painted thumbnails, in full units.
-pub(crate) fn diffuse_at(light: &ObjectLight, normal: [f32; 3]) -> [f32; 3] {
-    let key = (-dot(normal, light.primary_direction)).max(0.0);
-    let rim = (-dot(normal, light.secondary_direction)).max(0.0);
-    std::array::from_fn(|c| 2.0 * (light.ambient[c] + key * light.primary[c] + rim * light.secondary[c]))
-}
-
-/// The same display-space shoulder as the backdrop pass. All channels
-/// share one factor so that brightening a saturated base keeps its hue.
-pub(crate) fn brighten(colour: [f32; 3], gain: f32) -> [f32; 3] {
-    let headroom = 1.0 - colour.into_iter().fold(0.0, f32::max).clamp(0.0, 1.0);
-    let factor = 1.0 + (gain - 1.0) * headroom * headroom;
-    colour.map(|c| c * factor)
 }
 
 fn scaled(mut light: ObjectLight, brightness: f32) -> ObjectLight {
@@ -322,6 +288,8 @@ pub(crate) fn shape_light(light: &ObjectLight) -> ShapeLight {
 
 #[cfg(test)]
 mod tests {
+    use scenario_edit::geometry::dot;
+
     use super::*;
 
     #[test]
@@ -342,7 +310,7 @@ mod tests {
                     assert!(2.0 * (light.ambient[c] + light.primary[c] + light.secondary[c]) < 1.0);
                 }
                 for normal in [forward, right, up].into_iter().flat_map(|n| [n, n.map(|v| -v)]) {
-                    assert!(diffuse_at(&light, normal).iter().all(|v| (0.60..1.0).contains(v)));
+                    assert!(tag_pictures::light::studio(&camera).diffuse(normal).iter().all(|v| (0.60..1.0).contains(v)));
                 }
             }
         }

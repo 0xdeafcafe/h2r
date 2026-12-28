@@ -9,6 +9,7 @@
 //! (`app::mesh_model`), so it is one undo step, each piece is a part, and
 //! the package keeps the file. With a piece from the disc in it the file has
 //! the disc's mark (`app::disc_mark`).
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ::structure_import::model::{self as file, Take};
@@ -17,6 +18,7 @@ use geometry_edit::mesh_edit::math::{self, Vec3};
 use geometry_edit::mesh_edit::triangulate;
 use map::TagId;
 use scenario_edit::geometry::Camera;
+use tags::model::RenderModelGeometry;
 
 use super::App;
 #[cfg(feature = "native")]
@@ -506,12 +508,36 @@ pub(crate) struct Parts {
     pub materials: Arc<Vec<Material>>,
 }
 
-/// Why no piece is taken of the game's models, if none is.
-#[cfg(feature = "native")]
-pub(crate) const TAKE_OFF: Option<&str> = None;
-#[cfg(not(feature = "native"))]
-pub(crate) const TAKE_OFF: Option<&str> =
-    Some("Not in the browser: the parts of the game's models are read by Extract. Draw one, add a box, or start from a whole model in the game");
+impl Parts {
+    /// What section `section` of `geo` draws, in the model's own place at
+    /// rest, called `name`. None when it draws nothing.
+    pub(crate) fn mesh(geo: &RenderModelGeometry, name: String, section: usize) -> Option<Mesh> {
+        let section = geo.sections.get(section)?;
+        let v = &section.vertices;
+        let mut mesh = Mesh { name, positions: Vec::new(), normals: Vec::new(), uvs: Vec::new(), triangles: Vec::new() };
+        for part in section.geometry.parts.iter().filter(|p| p.is_drawn()) {
+            let material = Some(u32::from(part.material)).filter(|m| (*m as usize) < geo.materials.len());
+            let mut put = HashMap::new();
+            for t in section.geometry.part_triangles(part) {
+                let flat = t[0] == t[1] || t[1] == t[2] || t[0] == t[2];
+                if flat || t.iter().any(|&i| usize::from(i) >= v.positions.len()) {
+                    continue;
+                }
+                let vertices = t.map(|i| {
+                    *put.entry(i).or_insert_with(|| {
+                        let i = usize::from(i);
+                        mesh.positions.push(v.positions[i]);
+                        mesh.normals.push(v.normals.get(i).map_or([0.0, 0.0, 1.0], |n| math::normalize(*n)));
+                        mesh.uvs.push(v.texcoords.get(i).copied().unwrap_or([0.0; 2]));
+                        mesh.positions.len() as u32 - 1
+                    })
+                });
+                mesh.triangles.push(Triangle { vertices, material });
+            }
+        }
+        (!mesh.triangles.is_empty()).then_some(mesh)
+    }
+}
 
 /// A model of the game that pieces are taken from.
 #[derive(Clone, Debug)]
@@ -533,23 +559,25 @@ impl Pieces {
 const FROM: &str = "what you built";
 
 impl App {
-    /// None, as [`TAKE_OFF`] rests the button.
-    #[cfg(not(feature = "native"))]
-    pub(crate) fn pieces_of(&self, _: TagId) -> Result<Pieces, String> {
-        Err(TAKE_OFF.unwrap_or_default().to_owned())
-    }
-
-    /// The parts of the model of `from`, an object or a model.
-    #[cfg(feature = "native")]
+    /// The parts of the model of `from`, an object or a model. On the page the
+    /// refusal is [`super::art_reads::READING`] until its bytes are there: ask
+    /// again a frame later.
     pub(crate) fn pieces_of(&self, from: TagId) -> Result<Pieces, String> {
         let doc = self.shown_tags();
         let name = &doc.tag(from).ok_or("no such tag")?.name;
         let name = name.rsplit('\\').next().unwrap_or(name).replace('_', " ");
+        #[cfg(feature = "native")]
         let parts = pieces::parts(self, from)?;
+        #[cfg(not(feature = "native"))]
+        let parts = self.model_parts(from)?;
         // One made of a file here is as its file is.
         let of_the_disc = match self.model_of(from).and_then(|h| doc.brought_as(h)) {
             Some(made) => ::content::disc_mark::holds(&made.glb),
+            #[cfg(feature = "native")]
             None => self.extract_items(&[from]).0.first().is_none_or(|item| self.is_of_the_disc(item)),
+            // The rest of an open level is the disc's.
+            #[cfg(not(feature = "native"))]
+            None => true,
         };
         Ok(Pieces { name, parts, of_the_disc })
     }

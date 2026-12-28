@@ -6617,6 +6617,7 @@ dependencies = [
  "editor-core",
  "firefight-kit",
  "font",
+ "forge",
  "forge-build",
  "forge-doc",
  "hostfs",
@@ -6632,6 +6633,8 @@ dependencies = [
  "structure-pack",
  "studio-proto",
  "tag-defs-data",
+ "tag-document",
+ "tag-pictures",
  "tag-repo-build",
  "tags",
  "tempfile",
@@ -13942,7 +13945,9 @@ dependencies = [
  "studio-proto",
  "superbounce",
  "tag-defs-data",
+ "tag-document",
  "tag-links",
+ "tag-pictures",
  "tag-repo-build",
  "tag-writers",
  "tags",
@@ -14154,8 +14159,32 @@ name = "tag-defs-data"
 version = "0.1.0"
 
 [[package]]
+name = "tag-document"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "content-hash",
+ "map",
+ "scenario-edit",
+ "serde_json",
+ "tags",
+]
+
+[[package]]
 name = "tag-links"
 version = "0.1.0"
+
+[[package]]
+name = "tag-pictures"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "map",
+ "scenario-core",
+ "serde",
+ "serde_json",
+ "tags",
+]
 
 [[package]]
 name = "tag-names"

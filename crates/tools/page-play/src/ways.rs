@@ -1,7 +1,7 @@
 //! What a press of Play does, and the game types a round is of.
 
 /// A way to play the level that is open. The desktop's are the same, with the
-/// watch over bots and Forge, which a page lacks.
+/// watch over bots, which a page lacks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Way {
     /// In the level, where the camera is.
@@ -41,6 +41,20 @@ impl Way {
             Self::Round => "Starts a round of the game type beside it",
             Self::Free if mission => "The level runs with nobody in it, from the free camera. A script that waits for a player goes on waiting",
             Self::Free => "Things fall, doors move and scripts run with nobody in the level, and you keep the free camera",
+        }
+    }
+
+    /// [`Self::words`] with a Forge map open.
+    pub fn forge_words(self) -> &'static str {
+        if self == Self::Walk { "Play in Forge" } else { self.words(false) }
+    }
+
+    /// [`Self::does`] with a Forge map open.
+    pub fn forge_does(self) -> &'static str {
+        if self == Self::Walk {
+            "Opens this map in the game's own Forge, where the camera is. What you save there comes back here"
+        } else {
+            self.does(false)
         }
     }
 

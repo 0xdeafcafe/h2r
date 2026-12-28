@@ -1,5 +1,5 @@
 //! String ID search and the check on a new one: what the field panel's
-//! string ID box suggests ([`crate::fields`], `string_id`) and what
+//! string ID box suggests (Studio's `fields/string_id.rs`) and what
 //! `tag.choices` returns for a string ID field. Pure functions over the
 //! map's strings and those added; [`super::TagDoc::string_matches`] and
 //! [`super::TagDoc::check_new_string`] feed them the open map.

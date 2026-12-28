@@ -23,7 +23,7 @@ when the computer's appearance changes.
 | What has to build for wasm32 | `studio` with `--features web`: Dear ImGui, wgpu, winit, `h2-web`, `map`, `tags` | `map` and `tags` |
 | Shared with Studio | the shell, the theme, the fonts, the docking layout and the command set | the format crates and the command set |
 
-Route (a) is the design: one editor, one look, and each native part moves to the browser as its crates build for wasm32. Studio's own tag document (`crates/apps/studio/src/app/tag_doc.rs`) is a module of the native build, so the web build uses `WebDoc`, the subset it needs, until the model moves into a crate both builds use (slice 2).
+Route (a) is the design: one editor, one look, and each native part moves to the browser as its crates build for wasm32. Studio's tag document is a crate, `crates/tools/tag-document`, which the native build, the page and the page's workers all use.
 
 ## What blocks wasm32
 
@@ -236,6 +236,78 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - The Index stays in the module's memory. A list over a 64th of it is refused (`list_too_big`).
 - Not measured: how long a disc takes to read, and what its Index takes.
 
+## What every map has
+
+Paint's other side, **Paint things**, lays the things of the palettes: rocks, plants, animals and what else a level places, of every map of the open disc or folder. The first time it opens on a disc it reads the maps, and lists nothing until all of them are in.
+
+```text
+ a map ─> h2w_palettes_part ─> part ─> IndexedDB, store "palettes" ─┐
+          (worker of its own, a map at a time)                       │
+ Paint <─ level_palettes::Catalogue <─ h2w_palettes_join <───────────┘
+```
+
+| Part | Where |
+|---|---|
+| A map's part and the join of them, one code with `h2studio`'s read | `crates/tools/level-read/src/palettes.rs`, `crates/apps/h2-web/src/palettes.rs` |
+| Reading the maps in turn, and keeping each | `web/src/halo2/studio/palettes.ts` |
+| The catalogue, one person's favourites and last placed | `crates/apps/studio/src/app/browser/palettes.rs` |
+| The brush, the eraser, and what is laid: the native build's | `app/place_tools.rs`, `app/brush_tool.rs`, `app/plants.rs`, `app/rocks.rs`, `app/place_bring.rs`, `viewport/place_tools.rs` |
+| The builds that take rocks and plants in | `app/browser/ground_builds.rs`, `h2_web::made_maps::Ask::Rocks` |
+
+- A map's part is kept in `h2studio-from-your-disc` under the reader's version and the map's own bytes, so it is read once. A read that is stopped goes on from the maps that are kept.
+- **On a level of the disc** the brush lays what the level has, plants of any map, and any other map's objects. Save writes the plants document and a `take` for each thing the level lacks into the package saves go to, then the level that names them ([editor-scenario.md](../studio/editor-scenario.md#from-another-map)). [Building the package](#a-package-built) reads them off the disc, and says there what cannot be carried over. The takes are not counted as they are picked, since the page has no tag tree.
+- **On a map made here** it lays what the map's own tags have, and the rocks of every level. Rocks wait as rings until **Build them in**: that saves, and a worker cuts them from the disc and stands them in the ground, with the ones built in before. Plants are saved in `maps/<map>/sources/<map>/`, beside the ground, and **Build them in** puts them in the map the game plays. No other map's object is laid there: packages are built on the disc's own levels.
+- A thing of another map has no model until its level is opened, so the picture has a mark in its place. The list shows [its picture](#the-games-pictures).
+- A patched copy, and Play, refuse a level that places another map's things, and name them: a copy written on the page cannot hold a tag the map does not have.
+- The ground of a level that was not made here is drawn and kept with the level, and no build of ick puts it in, on the page or on a computer ([ground.md](../studio/ground.md)).
+
+## The game's pictures
+
+A card for a kind of thing has [the game's own picture](../studio/component-kit.md#the-games-own-pictures), and a thing of the palettes one of itself: in Paint, the World page's pieces, the Forge palette and the Library. All are read off the open disc.
+
+```text
+ a card or a row shows ─> id, the maps that have it, what to draw
+    kept? ─ yes ─> IndexedDB, store "pictures" ──────────┐
+          └ no ──> h2w_pictures_draw ─> RGBA ─> kept ────┴─> the card
+                   (a worker of its own, up to six of one map together)
+```
+
+| Part | Where |
+|---|---|
+| A bitmap, a model at rest in Studio light, and the game's one for each kind of thing: one code with `h2studio`'s, on the CPU | `crates/tools/tag-pictures` |
+| The worker's side | `crates/apps/h2-web/src/pictures.rs` |
+| The maps in turn, and keeping each | `web/src/halo2/studio/pictures.ts` |
+| What is asked for, and what came | `crates/apps/studio/src/app/object_pictures/browser.rs` |
+
+- A picture is kept in `h2studio-from-your-disc` under the map's own bytes and the number of the code that draws them, so it is drawn once. It is the visitor's game's: nothing sends it, and no download has it.
+- Twelve wait at most, and only what is on screen is asked for. The worker ends when nothing waits.
+- A model is drawn from its meshes and base textures without the preview renderer, which a worker has no graphics card for. The base maps, the light and the size are those of the native build.
+- The open level's own objects in the Library are drawn on the page, from the bytes it has.
+- What has no picture, or does not read, has its kind's icon. A card's that does not read is told in the Log. The materials of the ground have their words alone.
+
+## Every level's values
+
+**Search every tag** in a tag's finder, and **Find who else sets it** on a field, look for the words in the values of every tag of every level, as `h2studio` does ([editor-tags.md](../studio/editor-tags.md)): choices, switches, names and references by what they are called, `group:`, `in:` and `field:` to keep to some of them.
+
+```text
+ the open level ─> its TagDoc, as it is changed, 4 ms a frame ──────────┐
+ each other map ─> h2w_values_find ─> its hits, one map after another ──┴─> the list
+                   (a worker of its own; a map's tags are dropped before the next)
+```
+
+| Part | Where |
+|---|---|
+| A level's tags, and the search of them, one code with `h2studio`'s | `crates/tools/tag-document` (`TagDoc`, `values`) |
+| The worker's side | `crates/apps/h2-web/src/values.rs` |
+| The maps in turn | `web/src/halo2/studio/values.ts` |
+| The open level's tags, and the list | `crates/apps/studio/src/app/browser/disc.rs` |
+| What is drawn, the native build's | `ui/screens/tag/find.rs` (`everywhere`) |
+
+- The list grows as each map is done, and names the one that is read. **Stop** ends the search and keeps what it found. It ends by itself at 200 values, and says to add a word.
+- The open level is searched as it stands on the page, with what is not saved. The page has no structure's own bytes, so for those tags the worker reads the disc's level.
+- A value in another level opens that level at the field.
+- A map that does not read is counted under the list, and the rest go on. Nothing found is kept for the next visit.
+
 ## Halo and Halo 3
 
 Levels of Halo and Halo 3 are converted by the game's own runtime and kept in
@@ -296,8 +368,8 @@ holds them.
 - Its clouds are its sky's, once, and the build gives them their depth ([one set of clouds](../studio/design/skybox.md#one-set-of-clouds)). A level of the disc may have clouds with depth beside its sky, as an item of a package ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)).
 - Save puts what is edited into the package saves go to, as for a level of the disc. File > Export > **Save patched copy** downloads the whole map, which the game plays.
 - A browser with no room keeps the map until the page is closed, and says so.
-- **New level** under the name of a map made here takes its place with **Replace the existing level** ticked. The old one is deleted once the new one is built, and a build that fails or is stopped leaves it as it was (`made::put_in_place`). It is refused while the old one is open. `h2studio` keeps the old one aside instead; the browser has room for one of each name.
-- **Delete…** on Home asks once more, then drops the package and the map. What other packages change of it stays in them.
+- **New level** under the name of a map made here takes its place with **Replace the existing level** ticked. The old one is kept, as in `h2studio` ([In place of another map](../studio/editor-scenario.md#in-place-of-another-map)): once the new one is built its package, and what packages have for it alone, go to `/data/studio/replaced-maps/` (`app/replaced_map.rs`), and the page keeps its map too (`made::kept_layers`). **File > Bring back the replaced map** swaps the two, and **Undo it** on the entry in History does the same. The last three of a name are kept. A build that fails or is stopped leaves the old one as it was, and it is refused while the old one has unsaved edits.
+- **Delete…** on Home asks once more, then drops the package and the map. What other packages change of it stays in them, and so does a level it took the place of.
 
 ## How a sound plays
 
@@ -444,6 +516,22 @@ The card says what it is not for: "Any form of surveillance or identity recognit
 
 Opening others over changes that are not saved is refused once, and done when it is asked again.
 
+## A Forge map
+
+**Level > Forge** edits the open level as a Forge map variant, on the native page ([studio-flow.md](../studio/studio-flow.md#forge-mode)): the pieces, the spawns, the objectives, Undo, and **Save** into the package saves go to. `App` answers for the browser in `crates/apps/studio/src/app/browser/forge.rs`.
+
+| Part | In the browser |
+|---|---|
+| Which levels | those of the disc. A variant names its map by the SHA-256 of the map's file, which the page reads whole once (`forge_sum_first`), and a map made here is in no file of the disc |
+| The palette | what the open level has in the groups Forge places, the markers, the block-out pieces and the prefabs. Another level's things are in that level's file |
+| The game's own maps | the Forge maps and prefabs saved in this browser's games are at the same paths under `/data` as on the desktop, so **Open** lists the maps and the palette has the prefabs. One file holds them for both (`web/src/halo2/studio/forgeFiles.ts`, [web-forge.md](../web-runtime/web-forge.md#kept-between-visits)). What a game or another tab saves comes in at once, or when the page is looked at again |
+| **Save** | writes the package's item and puts the map with the game's own, where the lobby lists it (`App::forge_to_the_games`). A map of that name which the game saved and ick never had stays, and ick says so |
+| Open and export | a variant of a package opens from the package's items. **Export** downloads the `.h2mapvariant` file |
+| **Play in Forge** | starts the game's own Forge on the disc's level with the variant as it is here, saved or not ([web-play.md](web-play.md#a-forge-map)). What is saved there under its name comes back as one step of Undo, unless it was changed here since (`App::forge_file_came`) |
+| **Play a round** | builds the variant into the disc's level in a worker, for the game type that is picked (`h2w_variant_build`, `forge_build`) |
+| Edits of the level itself | are in neither: a variant is of the level as the disc has it |
+| The monitor's tools in ick | off, with the reason: they work over the desktop's link to a game |
+
 ## Live
 
 Studio uses the account the site has signed in on its own server. It has no sign-in of its own and is never given the key: `studio-web` says what it wants, and the page signs that request as the site's own pages do (`web/src/halo2/studio/liveDesk.ts`).
@@ -529,7 +617,8 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction. File names in both directions use `/`, including the leading `/data/`.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc and its maps are not kept. What is made of them, the [buildings](#buildings), the [ready-made structures](../studio/structure-pack.md#in-the-browser) and the [lists of tags](#every-maps-tags-at-once), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
+- Forge maps and prefabs are in the file the games of this browser use, and not in "h2studio" ([A Forge map](#a-forge-map)).
+- The disc and its maps are not kept. What is made of them, the [buildings](#buildings), the [ready-made structures](../studio/structure-pack.md#in-the-browser) the [lists of tags](#every-maps-tags-at-once), [what every map can place](#what-every-map-has) and [the game's pictures](#the-games-pictures), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 
@@ -543,6 +632,7 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | A sky of the level's own | `packages/scratch/sources/<map>/sky.json`, with the pictures it uses beside it |
 | What is placed on a level, once it is saved | `packages/scratch/levels/<map>.level.toml`, and its paths' recipes, `<map>.paths.json` beside it |
 | The flocks, once they are saved | `packages/scratch/levels/<map>.creatures.toml` |
+| The plants, once they are saved | `packages/scratch/levels/<map>.plants.toml`, or `maps/<map>/sources/<map>/plants.toml` in [a map made here](#a-map-made-here) |
 | A building, once it is saved | `packages/scratch/sources/<map>/<name>.building.yaml`, or `maps/<map>/sources/<name>.building.yaml` in [a map made here](#a-map-made-here) |
 | A sound, once it is saved | over one of the level's, `packages/scratch/sources/sounds/<name>/`; a new one, `packages/scratch/sounds/`; the tracks of a looping one, `packages/scratch/sources/music/<its path>/` |
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
@@ -692,18 +782,14 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A block-out that follows as it is drawn while it is walked | [the game in the page](web-play.md) takes new shapes only as it starts | **Build** in **Level > Block-out** puts the shapes in the level ([a map made here](#a-map-made-here)), and **Play** walks it |
 | Parts of the game's own models in a model put together (**Build it here**) | Extract reads them (`app::extract`, over `cmd-live`), and it is native only | **Build it here** puts boxes and outlines drawn on the ground together, and a thing can start from a whole model in the game |
 | Other clouds for a level the game gives some | `workspace::check_set` turns the later of two packages off that add one tag to a level, and `content/sky` adds these. The page draws the painted clouds of those levels in their place (`level_clouds::in_the_painting`), so a change would not show | the clouds are shown. Any other level takes clouds of its own, and the Skybox [builds it](#a-package-built) with them |
-| Painting with things, and new ground in a level of the disc | the things come from a list of what every map of the disc has, and only a map made here is built again | Place. Ground is built into [a map made here](#a-map-made-here), and **Download the ground** hands over its file for any other level |
+| Another map's things on a map made here | a page builds packages on the disc's own levels, and a map made here is none of them ([what every map has](#what-every-map-has)) | Paint its own things and the rocks of every level on it, or work on a level of the disc |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
-| A Forge map made or changed | Forge (`app/forge_mode.rs`) is native only | [Playlists](#playlists) plays the Forge maps of the packages that are on |
-| Whether a level is ready to play, and where its bots can walk | `app/bot_nav.rs` and `app/playtest_static.rs` read the whole level on threads, and the disc worker has no request for it | [Play](web-play.md) walks it, or plays a round with bots |
-| What agents leave for review, and looks made from a concept | the list is `review.json` beside the package on the computer (`App::review_file`). A `.h2pkg` holds the manifest, the lock, the patches and the files the manifest names (`package_doc/archive.rs`), so the list is not in it. A picture in the list is a path on that computer, and the agent reads the answer there (`app/review.rs`, `app/look.rs`) | History in `h2studio`, on the computer the agents work on |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
 | A HUD beside the game's own picture of it | the HUD page does not read [the game in the page](web-play.md) | Play shows the HUD with its edits, and [the HUD page](#huds) draws it at any state that is set |
 | A campaign started as one run, and levels of Halo and Halo 3 in it | [Play](web-play.md) starts the one level that is open, and `h2studio` converts the levels of the other games | an open mission plays from its start. [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
-| The values of every level's tags searched | the search opens one level after another (`crates/apps/studio/src/app/disc_values.rs`), which would hold the page up. Its reader, `TagDoc`, is part of Studio, so the page's workers cannot run it | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | The check for the original Xbox before a save, and its rows in Problems | it is made from what is saved, and `workspace::xbox::make` lays the whole level out again each time, in some four times the level's size of memory | **Check after each save** in File > Export > **Export map for the original Xbox (2004)...** does it in the background and lists the same rows there ([xbox-export.md](../studio/xbox-export.md#in-the-browser)) |
-| Forge, a match of bots alone, and a game that runs elsewhere | the page's game plays the open level as a walk, a round or by itself, and pairing needs a Unix socket | [Play](web-play.md) starts the open level in the page, with up to 15 bots |
+| A match of bots alone, and a game that runs elsewhere | the page's game plays the open level as a walk, a round or by itself, and pairing needs a Unix socket | [Play](web-play.md) starts the open level in the page, with up to 15 bots |
 | What a running game is doing (Session, Rendering, Objects, Physics, Profiler) | the pages read `play::pair`'s link, which [the game in the page](web-play.md) does not have | the status bar has its frames a second |
 | Matches and missions run with no picture, and bots that are trained | each is a process of its own | none |
 | The game on a phone, a television, a headset or an Xbox | a page cannot build a program, install one or find the devices on the network | `h2studio`'s [Devices](../studio/design/devices.md) |

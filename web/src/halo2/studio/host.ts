@@ -13,25 +13,30 @@
 // and comes out as a download.
 
 import { ask, open, type Opened, type Where } from "../disc";
-import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened, StructureExported } from "../protocol";
+import type { DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, LevelFile, ScenarioOpened, StructureExported, VariantBuilt } from "../protocol";
 import { canRemember, type PlaceMode } from "../remember";
 import { browserDisc, plainFolder, placeAction, type DiscChoice } from "../browserDisc";
 import { pick } from "../files";
 import { droppedFiles, gameFolder, hasFolderPaths, cannotPlayFolder, missingFromFolder, type GameFolder } from "../gameFolder";
 import { discImage } from "../liftedRun";
 import type { MapReport } from "../report";
+import { opfsStore } from "../liftCache";
 import { SideWorker } from "../side";
 import { buildings, stopCut } from "./buildings";
 import { endFilm, filmFile, filmFrame, startFilm, stopFilm } from "./filmVideo";
 import type { FilmAsk } from "./filmCodec";
 import { cameras, keepVideo, startBody, stopBody, tookBody, type BodyAsk, type BodyHeard } from "./bodyCamera";
+import { ForgeFilesOf, sharedName } from "./forgeFiles";
 import { keep, kept as keptFiles } from "./kept";
 import { live, onSignIn, pageEnv, SIGN_IN, type LiveAsk } from "./liveDesk";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package, type Named } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { StudioPlay } from "./play";
 import { forgetStructures, forStudio, keptLevels, keptOf, stopStructures, structureFiles, structures } from "./structures";
+import { palettes, stopPalettes } from "./palettes";
+import { pictures, stopPictures, type PictureAsk } from "./pictures";
 import { stopLists, tagLists } from "./tagLists";
+import { findValues, stopValues } from "./values";
 import { convertedMap, convertedPath, donorsIn, isOther, otherGames, reportOf } from "./otherGames";
 import { tryRange } from "./tryRange";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
@@ -166,6 +171,9 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
   discTurn++;
   stopCut();
   stopLists();
+  stopValues();
+  stopPalettes();
+  stopPictures();
   stopBuild();
   forgetStructures();
   forgetLevels();
@@ -196,14 +204,14 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
 }
 
 /** The package Studio hands over, its files out of `bytes`. */
-const packageOf = ({ name, layer, files }: MadeAsk, bytes: Uint8Array): Package => ({ name, layer, files: parted(files, bytes) });
+const packageOf = ({ name, layer, kept, files }: MadeAsk, bytes: Uint8Array): Package => ({ name, layer, kept, files: parted(files, bytes) });
 
 /** The map built here that `p` is the package of, held by the worker. */
 async function holdMade(p: Package, path: string): Promise<{ map: MapReport; handle: number }> {
   const file = await whole(p);
   // The maps it was built as before are let go once its package is known to
   // be kept: what a visit begins with is.
-  if (!isNew(p.name)) await forget(p.name, p.layer).catch(() => {});
+  if (!isNew(p.name)) await forget(p.name, [p.layer, ...p.kept]).catch(() => {});
   const map: MapReport = { path, name: p.name, kind: "multiplayer", scenario: "", bytes: file.size, tags: 0, groups: [] };
   return { map, handle: await ask<number>({ op: "hold", file }) };
 }
@@ -287,7 +295,7 @@ async function readBytes(q: BytesAsk) {
 /** Play the open level as it is here: the disc's own as the disc has it, and
  * one with changes, or one made here, as the whole map the worker writes. A tag
  * that is tried has the grid room made over that level and played instead. */
-async function startPlay({ setup, changed, size, range }: PlayAsk, patches: Uint8Array) {
+async function startPlay({ setup, changed, variant, size, range }: PlayAsk, patches: Uint8Array) {
   const disc = opened;
   const map = current;
   if (!play) return;
@@ -303,9 +311,34 @@ async function startPlay({ setup, changed, size, range }: PlayAsk, patches: Uint
   const own = changed || laid?.map === map || made?.map === map;
   const at = whereIs(disc, map);
   const bytes = patches.slice().buffer;
-  const whole = async () => (await ask<DocSaved>({ op: "doc.save", ...at, patches: bytes })).blob;
+  const whole = async () => variant === undefined
+    ? (await ask<DocSaved>({ op: "doc.save", ...at, patches: bytes })).blob
+    : (await ask<VariantBuilt>({ op: "variant.build", files: levelFiles(maps, map).map(({ name, map }) => ({ name, ...bareOf(disc, map) })), variant, gameType: setup.variant ?? "" })).blob;
+  // Forge opens a map on the disc's own level, which it adds its kit to: a
+  // built one would be a level of its own, and what is saved on it no map of the disc's.
+  if (setup.forge) return play.start(image, { ...setup, forgeMap: variant }, null, size);
   const room = range && (async () => tryRange(range, fileName(map.path).toLowerCase(), own ? await whole() : null, everyMap(disc)));
   await play.start(image, setup, room ?? (own ? whole : null), size);
+}
+
+/** The Forge maps and prefabs, which the games of this browser have too. */
+const forgeFiles = new ForgeFilesOf(opfsStore, (path, text) => push({ kind: "forgeFile", path, ...(text === null ? {} : { bytes: new TextEncoder().encode(text) }) }));
+
+let forgeWhy = "";
+
+/** Takes what a game or another tab saved. Why it cannot is said once: this is asked at every look at the page. */
+function lookAtForge() {
+  forgeFiles.look().then(() => { forgeWhy = ""; }, (e: unknown) => {
+    const why = (e as Error | null)?.message ?? String(e);
+    if (why !== forgeWhy) fail(e);
+    forgeWhy = why;
+  });
+}
+
+/** Keeps a file Studio wrote, or drops it (null), where what it is goes. */
+function keepFile(path: string, bytes: Uint8Array | null): Promise<void> {
+  const shared = sharedName(path);
+  return shared ? forgeFiles.keep(shared, bytes && new TextDecoder().decode(bytes)) : keep(path, bytes);
 }
 
 async function save(name: string, patches: Uint8Array) {
@@ -512,6 +545,57 @@ async function lists(go: boolean) {
     of.push({ name, file: async () => ({ name, file: (await others.level(row.map)).file, inside: undefined }), key: async () => `converted/${row.map}/${row.rev}` });
   }
   await tagLists(of, go, push);
+}
+
+/** Hand Studio the values that match in the maps `text` names, by their files
+ * (crates/apps/studio/src/app/browser/disc.rs, `Asked`). */
+async function values(text: string) {
+  const { maps: files, ...ask } = JSON.parse(text) as { query: string; any: boolean; room: number; maps: { name: string; file: string; structures: boolean }[] };
+  const disc = opened;
+  if (!disc) throw new Error("No disc is open.");
+  await findValues(files.map(({ name, file, structures }) => ({
+    name,
+    structures,
+    file: async () => {
+      const map = maps.find((m) => fileName(m.path).toLowerCase() === file.toLowerCase());
+      if (map) {
+        const at = disc.where(map);
+        const from = disc.file(at.handle);
+        if (!from) throw new Error("The disc is not open any more.");
+        return { name: file, file: from, inside: at.inside };
+      }
+      const row = others.rows().find((r) => fileName(convertedPath(r)).toLowerCase() === file.toLowerCase());
+      if (!row) throw new Error("The open disc does not have it.");
+      return { name: file, file: (await others.level(row.map)).file, inside: undefined };
+    },
+  })), ask, push);
+}
+
+/** Hand Studio what every map of the disc can place (palettes.ts). `how` is
+ * `kept` for what this browser has of it, `read` to read the rest of the maps,
+ * and `again` to read all of them. */
+async function readPalettes(how: string) {
+  const disc = opened;
+  if (!disc) throw new Error("No disc is open.");
+  const of = maps.map((m) => {
+    const name = fileName(m.path).replace(/\.map$/i, "").toLowerCase();
+    return { name, files: () => discLevel(name), key: () => ask<string>({ op: "palettes.key", ...disc.where(m) }) };
+  });
+  await palettes(of, { go: how !== "kept", again: how === "again" }, push);
+}
+
+/** Draw Studio the pictures it asks for, a JSON list, from the open disc
+ * (pictures.ts). */
+async function drawPictures(text: string) {
+  const disc = opened;
+  if (!disc) throw new Error("No disc is open.");
+  await pictures(JSON.parse(text) as PictureAsk[], {
+    files: discLevel,
+    key: (level) => {
+      const m = maps.find((x) => fileName(x.path).toLowerCase() === `${level.toLowerCase()}.map`);
+      return m ? ask<string>({ op: "pictures.key", ...disc.where(m) }) : Promise.reject(new Error(`${level} is not on the open disc.`));
+    },
+  }, push);
 }
 
 function download(blob: Blob, name: string) {
@@ -749,14 +833,33 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "signIn":
       if (!window.open(SIGN_IN, "_blank")) throw new Error("The browser did not open a tab for the sign-in. Allow pop-ups for this site, or open the dashboard yourself.");
       break;
-    case "forgetMade":
-      await forget(text);
+    case "forgetMade": {
+      const gone = JSON.parse(text) as { name: string; kept: string[] };
+      await forget(gone.name, gone.kept);
       break;
+    }
     case "lists":
       await lists(text === "read").catch((e) => {
         const why = (e as Error).message ?? String(e);
         push({ kind: "lists", missing: maps.length, of: maps.length, failed: [why] });
       });
+      break;
+    case "values":
+      await values(text).catch((e) => push({ kind: "valuesDone", why: (e as Error).message ?? String(e) }));
+      break;
+    case "stopValues":
+      stopValues();
+      break;
+    case "palettes":
+      await readPalettes(text).catch((e) => push({ kind: "palettes", why: (e as Error).message ?? String(e) }));
+      break;
+    case "pictures":
+      await drawPictures(text).catch((e) => {
+        for (const { id } of JSON.parse(text) as PictureAsk[]) push({ kind: "picture", id, why: (e as Error).message ?? String(e) });
+      });
+      break;
+    case "stopPalettes":
+      stopPalettes();
       break;
     case "otherDisc":
       if (isOther(text)) await others.disc(text, input);
@@ -814,10 +917,10 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       }
       break;
     case "keep":
-      await keep(text, bytes ?? new Uint8Array());
+      await keepFile(text, bytes ?? new Uint8Array());
       break;
     case "drop":
-      await keep(text, null);
+      await keepFile(text, null);
       break;
     case "save":
       await save(text, bytes ?? new Uint8Array());
@@ -905,7 +1008,9 @@ export interface StudioHost {
 
 /** Install the host for Studio, before its module starts. */
 export function install(canvas: HTMLElement) {
-  play = new StudioPlay(push, canvas);
+  play = new StudioPlay(push, canvas, lookAtForge);
+  // The game's own page may have saved one in another tab.
+  window.addEventListener("focus", lookAtForge);
   const host: StudioHost = {
     take() {
       const out = queue;
@@ -948,6 +1053,7 @@ async function restoreStudio(turn: number) {
   } catch {
     // Use the IndexedDB checkpoint when the tab has no session storage.
   }
+  await forgeFiles.look().catch(fail);
   for (const file of files) {
     if (file.path !== SESSION_FILE) push({ kind: "kept", ...file });
   }

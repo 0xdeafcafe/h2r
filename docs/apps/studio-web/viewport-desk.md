@@ -73,7 +73,7 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: paint, the marks of the shown decal (`viewport/decals.rs`), Forge. Block-out, the sculpt brush, the cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: the paint of a mesh, the marks of the shown decal (`viewport/decals.rs`). Forge, block-out, the sculpt brush, the cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
@@ -143,7 +143,7 @@ What each waits for:
 | Ground: its build into a level of the disc | only [a map made here](web-editor.md#a-map-made-here) is built again. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
 | Creature: one of another level, its picture | a package brings the first in; the second is the model's own picture. Each stands as a mark ([creatures.md](../studio/creatures.md#in-a-browser)) |
 | Sky: the planet and the light settings | tags of the map's sky and a running game's dials |
-| Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
+| Paint: the pictures of the materials | the disc's textures |
 | Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
@@ -154,7 +154,6 @@ What each waits for:
 | Properties: the level's name | the level cards |
 | Cinematic: played in the game, a look through a shot there, a take | a running game |
 | Lips: a new line, and the mouth drawn from one | a voice, which is a program on the computer |
-| Model: parts of the game's models in one put together | the native `app::extract`, which reads them. Boxes and drawn outlines are put together as in `h2studio` |
 | Preview: Drive, Fire and live Damage | The browser has no running game. The controls are disabled with an explanation beside the still (`ui/screens/tag/browser.rs`) |
 
 ### Geometry in a page
@@ -223,7 +222,7 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `game_setup` (`siege`, `firefight`) | `game_setup` | no | nothing: what starts the game is refused by `firefight_playtest` in the browser |
 | `playtest`, `readiness` | `placements`, `playtest`, `readiness` | no | host calls in `app/playtest_static.rs` |
 | `map_text` | `picture_marks`, `placements` | by `sync_map_text` | reads its file through `hostfs` |
-| `tags` (`rev`, `map_palette`, `fx::level_decals`) | `decals`, `picture_marks`, `placements` | no | `app/tag_doc.rs` has host calls; the browser build gates them, and its `App` has the same `TagDoc` |
+| `tags` (`rev`, `map_palette`, `fx::level_decals`) | `decals`, `picture_marks`, `placements` | no | `crates/tools/tag-document/src/tag_doc.rs` has host calls; the browser build gates them, and its `App` has the same `TagDoc` |
 | `physics_lab` | `world_marks` | no | `app/physics_lab.rs` names `crate::play` |
 | `filter`, `highlighted` | `gameplay`, `placements`, `viewport.rs` | no | nothing: std types |
 | `level_tab`, `browsing`, `forge_mode`, `loaded_map` (on `DeskMut`), `nav` (read through `location()`) | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | plain values filled when the desk is made, `level_tab` by the tool in hand in the browser; `NavHistory` is std types |

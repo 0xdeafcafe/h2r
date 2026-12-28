@@ -2,8 +2,8 @@
 //! loudspeakers, a voice line's headset, a Warthog for a vehicle. They are
 //! read off the person's disc ([`crate::app::App::game_art`]) and are in no
 //! file of ick's. A part asks for one and [`upload`] puts it on the GPU for
-//! the next frame. With no disc, and in the browser, there is none: the
-//! card shows its kind's small icon.
+//! the next frame. With no disc there is none: the card shows its kind's
+//! small icon.
 
 use std::cell::Cell;
 
@@ -103,7 +103,6 @@ impl GameArt {
 /// Put those asked for last frame on the GPU (`Studio::frame`, which has
 /// it). One that shows is looked up every frame, asked for or not: its id is
 /// of the renderer of that frame, and of no other.
-#[cfg(feature = "native")]
 pub(crate) fn upload(gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut crate::ui::map_list::MapListUi, app: &mut crate::app::App) {
     for art in GameArt::ALL {
         let wanted = WANTED.with(|pending| pending[art as usize].replace(false));

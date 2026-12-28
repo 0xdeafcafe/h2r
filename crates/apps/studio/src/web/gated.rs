@@ -39,11 +39,6 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
     },
     Gated {
-        name: "Parts of the game's own models in a model you put together",
-        why: "Extract reads them, and it is not made for the page yet",
-        instead: "Build it here puts boxes and outlines you draw together, and a thing can start from a whole model in the game",
-    },
-    Gated {
         name: "New baked light in a level",
         why: "Lightmaps needs the desktop baker to show room progress. The baker waits for the graphics card between steps, which a browser page cannot do",
         instead: "a map made here has the light of its sun and its sky when it is built, and Light moves and adds the level's own lights",
@@ -59,14 +54,9 @@ pub const GATED: &[Gated] = &[
         instead: "the World shows them. Any other level takes clouds of its own, and Build in the Skybox makes the level with them",
     },
     Gated {
-        name: "Painting with things, and new ground in a level of the disc",
-        why: "the things come from a list of what every map of the disc has, and only a map made here is built again",
-        instead: "Place puts down what is in the level. Ground is built into a map made with File > New, and saves its land as a file for any other level",
-    },
-    Gated {
-        name: "A Forge map made or changed",
-        why: "Forge is not made for the page yet",
-        instead: "Playlists plays the Forge maps of your packages",
+        name: "Another map's things on a map made here",
+        why: "a page builds packages on the disc's own levels, and a map made here is none of them",
+        instead: "Paint lays its own things and the rocks of every level on it. A level of the disc takes any map's things",
     },
     Gated {
         name: "Whether a level is ready to play, and where its bots can walk",
@@ -94,11 +84,6 @@ pub const GATED: &[Gated] = &[
         instead: "open a mission and press Play. Campaigns puts the levels of your disc in order and sets what each is played on",
     },
     Gated {
-        name: "The values of every level's tags searched",
-        why: "the search opens one level after another, which would hold the page up, and it is not made for a worker yet",
-        instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
-    },
-    Gated {
         name: "Saving over the source",
         why: "a page cannot write the visitor's files",
         instead: "File > Save patched copy downloads <map>.edited.map",
@@ -109,7 +94,7 @@ pub const GATED: &[Gated] = &[
         instead: "Check after each save, in File > Export map for the original Xbox, does it in the background and lists the same things",
     },
     Gated {
-        name: "Forge, a match of bots alone, and a game that runs elsewhere",
+        name: "A match of bots alone, and a game that runs elsewhere",
         why: "the game in the page plays the open level as a walk, a round or by itself, and a page cannot reach a game on this computer or a device",
         instead: "Play starts the open level in the page itself, with you and up to 15 bots in it",
     },

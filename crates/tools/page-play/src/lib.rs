@@ -38,6 +38,8 @@ pub struct Level {
     /// Its map file's name with no folder or ending.
     pub stem: String,
     pub mission: bool,
+    /// A Forge map of it is open, and plays in its place.
+    pub forge: bool,
 }
 
 /// A game to start.
@@ -57,6 +59,12 @@ pub struct Start {
 }
 
 impl Start {
+    /// The game's own Forge is started, on the map that is open: the way that
+    /// needs no game type.
+    pub fn in_forge(&self) -> bool {
+        self.level.forge && self.way == Way::Walk && self.range.is_none()
+    }
+
     /// The setup the host's `playOptions` takes (web/src/halo2/studioPlay.ts).
     pub fn setup(&self) -> Value {
         let stem = if self.range.is_some() { try_range::LEVEL } else { &self.level.stem };
@@ -67,6 +75,9 @@ impl Start {
         if let Some(bots) = self.bots {
             setup["bots"] = json!(bots.count);
             setup["skill"] = json!(bots.skill.name());
+        }
+        if self.in_forge() {
+            setup["forge"] = json!(true);
         }
         if self.endless {
             setup["timeLimit"] = json!(0);

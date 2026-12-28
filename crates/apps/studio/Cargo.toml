@@ -76,6 +76,8 @@ web = [
     "dep:hud-edit",
     # The game types of what is placed.
     "dep:forge-doc",
+    # A Forge map made over an open level, and what of the level it changes.
+    "dep:forge", "dep:forge-build",
     # The picture of a material of our own, and what a map's reader takes.
     "dep:native-render", "dep:assets",
     # An object of the disc as the game draws it, and the game's own tables.
@@ -95,6 +97,8 @@ web = [
     "dep:plan-gen", "dep:sha2", "dep:png",
     # Buildings made of a disc's own structures.
     "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:building-rooms", "dep:structure-pack",
+    # What every map of the disc can place.
+    "dep:level-palettes",
     # The water, the sky and the light a level has of its own.
     "dep:water-edit", "dep:sky-edit", "dep:sky-weather", "dep:skybox", "dep:sky-light", "dep:sky-clouds", "dep:starter-map", "dep:hot-render",
     # The pictures a sky is made from, and a bitmap that is painted.
@@ -287,6 +291,10 @@ tags.workspace = true
 h3-tags.workspace = true
 tag-repo-build.workspace = true
 tag-links.workspace = true
+# The tag editor's document, with no program around it (src/app/tag_doc.rs re-exports it).
+tag-document = { path = "../../tools/tag-document" }
+# Small pictures of a map's things, which the page's worker draws too.
+tag-pictures = { path = "../../tools/tag-pictures" }
 # Which picture a field of numbers has, and its handles (src/fields/picture.rs;
 # docs/apps/studio/field-pictures.md).
 field-pictures = { path = "../../tools/field-pictures" }
@@ -510,6 +518,8 @@ libc = { workspace = true }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+# How often a page read the document (src/fields/table/tests.rs).
+tag-document = { path = "../../tools/tag-document", features = ["counts"] }
 # What a press asked for, for the interface tests (src/headless/hits).
 heard = { path = "../../tools/heard" }
 heard-macro = { path = "../../tools/heard-macro" }

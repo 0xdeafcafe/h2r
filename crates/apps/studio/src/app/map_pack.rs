@@ -32,13 +32,8 @@ pub const HINT: &str = "Not installed: put mappack.iso next to halo2.iso and sta
 /// Halo 2's title ID: the `TDATA` directory the content lives under.
 const HALO2_TITLE: u32 = boot::new_maps::HALO2_TITLE;
 
-/// A record's picture as RGBA, top row first.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Picture {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
+/// A record's picture.
+pub use tag_pictures::Picture;
 
 /// One installed Map Pack map.
 #[derive(Clone, Debug, PartialEq)]

@@ -192,6 +192,36 @@ impl Editor {
         });
     }
 
+    pub fn values_reading(&mut self, map: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{map}: {done} of {of}")));
+    }
+
+    pub fn values_found(&mut self, found: &str) {
+        self.said.push((Tone::Info, format!("values of {} bytes", found.len())));
+    }
+
+    pub fn values_done(&mut self, why: Option<String>) {
+        self.said.push(why.map_or_else(|| (Tone::Info, "values done".to_owned()), |why| (Tone::Bad, why)));
+    }
+
+    pub fn palettes_reading(&mut self, map: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{map}: {done} of {of}")));
+    }
+
+    pub fn palettes_came(&mut self, got: Result<(Vec<u8>, Vec<String>), String>, _unkept: Option<String>) {
+        self.said.push(match got {
+            Ok((catalogue, _)) => (Tone::Info, format!("palettes of {} bytes", catalogue.len())),
+            Err(why) => (Tone::Bad, why),
+        });
+    }
+
+    pub fn picture_came(&mut self, id: String, got: Result<tag_pictures::Picture, String>) {
+        self.said.push(match got {
+            Ok(picture) => (Tone::Info, format!("{id}: {} by {}", picture.width, picture.height)),
+            Err(why) => (Tone::Bad, format!("{id}: {why}")),
+        });
+    }
+
     pub fn structure_export_off(&self) -> Option<&'static str> {
         None
     }
@@ -313,6 +343,24 @@ impl Editor {
 
     pub fn switch_blockout(&mut self) {}
 
+    pub fn bring_back_off(&self) -> Option<&'static str> {
+        Some("Open the map that took its place first")
+    }
+
+    pub fn bring_back(&mut self) {}
+
+    pub fn forging(&self) -> bool {
+        false
+    }
+
+    pub fn forge_off(&self) -> Option<&'static str> {
+        Some("Open the level first")
+    }
+
+    pub fn forge_file_came(&mut self, _path: &str) {}
+
+    pub fn switch_forge(&mut self) {}
+
     pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn takes_text(_name: &str) -> bool {
@@ -392,6 +440,14 @@ impl Editor {
     }
 
     pub fn show_playlists(&mut self) {}
+
+    pub fn forge_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_forge(&mut self) -> bool {
+        false
+    }
 
     pub fn playlists_in_front(&self) -> bool {
         false

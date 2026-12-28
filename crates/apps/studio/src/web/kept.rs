@@ -76,6 +76,40 @@ impl Kept {
         })
     }
 
+    /// Takes what the host has at `path` since another wrote it there, the
+    /// game or a second tab; none when it is gone. A file changed here since
+    /// it was last handed over stays. Whether it was taken.
+    pub fn take(&mut self, files: &Files, path: &str, bytes: Option<&[u8]>) -> io::Result<bool> {
+        if !data_file(path) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{path} is not one of Studio's files")));
+        }
+        let had = self.has.get(path).copied();
+        let taken = files.in_written(|| -> io::Result<bool> {
+            let here = if fs::exists(path)? { Some(sum(&fs::read(path)?)) } else { None };
+            if here != had {
+                return Ok(false);
+            }
+            match bytes {
+                Some(bytes) => {
+                    if let Some(folder) = Path::new(path).parent() {
+                        fs::create_dir_all(folder)?;
+                    }
+                    fs::write(path, bytes)?;
+                }
+                None if here.is_some() => fs::remove_file(path)?,
+                None => {}
+            }
+            Ok(true)
+        })?;
+        if taken {
+            match bytes {
+                Some(bytes) => self.has.insert(path.to_owned(), sum(bytes)),
+                None => self.has.remove(path),
+            };
+        }
+        Ok(taken)
+    }
+
     /// The files the host does not have as they are, and those it has that
     /// are gone. They count as handed over.
     pub fn changed(&mut self, files: &Files) -> Vec<Changed> {
@@ -127,6 +161,24 @@ mod tests {
         assert!(kept.changed(&files).is_empty(), "written again as it was");
         files.in_written(|| fs::remove_file("/data/packages/a/one").unwrap());
         assert_eq!(kept.changed(&files), [("/data/packages/a/one".to_owned(), None)]);
+    }
+
+    #[test]
+    fn what_another_wrote_is_taken_unless_it_changed_here() {
+        let files = Files::new();
+        let mut kept = Kept::default();
+        let castle = "/data/map-variants/lockout/castle.h2mapvariant";
+        assert!(kept.take(&files, castle, Some(b"1")).unwrap());
+        assert!(kept.changed(&files).is_empty(), "the host has it");
+        assert!(kept.take(&files, castle, Some(b"2")).unwrap());
+        assert_eq!(files.in_written(|| fs::read(castle).unwrap()), b"2");
+        files.in_written(|| fs::write(castle, "mine").unwrap());
+        assert!(!kept.take(&files, castle, Some(b"3")).unwrap());
+        assert_eq!(kept.changed(&files), [(castle.to_owned(), Some(b"mine".to_vec()))]);
+        assert!(kept.take(&files, castle, None).unwrap());
+        assert!(!files.in_written(|| fs::exists(castle).unwrap()));
+        assert!(kept.changed(&files).is_empty());
+        assert!(kept.take(&files, "/maps/a.map", None).is_err());
     }
 
     #[test]
