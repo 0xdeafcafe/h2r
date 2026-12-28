@@ -1454,6 +1454,27 @@ fn scenario_undo_reaches_the_tag_edits_the_dirty_mark_counts() {
     assert_eq!(fields(&app)["speed"], json!(4.0));
 }
 
+/// A level opened again reads its tags afresh: a wheel shot to bits before is
+/// whole, though the model has the same id.
+#[test]
+fn a_model_shown_worn_is_new_when_its_level_is_opened_again() {
+    use crate::app::model_damage::hit::Blow;
+    let t = Temp::new("worn-reopened");
+    let (mut app, path, _) = app(&t.0);
+    app.sync_tags();
+    let state = app.model_view.state_for(weap_id());
+    state.blows.push(Blow::Left(0.25));
+    state.overrides.insert("wheel".into(), Some("major".into()));
+    // The same level still in front: nothing is forgotten.
+    app.sync_tags();
+    assert_eq!(app.model_view.state.blows.len(), 1);
+    app.dispatch(Action::OpenSource(path));
+    app.sync_tags();
+    assert!(app.model_view.state.blows.is_empty());
+    assert!(app.model_view.state.overrides.is_empty());
+    assert!(app.model_view.state_for(weap_id()).blows.is_empty());
+}
+
 /// A block the map stores once and points two tags at (two shaders'
 /// parameters): the weapon's parts list lies in tag 3's own bytes. An
 /// edit of it through the weapon is refused by name and changes neither
