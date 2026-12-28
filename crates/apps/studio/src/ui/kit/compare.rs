@@ -184,6 +184,11 @@ pub(crate) struct Seen {
 impl Compare<'_> {
     /// Draw it over `room`.
     pub(crate) fn show(&self, ui: &Ui, room: [f32; 2], sight: &mut Sight) -> Seen {
+        self.show_labeled(ui, room, sight, false)
+    }
+
+    /// Keep names at the foot when tools occupy the top of the pictures.
+    pub(crate) fn show_labeled(&self, ui: &Ui, room: [f32; 2], sight: &mut Sight, at_foot: bool) -> Seen {
         let room = room.map(|side| side.max(1.0));
         let on = touch(ui, &label("", self.id), room, &self.tip);
         let fallback = self.pictures.iter().flatten().map(|p| p.1).next_back().unwrap_or([16, 9]);
@@ -224,14 +229,14 @@ impl Compare<'_> {
 
         fill(&theme::paint(), on.min, on.max, theme::VIEWPORT_BG);
         match self.way {
-            Way::Line => self.over_one(ui, &on, lies, sight),
+            Way::Line => self.over_one(ui, &on, lies, sight, at_foot),
             Way::Beside => {
                 for n in 0..2 {
                     let b = [corners[n][0] + each[0], corners[n][1] + each[1]];
                     self.one(ui, n, lies[n], corners[n], b);
                     let seen = lies[n].seen(corners[n], b);
                     self.ghosts(ui, &lies[n], seen, [n == 0, n == 1]);
-                    self.name(ui, n, seen);
+                    self.name(ui, n, seen, at_foot);
                 }
             }
             Way::Blink => {
@@ -239,7 +244,7 @@ impl Compare<'_> {
                 self.one(ui, n, lies[n], on.min, on.max);
                 let seen = lies[n].seen(on.min, on.max);
                 self.ghosts(ui, &lies[n], seen, [n == 0, n == 1]);
-                self.name(ui, n, seen);
+                self.name(ui, n, seen, at_foot);
             }
         }
         on.ring(ui, &theme::paint(), false);
@@ -302,14 +307,14 @@ impl Compare<'_> {
     }
 
     /// One over the other, the first at the left of the line.
-    fn over_one(&self, ui: &Ui, on: &Touch, lies: [Lies; 2], sight: &mut Sight) {
+    fn over_one(&self, ui: &Ui, on: &Touch, lies: [Lies; 2], sight: &mut Sight, at_foot: bool) {
         let [a, b] = lies[1].seen(on.min, on.max);
         let at = (a[0] + (b[0] - a[0]) * sight.line).round();
         self.one(ui, 0, lies[0], on.min, [at, on.max[1]]);
         self.one(ui, 1, lies[1], [at, on.min[1]], on.max);
         self.ghosts(ui, &lies[1], [a, b], [true; 2]);
-        self.name(ui, 0, [a, b]);
-        self.name(ui, 1, [a, b]);
+        self.name(ui, 0, [a, b], at_foot);
+        self.name(ui, 1, [a, b], at_foot);
         let tip = Tip::new("The line", "Drag it to see more of one or the other").key(tips::Bound::Focused("\u{2190} \u{2192}"));
         split(ui, &format!("{}-line", self.id), &tip, a, [b[0] - a[0], b[1] - a[1]], &mut sight.line);
     }
@@ -344,7 +349,7 @@ impl Compare<'_> {
     }
 
     /// The name of picture `n`, in the corner of what is in sight of it.
-    fn name(&self, ui: &Ui, n: usize, [a, b]: [[f32; 2]; 2]) {
+    fn name(&self, ui: &Ui, n: usize, [a, b]: [[f32; 2]; 2], at_foot: bool) {
         let wide = b[0] - a[0];
         let tall = b[1] - a[1];
         let right = self.way == Way::Line && n == 1;
@@ -359,8 +364,15 @@ impl Compare<'_> {
             return;
         }
         let w = name_w + 2.0 * space::WORD;
-        let x = if right { b[0] - space::WORD - w } else { a[0] + space::WORD };
-        Over::new(a, [wide, tall]).chip(ui, [x, a[1] + space::WORD], &name, t::TEXT);
+        use super::layout::{Area, Pad, Stick};
+        let corner = match (right, at_foot) {
+            (false, false) => Stick::TopLeft,
+            (true, false) => Stick::TopRight,
+            (false, true) => Stick::BottomLeft,
+            (true, true) => Stick::BottomRight,
+        };
+        let chip = Area::new(a, [wide, tall]).inset(corner, [w, size::CHIP], Pad::all(space::WORD));
+        Over::new(a, [wide, tall]).chip(ui, chip.corners().0, &name, t::TEXT);
     }
 
     /// Where moved things stood and stand, those of `which`.

@@ -21,7 +21,6 @@ pub(crate) const POINT: f32 = size::BAND;
 
 const PICTURE: [f32; 2] = [68.0, 40.0];
 const PICTURE_ICON: f32 = 20.0;
-const WORD_LINE: f32 = 16.0;
 const DOT: f32 = size::MARKER;
 const POINT_RADIUS: f32 = size::MARKER * std::f32::consts::FRAC_1_SQRT_2;
 /// How bright one is that no longer stands.
@@ -71,12 +70,13 @@ impl Moment<'_> {
             self.picture(ui, &dl, [left, mid(y, MOMENT, PICTURE[1])], bright);
             left += PICTURE[0] + space::WORD;
         }
-        let words_top = mid(y, MOMENT, 2.0 * WORD_LINE);
-        let room = end - left;
+        let room = (end - left).max(0.0);
+        let [title, caption] = super::layout::Area::new([left, y], [room, MOMENT]).two_lines();
         let ink = theme::faded(if lit { t::ON_SELECTED } else { t::TEXT }, bright);
-        text(ui, &dl, left, words_top, WORD_LINE, room, ink, self.tip.name);
+        text(ui, &dl, left, title.corners().0[1], title.height(), room, ink, self.tip.name);
         let ink = theme::faded(if lit { t::ON_SELECTED_NOTE } else { t::DIM }, bright);
-        text(ui, &dl, left, words_top + WORD_LINE, WORD_LINE, room, ink, self.note);
+        let _small = super::words::push_caption(ui);
+        text(ui, &dl, left, caption.corners().0[1], caption.height(), room, ink, self.note);
         super::audit::record_shown(super::audit::Kind::Readout, self.id, self.tip.name);
         drop(clip);
         on.ring(ui, &dl, lit);
