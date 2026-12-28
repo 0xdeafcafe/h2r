@@ -58,7 +58,7 @@ A copy is kept too. It is made on your computer from your own disc, so your pack
 
 ## What the game can't do
 - A level has only so much room for tags, and each copy takes some. *Edits apply to* says how much is left, on an original Xbox too. A copy that does not fit is refused.
-- Lists have a most they can hold. *Add* turns grey and says how many. With *Edit > Allow growing full blocks* off, a list stays as big as the disc made it.
+- Lists have a most they can hold. *Add* turns grey and says how many. With *Tools > Write rules > Allow growing full blocks* off, a list stays as big as the disc made it.
 - Some settings are read only when a thing is made, so ick makes it again while you try it.
 
 ## What ick can't do yet

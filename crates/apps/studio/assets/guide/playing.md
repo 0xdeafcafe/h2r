@@ -13,7 +13,7 @@ next: level = change what you found; devices = play on something else; wrong = w
 - *Stop*: Ends it and gives you the level back. *Restart the game* begins it again
 - *Get in or take over*: Beside them. The vehicles and characters near you, to drive one or be one
 - *View*: The player's eyes or a camera of your own, while you play
-- *Session*: The running game's level and players, in *Game > Inspect > Session*
+- *Session*: The running game's level and players, in *Game > Running game > Session*
 - *Playtest*: What is wrong with a level, found without playing it
 
 ## Things people do first
@@ -22,21 +22,21 @@ next: level = change what you found; devices = play on something else; wrong = w
 3. *Freeze and look*: Press `F6`. `Shift+F6` brings the player to the camera.
 4. *Play a round*: Pick a game type and bots in *Played as*, then *Launch a round* from the arrow beside *Play*.
 5. *See one thing*: Press `Cmd+Enter` to show what is in front of you in the game.
-6. *Drive something*: Look at it and choose *Game > Get in or take over*, or pick it from the toolbar's list.
+6. *Drive something*: Look at it and choose *Game > Control > Get in or take over*, or pick it from the toolbar's list.
 7. *Stop*: Press `Shift+F5`.
 
 ## Being somebody else
 - *Get in*: Right click a vehicle in the level's list. You are at its wheel, wherever it stands. The game starts if it has to
 - *Take over*: Right click a squad, or somebody under *In the game* in Squads. You are the one who is alive
 - *What they can do*: `F7`, `F8` and `F9`, named under the picture. An Elite can cloak
-- *Give it back*: Press `Esc`, or choose *Game > Get out or give back*. Everybody in a vehicle gets out with you
+- *Give it back*: Press `Esc`, or choose *Game > Control > Get out or give back*. Everybody in a vehicle gets out with you
 - *On a controller*: Menu takes over what you look at. Menu again gives it back
 
 ## When a change shows
 - Most values show at once. A thing you moved shows where it is when it next comes back.
 - *Reload map* in the toolbar counts the changes that wait for the level to be loaded again. Press it when you are ready.
-- *Game > Edit* sends each change as you make it. *Game > Pending edits* lists what the game has not taken yet.
-- *Game > Pause the game while I edit* holds it still while a change is in hand.
+- *Game > Live editing > Send edits to the game* sends each change as you make it. *Game > Pending edits* lists what the game has not taken yet.
+- *Game > Switches > Pause the game while I edit* holds it still while a change is in hand.
 
 ## Looking closer
 - *Profiler*: What each frame spends its time on, in *Game > Inspect > Profiler*
@@ -53,9 +53,9 @@ Playing itself keeps nothing. `Cmd+S` still saves what you have edited.
 - It may start early while your Mac is idle, so that Play is quick. Turn that off with *Game > Start the game > Get the game ready early*.
 - It ends when nothing has used it for a few minutes. The level stays where it was.
 - *Game > Start the game > Start the game with the level* has it always there. It takes more memory.
-- *Game > Inspect > Session* shows the memory it takes, and the picture's.
+- *Game > Running game > Session* shows the memory it takes, and the picture's.
 - Matches of bots need no picture. *Playtest* in Bots and training plays them out of sight, as fast as your machine lets them. Press a match to go over it in the level. One that left a film shows every character, weapon and vehicle as it was, and can be watched while it is still being played.
-- *Game > Run a mission with no picture* runs a campaign level out of sight. *Session* says how fast it goes, and shows everybody in the level where they are. You can put squads into it there, drop an object or shoot at somebody.
+- *Game > Control > Run a mission with no picture* runs a campaign level out of sight. *Session* says how fast it goes, and shows everybody in the level where they are. You can put squads into it there, drop an object or shoot at somebody.
 
 ## What the game can't do
 - Some changes need the level loaded again, or the game started again. New bots come with the next start.

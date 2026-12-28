@@ -341,7 +341,7 @@ pub(crate) fn choice(ui: &Ui, name: &str, options: &[&str], does: &[&str], id: &
     let tip = Tip::new(name, "Lists the choices").note(current);
     let combo = super::field::Combo::new(id, tip, &shown, width);
     let mut picked = None;
-    combo.list(ui, || {
+    combo.list_as_menu(ui, || {
         for (n, word) in options.iter().enumerate() {
             let item = label(word, &format!("{id}-{n}"));
             if super::menu::MenuRow::from_label(&item).does(choice_tip(does, n)).radio(n == selected).show(ui) {
@@ -349,8 +349,6 @@ pub(crate) fn choice(ui: &Ui, name: &str, options: &[&str], does: &[&str], id: &
             }
         }
     });
-    let item = label(&shown, id);
-    super::audit::record_shown(super::audit::Kind::Menu, &item, &format!("{shown} {}", super::audit::CHEVRON));
     picked
 }
 

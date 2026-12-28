@@ -205,7 +205,7 @@ fn document(cx: &mut Cx<'_, '_>) {
     let by = &open.doc.author;
     let detail = if by.is_empty() { package } else { format!("{package} · by {by}") };
     words::body(ui, crate::ui::kit::overlay::fit_text(ui, &name, cx.room[0]));
-    tips::says(ui, tips::tooltip(&format!("{name}\n{detail}")));
+    tips::says(ui, tips::tooltip(&format!("{name} · {detail}")));
     picker_dialog(ui, cx.app, st, cx.actions);
     let [x, y] = ui.cursor_screen_pos();
     let [w, h] = ui.content_region_avail();

@@ -251,10 +251,11 @@ mod tests {
         assert!(work_cells(&[]).is_empty());
     }
 
-    /// An error stays through later lines until it is seen or put away, and
-    /// the Console in front is seeing it.
+    /// An error stays through later lines and the Game view, until the
+    /// Console's Log shows it.
     #[test]
     fn an_error_stays_until_it_is_seen() {
+        use crate::script::{Button, Step};
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(mut h) = Headless::new([1400.0, 700.0], 1.0) else { return };
         let mut app = App::new();
@@ -267,6 +268,8 @@ mod tests {
         assert_eq!(app.unseen_error(), Some("package did not open"), "drawing it is not seeing it");
         app.frame.drawer = Some(Drawer::Console);
         h.frame(&mut app, 1.0 / 60.0).unwrap();
+        assert_eq!(app.unseen_error(), Some("package did not open"), "the Game view leaves the error unread");
+        h.step(&mut app, &Step::Click("###console-view-2".into(), Button::Left)).unwrap();
         assert_eq!(app.unseen_error(), None);
         h.frame(&mut app, 1.0 / 60.0).unwrap();
         assert!(h.scene.find("##status-row>###status-error").is_err());

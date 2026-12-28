@@ -1264,11 +1264,15 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
+        app.open_page("world").unwrap();
+        app.take_world_tool(crate::app::world_tool::WorldTool::Geometry).unwrap();
         let target = app.bsp_groups()[0].clusters[0].target;
-        app.dispatch(Action::Area(AreaAction::Edit(target)));
+        app.reads_for_call(false, |app| app.perform(Action::Area(AreaAction::Edit(target)), false)).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         h.frames(&mut app, 4).unwrap();
-        h.step(&mut app, &click("pane-world-geometry>###mesh-mode-Face")).unwrap();
+        h.step(&mut app, &click("tools-world>###geometry-pick-1")).unwrap();
+        assert_eq!(app.modeling.session.mesh(target).unwrap().selection().mode(), SelectMode::Edge);
+        h.step(&mut app, &click("tools-world>###geometry-pick-2")).unwrap();
         let mesh = app.modeling.session.mesh(target).unwrap();
         assert_eq!(mesh.selection().mode(), SelectMode::Face);
         let original = mesh.vert_count();
@@ -1276,7 +1280,7 @@ mod tests {
             app.dispatch(action);
         }
         h.frames(&mut app, 2).unwrap();
-        h.step(&mut app, &click("pane-world-geometry>###mesh-tool-Extrude")).unwrap();
+        h.step(&mut app, &click("pane-world-geometry>###pull")).unwrap();
         assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
     }
 

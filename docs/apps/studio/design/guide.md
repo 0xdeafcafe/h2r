@@ -47,7 +47,8 @@ the path to this page. **Copy page** (C) puts its text on the clipboard,
 including the generated list on **Every key**. **Fit page** (F) hides and
 restores the Guide panes. Numbered parts of the Sound editor correspond
 to the descriptions in **What is where**. The shortcuts under each article
-and on **Every key** come from the current shortcut table.
+and on **Every key** come from the current shortcut table. The guide also
+lists the keys used by controls that already have focus.
 
 The words of an editor's page are a text file in
 `crates/apps/studio/assets/guide/`. They are the only guide there is: the docs
@@ -66,7 +67,7 @@ and its sections:
 | `*Save*`, `` `Cmd+S` `` | A name in bold, a key in a cap as this keyboard writes it |
 
 A test reads every file and refuses a page that leads to one that is not there.
-Another refuses a row such as `*Game > Inspect > Session*` that the menu bar does
+Another refuses a row such as `*Game > Running game > Session*` that the menu bar does
 not have. The names of buttons and tools are not checked: search `assets/guide/`
 for one when you change it.
 

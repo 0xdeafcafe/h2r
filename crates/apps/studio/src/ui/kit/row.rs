@@ -352,7 +352,7 @@ impl<'a> Row<'a> {
             line(&dl, a, b_icon, t::LINE);
         } else if let Some((picture, pixels)) = self.cutout {
             super::card::picture::fitted(ui, picture, pixels, [a, [size::ICON; 2]], f32::INFINITY,
-                theme::ink([1.0, 1.0, 1.0, icon_alpha]));
+                theme::ink(theme::white(icon_alpha)));
         } else if let Some(picture) = self.picture {
             let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };
             super::card::picture::part(ui, picture, [a, b_icon], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::white(faint)));

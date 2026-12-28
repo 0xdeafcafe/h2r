@@ -410,7 +410,9 @@ mod tests {
             h.frames(&mut app,2).unwrap();
             assert_eq!(h.scene.find("##game-prompt").is_ok(),n==0);
         }
-        assert!(app.pairing.published.is_none());
+        let state = app.pairing.published.as_ref().expect("the frame publishes pairing status");
+        assert_eq!(state["state"], "off");
+        assert!(state["socket"].is_null() && state["session"].is_null());
         assert!(h.scene.find("win:##studio-pty").is_err());
     }
 }

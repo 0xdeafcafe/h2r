@@ -113,6 +113,9 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
     let map = view.inspect.as_deref().or(active).or(current.as_deref()).unwrap_or_default().to_owned();
     let here = current.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(&map)) && app.session.is_open();
     let job = app.light_bake.run_for(&map).map(|r| r.job);
+    let page = LinkPage::GenerateLightmaps;
+    let glyph = theme::type_glyph::address(&page.address());
+    kit::page_head(ui, glyph, page.title(), "The queue keeps baking when this page closes", 0.0).end();
     let [x,y] = ui.cursor_screen_pos();
     let [w,h] = ui.content_region_avail();
     let ends = [size::RIGHT.0, (w * 0.52).clamp(size::EMPTY_WIDTH, size::RIGHT.1[1])];
@@ -138,7 +141,6 @@ pub(super) fn page(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_
         if ui.is_window_appearing() {
             app.light_bake.dialog.note = None;
         }
-        words::section(ui,"Bake lightmaps");
         if !app.light_bake.queue.items.is_empty() && !app.light_bake.dialog.setup {
             queue_view(ui,app,studio,gpu,&mut view,&map);
         } else if form(ui, app, &mut view) {
@@ -474,7 +476,6 @@ fn queue_view(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>, vi
             again = row.show(Button::new("lq-new", "New bake", "Chooses levels and quality for another bake"));
         }
     });
-    if active { words::muted(ui,"Closing this page leaves the queue running."); }
     if stop { app.light_bake.dialog.note = app.light_queue_cancel().err(); }
     if again { app.light_bake.dialog.setup = true; view.inspect = None; }
     if output.is_some() { app.light_bake.show_log = output; }

@@ -81,12 +81,11 @@ fn no_screen_and_no_state_tells_platforms_apart() {
 
 /// The files with a text of a Mac's words that is put into the system's own
 /// where it is shown, or that is true as it stands, and which.
-const AS_WRITTEN: [(&str, &str); 6] = [
+const AS_WRITTEN: [(&str, &str); 5] = [
     ("app/commands/catalogue.rs", "a table: app/commands/menu_bar.rs says its rows"),
     ("app/device_hub/told.rs", "the game is built for Apple's devices on a Mac and nowhere else"),
     ("app/guide.rs", "a table: the kit and api/guide.rs say it"),
     ("app/shortcuts.rs", "the table of keys: theme::keys and api/interact.rs say them"),
-    ("device_build/signing.rs", "Apple's signing teams are found on a Mac and nowhere else"),
     ("voice/clone.rs", "a name written into packages: the kit and api/voice_screen.rs say it"),
 ];
 
