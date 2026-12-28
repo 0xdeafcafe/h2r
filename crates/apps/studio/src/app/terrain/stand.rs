@@ -3,25 +3,20 @@
 //! it"). Placements are the scenario's, so this is an edit of the level, saved
 //! with it, beside the step in the ground's own file.
 
-#[cfg(feature = "native")]
 use blockout_build::{Brush, Document, Form};
-#[cfg(feature = "native")]
 use forge_shapes::Shape;
-use ground_edit::{Edit, Ground};
+use ground_edit::{Edit, Ground, Look};
 
-#[cfg(feature = "native")]
 use super::sheet::Recipe;
 use crate::app::App;
 use crate::viewport::desk::DeskMut;
 
 /// A floor plate is at least this long and wide, in world units: a smaller
 /// one is a step or a roof.
-#[cfg(feature = "native")]
 const PLATE: f32 = 16.0;
 /// How far over the plate it takes the place of a ground is laid. The running
 /// game draws the plate until the map is built, and two floors at one height
 /// flicker.
-#[cfg(feature = "native")]
 const OVER: f32 = 0.02;
 
 /// What things stood on before the ground under them was another.
@@ -50,7 +45,6 @@ impl Stood {
 
 /// The floor plates of a block-out: the lowest level floors that are too
 /// large to be a part of something.
-#[cfg(feature = "native")]
 fn plates(doc: &Document) -> Vec<&Brush> {
     let flat = |b: &&Brush| {
         let floor = b.shape == Shape::FloorPlate || b.kind.as_deref() == Some("floor");
@@ -102,7 +96,6 @@ impl DeskMut<'_> {
     }
 }
 
-#[cfg(feature = "native")]
 impl App {
     /// Reads the open map's block-out, which says whether it has a floor
     /// plate. A level that is no map made here has none.
@@ -161,31 +154,12 @@ impl App {
     pub(crate) fn terrain_lay_first(&mut self, take_plate: bool) -> Result<(), String> {
         self.terrain_see_plates()?;
         let take = take_plate && !self.terrain_plates().is_empty();
-        let first = self.terrain_first_sheet(take);
+        let first = self.terrain_first_sheet(take).dressed(Look::FIRST).map_err(|e| e.to_string())?;
         self.desk_mut().terrain_lay(first)?;
         if take {
             self.terrain_take_plates()?;
         }
         Ok(())
-    }
-}
-
-/// The browser's: only a map made here has a block-out, and one is made
-/// where the whole disc is read.
-#[cfg(not(feature = "native"))]
-impl App {
-    pub fn terrain_plates(&self) -> [&'static str; 0] {
-        []
-    }
-
-    pub(crate) fn terrain_take_plates(&mut self) -> Result<Vec<String>, String> {
-        Err("this level has no floor plate".into())
-    }
-
-    pub(crate) fn terrain_lay_first(&mut self, _take_plate: bool) -> Result<(), String> {
-        let mut desk = self.desk_mut();
-        let first = desk.terrain_first();
-        desk.terrain_lay(first)
     }
 }
 
@@ -242,6 +216,29 @@ brushes:
 
     fn weapon(app: &App) -> f32 {
         app.session.scenario().unwrap().get(BlockKind::Weapons, 0, "position").unwrap().as_vec3().unwrap()[2]
+    }
+
+    #[test]
+    fn what_stands_on_ground_that_goes_is_counted_and_stays() {
+        let t = Temp::new("terrain-adrift");
+        let mut app = yard(&t);
+        app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() }).unwrap();
+        for _ in 0..200 {
+            app.desk_mut().terrain_tick();
+        }
+        let size = |at, blocks| ground_edit::Resize { at, blocks };
+        let things = |app: &mut App, to| app.desk_mut().terrain_loses(to).unwrap().things;
+        assert_eq!(things(&mut app, size([-1, -1], [3, 2])), 0, "larger, nothing goes");
+        // Either block keeps the weapon at the shared corner. Only the
+        // north-east block also keeps the fixture's netgame equipment.
+        assert_eq!(things(&mut app, size([-1, -1], [1, 1])), 1);
+        assert_eq!(things(&mut app, size([0, 0], [1, 1])), 0);
+        let (field, value) = ("position".to_owned(), Value::Vec3([-3.0, -3.0, 0.05]));
+        let before = things(&mut app, size([0, -1], [1, 2]));
+        app.dispatch(Action::SetField { block: BlockKind::Weapons, index: 0, field, value, merge: None });
+        assert_eq!(things(&mut app, size([0, -1], [1, 2])), before + 1);
+        app.desk_mut().terrain_resize(size([0, -1], [1, 2])).unwrap();
+        assert_eq!(weapon(&app), 0.05, "it stays where it is");
     }
 
     #[test]

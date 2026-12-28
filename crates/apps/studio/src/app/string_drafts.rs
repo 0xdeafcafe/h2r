@@ -14,11 +14,15 @@
 //! the words that were there before back as a draft.
 
 use std::collections::BTreeMap;
+#[cfg(feature = "native")]
 use std::path::PathBuf;
+
+mod restart;
+pub(super) use restart::KeptDrafts;
 
 /// One drafted string: the map and language it is for, the id in the
 /// canonical hex `strings.list` gives, and the package a save writes to.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize)]
 pub struct DraftKey {
     pub map: String,
     pub language: String,
@@ -74,7 +78,7 @@ impl DraftGroup {
 const STEPS: usize = 200;
 
 /// What one draft was before a step.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 struct Change {
     key: DraftKey,
     /// `None` is no draft: the game shows what the map or the package has.
@@ -85,7 +89,7 @@ struct Change {
 }
 
 /// One undo step: its name ("Edit flag_taken") and what it changed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 struct Step {
     name: String,
     changes: Vec<Change>,
@@ -107,15 +111,27 @@ pub struct StringDrafts {
     stamps: BTreeMap<DraftKey, u64>,
     /// The journal every change is written to, while one is set
     /// (`draft_journal::JOURNAL`).
+    #[cfg(feature = "native")]
     pub(crate) journal: Option<PathBuf>,
     /// Drafts a run that did not end left in its journal, not yet put back
     /// or dropped: Home's recovery list (`draft_journal`).
+    #[cfg(feature = "native")]
     pub(crate) recovered: Vec<super::draft_journal::Recovered>,
+    /// What the previous window's journal held when it was set aside.
+    #[cfg(feature = "native")]
+    pub(super) previous_journal: super::draft_journal::Previous,
+    /// The window can hold the process open if the restart checkpoint
+    /// cannot be written.
+    #[cfg(feature = "native")]
+    pub(super) carry_on_restart: bool,
     /// Bumped by each string write (`strings.set`, `strings.reset`,
     /// `strings.draft.save`): the Strings page lists again when it moves,
     /// so a save from the menu or the agent API never leaves the old text
     /// showing.
     revision: u64,
+    /// Also includes typing, undo and discard. Re-filtering a table does
+    /// not require rereading the level's language tables.
+    edits: u64,
     undo: Vec<Step>,
     redo: Vec<Step>,
     /// The draft that is being typed: what is typed next is the same step.
@@ -131,6 +147,20 @@ impl StringDrafts {
         let name = format!("Edit {}", key.id);
         self.push(name, vec![self.now(&key, None)]);
         self.put(&key, Some(text));
+    }
+
+    /// Draft `texts`, all as the one undo step `name`. How many changed.
+    pub fn set_many(&mut self, texts: Vec<(DraftKey, String)>, name: String) -> usize {
+        let texts: Vec<_> = texts.into_iter().filter(|(key, text)| self.drafts.get(key) != Some(text)).collect();
+        if texts.is_empty() {
+            return 0;
+        }
+        self.push(name, texts.iter().map(|(key, _)| self.now(key, None)).collect());
+        let changed = texts.len();
+        for (key, text) in texts {
+            self.put(&key, Some(text));
+        }
+        changed
     }
 
     /// What the page's field holds for `key`, whose name is `name`: `None`
@@ -176,7 +206,7 @@ impl StringDrafts {
 
     fn put(&mut self, key: &DraftKey, text: Option<String>) {
         match text {
-            Some(text) => self.set_at(key.clone(), text, super::tags_side::now()),
+            Some(text) => self.set_at(key.clone(), text, super::dates::now()),
             None => {
                 self.remove(key);
             }
@@ -247,6 +277,7 @@ impl StringDrafts {
         }
         self.stamps.insert(key.clone(), at);
         self.drafts.insert(key, text);
+        self.edits = self.edits.wrapping_add(1);
         self.persist();
     }
 
@@ -257,6 +288,7 @@ impl StringDrafts {
 
     /// Write the drafts to the journal, when one is set.
     fn persist(&self) {
+        #[cfg(feature = "native")]
         if let Some(path) = &self.journal
             && let Err(why) = super::draft_journal::write(path, self)
         {
@@ -273,6 +305,7 @@ impl StringDrafts {
         self.stamps.remove(key);
         let had = self.drafts.remove(key).is_some();
         if had {
+            self.edits = self.edits.wrapping_add(1);
             self.persist();
         }
         had
@@ -295,6 +328,10 @@ impl StringDrafts {
     /// revision is out of date.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub(crate) fn edit_revision(&self) -> u64 {
+        self.revision.wrapping_add(self.edits)
     }
 
     /// The drafts `filter` matches, in key order.

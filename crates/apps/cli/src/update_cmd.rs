@@ -4,9 +4,10 @@
 //!
 //! 1. `--pull`: `git pull --ff-only`, refused on a tree with uncommitted
 //!    changes.
-//! 2. Rust: `h2` and `h2studio` ([`EDITOR_BIN`]) in one `cargo build --profile play` with
-//!    the selection of `cargo h2-all`, so the crates they share build once
-//!    with one feature set. Skipped when the receipt in the git directory
+//! 2. Rust: `h2`, `h2studio` and `level-view` in the play profile with the
+//!    selection of `cargo h2-all`. Build the model runner separately so
+//!    its features do not enter that build. Skipped when the receipt
+//!    in the git directory
 //!    (`<git dir>/h2-update`) says this commit was built and nothing that
 //!    feeds Rust changed since.
 //! 3. Image: the freshly built `h2 update --image-step` runs Play's module
@@ -14,13 +15,14 @@
 //!    folder. Only the new binary carries the new generator hash
 //!    (crates/runtime/recomp/build.rs), so the check runs there, and its
 //!    emit receipt and `H2_OBJ_CACHE` recompile only the shards that changed.
-//! 4. Install: `h2` and `h2studio` copied side by side into the folder the
+//! 4. Install: `h2`, Studio and its helpers copied side by side into the folder the
 //!    running `h2` was installed in, else `~/.cargo/bin` (`--install DIR`
 //!    picks another, `--no-install` skips it). It replaces `cargo install`,
 //!    which builds in a new temporary target every time and installs no
 //!    editor: the build here uses the checkout's own target folder.
-//! 5. App (macOS): `~/Applications/ick.app`, which runs the installed
-//!    `h2 studio` (crate::studio_app; `--app-dir`, `--no-app`); with
+//! 5. App (macOS): `~/Applications/ick.app`, which holds a copy of the
+//!    installed `h2studio` and starts it through the installed `h2 studio`
+//!    (crate::studio_app; `--app-dir`, `--no-app`); with
 //!    `--dock`, a Dock tile for it, once. `--app-only` does only this.
 
 use std::ffi::OsString;
@@ -40,6 +42,8 @@ pub(crate) const EDITOR_BIN: &str = "h2studio";
 /// The renderer Studio shows a level with before the game is up, beside it
 /// (docs/apps/studio/level-view.md). Also its package's name.
 const LEVEL_BIN: &str = "level-view";
+/// Studio's local texture model runner, installed beside the renderer.
+pub(crate) const UPSCALE_BIN: &str = "texture-upscale-run";
 /// The installed game binary's file name.
 const H2_BIN: &str = if cfg!(windows) { "h2.exe" } else { "h2" };
 
@@ -51,8 +55,8 @@ static HELP: Help = Help {
     options: &[
         ("--pull", "git pull --ff-only first; refused when the tree has uncommitted changes"),
         ("--dry-run", "say what each step would rebuild and why, and change nothing"),
-        ("--install <DIR>", "install h2 and h2studio side by side in DIR (default: where this h2 is installed, else ~/.cargo/bin)"),
-        ("--no-install", "leave the installed h2 and h2studio alone"),
+        ("--install <DIR>", "install h2, h2studio and Studio's helpers in DIR (default: where this h2 is installed, else ~/.cargo/bin)"),
+        ("--no-install", "leave the installed programs alone"),
         ("--app-dir <DIR>", "macOS: where ick.app, Studio's app for the Dock, goes (default: ~/Applications)"),
         ("--no-app", "macOS: leave ick.app alone"),
         ("--app-only", "macOS: only write ick.app for the installed h2, nothing else"),
@@ -191,7 +195,9 @@ fn update(o: &Opts) -> Result<()> {
 
     // 2. Rust.
     let t = Instant::now();
-    let present = receipt.as_ref().is_some_and(|r| r.h2.is_file() && r.editor.is_file());
+    let present = receipt.as_ref().is_some_and(|r| {
+        r.h2.is_file() && r.editor.is_file() && studio_helpers(&r.editor).iter().all(|bin| bin.is_file())
+    });
     let rust = plan_rust(&RustFacts {
         receipt: receipt.as_ref(),
         binaries_present: present,
@@ -208,14 +214,20 @@ fn update(o: &Opts) -> Result<()> {
             Some((r.h2.clone(), r.editor.clone()))
         }
         RustStep::Build(why) if o.dry_run => {
-            step("rust", t, format!("would build h2 and {EDITOR_BIN} (play profile): {why}"));
+            step("rust", t, format!("would build h2, {EDITOR_BIN} and its helpers (play profile): {why}"));
             None
         }
         RustStep::Build(why) => {
+            let running = std::env::current_exe().ok();
+            let in_use = Aside::of(outputs(receipt.as_ref(), running.as_deref()))?;
             let b = cargo_build(&repo)?;
-            let (h2, editor) = (b.h2.clone().context("cargo built no h2")?, b.editor.clone().with_context(|| format!("cargo built no {EDITOR_BIN}"))?);
+            drop(in_use);
+            let (h2, editor) = (b.h2.context("cargo built no h2")?, b.editor.with_context(|| format!("cargo built no {EDITOR_BIN}"))?);
+            for bin in studio_helpers(&editor) {
+                ensure!(bin.is_file(), "cargo built no {}", bin.display());
+            }
             Receipt { head: head.clone(), dirty: !dirty.is_empty(), h2: h2.clone(), editor: editor.clone() }.write(&receipt_path)?;
-            step("rust", t, format!("built h2 and {EDITOR_BIN}, {} crate(s) compiled ({why})", b.compiled));
+            step("rust", t, format!("built h2, {EDITOR_BIN} and its helpers, {} crate(s) compiled ({why})", b.compiled));
             Some((h2, editor))
         }
     };
@@ -246,19 +258,18 @@ fn update(o: &Opts) -> Result<()> {
         step("install", t, "skipped (--no-install)");
     } else {
         let running = std::env::current_exe().ok();
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = std::env::home_dir();
         let dir = install_dir(o.install.as_deref(), running.as_deref(), home.as_deref())?;
         installed = Some(dir.join(H2_BIN));
         match &built {
-            None => step("install", t, format!("would copy h2 and {EDITOR_BIN} into {} after the build", dir.display())),
+            None => step("install", t, format!("would copy h2, {EDITOR_BIN} and its helpers into {} after the build", dir.display())),
             Some((h2, editor)) => {
                 if !o.dry_run {
                     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
                 }
                 let mut copied = Vec::new();
-                let level = editor.with_file_name(format!("{LEVEL_BIN}{}", std::env::consts::EXE_SUFFIX));
-                let level = level.is_file().then_some(level);
-                for src in [h2, editor].into_iter().chain(&level) {
+                let helpers = studio_helpers(editor);
+                for src in [h2, editor].into_iter().chain(&helpers) {
                     let name = src.file_name().context("binary name")?;
                     let dst = dir.join(name);
                     if same_contents(src, &dst) {
@@ -271,7 +282,7 @@ fn update(o: &Opts) -> Result<()> {
                 }
                 let verb = if o.dry_run { "would copy" } else { "copied" };
                 let msg = if copied.is_empty() {
-                    format!("skipped: {} already has these h2 and {EDITOR_BIN}", dir.display())
+                    format!("skipped: {} already has these programs", dir.display())
                 } else {
                     format!("{verb} {} into {}", copied.join(" and "), dir.display())
                 };
@@ -288,12 +299,16 @@ fn update(o: &Opts) -> Result<()> {
 /// in `--install DIR`), then the Dock with `--dock`. No checkout needed.
 fn app_only(o: &Opts) -> Result<()> {
     let running = std::env::current_exe().ok();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::home_dir();
     let dir = install_dir(o.install.as_deref(), running.as_deref(), home.as_deref())?;
     let h2 = dir.join(H2_BIN);
     ensure!(h2.is_file(), "no h2 in {}; install it first: h2 update", dir.display());
-    if !dir.join(EDITOR_BIN).is_file() {
-        eprintln!("warning: no {EDITOR_BIN} beside {}; ick.app needs both (h2 update installs them)", h2.display());
+    // Studio looks here for its helpers. With no h2studio the app itself is
+    // refused (`studio_app::install`).
+    for helper in studio_helpers(&h2) {
+        if !helper.is_file() {
+            eprintln!("warning: missing {}; h2 update installs it", helper.display());
+        }
     }
     app_steps(o, Some(&h2))
 }
@@ -321,8 +336,12 @@ fn app_steps(o: &Opts, h2: Option<&Path>) -> Result<()> {
         Some(h2) if o.dry_run => step("app", t, format!("would write {} to run {} studio", app.display(), h2.display())),
         Some(h2) => {
             let env = studio_app::recorded_env(|k| std::env::var_os(k), obj_cache().as_deref());
-            studio_app::install(h2, &dir, &env)?;
-            step("app", t, format!("wrote {} to run {} studio", app.display(), h2.display()));
+            let msg = if studio_app::install(h2, &dir, &env)? {
+                format!("wrote {} to run {} studio", app.display(), h2.display())
+            } else {
+                format!("skipped: {} already has this {EDITOR_BIN}", app.display())
+            };
+            step("app", t, msg);
         }
     }
     if o.dock {
@@ -463,7 +482,7 @@ impl Receipt {
 /// What the Rust step decides from.
 struct RustFacts<'a> {
     receipt: Option<&'a Receipt>,
-    /// Both binaries the receipt names still exist.
+    /// The programs from the last build still exist.
     binaries_present: bool,
     /// Files changed since the receipt's commit, uncommitted ones included.
     changed: Option<&'a [String]>,
@@ -568,14 +587,16 @@ fn feeds_image(path: &str, fast: bool) -> bool {
     lists.iter().flat_map(|l| l.iter()).any(|i| path == *i || (source && path.starts_with(&format!("{i}/"))))
 }
 
-/// The selection of `cargo h2-all` (.cargo/config.toml) in the play profile.
-fn cargo_args(manifest: &Path) -> Vec<OsString> {
+const JOINT_BUILD: &[&str] = &["-p", "cli", "-p", "studio", "-p", LEVEL_BIN, "--bin", "h2", "--bin", EDITOR_BIN, "--bin", LEVEL_BIN];
+pub(crate) const UPSCALE_BUILD: &[&str] = &["-p", UPSCALE_BIN, "--bin", UPSCALE_BIN];
+
+fn cargo_args(manifest: &Path, selection: &[&str]) -> Vec<OsString> {
     let mut a: Vec<OsString> = ["build", "--profile", "play", "--locked", "--message-format", "json-render-diagnostics", "--manifest-path"]
         .iter()
         .map(OsString::from)
         .collect();
     a.push(manifest.into());
-    a.extend(["-p", "cli", "-p", "studio", "-p", LEVEL_BIN, "--bin", "h2", "--bin", EDITOR_BIN, "--bin", LEVEL_BIN].map(OsString::from));
+    a.extend(selection.iter().map(OsString::from));
     a
 }
 
@@ -608,31 +629,31 @@ impl Built {
 
 fn cargo_build(repo: &Path) -> Result<Built> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let mut child = Command::new(&cargo)
-        .current_dir(repo)
-        .args(cargo_args(&repo.join("Cargo.toml")))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .with_context(|| format!("running {}", cargo.to_string_lossy()))?;
     let mut built = Built::default();
-    for line in BufReader::new(child.stdout.take().context("cargo's output")?).lines() {
-        built.read(&line?);
+    // The joint selection is cargo h2-all. Keep the model runner's feature
+    // set isolated with its own invocation.
+    let manifest = repo.join("Cargo.toml");
+    for (selection, label) in [(JOINT_BUILD, "the desktop programs"), (UPSCALE_BUILD, UPSCALE_BIN)] {
+        let mut child = Command::new(&cargo)
+            .current_dir(repo)
+            .args(cargo_args(&manifest, selection))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .with_context(|| format!("running {}", cargo.to_string_lossy()))?;
+        for line in BufReader::new(child.stdout.take().context("cargo's output")?).lines() {
+            built.read(&line?);
+        }
+        let status = child.wait()?;
+        ensure!(status.success(), "building {label} failed ({status})");
     }
-    let status = child.wait()?;
-    ensure!(status.success(), "building h2 and {EDITOR_BIN} failed ({status})");
     Ok(built)
 }
 
 /// The shared clang object cache an update uses when `H2_OBJ_CACHE` is
 /// unset (docs/recompiler/emit/build-cache.md).
 fn obj_cache() -> Option<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME")?);
-    Some(if cfg!(target_os = "macos") {
-        home.join("Library/Caches/h2recomp/obj")
-    } else {
-        std::env::var_os("XDG_CACHE_HOME").map_or_else(|| home.join(".cache"), PathBuf::from).join("h2recomp/obj")
-    })
+    host_dirs::cache().map(|cache| cache.join("obj"))
 }
 
 /// Runs the image step in `h2`, the binary this update built.
@@ -780,7 +801,7 @@ fn install_dir(explicit: Option<&Path>, running: Option<&Path>, home: Option<&Pa
     {
         return Ok(dir.to_path_buf());
     }
-    Ok(home.context("HOME is not set; give the folder: --install DIR")?.join(".cargo/bin"))
+    Ok(home.context("no home folder is set; give the folder: --install DIR")?.join(".cargo/bin"))
 }
 
 /// Whether `dir` is a cargo output folder (`<target>/play`,
@@ -821,12 +842,90 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(n)
 }
 
+/// What marks a program moved aside while it runs ([`Aside`]).
+const OLD: &str = ".old-";
+
+/// Programs moved aside so that new ones can take their names. Windows does
+/// not let a running program's file be written or replaced, but renames it,
+/// and `h2 update` replaces the very `h2.exe` that runs it. Dropped, one
+/// that nothing replaced has its name back, and the others go once they no
+/// longer run: the next update removes what this one cannot.
+#[derive(Default)]
+struct Aside(Vec<(PathBuf, PathBuf)>);
+
+impl Aside {
+    /// Moves those of `files` that Windows would not let be written. A Unix
+    /// system lets them all.
+    fn of(files: impl IntoIterator<Item = PathBuf>) -> Result<Aside> {
+        let mut aside = Aside::default();
+        for file in files {
+            if cfg!(windows) && file.is_file() {
+                sweep_old(&file);
+                // Written, not appended to: only that is refused.
+                if std::fs::OpenOptions::new().write(true).open(&file).is_err() {
+                    aside.take(&file)?;
+                }
+            }
+        }
+        Ok(aside)
+    }
+
+    fn take(&mut self, file: &Path) -> Result<()> {
+        let name = file.file_name().context("a program's name")?.to_string_lossy();
+        let old = file.with_file_name(format!("{name}{OLD}{}", std::process::id()));
+        std::fs::rename(file, &old).with_context(|| format!("moving {}, which is running, aside", file.display()))?;
+        self.0.push((file.to_path_buf(), old));
+        Ok(())
+    }
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        for (file, old) in &self.0 {
+            let _ = if file.exists() { std::fs::remove_file(old) } else { std::fs::rename(old, file) };
+        }
+    }
+}
+
+/// Removes what earlier updates moved aside for `file` and has ended since.
+fn sweep_old(file: &Path) {
+    let Some(prefix) = file.file_name().map(|n| format!("{}{OLD}", n.to_string_lossy())) else { return };
+    for other in file.parent().and_then(|dir| dir.read_dir().ok()).into_iter().flatten().flatten() {
+        if other.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = std::fs::remove_file(other.path());
+        }
+    }
+}
+
+fn studio_helpers(beside: &Path) -> [PathBuf; 2] {
+    [LEVEL_BIN, UPSCALE_BIN].map(|name| beside.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+}
+
+/// The files the build writes its programs to, where the last build or this
+/// `h2` says they are: each is one file under two names, cargo's in the
+/// profile's folder and the linker's, by the crate's name, in its `deps`.
+fn outputs(receipt: Option<&Receipt>, running: Option<&Path>) -> Vec<PathBuf> {
+    let last = receipt.and_then(|r| r.h2.parent());
+    let own = running.and_then(Path::parent).filter(|dir| in_cargo_target(dir));
+    let mut dirs: Vec<&Path> = last.into_iter().chain(own).collect();
+    dirs.dedup();
+    let exe = std::env::consts::EXE_SUFFIX;
+    dirs.into_iter()
+        .flat_map(|dir| {
+            ["h2", EDITOR_BIN, LEVEL_BIN, UPSCALE_BIN].into_iter().flat_map(move |name| {
+                [dir.join(format!("{name}{exe}")), dir.join("deps").join(format!("{}{exe}", name.replace('-', "_")))]
+            })
+        })
+        .collect()
+}
+
 /// Copy beside `dst`, then rename over it, so a running `h2` keeps its
 /// file and a failed copy leaves the old one.
 fn copy_atomic(src: &Path, dst: &Path) -> Result<()> {
     let name = dst.file_name().context("install name")?.to_string_lossy();
     let tmp = dst.with_file_name(format!(".{name}.update"));
     std::fs::copy(src, &tmp).with_context(|| format!("copying {} to {}", src.display(), tmp.display()))?;
+    let _in_use = Aside::of([dst.to_path_buf()])?;
     std::fs::rename(&tmp, dst).with_context(|| format!("replacing {}", dst.display()))?;
     Ok(())
 }
@@ -976,9 +1075,13 @@ mod tests {
 
     #[test]
     fn the_build_is_the_joint_play_build() {
-        let a: Vec<String> = cargo_args(Path::new("/src/Cargo.toml")).iter().map(|s| s.to_string_lossy().into_owned()).collect();
+        let args = |selection| cargo_args(Path::new("/src/Cargo.toml"), selection).into_iter().map(|s| s.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let a = args(JOINT_BUILD);
         assert!(a.starts_with(&paths(&["build", "--profile", "play", "--locked"])));
         assert!(a.ends_with(&paths(&["/src/Cargo.toml", "-p", "cli", "-p", "studio", "-p", LEVEL_BIN, "--bin", "h2", "--bin", EDITOR_BIN, "--bin", LEVEL_BIN])));
+        let a = args(UPSCALE_BUILD);
+        assert!(a.starts_with(&paths(&["build", "--profile", "play", "--locked"])));
+        assert!(a.ends_with(&paths(&["/src/Cargo.toml", "-p", UPSCALE_BIN, "--bin", UPSCALE_BIN])));
     }
 
     #[test]
@@ -1023,6 +1126,79 @@ mod tests {
         assert_eq!(at(&target.join("aarch64-apple-darwin/play/h2")), cargo_bin);
         assert_eq!(install_dir(Some(&bin), Some(&target.join("play/h2")), None).unwrap(), bin);
         assert!(install_dir(Some(&d.join("nowhere")), None, Some(&home)).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_program_moved_aside_comes_back_unless_a_new_one_took_its_name() {
+        let d = std::env::temp_dir().join(format!("h2-update-aside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (h2, editor) = (d.join("h2.exe"), d.join("h2studio.exe"));
+        for file in [&h2, &editor] {
+            std::fs::write(file, b"old").unwrap();
+        }
+        let mut aside = Aside::default();
+        aside.take(&h2).unwrap();
+        aside.take(&editor).unwrap();
+        assert!(!h2.exists() && !editor.exists());
+        std::fs::write(&h2, b"new").unwrap();
+        drop(aside);
+        assert_eq!(std::fs::read(&h2).unwrap(), b"new");
+        assert_eq!(std::fs::read(&editor).unwrap(), b"old", "its build failed");
+        assert_eq!(d.read_dir().unwrap().count(), 2, "nothing is left beside them");
+
+        // One that still ran at its update goes at the next.
+        std::fs::write(d.join("h2.exe.old-1"), b"older").unwrap();
+        sweep_old(&h2);
+        assert_eq!(d.read_dir().unwrap().count(), 2);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn the_builds_files_are_the_last_builds_and_this_programs() {
+        let d = std::env::temp_dir().join(format!("h2-update-outputs-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("play")).unwrap();
+        std::fs::write(d.join("CACHEDIR.TAG"), b"").unwrap();
+        let exe = std::env::consts::EXE_SUFFIX;
+        let own = outputs(None, Some(&d.join("play/h2")));
+        assert!(own.contains(&d.join(format!("play/h2{exe}"))));
+        assert!(own.contains(&d.join(format!("play/deps/level_view{exe}"))), "the linker's name: {own:?}");
+        assert!(own.contains(&d.join(format!("play/texture-upscale-run{exe}"))));
+        assert!(own.contains(&d.join(format!("play/deps/texture_upscale_run{exe}"))));
+        assert_eq!(own.len(), 8);
+        assert!(outputs(None, Some(Path::new("/installed/bin/h2"))).is_empty(), "an installed h2 is no output");
+        assert_eq!(outputs(Some(&receipt()), None)[0], Path::new("/t/play").join(format!("h2{exe}")));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// What `h2 update` does to the `h2.exe` that runs it. The test's own
+    /// program stands in for it.
+    #[cfg(windows)]
+    #[test]
+    fn a_running_program_is_replaced() {
+        const STAYS: &str = "H2_TEST_UPDATE_CHILD";
+        if std::env::var_os(STAYS).is_some() {
+            let _ = std::io::stdin().read(&mut [0u8; 1]);
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("h2-update-running-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (new, h2) = (d.join("new.exe"), d.join("h2.exe"));
+        std::fs::write(&new, b"new").unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), &h2).unwrap();
+        let mut running = Command::new(&h2)
+            .args(["--exact", "update_cmd::tests::a_running_program_is_replaced"])
+            .env(STAYS, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let replaced = copy_atomic(&new, &h2);
+        drop(running.stdin.take());
+        running.wait().unwrap();
+        replaced.unwrap();
+        assert_eq!(std::fs::read(&h2).unwrap(), b"new");
         std::fs::remove_dir_all(d).unwrap();
     }
 

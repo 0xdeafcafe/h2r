@@ -2,13 +2,14 @@
 //! of that, of a corner or of beside one does. Places are in the pixels of
 //! the picture.
 
-use dear_imgui_rs::Ui;
-use geometry_edit::mesh_edit::{Constraint, ModalKind, ModalView};
+#[cfg(test)]
+use geometry_edit::mesh_edit::ModalKind;
 
 use crate::app::model_view::laid::held::{self, Ends, Map};
 use crate::app::model_view::laid::points::Loose;
 use crate::ui::kit::easel::{Corners, Lies};
-use crate::ui::kit::run::{self, Run, Takes, Went};
+pub(super) use crate::ui::uv::Grab;
+use crate::ui::uv::whole;
 
 /// How far outside a corner a drag turns, in points.
 const TURNS: f32 = 26.0;
@@ -143,107 +144,6 @@ impl Boxed {
 pub(super) fn straight([a, b]: [[f32; 2]; 2]) -> f32 {
     let leans = (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees();
     (leans / 90.0).round() * 90.0 - leans
-}
-
-/// The picture as the pointer moves on it: across, and up it, looked at from
-/// the front.
-const FLAT: ModalView = ModalView { right: [1.0, 0.0, 0.0], up: [0.0, -1.0, 0.0], toward: [0.0, 0.0, -1.0], units_per_px: 1.0 };
-/// A size with Shift goes in steps of so much of it.
-const SIZES: f32 = 0.1;
-
-/// `by`, so that the edges of `ends` come to whole pixels, along the way it
-/// goes.
-fn whole(ends: Ends, by: [f32; 2]) -> Map {
-    Map::shift([0, 1].map(|i| if by[i] == 0.0 { 0.0 } else { (ends[0][i] + by[i]).round() - ends[0][i] }))
-}
-
-/// A move, turn or size that a key began: it follows the pointer with no
-/// button held, and takes a number ([`run`]).
-#[derive(Clone, Debug)]
-pub(super) struct Grab {
-    run: Run,
-}
-
-impl Grab {
-    pub(super) fn new(kind: ModalKind, ends: Ends) -> Self {
-        let [x, y] = [0, 1].map(|i| (ends[0][i] + ends[1][i]) * 0.5);
-        Self { run: Run::new(kind, [x, y, 0.0], FLAT.toward, None) }
-    }
-
-    /// The keys of one frame: whether it is done, and whether it is taken
-    /// back. X is the way across and Y the way down; a turn has one way to
-    /// go.
-    pub(super) fn keys(&mut self, ui: &Ui) -> (bool, bool) {
-        let axes = if self.run.modal.kind == ModalKind::Rotate { 0 } else { 2 };
-        let went = self.run.keys(ui, Takes { axes, planes: false, ..Takes::SCENE });
-        if let Went::Over(kind) = went {
-            self.becomes(kind);
-        }
-        (went == Went::Kept, went == Went::Back)
-    }
-
-    /// Goes over to another of the three. The way it was kept to means
-    /// nothing to a turn.
-    fn becomes(&mut self, kind: ModalKind) {
-        self.run.becomes(kind);
-        if kind == ModalKind::Rotate {
-            self.run.modal.constraint = Constraint::Free;
-        }
-    }
-
-    /// The pointer is at `at`.
-    pub(super) fn follow(&mut self, at: [f32; 2], shift: bool) {
-        let from = self.run.began(at);
-        let modal = &mut self.run.modal;
-        modal.step = match modal.kind {
-            ModalKind::Move => None,
-            ModalKind::Rotate => shift.then_some(STEP),
-            ModalKind::Scale => shift.then_some(SIZES),
-        };
-        let [x, y, _] = modal.pivot;
-        modal.pointer(&FLAT, [x, y], from, at);
-    }
-
-    /// What it does to the box `ends`.
-    pub(super) fn map(&self, ends: Ends) -> Map {
-        let modal = &self.run.modal;
-        let ([x, y, _], typed, rows) = (modal.pivot, modal.typed(), modal.affine().rows);
-        match modal.kind {
-            ModalKind::Move => {
-                let by = [rows[0][3], rows[1][3]];
-                if typed.is_some() { Map::shift(by) } else { whole(ends, by) }
-            }
-            // A number turns it clockwise, as the pane's own does.
-            ModalKind::Rotate => Map::turn([x, y], typed.unwrap_or_else(|| rows[1][0].atan2(rows[0][0]).to_degrees())),
-            ModalKind::Scale => Map::size([x, y], [rows[0][0], rows[1][1]].map(|v| if typed.is_some() { v } else { v.max(LEAST) })),
-        }
-    }
-
-    /// What it does, and by how much.
-    pub(super) fn words(&self, ends: Ends) -> (String, String) {
-        let modal = &self.run.modal;
-        let name = run::name(modal.kind);
-        let along = match modal.constraint {
-            Constraint::Axis(0) => " across",
-            Constraint::Axis(_) => " down",
-            _ => "",
-        };
-        let unit = [" dots", "\u{b0}", "\u{d7}"][modal.kind as usize];
-        let typed = modal.typed_text();
-        if !typed.is_empty() {
-            return (format!("{name}{along}"), format!("{typed}{unit}"));
-        }
-        let [[a, c, x], [b, d, y]] = self.map(ends).0;
-        let by = match (modal.kind, modal.constraint) {
-            (ModalKind::Move, Constraint::Axis(0)) => format!("{x:.0}"),
-            (ModalKind::Move, Constraint::Axis(_)) => format!("{y:.0}"),
-            (ModalKind::Move, _) => format!("{x:.0}, {y:.0}"),
-            (ModalKind::Rotate, _) => format!("{:.1}", b.atan2(a).to_degrees()),
-            (ModalKind::Scale, Constraint::Axis(1)) => format!("{d:.2}"),
-            (ModalKind::Scale, _) => format!("{:.2}", a.hypot(c)),
-        };
-        (format!("{name}{along}"), format!("{by}{unit}"))
-    }
 }
 
 /// The keys that are held with a drag.

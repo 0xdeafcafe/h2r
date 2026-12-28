@@ -67,7 +67,7 @@ mod volume_tests;
 // The scenario itself, its geometry and art are `scenario-core`, under this
 // crate's paths.
 pub use scenario_core::{
-    collision_view, edit, encounters, geometry, layers, layout, nav_view, object_collision, save,
+    collision_view, edit, encounters, geometry, halves, layers, layout, nav_view, object_collision, save,
     scenario, scene, spawn_zones, volumes, water,
 };
 pub use scenario_core::{
@@ -77,7 +77,7 @@ pub use scenario_core::{
     SOLID_BLOCKS, Scenario, SetField, TagGrown, TagMove, TagRef, TreeGrown, Value, VolumeRemoved,
 };
 pub use package::{PackageForm, SavedPackage};
-pub use save_job::{SaveJob, Saved};
+pub use save_job::{Finish, SaveJob, Saved};
 pub use session::{
-    AreaFrom, DATA_GROWTH_REFUSAL, GROWTH_OFF, GROWTH_REFUSAL, LevelWrites, TagMemory, Reference, RotationField, Session, Transform, stood::Stood,
+    Across, AreaFrom, CARRIED, DATA_GROWTH_REFUSAL, GROWTH_OFF, GROWTH_REFUSAL, HalfCopy, Halved, LevelWrites, TagMemory, Reference, RotationField, Session, Transform, TryOut, stood::Stood,
 };

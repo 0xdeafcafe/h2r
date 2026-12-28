@@ -35,7 +35,7 @@ pub use ark_install::discovery::registry;
 
 /// Why a level of a source being imported does not open yet: its
 /// `What::Locked` reason, which Campaigns reads as importing.
-pub const IMPORTING: &str = "Importing now; the level can be opened when it is done";
+pub use super::game_setup::campaign::IMPORTING;
 
 /// The tab of the packages and our own maps.
 pub const CONTENT: &str = "content";

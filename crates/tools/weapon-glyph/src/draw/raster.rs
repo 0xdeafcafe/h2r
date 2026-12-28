@@ -7,6 +7,12 @@ use super::{Error, Result, View, Weapon, dot, scale};
 /// Samples per glyph pixel, each way.
 const SS: usize = 8;
 
+/// Box area, when even the largest supersampled layer could fit in a Vec.
+pub(super) fn checked_icon_area(width: usize, height: usize) -> Option<usize> {
+    let max = isize::MAX as usize / (SS * SS * size_of::<[f32; 3]>());
+    width.checked_mul(height).filter(|len| (1..=max).contains(len))
+}
+
 /// A depth step bigger than this share of the weapon's longest side is a
 /// silhouette edge of a part in front of another (bright). Retail's glyphs
 /// draw such steps and part seams densely.
@@ -211,7 +217,9 @@ pub struct Icon {
     pub height: usize,
     /// Share of each pixel the model covers, 0 to 1, row-major.
     pub cover: Vec<f32>,
-    /// Share of each pixel on a seam, crease or step inside the model, 0 to 1.
+    /// Cut at each pixel on a seam, crease or step inside the model.
+    /// This is 0 to 1 from [`super::icon`], and 0 to 2 with line depth
+    /// applied by [`super::adjusted_icon`].
     pub cut: Vec<f32>,
 }
 

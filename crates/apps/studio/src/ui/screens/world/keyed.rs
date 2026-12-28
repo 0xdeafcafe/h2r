@@ -26,7 +26,7 @@ pub(super) fn key(ui: &Ui, id: &str, here: bool, keyed: bool, off: Option<&str>)
         (false, true) => ("Key it here", "Keeps what it is now at this hour, among its other keys"),
         (false, false) => ("Change it over the day", "Puts a key at this hour. Go to another hour and change it there, and it goes from one to the other"),
     };
-    Tool::new(&format!("{id}-key"), Icon::Key, name, does).key(Bound::None).side(size::FIELD).switch(here).off(off).show(ui)
+    Tool::new(&format!("{id}-key"), Icon::Key, name, does).key(Bound::None).side(size::field()).switch(here).off(off).show(ui)
 }
 
 /// The hour rows are at.
@@ -52,12 +52,13 @@ impl Hour {
         let mut now = day::at(value, at);
         let (mut changed, mut flipped) = (false, false);
         land::property(ui, id, tip, None, |w| {
-            let w = if self.keys { w - size::FIELD - space::ICON } else { w };
-            changed = field(tip, w, off.filter(|_| keyed), &mut now);
-            if self.keys {
-                ui.same_line_with_spacing(0.0, space::ICON);
-                flipped = key(ui, id, day::key_at(value, at).is_some(), keyed, off);
-            }
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+                let field_w = if self.keys { w - size::field() - space::icon() } else { w };
+                changed = row.item(field_w, |_| field(tip, field_w, off.filter(|_| keyed), &mut now));
+                if self.keys {
+                    flipped = row.item(size::field(), |ui| key(ui, id, day::key_at(value, at).is_some(), keyed, off));
+                }
+            });
         });
         let next = match (flipped, changed) {
             (true, _) => day::flipped(value, at),

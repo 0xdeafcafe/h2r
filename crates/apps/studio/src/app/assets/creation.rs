@@ -5,6 +5,7 @@ use content::package::{LOCK_FILE, MANIFEST_FILE};
 
 use super::*;
 use crate::app::shell::Dest;
+use crate::app::package_journal::Added;
 use crate::app::sound_import;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,7 +68,7 @@ impl NewTagScope {
     /// Where its tags apply, as New tag says it.
     pub fn label(&self) -> &str {
         match self {
-            Self::Repository => "All scenarios",
+            Self::Repository => "All levels",
             Self::Map(map) | Self::Hud(map) => map,
             Self::Screens => "Main menu",
         }
@@ -94,7 +95,7 @@ impl NewTagScope {
         }
     }
 
-    /// A choice under **Applies to**: `All scenarios`, `alpha only`.
+    /// A choice under **Applies to**: `All levels`, `alpha only`.
     pub fn choice_label(&self) -> String {
         match self {
             Self::Map(map) => format!("{map} only"),
@@ -202,6 +203,8 @@ impl NewTagDraft {
             .folder
             .filter(|f| f.to_ascii_lowercase().starts_with(prefix))
             .unwrap_or_else(|| prefix.to_owned());
+        let suggested = path.is_empty();
+        let path = if suggested { example_tag_path(group) } else { path };
         let package = context.package.filter(|p| locals.iter().any(|(id, _)| id == p)).unwrap_or_default();
         Self {
             scope,
@@ -213,7 +216,7 @@ impl NewTagDraft {
             checked: None,
             failure: None,
             written: None,
-            caret_end: true,
+            caret_end: !suggested,
         }
     }
 }
@@ -304,7 +307,23 @@ impl App {
         }
     }
 
+    /// Adds what `request` asks for to `package`. A file that is brought in
+    /// leaves a save point before it.
     pub(crate) fn create_asset(
+        &mut self,
+        request: CreateAsset,
+        package: &str,
+    ) -> Result<Value, CopyRefusal> {
+        match &request {
+            CreateAsset::Sound { file, .. } | CreateAsset::Model { file, .. } => {
+                let file = file.clone();
+                self.past_brings(&file, |app| app.create_asset_now(request, package))
+            }
+            CreateAsset::Copy { .. } | CreateAsset::Tag { .. } => self.create_asset_now(request, package),
+        }
+    }
+
+    fn create_asset_now(
         &mut self,
         request: CreateAsset,
         package: &str,
@@ -542,6 +561,24 @@ impl App {
             }
             _ => return false,
         };
+        if let Ok(manifest) = super::super::package_doc::manifest_of(&self.data_root(), &package)
+            && let Some(item) = manifest.items.get(index)
+            && item.kind == ItemKind::Sound
+            && let Some(path) = item.source.as_deref()
+            && let Some(key) = added_tag(item)
+        {
+            let name = format!("{}:{}", fourcc_text(key.group), key.path);
+            if !authored && tag_api::find_tag(&self.tags, &name).is_some() {
+                return false;
+            }
+            return match self.mix_open_item(&package, path) {
+                Ok(_) => true,
+                Err(why) => {
+                    self.error(why);
+                    false
+                }
+            };
+        }
         let Some(source) = source_asset(&self.data_root(), &package, index) else {
             return false;
         };
@@ -623,6 +660,7 @@ fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Va
     manifest.items.push(make_item(ItemKind::Data, atlas, None));
     manifest.validate().map_err(|e| Refused(e.to_string()))?;
 
+    let added = Added::before(&dir).map_err(Failed)?;
     let manifest_path = dir.join(MANIFEST_FILE);
     let before = read(&manifest_path)?;
     let lock_path = dir.join(LOCK_FILE);
@@ -663,6 +701,7 @@ fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Va
         }
         return Err(Failed(format!("writing model to {package}: {e}")));
     }
+    added.record(package, &dir).map_err(Failed)?;
     Ok(
         json!({"package": package, "tag": format!("tag:hlmt:{tag}"), "source": model, "item": index, "dir": dir}),
     )

@@ -2,7 +2,10 @@
 //! on a device of its own, and read back. The call waits for what a screen
 //! waits frames for: the level's light, the objects and their pipelines.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use crate::app::pose_background::Backdrop;
+use crate::app::pose_level::preview_level;
 use std::time::Duration;
 
 use scenario_edit::MapSource;
@@ -11,6 +14,9 @@ use serde_json::{Value, json};
 
 use super::shared::{Missed, NO_TABLES, Of, Read, Shared};
 use super::{Shot, Stood, picture_texture};
+use crate::api::doing::doing;
+use crate::app::object_light::Brightness;
+use crate::app::object_lights::Light;
 use crate::app::App;
 use crate::app::picture_lacks;
 use crate::app::tag_browse::ShownMap;
@@ -45,6 +51,8 @@ pub(crate) struct Still {
     pub size: [u32; 2],
     /// The light it stands in, by name; none by its base maps alone.
     pub light: Option<String>,
+    pub brightness: Option<Brightness>,
+    pub brightness_used: Option<f32>,
     /// What of the objects it lacks, each named in full.
     pub left_out: Vec<String>,
     /// The time on the clock of what moves in it, and how long the slowest of
@@ -69,7 +77,7 @@ pub(crate) const ASKED_PLAIN: &str = "it was asked for plain";
 /// What a call's answer says of its picture: the light it stands in, why it
 /// is plain, what it lacks, and the time in it. `got` is none for a call that
 /// has no picture.
-pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value); 5] {
+pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value); 7] {
     let still = got.and_then(|got| got.as_ref().ok());
     let plain = got.and_then(|got| got.as_ref().err());
     [
@@ -78,6 +86,8 @@ pub(crate) fn told(got: Option<&Result<Still, String>>) -> [(&'static str, Value
         ("left_out", json!(still.map_or(&[][..], |still| &still.left_out[..]))),
         ("seconds", json!(still.map(|still| still.seconds))),
         ("swing", json!(still.and_then(|still| still.swing))),
+        ("brightness", still.and_then(|still| still.brightness).map_or(Value::Null, Brightness::json)),
+        ("brightness_used", json!(still.and_then(|still| still.brightness_used))),
     ]
 }
 
@@ -86,6 +96,22 @@ impl App {
     /// of the map `own` names (by a number no other map has), else of the
     /// shown map with its unsaved edits.
     pub(crate) fn object_still(&mut self, own: Option<(u64, MapSource)>, stood: &[Stood], shot: &Shot) -> Result<Still, String> {
+        let backdrop = shot.backdrop.unwrap_or(self.model_view.backdrop);
+        if !shot.flat && self.preview_light_needs_level(backdrop, self.preview_light.picked.as_deref()) {
+            let _step = doing("reading the level light for the picture");
+            self.wait_object_lights();
+        }
+        let light = self.object_light_for(backdrop, self.preview_light.picked.as_deref());
+        self.object_still_in(own, stood, shot, (light, self.preview_light.brightness))
+    }
+
+    pub(crate) fn object_still_in(
+        &mut self,
+        own: Option<(u64, MapSource)>,
+        stood: &[Stood],
+        shot: &Shot,
+        (light, brightness): (Light, Brightness),
+    ) -> Result<Still, String> {
         let first = stood.first().ok_or("there is nothing to draw")?.object;
         if self.session.scene_palette.is_none() {
             return Err(NO_TABLES.to_owned());
@@ -103,15 +129,16 @@ impl App {
             gfx::GfxContext::headless().map_err(|e| format!("no renderer here: {e}"))
         });
         let ctx = made.clone()?;
-        self.wait_object_lights();
-        let light = self.object_light();
         let mut objects: Vec<_> = stood.iter().map(|s| s.object).collect();
         objects.sort_unstable_by_key(|tag| tag.0);
         objects.dedup();
         let kept = &mut self.object_pictures.offscreen.kept;
         let read = match kept.iter().position(|read| read.holds(&of, &objects)) {
             Some(at) => kept.remove(at),
-            None => self.read_objects_now(of, map, objects, &ctx)?,
+            None => {
+                let _step = doing("reading the object for the game's renderer");
+                self.read_objects_now(of, map, objects, &ctx)?
+            }
         };
         let offscreen = &mut self.object_pictures.offscreen;
         if offscreen.kept.len() >= KEPT {
@@ -119,12 +146,22 @@ impl App {
         }
         offscreen.kept.push(Arc::clone(&read));
         let whole = read.got().ok_or("its read did not finish")??;
-        lock(&whole).draws(first)?;
+        let brightness_used = {
+            let whole = lock(&whole);
+            whole.draws(first)?;
+            brightness.resolve(whole.auto_brightness(first))
+        };
         if shown {
             self.paint_objects(&whole, &ctx.queue, true);
         }
+        let level = if shot.backdrop == Some(Backdrop::Level) {
+            Some(Arc::new(Mutex::new(preview_level(self, &ctx)?()?)))
+        } else { None };
+        let lighting = self.preview_lighting();
         let offscreen = &mut self.object_pictures.offscreen;
-        let mut take = || offscreen.shared.take(&ctx, &whole, stood, shot, &light.floor).map_err(Missed::why);
+        let _step = doing("making the object's pipelines and its picture");
+        let key = light.key(brightness_used, shot.flat);
+        let mut take = || offscreen.shared.take(&ctx, &whole, stood, shot, key, level.as_ref(), lighting).map_err(Missed::why);
         let mut taken = take()?;
         let mut frames = 1;
         while taken.warming {
@@ -145,6 +182,8 @@ impl App {
             rgba,
             size: taken.size,
             light: (!shot.flat).then_some(light.name),
+            brightness: (!shot.flat).then_some(brightness),
+            brightness_used: (!shot.flat).then_some(brightness_used),
             left_out: picture_lacks::texts(&taken.left_out),
             seconds: shot.seconds.unwrap_or(0.0),
             swing: lock(&whole).swing(stood),

@@ -2,19 +2,25 @@
 //! (docs/apps/cli/building.md, "ick in the Dock").
 //!
 //! `h2 update` writes it to `~/Applications/ick.app` (`--app-dir` picks
-//! another folder): an Info.plist, a launcher script, and ick's icon
-//! (`app_icon::ick` uses the bundled portrait unless overridden).
-//! The launcher execs the installed `h2 studio`, which execs `h2studio`,
-//! so the editor runs in the process Launch Services started for the
-//! bundle: one Dock tile, under the bundle's name and icon. A reinstall
-//! swaps the new bundle in at the same path, so a Dock pin, which follows
-//! the path, stays. `h2 update --dock` pins it once.
+//! another folder): an Info.plist, a copy of the installed `h2studio` as
+//! the bundle's program, a start script, and ick's icon (`app_icon::ick`
+//! uses the bundled portrait unless overridden). macOS gives notifications,
+//! and the bundle's name, only to a program that is inside the bundle.
+//!
+//! The program hands a start from the Dock to the script
+//! (`studio::dock_start`), the script execs the installed `h2 studio`, which
+//! gets the game ready, and that execs the bundle's program again
+//! ([`editor`]): one process and one Dock tile. A reinstall swaps the new
+//! bundle in at the same path, so a Dock pin, which follows the path, stays.
+//! `h2 update --dock` pins it once.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
+
+use crate::update_cmd::EDITOR_BIN;
 
 /// The bundle's folder name, and so the Dock's label.
 pub(crate) const APP_NAME: &str = "ick.app";
@@ -23,9 +29,16 @@ pub(crate) const BUNDLE_ID: &str = "red.forbes.h2recomp.ick";
 /// The product's name (crates/apps/studio/src/brand.rs, PRODUCT): the cli
 /// does not link the editor crate.
 const PRODUCT: &str = "ick";
-/// Set by the launcher to the bundle's path. Studio then leaves the Dock
-/// tile's icon to the bundle instead of setting the plated game icon.
+/// Set by the start script to the bundle's path. Studio then leaves the Dock
+/// tile's icon to the bundle instead of setting the plated game icon, and
+/// `h2 studio` runs the bundle's program ([`editor`]).
 pub(crate) const APP_ENV: &str = "H2_STUDIO_APP";
+/// The bundle's program, which is also its CFBundleExecutable.
+const PROGRAM: &str = "Contents/MacOS/ick";
+/// The start script (`studio::dock_start::SCRIPT`).
+const START: &str = "Contents/Resources/start";
+/// What the bundle was made from ([`made_from`]).
+const MADE_FROM: &str = "Contents/Resources/made-from";
 /// The environment a launch from the Dock lacks and `h2 studio` reads:
 /// the image's build settings, so Studio checks the same image the shell's
 /// `h2 play` and `h2 update` built, and where the disc and data are.
@@ -81,6 +94,8 @@ pub(crate) fn info_plist() -> String {
     <string>public.app-category.developer-tools</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Record a sound for a map, or a voice, and talk in a game.</string>
 </dict>
 </plist>
 "#
@@ -92,16 +107,15 @@ fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// `Contents/MacOS/ick`: exec `h2 studio` from the folder it was installed
-/// in, with the recorded environment. No arguments are passed on: Launch
-/// Services may add its own (`-psn_…`), which `h2 studio` would take for an
-/// API call. Output goes to `~/Library/Logs/ick.log`, as a Dock launch has
-/// no terminal.
+/// [`START`]: exec `h2 studio` from the folder it was installed in, with the
+/// recorded environment. No arguments are passed on: Launch Services may add
+/// its own (`-psn_…`), which `h2 studio` would take for an API call. Output
+/// goes to `~/Library/Logs/ick.log`, as a Dock launch has no terminal.
 pub(crate) fn launcher(h2: &Path, app: &Path, env: &[(String, String)]) -> String {
     let mut s = String::from(
         "#!/bin/sh\n\
-         # ick.app's launcher, written by h2 update (crates/apps/cli/src/studio_app.rs).\n\
-         # Studio runs in this process: exec h2 studio, which execs h2studio.\n",
+         # ick.app's start, written by h2 update (crates/apps/cli/src/studio_app.rs).\n\
+         # Studio runs in this process: exec h2 studio, which execs the app's own program.\n",
     );
     s += &format!("h2={}\n", sh_quote(&h2.to_string_lossy()));
     s += &format!("export {APP_ENV}={}\n", sh_quote(&app.to_string_lossy()));
@@ -141,9 +155,68 @@ fn plist_bundle_id(plist: &str) -> Option<&str> {
     Some(rest.split_once("</string>")?.0.trim())
 }
 
+/// `h2` and the `h2studio` beside it, by its length and when it was written.
+/// The bundle's own copy is signed again, so it can't be compared itself.
+fn made_from(h2: &Path) -> Result<String> {
+    let editor = h2.with_file_name(EDITOR_BIN);
+    let meta = std::fs::metadata(&editor)
+        .with_context(|| format!("no {EDITOR_BIN} beside {}; ick.app holds a copy of it (h2 update installs it)", h2.display()))?;
+    let written = meta.modified()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    Ok(format!("{}\n{EDITOR_BIN} {} {written}\n", h2.display(), meta.len()))
+}
+
+/// The icon, as one number: a changed logo makes a new bundle.
+fn icon_mark() -> Result<String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    app_icon::ick::png(128).map_err(anyhow::Error::msg)?.hash(&mut hash);
+    Ok(format!("icon {:016x}\n", hash.finish()))
+}
+
+/// Whether the bundle at `app` is what [`build`] would make: a running ick
+/// says it is out of date whenever its program is replaced, so one that is
+/// the same is left alone.
+fn current(app: &Path, made: &str, start: &str) -> bool {
+    let holds = |at: &str, text: &str| std::fs::read_to_string(app.join(at)).is_ok_and(|t| t == text);
+    app.join(PROGRAM).is_file() && holds(MADE_FROM, made) && holds(START, start) && holds("Contents/Info.plist", &info_plist())
+}
+
+/// The program `h2 studio` runs, started for `app` ([`APP_ENV`]): the
+/// bundle's own, so macOS takes the process for ick.app. `None` is the
+/// `h2studio` beside `h2`, for an app that was made for another `h2`.
+///
+/// An `h2studio` installed since without the app (`h2 update --no-app`) is
+/// newer than the bundle's copy: `renew` writes the bundle again first.
+pub(crate) fn editor(app: &Path, h2: &Path, renew: impl FnOnce() -> Result<()>) -> Option<PathBuf> {
+    let made = std::fs::read_to_string(app.join(MADE_FROM)).ok()?;
+    let now = made_from(h2).ok()?;
+    if made.lines().next() != now.lines().next() {
+        return None;
+    }
+    if !made.starts_with(&now)
+        && let Err(e) = renew()
+    {
+        eprintln!("ick.app has an older ick and could not be written again, so this one runs outside it: {e:#}");
+        return None;
+    }
+    Some(app.join(PROGRAM)).filter(|p| p.is_file())
+}
+
+/// [`editor`] for this process, which the bundle's start script made.
+pub(crate) fn editor_here(h2: &Path) -> Option<PathBuf> {
+    let app = PathBuf::from(std::env::var_os(APP_ENV).filter(|v| !v.is_empty())?);
+    editor(&app, h2, || {
+        let dir = app.parent().context("ick.app is in no folder")?;
+        install(h2, dir, &recorded_env(|k| std::env::var_os(k), None)).map(|_| ())
+    })
+}
+
 /// Write `<dir>/ick.app` for the `h2` at `h2`, replacing the one there in
-/// one rename. Refuses a different app at that path.
-pub(crate) fn install(h2: &Path, dir: &Path, env: &[(String, String)]) -> Result<PathBuf> {
+/// one rename. Whether it was written: one that is current stays. Refuses a
+/// different app at that path.
+pub(crate) fn install(h2: &Path, dir: &Path, env: &[(String, String)]) -> Result<bool> {
+    // As `h2 studio` names itself, to know its own app again.
+    let h2 = &h2.canonicalize().with_context(|| format!("finding {}", h2.display()))?;
     let app = dir.join(APP_NAME);
     if app.exists() {
         let plist = std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
@@ -153,10 +226,14 @@ pub(crate) fn install(h2: &Path, dir: &Path, env: &[(String, String)]) -> Result
             app.display()
         );
     }
+    let (made, start) = (made_from(h2)? + &icon_mark()?, launcher(h2, &app, env));
+    if current(&app, &made, &start) {
+        return Ok(false);
+    }
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let stage = dir.join(format!(".{APP_NAME}.update"));
     remove_if_present(&stage)?;
-    let built = build(&stage, h2, &app, env);
+    let built = build(&stage, &h2.with_file_name(EDITOR_BIN), &made, &start);
     if let Err(e) = built {
         let _ = std::fs::remove_dir_all(&stage);
         return Err(e);
@@ -165,7 +242,7 @@ pub(crate) fn install(h2: &Path, dir: &Path, env: &[(String, String)]) -> Result
     // Launch Services reads the new icon and Info.plist now, not at the
     // next login.
     let _ = Command::new(LSREGISTER).arg("-f").arg(&app).status();
-    Ok(app)
+    Ok(true)
 }
 
 fn remove_if_present(path: &Path) -> Result<()> {
@@ -175,21 +252,20 @@ fn remove_if_present(path: &Path) -> Result<()> {
     }
 }
 
-/// The bundle in `stage`, ad-hoc signed so Gatekeeper and the Dock take it.
-fn build(stage: &Path, h2: &Path, app: &Path, env: &[(String, String)]) -> Result<()> {
+/// The bundle in `stage`, ad-hoc signed: Gatekeeper and the Dock take it, and
+/// the program's signature has the bundle's identifier.
+fn build(stage: &Path, editor: &Path, made: &str, start: &str) -> Result<()> {
     let contents = stage.join("Contents");
     let (macos, resources) = (contents.join("MacOS"), contents.join("Resources"));
     std::fs::create_dir_all(&macos)?;
     std::fs::create_dir_all(&resources)?;
     std::fs::write(contents.join("Info.plist"), info_plist())?;
     std::fs::write(contents.join("PkgInfo"), "APPL????")?;
-    let exe = macos.join(PRODUCT);
-    std::fs::write(&exe, launcher(h2, app, env))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755))?;
-    }
+    let program = stage.join(PROGRAM);
+    // With its permissions; on APFS the copy shares the file's blocks.
+    std::fs::copy(editor, &program).with_context(|| format!("copying {} into the app", editor.display()))?;
+    std::fs::write(stage.join(START), start)?;
+    std::fs::write(stage.join(MADE_FROM), made)?;
     write_icns(&resources.join("AppIcon.icns"))?;
     let status = Command::new("codesign")
         .args(["--force", "--deep", "--sign", "-"])
@@ -357,8 +433,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_plist_names_ick_and_runs_its_launcher() {
+    fn the_plist_names_ick_and_runs_its_program() {
         let p = info_plist();
+        assert_eq!(PROGRAM, format!("Contents/MacOS/{PRODUCT}"));
+        // A bundled program that opens the microphone without it is killed.
+        assert!(p.contains("<key>NSMicrophoneUsageDescription</key>"));
         assert_eq!(plist_bundle_id(&p), Some(BUNDLE_ID));
         assert!(BUNDLE_ID.starts_with("red.forbes.h2recomp."), "the game's prefix");
         for (k, v) in [
@@ -403,6 +482,76 @@ mod tests {
         assert_eq!(env, vec![pair("H2_OPT", "2"), pair("H2_OBJ_CACHE", "/c/obj")]);
         let set = |k: &str| (k == "H2_OBJ_CACHE").then(|| OsString::from("/mine"));
         assert_eq!(recorded_env(set, Some(Path::new("/c/obj"))), vec![pair("H2_OBJ_CACHE", "/mine")]);
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("h2-ick-app-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A bundle as [`build`] leaves it, but for the icon and the signature.
+    fn bundle(app: &Path, h2: &Path, start: &str) {
+        for at in [PROGRAM, START] {
+            std::fs::create_dir_all(app.join(at).parent().unwrap()).unwrap();
+        }
+        std::fs::write(app.join(PROGRAM), "signed").unwrap();
+        std::fs::write(app.join(START), start).unwrap();
+        std::fs::write(app.join(MADE_FROM), made_from(h2).unwrap() + "icon 1\n").unwrap();
+        std::fs::write(app.join("Contents/Info.plist"), info_plist()).unwrap();
+    }
+
+    #[test]
+    fn h2_studio_runs_the_apps_own_program_and_renews_an_older_one() {
+        let dir = scratch("editor");
+        let (h2, app) = (dir.join("h2"), dir.join(APP_NAME));
+        std::fs::write(dir.join(EDITOR_BIN), "one").unwrap();
+        let never = || -> Result<()> { panic!("it is current") };
+        // An app from before it held its program.
+        assert_eq!(editor(&app, &h2, never), None);
+        bundle(&app, &h2, "s");
+        assert_eq!(editor(&app, &h2, never), Some(app.join(PROGRAM)));
+        // Another h2 than the app's own, as a checkout's in ick's terminal.
+        let other = dir.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join(EDITOR_BIN), "one").unwrap();
+        assert_eq!(editor(&app, &other.join("h2"), never), None);
+        // Installed since without the app.
+        std::fs::write(dir.join(EDITOR_BIN), "another").unwrap();
+        let mut renewed = false;
+        let renew = || {
+            renewed = true;
+            bundle(&app, &h2, "s");
+            Ok(())
+        };
+        assert_eq!(editor(&app, &h2, renew), Some(app.join(PROGRAM)));
+        assert!(renewed);
+        std::fs::write(dir.join(EDITOR_BIN), "a third one").unwrap();
+        assert_eq!(editor(&app, &h2, || bail!("no codesign")), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_app_that_is_the_same_is_left_alone() {
+        let dir = scratch("current");
+        let (h2, app) = (dir.join("h2"), dir.join(APP_NAME));
+        std::fs::write(dir.join(EDITOR_BIN), "one").unwrap();
+        let made = made_from(&h2).unwrap() + "icon 1\n";
+        assert!(!current(&app, &made, "start"));
+        bundle(&app, &h2, "start");
+        assert!(current(&app, &made, "start"));
+        assert!(!current(&app, &made, "another disc"));
+        assert!(!current(&app, &made.replace("icon 1", "icon 2"), "start"));
+        std::fs::remove_file(app.join(PROGRAM)).unwrap();
+        assert!(!current(&app, &made, "start"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_app_is_not_made_without_the_editor() {
+        let why = made_from(Path::new("/nonexistent/h2")).unwrap_err();
+        assert!(format!("{why:#}").contains("no h2studio beside"), "{why:#}");
     }
 
     /// `defaults read com.apple.dock persistent-apps`, trimmed.

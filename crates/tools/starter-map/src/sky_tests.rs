@@ -2,7 +2,8 @@
 
 use content_kit::stage::Player;
 
-use super::{Dressed, FILE, Loaded, Worn, dress, from_package, keep, lamp, load, picture_file, read, read_worn, shown};
+use super::{Dressed, FILE, Loaded, Worn, dress, from_package, keep, kept, lamp, load, picture_file, read, read_worn, shown};
+use crate::disc::{Opened, Whole};
 use crate::template::{Kind, Template};
 use sky_edit::{Backdrop, Clock, Cut, GameCut, Kind as Layer, Orb, Path, Picture, Piece, Place, Sky, presets};
 
@@ -41,6 +42,25 @@ fn every_preset_makes_a_layout_the_kit_takes() {
         assert_eq!((dome.picture.width, dome.picture.height), (64, 32), "{name}");
         assert!(t.sky_for(Kind::Multiplayer).is_none(), "{name}: the base's sky would hide it");
     }
+}
+
+#[test]
+fn a_sky_that_did_not_change_is_drawn_once() {
+    let drawn = std::cell::Cell::new(0);
+    let evening = presets::named("golden evening").expect("a preset");
+    let draw = |sky: &Sky, eye| {
+        let make = || {
+            drawn.set(drawn.get() + 1);
+            Ok(small(sky))
+        };
+        kept(sky, eye, make).expect("a sky").worn.key
+    };
+    let first = draw(&evening, [1.0, 2.0, 3.0]);
+    assert_eq!((draw(&evening, [1.0, 2.0, 3.0]), drawn.get()), (first.clone(), 1));
+    // From another place its fog is another, and so is another sky.
+    draw(&evening, [1.0, 2.0, 4.0]);
+    assert_ne!(draw(&Sky::default(), [1.0, 2.0, 3.0]), first);
+    assert_eq!(drawn.get(), 3);
 }
 
 #[test]
@@ -124,9 +144,9 @@ fn pieces_are_cut_from_the_disc_and_what_is_not_there_is_said() {
     sky.layers = vec![sky_edit::Layer::new("far-moon", stands([900.0, 0.0, 0.0]))];
     std::fs::write(at.join(FILE), serde_json::to_vec(&sky).expect("JSON")).expect("written");
     let mut worn = from_package(at, EYE).expect("read").expect("a sky");
-    assert!(worn.pieces.is_some() && worn.dome.sky.is_none() && worn.notes.is_empty(), "{:?}", worn.notes);
-    let none = |name: &str| Err(format!("{name} is not on the disc"));
-    worn.cut(r"maps\new\sky\own", &none).expect("cut");
+    assert!(worn.parts.is_some() && worn.dome.sky.is_none() && worn.notes.is_empty(), "{:?}", worn.notes);
+    let none = |name: &str| -> Opened<Vec<u8>> { Err(format!("{name} is not on the disc")) };
+    worn.cut(r"maps\new\sky\own", &Whole::new(&none)).expect("cut");
     assert!(worn.notes.iter().any(|n| n.contains("far-moon") && n.contains("not on the disc")), "{:?}", worn.notes);
     // What is painted still goes in.
     let own = worn.dome.sky.as_ref().expect("the painted sky");
@@ -137,13 +157,40 @@ fn pieces_are_cut_from_the_disc_and_what_is_not_there_is_said() {
     assert_ne!(small(&sky).worn.key, here);
 }
 
+fn clouded(cover: f32) -> Sky {
+    let clouds = sky_edit::Clouds { cover: cover.into(), ..Default::default() };
+    Sky { layers: vec![sky_edit::Layer::new("high", Layer::Clouds(clouds))], ..Sky::default() }
+}
+
+/// One set of clouds: a part of the sky that is painted, and the layer that
+/// stands in for that very part where clouds have depth.
 #[test]
-fn a_sky_s_clouds_with_depth_are_in_what_is_built_and_in_its_key() {
-    let bare = Sky::default();
-    let with = |cover: f32| Sky { depth: format!("fields:\n  coverage: {cover}\n"), ..Sky::default() };
-    let (none, half, most) = (small(&bare), small(&with(0.5)), small(&with(0.9)));
-    assert!(none.clouds.is_empty() && half.clouds.contains("0.5"));
-    assert!(none.worn.key != half.worn.key && half.worn.key != most.worn.key, "the map is to be built again");
-    let t = Template::builtin().expect("the template").with_sky(Some(none));
+fn a_build_lays_a_sky_s_clouds_with_depth_over_its_painted_ones() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let at = dir.path();
+    let none = |name: &str| -> Opened<Vec<u8>> { Err(format!("{name} is not on the disc")) };
+    let built = |sky: &Sky| {
+        std::fs::write(at.join(FILE), serde_json::to_vec(sky).expect("JSON")).expect("written");
+        let mut worn = from_package(at, EYE).expect("read").expect("a sky");
+        worn.cut(r"maps\new\sky\own", &Whole::new(&none)).expect("made");
+        worn
+    };
+    let worn = built(&clouded(0.5));
+    let own = worn.dome.sky.as_ref().expect("a sky of its own");
+    let [painted] = &own.clouds[..] else { panic!("{:?}", own.clouds) };
+    assert!(painted.starts_with(r"maps\new\sky\own"), "{painted}");
+    assert!(worn.clouds.as_ref().expect("a layer").contains(&format!("shad:{painted}'")), "{:?}", worn.clouds);
+    // One with no clouds is the dome that any other is, and has no layer.
+    let bare = built(&Sky { layers: Vec::new(), ..Sky::default() });
+    assert!(bare.dome.sky.is_none() && bare.clouds.is_none());
+    let t = Template::builtin().expect("the template").with_sky(Some(bare));
     assert_eq!(super::lay_clouds(vec![7; 3], &t, "yard").expect("nothing to lay"), [7; 3]);
+}
+
+#[test]
+fn a_map_is_built_again_for_clouds_of_another_height() {
+    let mut higher = clouded(0.5);
+    let Layer::Clouds(clouds) = &mut higher.layers[0].kind else { panic!("clouds") };
+    clouds.height = 480.0.into();
+    assert_ne!(small(&clouded(0.5)).worn.key, small(&higher).worn.key);
 }

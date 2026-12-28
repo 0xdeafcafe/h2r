@@ -11,6 +11,9 @@
 //! and the agent API refuse for the same reason.
 mod clip;
 mod keys;
+pub(crate) mod navigation;
+
+pub(crate) use navigation::{list_step, pane_context, result_step, tab_focus, tab_step};
 
 use std::cell::RefCell;
 use std::ffi::CStr;
@@ -24,10 +27,17 @@ use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::{Context, Typing};
 use crate::theme;
 
-pub(crate) use clip::tag_clip;
+pub(crate) use clip::{clipboard_key, copy_cursor_row, copy_row, copy_model, editor_key, model_command, note_clip, paste_model, sound_clip, tag_clip, take_row_copy};
+pub(crate) use clip::{editor_clip, model_edit};
 #[cfg(feature = "native")]
 pub(crate) use keys::press;
-pub(crate) use keys::{key_of, pressed};
+pub(crate) use keys::{arm, begin_keys, held, key_of, pressed, recorded, recording};
+
+/// A grid also holds its own typed cells for a subsequent Paste.
+pub(crate) fn copy_table(rows: impl IntoIterator<Item = Vec<String>>) {
+    let text = crate::app::interact::table_text(rows);
+    with(|s| s.row_copy = Some(text));
+}
 
 /// The Dear ImGui payload type of every Studio drag.
 const DRAG: &str = "h2studio";
@@ -114,6 +124,17 @@ pub(crate) struct ReviewAsk {
 
 #[derive(Default)]
 struct State {
+    popup: bool,
+    popup_held_keys: bool,
+    /// The frame a pane gave the keyboard back on Escape.
+    pane_escape: Option<usize>,
+    tab: Option<(usize, u32, usize)>,
+    row_copy: Option<String>,
+    editor_clip_key: bool,
+    model_table: Option<crate::app::interact::ModelTable>,
+    model_focused: Option<crate::app::interact::ModelTable>,
+    model_edit: Option<(crate::app::interact::ModelTable, crate::app::shortcuts::Command)>,
+    page: Option<(crate::app::shell::Page, u64)>,
     /// The rows picked in a field panel ([`RowPick`]).
     rows: RowPick,
     /// The field group the clipboard holds, for the row menu's Paste.
@@ -143,6 +164,8 @@ struct State {
     field: Option<FieldPick>,
     /// The context the keys went to this frame.
     context: Option<Context>,
+    /// The tool in hand before Keyboard shortcuts took focus.
+    previous_tool: Option<Context>,
     /// The page's own text was typed in this frame ([`document_text`]).
     document: bool,
     /// The same, of the frame before (whole).
@@ -166,6 +189,17 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 /// panel's.
 pub(crate) fn begin_frame(popup: bool) {
     with(|s| {
+        s.popup_held_keys = s.popup || popup;
+        s.popup = popup;
+        s.row_copy = None;
+        s.editor_clip_key = false;
+        let table = s.model_table.take();
+        if table.is_some() || !popup {
+            s.model_focused = table;
+        }
+        if popup {
+            s.tab = None;
+        }
         match s.focus.take() {
             Some(panel) => s.focused = Some(panel),
             None if popup => {}
@@ -222,9 +256,95 @@ pub(crate) fn focused() -> Option<Panel> {
     with(|s| s.focused)
 }
 
+/// Read-only text can own a selection without requesting a keyboard.
+pub(crate) fn text_active(ui: &Ui) -> bool {
+    ui.io().want_text_input() || ui.with_bound_context(|| {
+        // SAFETY: this frame has the UI thread's context bound.
+        let ctx = unsafe { &*sys::igGetCurrentContext() };
+        ctx.ActiveId != 0 && ctx.ActiveId == ctx.InputTextState.ID
+    })
+}
+
+/// Whether Escape reaches the page's current edit or selection. A pane
+/// giving focus back leaves the same press available here.
+pub(crate) fn edit_escape(ui: &Ui) -> bool {
+    ui.is_key_pressed_with_repeat(Key::Escape, false)
+        && !with(|s| s.popup_held_keys)
+        && !text_active(ui) && !ui.is_any_item_active()
+        && !crate::ui::kit::keys::steering()
+        && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+}
+
+/// Closing a document requires the document to have the keyboard.
+pub(crate) fn page_escape(ui: &Ui) -> bool {
+    edit_escape(ui) && with(|s| s.pane_escape) != Some(ui.frame_count())
+}
+
+/// A pane gave the keyboard back on this press.
+pub(crate) fn pane_escape(ui: &Ui) {
+    with(|s| s.pane_escape = Some(ui.frame_count()));
+}
+
+pub(crate) fn consume_escape() {
+    // SAFETY: called on the UI thread in the frame that handled Escape.
+    unsafe {
+        sys::igSetKeyOwner(Key::Escape as sys::ImGuiKey, 1, sys::ImGuiInputFlags_LockUntilRelease as sys::ImGuiInputFlags);
+    }
+}
+
+/// A field being left by Tab, Return or a click keeps its edit.
+/// Only an explicit cancellation of that field can put its text back.
+pub(crate) fn cancelled_edit(ui: &Ui) -> bool {
+    let cancel = ui.is_item_deactivated() && ui.is_key_pressed_with_repeat(Key::Escape, false);
+    if cancel {
+        if ui.is_item_deactivated_after_edit() {
+            crate::ui::toast::push("Edit cancelled. The original text is back");
+        }
+        consume_escape();
+    }
+    cancel
+}
+
+/// A document's last field cannot own keys on the page just opened.
+/// The Library is shared and stays in place while it previews a tag.
+pub(crate) fn enter_page(page: crate::app::shell::Page, level: u64) {
+    with(|s| {
+        let Some(old) = s.page.replace((page, level)) else { return };
+        if old != (page, level) {
+            if old.1 != level || s.focused != Some(Panel::Library) {
+                s.focused = None;
+            }
+            // A tag index, pending review and drag payload all refer to
+            // the source level. Only the clipboard travels between levels.
+            if old.1 != level {
+                s.drag = None;
+                s.dragging = false;
+                s.tab = None;
+            }
+            s.review = None;
+            s.model_table = None;
+            s.model_focused = None;
+            s.model_edit = None;
+            s.documented = false;
+            s.field = None;
+            s.rows = RowPick::default();
+            s.elements = ElementPick::default();
+        }
+    });
+}
+
 /// The context the keys go to this frame, for the menus.
 pub(crate) fn set_context(context: Context) {
-    with(|s| s.context = Some(context));
+    with(|s| {
+        if context == Context::Shortcuts && s.context != Some(context) {
+            s.previous_tool = s.context;
+        }
+        s.context = Some(context);
+    });
+}
+
+pub(crate) fn previous_tool() -> Context {
+    with(|s| s.previous_tool.unwrap_or(Context::Global))
 }
 
 /// Offer the keys that work in `context` to the card shown while Option is
@@ -232,7 +352,7 @@ pub(crate) fn set_context(context: Context) {
 pub(crate) fn offer_keys(ui: &Ui, context: Context, answers: fn(Context, crate::app::shortcuts::Run) -> bool) {
     use crate::app::shortcuts;
     use crate::ui::kit::{keys, works::Works};
-    let glyphs = |(chord, does): (String, String)| (theme::key_glyphs(&chord), does);
+    let glyphs = |(chord, does): (String, String)| (host_shell::words::keys(&chord), does);
     keys::here(|| {
         shortcuts::here(context, typing(ui.io().want_text_input()), answers)
             .into_iter()
@@ -282,7 +402,7 @@ pub(crate) fn find_here(ui: &Ui, panel: Panel) {
 
 /// `panel`'s search box is drawn this frame: whether Cmd+F asked for it
 /// (the request is then taken). For a box that draws more than its input
-/// (`theme::search_focus`), which focuses the input itself.
+/// (`kit::field::Search::input`), which focuses the input itself.
 pub(crate) fn find_asked(panel: Panel) -> bool {
     with(|s| {
         if !s.searches.contains(&panel) {
@@ -507,13 +627,21 @@ pub(crate) fn dragged() -> Option<Payload> {
     with(|s| s.drag.clone())
 }
 
+/// Cancel before any target can accept a release in this frame.
+pub(crate) fn cancel_drag() -> bool {
+    with(|s| {
+        s.dragging = false;
+        s.drag.take().is_some()
+    })
+}
+
 /// After an item: it can be dragged. `payload` is asked for once the drag
 /// starts; `label` is the line that follows the cursor.
 pub(crate) fn drag_source(ui: &Ui, label: &str, payload: impl FnOnce() -> Payload) {
     let Some(tip) = ui.drag_drop_source_config(DRAG).begin() else {
         return;
     };
-    ui.text(label);
+    crate::ui::kit::words::body(ui, label);
     tip.end();
     with(|s| {
         if s.drag.is_none() {
@@ -521,15 +649,6 @@ pub(crate) fn drag_source(ui: &Ui, label: &str, payload: impl FnOnce() -> Payloa
         }
         s.dragging = true;
     });
-}
-
-fn outline(ui: &Ui, colour: [f32; 4]) {
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    ui.get_foreground_draw_list()
-        .add_rect(min, max, colour)
-        .rounding(theme::CONTROL_R)
-        .thickness(2.0)
-        .build();
 }
 
 /// After an item: it takes a drop. `target` says what the item is for
@@ -560,16 +679,7 @@ pub(crate) fn dropped(
     if let Some(target) = target(&payload) {
         let flags = DragDropTargetFlags::BEFORE_DELIVERY | DragDropTargetFlags::NO_DRAW_DEFAULT_RECT;
         if let Some(hit) = slot.accept_payload_empty(DRAG, flags) {
-            match check(&payload, &target) {
-                Ok(does) => {
-                    outline(ui, theme::OK);
-                    ui.tooltip_text(does);
-                }
-                Err(why) => {
-                    outline(ui, theme::ERROR);
-                    ui.tooltip_text(format!("{} {why}", theme::icon::ALERT));
-                }
-            }
+            crate::ui::kit::drag::target_feedback(ui, &check(&payload, &target));
             if hit.delivery {
                 out = Some((payload, target));
             }
@@ -631,27 +741,24 @@ pub fn files_hover(on: bool) {
     with(|s| s.files = on);
 }
 
+#[cfg(feature = "rules-web")]
+pub(crate) fn files_over_window() -> bool {
+    with(|s| s.files)
+}
+
 /// The whole-window outline while files from the Finder are over it.
-pub(crate) fn files_overlay(ui: &Ui) {
+pub(crate) fn files_overlay(ui: &Ui, app: &crate::App, assistant: bool, references: bool) {
+    use crate::app::shell::{LinkPage, Page};
     if !with(|s| s.files) {
         return;
     }
-    #[cfg(all(target_os = "macos", feature = "rules-web"))]
-    super::rules_slot::obstruct("file drop");
-    let size = ui.io().display_size();
-    let list = ui.get_foreground_draw_list();
-    list.add_rect([3.0, 3.0], [size[0] - 3.0, size[1] - 3.0], theme::ACCENT)
-        .rounding(theme::CONTAINER_R)
-        .thickness(3.0)
-        .build();
-    let text = "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open";
-    let w = ui.calc_text_size(text)[0];
-    let at = [(size[0] - w) / 2.0, size[1] - 48.0];
-    list.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], theme::CHROME)
-        .filled(true)
-        .rounding(theme::CONTAINER_R)
-        .build();
-    list.add_text(at, theme::TEXT, text);
+    let words = match (assistant, references) {
+        (true, _) => "Drop to send it along with your message",
+        (_, true) => "Drop a picture to add it as a reference",
+        _ if app.front_page() == Page::Link(LinkPage::Controls) => app.controls.drop_hint(),
+        _ => "Drop to open a level or add files to your project",
+    };
+    crate::ui::kit::drag::files_feedback(ui, words);
 }
 
 // --- The system clipboard ---
@@ -676,8 +783,8 @@ pub(crate) fn set_system_text(ui: &Ui, text: &str) {
     crate::ui::console::copy_text(ui, text);
 }
 
-/// Put `text` on the clipboard: Dear ImGui's own, which other pages
-/// cannot read (`web::gated`, "Clipboard").
+/// Browser clipboard events exchange this buffer with the system.
+/// A button outside such an event writes only to the local buffer.
 #[cfg(not(feature = "native"))]
 pub(crate) fn set_system_text(ui: &Ui, text: &str) {
     if let Ok(text) = std::ffi::CString::new(text.replace('\0', " ")) {
@@ -751,8 +858,44 @@ mod tests {
         assert_eq!(dragged(), None);
     }
 
-    /// Blind-5 ux #28: Cmd+F goes to a search box that is on screen: the
-    /// focused panel's, else the page's (Game content, UI Screens).
+    #[cfg(feature = "native")]
+    #[test]
+    fn returning_from_a_pane_leaves_escape_for_the_edit_but_not_page_close() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 360.0], 1.0) else { return };
+        with(|s| *s = State::default());
+        h.draw(|ui| crate::ui::kit::begin_frame(ui)).unwrap();
+        h.hold(Key::Escape, true);
+        h.draw(|ui| {
+            crate::ui::kit::begin_frame(ui);
+            assert!(page_escape(ui));
+            pane_escape(ui);
+            assert!(edit_escape(ui));
+            assert!(!page_escape(ui));
+        }).unwrap();
+        h.hold(Key::Escape, false);
+        h.draw(|ui| crate::ui::kit::begin_frame(ui)).unwrap();
+        h.hold(Key::Escape, true);
+        h.draw(|ui| {
+            crate::ui::kit::begin_frame(ui);
+            assert!(page_escape(ui));
+        }).unwrap();
+    }
+
+    #[test]
+    fn escape_drops_the_payload_before_delivery() {
+        with(|s| {
+            s.drag = Some(Payload::Tag("tag:weap:x".into()));
+            s.dragging = true;
+        });
+        assert!(cancel_drag());
+        assert!(dragged().is_none());
+        assert!(!cancel_drag());
+    }
+
+    /// Cmd+F goes to the focused panel's visible search box, else the page's.
     #[test]
     fn find_goes_to_a_search_box_on_screen() {
         use Panel::*;

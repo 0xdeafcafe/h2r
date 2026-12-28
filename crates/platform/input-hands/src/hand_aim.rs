@@ -284,7 +284,9 @@ impl HandAim {
         if walk.is_some() {
             self.walk = walk;
         }
-        let rotate = self.walk.map_or(0.0, |h| wrap(rig + h - self.written));
+        // The game walks along its own yaw, which is the hand's.
+        let by_head = tune().walk_by == vr_tuning::WalkBy::Head;
+        let rotate = self.walk.filter(|_| by_head).map_or(0.0, |h| wrap(rig + h - self.written));
         Output { yaw, pitch, rig, rotate, distance }
     }
 

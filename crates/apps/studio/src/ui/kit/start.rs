@@ -10,8 +10,10 @@
 use dear_imgui_rs::Ui;
 
 use super::button::{Button, Tone, Tool};
-use super::card::{Shown, cover};
+use super::card::{Shown, picture as card_picture};
+pub(crate) use super::card::topic::Topic;
 use super::icon::{self, Icon};
+use super::row::RowGrid;
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, cut_to, end_at, fill, label, line, mid, text, tight, touch, wash};
@@ -22,18 +24,16 @@ use crate::theme::{self, Paint};
 pub(crate) const SECTION: f32 = 28.0;
 pub(crate) const INSET: f32 = 12.0;
 /// A row of [`Link`]s, and one of [`Was`].
-pub(crate) const LINK: f32 = 24.0;
-pub(crate) const WAS: f32 = 40.0;
+pub(crate) const LINK: f32 = 22.0;
+pub(crate) const WAS: f32 = LINK;
 /// A line of words that go over several.
 const LINE: f32 = 16.0;
-/// The same in the small face.
-const SMALL_LINE: f32 = 14.0;
 /// Over and under a row of words.
 const ROW_PAD: f32 = 6.0;
 
 /// Words over as many lines as they need, from `y` down. How tall they are.
 fn flow(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], width: f32, step: f32, ink: [f32; 4], words: &str) -> f32 {
-    let lines = theme::wrap_lines(ui, words, width);
+    let lines = crate::ui::kit::words::wrap_lines(ui, words, width);
     for (n, words) in lines.iter().enumerate() {
         text(ui, dl, x, y + n as f32 * step, step, width + 1.0, ink, words);
     }
@@ -42,7 +42,7 @@ fn flow(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], width: f32, step: f32, ink: [f32;
 
 /// How tall [`flow`] is.
 fn flow_h(ui: &Ui, width: f32, step: f32, words: &str) -> f32 {
-    if words.is_empty() { 0.0 } else { theme::wrap_lines(ui, words, width).len() as f32 * step }
+    if words.is_empty() { 0.0 } else { crate::ui::kit::words::wrap_lines(ui, words, width).len() as f32 * step }
 }
 
 /// The line under a row of a list, `width` wide.
@@ -55,15 +55,16 @@ fn under(dl: &Paint, x: f32, foot: f32, width: f32) {
 pub(crate) fn section<T>(ui: &Ui, title: &str, width: f32, right: [f32; 2], draw: impl FnOnce() -> T) -> T {
     let [x, y] = ui.cursor_screen_pos();
     let foot = y + SECTION;
+    let grid = RowGrid::new(ui, x, width, 0, right[0]);
     {
         let dl = theme::paint();
         wash(&dl, [x, y], [x + width, foot], t::BAND);
         fill(&dl, [x, y], [x + width, y + 1.0], t::BAND_EDGE);
         fill(&dl, [x, foot - 1.0], [x + width, foot], t::LINE);
-        let _bold = theme::push_bold(ui);
-        text(ui, &dl, x + INSET, y, SECTION, width - 2.0 * INSET - right[0] - space::WORD, t::TEXT, title);
+        let _bold = crate::ui::kit::words::push_bold(ui);
+        text(ui, &dl, grid.name, y, SECTION, grid.value - grid.name, t::TEXT, title);
     }
-    ui.set_cursor_screen_pos([x + width - INSET - right[0], mid(y, SECTION, right[1])]);
+    ui.set_cursor_screen_pos([grid.action, mid(y, SECTION, right[1])]);
     let out = draw();
     end_at(ui, [x, foot]);
     out
@@ -71,7 +72,7 @@ pub(crate) fn section<T>(ui: &Ui, title: &str, width: f32, right: [f32; 2], draw
 
 /// How wide a section's title is, for what has to fit beside it.
 pub(crate) fn title_width(ui: &Ui, title: &str) -> f32 {
-    let _bold = theme::push_bold(ui);
+    let _bold = crate::ui::kit::words::push_bold(ui);
     ui.calc_text_size(title)[0].ceil()
 }
 
@@ -113,34 +114,30 @@ impl<'a> Link<'a> {
 
     /// Draw it across `width`. Whether it was pressed.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> bool {
-        let _off = theme::off(ui, self.off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [width, LINK], &self.tip));
         let dl = theme::paint();
         let y = on.min[1];
-        icon::draw_at(ui, self.icon, [on.min[0], mid(y, LINK, size::ICON)], size::ICON, if self.off.is_some() { 0.6 } else { 1.0 });
-        let x = on.min[0] + size::ICON + space::WORD;
+        let grid = RowGrid::new(ui, on.min[0], width, 0, 0.0);
+        icon::draw_at(ui, self.icon, [grid.icon, mid(y, LINK, size::ICON)], size::ICON, if self.off.is_some() { 0.6 } else { 1.0 });
         let chord = self.tip.key.chord();
-        let chord_w = ui.calc_text_size(&chord)[0];
+        super::audit::row(ui, self.id, grid, y, LINK);
+        let fit = grid.fit(ui, self.tip.name, &chord);
         let ink = on.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS);
-        let room = on.max[0] - x - if chord.is_empty() { 0.0 } else { chord_w + space::WORD };
-        let w = text(ui, &dl, x, y, LINK, room, ink, self.tip.name);
+        let w = text(ui, &dl, grid.name, y, LINK, fit.room, ink, self.tip.name);
         if on.hovered {
-            fill(&dl, [x, y + LINK - 5.0], [x + w, y + LINK - 4.0], ink);
+            fill(&dl, [grid.name, y + LINK - 5.0], [grid.name + w, y + LINK - 4.0], ink);
         }
-        text(ui, &dl, on.max[0] - chord_w, y, LINK, chord_w + 1.0, t::DIM, &chord);
+        text(ui, &dl, fit.x, y, LINK, fit.width, t::DIM, fit.value);
         on.ring(ui, &dl, false);
         on.clicked
     }
 }
 
-/// A picture, or while there is none the icon of its kind, in a frame.
+/// A photo or illustration, inside a frame.
 pub(super) fn picture(ui: &Ui, dl: &Paint, a: [f32; 2], size: [f32; 2], shown: Option<Shown>, icon: Icon) {
     let b = [a[0] + size[0], a[1] + size[1]];
-    fill(dl, a, b, t::WELL);
-    match shown {
-        Some(shown) => cover(ui, shown, a, b, [0.5; 2]),
-        None => icon::draw(ui, icon, [mid(a[0], size[0], size::ICON), mid(a[1], size[1], size::ICON)]),
-    }
+    card_picture::preview(ui, dl, a, b, shown, icon);
     line(dl, a, b, t::LINE);
 }
 
@@ -172,33 +169,38 @@ struct WasColumns {
     name: (f32, f32),
     said: (f32, f32),
     package: (f32, f32),
-    when: (f32, f32),
 }
 
 /// A row's picture, its last two columns and the gap between any two.
-const WAS_PICTURE: [f32; 2] = [48.0, 28.0];
+const WAS_PICTURE: [f32; 2] = [size::ICON; 2];
 const WAS_PACKAGE: f32 = 104.0;
 const WAS_WHEN: f32 = 88.0;
 /// The least a row is wide to say what was done, and to name the package.
 const WAS_SAYS: f32 = 700.0;
 const WAS_NAMES_PACKAGE: f32 = 440.0;
 
-fn was_columns(width: f32) -> WasColumns {
-    let (left, right) = (INSET, width - INSET);
-    let when = (right - WAS_WHEN, WAS_WHEN);
-    let package = if width >= WAS_NAMES_PACKAGE { (when.0 - INSET - WAS_PACKAGE, WAS_PACKAGE) } else { (when.0, 0.0) };
-    let x = left + WAS_PICTURE[0] + INSET;
-    let room = (if package.1 > 0.0 { package.0 } else { when.0 }) - INSET - x;
-    if width < WAS_SAYS {
-        return WasColumns { name: (x, room.max(1.0)), said: (x, 0.0), package, when };
+fn was_columns(grid: RowGrid) -> WasColumns {
+    let width = grid.end - grid.icon;
+    let x = grid.name;
+    let mut end = grid.value - WAS_WHEN - space::WORD;
+    let mut package = (end, 0.0);
+    if width >= WAS_NAMES_PACKAGE {
+        package = (end - WAS_PACKAGE, WAS_PACKAGE);
+        end = package.0 - space::WORD;
     }
-    let name = ((room - INSET) * 1.05 / 2.95).floor();
-    WasColumns { name: (x, name), said: (x + name + INSET, room - INSET - name), package, when }
+    let room = (end - x).max(0.0);
+    if width < WAS_SAYS {
+        return WasColumns { name: (x, room), said: (x, 0.0), package };
+    }
+    let name = ((room - space::WORD) * 1.05 / 2.95).floor();
+    WasColumns { name: (x, name), said: (x + name + space::WORD, room - space::WORD - name), package }
 }
 
 impl Was<'_> {
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Touch {
-        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [width, WAS], &self.tip));
+        let detail = format!("{} · {}\n{}", self.kind, self.when, self.tip.note);
+        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [width, WAS], &self.tip.note(&detail)));
+        crate::ui::interact::copy_cursor_row(ui, &[self.tip.name, self.kind, self.said, self.package, self.when], Some(self.selected && self.focused));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, super::row::row_fill(&on, self.selected, self.focused));
         let lit = self.selected && self.focused;
@@ -207,18 +209,21 @@ impl Was<'_> {
         }
         let [ink, label_ink, dim] = if lit { [t::ON_SELECTED, t::ON_SELECTED, t::ON_SELECTED_NOTE] } else { [t::TEXT, t::LABEL, t::DIM] };
         let [x, y] = on.min;
-        picture(ui, &dl, [x + INSET, mid(y, WAS, WAS_PICTURE[1])], WAS_PICTURE, self.picture, self.icon);
-        let c = was_columns(width);
+        let grid = RowGrid::new(ui, x, width, 0, 0.0);
+        super::audit::row(ui, self.id, grid, y, WAS);
+        picture(ui, &dl, [grid.icon, mid(y, WAS, size::ICON)], WAS_PICTURE, self.picture, self.icon);
+        let c = was_columns(grid);
         let star = if self.unsaved { "*" } else { "" };
-        text(ui, &dl, x + c.name.0, y + 4.0, LINE + 2.0, c.name.1, ink, &format!("{}{star}", self.tip.name));
-        text(ui, &dl, x + c.said.0, y, WAS, c.said.1, label_ink, self.said);
-        text(ui, &dl, x + c.package.0, y, WAS, c.package.1, dim, self.package);
-        let when_w = ui.calc_text_size(self.when)[0].min(c.when.1);
-        text(ui, &dl, x + c.when.0 + c.when.1 - when_w, y, WAS, when_w + 1.0, dim, self.when);
-        {
-            let _small = theme::push_caption(ui);
-            text(ui, &dl, x + c.name.0, y + 21.0, SMALL_LINE, c.name.1, dim, self.kind);
+        let name = format!("{}{star}", self.tip.name);
+        let fit = grid.fit(ui, &name, self.when);
+        let room = if c.package.1 == 0.0 { fit.room } else { fit.room.min(c.name.1) };
+        text(ui, &dl, c.name.0, y, WAS, room, ink, &name);
+        for ((at, w), colour, words) in [(c.said, label_ink, self.said), (c.package, dim, self.package)] {
+            if w > 0.0 && at + w < fit.x && ui.calc_text_size(words)[0] <= w {
+                text(ui, &dl, at, y, WAS, w, colour, words);
+            }
         }
+        text(ui, &dl, fit.x, y, WAS, fit.width, dim, fit.value);
         on.ring(ui, &dl, lit);
         on
     }
@@ -273,7 +278,7 @@ impl Want<'_> {
         let wide = if beside { width - act_w - INSET - space::WORD } else { width };
         let left = INSET + size::ICON + space::WORD;
         let room = (wide - left - if beside { 0.0 } else { INSET }).max(40.0);
-        let words = theme::wrap_lines(ui, self.words, room);
+        let words = crate::ui::kit::words::wrap_lines(ui, self.words, room);
         let note_h = flow_h(ui, room, LINE, self.note);
         let tall = 2.0 * ROW_PAD + words.len() as f32 * LINE + note_h;
 
@@ -400,7 +405,7 @@ pub(super) fn mark(ui: &Ui, dl: &Paint, at: [f32; 2], n: usize, stage: Stage) {
     };
     let r = MARK * 0.5;
     dl.add_circle([at[0] + r, at[1] + r], r, theme::ink(face)).filled(true).build();
-    let _bold = theme::push_bold(ui);
+    let _bold = crate::ui::kit::words::push_bold(ui);
     let words = (n + 1).to_string();
     let w = ui.calc_text_size(&words)[0];
     text(ui, dl, at[0] + ((MARK - w) * 0.5).round(), at[1], MARK, MARK, ink, &words);
@@ -466,79 +471,16 @@ pub(crate) fn step_open(ui: &Ui, n: usize, stage: Stage, title: &str, about: &st
     mark(ui, &dl, [x + 20.0, y + PAD], n, stage);
     let room = width - STEP_WORDS - 20.0;
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         text(ui, &dl, x + STEP_WORDS, y + PAD, MARK, room, t::TEXT, title);
     }
     let foot = y + PAD + MARK + flow(ui, &dl, [x + STEP_WORDS, y + PAD + MARK], room, LINE, t::DIM, about) + PAD;
     end_at(ui, [x, foot]);
 }
 
-/// Something that can be made: a card with a picture of it.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Topic<'a> {
-    pub id: &'a str,
-    /// Its name, and what somebody has when they are done.
-    pub tip: Tip<'a>,
-    pub about: &'a str,
-    pub picture: Option<Shown>,
-    pub icon: Icon,
-    pub selected: bool,
-}
-
-/// Between two cards, round them, and a card's picture.
-const TOPIC_GAP: f32 = 4.0;
-const TOPIC_PAD: f32 = 8.0;
-const TOPIC_PICTURE: [f32; 2] = [60.0, 40.0];
-/// The least a card is wide: its picture, and room for the longest word of
-/// a name.
-const TOPIC_LEAST: f32 = 164.0;
-
-/// How many cards stand side by side in `width`: five, three or two, so ten
-/// of them never leave one alone on a row for want of a little room.
-pub(crate) fn topics_across(width: f32) -> usize {
-    let fits = |n: usize| (width - 2.0 * TOPIC_PAD - (n - 1) as f32 * TOPIC_GAP) / n as f32 >= TOPIC_LEAST;
-    [5, 3, 2].into_iter().find(|n| fits(*n)).unwrap_or(1)
-}
-
-/// The cards, in rows across `width`. Every one is as tall as the one with
-/// the most to say, and no word is cut. The one pressed.
+/// The compact cards of what can be made.
 pub(crate) fn topics(ui: &Ui, cards: &[Topic<'_>], width: f32) -> Option<usize> {
-    let [x, y] = ui.cursor_screen_pos();
-    let across = topics_across(width);
-    let w = ((width - 2.0 * TOPIC_PAD - (across - 1) as f32 * TOPIC_GAP) / across as f32).floor();
-    let left = space::ICON + TOPIC_PICTURE[0] + space::WORD;
-    let room = w - left - space::ICON;
-    let words = |card: &Topic<'_>| {
-        let name = flow_h(ui, room, LINE, card.tip.name);
-        let _small = theme::push_caption(ui);
-        (name, flow_h(ui, room, SMALL_LINE, card.about))
-    };
-    let sizes: Vec<(f32, f32)> = cards.iter().map(words).collect();
-    let tall = sizes.iter().map(|(name, about)| name + about + 2.0 * space::ICON).fold(TOPIC_PICTURE[1] + 2.0 * space::ICON + 2.0, f32::max);
-    let mut hit = None;
-    for (n, (card, (name_h, about_h))) in cards.iter().zip(&sizes).enumerate() {
-        let at = [x + TOPIC_PAD + (n % across) as f32 * (w + TOPIC_GAP), y + TOPIC_PAD + (n / across) as f32 * (tall + TOPIC_GAP)];
-        ui.set_cursor_screen_pos(at);
-        let on = tight(ui, || touch(ui, &label(card.tip.name, card.id), [w, tall], &card.tip));
-        let dl = theme::paint();
-        let face = if card.selected { t::SELECTED_CARD } else { on.ease(t::WINDOW, t::POPUP_HOVER, t::BUTTON_PRESS) };
-        fill(&dl, on.min, on.max, face);
-        line(&dl, on.min, on.max, if card.selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
-        picture(ui, &dl, [at[0] + space::ICON, mid(at[1], tall, TOPIC_PICTURE[1])], TOPIC_PICTURE, card.picture, card.icon);
-        let top = mid(at[1], tall, name_h + about_h);
-        flow(ui, &dl, [at[0] + left, top], room, LINE, t::TEXT, card.tip.name);
-        {
-            let _small = theme::push_caption(ui);
-            flow(ui, &dl, [at[0] + left, top + name_h], room, SMALL_LINE, t::DIM, card.about);
-        }
-        on.ring(ui, &dl, false);
-        if on.clicked {
-            hit = Some(n);
-        }
-    }
-    let rows = cards.len().div_ceil(across) as f32;
-    end_at(ui, [x, y + 2.0 * TOPIC_PAD + rows * tall + (rows - 1.0).max(0.0) * TOPIC_GAP]);
-    hit
+    super::card::topic::show(ui, cards, width, false)
 }
 
 /// Something new, `width` wide: its name with a link at its right, and a
@@ -579,33 +521,28 @@ pub(crate) struct Found<'a> {
 /// A box of the games found, `width` wide, under its title. The one whose
 /// link was pressed.
 pub(crate) fn found(ui: &Ui, title: &str, rows: &[Found<'_>], width: f32) -> Option<usize> {
-    const ROW: f32 = 32.0;
-    const HAS: f32 = 80.0;
+    const ROW: f32 = LINK;
     let [x, y] = ui.cursor_screen_pos();
     let foot = y + SECTION + rows.len() as f32 * ROW;
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, foot], t::PANE);
     text(ui, &dl, x + INSET, y, SECTION, width - 2.0 * INSET, t::LABEL, title);
     let links = rows.iter().map(|r| Button::new(r.id, r.act.0, r.act.1).tone(Tone::Link).natural(ui)).fold(0.0, f32::max);
-    let end = x + width - INSET;
-    let has = end - links - 2.0 * space::WORD - HAS;
-    let left = x + INSET + size::ICON + space::WORD;
-    let room = has - space::WORD - left;
-    // Its name first: where there is no room for both, where it is goes
-    // under the pointer.
-    let game_w = rows.iter().map(|r| ui.calc_text_size(r.game)[0].ceil()).fold(0.0, f32::max).min(room.max(1.0));
+    let grid = RowGrid::new(ui, x, width, 0, links);
     let mut hit = None;
     for (n, row) in rows.iter().enumerate() {
         let top = y + SECTION + n as f32 * ROW;
         fill(&dl, [x + 1.0, top], [x + width - 1.0, top + 1.0], t::ROW_LINE);
-        icon::draw(ui, row.icon, [x + INSET, mid(top, ROW, size::ICON)]);
-        text(ui, &dl, left, top, ROW, game_w + 1.0, t::TEXT, row.game);
-        let place = left + game_w + 2.0 * space::WORD;
-        text(ui, &dl, place, top, ROW, has - space::WORD - place, t::DIM, row.place);
-        text(ui, &dl, has, top, ROW, HAS, t::DIM, row.has);
-        let does = format!("{}. It is at {}", row.act.1, row.place);
+        super::audit::row(ui, row.id, grid, top, ROW);
+        icon::draw(ui, row.icon, [grid.icon, mid(top, ROW, size::ICON)]);
+        let fit = grid.fit(ui, row.game, row.has);
+        let used = text(ui, &dl, grid.name, top, ROW, fit.room, t::TEXT, row.game);
+        let place = grid.name + used + space::WORD;
+        text(ui, &dl, place, top, ROW, fit.room - used - space::WORD, t::DIM, row.place);
+        text(ui, &dl, fit.x, top, ROW, fit.width, t::DIM, fit.value);
+        let does = format!("{}. {} · {} · {}", row.act.1, row.game, row.place, row.has);
         let link = Button::new(row.id, row.act.0, &does).tone(Tone::Link).off(row.off);
-        ui.set_cursor_screen_pos([end - link.natural(ui), mid(top, ROW, size::BUTTON)]);
+        ui.set_cursor_screen_pos([grid.end - link.natural(ui), mid(top, ROW, size::BUTTON)]);
         if link.show(ui) {
             hit = Some(n);
         }
@@ -624,7 +561,7 @@ pub(crate) fn outcome(ui: &Ui, icon: Icon, words: &str, about: &str, width: f32)
     let left = size::ICON + space::WORD;
     let mut foot = y;
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         foot += flow(ui, &dl, [x + left, foot], width - left, LINE + 2.0, t::TEXT, words);
     }
     if !about.is_empty() {
@@ -640,27 +577,25 @@ mod tests {
     /// The name keeps its room: what was done goes first, then the package.
     #[test]
     fn a_narrow_row_keeps_its_name() {
-        let wide = was_columns(884.0);
+        let grid = |width| RowGrid::at(0.0, width, 0, 0.0);
+        let wide = was_columns(grid(884.0));
         assert!(wide.said.1 > wide.name.1 && wide.package.1 > 0.0, "{wide:?}");
-        let under = was_columns(699.0);
+        let under = was_columns(grid(699.0));
         assert!(under.said.1 == 0.0 && under.package.1 > 0.0);
         assert!(under.name.1 > wide.name.1, "the name has the room of what went");
-        let thin = was_columns(400.0);
+        let thin = was_columns(grid(400.0));
         assert!(thin.package.1 == 0.0 && thin.name.1 >= 150.0, "{thin:?}");
         for width in [884.0, 699.0, 400.0] {
-            let c = was_columns(width);
-            let mut end = INSET + WAS_PICTURE[0];
-            for (x, w) in [c.name, c.said, c.package, c.when].into_iter().filter(|(_, w)| *w > 0.0) {
-                assert!(x >= end + INSET - 0.01, "{width}: {c:?}");
+            let g = grid(width);
+            let c = was_columns(g);
+            assert_eq!(c.name.0, g.name);
+            let mut end = g.name - space::WORD;
+            for (x, w) in [c.name, c.said, c.package].into_iter().filter(|(_, w)| *w > 0.0) {
+                assert!(x >= end + space::WORD - 0.01, "{width}: {c:?}");
                 end = x + w;
             }
-            assert!((end - (width - INSET)).abs() < 0.01, "{width}: {c:?}");
+            assert_eq!(end + space::WORD + WAS_WHEN, g.value);
         }
-    }
-
-    #[test]
-    fn cards_go_from_five_across_to_three_and_two() {
-        assert_eq!([884.0, 700.0, 500.0, 350.0, 200.0].map(topics_across), [5, 3, 2, 2, 1]);
     }
 
     /// The first step that is not done is the one to do, whatever was done

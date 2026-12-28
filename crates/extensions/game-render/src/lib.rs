@@ -37,6 +37,8 @@ pub mod cinematic_pass;
 pub mod hud_native;
 #[cfg(feature = "gpu")]
 pub mod hud_overlay;
+#[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+pub mod upscale;
 #[cfg(feature = "gpu")]
 pub mod loading_host;
 #[cfg(feature = "gpu")]

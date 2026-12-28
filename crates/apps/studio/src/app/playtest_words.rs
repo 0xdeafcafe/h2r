@@ -28,6 +28,11 @@ pub struct Row {
     pub text: String,
 }
 
+/// How fast matches are played, against the game's own clock.
+pub fn speed(times: f64) -> String {
+    if times < 9.95 { format!("{times:.1} times real time") } else { format!("{times:.0} times real time") }
+}
+
 fn row(tone: Tone, text: impl Into<String>) -> Row {
     Row {
         tone,

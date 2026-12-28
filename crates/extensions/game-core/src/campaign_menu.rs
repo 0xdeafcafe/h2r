@@ -12,7 +12,7 @@
 //! [`prepare`] runs before the layouts install (which serve the picker's
 //! strings and register its class) and [`install`] after.
 
-mod home;
+pub(crate) mod home;
 pub mod mission;
 mod missions;
 pub mod options;
@@ -41,6 +41,7 @@ use crate::campaigns::{
 use crate::layout_glue::Gm;
 use crate::list_class::{ListClass, LiveText, Rows};
 use crate::ui::{Chosen, GuestArg};
+use crate::ui_kit::links::Link;
 
 pub const GUEST_CALLS: &[u32] = &[
     CAMPAIGN_LEVEL_LIST.base,
@@ -51,6 +52,9 @@ pub const GUEST_CALLS: &[u32] = &[
 
 /// The picker's screen id.
 pub const SCREEN: &str = "campaigns";
+/// The main menu's Campaign, and Select Level's levels.
+pub const CAMPAIGN_LINK: Link = Link::new("game:6", "campaign");
+pub const LEVEL_LINK: Link = Link::new("game:11", "level");
 /// The main menu's level-select loader (flag 0; the lobby's is
 /// `0x2b136d`).
 pub const LEVEL_SELECT_LOADER: u32 = 0x002b_130a;
@@ -625,7 +629,7 @@ impl hooks::Feature for Campaigns {
                     options::checkpoint_selection(c, &s)?;
                 }
                 if rally::is_level_request(ret, stack(c, 3))
-                    && let Some(loader) = crate::list_class::loader_of(rally_screen::SCREEN)
+                    && let Some(loader) = LEVEL_LINK.loader()
                 {
                     rally::prepare(&*c.ctx.runtime().memory(), s.selection.campaign());
                     set_stack(c, 3, loader);
@@ -676,7 +680,7 @@ pub fn install(
         .map_zeroed(Region::BASE, Region::LEN, Permissions::RW)?;
     let picker: Arc<dyn Fn() -> u32 + Send + Sync> = Arc::new(|| {
         crate::list_class::loader_of(SCREEN)
-            .and_then(|_| crate::list_class::loader_of(home::SCREEN))
+            .and_then(|_| CAMPAIGN_LINK.loader())
             .unwrap_or(0)
     });
     let added = registry

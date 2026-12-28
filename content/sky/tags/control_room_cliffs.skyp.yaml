@@ -22,7 +22,6 @@ layers:
       bitmap: 'scenarios\skies\solo\deltacontrolroom\bitmaps\dcr_heavenly_glow'
     - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_cloudcover'
       bitmap: 'scenarios\skies\solo\deltacontrolroom\bitmaps\dcr_cloudcover_mask'
-  cloud: delta
 atmosphere:
   eye: ground
 world: delta

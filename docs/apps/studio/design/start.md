@@ -13,8 +13,8 @@ Switch: none.
 | Open        ⌘O |              Carry on   Only the level     |               |
 |  A level ...   |  row  row  row            34 more          | Running now 1 |
 | Read           +--------------------------------------------+               |
-|  The guide ... | Getting started           steps, All of it |               |
-|                |  what do you want to make? ten cards       | What's new    |
+|  The guide ... | Getting started           steps, Open      |               |
+|                |  ten cards, five across                    | What's new    |
 | disc    Games  |                                            |               |
 +----------------+--------------------------------------------+---------------+
 ```
@@ -25,12 +25,14 @@ What each row does and when it shows is in [home.md](../home.md#home).
 
 | Size | Points |
 |---|---|
-| The two outer columns | A pane's (`size::LEFT`, `size::RIGHT`), each scrolling on its own |
+| The two outer columns | 240 and 304 including their dividers. Each scrolls independently |
+| Bands and links | Bands are 28 high. The left links are 24 high, with a 16 icon at 12 and text at 36. Shortcuts end 12 from the right |
 | Under 1000 wide | The right column goes under the middle one |
-| What to carry on with | A picture of 248 by 140, its words beside it, or under it where they would have less than 240 |
-| A row of the list | `start::WAS`, seven before **N more** |
+| What to carry on with | A 248 by 140 picture inset 12, then a 16 gap. The title, last visit and up to three lines of changes stand over the buttons. The words move below the picture in a narrow pane |
+| Getting started cards | Five across where they fit, then two or one. Cards are 62 high with 8 around the grid and 4 between cards. A 56 by 46 picture sits 8 from the words |
+| A row of the list | 40 high, seven before **N more**. A 48 by 28 thumbnail, name over kind, changes, place (104) and time (88). The time stays on the right |
 | The search over the list | 180, down to 72 |
-| The foot of the left column | At the bottom, or under the rest where the column is too low |
+| The foot of the left column | 65 high at the bottom, or below the links in a short window |
 
 ## What each part does
 
@@ -41,11 +43,11 @@ What each row does and when it shows is in [home.md](../home.md#home).
 | A row | Picks it, and the top tells of it | Twice, Return or `1` to `5` opens it; Delete takes it off; right click has the rest |
 | New | Starts one | ⌘N opens the whole list |
 | Open | A level (⌘O), anything by name, a package, a file, a device | A file dropped anywhere on the window does what **A file from this computer** does |
-| A card of what can be made | [Getting started](guide.md#getting-started) with it picked | Its words have two lines, and the cards take fewer columns before they are cut |
-| Getting started | What is left to do of the four steps | **All of it** opens [the guide](guide.md) |
+| A card of what can be made | [Getting started](guide.md#getting-started) with it picked | A kit icon stands in for a missing render |
+| Getting started | What is left to do of the four steps | **Open** opens [the guide](guide.md) |
 | Needs you | The button puts it right, or goes to it | A second, quieter answer under it |
 | Running now | Goes to where it runs | The cross stops a level on its way |
-| What's new | **Show me** opens it here, **Read** its page of the guide | The dot goes with a look |
+| What's new | **Show me** opens it here, **Read** its page of the guide | **All of it** opens the change list |
 
 Up and Down go through the list. Tab goes down the left column, then the
 middle one and the right one. Every key of the page is in the table of
@@ -55,19 +57,20 @@ shortcuts under **Home**.
 
 | State | Shows |
 |---|---|
-| No disc | The four steps with the first of them open: a field a file can be dropped on, the two buttons, and what the disc folder holds. Good to know at the right. What needs a level is off in the left column and says why |
-| Reading a new disc | How far it is in the place of the question, and a level's picture as soon as it can open. **Later** leaves it reading |
-| Nothing opened before | Three levels to start with in the place of the list |
-| Four steps done | No Getting started bar. The cards stay |
+| No disc | The first step opens with a path field and **Choose…** for a file or folder. Discovered games appear below it. A valid path adds **Use it**. Good to know at the right. What needs a level is off in the left column and says why |
+| Reading a new disc | The progress bar replaces the question. The first available level has an Open button. **Later** leaves it reading |
+| Nothing opened before | Up to three starter levels with 132 by 74 pictures, then Getting started |
+| One recent level | The full picture, the last visit and the buttons. No row repeats it |
 | ick stopped by itself last time | "ick stopped before you closed it", with **Carry on** and **Start safe** |
 | The last level's disc is gone | What is not where it was, and **Find it** |
 | The list has nothing of what was asked | One line and one button: everything, or a search of every level and tag |
 | Text was left unsaved | Each string in Needs you with **Put back**, and one row for all of them |
 | Nothing needs you | The section is not there |
 
-In a browser the page has the same three columns with what works there: the
-disc or its folder picked from the computer, the disc's levels in the place
-of the list, the cards and the keys.
+In a browser the same columns hold the disc or folder picker, the open
+level with **Carry on**, and the Getting started cards. **Browse levels**
+goes to the disc's levels on the same page. Maps made in the browser have
+their own list.
 
 ## The splash
 

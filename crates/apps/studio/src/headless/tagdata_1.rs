@@ -189,7 +189,7 @@ fn disc_tag_data_lined() -> Result<()> {
     let mut failures = Vec::new();
     for [w, height] in [[1440, 900], [1100, 800]] {
         let size = format!("{w}x{height}");
-        let mut h = match Headless::new([w as f32, height as f32], 1.0) {
+        let mut h = match Headless::new([w as f32, height as f32], 2.0) {
             Ok(h) => h,
             Err(e) => {
                 failures.push(format!("{size}: {e:#}"));
@@ -204,6 +204,12 @@ fn disc_tag_data_lined() -> Result<()> {
             failures.push(format!("{}: {e:#}", path.display()));
             continue;
         }
+        crate::api::Api::new()
+            .call(&mut app, "tag.view", serde_json::json!({"tag": id.0, "tab": "data", "field": "turn_on_time"}))
+            .map_err(|e| anyhow!("tag.view: {e:?}"))?;
+        h.frames(&mut app, 6)?;
+        h.step(&mut app, &Step::Hover("##tag-form>###turn_on_time-name".into()))?;
+        h.screenshot(&mut app, 4, &out.join(format!("look-lined-{size}-hover.png")))?;
         let rows = &h.studio.tags.panel.drawn_y;
         let pitch = crate::ui::kit::tokens::size::FORM_ROW;
         if !rows.windows(2).any(|p| (p[1] - p[0] - pitch).abs() < 0.5) {
@@ -216,8 +222,8 @@ fn disc_tag_data_lined() -> Result<()> {
 }
 
 /// Pair the retail pages with a fixed set of fields. The latter guarantees
-/// an open dropdown, all three reference states and the same thirty bits at
-/// both widths, without writing anything to the disc tags.
+/// an open dropdown, all three reference states and compact and expanded
+/// flags at both widths, without writing anything to the disc tags.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn disc_tag_field_kinds() -> Result<()> {
@@ -297,15 +303,23 @@ fn disc_tag_field_kinds() -> Result<()> {
                 }
             }
         };
+        let flags = tag_tests::WEAP + 0x3c;
+        let visible = format!("###flags-{flags:x}-0");
+        let stars = format!("###flags-{flags:x}-28");
+        let lights = format!("###flags-{flags:x}-29");
+        let fold = format!("###flags-{flags:x}-fold");
         pose("fields", &[], &[
-            "###name-name", "##v", "None###choice", "Needler###choice", "kit###ref", "##ref-open", "###swatch", "Visible###flags-",
-        ], &[]);
-        pose("choice", &[click("Needler###choice")], &["Undefined###menu-choice-0", "Shotgun###menu-choice-1", "Rocket launcher###menu-choice-5"], &[]);
+            "###name-name", "##v", "None###choice", "Needler###choice", "kit###ref", "##ref-open",
+            "##colour-swatch", &visible, &stars, &fold,
+        ], &[&lights]);
+        pose("choice", &[
+            click("##tag-form>###weapon_type-name"),
+            Step::Key(dear_imgui_rs::Key::Enter, 1),
+        ], &["Undefined###menu-choice-0", "Shotgun###menu-choice-1", "Rocket launcher###menu-choice-5"], &[]);
         pose("flags", &[
             Step::Key(dear_imgui_rs::Key::Escape, 1),
-            Step::Move("Visible###flags-".into()),
-            Step::Wheel(-30.0),
-        ], &["Lights###flags-"], &[]);
+            click(&fold),
+        ], &[&visible, &stars, &lights], &[]);
     }
     eprintln!("Tag field shots in {}", out.display());
     anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));

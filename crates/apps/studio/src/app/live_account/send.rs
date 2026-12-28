@@ -7,12 +7,18 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use content::disc_mark::{self, Way};
 use live_hle::account_setup::{self, LocalEntry};
 use live_proto::hopper::map_variants::{EntryVariant, Table, VariantsDoc};
 use live_proto::hopper::{FULL_HOPPER_QUERY, HALO_2_HOPPER_FILE};
-use live_proto::packages::{self, PACKAGE_PUBLISHED, PackageDocument, PackageList, PackageSummary};
+use live_proto::packages::{
+    self, PACKAGE_PUBLISHED, PACKAGE_WORDS_SET, PackageAnswer, PackageDocument, PackageId, PackageList,
+    PackageSummary, Words,
+};
 use live_proto::{HALO_2_TITLE_ID, lxm};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+use crate::app::package_share::Part;
 
 /// How long to wait when Live says to slow down. It takes a burst of 20
 /// uploads, then one every two seconds.
@@ -30,6 +36,13 @@ pub struct Publish {
     pub files: Vec<(String, Vec<u8>)>,
 }
 
+impl Publish {
+    pub(super) fn check_disc(&self, way: Way) -> Result<(), String> {
+        let files = self.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+        disc_mark::check_package(&self.document.manifest, files, way).map_err(|why| why.to_string())
+    }
+}
+
 /// A package Live took.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Published {
@@ -38,6 +51,8 @@ pub struct Published {
     pub name: String,
     /// Whether this share published it (else the same package was there).
     pub created: bool,
+    /// The parts of what it says of itself that went, when only those did.
+    pub words: Vec<Part>,
 }
 
 /// The playlists as Live serves them.
@@ -112,8 +127,12 @@ impl<'a> Caller<'a> {
         self.agent.request(verb, &format!("{}/{path}", self.api)).set("authorization", &format!("Bearer {token}"))
     }
 
+    fn ask(&self, path: &str) -> Result<ureq::Response, Box<ureq::Error>> {
+        patient(std::thread::sleep, || self.signed("GET", path, lxm::READ).call().map_err(Box::new))
+    }
+
     fn get(&self, path: &str) -> Result<ureq::Response, String> {
-        patient(std::thread::sleep, || self.signed("GET", path, lxm::READ).call().map_err(Box::new)).map_err(refusal)
+        self.ask(path).map_err(refusal)
     }
 
     fn put(&self, path: &str, scope: &str, kind: &str, body: &[u8]) -> Result<ureq::Response, String> {
@@ -133,32 +152,69 @@ fn read<T: for<'de> Deserialize<'de>>(reply: ureq::Response) -> Result<T, String
 /// them. `sent` counts the files as they go. Files Live has already are
 /// answered at once, so a share that broke off carries on where it was.
 pub(super) fn publish(entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
+    // Check the whole batch before the first file goes to the store.
+    p.check_disc(Way::Upload)?;
     let live = Caller::of(entry)?;
     for (name, bytes) in &p.files {
-        let hash = content_hash::Sha256::of(bytes);
-        live.put(&format!("content/{hash}"), lxm::CONTENT_WRITE, "application/octet-stream", bytes)
-            .map_err(|e| format!("{name}: {e}"))?;
+        store(&live, bytes).map_err(|e| format!("{name}: {e}"))?;
         sent.fetch_add(1, Ordering::Relaxed);
     }
     let id = p.document.id().map_err(|e| e.to_string())?;
-    let body = serde_json::to_value(&p.document).map_err(|e| e.to_string())?;
-    let jws = live_proto::sign::EventBody::at_unix(
-        &entry.key,
-        &entry.id,
-        &packages::stream(&id),
-        PACKAGE_PUBLISHED,
-        body,
-        super::now_s(),
-    )
-    .sign(&entry.key);
+    let jws = signed(entry, &id, PACKAGE_PUBLISHED, &p.document)?;
     let reply = live.put("packages", lxm::CONTENT_WRITE, "application/jose", jws.as_bytes())?;
     let created = reply.status() == 201;
-    Ok(Published { package_id: id.to_string(), name: p.document.manifest.package.name.clone(), created })
+    let name = p.document.manifest.package.name.clone();
+    Ok(Published { package_id: id.to_string(), name, created, words: Vec::new() })
+}
+
+/// Puts `bytes` in Live's store.
+fn store(live: &Caller, bytes: &[u8]) -> Result<(), String> {
+    let hash = content_hash::Sha256::of(bytes);
+    live.put(&format!("content/{hash}"), lxm::CONTENT_WRITE, "application/octet-stream", bytes).map(|_| ())
+}
+
+/// The `kind` event on package `id` that holds `data`, signed by `entry`.
+fn signed(entry: &LocalEntry, id: &PackageId, kind: &str, data: &impl Serialize) -> Result<String, String> {
+    let data = serde_json::to_value(data).map_err(|e| e.to_string())?;
+    let stream = packages::stream(id);
+    let event = live_proto::sign::EventBody::at_unix(&entry.key, &entry.id, &stream, kind, data, super::now_s());
+    Ok(event.sign(&entry.key))
+}
+
+/// Puts the `picture` in Live's store when it is a new one, then has
+/// package `id` say `words` of itself.
+pub(super) fn reword(
+    entry: &LocalEntry,
+    id: &PackageId,
+    words: &Words,
+    picture: Option<&[u8]>,
+    sent: &AtomicUsize,
+) -> Result<(), String> {
+    if let Some(bytes) = picture {
+        disc_mark::check("The picture", bytes, Way::Upload).map_err(|why| why.to_string())?;
+    }
+    let live = Caller::of(entry)?;
+    if let Some(bytes) = picture {
+        store(&live, bytes).map_err(|e| format!("The picture: {e}"))?;
+        sent.fetch_add(1, Ordering::Relaxed);
+    }
+    let jws = signed(entry, id, PACKAGE_WORDS_SET, words)?;
+    live.put(&format!("packages/{id}/words"), lxm::CONTENT_WRITE, "application/jose", jws.as_bytes())?;
+    Ok(())
 }
 
 /// Every package on Live.
 pub(super) fn list(entry: &LocalEntry) -> Result<Vec<PackageSummary>, String> {
     Ok(read::<PackageList>(Caller::of(entry)?.get("packages")?)?.items)
+}
+
+/// Package `id` on Live in full; `None` when Live does not have it.
+pub(super) fn one(entry: &LocalEntry, id: &PackageId) -> Result<Option<PackageAnswer>, String> {
+    match Caller::of(entry)?.ask(&format!("packages/{id}")) {
+        Ok(reply) => read(reply).map(Some),
+        Err(e) if matches!(*e, ureq::Error::Status(404, _)) => Ok(None),
+        Err(e) => Err(refusal(e)),
+    }
 }
 
 /// The part of `GET /v1/titles/{title}/hopper` that is not in the file.

@@ -10,7 +10,7 @@ The Path tool repeats scenery, crates, weapons or any other palette item along a
   pointer, pane, path.* ──> PathDoc { recipe, pieces }
                                  │ PathRecipe::place (path-array)
                                  v
-                              Layout { placements } ──> boxes in the World, budget
+                              Layout { placements } ──> piece meshes in the World, budget
                                  │ Place, or a change to a placed path
                                  v
                     one scenario step: old entries out, new ones in
@@ -39,14 +39,15 @@ The bar over the picture has **New path**, **Closed loop** and **Delete the poin
 
 | Band | Holds |
 |---|---|
-| The path | what it comes to: the piece count, the length, each block's entries before and after with its limit, and why it cannot be placed. **Place it** for a new one, **Remove it** and **Keep the pieces** for a placed one |
+| With no piece | Choose a piece to repeat, or open the Library if the palette is empty |
+| The path | From the second point, length, piece count, the count in the filtered BSP, level-wide budgets and any reason placement is blocked. **Place it** for a draft, **Remove path** and **Keep the pieces** for a placed one |
 | What it repeats | the palette items used in turn. The picked one has what it is and the length it takes; **Add** lists every palette item of the level, with a search. **Along a path**, on the bar of Place, takes a piece of the Library |
 | Spaces | **End to end**, **With a gap** or **So many of them**; the trims at both ends; **Reach the end** (`scale_to_fit`) |
 | How they stand | **Follow the path** or **Stay upright**; to the side, up, roll |
-| The picked point | **A corner** or **A curve**, tilt, size, **Add one after** (the line keeps its shape), **Remove it** |
-| Paths of the level | the placed paths, each with its piece count or how many were deleted by hand. A press picks one |
+| The picked point | **A corner** or **A curve**, tilt, size, **Add one after** (the line keeps its shape), **Remove point** |
+| Level → Paths | the placed paths, each with its piece count or how many were deleted by hand. A press picks one |
 
-A new path shows its pieces as boxes and writes nothing until **Place it**. A change to a placed path is written when the gesture ends, as one undo step.
+A new path shows the meshes from the chosen palette entries and writes nothing until **Place it**. Drag either gold end label or focus it and use the arrow keys to leave room at that end. A drag follows the curve in the picture and measures the trim along the curve in the level. The selected point is numbered from one. A change to a placed path is written when the gesture ends, as one undo step.
 
 ## The Level target
 
@@ -132,7 +133,7 @@ Not built. A Forge variant is a `forge_doc::ForgeDoc`: its own edit log, with it
 | `PathRecipe::curve()` | the curve alone, for the viewport's handles, the arc length and the point readout |
 | `Placement` | `position`, `forward`, `up`, `piece`, `scale`, `stretch`, `distance` (arc distance of the centre) |
 
-`DeskMut::path_preview` calls `place` on each recipe change, for the boxes and the budget, and `DeskMut::path_write` for the entries.
+`DeskMut::path_preview` calls `place` on each recipe change, for the meshes and the budget, and `DeskMut::path_write` for the entries.
 
 ## Rules and limits
 
@@ -144,8 +145,8 @@ In Studio:
 
 - A placement cannot be stretched, so `scale_to_fit` spreads the pieces by its factor and leaves a small gap between them.
 - Points sit on the ground where they are clicked. The pieces between them follow the curve, not the ground.
-- The preview draws the first 1000 boxes (`PREVIEW_BOXES`); the budget counts them all.
-- A drawing that is not placed has no undo of its own and is not in the unsaved list.
+- `viewport/path_mesh.rs` draws whole pieces up to 24,000 triangles, reporting pieces beyond the limit and models still loading or unavailable. The budget counts every piece.
+- Undo and Redo step through changes to the draft while it is in hand. A draft stays out of the unsaved list until placed.
 
 ## Evidence
 

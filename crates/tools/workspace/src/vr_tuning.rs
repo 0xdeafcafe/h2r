@@ -7,7 +7,11 @@
 use ::vr_tuning::VrTuning;
 /// The stream's pacing, its rows for a form, and the whole tuning's reader:
 /// what Studio's VR page edits.
+pub use ::vr_tuning::controls::{Act, Controls, Input, Keys, Own, Place};
 pub use ::vr_tuning::pacing::{Pacing, Row as PacingRow};
+pub use ::vr_tuning::{Hud, WalkBy};
+/// A whole `vr-tuning` document.
+pub use ::vr_tuning::VrTuning as Tuning;
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
@@ -81,6 +85,38 @@ pub fn pacing(text: &str) -> Result<Pacing, String> {
     VrTuning::parse(text).map(|t| t.pacing)
 }
 
+/// `text` with its `controls` as `to` has them, the rest and every comment
+/// outside them kept.
+pub fn set_controls(text: &str, to: &Controls) -> Result<String, String> {
+    if VrTuning::parse(text)?.controls == *to {
+        return Ok(text.to_owned());
+    }
+    let foot: Vec<String> = Act::ALL.iter().map(|a| format!("    {}: {}", a.id(), to.foot.get(*a).id())).collect();
+    let mut block = vec!["controls:".to_owned(), "  foot:".to_owned()];
+    block.extend(foot);
+    for (name, own) in [("vehicle", &to.vehicle), ("dual", &to.dual)] {
+        let has: Vec<String> = Act::ALL.iter().filter_map(|a| Some(format!("    {}: {}", a.id(), own.get(*a)?.id()))).collect();
+        block.push(if has.is_empty() { format!("  {name}: {{}}") } else { format!("  {name}:") });
+        block.extend(has);
+    }
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let is_header = |l: &String| l.strip_prefix("controls:").is_some_and(|rest| rest.trim().is_empty() || rest.trim_start().starts_with(['#', '{']));
+    match lines.iter().position(is_header) {
+        Some(at) => {
+            let end = lines[at + 1..].iter().position(|l| l.is_empty() || l.starts_with(|c: char| !c.is_whitespace()));
+            let end = end.map_or(lines.len(), |n| at + 1 + n);
+            lines.splice(at..end, block);
+        }
+        None => lines.extend(block),
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    if VrTuning::parse(&out)?.controls != *to {
+        return Err("the controls do not read back as they were written".into());
+    }
+    Ok(out)
+}
+
 /// `text` with the rows of `to` that differ from the file's own, the rest and
 /// every comment kept.
 pub fn set_pacing(text: &str, to: &Pacing) -> Result<String, String> {
@@ -135,6 +171,23 @@ mod tests {
         // A file with no section gets one.
         let out = set_pacing("format: 1\n", &to).unwrap();
         assert_eq!(pacing(&out).unwrap(), to);
+    }
+
+    #[test]
+    fn the_controls_are_written_in_their_place_and_nothing_else_moves() {
+        let was = VrTuning::parse(ITEM).unwrap().controls;
+        assert_eq!(was, Controls::default());
+        assert_eq!(set_controls(ITEM, &was).unwrap(), ITEM);
+        let mut to = was;
+        to.swap(Place::Foot, Act::Fire, Input::RightTrigger);
+        to.put(Place::Vehicle, Act::SwitchGrenades, Input::Nothing);
+        let out = set_controls(ITEM, &to).unwrap();
+        assert_eq!(VrTuning::parse(&out).unwrap(), VrTuning { controls: to, ..VrTuning::parse(ITEM).unwrap() });
+        assert_eq!(set_controls(&out, &was).unwrap(), ITEM);
+        // In the middle of a file, and in one without them.
+        let out = set_controls("format: 1\ncontrols: {}\n\n# the HUD\nhud:\n  distance_m: 0.7\n", &to).unwrap();
+        assert!(out.ends_with("\n\n# the HUD\nhud:\n  distance_m: 0.7\n") && VrTuning::parse(&out).unwrap().controls == to, "{out}");
+        assert_eq!(VrTuning::parse(&set_controls("format: 1\n", &to).unwrap()).unwrap().controls, to);
     }
 
     #[test]

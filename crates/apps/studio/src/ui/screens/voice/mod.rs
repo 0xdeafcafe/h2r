@@ -317,7 +317,7 @@ impl Voice {
                 cells.push(cell("lines", format!("{all} line{s} on this level, {with} with words"), "The voice's own lines on the level that is open", false));
             }
             let (words, does) = match engine_of(voice) {
-                Engine::Clone => ("Everything stays on this Mac", "What it learns from, what it learnt and what it says are kept here and never sent anywhere"),
+                Engine::Clone => (host_shell::words::fixed("Everything stays on this Mac"), "What it learns from, what it learnt and what it says are kept here and never sent anywhere"),
                 Engine::Fish => ("Fish Audio says these", "The words typed here are sent to Fish Audio, with your own key"),
             };
             cells.push(cell("where", words.to_owned(), does, false));
@@ -503,7 +503,7 @@ impl Screen for Voice {
         end_at(ui, [at[0], at[1] + cx.room[1]]);
         self.lines.removal(cx, &voice);
         self.status = self.words(cx.app, &voice);
-        crate::theme::settle_cursor(ui);
+        crate::ui::kit::touch::settle_cursor(ui);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {

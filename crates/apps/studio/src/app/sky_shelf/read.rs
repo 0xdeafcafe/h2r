@@ -30,7 +30,7 @@ pub(super) enum Ask {
     /// Every piece of these maps, in their order.
     Shelve(Vec<String>),
     /// The sky of a map: its first with no path.
-    Look { map: String, path: Option<String> },
+    Look { map: String, path: Option<String>, hour: Option<u8> },
 }
 
 pub(super) enum Told {
@@ -38,7 +38,7 @@ pub(super) enum Told {
     Tile(GameCut, Picture),
     /// A map is read, or was not for this reason.
     Read(String, Result<(), String>),
-    Looked(String, Result<Box<Looked>, String>),
+    Looked(String, Option<u8>, Result<Box<Looked>, String>),
 }
 
 /// The two ends of what is said to the thread and by it.
@@ -61,7 +61,7 @@ pub(super) struct Reader {
 /// Does what is asked, one thing at a time.
 pub(super) struct Worker {
     skies: Skies,
-    looks: VecDeque<(String, Option<String>)>,
+    looks: VecDeque<(String, Option<String>, Option<u8>)>,
     maps: VecDeque<String>,
     /// The pieces that are still to be drawn, of the map read last.
     tiles: Vec<GameCut>,
@@ -75,7 +75,7 @@ impl Worker {
     pub fn ask(&mut self, ask: Ask) {
         match ask {
             Ask::Shelve(maps) => self.maps.extend(maps),
-            Ask::Look { map, path } => self.looks.push_back((map, path)),
+            Ask::Look { map, path, hour } => self.looks.push_back((map, path, hour)),
         }
     }
 
@@ -87,14 +87,14 @@ impl Worker {
     /// is on its way, and then it is still the next. What somebody waits for
     /// goes before the rest of the shelf.
     pub fn step(&mut self) -> Vec<Told> {
-        if let Some((map, path)) = self.looks.front() {
-            let looked = look(&self.skies, map, path.as_deref());
+        if let Some((map, path, hour)) = self.looks.front() {
+            let looked = look(&self.skies, map, path.as_deref(), *hour);
             if waits(&looked) {
                 return Vec::new();
             }
-            let Some((map, _)) = self.looks.pop_front() else { return Vec::new() };
+            let Some((map, _, hour)) = self.looks.pop_front() else { return Vec::new() };
             self.skies.forget();
-            return vec![Told::Looked(map, looked.map(Box::new))];
+            return vec![Told::Looked(map, hour, looked.map(Box::new))];
         }
         if !self.tiles.is_empty() {
             let drawn = self.skies.each_alone(&self.tiles, NOON);
@@ -154,9 +154,10 @@ pub(super) fn work(skies: Skies, asked: &Receiver<Ask>, tell: &Sender<Told>) {
 
 /// The sky `path` of `map` with each part of it a piece, and a picture of
 /// each.
-fn look(skies: &Skies, map: &str, path: Option<&str>) -> Result<Looked, String> {
-    let (opened, path, shown) = skies.look(map, path, NOON)?;
-    let paint = sky_outside::paint_of(&opened.sky, NOON, sky_edit::Pictures::default(), 256)?;
+fn look(skies: &Skies, map: &str, path: Option<&str>, hour: Option<u8>) -> Result<Looked, String> {
+    let (opened, path, shown) = skies.look(map, path, hour)?;
+    let at = hour.map_or_else(|| opened.sky.day.hour(0.0), f32::from);
+    let paint = sky_outside::paint_of(&opened.sky, at, sky_edit::Pictures::default(), 256)?;
     let mut notes = opened.notes.clone();
     notes.extend(shown.scene.missing.iter().map(|(id, why)| format!("{id}: {why}")));
     let each = shown.scene.pieces.iter().zip(&shown.paints).filter_map(|(piece, paint)| {
@@ -165,7 +166,7 @@ fn look(skies: &Skies, map: &str, path: Option<&str>) -> Result<Looked, String> 
         Some((piece.id.clone(), Arc::new(tile_of(&one)?)))
     });
     let tiles = each.collect();
-    Ok(Looked { map: map.to_owned(), path, opened, notes, shown: Arc::new(shown), paint: Arc::new(paint), tiles })
+    Ok(Looked { map: map.to_owned(), path, hour, opened, notes, shown: Arc::new(shown), paint: Arc::new(paint), tiles })
 }
 
 impl State {
@@ -184,14 +185,14 @@ impl State {
                     self.trouble.push(format!("{map}: {why}"));
                 }
             }
-            Told::Looked(map, looked) => {
+            Told::Looked(map, hour, looked) => {
                 // One that was asked for before another is not wanted.
-                if self.looking.as_deref() == Some(&*map) {
+                if self.looking.as_ref().is_some_and(|(of, at)| *of == map && *at == hour) {
                     self.looking = None;
                     if self.looked.len() >= OPEN {
                         self.looked.remove(0);
                     }
-                    self.looked.push((map, looked.map(|l| Arc::new(*l))));
+                    self.looked.push(((map, hour), looked.map(|l| Arc::new(*l))));
                 }
             }
         }
@@ -264,11 +265,12 @@ impl App {
     /// Opens the sky of `map` to look at: [`App::sky_looked`] has it once it
     /// is read.
     pub fn sky_look_into(&mut self, map: &str) -> Result<(), String> {
-        if self.sky_looked(map).is_some() || self.sky_shelf.looking.as_deref() == Some(map) {
+        let hour = self.sky_shelf.hour;
+        if self.sky_looked(map).is_some() || self.sky_shelf.looking.as_ref().is_some_and(|(of, at)| of == map && *at == hour) {
             return Ok(());
         }
-        self.sky_ask(Ask::Look { map: map.to_owned(), path: None })?;
-        self.sky_shelf.looking = Some(map.to_owned());
+        self.sky_ask(Ask::Look { map: map.to_owned(), path: None, hour })?;
+        self.sky_shelf.looking = Some((map.to_owned(), hour));
         Ok(())
     }
 

@@ -2,35 +2,18 @@
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
 use super::{GenError, GenRequest, Generated, ImageSource};
+use crate::ai::keys::{KeyStore, Keychain, OPENAI};
 use crate::voice::key::Secret;
 
-fn security() -> Command {
-    let mut c = Command::new("/usr/bin/security");
-    c.args(["find-generic-password", "-s", "openai"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-    c
-}
-
+/// Where `ai::keys` keeps every generator's.
 fn key() -> Result<Secret, GenError> {
-    let missing =
-        || GenError::Unauthenticated("OpenAI key unavailable in Keychain (service openai)".into());
-    let output = security().arg("-w").output().map_err(|_| missing())?;
-    let value = std::str::from_utf8(&output.stdout)
-        .map_err(|_| missing())?
-        .trim();
-    if !output.status.success() || value.is_empty() || !value.bytes().all(|b| b.is_ascii_graphic())
-    {
-        return Err(missing());
-    }
-    Ok(Secret::new(value))
+    Keychain.get(OPENAI).map_err(|e| GenError::Unauthenticated(e.to_string()))
 }
 
 struct Request {
@@ -219,6 +202,10 @@ impl OpenAi {
 }
 
 impl ImageSource for OpenAi {
+    fn picture_cost(&self) -> Option<f64> {
+        crate::ai::budget::price("openai", &self.model, &self.quality)
+    }
+
     fn name(&self) -> &'static str {
         "openai"
     }

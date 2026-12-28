@@ -364,6 +364,12 @@ the recipes and `stock::CUTTER`; raise `CUTTER` when a structure would be
 found, cut out, closed or set down differently. `--fresh` reads the disc
 again. The file is the game's own geometry and stays in that folder.
 
+Only what a building uses is worked out for a structure
+(`structure_pack::Extent::Drawn`): its faces, holes, joints and the line
+ground met it in. The level's collision is not read, and the things placed
+on a structure, the ways round its foot and the kit's modules
+(`Library::read_pieces`) are not looked for.
+
 Studio in the browser cuts a level at a time (`chunks::cut`) and builds from
 the first while the rest are cut (`chunks::Filling`;
 [in the browser](../../apps/studio/building-tool.md#in-the-browser)).
@@ -431,6 +437,7 @@ keeps them from being shared.
 |---|---|
 | `Source::new(level, proposal, words, palette)` | a structure ready to build from |
 | `Source::shut(level, proposal, words, palette)` | the same with its doorways and walkways [closed off](#closed-off) |
+| `Source::both(level, proposal, words, palette)` | the two together, with the plinth they share laid once |
 | `structure_pack::plinth(level, taken, settled, words, to)` | the walls that carry it down to level ground at `to`, and the edges that stay open |
 | `Cuts::new(mass)`, `chunks(cuts)` | every cut of a building, right across and through single wings, and what lies between two that are the same |
 | `apply(mass, step, sources)` | the building after a step, with its seams measured |

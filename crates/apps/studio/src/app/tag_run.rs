@@ -59,6 +59,13 @@ impl App {
             .session
             .set_tag_strings(self.tags.new_strings().to_vec());
         self.ok_or_log(r);
+        // A package keeps the copies of its own; a map's file has them built
+        // in, so it lacks what was done to one since.
+        #[cfg(feature = "native")]
+        {
+            let added = if self.kept_in_package() { 0 } else { self.tags.copies_key() };
+            self.session.set_added(added);
+        }
         self.sync_edit_lines();
     }
 

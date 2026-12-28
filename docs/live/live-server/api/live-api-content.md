@@ -358,18 +358,36 @@ upload check in `crates/live/live-proto/src/packages.rs`).
 
 | endpoint | authentication | result |
 |---|---|---|
-| `PUT /v1/packages` | account token, `lxm: content.write`; the signed event (compact JWS) | 201 `{package, manifest, lock, jws, author, position}`; 200 when its publisher sends it again; 409 when another account published it |
+| `PUT /v1/packages` | account token, `lxm: content.write`; the signed event (compact JWS) | 201 `{package, manifest, lock, jws, words_jws?, author, position}`; 200 when its publisher sends it again; 409 when another account published it |
 | `GET /v1/packages` | read rule | `{items: [package], position}`, newest first; a package using a taken-down file is left out |
 | `GET /v1/packages/{id}` | read rule | as `PUT`'s answer; 404; 410 when a file it uses is taken down |
+| `PUT /v1/packages/{id}/words` | its publisher's token, `lxm: content.write`; a signed `PackageWordsSet` event (compact JWS) | 200, as `PUT /v1/packages` answers; 403 for any other account; 404; 410 when a file it uses is taken down |
 | `PUT /v1/packages/{id}/credit` | admin or operator, `lxm: content.moderate`; a credit | 200 `{ok, position, package}`; `{}` clears the admin's credit |
 | `PUT /v1/admin/model-uploads/{gamertag}` | admin or operator, `lxm: content.moderate`; `{approved, note?}` | 200 `{ok, position}` |
 
 `package` is `{id, slug, name, description?, publisher: {xuid, gamertag},
 credit?, kinds, items, sim, requires?, features?, size, published_at,
-position}`. `jws` is the event as published and `author` the account id
-whose key signed it: a client verifies both again on install
-(`live_proto::packages::verify_answer`), and each downloaded file against
-its lock hash (`verify_file`).
+words_at?, position}`. `jws` is the event as published, `words_jws` the last
+words set since, and `author` the account id whose key signed them. A client
+verifies all of it again on install (`live_proto::packages::verify_answer`),
+and each downloaded file against its lock hash (`verify_file`).
+
+**Words.** The `PackageId` leaves out the name, description, image and
+`[credit]`. A publisher's second document with other words has the same id: it
+answers 200 with what Live has, and nothing is recorded. The publisher changes
+the first three with a `PackageWordsSet` event on `pkg-<PackageId>`, whose data
+is all of them, `{name, description?, picture?: {file, sha256}}`. A new
+picture's file goes up as content first.
+
+- What is in the package can't change this way: the event holds no item, and a
+  picture in the place of an item's file is refused with 400
+  (`PackageDocument::with_words`).
+- The upload check below runs over the published document with the new words in
+  it, so a name, a description and a picture meet what they meet at publish.
+- The id, `published_at`, `position`, the credit and `jws` stay. `words_at` is
+  when the words were last set: a client that keeps a package's words by its id
+  reads them again when it moves. The shared caches hold a read for 5 seconds,
+  and serve it for 30 more while they fetch the new one.
 
 **The upload check** (`live_proto::packages::check`, one function both
 homes call over their store's `Holdings`), after the signature:
@@ -378,6 +396,7 @@ homes call over their store's `Holdings`), after the signature:
 |---|---|
 | The signature is the token issuer's key's | 401 |
 | The manifest validates (`content::package::Manifest::validate`) | 400 |
+| The name is one line of at most 80 characters, the description text of at most 2000 | 400 |
 | The lock names exactly the manifest's files, at most 4096 | 400 |
 | `PackageId::of(manifest, lock)` is the stream's | 400 |
 | `built_from_disc` is not set ([structure-pack.md](../../../apps/studio/structure-pack.md), "Built from your disc") | 403 |

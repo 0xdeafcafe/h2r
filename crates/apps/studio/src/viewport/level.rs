@@ -48,6 +48,10 @@ pub(crate) struct Inputs {
     pub sun_scale: f32,
     pub tag_sun: Option<[f32; 3]>,
     pub clouds: Option<sky_clouds::SkyClouds>,
+    /// What a sky of the level's own gives its clouds and its mist.
+    pub own_light: Option<native_render::own_light::OwnLight>,
+    /// The sky's painted clouds they stand in for (`sky_clouds::painted`).
+    pub painted: Vec<u32>,
     pub lighting: native_render::Lighting,
     /// The Lighting look: the game's picture or one of its renderer's
     /// debug views ([`WorldLook::debug_mode`]).
@@ -62,7 +66,7 @@ pub(crate) struct Inputs {
 
 impl Default for Inputs {
     fn default() -> Self {
-        Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game, dressing: Worn::default(), air: Haze::default() }
+        Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, own_light: None, painted: Vec::new(), lighting: native_render::Lighting::Dynamic, look: WorldLook::Game, dressing: Worn::default(), air: Haze::default() }
     }
 }
 
@@ -71,10 +75,13 @@ impl Inputs {
     /// and what the renderer's own process is told.
     pub(crate) fn with_layers(&self, layers: &Layers) -> LevelLook {
         LevelLook {
+            bsps: None,
             sun: self.sun,
             sun_scale: self.sun_scale,
             tag_sun: self.tag_sun,
             clouds: self.clouds,
+            own_light: self.own_light,
+            painted: self.painted.clone(),
             dynamic: self.lighting == native_render::Lighting::Dynamic,
             view: self.look,
             world: layers.visible(LayerId::Structure),
@@ -540,6 +547,7 @@ impl LevelView {
             if self.sky.as_ref().is_none_or(|(k, _)| *k != key) {
                 let load = sky_load(session, ctx).map(Loading::start).unwrap_or_else(|why| Loading::Done(Err(why)));
                 self.sky = Some((key, load));
+                self.picture.sky_changed();
             }
             let loaded = self.sky.as_mut().map(|(_, s)| s.poll());
             loading |= matches!(loaded, Some(None));
@@ -587,7 +595,7 @@ impl LevelView {
             crate::perf::keep_drawing("level");
         }
         if inputs.air.moves() {
-            crate::perf::keep_drawing("mist that drifts");
+            crate::perf::keep_animating("mist that drifts");
         }
         self.drawn = Some(Drawn {
             stages: hosted.report.stages,

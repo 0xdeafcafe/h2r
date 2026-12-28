@@ -196,7 +196,12 @@ impl Choices {
     /// (replacing an earlier load of the same path); returns it.
     pub fn load_file(&mut self, path: &Path) -> Result<&Choice, String> {
         let text = hostfs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let (v, _) = portable::import(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.add_text(path, &text)
+    }
+
+    /// [`Self::load_file`] of the file at `path`, whose words are `text`.
+    pub fn add_text(&mut self, path: &Path, text: &str) -> Result<&Choice, String> {
+        let (v, _) = portable::import(text).map_err(|e| format!("{}: {e}", path.display()))?;
         let choice = Choice::new(Origin::File(path.to_owned()), v);
         let at = match self.files.iter().position(|c| c.origin == choice.origin) {
             Some(i) => {

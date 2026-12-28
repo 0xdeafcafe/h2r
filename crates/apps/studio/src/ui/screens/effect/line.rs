@@ -620,13 +620,13 @@ impl Line {
                 }
             }
             Hit::Open(Item::Track(id) | Item::Clip(id)) => self.opened(cx, open, part(id)),
-            Hit::Menu { on, at } => {
+            Hit::Menu { on, at, anchor } => {
                 let on = on.and_then(|i| match i {
                     Item::Track(c) | Item::Clip(c) => part(c),
                     Item::Key(k) => self.keys.get(k as usize).and_then(|(c, _)| part(*c)),
                 });
                 self.menu = (on, at);
-                menu::open_here(cx.ui, MENU);
+                menu::open_at(cx.ui, MENU, anchor);
             }
             _ if open.off.is_some() => {}
             Hit::Moved { clips, done } => self.moved(cx, open, clips, done),
@@ -762,7 +762,7 @@ impl Line {
     /// What is done to a thing of the timeline, or at a time of it.
     fn menu(&mut self, cx: &mut Cx<'_, '_>, open: &Open, film: &Film) {
         let ui = cx.ui;
-        let Some(_list) = menu::here(ui, MENU) else { return };
+        let Some(_list) = menu::popup(ui, MENU) else { return };
         let (on, at) = self.menu;
         let tag = open.tag;
         let send = |cx: &mut Cx<'_, '_>, what| cx.actions.push(Action::Effect(what));

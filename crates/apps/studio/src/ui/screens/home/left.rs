@@ -3,20 +3,21 @@
 
 use super::levels::Levels;
 use super::page::every_level;
-use super::parts::Pen;
+use super::parts::{BORDER, LINE, Pen};
 use crate::app::commands::catalogue;
 use crate::app::guide::START;
 use crate::app::voices::ANNOUNCER;
 use crate::app::{Action, App, frame};
+use crate::theme;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::file_dialog::NO_WINDOW;
 use crate::ui::guide;
 use crate::ui::kit::button::{self, Button, Tone};
-use crate::ui::kit::icon::Icon;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::start::{self, INSET, Link};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, tight};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{disabled, end_at, fill, label, mid, text, tight, touch};
 use crate::ui::native_menu::bound;
 use crate::ui::screens::game_type::New;
 use crate::ui::shell::Cx;
@@ -25,7 +26,7 @@ use crate::ui::shell::Cx;
 const FILES: [&str; 7] = ["glb", "gltf", "obj", "yaml", "yml", "png", "wav"];
 const NO_DISC: &str = "Add your Halo 2 disc first";
 /// Round the foot, and between its two lines.
-const FOOT: f32 = 12.0;
+const FOOT: f32 = BORDER + 2.0 * INSET + 2.0 * LINE + space::WORD;
 
 #[derive(Clone, Copy)]
 enum Goes {
@@ -77,7 +78,7 @@ const MAKE: [Way; 9] = [
 
 const OPEN: [Way; 5] = [
     way("get-started-open", Icon::Level, "A level", Goes::Level, "Every level of your discs and folders, and your packages").disc(),
-    way("home-anything", Icon::Search, "Anything, by name", Goes::Run("command-bar"), ""),
+    way("home-anything", Icon::Search, "Anything, by name", Goes::Run("command-bar"), "").disc(),
     way("home-open-package", Icon::Package, "A package", Goes::Run("open-package"), ""),
     way(
         "start-bring-in",
@@ -94,15 +95,13 @@ const READ: [Way; 2] = [
     way("home-keys", Icon::Key, "Every key", Goes::Run("cheat-sheet"), ""),
 ];
 
-/// `make` is the key of New: its list opens under its title. `no_disc` is
-/// nothing to open at all.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, make: bool, no_disc: bool, tall: f32) {
+/// `no_disc` means there is no source for a level yet.
+pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, no_disc: bool, tall: f32) {
     let ui = cx.ui;
     let [x, top] = ui.cursor_screen_pos();
     let mut pen = Pen::here(ui);
     let mut goes = None;
     pen.put(ui, |w| start::section_note(ui, "New", &Bound::Panel("Make something new").chord(), w));
-    pen.put(ui, |_| button::fly_out(ui, "home-new", make, || cx.studio.new_rows(ui, cx.app, cx.actions)));
     goes = ways(cx, &mut pen, &MAKE, no_disc).or(goes);
     pen.put(ui, |w| start::section_note(ui, "Open", &Bound::Panel("Open a level").chord(), w));
     goes = ways(cx, &mut pen, &OPEN, no_disc).or(goes);
@@ -110,25 +109,27 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, make: bool
     goes = ways(cx, &mut pen, &READ, no_disc).or(goes);
 
     // At the foot, or under the rest where the column is too low.
-    pen.y = (top + tall - 2.0 * FOOT - 2.0 * size::ROW - space::WORD).max(pen.y);
-    pen.put(ui, |w| start::rule(ui, w));
+    pen.y = (top + tall - FOOT).max(pen.y);
+    let dl = theme::paint();
+    fill(&dl, [x, pen.y], [x + pen.w, pen.y + BORDER], t::LINE);
     let mut foot = pen.inside(INSET);
-    foot.gap(FOOT);
+    foot.gap(BORDER + INSET);
     let games = Button::new("home-games", "Games", "Every disc and folder ick reads from, and what can be brought in").tone(Tone::Link);
-    let games_w = games.natural(ui);
-    let y = foot.y;
-    foot.put(ui, |w| start::fact(ui, Icon::Disc, &reads(cx.app, read), w - games_w - space::WORD));
-    ui.set_cursor_screen_pos([foot.x + foot.w - games_w, mid(y, size::ROW, size::BUTTON)]);
+    let right = foot.x + foot.w - games.natural(ui);
+    let left = foot.x + size::ICON + space::WORD;
+    icon::draw(ui, Icon::Disc, [foot.x, foot.y]);
+    text(ui, &dl, left, foot.y, LINE, right - space::WORD - left, t::TEXT, &reads(cx.app, read));
+    ui.set_cursor_screen_pos([right, mid(foot.y, LINE, size::BUTTON)]);
     if tight(ui, || games.show(ui)) {
-        cx.app.dispatch(Action::OpenPage("games".into()));
+        cx.app.dispatch(Action::Go(crate::app::shell::Dest::Key("games".into())));
     }
-    foot.gap(space::WORD);
+    foot.y = mid(foot.y + LINE + space::WORD, LINE, size::BUTTON);
     let mut shown = !cx.app.frame.start_hidden;
-    let tip = Tip::new("Show Home when ick opens", "Off, ick opens on the last level with its tabs. After a run that did not end Home shows all the same");
+    let tip = Tip::new("Show Home when ick opens", "Choose Home on an ordinary start. A restart returns to the workspace.");
     if foot.put(ui, |_| button::check(ui, "start-shown", &tip, &mut shown, false, None)) {
         cx.app.frame.start_hidden = !shown;
     }
-    end_at(ui, [x, foot.y + FOOT]);
+    end_at(ui, [x, pen.y + FOOT]);
     if let Some(goes) = goes {
         go(cx, goes, new);
     }
@@ -137,7 +138,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, make: bool
 /// The rows of one section. The one pressed.
 fn ways(cx: &mut Cx<'_, '_>, pen: &mut Pen, all: &[Way], no_disc: bool) -> Option<Goes> {
     let ui = cx.ui;
-    let mut list = pen.inside(INSET);
+    let mut list = *pen;
     list.gap(space::ICON);
     let mut hit = None;
     for way in all {
@@ -156,12 +157,38 @@ fn ways(cx: &mut Cx<'_, '_>, pen: &mut Pen, all: &[Way], no_disc: bool) -> Optio
             "home-anything" | "home-keys" => command.map_or(Bound::None, bound),
             _ => Bound::None,
         };
-        if list.put(ui, |w| Link::new(way.id, way.icon, Tip::new(way.words, does).key(key)).off(off.as_deref()).show(ui, w)) {
+        let link = Link::new(way.id, way.icon, Tip::new(way.words, does).key(key)).off(off.as_deref());
+        if list.put(ui, |w| way_link(ui, link, w)) {
             hit = Some(way.goes);
         }
     }
     pen.y = list.y + space::WORD;
     hit
+}
+
+/// Home uses a 24-point link with no tree indent. The icon shares the
+/// section inset and the shortcut lines up with the end of the band.
+fn way_link(ui: &dear_imgui_rs::Ui, link: Link<'_>, width: f32) -> bool {
+    let _off = disabled::off(ui, link.off);
+    let on = touch(ui, &label(link.tip.name, link.id), [width, size::MENU_ROW], &link.tip);
+    let dl = theme::paint();
+    let x = on.min[0] + INSET;
+    let y = on.min[1];
+    icon::draw_tool(ui, &dl, link.icon, [x, mid(y, size::MENU_ROW, size::ICON)], link.off.is_some());
+    let chord = link.tip.key.chord();
+    let keys = ui.calc_text_size(&chord)[0].ceil();
+    let right = on.max[0] - INSET - keys;
+    let left = x + size::ICON + space::WORD;
+    let ink = if link.off.is_some() { t::DISABLED } else { on.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS) };
+    let room = right - left - if chord.is_empty() { 0.0 } else { space::WORD };
+    let used = text(ui, &dl, left, y, size::MENU_ROW, room, ink, link.tip.name);
+    if on.hovered && link.off.is_none() {
+        let baseline = on.max[1] - space::ICON;
+        fill(&dl, [left, baseline - BORDER], [left + used, baseline], ink);
+    }
+    text(ui, &dl, right, y, size::MENU_ROW, keys, t::DIM, &chord);
+    on.ring(ui, &dl, false);
+    on.clicked
 }
 
 fn go(cx: &mut Cx<'_, '_>, goes: Goes, new: &mut New) {

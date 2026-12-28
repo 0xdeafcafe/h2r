@@ -127,10 +127,16 @@ impl History {
     }
 
     /// `f` on the document as it is and at every step: what changed around
-    /// it, which no step of it did and none takes back.
+    /// it, which no step of it did.
     pub fn each(&mut self, mut f: impl FnMut(&mut Project)) {
         f(&mut self.project);
         self.past.iter_mut().chain(&mut self.future).for_each(|(_, project)| f(project));
+    }
+
+    /// The document as it is once the next step is undone, or made again.
+    pub fn ahead(&self, undo: bool) -> Option<&Project> {
+        let steps = if undo { &self.past } else { &self.future };
+        steps.last().map(|(_, project)| project)
     }
 
     /// Whether there is a step to undo, and one to make again.

@@ -10,7 +10,7 @@ use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::app::chat_session::INSTALL_URL;
+use crate::app::rush_session::INSTALL_URL;
 use crate::app::rush_run::{Probe, system_runner};
 use crate::director::obs::{Obs, PlayerObs, ZoneObs};
 use crate::director::run::{Mode, Snapshot, StartOpts, State};
@@ -19,10 +19,11 @@ use crate::theme;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
+use crate::ui::kit::plot::{Canvas, Stroke};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, scroll, tight};
+use crate::ui::kit::touch::{end_at, scroll, tight};
 use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{form, pane};
 
@@ -555,7 +556,7 @@ pub(super) struct Panel {
     /// The agent picked when both are signed in (an index into
     /// [`AccountView::agents`]).
     agent: usize,
-    /// **Sign in** was pressed: the Chat comes in front.
+    /// **Sign in** was pressed: the assistant's connections come in front.
     sign_in: bool,
     /// The parts folded, in their order.
     shut: [bool; 7],
@@ -758,7 +759,7 @@ impl Panel {
     }
 
     /// **Sign in** was pressed since the last call: the Console answers it by
-    /// showing the Chat, where Rush's sign-in lives.
+    /// showing the assistant's connections, where the sign-ins are.
     pub fn take_sign_in(&mut self) -> bool {
         std::mem::take(&mut self.sign_in)
     }
@@ -862,7 +863,7 @@ impl Panel {
                 None
             }
             AccountState::SignedOut => {
-                let sign_in = Button::new("director-sign-in", "Sign in", "Signs in to Claude or Codex, in the Chat");
+                let sign_in = Button::new("director-sign-in", "Sign in", "Shows the assistant's connections, where you sign in to Claude or Codex");
                 buttons(ui, w, &[sign_in]).map(|_| Intent::SignIn)
             }
             _ => None,
@@ -875,14 +876,16 @@ impl Panel {
         if self.rated.as_deref() == Some(run) {
             quiet(ui, w, "Rated. Rate it again to replace that");
         }
-        for (i, (name, _)) in FEELS.iter().enumerate() {
-            if i > 0 {
-                ui.same_line_with_spacing(0.0, space::EDGE);
+        crate::ui::kit::bar::action_group_spaced(ui, space::edge(), |row| {
+            for (i, (name, _)) in FEELS.iter().enumerate() {
+                let width = (size::CHECK + space::tab() + ui.calc_text_size(name)[0]).ceil();
+                let id = format!("director-feel-{i}");
+                let tip = Tip::new(name, "How hard the run was");
+                if row.item(width, |ui| button::radio(ui, &id, &tip, self.feel == Some(i), false, None)) {
+                    self.feel = Some(i);
+                }
             }
-            if button::radio(ui, &format!("director-feel-{i}"), &Tip::new(name, "How hard the run was"), self.feel == Some(i), false, None) {
-                self.feel = Some(i);
-            }
-        }
+        });
         let good = Button::new("director-good", "Good", "Keeps the run as a good one, with how hard it was");
         let bad = Button::new("director-not-good", "Not good", "Keeps the run as a bad one, with how hard it was");
         buttons(ui, w, &[good, bad]).map(|n| Intent::Rate(n == 0))
@@ -958,20 +961,22 @@ fn pace_line(ui: &Ui, points: &[[f32; 3]], width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([width, height]);
     let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + height], t::DOCUMENT);
+    Canvas { origin: [x, y], size: [width, height] }.ground(&dl, theme::ink(t::DOCUMENT));
     let (Some(first), Some(last)) = (points.first(), points.last()) else {
         return;
     };
     let top = points.iter().fold(1.0_f32, |m, p| m.max(p[1]).max(p[2]));
     let end = last[0].max(first[0] + 1.0);
-    let at = |t: f32, v: f32| {
-        [
-            x + width * ((t - (end - PACE_SPAN)) / PACE_SPAN).clamp(0.0, 1.0),
-            y + height - 3.0 - (height - 6.0) * (v / top),
-        ]
-    };
+    let trace = Canvas { origin: [x, y + 3.0], size: [width, height - 6.0] };
     for (n, ink, thick) in [(2, t::DIM, 1.0), (1, t::ACCENT, 1.5)] {
-        dl.add_polyline(points.iter().map(|p| at(p[0], p[n])).collect(), theme::ink(ink)).thickness(thick).build();
+        let samples: Vec<_> = points
+            .iter()
+            .map(|p| {
+                let t = ((p[0] - (end - PACE_SPAN)) / PACE_SPAN).clamp(0.0, 1.0);
+                trace.point([t, p[n] / top])
+            })
+            .collect();
+        Stroke::Joined.draw(&dl, &samples, theme::ink(ink), thick);
     }
 }
 

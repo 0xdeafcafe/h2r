@@ -58,11 +58,17 @@
 //!   of its own (`converted::store_converted`; docs/tools/workspace/asset-store.md,
 //!   slice AS10).
 //! - [`build_map`]: [`build`] on a map file's bytes, laid out again.
+//! - [`disc_assets`]: what a build asks of the game's other maps, read off a
+//!   disc for a program with no tag tree.
+//! - [`one_level`]: a package built on one level, and the row `package.build`
+//!   answers of it.
 //! - [`GameSet`]: the game's packages, baked then `<data>/packages/`, under
 //!   `set.toml` and the game's features; [`PackageRewrite`] serves each map
 //!   the game reads with the set applied, cached under
 //!   `<data>/packages/cache/`; [`GameSet::baked_only`] is the set of a host
 //!   with no data root (the browser).
+//! - [`xbox`]: a project's map as the original Xbox can have it, and what
+//!   becomes of each thing that is ours.
 //! - [`serve`]: the rewrite with the kits and the game's observers. Native
 //!   boot and the browser install [`script_registry`] and [`map_variants`]
 //!   in the game before mounting the rewrite.
@@ -99,15 +105,18 @@ mod builders;
 pub mod bumps;
 pub mod card;
 pub mod cache;
+pub mod controls;
 mod convert;
 pub mod converted;
 pub mod delta;
+pub mod disc_assets;
 pub mod donor;
 mod edit;
 pub mod edits;
 mod firefight_sets;
 pub mod fit;
 mod game;
+pub mod game_links;
 mod ground;
 mod hash;
 mod hud;
@@ -124,6 +133,7 @@ mod maps;
 mod model;
 mod modes;
 mod new_tags;
+pub mod one_level;
 mod onto;
 pub mod h2pkg;
 pub mod patch_layers;
@@ -157,7 +167,12 @@ mod sandbox_reticle;
 mod sandbox_zoom_hud;
 mod sandbox_health_band;
 mod sandbox_health_meter;
-mod sandbox_weapon_icon;
+pub mod sandbox_weapon_icon;
+pub mod hud_arsenal;
+pub mod hud_design;
+pub use weapon_glyph::draw as weapon_draw;
+#[cfg(test)]
+mod sandbox_picture_disc;
 pub mod sandbox_source;
 mod level_item;
 mod creatures_item;
@@ -169,6 +184,7 @@ mod baked_light;
 mod skybox_item;
 pub mod stored_picture;
 mod plants_item;
+mod structure_edit;
 mod structures;
 pub mod level_sandbox;
 pub mod level_recordings;
@@ -185,6 +201,7 @@ mod tagitem;
 pub mod take;
 mod take_sounds;
 mod unpin;
+pub mod xbox;
 
 #[cfg(test)]
 mod cache_tests;

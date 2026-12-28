@@ -2,7 +2,7 @@
 //! placements, and the derived package.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -26,7 +26,10 @@ use tags::schema::Schema;
 
 use crate::ai;
 use crate::coverage::Census;
+use crate::disc::{Disc, Either, Whole};
 use crate::placed::{self, load_placed};
+use crate::progress;
+use crate::replaced;
 use crate::template::{Kind, Mode, Template, map_name};
 use crate::{Error, Result};
 
@@ -243,6 +246,11 @@ pub struct Written {
     /// The package's `MapId`, which `maps.load` takes.
     pub map_id: String,
     pub scenario: String,
+    /// The map it took the place of, by its number ([`crate::replaced`]).
+    pub replaced: Option<u32>,
+    /// The level as it was before its structure was replaced, by its number
+    /// ([`crate::replaced`]).
+    pub before: Option<u32>,
     /// Wall time by stage, as [`Report::timings`]; the build's from [`write`].
     pub timings: Vec<Timing>,
 }
@@ -273,31 +281,44 @@ pub fn build_with(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
+    build_from(template, req, &Whole::new(disc), mesh)
+}
+
+/// [`build_with`] over any disc.
+pub fn build_from<D: Disc>(template: &Template, req: &Request, disc: &D, mesh: Option<&Mesh>) -> Result<Built> {
     let started = timeline::host_clock::Instant::now();
-    let (mut template, sky) = template.prepared(req.kind, disc)?;
-    template.cut_sky(req.kind, &req.name, disc)?;
+    let mut rows = Vec::new();
+    let (template, sky) = timing::timed(&mut rows, "prepare", || {
+        let (mut template, sky) = template.prepared_from(req.kind, disc)?;
+        template.cut_sky(req.kind, &req.name, disc)?;
+        Ok::<_, Error>((template, sky))
+    })?;
     let (template, sky) = (&template, &sky);
     let common = template.common(req.kind);
-    let base_bytes = disc(common.base)
+    let reading = timeline::host_clock::Instant::now();
+    let base_file = disc
+        .open(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
     let schema = Schema::builtin();
-    let caches = shared_bytes(disc);
-    let id = content_kit::stage::memo::BaseId::of(
-        std::iter::once((common.base, &base_bytes[..]))
-            .chain(caches.iter().map(|(stem, _, bytes)| (*stem, &bytes[..]))),
-    );
+    timing::starts(progress::DISC);
+    let caches = caches_of(disc);
+    let files: Vec<_> =
+        std::iter::once((common.base, &base_file)).chain(caches.iter().map(|(stem, _, file)| (*stem, file))).collect();
+    let memo = disc.memo(&files);
+    drop(files);
     let mut shared = shared_from(schema, caches)?;
-    let map = Map::from_reader(Cursor::new(base_bytes))
+    let map = Map::from_reader(base_file)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     let base = Base::from_map(&mut src, common.base)?;
-    let memo = content_kit::stage::memo::memo_for(id);
     let mut kept = content_kit::stage::memo::Memoised::new(&mut src, memo);
+    timing::add(&mut rows, "base", reading.elapsed().as_secs_f32(), 1);
     let mut built = build_over_with(template, req, &mut kept, &base, mesh)?;
     built.sky.clone_from(sky);
-    // The base map's read and parse are in the total, in no stage.
     let prelude = started.elapsed().as_secs_f32() - timing::sum(&built.report.timings, &["total"]);
     timing::add(&mut built.report.timings, "total", prelude.max(0.0), 0);
+    rows.append(&mut built.report.timings);
+    built.report.timings = rows;
     Ok(built)
 }
 
@@ -309,44 +330,31 @@ pub fn open<R>(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     read: impl FnOnce(&mut dyn TagSource) -> Result<R>,
 ) -> Result<R> {
-    let base_bytes =
-        disc(base).map_err(|e| Error::Base(format!("the base map {base}: {e}")))?;
+    let disc = Whole::new(disc);
+    let base_file = disc.open(base).map_err(|e| Error::Base(format!("the base map {base}: {e}")))?;
     let schema = Schema::builtin();
-    let mut shared = shared_files(schema, disc)?;
-    let map = Map::from_reader(Cursor::new(base_bytes))
+    let mut shared = shared_from(schema, caches_of(&disc))?;
+    let map = Map::from_reader(base_file)
         .map_err(|e| Error::Base(format!("the base map {base}: {e}")))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     read(&mut src)
 }
 
-/// The shared caches `disc` holds ([`SHARED`]). A map that does not lean on
-/// a cache needs none of them; one that does stops the build naming the
-/// pointer.
-fn shared_files(
-    schema: &'static Schema,
-    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
-) -> Result<SharedFiles<Cursor<Vec<u8>>>> {
-    shared_from(schema, shared_bytes(disc))
+/// The shared caches `disc` holds ([`SHARED`]), by stem. A map that does not
+/// lean on a cache needs none of them; one that does stops the build naming
+/// the pointer.
+fn caches_of<D: Disc>(disc: &D) -> Vec<(&'static str, ResourceFile, D::File)> {
+    SHARED.into_iter().filter_map(|(stem, file)| disc.open(stem).ok().map(|f| (stem, file, f))).collect()
 }
 
-/// The bytes of each shared cache `disc` holds ([`SHARED`]), by stem.
-fn shared_bytes(
-    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
-) -> Vec<(&'static str, ResourceFile, Vec<u8>)> {
-    SHARED
-        .into_iter()
-        .filter_map(|(stem, file)| disc(stem).ok().map(|bytes| (stem, file, bytes)))
-        .collect()
-}
-
-/// The shared caches of [`shared_bytes`], opened.
-fn shared_from(
+/// The shared caches of [`caches_of`], opened.
+fn shared_from<R: Read + Seek>(
     schema: &'static Schema,
-    caches: Vec<(&'static str, ResourceFile, Vec<u8>)>,
-) -> Result<SharedFiles<Cursor<Vec<u8>>>> {
+    caches: Vec<(&'static str, ResourceFile, R)>,
+) -> Result<SharedFiles<R>> {
     let mut shared = SharedFiles::default();
     for (stem, file, bytes) in caches {
-        let map = Map::from_reader(Cursor::new(bytes))
+        let map = Map::from_reader(bytes)
             .map_err(|e| Error::Base(format!("the shared cache {stem}: {e}")))?;
         shared
             .set(schema, file, map)
@@ -408,6 +416,7 @@ pub fn build_over_with(
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
     let started = timeline::host_clock::Instant::now();
+    let mut rows = Vec::new();
     let kind = req.kind;
     let common = template.common(kind);
     if map_name(&req.name)? != req.name {
@@ -481,7 +490,8 @@ pub fn build_over_with(
     };
     let brushed = match (brushed, ground) {
         (Some(mut brushed), Some(ground)) => {
-            ground.dress(&mut brushed, template.to_sun()?)?;
+            let to_sun = template.to_sun()?;
+            timing::timed(&mut rows, "dress", || ground.dress(&mut brushed, to_sun))?;
             mesh_notes.push(ground.note());
             Some(brushed)
         }
@@ -637,12 +647,13 @@ pub fn build_over_with(
     let bytes = if of_the_disc { placed::marked(&bytes)? } else { bytes };
 
     // 3. The placements.
+    timing::starts(progress::PLACE);
     let (session, placed) = place(template, req, bytes)?;
     let modes = match kind {
         Kind::Multiplayer => template.multiplayer.modes.clone(),
         Kind::Campaign => Vec::new(),
     };
-    let timings = run_timings(imported.as_ref(), &floor.report, started);
+    let timings = run_timings(rows, imported.as_ref(), &floor.report, started);
     let report = Report {
         key,
         version: crate::VERSION,
@@ -778,10 +789,18 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
     Ok(r)
 }
 
-/// The spawn pass needs a matching starting-equipment entry before it
-/// consults the variant. Leave all five collections and the reserved sixth
-/// reference null (scnr.txt, starting_equipment).
-fn variant_loadout() -> Vec<u8> {
+/// The starting-equipment entry a multiplayer map of `template` has, for
+/// every game type: the collections it starts a player with, by their ids in
+/// the map `sc` is of, or none of them when the game type's own loadout is
+/// used (the spawn pass needs a matching entry before it looks at that).
+/// `None` when the template asks for neither. The references it does not use
+/// are null, the reserved sixth too (scnr.txt, starting_equipment).
+fn starting_equipment(template: &Template, sc: &scenario_edit::Scenario) -> Result<Option<Vec<u8>>> {
+    let mp = &template.multiplayer;
+    let starts = mp.starts()?;
+    if starts.is_empty() && !mp.variant_loadout {
+        return Ok(None);
+    }
     let def = map::scenario_layout::block(scenario_edit::BlockKind::StartingEquipment);
     let mut row = vec![0; def.stride as usize];
     for slot in 0..game_types::SLOT_COUNT {
@@ -789,7 +808,19 @@ fn variant_loadout() -> Vec<u8> {
         row[at..at + 2].copy_from_slice(&game_types::ALL.to_le_bytes());
     }
     row[0x3c..0x6c].fill(0xff);
-    row
+    for (k, key) in starts.iter().enumerate() {
+        let id = sc
+            .tags
+            .iter()
+            .filter(|(_, t)| t.group == key.group && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&key.path)))
+            .map(|(id, _)| id.0)
+            .min()
+            .ok_or_else(|| Error::Place(format!("the built map has no itmc:{}", key.path)))?;
+        let at = 0x3c + 8 * k;
+        row[at..at + 4].copy_from_slice(&u32::from_be_bytes(key.group.0).to_le_bytes());
+        row[at + 4..at + 8].copy_from_slice(&id.to_le_bytes());
+    }
+    Ok(Some(row))
 }
 
 /// Opens `bytes` (the floor with its pieces) as a new map and places the
@@ -838,13 +869,20 @@ pub fn place(template: &Template, req: &Request, bytes: Vec<u8>) -> Result<(Sess
     }
     let r = recipe(template, req)?;
     let mut placed = recipe::build(&mut s, &r).map_err(|e| Error::Place(e.to_string()))?;
-    if req.kind == Kind::Multiplayer && template.multiplayer.variant_loadout {
+    let start = match (req.kind, s.scenario()) {
+        (Kind::Multiplayer, Some(sc)) => starting_equipment(template, sc)?,
+        _ => None,
+    };
+    if let Some(row) = start {
         // The recipe clears the base map's entries. Add our own after it.
         let kind = scenario_edit::BlockKind::StartingEquipment;
-        s.apply(scenario_edit::Command::add(kind, variant_loadout()))
+        s.apply(scenario_edit::Command::add(kind, row))
             .map_err(|e| Error::Place(format!("starting equipment: {e}")))?;
         placed.counts.insert(kind.name().into(), 1);
-        placed.done.push("starting equipment from the game variant".into());
+        placed.done.push(match template.multiplayer.starts_with.as_slice() {
+            [] => "starting equipment from the game variant".into(),
+            with => format!("starting equipment: {}", with.join(", ")),
+        });
     }
     let sc = s
         .scenario()
@@ -869,11 +907,11 @@ pub fn check(template: &Template, kind: Kind, sc: &scenario_edit::Scenario) -> R
     match kind {
         Kind::Multiplayer => {
             let mp = &template.multiplayer;
-            if mp.variant_loadout {
+            if let Some(row) = starting_equipment(template, sc)? {
                 let block = sc.block(BlockKind::StartingEquipment);
-                if block.len() != 1 || block.entry(0) != Some(variant_loadout().as_slice()) {
+                if block.len() != 1 || block.entry(0) != Some(row.as_slice()) {
                     return Err(Error::Coverage(
-                        "expected one starting-equipment entry for the game variant".into(),
+                        "expected one starting-equipment entry, as the template starts its players".into(),
                     ));
                 }
             }
@@ -898,16 +936,41 @@ pub fn check(template: &Template, kind: Kind, sc: &scenario_edit::Scenario) -> R
 /// with its pieces as the first layer, the placements as the second
 /// (`scenario_edit::package::save_package` with `derived`), and
 /// `report.json`. A multiplayer map lists as its base's entry gives it
-/// (`[list] base`). An existing package of the name needs `replace`; a
-/// data directory in a Git checkout is refused.
+/// (`[list] base`). A data directory in a Git checkout is refused, and so is
+/// an existing package of the name, but with `replace`: that one is then kept
+/// aside with all that goes by its name ([`crate::replaced`]), and nothing of
+/// it is in the new map.
 pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> {
-    if let Some(repo) = git_checkout(data_root) {
-        return Err(Error::Package(format!(
-            "{} is in the Git checkout {}; new maps go to the user's data directory",
-            data_root.display(),
-            repo.display()
-        )));
+    not_in_git(data_root)?;
+    let name = &built.request.name;
+    let replaced = if replace { replaced::put_aside(data_root, name)? } else { None };
+    match write_over(built, data_root, false) {
+        Ok(written) => {
+            replaced::trim(data_root, name);
+            Ok(Written { replaced, ..written })
+        }
+        Err(why) => {
+            if let Some(id) = replaced {
+                replaced::undo(data_root, name, id).map_err(|e| Error::Package(format!("{why}. And {e}")))?;
+            }
+            Err(why)
+        }
     }
+}
+
+fn not_in_git(data_root: &Path) -> Result<()> {
+    let Some(repo) = git_checkout(data_root) else { return Ok(()) };
+    Err(Error::Package(format!(
+        "{} is in the Git checkout {}; new maps go to the user's data directory",
+        data_root.display(),
+        repo.display()
+    )))
+}
+
+/// Writes the package of `built`. One that is there needs `again` and is
+/// written over, which leaves what else is in it.
+fn write_over(built: &Built, data_root: &Path, again: bool) -> Result<Written> {
+    not_in_git(data_root)?;
     let req = &built.request;
     let maps = content::store::maps_dir(data_root);
     let form = PackageForm {
@@ -929,7 +992,7 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         source,
         sc,
         &form,
-        replace.then_some(form.dir.as_str()),
+        again.then_some(form.dir.as_str()),
         true,
     )
     .map_err(|e| Error::Package(e.to_string()))?;
@@ -945,7 +1008,12 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         content::store::write_atomic(&saved.dir.join(MANIFEST_FILE), m.to_toml().as_bytes())
             .map_err(io)?;
     }
-    let report = serde_json::to_vec_pretty(&built.report)
+    let mut report = serde_json::to_value(&built.report)
+        .map_err(|e| Error::Package(format!("the report: {e}")))?;
+    if again {
+        replaced::still(data_root, &req.name, &mut report);
+    }
+    let report = serde_json::to_vec_pretty(&report)
         .map_err(|e| Error::Package(format!("the report: {e}")))?;
     content::store::write_atomic(&saved.dir.join("report.json"), &report).map_err(io)?;
     if let Some(doc) = &built.structure {
@@ -981,6 +1049,8 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         dir: saved.dir.clone(),
         map_id: saved.id.to_string(),
         scenario: built.report.scenario.clone(),
+        replaced: None,
+        before: None,
         timings: built.report.timings.clone(),
     })
 }
@@ -1012,7 +1082,7 @@ pub fn place_structures(
     placed: &Placements,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
-    rebuild(data_root, name, Change { placed: Some(placed), ..Change::default() }, disc)
+    rebuild(data_root, name, Change { placed: Some(placed), ..Change::default() }, &Whole::new(disc))
 }
 
 /// [`place_structures`], which asks `go` once the map is built and before
@@ -1025,7 +1095,7 @@ pub fn place_structures_if(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     go: &dyn Fn() -> bool,
 ) -> Result<Written> {
-    rebuild(data_root, name, Change { placed: Some(placed), go: Some(go), ..Change::default() }, disc)
+    rebuild(data_root, name, Change { placed: Some(placed), go: Some(go), ..Change::default() }, &Whole::new(disc))
 }
 
 /// Builds package `name`, a map [`write`] made, again from what it keeps now:
@@ -1036,7 +1106,17 @@ pub fn build_again(
     name: &str,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
-    rebuild(data_root, name, Change::default(), disc)
+    rebuild(data_root, name, Change::default(), &Whole::new(disc))
+}
+
+/// [`build_again`], or [`place_structures`] with `placed`, over any disc.
+pub fn rebuild_from<D: Disc>(
+    data_root: &Path,
+    name: &str,
+    placed: Option<&Placements>,
+    disc: &D,
+) -> Result<Written> {
+    rebuild(data_root, name, Change { placed, ..Change::default() }, disc)
 }
 
 /// What is solid in the built map of package `name` besides its ground, for a
@@ -1084,7 +1164,8 @@ pub fn solid_besides_ground(
     Ok(built.brushed.collision)
 }
 
-/// [`write`] over the package `built` was built from, with the structures that
+/// Writes `built` over the package it was built from, which keeps all it has:
+/// its buildings, its water, its plan, and the structures that
 /// stand in it. Nothing is written when the pack does not have them. They are
 /// the package's before they are built, so a build that fails loses none of
 /// them and the next one stands them.
@@ -1096,12 +1177,12 @@ pub fn write_again(
     let name = &built.request.name;
     let placed = load_placed(&content::store::maps_dir(data_root).join(name), name)?;
     placed::in_the_pack(data_root, &placed)?;
-    let written = write(built, data_root, true)?;
+    let written = write_over(built, data_root, true)?;
     if placed.placed.is_empty() {
         return Ok(written);
     }
     placed::keep_placed(&written.dir, name, &placed)?;
-    rebuild(data_root, name, Change::default(), disc)
+    rebuild(data_root, name, Change::default(), &Whole::new(disc))
 }
 
 /// Replaces the structure of package `name` under `<data>/maps/`, a map
@@ -1130,7 +1211,7 @@ pub fn restructure(
     mesh: &Mesh,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
-    rebuild(data_root, name, Change { mesh: Some(mesh), ..Change::default() }, disc)
+    rebuild(data_root, name, Change { mesh: Some(mesh), ..Change::default() }, &Whole::new(disc))
 }
 
 /// What package `name` in `dir` was made from, by its `report`: the template,
@@ -1156,20 +1237,14 @@ pub fn own_eye(dir: &Path, name: &str) -> Option<[f32; 3]> {
     Some(template.eye(kind))
 }
 
-fn rebuild(
+fn rebuild<D: Disc>(
     data_root: &Path,
     name: &str,
     change: Change,
-    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    disc: &D,
 ) -> Result<Written> {
     let started = timeline::host_clock::Instant::now();
-    if let Some(repo) = git_checkout(data_root) {
-        return Err(Error::Package(format!(
-            "{} is in the Git checkout {}; new maps go to the user's data directory",
-            data_root.display(),
-            repo.display()
-        )));
-    }
+    not_in_git(data_root)?;
     let maps = content::store::maps_dir(data_root);
     let pkg = |e: &dyn std::fmt::Display| Error::Package(format!("{name}: {e}"));
     let lib = content::Library::open(&maps);
@@ -1199,9 +1274,11 @@ fn rebuild(
     let (kind, template) = own_template(&package.dir, name, &report)?;
     let eye = template.eye(kind);
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
-    let (mut template, _) = template.with_sky(worn).prepared(kind, disc)?;
+    let (mut template, _) = template.with_sky(worn).prepared_from(kind, disc)?;
     template.fog = crate::fog::read(&package.dir.join("sources").join(name))?;
     template.cut_sky(kind, name, disc)?;
+    let mut rows = Vec::new();
+    timing::add(&mut rows, "prepare", started.elapsed().as_secs_f32(), 1);
     let ground = template.ground_ready()?;
 
     let had = load_placed(&package.dir, name)?;
@@ -1213,6 +1290,7 @@ fn rebuild(
     };
     let own = own_structure(change.mesh.or(loaded.as_ref()), &template)?;
 
+    let reading = timeline::host_clock::Instant::now();
     // The package's map as the user left it: the derived map's layers need
     // no disc map.
     let mut none: &[u8] = &[];
@@ -1253,10 +1331,12 @@ fn rebuild(
     drop(text);
 
     let schema = Schema::builtin();
-    let mut shared = shared_files(schema, disc)?;
-    let map = Map::from_reader(Cursor::new(bytes)).map_err(|e| pkg(&e))?;
+    let caches = caches_of(disc).into_iter().map(|(stem, file, f)| (stem, file, Either::Disc(f))).collect();
+    let mut shared = shared_from(schema, caches)?;
+    let map = Map::from_reader(Either::Held(Cursor::new(bytes))).map_err(|e| pkg(&e))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     let base = Base::from_map(&mut src, name)?;
+    timing::add(&mut rows, "base", reading.elapsed().as_secs_f32(), 1);
     let keys = Keys::new(&base.scenario.path);
     // A material named for a shader of the last import (an exported level
     // names them so) takes the file's picture: that shader goes with the
@@ -1297,7 +1377,8 @@ fn rebuild(
         (None, Own::Mesh(_) | Own::Ground) => unreachable!("a mesh and a ground have their scenes"),
     };
     if let Some(ground) = ground {
-        ground.dress(&mut brushed, template.to_sun()?)?;
+        let to_sun = template.to_sun()?;
+        timing::timed(&mut rows, "dress", || ground.dress(&mut brushed, to_sun))?;
     }
     let facts = Facts::read_for(&mut src, &base.globals, template.common(kind).biped)?;
     let layout = template.lit_layout(facts.player)?;
@@ -1321,7 +1402,7 @@ fn rebuild(
             sky: None,
         },
     )?;
-    let timings = run_timings(imported.as_ref(), &floor.report, started);
+    let timings = run_timings(rows, imported.as_ref(), &floor.report, started);
 
     let mesh_is = matches!(&own, Own::Mesh(mesh) if mesh.of_the_disc);
     let of_the_disc = !structures.is_empty() || template.land.is_some() || mesh_is;
@@ -1329,6 +1410,7 @@ fn rebuild(
     let floor_bytes = crate::sky::lay_clouds(floor_bytes, &template, name)?;
     let floor_bytes = if of_the_disc { placed::marked(&floor_bytes)? } else { floor_bytes };
 
+    timing::starts(progress::PLACE);
     // The package saved in place: the new map its first layer, and what the
     // structures bring its only edits.
     let source = scenario_edit::MapSource {
@@ -1354,6 +1436,7 @@ fn rebuild(
     if change.go.is_some_and(|go| !go()) {
         return Err(Error::Stopped);
     }
+    let copy = change.mesh.map(|_| replaced::keep_copy(data_root, name, &mut report)).transpose()?;
     let saved = s
         .rewrite_package()
         .map_err(|e| Error::Package(e.to_string()))?;
@@ -1396,12 +1479,17 @@ fn rebuild(
     let out = serde_json::to_vec_pretty(&report)
         .map_err(|e| Error::Package(format!("the report: {e}")))?;
     content::store::write_atomic(&saved.dir.join("report.json"), &out).map_err(io)?;
+    if copy.is_some() {
+        replaced::trim(data_root, name);
+    }
     Ok(Written {
         name: name.to_owned(),
         kind,
         dir: saved.dir.clone(),
         map_id: saved.id.to_string(),
         scenario: base.scenario.path.clone(),
+        replaced: None,
+        before: copy,
         timings,
     })
 }
@@ -1430,14 +1518,16 @@ fn own_structure(mesh: Option<&Mesh>, template: &Template) -> Result<Own> {
     Ok(Own::Brushes(Box::new(built)))
 }
 
-/// The rows of a build's `timings`: the import's, the stage's, then `total`,
-/// the wall time since `started`.
+/// The rows of a build's `timings`: its own, the import's, the stage's, then
+/// `total`, the wall time since `started`.
 fn run_timings(
+    own: Vec<Timing>,
     imported: Option<&structure_import::Report>,
     stage: &StageReport,
     started: timeline::host_clock::Instant,
 ) -> Vec<Timing> {
-    let mut rows: Vec<Timing> = imported.map(|r| r.timings.clone()).unwrap_or_default();
+    let mut rows = own;
+    rows.extend(imported.into_iter().flat_map(|r| r.timings.iter().cloned()));
     rows.extend(stage.timings.iter().cloned());
     timing::add(&mut rows, "total", started.elapsed().as_secs_f32(), 1);
     rows

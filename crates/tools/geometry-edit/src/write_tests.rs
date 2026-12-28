@@ -184,7 +184,7 @@ fn an_unedited_section_writes_back_byte_for_byte() {
     mesh.apply(&MeshOp::SelectAll).unwrap();
     let e = mesh.export();
     assert!(e.corners.iter().all(|c| c.dirty == 0));
-    let data = rewrite(&src, &e.positions, Some(&e.corners), None, false).unwrap();
+    let data = rewrite(&src, &e.positions, Some(&e.corners), None, None).unwrap();
     assert_eq!(block_runs(&src, &data).unwrap(), Vec::new());
 }
 
@@ -194,7 +194,7 @@ fn a_moved_vertex_changes_only_its_streams_and_its_part_bounds() {
     let (mut mesh, src) = opened(&s, &info, STRUCTURE_SECTION, None);
     lift(&mut mesh, [4.0, 4.0, 0.0], 1.0);
     let e = mesh.export();
-    let data = rewrite(&src, &e.positions, Some(&e.corners), None, false).unwrap();
+    let data = rewrite(&src, &e.positions, Some(&e.corners), None, None).unwrap();
     let runs = block_runs(&src, &data).unwrap();
     assert!(!runs.is_empty());
     // Every changed byte is a position, a frame word or the part's
@@ -254,13 +254,13 @@ fn a_vertex_outside_the_box_needs_the_box_grown_then_every_vertex_is_requantised
     let (mut mesh, src) = opened(&s, &info, MODEL_SECTION, Some(&c));
     lift(&mut mesh, [1.0, 1.0, 0.0], 2.0);
     let e = mesh.export();
-    let err = rewrite(&src, &e.positions, Some(&e.corners), Some(&c), false).unwrap_err();
+    let err = rewrite(&src, &e.positions, Some(&e.corners), Some(&c), None).unwrap_err();
     assert!(err.contains("outside the compression box"), "{err}");
     let grown = Compression {
         position: [-1.0, 1.0, -1.0, 1.0, 0.0, 2.0],
         ..c
     };
-    let data = rewrite(&src, &e.positions, Some(&e.corners), Some(&grown), true).unwrap();
+    let data = rewrite(&src, &e.positions, Some(&e.corners), Some(&grown), Some(&c)).unwrap();
     let runs = block_runs(&src, &data).unwrap();
     let mut written = src.bytes.clone();
     for (at, bytes) in runs {
@@ -296,7 +296,7 @@ fn a_count_change_is_refused() {
     let (_, src) = opened(&s, &info, STRUCTURE_SECTION, None);
     let mut positions = src.positions.clone();
     positions.push([0.0; 3]);
-    assert!(rewrite(&src, &positions, None, None, false).is_err());
+    assert!(rewrite(&src, &positions, None, None, None).is_err());
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn uv_transform_writes_the_texcoord_stream() {
     mesh.apply(&MeshOp::SelectAll).unwrap();
     mesh.apply(&MeshOp::UvTransform { matrix: [[1.,0.,2.],[0.,1.,3.]] }).unwrap();
     let e = mesh.export();
-    let mut data = rewrite(&src, &e.positions, Some(&e.corners), None, false).unwrap();
+    let mut data = rewrite(&src, &e.positions, Some(&e.corners), None, None).unwrap();
     assert_eq!(*data.resource_mut(ResourceKind::VertexBuffer, 0x38, 1).unwrap(),
         floats(&[2.,3.,3.,3.,2.,4.,3.,4.]));
 }

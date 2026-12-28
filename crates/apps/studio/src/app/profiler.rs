@@ -162,6 +162,28 @@ pub fn an_object(key: &str) -> bool {
     matches!(key, "object_a" | "object_b")
 }
 
+/// A live lookup accepts a game handle, a named datum or a player index.
+/// Omit missing handles and arguments that merely happen to look numeric.
+pub fn object_argument(key: &str, word: &str) -> bool {
+    if !an_object(key) {
+        return false;
+    }
+    let hex = if let Some(handle) = word.strip_prefix("0x") {
+        handle
+    } else if let Some((kind, value)) = word.split_once('.') {
+        if kind == "player" {
+            return value.parse::<u32>().is_ok();
+        }
+        if kind.is_empty() || !kind.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return false;
+        }
+        value
+    } else {
+        return false;
+    };
+    hex.len() == 8 && u32::from_str_radix(hex, 16).is_ok_and(|id| id != u32::MAX && id != 0)
+}
+
 /// A recording being made.
 #[derive(Debug)]
 struct Making {
@@ -171,8 +193,17 @@ struct Making {
     sample: bool,
 }
 
+#[derive(Debug)]
+enum Undo {
+    Name(String, String),
+    Good(String, Option<String>),
+    Removed { path: std::path::PathBuf, saved: Option<Box<Recording>>, good: Option<String>, shown: bool, against: bool, picked: Option<u64> },
+    Cleared(VecDeque<Hitch>),
+}
+
 #[derive(Debug, Default)]
 pub struct Profiler {
+    undo: Option<Undo>,
     pub view: View,
     /// The list of costs in front.
     pub kind: Option<Kind>,
@@ -482,7 +513,79 @@ impl Profiler {
             return Err("keep a recording first: the strip moves on".into());
         };
         let map = self.showing().and_then(Recording::map).ok_or("it is not of one level")?.to_owned();
+        let was = self.files.good(&map).map(str::to_owned);
+        if was.as_deref() != good.then_some(id.as_str()) {
+            self.undo = Some(Undo::Good(map.clone(), was));
+        }
         self.files.set_good(&map, good.then_some(id));
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub(crate) fn rename_recording(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let old = self.files.entry(id).ok_or("This recording is no longer listed")?.head.name.clone();
+        self.files.rename(id, name).map_err(|_| "The recording needs a name and a writable file".to_owned())?;
+        if old != name.trim() {
+            self.undo = Some(Undo::Name(id.into(), old));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn remove_off(&self, id: &str) -> Option<&'static str> {
+        (self.files.get(id).is_none() && !self.files.entry(id).is_some_and(Entry::elsewhere))
+            .then_some("Open this recording first so you can undo its deletion")
+    }
+
+    pub(crate) fn remove_recording(&mut self, id: &str) -> Result<(), String> {
+        if let Some(reason) = self.remove_off(id) {
+            return Err(reason.to_owned());
+        }
+        let entry = self.files.entry(id).ok_or("This recording is no longer listed")?;
+        let undo = Undo::Removed {
+            path: entry.path.clone(),
+            saved: if entry.elsewhere() { None } else { self.files.get(id).cloned().map(Box::new) },
+            good: entry.head.map.clone().filter(|map| self.files.good(map) == Some(id)),
+            shown: self.shown == Shown::Kept(id.into()),
+            against: self.against == Against::Kept(id.into()),
+            picked: self.picked,
+        };
+        self.delete(id)?;
+        self.undo = Some(undo);
+        Ok(())
+    }
+
+    pub(crate) fn can_undo_recording(&self) -> bool {
+        self.undo.is_some()
+    }
+
+    pub(crate) fn undo_recording(&mut self) -> Result<(), String> {
+        let Some(undo) = self.undo.take() else { return Ok(()) };
+        match undo {
+            Undo::Name(id, name) => self.files.rename(&id, &name).map_err(|_| "The previous name could not be restored".to_owned())?,
+            Undo::Good(map, was) => self.files.set_good(&map, was),
+            Undo::Removed { path, saved, good, shown, against, picked } => {
+                let id = match saved {
+                    Some(recording) => self.files.add(*recording),
+                    None => self.files.open_elsewhere(&path),
+                };
+                if let Some(map) = good {
+                    self.files.set_good(&map, Some(id.clone()));
+                }
+                if shown {
+                    self.show(Shown::Kept(id.clone()));
+                    self.pick(picked);
+                }
+                if against {
+                    self.hold_against(Against::Kept(id));
+                }
+            }
+            Undo::Cleared(mut hitches) => {
+                hitches.append(&mut self.hitches);
+                hitches.drain(..hitches.len().saturating_sub(HITCHES));
+                self.hitches = hitches;
+                self.unsaved = true;
+            }
+        }
         self.revision += 1;
         Ok(())
     }
@@ -490,6 +593,7 @@ impl Profiler {
     /// Forget a kept recording and take its file away.
     pub fn delete(&mut self, id: &str) -> Result<(), String> {
         self.files.delete(id)?;
+        self.undo = None;
         if self.shown == Shown::Kept(id.to_owned()) {
             self.show(Shown::Live);
         }
@@ -514,6 +618,11 @@ impl Profiler {
         if self.shown == Shown::Live { self.hitches.iter().cloned().collect() } else { self.told().hitches.clone() }
     }
 
+    /// History belongs to the live session even while a file is selected.
+    pub(crate) fn live_hitches(&self) -> impl DoubleEndedIterator<Item = &Hitch> {
+        self.hitches.iter()
+    }
+
     /// How many hitches of the running game are kept.
     pub fn hitches_seen(&self) -> usize {
         self.hitches.len()
@@ -525,7 +634,7 @@ impl Profiler {
         let sim = self.showing().and_then(|r| r.frame(number)).and_then(|f| f.sim.as_ref());
         let call = sim.and_then(|s| s.calls.iter().find(|p| p.name == name));
         let given = call.into_iter().flat_map(|p| &p.given);
-        given.filter(|(key, _)| an_object(key)).map(|(_, word)| word.clone()).collect()
+        given.filter(|(key, word)| object_argument(key, word)).map(|(_, word)| word.clone()).collect()
     }
 
     /// The hitch before or after the picked frame, or the last.
@@ -543,8 +652,10 @@ impl Profiler {
     }
 
     pub fn clear_hitches(&mut self) {
-        self.hitches.clear();
-        self.unsaved = true;
+        if !self.hitches.is_empty() {
+            self.undo = Some(Undo::Cleared(std::mem::take(&mut self.hitches)));
+            self.unsaved = true;
+        }
     }
 
     /// The list of costs in front: what was picked, or the threads.
@@ -616,6 +727,7 @@ impl Profiler {
     /// listed.
     pub fn open_files(&mut self, dir: std::path::PathBuf) {
         if self.files.open(dir) {
+            self.undo = None;
             self.hitches = self.files.read_hitches().into();
             self.revision += 1;
         }

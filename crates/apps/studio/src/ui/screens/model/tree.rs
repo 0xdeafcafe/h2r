@@ -21,7 +21,6 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{Row, RowHit};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 
@@ -111,7 +110,7 @@ impl Tree {
         let points: Vec<String> = view.points().map(str::to_owned).collect::<BTreeSet<_>>().into_iter().collect();
         let bones = view.bones();
         let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
-        scroll(ui, "##model-tree", [room[0], h], || {
+        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##model-tree", [room[0], h], || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let mut shown = self.parts(cx, f, desk, view);
             shown += self.fitted(cx, f, desk);
@@ -137,9 +136,9 @@ impl Tree {
             let id = format!("model-part-{}", r.name);
             let row = Row::new(&id, &r.name).icon(Icon::Crate).tree(1, None).selected(on, cx.focused).dim(!shown).does("A part of the model. A press picks it, a double click goes to it");
             let row = if shown {
-                row.note(r.picked.as_deref().unwrap_or_default()).trail_on_hover(Icon::Show, "Hide it", "Leaves the part out of the picture. The look keeps it")
+                row.note(r.picked.as_deref().unwrap_or_default()).eye(true, "Hide it", "Leaves the part out of the picture. The look keeps it")
             } else {
-                row.trail(Icon::Show, "Show it", "Puts the part back in the picture")
+                row.eye(false, "Show it", "Puts the part back in the picture")
             };
             let hit = row.show(ui);
             if hit.clicked {

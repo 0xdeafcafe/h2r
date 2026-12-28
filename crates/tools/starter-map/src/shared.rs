@@ -623,7 +623,7 @@ fn left_out(bare: &[u8], working: &[u8]) -> Vec<String> {
 fn has_baked_light(data_root: &Path, bytes: &[u8]) -> Result<bool> {
     let map = Map::from_reader(Cursor::new(bytes)).map_err(|e| Error::Base(e.to_string()))?;
     let (name, checksum) = (&map.header().name, map.header().checksum);
-    let checksum = tags::bake_lights::native_map_checksum(data_root, name, checksum);
+    let checksum = tags::bake_lights::own_map_checksum(data_root, name, checksum);
     // New map gives a map one structure.
     let dir = data_root.join(lightmap_bundle::DIRECTORY).join(sun_directory(name, 0));
     let files = match hostfs::read_dir(&dir) {

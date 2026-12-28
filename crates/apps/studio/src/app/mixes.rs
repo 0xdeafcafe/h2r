@@ -10,21 +10,17 @@ mod ears;
 #[path = "browser/mix_ears.rs"]
 mod ears;
 mod edit;
-#[cfg(feature = "native")]
-mod files;
-#[cfg(not(feature = "native"))]
-#[path = "browser/mix_files.rs"]
 mod files;
 mod look;
 mod looping;
-#[cfg(feature = "native")]
 mod loop_save;
 mod open;
+#[cfg(not(feature = "native"))]
+#[path = "browser/mix_files.rs"]
+mod page;
 mod play;
 mod record;
-#[cfg(feature = "native")]
 mod save;
-#[cfg(feature = "native")]
 mod take_out;
 
 use std::collections::BTreeMap;
@@ -43,14 +39,10 @@ use super::shell::Doc;
 use super::App;
 use super::map_pack::Picture;
 
-#[cfg(feature = "native")]
 pub(super) use files::is_made;
-#[cfg(not(feature = "native"))]
-pub use files::Saved;
 pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
 pub use look::{Lines, Look};
 pub use looping::{Round, rounds};
-#[cfg(feature = "native")]
 use looping::{Around, PARTS};
 #[cfg(not(feature = "native"))]
 pub use ears::NOT_HERE;
@@ -58,7 +50,6 @@ pub use play::{Own, heard_at};
 pub use record::{ByHand, Input, OFF, Recorder};
 #[cfg(all(test, feature = "native"))]
 pub(crate) use record::tests as record_tests;
-#[cfg(feature = "native")]
 pub use save::Saved;
 
 /// The rate of a sound that begins empty.
@@ -81,6 +72,9 @@ pub enum MixAction {
     /// A sound of a package, in front.
     Item { package: String, source: String },
     Save(u64),
+    /// Gives the visitor the finished sound as a file.
+    #[cfg(not(feature = "native"))]
+    Download(u64),
     /// Takes the part that the sound goes into out of its looping sound.
     LoopOut(u64),
     /// Takes the take that the sound goes into out of it.
@@ -106,7 +100,8 @@ pub enum MixAction {
 }
 
 /// What a clipboard holds: clips, and the sound they play.
-struct Copied {
+#[derive(Debug)]
+pub struct Copied {
     clips: Clipboard,
     sounds: Vec<(String, Audio, Arc<Wave>)>,
 }
@@ -116,10 +111,11 @@ struct Copied {
 pub struct Mixes {
     open: Vec<Mix>,
     last: u64,
-    copied: Option<Copied>,
     playing: Option<play::Playing>,
     recorder: Option<Recorder>,
     kept: record::Kept,
+    /// How many times something was taken out of a sound.
+    outs: u64,
     /// What waits for a take to come from the disc, which only the browser
     /// waits for ([`super::art_reads::READING`]).
     waiting: Vec<MixAction>,
@@ -181,6 +177,14 @@ struct Check {
     samples: Vec<f32>,
 }
 
+/// A sound source that can be read again after a restart.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MixInput {
+    File(PathBuf),
+    Package { id: String, path: String },
+}
+
 /// One open sound.
 pub struct Mix {
     pub id: u64,
@@ -198,6 +202,7 @@ pub struct Mix {
     saved: Project,
     /// Its `.mix.yaml`, once there is one.
     pub path: Option<PathBuf>,
+    pub(crate) opened_from: Option<MixInput>,
     /// The package a save goes to; `None` is where Studio saves.
     package: Option<String>,
     /// Counts the changes.
@@ -213,6 +218,8 @@ pub struct Mix {
     own: Option<(String, Option<play::Own>)>,
     /// The takes of the sound it goes into, by what they were read for.
     takes: Option<(String, Takes)>,
+    /// What was taken out of its sound from here, each a step of its history.
+    outs: Vec<take_out::Out>,
 
     /// The stretch of time that is picked, on its tracks.
     pub stretch: Option<Selection>,
@@ -252,6 +259,7 @@ impl Mix {
             overviews: Default::default(),
             spectra: Default::default(),
             path: None,
+            opened_from: None,
             package: None,
             revision: 0,
             run: None,
@@ -261,6 +269,7 @@ impl Mix {
             drawn: true,
             own: None,
             takes: None,
+            outs: Vec::new(),
             stretch: None,
             picked: Vec::new(),
             lane: None,
@@ -480,7 +489,8 @@ impl Mix {
         Ok(out)
     }
 
-    /// The last step undone, or made again: its name.
+    /// The last step undone, or made again: its name. What a step did outside
+    /// the document is [`App::mix_undo_redo`]'s.
     pub fn undo_redo(&mut self, undo: bool) -> Option<String> {
         self.run = None;
         let name = if undo { self.history.undo() } else { self.history.redo() }?.to_owned();
@@ -601,11 +611,6 @@ impl Mixes {
         self.open.iter_mut().find(|m| m.id == id).ok_or_else(|| format!("no sound {id} is open"))
     }
 
-    /// Whether something is copied.
-    pub fn has_copied(&self) -> bool {
-        self.copied.is_some()
-    }
-
     fn add(&mut self, name: &str, project: Project, pool: Pool) -> &mut Mix {
         self.last += 1;
         self.open.push(Mix::new(self.last, name, project, pool));
@@ -628,7 +633,11 @@ impl App {
     /// Runs one of the Sound screen's commands. A refusal is an error in the
     /// log, in a sentence.
     pub(super) fn run_mix(&mut self, action: MixAction) {
-        let again = matches!(action, MixAction::Sound { .. } | MixAction::Loop { .. } | MixAction::Take { .. }).then(|| action.clone());
+        let reads = matches!(
+            action,
+            MixAction::Sound { .. } | MixAction::Loop { .. } | MixAction::Take { .. } | MixAction::Save(_) | MixAction::LoopOut(_) | MixAction::TakeOut(_)
+        );
+        let again = reads.then(|| action.clone());
         let done = match action {
             MixAction::New => {
                 let id = self.mix_new();
@@ -640,6 +649,8 @@ impl App {
             MixAction::Loop { tag, into, take } => self.mix_open_loop(tag, into, take).map(drop),
             MixAction::Item { package, source } => self.mix_open_item(&package, &source).map(drop),
             MixAction::Save(id) => self.mix_save(id, None).map(|saved| self.info(saved.line())),
+            #[cfg(not(feature = "native"))]
+            MixAction::Download(id) => self.mix_download(id).map(|said| self.info(said)),
             MixAction::LoopOut(id) => self.mix_loop_out(id),
             MixAction::TakeOut(id) => self.mix_take_out(id),
             MixAction::Edit { mix, edit, run } => self.mix_edit(mix, *edit, run).map(drop),
@@ -682,9 +693,41 @@ impl App {
 
     /// Changes sound `id`: the clips that are new or were changed.
     pub fn mix_edit(&mut self, id: u64, edit: Edit, run: Option<u64>) -> Result<Vec<u64>, String> {
-        let Mixes { open, copied, .. } = &mut self.mixes;
-        let mix = open.iter_mut().find(|m| m.id == id).ok_or_else(|| format!("no sound {id} is open"))?;
-        let clips = mix.edit(edit, run, copied)?;
+        use super::interact::{Clip, PasteTo, Source};
+        let edit = match edit {
+            Edit::Copy(on) => {
+                self.clip_copy(&Source::Sound { id, on })?;
+                return Ok(Vec::new());
+            }
+            Edit::Cut(on) => {
+                self.clip_cut(&Source::Sound { id, on })?;
+                return Ok(Vec::new());
+            }
+            Edit::Paste { at, track, ripple } => {
+                let to = PasteTo::Sound { id, at, track, ripple };
+                let Clip::Sound(held) = self.checked_clip(&to, None)? else { unreachable!() };
+                return self.paste_sound(id, at, track, ripple, &held.0);
+            }
+            other => other,
+        };
+        let clips = self.mixes.get_mut(id)?.edit(edit, run)?;
+        self.mix_follow(id);
+        Ok(clips)
+    }
+
+    pub(super) fn copy_sound(&self, id: u64, on: Option<On>) -> Result<Copied, String> {
+        let mix = self.mixes.get(id)?;
+        mix.copy(&on.unwrap_or_else(|| mix.on()))
+    }
+
+    pub(super) fn cut_sound(&mut self, id: u64, on: Option<On>) -> Result<(), String> {
+        self.mixes.get_mut(id)?.cut(on)?;
+        self.mix_follow(id);
+        Ok(())
+    }
+
+    pub(super) fn paste_sound(&mut self, id: u64, at: Option<u64>, track: Option<u64>, ripple: sound_edit::project::Ripple, held: &Copied) -> Result<Vec<u64>, String> {
+        let clips = self.mixes.get_mut(id)?.paste(at, track, ripple, held)?;
         self.mix_follow(id);
         Ok(clips)
     }

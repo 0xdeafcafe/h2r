@@ -5,8 +5,10 @@
 use dear_imgui_rs::Key;
 
 use super::{Desk, Facts, package};
-use crate::api::hud_kit::{PLAIN, Template, templates};
 use crate::app::Action;
+use crate::app::interact::{ClipAction, PasteTo, Source};
+use crate::ui::interact;
+use crate::app::hud_kit::{PLAIN, Template, templates};
 use crate::app::package_hud::{NewPiece, PackageHudAction};
 use crate::app::pieces::{Front, Piece};
 use crate::ui::kit::icon::Icon;
@@ -88,19 +90,21 @@ impl List {
         let read = huds.read(name);
         let entries: Vec<Entry> = f.pieces.iter().map(|p| Entry { name: p.name.clone(), facts: facts(p, read.is_some_and(|r| r.waits(&p.id))) }).collect();
         let rev = huds.drawn(false).and_then(Result::ok).map_or(0, |d| d.rev);
-        let paste_off = (huds.copied() == 0).then_some("Copy pieces first");
+        let to = PasteTo::PackageHud { name: name.clone(), at: None };
+        let system = interact::system_text(ui);
+        let paste_off = cx.app.editor_paste_refusal(&to, system.as_deref());
         let mut hit = None;
         scroll(ui, "##hud-pieces", cx.room, || {
             let entry = |n: usize| entries[n].clone();
             let cell = std::cell::RefCell::new(&mut *cx);
-            let more = |n: usize| {
+            let more = |n: usize, _: usize| {
                 let Some(p) = f.pieces.get(n) else { return };
                 let mut cx = cell.borrow_mut();
                 package::holds(&mut cx, name, p, f.off());
                 package::back(&mut cx, name, p, f.off());
             };
-            let list = BlockList { rev, paste_off, off: f.off(), keyed: true, menu: Some(&more), ..BlockList::new("hud-list", "Pieces", entries.len(), &entry) };
-            hit = list.show(ui, &mut self.picked, &mut self.open, || ());
+            let list = BlockList { rev, paste_off: paste_off.as_deref(), off: f.off(), keyed: true, menu: Some(&more), ..BlockList::new("hud-list", "Pieces", entries.len(), &entry) };
+            hit = list.show_rows(ui, &mut self.picked, &mut self.open, || ());
         });
         if let Some(hit) = hit {
             self.answer(cx, f, hit);
@@ -112,6 +116,7 @@ impl List {
     }
 
     fn answer(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, hit: ListHit) {
+        let Front::Package(name) = &f.front else { return };
         let all = Self::ids(f, self.picked.all.iter().copied());
         let action = match hit {
             ListHit::Picked => {
@@ -125,8 +130,11 @@ impl List {
             }
             ListHit::Add => return self.ask(cx, f.pieces.len()),
             ListHit::Insert(at) => return self.ask(cx, at),
-            ListHit::Copy => PackageHudAction::Copy(all),
-            ListHit::Paste(at) => PackageHudAction::Paste(at),
+            ListHit::Copy => return cx.actions.push(Action::Clipboard(ClipAction::Copy(Source::PackageHud { name: name.clone(), pieces: all }))),
+            ListHit::Paste(at) => return cx.actions.push(Action::Clipboard(ClipAction::Paste {
+                to: PasteTo::PackageHud { name: name.clone(), at: Some(at) },
+                system: interact::system_text(cx.ui),
+            })),
             ListHit::Duplicate => PackageHudAction::Duplicate(all),
             ListHit::Delete => PackageHudAction::Delete(all),
             ListHit::Move(at, copies) => PackageHudAction::Move { pieces: all, at, copies },
@@ -176,11 +184,7 @@ impl List {
         let some = can && on.is_some();
         let mut act = None;
         if command {
-            if once(Key::C) && on.is_some() {
-                act = Some(PackageHudAction::Copy(all()));
-            } else if once(Key::V) && can && cx.app.package_huds.copied() > 0 {
-                act = Some(PackageHudAction::Paste(after));
-            } else if once(Key::D) && some {
+            if once(Key::D) && some {
                 act = Some(PackageHudAction::Duplicate(all()));
             } else if once(Key::A)
                 && let Some(p) = f.piece()
@@ -242,6 +246,7 @@ mod tests {
             anchor: hud_edit::shapes::Anchor::Centre,
             text: None,
             notes: Vec::new(),
+            part: None,
         };
         let kind = Sort::Text.words().0;
         assert_eq!(facts(&p, true), format!("{kind}, waits for its code"));

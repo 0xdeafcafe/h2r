@@ -3,6 +3,7 @@
 
 use super::{Side, check};
 use crate::app::mixes::{ByHand, MixAction};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
@@ -87,9 +88,10 @@ impl Side {
         land::acts(ui, |w| {
             let half = land::half(w);
             let (icon, words, does) = if taking { (Icon::Stop, "End the take", "Keeps it, as a clip") } else { (Icon::Record, "Start a take", "From the playhead, on the picked track") };
-            hit[0] = Button::new("sound-take", words, does).icon(icon).key(Bound::Panel(RECORD)).width(half).show(ui);
-            ui.same_line_with_spacing(0.0, w - 2.0 * half);
-            hit[1] = Button::new("sound-deaf", "Turn it off", "The microphone. A take ends first and is kept").width(half).show(ui);
+            bar::action_group_spaced(ui, w - 2.0 * half, |row| {
+                hit[0] = row.show(Button::new("sound-take", words, does).icon(icon).key(Bound::Panel(RECORD)).width(half));
+                hit[1] = row.show(Button::new("sound-deaf", "Turn it off", "The microphone. A take ends first and is kept").width(half));
+            });
         });
         if hit[0] {
             press(cx, id);

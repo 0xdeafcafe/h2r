@@ -1,0 +1,67 @@
+# The connection to the game on a device
+
+Status: Built. It was run only between two ends on one machine.
+Code: `crates/apps/device-link/src/host.rs` (`begin`, the device), `client.rs` (`Client`, the computer), `wire.rs` (`Ask`, `Answer`), `store.rs`, `pairing.rs`; `crates/apps/h2host/src/link.rs`. Tests: `crates/apps/device-link/src/tests.rs`.
+Switch: the cargo feature `link` of `h2host` and `quest-host` (off).
+
+One TCP port, 4722, carries files, the start of the game, its log and its
+agent API between a person's computer and their device.
+
+**A device listens only when all three hold:** the app was built with `link`,
+which no package given to others is; the person paired this computer; and the
+other end proves the key of that pairing
+([paired-link.md](../../platform/paired-link/paired-link.md)).
+
+## Pairing
+
+The computer makes both halves and keeps its own. The device's goes into the
+app's folder through Apple's or Android's own trusted copy, so there is no
+code to type and nothing for others on the network to see.
+
+| File in the shared folder | From | Is |
+|---|---|---|
+| `pair.json` | computer | the device's half; the app moves it to its private folder |
+| `unpair` | computer | the pairing is taken back |
+| `hold` | computer | the next start waits for `Start` |
+| `state.json` | device | where it listens |
+
+A Quest listens on itself alone and is reached through `adb forward`. An Apple
+device listens on its network, for its cable is one too.
+
+## What is said
+
+One JSON value a line, an `Ask` and its `Answer`. A failure is an answer, and
+the connection goes on.
+
+| Ask | Does |
+|---|---|
+| `status` | The build, what the app does now, how it was started, the free room |
+| `files`, `plan` | What a set holds; which of some files it lacks |
+| `put` | One file by its blocks' hashes. The device names those it lacks, and only they follow |
+| `commit`, `remove`, `get` | Makes the files what the set holds; takes some away; reads one back |
+| `start` | Begins the game that was held: the level, its game type, its bots or its mission, settings of this run (`Start`) |
+| `quit`, `unpair` | Ends the app; ends the pairing, after which nothing listens |
+| `agent` | The connection is the game's agent API from here on |
+| `log` | The app's output from a line on |
+
+## What a device holds
+
+`Set` names the kinds, each with a folder of its own: the disc, what is put in
+the game's folders at its next start, the module (Quest), the open level, maps,
+packages, baked light, saves, pictures.
+
+A file is made in `incoming/` from the version that is there and the blocks
+that are not, and takes its place once it is whole. A lost connection loses at
+most the block under way. When the computer stops a transfer, it finishes sending
+at a block boundary and waits for the device to close the connection after it
+has saved the blocks it received.
+
+## Rules and limits
+
+- The disc, the seed and the module do not change while the game runs: it has
+  them open.
+- A held app that no computer speaks to for 45 s goes on by itself, if it has
+  what it needs to play.
+- At most 16 connections. A line is at most 4 MiB, the log 20,000 lines.
+- An app without `link`, and one that was never paired, makes no file and
+  opens no port.

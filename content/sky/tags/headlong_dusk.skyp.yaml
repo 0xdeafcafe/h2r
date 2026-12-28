@@ -23,7 +23,6 @@ layers:
     - shader: 'scenarios\skies\solo\earthcity\shaders\nm_clouds_low'
       bitmap: 'scenarios\skies\solo\earthcity\bitmaps\clouds_low_mask_bridge'
       flat: true
-  cloud: headlong
 atmosphere:
   eye: ground
   rayleigh: 1.3

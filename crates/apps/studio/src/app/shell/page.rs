@@ -156,15 +156,15 @@ pub enum LinkPage {
     Extract,
     /// Films and screenshots (`films:`, `film:`, `shot:`).
     Films,
-    /// The write target's packages (`pkg:<target>`).
-    Packages,
     /// The string tables (`text:Text`).
     Strings,
     /// The font editor (`font:Fonts`).
     Fonts,
+    /// Cursor pictures, headset pointers and controller prompts (`tool:controls`).
+    Controls,
     /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
     Make,
-    /// The project's history (`tool:history`).
+    /// Everything that was done (`tool:history`).
     History,
     /// The keyboard shortcuts (`tool:shortcuts`).
     Shortcuts,
@@ -175,6 +175,8 @@ pub enum LinkPage {
     /// Bots and training (`tool:training`;
     /// docs/apps/studio/design/training.md).
     Training,
+    /// What is the person's own to choose (`tool:settings`).
+    Settings,
     /// The component kit, every part in every state (`tool:kit`).
     Kit,
 }
@@ -200,24 +202,24 @@ impl LinkPage {
             ("games" | "imports", _) => LinkPage::Games,
             ("pose", _) => LinkPage::Pose,
             ("extract", _) => LinkPage::Extract,
-            ("pkg" | "patch", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
+            ("tool", "controls") => LinkPage::Controls,
             ("tool", "make") => LinkPage::Make,
-            ("tool", "history") => LinkPage::History,
+            ("tool", "history" | "git" | "review") => LinkPage::History,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
             ("tool", "training") => LinkPage::Training,
+            ("tool", "settings") => LinkPage::Settings,
             ("tool", "kit") => LinkPage::Kit,
             (k, _) if is_film_kind(k) => LinkPage::Films,
             _ => return None,
         })
     }
 
-    /// The address it opens on the first time (`package` names the write
-    /// target, for the packages).
-    pub fn address(self, package: &str) -> Address {
+    /// The address it opens on the first time.
+    pub fn address(self) -> Address {
         let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
         match self {
             LinkPage::Home => other("home", "Home"),
@@ -232,20 +234,21 @@ impl LinkPage {
             LinkPage::Pose => other("pose", "Pose"),
             LinkPage::Extract => other("extract", "Extract"),
             LinkPage::Films => other(LIBRARY, LIBRARY_REST),
-            LinkPage::Packages => other("pkg", package),
             LinkPage::Strings => other("text", "Text"),
             LinkPage::Fonts => other("font", "Fonts"),
+            LinkPage::Controls => other("tool", "controls"),
             LinkPage::Make => other("tool", "make"),
             LinkPage::History => other("tool", "history"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
             LinkPage::Training => other("tool", "training"),
+            LinkPage::Settings => other("tool", "settings"),
             LinkPage::Kit => other("tool", "kit"),
         }
     }
 
-    pub const ALL: [LinkPage; 22] = [
+    pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
         LinkPage::Guide,
         LinkPage::Vr,
@@ -258,15 +261,16 @@ impl LinkPage {
         LinkPage::Pose,
         LinkPage::Extract,
         LinkPage::Films,
-        LinkPage::Packages,
         LinkPage::Strings,
         LinkPage::Fonts,
+        LinkPage::Controls,
         LinkPage::Make,
         LinkPage::History,
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
         LinkPage::Training,
+        LinkPage::Settings,
         LinkPage::Kit,
     ];
 
@@ -274,7 +278,7 @@ impl LinkPage {
     /// open and edit tags. Every other link page has it only while it is
     /// asked for (`App::show_library`).
     pub fn library_beside(self) -> bool {
-        matches!(self, LinkPage::Make | LinkPage::Strings)
+        matches!(self, LinkPage::Make | LinkPage::NewPicture | LinkPage::Strings)
     }
 
     /// Whether it is a part of the running game's one screen: these pages
@@ -298,22 +302,27 @@ impl LinkPage {
             LinkPage::Pose => "pose",
             LinkPage::Extract => "extract",
             LinkPage::Films => "films",
-            LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
+            LinkPage::Controls => "controls",
             LinkPage::Make => "make",
             LinkPage::History => "history",
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
             LinkPage::Training => "training",
+            LinkPage::Settings => "settings",
             LinkPage::Kit => "kit",
         }
     }
 
     pub fn from_key(key: &str) -> Option<LinkPage> {
         // The conversions had a page of their own.
-        let key = if key == "imports" { LinkPage::Games.key() } else { key };
+        let key = match key {
+            "imports" => LinkPage::Games.key(),
+            "git" => LinkPage::History.key(),
+            _ => key,
+        };
         Self::ALL.into_iter().find(|p| p.key() == key)
     }
 
@@ -335,15 +344,16 @@ impl LinkPage {
             LinkPage::Pose => "Pose",
             LinkPage::Extract => "Extract",
             LinkPage::Films => "Captures",
-            LinkPage::Packages => "Changes",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
+            LinkPage::Controls => "Cursors and buttons",
             LinkPage::Make => "Make",
-            LinkPage::History => "Versions",
+            LinkPage::History => "History",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
-            LinkPage::GenerateLightmaps => "Generate lightmaps",
+            LinkPage::GenerateLightmaps => "Lightmaps",
             LinkPage::Training => "Bots and training",
+            LinkPage::Settings => "Settings",
             LinkPage::Kit => "Component kit",
         }
     }

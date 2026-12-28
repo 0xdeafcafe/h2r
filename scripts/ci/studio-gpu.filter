@@ -1,0 +1,8 @@
+test(/^headless::/)
+| test(/^app::(graph_picture_tests|object_picture|pose_thumbs|ui_screens::scene_stage)::/)
+| test(/^play::rebuild::renderer_tests::/)
+| test(/^ui::(bench|controls|file_dialog|frame|new_tag|outliner|shell|splash|states|tool_pages)::/)
+| test(/^ui::kit::(bar|grid_tests|hex|page)::/)
+| test(/^ui::play::(loading|recovery)::/)
+| test(/^ui::screens::(camera_track|captures|changes|cinematic|clip|devices|effect|extract|fonts|game_content|game_type|game_type::presets|games|guide|home|lips|maker|material|package|picture|playlists|profiler|rig::matching|running|script|setup|shortcuts|skybox|sound|strings|training|ui_screens|versions|voice|vr|world|world::building|world::creatures|world::events|world::geometry|world::squads)::tests::/)
+| test(/^viewport::(level|placements)::/)

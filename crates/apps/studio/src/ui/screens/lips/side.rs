@@ -13,8 +13,9 @@ use super::tracks::named;
 use super::{act, said_here};
 use crate::app::App;
 use crate::app::lips::{self, Act, By, MOST, SOFTEST, Showing, Take, language};
+use crate::app::lipsync_face::ActorSource;
 use crate::ui::kit::button::Button;
-use crate::ui::kit::field::{Combo, Slider, area};
+use crate::ui::kit::field::{Combo, Shown, Slider, area};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
@@ -68,7 +69,11 @@ impl Side {
         scroll(ui, "##lips-side", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let app = &mut *cx.app;
+            if let Err(why) = &s.wave {
+                words_in(ui, &format!("Can't play this take. {}", crate::plain::shown(why)));
+            }
             self.mouth(ui, app, s);
+            self.face(ui, app);
             self.words(ui, app, s);
             self.whole(ui, app, s);
         });
@@ -111,9 +116,30 @@ impl Side {
                 let _said = app.lips_act_in(&Act::Shape { word, piece, shape: None, much, from: None, to: None }, run);
             }
         });
+        let tip = Tip::new("Between keys", "Hand-drawn keys join in straight lines. The game reads the opening 30 times a second.");
+        property(ui, "lips-between-row", tip, "", None, |w| {
+            Shown::new("lips-between", tip, "Straight lines", w).show(ui);
+        });
         if here.is_some() && s.sheet.by != By::Words {
             words_in(ui, "The shapes are not the mouth's yet: From the words draws it from them.");
         }
+    }
+
+    fn face(&mut self, ui: &Ui, app: &mut App) {
+        if !self.band(ui, "lips-face-section", "Face", "") {
+            return;
+        }
+        let source = match app.lips_speaker() {
+            Some((_, ActorSource::Chosen)) => "Chosen for preview",
+            Some((_, ActorSource::Dialogue)) => "From dialogue",
+            Some((_, ActorSource::Path)) => "From the sound name",
+            None => "No speaker found",
+        };
+        let tip = Tip::new("Speaker", "How the preview found the face. Pick another under Speaker above.");
+        property(ui, "lips-source-row", tip, "", None, |w| {
+            Shown::new("lips-source", tip, source, w).show(ui);
+        });
+        words_in(ui, "Only the mouth moves here. The sound reader can't show gaze, brows or blinks.");
     }
 
     /// What is said.
@@ -129,7 +155,10 @@ impl Side {
         ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
         let wide = ui.content_region_avail()[0] - space::EDGE;
         let tip = Tip::new("The words", off.unwrap_or("What is said. The words are fitted to the sound again as you stop"));
-        let changed = area(ui, "lips-text", tip, &mut text, [wide, WORDS_H]);
+        let changed = {
+            let _off = crate::ui::kit::touch::disabled::off(ui, off);
+            area(ui, "lips-text", tip, &mut text, [wide, WORDS_H])
+        };
         end_at(ui, [x, y + WORDS_H + 2.0 * space::ICON]);
         if changed && off.is_none() {
             self.typed = Some((s.id, s.take, text, now));

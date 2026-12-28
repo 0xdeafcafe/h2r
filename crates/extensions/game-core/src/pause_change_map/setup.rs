@@ -29,6 +29,7 @@ use crate::map_select::Category;
 use crate::ui::Chosen;
 use crate::ui_kit::dialog::DialogBase;
 use crate::ui_kit::input::footer_legend;
+use crate::ui_kit::links::Link;
 use crate::ui_kit::picker::{self, Pick};
 use crate::ui_kit::{dialog_tag, lifecycle};
 
@@ -44,6 +45,13 @@ pub const GUEST_CALLS: &[u32] = &[points::OPEN_SCREEN.base];
 pub const B_BUTTON: u32 = 1;
 pub const BACK_BUTTON: u32 = 13;
 static BACK_BUTTONS: [u32; 2] = [B_BUTTON, BACK_BUTTON];
+
+/// Game Setup's rows that open a page of it, and a game type's row.
+pub const MAP_LINK: Link = Link::new(SETUP_SCREEN, "map");
+pub const TYPES_LINK: Link = Link::new(SETUP_SCREEN, "types");
+pub const QUICK_LINK: Link = Link::new(SETUP_SCREEN, "quick");
+pub const CLANKERS_LINK: Link = Link::new(SETUP_SCREEN, "clankers");
+pub const TYPE_LINK: Link = Link::new(TYPES_SCREEN, "type");
 
 const MAP_HELP: &str = "The map the next game is played on.";
 const RULES_HELP: &str = "The game variant the next game plays.";
@@ -269,13 +277,13 @@ impl Rows for SetupRows {
         };
         match r {
             SetupRow::ChangeMap => match self.0.with(|s| s.avail.map) {
-                Some(Opening::Categories) => Chosen::Push(CATEGORIES_SCREEN),
+                Some(Opening::Categories) => Chosen::Push(MAP_LINK.to()),
                 Some(Opening::Maps(c)) => offer(map_pick(&self.0, c, false)),
                 None => Chosen::Nothing,
             },
-            SetupRow::ChangeRules => Chosen::Open(TYPES_SCREEN),
-            SetupRow::QuickOptions => Chosen::Push(QUICK_SCREEN),
-            SetupRow::ClankerOptions => Chosen::Push(CLANKERS_SCREEN),
+            SetupRow::ChangeRules => Chosen::Open(TYPES_LINK.to()),
+            SetupRow::QuickOptions => Chosen::Push(QUICK_LINK.to()),
+            SetupRow::ClankerOptions => Chosen::Push(CLANKERS_LINK.to()),
         }
     }
     fn write_texts(&self, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
@@ -352,7 +360,7 @@ impl Rows for TypeRows {
         match usize::try_from(row).ok().and_then(|r| self.groups().get(r).copied()) {
             Some(g) => {
                 self.0.with(|s| s.group = Some(g));
-                Chosen::Open(RULES_SCREEN)
+                Chosen::Open(TYPE_LINK.to())
             }
             None => Chosen::Nothing,
         }

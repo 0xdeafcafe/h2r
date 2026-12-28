@@ -41,16 +41,7 @@ fn part_of<'a>(sky: &Sky, part: &'a str) -> &'a str {
 
 /// Which colour on the way up a dial is of, and whether it is how far up.
 fn stop(field: &str) -> Option<(&'static str, bool)> {
-    const NAMES: [&str; sky_edit::gradient::MAX_STOPS] = [
-        "On the way up",
-        "The 2nd",
-        "The 3rd",
-        "The 4th",
-        "The 5th",
-        "The 6th",
-        "The 7th",
-        "The 8th",
-    ];
+    const NAMES: [&str; sky_edit::gradient::MAX_STOPS] = ["On the way up", "The 2nd", "The 3rd", "The 4th", "The 5th", "The 6th", "The 7th", "The 8th"];
     let of = field.strip_prefix("stop")?;
     let (at, up) = of.strip_suffix("_up").map_or((of, false), |at| (at, true));
     let at: usize = at.parse().ok()?;
@@ -60,8 +51,8 @@ fn stop(field: &str) -> Option<(&'static str, bool)> {
 /// `None` for a number no row was written for.
 fn words(part: &str, field: &str) -> Option<Words> {
     let (name, does, most) = match (part, field) {
-        ("sun", "strength") => ("Strength", "How strong the light of the sun is: 1 is full daylight", 4.0),
-        ("sun", "colour") => ("Colour", "Its colour overhead. It reddens by itself when it is low", 0.0),
+        ("sun", "strength") => ("Sun strength", "How strong the light of the sun is: 1 is full daylight", 4.0),
+        ("sun", "colour") => ("Sun colour", "Its colour overhead. It reddens by itself when it is low", 0.0),
         ("sun", "size") => ("Size", "How far across its disc is. 0 shows none", 20.0),
         ("sun", "glow") => ("Glow", "How bright the sky round it is", 1.0),
         ("sun", "redden") => ("Reddens", "How much the air reddens and dims it when it is low", 1.0),
@@ -94,9 +85,9 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("wind", "towards") => ("Blows towards", "0 is north, 90 west. Clouds go this way", 360.0),
         ("wind", "speed") => ("Speed", "How fast it blows", 20.0),
         ("wind", "gusts") => ("Gusts", "How uneven it is", 1.0),
-        ("fog", "starts") => ("Starts", "How far off it begins", 500.0),
+        ("fog", "starts") => ("Starts at", "How far off it begins", 500.0),
         ("fog", "full") => ("Full at", "How far off it is at its thickest", 1_000.0),
-        ("fog", "thickest") => ("Hides", "How much of what is there it hides at its thickest", 1.0),
+        ("fog", "thickest") => ("Thickest", "How much of what is there it hides at its thickest", 1.0),
         ("fog", "colour") => ("Colour", "The fog's own colour", 0.0),
         ("fog", "beyond_starts") => ("Starts", "How far off the second fog begins", 500.0),
         ("fog", "beyond_full") => ("Full at", "How far off the second fog is at its thickest", 1_000.0),
@@ -206,17 +197,19 @@ impl<'a> Dials<'a> {
         let tip = Tip::new(said.name, said.does).note(if keyed { HAS_KEYS } else { "" });
         let (mut worth, mut changed, mut flipped) = (dial.worth, false, false);
         land::property(ui, &id, tip, None, |width| {
-            let w = width - size::FIELD - space::ICON;
-            changed = match &mut worth {
-                Worth::Number { value, range: [lo, hi], unit: of } => {
-                    let (of, step, decimals) = unit(*of);
-                    let ends = [*lo, said.most.max(*value).min(*hi)];
-                    Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
-                }
-                Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
-            };
-            ui.same_line_with_spacing(0.0, space::ICON);
-            flipped = keyed::key(ui, &id, here, keyed, self.runs.then_some(RUNS));
+            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+                let w = width - size::field() - space::icon();
+                changed = row.item(w, |ui| match &mut worth {
+                    Worth::Number { value, range: [lo, hi], unit: of } => {
+                        let (of, step, decimals) = unit(*of);
+                        let of = if part == "sun" && field == "strength" { "×" } else { of };
+                        let ends = [*lo, said.most.max(*value).min(*hi)];
+                        Number::new(&id, tip, w).ends(ends).step(step, decimals).unit(of).off(off).show(ui, value)
+                    }
+                    Worth::Colour(value) => swatch::colour_in(ui, &id, tip, value, w, STRONGEST, off),
+                });
+                flipped = row.item(size::field(), |ui| keyed::key(ui, &id, here, keyed, self.runs.then_some(RUNS)));
+            });
         });
         if flipped {
             return self.sky.flip_key(&dial.name, self.hour).ok();
@@ -232,7 +225,8 @@ impl<'a> Dials<'a> {
         let ui = cx.ui;
         let mut value = self.sky.colour(name)?;
         let id = format!("{id}-day");
-        let tip = Tip::new("Over the day", "Its colour from one midnight to the next. Double click the bar for another stop, and pull one off it to take it out");
+        let tip =
+            Tip::new("Over the day", "Its colour from one midnight to the next. Double click the bar for another stop, and pull one off it to take it out");
         let mut changed = false;
         land::property(ui, &id, tip, None, |w| {
             let bar = Gradient { along: Along::HOURS, kept: Kept::Light, most: STRONGEST, ..Gradient::new(&id, tip, w) };
@@ -259,11 +253,7 @@ mod tests {
     #[test]
     fn every_number_of_a_piece_and_of_a_plain_sky_has_words() {
         let ship = sky_edit::Piece::new(sky_edit::Cut::Own { mesh: "ship".into() }, [0.0; 3]);
-        let sky = Sky {
-            backdrop: sky_edit::Backdrop::Plain([0.0; 3].into()),
-            layers: vec![sky_edit::Layer::new("ship", Kind::Piece(ship))],
-            ..Sky::default()
-        };
+        let sky = Sky { backdrop: sky_edit::Backdrop::Plain([0.0; 3].into()), layers: vec![sky_edit::Layer::new("ship", Kind::Piece(ship))], ..Sky::default() };
         for dial in sky.dials(12.0) {
             let (part, field) = dial.name.rsplit_once('.').unwrap();
             assert!(words(part_of(&sky, part), field).is_some(), "{}", dial.name);

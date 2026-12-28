@@ -68,6 +68,11 @@ pub mod raster;
 pub mod readback;
 #[cfg(all(feature = "gpu", target_os = "macos"))]
 pub mod surface;
+#[cfg(all(feature = "gpu", windows))]
+#[path = "surface_d3d12.rs"]
+pub mod surface;
+#[cfg(all(test, feature = "gpu", any(target_os = "macos", windows)))]
+mod surface_tests;
 #[cfg(feature = "gpu")]
 pub mod renderer;
 #[cfg(feature = "gpu")]

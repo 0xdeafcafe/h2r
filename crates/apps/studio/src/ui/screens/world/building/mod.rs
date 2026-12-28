@@ -36,6 +36,8 @@ use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 use crate::viewport::building_tool::Asked;
 
 const PANE: &str = "building";
+const OUTLINE: &str = "building-outline";
+const FITS: &str = "building-fits";
 const OFFER: &str = "buildings";
 /// Seconds between two looks at which buildings the map has.
 const LOOK: f64 = 1.0;
@@ -44,6 +46,8 @@ const LOOK: f64 = 1.0;
 pub(super) struct Building {
     offer: offer::Offer,
     form: form::Form,
+    fitting: Option<String>,
+    has_hand: bool,
     /// The styles of the disc, and the sources they were read from.
     styles: Option<(Vec<PathBuf>, Result<Vec<Style>, String>)>,
     /// The buildings the open map has a file of, and when they were read.
@@ -90,17 +94,13 @@ fn picture(cx: &mut Cx<'_, '_>, slot: &str, picture: Option<&Arc<Picture>>) -> O
 
 /// How large it is and what it costs.
 fn facts(j: &Judged) -> String {
-    format!("{}, {} triangles", size(j.size), theme::thousands(j.faces))
+    format!("{}, {} triangles", size(j.size), crate::ui::kit::words::thousands(j.faces))
 }
 
 fn hint(app: &App) -> &'static str {
     let tool = &app.building;
     if tool.hand().is_none() {
-        return if tool.offer().cards.is_empty() {
-            "Make buildings in the pane under the picture, then pick one."
-        } else {
-            "Press a building under the picture to take it in hand."
-        };
+        return "";
     }
     if tool.progress().is_none() && tool.is_busy() {
         "The level is being built with the building in it."
@@ -111,14 +111,12 @@ fn hint(app: &App) -> &'static str {
         }
     } else if tool.is_carried() {
         "Press on the ground to put it down."
+    } else if tool.fitting().is_some_and(|fit| !fit.list.is_empty()) {
+        "Choose a piece below to fit it here."
     } else if tool.is_as_it_stands() {
-        "It stands in the level. Drag an arrow to make it longer or taller, or press one for what else fits there."
-    } else if tool.stands().is_some() {
-        "Press Update in the pane to build the change into the level."
-    } else if cfg!(feature = "native") {
-        "Drag it to move it, or an arrow to make it longer or taller. Place in the pane builds it into the level."
+        "Drag an arrow to change the shape, or click it to see what fits."
     } else {
-        "Drag it to move it, or an arrow to make it longer or taller. Save in the pane keeps its file."
+        "Drag the building to move it, or drag an arrow to change its shape."
     }
 }
 
@@ -141,14 +139,10 @@ impl Hand for Building {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        let Some(hand) = cx.app.building.hand() else { return };
+        self.form.options(ui, hand, &mut cx.app.world);
         let tool = &mut cx.app.building;
-        let off = if tool.hand().is_none() {
-            Some("Take a building in hand first")
-        } else if tool.is_busy() {
-            Some("Wait for the work that runs")
-        } else {
-            None
-        };
+        let off = tool.is_busy().then_some("Wait for the work that runs");
         let does = "The building goes with the pointer until you press on the ground";
         if Tool::new("building-carry", Icon::Move, "Carry", does).on(tool.is_carried()).off(off).show(ui) {
             tool.carry(!tool.is_carried());
@@ -158,10 +152,10 @@ impl Hand for Building {
         let off = off.or(ghost.is_none().then_some("Put it over the ground first"));
         let turned = Tool::new("building-quarter", Icon::Rotate, "Turn a quarter", "Turns the building a quarter to the left").off(off).show(ui);
         bar::next(ui);
-        bar::word(ui, "Faces");
+        bar::word(ui, "Angle");
         let mut turn = ghost.map_or(0.0, |g| g.turn);
-        let tip = Tip::new("Faces", "The way its front faces, in degrees from the level's X").note("0 to 360 degrees");
-        let field = Number::new("building-turn", tip, 72.0).step(0.5, 0).unit("\u{b0}").off(off);
+        let tip = Tip::new("Angle", "The way its front faces, in degrees from the level's X").note("0 to 360 degrees");
+        let field = Number::new("building-turn", tip, sizes::VALUE_ROW_NUMBER).step(0.5, 0).unit("\u{b0}").off(off);
         let typed = bar::centred(ui, sizes::FIELD, || field.show(ui, &mut turn));
         if turned {
             turn += 90.0;
@@ -173,15 +167,26 @@ impl Hand for Building {
         parts::snap(cx);
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let mut panes = vec![
             Pane::new(PANE, "Building", Icon::Building, Place::Right).size(sizes::RIGHT.0),
-            Pane::new(OFFER, "Buildings", Icon::Building, Place::Foot).size(280.0),
-        ]
+            Pane::new(OFFER, "Buildings", Icon::Building, Place::Foot),
+        ];
+        if app.building.fitting().is_some() {
+            panes.push(Pane::new(FITS, "Pieces that fit", Icon::Building, Place::Foot).size(sizes::SCREEN_STRIP[0] + sizes::PANE_TITLE));
+        }
+        if app.building.hand().is_some() {
+            panes.push(Pane::new(OUTLINE, "Building outline", Icon::Building, Place::Left));
+        }
+        panes
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if id == OFFER {
+        if id == OUTLINE {
+            self.form.outline(cx);
+        } else if id == FITS {
+            self.form.fits(cx);
+        } else if id == OFFER {
             let styles = self.styles(cx.app);
             self.offer.show(cx, &styles);
         } else {
@@ -191,7 +196,7 @@ impl Hand for Building {
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let hand = app.building.hand()?;
-        Some((app.building.name().to_owned(), facts(&hand.held.judged)))
+        Some((app.building.name().to_owned(), size(hand.held.judged.size)))
     }
 
     fn status(&self, app: &App) -> Status {
@@ -213,7 +218,10 @@ impl Hand for Building {
             "building-work" => {
                 cx.app.building_stop();
             }
-            "building-wrong" => cx.show_pane(PANE),
+            "building-wrong" => {
+                self.form.to_checks();
+                cx.show_pane(PANE);
+            }
             _ => {}
         }
     }
@@ -221,7 +229,16 @@ impl Hand for Building {
     fn taken(&mut self, cx: &mut Cx<'_, '_>) {
         cx.studio.viewport.disarm();
         cx.show_pane(PANE);
-        cx.show_pane(OFFER);
+        self.has_hand = cx.app.building.hand().is_some();
+        if self.has_hand {
+            cx.show_pane(OUTLINE);
+            cx.app.frame.panes.edit("world").shut.insert(OFFER.into());
+        }
+        if cx.app.building.fitting().is_some() {
+            cx.show_pane(FITS);
+        } else if !self.has_hand {
+            cx.show_pane(OFFER);
+        }
         self.looked = None;
     }
 
@@ -230,6 +247,24 @@ impl Hand for Building {
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        let has_hand = cx.app.building.hand().is_some();
+        if self.has_hand != has_hand {
+            self.has_hand = has_hand;
+            if has_hand {
+                cx.show_pane(OUTLINE);
+                cx.app.frame.panes.edit("world").shut.insert(OFFER.into());
+            } else {
+                cx.show_pane(OFFER);
+            }
+        }
+        let fitting = cx.app.building.fitting().map(|f| f.handle.clone());
+        if self.fitting != fitting {
+            self.fitting = fitting;
+            self.form.clear_find();
+            if self.fitting.is_some() {
+                cx.show_pane(FITS);
+            }
+        }
         let input = &mut cx.studio.viewport.tools.building;
         input.on = cx.app.session.is_open();
         if let Some(asked) = input.asked.take() {

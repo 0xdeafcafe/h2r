@@ -18,18 +18,25 @@
 pub mod ours;
 pub mod retail;
 pub mod retail_tag;
+pub mod tracks;
+pub mod view;
 
 use std::collections::BTreeMap;
 
 use anyhow::{Context as _, Result};
 use crate::app::art_reads::READING;
 use crate::app::screen_kit::ui_kit;
+use crate::app::screen_kit::ui_kit::parts::IconTo;
 use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase, Transition};
+use crate::app::screen_kit::ui_kit::preview::motion;
 use crate::app::screen_kit::ui_kit::preview::{self, Canvas, RetailBlocks, RetailEdits, RetailPlaces};
 use crate::app::screen_kit::ui_kit::view::{View, Widget};
+use crate::app::screen_kit::ui_kit::views::Options;
 
 use super::{Pick, UiScreens, place_of};
 use crate::App;
+use crate::app::screen_kit::ui_kit::data::game_links;
+use crate::app::ui_flow::sites;
 
 /// What an edit sets on a widget, in UI units (640 by 480, origin at the
 /// centre, Y up).
@@ -62,10 +69,12 @@ pub enum EditAction {
     /// Give a text widget a text.
     SetText { id: String, text: String },
     /// Park a retail text or bitmap off screen, as the disc's spare
-    /// blocks are ([`retail_tag`]).
+    /// blocks are ([`retail_tag`]). Of a screen of ours, take off the part
+    /// or the icon the widget is of ([`ours::parts`]).
     Hide { id: String },
     /// Append a copy of a retail text, button or bitmap block to its
-    /// block; the copy is selected ([`retail_tag`]).
+    /// block; the copy is selected ([`retail_tag`]). Of a screen of ours,
+    /// put another of its part or icon beside it.
     Duplicate { id: String },
     /// Set the string ID of a retail title, text or button to the string
     /// named `string` (added to the map when it has none). `shows` is the
@@ -86,6 +95,48 @@ pub enum EditAction {
     /// Set which image of its bitmap a retail bitmap block draws
     /// ([`retail_tag`]).
     SetImage { id: String, image: i16 },
+    /// Put our screen on a view of the kit, with these options ([`view`]).
+    SetView { view: String, options: Options },
+    /// Set an option of the view our screen is on, or put it back to what
+    /// the view has with none.
+    SetOption { name: String, value: Option<String> },
+    /// Put an icon of the catalogue in the header of our settings dialog.
+    SetHeader { icon: String },
+    /// Put a part of the kit on our screen, its top left corner at `at`; it
+    /// is selected.
+    AddPart { part: String, at: [i16; 2] },
+    /// Put an icon of the catalogue on our screen's page, where it is
+    /// selected, or in one of its texts.
+    AddIcon { icon: String, to: IconTo },
+    /// Make a part of the kit of the widgets `ids` of our screen, in place
+    /// of the one of its name.
+    MakePart { ids: Vec<String>, name: String, words: String },
+    /// Take a part out of the kit, once no screen has it.
+    DropPart { name: String },
+    /// Set a number of a track the pieces of the game's menus move on, in
+    /// the tag that holds it ([`tracks`]). Every piece on it moves so.
+    /// `merge` joins the last step of the same number (a drag).
+    SetTrack {
+        place: motion::Place,
+        part: tracks::Part,
+        to: f32,
+        merge: bool,
+    },
+    /// Send the button `id` of our screen `screen` to the screen `to`, in
+    /// the screen's own file (`super::super::ui_flow`). Any screen of ours,
+    /// not only the one shown.
+    SetOpen {
+        screen: String,
+        id: String,
+        to: String,
+    },
+    /// Make the screen `name` in the checkout's package, and send button
+    /// `from` (a screen, and the id of a button of it) there.
+    NewScreen {
+        name: String,
+        title: String,
+        from: Option<(String, String)>,
+    },
     /// Put a widget (or, with none, the whole screen) back as last loaded
     /// or saved, as one undo step.
     Revert(Option<String>),
@@ -141,6 +192,9 @@ pub struct UiEdit {
     /// Each edited retail screen's pane blocks as the map's tag document
     /// has them, by tag ([`retail_tag`]); none while they are the disc's.
     pub(super) blocks: BTreeMap<String, RetailBlocks>,
+    /// The tracks the menus of the open map play, as its tag document has
+    /// them ([`tracks`]); empty while they are the disc's.
+    pub(super) tracks: BTreeMap<motion::Place, tags::ui::Animation>,
     /// What differs from the loaded map in each retail screen, by tag.
     pub(super) changes: BTreeMap<String, retail_tag::Changes>,
     /// Stand-in texts by string ID name: what the picture draws for a
@@ -157,6 +211,10 @@ pub struct UiEdit {
     pub last_error: Option<String>,
     /// [`UiEdit::last_error`] was a save's: its edits stay, in memory.
     pub last_error_saving: bool,
+    /// The last edit was where a button goes, on whatever screen: Undo is
+    /// of our files then, the game's screen shown or not
+    /// ([`App::ui_sink`]).
+    pub(super) links: bool,
     /// The text field's buffer ([`TextDraft`]).
     draft: Option<TextDraft>,
     /// Fills of the field so far ([`TextDraft::generation`]).
@@ -262,6 +320,7 @@ impl UiEdit {
             blocks: self.blocks.get(tag).cloned(),
             list_rows: self.list_rows.get(tag).copied(),
             texts: self.texts.clone(),
+            ..RetailEdits::default()
         }
     }
 }
@@ -304,17 +363,21 @@ impl UiScreens {
         shot.view.as_ref().or(shot.retail_view.as_ref())
     }
 
-    /// Widget `id` of [`UiScreens::edit_view`].
+    /// Widget `id` of [`UiScreens::edit_view`], with its own words for editing.
     pub fn edit_widget(&mut self, id: &str) -> Result<Widget, String> {
-        let view = self
-            .edit_view()
-            .ok_or("nothing is shown with widgets: pick a screen (a retail one needs the disc)")?;
-        view.widget(id).cloned().ok_or_else(|| {
+        let missing = "nothing is shown with widgets: pick a screen (a retail one needs the disc)";
+        let shot = self.shot().ok_or(missing)?;
+        let view = shot.view.as_ref().or(shot.retail_view.as_ref()).ok_or(missing)?;
+        let mut widget = view.widget(id).cloned().ok_or_else(|| {
             format!(
                 "{} has no widget {id:?} (ui.widgets lists them)",
                 view.screen
             )
-        })
+        })?;
+        if let (super::Kind::Text { text, .. }, Some(source)) = (&mut widget.kind, shot.source_words.get(id)) {
+            text.clone_from(source);
+        }
+        Ok(widget)
     }
 
     /// Widget `id`'s JSON, as `ui.widgets` lists it (rect in UI units and
@@ -364,7 +427,7 @@ impl UiScreens {
         };
         anyhow::ensure!((1..=32).contains(&n), "frames: 1 to 32, not {n}");
         let docs = self.shown_docs();
-        let spec = ours::with_docs(&docs, || self.spec()).context("no page")?;
+        let spec = self.spec().context("no page")?;
         let disc = self.disc();
         let from = match disc {
             Some(d) => preview::From::Disc(d),
@@ -404,9 +467,15 @@ impl App {
     /// goes to the log and to `ui_screens.edit.last_error`.
     pub(crate) fn run_ui_edit(&mut self, a: EditAction) {
         let saving = a == EditAction::Save;
+        let link = matches!(a, EditAction::SetOpen { .. } | EditAction::NewScreen { .. });
+        if !matches!(a, EditAction::Select(_) | EditAction::Seal | EditAction::Save | EditAction::DropText) {
+            self.menus.words_last = false;
+            self.ui_screens.edit.links &= link;
+        }
         match self.ui_edit(a) {
             Ok(Some(line)) => {
                 self.ui_screens.edit.last_error = None;
+                self.ui_screens.edit.links |= link;
                 self.info(line);
             }
             Ok(None) => self.ui_screens.edit.last_error = None,
@@ -456,22 +525,95 @@ impl App {
         }
     }
 
+    /// Whose edits Undo and Save are of: the screen's that is shown, or our
+    /// files' while the last edit was where a button of any screen goes.
+    pub(crate) fn ui_sink(&self) -> Option<Sink> {
+        let edit = &self.ui_screens.edit;
+        if edit.links && (edit.ours.can_undo() || edit.ours.can_redo()) {
+            return Some(Sink::Ours);
+        }
+        self.ui_screens.pick.as_ref().map(Sink::of)
+    }
+
+    /// Whether Save has something to write for what is shown: with a screen
+    /// of the game, its map's edits or a changed link of its buttons.
+    pub(crate) fn ui_unsaved(&self) -> bool {
+        match self.ui_sink() {
+            Some(Sink::Ours) if self.ui_screens.edit.dirty() => true,
+            _ => matches!(self.ui_screens.pick, Some(Pick::Retail { .. })) && self.session.is_dirty(),
+        }
+    }
+
+    /// Writes what is edited: our files, and the map for a screen of the
+    /// game.
+    fn ui_save(&mut self) -> Result<Option<String>, String> {
+        let shown = self.ui_screens.pick.as_ref().map(Sink::of);
+        let sink = self.ui_sink().ok_or("no screen is shown: pick one first")?;
+        let mut said = None;
+        if sink == Sink::Ours {
+            // What the field shows is saved, or nothing is.
+            let written = self.ui_save_ours()?;
+            said = Some(match written.len() {
+                0 => "no edits of our screens to save".to_owned(),
+                #[cfg(not(feature = "native"))]
+                n => format!("kept {n} changed screen{} in this browser: Export gives you a screen's file", if n == 1 { "" } else { "s" }),
+                #[cfg(feature = "native")]
+                n => format!("saved {n} screen file{}: {}", if n == 1 { "" } else { "s" }, written.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")),
+            });
+        }
+        if shown == Some(Sink::Retail) && (sink == Sink::Retail || self.session.is_dirty()) {
+            self.ui_commit_text()?;
+            self.run(crate::app::Action::Save);
+        }
+        Ok(said)
+    }
+
     /// Writes our screens' edits, the typed text made one first: the
     /// files written. Text the sink refuses stops the save and stays.
     pub(crate) fn ui_save_ours(&mut self) -> Result<Vec<std::path::PathBuf>, String> {
         self.ui_commit_text()?;
-        let written = self.ui_screens.edit.ours.save()?;
+        self.ui_written(ours::Ours::save)
+    }
+
+    /// Runs `save`, with the package there that the game's buttons are sent
+    /// elsewhere by, when it is to be written.
+    fn ui_written(&mut self, save: impl FnOnce(&mut ours::Ours) -> Result<Vec<std::path::PathBuf>, String>) -> Result<Vec<std::path::PathBuf>, String> {
+        let ours = &self.ui_screens.edit.ours;
+        let home = ours.home().filter(|_| ours.edited(ours::SENT)).map(|home| home.id.clone());
+        if let Some(id) = &home {
+            self.save_package(Some(id))?;
+        }
+        let written = save(&mut self.ui_screens.edit.ours);
+        if home.is_some() {
+            self.packages_changed();
+        }
         self.ui_screens.redraw();
-        Ok(written)
+        written
+    }
+
+    /// The buttons of the game's menus that go elsewhere are read from, and
+    /// kept in, the package edits go to.
+    pub(crate) fn ui_links_home(&mut self) {
+        let home = ours::Home { data: self.data_root(), id: self.patch_package(None) };
+        if self.ui_screens.edit.ours.set_home(home) {
+            self.ui_screens.forget_flow();
+        }
+    }
+
+    /// How the screens link together now.
+    pub fn ui_flow(&mut self) -> std::sync::Arc<crate::app::ui_flow::Graph> {
+        self.ui_links_home();
+        self.ui_screens.flow()
     }
 
     /// Why Save is off for the screen shown, when it is one of ours with
     /// edits and Studio has no checkout to write it into: File > Save and
     /// the inspector's Save say so, and the edits stay in memory.
     pub fn ui_save_off(&self) -> Option<&'static str> {
-        let ours = matches!(self.ui_screens.pick, Some(Pick::Native { .. }));
+        let ours = self.ui_sink() == Some(Sink::Ours);
         let edit = &self.ui_screens.edit;
-        (ours && edit.dirty() && edit.ours.checkout_path().is_none()).then_some(
+        let dirty = edit.dirty_screens().iter().any(|s| s != ours::SENT);
+        (ours && dirty && edit.ours.checkout_path().is_none()).then_some(
             "Our screens save into the h2recomp checkout ick was started from, and it was not \
              started from one: the edits stay in memory",
         )
@@ -492,9 +634,7 @@ impl App {
         if self.typed_screen() == Some(screen) {
             self.ui_commit_text()?;
         }
-        let written = self.ui_screens.edit.ours.save_screen(screen)?;
-        self.ui_screens.redraw();
-        Ok(written)
+        self.ui_written(|ours| ours.save_screen(screen))
     }
 
     /// Drops `screen`'s edits alone, its typed text with them.
@@ -506,7 +646,72 @@ impl App {
         self.ui_screens.redraw();
     }
 
+    /// Sends the button `id` of `screen` to `to`: a screen of ours, and one
+    /// the button may open. A button of the game's may go to a few of the
+    /// game's own too.
+    fn ui_set_open(&mut self, screen: &str, id: &str, to: &str) -> Result<String, String> {
+        let ours = game_links::find(screen, id).is_some()
+            || ui_kit::screens::NAMES.contains(&to)
+            || self.ui_screens.made.iter().any(|n| n == to)
+            || ui_kit::screen_registry::is_sheet_screen(to)
+            || ui_kit::data::links::opened(to);
+        if !ours {
+            return Err(format!("{to} is not a screen of ours: a button of ours opens those"));
+        }
+        let (file, site) = self.ui_link_site(screen, id)?;
+        let line = self.ui_screens.edit.ours.edit_doc(&file, &format!("{} goes to {to}", site.id()), |doc| sites::set(doc, &site, to))?;
+        self.ui_screens.redraw();
+        Ok(line)
+    }
+
+    /// The doc and the entry of it that say where the button `id` of `screen`
+    /// goes: the screen's own file, `links.yaml` for a screen with none, or
+    /// the package's for a button of the game's.
+    fn ui_link_site(&mut self, screen: &str, id: &str) -> Result<(String, sites::Site), String> {
+        if game_links::find(screen, id).is_some() {
+            self.ui_links_home();
+            return Ok((ours::SENT.to_owned(), sites::Site::Game(format!("{screen} {id}"))));
+        }
+        let own = ui_kit::data::baked(screen).is_some() || self.ui_screens.made.iter().any(|n| n == screen);
+        let (file, entry) = if own { (screen, id.to_owned()) } else { (ours::SHARED, format!("{screen} {id}")) };
+        let found = sites::find(self.ui_screens.edit.ours.doc(file)?, &entry);
+        let found = found.ok_or_else(|| format!("{} does not say where {id} of {screen} goes", ours::path_of(file)))?;
+        Ok((file.to_owned(), found.site))
+    }
+
+    #[cfg(feature = "native")]
+    fn ui_new_screen(&mut self, name: &str, title: &str, from: Option<(String, String)>) -> Result<String, String> {
+        use crate::app::ui_flow::made::{self, Does};
+        // What has to be there for the button is known before a file is made.
+        if let Some((screen, id)) = &from {
+            let (file, site) = self.ui_link_site(screen, id)?;
+            sites::takes(&file, &site, name)?;
+        }
+        let made = made::make(self, name, title, &[("Close".to_owned(), Does::Act("close".to_owned()))]).map_err(made::Not::words)?;
+        if let Some((screen, id)) = from {
+            self.ui_set_open(&screen, &id, name)?;
+        }
+        Ok(format!("made {}", made.file.display()))
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn ui_new_screen(&mut self, _name: &str, _title: &str, _from: Option<(String, String)>) -> Result<String, String> {
+        Err("refused: a new screen is a file of the checkout, which a browser has none of".to_owned())
+    }
+
     fn ui_edit(&mut self, a: EditAction) -> Result<Option<String>, String> {
+        // These name their own screen: none need be shown.
+        let a = match a {
+            EditAction::SetOpen { screen, id, to } => return self.ui_set_open(&screen, &id, &to).map(Some),
+            EditAction::NewScreen { name, title, from } => return self.ui_new_screen(&name, &title, from).map(Some),
+            EditAction::Save => return self.ui_save(),
+            EditAction::DropPart { name } => {
+                let line = self.ui_screens.edit.ours.drop_part(&name)?;
+                self.ui_screens.redraw();
+                return Ok(Some(line));
+            }
+            a => a,
+        };
         let pick = self
             .ui_screens
             .pick
@@ -514,6 +719,7 @@ impl App {
             .ok_or("no screen is shown: pick one first")?;
         let sink = Sink::of(&pick);
         match a {
+            EditAction::SetOpen { .. } | EditAction::NewScreen { .. } | EditAction::Save | EditAction::DropPart { .. } => Ok(None),
             EditAction::Select(None) => {
                 self.ui_settle_text();
                 self.ui_screens.edit.selected = None;
@@ -554,6 +760,9 @@ impl App {
                 self.ui_change(&pick, &id, Change::Text(text), false)
             }
             EditAction::Hide { id } => {
+                if let Some(line) = self.ui_take_part(&pick, &id)? {
+                    return Ok(Some(line));
+                }
                 let tag = retail_tag::retail_only(&pick, "hiding a widget")?;
                 self.ui_screens.rest_for_edit();
                 let widget = self.ui_screens.edit_widget(&id)?;
@@ -565,6 +774,9 @@ impl App {
                 Ok(Some(line))
             }
             EditAction::Duplicate { id } => {
+                if let Some(line) = self.ui_copy_part(&pick, &id)? {
+                    return Ok(Some(line));
+                }
                 let tag = retail_tag::retail_only(&pick, "copying a widget")?;
                 self.ui_screens.rest_for_edit();
                 let widget = self.ui_screens.edit_widget(&id)?;
@@ -606,6 +818,16 @@ impl App {
                 self.ui_screens.redraw();
                 Ok(Some(line))
             }
+            EditAction::SetView { view, options } => self.ui_set_view(&pick, &view, options).map(Some),
+            EditAction::SetOption { name, value } => self.ui_set_option(&pick, &name, value.as_deref()).map(Some),
+            EditAction::SetHeader { icon } => self.ui_set_header(&pick, &icon).map(Some),
+            EditAction::AddPart { part, at } => self.ui_add_part(&pick, &part, at).map(Some),
+            EditAction::AddIcon { icon, to } => self.ui_add_icon(&pick, &icon, &to).map(Some),
+            EditAction::MakePart { ids, name, words } => self.ui_make_part(&pick, &ids, &name, &words).map(Some),
+            EditAction::SetTrack { place, part, to, merge } => {
+                let tag = retail_tag::retail_only(&pick, "changing how it moves")?;
+                self.ui_set_track(tag, place, part, to, merge).map(Some)
+            }
             EditAction::Revert(id) => {
                 // The typed text of what goes back goes with it.
                 if id.is_none()
@@ -628,35 +850,6 @@ impl App {
                 self.ui_screens.redraw();
                 Ok(Some(line))
             }
-            EditAction::Save => match sink {
-                Sink::Ours => {
-                    // What the field shows is saved, or nothing is.
-                    let written = self.ui_save_ours()?;
-                    Ok(Some(match written.len() {
-                        0 => "no edits of our screens to save".to_owned(),
-                        #[cfg(not(feature = "native"))]
-                        n => format!(
-                            "kept {n} changed screen{} in this browser: Export gives you a screen's file",
-                            if n == 1 { "" } else { "s" }
-                        ),
-                        #[cfg(feature = "native")]
-                        n => format!(
-                            "saved {n} screen file{}: {}",
-                            if n == 1 { "" } else { "s" },
-                            written
-                                .iter()
-                                .map(|p| p.display().to_string())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                    }))
-                }
-                Sink::Retail => {
-                    self.ui_commit_text()?;
-                    self.run(crate::app::Action::Save);
-                    Ok(None)
-                }
-            },
             EditAction::Seal => {
                 self.ui_screens.edit.ours.seal();
                 if sink == Sink::Retail && self.tags.is_open() {
@@ -667,6 +860,7 @@ impl App {
             EditAction::Reload => {
                 // Typed text is an unsaved edit: it stays over the file.
                 self.ui_commit_text()?;
+                self.ui_screens.forget_flow();
                 let n = self.ui_screens.edit.ours.reload()?;
                 self.ui_screens.sync_package_art();
                 self.ui_screens.redraw();
@@ -720,12 +914,12 @@ impl App {
             self.info(format!("undid the text typed ({typed:?}), which was not kept: {e}"));
             return true;
         }
-        let label = match self.ui_screens.pick.clone() {
-            Some(Pick::Native { .. }) => {
+        let label = match (self.ui_sink(), self.ui_screens.pick.clone()) {
+            (Some(Sink::Ours), _) => {
                 let s = &mut self.ui_screens.edit.ours;
                 if undo { s.undo() } else { s.redo() }
             }
-            Some(Pick::Retail { tag, .. }) => {
+            (_, Some(Pick::Retail { tag, .. })) => {
                 self.sync_tags();
                 let r = if undo {
                     self.tags.undo()
@@ -736,7 +930,7 @@ impl App {
                 self.ui_retail_refresh(&tag);
                 r
             }
-            None => None,
+            _ => None,
         };
         match label {
             Some(l) => {
@@ -765,12 +959,12 @@ impl App {
         if !redo && self.ui_screens.edit.pending_text().is_some() {
             return true;
         }
-        match &self.ui_screens.pick {
-            Some(Pick::Native { .. }) => {
+        match self.ui_sink() {
+            Some(Sink::Ours) => {
                 let s = &self.ui_screens.edit.ours;
                 if redo { s.can_redo() } else { s.can_undo() }
             }
-            Some(Pick::Retail { .. }) => {
+            Some(Sink::Retail) => {
                 if redo {
                     self.tags.can_redo()
                 } else {

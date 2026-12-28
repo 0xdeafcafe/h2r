@@ -1,9 +1,10 @@
 //! The shared, progressive browser for one Campaign Evolved container or a folder.
+use crate::ui::kit::words;
 use std::{cell::RefCell, collections::HashMap, path::Path};
-use dear_imgui_rs::{ListClipper, SelectableFlags, TableColumnFlags, TableColumnWidth, Ui};
+use dear_imgui_rs::{ListClipper, TableColumnWidth, Ui};
 use serde_json::Value;
 use crate::{app::{App, campaign_evolved_scan::Scan}, theme};
-use super::controls::{self, drawer};
+use crate::ui::kit::{feedback, field::Combo, row::Table, tips::{self, Tip}, tokens::{density, size, space}};
 
 #[derive(Default)]
 struct Rows {
@@ -105,7 +106,8 @@ impl Rows {
 
 pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
     let Some(scan) = app.campaign_evolved_scan().cloned() else {
-        drawer::empty(ui, theme::icon::PACKAGE, "No Campaign Evolved source open", "Open one pak or a folder to browse its assets.", None);
+        crate::ui::kit::feedback::empty_card(ui, ui.content_region_avail(), theme::icon::PACKAGE,
+            "No Campaign Evolved source open", "Open one pak or a folder to browse its assets.", None);
         return;
     };
     ROWS.with(|rows| {
@@ -117,48 +119,72 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         rows.kind = usize::from(view["kind"] == "files");
         rows.class = text(&view, "type").to_owned();
         rows.status = match text(&view, "state") { "ready" => 1, "on_demand" => 2, "error" => 3, _ => 0 };
-        ui.text_wrapped(scan.source().display().to_string());
-        if state["done"] == true {
-            ui.text_wrapped(format!("{} containers indexed · {} package files", state["containers_indexed"], rows.files.len()));
-            if state["assets_total"].as_u64().unwrap_or(0) > 0 || state["errors"].as_u64().unwrap_or(0) > 0 {
-                ui.text_wrapped(format!("{} ready · {} on demand · {} errors", state["assets_decoded"], state["assets_deferred"], state["errors"]));
-            }
+        let available = ui.content_region_avail()[0];
+        let found = state["containers_found"].as_u64().unwrap_or(0);
+        let indexed = state["containers_indexed"].as_u64().unwrap_or(0);
+        let total = state["assets_total"].as_u64().unwrap_or(0);
+        let processed = state["assets_processed"].as_u64().unwrap_or(0);
+        let status = if state["done"] == true {
+            format!("{indexed} containers · {} ready · {} on demand · {} errors",
+                state["assets_decoded"], state["assets_deferred"], state["errors"])
         } else {
-            ui.text_wrapped(format!("{} / {} containers indexed · {} / {} assets processed", state["containers_indexed"], state["containers_found"], state["assets_processed"], state["assets_total"]));
-            let total = state["assets_total"].as_u64().unwrap_or(0);
-            if total > 0 { ui.progress_bar(state["assets_processed"].as_u64().unwrap_or(0) as f32 / total as f32).size([ui.content_region_avail()[0], theme::row_h()]).build(); }
+            format!("Indexing {indexed} of {found} containers · {processed} of {total} tags")
+        };
+        words::muted(ui, words::fit(ui, &status, available));
+        tips::says(ui, format!("{status} · {}", scan.source().display()));
+        if state["done"] != true {
+            feedback::progress(ui, available, (total > 0).then(|| processed as f32 / total as f32));
         }
-        if state["has_more"] == true { ui.text_disabled("Receiving results…"); }
-        if let Some(error) = &rows.error { ui.text_wrapped(error); }
-        ui.set_next_item_width(140.0);
-        if ui.combo_simple_string("##campaign-evolved-kind", &mut rows.kind, &["Halo tags", "All package files"]) { rows.class.clear(); }
-        ui.same_line();
-        ui.set_next_item_width(140.0);
-        ui.combo_simple_string("##campaign-evolved-state", &mut rows.status, &["All states", "Ready", "On demand", "Errors"]);
-        if ui.content_region_avail()[0] >= 440.0 { ui.same_line(); }
-        let mut classes: Vec<_> = std::iter::once("All types".to_owned()).chain(rows.classes[rows.kind].iter().cloned()).collect();
-        if !rows.class.is_empty() && !classes.contains(&rows.class) { classes.push(rows.class.clone()); }
-        let mut class = if rows.class.is_empty() { 0 } else { classes.iter().position(|c| *c == rows.class).unwrap_or(0) };
-        ui.set_next_item_width(140.0);
-        if ui.combo_simple_string("##campaign-evolved-type", &mut class, &classes) {
-            rows.class = if class == 0 { String::new() } else { classes[class].clone() };
+        if let Some(error) = &rows.error {
+            feedback::explain(ui, feedback::Level::Error, error, available);
         }
-        let wide = ui.content_region_avail()[0] >= 650.0;
-        let height = ui.content_region_avail()[1].max(theme::row_h() * 4.0);
-        if wide {
-            crate::theme::fixed_pane(ui, "##campaign-evolved-containers", [200.0, height], || containers(ui, &mut rows));
-            ui.same_line();
-        } else {
-            let names: Vec<_> = std::iter::once("All containers".to_owned()).chain(rows.containers.iter().map(|c| container_label(text(c, "path")))).collect();
-            let mut selected = rows.container.as_ref().and_then(|c| rows.containers.iter().position(|v| text(v, "path") == c)).map_or(0, |i| i + 1);
-            ui.set_next_item_width(ui.content_region_avail()[0]);
-            if ui.combo_simple_string("##campaign-evolved-container", &mut selected, &names) {
-                rows.container = selected.checked_sub(1).map(|i| text(&rows.containers[i], "path").to_owned());
+        let filter_width = ((available - 2.0 * space::edge()) / 3.0).clamp(size::FORM_LABEL_MIN, size::FORM_LABEL_W);
+        crate::ui::kit::bar::action_group(ui, |row| {
+            let kinds = ["Halo tags", "All package files"];
+            let tip = Tip::new("Contents", "Shows the Halo tags or all the files in the packages");
+            let kind = row.item(filter_width, |ui| {
+                Combo::from_label("##campaign-evolved-kind", tip, kinds[rows.kind], filter_width).choose(ui, &kinds, rows.kind)
+            });
+            if let Some(kind) = kind.filter(|&kind| kind != rows.kind) {
+                rows.kind = kind;
+                rows.class.clear();
             }
+            let states = ["All states", "Ready", "On demand", "Errors"];
+            let tip = Tip::new("State", "Filters the entries by whether they are ready, on demand or have errors");
+            if let Some(status) = row.item(filter_width, |ui| {
+                Combo::from_label("##campaign-evolved-state", tip, states[rows.status], filter_width).choose(ui, &states, rows.status)
+            }) {
+                rows.status = status;
+            }
+            let mut classes: Vec<_> = std::iter::once("All types".to_owned()).chain(rows.classes[rows.kind].iter().cloned()).collect();
+            if !rows.class.is_empty() && !classes.contains(&rows.class) {
+                classes.push(rows.class.clone());
+            }
+            let class = if rows.class.is_empty() { 0 } else { classes.iter().position(|c| *c == rows.class).unwrap_or(0) };
+            let labels: Vec<_> = classes.iter().map(String::as_str).collect();
+            let tip = Tip::new("Type", "Shows every type or only the selected type");
+            if let Some(class) = row.item(filter_width, |ui| {
+                Combo::from_label("##campaign-evolved-type", tip, labels[class], filter_width).choose(ui, &labels, class)
+            }) {
+                rows.class = if class == 0 { String::new() } else { classes[class].clone() };
+            }
+        });
+        let names: Vec<_> = std::iter::once("All containers".to_owned())
+            .chain(rows.containers.iter().map(|container| container_label(text(container, "path"))))
+            .collect();
+        let selected = rows.container.as_ref()
+            .and_then(|path| rows.container_index.get(path))
+            .map_or(0, |index| index + 1);
+        let labels: Vec<_> = names.iter().map(String::as_str).collect();
+        let tip = Tip::new("Container", "Shows the entries in one package or in all containers");
+        let width = available.min(size::FORM_W);
+        if let Some(selected) = Combo::from_label("##campaign-evolved-container", tip, labels[selected], width)
+            .choose(ui, &labels, selected)
+        {
+            rows.container = selected.checked_sub(1).map(|i| text(&rows.containers[i], "path").to_owned());
         }
         rows.filter(query, only_errors);
-        let available = ui.content_region_avail();
-        crate::theme::fixed_pane(ui, "##campaign-evolved-entries", [available[0], if wide { height } else { available[1].max(theme::row_h() * 3.0) }], || entries(ui, &scan, &mut rows));
+        entries(ui, &scan, &mut rows);
         let next = serde_json::json!({"container":rows.container.as_deref().unwrap_or(""),
             "kind":if rows.kind == 0 {"tags"} else {"files"},"type":rows.class,
             "state":(["all","ready","on_demand","error"][rows.status])});
@@ -167,53 +193,46 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         if after.is_some() && before != after { app.campaign_evolved_inspect_selection(); }
     });
 }
-fn containers(ui: &Ui, rows: &mut Rows) {
-    if controls::list_row(ui, "All containers", rows.container.is_none()) { rows.container = None; }
-    for container in &rows.containers {
-        let path = text(container, "path");
-        let label = format!("{}###container-{path}", container_label(path));
-        if controls::list_row(ui, &label, rows.container.as_deref() == Some(path)) { rows.container = Some(path.to_owned()); }
-        crate::ui::controls::tooltip_data(ui, &[path, text(container, "status")]);
-    }
-}
 fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
     if let Some(container) = rows.container.as_ref().and_then(|path| rows.container_index.get(path)).map(|&i| &rows.containers[i]) {
-        if let Some(error) = container["error"].as_str() { ui.text_wrapped(error); }
-        else { ui.text_disabled(text(container, "mount")); }
+        if let Some(error) = container["error"].as_str() { words::wrapped(ui, error); }
+        else { words::muted(ui, text(container, "mount")); }
     }
-    ui.text_disabled(format!("{} matching entries", rows.visible.len()));
-    let columns = if ui.content_region_avail()[0] >= 440.0 { 4 } else { 2 };
+    words::muted(ui, format!("{} matching entries", rows.visible.len()));
+    let columns = if ui.content_region_avail()[0] >= size::FORM_W { 4 } else { 2 };
     let selected = scan.inspection();
-    if let Some(_table) = ui.begin_table_with_flags("##campaign-evolved-table", columns, theme::table_flags()) {
-        ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(3.0)));
+    let height = ui.content_region_avail()[1].max(3.0 * density::row_h());
+    if let Some(table) = Table::data(ui, "##campaign-evolved-table", columns, [0.0, height]) {
+        table.freeze_head();
+        table.column("Name", Some(TableColumnWidth::Stretch(3.0)));
         if columns == 4 {
-            ui.table_setup_column("Type", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-            ui.table_setup_column("Size", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(76.0)));
+            table.column("Type", Some(TableColumnWidth::Stretch(1.0)));
+            table.column("Size", Some(TableColumnWidth::Fixed(size::FORM_LABEL_MIN)));
         }
-        ui.table_setup_column("State", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(76.0)));
-        theme::table_head(ui, &[]);
+        table.column("State", Some(TableColumnWidth::Fixed(size::FORM_LABEL_MIN)));
+        table.head(&[]);
         let entries = if rows.kind == 0 { &rows.assets } else { &rows.files };
         for visible in ListClipper::new(rows.visible.len()).begin(ui).iter() {
             let i = rows.visible[visible];
             let asset = &entries[i];
             let name = text(asset, "name");
             let container = text(asset, "container");
-            ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::NONE, theme::row_h());
-            ui.table_next_column();
+            table.row(density::row_h());
+            table.next_cell();
             let picked = selected.as_ref().is_some_and(|s| text(s, "container") == container && text(s, "name") == name);
-            let shown = theme::fit(ui, short(name), ui.content_region_avail()[0]);
+            let shown = crate::ui::kit::words::fit(ui, short(name), ui.content_region_avail()[0]);
             let label = format!("{shown}###source-{}-{i}", rows.kind);
-            if ui.selectable_config(label).selected(picked).flags(SelectableFlags::SPAN_ALL_COLUMNS).build() {
+            let tip = Tip::new(name, "Shows this entry in the inspector").note(container);
+            if table.pick(&label, &tip, picked, 0.0) {
                 let result = if rows.kind == 0 { scan.select_asset(container, name) } else { scan.select_file(container, name) };
                 rows.error = result.err();
             }
-            crate::ui::controls::tooltip_data(ui, &[container, name]);
             if columns == 4 {
-                ui.table_next_column(); ui.text(text(asset, "class"));
-                ui.table_next_column(); theme::cell_right(ui, &human_bytes(asset["size"].as_u64().unwrap_or(0)));
+                table.next_cell(); words::body(ui, text(asset, "class"));
+                table.next_cell(); crate::ui::kit::row::cell_right(ui, &human_bytes(asset["size"].as_u64().unwrap_or(0)));
             }
-            ui.table_next_column();
-            ui.text_colored(if asset["error"].is_string() { theme::WARN } else { theme::DIM }, status(asset));
+            table.next_cell();
+            words::coloured(ui, if asset["error"].is_string() { theme::WARN } else { theme::DIM }, status(asset));
         }
     }
 }
@@ -225,49 +244,58 @@ fn human_bytes(bytes: u64) -> String {
 
 /// The selected source asset occupies the main inspector, leaving the browser visible.
 pub(super) fn inspector(ui: &Ui, app: &mut App, scan: &Scan, asset: &Value) {
-    theme::group_header(ui, short(text(asset, "name")));
-    ui.text_disabled("Campaign Evolved · Read only");
-    ui.text_wrapped(text(asset, "name"));
-    ui.text_wrapped(text(asset, "container"));
+    crate::ui::kit::words::group_header(ui, short(text(asset, "name")));
+    words::muted(ui, "Campaign Evolved · Read only");
+    words::wrapped(ui, text(asset, "name"));
+    words::wrapped(ui, text(asset, "container"));
     let mut inspect = false;
     let mut import = false;
     let halo_tag = asset["kind"] == "asset";
-    controls::action_group(ui, |actions| {
+    crate::ui::kit::bar::action_group(ui, |actions| {
         if halo_tag && asset["status"] != "opening" { inspect = actions.ghost("Inspect", "campaign-evolved-inspect"); }
         if text(asset, "class") == "scenario"
             && Path::new(text(asset, "container")).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("pakchunk510-Windows"))
         { import = actions.ghost("Import level…", "campaign-evolved-import-selected"); }
     });
-    if inspect && let Err(error) = scan.open_asset(text(asset, "container"), text(asset, "name")) { ui.text_wrapped(error); }
+    if inspect && let Err(error) = scan.open_asset(text(asset, "container"), text(asset, "name")) { words::wrapped(ui, error); }
     if import {
         if Path::new(text(asset, "container")).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("pakchunk510-Windows")) {
             app.imports_show(true, Some(::campaign_evolved_import::game()));
             app.imports.picked = Some("e10".into());
-        } else { ui.text_wrapped("Only E10 can be imported. This scenario can still be inspected."); }
+        } else { words::wrapped(ui, "Only E10 can be imported. This scenario can still be inspected."); }
     }
-    let column = controls::section_column(ui, &[("Type", ""), ("State", ""), ("Size", "")]);
-    controls::fact_row(ui, "Type", "", text(asset, "class"), column, None);
-    controls::fact_row(ui, "State", "", status(asset), column, None);
-    controls::fact_row(ui, "Size", "", &human_bytes(asset["size"].as_u64().unwrap_or(0)), column, None);
+    let column = crate::ui::kit::form::layout::section_column(ui, &[("Type", ""), ("State", ""), ("Size", "")]);
+    crate::ui::kit::form::layout::fact_row(ui, "Type", "", text(asset, "class"), column, None);
+    crate::ui::kit::form::layout::fact_row(ui, "State", "", status(asset), column, None);
+    crate::ui::kit::form::layout::fact_row(ui, "Size", "", &human_bytes(asset["size"].as_u64().unwrap_or(0)), column, None);
     if let Some(scenario) = asset["scenario"].as_object() {
-        ui.text_wrapped(format!("{} BSPs · {} player starts · {} trigger volumes", scenario["bsps"], scenario["player_starts"], scenario["trigger_volumes"]));
+        words::wrapped(ui, format!("{} BSPs · {} player starts · {} trigger volumes", scenario["bsps"], scenario["player_starts"], scenario["trigger_volumes"]));
     }
     if text(asset, "class") == "scenario"
         && !Path::new(text(asset, "container")).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("pakchunk510-Windows"))
-    { ui.text_wrapped("This scenario can be inspected. Level import currently supports E10."); }
+    { words::wrapped(ui, "This scenario can be inspected. Level import currently supports E10."); }
     for key in ["note", "deferred", "error"] {
-        if let Some(value) = asset[key].as_str() { ui.text_wrapped(value); }
+        if let Some(value) = asset[key].as_str() { words::wrapped(ui, value); }
     }
     if let Some(fields) = asset["fields"].as_array() {
-        theme::group_header(ui, "Root fields");
-        ui.text_disabled("Up to 256 root fields; blocks and buffers show their sizes.");
-        for field in fields {
-            ui.text_wrapped(format!("{} · {}", text(field, "name"), text(field, "type")));
-            ui.text_wrapped(text(field, "value"));
-            theme::section_gap(ui);
+        words::group_header(ui, "Root fields");
+        if let Some(table) = Table::data(ui, "campaign-evolved-root-fields", 3, [0.0; 2]) {
+            table.column("Field", None);
+            table.column("Type", None);
+            table.column("Value", Some(TableColumnWidth::Stretch(2.0)));
+            table.head(&[]);
+            for field in fields {
+                table.row(density::row_h());
+                for key in ["name", "type", "value"] {
+                    table.next_cell();
+                    let value = text(field, key);
+                    words::body(ui, words::fit(ui, value, ui.content_region_avail()[0]));
+                    tips::tooltip_data(ui, &[value]);
+                }
+            }
         }
     } else if let Some(blocks) = asset["facts"]["blocks"].as_array() {
-        for block in blocks { ui.text_wrapped(format!("{} · {} elements", text(block, "name"), block["count"])); }
+        for block in blocks { words::wrapped(ui, format!("{} · {} elements", text(block, "name"), block["count"])); }
     }
 }
 

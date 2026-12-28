@@ -17,7 +17,6 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch;
 use crate::ui::{Studio, about, interact};
-use crate::viewport::Gpu;
 
 /// The room the system's lights take at the title's left. The row is as
 /// tall as a macOS title bar, so they sit in its middle.
@@ -25,8 +24,11 @@ const LIGHTS: f32 = 80.0;
 const MARK: f32 = 20.0;
 /// The rows and the open documents' tabs together: what floats over the
 /// page starts this far down.
-pub(in crate::ui) const HEIGHT: f32 = size::TITLE + size::MENU_BAR + size::TOOLBAR + super::doc_tabs::HEIGHT;
-const FIND: f32 = 292.0;
+#[inline(always)]
+pub(in crate::ui) fn height() -> f32 {
+    size::TITLE + size::MENU_BAR + size::toolbar() + size::PANE_GAP + super::doc_tabs::HEIGHT
+}
+const FIND: f32 = 300.0;
 
 /// What the rows keep between frames.
 #[derive(Default)]
@@ -57,20 +59,20 @@ fn title(front: Option<&str>) -> String {
 
 impl Studio {
     /// Draw the rows; how tall they are together.
-    pub(in crate::ui) fn chrome(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) -> f32 {
+    pub(in crate::ui) fn chrome(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) -> f32 {
         app.frame.hovered = None;
         let vp = ui.main_viewport();
         let all = Rect { pos: vp.work_pos(), size: vp.work_size() };
         let (title, rest) = all.cut_top(size::TITLE);
         let (menus, rest) = rest.cut_top(size::MENU_BAR);
-        let (tools, rest) = rest.cut_top(size::TOOLBAR);
+        let (tools, rest) = rest.cut_top(size::toolbar());
         self.title_row(ui, app, title);
         let ask = self.want_menu.take();
         row(ui, "##menu-row", menus, || {
             bar::top(ui, Top::Menu, menus.size[0]);
             self.menu_row(ui, app, ask, actions);
         });
-        self.toolbar(ui, app, gpu, tools, actions);
+        self.toolbar(ui, app, tools, actions);
         rest.pos[1] - all.pos[1]
     }
 
@@ -91,8 +93,8 @@ impl Studio {
                 left += MARK + space::WORD;
             }
             let find = FIND.min((w * 0.4).floor());
-            let at = x + w - find - space::ICON;
-            touch::text(ui, &theme::paint(), left, y, h, at - left - space::WORD, t::LABEL, &title(app.front_tab_name().as_deref()));
+            let at = x + w - find - space::icon();
+            touch::text(ui, &theme::paint(), left, y, h, at - left - space::WORD, t::DIM, &title(app.front_tab_name().as_deref()));
             ui.set_cursor_screen_pos([at, touch::mid(y, h, size::SEARCH)]);
             let tip = Tip::new("Search or run anything", "Goes to a tag, a level or a setting, and runs any command").key(Bound::Shell(K::CommandBar));
             let on = bar::find(ui, "bar-studio", "Search or run anything", &tip, find, self.palette.is_open(ui));

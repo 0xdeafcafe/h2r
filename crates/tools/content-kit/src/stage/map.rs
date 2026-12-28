@@ -1291,6 +1291,7 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
             return Err(Error::Build(format!("the closure does not reach {k}")));
         }
     }
+    timing::starts("pack");
     let opts = BuildOptions {
         cache_type: base.cache_type,
         name: project.name.clone(),

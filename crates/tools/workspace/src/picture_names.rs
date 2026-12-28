@@ -137,13 +137,19 @@ impl Names {
                 .map_err(|e| format!("{}: {e}", path.display()))
         };
         let (mut held, mut files) = (Vec::new(), Vec::new());
-        if let Some(text) = text(MANIFEST_FILE)? {
-            let manifest = Manifest::from_toml(&text).map_err(|e| e.to_string())?;
+        let patches = text(patches::FILE)?
+            .map(|text| patches::parse(&text))
+            .transpose()?
+            .unwrap_or_default();
+        let manifest = text(MANIFEST_FILE)?
+            .map(|text| Manifest::from_toml(&text).map_err(|e| e.to_string()))
+            .transpose()?;
+        if let Some(manifest) = &manifest {
             files.extend(manifest.files().map(str::to_owned));
-            for item in manifest.items {
+            for item in &manifest.items {
                 let own = item.kind == Kind::Bitmap && item.replaces.is_none();
-                let own = own.then(|| crate::added_tag(&item)).flatten();
-                if let (Some(key), Some(png)) = (own, item.source) {
+                let own = own.then(|| crate::added_tag(item)).flatten();
+                if let (Some(key), Some(png)) = (own, item.source.clone()) {
                     held.push(Held {
                         tag: plain(&key.path),
                         image: 0,
@@ -153,16 +159,31 @@ impl Names {
                 }
             }
         }
-        if let Some(text) = text(patches::FILE)? {
-            for patch in patches::parse(&text)? {
-                if let Some(raw) = patch.raw {
-                    files.push(raw.source.clone());
-                    files.extend(raw.inputs);
+        for patch in &patches {
+            if let Some(raw) = &patch.raw {
+                files.push(raw.source.clone());
+                files.extend(raw.inputs.iter().cloned());
+                held.push(Held {
+                    tag: plain(&patch.tag),
+                    image: raw.image.unwrap_or(0),
+                    maps: Some(patch.maps.clone()),
+                    png: raw.source.clone(),
+                });
+            }
+        }
+        if let Some(manifest) = manifest {
+            // Authored bitmap replacements also have a source that the
+            // Picture page can open before the next map build.
+            for item in &manifest.items {
+                if item.kind == Kind::Bitmap
+                    && !patches::is_lowered(&patches, item)
+                    && let (Some(tag), Some(image), Some(png)) = (&item.tag, item.like, &item.source)
+                {
                     held.push(Held {
-                        tag: plain(&patch.tag),
-                        image: raw.image.unwrap_or(0),
-                        maps: Some(patch.maps),
-                        png: raw.source,
+                        tag: plain(tag),
+                        image,
+                        maps: Some(item.maps.clone()),
+                        png: png.clone(),
                     });
                 }
             }

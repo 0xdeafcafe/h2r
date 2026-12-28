@@ -1,0 +1,25 @@
+[package]
+name = "device-link"
+description = "What a person's computer and the game on their own device say to each other: the pairing, what the device holds by hash, its log, and the agent API of the game there (docs/apps/device-play/device-link.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["apps/device-play/device-link.md"]
+status = "in progress"
+
+[dependencies]
+anyhow.workspace = true
+content-hash.workspace = true
+# The connection: TLS 1.3 with a pinned key, as the lab's.
+paired-link = { path = "../../platform/paired-link" }
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# The device's end: its own addresses, its log's pipe, how much room it has.
+libc = { workspace = true }
+
+[lints]
+workspace = true

@@ -55,7 +55,7 @@ pub const WRLD: Group = Group {
 pub struct Item {
     /// The package's folder.
     pub dir: PathBuf,
-    /// The source, under `dir` (`tags/delta.clds.yaml`).
+    /// The source, under `dir` (`tags/coagulation.clds.yaml`).
     pub source: String,
     /// The maps the item names: other maps that take the same source
     /// change with it.

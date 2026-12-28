@@ -40,7 +40,7 @@ const READ: MethodDef = MethodDef {
 };
 const SET: MethodDef = MethodDef {
     name: m::TAG_SET,
-    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners). A number outside the field's definition range (`range` in tag.data: degrees for an angle) is refused REFUSED, naming the range, unless `force: true`; nothing is clamped. `for` says whether the value is for `everywhere` or for the open `level` alone, whatever the header says (tag.level.reach); without it a field with a value of this level's own keeps it its own, and the reply says `for` when that is not the header's",
+    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners). A number outside the field's definition range (`range` in tag.data: degrees for an angle) is refused REFUSED, naming the range, unless `force: true`; nothing is clamped. `for` says whether the value is for `everywhere` or for the open `level` alone, whatever the document bar says (tag.level.reach); without it a field with a value of this level's own keeps it its own, and the reply says `for` when that is different from the document setting",
     params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\"","for?":"\"everywhere\"|\"level\"","raw?":"boolean","force?":"boolean (write a value outside the field's range)"}"#,
     result: r#"{"path?":"string (the entry went elsewhere in a list the game searches by name)","for?":"everywhere|level","value":"any","raw?":"any","unit?":"string","raw_unit?":"string"}"#,
     example: r#"{"tag":"itmc","path":"+0x8","value":7}"#,
@@ -145,8 +145,8 @@ fn rows(
 
 const VIEW: MethodDef = def(
     m::TAG_VIEW,
-    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `compare` sets the toolbar's Compare (`off`, `saved`, `disc`: a row whose value differs shows the other with a Revert), answered as `compare`; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` puts away the panes beside a tag (Preview, Changes, Used by, Uses, History), giving the document their room, or shows them: the user's setting for every tag, saved with the layout, as Alt+Cmd+0 sets it. With none it only reads. `aside_folded` answers the setting. `tabs` are the page's tabs in order, Changes marked `unsaved` with the head's count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the head's scope chip (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
-    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","compare?":"off|saved|disc","aside_folded?":"boolean"}"#,
+    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Find a field (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `compare` sets the toolbar's Compare (`off`, `saved`, `disc`: a row whose value differs shows the other with a Revert), answered as `compare`; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's page `tabs` (its kind tab, `data`, `bytes`, `live`, `changes`) and `view` one of its kind tab's views (a weapon's `overview`, `vr_poses`; a view alone is the kind tab's), each refused naming the ones the tag has; the page in front takes the tab when it is the tag's; `aside_folded` puts away the panes beside a tag (Preview, Changes, Used by, Uses, History), giving the document their room, or shows them: the user's setting for every tag, saved with the layout, as Alt+Cmd+0 sets it. With none it only reads. `aside_folded` answers the setting. `tabs` are the tag's views in shortcut order, Changes marked `unsaved` with its count and Live `live` while a game takes the edits (`sending` while one is on its way); `tab` and `view` the tab shown, `default_tab` the one the tag opens on; `scope` the document scope (the package edits are saved into, the maps they reach); `state` `ready`, `missing` or `no_definition` (no layout: Bytes shows it); `read_only` why nothing here can be changed, null when it can. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.data` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the tag facts in display order, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its tab, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
+    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string (a page tab id)","view?":"string (a view of the kind tab)","compare?":"off|saved|disc","aside_folded?":"boolean","preview?":"drive|damage|fire (expanded trial in data) or local|game (effect picture)"}"#,
     r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.data row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label,mark:{kind:unsaved,count}|{kind:live|sending}|null}]","tab":"string (the page tab shown)","view":"string|null (the view inside the kind tab)","default_tab":"string (the tab the tag opens on)","scope":"{package,label,reach,maps:integer|null}","state":"ready|missing|no_definition","read_only":"string|null (why nothing here can be changed)","aside_folded":"boolean","compare":"off|saved|disc","location":"{address,tab,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form},class:narrow|medium|wide,own_first,widths,panes:{path_bar,found,form}}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
@@ -250,6 +250,29 @@ fn view(app: &mut App, p: &P) -> Reply {
             "unnamed_hidden": 0, "header": [], "aside_folded": app.frame.aside_folded,
         }));
     };
+    if let Some(name) = p.opt_str("preview")? {
+        use crate::app::tag_view::PreviewRequest;
+        use crate::play::try_it::Kind;
+        let group = app.shown_tags().tag(tag).ok_or_else(|| err(code::REFUSED, "The level has no such tag"))?.group;
+        let (tab, request) = if let Some(kind) = Kind::parse(name) {
+            if !Kind::of(group).contains(&kind) && !(group.0 == *b"vehi" && kind == Kind::Fire) {
+                return Err(err(code::REFUSED, "This tag has no such trial"));
+            }
+            ("data", PreviewRequest::Trial(kind))
+        } else if matches!(name, "local" | "game") && group.0 == *b"effe" {
+            let game = name == "game";
+            if game && (!app.game_paired() || app.browsing().is_some() ||
+                !app.pairing.shown.as_ref().is_some_and(|s| !s.stale && app.pairing.matches_sample(app, s))) {
+                return Err(err(code::REFUSED, "Connect a running game on the same level first"));
+            }
+            ("effect", PreviewRequest::Effect { game })
+        } else {
+            return Err(err(code::INVALID_PARAMS, "Choose drive, damage or fire for a trial, or local or game for an effect"));
+        };
+        app.show_tag_tab(tag, tab, None).map_err(|why| err(code::REFUSED, why))?;
+        app.frame.aside_folded = false;
+        app.tag_views.preview = Some((app.art_map(), tag, request));
+    }
     let levels = super::level_values::of_rows(app, tag);
     let doc = app.shown_tags();
     let (field, element) = match app.browsing() {
@@ -317,7 +340,7 @@ fn view(app: &mut App, p: &P) -> Reply {
         true => crate::ui::tags::changes::unsaved(app, &mut Default::default(), tag),
         false => 0,
     };
-    let unsaved = if unsaved == crate::ui::controls::UNCOUNTED { 0 } else { unsaved };
+    let unsaved = if unsaved == crate::ui::kit::view_head::UNCOUNTED { 0 } else { unsaved };
     let live = crate::ui::frame::live_mark(app, Some(tag));
     let tabs = address.as_ref().map_or_else(Vec::new, |a| crate::ui::frame::tabs_json(a, unsaved, live));
     let (shown_tab, shown_view) = app.tag_tab_shown(tag).map_or((None, None), |s| (Some(s.tab), s.view));
@@ -973,8 +996,8 @@ const REFERENCE: MethodDef = def(
 
 const FORM: MethodDef = def(
     m::TAG_FORM,
-    "Drive and read the Tags tool's one-page form (fields::form) for a tag's element (`path`, a list element such as parts[1]; the root by default). `open` and `close` take list paths of that element to open or fold (`open` on an empty list does nothing); `all` opens or folds every list of the element (`closed` folds the lists inside them too); `element` picks the element a list shows, as its drop-down does, and opens the bar. With none it only reads. `blocks` is the element's bars in the page's order: each list's path, label, count and capacity, whether it is open, the element shown (`element`, `element_text` as the drop-down reads, `position` as `1 of 2`) and `buttons`, why each of Add, Insert, Duplicate, Delete and Delete all is off (null for one that is on; tag.block.add, .insert, .duplicate, .remove and .clear run them). `level` is what a list holds of the open level's own (tag.level.list has each value; tag.data's rows say it for a field): how many `values`, its nested lists' included, whether its `entries` are the level's own, and the words that say so; null for none. `notes` is the section notes the page shows in boxes. `in_project` is whether the tag differs from the disc's (its first edit brought it into the project; the head's scope chip and the Changes tab show its edits)",
-    r#"{"tag":"string|integer","path?":"string","open?":"[string]","close?":"[string]","all?":"open|closed","element?":"{path: string, index: integer}"}"#,
+    "Drive and read the Tags tool's one-page form (fields::form) for a tag's element (`path`, a list element such as parts[1]; the root by default). `open` and `close` take list paths of that element to open or fold (`open` on an empty list does nothing); `all` opens or folds every list of the element (`closed` folds the lists inside them too); `element` picks the element a list shows, and opens the bar. Its optional `picked` includes the index shown. Give `search` to open the drop-down with that text on the next draw, an empty string for all entries. A side list stays beside the fields. With none it only reads. `blocks` is the element's bars in the page's order: each list's path, label, count and capacity, whether it is open, the element shown (`element`, `element_text` as the drop-down reads, `position` as `1 of 2`) and `buttons`, why each of Add, Insert, Duplicate, Delete and Delete all is off (null for one that is on; tag.block.add, .insert, .duplicate, .remove and .clear run them). `level` is what a list holds of the open level's own (tag.level.list has each value; tag.data's rows say it for a field): how many `values`, its nested lists' included, whether its `entries` are the level's own, and the words that say so; null for none. `notes` is the section notes the page shows in boxes. `in_project` is whether the tag differs from the disc's (its first edit brought it into the project; the head's scope chip and the Changes tab show its edits)",
+    r#"{"tag":"string|integer","path?":"string","open?":"[string]","close?":"[string]","all?":"open|closed","element?":"{path: string, index: integer, picked?: [integer], search?: string}"}"#,
     r#"{"tag":"string","path":"string","in_project":"boolean","blocks":"[{path,label,count,capacity,open,element:integer|null,element_text:string|null,position,buttons:{add,insert,duplicate,delete,delete_all},level:{values,entries:boolean,text}|null}]","notes":"[{section,title,text}]"}"#,
     r#"{"tag":"weap","open":["parts"]}"#,
 );
@@ -1069,7 +1092,26 @@ fn form(app: &mut App, p: &P) -> Reply {
             if index >= u64::from(count) {
                 return Err(bad("element", format!("{given} has {count} elements")));
             }
-            Some((named, index as u32))
+            let index = index as u32;
+            let mut picked = vec![index];
+            if let Some(values) = v.get("picked") {
+                let invalid = || bad("element", "picked must list valid indices including the entry shown".into());
+                picked = values.as_array().ok_or_else(invalid)?.iter().map(|value| {
+                    let i = value.as_u64().filter(|i| *i < u64::from(count)).ok_or_else(invalid)?;
+                    Ok(i as u32)
+                }).collect::<Result<Vec<_>, agent_proto::RpcError>>()?;
+                picked.sort_unstable();
+                picked.dedup();
+                if !picked.contains(&index) {
+                    return Err(invalid());
+                }
+            }
+            let search = match v.get("search") {
+                None => None,
+                Some(Value::String(text)) if count > 1 => Some(text.clone()),
+                Some(_) => return Err(bad("element", "search takes text on a list of at least two entries".into())),
+            };
+            Some((named, index, picked, search))
         }
     };
     let shown = &mut app.tag_fields.form;
@@ -1088,9 +1130,10 @@ fn form(app: &mut App, p: &P) -> Reply {
     for (path, _) in &close {
         shown.set_open(tag, path, false);
     }
-    if let Some((path, index)) = &pick {
-        shown.set_element(tag, path, *index);
-        shown.set_open(tag, path, true);
+    if let Some((path, index, picked, search)) = pick {
+        shown.set_element(tag, &path, index);
+        shown.set_open(tag, &path, true);
+        shown.picker = Some(panel::form::Picker { tag, path, picked, search });
     }
     let paths: Vec<String> = lists.into_iter().map(|(path, _)| path).collect();
     // None of a map without a name of its own.

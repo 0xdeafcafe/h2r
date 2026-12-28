@@ -25,7 +25,10 @@ use crate::app::{App, tag_api};
 pub mod held;
 mod pieces;
 pub mod points;
+mod taken;
 pub use self::pieces::{EVEN, Row, Survey};
+pub(super) use self::taken::lain_on;
+pub use self::taken::others;
 
 /// The one material an [`Unwrap`] of [`Laid`] has.
 const OURS: u32 = 0;
@@ -172,6 +175,8 @@ pub struct Laid {
     pub cuts: Cuts,
     /// The corners that are pinned, in the same way.
     pub pins: Cuts,
+    /// The cells of the picture that others of the model lie on.
+    others: Arc<HashSet<u32>>,
 }
 
 /// Where faces that lie side by side are cut apart: each by its triangle in
@@ -207,13 +212,24 @@ impl Laid {
                 stretched.push((uv.map(|p| [p[0] * size[0] as f32, p[1] * size[1] as f32]), colour));
             }
         }
-        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours, points: OnceLock::new(), cuts, pins: Cuts::default() }
+        Self { material, size, tile, unwrap, faces_round, pieces_round, stretched, spread, colours, points: OnceLock::new(), cuts, pins: Cuts::default(), others: Arc::default() }
     }
 
     /// The same with `pins`.
     pub fn with_pins(mut self, pins: Cuts) -> Self {
         self.pins = pins;
         self
+    }
+
+    /// The same with what else lies on its picture being `others`
+    /// ([`others`]): nothing is laid there.
+    pub fn with_others(mut self, others: HashSet<u32>) -> Self {
+        self.others = Arc::new(others);
+        self
+    }
+
+    pub fn others(&self) -> &HashSet<u32> {
+        &self.others
     }
 
     /// Where a corner that is at `uv` of its own lies, in pixels.

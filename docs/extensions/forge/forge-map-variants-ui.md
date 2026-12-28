@@ -258,8 +258,8 @@ sentence (`Budget::full`: "Item spawners are full (100).").
 | **Map limits** (the Forge menu's Limits tab, P4) | Objects, Scenery, Crates, Machines, Item spawners, Starting points and Goals, with each count and its engine limit where known |
 | A refused edit | `forge.notice` with the limit named: "Item spawners are full (100)." |
 
-**Map limits** (`forge.map-limits`, `forge_screens/map_limits.rs`)
-is a read-only tab of the Forge menu. It shares the live object pool
+**Map limits** (`forge_screens/map_limits.rs`) is the Limits tab of the
+Forge menu, `forge.menu`'s `limits` state, and only reads. It shares the live object pool
 and scenario block readers with `forge.capacity`. Objects counts live
 datums across the game. The scenario rows count entries in their respective
 blocks, with Goals counting the netgame flags block. Starting points and

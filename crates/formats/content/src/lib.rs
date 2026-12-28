@@ -34,6 +34,7 @@
 mod bytes;
 pub mod campaign_list;
 mod canonical;
+pub mod controls;
 pub mod creatures_doc;
 pub mod disc_mark;
 pub mod forge;
@@ -53,6 +54,7 @@ pub mod patch_lvl;
 pub mod plants_doc;
 pub mod playlist;
 pub mod script_names;
+pub mod skull_about;
 pub mod skull_set;
 mod resolve;
 pub mod store;

@@ -64,12 +64,12 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
     assert!(rect(h, "status-row").is_some(), "{name}: no status bar");
     // Every control is one of the kinds and looks like it ("Controls").
-    let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
+    let mut found = crate::ui::kit::audit::check(&h.scene.items, &h.controls);
     // No text of the World's overlay over another, or off its picture, and
     // no empty kind listed while Show empty kinds is off.
-    found.extend(crate::ui::controls::check_overlay(&h.overlay, world(h)));
-    found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
-    found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+    found.extend(crate::ui::kit::overlay::check_overlay(&h.overlay, world(h)));
+    found.extend(crate::ui::kit::audit::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
+    found.extend(crate::ui::kit::audit::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
     // Nothing overlaps, is cut, out of reach, outside its panel or squeezed
     // under the minimum width (docs/apps/studio/ui-quality-gate.md).
     let size = h.size;
@@ -343,7 +343,8 @@ fn the_frame_screens_render_with_one_shape() {
     // its right.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "data", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data");
-    h.scene.find("Weapon###section-").expect("the kind's own section");
+    let weapon = format!("###section-{:x}-", crate::app::tag_tests::WEAP);
+    h.scene.find(&weapon).expect("the weapon's own section");
     assert_eq!(app.frame.chain.links.len(), 3);
     assert!(rect(&h, "viewport").is_none(), "the form has the document");
     let (library, page) = (rect(&h, "pane-tag-library").unwrap(), rect(&h, "screen-tag").unwrap());
@@ -376,22 +377,24 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
         .filter(|i| i.window == "##edge-row" && i.label != "##edge-row")
-        .map(|i| crate::ui::controls::visible(&i.label).to_owned())
+        .map(|i| i.label.as_str())
         .collect();
     assert!(
-        foot.len() == 6 && foot.iter().all(|label| ["Console", "Problems", "Output", "Changes", "Review", "Chat"].iter().any(|tab| label.starts_with(tab))),
+        foot.len() == Drawer::ALL.len()
+            && Drawer::ALL.iter().all(|tab| {
+                let id = format!("###edge-{}", tab.id());
+                foot.iter().any(|label| label.ends_with(&id))
+            }),
         "the window's own panes are put away along its edge: {foot:?}"
     );
     app.frame.chain.restore(kept);
 
-    // The Changes screen.
-    app.frame.drawer = Some(Drawer::Patches);
-    app.frame.chain.restore(None);
-    hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
+    // The package page.
+    app.open_page("package:kit-test").unwrap();
     shot(&mut h, &mut app, &dir, "7-packages");
-    assert!(rect(&h, "screen-changes").is_some());
-    assert!(h.scene.find("pane-changes-packages>##changes-import").is_ok());
-    assert!(h.scene.find("pane-changes-packages>##changes-new").is_ok());
+    assert!(rect(&h, "screen-package").is_some());
+    assert!(h.scene.find("pane-package-packages>##changes-import").is_ok());
+    assert!(h.scene.find("pane-package-packages>##changes-new").is_ok());
 
     // Game types are global: the Game menu opens their workspace
     // over whatever level is open (the menu also shows the floating
@@ -420,11 +423,9 @@ fn the_frame_screens_render_with_one_shape() {
     // The running game has a screen of its own, not the bench.
     assert!(rect(&h, "screen-running").is_some() && rect(&h, "pane-running-session").is_some());
 
-    // The Changes pane, at Here on the level.
-    app.frame.chain.restore(None);
-    app.frame.drawer = Some(Drawer::Patches);
-    shot(&mut h, &mut app, &dir, "9-jobs-drawer");
-    assert!(rect(&h, "pane-window-patches").is_some());
+    app.open_game_edits();
+    shot(&mut h, &mut app, &dir, "9-edits-for-the-game");
+    assert!(rect(&h, "pane-running-game-edits").is_some());
 
     // The Face lens (inspect.md, "A face"): a pick's face explained from an
     // invented level, its seam finding, the other hit as a rail row, and the
@@ -440,12 +441,13 @@ fn the_frame_screens_render_with_one_shape() {
     let explained = crate::app::inspect::explain(&level, &face, None).unwrap();
     assert!(!explained.findings.is_empty(), "the seam is on the face");
     app.seed_face(explained);
-    app.pairing.inspect.on = true;
+    app.open_world().unwrap();
+    app.take_world_tool(crate::app::world_tool::WorldTool::Inspect).unwrap();
     app.pairing.inspect.rail = vec![crate::app::places::game_address(0x0001_0007)];
     app.frame.chain.restore(None);
     hop(&mut app, face.address(), "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "10-face-lens");
-    assert!(rect(&h, "bench-face").is_some(), "the Face lens is the bench");
+    assert!(rect(&h, "pane-world-inspect-details").is_some(), "the Face lens is in World Inspect");
     assert!(
         h.controls.iter().any(|c| c.label.starts_with("1/10")),
         "the strip's speed is a segmented control of the helpers"
@@ -585,6 +587,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
             ("01a_tutorial", "Armory", Some(Campaign)),
             ("zanzibar", "Zanzibar", Some(Multiplayer)),
             ("beavercreek", "Beaver Creek", Some(Multiplayer)),
+            ("example", "Example", Some(Multiplayer)),
             ("shared", "", None),
             ("mainmenu", "", None),
             ("single_player_shared", "", None),
@@ -605,10 +608,10 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     h.scene.find("pane-world-level>###level-root").expect("the open level heads its list");
 
     let opener = "##studio-bar>##bar-maps";
-    assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
+    assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the level is on the strip");
     let (button, _) = h.scene.find(opener).unwrap();
 
-    // The grouped list opens below the bar.
+    // Open shows the level list and the selected preview side by side.
     let row_ids = |h: &Headless| -> Vec<String> {
         let mut rows: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###here-h")).collect();
         rows.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
@@ -621,7 +624,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     // in turn (Halo 1's maps are on the Halo 1 tab).
     let want = [
         "h2-01a_tutorial", "h2-03b_newmombasa", // Opened · Campaign, in play order
-        "h2-beavercreek", "h2-zanzibar",        // Opened · Multiplayer
+        "h2-beavercreek", "h2-example", "h2-zanzibar", // Opened · Multiplayer
         "h2-mainmenu", "h2-shared", "h2-single_player_shared", // Opened · Shared / UI
     ];
     assert_eq!(row_ids(&h), want);
@@ -629,8 +632,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     // ImGui names a popup's window by hash: it is the window the rows sit in.
     let rows_window = h.scene.items.iter().find(|i| i.label.contains("###here-h")).expect("a row").window.clone();
     let picker = h.scene.windows.iter().find(|w| w.name == rows_window).expect("the picker").clone();
-    assert!(picker.rect[1] >= button[3], "the list opens under the control");
-    assert!(picker.rect[3] <= 900.0 && picker.rect[2] - picker.rect[0] >= 400.0, "{:?}", picker.rect);
+    assert!(picker.rect[1] >= button[3], "the dialog leaves the toolbar clear");
+    assert!(picker.rect[3] <= 900.0 && picker.rect[2] - picker.rect[0] >= 300.0, "{:?}", picker.rect);
     for i in h.scene.items.iter().filter(|i| i.label.contains("###here-h")) {
         assert!(i.rect[3] - i.rect[1] >= 20.0, "{}: row height {:?}", i.label, i.rect);
         // Rows past the picker's height scroll; none starts above it.
@@ -641,11 +644,16 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         let id = "h2-beavercreek";
         h.step(&mut app, &Step::Move(format!("###here-{id}"))).unwrap();
     }
-    let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
+    let found = crate::ui::kit::audit::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
     assert!(found.is_empty(), "{found:#?}");
 
+    h.step(&mut app, &Step::Click("##here-tabs".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("###menu-here-tabs-0".into(), Button::Left)).unwrap();
+    assert_eq!(row_ids(&h), ["h1-a10", "h1-c10", "h1-beavercreek", "h1-bloodgulch", "h1-ui"]);
+
     // Package: every row shows, none over another.
-    // The first click outside the picker only closes it.
+    h.step(&mut app, &Step::Click("###open-selection-cancel".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Wait(2)).unwrap();
     for _ in 0..2 {
         if h.scene.items.iter().any(|i| i.label.contains("All packages")) {
             break;
@@ -803,7 +811,7 @@ fn the_library_lists_the_levels_tags_and_a_click_previews_one() {
             .items
             .iter()
             .filter(|i| i.label.contains("###library-result-tag:") || i.label.contains("###lib-here-tag:"))
-            .map(|i| crate::ui::controls::visible(&i.label).to_owned())
+            .map(|i| crate::ui::kit::audit::visible(&i.label).to_owned())
             .collect();
         rows.sort();
         rows
@@ -951,7 +959,7 @@ fn the_world_draws_through_a_load_in_flight() {
     drop(turn);
 }
 
-/// [`crate::theme::settle_cursor`] ends a window whose last call set the
+/// [`crate::ui::kit::touch::settle_cursor`] ends a window whose last call set the
 /// cursor past its content on a zero-size item, and adds nothing after an
 /// item.
 #[test]
@@ -971,11 +979,11 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
                 .build(|| {
                     ui.button("Strip");
                     ui.set_cursor_pos([0.0, 120.0]);
-                    let set = crate::theme::cursor_set_last(ui);
-                    crate::theme::settle_cursor(ui);
-                    seen.push((set, crate::theme::cursor_set_last(ui)));
+                    let set = crate::ui::kit::touch::cursor_set_last(ui);
+                    crate::ui::kit::touch::settle_cursor(ui);
+                    seen.push((set, crate::ui::kit::touch::cursor_set_last(ui)));
                     let before = ui.cursor_pos();
-                    crate::theme::settle_cursor(ui);
+                    crate::ui::kit::touch::settle_cursor(ui);
                     assert_eq!(ui.cursor_pos(), before, "after an item it adds nothing");
                 });
         })
@@ -1368,14 +1376,23 @@ fn vr_status(i: usize) -> agent_proto_vr::VrStreamStatus {
     s
 }
 
-/// The VR page at 1600x1000: no game, then a paired game with the headset
-/// on USB, one shot for each view and for the panes beside it. The eyes come
-/// through the real `vr.capture` path and the frames through
+/// The VR page wide and narrow: each view with no game, where the hands, the
+/// menu and the HUD stand over a stage nothing drew (no renderer's process
+/// runs in a test), then with a paired game and the headset on USB. The eyes
+/// come through the real `vr.capture` path and the frames through
 /// `vr.stream.frames`; the body and wide pictures are invented.
 #[test]
 fn the_vr_page_shots() {
+    for width in [1440.0, 1000.0] {
+        vr_page_shots(width);
+    }
+}
+
+fn vr_page_shots(width: f32) {
     use std::sync::{Arc, Mutex};
 
+    use crate::app::vr_desk::hold::{LookFrom, Moves};
+    use crate::app::vr_desk::wear::Shows;
     use crate::app::vr_desk::{See, View};
     use crate::play::vr_bench::{Class, Hold, Pair, Slot, Weapon};
     use agent::Access;
@@ -1384,9 +1401,10 @@ fn the_vr_page_shots() {
     use serde_json::json;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(mut h) = super::gate::renderer([1600.0, 1000.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([width, 900.0], 1.0) else {
         return;
     };
+    let shot = |h: &mut Headless, app: &mut App, dir: &Path, name: &str| shot(h, app, dir, &format!("{name}-{width}"));
     let dir = out_dir();
     let _ = std::fs::create_dir_all(&dir);
     let t = crate::app::shell_tests::Temp::new("vr-shots");
@@ -1396,9 +1414,38 @@ fn the_vr_page_shots() {
     app.start_index();
     app.wait_index();
     h.frames(&mut app, 4).unwrap();
+    // A `content/vr` of its own: what the shots set is saved nowhere else.
+    crate::api::vr_desk::test_setup(&mut app, &t.0);
+    app.vr_desk.discard();
+    app.vr_desk.frames.follow(None);
     app.dispatch(Action::OpenEngineVr);
-    shot(&mut h, &mut app, &dir, "vr-0-no-game");
+    shot(&mut h, &mut app, &dir, "vr-0-look");
     assert!(h.scene.find("win:screen-vr").is_ok(), "the VR page is drawn");
+    assert!(app.vr_desk.wear.feet.is_some(), "it stands in the level with no game");
+    app.vr_desk.wear.show(Shows::Menu);
+    app.vr_desk.start_from("seated").unwrap();
+    app.vr_desk.wear.sit(true);
+    shot(&mut h, &mut app, &dir, "vr-1-look-seated-with-the-menu");
+    app.vr_desk.wear.show(Shows::Nothing);
+    app.vr_desk.wear.both = false;
+    shot(&mut h, &mut app, &dir, "vr-2-look-one-eye");
+    app.vr_desk.wear.both = true;
+    app.vr_desk.view = View::Weapons;
+    for from in LookFrom::ALL {
+        app.vr_desk.hold.from = from;
+        shot(&mut h, &mut app, &dir, &format!("vr-3-weapons-{}", from.id()));
+    }
+    app.vr_desk.hold.play(Moves::Reload, std::time::Instant::now());
+    shot(&mut h, &mut app, &dir, "vr-4-weapons-reload");
+    app.vr_desk.hold.play(Moves::Rest, std::time::Instant::now());
+    app.vr_desk.hold.from = LookFrom::Outside;
+    app.vr_desk.view = View::Controls;
+    let (jump, b) = (workspace::vr_tuning::Act::Jump, workspace::vr_tuning::Input::B);
+    app.vr_desk.put_button(workspace::vr_tuning::Place::Foot, jump, b, true).unwrap();
+    shot(&mut h, &mut app, &dir, "vr-5-controls-with-a-clash");
+    app.vr_desk.view = View::Speed;
+    shot(&mut h, &mut app, &dir, "vr-6-speed-of-the-last-game");
+    app.vr_desk.discard();
 
     // A game with VR on and a headset on USB.
     let (eye_w, eye_h) = (640u32, 672u32);
@@ -1477,36 +1524,43 @@ fn the_vr_page_shots() {
         })
     };
 
+    // The headset is on Devices too, so the pane has its picture.
+    crate::app::device_hub::stand_in::give(&mut app, crate::app::device_hub::stand_in::board());
     // The page turns the eye stream on, and shows the left eye beside the
     // controllers.
     h.frames(&mut app, 4).unwrap();
-    fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
-    app.vr_desk.view = View::Picture;
+    app.vr_desk.view = View::Look;
     app.vr_desk.see = See::Eye;
-    shot(&mut h, &mut app, &dir, "vr-1-eye-and-controls");
+    h.frames(&mut app, 4).unwrap();
+    fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
+    shot(&mut h, &mut app, &dir, "vr-7-the-games-eye");
     app.pairing.picture = Some(still(&body));
     app.vr_desk.see = See::Body;
-    shot(&mut h, &mut app, &dir, "vr-2-body");
+    shot(&mut h, &mut app, &dir, "vr-8-body");
     app.pairing.picture = Some(still(&wide));
     app.vr_desk.see = See::Wide;
-    h.studio.play.play.editor.keys.listening = Some(crate::play::vr_keys::SLOTS[1].id.to_owned());
-    shot(&mut h, &mut app, &dir, "vr-3-wide-and-a-button-waited-for");
+    shot(&mut h, &mut app, &dir, "vr-9-wide");
+    app.vr_desk.view = View::Controls;
+    h.studio.play.play.editor.keys.listening = Some((workspace::vr_tuning::Place::Foot, workspace::vr_tuning::Act::Crouch));
+    shot(&mut h, &mut app, &dir, "vr-10-a-button-waited-for");
     h.studio.play.play.editor.keys.listening = None;
 
     // The keyboard in the document, then its views by their keys.
-    h.step(&mut app, &Step::Click("win:screen-vr@300,300".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("win:###screen-vr".into(), Button::Left)).unwrap();
     let press = |h: &mut Headless, app: &mut App, key: Key| {
         h.step(app, &Step::Key(key, 1)).unwrap();
         h.frames(app, 3).unwrap();
     };
     press(&mut h, &mut app, Key::Key2);
-    assert_eq!(app.vr_desk.view, View::Hold);
-    shot(&mut h, &mut app, &dir, "vr-4-hold");
-    press(&mut h, &mut app, Key::Key3);
+    assert_eq!(app.vr_desk.view, View::Weapons);
+    shot(&mut h, &mut app, &dir, "vr-11-weapons-with-a-game");
+    press(&mut h, &mut app, Key::Key4);
     fake::until(&mut h.studio.play.play, &mut app, "the eye frames", |_, app| !app.vr_desk.frames.live().rows.is_empty());
     press(&mut h, &mut app, Key::Period);
     assert_eq!(app.vr_desk.frames.picked, Some(10));
-    shot(&mut h, &mut app, &dir, "vr-5-frames-and-a-late-one");
+    shot(&mut h, &mut app, &dir, "vr-12-speed-and-a-late-one");
+    h.step(&mut app, &Step::Hover("screen-vr>##vr-smooth".into())).unwrap();
+    shot(&mut h, &mut app, &dir, "vr-13-what-smooth-means");
 
     drop(game);
     drop(turn);
@@ -1590,345 +1644,291 @@ fn the_command_pane_shows_the_picked_result_and_what_it_takes() {
     drop(turn);
 }
 
-/// A fake Rush for the one bar's shots: Claude signed in or not, a
-/// session it starts and lists, a transcript that grows with each send,
-/// and sends that go through, hold until released, or fail.
-mod fake_rush {
-    use std::sync::atomic::{AtomicU8, Ordering};
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
-
-    use serde_json::{Value, json};
-
-    use crate::app::rush_run::{Invocation, Runner};
-
-    pub const OK: u8 = 0;
-    pub const HOLD: u8 = 1;
-    pub const FAIL: u8 = 2;
-
-    #[derive(Clone)]
-    pub struct Fake {
-        pub signed: Arc<AtomicU8>,
-        pub send: Arc<AtomicU8>,
-        session: Arc<Mutex<Option<String>>>,
-        entries: Arc<Mutex<Vec<Value>>>,
-        cwd: String,
-    }
-
-    /// The agent's answer to `message`, as a short transcript would read.
-    fn reply(message: &str) -> Vec<Value> {
-        vec![
-            json!({"who": "tool", "tool": "studio", "text": "encounters.list {\"squad\": \"bridge_grunts\"}"}),
-            json!({"who": "tool", "tool": "studio", "text": "encounters.edit set aggression 0.4 -> 0.8"}),
-            json!({"who": "agent", "text": format!(
-                "Done for \u{201c}{}\u{201d}: I staged the change and put it up as review 12. Accept it in the Review panel when it looks right.",
-                message.chars().take(60).collect::<String>()
-            )}),
-        ]
-    }
-
-    impl Fake {
-        pub fn new(cwd: &std::path::Path, signed: bool) -> Self {
-            Self {
-                signed: Arc::new(AtomicU8::new(signed as u8)),
-                send: Arc::new(AtomicU8::new(OK)),
-                session: Arc::default(),
-                entries: Arc::default(),
-                cwd: cwd.display().to_string(),
-            }
-        }
-
-        pub fn runner(&self) -> Runner {
-            let me = self.clone();
-            Arc::new(move |inv: &Invocation| {
-                let a: Vec<&str> = inv.args.iter().map(String::as_str).collect();
-                Ok(match a.as_slice() {
-                    ["--version"] => (true, "rush 0.1.0-beta.41 (57b303767b01)".into()),
-                    ["spawn", "claude", ..] => (true, format!("{{\"loggedIn\": {}}}", me.signed.load(Ordering::SeqCst) == 1)),
-                    ["spawn", "codex", ..] => (false, "Not logged in".into()),
-                    ["session", "info", ..] => (false, String::new()),
-                    ["session", "start", rest @ ..] => {
-                        let id = rest.windows(2).find(|w| w[0] == "--session-id").map(|w| w[1].to_owned());
-                        *me.session.lock().unwrap() = id;
-                        (true, "{}".into())
-                    }
-                    ["session", "list", ..] => {
-                        let rows: Vec<Value> = me.session.lock().unwrap().iter().map(|id| json!({
-                            "id": crate::app::chat_session::short_id(id), "sessionId": id,
-                            "meta": {"studio": "chat"}, "cwd": me.cwd, "kind": "claude", "name": "Studio",
-                            "state": "idle", "updatedAt": "2026-12-15T10:42:00Z",
-                        })).collect();
-                        (true, json!(rows).to_string())
-                    }
-                    ["session", "read", ..] => (true, json!({"agent": "claude", "entries": *me.entries.lock().unwrap()}).to_string()),
-                    ["session", "send", ..] => {
-                        while me.send.load(Ordering::SeqCst) == HOLD {
-                            std::thread::sleep(Duration::from_millis(5));
-                        }
-                        if me.send.load(Ordering::SeqCst) == FAIL {
-                            return Ok((false, "rush: session 0f1e2d3c is not running (exit 1)".into()));
-                        }
-                        let message = inv.input.clone().unwrap_or_default();
-                        let mut entries = me.entries.lock().unwrap();
-                        entries.push(json!({"who": "you", "text": message}));
-                        entries.extend(reply(&message));
-                        (true, String::new())
-                    }
-                    _ => (true, String::new()),
-                })
-            })
-        }
-    }
-}
-
-/// The one bar's tests: Studio at 1440 by 900 on the invented map with the
-/// Chat open on a fake Rush, and what a hand does there. The PNGs go to
-/// `<temp>/studio-one-bar-shots/`.
-struct OneBar {
+/// The assistant's tests: Studio on the invented map with programs of the
+/// tests' own behind the panel, and what a hand does there. The PNGs go to
+/// `<temp>/studio-assistant-shots/`.
+struct Asked {
     h: Headless,
     app: App,
-    fake: fake_rush::Fake,
+    fake: crate::assistant::tests::Fakes,
     dir: PathBuf,
     _files: crate::app::shell_tests::Temp,
     _turn: std::sync::MutexGuard<'static, ()>,
 }
 
-impl OneBar {
-    const SENTENCE: &'static str = "make the grunts on the bridge more aggressive";
-
+impl Asked {
     /// `None` on a machine that says it has no renderer (`gate::renderer`).
-    fn new(tag: &str, signed: bool) -> Option<Self> {
+    fn new(tag: &str, size: [f32; 2]) -> Option<Self> {
         let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = super::gate::renderer([1440.0, 900.0], 1.0)?;
-        let dir = std::env::temp_dir().join("studio-one-bar-shots");
+        let h = super::gate::renderer(size, 1.0)?;
+        let dir = std::env::temp_dir().join("studio-assistant-shots");
         let _ = std::fs::create_dir_all(&dir);
-        let files = crate::app::shell_tests::Temp::new(&format!("one-bar-{tag}"));
+        let files = crate::app::shell_tests::Temp::new(&format!("assistant-{tag}"));
         super::tests::browser_tree(&files.0.join("data"));
-        let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
-            &files.0,
-            crate::app::tag_tests::map(),
-            crate::app::shell_tests::registry(),
-        );
+        let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(&files.0, crate::app::tag_tests::map(), crate::app::shell_tests::registry());
         app.start_index();
         app.wait_index();
-        let fake = fake_rush::Fake::new(&app.chat_cwd(), signed);
-        h.studio.fake_chat(fake.runner(), PathBuf::from("/opt/homebrew/bin/rush"));
-        h.studio.open_chat();
-        let mut bar = Self { h, app, fake, dir, _files: files, _turn: turn };
-        bar.settle();
-        Some(bar)
-    }
-
-    /// What Rush does with a send from here on (`fake_rush`).
-    fn rush(&self, does: u8) {
-        self.fake.send.store(does, std::sync::atomic::Ordering::SeqCst);
+        let fake = crate::assistant::tests::Fakes::install(&mut app);
+        let mut it = Self { h, app, fake, dir, _files: files, _turn: turn };
+        it.frames(4);
+        Some(it)
     }
 
     fn frames(&mut self, n: usize) {
         self.h.frames(&mut self.app, n).unwrap();
     }
 
-    fn key(&mut self, key: dear_imgui_rs::Key) {
-        self.h.step(&mut self.app, &Step::Key(key, 1)).unwrap();
+    fn step(&mut self, step: Step) {
+        self.h.step(&mut self.app, &step).unwrap();
     }
 
-    /// The bar opened by its key, with `query` typed.
-    fn open(&mut self, query: &str) {
+    fn key(&mut self, key: dear_imgui_rs::Key) {
+        self.step(Step::Key(key, 1));
+    }
+
+    /// `key` with Cmd, and Shift too when `shift`.
+    fn chord(&mut self, key: dear_imgui_rs::Key, shift: bool) {
         use dear_imgui_rs::Key;
         self.h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
-        self.key(Key::K);
+        self.h.ctx.io_mut().add_key_event(Key::ModShift, shift);
+        self.key(key);
+        self.h.ctx.io_mut().add_key_event(Key::ModShift, false);
         self.h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         self.frames(2);
-        self.h.step(&mut self.app, &Step::Type(query.into())).unwrap();
-        self.frames(30);
     }
 
-    /// Frames in real time until `done`, the fake's threads answering.
-    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !done(self) {
-            assert!(std::time::Instant::now() < deadline, "{what}");
-            self.frames(1);
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-
-    /// Frames until the Chat has what it asked Rush for, and the few its
-    /// pane then takes to lie still.
-    fn settle(&mut self) {
-        self.frames(1);
-        self.until("the Chat has its answers", |b| b.h.studio.chat_settled());
-        self.frames(4);
+    /// The program says `lines`, and what comes is let in to its end.
+    fn says(&mut self, lines: &[serde_json::Value]) {
+        self.fake.say(lines);
+        self.frames(60);
     }
 
     fn shot(&mut self, name: &str) {
         shot(&mut self.h, &mut self.app, &self.dir, name);
     }
 
-    fn is_open(&self) -> bool {
-        self.h.scene.find("win:###palette").is_ok()
-    }
-
     fn has(&self, label: &str) -> bool {
         self.h.scene.items.iter().any(|i| i.label.contains(label))
     }
 
-    fn state(&self) -> Option<crate::app::chat_session::SendState> {
-        self.app.chat_sent.as_ref().map(|s| s.state.clone())
-    }
-
-    fn sending(&self) -> bool {
-        self.state() == Some(crate::app::chat_session::SendState::Sending)
-    }
-
-    fn sent(&self) -> bool {
-        self.state() == Some(crate::app::chat_session::SendState::Sent)
-    }
-
-    /// A command that matches, then a sentence nothing matches: sent, and
-    /// answered in the Chat. `tag` names the shots by the window's width.
-    fn run_and_ask(&mut self, tag: &str) {
-        use dear_imgui_rs::Key;
-        // A command that matches: it runs on Enter, the Ask row under it.
-        self.open("scene outliner");
-        self.shot(&format!("01-command-match-{tag}"));
-        assert!(self.has("Ask the agent###command-pane-"), "the agent's row is offered");
-        self.key(Key::Escape);
-        // A sentence nothing matches: the Ask row first.
-        self.open(Self::SENTENCE);
-        self.shot(&format!("02-no-match-{tag}"));
-        // Enter sends; the bar says so while Rush has it.
-        self.rush(fake_rush::HOLD);
-        self.key(Key::Enter);
-        self.until("the send starts", Self::sending);
-        self.frames(3);
-        self.shot(&format!("03-sending-{tag}"));
-        assert!(self.is_open(), "the bar stays while it sends");
-        // Rush takes it: the bar closes on the Chat and its reply.
-        self.rush(fake_rush::OK);
-        self.until("the send ends", Self::sent);
-        self.settle();
-        assert!(!self.is_open(), "the bar closes once Rush has it");
-        self.shot(&format!("04-agent-reply-{tag}"));
-        assert!(self.has("##agent-bar") && !self.has("##agent-draft"));
+    fn shown(&self) -> String {
+        self.app.assistant.shown.clone().expect("a conversation is shown")
     }
 }
 
-/// The one bar (docs/apps/studio/studio-chat.md, "One bar"): the command
-/// bar with a command that matches, with a sentence nothing matches (the
-/// Ask row first), while it sends, and the Chat with the reply and the bar
-/// as its input. Rush is a fake: nothing reaches a real session.
+/// The panel by the keyboard alone: its key, a message, an answer with its
+/// tools, a change with its card, a question and the next message, which
+/// waits (docs/apps/studio/assistant.md, "The panel").
 #[test]
-fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
-    let Some(mut bar) = OneBar::new("sends", true) else {
-        return;
-    };
-    // No session yet: the Chat's start, with the bar as its input.
-    bar.shot("00-no-session-panel-1440");
-    assert!(bar.has("Ask in the command pane###agent-bar"), "the start view has the bar's button");
-    assert!(!bar.has("##agent-draft"), "no text box of its own");
-    bar.run_and_ask("1440");
-}
-
-/// The same at 900 wide, then a long message: the row cuts it, the preview
-/// and card wrap it.
-#[test]
-fn the_one_bar_sends_at_900_and_takes_a_long_message() {
+fn the_assistant_is_asked_and_answers() {
+    use crate::assistant::tests::{init, text, uses};
     use dear_imgui_rs::Key;
-    let Some(mut bar) = OneBar::new("long", true) else {
+    use serde_json::json;
+    let Some(mut it) = Asked::new("answers", [1440.0, 900.0]) else {
         return;
     };
-    bar.h.resize([900.0, 700.0]);
-    bar.run_and_ask("900");
+    it.chord(Key::J, true);
+    assert!(it.app.frame.assistant.out, "its key brings it out");
+    it.shot("00-nothing-said");
+    it.step(Step::Type("make the warthog heavier".into()));
+    it.frames(2);
+    it.h.ctx.io_mut().add_key_event(Key::ModShift, true);
+    it.key(Key::Enter);
+    it.h.ctx.io_mut().add_key_event(Key::ModShift, false);
+    it.frames(2);
+    assert!(it.fake.sent().is_empty());
+    assert!(it.app.assistant.draft.text.ends_with('\n'));
+    it.shot("01-typed");
+    it.key(Key::Enter);
+    it.frames(3);
+    let sent = it.fake.sent();
+    assert!(sent.len() == 1 && sent[0].starts_with("make the warthog heavier"), "{sent:?}");
+    assert!(sent[0].contains("Map open: "), "what is in front goes along: {}", sent[0]);
+    assert!(it.app.assistant.draft.is_empty(), "the box is empty again");
 
-    let long = "Go through every squad on the bridge and in the hangar, make the grunts more aggressive and the elites \
-        more careful, give the jackals on the upper walkway beam rifles, move the second wave's spawn behind the crates so \
-        they do not drop in front of the player, and then check the encounter and put the whole change up for review \
-        with one line per squad saying what changed and why";
-    bar.open(long);
-    bar.shot("05-long-text-bar-900");
-    bar.rush(fake_rush::HOLD);
-    bar.key(Key::Enter);
-    bar.until("the long send starts", OneBar::sending);
-    bar.frames(3);
-    bar.shot("06-long-text-sending-900");
-    bar.rush(fake_rush::OK);
-    bar.until("the long send ends", OneBar::sent);
-    bar.settle();
-    bar.shot("07-long-text-reply-900");
+    let id = it.shown();
+    let args = json!({"label": "Heavier", "edits": [{"id": "x"}]});
+    let reply = json!({"text": "1 changed", "data": {"subject": "vehi warthog", "step": null, "rows": [
+        {"id": "x", "path": "Mass", "was": 1700, "now": 2600}, {"id": "y", "path": "Turn scale", "was": 0.8, "now": 0.65}]}});
+    it.app.assistant_ran(&json!({"conversation": id, "name": "change", "arguments": args}), &reply);
+    let said = "I found it. The warthog's weight is its **mass**, and `Turn scale` keeps it from rolling:\n\n- Mass goes to 2600\n- Turn scale goes to 0.65\n\n```rules\nwhen spawn { mass = 2600 }\n```";
+    it.says(&[init("s"), text("m1", said), uses("t1", "mcp__studio__change", args)]);
+    it.shot("02-answer-and-change");
+    assert!(it.has("###assistant-keep-t1") && it.has("###assistant-stop"));
+
+    it.step(Step::Type("and louder".into()));
+    it.key(Key::Enter);
+    it.frames(3);
+    assert!(it.has("###assistant-waits-0"), "a message sent while it works waits");
+    let ask = json!({"questions": [{"question": "How loud?", "header": "Engine", "multiSelect": false, "options": [
+        {"label": "A little", "description": "3 dB more"}, {"label": "A lot", "description": "9 dB more"}]}]});
+    it.app.assistant_ask(&id, "AskUserQuestion", ask, Some("q1")).unwrap();
+    it.frames(4);
+    it.shot("03-question-and-waiting");
+    it.step(Step::Click("###assistant-pick-q1-0-1".into(), Button::Left));
+    it.step(Step::Click("###assistant-tell-q1".into(), Button::Left));
+    assert!(it.app.assistant.talk(&id).unwrap().asks.is_empty(), "it is answered in its place");
+
+    it.step(Step::Click("###assistant-keep-t1".into(), Button::Left));
+    it.frames(2);
+    assert!(it.app.assistant.get(&id).unwrap().entries.iter().any(|e| {
+        matches!(e, crate::assistant::conversation::Entry::Used { changed: Some(c), .. } if c.kept && !c.undone)
+    }));
+    assert!(!it.has("###assistant-keep-t1") && it.has("###assistant-card-t1"), "an accepted change is one line");
+    it.chord(Key::Period, false);
+    assert!(it.app.assistant.talk(&id).unwrap().stopping, "Cmd and a full stop end it");
+    it.shot("04-stopping");
 }
 
-/// A send Rush refuses in a conversation: the card says so and keeps the
-/// message, and the panel sends it again. Then the bar and the panel at
-/// 720 wide.
 #[test]
-fn the_one_bar_keeps_a_message_rush_refuses() {
-    use crate::app::chat_session::SendState;
+fn assistant_scope_and_refusals_stay_with_the_draft() {
+    use crate::app::assistants::WorksIn;
+    use crate::assistant::conversation::Entry;
+    use crate::assistant::tests::{done, init, uses};
     use dear_imgui_rs::Key;
-    let Some(mut bar) = OneBar::new("refused", true) else {
-        return;
+    use serde_json::json;
+    let Some(mut it) = Asked::new("scope", [1440.0, 900.0]) else { return };
+    it.chord(Key::J, true);
+    for (n, to, label) in [(1, WorksIn::Copy, "Work in a copy"), (0, WorksIn::Live, "Edit this draft")] {
+        it.step(Step::Click("###assistant-scope".into(), Button::Left));
+        it.frames(2);
+        it.step(Step::Click(format!("###menu-assistant-scope-{n}"), Button::Left));
+        it.frames(4);
+        assert_eq!(it.app.assistants.works_in(), to);
+        assert!(it.has(&format!("{label}###assistant-scope")));
+    }
+    it.app.ask_assistant("Move the flag").unwrap();
+    let id = it.shown();
+    let args = json!({"label": "Flag move", "edits": [{"id": "flags[0]"}]});
+    let why = "The flag must stay inside the room";
+    let reply = json!({"failed": true, "refused": {"words": why}, "data": {"rows": [{"path":"position", "refused":why}]}});
+    it.app.assistant_ran(&json!({"conversation": id, "name": "change", "arguments": args}), &reply);
+    it.says(&[init("s"), uses("t1", "mcp__studio__change", args), done()]);
+    assert!(matches!(it.app.assistant.get(&id).unwrap().entries.last(),
+        Some(Entry::Used { changed: Some(c), .. }) if c.refused.as_deref() == Some(why) && c.step.is_none()));
+    assert!(it.app.assistant_keep(&id, "t1").is_err());
+    assert!(!it.has("###assistant-keep-t1") && !it.has("###assistant-undo-t1"));
+    let y = |part: &str| it.h.scene.items.iter().find(|i| i.label.contains(part)).unwrap().rect[1];
+    assert!(y("###assistant-you-0") > y("##assistant-list") + 100.0, "a short thread sits by the box");
+    assert!(y("###assistant-you-0") < y("##assistant-say"));
+
+    // The test map's blaster has a real, editable speed. Use the same
+    // change reply as the assistant, then press the card's own Undo.
+    let mut api = crate::api::Api::new();
+    let tag = r"weap:objects\test\blaster";
+    let read = json!({"name":"read", "arguments":{"id":tag, "path":"speed"}});
+    let speed = |api: &mut crate::api::Api, app: &mut App| {
+        api.call(app, "tools.call", read.clone()).unwrap()["data"]["value"].clone()
     };
-    bar.h.resize([900.0, 700.0]);
-    bar.open(OneBar::SENTENCE);
-    bar.key(Key::Enter);
-    bar.until("the first message goes", OneBar::sent);
-    bar.settle();
-
-    bar.rush(fake_rush::FAIL);
-    bar.open("rename the blaster to plasma rifle");
-    bar.key(Key::Enter);
-    bar.until("the send fails", |b| matches!(b.state(), Some(SendState::Failed(_))));
-    bar.frames(3);
-    bar.shot("08-send-failed-900");
-    assert!(bar.is_open(), "a failed send stays on screen");
-    assert!(bar.app.has_chat_messages(), "and the message is kept");
-    bar.key(Key::Escape);
-    bar.settle();
-    bar.shot("09-send-failed-panel-900");
-    // The panel's Try again sends the kept message.
-    bar.rush(fake_rush::OK);
-    let again = bar.h.scene.items.iter().find(|i| i.label.starts_with("Try again")).expect("Try again").label.clone();
-    bar.h.step(&mut bar.app, &Step::Click(again, Button::Left)).unwrap();
-    bar.until("the kept message goes", OneBar::sent);
-    bar.settle();
-
-    // Narrow: 720 wide.
-    bar.h.resize([720.0, 640.0]);
-    bar.open("why is the warthog so slow on this map");
-    bar.shot("10-narrow-no-match-720");
-    bar.key(Key::Escape);
-    bar.settle();
-    bar.shot("11-narrow-panel-720");
+    let was = speed(&mut api, &mut it.app);
+    it.app.assistant_send(&id, crate::assistant::wire::Message::text("Double the blaster speed")).unwrap();
+    let args = json!({"label":"Double speed","edits":[{"id":tag,"path":"speed","times":2}]});
+    let mut call = json!({"name":"change","arguments":args});
+    let reply = api.call(&mut it.app, "tools.call", call.clone()).unwrap();
+    assert!(reply["data"]["step"].is_u64(), "{reply}");
+    call["conversation"] = json!(id);
+    it.app.assistant_ran(&call, &reply);
+    it.says(&[uses("t2", "mcp__studio__change", args), done()]);
+    assert_ne!(was, speed(&mut api, &mut it.app));
+    it.step(Step::Click("###assistant-undo-t2".into(), Button::Left));
+    it.frames(4);
+    assert_eq!(was, speed(&mut api, &mut it.app));
+    assert!(it.has("###assistant-card-t2") && !it.has("###assistant-keep-t2"));
 }
 
-/// Signed out, with no session: the panel's card, then the bar warns and
-/// its send waits for the sign-in.
+/// More of an answer keeps the end in view, and leaves the page alone once
+/// the owner went up to read.
 #[test]
-fn the_one_bar_waits_for_a_sign_in() {
-    use crate::app::chat_session::ChatLink;
-    use dear_imgui_rs::Key;
-    let Some(mut bar) = OneBar::new("signed-out", false) else {
+fn what_comes_does_not_move_what_is_read() {
+    use crate::assistant::tests::{init, text};
+    let Some(mut it) = Asked::new("follows", [900.0, 700.0]) else {
         return;
     };
-    bar.shot("12-signed-out-no-session-panel-1440");
-    bar.open(OneBar::SENTENCE);
-    bar.shot("13-signed-out-bar-1440");
-    bar.key(Key::Enter);
-    bar.until("the sign-in card after a send", |b| b.app.chat_link == ChatLink::SignedOut);
-    bar.frames(3);
-    bar.shot("14-signed-out-waiting-1440");
-    assert!(bar.is_open() && bar.app.has_chat_messages(), "it waits for the sign-in");
-    bar.key(Key::Escape);
-    bar.settle();
-    bar.shot("15-signed-out-panel-1440");
-    // The bar knows by here: its Ask row says the message waits for a
-    // sign-in.
-    bar.open("and add a second wave");
-    bar.shot("16-signed-out-bar-known-1440");
-    bar.key(Key::Escape);
-    // A message some API methods hold every word of: they wait behind
-    // one "Show N API methods" row under the Ask row.
-    bar.open("open the map");
-    bar.shot("17-ask-first-methods-hidden-1440");
-    bar.key(Key::Escape);
+    it.app.ask_assistant("go through every squad").unwrap();
+    it.frames(4);
+    let long = |n: usize| (0..n).map(|i| format!("Squad {i} holds the bridge and falls back when its leader dies.")).collect::<Vec<_>>().join("\n\n");
+    it.says(&[init("s"), text("m1", &long(40))]);
+    assert!(!it.has("###assistant-newest"), "it is at the end");
+    it.shot("05-long-at-the-end-900");
+    let over = it.h.scene.items.iter().find(|i| i.label.contains("assistant-say")).expect("the box").label.clone();
+    it.step(Step::Hover(over));
+    let [x, y] = it.h.ctx.io_mut().mouse_pos();
+    it.h.ctx.io_mut().add_mouse_pos_event([x, y - 250.0]);
+    it.step(Step::Wheel(6.0));
+    it.frames(20);
+    assert!(it.has("###assistant-newest"), "the owner went up");
+    it.says(&[text("m2", &long(20))]);
+    assert!(it.has("###assistant-newest"), "and more does not take them down");
+    it.step(Step::Click("###assistant-newest".into(), Button::Left));
+    it.frames(20);
+    assert!(!it.has("###assistant-newest"));
+    it.shot("06-narrow-900");
+}
+
+/// The command pane's Ask goes to the panel (docs/apps/studio/assistant.md,
+/// "The command pane").
+#[test]
+fn the_command_panes_ask_goes_to_the_assistant() {
+    use dear_imgui_rs::Key;
+    const SENTENCE: &str = "make the grunts on the bridge more aggressive";
+    let Some(mut it) = Asked::new("pane", [1440.0, 900.0]) else {
+        return;
+    };
+    it.chord(Key::K, false);
+    it.step(Step::Type(SENTENCE.into()));
+    it.frames(30);
+    it.shot("07-command-pane");
+    assert!(it.has("Ask the assistant###command-pane-"), "a sentence nothing matches can be asked");
+    it.key(Key::Enter);
+    it.frames(4);
+    assert!(it.h.scene.find("win:###palette").is_err(), "the pane closes");
+    assert!(it.app.frame.assistant.out && it.fake.sent()[0].starts_with(SENTENCE));
+    it.shot("08-asked-from-the-pane");
+}
+
+/// Signed out: the message stays, and the card has the sign-in of the
+/// program itself. Then the connections.
+#[test]
+fn signed_out_the_panel_opens_the_programs_own_sign_in() {
+    use crate::assistant::tests::init;
+    use serde_json::json;
+    let Some(mut it) = Asked::new("signed-out", [1440.0, 900.0]) else {
+        return;
+    };
+    it.app.ask_assistant("make it night").unwrap();
+    it.frames(4);
+    let out = json!({"type": "assistant", "error": "authentication_failed", "message": {"content": [{"type": "text", "text": "Not signed in"}]}});
+    it.says(&[init("s"), out, json!({"type": "result", "subtype": "success", "is_error": true, "result": "Not signed in"})]);
+    assert!(it.has("###assistant-sign-in") && it.has("###assistant-waits-0"));
+    it.shot("09-signed-out");
+    it.step(Step::Click("###assistant-sign-in".into(), Button::Left));
+    let dir = it.app.data_root().join("studio").join("assistant");
+    let sign_in = std::fs::read_dir(dir).unwrap().map(|file| file.unwrap().path())
+        .find(|path| path.file_stem().and_then(|stem| stem.to_str()) == Some("sign-in-claude"))
+        .expect("Sign in starts Claude's own sign-in");
+    assert!(std::fs::read_to_string(sign_in).unwrap().contains("auth login"));
+    it.step(Step::Click("###assistant-again".into(), Button::Left));
+    assert_eq!(it.fake.sent().len(), 2, "Try again sends it again");
+    it.step(Step::Click("##assistant-connect".into(), Button::Left));
+    it.frames(4);
+    assert!(it.app.assistant.connect, "Connections opens from the toolbar");
+    assert!(it.has("###assistant-claude-key") || it.has("##assistant-claude-key"));
+    it.shot("10-connections");
+    // The test's fake vault takes the key. Neither the setting nor the
+    // control that replaces the field can give the key back.
+    if host_shell::can(host_shell::Offer::Vault).is_ok() {
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        it.step(click("##assistant-claude-key"));
+        it.step(Step::Type("sk-invented".into()));
+        it.step(click("###assistant-claude-key-in"));
+        it.frames(2);
+        assert!(it.app.assistant.settings().claude_key);
+        let settings = std::fs::read_to_string(it.app.data_root().join("studio/assistant.json")).unwrap();
+        assert!(!settings.contains("sk-invented"));
+        assert!(it.has("###assistant-claude-key-out") && !it.has("sk-invented"));
+        it.step(click("###assistant-claude-key-out"));
+        it.frames(2);
+        assert!(!it.app.assistant.settings().claude_key);
+        assert!(it.has("##assistant-claude-key") && !it.has("###assistant-claude-key-out"));
+    }
 }

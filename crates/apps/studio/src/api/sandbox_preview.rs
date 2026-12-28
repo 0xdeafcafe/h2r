@@ -15,7 +15,7 @@ impl Provider for SandboxPreview {
             "sandbox.preview",
             "Build a store level with an installed sandbox or mixed axes through the normal facet resolver, then open its map for model/HUD rendering and content checks. Saved game choices are unchanged. Reports homes and zoom refits. This map is an inspection snapshot; use the game's level-image path for runtime checks.",
             r#"{"level":"string (store level)","sandbox":"string (installed sandbox or mix id)","out?":"string (.map outside Git)","halo2?":"string (disc fallback)","open?":"boolean (default true)","discard?":"boolean"}"#,
-            r#"{"path":"string","level":"string","sandbox":"string","opened":"boolean","tags":"integer","players":"integer","swapped":"integer","zoom_huds":"[object]","homes":"object","formats":"object"}"#,
+            r#"{"path":"string","level":"string","sandbox":"string","opened":"boolean","tags":"integer","players":"integer","swapped":"integer","weapon_icons":"[object]","zoom_huds":"[object]","homes":"object","formats":"object"}"#,
             r#"{"level":"zanzibar","sandbox":"mix:hud=halo2,weapons=campaign-evolved,vehicles=halo2,bipeds=campaign-evolved,gameplay=halo2,campaign=halo2,characters=halo2"}"#,
         )]
     }
@@ -69,6 +69,10 @@ fn preview(app: &mut App, p: &P) -> Reply {
     Ok(
         json!({"path":out,"level":level,"sandbox":target,"opened":open,
         "tags":built.tags,"players":built.applied.players,"swapped":built.applied.swapped,
+        "weapon_icons":built.applied.weapon_icons.iter().map(|icon| json!({
+            "weapon":icon.weapon.path,"hud":icon.hud.path,"source":icon.from.path,
+            "bitmap":icon.bitmap.path,"size":icon.size,"drawn":icon.drawn,
+        })).collect::<Vec<_>>(),
         "zoom_huds":built.applied.zoom_huds.iter().map(|hud| json!({
             "weapon":hud.weapon.path,"hud":hud.hud.path,"base":hud.base.path,
             "zoom_from":hud.zoom_from.as_ref().map(|key| &key.path),

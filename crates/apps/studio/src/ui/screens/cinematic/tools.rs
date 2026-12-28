@@ -31,7 +31,7 @@ const RIGHT: f32 = view::SHOW_W + bar::NEXT + size::TOOL + bar::GAP + view::LIGH
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let (ui, w) = (cx.ui, cx.room[0]);
     let playing = super::game::captured(cx.app).then_some("Release the game's keyboard and mouse first");
-    let _rests = theme::off(ui, playing);
+    let _rests = crate::ui::kit::touch::disabled::off(ui, playing);
     bar::ends(ui, w, RIGHT, |end| match end {
         bar::End::Left => left(cx),
         bar::End::Right => {

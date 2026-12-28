@@ -105,19 +105,42 @@ One game session per Studio instance, launched or connected locally or through a
   After connecting, poll `game.status.ask` and `game.status.prompt`
   for the follow-up prompt. A stale offer or mismatched map identity
   returns `REFUSED` with the reason.
-- **Play setup.** `game.settings` accepts `sandbox` (`native`, `halo1`,
-  `halo2` or `halo3`) and a multiplayer `loadout` with optional `primary`,
-  `secondary` and `grenades`. Read the allowed id and label pairs from
-  `loadout_choices`. A null slot restores the mode default and a null
-  loadout resets all three. Stop playing before changing setup through the API.
-  Applying a change ends the open map's held game
-  so [Play and Playtest](../playtest.md#play-setup) use the new choices.
+- **Play setup.** `game.settings` accepts a `sandbox` ID and a multiplayer
+  `loadout` with optional `primary`, `secondary` and `grenades`. Read the
+  available sandbox sources in `sandbox_sources`. Each entry gives its ID,
+  label, available player modes and the axes it can supply. Use
+  `native` for the map's own sandbox, or an installed preset such as
+  `halo1`, `halo2` or `halo3`. A mixed ID has six required keys
+  (`hud`, `weapons`, `vehicles`, `bipeds`, `gameplay`, `campaign`)
+  and optional keys for the per-mode cast and campaign overrides
+  (`multiplayer_characters`, `characters`, `campaign_hud`,
+  `campaign_weapons`, `campaign_vehicles`, `campaign_bipeds`,
+  `campaign_gameplay`). It is read and returned in the format used by
+  `vfs::level_map::Mix`.
+
+  ```json
+  {"sandbox":"mix:hud=halo1,weapons=native,vehicles=native,bipeds=native,gameplay=native,campaign=native,campaign_hud=halo3"}
+  ```
+
+  This example uses the Halo HUD in multiplayer and the Halo 3 HUD in
+  campaign. The other parts follow the map. A mix that needs a different
+  level image requires the imported tag store and the level's original
+  content. The explicit setup takes precedence over a package or variant's
+  saved mix for the open level's session. In Studio, **Try mix** plays
+  the draft once and keeps the selected setup for the next regular Play.
+
+  Read the allowed loadout ID and label pairs from `loadout_choices`.
+  A null slot restores the mode default and a null loadout resets all
+  three. Stop playing before changing setup through the API. Applying
+  a change ends the open map's held game so
+  [Play and Playtest](../playtest.md#play-setup) use the new choices.
 - **Session settings.** `game.settings` reads or sets `pause_while_editing` (default false),
   `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
-  paused, for the next Play), `game_start` (`background`, the default: opening
-  a map boots its game at rest so Play drops in at once; `play`: when Play is
+  paused, for the next Play), `game_start` (`auto`, the default: when something needs the game;
+  `background`: opening a map boots its game at rest; `play`: when Play is
   asked for; `never`, [level-view.md](../level-view.md#starting-the-game)),
-  `live_world` (whether `game_start` is `background`, as a switch),
+  `warm_up` (default true: under `auto` the game also starts when the machine
+  is quiet), `live_world` (whether `game_start` is `background`, as a switch),
   `game_audio` (default false: the own game opens its audio device; a game
   at rest starts again with the change), and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
@@ -162,11 +185,22 @@ One game session per Studio instance, launched or connected locally or through a
   `step` as `action`. Step accepts 1 to 600 `ticks` (default 1).
   It returns `via` as `cinematic.step` in Studio's held game or
   `session.step` for a game paused through the session.
+- **The game when it is needed.** `game.need {"for": "drive"}` starts Studio's
+  own game at rest for that need and answers at once: `ready`, and `starting`
+  with the reason the user sees. Poll `game.status` until `starting` is null
+  and `state` is `connected`. With no `for` it lists the needs, each with
+  what it runs: `picture`, `simulation` or `both`. An answer that finds the
+  game ready also keeps it for a while.
+- **What it costs.** `game.cost` reads the memory of the renderer, the game
+  and Studio, and how long each picture took
+  ([level-view.md](../level-view.md#what-it-costs)). A number nobody took is
+  null.
 - **Get in or take over**
   ([editor-play.md](../editor-play.md#get-in-or-take-over)).
   `game.possession {"op":"refresh"}` requests the live
   actor list from Studio’s own game. `{"op":"status"}` reads the last
-  result without contacting the game. Each call returns
+  result without contacting the game. `{"op":"get_in","block":"vehicles","index":0}`
+  gets into a vehicle the level places, and starts the game for it. Each call returns
   `{busy, error, snapshot, vehicle}`. Wait for `busy: false` and check `error`
   before using the snapshot, which is null before a successful refresh.
   `vehicle` is the `{unit, name}` of the one the player was put in, or null.
@@ -201,15 +235,19 @@ One game session per Studio instance, launched or connected locally or through a
   | Call | Does |
   |---|---|
   | `vr.status` | The view, the weapon, the frames shown in a few numbers, what is unsaved |
-  | `vr.show {view?, see?, weapon?, point?, run?, against?, frame?, late?, hold?, page?}` | Sets what is shown. A wrong value changes nothing |
+  | `vr.look {stand?, heading_deg?, head?, walk?, hands?, rest?, sit?, centre?, shows?, both?, hud?}` | The headset that is not there: moves it, its head and its hands in the open level |
+  | `vr.comfort {set?, start?}` | Comfort, the menu, the HUD, the stand-in's lens and the edge detail, with `fixed` reporting movement, turn, arms and centre density. `start` applies a named set. Menu rows include `trigger_press` and `trigger_release`. Use `controls.open {"view":"headset"}` for cursor size |
+  | `vr.controls {place?, set?, both?, reset?, listen?, cancel?}` | The buttons on foot, in a vehicle or with two weapons, and the clashes. `listen` needs a game |
+  | `vr.trial {stop?}` | Measures what is saved and what is set by one motion, one against the other |
+  | `vr.show {view?, see?, weapon?, point?, from?, moves?, place?, run?, against?, frame?, late?, hold?, page?}` | Sets what is shown. A wrong value changes nothing |
   | `vr.watch {seconds}` | Reads the eye frames with no page open, 600 s at most |
   | `vr.frames {limit?, late?}`, `vr.frame {n}` | The frames shown, and one with every hop and why it was late |
-  | `vr.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?, turn_deg?, eye?, stop?}` | Runs the game's stand-in for a headset and keeps what it gives |
+  | `vr.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?, turn_deg?, eye?, motion?, stop?}` | Runs the game's stand-in for a headset and keeps what it gives. `motion` is a recording that moves the head |
   | `vr.keep`, `vr.runs`, `vr.rename {run, name}`, `vr.delete {run}`, `vr.compare {run, against}` | The measurements kept |
   | `vr.pacing {set?, usual?}` | The stream's pacing: the page's, the file's and the game's |
-  | `vr.hold {weapon?, points?, amounts?, two_hands?}` | A weapon's points in centimetres, and its scope |
-  | `vr.setting {key, value}` | One of the game's own Video settings |
-  | `vr.undo {redo?}`, `vr.save`, `vr.discard` | The page's steps and its files |
+  | `vr.hold {weapon?, points?, amounts?, way?, copy_to?, new?, headset?}` | A weapon's points in centimetres, the way it is held and its scope; copies it, begins one, or has the player fit it with the headset on |
+  | `vr.setting {key, value}` | A game Video setting. VR Resolution is read-only to preserve centre detail |
+  | `vr.undo {redo?, measurement?}`, `vr.save`, `vr.discard` | The page’s steps and files. `measurement` undoes the last keep, rename or delete separately, without redo |
 
 - **VR.** `game.vr {op}` queues one step of the link to the headset
   ([game-view.md](../game-view.md#enable-vr)): `enable {lan?}` and `disable`
@@ -235,23 +273,18 @@ One game session per Studio instance, launched or connected locally or through a
   Pass `{"file":"vr-perf-123.jsonl"}` to analyse the full recording with
   no game connected. See [Saved Performance records](../vr-editor.md#saved-performance-records).
 - **VR editor.** `vr.editor.*` drive what is under the VR page
-  ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`; all but
-  the key map's file steps are `REFUSED` with no game session.
+  ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`;
+  they are `REFUSED` with no game session.
   `graphics {key?, value?}` reads the game's Video settings
   (`settings.list {screen: "video"}`) or sets one (`settings.set`);
   `stream {on?, fps?}` turns the headset stream on and sets 1 to 10 frames a
   second; `orbit {on?, azimuth_deg?, distance_m?, height_m?}` turns the body
   view on and moves its camera round the player; `weapon {weapon}` gives a
-  weapon and opens its grip for `game.grip`; `keys {op: listen|cancel|bind|reset|save,
-  slot?, input?}` edits the key map (slots jump, crouch, fire, reload, melee,
-  grenade, switch_weapon, flashlight, switch_grenades, crouch_alt; inputs a, b,
-  x, y, left_grip, right_grip, left_stick, right_stick, left_trigger,
-  right_trigger; `bind`, `reset`, `cancel` and `save` need no game);
+  weapon and opens its grip for `game.grip`;
   `record {op: status|save|replay|stop, name?, file?, speed?}` saves the
   game's ring of headset samples and replays one. `status` reads
   `{graphics: {read, reading, rows}, stream: {on, fps, frames}, orbit,
-  mirror, weapons, equipped, grip, keys: {rows, listening, dirty, path,
-  applied}, record: {status, last}, vr, line, error}` and needs the window or
+  mirror, weapons, equipped, grip, keys: {listening}, record: {status, last}, vr, line, error}` and needs the window or
   `--serve`.
 - **VR bench.** `vr.bench.*` queue one step of the VR bench
   ([game-view.md](../game-view.md#vr-bench)) and answer `{"requested":true}`;
@@ -759,7 +792,8 @@ One game session per Studio instance, launched or connected locally or through a
   score limit). `seeds` (1 to 256) replaces the count, `minutes` (1 to
   120) the length, `bots` (2 to 16, default 4) the seats, and
   `game_types` names the ones to play (any name `h2 sim` takes); one
-  that is not ready is refused. A run with the same build, match, seeds,
+  that is not ready is refused. `script` plays a rules script in place of
+  a game type: `open`, a built-in's name or a `.rules` file. A run with the same build, match, seeds,
   bots' version and image as a finished run with no failed match answers
   with that run and `cached: true`, and starts nothing. A newer run
   cancels one still going. With no sim runner connected (none is wired
@@ -781,7 +815,16 @@ One game session per Studio instance, launched or connected locally or through a
   (its bins) or `refused`. `playtest.cancel` stops the running run, or
   the one named, and answers `{cancelled}`; what came back stays. `compare_to` on `run` is a run's
   id or `baseline` (the first run of the session with a match that
-  ended), kept on the run. `playtest.compare` compares two runs over the
+  ended), kept on the run. `playtest.matches` gives each match that ended
+  with its scores, speed and digest, and with `match` that one's players and
+  deaths; `now` names those still played that can be watched.
+  `playtest.watch` goes over one in the World with no game, with the models
+  of all that was in it when it left a film (`films` of `run`), and with
+  `pace` re-paces one that is still played. `playtest.level` runs a campaign
+  level with no picture, looks at it and puts squads, objects and shots into
+  it. `playtest.kinds` lists what runs with no picture
+  ([playtest.md](../playtest.md#what-runs-with-no-picture)).
+  `playtest.compare` compares two runs over the
   same seeds, length, seats and sides (otherwise `INVALID_PARAMS`): `a`
   defaults to the newest run's `compare_to`, else `baseline`, `b` to the
   newest run, `game_type` to the first both played. It answers `measures`
@@ -942,16 +985,18 @@ One game session per Studio instance, launched or connected locally or through a
   `view` param, or another mode, is `INVALID_PARAMS`. To check a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
-- **An object's light.** `view.object_light {}` returns `{light, lights,
-  waiting}`: the light the Model, Material, Clip and Preview panes and the card
-  over a tag draw an object in, and every one they can: Daylight, the level's
-  starts, camera points and saved spots, each with its floor's `page`, `base`
-  and `way`, and how `bright` an object is there (null for Daylight and the
-  World view's). `{"name": "Start 2"}` picks one for all of them, `{"name":
-  null}` goes back to the level's own: its first start, or its best-lit spot
-  when that start is in the shade. The first ask reads the level on a
-  worker: ask again while `waiting` is a reason
-  ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)).
+- **An object's light.** `view.object_light {}` returns `{light, brightness,
+  brightness_used, lights, waiting}` for Model, Material, Clip and the tag
+  Preview pane. Studio comes first, then Daylight and the level's spots.
+  A floor gives `page`, `base`, `way` and its measured `bright` where available.
+  Studio's floor fields are null. `{"name": "Studio", "brightness": "auto"}`
+  sets the light and enables metering. A number from 25 through 400 selects
+  manual brightness. A null name restores the backdrop's light. A null
+  brightness restores Auto. `brightness_used` is the percentage for the
+  full-size preview, or null with the light off. The light and brightness
+  mode persist. `waiting` reports why the level's spots are unavailable.
+  Hover cards and thumbnails use Studio with Auto brightness.
+  [Preview lighting](../level-lights.md#the-light-of-an-objects-picture)
 - **What moves in an object's picture.** `view.object_time {}` returns
   `{seconds, running}`: the one clock of the glows and sliding textures in those
   same panes. `{"seconds": 2}` stands it there, `{"running": true}` runs it on
@@ -993,6 +1038,14 @@ document form maps a kind to its explicit call:
 The variant and script forms answer `{requested: true}`. The Game
 panel, `game.status` and `rules.get` show the launch or reload outcome.
 
+`game.preview {as, screen?}` is the World's **Preview as** switch, and takes
+no `doc` or `what`: `as: "xbox"` makes the open level's file for the original
+Xbox and plays that file with what is ours off, `as: "this"` ends it, and
+`screen` draws it at 640 by 480
+([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)). Answers
+`{as, screen, requested}`. `game.status`' `plays_as.runs` is true once the
+game plays the file.
+
 ```sh
 h2 studio game.preview '{}'
 ```
@@ -1001,31 +1054,62 @@ The tests are `api/preview/tests.rs` on the invented game.
 
 ## Trying a tag in the game
 
-`preview.try` drives a vehicle, fires a weapon or shoots at a thing, on a
-stage over the open level in Studio's own game (`play/try_it.rs`,
-`api/try_it.rs`; what is laid, and what comes back, is in
-[tags.md](../design/tags.md#trying-it-in-the-game)).
+`preview.try` drives a vehicle, fires a weapon or shoots at a thing in
+Studio's own game (`play/try_it.rs`, `api/try_it.rs`). The **Range** is a
+temporary grid map built with the open level's edited tag and its
+dependencies. It replaces Studio's own running game and keeps the editor
+document open. **Open level** tries the tag in that level itself.
+[The tag pane](../design/tags.md#trying-it-in-the-game) uses the same calls.
 
 | Call | Does |
 |---|---|
-| `preview.try {tag, as?, seat?}` | Starts it. `as` is `drive`, `fire` or `damage`; the default is the first the tag's kind has. Another one being tried is put away first |
-| `preview.do {do, seat?, weapon?}` | `start_over`; for `drive` `upright`, `seat`, `start`, `ramp`, `slope`, `drop`; for the others `hold` with a `weapon` |
-| `preview.stop` | Puts the level back |
-| `preview.state` | `on`, `as`, `tag`, `ready`, `busy`, `stage`, `thing`, `seats`, `seat`, `holds`, `keys`, `why` |
+| `preview.try {tag, as?, seat?, place?, effects?}` | Starts a try. `as` is `drive`, `fire` or `damage` and defaults to the first the tag's kind supports. `seat` selects a vehicle seat by label and defaults to the first |
+| `preview.do {do, seat?, weapon?}` | `start_over` makes a new subject at the start. For `drive`, use `upright`, `seat`, `start`, `ramp`, `slope` or `drop`. For the others, `hold` hands over the named `weapon` |
+| `preview.stop` | Cancels setup, closes the range game or restores the player in the open level |
+| `preview.state` | Reads the state without changing the try |
 
-Each answers at once with the state. A call is done when `ready` is true, or
-when `on` is false and `why` says what stopped it. Started by a call, it stays
-until `preview.stop`; started in the pane, or once the pane has shown it, it
-ends when the pane goes. The calls take no keys: `input.pad` on the game's own
-socket drives.
+`place` takes `"range"` (the default) or `"level"`. The boolean `effects`
+sets **Ground and Chief effects** for the range and defaults to `true`.
+An accepted request remembers both choices between sessions. Omit either
+to use its saved value. An invalid or refused request keeps both settings.
+The open level always uses its own materials.
+
+A live Drive sample includes `speed` in world units per second and
+`speed_tick` from the same vehicle in the live stream. Both are null when
+the reading is stale, the vehicle is absent or another trial is active.
+
+All four methods answer immediately with state. Read `preview.state`
+until `ready` is true before using `preview.do`. Read `why` for an
+explanation if a try returns to `still` before it is ready.
+
+| State field | Meaning |
+|---|---|
+| `place` | The active try's place, or the remembered choice when no try is active |
+| `effects` | The remembered range switch, even when the open level is selected |
+| `range_effects` | The active or next try uses `full` for armour and contact effects, `glow` for armour and faint marks with reduced motion, or `off` for the open level or a disabled switch |
+| `phase` | `still` when idle, `starting` during the wait and setup, `running` once the subject is live, or `stopping` while it is being put away |
+| `ready` | Setup or the requested action is complete. If the pane is showing the try, its first frame must also be ready |
+| `on`, `as`, `tag` | Whether a try is active, its operation and its tag |
+| `busy`, `starting` | What the try is waiting for, where applicable |
+| `restart`, `why` | The reason a restart is needed, and the reason a try ended or an action failed. Each is text or `null` |
+| `stage`, `thing`, `seats`, `seat`, `holds`, `keys` | Whether the stage is available, the game object, seat labels, current seat, the held weapon and whether the pane has keyboard control |
+| `body`, `shield` | Remaining body and shield fractions in the game, or `null` |
+
+A try started by the API stays until stopped. If the tag's Preview pane
+is open it selects the trial tab. Leaving it also ends the try.
+Use `input.pad` on the game's own
+socket to drive it.
 
 ```sh
-h2 studio preview.try '{"tag": "vehi:objects\vehicles\warthog\warthog"}'
-h2 studio preview.do '{"do": "ramp"}'
+h2 studio preview.try '{"tag":"vehi:objects\\vehicles\\warthog\\warthog","place":"range","effects":true}'
+h2 studio preview.state
+h2 studio preview.do '{"do":"ramp"}'
 h2 studio preview.stop
 ```
 
-The tests are `play/try_it/tests.rs` on the invented game.
+The tests are in `api/try_it.rs`, `play/try_it/tests.rs` and
+`play/try_it/effects.rs`. The last reads the packed tags and starting
+location from an invented base without a disc.
 
 ## Previewing content in the session's game
 
@@ -1043,7 +1127,15 @@ are kept.
 | `animation` | an object tag with its group (required: `scen:<name>`, `vehi:`, `mach:`, `bloc:` or `crea:`), and `animation`, a name in the object's own graph (required) | `world.object` for the player, `sim.spawn` as for `object`, `world.object.animate`, `session.wait`, `world.query` near it, `render.scene`, the capture |
 | `ui` | the screen expected (optional) | `ui.audit`, `ui.stack` and `ui.screen` where listed, the capture |
 | `hud` | a `<name>.state` method to read with it (optional: `superbounce`, `pogo`) | `cheat.list`, `cheat.set hide_hud false` when it was on, `session.wait`, the state, `render.scene`, the capture, then `hide_hud` back on |
+| `backdrop` | the map name (required) | Checks `session.status` and `cheat.list`, sets `hide_hud` if needed, waits two ticks, checks that the HUD is hidden across a fresh `render.capture` and restores the original setting even on failure |
 | `sound` | a `snd!` tag's name or datum (required) | `audio.play` to `player`, or with `distance` (0 to 1000 world units) `world.object` for the player and `audio.play` at the point that far in front of them; `audio.voices` every 100 ms for `seconds` (0.1 to 30, default 2), `audio.loops` |
+
+A `backdrop` is the still behind **Now** in HUD Design. It always skips
+edits, takes no `ticks` argument and only accepts `view: "render"`. It
+fails if the game is outside gameplay, the level or session activation
+changes during capture, the HUD cannot be hidden or the picture is black
+or unreadable. It never uses the window's previous frame. Its result has
+`reads.map` and `reads.hud` with `shown: false`.
 
 An `animation` preview checks the game lists `world.object.animate`
 before it spawns anything, and fails the job when it does not. `ticks`

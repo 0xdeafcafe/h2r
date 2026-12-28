@@ -144,7 +144,7 @@ Test the bridge with captured wire fixtures and an actual `h2 rules lsp` subproc
 |---|---|
 | Ordinary API | Preserve the inputs/results of `rules.open/get/set/save/format/reload/external/run` in `api/game_script.rs`, including `run` source/path precedence, `reload {path}` from outside editors and the explicit-path export. Pin the resolved front doc when accepting an unqualified call. Add an explicit doc id for multi-tab operations. Opening a second tab keeps unsaved work. |
 | Proposed API | `rules.list` returns ids, titles, versions, dirty state, Problems count and front tab. `rules.get {doc, text:true}` gives a revision and text for range edits. `rules.close` flushes and returns `UNSAVED` unless saved or explicitly discarded. `rules.set` and format use a versioned diff, preserving undo stops and mapping selections where possible. Scoped replacements require the caller's base version. |
-| Changes | One accepted agent edit is one undo step. Keep its inverse, affected ranges, revision and Rust-assigned session/turn. Mark changed lines until save and list added/removed lines in the Chat. Its Undo applies the inverse as a new attributed edit at the recorded post-edit revision; after another edit, refuse with the reason. Cmd+Z follows the model's undo stack. |
+| Changes | One accepted agent edit is one undo step. Keep its inverse, affected ranges, revision and Rust-assigned session/turn. Mark changed lines until save and list added/removed lines in the assistant. Its Undo applies the inverse as a new attributed edit at the recorded post-edit revision; after another edit, refuse with the reason. Cmd+Z follows the model's undo stack. |
 | Scope | The ordinary socket implements the Rules methods. The scoped listener's existing `scope::ADMITTED` excludes them. Admit individually by mode and resolved project/doc, filter list/get, and recheck the grant at dispatch. Resolve paths including aliases, exports, scenario files and module reads. Keep external program launch and captures off the agent allow-list. [Studio agent](studio-agent.md#the-scoped-read) |
 | Agent reload | Ask mode refuses game changes. Edit and Auto allow in-place on the authorised paired target. Both hold a restart. For agent `auto`, send only `in_place` initially. Offer a held restart only for a restart-required incompatibility; if the refusal cannot be classified, show it and require an explicit restart request. Hold explicit restart **before** dispatch. Apply the same gate to save-triggered and watched-file reloads, retaining the initiating actor or requiring an owner action when provenance is unknown. |
 | Owner verdict | **Allow once** binds doc revision, checked blob, target game/session and grant. Recheck all at execution; deny, revocation, target change or stale text spends no game action. Ordinary owner-initiated Auto keeps the game's normal choice. A queued send and the final outcome appear separately in the status and `rules.get`. |
@@ -219,9 +219,9 @@ native macOS Studio              serves immutable bytes from its own executable
 
 ### Slice 1 on macOS
 
-Run a windowed macOS `h2studio` built with Studio’s `rules-web` feature. Open the Rules document, or call `h2studio call rules.open '{}'` in a fresh session. The **Disposable Rules script** pane keeps its Gun Game sample and edits in memory across tab switches.
+Run a windowed macOS `h2studio` built with Studio’s `rules-web` feature. Open the Rules document, or call `h2studio call rules.open '{}'` in a fresh session. The temporary script pane keeps its Gun Game sample and edits in memory across tab switches.
 
-**Save**, File > Save and Cmd+S record the target `rules-spike`, page epoch and model version in `rules.view`. Retry reopens WebKit with its last confirmed text.
+The window’s **Save**, File > Save and Cmd+S record the target `rules-spike`, page epoch and model version in `rules.view`. **Retry editor** reopens WebKit with its last confirmed text. Its tooltip includes the load error.
 
 | Implementation | Location |
 |---|---|

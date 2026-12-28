@@ -697,3 +697,10 @@ fn a_fixed_text_field_reads_and_writes_as_text() {
     assert!(tags::registry::text_bytes(&"x".repeat(32), 32).is_err());
     assert!(tags::registry::text_bytes("café", 32).is_err());
 }
+
+#[test]
+fn a_shortened_word_gets_its_apostrophe_back() {
+    assert_eq!(words("doesn_t_count_toward_maximum"), "Doesn't count toward maximum");
+    assert_eq!(words("can_t_be_picked_up"), "Can't be picked up");
+    assert_eq!(words("bit_t"), "Bit t");
+}

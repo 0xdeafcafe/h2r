@@ -48,7 +48,7 @@ pub struct GpuPass {
 pub struct GpuFrame {
     /// The renderer's draw number.
     pub frame: u64,
-    /// A private capture's walk, not the display's.
+    /// A private draw's walk, not the display's.
     pub private: bool,
     /// First timestamp to last.
     pub span_ns: Option<u64>,
@@ -493,7 +493,7 @@ mod tests {
         Summary { budget_ms: 10.0, spikes: 5, passes: true, source: GpuFrameSource::Display }
     }
 
-    /// Three display frames and one private capture: the world in every
+    /// Three display frames and one private draw: the world in every
     /// display frame, post in two, the clear never timed.
     fn window() -> Vec<GpuFrame> {
         let world = |us: u64| stage("opaque", "world", Ok(us * 1000), &[("world", us * 1000)]);
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn stages_sort_by_what_they_cost_a_frame_with_percentiles_and_passes() {
         let g = summarise(&window(), &summary());
-        assert_eq!(g.frames, 3, "the private capture is kept apart");
+        assert_eq!(g.frames, 3, "the private draw is kept apart");
         assert_eq!(g.frame_gpu_us.mean, 8333.33);
         assert_eq!((g.frame_gpu_us.p50, g.frame_gpu_us.max), (6000.0, 14000.0));
         let names: Vec<_> = g.stages.iter().map(|s| s.stage.as_str()).collect();

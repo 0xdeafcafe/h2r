@@ -25,9 +25,9 @@
 //! An ordinary listener's connections carry [`Actor::Owner`] and none of
 //! this applies: the owner's tokenless clients keep the ordinary API.
 //!
-//! The Chat's listener (`server::Listener::chat`) carries [`Actor::Chat`]:
+//! The assistant's listener (`server::Listener::chat`) carries [`Actor::Chat`]:
 //! the whole API except [`OWNER_ONLY`] and writes to the expedition
-//! ([`chat_call_refusal`], docs/apps/studio/studio-chat.md).
+//! ([`chat_call_refusal`], docs/apps/studio/assistant.md).
 //!
 //! The Director's listener (`server::Listener::director`) carries
 //! [`Actor::Director`]: the Director's Rush session, which calls
@@ -100,7 +100,7 @@ pub enum Actor {
     Owner,
     /// A connection of the agent listener, bound to a session.
     Agent(Binding),
-    /// A connection of the Chat's listener: the Chat's Rush session. It
+    /// A connection of the assistant's listener: the assistant. It
     /// calls what the owner can but [`OWNER_ONLY`].
     Chat,
     /// A connection of the Director's listener: the Director's Rush
@@ -155,7 +155,7 @@ pub fn director_refusal(method: &str) -> Option<RpcError> {
 
 /// The owner's verdicts (the Studio agent skill's owner-only steps):
 /// Accept, Key, Settle, resolving a review, approving, enabling or
-/// exporting a package. The Chat's session stages the work, puts it up
+/// exporting a package. The assistant stages the work, puts it up
 /// with `review.add` and stops; the owner decides in the window.
 pub const OWNER_ONLY: &[&str] = &[
     m::PLAN_ACCEPT,
@@ -164,14 +164,19 @@ pub const OWNER_ONLY: &[&str] = &[
     m::REVIEW_RESOLVE,
     m::IMAGE_ACCEPT,
     m::IMAGE_APPLY,
+    m::MAKE_PICTURE_KEEP,
     m::MAKE_LIKE_KEEP,
     m::MAKE_CODE_KEEP,
     "asset.new.keep",
     "codex.sign_in",
     "codex.sign_out",
+    super::assistant::OWNERS[0],
+    super::assistant::OWNERS[1],
+    super::assistant::OWNERS[2],
     m::PACKAGE_ENABLE,
     m::PACKAGE_EXPORT,
     m::PACKAGE_SHARE,
+    m::PACKAGE_SHARE_WORDS,
     m::PLAYLIST_LIVE_PUBLISH,
     m::PLAYLIST_LIVE_RESTORE,
     m::DIRECTOR_START,
@@ -184,9 +189,14 @@ pub const OWNER_ONLY: &[&str] = &[
 ];
 
 /// Expedition reads and writes share a method. Only status and offline
-/// checks are open to Chat, including status with omitted params.
+/// checks are open to the assistant, including status with omitted params.
 pub fn chat_call_refusal(request: &Request) -> Option<RpcError> {
     let method = request.method.as_str();
+    if method == m::COPY_SETTING && request.params.get("works_in").is_some() {
+        let mut e = err(code::REFUSED, "Only you can change where assistants edit");
+        e.data = Some(json!({"scope": "chat", "why": "owner_only", "method": method}));
+        return Some(e);
+    }
     if matches!(method, m::DIRECTOR_INCURSION | m::DIRECTOR_EXPEDITION)
         && request.params.get("action").is_some_and(|a| a != "status" && a != "check")
     {
@@ -195,7 +205,7 @@ pub fn chat_call_refusal(request: &Request) -> Option<RpcError> {
         return Some(e);
     }
     // The owner's bar sends what it does not run to this very session, and
-    // runs commands past the Agent request's gate: the Chat calls the
+    // runs commands past the Agent request's gate: the assistant calls the
     // method itself (`command.run`, or the method a row names).
     if method == m::SHELL_COMMAND {
         let mut e = err(
@@ -208,7 +218,7 @@ pub fn chat_call_refusal(request: &Request) -> Option<RpcError> {
     chat_refusal(method)
 }
 
-/// The Chat's refusal of an owner's verdict: `REFUSED` with
+/// The assistant's refusal of an owner's verdict: `REFUSED` with
 /// `data: {scope: "chat", why: "owner_only", method}`; `None` for any
 /// other method.
 pub fn chat_refusal(method: &str) -> Option<RpcError> {
@@ -218,7 +228,7 @@ pub fn chat_refusal(method: &str) -> Option<RpcError> {
     let mut e = err(
         code::REFUSED,
         format!(
-            "{method} is the owner's verdict: the Chat stages the work, puts it up with review.add and \
+            "{method} is the owner's verdict: the assistant stages the work, puts it up with review.add and \
              stops; the owner decides in the window"
         ),
     );
@@ -574,20 +584,9 @@ fn hex(b: &[u8]) -> String {
 
 /// `N` bytes from the OS's random source.
 fn random<const N: usize>() -> std::io::Result<[u8; N]> {
-    #[cfg(unix)]
-    {
-        use std::io::Read;
-        let mut b = [0u8; N];
-        std::fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
-        Ok(b)
-    }
-    #[cfg(not(unix))]
-    {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "no OS random source here for an agent grant",
-        ))
-    }
+    let mut b = [0u8; N];
+    host_shell::random(&mut b)?;
+    Ok(b)
 }
 
 /// What the agent listener's connection thread does with a request.

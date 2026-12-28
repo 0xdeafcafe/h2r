@@ -1,22 +1,27 @@
-//! The game's own VR and Video settings, as it lists them. A change goes to
-//! the running game, which keeps it.
+//! Comfort: the starting sets and the rows that show in the picture
+//! ([`super::dials`]), then the game's own VR and Video settings as it lists
+//! them. A change of those goes to the running game, which keeps it.
 
 use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
 
-use super::{Request, buttons, note, part, why_not};
+use super::{Request, buttons, dials, frames, note, part, why_not};
+use crate::app::vr_desk::{View, dials::Group, fixed_setting};
+use crate::ui::kit::tokens::size;
+use crate::ui::screens::changes::parts::Sight;
 use crate::play::vr_editor::{EditorOp, Row, RowKind, SettingGroup};
 use crate::ui::kit::button::{Button, toggle};
-use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number, Shown};
 use crate::ui::kit::form::Property;
-use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens as t;
 use crate::ui::kit::{live, touch};
 use crate::ui::shell::Cx;
 
 pub(super) struct Comfort {
+    dials: [bool; 4],
+    stream: bool,
+    pacing: bool,
     open: [bool; 4],
     /// A number being dragged: its setting and where it is. It is sent when
     /// it is let go.
@@ -25,7 +30,7 @@ pub(super) struct Comfort {
 
 impl Default for Comfort {
     fn default() -> Self {
-        Self { open: [true, true, true, false], held: None }
+        Self { dials: [true; 4], open: [false; 4], stream: true, pacing: false, held: None }
     }
 }
 
@@ -49,26 +54,47 @@ fn when(row: &Row) -> &'static str {
 }
 
 impl Comfort {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, focus: Option<bool>) {
         let (ui, room) = (cx.ui, cx.room);
-        let rows = cx.app.vr_desk.settings.clone();
-        if rows.is_empty() {
-            let reading = cx.studio.play.play.editor.graphics.reading;
-            let (words, hint) = if reading {
-                ("Reading the game's settings", "They show in a moment")
-            } else if cx.studio.play.play.is_paired() {
-                ("No VR settings", "This game build lists none")
-            } else {
-                ("No game is running", "The settings are the game's own. Start a VR test to see them")
-            };
-            feedback::empty(ui, "vr-no-settings", Icon::Settings, words, hint, None, room);
-            return;
-        }
+        let mut rows = cx.app.vr_desk.settings.clone();
+        rows.retain(|row| !fixed_setting(&row.key));
         let pause = Request::VrEditor(EditorOp::PauseMenu);
         let off = why_not(cx, &pause);
         let waits: Vec<_> = rows.iter().filter(|r| r.pending).map(|r| (Level::Info, format!("{}: {}", name_of(r), when(r)))).collect();
         let room = live::above(ui, "vr-comfort-said", &waits, room);
         touch::scroll(ui, "##vr-comfort", room, || {
+            dials::comfort(cx, &mut self.dials);
+            if cx.app.vr_desk.view == View::Speed {
+                if let Some(rate) = focus {
+                    self.stream = true;
+                    self.pacing |= rate;
+                }
+                part(ui, "vr-speed-stream", "Stream", "", &mut self.stream, || {
+                    let density = cx.app.vr_desk.centre_ppd().map_or_else(
+                        || "Warped view".to_owned(), |v| format!("{v:.1} pixels per degree"),
+                    );
+                    dials::fixed(ui, "centre", "Centre", &density, "Only the edges can change sharpness");
+                    if focus == Some(false) {
+                        Sight::of(ui).bring(ui, size::ROW * 2.0);
+                    }
+                    dials::rows(cx, Group::Edges);
+                });
+                part(ui, "vr-speed-pacing", "Pacing", "", &mut self.pacing, || {
+                    if focus == Some(true) {
+                        Sight::of(ui).bring(ui, size::ROW * 2.0);
+                    }
+                    frames::pacing_rows(cx);
+                });
+            }
+            if rows.is_empty() {
+                let play = &cx.studio.play.play;
+                note(ui, match (play.editor.graphics.reading, play.is_paired()) {
+                    (true, _) => "Reading the game's own settings.",
+                    (false, true) => "This game build lists no settings of its own.",
+                    (false, false) => "Start a VR test to change game settings such as world scale.",
+                });
+                return;
+            }
             for (n, group) in GROUPS.into_iter().enumerate() {
                 let here: Vec<&Row> = rows.iter().filter(|r| SettingGroup::of(&r.key) == group).collect();
                 if here.is_empty() {
@@ -140,7 +166,7 @@ fn setting(ui: &Ui, row: &Row, held: &mut Option<(String, f32)>) -> Option<Value
             }
         }
         RowKind::Resolution => {
-            Shown { ink: t::DIM, ..Shown::new(&id, tip, &row.shown(), w) }.show(ui);
+            Shown::new(&id, tip, &row.shown(), w).show(ui);
         }
     });
     to

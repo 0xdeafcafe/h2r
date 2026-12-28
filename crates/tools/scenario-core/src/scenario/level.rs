@@ -219,9 +219,9 @@ impl Scenario {
                     .collect(),
                 None => volume_ids(rows, original),
             };
-            let palette = block.map(|b| &b.palette[..]).unwrap_or_default();
+            let palette = block.map(|b| self.listed_palette(b.def.kind)).unwrap_or_default();
             out.blocks
-                .push(self.level_rows(shape, ids, rows, original, palette)?);
+                .push(self.level_rows(shape, ids, rows, original, &palette)?);
         }
         Ok(out)
     }

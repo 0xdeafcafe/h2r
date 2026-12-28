@@ -90,6 +90,12 @@ fn matched(near: &[(&Mesh, &Mesh)], far: &[Opened], wears: &HashSet<(u16, u16)>)
 }
 
 impl App {
+    /// The other of the two models of weapon `tag`; nothing for a thing with
+    /// one.
+    pub(crate) fn other_model(&mut self, tag: TagId) -> Option<TagId> {
+        self.model_setup(tag).ok()?.target.other
+    }
+
     /// What there is to say of the two models of the weapon that shows
     /// `target`; nothing for a thing with one.
     pub(crate) fn wrap_two(&mut self, target: &Target) -> Option<Two> {

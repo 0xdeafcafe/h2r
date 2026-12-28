@@ -335,8 +335,15 @@ impl App {
             .import
             .clone()
             .ok_or("no archive was read: package.import.check reads one")?;
-        let mut reply = archive::install(&self.data_root(), &open.archive, replace).map_err(|e| e.to_string())?;
-        self.packages_changed();
+        let words = match open.archive.exists {
+            true => format!("Before {} was replaced", open.archive.name),
+            false => format!("Before {} was brought in", open.archive.name),
+        };
+        let mut reply = self.past_around(&words, |app| {
+            let reply = archive::install(&app.data_root(), &open.archive, replace).map_err(|e| e.to_string());
+            app.packages_changed();
+            reply
+        })?;
         self.patch_state.import = None;
         if open.tree && !open.archive.patches.is_empty() {
             let id = open.archive.id.clone();

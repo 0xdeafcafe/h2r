@@ -18,7 +18,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 
 /// Where the level is closed.
-pub(super) const CLOSES_LEVEL: &str = if cfg!(feature = "native") { "File > Close scenario" } else { "File > Close map" };
+pub(super) const CLOSES_LEVEL: &str = if cfg!(feature = "native") { "File > Close level" } else { "File > Close map" };
 
 /// What a row of the menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

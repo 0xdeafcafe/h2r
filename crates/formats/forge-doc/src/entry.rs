@@ -70,12 +70,13 @@ impl<'de> Deserialize<'de> for Print {
 /// `{"block": <name>, "fields": [...]}`.
 ///
 /// Of a machine and a sound scenery it covers the placement head alone, and
-/// of a netgame flag every field but its flags ([`printed_fields`]).
+/// of a netgame flag every field but its flags ([`printed_fields`]). No
+/// print covers the structure an entry belongs to ([`STRUCTURE`]).
 pub fn print(block: BlockKind, fields: &[Value]) -> Result<Print> {
     #[derive(Serialize)]
     struct Printed<'a> {
         block: &'static str,
-        fields: &'a [Value],
+        fields: &'a [&'a Value],
     }
 
     let def = layout::block(block);
@@ -94,10 +95,12 @@ pub fn print(block: BlockKind, fields: &[Value]) -> Result<Print> {
             ));
         }
     }
+    let kept = def.fields.iter().zip(fields).take(printed_fields(def));
+    let printed: Vec<_> = kept.filter(|(field, _)| !STRUCTURE.contains(&field.name)).map(|(_, value)| value).collect();
     let json = wire::canonical(
         &Printed {
             block: block.name(),
-            fields: &fields[..printed_fields(def)],
+            fields: &printed,
         },
         "print bytes",
         MAX_DOC_BYTES,
@@ -120,6 +123,10 @@ fn printed_fields(def: &layout::BlockDef) -> usize {
         _ => def.fields.len(),
     }
 }
+
+/// An object's and a starting point's structure. A document's print of one
+/// is over its other fields, and the base map's hash proves these.
+const STRUCTURE: [&str; 2] = ["origin bsp", "bsp index"];
 
 /// Palette index, name index, placement flags, position, rotation and scale.
 const PRINTED_HEAD: usize = 6;

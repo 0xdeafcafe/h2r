@@ -282,7 +282,7 @@ pub fn scenario_tree(
     ScenarioTree {
         root: Row {
             tag: Some(scenario.tag),
-            ..Row::section("Scenario", sections)
+            ..Row::section("Level", sections)
         },
         unreachable,
         incomplete,

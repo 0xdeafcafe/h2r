@@ -1,6 +1,7 @@
 //! The panes round the frames: the recordings kept, what ran in the picked
 //! frame, the hitches seen, and what runs beside the game.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use dear_imgui_rs::{Key, Ui};
@@ -9,14 +10,15 @@ use perf_recording::{Frame, Hitch, Part};
 use super::{Does, bytes, count, ms, open, part, run};
 use crate::app::App;
 use crate::app::films::date_line;
-use crate::app::profiler::{Against, Entry, Jump, Shown, an_object};
-use crate::ui::kit::button::Tool;
+use crate::app::profiler::{Against, Entry, Jump, Line, Shown, object_argument};
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::TextField;
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, feedback, row, touch};
+use crate::ui::kit::{bar, feedback, form, pane, row, touch};
 use crate::ui::shell::Cx;
 
 /// The parts a frame lists of each kind.
@@ -25,21 +27,45 @@ const LISTED: usize = 8;
 pub(super) struct Side {
     /// The recording being renamed and its new name; whether the field has
     /// had the keyboard yet.
-    rename: Option<(String, String, bool)>,
+    rename: Option<Draft<String>>,
     /// The hitch picked, by when it was seen and its frame's number.
     hitch: Option<(u64, u64)>,
     open: [bool; 4],
+    folded: BTreeSet<String>,
+    summary: bool,
+    live: bool,
+    beside: bool,
+    beside_height: Option<f32>,
+    targets: bool,
+    show_hitches: bool,
+    selected_process: Option<&'static str>,
 }
 
 impl Default for Side {
     fn default() -> Self {
-        Self { rename: None, hitch: None, open: [true; 4] }
+        Self {
+            rename: None, hitch: None, open: [true; 4],
+            live: true, beside: true, beside_height: None, targets: true,
+            folded: BTreeSet::new(), summary: true, show_hitches: true, selected_process: None,
+        }
     }
 }
 
 /// A name and what it is, on a line.
 fn fact(ui: &Ui, id: &str, name: &str, value: &str, does: &str) {
     row::Row::new(&format!("profiler-fact-{id}"), name).list().note(value).does(does).show(ui);
+}
+
+pub(super) fn legible(name: &str) -> String {
+    let mut label = match name {
+        "ai" => return "AI".into(),
+        "havok_agent_collide" => return "Check contacts".into(),
+        _ => name.rsplit(['/', '\\']).next().unwrap_or(name).replace(['_', '-'], " "),
+    };
+    if let Some(first) = label.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    label
 }
 
 /// `parts`, each with how long it took, and the objects its longest call
@@ -49,7 +75,7 @@ fn parts(ui: &Ui, app: &mut App, group: &str, parts: &[Part]) {
         let id = format!("profiler-part-{group}-{}", p.name);
         let calls = if p.calls > 1 { format!("{} calls, ", p.calls) } else { String::new() };
         let note = format!("{calls}{} ms", ms(p.ms));
-        let object = p.given.iter().find(|(k, _)| an_object(k)).map(|(_, word)| word.clone());
+        let object = p.given.iter().find(|(k, word)| object_argument(k, word)).map(|(_, word)| word.clone());
         let longest = p.max_ms.map(|m| format!("Its longest call took {} ms", ms(m))).unwrap_or_default();
         let given: Vec<String> = p.given.iter().map(|(k, w)| format!("{k} {w}")).collect();
         let does = match (longest.is_empty(), given.is_empty()) {
@@ -57,7 +83,9 @@ fn parts(ui: &Ui, app: &mut App, group: &str, parts: &[Part]) {
             (false, true) => longest,
             _ => "It ran in this frame".to_owned(),
         };
-        let row = row::Row::new(&id, &p.name).list().note(&note).does(&does);
+        let name = legible(&p.name);
+        let does = format!("{does}. {}", p.name);
+        let row = row::Row::new(&id, &name).list().note(&note).does(&does);
         let hit = match &object {
             Some(_) => row.trail(Icon::Target, "Go to it", "Shows the object its longest call was given in the World").show(ui),
             None => row.show(ui),
@@ -81,21 +109,87 @@ fn parts(ui: &Ui, app: &mut App, group: &str, parts: &[Part]) {
     }
 }
 
+/// Permanent records and the short live strip have independent hitch lists.
+fn strip_hitches(ui: &Ui, app: &mut App, open: &mut bool, focused: bool) {
+    let told = app.profiler.told();
+    if told.hitches.is_empty() {
+        return;
+    }
+    let label = if app.profiler.shown == Shown::Live { "in this strip" } else { "in this recording" };
+    let note = format!("{} {label}", told.hitches.len());
+    part(ui, "frame-hitches", "Hitches", &note, open, || {
+        for h in &told.hitches {
+            let frame = &h.frame;
+            let name = format!("Frame {}", frame.number);
+            let id = format!("frame-hitch-{}", frame.number);
+            let tick = frame.sim.as_ref().map(|s| format!(" · tick {} ms", ms(s.ms))).unwrap_or_default();
+            let time = format!("{} ms{tick}", ms(frame.ms));
+            let does = format!("Shows this frame in the strip. A usual frame took {} ms", ms(h.usual_ms));
+            let picked = app.profiler.picked == Some(frame.number);
+            if row::Row::new(&id, &name).list().note(&time).does(&does).selected(picked, focused).show(ui).clicked {
+                app.profiler.pick(Some(frame.number));
+            }
+        }
+    });
+}
+
+fn call_actions(ui: &Ui, app: &mut App, calls: &[Part]) {
+    let Some((call, object)) = calls.iter().find_map(|p| {
+        let (_, word) = p.given.iter().find(|(key, value)| object_argument(key, value))?;
+        Some((p, word))
+    }) else { return };
+    let off = (!app.profiler.paired()).then_some("Connect the game that recorded this object first");
+    let name = legible(&call.name);
+    bar::action_group(ui, |row| {
+        let object_tip = format!("Shows the object passed to {name} in the World");
+        let tag_tip = format!("Opens the tag of the object passed to {name}");
+        let go = Button::new("frame-go", "Go to object", &object_tip).key(Bound::Own("J")).icon(Icon::Target);
+        let tag = Button::new("frame-tag", "Open tag", &tag_tip).icon(Icon::Crate);
+        if row.show(go.off(off)) {
+            app.profiler.jump = Some(Jump { object: object.clone(), tag: false });
+        }
+        if row.show(tag.off(off)) {
+            app.profiler.jump = Some(Jump { object: object.clone(), tag: true });
+        }
+    });
+}
+
 impl Side {
     pub(super) fn draw(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
-            "recordings" => self.recordings(cx),
+            "recordings" => self.left(cx),
             "hitches" => self.hitches(cx),
-            "beside" => self.beside(cx),
             _ => {
                 let p = &cx.app.profiler;
                 match p.picked.and_then(|n| p.showing()?.frame(n)).cloned() {
                     Some(f) => {
                         let room = cx.room;
-                        self.frame(cx, &f, room);
+                        self.frame(cx, &f, room, true);
+                    }
+                    None if !cx.app.profiler.told().hitches.is_empty() => {
+                        touch::scroll(cx.ui, "##profiler-frame", cx.room, || {
+                            strip_hitches(cx.ui, cx.app, &mut self.show_hitches, cx.focused);
+                        });
+                    }
+                    None if cx.app.profiler.showing().is_none_or(|r| r.frames.is_empty()) => {
+                        let ui = cx.ui;
+                        touch::scroll(ui, "##profiler-targets", cx.room, || {
+                            part(ui, "frame-targets", "Frame time limits", "", &mut self.targets, || {
+                                for line in Line::ALL {
+                                    let name = format!("{} fps", line.fps());
+                                    let note = format!("{} ms", ms(line.ms()));
+                                    let id = format!("frame-target-{}", line.fps());
+                                    let row = row::Row::new(&id, &name)
+                                        .list().note(&note).selected(line == cx.app.profiler.line, cx.focused);
+                                    if row.does("Set the line on the chart. Slower frames appear in gold.").show(ui).clicked {
+                                        cx.app.profiler.line = line;
+                                    }
+                                }
+                            });
+                        });
                     }
                     None => {
-                        feedback::empty(cx.ui, "profiler-no-frame", Icon::Clock, "No frame is picked", "Press one in the strip", None, cx.room);
+                        feedback::empty(cx.ui, "profiler-no-frame", Icon::Clock, "Choose a frame", "Select a bar to see its calls and timings.", None, cx.room);
                     }
                 }
             }
@@ -104,13 +198,51 @@ impl Side {
 
     // ---- recordings ------------------------------------------------------
 
-    fn recordings(&mut self, cx: &mut Cx<'_, '_>) {
+    fn left(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, [w, h]) = (cx.ui, cx.room);
+        let [x, y] = ui.cursor_screen_pos();
+        let top = size::PANE_TOOLS + size::BAND + size::row();
+        if cx.app.profiler.beside.is_empty() || h < top + size::PANE_GAP + size::BAND {
+            return self.recordings(cx, h);
+        }
+        let usual = size::BAND * 3.0 + size::row() * 6.0;
+        let limit = h - top - size::PANE_GAP;
+        let mut height = self.beside_height.unwrap_or(usual).min(limit);
+        let below = if self.beside { height } else { size::BAND };
+        let above = h - below - size::PANE_GAP;
+        self.recordings(cx, above);
+        ui.set_cursor_screen_pos([x, y + above]);
+        if self.beside {
+            let split = pane::Splitter {
+                id: "profiler-process-size", upright: false, length: w, after: true,
+                usual: &[usual], ends: [size::BAND + size::row(), limit],
+            };
+            if split.show(ui, &mut height) {
+                self.beside_height = Some(height);
+            }
+        }
+        ui.set_cursor_screen_pos([x, y + h - below]);
+        form::band(ui, "profiler-beside", "Beside Studio", "", &mut self.beside);
+        if self.beside && below > size::BAND {
+            self.beside(cx, [w, below - size::BAND]);
+        }
+    }
+
+    fn recordings(&mut self, cx: &mut Cx<'_, '_>, h: f32) {
+        let (ui, w) = (cx.ui, cx.room[0]);
         let shown = match &cx.app.profiler.shown {
             Shown::Kept(id) => Some(id.clone()),
             Shown::Live => None,
         };
-        let none = shown.is_none().then_some("Pick a recording first");
+        let external = shown.as_deref().and_then(|id| cx.app.profiler.files.entry(id)).is_some_and(Entry::elsewhere);
+        let (remove, reason) = if external {
+            ("Remove from list", "Leaves the original file in its folder")
+        } else {
+            ("Delete", "Deletes the recording shown")
+        };
+        let none = shown.is_none().then_some("Pick a recording first").or_else(|| shown.as_deref().and_then(|id| cx.app.profiler.remove_off(id)));
+        let io = ui.io();
+        let mut undo = cx.focused && super::free(ui) && !io.key_super() && !io.key_ctrl() && !io.key_alt() && ui.is_key_pressed_with_repeat(Key::Y, false);
         let mut delete = None;
         bar::pane_tools(ui, w, size::TOOL, |end| match end {
             bar::End::Left => {
@@ -121,26 +253,66 @@ impl Side {
                 if Tool::new("recordings-bench", Icon::FolderOpen, "Open a bench", "The folder a lab bench left").show(ui) {
                     open(&mut cx.app.profiler, true);
                 }
+                bar::next(ui);
+                let no_undo = (!cx.app.profiler.can_undo_recording()).then_some("No recording edit to undo");
+                undo |= Tool::new("recordings-undo", Icon::Undo, "Undo", "Restores the last name, removal, reference or cleared history")
+                    .off(no_undo).key(Bound::Own("Y")).show(ui);
             }
             bar::End::Right => {
-                if Tool::new("recordings-delete", Icon::Delete, "Delete", "Deletes the recording shown").key(Bound::Own("Delete")).off(none).show(ui) {
+                if Tool::new("recordings-delete", Icon::Delete, remove, reason).key(Bound::Own("Delete")).off(none).show(ui) {
                     delete.clone_from(&shown);
                 }
             }
         });
+        if undo && let Err(why) = cx.app.profiler.undo_recording() {
+            cx.app.info(why);
+        }
         let list: Vec<Entry> = cx.app.profiler.files.list().to_vec();
         touch::scroll(ui, "##profiler-recordings", [w, (h - size::PANE_TOOLS).max(1.0)], || {
-            let live = if cx.app.profiler.paired() { "live" } else { "not running" };
-            let row = row::Row::new("recording-live", "The running game").list().icon(Icon::Link).selected(shown.is_none(), cx.focused);
-            if row.note(live).does("Its last 30 seconds").show(ui).clicked {
-                cx.app.profiler.show(Shown::Live);
+            part(ui, "recording-source", "Live", "", &mut self.live, || {
+                let p = &mut cx.app.profiler;
+                let label = if p.paired() { "The running game" } else if p.live().frames.is_empty() { "Game" } else { "Last game" };
+                let note = if p.held() { "Held" } else if p.paired() { "Last 30 seconds" } else { "" };
+                let row = row::Row::new("recording-live", label).list().icon(Icon::Link).selected(shown.is_none(), cx.focused);
+                if row.note(note).does("Show the last 30 seconds of gameplay").show(ui).clicked {
+                    p.show(Shown::Live);
+                }
+            });
+            let mut groups = BTreeMap::<Option<&str>, Vec<&Entry>>::new();
+            for entry in &list {
+                groups.entry(entry.head.map.as_deref()).or_default().push(entry);
             }
-            for e in &list {
-                self.recording(cx, e, shown.as_deref() == Some(e.id.as_str()), &mut delete);
+            for (map, entries) in groups {
+                let name = map.map(|m| cx.app.name_of_map(m)).unwrap_or_else(|| "No level".into());
+                let key = format!("recording-group-{}", map.unwrap_or(""));
+                let mut open = !self.folded.contains(&key);
+                part(ui, &key, &name, &entries.len().to_string(), &mut open, || {
+                    for e in entries {
+                        self.recording(cx, e, shown.as_deref() == Some(e.id.as_str()), &mut delete);
+                    }
+                });
+                if open {
+                    self.folded.remove(&key);
+                } else {
+                    self.folded.insert(key);
+                }
+            }
+            if let Some(e) = list.iter().find(|e| matches!(&cx.app.profiler.shown, Shown::Kept(id) if *id == e.id)) {
+                let p = &mut cx.app.profiler;
+                let told = p.told();
+                part(ui, "recording-summary", &e.head.name, if e.elsewhere() { "Opened" } else { "Kept" }, &mut self.summary, || {
+                    if let Some(spread) = e.head.spread {
+                        fact(ui, "length", "Length", &format!("{:.2} s", e.head.length_ms / 1000.0), "Sum of the recorded frame times");
+                        fact(ui, "frames", "Frames", &count(spread.frames as u64), "Game frames in the recording");
+                    }
+                    if p.showing().is_some() {
+                        fact(ui, "hitches", "Hitches", &count(told.hitches.len() as u64), "Slow frames in this recording. Pick one in Frame");
+                    }
+                });
             }
         });
         if let Some(id) = delete
-            && let Err(why) = cx.app.profiler.delete(&id)
+            && let Err(why) = cx.app.profiler.remove_recording(&id)
         {
             cx.app.info(why);
         }
@@ -152,10 +324,10 @@ impl Side {
             return;
         }
         let app = &mut *cx.app;
-        let good = app.profiler.files.is_good(&e.id);
+        let good = e.head.map.as_deref().and_then(|map| app.profiler.files.good(map)) == Some(e.id.as_str());
         let against = app.profiler.against == Against::Kept(e.id.clone());
         let fps = e.head.spread.map_or_else(String::new, |s| format!("{:.0} fps", s.fps()));
-        let map = e.head.map.as_deref().unwrap_or("no level");
+        let map = e.head.map.as_deref().map(|m| app.name_of_map(m)).unwrap_or_else(|| "No level".into());
         let build = e.head.build.as_deref().map(|b| format!(", build {b}")).unwrap_or_default();
         let when = if e.head.ended > 0 { format!(", {}", date_line(e.head.ended)) } else { String::new() };
         let good_words = if good { ". The last good one of its level" } else { "" };
@@ -172,49 +344,42 @@ impl Side {
         let away = e.elsewhere().then_some("It is a file of another folder");
         let mut rename = hit.rename && away.is_none();
         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-            if MenuRow::new("recording-against", "Hold the others against it").does("Every cost is put beside this one's").icon(Icon::Measure).mark(against).show(ui) {
+            if MenuRow::new("recording-against", "Compare with this recording").does("Every cost is put beside this one's").icon(Icon::Measure).mark(against).show(ui) {
                 app.profiler.hold_against(if against { Against::Good } else { Against::Kept(e.id.clone()) });
             }
             menu::rule(ui);
             if MenuRow::new("recording-rename", "Rename").does("Gives it another name").key(Bound::Own("F2")).off(away).show(ui) {
                 rename = true;
             }
-            if MenuRow::new("recording-delete", "Delete").does("Deletes it from this Mac").icon(Icon::Delete).key(Bound::Own("Delete")).danger().show(ui) {
+            let (action, does) = if e.elsewhere() { ("Remove from list", "Leaves the original file in its folder") } else { ("Delete", "Deletes it from this Mac") };
+            if MenuRow::new("recording-delete", action).does(does).icon(Icon::Delete).key(Bound::Own("Delete")).off(app.profiler.remove_off(&e.id)).danger().show(ui) {
                 *delete = Some(e.id.clone());
             }
         }
         if rename {
-            self.rename = Some((e.id.clone(), e.head.name.clone(), false));
+            self.rename = Some(Draft::new(e.id.clone(), &e.head.name));
         }
     }
 
     /// The field its new name is typed in, in its row's place.
     fn named(&mut self, cx: &mut Cx<'_, '_>, e: &Entry) -> bool {
         let ui = cx.ui;
-        let Some((_, name, begun)) = self.rename.as_mut().filter(|(id, ..)| *id == e.id) else { return false };
+        let Some(draft) = self.rename.as_mut().filter(|draft| draft.of == e.id) else { return false };
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        if !*begun {
-            ui.set_keyboard_focus_here();
-        }
-        TextField::new("recording-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE).show(ui, name);
-        let left = *begun && !ui.is_item_active();
-        *begun |= ui.is_item_active();
+        let field = TextField::new("recording-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE);
+        let finished = draft.show_checked(ui, field, |name| cx.app.profiler.rename_recording(&e.id, name));
         touch::end_at(ui, [x, y + size::ROW]);
-        if left {
-            let name = std::mem::take(name);
+        if finished.is_some() {
             self.rename = None;
-            if let Err(why) = cx.app.profiler.files.rename(&e.id, &name) {
-                cx.app.info(why);
-            }
         }
         true
     }
 
     // ---- a frame ---------------------------------------------------------
 
-    fn frame(&mut self, cx: &mut Cx<'_, '_>, f: &Frame, room: [f32; 2]) {
+    fn frame(&mut self, cx: &mut Cx<'_, '_>, f: &Frame, room: [f32; 2], strip: bool) {
         let ui = cx.ui;
         let app = &mut *cx.app;
         let [time, tick, calls, counts] = &mut self.open;
@@ -224,10 +389,17 @@ impl Side {
                     fact(ui, "busy", "Worked", &format!("{} ms", ms(busy)), "The frame less the time it was held back to keep its rate");
                 }
                 if let Some(map) = &f.map {
-                    fact(ui, "map", "Level", map, "The level it was drawn in");
+                    fact(ui, "map", "Level", &app.name_of_map(map), "The level it was drawn in");
+                }
+                if let Some(number) = f.tick {
+                    fact(ui, "tick", "Tick", &count(number), "The game's tick counter");
+                }
+                for (phase, duration) in &f.phases {
+                    let (_, name, does, _) = perf_recording::costs::part(phase);
+                    fact(ui, &format!("phase-{phase}"), &legible(name), &format!("{} ms", ms(*duration)), does);
                 }
                 for cause in &f.causes {
-                    fact(ui, &format!("cause-{cause}"), &cause.replace('_', " "), "blamed", "What the game's own rules blame for a long frame");
+                    fact(ui, &format!("cause-{cause}"), &legible(cause), "Reported", "What the game marked as a cause of this long frame");
                 }
             });
             if let Some(sim) = &f.sim {
@@ -245,10 +417,15 @@ impl Side {
                         }
                     }
                 });
-                part(ui, "frame-calls", "Calls", "the 8 longest", calls, || {
-                    parts(ui, app, "call", &sim.calls);
-                    parts(ui, app, "copy", &sim.copies);
-                });
+                if !sim.calls.is_empty() || !sim.copies.is_empty() {
+                    part(ui, "frame-calls", "Calls", "Longest first", calls, || {
+                        parts(ui, app, "call", &sim.calls);
+                        parts(ui, app, "copy", &sim.copies);
+                        if strip {
+                            call_actions(ui, app, &sim.calls);
+                        }
+                    });
+                }
             }
             if !f.counts.is_empty() {
                 part(ui, "frame-counts", "Counts", "", counts, || {
@@ -257,6 +434,9 @@ impl Side {
                     }
                 });
             }
+            if strip {
+                strip_hitches(ui, app, &mut self.show_hitches, cx.focused);
+            }
         });
     }
 
@@ -264,27 +444,18 @@ impl Side {
 
     fn hitches(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, [w, h]) = (cx.ui, cx.room);
-        let mut all = cx.app.profiler.hitches();
-        all.reverse();
+        let all: Vec<_> = cx.app.profiler.live_hitches().rev().cloned().collect();
         if all.is_empty() {
             let hint = "One is a frame twice as long as those before it, and 8 ms longer";
             feedback::empty(ui, "profiler-no-hitches", Icon::Done, "No hitch", hint, None, [w, h]);
             return;
         }
-        let live = cx.app.profiler.shown == Shown::Live;
         bar::pane_tools(ui, w, size::TOOL, |end| match end {
-            bar::End::Left => {
-                for (id, icon, name, back, key) in [("hitch-before", Icon::Back, "The hitch before", true, ","), ("hitch-after", Icon::Forward, "The hitch after", false, ".")] {
-                    if Tool::new(id, icon, name, "Picks it in the strip").key(Bound::Own(key)).show(ui) {
-                        run(cx.app, Does::Hitch { back });
-                    }
-                    bar::next(ui);
-                }
-            }
+            bar::End::Left => bar::said(ui, "Live history"),
             bar::End::Right => {
-                let off = (!live).then_some("These are the recording's own");
-                if Tool::new("hitch-clear", Icon::Delete, "Forget them", "Empties the list").off(off).show(ui) {
+                if Tool::new("hitch-clear", Icon::Delete, "Clear history", "Clears the live list. Kept recordings stay intact").show(ui) {
                     cx.app.profiler.clear_hitches();
+                    self.hitch = None;
                 }
             }
         });
@@ -305,36 +476,100 @@ impl Side {
                     self.hitch = Some(key(hitch));
                     let p = &mut cx.app.profiler;
                     // It is kept when its frame is no longer in the strip.
-                    if p.showing().is_some_and(|r| r.frame(hitch.frame.number).is_some_and(|f| *f == hitch.frame)) {
+                    if p.shown == Shown::Live && p.live().frame(hitch.frame.number).is_some_and(|f| *f == hitch.frame) {
                         p.pick(Some(hitch.frame.number));
                     }
                 }
             }
         });
         if let Some(hitch) = picked {
-            self.frame(cx, &hitch.frame, [w, left - list]);
+            self.frame(cx, &hitch.frame, [w, left - list], false);
         }
     }
 
     // ---- beside ----------------------------------------------------------
 
-    fn beside(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
-        if cx.app.profiler.beside.is_empty() {
-            let hint = if cx.app.profiler.wants(Instant::now()) { "Measured once a second" } else { "Measured while the strip runs" };
-            feedback::empty(ui, "profiler-no-beside", Icon::Layers, "Nothing measured yet", hint, None, [w, h]);
-            return;
+    fn beside(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+        let ui = cx.ui;
+        let processes = &cx.app.profiler.beside;
+        if !processes.iter().any(|p| Some(p.name) == self.selected_process) {
+            self.selected_process = processes.first().map(|p| p.name);
         }
-        let not = || "not measured".to_owned();
-        touch::scroll(ui, "##profiler-beside", [w, h], || {
-            for p in &cx.app.profiler.beside {
-                row::group(ui, p.name);
-                let id = |what: &str| format!("{}-{what}", p.name);
-                fact(ui, &id("frame"), "A frame", &p.frame_ms.map_or_else(not, |v| format!("{} ms", ms(v))), p.does);
-                fact(ui, &id("fps"), "Frames a second", &p.fps.map_or_else(not, |v| format!("{v:.0}")), "How many it drew");
-                fact(ui, &id("cpu"), "Processor", &p.cpu.map_or_else(not, |v| format!("{v:.0}% of one core")), "Over all its threads");
-                fact(ui, &id("memory"), "Memory", &p.bytes.map_or_else(not, bytes), "What the system counts as its own");
+        touch::scroll(ui, "##profiler-beside", room, || {
+            let label = if cx.app.profiler.wants(Instant::now()) { "Live" } else { "Last reading" };
+            if let Some(table) = row::Table::data(ui, "##profiler-processes", 3, [0.0; 2]) {
+                table.column(label, Some(dear_imgui_rs::TableColumnWidth::Stretch(1.0)));
+                table.column("Core", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_INLINE)));
+                table.column("Memory", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_NUMBER)));
+                table.head(&[1, 2]);
+                for p in processes {
+                    table.row(size::row());
+                    table.next_cell();
+                    let name = if p.name == "Level renderer" { "Level" } else { p.name };
+                    let id = touch::label(name, &format!("beside-process-{}", p.name));
+                    let tip = Tip::new(p.name, p.does).note("Core shows the percentage of one processor core in use.");
+                    if table.pick(&id, &tip, self.selected_process == Some(p.name), size::row()) {
+                        self.selected_process = Some(p.name);
+                    }
+                    table.next_cell();
+                    if let Some(cpu) = p.cpu {
+                        row::cell_right(ui, &format!("{cpu:.0}%"));
+                    }
+                    table.next_cell();
+                    if let Some(ram) = p.bytes {
+                        row::cell_right(ui, &bytes(ram));
+                    }
+                }
             }
+            if let Some(p) = processes.iter().find(|p| Some(p.name) == self.selected_process) {
+                let not = || "Not measured".to_owned();
+                row::group(ui, p.name);
+                fact(ui, "beside-frame", "Frame time", &p.frame_ms.map_or_else(not, |v| format!("{} ms", ms(v))), p.does);
+                fact(ui, "beside-fps", "Rate", &p.fps.map_or_else(not, |v| format!("{v:.0} fps")), "Frames drawn per second");
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::tests::filled;
+    use crate::script::{Button as Mouse, Step};
+
+    #[test]
+    fn only_a_real_object_argument_links_to_the_world() {
+        for id in ["0xe3d00161", "vehicle.e3d00161", "player.0"] {
+            assert!(object_argument("object_a", id));
+            assert!(!object_argument("arg0", id));
+        }
+        for id in ["", "nothing", "0x00000000", "0xffffffff", "player.", "0xg3d00161"] {
+            assert!(!object_argument("object_b", id));
+        }
+    }
+
+    #[test]
+    fn the_kept_hitch_selects_its_frame_and_removal_can_be_undone() {
+        filled("profiler-kept-hitch", |h, app| {
+            let click = |name: &str| Step::Click(name.to_owned(), Mouse::Left);
+            h.step(app, &Step::Key(Key::K, 1)).unwrap();
+            h.frames(app, 3).unwrap();
+            assert!(matches!(app.profiler.shown, Shown::Kept(_)));
+            assert!(h.scene.find("###profiler-fact-hitches").is_ok());
+            h.step(app, &click("###frame-hitch-40")).unwrap();
+            h.frames(app, 3).unwrap();
+            assert_eq!(app.profiler.picked, Some(40));
+            assert!(h.scene.find("###profiler-part-call-havok_agent_collide").is_ok());
+            assert!(h.scene.find("###frame-tag").is_ok());
+            h.step(app, &click("##recordings-delete")).unwrap();
+            h.frames(app, 3).unwrap();
+            assert_eq!(app.profiler.shown, Shown::Live);
+            assert!(h.scene.find("###profiler-fact-hitches").is_err());
+            h.step(app, &click("##recordings-undo")).unwrap();
+            h.frames(app, 3).unwrap();
+            assert!(matches!(app.profiler.shown, Shown::Kept(_)));
+            assert_eq!(app.profiler.picked, Some(40));
+            assert!(h.scene.find("###frame-go").is_ok());
         });
     }
 }

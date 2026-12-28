@@ -331,6 +331,9 @@ pub struct Pickable {
     pub state: LevelState,
 }
 
+/// Said of a level whose source is being converted.
+pub const IMPORTING: &str = "Importing now; the level can be opened when it is done";
+
 /// Whether a mission's level opens, as the catalogue says: ready, in a
 /// source to import first, in one being imported now, in one Studio
 /// cannot open (the catalogue's own reason), or in no source at all.
@@ -365,7 +368,7 @@ impl LevelState {
         match self {
             LevelState::Ready => None,
             LevelState::NeedsImport => Some("Its level is in a source not imported yet: convert it on the Games page, then it opens".into()),
-            LevelState::Importing => Some(super::super::level_catalog::IMPORTING.into()),
+            LevelState::Importing => Some(IMPORTING.into()),
             LevelState::Unsupported(why) => Some(why.clone()),
             LevelState::Missing => Some("Its level is in no game file Studio has: open the disc or map it is from".into()),
         }
@@ -373,7 +376,8 @@ impl LevelState {
 
     /// Which of two sources of one level decides: the one nearest to
     /// opening.
-    fn rank(&self) -> u8 {
+    #[cfg(feature = "native")]
+    pub(super) fn rank(&self) -> u8 {
         match self {
             LevelState::Ready => 0,
             LevelState::Importing => 1,
@@ -390,14 +394,32 @@ pub fn mission_state(levels: &[Pickable], m: &LevelInfo) -> LevelState {
     levels
         .iter()
         .find(|l| l.game == game && l.map.eq_ignore_ascii_case(&m.map))
-        .map_or(LevelState::Missing, |l| l.state.clone())
+        .map_or_else(|| not_here(game), |l| l.state.clone())
 }
+
+/// A level of `game` in no source there is.
+#[cfg(feature = "native")]
+fn not_here(_game: &str) -> LevelState {
+    LevelState::Missing
+}
+
+/// The browser converts no level of another game, whatever disc is opened.
+#[cfg(not(feature = "native"))]
+fn not_here(game: &str) -> LevelState {
+    if game == "halo2" { LevelState::Missing } else { LevelState::Unsupported(CONVERTED.into()) }
+}
+
+#[cfg(not(feature = "native"))]
+const CONVERTED: &str = "Not in the browser: h2studio converts the levels of Halo and Halo 3, and plays the mission in the game";
 
 /// What [`App::campaign_play`] did.
 pub struct Played {
     pub mission: LevelInfo,
     /// The game was asked for; else the level was opened.
     pub started: bool,
+    /// What the device is called that the game was asked of; nothing for
+    /// this computer.
+    pub on: Option<String>,
 }
 
 /// What a mission's play button sends with the level.
@@ -405,63 +427,6 @@ pub const MISSION_SETTINGS_SENT: &str =
     "It plays on the mission's difficulty, skulls, start and end. Co-op seats count in a lobby, and this game has one player";
 
 impl App {
-    /// Mission level `map` is the open document, so its play button asks
-    /// the game to start it rather than opening it.
-    pub fn campaign_mission_open(&self, map: &str) -> bool {
-        self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(map))
-            || self.loaded_halo1().is_some_and(|m| m.eq_ignore_ascii_case(map))
-    }
-
-    /// The picture of level `map` of `game`, once it is read: from its
-    /// source's own files, else the open Halo 2 source's card.
-    pub fn campaign_level_picture(&self, game: &str, map: &str) -> Option<std::sync::Arc<super::super::map_pack::Picture>> {
-        let found: &[level_sources::Found] = self.content().map_or(&[], |f| &f.levels);
-        found
-            .iter()
-            .filter(|f| f.game == game)
-            .find_map(|f| self.level_picture(&f.path, map))
-            .or_else(|| self.halo2_card(map).filter(|_| game == "halo2")?.picture.as_ref())
-            .cloned()
-    }
-
-    /// The levels a mission may be: every campaign level of Halo 1, 2 or
-    /// 3 in the catalogue a level opens from (`level_catalog`, what Open
-    /// level and [`Self::campaign_play`] use: the scanned folder and the
-    /// disc or map opened by hand), each once, with whether it opens now
-    /// or needs importing first.
-    pub fn campaign_levels(&self) -> Vec<Pickable> {
-        use super::super::level_catalog::What;
-        use level_sources::Mode;
-        let catalog = self.level_catalog("");
-        let mut out: Vec<Pickable> = Vec::new();
-        for tab in catalog.tabs.iter().filter(|t| content::campaign_list::GAMES.contains(&t.key.as_str())) {
-            for e in tab.groups.iter().flat_map(|g| &g.entries) {
-                if e.mode != Mode::Campaign || e.stem.is_empty() {
-                    continue;
-                }
-                // The catalogue's own reason: a source being imported, one
-                // Studio cannot open, or one to import.
-                let state = match &e.what {
-                    What::Open(_) => LevelState::Ready,
-                    What::Import { .. } | What::ImportOpen { .. } => LevelState::NeedsImport,
-                    What::Locked(why) if why == super::super::level_catalog::IMPORTING => LevelState::Importing,
-                    What::Locked(why) => LevelState::Unsupported(why.clone()),
-                    What::Unsupported(_) | What::Package(_) => continue,
-                };
-                match out.iter_mut().find(|p| p.game == tab.key && p.map.eq_ignore_ascii_case(&e.stem)) {
-                    // Its best source decides: the one nearest to opening.
-                    Some(p) => {
-                        if state.rank() < p.state.rank() {
-                            p.state = state;
-                        }
-                    }
-                    None => out.push(Pickable { game: tab.key.clone(), map: e.stem.clone(), name: e.title.clone(), state }),
-                }
-            }
-        }
-        out
-    }
-
     /// Open campaign `path` of local package `package`.
     pub fn campaign_open(&mut self, package: &str, path: &str) -> Result<(), Refusal> {
         let text = package_doc::item_file(&self.data_root(), package, Kind::Data, path)?
@@ -538,53 +503,9 @@ impl App {
         Ok(rel)
     }
 
-    /// Play the open campaign from mission `n`: when its level is the open
-    /// document, ask for the editor's own game on it with the mission's
-    /// settings as the page has them, saved or not (`started` true); else
-    /// open the level as the Open level picker does, to be played once it
-    /// is open. The page's button says which: Open level or Start mission.
-    pub fn campaign_play(&mut self, n: usize) -> Result<Played, String> {
-        use super::super::level_catalog::{OpenWith, What};
-        let mission = self.game_setup.campaign.missions.get(n).cloned().ok_or_else(|| format!("no mission {n}"))?;
-        if self.campaign_mission_open(&mission.map) {
-            let req = crate::play::pair::Request::StartMission(Box::new(mission.clone()));
-            let (Some(_), Some(link)) = (self.pairing.published.as_ref(), self.pairing.link.as_deref()) else {
-                return Err("the game starts from the editor window or h2studio --serve: this editor has neither".into());
-            };
-            if let Some(why) = req.refusal(link) {
-                return Err(why.to_string());
-            }
-            self.pairing.requests.push(req);
-            return Ok(Played { mission, started: true });
-        }
-        let game = mission.game.clone().unwrap_or_else(|| "halo2".into());
-        let action = {
-            let catalog = self.level_catalog("");
-            catalog
-                .tabs
-                .iter()
-                .filter(|t| t.key == game)
-                .flat_map(|t| &t.groups)
-                .flat_map(|g| &g.entries)
-                .find(|e| e.stem.eq_ignore_ascii_case(&mission.map))
-                .and_then(|e| match &e.what {
-                    What::Open(OpenWith::Content { kind, path, map }) => {
-                        Some(super::super::Action::OpenContent { kind: *kind, path: path.clone(), map: map.clone() })
-                    }
-                    What::Open(OpenWith::Select(stem)) => Some(super::super::Action::SelectMap(stem.clone())),
-                    What::Open(OpenWith::SelectHalo1(stem)) => Some(super::super::Action::SelectHalo1Map(stem.clone())),
-                    _ => None,
-                })
-        };
-        let action =
-            action.ok_or_else(|| format!("{game} {}: no source ick can open holds it (levels.list)", mission.map))?;
-        self.dispatch(action);
-        Ok(Played { mission, started: false })
-    }
-
     /// The campaigns saved in the packages that are on.
     pub fn campaigns(&self) -> Vec<(String, String, CampaignManifest)> {
-        let set = super::super::assets::read_set(&self.data_root());
+        let set = super::super::package_set::read_set(&self.data_root());
         let mut out = Vec::new();
         for loaded in set.loaded() {
             let manifest = &loaded.package.manifest;

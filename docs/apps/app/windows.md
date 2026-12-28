@@ -14,6 +14,8 @@ artifact, to check that it starts on a machine with no LLVM. It holds:
 | --- | --- |
 | `h2.exe` | the game and its command line, release build |
 | `h2studio.exe` | Studio, the editor |
+| `level-view.exe` | what Studio draws a level with before its game is up ([level-view.md](../studio/level-view.md)); Studio looks for it in its own folder |
+| `texture-upscale-run.exe` | the local texture model runner, kept beside Studio ([Larger Pictures](../studio/design/upscale.md)) |
 | `lld-link.exe` | links the generated game module |
 | `README.txt`, `LICENSE`, `THIRD_PARTIES.md` | |
 
@@ -55,12 +57,76 @@ packaging and controls. See [xbox.md](../uwp-host/xbox.md).
 ## Windows CI
 
 [The Windows workflow](../../../.github/workflows/windows.yml) runs on
-`windows-latest` every six hours on `master`'s head, for pull requests and
-manual dispatches, on the Rust toolchain `rust-toolchain.toml` pins. It checks the workspace with test targets, runs synthetic CPU and module
-tests, and starts the linked desktop executable. The separate wgpu backend
+`windows-latest` on demand and through [CI](../cli/building.md#ci) for pull requests
+and scheduled checks, on the Rust toolchain `rust-toolchain.toml` pins.
+Release packaging starts alongside the desktop job. A failure in either
+job cancels its partner. The desktop job checks the workspace with test
+targets, runs synthetic CPU and module tests, and starts the linked
+desktop executable. The separate wgpu backend
 PR owns device and surface setup, render passes, shaders, GPU readback and
-Metal integration. The desktop host uses wgpu’s default backend selection. Disc boot, hardware swap-chain presentation,
-controller input and WASAPI playback need a Windows PC.
+Metal integration. The desktop host uses Direct3D 12
+(`gfx::GpuHost::backends`; `WGPU_BACKEND` names another). The `gfx` tests
+share a Direct3D 12 texture between two processes on the runner's software
+adapter, and `host-shell`'s watch and end other processes. `h2-lab-client`'s
+pair with and drive a lab host made in the test. Studio's tests are
+built once and run in three groups beside the other jobs. Those that need a
+disc, and those that draw Studio's own pages, are left out by name: the
+runner's one adapter is a software one, and `studio.yml` draws the pages on a
+Mac. Disc boot, hardware swap-chain presentation,
+controller input, WASAPI playback and Studio's window need a Windows PC.
+
+## Studio
+
+Studio is one program on every system. What it asks of the system is in
+`crates/platform/host-shell` ([host-shell.md](../../platform/host-shell/host-shell.md)):
+
+| Part | On a Mac | On Windows |
+| --- | --- | --- |
+| The World's picture | three IOSurfaces | three named Direct3D 12 textures ([game-view.md](../studio/game-view.md#frames)) |
+| Local sockets | Unix sockets | Winsock's `AF_UNIX` |
+| The game and `level-view` end with Studio | they see their parent change | they wait on Studio's process handle |
+| Stop ends a job and all it started | its process group | its job object; the job also ends if Studio crashes, and so does a server it left running |
+| The Live sign-in, and the generators' keys | the login Keychain | Credential Manager, a generic credential of the same name: `cmdkey /generic:openai /user:me /pass` |
+| Open a file, show it in its folder | `open`, the Finder | Explorer |
+| A picture copied and pasted | the pasteboard | the clipboard's `PNG` |
+| Less motion | Reduce Motion | Animation effects off |
+| Holding back a warm game | the memory pressure level | nine tenths of the memory in use |
+| Building the game again while it runs | the build's own file runs | a copy beside it runs (`h2.running-*.exe`, `play/running_copy.rs`): Windows does not let a running program's file be written |
+| The game's crash report | macOS writes it | `h2` writes it to `%LOCALAPPDATA%\h2recomp\cache\crashes` (`agent-proto`'s `crash.rs`): modules and offsets, no symbols |
+| A generator's sandbox | `sandbox-exec` | an AppContainer in a job ([asset-makers.md](../studio/asset-makers.md)) |
+| The Terminal's shell | the user's | `pwsh`, else Windows PowerShell |
+| Programs by name (`codex`, `code`, `adb`, `go`) | `NAME` | `NAME.exe`, then `NAME.cmd` |
+| The menu bar | the system's and the window's | the window's |
+| A game on a lab machine (`lab://`) | `h2-lab` beside Studio, Bonjour through the system | `h2-lab.exe` beside Studio, a multicast DNS query of its own ([below](#a-lab-from-windows)) |
+
+### The console
+
+`h2studio.exe` is a console program, as it is a command too, and Windows opens
+a console window for one that is double-clicked. Studio then starts itself
+again on a console with no window and leaves (`console_window.rs`,
+`H2_STUDIO_NO_CONSOLE`), so the game, the renderer and `git`, which share its
+console, open none either. Started from a terminal it stays there and prints.
+A start that fails with no console to say so shows a message box.
+
+What Studio cannot do on Windows is in [unfinished.md](../../unfinished.md#studio-on-windows).
+
+### A lab from Windows
+
+A PC drives a lab on a Mac ([lab.md](../cli/lab.md)). It cannot be one.
+The zip leaves `h2-lab.exe` out, as no install holds the lab. Build it into
+the folder `h2.exe` and `h2studio.exe` are in:
+
+```bat
+cargo build --release -p h2-lab
+target\release\h2.exe lab pair laptop PASTE_CODE_HERE
+target\release\h2.exe lab status --host laptop
+```
+
+If the name is not found, pair with the Mac's address instead, as in
+`h2.exe lab pair 192.0.2.7 PASTE_CODE_HERE`, and use `lab://192.0.2.7/player`
+in Studio. `h2 lab host status` on the Mac lists its addresses. The commands
+that send a branch need `git` on `PATH`. Fetched runs are unpacked by Windows'
+own `tar.exe`.
 
 ## Toolchain (on the Mac)
 

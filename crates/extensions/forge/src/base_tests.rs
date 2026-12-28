@@ -171,6 +171,7 @@ pub(crate) fn rows() -> Vec<BaseRow> {
                 vec3([x, 0., 0.]),
                 vec3([0., 0., 0.]),
                 float(0.),
+                Value::Int(-1),
             ],
         )
     };
@@ -206,6 +207,7 @@ pub(crate) fn rows() -> Vec<BaseRow> {
             vec![
                 vec3([0., -4., 0.]),
                 float(1.5),
+                Value::Int(0),
                 Value::Int(0),
                 Value::Int(-1),
             ],

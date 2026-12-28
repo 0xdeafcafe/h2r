@@ -5,6 +5,7 @@
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 
 use super::field::Change;
+use super::plot::{Canvas, Stroke};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, space};
 use super::touch::{fill, finish, label, line, text, tight, touch};
@@ -49,7 +50,7 @@ pub(crate) struct CurveHit {
     /// The drag is over.
     pub done: bool,
     /// Its menu is asked for.
-    pub menu: bool,
+    pub menu: Option<crate::ui::kit::popup_anchor::Rect>,
 }
 
 impl CurveField<'_> {
@@ -61,13 +62,15 @@ impl CurveField<'_> {
         tight(ui, || {
             let on = touch(ui, &label(self.tip.name, self.id), [line_w, CURVE], &self.tip);
             hit.opened = on.clicked;
-            hit.menu = on.asks_menu(ui);
+            let menu = on.asks_menu(ui);
             ui.set_cursor_screen_pos([x + line_w, y]);
-            let _off = theme::off(ui, self.off);
+            let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
             let tip = Tip::new("All of it", "Drag to scale the whole curve. Shift is finer").key(Bound::Focused("Up, Down"));
             let number = touch(ui, &format!("##{}-all", self.id), [(self.width - line_w).max(1.0), CURVE], &tip);
-            hit.menu |= number.asks_menu(ui);
-            if self.scales && self.off.is_none() && theme::posed().is_none() {
+            if menu || number.asks_menu(ui) {
+                hit.menu = Some(crate::ui::kit::popup_anchor::Rect { min: [x, y], max: end });
+            }
+            if self.scales && self.off.is_none() && crate::ui::kit::touch::posed().is_none() {
                 if number.hovered || number.held {
                     ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
                 }
@@ -96,7 +99,8 @@ impl CurveField<'_> {
         fill(&dl, a, end, if lit { t::FIELD_HOVER } else { t::FIELD });
         let (left, wide) = (a[0] + 2.0, line_end[0] - a[0] - 4.0);
         let (top, high) = (a[1] + 3.0, line_end[1] - a[1] - 6.0);
-        let place = |p: &[f32; 2]| [left + p[0].clamp(0.0, 1.0) * wide, top + (1.0 - p[1].clamp(0.0, 1.0)) * high];
+        let canvas = Canvas { origin: [left, top], size: [wide, high] };
+        let place = |p: &[f32; 2]| canvas.point(p.map(|v| v.clamp(0.0, 1.0)));
         for (n, pair) in self.strip.windows(2).enumerate() {
             let part = wide / (self.strip.len() - 1) as f32;
             let from = left + n as f32 * part;
@@ -112,10 +116,11 @@ impl CurveField<'_> {
             }
         }
         for l in self.lines {
-            dl.add_polyline(l.iter().map(place).collect(), theme::ink(t::LINK)).thickness(1.5).build();
+            let points: Vec<_> = l.iter().map(place).collect();
+            Stroke::Joined.draw(&dl, &points, theme::ink(t::LINK), 1.5);
         }
         let room = end[0] - line_end[0] - space::FIELD;
-        let words = theme::fit(ui, self.shown, room);
+        let words = crate::ui::kit::words::fit(ui, self.shown, room);
         let w = ui.calc_text_size(&words)[0].ceil();
         let ink = if self.off.is_some() { t::DISABLED } else { t::TEXT };
         text(ui, &dl, end[0] - space::FIELD - w, a[1], CURVE, w + 1.0, ink, &words);

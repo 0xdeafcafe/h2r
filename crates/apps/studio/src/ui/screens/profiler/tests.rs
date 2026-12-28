@@ -51,29 +51,53 @@ fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let dir = Temp::new(name);
     let mut app = App::new();
     app.set_data_root(dir.0.join("data"));
-    app.dispatch(Action::OpenPage("profiler".into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key("profiler".into())));
     frames(&mut h, &mut app, 4);
     test(&mut h, &mut app);
 }
 
 /// The same with frames in the strip and the keyboard in the document.
-fn filled(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+pub(super) fn filled(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     page(name, |h, app| {
         app.profiler.take(window());
         frames(h, app, 3);
-        press(h, app, &format!("{PAGE}###profiler-kind-0"));
+        press(h, app, "pane-profiler-costs>###profiler-kind-0");
         test(h, app);
     });
 }
 
 #[test]
 fn with_no_game_it_says_what_to_do() {
-    page("profiler-none", |h, _app| {
+    page("profiler-none", |h, app| {
         for part in ["win:screen-profiler", "win:pane-profiler-recordings", "win:pane-profiler-frame"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         assert!(h.scene.find(&format!("{PAGE}###profiler-no-game")).is_ok(), "a recording opens without a game");
         assert!(h.scene.find(&format!("{PAGE}##profiler-frames")).is_err(), "no strip of nothing");
+        press(h, app, "pane-profiler-frame>###frame-target-120");
+        assert_eq!(app.profiler.line, Line::OneTwenty);
+        app.profiler.take(window());
+        frames(h, app, 3);
+        assert!(h.scene.find("###frame-target-120").is_err());
+        assert!(h.scene.find("###frame-hitch-40").is_ok());
+    });
+}
+
+#[test]
+fn live_readings_sit_below_recordings_and_fold_away() {
+    filled("profiler-beside", |h, app| {
+        app.profiler.beside = vec![crate::app::profiler::Process {
+            name: "Studio", does: "This window", frame_ms: Some(12.0), fps: Some(60.0),
+            cpu: Some(24.0), bytes: Some(320_000_000),
+        }];
+        frames(h, app, 3);
+        let live = h.scene.find("###recording-live").unwrap().0;
+        let process = h.scene.find("###beside-process-Studio").unwrap().0;
+        assert!(live[1] < process[1]);
+        assert!(h.scene.find("###profiler-fact-beside-fps").is_ok());
+        press(h, app, "pane-profiler-recordings>###profiler-beside");
+        assert!(h.scene.find("###beside-process-Studio").is_err());
+        assert!(h.scene.find("###recording-live").is_ok());
     });
 }
 
@@ -106,28 +130,33 @@ fn the_views_the_lists_and_the_line_have_keys() {
         assert_eq!(app.profiler.line, Line::OneTwenty);
         key(h, app, Key::Key2);
         assert_eq!(app.profiler.view, View::Drawing);
+        assert!(h.scene.find("win:pane-profiler-costs").is_err());
         assert!(h.scene.find(&format!("{PAGE}##profiler-frames")).is_err());
         key(h, app, Key::Key3);
         assert_eq!(app.profiler.view, View::Memory);
         press(h, app, &format!("{TOOLS}###profiler-view-0"));
         assert_eq!(app.profiler.view, View::Frames);
-        press(h, app, &format!("{PAGE}###profiler-kind-3"));
+        assert!(h.scene.find("win:pane-profiler-costs").is_ok());
+        press(h, app, "pane-profiler-costs>###profiler-kind-3");
         assert_eq!(app.profiler.list(), Kind::Call);
-        assert!(h.scene.find(&format!("{PAGE}###profiler-cost-havok_agent_collide-Call")).is_ok());
+        assert!(h.scene.find("pane-profiler-costs>###profiler-cost-havok_agent_collide-Call").is_ok());
     });
 }
 
 #[test]
 fn frames_are_kept_marked_good_and_held_against() {
     filled("profiler-keep", |h, app| {
-        key(h, app, Key::K);
+        press(h, app, &format!("{TOOLS}##profiler-keep"));
         let Shown::Kept(id) = app.profiler.shown.clone() else { panic!("what was kept is shown") };
         assert_eq!(app.profiler.files.entry(&id).unwrap().head.name, "coagulation");
-        key(h, app, Key::G);
+        assert!(h.scene.find(&format!("###recording-{id}")).is_ok());
+        press(h, app, &format!("{TOOLS}##profiler-good"));
         assert!(app.profiler.files.is_good(&id));
         key(h, app, Key::Escape);
         assert_eq!(app.profiler.shown, Shown::Live);
         assert_eq!(app.profiler.against_id(), Some(id), "the strip is held against it");
+        assert!(app.profiler.told().was.is_some());
+        assert!(h.scene.find("win:pane-profiler-costs").is_ok());
         key(h, app, Key::A);
         assert_eq!(app.profiler.against_id(), None);
         press(h, app, &format!("{TOOLS}##profiler-hold"));

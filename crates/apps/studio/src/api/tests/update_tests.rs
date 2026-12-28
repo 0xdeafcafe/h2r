@@ -60,6 +60,15 @@ fn studio_restart_closes_the_window_and_asks_for_the_next_one() {
         .unwrap();
     assert_eq!(v["requested"], true, "{v}");
     assert_eq!(v["held"], false, "{v}");
+    assert_eq!(v["from_pid"], std::process::id());
     assert!(app.update.relaunch_requested());
     assert!(app.should_quit());
+}
+
+#[test]
+fn studio_restart_status_is_available_before_a_restart() {
+    let t = Temp::new("restart-status");
+    let mut app = app(&t);
+    let status = Api::new().call(&mut app, m::STUDIO_RESTART, json!({"what": "status"})).unwrap();
+    assert_eq!(status, json!({"state": "idle", "pending": false}));
 }

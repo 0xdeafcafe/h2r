@@ -343,8 +343,8 @@ A set's live actors are bounded by its own `Caps`, which admission holds
 inside the host table ([ai-networking.md](../../live/actor-net/ai-networking.md#cpu-on-the-host)).
 The Waves page's **Enemy limit** row offers the values at or under that
 table's for one to four players. The ground's cost against the map's tag
-headroom is the kit's report (`Costs`), shown on the **Map limits** page
-after a build.
+headroom is the kit's report (`Costs`), shown on the Forge menu's
+**Limits** tab after a build.
 
 ## Interfaces
 

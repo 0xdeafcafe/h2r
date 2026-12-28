@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use game_render::render_agent::private_graph::{DisplayEpoch, GraphRecording};
+use game_render::render_agent::graph_recording::{DisplayEpoch, GraphRecording};
 use game_render::render_agent::{DrawInfo, FrameProbe, RenderSources};
 use agent::{Agent, GameStatus, Reader, Server};
 use agent_proto_render::frame_graph::FrameGraphStats;
@@ -175,15 +175,12 @@ fn render_frame_and_stats_through_the_socket() {
         Err(agent_proto::CallError::Rpc(e)) => assert_eq!(e.code, code::INVALID_PARAMS),
         other => panic!("{other:?}"),
     }
+    // There is one recorder, of the displayed frame: no source to name.
     match c.call(method::RENDER_FRAME, json!({"source": "private", "arm": true})) {
-        Err(agent_proto::CallError::Rpc(e)) => assert_eq!(e.code, code::UNAVAILABLE),
+        Err(agent_proto::CallError::Rpc(e)) => assert_eq!(e.code, code::INVALID_PARAMS),
         other => panic!("{other:?}"),
     }
-    assert_eq!(
-        c.call(method::RENDER_FRAME, json!({"source": "display"})).unwrap(),
-        r,
-        "requesting an unavailable private recorder preserves the displayed frame"
-    );
+    assert_eq!(c.call(method::RENDER_FRAME, Value::Null).unwrap(), r, "a refused arming keeps the recorded frame");
     let methods = c.call(agent_proto::method::METHODS, Value::Null).unwrap();
     assert!(!methods.to_string().contains("render.frame_layout"), "{methods}");
 

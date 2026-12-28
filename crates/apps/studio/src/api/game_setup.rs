@@ -22,253 +22,253 @@ use crate::app::game_setup::skulls::{SkullsEdit, card_json, cards, skull_index};
 
 pub struct GameSetup;
 
-const METHODS: &[(&str, &str, &str, &str, &str)] = &[
-    (
+const METHODS: &[MethodDef] = &[
+    def(
         m::SKULLS_LIST,
         "The Skulls page: every skull (the engine's fifteen, then our six from index 15) with its name, what it does, the level that stocks it, gold or silver, whether it is ours and whether a multiplayer game may name it, whether the open skull set turns it on, and our skulls' effect dials with their values; and the skull sets the packages that are on hold",
         "{}",
         r#"{"name":"string","dirty":"boolean","source":"{package,path}|null","on":"[string]","skulls":"[{index,key,name,effect,level,legendary,tier,ours,multiplayer,on,dials}]","sets":"[{package,path,name,on}]"}"#,
         "null",
     ),
-    (
+    def(
         m::SKULLS_SET,
         "Edit the open skull set: turn `skull` (its key or index) on or off, set its effect `dials` (our skulls' only: {dial key: value}, in the dial's range; a default leaves the file), or rename the set. Answers the skull's card",
         r#"{"skull?":"string (a key, or an index as text)","on?":"boolean","dials?":"object of dial key to number","name?":"string"}"#,
         r#"{"index":"integer","key":"string","on":"boolean","dials":"[{key,label,value,min,max,default}]"}"#,
         r#"{"skull":"low_gravity","on":true,"dials":{"gravity_scale":0.3}}"#,
     ),
-    (
+    def(
         m::SKULLS_OPEN,
         "Open the skull set at `path` of local package `package` (a `data` item, skulls/<name>.skulls.toml), or a new set with nothing on (`new`). Answers what skulls.list does",
         r#"{"package?":"string","path?":"string","new?":"boolean"}"#,
         r#"{"name":"string","skulls":"[object]"}"#,
         r#"{"new":true}"#,
     ),
-    (
+    def(
         m::SKULLS_SAVE,
         "Save the open skull set as a `data` item of `package` or the edit target: at its own path when it came from there, else skulls/<slug of its name>.skulls.toml. When that file holds a different set (two names can give one file), REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free name (the set renamed to match). With neither, Unsorted (`scratch`)",
         r#"{"package?":"string","replace?":"boolean"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"skulls-example"}"#,
     ),
-    (
+    def(
         m::CAMPAIGN_STATUS,
         "The Campaigns page: the open campaign (key, name, description, order), its missions in play order with each one's game, map, name, difficulty, skulls, co-op seats, start and end, whether it is dirty and why it cannot be saved yet, and the campaigns the packages that are on hold",
         "{}",
         r#"{"campaign":"object","missions":"[object]","dirty":"boolean","refusal":"string|null","campaigns":"[{package,path,key,name,missions}]"}"#,
         "null",
     ),
-    (
+    def(
         m::CAMPAIGN_LEVELS,
         "The levels a mission may be: every campaign level of Halo 1, 2 or 3 in the catalogue a level opens from (the scanned folder and the disc or map opened by hand), by game and map, with its state (ready, needs import, importing, unsupported or missing) and why it does not open",
         "{}",
         r#"{"levels":"[{game,map,name,state,why}]"}"#,
         "null",
     ),
-    (
+    def(
         m::CAMPAIGN_EDIT,
         "Edit the open campaign, in this order: `new` starts one; `info` merges the campaign's key, name, description or order; `add` puts a mission of a level ({game: halo1|halo2|halo3, map, name?, at?}) in the order; `remove` takes mission n out, kept whole for Undo Remove; `undo_remove` is the page's Undo Remove, the last removed mission back in its place with its settings and selection (REFUSED with none removed); `move` drags one ({from, to}); `mission` with `set` merges that mission's fields (difficulty easy..legendary, skulls [key], coop 1..4, start a starting location index, end a trigger volume name, name, description; null clears one). A refused edit changes nothing",
         r#"{"new?":"boolean","info?":"object","add?":"{game,map,name?,at?}","remove?":"integer","undo_remove?":"boolean","move?":"{from,to}","mission?":"integer","set?":"object"}"#,
         r#"{"campaign":"object","missions":"[object]","dirty":"boolean","refusal":"string|null"}"#,
         r#"{"new":true,"info":{"key":"mixed","name":"Mixed"},"add":{"game":"halo1","map":"a10","name":"The Pillar of Autumn"},"mission":0,"set":{"difficulty":"heroic","skulls":["iron"],"coop":2}}"#,
     ),
-    (
+    def(
         m::CAMPAIGN_OPEN,
         "Open the campaign at `path` (campaigns/<key>/campaign.toml) of local package `package`",
         r#"{"package":"string","path":"string"}"#,
         r#"{"campaign":"object","missions":"[object]"}"#,
         r#"{"package":"campaign-example","path":"campaigns/mixed/campaign.toml"}"#,
     ),
-    (
+    def(
         m::CAMPAIGN_SAVE,
         "Save the open campaign as a `data` item of `package` or the edit target, at campaigns/<key>/campaign.toml. Refused until it has a mission and validates as a campaign manifest. When a different campaign is saved under the key, REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free key (<key>_2)",
         r#"{"package?":"string","replace?":"boolean"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"campaign-example"}"#,
     ),
-    (
+    def(
         m::CAMPAIGN_PLAY,
-        "Play the open campaign from mission `mission`: when that mission's level is the open document, start the editor's own game on it with the mission's difficulty, skulls, start and end, as the open campaign has them; otherwise open the level as the Open level picker does and answer started false, to be called again once it is open. `settings_sent` is true when the game was started. Co-op seats count in a lobby, and this game has one player",
+        "Play the open campaign from mission `mission`: when that mission's level is the open document, start the editor's own game on it with the mission's difficulty, skulls, start and end, as the open campaign has them; otherwise open the level as the Open level picker does and answer started false, to be called again once it is open. `settings_sent` is true when the game was started. Where Play goes to a device (`device.target`) it is sent there, and `on` is what that device is called. Co-op seats count in a lobby, and this game has one player",
         r#"{"mission":"integer"}"#,
-        r#"{"mission":"object","opened":"boolean","started":"boolean","settings_sent":"boolean"}"#,
+        r#"{"mission":"object","opened":"boolean","started":"boolean","settings_sent":"boolean","on":"string|null"}"#,
         r#"{"mission":0}"#,
     ),
-    (
+    def(
         m::FIREFIGHT_STATUS,
         "The Firefight tool on the open map: its wave drops (in zone order, each with the arrivals the squads aimed at it ask for), defend points (ff_base, a team each) and cover, its weapon and ammo crates, the home team, the classes the ground will have, the wave set, the wave table's round, the set's problems against the map, whether it differs from its saved variant, the editor's readiness list (`checklist`: label, done, note, and whether Save waits on it), and why the open level cannot take Firefight (`blocked`, null on a multiplayer map)",
         "{}",
         r#"{"map":"string","dirty":"boolean","home":"integer","places":"[object]","supplies":"[object]","waves":"object","problems":"[object]","checklist":"[{label,done,note,blocks}]","blocked":"string|null"}"#,
         "null",
     ),
-    (
+    def(
         m::FIREFIGHT_PLACE,
         "Place a Firefight mark on the open map: a wave drop (ff_drop), a defend point (ff_base, `team` 0 or 1; default the team the placed ones leave short) or cover (ff_cover), at `position` (default the camera focus) facing `facing` radians: one netgame flag with its label, as scenario.add {block: label} does",
         r#"{"label":"ff_drop|ff_base|ff_cover","position?":"[x,y,z]","facing?":"number","team?":"integer"}"#,
         r#"{"flag":"integer"}"#,
         r#"{"label":"ff_drop","position":[1,2,0]}"#,
     ),
-    (
+    def(
         m::FIREFIGHT_SET,
         "Set the Firefight tool's home team (0 red, 1 blue: whose base is home), the lives (`pool_start`, `per_round_bonus`), endless play (`endless`; false drops the scale and the set's skulls), how much each set grows (`scale`, 0 to 500 thousandths, endless only), the set's skulls (sets 2 to 4 of an endless definition; refused otherwise), the wave table's round, or the overlay in the World. `playtest`, after the edits, is the editor's Test my waves: the open map boots as a Forge session holding the setup as it is now, unsaved edits included, as Forge's open variant; the game's forge.waves.test then runs the set. Refused while Forge is on, while Forge's open variant has unsaved edits, or with no wave drop; answered as `playtest`, the sentence of what was booted",
         r#"{"home?":"integer","pool_start?":"integer","per_round_bonus?":"integer","endless?":"boolean","scale?":"integer","set_skulls?":"[string]","round?":"integer","overlay?":"boolean","playtest?":"boolean"}"#,
         r#"{"home":"integer","round":"integer"}"#,
         r#"{"home":1,"pool_start":12,"round":1}"#,
     ),
-    (
+    def(
         m::FIREFIGHT_WAVES,
         "Replace the whole wave set with `def` (a firefight definition, as the built-in sets are written), or `reset` it to Holdout. Refused, changing nothing, when the validator refuses it",
         r#"{"def?":"object","reset?":"boolean"}"#,
         r#"{"waves":"object"}"#,
         r#"{"reset":true}"#,
     ),
-    (
+    def(
         m::FIREFIGHT_ROUND,
         "Edit a round of the wave set: `add` one like the last at the end, `remove` round `round`, set round `round`'s `skulls`, or set the gap before wave `wave` of round `round` (`gap_ticks`, 30 a second, at most 9,000). A round has five waves, the fifth its boss: waves are not added or removed",
         r#"{"round?":"integer","add?":"boolean","remove?":"boolean","skulls?":"[string]","wave?":"integer","gap_ticks?":"integer"}"#,
         r#"{"rounds":"integer"}"#,
         r#"{"round":0,"skulls":["catch","angry"]}"#,
     ),
-    (
+    def(
         m::FIREFIGHT_SQUAD,
         "Edit a squad of wave `wave` of round `round` (zero-based): merge `set` (class, count {per_player, min, max}, drop edge|{prefer_zone: n}|{role: line|flank|heavy}, weapon_tier 0..3, arrival auto|foot|ship|pod|phantom|pelican: ship is the faction's ship, phantom and pelican name one whatever the faction) onto squad `squad`, add one like the wave's last when `squad` is left out, or `remove` it. Refused, changing nothing, when the validator refuses the set",
         r#"{"round":"integer","wave":"integer","squad?":"integer","set?":"object","remove?":"boolean"}"#,
         r#"{"squad":"object|null"}"#,
         r#"{"round":0,"wave":0,"squad":0,"set":{"class":"grunt","arrival":"pod"}}"#,
     ),
-    (
+    def(
         m::FIREFIGHT_SUPPLY,
         "A weapon or ammo crate: with no `index`, place one (`kind` weapon or ammo, `item` the item collection's tag path, `position`, `facing`); with `index`, move it to `position` or `remove` it",
         r#"{"index?":"integer","kind?":"weapon|ammo","item?":"string","position?":"[x,y,z]","facing?":"number","remove?":"boolean"}"#,
         r#"{"supplies":"[object]"}"#,
         r#"{"kind":"weapon","item":"multiplayer\\powerups\\rocket_launcher","position":[3,0,1]}"#,
     ),
-    (
+    def(
         m::FIREFIGHT_SAVE,
         "Save the Firefight setup as the open map's map variant in `package` or the edit target (map-variants/<map>/firefight.h2mapvariant): its marks, crates, ground recipe and wave set. Refused with no wave drop placed",
         r#"{"package?":"string"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"firefight-example"}"#,
     ),
-    (
+    def(
         m::SIEGE_STATUS,
         "The Siege tool on the open map: its sites by phase, the goal (final stand), each phase's attack and defend spawn areas, the gates and the phase they open in, each with its position, the phase timeline (the final assault last), why it cannot be saved yet, whether it differs from its saved variant, the editor's readiness list (`checklist`: sites, final stand, attack and defend spawns by phase, gates, saved), why the open level cannot take Siege (`blocked`, null on a multiplayer map), and the last Walk phases (`walk`: won, outcome, stale once the layout changed, a row a phase with the flag walked, each side's spawns opened and starts, gates opened, bots sent, and the script's lines; `{refused}` when the layout could not be walked). `walk` runs Walk phases first: the siege script on the fake game over the layout as it is now, one attacker on each phase's first site and then the goal. It checks the script's reading of the labels, not the map's geometry",
         r#"{"walk?":"boolean"}"#,
         r#"{"phases":"integer","sites":"[object]","goal":"object|null","attack":"[object]","defend":"[object]","gates":"[object]","timeline":"[object]","refusal":"string|null","checklist":"[{label,done,note,blocks}]","blocked":"string|null","walk":"object|null"}"#,
         "null",
     ),
-    (
+    def(
         m::SIEGE_PLAN,
         "Plan from map: the Siege layout recipe over the open map as edited (as siege.layout plans it) becomes the tool's layout, to edit on the timeline",
         r#"{"attack?":"red|blue","per_side?":"integer","barriers?":"[string]"}"#,
         r#"{"phases":"integer","timeline":"[object]"}"#,
         r#"{"attack":"red","per_side":1}"#,
     ),
-    (
+    def(
         m::SIEGE_SET,
         "Edit the Siege layout: the timeline's `phase`; `site` {flag, phase} (phase null takes it out); `goal` a flag index (null: none); `start` {start, side attack|defend, phase} (null phase: neither side); `gate` {block scenery|crates|machines|vehicles, index, phase} (null phase: no gate); the World `overlay`",
         r#"{"phase?":"integer","site?":"{flag,phase}","goal?":"flag index, or null","start?":"{start,side,phase}","gate?":"{block,index,phase}","overlay?":"boolean"}"#,
         r#"{"phases":"integer","timeline":"[object]"}"#,
         r#"{"site":{"flag":2,"phase":0},"goal":1}"#,
     ),
-    (
+    def(
         m::SIEGE_SAVE,
         "Save the Siege layout as the open map's map variant in `package` or the edit target (map-variants/<map>/siege.h2mapvariant): labels on the map's own entries, as the built-in layouts are. Refused with no site, no goal or a phase with no site",
         r#"{"package?":"string"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"siege-example"}"#,
     ),
-    (
+    def(
         m::GAME_CONTENT_LIST,
-        "Game content: every game type, one row per .rules file: the built-in scripts, the examples and the packages' rules items. Each row has a stable `id`, its `origin` (built-in, example or package), title, source, the names of its `presets`, its handler count, its checks (`ok` false when it does not build), `used_by` (the open playlist file's entries that name one of its presets), the game type key it opens as (a starter label or a script item's asset id), its map mode and the `actions` game_content.open takes. `search` keeps rows with every word in the title, source or preset names; `origin` keeps one origin. Answers whether the page is shown and the map mode it was opened for",
-        r#"{"search?":"string","origin?":"built-in|example|package"}"#,
-        r#"{"shown":"boolean","focus":"string|null","rows":"[{id,origin,title,source,presets,about,handlers,ok,checks,used_by,game_type,map_mode,actions}]"}"#,
+        "With objects true, list object tags and scenario placements in the current level. Otherwise Game content: every game type, one row per .rules file: the built-in scripts, the examples and the packages' rules items. Each row has a stable `id`, its `origin` (built-in, example or package), title, source, the names of its `presets`, its handler count, its checks (`ok` false when it does not build), `used_by` (the open playlist file's entries that name one of its presets), the game type key it opens as (a starter label or a script item's asset id), its map mode and the `actions` game_content.open takes. `search` keeps rows with every word in the title, source or preset names; `origin` keeps one origin. Answers whether the page is shown and the map mode it was opened for",
+        r#"{"search?":"string","origin?":"built-in|example|package","objects?":"boolean"}"#,
+        r#"{"objects?":"[{tag,path,name,group,placements}]","shown?":"boolean","focus?":"string|null","rows?":"[{id,origin,title,source,presets,about,handlers,ok,checks,used_by,game_type,map_mode,actions}]"}"#,
         r#"{"search":"fire"}"#,
     ),
-    (
+    def(
         m::GAME_CONTENT_OPEN,
-        "With no `id`, show Game content. With `id` (a row of game_content.list), run `action` on it (default open): open shows its game type page on `lens` (rules, presets or map-setup; default rules), map-setup opens it on Map setup, playtest starts it (a map mode's own test, else Launch on the open level), reveal shows a package's file in the Finder. UNSAVED when it would replace a script with unsaved edits, unless `discard` is true. Answers what happened and the game type page's key and lens",
-        r#"{"id?":"string","action?":"open|playtest|map-setup|reveal","lens?":"rules|presets|map-setup","discard?":"boolean"}"#,
+        "With no `id`, show Game content. `objects` picks Objects or Game types. `object` picks a unique object by tag path, name or decimal tag ID. `angle` sets model yaw in degrees or `placement` frames a zero-based placement. With `id` (a row of game_content.list), run `action` on it (default open): open shows its game type page on `lens` (rules, presets or map-setup; default rules), map-setup opens it on Map setup, playtest starts it (a map mode's own test, else Launch on the open level), reveal shows a package's file in the Finder. UNSAVED when it would replace a script with unsaved edits, unless `discard` is true. Answers what happened and the game type page's key and lens",
+        r#"{"objects?":"boolean","object?":"string","angle?":"number","placement?":"integer","id?":"string","action?":"open|playtest|map-setup|reveal","lens?":"rules|presets|map-setup","discard?":"boolean"}"#,
         r#"{"said":"string","front":"string|null","game_type":"string|null","lens":"string"}"#,
         r#"{"id":"firefight","action":"open","lens":"presets"}"#,
     ),
-    (
+    def(
         m::GAME_TYPE_STATUS,
         "The game type page: the game type of the script open in the rules editor (`key` a starter label or a script item's asset id), its retail type and map mode, the lens in front, each lens's unsaved state, why its Save would be refused and whether the page offers it (`offered`: every lens on every view; `map_mode` says whether Map setup has an editor, Firefight and Siege, or says there is none), its presets (name and how many values each sets), and a replacement waiting on Save, Discard or Cancel",
         "{}",
         r#"{"key":"string|null","title":"string","retail_type":"string|null","map_mode":"string|null","lens":"string","lenses":"[{lens,offered,dirty,save_refused}]","presets":"[{name,values}]","pending_replace":"string|null"}"#,
         "null",
     ),
-    (
+    def(
         m::GAME_TYPE_LENS,
         "Show a lens of the game type page: rules (the script editor), presets (the file's preset blocks and the selected one's form) or map-setup (the open map's Firefight or Siege layout). Answers what game_type.status does",
         r#"{"lens":"rules|presets|map-setup"}"#,
         r#"{"key":"string|null","lens":"string"}"#,
         r#"{"lens":"presets"}"#,
     ),
-    (
+    def(
         m::GAME_TYPE_SAVE,
         "Save the game type page: rules and presets are one file, saved together to `package` or the edit target as a rules item; map-setup saves the open map's map variant to `package` or the edit target. REFUSED with the lens's reason (game_type.status's save_refused). Answers {lens, package, path}",
         r#"{"lens":"rules|presets|map-setup","package?":"string"}"#,
         r#"{"lens":"string","path":"string","package":"string"}"#,
         r#"{"lens":"rules","package":"rules-example"}"#,
     ),
-    (
+    def(
         m::GAME_TYPE_PRESET_LIST,
         "The open game type's presets, the `preset` blocks of its .rules file in source order: each one's name, how many values it sets and its about; the one the Presets lens shows (`selected`), why the file gives none (`problem`, its first error when it does not build), whether the file has unsaved edits, and the lens's undo and redo",
         "{}",
         r#"{"game_type":"string","presets":"[{name,values,about}]","selected":"string|null","problem":"string|null","dirty":"boolean","can_undo":"boolean","can_redo":"boolean"}"#,
         "{}",
     ),
-    (
+    def(
         m::GAME_TYPE_PRESET_OPEN,
         "Show preset `name` in the Presets lens, the page brought to that lens. Answers its form: name, about, values, the record's settings by page (each with its `id`, title, value, text, whether the preset `set`s it, the game type's own value as `default` and the `choices` the game offers), the script's options (index, name, label, value, text, default, set), the `issues` the game would reject, and `refused` when its values make no game variant",
         r#"{"name":"string"}"#,
         r#"{"name":"string","about":"string|null","values":"integer","refused":"string|null","issues":"[string]","pages":"[{title,settings:[{id,title,value,text,set,default,typed,choices}]}]","options":"[{index,name,label,value,text,default,set}]"}"#,
         r#"{"name":"Pro"}"#,
     ),
-    (
+    def(
         m::GAME_TYPE_PRESET_SET,
         "Edit the shown preset (`name` shows it first): `settings` {setting: value} where a setting is its id, the name a script writes (score_limit) or its title (any case) and a value a number, true or false, or the label of one of its choices, or null for the game type's own value (the line comes out of the preset); `options` {option: value} by the script option's name; `about` its line (empty takes it out). Each change is written into the script's text as one step of the lens's history. Every change or none. Answers game_type.preset.open",
         r#"{"name?":"string","settings?":"object of setting id, script name or title to value","options?":"object of option name to value","about?":"string"}"#,
         r#"{"name":"string","values":"integer","pages":"array","options":"array"}"#,
         r#"{"name":"Pro","settings":{"score_limit":30}}"#,
     ),
-    (
+    def(
         m::GAME_TYPE_PRESET_NEW,
         "A new preset in the open game type's file, under a free name (`name`, else \"New preset\"), with nothing set; with `duplicate` true a copy of the shown preset instead. REFUSED past 32 presets or when the script does not build. Answers game_type.preset.list",
         r#"{"name?":"string","duplicate?":"boolean"}"#,
         r#"{"game_type":"string","presets":"array","selected":"string|null"}"#,
         "{}",
     ),
-    (
+    def(
         m::GAME_TYPE_PRESET_RENAME,
         "Rename preset `name` to `to`. REFUSED for a name another preset has or the language refuses. Answers game_type.preset.list",
         r#"{"name":"string","to":"string"}"#,
         r#"{"game_type":"string","presets":"array","selected":"string|null"}"#,
         r#"{"name":"Pro","to":"Pro Slayer"}"#,
     ),
-    (
+    def(
         m::GAME_TYPE_PRESET_DELETE,
         "Take preset `name` out of the open game type's file; the lens shows the next one. Undo brings it back. Answers game_type.preset.list",
         r#"{"name":"string"}"#,
         r#"{"game_type":"string","presets":"array","selected":"string|null"}"#,
         r#"{"name":"Pro"}"#,
     ),
-    (
+    def(
         m::GAME_TYPE_PRESET_EXPORT,
         "Write preset `name` (default: the shown one) as a .h2variant file at `path`, for a playlist or Live: the record its values make, the script's source with it. Answers {path}",
         r#"{"name?":"string","path":"string"}"#,
         r#"{"path":"string"}"#,
         r#"{"path":"/tmp/pro.h2variant"}"#,
     ),
-    (
+    def(
         m::GAME_TYPE_PRESET_IMPORT,
         "Make a preset of the open game type from the .h2variant file at `path`: its values that differ from the defaults become the preset's lines, under its name (a free one when taken). REFUSED for a variant of another game type. Answers what was imported and game_type.preset.list",
         r#"{"path":"string"}"#,
         r#"{"said":"string","game_type":"string","presets":"array","selected":"string|null"}"#,
         r#"{"path":"/tmp/pro.h2variant"}"#,
     ),
-    (
+    def(
         m::GAME_TYPE_PRESET_PLAYTEST,
         "Start preset `name` (default: the shown one) in Launch on the open level: it is written as a .h2variant file to Studio's cache and given to the game as game.play {mode: launch, variant} gives one. REFUSED with no level open. Answers what happened",
         r#"{"name?":"string"}"#,
@@ -279,7 +279,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
 
 impl Provider for GameSetup {
     fn methods(&self) -> Vec<MethodDef> {
-        METHODS.iter().map(|&(n, s, p, r, e)| def(n, s, p, r, e)).collect()
+        METHODS.to_vec()
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -525,7 +525,7 @@ fn campaign_play(app: &mut App, p: &P) -> Reply {
     }
     let played = app.campaign_play(n).map_err(refused)?;
     let mission = serde_json::to_value(&played.mission).unwrap_or(Value::Null);
-    Ok(json!({"mission": mission, "opened": true, "started": played.started, "settings_sent": played.started}))
+    Ok(json!({"mission": mission, "opened": true, "started": played.started, "settings_sent": played.started, "on": played.on}))
 }
 
 // ---- Firefight ----
@@ -792,13 +792,49 @@ fn game_content_list(app: &mut App, p: &P) -> Reply {
         None => None,
     };
     let search = p.opt_str("search")?.unwrap_or("").to_owned();
+    if p.bool("objects")? {
+        let find = search.to_lowercase();
+        let objects: Vec<_> = crate::app::game_setup::objects::catalogue(app).into_iter().filter(|o| {
+            let text = format!("{} {} {}", o.group, o.name, o.path).to_lowercase();
+            find.split_whitespace().all(|word| text.contains(word))
+        }).map(|o| {
+            let placements: Vec<_> = o.places.iter().map(|p| json!({"name":p.name,"position":p.position,"facing":p.facing})).collect();
+            json!({"tag":o.id.0.to_string(),"path":o.path,"name":o.name,"group":o.group,"placements":placements})
+        }).collect();
+        return Ok(json!({"objects":objects}));
+    }
     Ok(app.game_content_json(&search, origin))
 }
 
 fn game_content_open(app: &mut App, p: &P) -> Reply {
     use crate::app::game_setup::SetupAction;
     use crate::app::game_setup::game_content::RowAction;
+    let object = p.opt_str("object")?;
+    let placement = p.opt_usize("placement")?;
+    let angle = p.get("angle").map(|v| v.as_f64().filter(|n| n.is_finite()).map(|n| (n % 360.0) as f32)
+        .ok_or_else(|| invalid("angle must be a number in degrees"))).transpose()?;
+    if (angle.is_some() || placement.is_some()) && object.is_none() {
+        return Err(invalid("Choose an object first"));
+    }
+    if p.has("id") && (object.is_some() || p.has("objects")) || angle.is_some() && placement.is_some() {
+        return Err(invalid("Choose one game type, model view or placement"));
+    }
     let Some(id) = p.opt_str("id")? else {
+        if let Some(name) = object {
+            let rows = crate::app::game_setup::objects::catalogue(app);
+            let mut found = rows.iter().filter(|o| o.path.eq_ignore_ascii_case(name) || o.name.eq_ignore_ascii_case(name) || o.id.0.to_string() == name);
+            let Some(row) = found.next() else { return Err(invalid("No such object in this level")); };
+            if found.next().is_some() { return Err(invalid("Use the tag ID from game_content.list to pick one object")); }
+            if placement.is_some_and(|n| n >= row.places.len()) { return Err(invalid("No such placement for this object")); }
+            let pick = &mut app.game_setup.objects;
+            pick.show = Some(true);
+            pick.id = Some(row.id);
+            pick.angle = angle;
+            pick.place = placement;
+            pick.query.clear();
+        } else if p.has("objects") {
+            app.game_setup.objects.show = Some(p.bool("objects")?);
+        }
         app.dispatch(Action::GameSetup(SetupAction::Hub(true)));
         return Ok(json!({"said": "Game content is shown", "front": app.front_doc().map(|d| app.doc_id(d)), "game_type": app.game_type_key(), "lens": app.game_setup.game_type.lens.word()}));
     };

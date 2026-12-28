@@ -1,19 +1,23 @@
-//! What a restart keeps: the source, the level (or package entry) and the
-//! chain (docs/apps/studio/update.md, "Restarting Studio"). The window
-//! writes it to a file before it closes and the next Studio reads it
-//! (`--restore`, `crate::update::relaunch`).
-//!
-//! An ordinary start applies none of it: Home holds the session and
-//! its **Continue** reopens it only after [`App::continue_check`] passes
-//! (docs/apps/studio/home.md, "Home").
+//! The desktop workspace checkpoint and the held session on Home.
+//! See docs/apps/studio/update.md and docs/apps/studio/home.md.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use serde_json::{Value, json};
 
 use super::frame::{Chain, Drawer, Link, PanelLayout, Scope};
 use super::graph::Address;
 use super::{Action, App, ToolKind};
+
+mod history;
+mod runtime;
+mod store;
+mod world;
+
+pub(crate) use runtime::RestartState;
+pub use store::RestartWriter;
+use runtime::RunMarker;
 
 const SESSION: &str = "session.json";
 const SESSION_LAST_GOOD: &str = "session.last-good.json";
@@ -200,24 +204,6 @@ impl ContinuePlan {
     }
 }
 
-/// A process with this id is running.
-fn process_alive(pid: u32) -> bool {
-    // Process 0 and negative ids name groups: never signal them.
-    if pid == 0 || pid > i32::MAX as u32 {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        // SAFETY: signal 0 sends nothing; it only checks the process.
-        let alive = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
-        alive || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
-    }
-}
 
 impl App {
     /// The source, level and chain, as a restart keeps them.
@@ -227,18 +213,15 @@ impl App {
             .chain
             .links
             .iter()
-            .map(|l| {
-                json!({
-                    "address": l.address.to_string(),
-                    "lens": l.lens,
-                    "selection": l.selection,
-                    "scope": l.scope.json(),
-                })
-            })
+            .map(|link| world::link(self, link))
             .collect();
-        json!({
+        let mut snapshot = json!({
             "source": self.source().map(|s| s.path().display().to_string()),
             "map": self.loaded,
+            "halo1_source": self.halo1_source().map(|s| s.path().display().to_string()),
+            "halo1_map": self.loaded_halo1(),
+            "mappack": self.mappack().map(|s| s.path().display().to_string()),
+            "evolved": self.loaded_evolved().map(|(path, name)| (path.display().to_string(), name)),
             "store_level": self.session.is_derived() && self.session.source().is_some_and(|s| s.is_store()),
             "package": self.opened_package,
             "tool": self.tool.title(),
@@ -249,23 +232,28 @@ impl App {
             "panes": self.frame.panes.snapshot(),
             "library": self.frame.library.snapshot(),
             "widths": self.frame.widths.snapshot(),
-            "tags_home": {
-                "maps": self.frame.tags_home.maps,
-                "shared": self.frame.tags_home.shared,
-                "by_type": self.frame.tags_home.by_type,
-                "search_tree": self.frame.tags_home.search_tree,
-            },
+            "tags_home": self.frame.tags_home.snapshot(),
             "home": self.home_front(),
+            "repository": self.tool == ToolKind::Tags && self.on_repository() && !self.home_front(),
+            "aside_folded": self.frame.aside_folded,
+            "world_beside": self.frame.world_beside,
+            "split_view": self.split().map(|split| json!({
+                "page": self.page_key(split.page), "side": split.side.id(), "share": split.share
+            })),
             "drawer": self.frame.drawer.map(Drawer::id),
-            "chat": self.chat_session,
+            "assistant": {"shown": self.assistant.shown, "out": self.frame.assistant.out},
             "cinematic_draft": self.cinematic_drafts.active.as_ref().map(|draft| draft.id),
             "game_window": self.game_window.snapshot(),
             "chain": {"cursor": self.frame.chain.cursor, "links": links},
-        })
+        });
+        snapshot["documents"] = self.restart_documents();
+        snapshot["world"] = json!(world::save(self));
+        snapshot["history"] = history::save(self);
+        snapshot
     }
 
     /// Where the session and its companions live: `<data>/studio/`.
-    fn session_dir(&self) -> PathBuf {
+    pub fn session_dir(&self) -> PathBuf {
         self.data_root().join("studio")
     }
 
@@ -276,7 +264,7 @@ impl App {
         let dir = self.session_dir();
         let parse = |name: &str| -> Result<Option<Value>, String> {
             match std::fs::read(dir.join(name)) {
-                Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|e| e.to_string()),
+                Ok(bytes) => store::decode(&bytes).map(Some),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(e.to_string()),
             }
@@ -508,7 +496,7 @@ impl App {
         }
         let dir = self.session_dir();
         if let Ok(old) = std::fs::read(dir.join(SESSION))
-            && serde_json::from_slice::<Value>(&old).is_ok()
+            && store::decode(&old).is_ok()
         {
             content::store::write_atomic(&dir.join(SESSION_LAST_GOOD), &old)?;
         }
@@ -521,15 +509,17 @@ impl App {
     /// [`Self::end_run`] removes it on a clean exit.
     pub fn begin_run(&mut self, offer: bool) {
         let path = self.session_dir().join(RUNNING);
-        let left = std::fs::read_to_string(&path).ok().map(|t| t.trim().parse::<u32>().ok());
-        let other_alive = matches!(left, Some(Some(pid)) if pid != std::process::id() && process_alive(pid));
+        let left = std::fs::read_to_string(&path).ok().map(|text| read_marker(&text));
+        let other_alive = left.is_some_and(|m| m.pid != 0 && m.pid != std::process::id() && host_shell::process::alive(m.pid));
         if left.is_some() && !other_alive && offer {
             self.frame.safe_start = Some(SafeStart::default());
         }
-        if !other_alive
-            && let Err(why) = content::store::write_atomic(&path, std::process::id().to_string().as_bytes())
-        {
-            self.error(format!("ick could not write its run marker: {why}"));
+        self.restart_marker(left.filter(|_| !other_alive), !other_alive);
+        if !other_alive {
+            let marker = RunMarker { pid: std::process::id(), record: None, failures: 0 };
+            if let Err(why) = content::store::write_atomic(&path, json!(marker).to_string().as_bytes()) {
+                self.error(format!("ick could not write its run marker: {why}"));
+            }
         }
         // A journal the last run left is set aside for recovery, and this
         // run's unsaved text is journaled (`draft_journal`).
@@ -541,7 +531,7 @@ impl App {
     /// A clean exit: remove this run's marker.
     pub fn end_run(&self) {
         let path = self.session_dir().join(RUNNING);
-        let mine = std::fs::read_to_string(&path).is_ok_and(|t| t.trim() == std::process::id().to_string());
+        let mine = std::fs::read_to_string(&path).is_ok_and(|t| read_marker(&t).pid == std::process::id());
         if mine {
             let _ = std::fs::remove_file(path);
         }
@@ -578,7 +568,7 @@ impl App {
     pub fn reopen_before_safe_start(&mut self) -> Result<(), String> {
         let path = self.session_dir().join(BEFORE_SAFE_START);
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let snapshot: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        let snapshot = store::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         self.frame.held_session = Some(HeldSession { snapshot, continuing: false, failed: None });
         let _ = std::fs::remove_file(&path);
         Ok(())
@@ -606,13 +596,43 @@ impl App {
     /// Open what [`Self::restore_snapshot`] kept. A source or level that
     /// is gone is logged and the rest still applies.
     pub fn apply_restore(&mut self, snap: &Value) {
-        if let Some(path) = snap["source"].as_str().map(PathBuf::from)
-            && self.source().map(|s| s.path()) != Some(path.as_path())
-        {
+        if self.loads.background {
+            self.prepare_window_restart(snap.clone(), Instant::now());
+            self.start_window_restart();
+            return;
+        }
+        self.open_saved_workspace(snap);
+        self.restore_layout(snap);
+        self.finish_workspace(snap, true);
+    }
+
+    fn open_saved_workspace(&mut self, snap: &Value) {
+        let sources = [
+            ("source", self.source().map(|s| s.path())),
+            ("mappack", self.mappack().map(|s| s.path())),
+            ("halo1_source", self.halo1_source().map(|s| s.path())),
+        ];
+        let paths: std::collections::VecDeque<PathBuf> = sources.into_iter().filter_map(|(key, open)| {
+            let path = PathBuf::from(snap[key].as_str()?);
+            (open != Some(path.as_path())).then_some(path)
+        }).collect();
+        if self.loads.reads_aside() {
+            self.restore_source_paths(paths, snap.clone());
+            return;
+        }
+        for path in paths {
             self.dispatch(Action::OpenSource(path));
         }
+        self.open_restored_level(snap);
+    }
+
+    pub(super) fn open_restored_level(&mut self, snap: &Value) {
         if let Some(key) = snap["package"].as_str() {
             self.dispatch(Action::OpenPackageEntry(key.to_owned()));
+        } else if let Some(map) = snap["halo1_map"].as_str() {
+            self.dispatch(Action::SelectHalo1Map(map.to_owned()));
+        } else if let (Some(path), Some(map)) = (snap["evolved"][0].as_str(), snap["evolved"][1].as_str()) {
+            self.dispatch(Action::SelectEvolvedMap { path: path.into(), map: map.to_owned() });
         } else if let Some(map) = snap["map"].as_str()
             && self.loaded.as_deref() != Some(map)
         {
@@ -631,9 +651,9 @@ impl App {
                 self.dispatch(Action::SelectMap(map.to_owned()));
             }
         }
-        if let Some(tool) = ToolKind::ALL.into_iter().find(|tool| snap["tool"].as_str() == Some(tool.title())) {
-            self.dispatch(Action::SetTool(tool));
-        }
+    }
+
+    fn restore_layout(&mut self, snap: &Value) {
         self.bench_share = super::bench_share::BenchShare::from_json(&snap["split"]);
         self.frame.level_tabs = snap["level_tabs"].as_object().into_iter().flatten()
             .filter_map(|(key, label)| Some((key.clone(), super::level_tab::LevelTab::parse(label.as_str()?)?)))
@@ -650,34 +670,123 @@ impl App {
         self.frame.panes = super::panes::Panes::restore(&snap["panes"]);
         self.frame.panes.fresh = snap["panes"].is_null();
         self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
-        let home = &snap["tags_home"];
-        self.frame.tags_home = super::frame::TagsHome {
-            maps: home["maps"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect(),
-            shared: home["shared"].as_bool().unwrap_or_default(),
-            by_type: home["by_type"].as_bool().unwrap_or_default(),
-            search_tree: home["search_tree"].as_bool().unwrap_or_default(),
-        };
+        self.frame.tags_home = super::frame::TagsHome::restore(&snap["tags_home"]);
         // A session from before the tool panel had a width of its own kept
         // the World's share from a divider click: the panel's default stands.
         if snap["widths"].is_null() {
             self.bench_share.user[super::bench_share::BenchClass::World.index()] = None;
         }
-        self.game_window.restore(&snap["game_window"]);
-        self.chat_session = snap["chat"].as_str().filter(|id| super::chat_session::is_uuid(id)).map(str::to_owned);
-        if let Some(id) = snap["cinematic_draft"].as_u64() {
+        self.frame.aside_folded = snap["aside_folded"].as_bool().unwrap_or(self.frame.aside_folded);
+        self.frame.world_beside = snap["world_beside"].as_bool();
+        self.assistant.shown = snap["assistant"]["shown"].as_str().filter(|id| super::rush_session::is_uuid(id)).map(str::to_owned);
+        self.frame.assistant.out = snap["assistant"]["out"] == true;
+    }
+
+    fn finish_workspace(&mut self, snap: &Value, focus: bool) {
+        let then = Instant::now();
+        if focus && let Some(tool) = ToolKind::ALL.into_iter().find(|tool| snap["tool"].as_str() == Some(tool.title())) {
+            self.dispatch(Action::SetTool(tool));
+        }
+        if focus {
+            self.game_window.restore(&snap["game_window"]);
+        }
+        if focus && let Some(id) = snap["cinematic_draft"].as_u64() {
             match super::cinematic_drafts::saved(&self.data_root()) {
-                Ok(drafts) => self.cinematic_drafts.active = drafts.into_iter().find(|draft| draft.id == id),
+                Ok(drafts) => {
+                    self.cinematic_drafts.active = drafts.into_iter().find(|draft| draft.id == id);
+                    if self.cinematic_drafts.active.is_none() {
+                        self.notice(format!("Restart: cinematic draft {id} no longer exists"));
+                    }
+                }
                 Err(why) => self.error(format!("Cinematic draft was not restored: {why}")),
             }
         }
-        // Initialize the open scenario's frame before installing the saved chain.
-        self.sync_tabs();
-        self.sync_bench();
-        match chain_from(&snap["chain"]) {
-            Ok(chain) => self.frame.chain = chain,
-            Err(why) => self.error(format!("restart: the chain was not restored: {why}")),
+        // Initialise the scenario before installing the saved chain.
+        if focus {
+            self.sync_tabs();
+            self.sync_bench();
+            self.restore_chain(&snap["chain"]);
+        }
+        let world = if focus && self.same_restored_level(snap) && !snap["world"].is_null() {
+            match world::restore(self, &snap["world"]) {
+                Ok(world) => world,
+                Err(why) => {
+                    self.notice(format!("Restart: {why}"));
+                    Value::Null
+                }
+            }
+        } else {
+            Value::Null
+        };
+        self.report_restart("world", world, then);
+        if !snap["documents"].is_null() {
+            let then = Instant::now();
+            let documents = self.restore_documents(&snap["documents"], focus);
+            self.report_restart("documents", documents, then);
+        }
+        if focus {
+            let split = &snap["split_view"];
+            if let Some(key) = split["page"].as_str()
+                && let Some(side) = super::split::Side::ALL.into_iter().find(|s| Some(s.id()) == split["side"].as_str())
+            {
+                let page = self.strip_pages().into_iter().find(|&page| self.page_key(page) == key);
+                match page.map(|page| self.split_beside(page, side)) {
+                    Some(Ok(())) => {
+                        if let Some(split_view) = self.frame.split.as_mut()
+                            && let Some(share) = split["share"].as_f64().filter(|s| (0.0..=1.0).contains(s))
+                        {
+                            split_view.share = share as f32;
+                        }
+                    }
+                    _ => self.notice(format!("Restart: the split tab {key} was skipped")),
+                }
+            }
         }
     }
+
+    fn same_restored_level(&self, snap: &Value) -> bool {
+        if let Some(key) = snap["package"].as_str() {
+            return self.opened_package() == Some(key);
+        }
+        if let Some(map) = snap["halo1_map"].as_str() {
+            return self.loaded_halo1() == Some(map)
+                && self.halo1_source().and_then(|s| s.path().to_str()) == snap["halo1_source"].as_str();
+        }
+        if let (Some(path), Some(map)) = (snap["evolved"][0].as_str(), snap["evolved"][1].as_str()) {
+            return self.loaded_evolved() == Some((Path::new(path), map));
+        }
+        self.loaded_map() == snap["map"].as_str()
+            && self.source().and_then(|s| s.path().to_str()) == snap["source"].as_str()
+    }
+
+    fn restore_chain(&mut self, saved: &Value) {
+        let Some(links) = saved["links"].as_array() else { return };
+        let cursor = saved["cursor"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|&n| n < links.len());
+        let mut chain = Chain::default();
+        for (index, link) in links.iter().enumerate() {
+            let mut link = link.clone();
+            if !world::resolve_link(self, &mut link) {
+                self.notice("Restart: a placement link was skipped because its identity could not be resolved");
+                continue;
+            }
+            match chain_from(&json!({"links": [link]})) {
+                Ok(one) => {
+                    if cursor.is_some_and(|at| index <= at) {
+                        chain.cursor = Some(chain.links.len());
+                    }
+                    chain.links.extend(one.links);
+                }
+                Err(why) => self.notice(format!("Restart: a navigation link was skipped ({why})")),
+            }
+        }
+        self.frame.chain = chain;
+    }
+}
+
+fn read_marker(text: &str) -> RunMarker {
+    serde_json::from_str(text).unwrap_or_else(|_| RunMarker {
+        pid: text.trim().parse().unwrap_or_default(), record: None, failures: 0,
+    })
 }
 
 fn chain_from(v: &Value) -> Result<Chain, String> {
@@ -1019,7 +1128,7 @@ mod tests {
 
         std::fs::write(data.path().join("studio").join(SESSION), b"[1, 2]").unwrap();
         let app = ordinary_start(data.path());
-        assert!(!app.continue_check().unwrap().ok(), "a session that is not an object");
+        assert!(app.continue_check().is_none(), "one that cannot be read is nothing to carry on with");
     }
 
     #[test]

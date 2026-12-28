@@ -57,6 +57,10 @@ pub mod row {
     pub fn info(label: &str, value: &str) -> RowSpec {
         RowSpec::info(label, value)
     }
+    /// The name of the section under it; the focus passes over it.
+    pub fn heading(label: &str) -> RowSpec {
+        RowSpec::heading(label)
+    }
     /// A opens the keyboard; `value` is the text so far.
     pub fn text(label: &str, value: &str, max_chars: u16) -> RowSpec {
         RowSpec::text(label, value, max_chars)
@@ -209,6 +213,7 @@ impl Kind {
         match self {
             Kind::List => 0,
             Kind::Dialog(DialogBase::QuickOptions) => 1,
+            Kind::Dialog(DialogBase::Small) => 3,
             Kind::Dialog(_) | Kind::CodeEntry => 2,
         }
     }
@@ -218,6 +223,7 @@ impl Kind {
             Kind::List => "list",
             Kind::Dialog(DialogBase::QuickOptions) => "dialog.settings",
             Kind::Dialog(DialogBase::Large) => "dialog.large",
+            Kind::Dialog(DialogBase::Small) => "dialog.small",
             Kind::Dialog(DialogBase::ValuePicker) => "picker",
             Kind::CodeEntry => "code_entry",
         }
@@ -272,11 +278,19 @@ impl Screen {
     }
     /// A message on the large dialog: `body`, no rows.
     pub fn message(name: &str, title: &str, body: &str, opener: Opener) -> Screen {
-        let mut s = Screen::large(name, title, opener);
-        if let Some(d) = &mut s.spec.dialog {
+        Screen::large(name, title, opener).body(body)
+    }
+    /// A dialog's words.
+    pub fn body(mut self, body: &str) -> Screen {
+        if let Some(d) = &mut self.spec.dialog {
             d.body = body.into();
         }
-        s
+        self
+    }
+    /// The list where `layout` puts it, on a dialog in place of its base's.
+    pub fn at(mut self, layout: ListLayout) -> Screen {
+        self.spec.list = ListPlace::from(Some(layout));
+        self
     }
     /// Code entry: a message with a row of cells.
     pub fn code_entry(name: &str, title: &str, body: &str, cells: Cells, opener: Opener) -> Screen {
@@ -361,7 +375,14 @@ impl Screen {
         self
     }
 
-    /// The spec: a dialog's rows in its base's list, and the inputs the
+    /// A second column of the list's rows, from `anchor` down.
+    pub fn second_column(mut self, anchor: [i16; 2]) -> Screen {
+        self.spec.second = Some(anchor);
+        self
+    }
+
+    /// The spec: a dialog's rows in its base's list unless [`Screen::at`]
+    /// put them elsewhere, and the inputs the
     /// rows and the legend need (up, down, A and B on any screen but a
     /// HUD; left and right for a stepping row or cells; each legend
     /// glyph's input).
@@ -369,7 +390,7 @@ impl Screen {
         let mut s = self.spec;
         if let Some(d) = &mut s.dialog {
             d.rows = s.rows.clone();
-            if !s.rows.is_empty() && !s.content.picker {
+            if !s.rows.is_empty() && !s.content.picker && s.list == ListPlace::Controls {
                 s.list = ListPlace::from(Some(crate::ui_kit::dialog_tag::base_layout(
                     d.base,
                     s.rows.len(),
@@ -410,6 +431,7 @@ pub fn dialog_cells(digits: &str, cursor: Option<usize>, gap_after: Option<usize
         text: digits.chars().map(String::from).collect(),
         cursor,
         gap_after,
+        top: crate::ui_kit::dialog::CELL_TOP,
     }
 }
 

@@ -16,6 +16,7 @@ use super::bench::{self, Making};
 use super::{Hand, NEAR, is_hand, mirror, posed, rest, stay, stays, tell, unpicked};
 use crate::app::App;
 use crate::app::anim::FacePose;
+use crate::app::art_reads::is_reading;
 use crate::app::picture_lacks;
 use crate::app::pose::{Character, Pin, RigBench, RigPane, Space, Tool};
 use crate::app::pose_ik;
@@ -23,15 +24,17 @@ use crate::app::pose_stage::Shown;
 use crate::app::anim::grab::{key_gizmo, parent_local};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::marks::{Joint, Over};
+use crate::ui::kit::marks::{Edge, Joint, Over};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pad::Does;
 use crate::ui::kit::run::{self, Carry, Takes, Went};
 use crate::ui::kit::stage::{self, Stage, StageHit};
 use crate::ui::kit::tips::{self, Bound, Tip};
-use crate::ui::kit::tokens as t;
+use crate::ui::kit::tile::media_image;
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{Touch, end_at};
 use crate::ui::pose::short_name;
+use crate::ui::screens::parts;
 use crate::ui::shell::Cx;
 use crate::viewport::gizmo_look;
 
@@ -43,7 +46,7 @@ const SNAP: f32 = 5.0;
 const LIGHT_TURN: f32 = 0.5;
 /// How much nearer a step of the wheel goes, as on every picture.
 const WHEEL: f32 = 1.12;
-/// Where a bone's name stands from the pointer.
+/// Leave room around a joint for its marks and handles.
 const NAME_OFF: f32 = 14.0;
 /// What a controller does to it.
 const DOES: Does = Does { slides: true, picked: Some("Goes to the bone picked") };
@@ -76,7 +79,8 @@ struct Handle {
     at: [f32; 3],
     from: [f32; 2],
     to: [f32; 2],
-    words: String,
+    words: &'static str,
+    label: Option<&'static str>,
 }
 
 /// Where he is seen from this frame.
@@ -223,12 +227,22 @@ impl View {
         }
     }
 
-    fn whole(&self, app: &mut App) {
+    pub(super) fn whole(&self, app: &mut App) {
         let bounds = self.face.as_ref().and_then(|f| f.pose.model.as_ref()?.bounds);
         app.pose.view.frame(bounds);
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, making: &mut Making) {
+        const RESTART: &str = "rig stage";
+        use crate::ui::tags::restart::OrbitRecord;
+        let identity = serde_json::to_string(&(&c.map, &c.group, &c.name)).unwrap_or_default();
+        if let Some(record) = cx.studio.tags.open_preview::<OrbitRecord>(cx.app, RESTART, &identity) {
+            if let Some(view) = record.pose() {
+                cx.app.pose.view = view;
+            } else {
+                cx.app.info(format!("Restart: {} dropped an invalid rig camera.", c.name));
+            }
+        }
         let ui = cx.ui;
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
@@ -238,7 +252,8 @@ impl View {
             Ok(shot) => shot,
             Err([what, why]) => {
                 self.face = None;
-                feedback::empty(ui, "rig-undrawn", Icon::Warning, &what, &why, None, room);
+                let icon = if is_reading(&why) { Icon::Players } else { Icon::Warning };
+                feedback::empty(ui, "rig-undrawn", icon, &what, &why, None, room);
                 return;
             }
         };
@@ -261,6 +276,11 @@ impl View {
             })
             .collect();
         let over = Over::new(corner, room);
+        let head = if poses {
+            cx.app.pose_nodes().ok().and_then(pose_ik::head_and_neck)
+        } else {
+            None
+        };
         let mouse = ui.io().mouse_pos();
 
         self.room = Some([corner, room]);
@@ -281,7 +301,7 @@ impl View {
         }
         let app = &mut *cx.app;
         if poses {
-            self.menu(ui, app, hand, &hit.touch);
+            self.menu(ui, app, &hit.touch);
         }
 
         let handles = if poses { handles(app, hand, &seen) } else { Vec::new() };
@@ -309,17 +329,38 @@ impl View {
             self.grip = None;
         }
 
+        let limb = if poses && hand.hold && app.pose.tool != Tool::Look {
+            app.pose.selected.and_then(|node| app.pose_limb(node))
+        } else {
+            None
+        };
         if !app.pose.bones_hidden {
-            over.skeleton(&joints, app.pose.selected, near);
-        }
-        for pin in app.pose.pins.iter().filter(|_| poses) {
-            if let Some(at) = joints.get(pin.end).and_then(|j| j.at) {
-                over.held(at);
+            if poses {
+                let picked = app.pose.selected;
+                let held = limb.filter(|_| app.pose.tool == Tool::Move);
+                let [quiet, hover, selected] = pose_lines(&joints, picked, near, held);
+                over.lines(&quiet, t::MARK_PART, false);
+                over.lines(&hover, t::LINK, false);
+                over.lines(&selected, t::ACCENT, true);
+                if let Some(node) = near.filter(|&n| Some(n) != picked) {
+                    let joint = Joint { parent: None, ..joints[node] };
+                    over.skeleton(&[joint], None, Some(0));
+                }
+                if let Some(at) = picked.and_then(|n| joints.get(n)?.at) {
+                    over.dots(&[at], t::ACCENT);
+                }
+            } else {
+                over.skeleton(&joints, app.pose.selected, near);
             }
         }
         for h in &handles {
             let hot = on.is_some_and(|o| o.grip == h.grip) || self.grip.is_some_and(|(g, _)| g == h.grip);
             over.handle(h.from, h.to, hot);
+        }
+        for pin in app.pose.pins.iter().filter(|_| poses) {
+            if let Some(at) = joints.get(pin.end).and_then(|j| j.at) {
+                over.held(at);
+            }
         }
         let mut doing = None;
         if let Some(going) = self.going.take() {
@@ -337,11 +378,57 @@ impl View {
             self.gizmo(ui, app, c, hand, making, &seen, corner, hit.touch.held);
         }
 
-        // The name of what the pointer is on takes the place of the tip.
-        let name = on.map(|h| h.words.clone()).or_else(|| near.map(|n| app.pose_bone_name(n)));
-        if let Some(name) = name.filter(|_| free) {
+        let mut picked_label = false;
+        if poses {
+            let point = |n: usize| joints.get(n).and_then(|j| j.at);
+            let mut used: Vec<_> = head.and_then(|(head, neck)| {
+                let head = point(head)?;
+                Some(face_bounds(room, head, neck.and_then(point)))
+            }).into_iter().collect();
+            if !app.pose.bones_hidden
+                && let Some(node) = app.pose.selected
+                && let Some(at) = point(node)
+            {
+                let name = app.pose_bone_name(node);
+                let words = if stays(app, node) { format!("{name} stays") } else { name };
+                picked_label = pose_label(ui, &over, [corner, room], at, &words, t::ACCENT, &mut used);
+            }
+            for h in &handles {
+                if let Some(label) = h.label {
+                    let words = if free && on.is_some_and(|o| o.grip == h.grip) {
+                        tips::withdraw();
+                        h.words
+                    } else {
+                        label
+                    };
+                    if !pose_label(ui, &over, [corner, room], h.to, words, t::TEXT, &mut used) && words != label {
+                        pose_label(ui, &over, [corner, room], h.to, label, t::TEXT, &mut used);
+                    }
+                }
+            }
+            for pin in &app.pose.pins {
+                let selected = Some(pin.end) == app.pose.selected;
+                if !(selected && picked_label) && let Some(at) = point(pin.end) {
+                    let words = format!("{} stays", app.pose_bone_name(pin.end));
+                    let shown = pose_label(ui, &over, [corner, room], at, &words, t::GOLD, &mut used);
+                    picked_label |= selected && shown;
+                }
+            }
+            if free {
+                if let Some(h) = on.filter(|h| h.label.is_none()) {
+                    tips::withdraw();
+                    pose_label(ui, &over, [corner, room], h.to, h.words, t::TEXT, &mut used);
+                } else if on.is_none()
+                    && let Some(node) = near.filter(|&n| !stays(app, n) && (!picked_label || app.pose.selected != Some(n)))
+                    && let Some(at) = point(node)
+                {
+                    tips::withdraw();
+                    pose_label(ui, &over, [corner, room], at, &app.pose_bone_name(node), t::TEXT, &mut used);
+                }
+            }
+        } else if let Some(node) = near {
             tips::withdraw();
-            over.chip(ui, [mouse[0] + NAME_OFF, mouse[1] + NAME_OFF], &name, t::TEXT);
+            over.chip(ui, [mouse[0] + NAME_OFF, mouse[1] + NAME_OFF], &app.pose_bone_name(node), t::TEXT);
         }
         if let Some(words) = doing {
             over.hint(ui, &words);
@@ -355,12 +442,21 @@ impl View {
                 over.facts(ui, &app.pose_bone_name(node), &bench::hangs(f, node));
             }
         } else if let Some(node) = app.pose.selected {
-            over.facts(ui, &app.pose_bone_name(node), &stands(app, node));
-            if let Some(l) = app.pose_limb(node).filter(|_| hand.hold && app.pose.tool != Tool::Look) {
+            let name = if picked_label { String::new() } else { app.pose_bone_name(node) };
+            let mut words = stands(app, node);
+            if let Some(l) = limb {
                 let what = if is_hand(app, l.end) { "hand" } else { "foot" };
-                over.count(ui, &format!("Held by the {what}: {} follows", app.pose_bone_name(l.lower)));
+                if !words.is_empty() {
+                    words.push_str("   ");
+                }
+                words.push_str(&format!("Held by the {what}: {} follows", app.pose_bone_name(l.lower)));
             }
+            over.facts(ui, &name, &words);
         }
+        let lacks = if matches!(app.pose.shown, Shown::Game(_)) { app.pose.lacks.clone() } else { Vec::new() };
+        let camera = OrbitRecord::from(app.pose.view);
+        cx.studio.tags.keep_preview(RESTART, &camera);
+        parts::left_out(cx, "rig-left-out", corner, room, &lacks);
         end_at(ui, [corner[0], corner[1] + room[1]]);
     }
 
@@ -369,16 +465,16 @@ impl View {
     /// no press while anything else is under the pointer.
     fn stage(&self, ui: &Ui, shot: &crate::ui::pose::Shot, room: [f32; 2], waits: Option<&str>) -> StageHit {
         if self.goes() {
-            ui.image(shot.texture, room);
+            media_image(ui, shot.texture, room);
             return StageHit { nearer: 1.0, ..StageHit::default() };
         }
         if self.on_gizmo {
-            ui.image(shot.texture, room);
+            media_image(ui, shot.texture, room);
             let wheel = if ui.is_item_hovered() { ui.io().mouse_wheel() } else { 0.0 };
             let pad = stage::flown(ui, "rig-picture", [ui.item_rect_min(), ui.item_rect_max()], DOES);
             return StageHit { nearer: WHEEL.powf(wheel) * pad.nearer, ..pad };
         }
-        let does = "Click a bone to pick it, and again with Option for the one behind it. Drag to turn him, with Shift to slide him, scroll to go nearer";
+        let does = "Click a bone to pick it, or Option-click for the one behind. Drag to turn, Shift-drag or middle-drag to slide, and scroll to go nearer. Option-drag the background to turn the light";
         let stage = Stage { id: "rig-picture", tip: Tip::new("The character", does), picture: Some(shot.texture), icon: Icon::Players, words: "", busy: waits.is_some() };
         stage.show_as(ui, room, &[], Some(DOES))
     }
@@ -418,6 +514,7 @@ impl View {
         } else if io.key_shift() || ui.is_key_down(Key::Space) {
             app.pose.view.pan_by(&seen.camera, by[0], by[1], height);
         } else {
+            app.pose.view.distance.get_or_insert(seen.camera.distance);
             app.pose.view.orbit(by[0], by[1]);
         }
     }
@@ -510,7 +607,7 @@ impl View {
     }
 
     /// The right-click menu of the picture: about the bone picked.
-    fn menu(&self, ui: &Ui, app: &mut App, hand: &mut Hand, on: &Touch) {
+    fn menu(&self, ui: &Ui, app: &mut App, on: &Touch) {
         let Some(_list) = menu::context(ui, "rig-picture-menu", on) else { return };
         let none = unpicked(app);
         let node = app.pose.selected;
@@ -522,19 +619,16 @@ impl View {
             rest(app, true);
         }
         menu::rule(ui);
+        use crate::app::interact::{ClipAction, PasteTo, Source};
+        let source = Source::Pose(node);
+        let to = PasteTo::Pose(node);
         if MenuRow::new("rig-menu-copy", "Copy").does("How far the bone is turned and moved from rest").icon(Icon::Copy).off(none).show(ui) {
-            hand.copied = node.and_then(|n| app.pose_off_rest(n).ok());
+            app.dispatch(crate::app::Action::Clipboard(ClipAction::Copy(source)));
         }
-        let nothing = hand.copied.is_none().then_some("Copy a bone first");
-        if MenuRow::new("rig-menu-paste", "Paste").does("Turns and moves this bone from its rest as the other was").icon(Icon::Paste).off(none.or(nothing)).show(ui)
-            && let Some((node, (turn, moved))) = node.zip(hand.copied)
-        {
-            let done = app.pose_on_rest(node, turn, moved).and_then(|(turn, at)| {
-                let step = app.pose_drag()?;
-                app.pose_put(node, Kind::Rotation, turn, step)?;
-                if moved.iter().any(|v| v.abs() > 1e-5) { app.pose_put(node, Kind::Translation, at, step) } else { Ok(()) }
-            });
-            tell(app, done.map_err(|e| e.to_string()));
+        let system = crate::ui::interact::system_text(ui);
+        let why = app.editor_paste_refusal(&to, system.as_deref());
+        if MenuRow::new("rig-menu-paste", "Paste").does("Turns and moves this bone from its rest as the other was").icon(Icon::Paste).off(none.or(why.as_deref())).show(ui) {
+            app.dispatch(crate::app::Action::Clipboard(ClipAction::Paste { to, system }));
         }
         if MenuRow::new("rig-menu-mirror", "Give the other side the same").does("The bone on the other side stands as this one does").icon(Icon::Mirror).key(Bound::Own("M")).off(none).show(ui) {
             mirror(app, false);
@@ -588,6 +682,72 @@ fn own_ways(app: &App, hand: &Hand, node: usize, kind: ModalKind) -> bool {
     app.pose.space == Space::Local && !(kind == ModalKind::Move && reaches(app, hand, node))
 }
 
+/// The quiet, hovered and picked strokes. The picked limb runs from its
+/// upper joint through the bend to the hand or foot.
+fn pose_lines(joints: &[Joint], picked: Option<usize>, near: Option<usize>, limb: Option<pose_ik::Limb>) -> [Vec<Edge>; 3] {
+    let mut lines = [Vec::new(), Vec::new(), Vec::new()];
+    for (node, joint) in joints.iter().enumerate() {
+        let Some((parent, to)) = joint.parent.zip(joint.at) else { continue };
+        let Some(from) = joints.get(parent).and_then(|j| j.at) else { continue };
+        let in_limb = limb.is_some_and(|l| (parent, node) == (l.upper, l.lower) || (parent, node) == (l.lower, l.end));
+        let ink = if in_limb || limb.is_none() && picked == Some(parent) {
+            2
+        } else if near == Some(parent) && near != picked {
+            1
+        } else {
+            0
+        };
+        lines[ink].push([from, to]);
+    }
+    lines
+}
+
+/// The head's projected room, padded to keep names clear even at close zoom.
+fn face_bounds(room: [f32; 2], head: [f32; 2], neck: Option<[f32; 2]>) -> [[f32; 2]; 2] {
+    let [x, y] = [room[0] * head[0], room[1] * head[1]];
+    let r = neck.map_or(0.0, |[nx, ny]| (x - nx * room[0]).hypot(y - ny * room[1]));
+    let r = (r * 1.25).max(size::TOOL);
+    [[x - r, y - r], [x + r, y + r]]
+}
+
+/// Find room beside the joint, leaving the face and the other names clear.
+fn label_bounds(room: [f32; 2], at: [f32; 2], width: f32, used: &[[[f32; 2]; 2]]) -> Option<[[f32; 2]; 2]> {
+    if !at.into_iter().all(|p| (0.0..=1.0).contains(&p)) {
+        return None;
+    }
+    let [x, y] = [at[0] * room[0], at[1] * room[1]];
+    let left = x - NAME_OFF - width;
+    let right = x + NAME_OFF;
+    let sides = if at[0] < 0.5 { [left, right] } else { [right, left] };
+    let top = size::TOOL + 2.0 * space::WORD;
+    let bottom = room[1] - size::TOOL - 2.0 * space::WORD;
+    for y in [y - size::TOOL - space::ICON, y + space::ICON] {
+        let y = y.round();
+        for x in sides {
+            let x = x.round();
+            let end = [x + width, y + size::TOOL];
+            if x >= space::ICON && end[0] <= room[0] - space::ICON && y >= top && end[1] <= bottom
+                && used.iter().all(|[a, b]| end[0] <= a[0] || x >= b[0] || end[1] <= a[1] || y >= b[1])
+            {
+                return Some([[x, y], end]);
+            }
+        }
+    }
+    None
+}
+
+fn pose_label(ui: &Ui, over: &Over, [corner, room]: [[f32; 2]; 2], at: [f32; 2], words: &str, ink: [f32; 4], used: &mut Vec<[[f32; 2]; 2]>) -> bool {
+    let width = ui.calc_text_size(words)[0].ceil() + 2.0 * space::WORD;
+    let Some(bounds) = label_bounds(room, at, width, used) else { return false };
+    let [min, max] = bounds;
+    let x = if min[0] > at[0] * room[0] { min[0] } else { max[0] };
+    let edge = [x, (min[1] + max[1]) * 0.5];
+    over.lines(&[[at, [edge[0] / room[0], edge[1] / room[1]]]], ink, false);
+    over.chip(ui, [corner[0] + min[0], corner[1] + min[1]], words, ink);
+    used.push(bounds);
+    true
+}
+
 /// The grips over the picture: what an elbow or a knee points at while its
 /// hand or foot is moved, and what he looks at.
 fn handles(app: &App, hand: &Hand, seen: &Seen) -> Vec<Handle> {
@@ -599,13 +759,13 @@ fn handles(app: &App, hand: &Hand, seen: &Seen) -> Vec<Handle> {
             let l = app.pose_limb(end)?;
             let at = app.pose_pole(l).ok()?;
             let (from, to) = line(l.lower, at)?;
-            let bend = if is_hand(app, end) { "elbow" } else { "knee" };
-            Some(Handle { grip: Grip::Pole(end), at, from, to, words: format!("Where the {bend} points") })
+            let (label, words) = if is_hand(app, end) { ("Elbow", "Where the elbow points") } else { ("Knee", "Where the knee points") };
+            Some(Handle { grip: Grip::Pole(end), at, from, to, words, label: Some(label) })
         }),
         Tool::Look => app.pose_look_point().ok().and_then(|at| {
             let (head, _) = pose_ik::head_and_neck(app.pose_nodes().ok()?)?;
             let (from, to) = line(head, at)?;
-            Some(Handle { grip: Grip::Look, at, from, to, words: "What he looks at".to_owned() })
+            Some(Handle { grip: Grip::Look, at, from, to, words: "What he looks at", label: None })
         }),
     };
     made.into_iter().collect()
@@ -650,7 +810,7 @@ pub(in crate::ui::screens) fn said_of(app: &App) -> Option<String> {
         Shown::None => None,
         Shown::Loading => Some("Shown plainly while the game's picture is made".to_owned()),
         Shown::Preview(why) => Some(picture_lacks::plainly(why)),
-        Shown::Game(_) => picture_lacks::said(&app.pose.lacks),
+        Shown::Game(_) => None,
     }
 }
 
@@ -686,9 +846,9 @@ mod tests {
         let gaps = vec![pass(HEADLIGHTS, 108, 0)];
         app.pose.lacks = app.tell_lacks(map::TagId(1), &gaps);
         app.pose.shown = Shown::Game(gaps);
-        let lacks = said_of(&app).unwrap();
+        assert_eq!(said_of(&app), None, "the count has a place of its own");
         app.pose.shown = Shown::Preview("model 0xe75c05e7 section 108: ObjectAnimation { property: 0 }".to_owned());
-        for line in [lacks, said_of(&app).unwrap()] {
+        for line in [picture_lacks::counted(&app.pose.lacks).unwrap(), said_of(&app).unwrap()] {
             assert!(!["0x", "{", "section"].iter().any(|raw| line.contains(raw)), "{line}");
         }
     }
@@ -699,6 +859,87 @@ mod tests {
         assert_eq!(picked(&under, Some(7), false), Some(4), "the nearest");
         assert_eq!([None, Some(4), Some(7), Some(9)].map(|now| picked(&under, now, true)), [Some(4), Some(7), Some(9), Some(4)]);
         assert_eq!(picked(&[], Some(7), true), None, "a click beside him lets go");
+    }
+
+    #[test]
+    fn the_held_limb_is_accented_and_the_quiet_bones_can_still_be_picked() {
+        let joints = [
+            Joint { at: Some([0.5, 0.3]), parent: None, moved: false },
+            Joint { at: Some([0.6, 0.4]), parent: Some(0), moved: false },
+            Joint { at: Some([0.7, 0.3]), parent: Some(1), moved: true },
+            Joint { at: Some([0.8, 0.3]), parent: Some(2), moved: false },
+            Joint { at: Some([0.3, 0.4]), parent: Some(0), moved: false },
+        ];
+        let edge = |from: usize, to: usize| [joints[from].at.unwrap(), joints[to].at.unwrap()];
+        let limb = pose_ik::Limb { upper: 0, lower: 1, end: 2 };
+        let [quiet, hover, picked] = pose_lines(&joints, Some(2), None, Some(limb));
+        assert_eq!(picked, [edge(0, 1), edge(1, 2)]);
+        assert_eq!(quiet, [edge(2, 3), edge(0, 4)]);
+        assert!(hover.is_empty());
+        let over = Over::new([10.0, 20.0], [400.0, 300.0]);
+        assert_eq!(over.bones_at(&joints, [130.0, 140.0]).first(), Some(&4));
+    }
+
+    #[test]
+    fn a_joint_name_moves_clear_of_the_face_and_other_names() {
+        let room = [500.0, 400.0];
+        let face = face_bounds(room, [0.35, 0.4], Some([0.35, 0.48]));
+        let at = [0.46, 0.45];
+        let first = label_bounds(room, at, 80.0, &[face]).unwrap();
+        assert_eq!(first, [[244.0, 152.0], [324.0, 176.0]], "the face takes the left-hand slot");
+        let second = label_bounds(room, at, 80.0, &[face, first]).unwrap();
+        assert_eq!(second, [[244.0, 184.0], [324.0, 208.0]], "the second chip goes below the joint");
+        assert!(label_bounds([100.0, 100.0], [0.5, 0.5], 80.0, &[]).is_none());
+        assert!(label_bounds(room, [1.01, 0.45], 80.0, &[]).is_none());
+    }
+
+    #[test]
+    fn the_picture_keeps_its_bone_shortcuts() {
+        use crate::app::shell::LinkPage;
+        use crate::app::{shell_tests::Temp, tag_tests};
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::script::Step;
+
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = Temp::new("rig-picture-keys");
+        let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+        let (mut app, ..) = tag_tests::app_with_registry(
+            &tmp.0,
+            crate::api::anim::tests::anim_map(true),
+            tag_tests::registry(),
+        );
+        let object = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"bipd").unwrap().id;
+        h.frames(&mut app, 3).unwrap();
+        app.pose_open(object).unwrap();
+        app.open_link_page(LinkPage::Pose);
+        h.frames(&mut app, 4).unwrap();
+        let [x0, y0, x1, y1] = h.scene.items.iter().find(|i| i.label.ends_with("###rig-picture")).unwrap().rect;
+        let beside = [x0 + (x1 - x0) * 0.05, (y0 + y1) * 0.5];
+        for down in [false, true, false] {
+            h.mouse(beside, down);
+            h.frames(&mut app, 2).unwrap();
+        }
+        let bone = 1;
+        app.pose_select(Some(bone)).unwrap();
+        let press = |h: &mut Headless, app: &mut App, key| h.step(app, &Step::Key(key, 1)).unwrap();
+        let hidden = app.pose.bones_hidden;
+        press(&mut h, &mut app, Key::H);
+        assert_ne!(app.pose.bones_hidden, hidden);
+        press(&mut h, &mut app, Key::H);
+        assert_eq!(app.pose.bones_hidden, hidden);
+        for key in [Key::R, Key::X, Key::Key4, Key::Key5, Key::Enter] {
+            press(&mut h, &mut app, key);
+        }
+        assert_eq!(app.pose_keyed(bone).unwrap(), [true, false]);
+        let before = app.pose_local(bone).unwrap();
+        for key in [Key::G, Key::Z, Key::Key1] {
+            press(&mut h, &mut app, key);
+        }
+        assert_eq!(app.pose_keyed(bone).unwrap(), [true, true]);
+        press(&mut h, &mut app, Key::Escape);
+        assert_eq!(app.pose_local(bone).unwrap(), before);
+        assert_eq!(app.pose_keyed(bone).unwrap(), [true, false]);
+        assert_eq!(app.pose.selected, Some(bone));
     }
 
     #[test]

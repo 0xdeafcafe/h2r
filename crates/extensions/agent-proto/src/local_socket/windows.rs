@@ -10,6 +10,19 @@ use std::time::Duration;
 pub struct UnixListener(Socket);
 
 impl UnixListener {
+    /// The next connection, blocking like any other whether or not the
+    /// listener does.
+    pub fn accept(&self) -> io::Result<(UnixStream, SockAddr)> {
+        let (socket, from) = self.0.accept()?;
+        // Winsock hands the listener's own mode on.
+        socket.set_nonblocking(false)?;
+        Ok((UnixStream(Arc::new(socket)), from))
+    }
+
+    pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+        self.0.set_nonblocking(on)
+    }
+
     pub fn bind(path: &Path) -> io::Result<Self> {
         let socket = Socket::new(Domain::UNIX, Type::STREAM, None)?;
         socket.bind(&SockAddr::unix(path)?)?;
@@ -18,7 +31,7 @@ impl UnixListener {
     }
 
     pub fn incoming(&self) -> impl Iterator<Item = io::Result<UnixStream>> + '_ {
-        std::iter::repeat_with(|| self.0.accept().map(|(s, _)| UnixStream(Arc::new(s))))
+        std::iter::repeat_with(|| self.accept().map(|(s, _)| s))
     }
 }
 
@@ -34,6 +47,10 @@ impl UnixStream {
 
     pub fn try_clone(&self) -> io::Result<Self> {
         Ok(Self(Arc::clone(&self.0)))
+    }
+
+    pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+        self.0.set_nonblocking(on)
     }
 
     pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {

@@ -2,7 +2,7 @@
 //! hand by its picture, how it lands, how each one differs, the area a
 //! scatter lays over, what is like it, and how much room the level has.
 
-use scenario_edit::BlockKind;
+use scenario_edit::{BlockKind, Role};
 
 use super::{land, other_games};
 use super::pieces;
@@ -10,24 +10,32 @@ use super::place::{Way, piece_words};
 use super::properties::shown;
 use crate::app::piece_models::Model;
 use crate::app::place_piece::InHand;
-use crate::app::place_tools::AreaKind;
-use crate::app::world_tool;
-use crate::theme::thousands;
+use crate::app::place_tools::{AreaKind, Item};
+use crate::app::world_tool::{self, WorldTool};
+use crate::ui::kit::words::thousands;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::{Combo, Limit};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tools::{self, Mark};
+use crate::ui::place_tools;
 use crate::ui::shell::Cx;
 use crate::viewport::scatter::{MAX_JITTER, MAX_POINTS, Spec, Yaw};
 
 /// Pictures in a row of "More like this", and how many there are.
-const ACROSS: usize = 3;
-const LIKE: usize = 6;
-const AREAS: [AreaKind; 2] = [AreaKind::Box, AreaKind::Circle];
+const ACROSS: usize = 4;
+const LIKE: usize = ACROSS;
+const AREAS: [AreaKind; 4] = [AreaKind::Box, AreaKind::Circle, AreaKind::Volume, AreaKind::Flag];
+const SCATTER_BLOCKS: [BlockKind; 9] = [
+    BlockKind::Scenery, BlockKind::Crates, BlockKind::Weapons, BlockKind::Equipment,
+    BlockKind::Vehicles, BlockKind::Machines, BlockKind::Creatures,
+    BlockKind::StartingLocations, BlockKind::NetgameEquipment,
+];
 /// The room a scatter leaves round what is there, when it leaves any.
 const CLEAR: f32 = 1.0;
 
@@ -41,13 +49,14 @@ struct Like {
 
 pub(super) struct Lay {
     open: [bool; 5],
+    launcher_open: bool,
     /// What is like the piece named, looked up once.
     like: Option<(String, Vec<Like>)>,
 }
 
 impl Default for Lay {
     fn default() -> Self {
-        Self { open: [true; 5], like: None }
+        Self { open: [true; 5], launcher_open: true, like: None }
     }
 }
 
@@ -89,11 +98,22 @@ fn switch(cx: &Cx<'_, '_>, id: &str, name: &str, words: &str, does: &str, on: &m
 impl Lay {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, way: Way) {
         let ui = cx.ui;
+        // A launcher acts on a selection, never on a new piece.
+        if cx.app.session.selected().is_none() {
+            cx.app.place_tools.launcher.picking = false;
+            cx.app.place_tools.launcher.dragging = None;
+        }
         let Some(id) = cx.app.world.piece.clone() else {
             let area = [ui.content_region_avail()[0], 6.0 * size::ROW + size::BUTTON];
             let act = Some(("Show the pieces", "Opens the Library at its pieces"));
             if feedback::empty(ui, "place-none", Icon::Crate, "Nothing in hand", "Pick a piece in the Library", act, area) {
                 cx.app.world.pieces_asked = true;
+            }
+            if way == Way::Scatter {
+                self.scatter(cx);
+            }
+            if cx.app.session.selected().is_some() {
+                place_tools::launcher(ui, cx.app, &mut self.launcher_open);
             }
             return;
         };
@@ -107,18 +127,25 @@ impl Lay {
             differs(cx, way);
         }
         if way == Way::Scatter {
-            form::band(ui, "place-scatters", "Scatter", "", &mut self.open[2]);
-            if self.open[2] {
-                scatters(cx);
-            }
+            self.scatter(cx);
         }
         self.like(cx, &id);
         let kind = block_of(cx, &id);
         if let Some(kind) = kind {
-            form::band(ui, "place-room", "Room in the level", "", &mut self.open[4]);
+            form::band(ui, "place-room", "Limits", "", &mut self.open[4]);
             if self.open[4] {
                 room(cx, kind);
             }
+        }
+        if cx.app.session.selected().is_some() {
+            place_tools::launcher(ui, cx.app, &mut self.launcher_open);
+        }
+    }
+
+    fn scatter(&mut self, cx: &mut Cx<'_, '_>) {
+        form::band(cx.ui, "place-scatters", "Scatter", "", &mut self.open[2]);
+        if self.open[2] {
+            scatters(cx);
         }
     }
 
@@ -208,10 +235,13 @@ fn block_of(cx: &Cx<'_, '_>, id: &str) -> Option<BlockKind> {
 
 fn lands(cx: &mut Cx<'_, '_>, way: Way) {
     let scatter = way == Way::Scatter;
-    let mut ground = cx.app.tool_options.gravity || scatter;
-    let off = scatter.then_some("A scatter always lies on the ground");
-    if switch(cx, "place-ground", "Rests", "On the ground", "Lowers each new one onto the ground under it", &mut ground, off) {
-        cx.app.tool_options.gravity = ground;
+    let mut ground = if scatter { cx.app.place_tools.scatter.spec.ground } else { cx.app.tool_options.gravity };
+    if switch(cx, "place-ground", "Rests", "On the ground", "Lowers each new one onto the ground under it", &mut ground, None) {
+        if scatter {
+            cx.app.place_tools.scatter.spec.ground = ground;
+        } else {
+            cx.app.tool_options.gravity = ground;
+        }
     }
     let mut lean = leans(cx);
     if switch(cx, "place-slope", "Leans", "With the slope", "Tips each new one to lie flat on a slope", &mut lean, None) {
@@ -240,7 +270,11 @@ fn differs(cx: &mut Cx<'_, '_>, way: Way) {
         }
         return;
     }
-    let off = (!cx.app.piece_scales()).then_some("Things of this kind have one size");
+    let scales = match scatter_block(cx) {
+        Some(block) => scenario_edit::layout::block(block).role(Role::Scale).is_some(),
+        None => cx.app.piece_scales(),
+    };
+    let off = (!scales).then_some("Things of this kind have one size");
     let tip = Tip::new("Size", "How much larger or smaller than the thing itself one may be");
     let mut percent = cx.app.place_tools.scatter.spec.scale_jitter * 100.0;
     if land::number(cx.ui, "place-sizes", tip, 0.0, &mut percent, |n| n.ends([0.0, MAX_JITTER * 100.0]).step(0.5, 0).unit("%").off(off)) {
@@ -250,12 +284,25 @@ fn differs(cx: &mut Cx<'_, '_>, way: Way) {
 
 fn scatters(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let tool = &mut cx.app.place_tools.scatter;
-    let at = AREAS.iter().position(|a| *a == tool.kind).unwrap_or(0);
-    let tip = Tip::new("Area", "What a drag over the ground draws");
-    if let Some(n) = land::choice(ui, "place-area", tip, &["Box", "Circle"], at) {
-        (tool.kind, tool.region) = (AREAS[n], None);
+    if !cx.app.place_tools.scatter.brush.pieces.is_empty() {
+        land::acts(ui, |w| {
+            let one = Button::new("scatter-brush-one", "One thing", "Clear the brush mix and use the single piece below");
+            if one.width(w).show(ui) {
+                cx.app.place_tools.scatter.brush.pieces.clear();
+            }
+        });
     }
+    let item = scatter_item(cx);
+    let kind = cx.app.place_tools.scatter.kind;
+    let at = AREAS.iter().position(|a| *a == kind).unwrap_or(0);
+    let tip = Tip::new("Area", "Draw an area or use a trigger volume or flag in this level");
+    if let Some(n) = land::choice(ui, "place-area", tip, &AREAS.map(AreaKind::label), at) {
+        let tool = &mut cx.app.place_tools.scatter;
+        (tool.kind, tool.region, tool.drawing) = (AREAS[n], None, None);
+    }
+    scatter_source(cx);
+
+    let tool = &mut cx.app.place_tools.scatter;
     let tip = Tip::new("How many", "The same number whatever the area, or more over a larger one");
     if let Some(n) = land::choice(ui, "place-amount", tip, &["A number", "By the area"], usize::from(tool.by_density)) {
         tool.by_density = n == 1;
@@ -275,16 +322,24 @@ fn scatters(cx: &mut Cx<'_, '_>) {
     land::number(ui, "place-apart", tip, usual.spacing, &mut tool.spec.spacing, |n| n.ends([0.0, 25.0]).step(0.05, 1).unit("units"));
     let mut clear = (tool.spec.avoid > 0.0).then_some(tool.spec.avoid);
     let tip = Tip::new("Keeps clear", "The least there is between one of them and what is there already");
-    if land::optional(ui, "place-clear", tip, "Of nothing", CLEAR, &mut clear, |n| n.ends([0.1, 25.0]).step(0.05, 1).unit("units")) {
+    if land::optional(ui, "place-clear", tip, "Of nothing", CLEAR, &mut clear, |n| n.ends([0.01, 25.0]).step(0.05, 2).unit("units")) {
         tool.spec.avoid = clear.unwrap_or(0.0);
     }
 
-    let hand = cx.app.piece_in_hand();
+    let hand = match item {
+        Some(item) => cx.app.scatter_item_refusal(&item).map_or(Ok(InHand::Here(item)), Err),
+        None => cx.app.piece_in_hand(),
+    };
     let made = cx.app.place_points();
     let count = made.as_ref().map_or(0, |m| m.points.len());
+    let waiting = match cx.app.place_tools.scatter.kind {
+        AreaKind::Volume => "Choose a trigger volume and press Use",
+        AreaKind::Flag => "Choose a flag and press Use",
+        _ => "Drag over the ground to draw the area",
+    };
     match (&hand, &made) {
         (Err(why), _) => land::say(ui, Level::Warning, why),
-        (Ok(_), None) => land::say(ui, Level::Info, "Drag over the ground to draw the area"),
+        (Ok(_), None) => land::say(ui, Level::Info, waiting),
         (Ok(_), Some(made)) => {
             if let Some(why) = made.short() {
                 land::say(ui, Level::Warning, &why);
@@ -296,23 +351,147 @@ fn scatters(cx: &mut Cx<'_, '_>) {
     }
     let off = match (&hand, count) {
         (Err(why), _) => Some(why.as_str()),
-        (Ok(_), 0) => Some("Draw an area with ground in it first"),
+        (Ok(_), 0) => Some(if made.is_none() { waiting } else { "Choose an area with room for at least one piece" }),
         _ => None,
     };
     let (mut lay, mut again) = (false, false);
-    land::acts(ui, |room| {
-        let half = ((room - space::WORD) * 0.5).floor();
+    land::action_row(ui, |room, buttons| {
+        let half = land::half(room);
         let words = if count == 0 { "Place".to_owned() } else { format!("Place {count}") };
-        lay = Button::new("place-lay", &words, "Puts them all down, as one step of Undo").tone(Tone::Primary).width(half).off(off).show(ui);
-        ui.same_line_with_spacing(0.0, space::WORD);
-        again = Button::new("place-again", "Shuffle", "Moves them all about, by the same rules").width(half).show(ui);
+        lay = buttons.show(Button::new("place-lay", &words, "Puts them all down, as one step of Undo").tone(Tone::Primary).width(half).off(off));
+        let seed = cx.app.place_tools.scatter.spec.seed;
+        let tip = format!("Moves them all about, by the same rules. The same seed gives the same positions. Current seed: {seed}");
+        again = buttons.show(Button::new("place-again", "Shuffle", &tip).width(half));
     });
     if again {
         cx.app.place_reroll();
     }
-    if lay && let Err(why) = cx.app.place_scattered() {
-        cx.app.error(why);
+    if lay {
+        let result = if let (Some(item), Some(made)) = (item, made) {
+            cx.app.scatter_commit(&item, &made.points).map(|_| cx.app.place_reroll())
+        } else {
+            cx.app.place_scattered()
+        };
+        if let Err(why) = result {
+            cx.app.error(why);
+        }
     }
+    land::action_row(ui, |w, row| {
+        let button = Button::new("scatter-paint", "Paint pieces", "Opens Paint to lay pieces along a stroke").width(w);
+        if row.show(button)
+            && let Err(why) = cx.app.take_world_tool(WorldTool::Paint).and_then(|()| cx.app.paint_hold(Some(true)))
+        {
+            cx.app.info(why);
+        }
+    });
+}
+
+/// An existing scenario kind in hand uses the scenario's own palette or
+/// copies a selected entry. A Library piece uses Place's import-aware path.
+fn scatter_block(cx: &Cx<'_, '_>) -> Option<BlockKind> {
+    cx.app.world.piece.as_deref().and_then(world_tool::piece_block).filter(|b| SCATTER_BLOCKS.contains(b))
+}
+
+fn scatter_item(cx: &mut Cx<'_, '_>) -> Option<Item> {
+    let ui = cx.ui;
+    let blocks = SCATTER_BLOCKS.map(|b| scenario_edit::layout::block(b).label);
+    let current = scatter_block(cx);
+    let at = current.and_then(|b| SCATTER_BLOCKS.iter().position(|k| *k == b)).unwrap_or(blocks.len());
+    let name = blocks.get(at).copied().unwrap_or(if cx.app.world.piece.is_some() { "Piece in hand" } else { "Choose a kind" });
+    let tip = Tip::new("Level entries", "Choose a kind from this level, or use a piece from the Library");
+    land::property(ui, "scatter-block", tip, None, |w| {
+        if let Some(n) = Combo::new("scatter-block", tip, name, w).choose(ui, &blocks, at) {
+            cx.app.world.piece = Some(world_tool::block_piece(SCATTER_BLOCKS[n]));
+        }
+    });
+    let block = scatter_block(cx)?;
+    let mut item = cx.app.place_tools.scatter.item;
+    if item.block != block || item.tag.is_some() || item.rock.is_some() {
+        item = Item { block, ..Item::default() };
+    }
+    let selected = cx.app.session.selected().filter(|(kind, _)| *kind == block).map(|(_, i)| i);
+    let can_copy = selected.is_some() || item.like.is_some();
+    let tip = Tip::new("Copy", "Copies the selected entry at each point. Starts and item spawners need a copy");
+    land::property(ui, "scatter-copy", tip, None, |w| {
+        let pick = tools::ToolItem::new(Mark::Font(crate::theme::icon::COPY), "scatter-copy", tip.does)
+            .on(item.like.is_some())
+            .off(if can_copy { None } else { Some("Select an entry of this kind first") });
+        if tools::icon_tool(ui, &pick) {
+            item.like = if item.like.is_some() { None } else { selected };
+        }
+        if let Some(i) = item.like {
+            crate::ui::kit::bar::next(ui);
+            let name = cx.app.session.scenario().map_or_else(String::new, |s| s.label(block, i));
+            let visible = crate::ui::kit::words::fit(ui, &name, (w - size::TOOL).max(1.0));
+            crate::ui::kit::field::Shown::new("scatter-copy-entry", tip.note(&name), &visible, (w - size::TOOL).max(1.0)).show(ui);
+        }
+    });
+    if item.like.is_none() && scenario_edit::layout::block(block).role(Role::PaletteIndex).is_some()
+        && let Some(scenario) = cx.app.session.scenario()
+    {
+        let names: Vec<_> = scenario.block(block).palette.iter().enumerate()
+            .map(|(i, entry)| scenario.tag_name(entry.id).map_or_else(|| format!("Item {i}"), str::to_owned))
+            .collect();
+        let at = item.palette.unwrap_or_default();
+        let current_name = names.get(at).map_or("Choose a palette item", String::as_str);
+        let tip = Tip::new("Palette item", "The object from this level's palette to put at each point");
+        let choices: Vec<_> = names.iter().map(String::as_str).collect();
+        if choices.is_empty() {
+            shown(ui, "scatter-palette", tip, "This palette is empty");
+        } else {
+            land::property(ui, "scatter-palette", tip, None, |w| {
+                if let Some(i) = Combo::from_label("##scatter-palette", tip, current_name, w).choose(ui, &choices, at) {
+                    item.palette = Some(i);
+                }
+            });
+        }
+    }
+    cx.app.place_tools.scatter.item = item;
+    Some(item)
+}
+
+/// Use the same region builders as the scenario and socket tools.
+fn scatter_source(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let (volume, total, name, empty) = match cx.app.place_tools.scatter.kind {
+        AreaKind::Volume => (true, cx.app.session.volumes().map_or(0, |v| v.triggers.len()), "Volume", "This level has no trigger volumes"),
+        AreaKind::Flag => (
+            false,
+            cx.app.session.scenario().map_or(0, |s| s.block(BlockKind::NetgameFlags).len()),
+            "Flag",
+            "This level has no netgame flags",
+        ),
+        _ => return,
+    };
+    if total == 0 {
+        land::say(ui, Level::Info, empty);
+        return;
+    }
+    let tool = &mut cx.app.place_tools.scatter;
+    tool.source = tool.source.min(total - 1);
+    let tip = Tip::new(name, "Which entry of this level supplies the area, by its number");
+    if let Some(i) = land::whole(ui, "scatter-source", tip, tool.source as u32, [0, (total - 1) as u32], "") {
+        tool.source = i as usize;
+    }
+    let i = tool.source;
+    land::action_row(ui, |w, row| {
+        if row.show(Button::new("scatter-use", "Use", "Takes this entry's area as the area to fill").width(w)) {
+            let region = if volume { cx.app.scatter_volume(i) } else { cx.app.scatter_flag(i) };
+            match region {
+                Ok(region) => cx.app.place_tools.scatter.region = Some(region),
+                Err(why) => cx.app.error(why),
+            }
+        }
+    });
+}
+
+fn xbox_limit(kind: BlockKind) -> Option<usize> {
+    use map::limits::Limits;
+    if kind == BlockKind::NetgameEquipment {
+        return Some(Limits::RETAIL.netgame_equipment);
+    }
+    let ty = usize::try_from(scenario_edit::layout::block(kind).object_type?).ok()?;
+    Some(Limits::RETAIL.placements_of(ty)).filter(|&n| n > 0)
 }
 
 /// How many of its kind the level has, and what it can hold.
@@ -320,12 +499,122 @@ fn room(cx: &mut Cx<'_, '_>, kind: BlockKind) {
     let ui = cx.ui;
     let def = scenario_edit::layout::block(kind);
     let have = cx.app.session.scenario().map_or(0, |s| s.block(kind).len());
-    let words = match def.max_count {
-        Some(most) => format!("{} of {}", thousands(have), thousands(most)),
-        None => thousands(have),
+    let limit = |id: &str, tip: Tip<'_>, most: usize| {
+        land::property(ui, id, tip, None, |width| {
+            Limit { id: &format!("{id}-of"), tip, now: have, most, width }.show(ui);
+        });
     };
-    shown(ui, "place-have", Tip::new(def.label, "How many the level has, and the most the game holds"), &words);
+    let tip = Tip::new(def.label, "How many the whole level has, and the most the game holds");
+    if let Some(most) = def.max_count {
+        limit("place-have", tip, most);
+        if let Some(xbox) = xbox_limit(kind) {
+            limit("place-xbox", Tip::new("On an Xbox", "How many of this kind the original game holds across the level"), xbox);
+        }
+    } else {
+        shown(ui, "place-have", tip, &thousands(have));
+    }
     if let Some(why) = cx.app.session.add_refusal(kind) {
         land::say(ui, Level::Warning, why);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::shell_tests::{Temp, level_app};
+    use crate::app::{Action, App};
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button as Mouse, Step};
+    use crate::ui::screens::world::tests::window;
+    use crate::viewport::launch::Axis;
+    use crate::viewport::scatter::Region;
+
+    #[test]
+    fn place_limits_follow_the_kind_in_hand() {
+        assert_eq!(xbox_limit(BlockKind::Scenery), Some(2000));
+        assert_eq!(xbox_limit(BlockKind::NetgameEquipment), Some(100));
+        assert_eq!(xbox_limit(BlockKind::StartingLocations), None);
+    }
+
+    fn press(h: &mut Headless, app: &mut App, part: &str) {
+        h.step(app, &Step::Click(part.to_owned(), Mouse::Left)).unwrap();
+    }
+
+    #[test]
+    fn the_place_pane_aims_the_selected_launcher_with_no_piece_in_hand() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = Temp::new("place-pane-launcher");
+        let mut app = level_app(&temp.0);
+        let picked = (BlockKind::Weapons, 0);
+        app.dispatch(Action::MovePlacement { block: picked.0, index: picked.1, position: [0.0; 3], ypr: Some([0.0; 3]) });
+        app.dispatch(Action::Select(Some(picked)));
+        let mut h = window(&mut app, WorldTool::Place);
+
+        assert!(app.world.piece.is_none());
+        assert!(h.scene.find("pane-world-place>###place-launcher").is_ok());
+        press(&mut h, &mut app, "pane-world-place>###launcher-pick");
+        assert!(app.place_tools.launcher.picking);
+        assert_eq!(app.place_tools.launcher.of, Some(picked));
+
+        // The target completed by the picture's picker.
+        app.place_tools.launcher.target = Some([12.0, 9.0, 0.0]);
+        app.place_tools.launcher.picking = false;
+        h.frames(&mut app, 2).unwrap();
+        press(&mut h, &mut app, "pane-world-place>###launcher-axis-1");
+        assert_eq!(app.place_tools.launcher.axis, Axis::Forward);
+        press(&mut h, &mut app, "pane-world-place>###launcher-apex-auto");
+        assert_eq!(app.place_tools.launcher.apex, Some(2.0));
+        let shows_height = |h: &Headless| {
+            h.scene.items.iter().any(|i| i.window.contains("pane-world-place") && i.label.ends_with("##launcher-apex"))
+        };
+        assert!(shows_height(&h));
+        press(&mut h, &mut app, "pane-world-place>###launcher-apex-auto");
+        assert_eq!(app.place_tools.launcher.apex, None);
+        assert!(!shows_height(&h));
+        press(&mut h, &mut app, "pane-world-place>###launcher-apex-auto");
+
+        let rotation = |app: &App| {
+            app.session.scenario().unwrap().get(picked.0, picked.1, "rotation").unwrap().as_vec3().unwrap()
+        };
+        let before = rotation(&app);
+        press(&mut h, &mut app, "pane-world-place>Aim launcher##launcher-apply");
+        assert_ne!(rotation(&app), before);
+        assert_eq!(app.session.selected(), Some(picked));
+        assert!(app.session.is_dirty());
+        assert!(matches!(app.save_action(), Ok(Action::Save)));
+        app.dispatch(Action::Undo);
+        assert_eq!(rotation(&app), before);
+    }
+
+    #[test]
+    fn the_scatter_form_shuffles_and_places_copies_as_one_edit() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = Temp::new("place-pane-scatter-copy");
+        let mut app = level_app(&temp.0);
+        let picked = (BlockKind::Weapons, 0);
+        app.dispatch(Action::SetAllowGrowth(true));
+        app.dispatch(Action::Select(Some(picked)));
+        let mut h = window(&mut app, WorldTool::Place);
+        press(&mut h, &mut app, "tools-world>##place-scatter");
+        app.world.piece = Some(world_tool::block_piece(picked.0));
+        let tool = &mut app.place_tools.scatter;
+        tool.region = Some(Region::Box { min: [-20.0, -20.0, 0.0], max: [20.0, 20.0, 4.0] });
+        tool.spec.ground = false;
+        tool.count = 4;
+        h.frames(&mut app, 2).unwrap();
+
+        press(&mut h, &mut app, "pane-world-place>###scatter-copy");
+        assert_eq!(app.place_tools.scatter.item.like, Some(picked.1));
+        assert!(h.scene.find("pane-world-place>###scatter-copy-entry").is_ok());
+        let count = |app: &App| app.session.scenario().unwrap().block(picked.0).len();
+        let before = count(&app);
+        let seed = app.place_tools.scatter.spec.seed;
+        press(&mut h, &mut app, "pane-world-place>###place-again");
+        assert_ne!(app.place_tools.scatter.spec.seed, seed);
+        assert_eq!(count(&app), before);
+        press(&mut h, &mut app, "pane-world-place>###place-lay");
+        assert_eq!(count(&app), before + 4);
+        app.dispatch(Action::Undo);
+        assert_eq!(count(&app), before);
     }
 }

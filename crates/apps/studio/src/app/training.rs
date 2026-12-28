@@ -26,12 +26,14 @@ use super::{Action, App};
 
 pub mod models;
 pub mod play;
+pub(crate) mod reel;
 mod sim;
 #[cfg(test)]
 pub(crate) mod tests;
 pub mod watch;
 
 pub use models::Model;
+pub use reel::Reel;
 pub use watch::Watching;
 
 /// How often the folders of the rounds under way are looked at.
@@ -163,11 +165,26 @@ pub struct Versus {
     pub scored: Option<Scored>,
     pub done: usize,
     pub total: usize,
-    setup: Setup,
-    seeds: Vec<u64>,
+    pub setup: Setup,
+    pub seeds: Vec<u64>,
+    pub players: [String; 2],
+    /// Present only when a player came directly from an open run.
+    pub run: Option<String>,
     dir: PathBuf,
     /// Tries of the same rounds.
     attempt: u32,
+}
+
+impl Versus {
+    pub fn includes(&self, run: &str, step: u32) -> bool {
+        self.run.as_deref() == Some(run)
+            && self.players.iter().any(|id| id.strip_prefix("step:").and_then(|n| n.parse::<u32>().ok()) == Some(step))
+    }
+}
+
+enum Edit {
+    Setup(Box<Setup>, String, u32),
+    Kept(Box<Model>),
 }
 
 /// Whose rounds a batch plays.
@@ -225,10 +242,15 @@ pub struct Training {
     /// The step that is looked at; the last when none is.
     pub step: Option<u32>,
     pub watching: Option<Watching>,
+    /// Its film, when it left one or is leaving one.
+    pub(crate) reel: Option<Reel>,
+    /// What answers for a match that is still played.
+    pub(crate) line: Option<crate::play::apart::Line>,
     /// Bumped when what is drawn of the watched round changes.
     pub watch_rev: u64,
     runs: Vec<Kept>,
     models: Vec<Model>,
+    edits: Vec<Edit>,
     read: bool,
     dirs: Option<Dirs>,
     source: Option<Box<dyn Rounds>>,
@@ -256,7 +278,8 @@ pub enum TrainingAction {
     /// Keep the clanker of a step under a name.
     Save { step: Option<u32>, name: String },
     /// Two against each other.
-    Versus { a: Box<Player>, b: Box<Player> },
+    Test { players: [String; 2] },
+    Undo,
     StopVersus,
     /// Watch a round of a step in the World.
     Watch { step: u32, round: String },
@@ -411,6 +434,45 @@ impl Training {
     pub fn at_once(&self) -> u32 {
         let spare = std::thread::available_parallelism().map_or(1, |n| n.get() as u32 / 4);
         if self.parallel == 0 { spare.clamp(1, 2) } else { self.parallel.min(MAX_PARALLEL) }
+    }
+
+    fn remember(&mut self, edit: Edit) {
+        if self.edits.len() >= 100 {
+            self.edits.remove(0);
+        }
+        self.edits.push(edit);
+    }
+
+    pub(crate) fn edit_setup(&mut self, form: Setup, name: String, parallel: u32) {
+        if (form != self.form) || name != self.name || parallel != self.parallel {
+            let last = Edit::Setup(
+                Box::new(std::mem::replace(&mut self.form, form)),
+                std::mem::replace(&mut self.name, name),
+                std::mem::replace(&mut self.parallel, parallel),
+            );
+            self.remember(last);
+        }
+    }
+
+    pub fn undo_name(&self) -> Option<&'static str> {
+        Some(match self.edits.last()? {
+            Edit::Setup(..) => "Undo the last change to Setup",
+            Edit::Kept(_) => "Remove the last bot kept here and keep its files aside",
+        })
+    }
+
+    pub(crate) fn undo(&mut self) -> Result<(), String> {
+        match self.edits.last().ok_or("Nothing to undo in Training")? {
+            Edit::Kept(model) => {
+                model.unkeep(&self.dirs().models)?;
+                self.read_again();
+            }
+            Edit::Setup(form, name, parallel) => {
+                (self.form, self.name, self.parallel) = ((**form).clone(), name.clone(), *parallel);
+            }
+        }
+        self.edits.pop();
+        Ok(())
     }
 
     /// The step that is looked at.
@@ -767,8 +829,7 @@ impl App {
             None if run.over() => State::Done,
             None => State::Stopped,
         };
-        t.form = run.setup.clone();
-        t.name = run.name.clone();
+        // Opening an old run leaves the next run’s draft alone.
         t.open = Some(Open { id, dir, run });
         t.step = None;
         Ok(())
@@ -782,26 +843,55 @@ impl App {
             None => open.run.steps.last(),
         };
         let step = step.ok_or("no step is finished yet")?;
-        let model = Model::of(open, step, name, unix())?;
+        let mut model = Model::of(open, step, name, unix())?;
         let id = model.save(&self.training.dirs().models)?;
+        model.id = id.clone();
+        self.training.remember(Edit::Kept(Box::new(model)));
         self.training.read_again();
         Ok(id)
     }
 
-    /// Play `a` against `b`, from both sides, on the form's maps.
-    pub fn training_versus(&mut self, a: Player, b: Player, rounds: u32) -> Result<(), String> {
+    /// Resolve a step only for the test. Its starting score describes
+    /// another player, before applying this step's update.
+    fn test_player(&mut self, id: &str) -> Result<Player, String> {
+        let Some(n) = id.strip_prefix("step:") else { return self.training_player(id) };
+        let open = self.training.open.as_ref().ok_or("Open a training run first")?;
+        let n = n.parse::<u32>().map_err(|_| "Choose a finished step")?;
+        let step = open.run.steps.iter().find(|step| step.n == n).ok_or("Choose a finished step")?;
+        Ok(Player {
+            name: format!("Step {n}"),
+            model: None,
+            skill: open.run.setup.learner.skill.clone(),
+            params: step.params.clone(),
+        })
+    }
+
+    /// Snapshot the entire match before queuing any rounds. Repeating
+    /// this comparison uses the same seed pool, including after a hold.
+    pub fn training_versus(&mut self, players: [String; 2], rounds: u32) -> Result<(), String> {
         if self.training.active() {
-            return Err("pause what is training first".into());
+            return Err("Pause training or stop the other test first".into());
         }
-        let setup = Setup { side: Side::Both, itself: false, learner: a.clone(), rival: b.clone(), rounds, ..self.training.form.clone() };
+        if players[0] == players[1] {
+            return Err("Choose two different bots".into());
+        }
+        let a = self.test_player(&players[0])?;
+        let b = self.test_player(&players[1])?;
+        let (run, original) = if players.iter().any(|id| id.starts_with("step:")) {
+            let open = self.training.open.as_ref().ok_or("Open a training run first")?;
+            (Some(open.id.clone()), &open.run.setup)
+        } else {
+            (None, &self.training.form)
+        };
+        let setup = Setup { side: Side::Both, itself: false, learner: a.clone(), rival: b.clone(), rounds, ..original.clone() };
         if let Some(why) = setup.problems().into_iter().next() {
             return Err(why);
         }
         self.training_source()?;
         let dir = fresh(&self.training.dirs().runs.join("versus"), &unix().to_string());
-        let seeds = sim_bench::sweep::seed_pool(unix(), rounds as usize);
+        let seeds = sim_bench::sweep::seed_pool(setup.seed, rounds as usize);
         let total = setup.rounds_a_try();
-        self.training.versus = Some(Versus { a, b, state: State::Playing, scored: None, done: 0, total, setup, seeds, dir, attempt: 1 });
+        self.training.versus = Some(Versus { a, b, players, run, state: State::Playing, scored: None, done: 0, total, setup, seeds, dir, attempt: 1 });
         Ok(())
     }
 
@@ -826,9 +916,10 @@ impl App {
     pub(crate) fn training_act(&mut self, action: TrainingAction) -> Result<(), String> {
         use TrainingAction as A;
         match action {
-            A::Form(form) => self.training.form = *form,
-            A::Name(name) => self.training.name = name,
-            A::Parallel(n) => self.training.parallel = n.min(MAX_PARALLEL),
+            A::Form(form) => self.training.edit_setup(*form, self.training.name.clone(), self.training.parallel),
+            A::Name(name) => self.training.edit_setup(self.training.form.clone(), name, self.training.parallel),
+            A::Parallel(n) => self.training.edit_setup(self.training.form.clone(), self.training.name.clone(), n.min(MAX_PARALLEL)),
+            A::Undo => return self.training.undo(),
             A::Start => return self.training_start(),
             A::Pause => return self.training_pause(),
             A::Stop => return self.training_stop(),
@@ -836,10 +927,10 @@ impl App {
             A::Open(id) => return self.training_open(&id),
             A::Step(step) => self.training.step = step,
             A::Save { step, name } => {
-                let id = self.training_save(step, &name)?;
-                self.info(format!("Saved {} as {id}", name.trim()));
+                self.training_save(step, &name)?;
+                self.info(format!("Kept {}", name.trim()));
             }
-            A::Versus { a, b } => return self.training_versus(*a, *b, VERSUS_ROUNDS),
+            A::Test { players } => return self.training_versus(players, VERSUS_ROUNDS),
             A::StopVersus => return self.training_stop_versus(),
             A::Watch { step, round } => return self.training_watch(step, &round),
             A::Watched(op) => return self.training.watched(op),

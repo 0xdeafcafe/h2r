@@ -4,7 +4,7 @@
 //! "Look"): the accepted key concept measured region by region, ranked
 //! starter picks, a staged look and its exact patch. The socket measures,
 //! stages and reads; it never confirms an outline or accepts. Accept is the
-//! owner's, in the window (`app::look::LookAction`, the Review panel's
+//! owner's, in the window (`app::look::LookAction`, History's
 //! Accept on a `look_proposal` item): `look.accept` here is REFUSED.
 
 use agent_proto::RpcError;
@@ -58,7 +58,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LOOK_ACCEPT,
-        "REFUSED (data.error look.owner): the owner accepts a look in the Review panel, after confirming each measured outline. Accept writes look.yaml, look.receipt.json and the patched blockout.yaml (materials and mood) as one block-out undo step; review.wait reads the verdict",
+        "REFUSED (data.error look.owner): the owner accepts a look in History, after confirming each measured outline. Accept writes look.yaml, look.receipt.json and the patched blockout.yaml (materials and mood) as one block-out undo step; review.wait reads the verdict",
         r#"{"id":"string"}"#,
         r#"{}"#,
         r#"{"id":"$LOOK"}"#,
@@ -88,7 +88,7 @@ impl Provider for LookApi {
             m::LOOK_ACCEPT => p.str("id").and_then(|id| {
                 let mut e = err(
                     code::REFUSED,
-                    format!("only the owner accepts look {id}: Accept the look_proposal item in the Review panel after confirming its outlines; review.wait reads the verdict"),
+                    format!("only the owner accepts look {id}: Accept the look_proposal item in History after confirming its outlines; review.wait reads the verdict"),
                 );
                 e.data = Some(json!({"error": "look.owner"}));
                 Err(e)

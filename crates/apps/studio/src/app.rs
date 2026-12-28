@@ -19,6 +19,7 @@ pub mod pose_clip;
 pub mod pose_hand;
 pub use anim_edit::ik as pose_ik;
 pub mod pose_backdrop_gpu;
+pub(crate) mod pose_ask;
 pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
@@ -33,6 +34,7 @@ pub mod sound_mouth;
 pub mod lips;
 pub mod lipsync;
 pub mod lipsync_face;
+pub mod lsnd;
 pub mod music;
 pub mod sound_replace;
 pub mod bot_nav;
@@ -53,29 +55,37 @@ pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
-mod kept;
+pub(crate) mod kept;
 mod kept_geometry;
 mod save_to_package;
 pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod standing;
 pub(crate) mod structure_shelf;
-pub(crate) mod thing_pictures;
+pub(crate) mod object_pictures;
 pub(crate) mod new_map;
+pub(crate) mod replaced_map;
+pub mod notices;
 pub(crate) mod share_map;
+pub mod xbox;
 pub mod structure;
 pub mod history;
 pub(crate) mod restore;
+pub use restore::RestartWriter;
 pub mod hud;
 pub mod hud_doc;
+pub mod hud_kit;
+mod hud_level;
 pub mod pieces;
 pub mod package_hud;
+pub mod menus;
 pub mod shapes;
 pub mod kinds;
 pub mod live;
 pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
+pub(crate) mod picture_actions;
 pub mod dialogs;
 pub mod new_asset;
 mod own_picture;
@@ -83,21 +93,27 @@ pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
 pub mod map_undo;
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
+pub(crate) mod together;
 pub mod side_reads;
 pub mod saves;
 pub mod field_clip;
 pub mod field_range;
+pub mod field_says;
 pub mod field_units;
 pub mod interact;
 mod editing;
 mod library;
 pub mod loading;
+mod source_open;
 mod navigation;
 mod desk;
 mod stage;
 pub mod level_catalog;
 mod level_names;
 pub(crate) mod campaign_evolved_scan;
+pub mod device_hub;
+pub mod device_machine;
 pub mod store_levels;
 pub mod map_cards;
 pub(crate) mod map_picture;
@@ -107,6 +123,7 @@ pub(crate) use map_facts::placed_now;
 pub mod map_pack;
 pub mod map_text;
 pub mod draft_journal;
+pub(crate) mod localized_strings;
 pub mod string_drafts;
 pub mod pending_edits;
 pub mod changes;
@@ -123,6 +140,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod rendered_bsp;
+pub(crate) mod bsp_problems;
 pub mod bsp_build;
 pub mod bsp_edit;
 pub mod bsp_surface;
@@ -191,7 +209,9 @@ pub mod model_view;
 pub(crate) mod mesh_model;
 pub(crate) mod model_build;
 pub mod modeling;
+pub mod playlist_edit;
 pub mod playlist_live;
+mod playlist_save;
 pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
@@ -201,6 +221,7 @@ pub mod playtest_shown;
 pub mod playtest_static;
 pub mod playtest_words;
 pub mod map_review;
+pub mod sim_work;
 pub mod simulation;
 pub mod external;
 pub mod rules_edit;
@@ -217,11 +238,14 @@ pub mod encounters_live;
 pub mod recording_check;
 pub mod recordings;
 pub mod script_edit;
+pub(crate) mod script_live;
+pub(crate) mod script_sample;
 pub mod scripts;
 pub mod shared_refs;
 pub mod effect_edit;
 pub mod fx;
 pub mod font_edit;
+pub mod controls;
 /// Films and screenshots: the browser, the film player and the screenshot
 /// viewer's document (docs/apps/studio/films.md).
 pub mod dates;
@@ -275,6 +299,7 @@ mod doc_save;
 pub mod edit_target;
 pub mod working_package;
 pub mod level_values;
+pub mod own_tags;
 pub mod package_stack;
 pub mod patch_store;
 pub mod picture_files;
@@ -290,6 +315,7 @@ pub mod mods;
 pub mod package_doc;
 pub mod package_share;
 pub mod package_journal;
+pub mod past;
 pub mod package_set;
 pub mod panel_state;
 pub mod bench_stage;
@@ -298,8 +324,11 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
+pub(crate) mod change_sets;
+pub(crate) mod assistant_notes;
+pub(crate) mod assistants;
 pub mod agent_edit;
-pub mod chat_session;
+pub mod rush_session;
 pub mod rush_bin;
 pub mod rush_run;
 pub mod activity;
@@ -332,6 +361,7 @@ pub mod textures;
 pub mod texture_editor;
 pub mod training;
 pub(crate) mod screen_kit;
+pub mod ui_flow;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voice_cast;
@@ -361,12 +391,14 @@ pub mod places;
 pub mod props;
 pub mod world;
 pub(crate) mod word_match;
+pub(crate) mod world_cameras;
 pub mod world_tool;
 mod world_show;
 pub(crate) mod work;
 pub mod workspace;
-pub use commands::{PlaylistEdit, Refused};
-pub use doc_save::PlaylistPlace;
+pub use commands::Refused;
+pub use playlist_edit::PlaylistEdit;
+pub use playlist_save::PlaylistPlace;
 pub use edit_target::{EditChoice, EditState, Picker};
 pub use log::{LOG_LIMIT, Log, LogLine, STATUS_INFO_SECS};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
@@ -554,14 +586,22 @@ pub enum Action {
     /// (`play::possession`): the object handle, or with none what is picked,
     /// else what the player looks at. It comes with the keys.
     TakeOver(Option<u32>),
+    /// Get in a vehicle the level places, by its block and entry: with
+    /// nobody playing, the game is started for it (`play::need`).
+    GetIn((scenario_edit::BlockKind, usize)),
     /// Out of the vehicle, or back to the player's own body.
     GiveBack,
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
         title: String,
+        /// Apply the chosen working package only after the level builds.
+        saves_to: Option<String>,
         kind: starter_map::Kind,
         template: &'static str,
+        modes: Option<Vec<starter_map::Mode>>,
+        /// In place of the map of its name (`app::replaced_map`).
+        replace: bool,
     },
     Undo,
     Redo,
@@ -572,6 +612,10 @@ pub enum Action {
     /// `doc.undo`).
     UndoIn(ToolKind),
     RedoIn(ToolKind),
+    /// Undo (`undo`) or redo the last step of the models: their meshes', with
+    /// what was painted with it, their tags' and their pictures', as their
+    /// page does, whatever is in front (the agent API's `doc.undo`).
+    StepModel { undo: bool },
     /// Set one field of a placement, checked by the scenario first. Edits
     /// with the same merge key in a row are one undo step (a drag).
     SetField {
@@ -747,7 +791,9 @@ pub enum Action {
     Bitmap(textures::BitmapAction),
     /// Have a picture made on its own page (`app::image_gen`).
     Image(image_gen::ImageAction),
-    /// A Review panel command: open an item, give its verdict, regenerate
+    /// Open the Make page with the picked picture or material.
+    OpenPictureMaker { subject: picture_actions::Subject, update: bool },
+    /// A History command: open an item, give its verdict, regenerate
     /// its candidate (`app::review`).
     Review(review::ReviewAction),
     /// The owner's concept picks and Accept (`app::concepts`): the window
@@ -797,6 +843,9 @@ pub enum Action {
     /// toolbar's Save, File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
+    SavePose,
+    /// Save the cursors, headset pointer settings and button sets together.
+    SaveControls,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.
     SaveVr,
     /// Level > Forge: Forge mode on for the open level, with its variant
@@ -876,10 +925,10 @@ pub enum Action {
     PackageCommand { method: &'static str, params: serde_json::Value },
     /// Start something new (`App::make_new`).
     New(asset_maker::New),
-    /// Run a control of the Versions page through the `history.*` handlers.
+    /// Run a package repository control through the `history.*` handlers.
     HistoryCommand { method: &'static str, params: serde_json::Value },
-    /// Show or hide the Versions page.
-    HistoryWindow(bool),
+    /// Do what the History page, or an entry shown elsewhere, asks for.
+    Past(past::Ask),
     /// **Fork for this map**: the asset's edit lines for the open map, in
     /// the edit target (`app::mods`).
     ForkAsset { asset: String },
@@ -894,6 +943,8 @@ pub enum Action {
     /// Put every netgame flag the game leaves out in play, in one undo step
     /// (`app::flag_rules`).
     FixLeftOutFlags,
+    MoveBlockedStart(problems::Problem),
+    FixBsps(Option<String>),
     /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
     RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
@@ -958,8 +1009,13 @@ pub enum Action {
     PackageHud(String, package_hud::PackageHudAction),
     /// Clanker training (`app::training`).
     Training(Box<training::TrainingAction>),
+    /// A level run with no picture (`play::apart`).
+    Apart(crate::play::apart::Op),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
+    /// The workspace of the menus and the HUDs: its view, what is picked in
+    /// it and what everything in it is drawn at.
+    Menus(menus::MenusAction),
     /// Write the map with the HUD edits as a new `.map`.
     HudSaveAs(PathBuf),
     /// A write from the generic field panel into the selected widget's
@@ -974,6 +1030,9 @@ pub enum Action {
     /// A list command with what changes with it (a deep copy, index
     /// fields renumbered), one undo step (`app::tag_structure`).
     Structure(tag_structure::Command),
+    /// A tag of its own for one use on the level, or the shared one again
+    /// ([`own_tags`]).
+    Own(own_tags::OwnAction),
     /// An inspector edit always targets the open map's tag document.
     InspectorTag(TagAction),
     /// Open a tag from a shared cache by group and name.
@@ -1163,23 +1222,23 @@ pub struct App {
     camera_fov: f32,
     /// The socket the window's agent API listens on, when it does.
     agent_socket: Option<PathBuf>,
-    /// The Chat's listener beside it, the socket the Chat's session is
-    /// given (`app::chat_session`).
-    chat_socket: Option<PathBuf>,
+    /// The listener beside it that the assistant's tools call: the owner's
+    /// API without the owner's verdicts (`api::scope`).
+    pub(crate) chat_socket: Option<PathBuf>,
     /// The Director's listener beside it, the socket the Director's
     /// session is given (`director.act`, `director.obs`).
     director_socket: Option<PathBuf>,
-    /// The Chat's session id, kept in the workspace (`app::chat_session`).
-    chat_session: Option<String>,
-    /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
-    chat_outbox: Vec<String>,
-    /// Where the Chat stands and how the last message to it went, as the
-    /// command pane shows them (`app::chat_session::ChatLink`, `ChatSend`).
-    pub(crate) chat_link: chat_session::ChatLink,
-    pub(crate) chat_sent: Option<chat_session::ChatSend>,
-    /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).
+    /// The owner's conversations with Claude or Codex.
+    pub assistant: crate::assistant::Assistant,
+    /// The Agent requests sent to the assistant, which bound its edits (`app::agent_edit`).
     pub(crate) agent_edits: agent_edit::Requests,
-    pub session: Session,
+    /// Edits that were made together and are one step (`app::together`).
+    pub(crate) together: together::Groups,
+    /// How assistants work here (`app::assistants`).
+    pub(crate) assistants: assistants::Assistants,
+    /// How the change set in History stands (`app::change_sets`).
+    compared: change_sets::Compared,
+    pub session: Box<Session>,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
     pub loads: loading::Loads,
@@ -1220,6 +1279,8 @@ pub struct App {
     pub update: crate::update::Update,
     /// The local device build, deployment or live debug session.
     pub device_build: crate::device_build::DeviceBuild,
+    /// The person's devices, and which of them Play goes to.
+    pub devices: device_hub::Hub,
     /// The engine edit loop: `h2` built and its game started again ([`rebuild`]).
     pub rebuild: rebuild::Rebuild,
     /// The outliner's filter text.
@@ -1229,7 +1290,7 @@ pub struct App {
     /// The packages under the data root.
     packages: Vec<editor_core::packages::PackageEntry>,
     /// The package entry open in the scenario tool.
-    opened_package: Option<String>,
+    pub(crate) opened_package: Option<String>,
     source_assets: Vec<Option<assets::SourceAsset>>,
     /// The Browser's link view: Where used or Show edits
     /// (`app::assets::browse`).
@@ -1294,21 +1355,25 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    /// What the person is told of a long job while they look at something
+    /// else.
+    pub notices: notices::Notices,
     /// The models of the pieces Place shows in the level.
     pub(crate) piece_models: piece_models::PieceModels,
     /// What Halo 1 and Halo 3 have to place.
     pub(crate) other_games: other_games::OtherGames,
     pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
+    pub(crate) upscale: crate::upscale::Upscale,
     /// The ready-made structures of the open map, moved by hand.
     pub(crate) standing: standing::Standing,
     /// The open level's picture as the game lists it.
     pub(crate) map_picture: map_picture::MapPicture,
-    pub(crate) thing_pictures: thing_pictures::ThingPictures,
+    pub(crate) object_thumbnails: object_pictures::ObjectPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
-    pub terrain: terrain::TerrainTool,
+    pub terrain: Box<terrain::TerrainTool>,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
     pub path_tool: path_tool::PathTool,
     /// The tool in hand over the level (`app::world_tool`).
@@ -1332,6 +1397,8 @@ pub struct App {
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
     sharing: share_map::Sharing,
+    /// The level made for the original Xbox.
+    pub(crate) xbox: xbox::Xbox,
     /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
     structure_read: f32,
     /// A map package was written under `<data>/maps` (File > New scenario, a
@@ -1343,15 +1410,17 @@ pub struct App {
     pub ui_screens: Box<UiScreens>,
     /// The HUD tool.
     pub hud: Box<HudTool>,
+    pub(crate) sandbox_design: Box<crate::ui::sandbox::Desk>,
     /// The Scripts tool: the open map's scripts, read.
     pub scripts: ScriptsTool,
     /// The Cinematics panel: the open map's cutscenes and camera points.
     pub cinematic_drafts: cinematic_drafts::Drafts,
     /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     pub font_edit: font_edit::FontEdit,
+    pub controls: controls::Desk,
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
-    /// What the Changes page shows and has picked.
+    /// What the package page shows and has picked.
     pub changes_page: changes_view::ChangesPage,
     pub map_text: map_text::MapText,
     /// Unsaved string edits, kept across a switch of map, language or
@@ -1366,6 +1435,7 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    picture_maker_row: picture_actions::RowPick,
     /// The sounds open on the Sound screen.
     pub(crate) mixes: mixes::Mixes,
     /// The Lips screen's line and what is in hand on it.
@@ -1376,6 +1446,8 @@ pub struct App {
     pub(crate) object_lights: object_lights::ObjectLights,
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
+    pub preview_light: object_light::PreviewLight,
+    pub(crate) preview_auto_brightness: f32,
     /// What every object picture shares (`app::object_picture`).
     pub(crate) object_pictures: object_picture::Pictures,
     /// What the pictures a page asks for are drawn with, once one was
@@ -1397,7 +1469,7 @@ pub struct App {
     pub physics_lab: physics_lab::PhysicsLab,
     /// The Profiler: the game's frames, and the recordings kept of them.
     pub profiler: profiler::Profiler,
-    pub vr_desk: vr_desk::VrDesk,
+    pub vr_desk: Box<vr_desk::VrDesk>,
     /// Where the Game panel's picture shows: docked or in its own window
     /// (`game_window`, docs/apps/studio/game-view.md, "Pop out").
     pub game_window: game_window::GameWindow,
@@ -1438,6 +1510,8 @@ pub struct App {
     pub sim: simulation::Sim,
     /// Clanker training (docs/apps/studio/design/training.md).
     pub training: Box<training::Training>,
+    /// The level that runs with no picture, if one does.
+    pub apart: crate::play::apart::Apart,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1448,6 +1522,7 @@ pub struct App {
     pub board: pieces::Board,
     /// It in every shape of the window and of the split screen at once.
     pub shapes: shapes::Shapes,
+    pub menus: Box<menus::Menus>,
     /// The HUDs of packages that were opened.
     pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
@@ -1457,6 +1532,7 @@ pub struct App {
     pub modeling: modeling::Modeling,
     /// Which BSP area the viewport hovers, selects and edits.
     pub areas: bsp_areas::BspAreas,
+    pub(crate) bsp_cache: crate::play::level_view::bsp_cache::Cache,
     /// The BSP tab's settings (`app::bsp_edit`).
     pub bsp: bsp_edit::BspEdit,
     /// BSP surgery's settings (`app::bsp_surgery`).
@@ -1582,6 +1658,8 @@ pub struct App {
     pub(crate) package_share: package_share::Share,
     /// The authoring repository's history (`history`).
     pub history: history::History,
+    /// Everything that was done, and what the History page shows of it.
+    pub past: past::Past,
     /// The game type script editor (`rules_edit`).
     pub rules: rules_edit::RulesEditor,
     /// Disposable editor observations served by `rules.view`.
@@ -1597,8 +1675,9 @@ pub struct App {
     pub workspace: workspace::Workspace,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
+    pub(crate) objects: graph::objects::Cache,
     /// The frame: the chain of hops (`app::frame`).
-    pub frame: frame::Frame,
+    pub frame: Box<frame::Frame>,
     /// Here's share per kind of bench (`app::bench_share`).
     pub bench_share: bench_share::BenchShare,
     /// The patch layer's reads of the tree (`app::patch_store`).
@@ -1666,22 +1745,28 @@ impl App {
             map_review: Default::default(),
             sim: Default::default(),
             training: Default::default(),
+            apart: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
             shapes: Default::default(),
+            menus: Default::default(),
             package_huds: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
             chat_socket: None,
             director_socket: None,
-            chat_session: None,
-            chat_outbox: Vec::new(),
-            chat_link: Default::default(),
-            chat_sent: None,
+            assistant: Default::default(),
             agent_edits: Default::default(),
-            session: Session::new(),
+            together: Default::default(),
+            assistants: Default::default(),
+            compared: Default::default(),
+            session: {
+                let mut session = Box::<Session>::default();
+                session.keep_picker_geometry = true;
+                session
+            },
             loads: Default::default(),
             reads: Default::default(),
             saves: Default::default(),
@@ -1701,6 +1786,7 @@ impl App {
             quit: false,
             update: Default::default(),
             device_build: Default::default(),
+            devices: Default::default(),
             rebuild: Default::default(),
             filter: String::new(),
             edits: EditState::default(),
@@ -1736,13 +1822,15 @@ impl App {
             fog: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            notices: Default::default(),
             piece_models: Default::default(),
             other_games: Default::default(),
             building: Default::default(),
             structure_shelf: Default::default(),
+            upscale: crate::upscale::Upscale::at(content::store::default_data_root()),
             standing: Default::default(),
             map_picture: Default::default(),
-            thing_pictures: Default::default(),
+            object_thumbnails: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),
@@ -1757,13 +1845,16 @@ impl App {
             new_map_error: None,
             new_map_written: None,
             sharing: Default::default(),
+            xbox: Default::default(),
             structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: Default::default(),
             hud: Default::default(),
+            sandbox_design: Default::default(),
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
+            controls: controls::Desk::default(),
             films: films::Films::default(),
             changes_page: changes_view::ChangesPage::default(),
             map_text: map_text::MapText::default(),
@@ -1772,11 +1863,14 @@ impl App {
             effect_clip: None,
             effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
+            picture_maker_row: Default::default(),
             mixes: mixes::Mixes::default(),
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
             object_clock: object_clock::Clock::default(),
+            preview_light: Default::default(),
+            preview_auto_brightness: object_light::DEFAULT_BRIGHTNESS,
             object_pictures: object_picture::Pictures::default(),
             page_gpu: None,
             cinematics: CinematicsTool::default(),
@@ -1800,6 +1894,7 @@ impl App {
             live: Default::default(),
             modeling: Default::default(),
             areas: Default::default(),
+            bsp_cache: Default::default(),
             bsp: Default::default(),
             surgery: Default::default(),
             inspect_cache: Default::default(),
@@ -1838,13 +1933,14 @@ impl App {
             last_tag_import: None,
             audition: Default::default(),
             anim: Default::default(),
-            pose: Default::default(),
+            pose: pose::PoseStudio::for_previews(),
             model_view: Default::default(),
             announcer: Default::default(),
             voices: Default::default(),
             package_document: Default::default(),
             package_share: Default::default(),
             history: Default::default(),
+            past: Default::default(),
             rules: Default::default(),
             rules_view: Default::default(),
             shader_overrides: Default::default(),
@@ -1852,6 +1948,7 @@ impl App {
             command_panel: None,
             workspace: Default::default(),
             graph: Default::default(),
+            objects: Default::default(),
             frame: Default::default(),
             bench_share: Default::default(),
             patch_state: Default::default(),
@@ -1867,10 +1964,13 @@ impl App {
     /// Packages are saved to and listed from `<root>/maps`, and variants
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
+        self.upscale = crate::upscale::Upscale::at(root.clone());
         self.favourites = favourites::Favourites::at(root.clone());
+        self.assistants = assistants::Assistants::at(&root);
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);
+        self.notices = notices::Notices::at(&root);
         self.content.names = level_names::LevelNames::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
@@ -2046,6 +2146,12 @@ impl App {
         crate::camera::apply_lens(self.session.camera_mut(), fov);
     }
 
+    /// A failed checkpoint or executable preflight leaves the window open.
+    pub fn cancel_window_exit(&mut self) {
+        self.quit = false;
+        self.update.cancel_relaunch();
+    }
+
     pub fn should_quit(&self) -> bool {
         self.quit
     }
@@ -2165,6 +2271,9 @@ impl App {
         let Some((action, owner)) = self.pending.take() else {
             return;
         };
+        if matches!(&answer, Answer::Cancel) {
+            self.discard_prepared_source(&action);
+        }
         let tool = match owner {
             Unsaved::Tool(tool) => tool,
             Unsaved::List(list) => return self.resolve_list(action, list, answer),
@@ -2266,11 +2375,14 @@ impl App {
         if let Some(front) = self.front_doc()
             && frame::sync::off_chain(front)
             && !open_before.contains(&front)
+            // The table of strings is of the same workspace as the screen
+            // picked there: it stays the page.
+            && !(front == Doc::Ui && self.front_page() == shell::Page::Link(shell::LinkPage::Strings))
         {
             self.leave_home();
             // As `sync_bench` does once the frame sees it: a document with
             // no address shows at Here, unless the link in front brought it.
-            if !self.frame.chain.current().is_some_and(|link| frame::sync::brought_by(link, front)) {
+            if !self.frame.chain.current().is_some_and(|link| frame::brought_by(link, front)) {
                 self.frame.chain.restore(None);
             }
         }
@@ -2279,6 +2391,12 @@ impl App {
     }
 
     fn run_action(&mut self, action: Action) {
+        if matches!(&action, Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenPackageEntry(_))
+            && let Some(source) = self.loads.source.as_mut()
+        {
+            source.then = Some(source_open::After::Action(action));
+            return;
+        }
         if matches!(&action, Action::OpenSource(_) | Action::OpenContent { .. } | Action::SelectEvolvedMap { .. } | Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenStoreLevel { .. } | Action::OpenMapPack(_)) { if let Some(scan) = self.campaign_evolved_scan.take() { scan.cancel(); } }
         if matches!(&action,
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::SelectEvolvedMap { .. } | Action::OpenMapPack(_) | Action::OpenContent { .. }
@@ -2452,6 +2570,11 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::GetIn(entry) => {
+                if let Err(why) = crate::play::possession::get_in(self, entry) {
+                    self.error(why);
+                }
+            }
             Action::GiveBack => {
                 if let Err(why) = crate::play::possession::request(self, crate::play::possession::Op::Release) {
                     self.error(why);
@@ -2465,14 +2588,21 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template } => {
+            Action::NewMap { title, kind, template, replace, modes, saves_to } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
-                    .and_then(|selected| self.start_new_map_with(&title, kind, false, selected));
+                    .and_then(|mut selected| {
+                        if kind == starter_map::Kind::Multiplayer && let Some(modes) = modes {
+                            selected.multiplayer.modes = modes;
+                        }
+                        self.start_new_map_with(&title, kind, replace, selected)
+                    });
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
                     self.new_map_error = Some(e);
+                } else if let Some(build) = &mut self.new_map {
+                    build.saves_to = saves_to;
                 }
             }
             Action::OpenPackage(dir) => {
@@ -2510,13 +2640,15 @@ impl App {
             Action::Live(action) => self.run_live(action),
             Action::PackageCommand { method, params } => self.package_command(method, params),
             Action::New(what) => self.make_new(what),
-            Action::HistoryWindow(shown) => self.history.shown = shown,
+            Action::Past(ask) => self.run_past(ask),
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
+            Action::MoveBlockedStart(p) => self.show_placement_problem(&p, true),
             Action::FixLeftOutFlags => self.fix_left_out_flags(),
+            Action::FixBsps(one) => self.fix_bsps(one),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_tab(doc),
@@ -2530,6 +2662,11 @@ impl App {
             Action::RedoDoc(doc) => self.undo_redo_doc(doc, false),
             Action::UndoIn(tool) => self.undo_redo(tool, true),
             Action::RedoIn(tool) => self.undo_redo(tool, false),
+            Action::StepModel { undo } => {
+                if !self.model_step(undo) {
+                    self.edit_nothing(undo);
+                }
+            }
             Action::SetField {
                 block,
                 index,
@@ -2643,6 +2780,7 @@ impl App {
             Action::Bsp(a) => self.run_bsp(a),
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
+            Action::OpenPictureMaker { subject, update } => self.open_picture_maker(subject, update),
             Action::Review(a) => self.run_review(a),
             Action::Concept(a) => self.run_concept(a),
             Action::Look(a) => self.run_look(a),
@@ -2653,6 +2791,14 @@ impl App {
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SavePose => {
+                self.save_pose();
+            }
+            Action::SaveControls => {
+                if let Err(why) = self.controls_save() {
+                    self.error(why);
+                }
+            }
             Action::SaveVr => {
                 if let Err(why) = self.save_vr() {
                     self.error(format!("VR did not save: {why}"));
@@ -2731,12 +2877,14 @@ impl App {
                 self.update.request_relaunch();
                 self.quit = true;
             }
+            Action::Menus(action) => self.run_menus(action),
             Action::UiPick(pick) => {
                 self.sync_ui_disc();
                 // The text typed into the field is the screen's it was
                 // typed on, made an edit there before another shows; the
                 // last refusal was about that screen too.
                 if self.ui_screens.pick.as_ref() != Some(&pick) {
+                    self.clear_picture_maker_row();
                     self.ui_settle_text();
                     self.ui_screens.edit.last_error = None;
                 }
@@ -2744,6 +2892,7 @@ impl App {
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));
                 }
+                self.menus_shown();
                 // A retail screen shows the open menu map's edits of its
                 // tag, saved ones too.
                 if let Some(Pick::Retail { tag, .. }) = self.ui_screens.pick.clone() {
@@ -2767,69 +2916,48 @@ impl App {
                     self.info(line);
                 }
             }
-            Action::UiEdit(a) => self.run_ui_edit(a),
+            Action::UiEdit(a) => {
+                if matches!(&a, ui_screens::edit::EditAction::Select(_)) {
+                    self.clear_picture_maker_row();
+                }
+                self.run_ui_edit(a);
+            }
             Action::UiExport(dir) => match self.ui_screens.export(&dir) {
                 Ok(files) => self.info(format!("wrote {} files to {}", files.len(), dir.display())),
                 Err(e) => self.error(format!("{e:#}")),
             },
             Action::HudOpenMap(name) => self.hud_open_map(&name),
             Action::HudOpenPackage(key) => self.hud_open_package(&key),
-            Action::HudPick(id) => self.hud_pick(id),
-            Action::HudWith(id, on) => {
-                let r = match self.hud.session.as_mut() {
-                    Some(s) => s.set_with(id, on),
-                    None => Err(anyhow::anyhow!("no HUD open")),
-                };
-                self.hud_result(r);
-            }
-            Action::HudSelect(key) => self.hud.selected = key,
+            a @ (Action::HudPick(_) | Action::HudWith(..) | Action::HudSelect(_) | Action::HudPut(..) | Action::HudPutBack(_) | Action::PackageHud(..) | Action::HudState(_)) => self.run_hud(a),
             Action::HudSet(key, field, v, merge) => self.hud_set(key, &field, v, merge),
             Action::HudMove(key, to, merge) => {
                 let mode = self.hud.state.mode;
                 self.hud_move(key, mode, to, merge);
-            }
-            Action::HudPut(key, fields, label, run) => {
-                if let Err(why) = self.hud_put(key, &fields, &label, run) {
-                    self.error(why);
-                }
-            }
-            Action::HudPutBack(key) => {
-                if let Err(why) = self.hud_put_back(key) {
-                    self.error(why);
-                }
-            }
-            Action::PackageHud(name, action) => {
-                if let Err(why) = self.package_act(&name, action) {
-                    self.error(why);
-                }
             }
             Action::Training(action) => {
                 if let Err(why) = self.training_act(*action) {
                     self.error(why);
                 }
             }
-            Action::HudState(st) => {
-                self.hud.state = *st;
-                self.hud.redraw();
+            Action::Apart(op) => {
+                if let Err(why) = self.apart_act(op) {
+                    self.error(why);
+                }
             }
             Action::HudSaveAs(path) => self.hud_save_as(&path),
             Action::HudWrite(w) if self.hud.follows.is_some() => {
                 self.run_tag(TagAction::Write(w));
                 self.hud_follow();
             }
-            Action::HudWrite(w) => {
-                let r = match self.hud.session.as_mut() {
-                    Some(s) => s.write(w.address, &w.bytes, &w.label, w.merge).map(drop),
-                    None => Err(anyhow::anyhow!("no HUD open")),
-                };
-                self.hud_result(r);
-                if w.merge.is_none() {
-                    self.hud_sync_patches();
-                }
-            }
+            Action::HudWrite(w) => self.hud_write_own(&w),
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
             Action::Structure(c) => self.run_structure(c),
+            Action::Own(action) => {
+                if let Some(tag) = self.own_action(action) {
+                    self.open_tab(Doc::Tag(tag));
+                }
+            }
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
@@ -2919,6 +3047,12 @@ impl App {
         }
     }
 
+    // Opening the whole structure leaves no single target active. The
+    // command, its availability and its history must use the same stack.
+    fn geometry_takes_undo(&self) -> bool {
+        self.modeling.session.active.is_some() || self.bsp.whole.is_some()
+    }
+
     fn undo_redo(&mut self, tool: ToolKind, undo: bool) {
         // The Plan tool's draft keeps its marks' steps (app/plan_marks.rs).
         if tool == ToolKind::Scenario && self.plan_takes_undo() {
@@ -2930,7 +3064,7 @@ impl App {
         }
         // A target in edit mode, or the whole BSP open, takes the map's undo
         // (docs/tools/mesh-edit/modeling.md, docs/apps/studio/bsp-editing.md).
-        if tool == ToolKind::Scenario && (self.modeling.session.active.is_some() || self.bsp.whole.is_some()) {
+        if tool == ToolKind::Scenario && self.geometry_takes_undo() {
             return self.run_model(if undo {
                 modeling::ModelAction::Undo
             } else {
@@ -2939,25 +3073,7 @@ impl App {
         }
         let done = match tool {
             ToolKind::Scenario => self.map_step(undo),
-            // The receipt names the change and the playlist ("Undid
-            // Description change in Rumble Pit"), read from the step
-            // itself, and that playlist comes forward.
-            ToolKind::Playlists => {
-                let before = self.hoppers.hoppers().map(<[_]>::to_vec);
-                let done = if undo { self.hoppers.undo() } else { self.hoppers.redo() };
-                if done {
-                    let change = before.zip(self.hoppers.hoppers()).and_then(|(b, a)| commands::playlist_change(&b, a));
-                    let verb = if undo { "Undid" } else { "Redid" };
-                    match change {
-                        Some((i, what)) => {
-                            self.hopper_selected = i;
-                            self.info(format!("{verb} {what}"));
-                        }
-                        None => self.info(format!("{verb} a step past the save")),
-                    }
-                }
-                done
-            }
+            ToolKind::Playlists => self.step_playlists(undo),
             ToolKind::UiScreens => self.ui_undo_redo(undo),
             // The map's scripts are the map document's while the Scripts
             // surface shows them: a compile is its step, and the action logs
@@ -3159,13 +3275,7 @@ impl App {
                 Ok(n) => self.info(format!("saved {} ({n} bytes)", path.display())),
                 Err(e) => self.error(e.to_string()),
             },
-            Action::SetEntryVariant(h, e, v) => match self.hoppers.set_entry_variant(h, e, &v) {
-                Ok(()) => {
-                    let title = self.hoppers.hoppers().map(|hs| commands::playlist_title(&hs[h])).unwrap_or_default();
-                    self.info(format!("{title}: entry {} plays {}", e + 1, playlist_live::game_name(&v)));
-                }
-                Err(err) => self.error(format!("entry {}: {err}", e + 1)),
-            },
+            Action::SetEntryVariant(h, e, v) => self.give_entry_variant(h, e, &v),
             Action::PlaylistLive(action) => self.run_playlist_live(action),
             Action::LoadVariantFile(path) => {
                 self.refresh_playlist_sources();
@@ -3212,129 +3322,15 @@ impl App {
         .ok()
     }
 
+    pub(crate) fn halo2_fallback(&self) -> Option<&Path> {
+        self.halo2_fallback.as_deref()
+    }
+
     /// The Halo 2 disc (an image, an extracted disc folder or its
     /// `default.xbe`) a source with no executable or shared maps of its
     /// own reads them from, until another is given or it is `None`.
     pub(crate) fn set_halo2_fallback(&mut self, disc: Option<PathBuf>) {
         self.halo2_fallback = disc;
-    }
-
-    fn open_source(&mut self, path: &Path) {
-        let opened = self.open_source_checked(path);
-        if let Err(e) = &opened {
-            self.error(e.clone());
-        }
-        self.source_outcome = Some(opened);
-    }
-
-    /// How the last [`Action::OpenSource`] went, taken: `None` when none ran
-    /// since (the unsaved-changes prompt holds it).
-    pub(crate) fn take_source_outcome(&mut self) -> Option<Result<(), String>> {
-        self.source_outcome.take()
-    }
-
-    /// [`Action::OpenSource`], answering why the source did not open.
-    fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
-        let _scope = mem_watch::scope("studio.map");
-        if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) {
-            let definitions = self.campaign_evolved_scan_request.take().flatten().or_else(|| self.campaign_evolved_definitions());
-            self.games_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path });
-            self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
-            self.imports_show(true, Some(::campaign_evolved_import::game()));
-            self.imports.picked = None;
-            self.imports.log = None;
-            self.info(format!("scanning Campaign Evolved source {}", path.display()));
-            return Ok(());
-        }
-        // The Map Pack is told by its contents. It joins the open source
-        // rather than replacing it: its maps need the Halo 2 disc's caches.
-        if self.try_open_mappack(path) {
-            return Ok(());
-        }
-        if self.try_open_halo1(path) {
-            return Ok(());
-        }
-        if path.is_dir() {
-            let facts = level_sources::Facts::gather(path);
-            let no_maps = facts.dirs.iter().all(|dir| dir.maps.is_empty());
-            let evolved = level_catalog::registry().find(&facts).into_iter().filter(|source| source.game == campaign_evolved_view::GAME);
-            let levels: usize = evolved.map(|source| source.levels.len()).sum();
-            if no_maps && levels > 0 {
-                self.games_folder(path);
-                if !self.content_wait(std::time::Duration::from_secs(60)) {
-                    return Err(format!("{}: Campaign Evolved source scan did not finish", path.display()));
-                }
-                self.info(format!("opened Campaign Evolved source {} ({levels} levels)", path.display()));
-                return Ok(());
-            }
-        }
-        match MapSource::open(path) {
-            Ok(source) => {
-                // A loose derived map replaces the visible source, but still
-                // needs the last opened retail disc's shared art and fonts.
-                // Remember the declared cache source before that transition.
-                match &source {
-                    MapSource::Disc(disc) => self.halo2_fallback = Some(disc.path().to_owned()),
-                    MapSource::Folder(maps) if ["shared.map", "single_player_shared.map", "mainmenu.map"]
-                        .iter().any(|name| maps.join(name).is_file()) => {
-                        self.halo2_fallback = Some(maps.clone());
-                    }
-                    _ => {}
-                }
-                self.maps = source.map_names();
-                self.h2_map_groups = source.map_groups();
-                self.info(format!(
-                    "opened {} ({} maps)",
-                    path.display(),
-                    self.maps.len()
-                ));
-                // Supply the retail data before opening a map compiles its passes.
-                let exe = match source.executable() {
-                    Ok(found) => Ok(found),
-                    // A source with no `default.xbe` of its own (a Halo 1
-                    // level card's built map) reads the Halo 2 disc's.
-                    Err(own) => match &self.halo2_fallback {
-                        Some(disc) => halo2_disc::executable(disc),
-                        None => Err(format!("{own:#}")),
-                    },
-                };
-                self.session.scene_palette = self.install_retail_tables(exe);
-                // What is built here keeps bumps as the game does.
-                ::workspace::bumps::lend(self.bump_table());
-                // A level still loading from the source before is dropped.
-                self.loads.supersede("another source was opened");
-                self.source = Some(source);
-                self.forget_skies();
-                self.forget_sky_shelf();
-                self.disc = Default::default();
-                self.disc_index.get_mut().invalidate();
-                // Another source: its maps are not the browsed ones, whose
-                // unsaved edits the unsaved-edits list asked about.
-                self.tag_browse = None;
-                self.browse_kept.clear();
-                self.read_halo2_cards(path.to_owned());
-                self.session.close();
-                self.loaded = None;
-                self.forget_library_state();
-                self.saved_path = None;
-                // A loose map has nothing to pick between.
-                if let (Some(MapSource::Loose(_)), [only]) = (&self.source, self.maps.as_slice()) {
-                    let only = only.clone();
-                    self.select_map(&only);
-                }
-                // The other tools read the new source when shown.
-                match self.tool {
-                            ToolKind::Playlists => self.refresh_playlist_sources(),
-                    ToolKind::UiScreens => self.sync_ui_disc(),
-                    ToolKind::Scenario | ToolKind::Hud | ToolKind::Package => {}
-                    ToolKind::Tags => self.sync_tags(),
-                    ToolKind::Scripts => self.sync_scripts(),
-                    ToolKind::Textures => self.sync_textures(),
-                }
-                Ok(())
-            }
-            Err(e) => Err(format!("{}: {e:#}", path.display())),
-        }
     }
 
     /// Open a map of the source (or the Map Pack) by name: read on a

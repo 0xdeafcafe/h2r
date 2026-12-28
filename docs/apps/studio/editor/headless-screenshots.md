@@ -16,6 +16,19 @@ test's thread:
 H2_STUDIO_SHOT_DIR=shots cargo xtask test -p studio -E 'test(/headless/)'
 ```
 
+`headless::text_quality::studio_text_stems_and_edges` measures stem
+coverage and edge sharpness through the same renderer as the window.
+It writes `studio-text.png` in the capture folder. Read the pairs of
+light and dark rows from top to bottom at 1×, 1.5× and 2×. The left
+column uses Selawik with automatic oversampling as a reference. The
+right column uses the kit's body font and current palette. View at
+actual size to judge the edges.
+
+A test that measures something writes its figures there too, as
+`<test>.txt` (`headless::note`), since a runner drops what a passing test
+prints. Without that folder they go to `studio-figures` in `$RUSH_KEEP`, else
+in the temporary folder.
+
 The flags that set the scene up:
 
 | Flag | Effect |
@@ -92,3 +105,99 @@ way into `docs/images/editor/`. It names a shot whose target is no
 longer drawn, leaves that shot's old picture and exits 1. The
 `headless::tests::renders_the_studio_offscreen` test does the same over an
 invented scenario and skips when the machine has no wgpu adapter.
+
+## Studio tour
+
+| Stage | What runs |
+| --- | --- |
+| Open | Three headless Studios divide the steps. Each uses its own socket, temporary data, cache and settings. The tour opens the supplied disc through the agent API. |
+| Photograph | The worker applies the step's calls and asks `shell.capture` to draw until the page settles, then writes a 2× PNG and collects the layout findings. A timeout keeps the last frame and records the work still pending. |
+| Report | The tour reaps its child processes, writes contact sheets by area and theme, and saves `results.json` with timings, findings, errors and paths. A failed step leaves the rest of the queue available. |
+
+```sh
+cargo xtask studio-tour --studio target/debug/h2studio --disc disc/halo2.iso
+```
+
+Use a built Studio with the matching `level-view` next to it for World and BSP
+captures. The workers use Studio's isolated serve mode. The game stays off,
+and the Playlists editor uses the local fixture without a Live account.
+
+| Option | Effect |
+| --- | --- |
+| `--disc PATH` | Read the person's local disc image. Default is `H2_DISC`, then `disc/halo2.iso` in the checkout. |
+| `--jobs N` | Run up to N workers. Default is three. |
+| `--only PATTERN` | Match step IDs with `*` and `?`. Plain text matches any ID containing it. Quote patterns such as `'bsp-*'` in the shell. |
+| `--theme dark\|light\|both` | Default is both. Each theme starts with fresh Studio data and follows the same steps. |
+| `--level LEVEL` | Default is Coagulation. Steps that need a specific tag or BSP use the level in the manifest. |
+| `--out DIR` | Put a fresh `tour-*` run directory here. Default is `studio-tour` under `RUSH_KEEP`, then under the [host cache](../../../runtime/vfs/storage.md#host-directories). Git checkouts and symlinks into them are refused. |
+| `--drawings DIR` | Look for a PNG or JPEG named by the step's drawing stem, ID or page key. Search the area's subdirectory and DIR, trying a `-dark` or `-light` suffix first. Put the matched drawing to the right of the capture in the contact sheet and a separate comparison PNG. |
+
+`crates/tools/xtask/src/studio-tour.json` holds the step IDs, their areas,
+window sizes and the agent calls that open and clear each state. A
+`$level` token in a call uses the step's fixed level or the command's
+`--level`. Studio's coverage test checks registered pages and dialogs
+against the manifest.
+
+The report's `settle_ms` is the capture's wait for the UI. The step's
+`took_ms` includes opening and capturing the state. The command exits 1 if it records
+a failed step, a layout finding or a contact-sheet error. The run directory
+also contains each worker's Studio log.
+
+## Studio match
+
+`studio-match` uses the photo tour's manifest, sizes, page states and
+three isolated Studio workers. It draws the HTML in an installed Chrome
+or Chromium at the same viewport and 2× scale. The bundled browser
+helper uses Node.js on PATH and opens the drawings with their local CSS,
+fonts and images.
+
+```sh
+cargo xtask studio-match --studio target/debug/h2studio --disc disc/halo2.iso --drawings /path/to/drawings
+```
+
+`--only PATTERN` selects tour steps, `--theme dark|light|both` selects
+appearances and defaults to both, and `--out DIR` sets the parent for a
+fresh `match-*` directory. The default parent is `studio-match` under
+`RUSH_KEEP`, then under the host cache. Outputs stay outside Git.
+Use the Studio containing the paint capture API and its matching
+`level-view` beside it for the World steps.
+
+The command looks for each step's drawing stem, step ID and page key in
+that order, in the area's subdirectory and the drawings directory.
+A `-dark.html` or `-light.html` file supplies that theme. Plain `.html`
+supplies dark. When only dark exists for a step, the light capture
+compares geometry and typography and the page report names the missing
+light palette. A step with no reference records a coverage failure.
+The viewport clips drawings laid out at a fixed CSS width or height.
+
+| Measurement | Source and match |
+| --- | --- |
+| Captions | Chrome supplies computed font family, size, weight, ink and background plus text bounds. Studio supplies the kit's painted text runs. Fixed words pair by visible caption. Repeated captions pair by position and role. |
+| Lists and forms | Comparable rows pair by label first and then by layout role and proximity. Measurements include row pitch, arrow, icon and name insets, the reserved gap at the right edge, label column width, field height and gaps around groups. Variable text pairs by role for typography and ink. |
+| Boxes | Bands, fields and other named boxes pair by role and position. Unlabelled paint needs a close geometric match. The comparison measures position, width, height, fill, gradient ends where available, and line colour. |
+
+Open `index.html` for repeated differences grouped by theme, role,
+metric and measured delta. Each page links to the two pictures and a
+table with the worst measurements first. Selecting a measurement
+highlights both bounds. `results.json` contains the same measurements
+and their acceptance status. The `drawings` and `measurements` folders
+hold the browser and Studio records.
+
+Each CSS pixel counts as one Studio point. Geometry and font sizes fail
+above 1 point, and a colour fails when any RGBA channel differs by more
+than 4 on the 0 to 255 scale. Font family and weight changes also fail
+when both are known. The contrast ratio is a diagnostic where text and
+background are available. Text runs and rectangles reflect each
+renderer's measuring conventions. Unpaired items and unavailable
+measurements appear in the report. An unavailable capture, a missing
+reference or an unmatched required caption or structure exits 1 along
+with out-of-tolerance measurements. The paint probe sees kit controls
+and common drawing primitives. Image content, arbitrary vector paths,
+stock ImGui drawing outside those hooks and a separate window covering
+a region have limited coverage.
+
+Accepted differences live in
+`crates/tools/xtask/src/studio_tour/matching/accepted.json`. An entry
+names the exact `step`, `theme`, `role`, `metric` (the `key` in
+`results.json`), `what`, `drawn` and `built` values and a non-empty
+`reason`. The table keeps the measurement and shows the reason.

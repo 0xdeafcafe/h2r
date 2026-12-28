@@ -7,9 +7,8 @@ use dear_imgui_rs::{Key as K, MouseButton, Ui};
 use super::command::{self, Ask};
 use crate::app::App;
 use crate::app::changes_rows::RowKey;
-use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at, still};
+use crate::ui::kit::touch::{Touch, end_at};
 use crate::ui::shell::Cx;
 
 pub(super) use crate::ui::screens::parts::facts::{band, counted, fact};
@@ -30,7 +29,6 @@ pub(super) struct Pack {
     pub local: bool,
     /// Saves go to it.
     pub working: bool,
-    pub release: Option<String>,
 }
 
 impl Pack {
@@ -62,7 +60,6 @@ impl Pack {
                     fixed: l.always_on,
                     local: l.dir.is_some(),
                     working: l.id == working,
-                    release: of.and_then(|s| s.release.clone()),
                     id: l.id.clone(),
                 }
             })
@@ -76,30 +73,6 @@ impl Pack {
 
 /// What stands where there is no value.
 pub(super) const NONE: &str = "\u{2014}";
-
-/// A table's head over the list it scrolls with, at the list's own width.
-#[derive(Default)]
-pub(in crate::ui::screens) struct Head {
-    /// How wide the list's rows were last frame: its bar takes some.
-    wide: Option<f32>,
-}
-
-impl Head {
-    pub(in crate::ui::screens) fn draw(&self, ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
-        let [x, y] = ui.cursor_screen_pos();
-        let mut hit = None;
-        still(ui, &format!("##{id}-head"), [self.wide.unwrap_or(ui.content_region_avail()[0]), size::BAND], || {
-            hit = row::table_head(ui, id, columns, sorted);
-        });
-        end_at(ui, [x, y + size::BAND]);
-        hit
-    }
-
-    /// In the list, before its first row.
-    pub(in crate::ui::screens) fn measure(&mut self, ui: &Ui) {
-        self.wide = Some(ui.content_region_avail()[0]);
-    }
-}
 
 /// The part of a list that is in sight.
 #[derive(Clone, Copy, Debug)]
@@ -195,7 +168,7 @@ pub(super) fn act(cx: &mut Cx<'_, '_>, on: &Touch, id: &str, key: &RowKey, all: 
 /// Room before the next thing in a pane.
 pub(super) fn below(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::EDGE]);
+    end_at(ui, [x, y + space::edge()]);
 }
 
 #[cfg(test)]

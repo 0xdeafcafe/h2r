@@ -13,11 +13,12 @@ use crate::ui::kit::feedback::{self, Level as Meant};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::Rows;
 use crate::ui::kit::tabs;
-use crate::ui::kit::things::{self, Banner, Columns, Dot, THING, Thing};
+use crate::ui::kit::things::{self, Banner, Columns, Dot, Thing};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 use cmd_import::Game;
 
@@ -25,7 +26,7 @@ const FIND: &str = "Search games and levels";
 const FIND_W: f32 = 200.0;
 const ADD: (&str, &str) = ("Add a game\u{2026}", "Picks a disc image, or one of the .map files of a folder. Dropping it on the window does the same");
 const LOOK: (&str, &str) = ("Look in a folder\u{2026}", "Picks a folder. What is in it is listed, and it is looked in again each time");
-pub(super) const REVEAL: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in its folder" };
+pub(super) use host_shell::words::show_in_manager;
 
 /// The name of a group of rows, and what is true of all of them.
 fn group(game: Option<Game>) -> (&'static str, &'static str) {
@@ -34,7 +35,7 @@ fn group(game: Option<Game>) -> (&'static str, &'static str) {
         Some(Game::Halo2) => ("Halo 2", "Opens as it is, straight from the disc"),
         Some(Game::Halo1) => ("Halo", ONCE),
         Some(Game::Halo3) => ("Halo 3", ONCE),
-        Some(Game::CampaignEvolved) => ("Halo: Campaign Evolved", "Looked into, and one level can be brought in"),
+        Some(Game::CampaignEvolved) => ("Halo: Campaign Evolved", "Browse files or import one level"),
         None => ("Not games", "ick could not read these"),
     }
 }
@@ -57,7 +58,8 @@ impl Games {
         let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
         let needs = self.rows.iter().filter(|r| r.needs()).count();
         let mut ask = None;
-        bar::tools(ui, "games-more", cx.room[0], FIND_W, |end, _| match end {
+        let find_width = (cx.room[0] * 0.42).clamp(size::FORM_VALUE_MIN, FIND_W);
+        bar::tools(ui, "games-more", cx.room[0], find_width, |end, _| match end {
             bar::End::Left => {
                 let add = Button::new("games-add", ADD.0, ADD.1).tone(Tone::Primary).key(Bound::Own("Cmd+O")).off(off);
                 if bar::centred(ui, size::BUTTON, || add.show(ui)) {
@@ -67,9 +69,15 @@ impl Games {
                 if bar::centred(ui, size::BUTTON, || Button::new("games-look", LOOK.0, LOOK.1).off(off).show(ui)) {
                     ask = Some(Ask::Look);
                 }
+                if cx.app.content_scan_paused() {
+                    bar::next(ui);
+                    if bar::centred(ui, size::BUTTON, || Button::new("games-read-again", "Look again", "Lists the games in the folders already chosen").show(ui)) {
+                        ask = Some(Ask::Rescan);
+                    }
+                }
                 bar::gap(ui);
-                let need = if needs > 0 { format!("Need you {needs}") } else { "Need you".to_owned() };
-                let words = [("All", "Every game"), (need.as_str(), "Those that something went wrong with"), ("Ready", "Those with levels that open")];
+                let need = if needs > 0 { format!("Issues {needs}") } else { "Issues".to_owned() };
+                let words = [("All", "Every game"), (need.as_str(), "Games that need attention"), ("Ready", "Those with levels that open")];
                 let show = &mut cx.app.imports.show;
                 let on = Show::ALL.iter().position(|s| s == show).unwrap_or(0);
                 if let Some(n) = tabs::switch(ui, "games-show", &words, on) {
@@ -77,7 +85,8 @@ impl Games {
                 }
             }
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
-                search(ui, "games-find", Tip::new(FIND, "By a game, a level or the folder it is in"), FIND, &mut cx.app.imports.query, FIND_W);
+                crate::ui::interact::find_here(ui, crate::ui::interact::Panel::Page);
+                search(ui, "games-find", Tip::new(FIND, "By a game, a level or the folder it is in"), FIND, &mut cx.app.imports.query, find_width);
             }),
         });
         ask
@@ -116,16 +125,16 @@ impl Games {
                 off: no_window.filter(|_| matches!(row.next(), Some(Next::Add | Next::Find))),
             })
             .collect();
-        // The scroll bar's room is kept, so the heads stand over the rows.
-        let wide = room[0] - ui.clone_style().scrollbar_size();
+        let wide = room[0];
         let columns = Columns::of(ui, &things, wide);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        if !columns.under() {
-            things::heads(ui, &columns, room[0]);
+        self.size_in_list = columns.shows_size();
+        if columns.shows_levels() {
+            things::heads(ui, &columns, wide);
         }
         let used = ui.cursor_screen_pos()[1] - top;
         let focused = cx.focused && !self.in_levels;
-        scroll(ui, "##games-list", [room[0], (room[1] - used).max(1.0)], || {
+        Rows::default().scroll(ui, "##games-list", [wide, (room[1] - used).max(1.0)], || {
             let mut last = None;
             for (row, thing) in shown.iter().zip(&things) {
                 if last != Some(row.game) {
@@ -192,19 +201,19 @@ impl Games {
             ask = Some(Ask::Show(super::LOG));
         }
         let nowhere = (row.path.as_os_str().is_empty() || row.state == State::Gone).then_some("It is not there");
-        if MenuRow::new("games-reveal", REVEAL).icon(Icon::FolderOpen).does("Shows it outside ick").off(nowhere).show(ui) {
+        if MenuRow::new("games-reveal", show_in_manager()).icon(Icon::FolderOpen).does("Shows it outside ick").off(nowhere).show(ui) {
             ask = Some(Ask::Reveal(row.path.clone()));
         }
         menu::rule(ui);
         let stays = cx.app.games_stays(row);
-        if MenuRow::new("games-off", "Take it off the list\u{2026}").icon(Icon::Remove).does(OFF).key(Bound::Own("Backspace")).off(stays).show(ui) {
+        if MenuRow::new("games-off", "Remove from list\u{2026}").icon(Icon::Remove).does(OFF).key(Bound::Own("Backspace")).off(stays).show(ui) {
             ask = Some(Ask::TakeOff(id()));
         }
         ask
     }
 
     /// There is no game at all: what is listed is only what could be added.
-    fn bare(&self) -> bool {
+    pub(super) fn bare(&self) -> bool {
         self.rows.iter().all(|r| r.state == State::Missing)
     }
 
@@ -213,16 +222,20 @@ impl Games {
         if !self.bare() {
             let act = Some(("Show everything", "Empties the search and shows every game"));
             let needs = cx.app.imports.show == Show::Needs && cx.app.imports.query.is_empty();
-            let (words, hint) =
-                if needs { ("Nothing needs you", "Every game here is as it should be") } else { ("Nothing here fits", "Try a game, a level or a folder") };
+            let (words, hint) = if needs {
+                ("No issues", "No games need attention")
+            } else {
+                ("No matching games", "Try a game, level or folder name")
+            };
             return feedback::empty(ui, "games-everything", Icon::Search, words, hint, act, room).then_some(Ask::Everything);
         }
         if cx.app.content_scanning() {
-            feedback::empty(ui, "games-looking", Icon::Disc, "Looking for your games", "The folder ick was given, and every place you added", None, room);
-            return None;
+            let act = Some(("Cancel", crate::app::activity::CANCEL_LIST));
+            return feedback::empty(ui, "games-looking", Icon::Disc, "Looking for your games", "The folder ick was given, and every place you added", act, room)
+                .then_some(Ask::CancelScan);
         }
-        let act = cx.studio.dialogs.then_some(ADD);
-        let hint = "The .iso of the Xbox disc, or the folder its .map files are in. It is read where it is, and not changed";
+        let act = cx.studio.dialogs.then_some(("Choose a disc or map\u{2026}", ADD.1));
+        let hint = "Drop a disc image or folder of .map files here. Adding a game leaves the original files untouched.";
         feedback::empty(ui, "games-first", Icon::Disc, "Add your Halo 2 disc", hint, act, room).then_some(Ask::Add)
     }
 }
@@ -230,7 +243,7 @@ impl Games {
 pub(super) const AGAIN: &str = "Makes every level of it again from the start. Your own levels stay as they are";
 pub(super) const DELETE: (&str, &str) =
     ("Delete levels\u{2026}", "Picks converted levels to delete, and says how much room that gives back. The game itself, your own levels and your packages stay");
-pub(super) const OFF: &str = "Its disc, the levels converted from it and your packages stay";
+pub(super) const OFF: &str = "Keeps the disc, converted levels and your packages";
 
 pub(super) fn converting(state: &State) -> Option<&'static str> {
     matches!(state, State::Converting(_) | State::Next(_)).then_some("It is being converted, or is about to be")
@@ -253,8 +266,8 @@ fn in_sight(ui: &Ui) {
     let tall = ui.window_size()[1];
     if at < size::BAND {
         ui.set_scroll_y((ui.scroll_y() + at - size::BAND).max(0.0));
-    } else if at + THING > tall {
-        ui.set_scroll_y(ui.scroll_y() + at + THING - tall);
+    } else if at + size::row() > tall {
+        ui.set_scroll_y(ui.scroll_y() + at + size::row() - tall);
     }
 }
 
@@ -264,8 +277,9 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
     let width = cx.room[0];
     if let Some(place) = cx.app.games_adding() {
         let about = format!("ick is finding out what is in {}.", place.display());
-        Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &[] }.show(ui, width);
-        return None;
+        let acts = [Button::new("games-add-cancel", "Cancel", "Stops looking at this disc or folder")];
+        return Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &acts }
+            .show(ui, width).map(|_| Ask::CancelScan);
     }
     if let Some(files) = cx.app.games_copying() {
         let words = format!("Looking for {files}");

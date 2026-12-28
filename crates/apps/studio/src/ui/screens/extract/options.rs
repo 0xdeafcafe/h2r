@@ -1,11 +1,12 @@
 //! Properties: the folder the files go in, and the options of the kinds
-//! that are picked, or of every kind while nothing is.
+//! that are picked.
 
 use dear_imgui_rs::Ui;
 
 use super::list::List;
 use super::{CHOOSE, Does, NO_DIALOGS, REVEAL};
 use crate::app::extract::{Cube, Kind, StringsFormat, Units, Up, VariantFiles};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
@@ -13,8 +14,9 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::touch::scroll;
-use crate::ui::screens::parts::{button, opens, says, words_in};
+use crate::ui::kit::tokens::space;
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::screens::parts::{opens, says, words_in};
 use crate::ui::shell::Cx;
 
 /// The typed name lists, as `Extract::lists` has them: the name, the id,
@@ -72,8 +74,7 @@ impl Options {
         let ui = cx.ui;
         let mut asked = None;
         let counts = list.picked(cx.app);
-        let none = counts.iter().all(|n| *n == 0);
-        let has = |kind: Kind| none || counts[kind as usize] > 0;
+        let has = |kind: Kind| counts[kind as usize] > 0;
         let dialogs = cx.studio.dialogs;
         let default = cx.app.extract_default_out().display().to_string();
         let extract = &mut cx.app.extract;
@@ -81,29 +82,37 @@ impl Options {
             if let Some(why) = &extract.note {
                 says(ui, Level::Warning, why);
             }
-            if opens(ui, "extract-folder", "Folder", "", &mut self.folder) {
-                let tip = Tip::new("Files go in", "Each tag has its own path under it. Empty is the folder shown");
-                prop("extract-out-row", tip).show(ui, |w, _| {
-                    TextField::new("extract-out", tip, &default, w).show(ui, &mut extract.out);
-                });
+            let next = if extract.job.is_some() || !extract.last.is_empty() { "Next run" } else { "" };
+            if opens(ui, "extract-folder", "Destination", next, &mut self.folder) {
+                let [x, y] = ui.cursor_screen_pos();
+                let width = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
+                let path = if extract.out.trim().is_empty() { default.clone() } else { extract.out.clone() };
+                let tip = Tip::new("Destination", "Clear the field to use the default folder");
+                ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
+                // Keep the full path in the tip while the text box clips it.
+                TextField::new("extract-out", tip.note(&path), &default, width).show(ui, &mut extract.out);
                 let choose = Button::new("extract-pick-folder", "Choose\u{2026}", CHOOSE)
                     .icon(Icon::Folder)
                     .key(Bound::Own("O"))
                     .off((!dialogs).then_some(NO_DIALOGS));
-                if button(ui, choose) {
-                    asked = Some(Does::Choose);
-                }
-                let show = Button::new("extract-show-folder", "Show in Finder", REVEAL).icon(Icon::FolderOpen);
-                if button(ui, show.key(Bound::Own("R"))) {
-                    asked = Some(Does::Reveal);
-                }
+                let show = Button::new("extract-show-folder", host_shell::words::show_in_manager(), REVEAL).icon(Icon::FolderOpen);
+                ui.set_cursor_screen_pos([x + space::EDGE, ui.item_rect_max()[1] + space::EDGE]);
+                bar::action_group_spaced(ui, space::WORD, |group| {
+                    if group.show(choose) {
+                        asked = Some(Does::Choose);
+                    }
+                    if group.show(show) {
+                        asked = Some(Does::RevealDestination);
+                    }
+                });
+                end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
             }
             let o = &mut extract.options;
             if has(Kind::Sound) && opens(ui, "extract-sounds", "Sounds", "WAV", &mut self.sounds) {
                 let does = "Also writes each sound as a FLAC, which holds the same samples";
                 tick(ui, "extract-flac", "FLAC", "Beside each WAV", does, &mut o.flac);
                 let does = "Also writes each sound's class, pitch and volume ranges as a text file";
-                tick(ui, "extract-sound-json", "JSON", "Its settings too", does, &mut o.sound_json);
+                tick(ui, "extract-sound-json", "JSON", "Include settings", does, &mut o.sound_json);
             }
             // A structure takes some of a model's options.
             let (models, levels) = (has(Kind::Model), has(Kind::Structure));
@@ -114,11 +123,11 @@ impl Options {
             };
             if (models || levels) && opens(ui, "extract-shapes", words, "glTF", &mut self.shapes) {
                 let does = "Also writes each as an OBJ, which more tools read but has no bones";
-                tick(ui, "extract-obj", "OBJ", "Beside each glb", does, &mut o.obj);
+                tick(ui, "extract-obj", "OBJ", "Beside each GLB", does, &mut o.obj);
                 let does = "Writes the shaders as glTF materials and their pictures as PNG files";
                 tick(ui, "extract-materials", "Materials", "With PNG textures", does, &mut o.materials);
                 let does = "Writes the shape that shots and players hit";
-                tick(ui, "extract-collision", "Collision", "Its own shape", does, &mut o.collision);
+                tick(ui, "extract-collision", "Collision", "Separate file", does, &mut o.collision);
                 let of = [
                     ("Y up", "Turns the model to stand as glTF tools expect", Up::Y),
                     ("Z up", "Leaves the axes as the tag has them", Up::Z),
@@ -136,7 +145,7 @@ impl Options {
                 let does = "Writes the named points things attach to, as empty nodes";
                 tick(ui, "extract-markers", "Markers", "As empty nodes", does, &mut o.markers);
                 let does = "Writes the shapes the game moves the object with";
-                tick(ui, "extract-physics", "Physics", "Its own shapes", does, &mut o.physics);
+                tick(ui, "extract-physics", "Physics", "Separate file", does, &mut o.physics);
                 let of = [
                     ("Finest", "Writes the model drawn from close by only", false),
                     ("Every one", "Also writes the simpler models drawn from further away", true),
@@ -190,8 +199,8 @@ impl Options {
                 ];
                 either(ui, "extract-format", "Format", "What a string list is written as", of, &mut o.strings);
             }
-            if has(Kind::Scenario) && opens(ui, "extract-scenarios", "Scenarios", "JSON", &mut self.scenarios) {
-                words_in(ui, "Its placements are written as one file. There is nothing to choose.");
+            if has(Kind::Scenario) && opens(ui, "extract-scenarios", "Levels", "JSON", &mut self.scenarios) {
+                words_in(ui, "Extract saves all placements in one file.");
             }
         });
         asked

@@ -35,6 +35,8 @@ crate dependency changes and live reload.
 
 It refuses to start while another `h2 play` runs. Headless `h2 run` and `h2 serve` have no native renderer, so they do not reproduce render crashes.
 
+`scripts/xbox-boot-check.sh MAP...` plays map files written for the original Xbox with what this build adds off ([xbox-export.md](../apps/studio/xbox-export.md#tried-on-the-originals-loader)).
+
 Two sweeps run the same build over many levels, one game at a time, and write a `summary.tsv` beside one log per level:
 
 | Script | What it plays | What it reports |
@@ -66,9 +68,15 @@ the measurement plan and follow-up work.
   builds push whole images, maps and a Halo 3 import's sounds
   through. They compile in seconds either way and are the classic 10 to
   50 times slowdown at `opt-level = 0`.
+- `opt-level = 2` for `forge-shapes`, `sky-edit`, `h1-assets` and
+  `building-chunks`, and for `building-kit`, `level-read`, `mesh-edit` and
+  `structure-pack`: a New map's ground, its sky, its packed pictures, and
+  the structures the Building tool cuts from a level and its tries with
+  them, which take minutes of a dev Studio's work on a map at
+  `opt-level = 0`.
 - `opt-level = 2` for `ui-raster`, the UI preview's canvas and blur
   (`crates/formats/ui-raster`). The tests that render every UI screen
-  state (`game::core_whole_game_tests::ui_kit_screens`' `every_state_draws_without_a_disc` and
+  state (`game::core_whole_game_tests::ui_kit_screens`' `every_state_draws` and
   `preview_and_check_against_the_disc`) spend their time in its fills,
   blends and blur, which took minutes at `opt-level = 0` in `game`. The
   crate has no dependency on `game` and compiles in seconds, so the tests
@@ -167,27 +175,34 @@ cheap to keep.
 
 `h2` and `h2studio` share one build. `cargo h2 …` builds `cli` alone
 (`cargo run` takes one `-p`); `h2 update`, `cargo h2-all` and `just
-update` build `-p cli -p studio -p level-view`. Cargo resolves features over the
+update` build `-p cli -p studio -p level-view` together. Cargo resolves features over the
 packages named, so a crate both reach with other features in the two
 builds compiles twice, and so does everything above it (`boot`,
 `game-render`, `cli` itself). On macOS the two resolve the same features for every
 crate in h2's build:
 
-| Where Studio added | Now |
+| Dependency edge | Feature selection |
 |---|---|
 | only `default` (`boot`, `game-render`) | Studio takes `default-features = false` and the features h2 desktop turns on (`crates/apps/studio/Cargo.toml`) |
 | more than h2 (`scenario-edit`'s `native-preview`, the AppKit and CoreGraphics features, tiny-skia's `bytemuck/aarch64_simd`, tempfile's `rustix` `default`) | cli's `desktop` turns them on too (`crates/apps/cli/Cargo.toml`; the objc2 crates as macOS-only deps) |
+
+Studio runs texture model inference through `texture-upscale-run` over
+private pipes. `h2 update` and the installers build the helper in a
+separate Cargo invocation. This keeps Burn and its backend features out
+of both desktop graphs. When building with `cargo h2-all --release`,
+build the helper beside the desktop programs with
+`cargo build --locked --release -p texture-upscale-run`.
 
 The host build (`--no-default-features --features host`) has no
 `desktop`, so none of this reaches it.
 
 `cargo xtask features-match` guards it
 (`crates/tools/xtask/src/features_match.rs`): it runs `cargo tree -p cli`
-and `cargo tree -p cli -p studio` (normal edges, the host target or
+and `cargo tree -p cli -p studio -p level-view` (normal edges, the host target or
 `--target`) and fails, naming each crate and the features Studio adds,
 when a crate in h2's build differs. Crates only Studio reaches are not
 compared. CI runs it on macOS on every push (`.github/workflows/ci.yml`,
-`features-match`). When it fails, fix the edge the same way: Studio
+`Types (features)`). When it fails, fix the edge the same way: Studio
 takes named features, or h2's `desktop` turns the extra ones on.
 
 ### The offline tools in their own binary (`h2-tools`)
@@ -284,10 +299,14 @@ The rules:
   listed (`--why` prints them on stderr). It is not tested by cargo,
   and xtask says so.
 
-What it cannot see: a test that opens a file outside its crate at run
-time through a path the scan does not recognise. The scan covers
-`include!` forms, `#[path]`, and `../` strings joined to
-`CARGO_MANIFEST_DIR` on one line.
+`Workspace::outside_inputs` follows relative build script inputs, wrapped
+includes and manifest joins. `TEST_READS` lists directory walks and
+paths assembled at run time, including the CLI source and docs scan,
+Studio content, lighting and sky fixtures, source checks and Xbox portal
+scripts. Add dynamic reads there. `runtime_programs` adds tests of other
+executables as development edges, including CLI forwarding to
+`h2-tools` and `h2-lab`. A program in its own package already shares
+the package tree.
 
 After a fix, rerun only what failed rather than the whole package:
 
@@ -338,77 +357,87 @@ uncommitted changes anywhere in its inputs has no key and always runs.
 `--no-ledger` runs everything and records nothing. The disc tier never
 uses the ledger.
 
-The key is deliberately coarse in one place: any `Cargo.lock` change
-invalidates every package. Narrowing that to each package's own
-resolved dependencies needs a full `cargo metadata`, and is a
-refinement.
+The local ledger keys the whole lock file. The CI planner
+(`crates/tools/xtask/src/ci.rs`) uses the same workspace graph, outside
+inputs and ledger keys. It reads Cargo's test unit graph for the exact
+package selection (`ledger/resolved.rs`). Each root includes the
+features, profile, dependency edges and resolved external sources and
+checksums that it uses. Doctests resolve with just the library packages.
+Tools launched separately have their own build graph. Files read as data still count, including `Cargo.lock` for the
+workspace builder. Removing a proven package can change features, so
+the planner resolves the smaller build again before recording it.
 
-A pass is recorded per package from one run over many packages, where
-cargo resolves features once for all of them. A package tested alone
-can see a smaller feature set of a shared dependency, and so a
-different build. The ledger accepts that: it trades the exactness of a
-`cargo test -p X` per package for one parallel run.
+The checkout must materialise every LFS file. Git tree and blob IDs
+include the pointer with the object's digest. A changed unowned path
+without a known reader invalidates the whole selection and appears in
+the log. Missing proof or an unsupported unit graph means a full build.
+The caller's package list bounds a branch check. Scheduled suites
+together cover the workspace.
 
-The older `tested` ledger outside the repository keys a pass on the
-whole checkout's tree, so any commit anywhere, a doc fix included, is a
-new key for every crate. xtask does not use it.
+Each suite restores the latest master snapshot of its passes. Entries
+hold a package key and a run ID. A new snapshot replaces the previous
+configuration of a package after all parts report. A named failure removes
+that package's pass, including a failed doctest. Missing reports cannot
+earn passes. A full run compares failures against the stored keys and
+flags a contradiction by test name and previous run ID.
+
+Only master writes snapshots. The owner's master dispatch can check
+a trusted commit in this cache scope. Branch and pull request caches
+cannot update master. Archives and JUnit reports are one-day artifacts
+within the run. The Actions cache shares the ledger without giving the
+repository token permission to fetch artifacts across runs. Eviction or
+concurrent snapshot replacement can cost another build.
+
+CI computes keys and runs the whole selection until the repository
+variable `CI_LEDGER_VERIFIED` is `true`. Before enabling reuse, compare
+two full runs and replay past failures from a checkout with the commits
+and read access to their logs.
+
+```sh
+cargo xtask backtest 400 --runs 5
+```
+
+The replay uses the current graph and a green preceding commit for
+the cost estimate. It counts Rust test attributes unless `--inventory`
+names JSON from `cargo nextest list --message-format json`. It treats
+lock changes as full runs and cannot reconstruct historical feature
+resolution. The failure audit compares successive scheduled revisions
+and carries failures forward. Repeat `--run ID` oldest first to select
+runs. Missing evidence, an unverified failed test job or any missed
+failure prevents a clean audit. `--runs 0` estimates cost offline.
 
 ### 5. The gate
 
-**Studio checks** (`.github/workflows/studio.yml`) builds one macOS
-nextest archive for `studio`, `studio-director`, `incursion-live`, `studio-proto` and `level-view`. Both CI and
-`cargo xtask test -p studio` run the library's tests.
-The optional macOS Rules web view tests live there too.
+[Package tests](../../.github/workflows/tests.yml) plans each suite on
+its target system. A builder compiles the chosen packages once and runs
+their doctests in the same target directory. The test jobs restore LFS
+and extract the archive over the workspace so `CARGO_BIN_EXE_*` paths
+still point at the executables. They use the pinned nextest, the
+`xtask` profile, `H2_GAPS=panic` and a fixed test watermark. Each part
+writes a JUnit report. Rerun the builder if its archive expires.
 
-The API suite runs every method example against a fresh editor.
-`Api::call` in `crates/apps/studio/src/api/mod.rs` looks up built-in
-method definitions in a shared index. Each editor keeps its own
-handlers and applies any extra registrations on each call.
+| Suite | Runner | Parts | Coverage |
+|---|---|---:|---|
+| Workspace | Linux | 10 | Packages outside the other suites |
+| Studio | Linux | 4 | Portable Studio, Director, protocol, Incursion and content tools |
+| Mac | macOS | 2 | GPU and Apple tests, level-view, map loading, background and timing |
+| Windows | Windows | 3 | Studio, protocol and level-view with the disc and slow drawing exclusions |
+| Upscale (`upscale-linux`, `upscale-apple`, `upscale-windows`) | Linux, macOS, Windows | 1 each | Standalone model runner and pipe protocol |
 
-The archive and Studio-only `cargo xtask test` runs use a fixed test
-identity (unknown commit and branch, Unix time zero). Moving HEAD alone
-leaves the test build reusable. This applies to the normal test tier
-when the selection includes `studio` and only the three packages above.
-An explicit build override takes precedence.
+A Studio-only run uses one Mac part with Studio GPU and Apple modules,
+level-view, map loading, background and timing. Full CI builds these
+with the other Mac tests, sharing the dependencies.
 
-The launcher check, playable builds and mixed suites keep their usual
-revision. Switching between build identities can trigger a rebuild.
+`scripts/ci/test-packages.sh` shares the drawing filter in
+`scripts/ci/studio-gpu.filter`. Linux and Mac Studio selections are
+complements. The test archives use hash partitions. The Linux Studio
+build keeps `studio-build-timings` for seven days. The native launcher
+and web features compile independently with the actual revision.
 
-Run `cargo xtask test -p studio-director` for the offline Director suite.
-Its observation and planning tests use the game link trait, without
-compiling the editor, game shell or map builder. Include `-p studio`
-for the live session, socket, UI and API tests.
-
-The launcher has no test harness and the library has no doctests, so a Studio test
-run only needs one compilation of the editor. A parallel CI job runs
-`cargo check` for the native launcher and the web feature set. It reads
-the builder's dependency cache. Only the builder saves it.
-
-Studio tests use Cargo's default number of codegen units
-([compiler measurements](notes/not-adopted.md#studio-tests-on-2026-12-17)).
-The `studio-build-timings` artifact holds Cargo's HTML report for the
-test build for seven days. To collect the same timings locally, use
-`H2_BUILD_SHA=unknown H2_BUILD_BRANCH=unknown H2_BUILD_UNIX=0 cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p incursion-live -p studio-proto -p level-view --archive-file target/studio.tar.zst`
-and open `target/cargo-timings/cargo-timing.html`.
-
-Four runners download the archive and its nextest binary.
-They run `api`, `headless`, `director` and the remaining tests (including
-the protocol suite) with the `xtask` profile and `H2_GAPS=panic`. The
-archive and each group's JUnit report last one day.
-
-Rerun the builder as well if the archive has expired. Map loading and
-content tools run on two more macOS runners. Scheduling and timing
-run in a separate step on the content tools runner and reuse its
-checkout, dependencies and xtask binary.
-
-CI selects master pushes with `scripts/ci/paths.sh`. The active Studio
-run finishes while the newest matching push waits. On `checks/studio/`
-branches the workflow has its own path filter and a newer run cancels the
-older one. Manual dispatch runs the whole set.
-
-These checks need no game
-files. Disc checks and first-frame measurements use a machine with the
-game installed.
+CI selects Studio on matching master pushes. A newer push to a
+`checks/studio/` branch cancels its predecessor. Run
+`cargo xtask test -p studio-director` for the offline Director suite.
+Include `-p studio` for the session, socket, UI and API tests.
 
 `cargo xtask test` is the one command a branch passes before it merges
 (`crates/tools/xtask/src/main.rs`; the crate's README has every flag):
@@ -482,43 +511,30 @@ checkout's target directory.
 
 ## CI
 
-kache is local. CI's Linux and Pages jobs (`.github/workflows/linux.yml`
-and `.github/workflows/pages.yml`) and the Live deploy's build jobs
-(`.github/workflows/live-deploy.yml`) put sccache in front of rustc.
-Pages and Live also share the `live-web` Cargo registry cache. A complete
-Pages build on master supplies the browser modules for
-[Live on the same commit](../live/live-worker/live-worker-deploy.md#deploy-from-ci).
+kache is local. Jobs check out the source before
+[setup](../../.github/actions/setup/action.yml) installs the Rust version
+from `rust-toolchain.toml`, platform libraries, nextest and Go as needed.
+[Preflight](ci.md) supplies its xtask binary to Linux planners. Test
+suites start alongside type checks and device builds.
+`scripts/ci/install-rust.sh` sets `RUSTUP_TOOLCHAIN` and prints the versions.
 
-- `mozilla-actions/sccache-action` installs sccache at a pinned release,
-  and the job sets `RUSTC_WRAPPER=sccache`, `SCCACHE_GHA_ENABLED=true`
-  (the store is the Actions cache) and `CARGO_INCREMENTAL=0`, which
-  sccache needs.
-- The Linux job lints the workspace without `studio` and `studio-web`,
-  which the Clippy job lints: studio's lib alone peaks at 14 to 27 GB in
-  clippy, and on the runner's 16 GB the kernel kills the runner mid-step,
-  even with swap and `-j 1`. It grows swap to 16 GB for the rest.
-- sccache keys each rustc call by its inputs, so the workspace's own
-  crates come from the cache when they have not changed. Swatinem's
-  rust-cache does not keep those, which is why the release build of the
-  Linux h2 (`ship/deploy/host/build.sh --h2`) and the wasm builds
-  (`bun run wasm`, `scripts/game-web.sh`, `scripts/studio-web.sh`) built
-  the whole workspace on every deploy.
-- sccache wraps rustc only. The C compilers (`zig cc` under
-  cargo-zigbuild, clang for zstd-sys on wasm32, Emscripten) run uncached.
-  Crates that rustc links (binaries, cdylibs, proc-macros) are not
-  cacheable and always build.
-- rust-cache stays for the registry and git checkouts, with
-  `cache-targets: false`, so the two don't both fill the 10 GB Actions
-  cache.
-- Each of those jobs ends with `sccache --show-stats` (`if: always()`),
-  which prints the hits, misses and non-cacheable calls.
-- deploy.sh's Worker build sets `RUSTC_WRAPPER=''` itself
-  (`crates/live/live-worker/deploy.sh`). Rust jobs without a wrapper can
-  still restore compiled dependencies with rust-cache.
+Only master saves shared caches. Git LFS uses the same object set across
+systems. Rust jobs share the registry per system. Only Windows packaging
+keeps a compiled dependency cache. The browser SDK, Worker home and
+[Live deployment markers](../live/live-worker/live-worker-deploy.md#deploy-from-ci)
+have separate keys. Archives and reports do not occupy cache space.
 
-The Linux job builds the desktop `h2` once, in its check step (`cargo
-build -p cli --bin h2` after Clippy), and its
-last step starts that binary (`target/debug/h2 settings list`). No earlier
-step leaves those units behind: `cargo check` writes metadata only, and
-the test steps build their crates as test harnesses or with other
-features. sccache is what keeps the build short.
+Linux native builds, Pages and Live build jobs use sccache for Rust
+with incremental compilation off. Windows packaging, the iOS library
+and Mac and Windows test builders use sccache only for workspace
+crates. This keeps third-party dependencies out of the compiler cache
+on those systems. Branch builds read the cache. XBE
+uses sccache only for the public CLI and stops it before the download.
+The C toolchain and final links still run on the runner. Pages supplies
+a complete browser bundle to Live on the same master push.
+
+Linux runs Clippy across the workspace except Studio and Studio web.
+Their Clippy run needs more memory than the Linux runner provides and
+runs on macOS. Linux links `h2` once and starts that executable with
+`target/debug/h2 settings list`. The Live host uses a different release
+target and toolchain.

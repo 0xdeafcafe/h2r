@@ -210,11 +210,11 @@ impl Shell {
                     part(&mut cx, &format!("###strip-{id}{half}"), strip, false, None, |cx| bar::ground(cx.ui, cx.room[0], cx.room[1]));
                 }
                 if bars.tools {
-                    let (tools, left) = document.cut_top(size::TOOLBAR);
+                    let (tools, left) = document.cut_top(size::toolbar());
                     document = left;
                     part(&mut cx, &format!("###tools-{id}{half}"), tools, false, None, |cx| {
                         bar::ground(cx.ui, cx.room[0], cx.room[1]);
-                        cx.ui.set_cursor_screen_pos([tools.pos[0] + space::EDGE, tools.pos[1] + (size::TOOLBAR - size::TOOL) * 0.5]);
+                        cx.ui.set_cursor_screen_pos([tools.pos[0] + space::edge(), tools.pos[1] + (size::toolbar() - size::TOOL) * 0.5]);
                         bar::said(cx.ui, "Press here to work in it");
                     });
                 }

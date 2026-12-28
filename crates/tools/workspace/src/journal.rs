@@ -39,7 +39,9 @@ use serde_yaml_ng::Value;
 
 use crate::patches::{self, Patch};
 
+pub mod back;
 mod manifest;
+pub mod pages;
 pub use manifest::{HeaderRow, ItemRow, diff_manifest, undo_manifest};
 
 /// The journal's file in a package folder.
@@ -98,7 +100,8 @@ pub enum Row {
 
 /// A field's line in a plain `set` patch. `before` absent: the package did
 /// not hold the line (the field was what the layers below give); `after`
-/// absent: the line was taken out.
+/// absent: the line was taken out. One that is there and null is a line that
+/// says the field is nothing.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct FieldRow {
@@ -112,10 +115,15 @@ pub struct FieldRow {
     /// The disc's value, when the line names it (its `from`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disc: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "said", skip_serializing_if = "Option::is_none")]
     pub before: Option<Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "said", skip_serializing_if = "Option::is_none")]
     pub after: Option<Value>,
+}
+
+/// A value that is there, null too.
+fn said<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
 }
 
 /// Whether a whole patch or file came, changed or went.
@@ -212,7 +220,7 @@ impl Row {
         })
     }
 
-    fn overlaps(&self, o: &Row) -> bool {
+    pub fn overlaps(&self, o: &Row) -> bool {
         match (self, o) {
             (Row::Item(a), Row::Item(b)) => return a.overlaps(b),
             (Row::Item(i), Row::File(f)) | (Row::File(f), Row::Item(i)) => {
@@ -517,7 +525,10 @@ pub fn parse(text: &str) -> Result<Journal, String> {
 
 /// Write `j` as package folder `dir`'s journal.
 pub fn write(dir: &Path, j: &Journal) -> Result<(), String> {
-    let text = serde_yaml_ng::to_string(j).map_err(|e| e.to_string())?;
+    write_text(dir, &serde_yaml_ng::to_string(j).map_err(|e| e.to_string())?)
+}
+
+fn write_text(dir: &Path, text: &str) -> Result<(), String> {
     let file = path(dir);
     content::store::write_atomic(&file, text.as_bytes()).map_err(|e| format!("{}: {e}", file.display()))
 }
@@ -590,9 +601,11 @@ pub fn record(dir: &Path, by: &str, at: &str, note: Note, rows: Vec<Row>) -> Res
     if rows.is_empty() {
         return Ok(None);
     }
-    let mut j = read(dir)?;
+    // The others are not read to put one after them, however many there are.
+    let pages = pages::Pages::open(dir);
+    let mut j = if pages.is_ok() { Journal::default() } else { read(dir)? };
     let change = Change {
-        id: next_id(&j),
+        id: pages.as_ref().map_or_else(|_| next_id(&j), pages::Pages::next_id),
         name: note.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| name_of(&rows)),
         at: at.to_owned(),
         by: by.to_owned(),
@@ -601,9 +614,14 @@ pub fn record(dir: &Path, by: &str, at: &str, note: Note, rows: Vec<Row>) -> Res
         moved_to: note.moved_to,
         rows,
     };
-    j.format = FORMAT;
-    j.changes.push(change.clone());
-    write(dir, &j)?;
+    match pages {
+        Ok(pages) => write_text(dir, &pages.with(&change)?)?,
+        Err(_) => {
+            j.format = FORMAT;
+            j.changes.push(change.clone());
+            write(dir, &j)?;
+        }
+    }
     Ok(Some(change))
 }
 
@@ -615,6 +633,11 @@ pub fn rename(dir: &Path, id: &str, name: &str) -> Result<Change, String> {
     }
     if name.chars().count() > 200 || name.contains('\n') {
         return Err("a change's name is one line of at most 200 characters".into());
+    }
+    if let Ok(pages) = pages::Pages::open(dir) {
+        let (text, change) = pages.edited(id, |c| c.name = name.to_owned())?.ok_or_else(|| format!("no change {id:?}"))?;
+        write_text(dir, &text)?;
+        return Ok(change);
     }
     let mut j = read(dir)?;
     let c = j
@@ -655,6 +678,28 @@ pub struct Plan {
 /// Why change `id` is not reverted: `what` holds something else.
 fn outside(id: &str, what: &str) -> String {
     format!("{what} is not what {id} left: a write outside the journal changed it, so {id} is not reverted")
+}
+
+/// `j` without the changes that were reverted and the reverts of them, which
+/// left every place as it was: what an undo of `id`, which stays, goes by. A
+/// revert that was reverted itself leaves the change it reverted.
+pub fn standing(j: &Journal, id: &str) -> Journal {
+    let mut reverted = Vec::new();
+    let mut changes = Vec::new();
+    for change in j.changes.iter().rev() {
+        if change.id != id {
+            if reverted.contains(&change.id.as_str()) {
+                continue;
+            }
+            if let Some(of) = &change.reverts {
+                reverted.push(of.as_str());
+                continue;
+            }
+        }
+        changes.push(change.clone());
+    }
+    changes.reverse();
+    Journal { changes, ..j.clone() }
 }
 
 /// Where `list` puts patch `p` back: before the first patch with a larger

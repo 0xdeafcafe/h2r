@@ -229,3 +229,91 @@ fn a_model_with_seams_has_cut_pixels() {
     let (icon, _) = icon(&wp, 68, 24).unwrap();
     assert!(icon.cut.iter().any(|&c| c > 0.0));
 }
+
+fn assert_composed(fitted: &Icon, composed: &Icon, x: usize, y: usize) {
+    let assert_layer = |fitted_layer: &[f32], layer: &[f32]| {
+        let mut expected = vec![0.0; composed.width * composed.height];
+        for (row, pixels) in fitted_layer.chunks_exact(fitted.width).enumerate() {
+            let dst = (y + row) * composed.width + x;
+            expected[dst..dst + fitted.width].copy_from_slice(pixels);
+        }
+        assert_eq!(layer, expected.as_slice());
+    };
+    assert_layer(&fitted.cover, &composed.cover);
+    assert_layer(&fitted.cut, &composed.cut);
+}
+
+#[test]
+fn reset_centres_the_existing_icon_pixel_for_pixel() {
+    let wp = gun([1.0, 0.0, 0.0], 0.8, 0.2);
+    for (width, height) in [(35, 17), (81, 9), (1, 1)] {
+        let (fitted, _) = icon(&wp, width, height).unwrap();
+        let reset = adjusted_icon(&wp, width, height, 0.0, 100.0, [0, 0], 50.0).unwrap();
+        assert_eq!((reset.width, reset.height), (width, height));
+        assert_composed(&fitted, &reset, (width - fitted.width) / 2, (height - fitted.height) / 2);
+        assert_eq!(reset, adjusted_icon(&wp, width, height, 360.0, 100.0, [0, 0], 50.0).unwrap());
+    }
+}
+
+#[test]
+fn turning_foreshortens_the_model_and_changes_which_parts_are_visible() {
+    let mut tris = vec![];
+    cuboid([0.0, -0.06, -0.08], [0.3, 0.06, 0.08], 1, &mut tris);
+    cuboid([0.3, -0.03, -0.04], [0.5, 0.03, 0.04], 2, &mut tris);
+    let wp = Weapon {
+        label: "test model".into(),
+        tris,
+        markers: vec![
+            ("primary trigger".into(), [0.5, 0.0, 0.0]),
+            ("ground point".into(), [0.0, 0.0, 0.0]),
+        ],
+    };
+    let draw = |turn| adjusted_icon(&wp, 60, 24, turn, 100.0, [0, 0], 50.0).unwrap();
+    let side = draw(0.0);
+    let muzzle = draw(90.0);
+    let back = draw(-90.0);
+    assert!(muzzle.cover.iter().sum::<f32>() < side.cover.iter().sum::<f32>() / 2.0);
+    assert_eq!(muzzle.cover, back.cover);
+    assert!(muzzle.cut.iter().any(|&cut| cut > 0.0));
+    assert!(back.cut.iter().all(|&cut| cut == 0.0));
+}
+
+#[test]
+fn line_depth_changes_the_cut_without_changing_the_silhouette() {
+    let wp = gun([1.0, 0.0, 0.0], 0.8, 0.2);
+    let draw = |lines| adjusted_icon(&wp, 68, 24, 0.0, 100.0, [0, 0], lines).unwrap();
+    let bare = draw(0.0);
+    let standard = draw(50.0);
+    let deep = draw(100.0);
+    assert_eq!(bare.cover, standard.cover);
+    assert_eq!(deep.cover, standard.cover);
+    assert!(bare.cut.iter().all(|&cut| cut == 0.0));
+    assert!(standard.cut.iter().any(|&cut| cut > 0.0));
+    assert!(deep.cut.iter().zip(&standard.cut).all(|(&deep, &standard)| deep == 2.0 * standard));
+}
+
+#[test]
+fn size_and_placement_fit_without_cropping() {
+    let wp = gun([1.0, 0.0, 0.0], 0.8, 0.2);
+    let (width, height) = (80, 40);
+    let (half, _) = icon(&wp, width / 2, height / 2).unwrap();
+    let (dx, dy) = (width - half.width, height - half.height);
+    let draw = |place| adjusted_icon(&wp, width, height, 0.0, 50.0, place, 50.0).unwrap();
+    assert_composed(&half, &draw([3, -2]), dx / 2 + 3, dy / 2 - 2);
+    assert_composed(&half, &draw([i32::MIN, i32::MAX]), 0, dy);
+    assert_composed(&half, &draw([i32::MAX, i32::MIN]), dx, 0);
+
+    let max = adjusted_icon(&wp, width, height, 0.0, 100.0, [0, 0], 50.0).unwrap();
+    assert_eq!(max, adjusted_icon(&wp, width, height, 0.0, 200.0, [0, 0], 50.0).unwrap());
+}
+
+#[test]
+fn adjusted_icons_reject_invalid_boxes_and_non_finite_controls() {
+    let wp = gun([1.0, 0.0, 0.0], 0.8, 0.2);
+    for (width, height) in [(0, 12), (24, 0), (usize::MAX, 2)] {
+        assert!(adjusted_icon(&wp, width, height, 0.0, 100.0, [0, 0], 50.0).is_err());
+    }
+    for (turn, size, lines) in [(f32::NAN, 100.0, 50.0), (0.0, f32::INFINITY, 50.0), (0.0, 100.0, f32::NEG_INFINITY)] {
+        assert!(adjusted_icon(&wp, 24, 12, turn, size, [0, 0], lines).is_err());
+    }
+}

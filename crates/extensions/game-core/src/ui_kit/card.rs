@@ -8,7 +8,8 @@
 //! last slot, and the cards past either end peek in, cut at the row's
 //! window. A carousel is the row with one slot: the focused card in the
 //! middle, its well a map picture's size, its name the screen's one list
-//! row, so the game's own list carries the focus and the press.
+//! row, so the game's own list carries the focus and the press. A grid is
+//! small cards of words alone, three across, that all show at once.
 //!
 //! Nothing here is a widget kind of its own. A row lays itself into a
 //! [`ScreenSpec`] as what every screen already has: solid fills in
@@ -88,20 +89,32 @@ pub struct Layout {
     pub well: i16,
     /// The space between two cards.
     pub gap: i16,
-    /// Whole cards shown; the cards past either end peek in.
+    /// Whole cards shown side by side; the cards past either end peek in.
     pub visible: usize,
+    /// Rows of cards: 1, or a grid's, which does not scroll.
+    pub rows: usize,
     /// The cards' top edge.
     pub top: i16,
 }
 
 impl Layout {
-    /// Four compact cards, blueprint art, each name a text of its card.
+    /// Two cards with a map's picture, each name a text of its card.
     pub const ROW: Layout = Layout {
-        size: [124, 150],
-        well: 96,
+        size: [PICTURE[0] as i16 + 2 * PAD, PICTURE[1] as i16 + 2 * PAD + 2 * LINE + 4],
+        well: PICTURE[1] as i16,
+        gap: 12,
+        visible: 2,
+        rows: 1,
+        top: 176,
+    };
+    /// Twelve cards of a name and a line, all of them shown.
+    pub const GRID: Layout = Layout {
+        size: [168, 56],
+        well: 0,
         gap: 8,
-        visible: 4,
-        top: 130,
+        visible: 3,
+        rows: 4,
+        top: 176,
     };
     /// One card in the middle: its well the map picture's size, its name
     /// the list's one row under the well, its stats under that.
@@ -110,6 +123,7 @@ impl Layout {
         well: PICTURE[1] as i16,
         gap: 12,
         visible: 1,
+        rows: 1,
         top: 176,
     };
 
@@ -117,6 +131,7 @@ impl Layout {
     pub fn named(name: &str) -> Option<Layout> {
         match name {
             "row" => Some(Layout::ROW),
+            "grid" => Some(Layout::GRID),
             "carousel" => Some(Layout::CAROUSEL),
             _ => None,
         }
@@ -138,9 +153,27 @@ impl Layout {
         -span / 2
     }
 
-    /// The cards' bottom edge.
+    /// Whether every card has its own slot, so nothing slides.
+    pub fn is_grid(self) -> bool {
+        self.rows > 1
+    }
+
+    /// The most cards it takes; any number on a row that slides.
+    pub fn most(self) -> Option<usize> {
+        self.is_grid().then_some(self.visible * self.rows)
+    }
+
+    /// The top edge of card `i`.
+    pub fn top_of(self, i: usize) -> i16 {
+        if !self.is_grid() {
+            return self.top;
+        }
+        self.top - (i / self.visible) as i16 * (self.size[1] + self.gap)
+    }
+
+    /// The bottom edge of the last row of cards.
     pub fn bottom(self) -> i16 {
-        self.top - self.size[1]
+        self.top - self.rows as i16 * (self.size[1] + self.gap) + self.gap
     }
 
     /// Whether the well is a map picture's size.
@@ -170,14 +203,18 @@ impl Layout {
         [bottom + LINE, left + PAD, bottom, left + self.size[0] - PAD]
     }
 
-    /// The help block under the cards, and the count beside it.
+    /// The help block under the cards, and the count beside it: level with
+    /// the whole cards' sides, or with the page's under a carousel.
     pub fn help_rect(self) -> [i16; 4] {
         let top = self.bottom() - 8;
-        [top, -260, top - 2 * LINE, 170]
+        [top, -self.half(), top - 2 * LINE, self.half() - 90]
     }
     pub fn count_rect(self) -> [i16; 4] {
         let top = self.bottom() - 8;
-        [top, 180, top - LINE, 260]
+        [top, self.half() - 80, top - LINE, self.half()]
+    }
+    fn half(self) -> i16 {
+        if self.is_carousel() { 260 } else { -self.left() }
     }
 }
 
@@ -222,7 +259,7 @@ impl State {
         let focus = focus.min(cards.saturating_sub(1));
         State {
             focus,
-            first: focus.saturating_sub(layout.visible.saturating_sub(1)),
+            first: if layout.is_grid() { 0 } else { focus.saturating_sub(layout.visible.saturating_sub(1)) },
             from: 0,
             tick: SLIDE_TICKS,
         }
@@ -253,7 +290,9 @@ impl State {
     /// carries on from it.
     pub fn focus_on(&mut self, focus: usize, cards: usize, layout: Layout) {
         let focus = focus.min(cards.saturating_sub(1));
-        let first = if focus < self.first {
+        let first = if layout.is_grid() {
+            0
+        } else if focus < self.first {
             focus
         } else if focus >= self.first + layout.visible {
             focus + 1 - layout.visible
@@ -270,10 +309,18 @@ impl State {
         self.focus = focus;
     }
 
-    /// Moves the focus one card: left and up back, right and down on.
-    /// Neither end wraps.
+    /// Moves the focus one card: left and up back, right and down on; in a
+    /// grid up and down go a row, and down onto a short last row stops at
+    /// its last card. No end wraps.
     pub fn step(&mut self, input: Input, cards: usize, layout: Layout) -> Effect {
+        let across = layout.visible;
+        let (row, last) = (self.focus / across, cards.saturating_sub(1));
         let focus = match input {
+            Input::Up if layout.is_grid() && row > 0 => self.focus - across,
+            Input::Down if layout.is_grid() && row < last / across => (self.focus + across).min(last),
+            Input::Up | Input::Down if layout.is_grid() => return Effect::None,
+            Input::Left if layout.is_grid() && self.focus % across == 0 => return Effect::None,
+            Input::Right if layout.is_grid() && (self.focus + 1) % across == 0 => return Effect::None,
             Input::Left | Input::Up if self.focus > 0 => self.focus - 1,
             Input::Right | Input::Down if self.focus + 1 < cards => self.focus + 1,
             _ => return Effect::None,
@@ -343,6 +390,9 @@ impl Row {
 
     /// Card `i`'s left edge in `state`.
     pub fn left_of(&self, state: State, i: usize) -> i16 {
+        if self.layout.is_grid() {
+            return self.layout.left() + (i % self.layout.visible) as i16 * self.layout.pitch();
+        }
         let slot = i as i32 - state.first as i32;
         (i32::from(self.layout.left()) + slot * i32::from(self.layout.pitch()) + i32::from(state.offset()))
             .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
@@ -363,10 +413,12 @@ impl Row {
     /// is its list row's description).
     pub fn place(&self, spec: &mut ScreenSpec, state: State) {
         let (white, pale) = (colour("white", [1.0; 3]), colour("pale_blue", [0.388235, 0.580392, 0.756863]));
-        let l = self.layout;
-        let [w, _] = l.size;
+        let slots = self.layout;
         for (i, left) in self.shown(state) {
             let card = &self.cards[i];
+            // This card's own box: one row, its top edge where it is.
+            let l = Layout { top: slots.top_of(i), rows: 1, ..slots };
+            let [w, _] = l.size;
             let focused = i == state.focus;
             let whole = left >= SAFE[0] && left + w <= SAFE[1];
             let frame = match (focused, whole) {
@@ -382,6 +434,7 @@ impl Row {
             let well = [well_top, well_left, well_top - l.well, right - PAD];
             fill(spec, well, WELL);
             match card.level.as_deref().filter(|_| whole && l.holds_picture()) {
+                _ if l.well == 0 => {}
                 Some(stem) => spec.art.push(PaneArt {
                     art: Art::Level { stem: stem.to_string() },
                     at: [well_left, well_top],
@@ -416,6 +469,7 @@ impl Row {
                 });
             }
         }
+        let l = slots;
         if !l.is_carousel()
             && let Some(help) = self.cards.get(state.focus).and_then(|c| c.help.as_deref())
             && !help.trim().is_empty()
@@ -547,6 +601,9 @@ pub fn spec_of(doc: &ScreenDoc, row: &Row, state: State) -> ScreenSpec {
     } else {
         spec.list = ListPlace::from(Some(no_list()));
         spec.inputs = vec![Input::Left, Input::Right, Input::A, Input::B];
+        if row.layout.is_grid() {
+            spec.inputs.extend([Input::Up, Input::Down]);
+        }
         spec.content.card_row = !row.cards.is_empty();
     }
     row.place(&mut spec, state);
@@ -703,6 +760,16 @@ impl Live for CardsPage {
             None => false,
         }
     }
+
+    fn with_doc(&self, doc: std::sync::Arc<ScreenDoc>) -> Option<Box<dyn Live>> {
+        let row = Row::of(doc.cards.as_ref()?);
+        let state = if row.layout == self.row.layout && row.cards.len() == self.row.cards.len() {
+            self.state
+        } else {
+            State::at(self.state.focus, row.cards.len(), row.layout)
+        };
+        Some(Box::new(Self { doc, row, state }))
+    }
 }
 
 #[cfg(test)]
@@ -738,11 +805,13 @@ mod tests {
     }
 
     #[test]
-    fn the_carousel_card_holds_a_map_picture_and_the_row_card_does_not() {
+    fn a_card_holds_a_map_picture_and_a_grids_does_not() {
         assert!(Layout::CAROUSEL.holds_picture());
-        assert!(!Layout::ROW.holds_picture());
+        assert!(Layout::ROW.holds_picture());
+        assert!(!Layout::GRID.holds_picture());
         // The whole cards are centred and inside the safe area.
-        for l in [Layout::ROW, Layout::CAROUSEL] {
+        for l in [Layout::ROW, Layout::CAROUSEL, Layout::GRID] {
+            assert!(l.help_rect()[2] >= -187, "{l:?}: the help is over the legend");
             let right = l.left() + l.visible as i16 * l.pitch() - l.gap;
             assert_eq!(l.left(), -right, "{l:?}");
             assert!(l.left() >= SAFE[0] && right <= SAFE[1], "{l:?}");
@@ -761,16 +830,14 @@ mod tests {
     fn the_focus_moves_inside_the_slots_and_the_row_scrolls_past_them() {
         let l = Layout::ROW;
         let mut s = State::at(0, 7, l);
-        for want in 1..4 {
-            assert_eq!(s.step(Input::Right, 7, l), Effect::Focus(want));
-            assert_eq!((s.first, s.sliding()), (0, false), "focus {want}");
-        }
-        // The fifth card is past the four slots: the row scrolls one card
+        assert_eq!(s.step(Input::Right, 7, l), Effect::Focus(1));
+        assert_eq!((s.first, s.sliding()), (0, false));
+        // The third card is past the two slots: the row scrolls one card
         // and slides in from a pitch to the right.
-        assert_eq!(s.step(Input::Right, 7, l), Effect::Focus(4));
+        assert_eq!(s.step(Input::Right, 7, l), Effect::Focus(2));
         assert_eq!((s.first, s.offset()), (1, l.pitch()));
         // Left stays inside the slots: no scroll.
-        assert_eq!(s.step(Input::Left, 7, l), Effect::Focus(3));
+        assert_eq!(s.step(Input::Left, 7, l), Effect::Focus(1));
         assert_eq!(s.first, 1);
         // Neither end wraps.
         let mut end = State::at(6, 7, l);
@@ -778,6 +845,35 @@ mod tests {
         let mut start = State::at(0, 7, l);
         assert_eq!(start.step(Input::Left, 7, l), Effect::None);
         assert_eq!(start.step(Input::A, 7, l), Effect::None);
+    }
+
+    /// Up and down go a row, left and right stay in it, and nothing slides.
+    #[test]
+    fn a_grid_steps_by_rows_and_columns() {
+        let l = Layout::GRID;
+        let mut s = State::at(0, 8, l);
+        for (input, want) in [
+            (Input::Up, Effect::None),
+            (Input::Left, Effect::None),
+            (Input::Right, Effect::Focus(1)),
+            (Input::Right, Effect::Focus(2)),
+            (Input::Right, Effect::None),
+            (Input::Down, Effect::Focus(5)),
+            // The last row has two cards.
+            (Input::Down, Effect::Focus(7)),
+            (Input::Down, Effect::None),
+            (Input::Right, Effect::None),
+            (Input::Left, Effect::Focus(6)),
+            (Input::Up, Effect::Focus(3)),
+        ] {
+            assert_eq!(s.step(input, 8, l), want, "{input:?} from {}", s.focus);
+            assert_eq!((s.first, s.sliding()), (0, false));
+        }
+        let r = row(l, 12);
+        let shown = r.shown(State::at(11, 12, l));
+        assert_eq!(shown.len(), 12);
+        assert_eq!(shown[4].1, shown[1].1);
+        assert_eq!(l.top_of(4), l.top - 64);
     }
 
     #[test]
@@ -845,8 +941,8 @@ mod tests {
         let name = |i: usize| spec.texts.iter().find(|t| t.id == format!("card.{i}.name")).unwrap();
         assert_eq!(name(2).colour, [1.0; 3]);
         assert_ne!(name(1).colour, [1.0; 3]);
-        // The row's cards have no picture: blueprint lines stand in.
-        assert!(spec.art.is_empty());
+        // The two whole cards show their maps, the peeking ones do not.
+        assert_eq!(spec.art.len(), 2);
         assert!(spec.texts.iter().any(|t| t.id == "cards.help"));
     }
 

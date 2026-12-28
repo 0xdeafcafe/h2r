@@ -221,6 +221,21 @@ fn the_same_level_gives_the_same_pieces() {
 }
 
 #[test]
+fn pieces_to_close_edges_with_are_those_of_the_whole_library() {
+    let mut sketch = Sketch::new();
+    sketch.room([0.0, 8.0], [0.0, 6.0], [0.0, 3.0]);
+    sketch.floor([50.0, 60.0], [0.0, 6.0], 0.0, STONE);
+    let whole = sketch.library();
+    let structures = std::slice::from_ref(&sketch.structure);
+    let only = Library::read_pieces(&STYLE, structures, &Settings::default()).unwrap();
+    assert_eq!(only.pieces, whole.pieces);
+    assert_eq!(only.materials, whole.materials);
+    assert!(only.pieces.iter().all(|p| only.get(&p.id) == Some(p)));
+    assert!(!whole.modules.is_empty());
+    assert!(only.modules.is_empty() && only.kinds.is_empty());
+}
+
+#[test]
 fn faces_wound_backwards_are_turned_by_their_normals() {
     let mut sketch = Sketch::new();
     sketch.room([0.0, 8.0], [0.0, 6.0], [0.0, 3.0]);

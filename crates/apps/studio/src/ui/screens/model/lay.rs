@@ -32,9 +32,9 @@ use crate::app::model_view::bright;
 use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::points::{Loose, Mode, Spot};
 use crate::app::model_view::laid::points::project::Seen;
-use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile};
+use crate::app::model_view::laid::{Laid, Made, Met, Sheet, Shown, Skinned, Survey, Tile, others};
 use crate::app::model_view::wearers::Wearers;
-use crate::app::model_view::wrap_edit::{Done, Named, PINNED, WrapOp};
+use crate::app::model_view::wrap_edit::{Done, Fits, Named, PINNED, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
 use crate::app::art_reads::{Got, MapKey, is_reading};
 use crate::app::frame::plural;
@@ -42,9 +42,10 @@ use crate::app::shader_users::Graph;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Tool, check};
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::easel::{Corners, Easel, Mark, View};
 use crate::ui::kit::field::{Combo, Slider};
+use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::marks::Over;
 use crate::ui::kit::{keys, run, tabs};
@@ -58,13 +59,12 @@ const HINT: &str = "Drag a piece on the picture to move it on every picture of t
 const HINT_EDGE: &str = "Drag an edge on the picture, or press G, R or S. C cuts the piece along what is picked, Shift and C joins it to what is beside it on the model. Shift and a press adds.";
 const HINT_LOOSE: &str = "Drag what is picked on the picture, or press G, R or S. Shift and a press adds, a drag beside it all goes round some. Shift with 1, 2, 3 or 4 picks points, edges, faces or pieces.";
 const PLANNED: &str = "The outlines are where the pieces would go. Return keeps them, Escape leaves it all as it is.";
+const OFFERED: &str = "The pieces don't fit at their size. Return gives them a picture of their own and packs them there, Escape leaves it all as it is.";
+const OFFERED_SMALL: &str = "The pieces don't fit at their size. The pane has what can be done, Escape leaves it all as it is.";
 const GRABS: &str = "X or Y keeps it to a line. Type a number, then click or Return. Escape takes it back.";
 /// Why one point is not turned.
 const ONE_POINT: &str = "One point has no size. Pick two or more to turn or size them";
-const MATERIAL_W: f32 = 150.0;
-const PICTURE_W: f32 = 120.0;
 /// More pictures than this are a list, not a switch.
-const SWITCHED: usize = 4;
 /// How far from the ends of the room the line between two pictures stays.
 const LINE_ENDS: [f32; 2] = [0.04, 0.9];
 /// How wide the slider for a brighter picture is.
@@ -169,8 +169,11 @@ struct Change {
 /// to.
 enum Waits {
     Change(Change),
-    /// Pictures of its own for this material.
-    Own(Option<u16>),
+    /// Every piece packed, once it is known whether they fit.
+    Pack,
+    /// Pictures of its own for this material, and whether its pieces are
+    /// packed there then.
+    Own(Option<u16>, bool),
     /// The other model of this weapon laid as the one that shows is.
     Match(TagId),
 }
@@ -428,6 +431,12 @@ pub(super) struct Lay {
     /// The lines round every piece where Even out would lay it, until that is
     /// kept or left, and what it is done to.
     plan: Option<(Vec<Line>, String)>,
+    /// How wide the pieces come out, when Pack was asked for and has to make
+    /// them smaller: until it is said what is to be done.
+    offer: Option<Fits>,
+    /// The model and the material that got pictures of its own, for its
+    /// pieces to be packed on once they are laid out there.
+    packs: Option<(TagId, u16)>,
     /// Escape took back what the button that is held did.
     spent: bool,
     /// What a key began.
@@ -482,6 +491,8 @@ impl Default for Lay {
             drag: None,
             boxed: None,
             plan: None,
+            offer: None,
+            packs: None,
             spent: false,
             grab: None,
             draft: Draft::default(),
@@ -645,7 +656,7 @@ impl Lay {
     fn let_go(&mut self) {
         (self.of, self.marks) = ([None; 3], [None, None, None]);
         (self.held, self.loose, self.press, self.drag) = (None, None, None, None);
-        (self.grab, self.boxed, self.plan) = (None, None, None);
+        (self.grab, self.boxed, self.plan, self.offer) = (None, None, None, None);
     }
 
     /// A key began something that is still under way.
@@ -689,26 +700,55 @@ impl Lay {
         let made = read.made.iter().find(|m| Some(m.material) == self.material)?;
         let key = (read.piece.mode, made.material, read.tags);
         if self.also.as_ref().is_none_or(|(of, _)| *of != key) {
+            let two = self.tag.and_then(|tag| app.other_model(tag));
             let read = app.disc().read(("worn by others", u64::from(made.material)), || {
-                Ok((app.also_worn(graph, key.0, made), app.own_pictures_off(graph, key.0, made)))
+                Ok((app.also_worn(graph, key.0, made), app.own_pictures_off(graph, key.0, two, made)))
             });
             self.also = Some((key, read.ok()?));
         }
         self.also.as_ref().map(|(_, also)| Ok(also))
     }
 
-    /// Gives the material that shows pictures of its own.
-    fn own_picture(&mut self, cx: &mut Cx<'_, '_>) {
+    /// Gives the material that shows pictures of its own, and `packs` its
+    /// pieces on those.
+    fn own_picture(&mut self, cx: &mut Cx<'_, '_>, packs: bool) {
         let Some((_, Ok(graph))) = &self.graph else { return };
         let Some(read) = &self.read else { return };
         let Some(made) = read.made.iter().find(|m| Some(m.material) == self.material) else { return };
-        match cx.app.own_pictures(graph, read.piece.mode, made) {
+        let two = self.tag.and_then(|tag| cx.app.other_model(tag));
+        match cx.app.own_pictures(graph, read.piece.mode, two, made) {
             Ok(many) => {
-                self.why = None;
-                cx.app.info(format!("It has {} of its own now. What is painted on one shows on nothing else", plural(many, "picture", "pictures")));
+                (self.why, self.packs) = (None, packs.then_some((read.piece.mode, made.material)));
+                let on = if two.is_some() { "shows on the weapon's two models alone" } else { "shows on nothing else" };
+                cx.app.info(format!("It has {} of its own now. What is painted on one {on}", plural(many, "picture", "pictures")));
             }
-            Err(why) if is_reading(&why) => self.wait(Waits::Own(self.material)),
+            Err(why) if is_reading(&why) => self.wait(Waits::Own(self.material, packs)),
             Err(why) => self.refuse(cx.app, why),
+        }
+    }
+
+    /// Why the pictures of its own that were offered can't be had, when they
+    /// can't be yet or at all.
+    fn own_off(&mut self, app: &mut App) -> Option<String> {
+        match self.others(app) {
+            Some(Ok((_, off))) => off.clone(),
+            Some(Err(why)) => Some(format!("Who else wears its pictures can't be read: {why}")),
+            None => Some("Finding who else wears its pictures".to_owned()),
+        }
+    }
+
+    /// Takes the pictures of its own that were offered for the pieces to be
+    /// packed on.
+    fn pack_on_its_own(&mut self, cx: &mut Cx<'_, '_>) {
+        if self.offer.is_none_or(|fits| fits.own.is_none()) {
+            return;
+        }
+        match self.own_off(cx.app) {
+            Some(why) => self.refuse(cx.app, why),
+            None => {
+                self.offer = None;
+                self.own_picture(cx, true);
+            }
         }
     }
 
@@ -731,6 +771,9 @@ impl Lay {
         }
         if self.plan.is_some() {
             return PLANNED.to_owned();
+        }
+        if let Some(fits) = &self.offer {
+            return if fits.own.is_some() { OFFERED } else { OFFERED_SMALL }.to_owned();
         }
         let usual = match self.mode {
             Mode::Piece => HINT,
@@ -769,11 +812,13 @@ impl Lay {
     }
 
     /// Where Even out would lay every piece, to look at first.
-    fn plan(&self) -> Result<(Vec<Line>, String), String> {
+    fn plan(&self, app: &mut App) -> Result<(Vec<Line>, String), String> {
         let shows = self.shows.as_ref().ok_or("Nothing it shows has a material")?;
         let faces = self.picked.map_or_else(Vec::new, |w| shows.whole(w));
         let mut lines = Vec::new();
-        for (held, map) in shows.laid.evened(&faces)? {
+        // Where the change itself will lay them.
+        let wider = self.tag.map(|tag| app.laid_by_hidden(tag, &shows.laid)).transpose()?.flatten();
+        for (held, map) in wider.as_ref().unwrap_or(&shows.laid).evened(&faces)? {
             let of: Vec<u32> = held.parts.iter().flat_map(|p| p.faces.iter().copied()).collect();
             lines.extend(shows.laid.rim_of(&of).into_iter().map(|l| l.map(|p| map.at(p))));
         }
@@ -787,7 +832,7 @@ impl Lay {
         self.refresh();
         // New sizes are looked at before they are kept.
         if self.plan.take().is_none() && op == WrapOp::Even && self.off.is_none() {
-            match self.plan() {
+            match self.plan(cx.app) {
                 Ok(plan) => (self.plan, self.why) = (Some(plan), None),
                 Err(why) => {
                     cx.app.info(why.clone());
@@ -798,6 +843,19 @@ impl Lay {
         }
         let (Some(tag), Some(shows)) = (self.tag, &self.shows) else { return };
         let laid = shows.laid.clone();
+        // Smaller pieces are less sharp, so that is asked first.
+        self.offer = None;
+        if op == WrapOp::Pack && self.off.is_none() {
+            match cx.app.pack_widths(tag, &laid) {
+                Ok(fits) if fits.shrinks() => {
+                    (self.offer, self.why) = (Some(fits), None);
+                    return;
+                }
+                Ok(_) => {}
+                Err(why) if is_reading(&why) => return self.wait(Waits::Pack),
+                Err(why) => return self.refuse(cx.app, why),
+            }
+        }
         let picked = self.marks[PICKED].as_ref().map(|m| m.faces.clone()).filter(|f| !f.is_empty());
         let whole: Option<Vec<u32>> = self.held.as_ref().map(|h| h.parts.iter().flat_map(|p| p.faces.iter().copied()).collect());
         // A piece is straight once the edge that is picked is.
@@ -978,6 +1036,7 @@ impl Lay {
     /// one that is picked.
     fn follow(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &Desk, piece: &Arc<Piece>) {
         self.drawn = Some(cx.ui.frame_count());
+        let mut anew = false;
         let tags = cx.app.shown_tags().rev();
         if self.read.as_ref().is_none_or(|r| r.tags != tags || !Arc::ptr_eq(&r.piece, piece)) {
             // Its triangles are numbered anew.
@@ -1000,7 +1059,7 @@ impl Lay {
                 self.material = made.iter().find(|m| Some(&m.shader) == shader.as_ref()).map(|m| m.material);
                 (self.kept, self.again) = (None, false);
             }
-            self.read = Some(Read { piece: piece.clone(), tags, made });
+            (self.read, anew) = (Some(Read { piece: piece.clone(), tags, made }), true);
         }
         if self.part != desk.part {
             let mut waits = false;
@@ -1050,18 +1109,25 @@ impl Lay {
         let [cuts, pins] = cx.app.wrap_cuts(f.tag, piece);
         let old = old.filter(|(laid, ..)| laid.size == flat.size() && laid.cuts == cuts);
         if let Some((laid, survey, cards)) = old {
-            let laid = if laid.pins == pins {
-                laid
+            // Other materials can have come to its picture, or gone.
+            let there = anew.then(|| others(piece, &read.made, made.material)).filter(|there| there != laid.others());
+            let (laid, survey) = if laid.pins == pins && there.is_none() {
+                (laid, survey)
             } else {
                 // It lies as it did, so what is picked stays, and is taken
                 // hold of anew.
-                self.of[PICKED] = None;
-                Arc::new(Laid::clone(&laid).with_pins(pins))
+                (self.of[PICKED], self.offer) = (None, None);
+                let now = Laid::clone(&laid).with_pins(pins);
+                match there {
+                    Some(there) => (Arc::new(now.with_others(there)), OnceCell::new()),
+                    None => (Arc::new(now), survey),
+                }
             };
             let several = several.map(|(_, s)| s).unwrap_or_default();
             self.shows = Some(Shows { material: made.material, tile, flat, under: below, laid, survey, cards, several });
         } else {
-            let laid = Arc::new(Laid::cut(piece, made.material, tile, flat.size(), cuts).with_pins(pins));
+            let there = others(piece, &read.made, made.material);
+            let laid = Arc::new(Laid::cut(piece, made.material, tile, flat.size(), cuts).with_pins(pins).with_others(there));
             // The pieces and the points are numbered anew.
             (self.picked, self.lit, self.next) = (None, None, None);
             let now = several.filter(|_| one_by_one).map(|(old, Several { picks, .. })| {
@@ -1092,9 +1158,14 @@ impl Lay {
         match self.waits.take() {
             // Of what is laid out otherwise by now it is not meant.
             Some(Waits::Change(change)) if self.shows.as_ref().is_some_and(|s| Arc::ptr_eq(&s.laid, &change.laid)) => self.does(cx.app, f.tag, change),
-            Some(Waits::Own(material)) if material == self.material => self.own_picture(cx),
+            Some(Waits::Pack) => self.change(cx, WrapOp::Pack),
+            Some(Waits::Own(material, packs)) if material == self.material => self.own_picture(cx, packs),
             Some(Waits::Match(tag)) if tag == f.tag => self.match_other(cx, tag),
             _ => {}
+        }
+        // It was said how wide they come out there.
+        if anew && self.packs.take().is_some_and(|(mode, material)| mode == piece.mode && Some(material) == self.material) {
+            self.change(cx, WrapOp::PackSmall);
         }
         if std::mem::take(&mut self.again) {
             self.pick_again(cx, f.tag);
@@ -1117,58 +1188,58 @@ impl Lay {
         cx.studio.map_list.picture(cx.gpu, "model-under", &solid)
     }
 
-    /// The bar's own: which picture, and what the model wears.
+    /// What a press picks in the Wrap view.
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(read) = self.read.as_ref().filter(|_| self.live(ui)) else { return };
-        let made = &read.made;
-        let Some(now) = settled(self.material, made) else { return bar::word(ui, "Nothing it shows has a material") };
-        let sheets = &made[now].sheets;
+        if settled(self.material, &read.made).is_none() {
+            return bar::word(ui, "Nothing it shows has a material");
+        }
         let on = MODES.iter().position(|m| m.2 == self.mode).unwrap_or(0);
-        let to = tabs::switch(ui, "model-lay-mode", &MODES.map(|(word, does, ..)| (word, does)), on).map(|n| MODES[n].2);
-        bar::gap(ui);
+        if let Some(n) = tabs::switch(ui, "model-lay-mode", &MODES.map(|(word, does, ..)| (word, does)), on) {
+            self.go_to(MODES[n].2);
+        }
+    }
+
+    /// The texture and how to see it, with the other preview settings.
+    pub(super) fn settings(&mut self, cx: &mut Cx<'_, '_>, rows: &Settings) {
+        let ui = cx.ui;
+        let Some(read) = self.read.as_ref().filter(|_| self.live(ui)) else { return };
+        let made = &read.made;
+        let Some(now) = settled(self.material, made) else { return };
+        let sheets = &made[now].sheets;
         if made.len() > 1 {
             let names: Vec<&str> = made.iter().map(|m| if m.shader.is_empty() { "No material" } else { short(&m.shader) }).collect();
-            let tip = Tip::new("Material", "Which of its materials this is about. Picking a part or a face brings its own");
-            if let Some(n) = Combo::new("model-lay-material", tip, names[now], MATERIAL_W).bar().icon(Icon::Material).choose(ui, &names, now) {
+            let tip = Tip::new("Material", "The material whose texture is shown");
+            if let Some(n) = rows.show(ui, "Material", |width| {
+                Combo::new("model-lay-material", tip, names[now], width).icon(Icon::Material).choose(ui, &names, now)
+            }) {
                 (self.material, self.picked) = (Some(made[n].material), None);
             }
-            bar::gap(ui);
         }
-        let mut sheet = None;
-        let mut wears = None;
-        bar::word(ui, "Wearing");
         let on = WEARING.iter().position(|w| w.2 == self.ways.look).unwrap_or(0);
-        if let Some(n) = tabs::switch(ui, "model-lay-wearing", &WEARING.map(|(word, does, _)| (word, does)), on) {
-            wears = Some(WEARING[n].2);
-        }
+        let tip = Tip::new("Wearing", "How the texture is shown on the model");
+        let names = WEARING.map(|(word, _, _)| word);
+        let wears = rows.show(ui, "Wearing", |width| Combo::new("model-lay-wearing", tip, names[on], width).choose(ui, &names, on));
         if sheets.len() > 1 {
-            bar::gap(ui);
-            bar::word(ui, "Sheet");
             let on = place_of(sheets, self.sheet.as_deref());
-            let does = "Which of the material's pictures is flat at the right. One wrap serves all of them. V goes to the next";
-            let words: Vec<(&str, &str)> = sheets.iter().map(|s| (sheet_word(&s.name), does)).collect();
-            let to = if words.len() <= SWITCHED {
-                tabs::switch(ui, "model-lay-sheet", &words, on)
-            } else {
-                let names: Vec<&str> = words.iter().map(|w| w.0).collect();
-                Combo::new("model-lay-picture", Tip::new("Sheet", does), names[on], PICTURE_W).bar().choose(ui, &names, on)
-            };
-            sheet = to.map(|n| sheets[n].name.clone());
-            ui.same_line_with_spacing(0.0, space::WORD);
+            let tip = Tip::new("Sheet", "Which of the material's pictures is flat at the right").key(Bound::Own("V"));
+            let names: Vec<&str> = sheets.iter().map(|s| sheet_word(&s.name)).collect();
+            if let Some(n) = rows.show(ui, "Sheet", |width| Combo::new("model-lay-picture", tip, names[on], width).choose(ui, &names, on)) {
+                self.sheet = Some(sheets[n].name.clone());
+            }
             let none = other(sheets, on).is_none().then_some("No other of its pictures lies the same way");
             let tip = Tip::new("Compare", "Two of them at once, with a line to drag between").key(Bound::Own("Shift+V"));
-            let mut both = self.compares && none.is_none();
-            if bar::centred(ui, size::CHECK, || check(ui, "model-lay-compare", &tip, &mut both, false, none)) {
-                self.compares = both;
+            let names = ["Off", "On"];
+            let on = usize::from(self.compares && none.is_none());
+            if let Some(n) = rows.show(ui, "Compare", |width| {
+                Combo::new("model-lay-compare", tip, names[on], width).off(none).choose(ui, &names, on)
+            }) {
+                self.compares = n == 1;
             }
         }
-        self.sheet = sheet.or(self.sheet.take());
-        if let Some(mode) = to {
-            self.go_to(mode);
-        }
-        if let Some(look) = wears {
-            self.wear(cx, look);
+        if let Some(n) = wears {
+            self.wear(cx, WEARING[n].2);
         }
     }
 
@@ -1263,7 +1334,7 @@ impl Lay {
         // Every point there is, to see what can be picked.
         let points = (mode == Mode::Point).then(|| Mark::Dots { at: &laid.points().at, ink: t::MESH_EDGE, picked: false });
         let lit_dots = |picked| [Mark::Dots { at: picked, ink: t::MARK, picked: true }, Mark::Dots { at: dots[1], ink: t::KEYFRAME, picked: true }];
-        let hit = easel.show(ui, room, &mut self.view, |hit| {
+        let hit = crate::ui::uv::sheet(ui, room, &mut self.view, easel, &pinned, |hit| {
             let mut marks: Vec<Mark<'_>> = below.into_iter().collect();
             if let Some(held) = held {
                 let map = match &mut grab {
@@ -1283,7 +1354,6 @@ impl Lay {
             } else {
                 marks.extend(lies.marks(&ways).into_iter().chain(points).chain(lit_dots(dots[0])));
             }
-            marks.extend(pinned.iter().map(|at| Mark::Corner { at: *at, held: true }));
             if let Some((lines, _)) = &self.plan {
                 marks.push(Mark::Rim { lines, ink: t::KEYFRAME, dashed: true });
             }
@@ -1444,7 +1514,7 @@ impl Lay {
         }
         if ui.is_key_pressed(Key::Escape) {
             self.press = None;
-            if self.plan.take().is_some() {
+            if self.plan.take().is_some() || self.offer.take().is_some() {
                 // It is all left as it was, what is picked too.
             } else if self.drag.take().is_some() || self.boxed.take().is_some() {
                 self.spent = true;
@@ -1458,8 +1528,12 @@ impl Lay {
         if back && ui.is_key_pressed_with_repeat(Key::P, false) {
             self.change(cx, WrapOp::Pin);
         }
-        if self.plan.is_some() && [Key::Enter, Key::KeypadEnter].iter().any(|k| ui.is_key_pressed_with_repeat(*k, false)) {
-            self.change(cx, WrapOp::Even);
+        if (self.plan.is_some() || self.offer.is_some()) && [Key::Enter, Key::KeypadEnter].iter().any(|k| ui.is_key_pressed_with_repeat(*k, false)) {
+            if self.plan.is_some() {
+                self.change(cx, WrapOp::Even);
+            } else {
+                self.pack_on_its_own(cx);
+            }
         }
         for (key, op) in [(Key::U, WrapOp::Flat), (Key::P, WrapOp::Pack), (Key::E, WrapOp::Even)] {
             if ui.is_key_pressed(key) && !back {

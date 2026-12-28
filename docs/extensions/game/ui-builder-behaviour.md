@@ -56,8 +56,6 @@ The glue (`list_class` events, `TEXT_SET`, tints) keeps its runner tests
   holds for rows whose presses only choose; rows that toggle a store are
   stepped through their own `ListPage`. The map select's model is the first
   ([map-select.md](map-select.md)).
-- **`AccountPage`**: the account screen (`AccountScreen`, already pure),
-  with typed text and server answers as events.
 - **`SigninPage`** (`signin_screen`): the prompt plus the code being
   typed. A press goes through `CodeEntry::press` as on the screen; what the
   HLE then does follows `live_hle::signin`'s own transitions, pure
@@ -70,7 +68,7 @@ row of the list above, plus the campaign pages (Skulls opens Sandbox,
 Sandbox opens Review Mission, A on Play runs the action, X and Start don't, A opens the picker on a collected skull and
 does nothing on a locked one, left and right do nothing, each row kind's
 legend the same on both pages), the co-op screens (Start starts or readies, Invite a Friend opens
-the friends list), the account menu, and every screen taking every input
+the friends list), and every screen taking every input
 in every state with its spec still passing the kit's checks.
 
 **Closing.** The first occupied window receives the input dispatch.

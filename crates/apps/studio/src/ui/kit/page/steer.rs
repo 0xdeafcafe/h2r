@@ -45,7 +45,7 @@ impl Steer {
 
 pub(super) fn draw(ui: &Ui, s: &mut Steer) {
     const SIZE: [f32; 2] = [720.0, 480.0];
-    ui.text_colored(t::LABEL, "Drag a ring to turn it, drag the camera to move it, drag beside them to look round. Tab to one and the arrows do the same");
+    crate::ui::kit::words::coloured(ui, t::LABEL, "Drag a ring to turn it, drag the camera to move it, drag beside them to look round. Tab to one and the arrows do the same");
     let min = ui.cursor_screen_pos();
     let (up, sees) = ([0.0, 0.0, 1.0], Some(([0.7, 0.5], 1.6)));
     let rig = Rig { id: "kit-steer", name: "Camera", icon: Icon::Camera, stand: s.stand, up, lens: s.lens(min, SIZE), sees, turns: [true; 3] };
@@ -92,9 +92,11 @@ mod tests {
         let mut h = Headless::new([1500.0, 1000.0], 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
-        show_part(PARTS.iter().position(|p| *p == "Steer in 3D").unwrap());
+        let part = PARTS.iter().position(|p| *p == "Steer in 3D").unwrap();
+        show_part(part);
         SAMPLE.with(|s| s.borrow_mut().steer = Steer::default());
         h.step(&mut app, &Step::Wait(3)).unwrap();
+        h.step(&mut app, &Step::Click(format!("###kit-parts-{part}"), Button::Left)).unwrap();
         (h, app)
     }
 

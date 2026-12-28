@@ -535,7 +535,7 @@ impl Bands {
             Some(Err(_)) => Some("Nothing it can be laid on wears the picture"),
             None => Some("What wears it is still being laid out"),
         });
-        let _off = theme::off(ui, off);
+        let _off = crate::ui::kit::touch::disabled::off(ui, off);
         let mut to = stripe.clone();
         let row = |id: &str, name: &str, does: &str, field: &mut dyn FnMut(f32)| {
             Property { id, tip: Tip::new(name, does), off, ..Property::default() }.show(ui, |w, _| field(w));

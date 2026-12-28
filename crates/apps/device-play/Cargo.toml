@@ -1,0 +1,38 @@
+[package]
+name = "device-play"
+description = "Playing on a person's own iPhone, iPad, Apple TV, Quest or Xbox: works out what is stale, builds, signs, installs, sends what changed, starts the game and follows it (docs/apps/device-play/device-play.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/device-play/device-play.md"]
+status = "in progress"
+
+[dependencies]
+serde.workspace = true
+
+# A browser only shows the board.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The game's own API there, and the socket it is answered on here.
+agent-proto = { path = "../../extensions/agent-proto" }
+anyhow.workspace = true
+# What a map package is made of, and where maps are kept.
+content = { workspace = true }
+content-hash.workspace = true
+# The connection to the app on the device.
+device-link = { path = "../device-link" }
+# The APK is a zip: its libraries are added to it.
+flate2 = "1"
+host-dirs.workspace = true
+host-shell = { path = "../../platform/host-shell" }
+# The game's small pictures.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Its whole ones.
+png = { workspace = true }
+serde_json.workspace = true
+xiso.workspace = true
+
+[lints]
+workspace = true

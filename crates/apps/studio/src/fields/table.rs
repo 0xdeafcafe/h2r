@@ -16,33 +16,35 @@
 //! - A bar marks a changed element; **Changed** lists only those.
 //! - Shift- and Cmd-click pick elements for the list's commands; Up and
 //!   Down select, Cmd+Up and Cmd+Down go to the first and the last,
-//!   Alt+Up and Alt+Down move the selected element.
+//!   Alt+Up and Shift+Alt+Down move the selected element.
 //! - A number, choice or text cell is typed into in place (Enter sets it).
 //!
 //! [`View`] is the table's state per list, kept with the form's
 //! ([`super::form::Shown::table`]); [`page`] is the table as data, what
 //! `tag.table` answers.
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
-use dear_imgui_rs::{Key, ListClipper, TableColumnFlags, TableColumnWidth, TableFlags};
+use dear_imgui_rs::{Key, ListClipper, TableColumnWidth};
 use map::TagId;
 use serde_json::{Value, json};
-use tags::registry::{Field, Kind, Layout};
+use tags::registry::{Field, Hint, Kind, Layout};
 
 use super::block_bar::Bar;
 use super::{Cx, row, titles};
 use crate::app::interact::{Payload, Target, doc_drop_check};
 use crate::app::tag_structure::thousands;
-use crate::app::{Action, TagDoc, tag_api};
+use crate::app::{Action, TagDoc, field_range, field_units, tag_api};
 use crate::theme;
-use crate::ui::controls::sheet::{self, GAP};
-use crate::ui::controls;
+use crate::ui::kit::form::sheet;
+use crate::ui::kit::{field::Boxed, number};
 use crate::ui::interact::{self as pick, Pick};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
 use crate::ui::kit::tips::{self, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch;
 
 /// Rows the table shows before it scrolls, until its edge is dragged.
@@ -54,6 +56,8 @@ const ROWS_MIN: u32 = 3;
 /// Width of a changed element's bar, in points.
 const MARK: f32 = 2.0;
 
+pub(super) type Sweep = Drag<(u32, BTreeSet<u32>)>;
+
 /// What an open list shows, by its count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opens {
@@ -61,7 +65,7 @@ pub enum Opens {
     Empty,
     /// The element's rows, no list of one.
     Element,
-    /// A row an element, and the rows of the one selected.
+    /// A choice of entries and the fields of the one selected.
     List,
 }
 
@@ -399,6 +403,53 @@ fn typed_value(text: &str) -> Value {
 }
 
 impl Cx<'_, '_> {
+    /// Use the same drag, units, range checks and undo boundary as a
+    /// number in the entry below. Angles on disk are in radians.
+    fn table_number(&mut self, field: &Field, at: u32, path: &str, value: f64, id: &str, width: f32) {
+        let ui = self.ui;
+        let guide = self.doc.tag(self.tag)
+            .and_then(|t| field_units::guide(t.group, &format!("{path}.{}", field.name), field));
+        let unit = guide.and_then(|g| g.unit).and_then(|(unit, _)| row::suffix(unit));
+        let _sheet = number::sheet_numbers(unit, None);
+        let name = row::label(field);
+        let tip = Tip::new(&name, "Drag to change the value or click to type it");
+        let well = Boxed { tip, width, ..Default::default() };
+        let bytes = match field.kind {
+            Kind::Int { bytes, .. } => {
+                let (lo, hi) = row::int_bounds(field).unwrap_or((i64::MIN, i64::MAX));
+                let result = well.show(ui, |w| sheet::integer(ui, id, value as i64, w, 0.2, lo, hi, None));
+                if let Some(why) = result.refused {
+                    tips::says(ui, why);
+                }
+                result.taken.map(|v| v.to_le_bytes()[..bytes as usize].to_vec())
+            }
+            Kind::Float { hint, .. } => {
+                let angle = hint == Hint::Angle;
+                let mut shown = if angle { (value as f32).to_degrees() } else { value as f32 };
+                let speed = guide.map_or(0.01, |g| g.step as f32);
+                let was = shown;
+                let changed = well.show(ui, |w| {
+                    number::number_f32(ui, id, &mut shown, w, speed, if angle { 2 } else { 4 }) // tip: Boxed
+                }) && !(angle && format!("{was:.2}") == format!("{shown:.2}"));
+                let stored = if angle { shown.to_radians() } else { shown };
+                let verdict = changed.then(|| match field_range::outside(field, &[f64::from(stored)]) {
+                    Some(_) => Err(format!("Use a value in the range {}", field_range::words(field).unwrap_or_default())),
+                    None => Ok(()),
+                });
+                let accepted = verdict == Some(Ok(()));
+                if let Some(why) = sheet::checked(ui, verdict) {
+                    tips::says(ui, why);
+                }
+                accepted.then(|| stored.to_le_bytes().to_vec())
+            }
+            _ => return,
+        };
+        if let Some(bytes) = bytes {
+            self.write(at + field.offset, bytes, &field.name);
+        }
+        self.after();
+    }
+
     /// The element table of the open list `bar`: its tools line, then the
     /// rows. The element picked, if one was.
     pub(super) fn element_table(&mut self, bar: &Bar<'_>) -> Option<u32> {
@@ -410,86 +461,81 @@ impl Cx<'_, '_> {
         let mut to = None;
 
         // The tools: filter, jump, Changed, Columns, ⤢.
-        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-        let beside = |width: f32| {
-            if ui.item_rect_max()[0] + theme::space().item_spacing[0] + width <= right {
-                ui.same_line();
+        let (order, scroll_to) = crate::ui::kit::bar::action_group(ui, |row| {
+            let filter_w = ui.content_region_avail()[0].min(160.0);
+            row.item(filter_w, |ui| sheet::search(ui, "##table-filter", &format!("Filter {}", thousands(n)), &mut view.filter, filter_w));
+            if ui.is_item_hovered() {
+                tips::says(ui, "Words in the index, title or columns; =0.65 matches a value");
             }
-        };
-        let filter_w = ui.content_region_avail()[0].min(160.0);
-        sheet::search(ui, "##table-filter", &format!("Filter {}", thousands(n)), &mut view.filter, filter_w);
-        if ui.is_item_hovered() {
-            tips::says(ui, "Words in the index, title or columns; =0.65 matches a value");
-        }
-        let order = order(doc, tag, list, child, &titles, &view);
-        if !view.filter.trim().is_empty() || view.changed_only {
-            let count = format!("{} of {}", thousands(order.len() as u32), thousands(n));
-            beside(ui.calc_text_size(&count)[0]);
-            ui.align_text_to_frame_padding();
-            ui.text_disabled(count);
-        }
-        let jump_w = ui.calc_text_size("Go to #")[0] + 2.0 * theme::space().bar_control_pad + GAP;
-        beside(jump_w);
-        let entered = sheet::entry(ui, "##table-jump", &mut view.jump, "Go to #", jump_w);
-        let jumped = jump(&view.jump, n);
-        if ui.is_item_hovered() {
-            tips::says(ui, match &jumped {
-                Ok(i) => format!("Enter shows element {i}"),
-                Err(why) => format!("The index to show: {why}"),
-            });
-        }
-        if !view.jump.trim().is_empty()
-            && let Err(why) = &jumped
-        {
-            beside(ui.calc_text_size(why)[0]);
-            ui.align_text_to_frame_padding();
-            ui.text_colored(theme::ERROR, why);
-        }
-        let mut scroll_to = self.st.focus_blocks.contains(&r.address).then_some(shown).filter(|_| self.st.has_field_focus(tag));
-        if entered && let Ok(i) = jumped {
-            to = Some(i);
-            scroll_to = Some(i);
-            view.jump.clear();
-        }
-        beside(size::FIELD);
-        let only = Tool::new("table-changed", Icon::Filter, "Only changed", "Lists the entries that differ from the file");
-        if only.side(size::FIELD).on(view.changed_only).show(ui) {
-            view.changed_only = !view.changed_only;
-        }
-        let pick_columns = Button::new("table-columns", "Columns", "Picks the fields shown as columns").beside_field();
-        beside(pick_columns.natural(ui));
-        if pick_columns.show(ui) {
-            menu::open_below(ui, "##table-columns-list", false);
-        }
-        if let Some(_popup) = menu::popup(ui, "##table-columns-list") {
-            let mut names = view.columns.clone().unwrap_or_else(|| default_columns(child));
-            let mut changed = false;
-            for f in choosable(child) {
-                let on = names.contains(&f.name);
-                if MenuRow::new(&f.name, &row::label(f)).does("Shows the field as a column").check(on).show(ui) {
-                    changed = true;
-                    if on {
-                        names.retain(|x| x != &f.name);
-                    } else {
-                        names.push(f.name.clone());
+            let order = order(doc, tag, list, child, &titles, &view);
+            if !view.filter.trim().is_empty() || view.changed_only {
+                let count = format!("{} of {}", thousands(order.len() as u32), thousands(n));
+                row.item(ui.calc_text_size(&count)[0], |ui| {
+                    ui.align_text_to_frame_padding();
+                    crate::ui::kit::words::muted(ui, count);
+                });
+            }
+            let jump_w = ui.calc_text_size("Go to #")[0] + 2.0 * crate::ui::kit::tokens::density::space().bar_control_pad + space::edge();
+            let entered = row.item(jump_w, |ui| sheet::entry(ui, "##table-jump", &mut view.jump, "Go to #", jump_w));
+            let jumped = jump(&view.jump, n);
+            if ui.is_item_hovered() {
+                tips::says(ui, match &jumped {
+                    Ok(i) => format!("Enter shows element {i}"),
+                    Err(why) => format!("The index to show: {why}"),
+                });
+            }
+            if !view.jump.trim().is_empty()
+                && let Err(why) = &jumped
+            {
+                row.item(ui.calc_text_size(why)[0], |ui| {
+                    ui.align_text_to_frame_padding();
+                    crate::ui::kit::words::coloured(ui, theme::ERROR, why);
+                });
+            }
+            let mut scroll_to = self.st.focus_blocks.contains(&r.address).then_some(shown).filter(|_| self.st.has_field_focus(tag));
+            if entered && let Ok(i) = jumped {
+                to = Some(i);
+                scroll_to = Some(i);
+                view.jump.clear();
+            }
+            let only = Tool::new("table-changed", Icon::Filter, "Only changed", "Lists the entries that differ from the file");
+            if row.item(size::field(), |ui| only.side(size::field()).on(view.changed_only).show(ui)) {
+                view.changed_only = !view.changed_only;
+            }
+            let pick_columns = Button::new("table-columns", "Columns", "Picks the fields shown as columns").beside_field();
+            if row.show(pick_columns) {
+                menu::open_below(ui, "##table-columns-list", false);
+            }
+            if let Some(_popup) = menu::popup(ui, "##table-columns-list") {
+                let mut names = view.columns.clone().unwrap_or_else(|| default_columns(child));
+                let mut changed = false;
+                for f in choosable(child) {
+                    let on = names.contains(&f.name);
+                    if MenuRow::new(&f.name, &row::label(f)).does("Shows the field as a column").check(on).show(ui) {
+                        changed = true;
+                        if on {
+                            names.retain(|x| x != &f.name);
+                        } else {
+                            names.push(f.name.clone());
+                        }
                     }
                 }
+                if changed {
+                    view.columns = Some(names);
+                }
             }
-            if changed {
-                view.columns = Some(names);
+            let (words, does) = if view.whole { ("Shorter", "Gives it back its own height") } else { ("Taller", "Gives the table the form's height") };
+            let whole = Button::new("table-whole", words, does).beside_field();
+            if row.show(whole) {
+                view.whole = !view.whole;
             }
-        }
-        let (words, does) = if view.whole { ("Shorter", "Gives it back its own height") } else { ("Taller", "Gives the table the form's height") };
-        let whole = Button::new("table-whole", words, does).beside_field();
-        beside(whole.natural(ui));
-        if whole.show(ui) {
-            view.whole = !view.whole;
-        }
+            (order, scroll_to)
+        });
 
         // The rows.
         let cols: Vec<Field> = columns(child, view.columns.as_deref()).into_iter().cloned().collect();
-        let h = theme::control_h();
-        let cell = theme::space().cell_padding;
+        let h = crate::ui::kit::tokens::density::control_h();
+        let cell = crate::ui::kit::tokens::density::space().cell_padding;
         let row_h = h + 2.0 * cell[1];
         let shown_rows = if view.whole {
             ((ui.content_region_avail()[1] / row_h) as u32).max(ROWS)
@@ -497,15 +543,15 @@ impl Cx<'_, '_> {
             view.rows
         };
         let height = (shown_rows.min(order.len().max(1) as u32) + 1) as f32 * row_h + 4.0;
-        let picked = pick::picked_elements(tag, &r.path);
-        let flags = theme::table_flags()
-            .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X | TableFlags::SCROLL_Y);
+        let mut picked: BTreeSet<_> = pick::picked_elements(tag, &r.path).into_iter().collect();
+        let key = (tag, r.address);
+        let mut sweep = self.st.table_sweep.take_if(|(at, _)| *at == key).map(|(_, sweep)| sweep);
         // A name-only list uses its editable name as the title column.
         // Otherwise keep a title slot even for elements with no name.
         let titled = !name_column(child, &cols);
         let ncols = 3 + usize::from(titled) + cols.len();
         let grip_w = sheet::HELP;
-        let pad = theme::space().bar_control_pad;
+        let pad = crate::ui::kit::tokens::density::space().bar_control_pad;
         let index_w = ui.calc_text_size(n.saturating_sub(1).to_string())[0].max(ui.calc_text_size("# \u{2191}")[0]) + 2.0 * pad;
         let mut clicked: Option<(u32, Option<Pick>)> = None;
         let mut sorted: Option<SortBy> = None;
@@ -515,34 +561,35 @@ impl Cx<'_, '_> {
         let mut enter = keyboard && matches!(self.st.cursor.key, Some("edit" | "tab_edit"));
         let vertical = keyboard && self.st.cursor.editing && matches!(self.st.cursor.key, Some("up" | "down"));
         let mut from_cell = None;
+        let mut swept = false;
         // On the raw stack: a scrolling table is its own window scope the
         // moment it begins, where a token may not be dropped, and Dear
         // ImGui reads the padding again at every row. Held to the table's end.
         let _cell_pad = theme::push_cell_padding(cell);
-        let begun = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0);
-        if let Some(_t) = begun {
-            ui.table_setup_scroll_freeze(0, 1);
-            ui.table_setup_column("##grip", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(grip_w)));
-            ui.table_setup_column("#", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(index_w)));
+        let begun = crate::ui::kit::row::Table::data(ui, "##element-table", ncols, [0.0, height]);
+        if let Some(table) = begun {
+            table.freeze_head();
+            table.column("##grip", Some(TableColumnWidth::Fixed(grip_w)));
+            table.column("#", Some(TableColumnWidth::Fixed(index_w)));
             if titled {
-                ui.table_setup_column("Title", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(160.0)));
+                table.column("Title", Some(TableColumnWidth::Stretch(160.0)));
             }
             // Each field's share follows its header's words, so a long
             // header is not the one cut.
             for f in &cols {
                 let w = ui.calc_text_size(row::label(f))[0].max(64.0) + 2.0 * pad;
-                ui.table_setup_column(row::label(f), TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(w)));
+                table.column(row::label(f), Some(TableColumnWidth::Stretch(w)));
             }
-            ui.table_setup_column("##actions", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(sheet::MENU)));
+            table.column("##actions", Some(TableColumnWidth::Fixed(sheet::MENU)));
             // The header: a click sorts by the column.
-            ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, row_h);
+            table.heading(row_h);
             let heads: Vec<(String, SortBy)> = [("#".to_owned(), SortBy::Index), ("Title".to_owned(), SortBy::Title)]
                 .into_iter()
                 .filter(|(_, by)| titled || *by != SortBy::Title)
                 .chain(cols.iter().map(|f| (row::label(f), SortBy::Field(f.name.clone()))))
                 .collect();
             for (k, (label, by)) in heads.iter().enumerate() {
-                ui.table_set_column_index(k + 1);
+                table.cell(k + 1);
                 let arrow = match &view.sort {
                     Some(s) if &s.by == by => {
                         if s.descending {
@@ -553,10 +600,10 @@ impl Cx<'_, '_> {
                     }
                     _ => "",
                 };
-                let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+                let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::look_colour(theme::DIM));
                 let room = ui.content_region_avail()[0];
-                let words = crate::ui::controls::fit_text(ui, &format!("{label}{arrow}"), room);
-                if controls::list_row(ui, &format!("{words}##head{k}"), false) {
+                let words = crate::ui::kit::overlay::fit_text(ui, &format!("{label}{arrow}"), room);
+                if crate::ui::kit::row::list_row(ui, &format!("{words}##head{k}"), false) {
                     sorted = Some(by.clone());
                 }
                 if ui.is_item_hovered() {
@@ -566,17 +613,58 @@ impl Cx<'_, '_> {
             if let Some(i) = scroll_to.and_then(|i| order.iter().position(|&o| o == i)) {
                 ui.set_scroll_y(i as f32 * row_h);
             }
+            let [a, b] = selection::window(ui);
+            let bounds = [[a[0], a[1] + row_h], b];
+            let mut paint: Option<Bounds> = None;
+            let mut first = true;
             for k in ListClipper::new(order.len()).items_height(row_h).begin(ui).iter() {
                 let i = order[k];
                 let at = list.address + i * child.size;
-                ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::empty(), row_h);
-                ui.table_next_column();
+                table.row(row_h);
+                table.next_cell();
                 let [x, y] = ui.cursor_screen_pos();
+                let row_id = ui.get_id(&format!("table-row-{i}")).raw();
+                let start = [a[0], y - cell[1]];
+                ui.with_table_background_channel(|| {
+                    touch::row_light(ui, row_id, start, b[0]);
+                    touch::row_drawn(ui, row_id, start, [b[0], start[1] + row_h]);
+                });
+                let top = y - k as f32 * row_h - cell[1];
+                if std::mem::take(&mut first) && let Some(mut drag) = sweep.take() {
+                    match drag.follow(ui) {
+                        Follow::Waiting => sweep = Some(drag),
+                        Follow::Click => {}
+                        Follow::Cancelled => {
+                            swept = true;
+                            to = Some(drag.before.0);
+                            picked = drag.before.1;
+                        }
+                        Follow::Box { point, done } => {
+                            swept = true;
+                            if !done {
+                                selection::scroll(ui, point, bounds);
+                            }
+                            let end = selection::clamp(point, bounds);
+                            let y = end[1] - top;
+                            let hits = selection::rows(drag.from[1], y, row_h, order.len());
+                            let before = &drag.before.1;
+                            let seed = before.is_empty().then_some(drag.before.0);
+                            let base = seed.map_or_else(|| before.clone(), |i| BTreeSet::from([i]));
+                            picked = drag.mode.apply(&base, order[hits].iter().copied());
+                            to = selection::rows(y, y, row_h, order.len()).next().map(|n| order[n])
+                                .filter(|i| picked.contains(i)).or_else(|| picked.first().copied());
+                            if !done {
+                                paint = Some(selection::bounds([a[0] + drag.from[0], top + drag.from[1]], end));
+                                sweep = Some(drag);
+                            }
+                        }
+                    }
+                }
                 if element_changed(doc, tag, at, child) {
                     let top = y - cell[1];
                     touch::fill(&theme::paint(), [x - 4.0, top], [x - 4.0 + MARK, top + row_h], theme::ACCENT);
                 }
-                let on = i == shown || picked.contains(&i);
+                let on = if swept { picked.contains(&i) } else { i == shown || picked.contains(&i) };
                 let path = format!("{}[{i}]", r.path);
                 let grip = format!("grip{i}");
                 Tool::new(&grip, Icon::Move, "Drag", "Moves this entry to where it is let go").side(grip_w).show(ui);
@@ -585,25 +673,38 @@ impl Cx<'_, '_> {
                 if let Some(action) = pick::drop_target(ui, target, |p, t| doc_drop_check(doc, p, t)) {
                     moved = Some((action, i));
                 }
-                ui.table_next_column();
+                table.next_cell();
                 // Level with the row's wells: a selectable alone would sit under them.
-                theme::level_with_cell(ui);
-                let mut selected = controls::list_row(ui, &format!("{i}##row{i}"), on);
+                crate::ui::kit::row::level_with_cell(ui);
+                let mut selected = crate::ui::kit::row::list_row(ui, &format!("{i}##row{i}"), on);
+                let begin_sweep = || {
+                    if selection::pressed(ui, [ui.item_rect_min(), ui.item_rect_max()]) {
+                        let point = ui.io().mouse_pos();
+                        Some(Drag::new(ui, [point[0] - a[0], point[1] - top], (shown, picked.clone())))
+                    } else {
+                        None
+                    }
+                };
+                sweep = begin_sweep().or(sweep);
+                if ui.is_item_hovered() {
+                    tips::says(ui, "Drag a box to pick entries");
+                }
                 if let Some(action) = pick::drop_target(ui, target, |p, t| doc_drop_check(doc, p, t)) {
                     moved = Some((action, i));
                 }
                 if titled {
-                    ui.table_next_column();
+                    table.next_cell();
                     let title = titles::title(&titles, i).map(str::to_owned).unwrap_or_else(|| i.to_string());
                     // Level with the row's wells: a selectable alone would sit under them.
-                    theme::level_with_cell(ui);
-                    selected |= controls::list_row(ui, &format!("{title}##title{i}"), on);
+                    crate::ui::kit::row::level_with_cell(ui);
+                    selected |= crate::ui::kit::row::list_row(ui, &format!("{title}##title{i}"), on);
+                    sweep = begin_sweep().or(sweep);
                     if ui.is_item_hovered() {
                         tips::says(ui, &title);
                     }
                 }
                 for f in &cols {
-                    ui.table_next_column();
+                    table.next_cell();
                     let value = titles::cell(doc, tag, at, f);
                     let mut text = titles::value_words(&value);
                     let fixed = titles::text_kind(&f.kind);
@@ -617,28 +718,60 @@ impl Cx<'_, '_> {
                             self.st.cursor.column = None;
                             enter = false;
                         }
-                        let commit = tips::told(ui, sheet::entry(ui, &id, &mut text, hint, width), format!("{}: type a value. Enter goes to the next row", f.name));
+                        // Up and Down belong to the table. Submit the active
+                        // text without also stepping the number on that key.
+                        let moving = vertical && i == shown && crate::ui::kit::field::state::editing_input(ui, &id);
+                        let numeric = value.as_f64().filter(|_| matches!(f.kind, Kind::Int { .. } | Kind::Float { .. }));
+                        let degrees = moving && matches!(f.kind, Kind::Float { hint: Hint::Angle, .. });
+                        let commit = if let Some(number) = numeric.filter(|_| !moving) {
+                            self.table_number(f, at, &path, number, &id, width);
+                            selected |= ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
+                                && crate::ui::kit::field::state::editing_input(ui, &format!("{id}-press"));
+                            false
+                        } else {
+                            if degrees && let Some(number) = numeric {
+                                text = (number as f32).to_degrees().to_string();
+                            }
+                            tips::told(ui, sheet::entry(ui, &id, &mut text, hint, width), format!("{}: type a value. Enter goes to the next row", row::label(f)))
+                        };
                         let active = ui.is_item_active();
                         if vertical && active && i == shown {
                             from_cell = Some(f.offset);
                         }
-                        if commit || (active && (vertical || ui.is_key_pressed(Key::Tab))) {
+                        if moving || (numeric.is_none() && (commit || (active && (vertical || ui.is_key_pressed(Key::Tab))))) {
                             let name = tag_api::step_name(child, f);
                             // Fixed text is written as the string it is: the set
                             // path keeps it to the slot's printable characters.
-                            let value = if fixed { json!(text) } else { typed_value(&text) };
+                            let value = if fixed {
+                                json!(text)
+                            } else if degrees {
+                                text.trim().parse::<f32>().map_or_else(|_| json!(text), |x| json!(x.to_radians()))
+                            } else {
+                                typed_value(&text)
+                            };
                             write = Some((format!("{path}.{name}"), Ok(value)));
                         }
                         selected |= ui.is_item_activated();
                     } else {
                         let ink = if value.is_null() || text.is_empty() { theme::DIM } else { theme::TEXT };
-                        let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, ink);
+                        let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::look_colour(ink));
                         // Level with the row's wells: a selectable alone would sit under them.
-                        theme::level_with_cell(ui);
-                        selected |= controls::list_row(ui, &format!("{text}##read{i}-{}", f.offset), on);
+                        crate::ui::kit::row::level_with_cell(ui);
+                        let target = if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
+                            doc.read(tag, at + f.offset, f.kind.width())
+                                .and_then(|bytes| super::reference::datum(&f.kind, &bytes))
+                                .and_then(|id| doc.tag(TagId(id)))
+                        } else {
+                            None
+                        };
+                        let label = target.map_or(text.as_str(), |t| crate::app::tag_tree::leaf(&t.name));
+                        selected |= crate::ui::kit::row::list_row(ui, &format!("{label}##read{i}-{}", f.offset), on);
+                        if let Some(t) = target {
+                            crate::ui::tags::preview::offer(ui, &tags::repo::TagKey::new(t.group, &t.name), "Select this entry to edit the reference below");
+                        }
                     }
                 }
-                if selected {
+                if selected && !swept {
                     let io = ui.io();
                     let how = if io.key_shift() {
                         Some(Pick::Range)
@@ -649,7 +782,7 @@ impl Cx<'_, '_> {
                     };
                     clicked = Some((i, how));
                 }
-                ui.table_next_column();
+                table.next_cell();
                 let menu = format!("##element-actions-{i}");
                 let right = ui.cursor_screen_pos()[0] + sheet::MENU;
                 let context = ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
@@ -659,21 +792,28 @@ impl Cx<'_, '_> {
                     touch::finish(ui, &theme::paint(), [x, y], [right, y + h], true, false);
                 }
                 let more = format!("element-more-{i}");
-                if Tool::new(&more, Icon::More, "More", "What can be done to this entry").side(size::FIELD).show(ui)
+                if Tool::new(&more, Icon::More, "More", "What can be done to this entry").side(size::field()).show(ui)
                     || context || (keyboard && i == shown && self.st.cursor.key == Some("menu"))
                 {
                     self.st.cursor.choose(super::Place::Element(r.address));
                     menu::open_below(ui, &menu, false);
                 }
                 if let Some(_menu) = menu::popup(ui, &menu) {
-                    self.element_menu(bar, i);
-                    // The popup writes the comparison into the stored view.
-                    view.compare = self.st.settings.form.table(tag, &r.path).compare;
+                    self.element_menu(bar, i, shown);
+                    // The popup writes its mode and comparison directly.
+                    // Keep them when saving this frame's sort and filter.
+                    let stored = self.st.settings.form.table(tag, &r.path);
+                    view.compare = stored.compare;
+                    view.table = stored.table;
+                    view.sort = stored.sort;
                 }
+            }
+            if let Some(paint) = paint {
+                selection::paint(bounds, paint);
             }
             // Enter edits a cell. Up and Down keep its column across
             // the filtered order, including a move past a clipped edge.
-            if keyboard && self.st.cursor.editing && (!ui.is_any_item_active() || from_cell.is_some()) {
+            if !swept && keyboard && self.st.cursor.editing && (!ui.is_any_item_active() || from_cell.is_some()) {
                 let io = ui.io();
                 let cmd = io.key_super() || io.key_ctrl();
                 let at = order.iter().position(|&o| o == shown);
@@ -703,11 +843,16 @@ impl Cx<'_, '_> {
                 }
             }
         }
+        if let Some(sweep) = sweep {
+            self.st.table_sweep = Some((key, sweep));
+        }
         // The lower edge drags the table taller or shorter.
         if !view.whole {
             let width = ui.content_region_avail()[0];
-            theme::press_box(ui, "##table-edge", [width.max(1.0), 4.0]);
-            tips::last(ui, &Tip::new("The table's edge", "Drag it to show more rows or fewer."));
+            let tip = Tip::new("The table's edge", "Drag it or use Up and Down to change how many rows show");
+            let edge = crate::ui::kit::touch::touch(ui, "##table-edge", [width.max(1.0), 4.0], &tip);
+            let step = i32::from(edge.key(ui, dear_imgui_rs::Key::DownArrow)) - i32::from(edge.key(ui, dear_imgui_rs::Key::UpArrow));
+            view.rows = view.rows.saturating_add_signed(step).max(ROWS_MIN);
             if ui.is_item_hovered() || ui.is_item_active() {
                 ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeNS));
             }
@@ -735,6 +880,13 @@ impl Cx<'_, '_> {
                     to = Some(i);
                 }
             }
+            pick::pick_field(tag, &r.path, true);
+        }
+        if swept {
+            self.st.cursor.choose(super::Place::Element(r.address));
+            self.st.cursor.editing = true;
+            pick::clear_rows();
+            pick::set_elements(tag, &r.path, picked.into_iter().collect());
             pick::pick_field(tag, &r.path, true);
         }
         drop(_cell_pad);

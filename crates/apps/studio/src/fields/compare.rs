@@ -6,9 +6,11 @@
 //! [`lines`] is the comparison as data. Under 1700 pt it opens in the
 //! element's place, from the element menu's **Compare with** ([`Cx::compare_in_place`]);
 //! the second pane draws the same table with [`table`].
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::words;
 use std::sync::Arc;
 
-use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
+use dear_imgui_rs::{TableColumnWidth, Ui};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
@@ -17,6 +19,7 @@ use super::{Cx, Row, row, titles};
 use crate::app::{TagDoc, tag_api};
 use crate::theme;
 use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::row::Table;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::touch;
 
@@ -91,29 +94,28 @@ pub fn json(lines: &[Line]) -> Value {
 /// The comparison's table: field, left, right; a differing row barred.
 /// `heads` names the two sides.
 pub fn table(ui: &Ui, id: &str, lines: &[Line], heads: (&str, &str), only_differing: bool) {
-    let flags = theme::table_flags().flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X);
-    let Some(_t) = ui.begin_table_with_flags(id, 3, flags) else {
+    let Some(table) = Table::data(ui, id, 3, [0.0; 2]) else {
         return;
     };
-    ui.table_setup_column("Field", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-    ui.table_setup_column(heads.0, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.2)));
-    ui.table_setup_column(heads.1, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.2)));
-    theme::table_head(ui, &[]);
+    table.column("Field", Some(TableColumnWidth::Stretch(1.0)));
+    table.column(heads.0, Some(TableColumnWidth::Stretch(1.2)));
+    table.column(heads.1, Some(TableColumnWidth::Stretch(1.2)));
+    table.head(&[]);
     for l in lines.iter().filter(|l| l.differs || !only_differing) {
-        ui.table_next_row();
-        ui.table_next_column();
+        table.row(0.0);
+        table.next_cell();
         if l.differs {
             let [x, y] = ui.cursor_screen_pos();
             touch::fill(&theme::paint(), [x - 4.0, y], [x - 2.0, y + ui.text_line_height()], theme::ACCENT);
         }
-        ui.text(&l.label);
-        ui.table_next_column();
-        ui.text(&l.left);
-        ui.table_next_column();
+        words::body(ui, &l.label);
+        table.next_cell();
+        words::body(ui, &l.left);
+        table.next_cell();
         if l.differs {
-            ui.text(&l.right);
+            words::body(ui, &l.right);
         } else {
-            ui.text_disabled(&l.right);
+            words::muted(ui, &l.right);
         }
     }
 }
@@ -131,16 +133,17 @@ impl Cx<'_, '_> {
         let side = |i: u32| Side { tag, at: list.address + i * child.size };
         let lines = lines(doc, child, side(shown), side(other));
         let differing = lines.iter().filter(|l| l.differs).count();
-        ui.align_text_to_frame_padding();
-        ui.text_disabled(format!(
-            "Compare  \u{b7}  {differing} of {} fields differ",
-            lines.len()
-        ));
-        ui.same_line();
-        let only = Tip::new("Only differing", "Leaves out the fields that are the same");
-        button::check(ui, "compare-only", &only, &mut view.only_differing, false, None);
-        ui.same_line();
-        let back = Button::new("compare-back", "Back to the entry", "Closes the comparison").beside_field().show(ui);
+        let summary = format!("Compare  \u{b7}  {differing} of {} fields differ", lines.len());
+        let back = crate::ui::kit::bar::action_group(ui, |row| {
+            row.item(ui.calc_text_size(&summary)[0], |ui| {
+                ui.align_text_to_frame_padding();
+                words::muted(ui, &summary);
+            });
+            let only = Tip::new("Only differing", "Leaves out the fields that are the same");
+            let width = size::CHECK + space::tab() + ui.calc_text_size(only.name)[0];
+            row.item(width.ceil(), |ui| button::check(ui, "compare-only", &only, &mut view.only_differing, false, None));
+            row.show(Button::new("compare-back", "Back to the entry", "Closes the comparison").beside_field())
+        });
         let (left, right) = (titles::text(&titles, shown), titles::text(&titles, other));
         table(ui, "##compare-in-place", &lines, (&left, &right), view.only_differing);
         if back {

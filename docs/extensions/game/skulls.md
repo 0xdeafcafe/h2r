@@ -1,7 +1,7 @@
 # Campaign skulls per profile
 
 Status: Built. Pickup tracking, per-profile storage and the campaign-start apply (`boot::skulls`, the settings store's per-profile values) are seen working. Skulls, Sandbox and Review Mission between Difficulty and Play (`boot::skulls_screen`, `boot::skulls_menu`, "Menu" below) have offline tests; "Not verified" lists what only a run shows.
-Code: `crates/extensions/game-core/src/skulls.rs`, `skulls_screen.rs`, `skulls_screen/start.rs`, `skulls_menu.rs`, `skulls_mp.rs`, `skulls_custom.rs`, `skull_sets.rs`, `skulls_model.rs` (and `skulls_model/gpu.rs`), `skull_glyphs.rs`, `crates/engine/native-render/src/showcase.rs`, `showcase_gpu.rs`. Tests: in those files and `crates/engine/native-render/tests/showcase_gpu.rs`.
+Code: `crates/extensions/game-core/src/skulls.rs`, `crates/formats/content/src/skull_about.rs` (the names and effects), `skulls_screen.rs`, `skulls_screen/start.rs`, `skulls_menu.rs`, `skulls_mp.rs`, `skulls_custom.rs`, `skull_sets.rs`, `skulls_model.rs` (and `skulls_model/gpu.rs`), `skull_glyphs.rs`, `crates/engine/native-render/src/showcase.rs`, `showcase_gpu.rs`. Tests: in those files and `crates/engine/native-render/tests/showcase_gpu.rs`.
 Switch: feature ids `skulls`, `skulls-page`, `skulls-screen`, `skulls-start-screen`, `skulls-mp`, `skulls-mp-row`, `skulls-mp-screen`, `skulls-custom`, `skulls-model` (`H2_FEATURES=<id>=off`), and `H2_SKULLS_REVEAL`; listed in [switches.md](../../runtime/switches.md).
 
 The ask: a skull a player has picked up is remembered on their profile, and
@@ -68,7 +68,8 @@ skull. All read with `h2 hs <map>` on the 14 campaign maps.
 Level names are the shipped titles of the map files; the scripts above are
 the evidence (Ghost is Uprising's, Iron is High Charity's). Where community lists
 put a skull on another level, trust the index: it is what the engine stores.
-The menu's copy of this is `skulls::ABOUT`; its effect lines are our own
+The menu's copy of this is `content::skull_about::ABOUT`, which
+`skulls::ABOUT` is; its effect lines are our own
 words, not the game's (the game has no description text for skulls).
 
 ### Who is playing

@@ -63,7 +63,7 @@ const REMOVE: MethodDef = def(
 
 const BAKE: MethodDef = def(
     m::PATH_BAKE,
-    "Forget a path's recipe and keep its pieces as plain placements. The scenario does not change, so it is no undo step and Undo does not bring the recipe back. INVALID_PARAMS for an unknown path",
+    "Forget a path's recipe and keep its pieces as plain placements. The level does not change, so it is no undo step and Undo does not bring the recipe back. INVALID_PARAMS for an unknown path",
     r#"{"id":"string"}"#,
     r#"{"kept":"integer"}"#,
     r#"{"id":"path-1"}"#,
@@ -275,6 +275,7 @@ fn tool(app: &mut App, p: &P) -> Reply {
         } else {
             app.path_tool.doc = doc;
             app.path_tool.touch();
+            app.desk_mut().path_settle();
         }
         let n = app.path_tool.doc.recipe.points.len();
         app.path_tool.point = app.path_tool.point.filter(|i| *i < n);

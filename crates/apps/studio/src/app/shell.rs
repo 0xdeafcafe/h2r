@@ -38,16 +38,20 @@
 use map::TagId;
 use serde_json::{Value, json};
 
+use super::game_setup::Saved;
 use super::kinds::{self, Editor};
 use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
 
 pub(crate) mod page;
+mod restore;
 mod tool_pages;
 mod view;
 pub use page::{CloseBatch, Doc, told_apart};
 pub use tool_pages::TOOL_PAGES;
 pub use view::{Body, Dest, LinkPage, Mismatch, Page, item_key, level_page};
+#[cfg(test)]
+pub(crate) use view::{LEVEL_PAGES, SHELL_PAGE_KEYS};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
 /// (writes of the tag's bytes), and the editor of the tag's kind whose
@@ -119,7 +123,7 @@ impl Surface {
     /// are opened from a link: `screen:` and `hud:` addresses, `wgit`,
     /// `nhdt`; docs/apps/studio/benches.md).
     pub const EDITORS: [(Surface, &'static str); 2] = [
-        (Surface::Scene, "Scenario"),
+        (Surface::Scene, "Level"),
         (Surface::Playlists, "Playlists"),
     ];
 
@@ -353,7 +357,7 @@ impl App {
 
     /// The item whose id a tab answers: the tab holding `doc` was opened
     /// from a package item (`app::assets::open_item`).
-    pub fn tab_item(&self, doc: Doc) -> Option<&str> {
+    pub fn document_item(&self, doc: Doc) -> Option<&str> {
         self.tabs.item(doc)
     }
 }
@@ -439,7 +443,7 @@ impl Tabs {
     /// after it.
     pub(crate) fn starting() -> Tabs {
         let home = super::frame::Link {
-            address: LinkPage::Home.address(""),
+            address: LinkPage::Home.address(),
             lens: "primary".into(),
             selection: None,
             scope: super::frame::Scope::Everywhere,
@@ -651,7 +655,7 @@ impl App {
                 .open
                 .as_ref()
                 .map_or_else(|| "forge".to_owned(), |open| open.asset()),
-            other => match self.tab_item(other) {
+            other => match self.document_item(other) {
                 Some(item) => item.to_owned(),
                 None => other.tool_id().expect("a tool document").to_owned(),
             },
@@ -685,11 +689,11 @@ impl App {
             // tab's mark is every screen's edits: the title names the
             // edited screens other than the one shown.
             Doc::Ui => {
-                let open = self.front_doc() == Some(doc) && self.frame.chain.current().is_some_and(|link| super::frame::sync::brought_by(link, doc));
+                let open = self.front_doc() == Some(doc) && self.frame.chain.current().is_some_and(|link| super::frame::brought_by(link, doc));
                 let (shown, screen) = match self.ui_screens.pick.as_ref().filter(|_| open) {
                     Some(Pick::Native { screen, state }) => (format!("{screen} / {state}"), Some(screen.as_str())),
                     Some(Pick::Retail { tag, .. }) => (tag.clone(), None),
-                    None => ("UI screens".to_owned(), None),
+                    None => ("Menus and HUD".to_owned(), None),
                 };
                 let others: Vec<String> = self
                     .ui_screens
@@ -792,7 +796,7 @@ impl App {
         }
         let action = self.doc_save_action(doc).ok_or_else(|| format!("{} has nothing to save", self.doc_title(doc)))?;
         // The save's own reason, as every caller says it (Close page,
-        // Quit, the Changes page's unsaved list), never a pointer to the log.
+        // Quit, the package page's unsaved list), never a pointer to the log.
         let lines = self.run_logged(action);
         if self.doc_dirty(doc) { Err(super::pending_edits::save_failure(&lines)) } else { Ok(()) }
     }
@@ -801,20 +805,9 @@ impl App {
     /// variant goes back to what was last opened or saved; on the game
     /// type page, the script's text and the variant.
     pub(super) fn discard_doc_edits(&mut self, doc: Doc) {
-        let setup = &mut self.game_setup;
         match doc {
-            Doc::Skulls => {
-                setup.skulls.set = setup.skulls.saved.clone();
-                setup.skulls.steps = Default::default();
-            }
-            Doc::Campaigns => match setup.campaign.saved.clone() {
-                Some((info, missions)) => {
-                    setup.campaign.info = info;
-                    setup.campaign.missions = missions;
-                    setup.campaign.steps = Default::default();
-                }
-                None => setup.campaign = Default::default(),
-            },
+            Doc::Skulls => self.open_one_discard(Saved::Skulls),
+            Doc::Campaigns => self.open_one_discard(Saved::Campaign),
             Doc::Rules => {
                 if self.rules.dirty() {
                     self.rules.revert();
@@ -842,7 +835,7 @@ impl App {
     /// and redo while an undone step is newer than every step that is (a
     /// step made after an undo leaves the undone ones wrong). The map's
     /// scripts are the map document's while the Scripts surface shows them,
-    /// and a target in edit mode takes the map's undo
+    /// and a target in edit mode or the whole BSP takes the map's undo
     /// (docs/tools/mesh-edit/modeling.md).
     pub fn doc_can(&self, doc: Doc) -> (bool, bool) {
         match doc {
@@ -862,7 +855,7 @@ impl App {
                     (undo > 0, redo > 0)
                 })
             }
-            Doc::Map if self.modeling.session.active.is_some() => {
+            Doc::Map if self.geometry_takes_undo() => {
                 let g = &self.modeling.session;
                 (g.can_undo(), g.can_redo())
             }
@@ -886,14 +879,8 @@ impl App {
                 .map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo())),
             Doc::Sound(id) => self.mixes.get(id).map_or((false, false), |m| m.can()),
             // The skull set's and the campaign's own histories.
-            Doc::Skulls => {
-                let s = &self.game_setup.skulls.steps;
-                (s.can_undo(), s.can_redo())
-            }
-            Doc::Campaigns => {
-                let s = &self.game_setup.campaign.steps;
-                (s.can_undo(), s.can_redo())
-            }
+            Doc::Skulls => self.open_one_can(Saved::Skulls),
+            Doc::Campaigns => self.open_one_can(Saved::Campaign),
             // A voice's lines are rows: Remove takes one away.
             Doc::Voice | Doc::Package | Doc::GameContent => (false, false),
             // Each field edit is a step of the variant's own stack.
@@ -958,7 +945,10 @@ impl App {
                 // A map opened to show one of its tags (Open in a map, the
                 // edit line's map pick) leaves that tag's tab in front.
                 let for_tag = doc == Doc::Map && matches!(self.tabs.front, Some(Doc::Tag(_)));
-                if focus_new && !for_tag && !(doc == Doc::Map && late) {
+                // Picking the screen beside the Strings table opens its
+                // preview while the Strings page keeps focus.
+                let for_strings = doc == Doc::Ui && self.front_page() == Page::Link(LinkPage::Strings);
+                if focus_new && !for_tag && !for_strings && !(doc == Doc::Map && late) {
                     self.tabs.set_front(Some(doc));
                     if doc == Doc::Rules {
                         self.set_tool(ToolKind::Playlists);
@@ -985,7 +975,7 @@ impl App {
             let held = path
                 .as_deref()
                 .zip(self.rules.path.as_deref())
-                .is_some_and(|(kept, open)| open.display().to_string() == kept);
+                .is_some_and(|(kept, open)| std::path::Path::new(kept) == open);
             if !held {
                 self.tabs.set_item(Doc::Rules, None, None);
             }
@@ -1377,6 +1367,7 @@ impl App {
         // A tag list's single click asks for the preview tab, once.
         let preview = std::mem::take(&mut self.frame.tab_open) == super::frame::TabOpen::Preview;
         self.sync_tabs();
+        self.keep_bench();
         let doc = match doc {
             Doc::Tag(id) => {
                 if self.browsing().is_some() {
@@ -1443,22 +1434,28 @@ impl App {
         Ok(())
     }
 
+    /// Keep how the tag in front is looked at with its tab, before another
+    /// document comes in front.
+    fn keep_bench(&mut self) {
+        if let Some(front) = self.front_doc()
+            && let Some(link) = self.frame.chain.current()
+            && let super::graph::Address::Tag { key, .. } = &link.address
+            && (match front {
+                Doc::Tag(id) => self.tags.tag(id).is_some_and(|t| t.group == key.group && t.name == key.path),
+                Doc::Map => key.group.0 == *b"scnr",
+                _ => false,
+            })
+            && let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == front)
+        {
+            tab.bench = Some(link.clone());
+        }
+    }
+
     /// A tab clicked in the strip or focused by shell.focus. Internal tag
     /// navigation already has a chain link and calls focus_doc directly.
     pub(super) fn focus_tab(&mut self, doc: Doc) {
         if self.tabs.has(doc) {
-            if let Some(front) = self.front_doc()
-                && let Some(link) = self.frame.chain.current()
-                && let super::graph::Address::Tag { key, .. } = &link.address
-                && (match front {
-                    Doc::Tag(id) => self.tags.tag(id).is_some_and(|t| t.group == key.group && t.name == key.path),
-                    Doc::Map => key.group.0 == *b"scnr",
-                    _ => false,
-                })
-                && let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == front)
-            {
-                tab.bench = Some(link.clone());
-            }
+            self.keep_bench();
             self.leave_home();
             if matches!(doc, Doc::Tag(_) | Doc::Map) {
                 self.set_browse(None);
@@ -1515,6 +1512,12 @@ impl App {
             return self.error(
                 "the map variant has unsaved edits: save it, or undo them, before closing",
             );
+        }
+        if doc == Doc::Forge && self.forge_mode_on() {
+            if let Err(why) = self.forge_mode_set(false) {
+                self.error(why);
+            }
+            return;
         }
         if self.vr_grip(doc).is_some_and(|grip| grip.dirty()) {
             return self.error("The VR pose has unsaved edits. Save it or undo the changes before closing.");
@@ -1711,7 +1714,7 @@ impl App {
                 return;
             }
             if !self.rules.form_step(undo) {
-                self.info("What you typed is undone in the text: click in it and press Cmd+Z");
+                self.info(host_shell::words::fixed("What you typed is undone in the text: click in it and press Cmd+Z"));
             }
             return;
         }
@@ -1746,17 +1749,16 @@ impl App {
             return;
         }
         if let Doc::Sound(id) = doc {
-            let done = self.mixes.get_mut(id).ok().and_then(|m| m.undo_redo(undo));
-            self.mix_follow(id);
-            if done.is_none() {
-                self.edit_nothing(undo);
+            match self.mix_undo_redo(id, undo) {
+                Ok(Some(_)) => {}
+                Ok(None) => self.edit_nothing(undo),
+                Err(why) => self.error(why),
             }
             return;
         }
         if matches!(doc, Doc::Skulls | Doc::Campaigns) {
-            let setup = &mut self.game_setup;
-            let done = if doc == Doc::Skulls { setup.skulls.step(undo) } else { setup.campaign.step(undo) };
-            if !done {
+            let what = if doc == Doc::Skulls { Saved::Skulls } else { Saved::Campaign };
+            if !self.open_one_step(what, undo) {
                 self.edit_nothing(undo);
             }
             return;
@@ -1789,7 +1791,19 @@ impl App {
             return;
         }
         self.sync_tags();
-        match self.doc_step(id, undo) {
+        let mut last = self.doc_next_serial(id, undo);
+        let mut done = self.doc_step(id, undo);
+        // The steps of this tag that were made together with it go along
+        // (`app::together`).
+        while matches!(done, Ok(Some(_)))
+            && let (Some(was), Some(next)) = (last, self.doc_next_serial(id, undo))
+            && next != was
+            && self.together.join(was, next)
+        {
+            done = self.doc_step(id, undo);
+            last = Some(next);
+        }
+        match done {
             Ok(Some((_, what))) => {
                 let verb = if undo { "undid" } else { "redid" };
                 self.info(format!("{verb} {what} in {}", self.doc_title(doc)));
@@ -1862,7 +1876,6 @@ impl App {
             v["asset"] = json!(source.asset());
             v["editor"] = json!(match &source.view {
                 super::assets::SourceView::Tag(_) => "tag_source",
-                super::assets::SourceView::Sound { .. } => "audition",
                 super::assets::SourceView::Model(_) => "modeling",
                 super::assets::SourceView::Picture(_) => "picture",
                 super::assets::SourceView::VrGrip(_) => "vr_grip",

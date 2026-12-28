@@ -9,24 +9,20 @@ use dear_imgui_rs::Ui;
 use map::TagId;
 
 use crate::app::App;
-use crate::ui::controls;
-use crate::ui::kit::field::{TextField, returned};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::end_at;
 
 const DIALOG: &str = "Keep the tag as it is###tag-checkpoint-dialog";
 
 thread_local! {
     /// The tag asked about, and the name typed.
-    static ASKED: RefCell<Option<(TagId, String)>> = const { RefCell::new(None) };
+    static ASKED: RefCell<Option<(TagId, String, Option<String>)>> = const { RefCell::new(None) };
 }
 
 /// Ask for the name tag `id` is kept under as it is now.
 pub(in crate::ui) fn ask(id: TagId) {
-    ASKED.with(|a| *a.borrow_mut() = Some((id, String::new())));
+    ASKED.with(|a| *a.borrow_mut() = Some((id, String::new(), None)));
 }
 
 /// The rows of the whole tag's menu for the draft of tag `id`, which has
@@ -57,30 +53,27 @@ pub(in crate::ui) fn rows(ui: &Ui, app: &mut App, id: TagId, unsaved: usize) {
 
 /// The dialog, while it is open.
 pub(in crate::ui) fn draw(ui: &Ui, app: &mut App) {
-    let Some((id, mut name)) = ASKED.with(RefCell::take) else { return };
+    let Some((id, mut name, mut error)) = ASKED.with(RefCell::take) else { return };
     if app.shown_tags().tag(id).is_none() {
         return;
     }
     let mut want = true;
-    controls::dialog(ui, DIALOG, &mut want, [400.0, 0.0], [440.0, 300.0], || {
-        if ui.is_window_appearing() {
-            ui.set_keyboard_focus_here();
-        }
-        let tip = Tip::new("Name", "What the whole-tag menu lists it by");
-        TextField::new("tag-checkpoint-name", tip, "A name for it", ui.content_region_avail()[0]).show(ui, &mut name);
-        let returned = returned(ui);
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::WORD]);
-        let off = name.trim().is_empty().then_some("Type a name first");
-        let foot = menu::dialog_foot_typed(ui, "tag-checkpoint", "Keep", off, returned);
-        if foot == Some(true)
-            && let Err(why) = app.checkpoint_add(id, name.trim())
-        {
-            app.error(why);
+    crate::ui::kit::dialog::Dialog::new(DIALOG).lead("Keep a named copy of this tag.").show(ui, &mut want, |d| {
+        d.body(|| {
+            let tip = Tip::new("Name", "What the whole-tag menu lists it by");
+            if d.input("Name", "tag-checkpoint-name", tip, "A name for it", &mut name, error.as_deref()) {
+                error = None;
+            }
+        });
+        let off = name.trim().is_empty().then_some("Type a name first").or(error.as_deref());
+        let foot = d.action("tag-checkpoint", "Keep", false, off);
+        if foot == Some(true) && let Err(why) = app.checkpoint_add(id, name.trim()) {
+            error = Some(why);
+            return false;
         }
         foot.is_some()
     });
     if want {
-        ASKED.with(|a| *a.borrow_mut() = Some((id, name)));
+        ASKED.with(|a| *a.borrow_mut() = Some((id, name, error)));
     }
 }

@@ -175,6 +175,11 @@ impl Converter for Halo1 {
         let folders: Vec<(String, Vec<String>)> =
             self.elsewhere().iter().map(|d| (format!("{FOLDER}{}", d.display()), stems_in(d))).collect();
         for u in todo {
+            if self.told.cancelled()
+                && (!self.only.contains(&u.name) || !results.iter().any(|(stem, _)| stem.eq_ignore_ascii_case(&u.name)))
+            {
+                continue;
+            }
             done(&u.name, unit_result(&u.name, &self.only, &folders, &results));
         }
     }

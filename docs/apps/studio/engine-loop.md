@@ -29,7 +29,9 @@ Rebuild the game ─> cargo build ─┬─ errors ──> Error List           
    is admitted beside the others on the machine.
 2. **The old binary** is what starts again if the new one does not. Where
    cargo is about to write over it, it is copied to `h2-before` beside it
-   first.
+   first. On Windows cargo cannot write over a program that runs, so there
+   the game and the renderer always run from a copy of their build
+   (`play/running_copy.rs`).
 3. **Progress** is the status bar's line: the crate cargo is on, units done of
    all, and the time. The units are cargo's own count, from its progress
    line and its JSON messages (`Output`).
@@ -176,9 +178,11 @@ while the last game's `h2` is in a cargo target directory
 - Another level opened, or the game stopped, while the new game starts
   ends the rebuild as `cancelled`.
 - An `h2` named in the Game panel replaces the rebuilt one.
-- Studio itself is not rebuilt. A change to a crate that both use shows in
-  the game, and in Studio after its own build and restart
-  ([update.md](update.md)).
+- The engine edit loop builds the selected game or renderer target.
+  A Studio build uses [Studio’s restart](update.md), including the editor
+  checkpoint and a fresh game or renderer where the open document needs
+  one. The [process ownership requirements](update.md#processes) describe
+  what a later supervisor would need to retain those processes.
 
 ## Not verified
 
@@ -190,6 +194,6 @@ while the last game's `h2` is in a cargo target directory
 
 ## Related
 
-[update.md](update.md) (the restart with no build),
+[update.md](update.md) (the Studio build and restart),
 [realtime-edits.md](realtime-edits.md) (edits that need no restart),
 [game-view.md](game-view.md) (the World and its game).

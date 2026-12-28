@@ -56,7 +56,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "asset.new.keep",
-        "The owner's Keep (refused to the Chat): the made picture into a local package as a `bitmap` item for `tag` (default the asset's own, `<folder>\\<name>`), with <name>.provenance.json beside its source naming the prompt, the generator and the brief. import.bitmap's rules: interface art is one linear ARGB8888 image, any other picture is DXT with its mips when its sides are powers of two. `package` defaults to the asset's own (the one asset.new.result names), else the edit target",
+        "The owner's Keep (refused to the assistant): the made picture into a local package as a `bitmap` item for `tag` (default the asset's own, `<folder>\\<name>`), with <name>.provenance.json beside its source naming the prompt, the generator and the brief. import.bitmap's rules: interface art is one linear ARGB8888 image, any other picture is DXT with its mips when its sides are powers of two. `package` defaults to the asset's own (the one asset.new.result names), else the edit target",
         r#"{"id?":"integer","package?":"string","tag?":"string (the bitm path)"}"#,
         r#"{"package":"string","tag":"string","source":"string","provenance":"string|null","cite":"string|null"}"#,
         r#"{"package":"mine"}"#,

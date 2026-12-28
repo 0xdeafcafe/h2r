@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use sky_edit::Sky;
 use sky_edit::looks::{LOOKS, Look};
+use sky_light::own_light::OwnLight;
 
 use super::SunAt;
 use super::level_docs::{Bake, Of, Own};
 use super::level_sky::{self, Drawn};
-use crate::app::{App, clouds};
+use crate::app::App;
 
 /// A look as this level would have it.
 #[derive(Clone, Debug)]
@@ -20,6 +21,8 @@ pub(in crate::app) struct Worn {
     pub sky: Arc<Sky>,
     /// Where its light stands, and how strong it is.
     pub light: (SunAt, f32),
+    /// What it gives the clouds and the mist.
+    pub own_light: Option<OwnLight>,
 }
 
 /// The look that is pointed at, and the one whose sky is drawn.
@@ -51,15 +54,15 @@ impl Own {
 pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>) -> bool {
     let Some(look) = app.look_asked() else {
         let Some(tried) = app.pairing.environment.own.tried.take() else { return false };
-        clouds::try_on(app, None);
         crate::perf::keep_drawing("a ready-made look goes");
         return tried.on.is_some();
     };
     crate::perf::keep_drawing("a ready-made look");
     if app.pairing.environment.own.tried.as_ref().is_none_or(|t| t.want.look != look) {
-        let sky = look.sky(clouds::of_look(app, look.clouds).is_some());
+        let sky = look.sky();
         let own = &mut app.pairing.environment.own;
-        let want = Worn { look, light: level_sky::light_under(own, &sky), sky: Arc::new(sky) };
+        let (light, own_light) = level_sky::light_under(own, &sky);
+        let want = Worn { look, light, own_light, sky: Arc::new(sky) };
         match &mut own.tried {
             Some(tried) => tried.want = want,
             None => own.tried = Some(Tried { want, making: None, on: None, drawn: Bake::default() }),
@@ -79,10 +82,6 @@ pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>) -> bool {
         tried.making = Some(tried.want.clone());
         // No look has a picture or a piece of its own to load.
         tried.drawn.start(of, move || level_sky::draw(&sky, &Default::default(), eye, None, false));
-    }
-    let on = tried.on.as_ref().map(|worn| worn.look.clouds);
-    if on.is_some() {
-        clouds::try_on(app, on);
     }
     new
 }

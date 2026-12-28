@@ -61,7 +61,7 @@ pub struct Survey {
     pub rows: Vec<Row>,
     /// How many places they lie on.
     pub places: usize,
-    /// How much of the picture nothing lies on.
+    /// How much of the picture nothing of the model lies on.
     pub free: f32,
     /// How much of the picture there usually is for a square world unit of
     /// the model. Nought when no face has a place.
@@ -246,7 +246,7 @@ impl Laid {
             *there.entry(*p).or_default() += 1;
         }
         out.places = there.len();
-        let used: HashSet<u32> = sums.iter().flat_map(|s| s.cells.iter().copied()).collect();
+        let used: HashSet<u32> = sums.iter().flat_map(|s| s.cells.iter()).chain(self.others()).copied().collect();
         out.free = 1.0 - used.len() as f32 / (CELLS * CELLS) as f32;
         let usual = if looked > 0.0 { usual.exp2() as f32 } else { 0.0 };
         out.usual = usual;

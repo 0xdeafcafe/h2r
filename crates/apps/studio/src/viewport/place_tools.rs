@@ -7,7 +7,7 @@
 //! handle (up and down). The state and the writes are `app::place_tools` and
 //! `app::brush_tool`.
 
-use dear_imgui_rs::{MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::geometry::{self, Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
@@ -15,7 +15,6 @@ use super::scatter::{Point, Region};
 use super::{Pointer, Press, launch};
 use crate::app::brush_tool;
 use crate::app::place_tools::{AreaKind, Handle};
-use crate::ui::controls;
 
 const ACCENT: [f32; 4] = crate::theme::ACCENT;
 const POINT: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
@@ -208,6 +207,17 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         let at = hit();
         desk.place_tools.scatter.brush.eye = Some(pointer.ray.origin);
         let erase = desk.place_tools.scatter.brush.erase;
+        let io = ui.io();
+        if inside && ui.is_window_focused() && !down && !erase && !desk.place_tools.scatter.brush.painting()
+            && !io.want_text_input() && !io.key_ctrl() && !io.key_super()
+            && let Some(at) = at
+            && desk.terrain.things == Some(true)
+            && (ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false))
+        {
+            desk.brush_down(at);
+            desk.brush_up();
+            return true;
+        }
         return if erase { rub_input(desk, at, press, inside, down) } else { brush_input(desk, at, press, inside, down) };
     }
     desk.place_tools.scatter.brush.put_away();
@@ -406,11 +416,11 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
                 if let Some(c) = s.at(target) {
                     list.add_circle(c, 7.0, ACCENT).thickness(2.0).build();
                     list.add_circle(c, 2.5, ACCENT).filled(true).build();
-                    controls::record_overlay_block("landing marker", [c[0] - 7.0, c[1] - 7.0], [14.0, 14.0]);
+                    crate::ui::kit::overlay::record_overlay_block("landing marker", [c[0] - 7.0, c[1] - 7.0], [14.0, 14.0]);
                 }
                 if let Some(c) = s.at(apex_point(&plan.launch)) {
                     list.add_rect([c[0] - 4.0, c[1] - 4.0], [c[0] + 4.0, c[1] + 4.0], ACCENT).filled(true).build();
-                    controls::record_overlay_block("apex handle", [c[0] - 4.0, c[1] - 4.0], [8.0, 8.0]);
+                    crate::ui::kit::overlay::record_overlay_block("apex handle", [c[0] - 4.0, c[1] - 4.0], [8.0, 8.0]);
                 }
                 if let Some((_, at)) = plan.clearance.blocked
                     && !by_game
@@ -434,7 +444,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
     let room = (size[0] - 30.0).max(40.0);
     let mut y = origin[1] + size[1] - 26.0;
     for text in chips {
-        let shown = controls::fit_text(ui, &text, room);
+        let shown = crate::ui::kit::overlay::fit_text(ui, &text, room);
         let [w, h] = ui.calc_text_size(&shown);
         let at = [origin[0] + 10.0, y];
         list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], CHIP_FILL)
@@ -442,7 +452,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
             .rounding(4.0)
             .build();
         list.add_text(at, CHIP_TEXT, &shown);
-        controls::record_overlay(&shown, at, [w, h]);
+        crate::ui::kit::overlay::record_overlay(&shown, at, [w, h]);
         y -= 24.0;
     }
 }

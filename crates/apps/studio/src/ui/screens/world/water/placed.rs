@@ -3,17 +3,16 @@
 
 use level_packs::water_authored::Placed;
 
-use super::{look_words, told};
-use crate::app::shortcuts::Command;
+use super::{look_words, sheet_words, told};
 use crate::app::water::{self as state, BuiltIn, STYLES};
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo, Number, TagField, TagHit, Vector};
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::land::{self, Draft};
-use crate::ui::screens::world::parts;
+use crate::ui::screens::world::{parts, properties::shown};
 use crate::ui::shell::Cx;
 
 pub(super) fn style_at(style: &str) -> usize {
@@ -58,6 +57,7 @@ pub(super) struct Sheet {
     height: Draft<f32>,
     size: Draft<[f32; 2]>,
     middle: Draft<[f32; 2]>,
+    shape_open: bool,
 }
 
 impl Sheet {
@@ -66,18 +66,35 @@ impl Sheet {
         if self.of.as_ref() != Some(&s.id) {
             *self = Self { of: Some(s.id.clone()), ..Self::default() };
         }
-        look(cx, &s.look);
-        let on = cx.app.water.style_of(&state::placed_key(&s.id)).to_owned();
-        if let Some(to) = style(cx, &on) {
-            let done = cx.app.desk_mut().water_set_style(to);
-            told(cx.app, done);
-        }
+        shown(ui, "water-name", Tip::new("Name", "The placed water’s name"), &sheet_words(&s.id));
         let tip = Tip::new("Height", "How high the water stands. The ring in the picture drags it").note("World units");
         let height = self.height.show(ui, &s.height, |v| {
             let mut changed = false;
             land::property(ui, "water-height", tip, None, |w| changed = Number::new("water-height", tip, w).step(0.05, 2).unit("units").show(ui, v));
             changed
         });
+        if let Some(height) = height {
+            let done = cx.app.desk_mut().water_set(&s.id, None, Some(height), None);
+            told(cx.app, done);
+        }
+        self.look(cx, s);
+        form::band(ui, "water-sheet-shape", "Shape", "", &mut self.shape_open);
+        if self.shape_open {
+            self.shape(cx, s);
+        }
+    }
+
+    fn look(&mut self, cx: &mut Cx<'_, '_>, s: &Placed) {
+        look(cx, &s.look);
+        let on = cx.app.water.style_of(&state::placed_key(&s.id)).to_owned();
+        if let Some(to) = style(cx, &on) {
+            let done = cx.app.desk_mut().water_set_style(to);
+            told(cx.app, done);
+        }
+    }
+
+    fn shape(&mut self, cx: &mut Cx<'_, '_>, s: &Placed) {
+        let ui = cx.ui;
         let [x0, y0, x1, y1] = s.rect;
         let pair = |id: &'static str, tip: Tip<'static>, v: &mut [f32; 2]| {
             let mut changed = false;
@@ -103,27 +120,22 @@ impl Sheet {
                 Some([x - w, y - d, x + w, y + d])
             }
         };
-        if height.is_some() || rect.is_some() {
-            let done = cx.app.desk_mut().water_set(&s.id, rect, height, None);
+        if let Some(rect) = rect {
+            let done = cx.app.desk_mut().water_set(&s.id, Some(rect), None, None);
             told(cx.app, done);
         }
         land::acts(ui, |w| {
-            let half = ((w - space::WORD) * 0.5).floor();
-            if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(half).show(ui) {
+            if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(w).show(ui) {
                 parts::go_to(cx.app, s.centre(), (x1 - x0).max(y1 - y0));
-            }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete)).tone(Tone::Danger);
-            if remove.width(half).show(ui) {
-                cx.app.desk_mut().water_remove_selected();
             }
         });
     }
 }
 
 /// A water the level came with.
-pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn) {
+pub(super) fn own(cx: &mut Cx<'_, '_>, b: &BuiltIn, name: &str) {
     let ui = cx.ui;
+    shown(ui, "water-name", Tip::new("Name", "The level’s water"), name);
     cx.app.water.picker = false;
     let tip = Tip::new("Look", "The material the level draws this water with").note(&b.look);
     let mut open = false;

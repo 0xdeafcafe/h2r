@@ -933,7 +933,8 @@ docs/tools/h3/tags.md	docs/games/h3/tags.md	move
 docs/tools/h3/vehicles.md	docs/games/h3/vehicles.md	move
 docs/tools/h3/weapons.md	docs/games/h3/weapons.md	move
 docs/rewrites/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md	docs/games/h3/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md	move
-docs/apps/studio/studio-rush-chat.md	docs/apps/studio/studio-chat.md	move
+docs/apps/studio/studio-rush-chat.md	docs/apps/studio/assistant.md	move
+docs/apps/studio/studio-chat.md	docs/apps/studio/assistant.md	move
 docs/runtime/web-runtime/notes/2026-12-02-browser-menu-profile.md	docs/apps/web-runtime/notes/2026-12-02-browser-menu-profile.md	move
 docs/runtime/web-runtime/wasm32-port.md	docs/apps/web-runtime/wasm32-port.md	move
 docs/runtime/web-runtime/web-content.md	docs/apps/web-runtime/web-content.md	move

@@ -305,21 +305,29 @@ struct U {
 // The depth the native world pass writes (native_view::DEPTH_RULE): view
 // depth over the far plane floored to D24's step (the W-buffer's, as the
 // translated base look stores it), so this pass's depth test agrees with
-// the level's. 1 / position.w is the perspective-correct view depth;
-// lens.z is 1 / far, and lens.w 1 to write it (the sky's own pass keeps
-// the rasterised depth).
+// the level's. lens.z is 1 / far, and lens.w 1 to write it (the sky's own
+// pass keeps the rasterised depth).
+// Interpolate vertex clip.w as a varying to get perspective-correct depth.
+// The DX12 backend exposes a different fragment position.w (wgpu #4963).
 const D24: f32 = 16777215.0;
 struct O { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
-fn depth_out(clip: vec4<f32>) -> f32 {
-    if (u.lens.w < 0.5) { return clip.z; }
-    return clamp(floor((1.0 / clip.w) * (D24 * u.lens.z)) / D24, 0.0, 1.0);
+struct V {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) n: vec3<f32>,
+    @location(1) c: vec4<f32>,
+    @location(2) at: vec3<f32>,
+    @location(3) view_depth: f32,
+};
+fn depth_out(v: V) -> f32 {
+    if (u.lens.w < 0.5) { return v.clip.z; }
+    return clamp(floor(v.view_depth * (D24 * u.lens.z)) / D24, 0.0, 1.0);
 }
-struct V { @builtin(position) clip: vec4<f32>, @location(0) n: vec3<f32>, @location(1) c: vec4<f32>, @location(2) at: vec3<f32> };
 @vertex fn vs(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) center: vec3<f32>) -> V {
     var o: V;
     let s = max(1.0, length(center - u.eye.xyz) / GLYPH_DISTANCE);
     o.at = center + (p - center) * s;
     o.clip = u.view_proj * vec4<f32>(o.at, 1.0);
+    o.view_depth = o.clip.w;
     o.n = n;
     o.c = c;
     return o;
@@ -337,16 +345,16 @@ fn shaded(v: V) -> vec3<f32> {
     return decoded(v.c.rgb * (0.3 + 0.7 * d));
 }
 @fragment fn fs(v: V) -> O {
-    return O(vec4<f32>(shaded(v), 1.0), depth_out(v.clip));
+    return O(vec4<f32>(shaded(v), 1.0), depth_out(v));
 }
 // The level and its ground, in the light they are shown in when there is one.
 @fragment fn fs_level(v: V) -> O {
-    if (u.lamp.w < 0.5) { return O(vec4<f32>(shaded(v), 1.0), depth_out(v.clip)); }
+    if (u.lamp.w < 0.5) { return O(vec4<f32>(shaded(v), 1.0), depth_out(v)); }
     // Of the two sides of a face, the one that is seen.
     let n = normalize(v.n);
     let facing = select(-n, n, dot(n, u.eye.xyz - v.at) >= 0.0);
     let lit = u.around.rgb + u.lamp_light.rgb * max(dot(facing, u.lamp.xyz), 0.0);
-    return O(vec4<f32>(clamp(decoded(v.c.rgb) * lit, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0), depth_out(v.clip));
+    return O(vec4<f32>(clamp(decoded(v.c.rgb) * lit, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0), depth_out(v));
 }
 // That light on what the frame under the level shows of the same surface,
 // halved: its pass doubles it. The surface was drawn by another pipeline, so
@@ -356,21 +364,21 @@ fn shaded(v: V) -> vec3<f32> {
     let n = normalize(v.n);
     let facing = select(-n, n, dot(n, u.eye.xyz - v.at) >= 0.0);
     let lit = u.around.rgb + u.lamp_light.rgb * max(dot(facing, u.lamp.xyz), 0.0);
-    let bias = (0.002 + 0.00002 / v.clip.w) * u.lens.z;
-    return O(vec4<f32>(clamp(lit * 0.5, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0), max(0.0, depth_out(v.clip) - bias));
+    let bias = (0.002 + 0.00002 * v.view_depth) * u.lens.z;
+    return O(vec4<f32>(clamp(lit * 0.5, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0), max(0.0, depth_out(v) - bias));
 }
 @fragment fn fs_overlay(v: V) -> O {
-    return O(vec4<f32>(decoded(v.c.rgb), v.c.a), depth_out(v.clip));
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a), depth_out(v));
 }
 @fragment fn fs_blockout_edge(v: V) -> O {
     // A one-pixel line and its adjoining faces can cover different points
     // in the same pixel. Nudge the guide forward in view depth so it draws
     // continuously along the join.
     let bias = 0.06 * u.lens.z;
-    return O(vec4<f32>(decoded(v.c.rgb), v.c.a), max(0.0, depth_out(v.clip) - bias));
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a), max(0.0, depth_out(v) - bias));
 }
 @fragment fn fs_overlay_hidden(v: V) -> O {
-    return O(vec4<f32>(decoded(v.c.rgb), v.c.a * 0.25), depth_out(v.clip));
+    return O(vec4<f32>(decoded(v.c.rgb), v.c.a * 0.25), depth_out(v));
 }
 "#;
 
@@ -398,15 +406,11 @@ struct P {
 // The depth the native world pass writes (native_view::DEPTH_RULE): view
 // depth over the far plane floored to D24's step (the W-buffer's, as the
 // translated base look stores it), so this pass's depth test agrees with
-// the level's. 1 / position.w is the perspective-correct view depth;
-// lens.z is 1 / far, and lens.w 1 to write it (the sky's own pass keeps
-// the rasterised depth).
+// the level's. As in the untextured shader, view depth is an interpolated
+// varying. lens.z is 1 / far, and lens.w 1 to write it (the sky's own pass
+// keeps the rasterised depth).
 const D24: f32 = 16777215.0;
 struct O { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
-fn depth_out(clip: vec4<f32>) -> f32 {
-    if (u.lens.w < 0.5) { return clip.z; }
-    return clamp(floor((1.0 / clip.w) * (D24 * u.lens.z)) / D24, 0.0, 1.0);
-}
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
 @group(1) @binding(2) var lm: texture_2d<f32>;
@@ -422,7 +426,12 @@ struct V {
     @location(2) tint: vec4<f32>,
     @location(3) luv: vec2<f32>,
     @location(4) world: vec3<f32>,
+    @location(5) view_depth: f32,
 };
+fn depth_out(v: V) -> f32 {
+    if (u.lens.w < 0.5) { return v.clip.z; }
+    return clamp(floor(v.view_depth * (D24 * u.lens.z)) / D24, 0.0, 1.0);
+}
 @vertex fn vs(
     @location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>,
     @location(8) luv: vec2<f32>,
@@ -433,6 +442,7 @@ struct V {
     let m = mat4x4<f32>(x, y, z, t);
     let world = m * vec4<f32>(pos, 1.0);
     o.clip = u.view_proj * world;
+    o.view_depth = o.clip.w;
     o.n = (m * vec4<f32>(n, 0.0)).xyz;
     o.uv = uv;
     o.luv = luv;
@@ -500,35 +510,35 @@ fn albedo(v: V) -> vec4<f32> {
     return c;
 }
 @fragment fn fs_opaque(v: V) -> O {
-    return O(vec4<f32>(fogged(v, lit(v, albedo(v).rgb)), 1.0), depth_out(v.clip));
+    return O(vec4<f32>(fogged(v, lit(v, albedo(v).rgb)), 1.0), depth_out(v));
 }
 @fragment fn fs_mask(v: V) -> O {
     let c = albedo(v);
     if (c.a < 0.5) { discard; }
-    return O(vec4<f32>(fogged(v, lit(v, c.rgb)), 1.0), depth_out(v.clip));
+    return O(vec4<f32>(fogged(v, lit(v, c.rgb)), 1.0), depth_out(v));
 }
 // Water and see-through surfaces of unknown blend: a fixed opacity.
 @fragment fn fs_translucent(v: V) -> O {
     let c = albedo(v);
-    return O(vec4<f32>(fogged(v, c.rgb * (0.6 + 0.4 * v.tint.rgb)), 0.3), depth_out(v.clip));
+    return O(vec4<f32>(fogged(v, c.rgb * (0.6 + 0.4 * v.tint.rgb)), 0.3), depth_out(v));
 }
 // Blended by the picture's alpha, lit as a solid surface is.
 @fragment fn fs_alpha(v: V) -> O {
     let c = albedo(v);
-    return O(vec4<f32>(fogged(v, lit(v, c.rgb)), c.a), depth_out(v.clip));
+    return O(vec4<f32>(fogged(v, lit(v, c.rgb)), c.a), depth_out(v));
 }
 // Added to what is behind it, unshaded (lights, shafts, glows); faded by
 // the fog. Without a picture it adds nothing.
 @fragment fn fs_additive(v: V) -> O {
     if (p.textured < 0.5) { discard; }
     let c = albedo(v).rgb * (1.0 - fog_amount(v));
-    return O(vec4<f32>(c, 1.0), depth_out(v.clip));
+    return O(vec4<f32>(c, 1.0), depth_out(v));
 }
 // Times what is behind it; the fog fades it to white (no change).
 @fragment fn fs_multiply(v: V) -> O {
     if (p.textured < 0.5) { discard; }
     let c = mix(albedo(v).rgb, vec3<f32>(1.0), fog_amount(v));
-    return O(vec4<f32>(c, 1.0), depth_out(v.clip));
+    return O(vec4<f32>(c, 1.0), depth_out(v));
 }
 // Twice the picture times what is behind it, in gamma space as the game
 // does: the blend doubles, the factor 2^1.2 makes the rest of 2^2.2 in
@@ -536,23 +546,23 @@ fn albedo(v: V) -> vec4<f32> {
 @fragment fn fs_double(v: V) -> O {
     if (p.textured < 0.5) { discard; }
     let c = min(albedo(v).rgb * DOUBLE_SCALE, vec3<f32>(1.0));
-    return O(vec4<f32>(mix(c, vec3<f32>(0.5), fog_amount(v)), 1.0), depth_out(v.clip));
+    return O(vec4<f32>(mix(c, vec3<f32>(0.5), fog_amount(v)), 1.0), depth_out(v));
 }
 // The sky: its base maps as they are, unlit (the sky is its own light).
 @fragment fn fs_sky(v: V) -> O {
-    return O(vec4<f32>(albedo(v).rgb, 1.0), depth_out(v.clip));
+    return O(vec4<f32>(albedo(v).rgb, 1.0), depth_out(v));
 }
 @fragment fn fs_sky_mask(v: V) -> O {
     let c = albedo(v);
     if (c.a < 0.5) { discard; }
-    return O(vec4<f32>(c.rgb, 1.0), depth_out(v.clip));
+    return O(vec4<f32>(c.rgb, 1.0), depth_out(v));
 }
 @fragment fn fs_sky_blend(v: V) -> O {
-    return O(albedo(v), depth_out(v.clip));
+    return O(albedo(v), depth_out(v));
 }
 // An added sky layer (blend one, one): black adds nothing.
 @fragment fn fs_sky_add(v: V) -> O {
-    return O(vec4<f32>(albedo(v).rgb, 0.0), depth_out(v.clip));
+    return O(vec4<f32>(albedo(v).rgb, 0.0), depth_out(v));
 }
 "#;
 
@@ -1496,6 +1506,15 @@ impl Viewport {
         }
     }
 
+    /// With `out`, the native worlds draw no part whose shader `with` takes by
+    /// its tag path, and without it they do again
+    /// ([`crate::native_view::NativeWorld::leave_out`]).
+    pub fn leave_native_out(&self, queue: &wgpu::Queue, with: &dyn Fn(&str) -> bool, out: bool) {
+        for world in lock(&self.native).iter_mut() {
+            world.leave_out(queue, with, out);
+        }
+    }
+
     /// Redraw bitmap `bitmap`'s image 0 (`width` by `height`, `rgba`) as
     /// the base map of every native world's material that took it: the
     /// Textures tool's painted pixels in the level
@@ -2410,7 +2429,8 @@ mod depth_tests {
         let d24 = format!("const D24: f32 = {:.1};", crate::native_view::DEPTH_RULE.full_scale);
         for shader in [super::SHADER, super::SCENE_SHADER] {
             assert!(shader.contains(&d24), "{d24}");
-            assert!(shader.contains("floor((1.0 / clip.w) * (D24 * u.lens.z)) / D24"));
+            assert!(shader.contains("o.view_depth = o.clip.w;"));
+            assert!(shader.contains("floor(v.view_depth * (D24 * u.lens.z)) / D24"));
         }
     }
 }

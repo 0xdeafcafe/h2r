@@ -1,6 +1,8 @@
-//! The panes beside the page: Properties, what the film, screenshot or
-//! clip picked is and what can be done with it, and beside an open one the
-//! list of the others.
+//! Properties of the film, screenshot or clip picked.
+
+mod bounds;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -9,20 +11,20 @@ use dear_imgui_rs::{Key as K, StyleVar, Ui};
 
 use super::command::{Ask, NOWHERE};
 use super::parts::{Thing, band, fact, leaf, level, team};
-use crate::app::App;
 use crate::app::films::{self, ClipRow, FilmRow, Key, ShotRow};
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::{Card, PICTURE_ROW};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::row::{self as rows, Row, Table};
+use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::model::parts::{Draft, words_in};
+use crate::ui::kit::words;
+use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
 
 /// How wide a picture at a pane's top is for its height.
@@ -31,11 +33,12 @@ const WIDE: f32 = 9.0 / 16.0;
 #[derive(Default)]
 pub(super) struct Side {
     shut: BTreeSet<&'static str>,
-    draft: Draft,
-    /// A clip's name while it is typed: it is given once.
-    name: Option<(ClipRow, String)>,
-    /// Bring the one that is open into the list's sight.
-    pub(super) go: bool,
+    bounds: bounds::Bounds,
+    /// A clip's name while it is typed, keyed by its saved title.
+    name: Option<NameDraft<(Key, String)>>,
+    naming: Option<Key>,
+    /// Return the keyboard to the sibling picked by list navigation.
+    clip_focus: Option<Key>,
 }
 
 /// How much room it takes on the disk.
@@ -48,6 +51,12 @@ pub(super) fn bytes(thing: &Thing) -> u64 {
 }
 
 impl Side {
+    pub(super) fn rename(&mut self, key: Key) {
+        self.shut.remove("captures-clip-band");
+        self.naming = Some(key);
+        crate::perf::keep_drawing("film clip rename");
+    }
+
     /// Properties, of the film or the screenshot `open`, or in the library
     /// of what is picked.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: Option<&Thing>) -> Option<Ask> {
@@ -57,10 +66,12 @@ impl Side {
         let mut ask = None;
         scroll(ui, "##captures-side", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            // A clip picked on an open film's timeline is over the film.
-            let clip = lead.as_ref().filter(|k| k.file().is_none()).and_then(|k| Thing::at(cx.app, k));
             let thing = match open {
-                Some(Thing::Film(_)) => clip.or_else(|| open.cloned()),
+                Some(Thing::Film(film)) => lead.as_ref()
+                    .and_then(|key| cx.app.films.clip_at(key))
+                    .filter(|clip| clip.root == film.root && clip.clip.film == film.id)
+                    .map(|clip| Thing::Clip(clip.clone(), Some(film.clone())))
+                    .or_else(|| open.cloned()),
                 Some(shot) => Some(shot.clone()),
                 None if picked > 1 => return ask = self.many(cx),
                 None => lead.as_ref().and_then(|k| Thing::at(cx.app, k)),
@@ -70,14 +81,8 @@ impl Side {
                 return;
             };
             ask = self.about(cx, &thing, open.is_none());
-            if let Some(Thing::Film(film)) = open
-                && matches!(thing, Thing::Clip(..))
-            {
-                ask = self.film(cx, film, true).or(ask.take());
-            }
             self.last_shot(cx, open, &mut ask);
         });
-        self.settle(cx.app, ui);
         ask
     }
 
@@ -93,12 +98,12 @@ impl Side {
             Thing::Film(f) => self.film(cx, f, true).or(ask),
             Thing::Shot(s) => self.shot(cx, s, library).or(ask),
             Thing::Clip(c, film) => {
-                self.clip(cx, c);
-                if library && let Some(f) = film {
-                    ask = self.film(cx, f, false).or(ask);
-                    if row(cx.ui, "captures-its-film", Icon::Film, "Open its film", "Shows its timeline, its clips and who played", None) {
-                        ask = Some(Ask::Show(f.path.clone()));
+                self.clip(cx, c, film.as_ref());
+                if let Some(f) = film {
+                    if library && row(cx.ui, "captures-its-film", Icon::Film, "Open its film", "Shows this clip on its film's timeline", None) {
+                        ask = Some(Ask::InspectClip(Key::of_clip(c)));
                     }
+                    ask = self.film(cx, f, !library).or(ask);
                 }
                 ask
             }
@@ -128,11 +133,9 @@ impl Side {
         ask
     }
 
-    /// A film, with its clips and its file when it is the thing picked and
-    /// not a clip's film.
-    fn film(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow, own: bool) -> Option<Ask> {
+    /// The film's facts, scores and saved clips. Its file has actions on the film page.
+    fn film(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow, file: bool) -> Option<Ask> {
         let ui = cx.ui;
-        let mut ask = None;
         if band(ui, &mut self.shut, "captures-game", "Game", "") {
             fact(ui, "captures-map", "Level", "Where it was played", &f.map_title(Some(&level(cx.app, &f.map))));
             fact(ui, "captures-type", "Game type", "What was played", f.game_type.as_deref().unwrap_or("Not known"));
@@ -143,42 +146,64 @@ impl Side {
             fact(ui, "captures-recorded", "Recorded", "When the game started", &films::date_line(f.started_ms));
         }
         if !f.players.is_empty() && band(ui, &mut self.shut, "captures-who-band", "Players", &f.players.len().to_string()) {
-            let mut players = f.players.clone();
-            players.sort_by(|a, b| b.score.cmp(&a.score).then(a.name.cmp(&b.name)));
-            for (n, p) in players.iter().enumerate() {
-                let (id, of, score) = (format!("captures-who-{n}"), team(p.team), p.score.to_string());
-                Row::new(&id, &p.name).icon(Icon::Players).of(&of).note(&score).does("The score at the end of the game").show(ui);
-            }
+            scores(ui, f);
         }
-        if !own {
+        let ask = self.siblings(cx, f);
+        if file {
+            return self.file(ui, f.path.clone(), &f.root, f.bytes).or(ask);
+        }
+        ask
+    }
+
+    fn siblings(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) -> Option<Ask> {
+        let ui = cx.ui;
+        let clips: Vec<ClipRow> = cx.app.films.clips_of(f).into_iter().cloned().collect();
+        let focus = self.clip_focus.take();
+        if !band(ui, &mut self.shut, "captures-clips", "Clips in this film", &clips.len().to_string()) {
             return None;
         }
-        let clips: Vec<ClipRow> = cx.app.films.clips_of(f).into_iter().cloned().collect();
-        if band(ui, &mut self.shut, "captures-clips", "Clips", &clips.len().to_string()) {
-            if clips.is_empty() {
-                words_in(ui, "Open the film, mark a start and an end on its timeline, and save it.");
+        if clips.is_empty() {
+            words_in(ui, "Open the film, mark a start and an end on its timeline, and save it.");
+        }
+        let mut ask = None;
+        let mut jump = None;
+        for (n, c) in clips.iter().enumerate() {
+            let key = Key::of_clip(c);
+            let on = cx.app.films.selected() == Some(&key);
+            if on && focus.as_ref() == Some(&key) && cx.focused {
+                ui.set_keyboard_focus_here();
             }
-            for (n, c) in clips.iter().enumerate() {
-                let key = Key::of_clip(c);
-                let (id, name, long) = (format!("captures-clip-{n}"), c.title(), films::clock(c.seconds()));
-                let on = cx.app.films.selected() == Some(&key);
-                let does = c.problem.as_deref().unwrap_or("Double-click to play it in its film");
-                let hit = Row::new(&id, &name).icon(Icon::Clip).note(&long).does(does).selected(on, cx.focused).show(ui);
-                if hit.clicked {
-                    cx.app.films.pick(Some(key.clone()));
-                }
-                if hit.opened {
-                    ask = Some(Ask::Open(key.clone()));
-                }
-                if hit.at.key(ui, K::Delete) {
-                    ask = Some(Ask::Remove(BTreeSet::from([key.clone()])));
-                }
-                if let Some(_menu) = menu::context(ui, &id, &hit.at) {
-                    ask = super::command::menu(cx, &key, &Thing::Clip(c.clone(), Some(f.clone()))).or(ask.take());
-                }
+            let (id, name, long) = (format!("captures-clip-{n}"), c.title(), films::clock(c.seconds()));
+            let wrong = c.problem.as_deref().or(f.retired.as_deref());
+            let does = wrong.unwrap_or("Pick it, or double-click or press Return to play it");
+            let hit = Row::new(&id, &name).list().icon(Icon::Clip).note(&long).does(does).selected(on, cx.focused).show(ui);
+            if hit.clicked || hit.opened || (hit.at.right_click(ui) && !cx.app.films.is_picked(&key)) {
+                cx.app.films.pick(Some(key.clone()));
+            }
+            if hit.opened && wrong.is_none() {
+                ask = Some(Ask::Open(key.clone()));
+            }
+            if hit.rename {
+                ask = Some(Ask::Name(key.clone()));
+            }
+            if hit.at.key(ui, K::Delete) {
+                ask = Some(Ask::Remove(BTreeSet::from([key.clone()])));
+            }
+            if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                ask = super::command::menu(cx, &key, &Thing::Clip(c.clone(), Some(f.clone()))).or(ask);
+            }
+            if cx.focused && crate::ui::kit::focus::owns(ui, hit.at.id)
+                && let Some(to) = crate::ui::interact::list_step(ui, Some(n), clips.len(), 6).filter(|to| *to != n)
+            {
+                jump = Some(Key::of_clip(&clips[to]));
             }
         }
-        self.file(ui, f.path.clone(), &f.root, f.bytes).or(ask)
+        if let Some(key) = jump {
+            cx.app.films.pick(Some(key.clone()));
+            self.clip_focus = Some(key);
+            crate::perf::keep_drawing("focus the clip picked in Properties");
+        }
+        ask
     }
 
     fn shot(&mut self, cx: &mut Cx<'_, '_>, s: &ShotRow, library: bool) -> Option<Ask> {
@@ -229,53 +254,34 @@ impl Side {
     }
 
     /// A clip's name and range, which can be changed.
-    fn clip(&mut self, cx: &mut Cx<'_, '_>, c: &ClipRow) {
+    fn clip(&mut self, cx: &mut Cx<'_, '_>, c: &ClipRow, film: Option<&FilmRow>) {
         let ui = cx.ui;
         if !band(ui, &mut self.shut, "captures-clip-band", "Clip", "") {
             return;
         }
-        let mut words = self.name.as_ref().filter(|n| n.0.is(&c.root, &c.clip)).map_or_else(|| c.title(), |n| n.1.clone());
-        let tip = Tip::new("Name", "What the clip is called here and in Theater");
-        let mut typed = false;
+        let key = Key::of_clip(c);
+        let title = c.title();
+        let target = (key.clone(), title.clone());
+        if self.name.as_ref().is_none_or(|draft| draft.of != target) {
+            self.name = Some(NameDraft::new(target, &title).unfocused());
+        }
+        let draft = self.name.as_mut().expect("clip name draft");
+        if self.naming.take_if(|asked| *asked == key).is_some() {
+            draft.focus();
+        }
+        let tip = Tip::new("Name", "What the clip is called here and in Theater. Return keeps it, Escape cancels");
+        let mut finished = false;
         Property { id: "captures-clip-name", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            typed = TextField::new("captures-clip-name-field", tip, "Name", w).show(ui, &mut words);
-        });
-        if typed {
-            self.name = Some((c.clone(), words));
-        }
-        let tps = f32::from(c.tps.max(1));
-        let [from, to] = [c.clip.from_tick, c.clip.to_tick].map(|t| t as f32 / tps);
-        let long = c.film_path.as_deref().and_then(|p| cx.app.films.film(p)).map_or(to, |f| f.seconds() as f32);
-        let ends = [("captures-clip-from", "Start", "Where in the film it starts", from, [0.0, to]), ("captures-clip-to", "End", "Where in the film it ends", to, [from, long])];
-        for (n, (id, name, does, now, between)) in ends.into_iter().enumerate() {
-            let tip = Tip::new(name, does);
-            let mut set = None;
-            let field = format!("{id}-field");
-            Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
-                set = self.draft.number(ui, &field, tip, now, w, |f| f.step(0.1, 2).unit("s").ends(between));
-            });
-            if let Some(at) = set {
-                let at = (f64::from(at) * f64::from(tps)).round() as u64;
-                let (a, b) = if n == 0 { (at, c.clip.to_tick) } else { (c.clip.from_tick, at) };
-                if let Err(why) = cx.app.films.trim_clip(&c.root, &c.clip, a, b) {
-                    cx.app.error(why);
-                }
+            let field = TextField::new("captures-clip-name-field", tip, "Name", w);
+            finished = draft.show_checked(ui, field, |name| cx.app.films.rename_clip(&c.root, &c.clip, name).map(drop)).is_some();
+            if !finished && rename::focused(ui) {
+                draft.focus();
             }
+        });
+        if finished {
+            self.name = None;
         }
-        fact(ui, "captures-clip-long", "Length", "How long it plays", &films::clock(c.seconds()));
-    }
-
-    /// Gives a clip the name that was typed, once its field is left.
-    fn settle(&mut self, app: &mut App, ui: &Ui) {
-        if ui.is_any_item_active() {
-            return;
-        }
-        let Some((clip, words)) = self.name.take() else { return };
-        if words.trim() != clip.title()
-            && let Err(why) = app.films.rename_clip(&clip.root, &clip.clip, &words)
-        {
-            app.error(why);
-        }
+        self.bounds.show(cx.app, ui, c, film);
     }
 
     /// More than one is picked.
@@ -315,49 +321,28 @@ impl Side {
             *ask = Some(Ask::Open(Key::from(path)));
         }
     }
+}
 
-    /// The others, in the library's order, beside the one that is open.
-    pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>, keys: &[Key], open: Option<&Thing>) -> Option<Ask> {
-        let (ui, room) = (cx.ui, cx.room);
-        let here = open.and_then(Thing::path).map(|p| Key::File(p.to_owned()));
-        let mut ask = None;
-        scroll(ui, "##captures-list", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            if keys.is_empty() {
-                words_in(ui, "Nothing here fits what All captures is narrowed to.");
-                return;
-            }
-            let [x, y] = ui.cursor_screen_pos();
-            let w = ui.content_region_avail()[0];
-            if std::mem::take(&mut self.go)
-                && let Some(n) = keys.iter().position(|k| Some(k) == here.as_ref())
-            {
-                ui.set_scroll_y((n as f32 * PICTURE_ROW - (room[1] - PICTURE_ROW) * 0.5).max(0.0));
-            }
-            let above = ((ui.window_pos()[1] - y) / PICTURE_ROW).max(0.0) as usize;
-            let seen = (room[1] / PICTURE_ROW) as usize + 3;
-            for (n, key) in keys.iter().enumerate().skip(above.saturating_sub(1)).take(seen + 1) {
-                let Some(thing) = Thing::at(cx.app, key) else { continue };
-                let (id, name, line) = (format!("captures-near-{n}"), thing.name(cx.app), thing.line(cx.app, false));
-                let picture = thing.picture(cx).map(|p| p.0);
-                ui.set_cursor_screen_pos([x, y + n as f32 * PICTURE_ROW]);
-                let selected = Some(key) == here.as_ref() || cx.app.films.selected() == Some(key);
-                let card = Card { id: &id, tip: Tip::new(&name, "Opens it, and starts nothing").note(&line), note: &line, picture, icon: thing.icon(), selected, off: None };
-                let on = card.row(ui, w);
-                if on.clicked {
-                    ask = match &thing {
-                        Thing::Film(f) => Some(Ask::Show(f.path.clone())),
-                        Thing::Shot(_) => Some(Ask::Open(key.clone())),
-                        Thing::Clip(c, _) => c.film_path.clone().map(Ask::Show),
-                    };
-                }
-                if let Some(_menu) = menu::context(ui, &id, &on) {
-                    ask = super::command::menu(cx, key, &thing).or(ask.take());
-                }
-            }
-            end_at(ui, [x, y + keys.len() as f32 * PICTURE_ROW]);
-        });
-        ask
+fn scores(ui: &Ui, film: &FilmRow) {
+    use dear_imgui_rs::TableColumnWidth::{Fixed, Stretch};
+
+    let Some(table) = Table::data(ui, "##captures-scores", 3, [0.0; 2]) else { return };
+    table.column("Player", Some(Stretch(1.0)));
+    table.column("Team", Some(Fixed(72.0)));
+    table.column("Score", Some(Fixed(48.0)));
+    table.head(&[2]);
+
+    let mut players: Vec<_> = film.players.iter().collect();
+    players.sort_by(|a, b| b.score.cmp(&a.score).then(a.name.cmp(&b.name)));
+    for player in players {
+        table.row(size::row());
+        table.cell(0);
+        words::body(ui, &player.name);
+        crate::ui::kit::tips::last(ui, &Tip::new(&player.name, "Played in this film"));
+        table.cell(1);
+        words::body(ui, team(player.team));
+        table.cell(2);
+        rows::cell_right(ui, &player.score.to_string());
     }
 }
 

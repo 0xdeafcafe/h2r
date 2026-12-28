@@ -15,6 +15,7 @@ use crate::App;
 use crate::ai::budget;
 use crate::ai::provider::{Input, Kind, Media, Origin, Request};
 use crate::ai::AiError;
+use crate::asset_maker::references::{self, Send};
 
 /// The `ai.*` provider.
 pub struct AiApi;
@@ -24,14 +25,14 @@ const JOB_SHAPE: &str = r#"{"id":"integer","kind":"string","provider":"string","
 const METHODS: &[MethodDef] = &[
     def(
         "ai.providers",
-        "Every generator: its kinds, whether it runs here or in the cloud, and whether its Keychain key is there (a boolean, never the key). `codex` is always listed, with `state` (codex.status: installed, signed in, the account kind, the model, the fix when it cannot make a picture)",
+        "Every generator: its kinds, whether it runs here or in the cloud, and whether its key is in the Keychain (a boolean, never the key). `codex` is always listed, with `state` (codex.status: installed, signed in, the account kind, the model, the fix when it cannot make a picture)",
         "{}",
         r#"{"providers":"[{id,kinds,privacy,key_service,key_present,model,state?}]"}"#,
         "null",
     ),
     def(
         "ai.generate",
-        "Start a job on a provider and answer with its id at once. `inputs` are files with their origin (generated, user, disc) and media (pixels, audio, other); disc pixels may go to a cloud provider, other disc files and a cloned voice (`voice_clone`) never do (ai.disc_upload). A repeat of an earlier request is a cache hit that costs nothing. Over the provider's monthly cap it fails with ai.over_budget unless `confirm`. `brief` is the sha256 of a reference.brief: its text opens the prompt, the provenance records its digest and index revision, and any input of origin disc, or under <data>/reference, is refused with ai.disc_upload whatever the provider",
+        "Start a job on a provider and answer with its id at once. `inputs` are files with their origin (generated, user, disc) and media (pixels, audio, other); the API refuses protected files (ai.disc_upload). Press Make in Studio to send a selected protected picture. A cloned voice (voice_clone) stays local. A repeat of an earlier request is a cache hit that costs nothing. Over the provider's monthly cap it fails with ai.over_budget unless `confirm`. `brief` is the sha256 of a reference.brief: its text opens the prompt, the provenance records its digest and index revision, and any input of origin disc, or under <data>/reference, is refused with ai.disc_upload whatever the provider",
         r#"{"kind":"image|speech|sfx|model|upscale|remesh","provider":"string","prompt":"string","model?":"string","params?":"object","inputs?":"[{path,origin?,media?}]","seed?":"integer","parent?":"integer","voice_clone?":"boolean","brief?":"string (a reference.brief sha256)","confirm?":"boolean"}"#,
         r#"{"id":"integer","state":"string","cached":"boolean"}"#,
         r#"{"kind":"image","provider":"fake","prompt":"a round blue badge"}"#,
@@ -274,17 +275,15 @@ fn request(app: &App, p: &P) -> Result<Request, RpcError> {
     req.seed = p.opt_u64("seed")?;
     req.parent = p.opt_u64("parent")?;
     req.voice_clone = flag(p, "voice_clone");
-    if let Some(b) = brief {
-        // A capture under <data>/reference is a retail picture whatever
-        // origin the caller gave it.
-        if let Some(i) = req.inputs.iter().find(|i| super::reference::is_reference_data(app, &i.path)) {
-            return Err(fail(AiError::DiscUpload(format!(
-                "{} is a retail capture: a job with a reference brief takes pictures of ours only",
-                i.path.display()
-            ))));
-        }
-        req.brief = Some(b.stamp());
+    for input in &mut req.inputs {
+        let path = input.path.canonicalize().unwrap_or_else(|_| input.path.clone());
+        let media = if input.media == Media::Pixels { references::Media::Picture } else { references::Media::Other };
+        let origin = if input.origin == Origin::Disc { references::Origin::Disc } else { app.picture_file_origin(&path) };
+        references::access(origin, &[], media, Send::Api)
+            .map_err(|why| fail(AiError::DiscUpload(format!("{}: {why}", path.display()))))?;
+        input.path = path;
     }
+    req.brief = brief.map(|b| b.stamp());
     Ok(req)
 }
 

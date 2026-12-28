@@ -449,6 +449,10 @@ impl App {
         let key = self.anim_graph_key(tag);
         if self.anim.bench.key.as_ref() != Some(&key) {
             let info = self.anim_info(tag).map(Arc::new).map_err(|e| e.to_string());
+            #[cfg(feature = "native")]
+            if info.is_ok() {
+                self.clips_come_back(tag);
+            }
             if let Err(why) = &info
                 && is_reading(why)
             {
@@ -518,6 +522,11 @@ impl App {
         bench.keys.clear();
         bench.said = None;
         bench.drag = None;
+    }
+
+    /// Restore a named clip without changing the navigation or keyboard focus.
+    pub(crate) fn clip_restore(&mut self, clip: Clip) {
+        self.clip_put_in_front(clip);
     }
 
     /// Show another clip of the graph.

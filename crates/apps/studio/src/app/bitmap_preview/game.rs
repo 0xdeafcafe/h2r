@@ -29,6 +29,7 @@ impl App {
 
     fn game_shot(&self, camera: Camera, size: [u32; 2], seconds: Option<f64>) -> Shot {
         Shot {
+            backdrop: None,
             camera,
             size,
             seconds,

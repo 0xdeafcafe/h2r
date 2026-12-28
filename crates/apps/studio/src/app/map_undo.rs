@@ -47,6 +47,8 @@ pub(super) fn of_the_sky(group: [u8; 4]) -> bool {
 enum Stack {
     /// The scenario session's: placements, volumes, encounters.
     Placements,
+    /// Edits before the path is placed.
+    Path,
     /// The tag document's.
     Tags,
     /// The level's events, in the open script.
@@ -67,7 +69,6 @@ enum Stack {
     #[cfg(feature = "native")]
     Pictures,
     /// The level's picture and words ([`super::map_picture`]).
-    #[cfg(feature = "native")]
     Picture,
     /// What was painted on a picture since it was repainted with a mesh's
     /// step ([`super::textures`]). On a model's page alone.
@@ -81,6 +82,7 @@ impl App {
             (Stack::Placements, self.session.step_serial()),
             (Stack::Tags, self.tags.newest_step()),
             (Stack::Events, self.events_newest()),
+            (Stack::Path, self.path_steps(true).next().map(number)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
             (Stack::Environment, self.environment_next(true)),
@@ -88,7 +90,6 @@ impl App {
             (Stack::Ground, self.ground_steps(true).next().map(number)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_newest()),
-            #[cfg(feature = "native")]
             (Stack::Picture, self.picture_newest()),
         ]
         .into_iter()
@@ -113,11 +114,11 @@ impl App {
             (Stack::Ground, self.ground_steps(false).next().map(number).filter(over)),
             (Stack::Tags, self.tags_undone(made).map(number).filter(over).min()),
             (Stack::Events, self.events_undone(floor)),
+            (Stack::Path, self.path_steps(false).next().map(number).filter(over)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_undone(floor)),
-            #[cfg(feature = "native")]
             (Stack::Picture, self.picture_undone(floor)),
         ]
         .into_iter()
@@ -253,7 +254,7 @@ impl App {
     }
 
     /// Whether a model's page can undo, and redo.
-    pub(super) fn model_can(&self) -> (bool, bool) {
+    pub(crate) fn model_can(&self) -> (bool, bool) {
         (self.model_next(true).is_some(), self.model_next(false).is_some())
     }
 
@@ -280,16 +281,39 @@ impl App {
         self.map_next(undo).is_some_and(|step| self.take_map_step(step, undo))
     }
 
+    /// Step `step` back (`undo`) or again, with the steps that were made
+    /// together with it ([`super::together`]). It stops at one that is
+    /// refused.
+    fn take_map_step(&mut self, step: (Stack, u64), undo: bool) -> bool {
+        let done = self.take_one_step(step, undo);
+        let (mut last, mut more) = (step.1, false);
+        while let Some(next) = self.map_next(undo).filter(|next| next.1 != last && self.together.join(last, next.1)) {
+            self.take_one_step(next, undo);
+            (last, more) = (next.1, true);
+        }
+        if let Some(group) = self.together.of(last).filter(|_| more) {
+            let said = format!("{} {}", if undo { "undid" } else { "redid" }, group.label);
+            self.info(said);
+        }
+        done
+    }
+
+    /// The number of the step Undo (`undo`), or Redo, of the map takes next.
+    #[cfg(feature = "native")]
+    pub(super) fn map_next_serial(&self, undo: bool) -> Option<u64> {
+        self.map_next(undo).map(|(_, serial)| serial)
+    }
+
     /// Step `serial` of `stack` back (`undo`) or again.
     #[cfg(not(feature = "native"))]
-    fn take_map_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
+    fn take_one_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
         self.map_step_of(stack, serial, undo)
     }
 
     /// Step `serial` of `stack` back (`undo`) or again, with the pictures
     /// that were changed with it.
     #[cfg(feature = "native")]
-    fn take_map_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
+    fn take_one_step(&mut self, (stack, serial): (Stack, u64), undo: bool) -> bool {
         let with = self.pictures_go_with(undo, serial);
         let done = self.map_step_of(stack, serial, undo);
         match self.map_next(undo) {
@@ -308,6 +332,32 @@ impl App {
         self.map_step_of(Stack::Tags, serial, undo)
     }
 
+    /// Whether step `serial` of the open map can be taken back now: any of
+    /// a tag's, else the map's newest.
+    #[cfg(feature = "native")]
+    pub(crate) fn can_take_back(&self, serial: u64) -> bool {
+        self.tags.has_step(serial, true) || self.map_newest() == Some(serial)
+    }
+
+    /// Takes step `serial` back, as Undo does it.
+    #[cfg(feature = "native")]
+    pub(crate) fn take_back(&mut self, serial: u64) -> Result<(), String> {
+        if !self.can_take_back(serial) {
+            return Err("Later changes sit on top of it: undo those first".to_owned());
+        }
+        // The newest goes with what was done together with it.
+        if self.map_newest() == Some(serial) {
+            self.map_step(true);
+        } else {
+            self.map_tags_step(serial, true);
+        }
+        match self.can_take_back(serial) {
+            // The log says why.
+            true => Err(self.log().last().map_or_else(|| "It could not be undone".to_owned(), |l| l.status.text().to_owned())),
+            false => Ok(()),
+        }
+    }
+
     fn map_step_of(&mut self, stack: Stack, serial: u64, undo: bool) -> bool {
         match stack {
             Stack::Placements => {
@@ -321,6 +371,7 @@ impl App {
                 }
                 done
             }
+            Stack::Path => self.step_path(undo),
             Stack::Events => {
                 let label = self.events_step(undo);
                 if let Some(label) = label {
@@ -358,7 +409,6 @@ impl App {
                 }
                 true
             }
-            #[cfg(feature = "native")]
             Stack::Picture => {
                 match self.level_picture_step(undo) {
                     Ok(label) => self.info(format!("{} {label}", if undo { "undid" } else { "redid" })),

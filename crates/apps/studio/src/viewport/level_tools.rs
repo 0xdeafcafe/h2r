@@ -16,8 +16,8 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
-    GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
-    camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool,
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, apart_marks, blockout, bsp_area, bsp_whole, building_tool,
+    camera_tool, camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool,
     picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, water_tool, world_pick,
 };
 use crate::app::environment::SkyPick;
@@ -38,14 +38,18 @@ pub(crate) struct ToolView {
     /// The open sky under the pointer (the sky, or the clouds high up), as
     /// a click there would pick it ([`open_sky`], `app::sky_pick`).
     sky_hover: Option<SkyPick>,
-    /// The time-of-day bar and the sun's handle.
+    /// The sun and moon handles.
     daylight: daylight::Daylight,
-    /// Leave the time-of-day bar and the sun's handle out: the Cinematics
+    /// Leave the sun and moon handles out: the Cinematics
     /// stage, where the script lights the scene and the picture sits on the
     /// transport (docs/apps/studio/cinematics.md, "The screen").
     pub(crate) no_daylight: bool,
     /// The Event tool's press ([`event_tool`]).
     pub(crate) event: event_tool::EventInput,
+    /// What is measured ([`measure_tool`]).
+    pub(crate) measure: measure_tool::MeasureInput,
+    /// The Camera tool's cameras ([`camera_tool`]).
+    pub(crate) camera: camera_tool::CameraInput,
     /// The Building tool's press ([`building_tool`]).
     pub(crate) building: building_tool::BuildingInput,
     /// The Squad tool's press ([`encounters`]).
@@ -74,6 +78,12 @@ impl ToolView {
         self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way()
     }
 
+    /// Escape is a tool's on the picture: it puts back what is dragged, or
+    /// clears what is measured.
+    pub(crate) fn takes_escape(&self) -> bool {
+        self.under_way() || self.measure.holds()
+    }
+
     /// The tool in hand works on the trigger volumes: none is left out.
     pub(super) fn on_volumes(&self) -> bool {
         self.event.on
@@ -81,11 +91,16 @@ impl ToolView {
 
     /// Every tool's marks in world space.
     pub(super) fn world(&self, desk: &Desk<'_>, frame: usize, marks: &mut Marks) {
-        cinematics::world(desk, marks);
+        if self.camera.on {
+            self.camera.world(desk, marks);
+        } else {
+            cinematics::world(desk, marks);
+        }
         camera_track::world(marks);
         decals::world(desk, marks);
         readiness::world(desk, marks);
         round_marks::world(desk, marks);
+        apart_marks::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
         self.creature.world(desk, marks);
@@ -165,14 +180,18 @@ pub(super) fn begin(ui: &Ui, stage: &dyn Stage, over: &Over<'_>, actions: &mut V
     );
 }
 
-/// The tools' overlays that stand under the placements' captions.
-pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
+/// The tools' overlays that stand under the placements' captions. The
+/// cinematics' are left out while the Camera tool has the level's `cameras`.
+pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, cameras: bool) {
     let (camera, rect, by_game) = (over.camera, over.rect(), over.by_game);
-    cinematics::overlay(ui, desk, camera, rect, by_game);
+    if !cameras {
+        cinematics::overlay(ui, desk, camera, rect, by_game);
+    }
     camera_track::overlay(ui, camera, rect, by_game);
     decals::overlay(ui, desk, camera, rect, by_game);
     readiness::overlay(ui, desk, camera, rect, by_game);
     round_marks::overlay(ui, desk, camera, rect, by_game);
+    apart_marks::overlay(ui, desk, camera, rect, by_game);
     spots_overlay::overlay(ui, desk, camera, rect, by_game);
     encounters::overlay(ui, desk, camera, rect, by_game);
     creatures::overlay(ui, desk, camera, rect);
@@ -263,7 +282,11 @@ impl ViewportView {
         self.tools.building.overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The Path tool's curves and points.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        // The time-of-day bar along the foot and the sun's handle in the sky.
+        // What is measured, with any tool in hand.
+        self.measured(ui, &*stage, over);
+        // The level's own cameras, with the Camera tool.
+        self.level_cameras(ui, &*stage, over);
+        // The sun and moon handles in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
         (over_brush || over_whole || over_day, using_brush || using_whole || using_day)
@@ -324,7 +347,7 @@ impl ViewportView {
     pub(super) fn tool_takes(&mut self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
         // The Path tool, except from a tool armed for one click
         // (viewport/path_tool.rs).
-        if !self.tool_armed() && path_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
+        if !self.tool_armed() && path_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size, &mut self.path_trim) {
             return true;
         }
         // A click that places editor text is no tool's.
@@ -373,6 +396,14 @@ impl ViewportView {
         }
         // (viewport/event_tool.rs)
         if self.event_input(stage, pointer, Press { double, ..press }, free, size) {
+            return true;
+        }
+        // (viewport/measure_tool.rs)
+        if self.measure_input(stage, pointer, press, free) {
+            return true;
+        }
+        // (viewport/camera_tool.rs)
+        if self.level_camera_input(stage, pointer, press, free, size) {
             return true;
         }
         // The Squad tool (viewport/encounters.rs).

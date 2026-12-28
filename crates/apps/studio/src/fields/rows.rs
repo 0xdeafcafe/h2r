@@ -15,8 +15,8 @@ use crate::app::string_ids::Ask;
 use crate::app::{Action, TagAction, tag_api};
 use crate::play::tag_sync::Effect;
 use crate::theme;
-use crate::ui::controls::sheet;
-use crate::ui::controls::{self, popup_anchor::Rect};
+use crate::ui::kit::form::sheet;
+use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::interact as pick;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
@@ -27,7 +27,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row as list_row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::finish;
+use crate::ui::kit::touch::{finish, row_drawn, row_light};
 use crate::ui::tags::keys;
 
 const ROW_MENU: &str = "##row-menu";
@@ -231,7 +231,7 @@ impl Cx<'_, '_> {
         let y = ui.cursor_screen_pos()[1];
         // The header that stays covers the form's first line.
         let top = ui.window_pos()[1] + size::BLOCK;
-        if y < top || y + size::FORM_ROW > ui.window_pos()[1] + ui.window_size()[1] {
+        if y < top || y + size::form_row() > ui.window_pos()[1] + ui.window_size()[1] {
             self.jump_y = Some(y);
         }
     }
@@ -279,10 +279,15 @@ impl Cx<'_, '_> {
         self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
         let [x, y] = ui.cursor_screen_pos();
         let right = x + ui.content_region_avail()[0];
-        self.field(at, layout, r);
         let list = matches!(r.field.kind, Kind::Block(_));
+        let row = ui.get_id("row").raw();
         if !list {
-            let bottom = ui.cursor_screen_pos()[1].max(y + size::FIELD);
+            row_light(ui, row, [x, y], right);
+        }
+        self.field(at, layout, r);
+        if !list {
+            let bottom = ui.cursor_screen_pos()[1].max(y + size::field());
+            row_drawn(ui, row, [x, y], [right, bottom]);
             // A click reaches the row while another control is held or being
             // typed in: Dear ImGui's plain window hover is off then.
             let over = ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
@@ -300,7 +305,7 @@ impl Cx<'_, '_> {
             if over && ui.is_mouse_clicked(MouseButton::Right) {
                 self.select(at, layout, r);
                 let m = ui.io().mouse_pos();
-                controls::open_popup_from(ui, ROW_MENU, Rect { min: m, max: m });
+                crate::ui::kit::popup_anchor::open_popup_from(ui, ROW_MENU, Rect { min: m, max: m });
             }
         }
         if self.form && self.st.cursor.field(r.address) {
@@ -308,7 +313,7 @@ impl Cx<'_, '_> {
             // line stays for a row the pointer made current. A list's
             // header draws its own.
             if self.st.cursor.by_keys && !list {
-                let bottom = (ui.cursor_screen_pos()[1] - 2.0).max(y + size::FORM_ROW);
+                let bottom = (ui.cursor_screen_pos()[1] - 2.0).max(y + size::form_row());
                 finish(ui, &theme::paint(), [x, y - 1.0], [right, bottom], true, false);
             }
             if self.st.cursor.marked {
@@ -433,16 +438,15 @@ impl Cx<'_, '_> {
         }
         self.row_menu(at, layout, r);
         if plain(r) && r.read_only.is_none() {
-            let end = [x + place.x + place.w, top + size::FORM_ROW];
+            let end = [x + place.x + place.w, top + size::form_row()];
             name.take_value(ui, [x, top], end, &mut hit);
         }
         if let Some(text) = hit.copied {
             self.take_copied(r, &text);
         }
-        let control_y = size::FORM_FIELD + if place.under { top + size::FORM_ROW } else { top };
+        let control_y = size::form_field() + if place.under { top + size::form_row() } else { top };
         ui.set_cursor_screen_pos([x + place.x, control_y]);
-        self.row = Some(RowAt { x, wx, grid, place, control_y });
-        ui.set_next_item_width(place.w);
+        self.row = Some(RowAt { x, top, wx, grid, place, control_y });
     }
 
     /// Another row's value, dropped on this one, as one undo step.
@@ -469,9 +473,21 @@ impl Cx<'_, '_> {
     pub(super) fn tail(&mut self, r: &Row) {
         let ui = self.ui;
         let Some(row) = self.row.take() else { return };
-        let end = ui.cursor_screen_pos();
+        // The field's own line left the form's spacing after it: the row has
+        // the same room under the field as over it.
+        let (foot, cursor) = (ui.item_rect_max()[1], ui.cursor_screen_pos()[1]);
+        let spaced = (cursor - foot - ui.clone_style().item_spacing()[1]).abs() < 0.5;
+        let end = if spaced { foot + size::form_field() } else { cursor };
+        let bottom = end.max(row.control_y - size::form_field() + size::form_row());
         let mut x = row.x + row.place.x + row.place.w + 8.0;
         let right = row.x + row.grid.avail;
+        if crate::paint_probe::active() {
+            let [field_left, field_top] = ui.item_rect_min();
+            let field_right = ui.item_rect_max()[0];
+            crate::paint_probe::form_row(&r.label, [row.x, row.top, right, bottom],
+                if row.place.under { 0.0 } else { row.grid.label_w },
+                [field_left, field_top, field_right, foot]);
+        }
         if let Some(chip) = r.chip {
             let w = feedback::state_width(ui, chip);
             if x + w <= right {
@@ -506,7 +522,7 @@ impl Cx<'_, '_> {
         } else if hit.reset {
             self.reset_row(r, disc);
         }
-        crate::ui::kit::touch::end_at(ui, [row.x, end[1].max(row.control_y - size::FORM_FIELD + size::FORM_ROW)]);
+        crate::ui::kit::touch::end_at(ui, [row.x, bottom]);
     }
 
     /// Put the row's value back to the disc's, else to the saved one.
@@ -643,8 +659,8 @@ impl Cx<'_, '_> {
                 }
                 menu::rule(ui);
             }
-            Kind::Flags { bytes, bits } => {
-                self.flags_menu(r, *bytes, bits);
+            Kind::Flags { bytes, .. } => {
+                self.flags_menu(r, *bytes);
                 menu::rule(ui);
             }
             Kind::StringId if self.form => {
@@ -751,7 +767,9 @@ impl Cx<'_, '_> {
     /// from one to the other.
     fn reach_rows(&mut self, r: &Row) {
         let ui = self.ui;
-        let Some(name) = self.st.level.name.clone() else { return };
+        if self.st.level.name.is_none() {
+            return;
+        }
         let own = self.st.level.own(&r.path).cloned();
         let changed = self.change(r) != Change::None;
         let why = r
@@ -761,11 +779,11 @@ impl Cx<'_, '_> {
         menu::rule(ui);
         menu::group(ui, "The value is for");
         for (id, words, does, to) in [
-            ("value-everywhere", "Everywhere".to_owned(), "Every level that has the tag gets this value", Reach::Everywhere),
-            ("value-level", format!("Only {name}"), "The other levels keep the value they have", Reach::Level),
+            ("value-everywhere", "In every map", "Every map that has the tag gets this value", Reach::Everywhere),
+            ("value-level", "Everywhere on this map", "The other maps keep the value they have", Reach::Level),
         ] {
             let on = changed && own.is_some() == (to == Reach::Level);
-            if MenuRow::new(id, &words).does(does).radio(on).off(why).show(ui) && !on {
+            if MenuRow::new(id, words).does(does).radio(on).off(why).show(ui) && !on {
                 self.st.level.ask(self.tag, &r.path, level::Ask::Move(to));
             }
         }
@@ -809,7 +827,7 @@ impl Cx<'_, '_> {
         let [_, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([row.x + row.place.x, y]);
         let _wrap = ui.push_text_wrap_pos(row.wx + row.place.x + row.place.w);
-        ui.text_colored(ink, text);
+        crate::ui::kit::words::coloured(ui, ink, text);
         crate::ui::kit::touch::end_at(ui, [row.x, ui.item_rect_max()[1] + 4.0]);
     }
 }

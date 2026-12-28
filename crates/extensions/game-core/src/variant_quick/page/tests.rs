@@ -297,7 +297,7 @@ fn quick_options_is_greyed_for_a_script_with_no_marks() {
 /// Check the variant title, help, fallback layout and picker.
 #[test]
 fn the_page_draws_in_every_state() {
-    let live = Samples::new();
+    let live = live();
     let specs = live.specs();
     let names: Vec<&str> = specs.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(

@@ -400,36 +400,24 @@ graph's own pass observer.
   (`constants 0..3,5`), implies `draws`, and `max N` sets `max_draws`.
 - **Snapshots.** `snap` (at most 4 pass numbers): when such a pass ends,
   its colour target is read back and written as a PNG under the
-  cache directory's `frames/`, with a `display-` or `private-` prefix.
+  cache directory's `frames/`, with a `display-` prefix.
   Read the path or error in `snaps`. A snapshot incurs a GPU round trip.
 
 There is no per-draw display raster or texture-coordinate view: the
 native stages own their transforms, and a displaced lookup is found from
 the stage's `entry`, its constants and a pass `snap`.
 
-A private capture has its own recorder. When the private scene renderer
-is installed, arm the recorder before requesting a lighting capture,
-then read its result:
+There is one recorder, of the displayed frame. Each row of its report
+covers draws and clears on the same attachments, with their view/slot
+pairs in `slots` and typed stage names in `stages`. A copy ends a row
+even when the following draw uses the same attachments. The `draws` list
+and vertex totals describe carried guest draws, and `snaps` reads the
+chosen passes before the following graph operations.
 
-```sh
-h2 agent render.frame '{"source":"private","arm":true,"draws":true,"snap":[0]}'
-h2 agent render.capture '{"lighting":"retail"}'
-h2 agent render.frame '{"source":"private"}'
-```
-
-The next completed private draw supplies the report. Each row covers
-draws and clears on the same attachments, with their view/slot pairs
-in `slots` and typed stage names in `stages`. A copy ends a row even
-when the following draw uses the same attachments. The `draws` list and
-vertex totals describe carried guest draws, and `snaps` reads the chosen
-passes before the following graph operations. `private_frame` identifies
-the source scene, present and lighting mode. Its `passes` counts logical
-attachment runs. The backend's `render_passes`, `backend_draws` and
-`submits` include work caused by requested snapshots. The private
-recorder measures wall time from graph entry to final readback.
-Omitting `source` or specifying `"display"` reads or arms the display
-recorder independently. A request for `"private"` returns `UNAVAILABLE`
-when the host has no private scene renderer.
+`display_frame` identifies the source scene, present and lighting mode.
+Its `passes` counts logical attachment runs. The backend's
+`render_passes`, `backend_draws` and `submits` include work caused by
+requested snapshots.
 
 ### GPU time per stage
 
@@ -486,15 +474,16 @@ reason. The app window's copy of the presented frame and its overlays
 renderer's frame, and are not timed.
 
 A display walk's timestamps resolve on the present's encoder, after its
-blit; a private capture's (`render.capture`, screenshots) on its own last
-encoder, and its frames are tagged `private` and kept apart. The
+blit; any other walk's (a stereo frame's first eye, a draw hosted by
+Studio) on its own last encoder, and its frames are tagged `private` and
+kept apart. The
 readback buffer is mapped without waiting and a later walk collects what
 has completed, so a frame is read a few frames late and never waits on
 it. Each frame read back goes to the process's history, 256 frames
 (about 2 s at 120 fps), which `profile.gpu` drains as it goes.
 
-`render.frame`'s `display_frame` and `private_frame`, and `render.stats`'
-`display_frame`, carry `gpu`: the newest timed frame's stages.
+`render.frame`'s and `render.stats`' `display_frame` carries `gpu`: the
+newest timed frame's stages.
 
 ```json
 "gpu": {
@@ -514,8 +503,8 @@ it. Each frame read back goes to the process's history, 256 frames
   `no timestamps` (the adapter lacks `TIMESTAMP_QUERY`; `reason` names
   it). A stage that could not be timed has `reason` and no `us`; a missing
   time is never a zero.
-- `measured_frame` and `frames_late` count the renderer's draws (a private
-  capture is one). `skipped_frames` counts draws that went untimed because
+- `measured_frame` and `frames_late` count the renderer's draws (a
+  private draw is one). `skipped_frames` counts draws that went untimed because
   all eight query sets were still in flight. At most 1024 passes are
   timed per frame.
 - `us` is the stage's span, its first GPU work to its last, so stages
@@ -789,12 +778,6 @@ original presentation clears it. The frame recorder can stay unarmed
 for these counters. `render.scene` includes them when the map epoch,
 frame and tick match its sealed scene.
 
-`private_frame` reports the counts and identity of the most recent
-completed private target draw. It is absent before the first capture and
-after a renderer reset. `render.scene` includes the same field when its
-sealed scene matches the private capture's map epoch, frame, tick and
-summary hash.
-
 The guest's light selections are in `render.scene.views`.
 
 `H2_BOOT_GFX_BETWEEN=N` writes the first N display frames between
@@ -1003,7 +986,7 @@ holds a slow picture or recording.
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring, surface) or binary frames (stream) |
+| `render.picture.open` | read | `{width?, fps?, transport?, asked?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring, surface) or binary frames (stream) |
 | `render.picture.close` | read | `{id}` | `{closed}`: whether the picture was open |
 | `render.picture.status` | read | none | `{pictures: [{id, transport, frames, written, dropped}], readbacks, surface_copies, handoff, timing, error}` |
 
@@ -1015,13 +998,15 @@ largest frame, `[width, width]`; each frame's own size is in its slot and
 its event. A surface takes no `width` (`INVALID_PARAMS`): its frames are
 the game's own size, and `size` is `[0, 0]`; its `fps` is 1 to 240,
 default 240 (every presented frame). A game with no frame source (no
-window: `h2 serve`, the Xbox app) answers `UNAVAILABLE`.
+window: `h2 serve`, the Xbox app) answers `UNAVAILABLE`. A game on a
+person's own Apple device or Quest has one once a computer is paired with it
+([device-link.md](../../apps/device-play/device-link.md)).
 
 | Transport | Where | Per frame | Used by |
 |---|---|---|---|
 | `surface` | same Mac, Metal with unified memory | one GPU copy into a shared surface; no readback, no CPU copy | Studio's World and Game panel, first |
 | `ring` | same machine | a GPU readback, a CPU scale and a copy into the mapped file; the reader copies and uploads | Studio when the surface is refused; `h2 agent picture` |
-| `stream` | over `tcp://` | a readback, a scale and a JPEG | `h2 agent picture` on a remote game |
+| `stream` | over `tcp://`, or the paired link to a device | a readback, a scale and a JPEG | `h2 agent picture` on a remote game; Studio's Devices page |
 
 The local surface and ring transports carry an optional camera alongside
 each frame. The slot protects the eye, forward and up vectors, vertical
@@ -1034,15 +1019,16 @@ The ring header stores the aligned offset of the camera array at byte
 208. The surface block places it at byte 320. Each slot uses 48 bytes.
 A zero ring offset or an older 320-byte surface block means no camera.
 
-**Surface.** For a client on the same Mac. The game copies each
-presented frame on the GPU into one of three RGBA8 IOSurfaces and
+**Surface.** For a client on the same Mac or Windows machine. The game copies each
+presented frame on the GPU into one of three RGBA8 IOSurfaces, or named
+Direct3D 12 textures, and
 answers with `path`, a 464-byte block under the cache directory's
 `pictures/` (mode 0600, `.surf`), that the two sides agree through
 (`agent_proto::picture_surface::SurfaceBlock`):
 
 | Field | Written by | What |
 |---|---|---|
-| the pair | game | the three surfaces' IOSurface ids, their size and a generation, under a sequence word; a new pair (generation + 1) when the frame's size changes |
+| the pair | game | the three surfaces' ids, their size and a generation, under a sequence word; a new pair (generation + 1) when the frame's size changes |
 | a slot per surface | game | its sequence (odd while written), frame number, generation, tick, present, time, size |
 | newest | game | the newest frame and its slot in one word |
 | holds | client | a count per slot: the client holds the slot it shows until its GPU has finished sampling it |
@@ -1058,8 +1044,10 @@ the GPU copy has completed, so a held, even slot is a whole frame.
 The surfaces are global IOSurfaces opened by id
 (`gfx::surface::SharedSurface::lookup`): Apple has deprecated global
 surfaces in favour of a Mach port, which needs a channel the two
-processes do not have. A game whose device cannot wrap them (not Metal,
-no unified memory) or with no frame source answers `UNAVAILABLE`, and
+processes do not have. On Windows an id names the shared handle
+`Local\h2recomp-picture-<id>` (`crates/platform/gfx/src/surface_d3d12.rs`),
+which only the same user's session and the same GPU open. A game whose device cannot wrap them (neither
+Metal with unified memory nor Direct3D 12) or with no frame source answers `UNAVAILABLE`, and
 the client opens a ring. The game's side is the frame source's
 `SurfaceWriter` (`crates/apps/app/src/picture.rs`, `SurfacePair`), the
 client's is Studio's `play::picture`. Events are the ring's.
@@ -1096,6 +1084,19 @@ u32 payload length (at most 16 MiB), then a u32 header length, the
 `picture` event's fields as JSON, and a JPEG (quality 75, no alpha)
 (`agent_proto::picture::read_stream_frame`). At most three frames wait
 for the socket; a frame that finds the queue full is not read back.
+
+With `asked: true` the reader sets the pace: a frame goes out only after a
+line `next` on the stream's own connection
+(`agent_proto::picture::ask_stream_frame`), and asks before it are one. So
+one frame at most is on its way, however slow the link is, and nothing is
+read back for a reader that asked for none. `fps` still bounds the rate, and
+a game that draws nothing new keeps the ask until it does. A ring or a
+surface refuses `asked` with `INVALID_PARAMS`.
+
+On a device the frame is halved on the GPU while it is at least as wide as
+the widest picture that is due, and read back then
+(`crates/apps/app/src/picture/small.rs`): of a frame of 3840 x 2160 that is
+960 x 540.
 
 **Recording with game sound.** In a private local game with logical audio
 time (`H2_AUDIO_CLOCK=logical`, `H2_MIX_THREAD=0`), run
@@ -1249,8 +1250,8 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 
 ```json
 {"map": "bloodgulch", "generation": 4,
- "in_force": {"format": 1, "coverage": 0.05, "altitude": 276.2, "...": "..."},
- "yaml": "format: 1\ncoverage: 0.05\n...",
+ "in_force": {"format": 1, "coverage": 1.0, "altitude": 726.2, "...": "..."},
+ "yaml": "format: 1\ncoverage: 1.0\n...",
  "overrides": {"coverage": 0.3},
  "source": "level",
  "path": "/data/tags/halo1/levels/bloodgulch/clouds.yaml",
@@ -1258,7 +1259,7 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
  "level": {"data_root": "/data", "built_for": "halo1",
            "file": "/data/tags/halo1/levels/bloodgulch/clouds.yaml",
            "file_exists": true, "world_file": "/data/tags/halo1/levels/bloodgulch/world.yaml", "world_file_exists": true, "missing": null},
- "tag": null, "painted_listed": [], "live_edits": 0,
+ "tag": null, "painted_listed": [], "kind": "depth", "live_edits": 0,
  "world": {"source": "level", "tag": null, "in_force": {"kind": "ring", "...": "..."}},
  "sky": {"cube": {"held": true, "peak": 0.41, "mean": 0.22,
                   "ambient": [0.04, 0.04, 0.09], "bounce": [0.05, 0.05, 0.08],
@@ -1271,15 +1272,13 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 
 | Field | Is |
 |---|---|
-| `in_force` | `sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On: the loaded layer with the session's overrides over it; `null`: no clouds |
+| `in_force` | `sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On: the loaded layer with the session's overrides over it; `null`: no layer, and the sky keeps the clouds it paints |
 | `yaml` | `in_force` as a `SkyClouds` YAML document (the tag's `painted_clouds` are not in it) |
 | `tag` | the `clds` tag in force, its datum as hex; `null` with none |
-| `painted_listed` | the datums (hex) of the `shad` tags the `clds` tag's `painted_clouds` lists, the painted layers it crossfades with ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)) |
+| `painted_listed` | the datums (hex) of the `shad` tags the `clds` tag's `painted_clouds` lists, the painted clouds it stands in for; empty: every one the sky has ([clouds.md](../../engine/native-render/post/clouds.md#one-kind-at-a-time)) |
 | `world` | the world in force: `source` (`tag`, `level`: a converted store level's `world.yaml`, or `none`: the default planet), `tag` (the `wrld` tag's datum, hex, else `null`) and `in_force` (`sky_light::world::SkyWorld`, `null` with none) |
 | `live_edits` | the live edits of either tag put in force since the map's load |
-| `painted.hidden` | whether the sky left its listed painted layers out in the last frame it drew, for the volume (`sky_clouds::gave_way`) |
-| `painted.crossfading` | whether it kept them low in the sky instead (the tag's `keep_painted`, `sky_clouds::fading`), when `painted.drawn_volumetric` (the last frame drew the clouds) and `painted.crossfade` (the `clouds.crossfade` toggle, [agent-api-edit.md](agent-api-edit.md#cloud-toggles)) |
-| `painted.band_deg` | the blend band in degrees of elevation, `[low, high]`: the painted layer alone below, the volume alone above |
+| `kind` | which clouds the last frame drew: `depth` (this layer) or `painted` (the sky's own). A sky has one kind at a time ([clouds.md](../../engine/native-render/post/clouds.md#one-kind-at-a-time)) |
 | `sky_light` | the map's sky light and atmosphere item ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "The `sky-light` item"): `map`, `generation`, `in_force` (`native_render::atmosphere::in_force`: the loaded item with the session's dials over it, never `null`: the defaults when no item takes the map), `yaml`, `overrides` (the `sky.*`, `atmo.*` and `fog.aerial` params set this session, by `render.param` name), `source` (`package` or `none`), `path`, `problems` and `package`. Studio's Save to map reads it |
 | `material_look` | the map's material looks ([material-look.md](../../engine/native-render/material-look.md)): `installed`, `map`, `files`, `taken` (each shader a look took, with `specular`, `gloss`, `reflection`, `glow`) and `problems` |
 | `overrides` | the `clouds.*` fields `render.param` set over the loaded layer, by field name ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live") |

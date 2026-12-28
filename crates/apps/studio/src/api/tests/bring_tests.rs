@@ -51,6 +51,50 @@ fn ready(t: &GraphTemp, campaign_only: bool) -> (App, Api) {
 }
 
 #[test]
+fn count_in_the_dialog_offers_write_and_cancel_leaves_the_package_alone() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = GraphTemp::new("bring-count-dialog");
+    let (mut app, mut api) = ready(&t, true);
+    app.set_loaded_map("lockout");
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"bring","fields":{"tag":ONLY,"text":"05a"}}));
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    for _ in 0..4 {
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+    }
+    h.step(&mut app, &Step::Click("Count###bring-ok".into(), Button::Left)).unwrap();
+    for _ in 0..3 {
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+    }
+    let counted = app.patch_state.bring.as_ref().unwrap().preview.as_ref().unwrap();
+    assert!(counted.as_ref().unwrap().ok());
+    assert!(h.scene.find("Write###bring-ok").is_ok());
+    h.step(&mut app, &Step::Click("###bring-cancel".into(), Button::Left)).unwrap();
+    assert!(app.patch_state.bring.is_none());
+    assert_eq!(call(&mut api, &mut app, m::PATCHES_LIST, json!({}))["patches"], json!([]));
+}
+
+#[test]
+fn bring_writes_to_the_chosen_package_without_changing_the_working_one() {
+    let t = GraphTemp::new("bring-picked-package");
+    let (mut app, _) = ready(&t, true);
+    package_doc::new(&app.data_root(), "night", "Night").unwrap();
+    app.packages_changed();
+    app.set_loaded_map("lockout");
+    app.patch_state.ask_bring(ONLY, false, Some("05a"));
+    app.patch_state.bring.as_mut().unwrap().package = Some("night".into());
+    app.bring_count();
+    let counted = app.patch_state.bring.as_ref().unwrap().preview.as_ref().unwrap();
+    assert_eq!(counted.as_ref().unwrap().destination(), "night");
+    app.bring_finish().unwrap();
+    assert_eq!(app.patches_read("night").unwrap().len(), 1);
+    assert!(app.patches_read("br").unwrap().is_empty());
+    assert_eq!(app.edit_target().as_deref(), Some("br"));
+}
+
+#[test]
 fn a_campaign_only_tag_is_counted_then_taken_into_a_multiplayer_map_and_the_package_checks() {
     let t = GraphTemp::new("bring-take");
     let (mut app, mut api) = ready(&t, true);

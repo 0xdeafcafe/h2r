@@ -37,7 +37,10 @@ const SESSION: &str = "session";
 const PROPERTIES: &str = "properties";
 const MEMORY: &str = "memory";
 const TIMING: &str = "timing";
-const BELOW_H: f32 = 320.0;
+const EDITS: &str = "game-edits";
+const PASSES: &str = "passes";
+const BELOW_H: f32 = size::PANE_TITLE + size::FOOT_TAB + size::PANE_TOOLS + size::BAND + 6.0 * size::PROPERTY;
+const PASS_H: f32 = size::PANE_TITLE + size::FOOT_TAB + 2.0 * size::BAND + 18.0 * size::ROW;
 const FIND: &str = "Find objects";
 const FIND_W: f32 = 220.0;
 /// How long a game may take to answer before the page says it does not.
@@ -60,7 +63,7 @@ const RESET: &str = "Draws every pass again";
 
 /// A key of the screen and what it does. Its tools and its tooltips name
 /// the same ones.
-const KEYS: [(Key, Does); 14] = [
+const KEYS: [(Key, Does); 15] = [
     (Key::Key1, Does::View(LinkPage::Objects)),
     (Key::Key2, Does::View(LinkPage::Rendering)),
     (Key::Key3, Does::View(LinkPage::Session)),
@@ -74,6 +77,7 @@ const KEYS: [(Key, Does); 14] = [
     (Key::O, Does::Set("off")),
     (Key::S, Does::Set("solo")),
     (Key::R, Does::Reset),
+    (Key::Y, Does::Undo),
     (Key::Escape, Does::Leave),
 ];
 
@@ -96,6 +100,7 @@ enum Does {
     /// The pass that is picked: `off` or `solo`, and off again.
     Set(&'static str),
     Reset,
+    Undo,
     Leave,
     /// Another game, in place of one that has stopped answering.
     Choose,
@@ -126,6 +131,9 @@ fn way(app: &App) -> Fix {
 fn instead(app: &App, which: Which, now: Instant) -> Option<Instead> {
     let live = &app.pairing.engine_live;
     if live.session_key().is_none() {
+        if let Some(need) = crate::play::need::waiting(app) {
+            return Some(Instead::new(Icon::Clock, need.reason(), "This page fills as soon as it answers", None));
+        }
         return Some(match app.panel_state(Panel::Game) {
             Standing::Loading(l) => Instead::new(Icon::Clock, l.step, "This page fills as soon as it answers", None),
             Standing::Error(f) => Instead::new(Icon::Warning, f.what, f.why, Some(way(app))),
@@ -134,14 +142,14 @@ fn instead(app: &App, which: Which, now: Instant) -> Option<Instead> {
             }
             _ if app.session.is_open() => Instead::new(
                 Icon::Controller,
-                "No game is running",
-                "Start one on this level to see what it holds",
+                "Inspect this level in play",
+                "Start the game to see live objects, memory use and rendering.",
                 Some(Fix::StartGame),
             ),
             _ => Instead::new(
                 Icon::Controller,
-                "No game is running",
-                "Open a level to start one on it, or choose one that is running already",
+                "Inspect a running game",
+                "Connect to a game on this Mac or another device, or open a level and press Play.",
                 Some(Fix::PairGame),
             ),
         });
@@ -281,7 +289,7 @@ fn rendering(page: Page) -> bool {
 }
 
 impl Running {
-    fn keys(&mut self, cx: &mut Cx<'_, '_>, document: bool) {
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, document: bool, compact: bool) {
         let ui = cx.ui;
         let io = ui.io();
         if !cx.focused || !free(ui) || io.key_ctrl() || io.key_super() || io.key_alt() {
@@ -289,7 +297,18 @@ impl Running {
         }
         for (key, does) in KEYS {
             if ui.is_key_pressed_with_repeat(key, false) {
-                self.run(cx, does);
+                if compact {
+                    match does {
+                        Does::Set(mode) => self.passes.turn(cx, mode),
+                        Does::Reset => self.passes.reset(cx),
+                        Does::Undo => self.passes.undo(cx),
+                        Does::Copy => self.passes.copy(cx),
+                        Does::Leave => self.passes.picked = None,
+                        _ => self.run(cx, does),
+                    }
+                } else {
+                    self.run(cx, does);
+                }
             }
         }
         let by = isize::from(ui.is_key_pressed(Key::DownArrow)) - isize::from(ui.is_key_pressed(Key::UpArrow));
@@ -301,10 +320,10 @@ impl Running {
     fn run(&mut self, cx: &mut Cx<'_, '_>, does: Does) {
         let passes = rendering(cx.page);
         match does {
-            Does::Choose => cx.studio.run_fix(cx.ui, Fix::PairGame, cx.actions),
+            Does::Choose => cx.studio.run_fix(cx.ui, cx.app, Fix::PairGame, cx.actions),
             Does::View(page) => {
                 if cx.page != Page::Link(page) {
-                    cx.actions.push(Action::OpenPage(page.key().into()));
+                    cx.actions.push(Action::Go(crate::app::shell::Dest::Key(page.key().into())));
                 }
                 if page == LinkPage::Session {
                     cx.show_pane(SESSION);
@@ -315,7 +334,8 @@ impl Running {
                 live.hold = !live.hold;
             }
             Does::Set(mode) if passes => self.passes.turn(cx, mode),
-            Does::Reset if passes => passes::reset(cx),
+            Does::Reset if passes => self.passes.reset(cx),
+            Does::Undo => self.passes.undo(cx),
             Does::Copy if passes => self.passes.copy(cx),
             Does::Leave if passes => self.passes.picked = None,
             Does::Set(_) | Does::Reset => {}
@@ -332,7 +352,6 @@ impl Running {
         let ui = cx.ui;
         let mut asked = None;
         let live = &cx.app.pairing.engine_live;
-        let picked = live.query.selected.is_none().then_some("Pick an object first");
         let (back, on) = objects::ends(live);
         let words = format!("Shows the {PAGE} objects before these");
         if Tool::new("running-before", Icon::Back, "The objects before", &words)
@@ -350,14 +369,6 @@ impl Running {
             .show(ui)
         {
             asked = Some(Does::Turn { back: false });
-        }
-        bar::gap(ui);
-        if Tool::new("running-go", Icon::Target, "Go to it", GO).key(Bound::Own("J")).off(picked).show(ui) {
-            asked = Some(Does::Go { tag: false });
-        }
-        bar::next(ui);
-        if Tool::new("running-tag", Icon::Crate, "Open its tag", TAG).key(Bound::Own("T")).off(picked).show(ui) {
-            asked = Some(Does::Go { tag: true });
         }
         asked
     }
@@ -390,6 +401,14 @@ impl Running {
         if Tool::new("running-reset", Icon::Undo, "Draw them all", RESET).key(Bound::Own("R")).off(none).show(ui) {
             asked = Some(Does::Reset);
         }
+        bar::next(ui);
+        if Tool::new("running-undo", Icon::Undo, "Undo", "Restore the previous pass settings")
+            .key(Bound::Own("Y"))
+            .off((!self.passes.can_undo()).then_some("No pass change to undo"))
+            .show(ui)
+        {
+            asked = Some(Does::Undo);
+        }
         asked
     }
 }
@@ -404,14 +423,18 @@ impl Screen for Running {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let memory = Pane::new(MEMORY, "Memory", Icon::Layers, Place::Below).size(BELOW_H);
-        let timing = Pane::new(TIMING, "Timing", Icon::Clock, Place::Below).size(BELOW_H);
+        let memory = Pane::new(MEMORY, "Memory", Icon::Layers, Place::Foot).size(BELOW_H);
+        let timing = Pane::new(TIMING, "Timing", Icon::Clock, Place::Foot).size(BELOW_H);
         let below = if rendering(app.front_page()) { [timing, memory] } else { [memory, timing] };
         let mut panes = vec![
             Pane::new(SESSION, "Session", Icon::Info, Place::Left).key(Bound::Own("3")),
             Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right),
         ];
+        if !rendering(app.front_page()) {
+            panes.push(Pane::new(PASSES, "Render passes", Icon::Layers, Place::Below).size(PASS_H));
+        }
         panes.extend(below);
+        panes.push(Pane::new(EDITS, "Edits for the game", Icon::Undo, Place::Below).size(PASS_H));
         panes
     }
 
@@ -424,10 +447,18 @@ impl Screen for Running {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        self.keys(cx, false);
+        if id == EDITS {
+            cx.studio.play.waiting(cx.ui, cx.app, cx.room, cx.focused);
+            return;
+        }
+        self.keys(cx, false, id == PASSES);
         let asked = match id {
             SESSION => self.side.session(cx),
             MEMORY => self.side.memory(cx),
+            PASSES => {
+                self.passes.compact(cx);
+                None
+            }
             TIMING => passes::timing(cx),
             _ if rendering(cx.page) => self.passes.properties(cx),
             _ => self.side.object(cx),
@@ -435,6 +466,14 @@ impl Screen for Running {
         if let Some(does) = asked {
             self.run(cx, does);
         }
+    }
+
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        if id != EDITS {
+            return None;
+        }
+        let count = app.pairing.pending.sorted().count();
+        (count > 0).then(|| count.to_string())
     }
 
     fn bars(&self, _app: &App) -> Bars {
@@ -461,6 +500,10 @@ impl Screen for Running {
                 }
                 let hit = if passes { self.pass_tools(cx) } else { self.object_tools(cx) };
                 asked = hit.or(asked.take());
+                if !passes && let Some(count) = objects::shown(&cx.app.pairing.engine_live) {
+                    bar::gap(ui);
+                    bar::said(ui, &count);
+                }
             }
             bar::End::Right if passes => {}
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
@@ -500,7 +543,8 @@ impl Screen for Running {
         let passes = rendering(cx.page);
         let which = if passes { Which::Rendering } else { Which::Objects };
         cx.app.pairing.engine_live.want(which);
-        self.keys(cx, true);
+        cx.app.pairing.reads_game(Instant::now());
+        self.keys(cx, true, false);
         // The passes come by the link, which has its own say.
         let it = instead(cx.app, which, Instant::now())
             .filter(|_| !passes || cx.app.pairing.engine_live.session_key().is_none());
@@ -509,11 +553,20 @@ impl Screen for Running {
                 self.passes.forget();
             }
             if let Some(fix) = say(ui, "running-none", &it, true, cx.room) {
-                cx.studio.run_fix(ui, fix, cx.actions);
+                cx.studio.run_fix(ui, cx.app, fix, cx.actions);
             }
             return;
         }
-        let asked = if passes { self.passes.draw(cx) } else { self.objects.draw(cx) };
+        let asked = if passes {
+            self.passes.draw(cx)
+        } else {
+            let room = cx.room;
+            let (remaining, command) = self.side.preview(cx);
+            cx.room = remaining;
+            let row = self.objects.draw(cx);
+            cx.room = room;
+            command.or(row)
+        };
         if let Some(does) = asked {
             self.run(cx, does);
         }
@@ -523,16 +576,13 @@ impl Screen for Running {
         let live = &app.pairing.engine_live;
         if live.session_key().is_none() {
             return Status {
-                hint: "Nothing here is of the open level: it is what a running game says of itself.".into(),
+                hint: "The running game supplies these readings. Changes here leave your level file untouched.".into(),
                 cells: Vec::new(),
             };
         }
         let passes = rendering(app.front_page());
         let gate = live.gate(if passes { Which::Rendering } else { Which::Objects });
         let mut cells = Vec::new();
-        if !passes && let Some(words) = objects::shown(live) {
-            cells.push(Cell { id: "shown", words, does: "The objects listed, of those the game found", acts: false });
-        }
         if passes && self.passes.turned() > 0 {
             let words = format!(
                 "{} not as the game draws it",
@@ -581,7 +631,7 @@ impl Screen for Running {
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "held" => self.run(cx, Does::Hold),
-            "turned" => passes::reset(cx),
+            "turned" => self.passes.reset(cx),
             _ => {}
         }
     }

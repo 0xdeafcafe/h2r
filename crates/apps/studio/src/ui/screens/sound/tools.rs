@@ -153,7 +153,7 @@ impl Tools {
             side::press(cx, id);
             cx.show_pane(PROPERTIES);
         }
-        ui.same_line_with_spacing(0.0, 0.0);
+        bar::next(ui);
         let rate = project.rate;
         bar::word(ui, &format!("{} / {}", says_time(cx.app.mix_head(id), rate), says_time(project.end(), rate)));
         bar::gap(ui);
@@ -166,8 +166,10 @@ impl Tools {
             ask(cx, id, Edit::Copy(None));
         }
         bar::next(ui);
-        let none = (!cx.app.mixes.has_copied()).then_some("Copy a stretch or a clip first");
-        if Tool::new("sound-paste", Icon::Paste, "Paste", "Puts it at the playhead, and moves what is after it along").key(Bound::Panel("Paste at the playhead")).off(none).show(ui) {
+        let to = crate::app::interact::PasteTo::Sound { id, at: None, track: None, ripple: Ripple::Tracks };
+        let system = crate::ui::interact::system_text(ui);
+        let none = cx.app.editor_paste_refusal(&to, system.as_deref());
+        if Tool::new("sound-paste", Icon::Paste, "Paste", "Puts it at the playhead, and moves what is after it along").key(Bound::Panel("Paste at the playhead")).off(none.as_deref()).show(ui) {
             ask(cx, id, Edit::Paste { at: None, track: None, ripple: Ripple::Tracks });
         }
         bar::gap(ui);
@@ -283,9 +285,11 @@ impl Tools {
         }
         ui.set_cursor_screen_pos([x, y + size::ROW + size::FIELD + space::ICON]);
         let half = (ASKED_W - space::ICON) * 0.5;
-        let keep = Button::new("sound-asked-keep", "Keep", "Keeps it as it is heard now").width(half).show(ui);
-        ui.same_line_with_spacing(0.0, space::ICON);
-        let back = Button::new("sound-asked-back", "Put back", "Leaves the sound as it was").width(half).show(ui);
+        let (keep, back) = bar::action_group_spaced(ui, space::icon(), |row| {
+            let keep = row.show(Button::new("sound-asked-keep", "Keep", "Keeps it as it is heard now").width(half));
+            let back = row.show(Button::new("sound-asked-back", "Put back", "Leaves the sound as it was").width(half));
+            (keep, back)
+        });
         if back {
             cx.actions.push(act(MixAction::PutBack { mix: id, run: asked.run }));
             // A longer stretch was a longer stretch of time too.
@@ -326,11 +330,13 @@ impl Tools {
         if row("sound-menu-copy", "Copy", "For this sound or another", Icon::Copy).key(Bound::Panel("Copy what is picked")).off(off).show(ui) {
             ask(cx, id, Edit::Copy(None));
         }
-        let none = (!cx.app.mixes.has_copied()).then_some("Copy a stretch or a clip first");
-        if row("sound-menu-paste", "Paste here", "Moves what is after it along", Icon::Paste).off(none).show(ui) {
+        let to = crate::app::interact::PasteTo::Sound { id, at: None, track: None, ripple: Ripple::Tracks };
+        let system = crate::ui::interact::system_text(ui);
+        let none = cx.app.editor_paste_refusal(&to, system.as_deref());
+        if row("sound-menu-paste", "Paste here", "Moves what is after it along", Icon::Paste).off(none.as_deref()).show(ui) {
             ask(cx, id, Edit::Paste { at: Some(at), track: None, ripple: Ripple::Tracks });
         }
-        if row("sound-menu-lay", "Paste over", "Plays with what is there", Icon::Layers).off(none).show(ui) {
+        if row("sound-menu-lay", "Paste over", "Plays with what is there", Icon::Layers).off(none.as_deref()).show(ui) {
             ask(cx, id, Edit::Paste { at: Some(at), track: None, ripple: Ripple::Off });
         }
         if row("sound-menu-twice", "Copy after itself", "Plays it twice", Icon::Duplicate).key(Bound::Panel("Copy it after itself")).off(off).show(ui) {

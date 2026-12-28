@@ -47,6 +47,17 @@ fn a_changed_tag_value_reaches_each_reader() {
     assert_eq!(zoom_gain(1.5), 0.25);
     assert!(pull(7.0f32.to_radians()) > 0.0, "inside the new 8 degree cone");
 
+    // Walking by the hand leaves the stick as the hand's yaw has it.
+    let looks_left = Frame { head_q: [0.0, 0.5f32.sin(), 0.0, 0.5f32.cos()], ..frame(0.0) };
+    let walks = |by| {
+        let mut t = VrTuning::default();
+        t.hand_aim.walk_by = by;
+        vr_tuning::set(t);
+        HandAim::new().step(&looks_left, |_, _| None).rotate
+    };
+    assert!(walks(vr_tuning::WalkBy::Head).abs() > 0.5);
+    assert_eq!(walks(vr_tuning::WalkBy::Hand), 0.0);
+
     vr_tuning::reset();
     assert_eq!(zoom_gain(1.5), 0.5);
 }

@@ -10,6 +10,7 @@ use content::package::{Item, Kind, LOCK_FILE, MANIFEST_FILE, Maps, Package};
 use content::store::write_atomic;
 use hostfs as fs;
 
+use super::super::DraftPlacement;
 use super::{AnimError, App};
 use crate::app::into_package::CopyRefusal;
 use crate::app::package_set::read_set;
@@ -99,6 +100,15 @@ impl App {
         let dir = package_dir(&self.data_root(), package)?;
         let clip = entry.clip.name();
         let source = source_path(map, graph, replaced.unwrap_or(clip), replaced.is_some());
+        let plays = match &operation {
+            Operation::Add { mode, class, weapon_type, action, .. } => Some(DraftPlacement {
+                mode: mode.clone(),
+                class: class.clone(),
+                weapon_type: weapon_type.clone(),
+                action: action.clone(),
+            }),
+            Operation::Replace { .. } => None,
+        };
         let authored = Source::from_doc(graph.to_owned(), operation, &entry.clip);
         let item = persist(&dir, package, map, &source, &authored)?;
         let saved = SavedAnimation {
@@ -118,8 +128,9 @@ impl App {
                 revision,
             },
         );
-        #[cfg(not(feature = "native"))]
-        self.clip_plays_kept(doc);
+        if let Some(plays) = plays {
+            self.clip_plays_saved(doc, plays);
+        }
         Ok(saved)
     }
 }

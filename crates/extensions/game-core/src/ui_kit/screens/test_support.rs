@@ -114,7 +114,7 @@ pub fn assert_lobby_inside(from: &crate::ui_kit::preview::From<'_>) {
     }
     // The picture: the lobby's picture widget, nothing over it.
     let pic = v.widget("art.0").unwrap();
-    assert_eq!([pic.rect[1], pic.rect[0]], l::PICTURE.at);
+    assert_eq!([pic.rect[1], pic.rect[0]], l::picture().at);
     let text = |id: &str| {
         let w = v.widget(id).unwrap_or_else(|| panic!("no {id}"));
         match &w.kind {
@@ -122,34 +122,33 @@ pub fn assert_lobby_inside(from: &crate::ui_kit::preview::From<'_>) {
             _ => panic!("{id} is not a text"),
         }
     };
-    assert_eq!(text("page.body").0, l::BODY.rect);
-    assert_eq!(text("description").0, l::STATUS.rect);
+    let view = l::view();
+    let placed = |id: &str| view.rect(id).unwrap_or_else(|| panic!("the view has no {id}"));
+    assert_eq!(text("page.body").0, placed("page.body"));
+    assert_eq!(text("description").0, l::status().rect);
+    // The words, the picture and the action's label share one left edge.
+    let label = v.widget("row.0.label").unwrap().rect[1];
+    assert_eq!([text("page.body").0[1], text("description").0[1], pic.rect[1]], [label; 3]);
     for k in 0..l::FACT_ROWS {
         let (r, font, j) = text(&format!("page.fact.{k}.label"));
-        let [top, left, bottom, right] = l::row_rect(k);
-        assert_eq!(
-            (r, font, j),
-            ([top, left, bottom, l::VALUE_LEFT - 5], 1, Justify::Left),
-            "fact {k}"
-        );
+        let id = format!("page.fact.{k}.label");
+        assert_eq!((r, font, j), (placed(&id), 1, Justify::Left), "fact {k}");
         let (r, _, j) = text(&format!("page.fact.{k}.value"));
         assert_eq!(
             (r, j),
-            ([top, l::VALUE_LEFT, bottom, right], Justify::Right),
+            (placed(&format!("page.fact.{k}.value")), Justify::Right),
             "fact {k}"
         );
     }
-    assert_eq!(text("page.check.heading").0[1], text("page.check.0.0").0[1]);
-    assert!(l::BODY.rect[2] > l::STATUS.rect[0]);
+    // The facts are beside the panel; the ticks, under it, have the whole
+    // right column.
+    let column = crate::ui_kit::data::active_design().spacing("column_right").unwrap() as i16;
+    assert_eq!([text("page.check.heading").0[1], text("page.check.0.0").0[1]], [column; 2]);
+    assert!(text("page.fact.0.label").0[1] > text("page.body").0[3], "beside the words");
+    assert!(text("page.body").0[2] > l::status().rect[0]);
     for w in v.widgets.iter().filter(|w| w.id.starts_with("page.")) {
         let r = w.rect;
-        assert!(
-            r[1] >= l::TABLE_LEFT
-                || w.id == "page.body"
-                || (w.id.starts_with("page.check.") && r[1] >= l::CHECK_LEFT),
-            "{}: in the table column",
-            w.id
-        );
+        assert!(r[1] >= column || w.id == "page.body", "{}: in the table column", w.id);
         assert!(
             r[2] > pic.rect[0] || r[3] < pic.rect[1] || r[1] > pic.rect[3],
             "{}: off the picture",

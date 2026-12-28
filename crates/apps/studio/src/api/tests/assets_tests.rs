@@ -227,7 +227,7 @@ fn new_tag_offers_every_scenario_or_one_map_and_keeps_screens_and_huds_fixed() {
     assert_eq!(Screens.choices(Some("alpha")), vec![Screens]);
     assert_eq!(Hud("alpha".into()).choices(None), vec![Hud("alpha".into())]);
     assert_eq!(alpha().choice_label(), "alpha only");
-    assert_eq!(NewTagScope::Repository.choice_label(), "All scenarios");
+    assert_eq!(NewTagScope::Repository.choice_label(), "All levels");
 }
 
 #[test]

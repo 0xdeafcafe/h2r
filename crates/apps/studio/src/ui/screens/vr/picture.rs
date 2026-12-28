@@ -1,15 +1,16 @@
-//! What the headset shows: the left eye, both, the player from outside or
-//! the wide shot taken last, and the pane that sets the camera and the shot.
+//! What the running game's headset shows: the left eye, both, the player
+//! from outside or the wide shot taken last, and the pane that sets the
+//! camera and the shot. [`super::look`] is the picture with no game.
 
 use std::time::Instant;
 
 use agent_proto_vr::Projection;
 use dear_imgui_rs::TextureId;
 
-use super::{Num, Request, buttons, fact, note, part, why_not};
+use super::{Num, Request, buttons, fact, look::Look, note, part, why_not};
 use crate::app::vr_desk::{See, View};
 use crate::play::vr::{VrOp, WIDE_SIZES};
-use crate::play::vr_bench::{BenchOp, Orbit, OrbitPatch};
+use crate::play::vr_bench::{BenchOp, Orbit, OrbitPatch, SourceMode};
 use crate::play::vr_editor::{EditorOp, STREAM_FPS};
 use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::field::Combo;
@@ -17,8 +18,8 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::{bar, feedback, touch};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{bar, feedback, start, touch};
 use crate::ui::shell::Cx;
 
 /// How far the body's camera goes round for a radian of the stage's.
@@ -28,12 +29,14 @@ const NEAREST: f32 = 12.0;
 pub(super) struct Picture {
     /// How much nearer an eye or a wide shot is looked at than whole.
     near: f32,
+    /// Hold's left eye zoom is independent of Look's camera.
+    fit_near: f32,
     open: [bool; 4],
 }
 
 impl Default for Picture {
     fn default() -> Self {
-        Self { near: 1.0, open: [true; 4] }
+        Self { near: 1.0, fit_near: 1.0, open: [true; 4] }
     }
 }
 
@@ -63,7 +66,7 @@ pub(super) fn shot(cx: &mut Cx<'_, '_>) -> Result<(), String> {
     let vr = &mut cx.studio.play.play.vr;
     let wide = vr.wide();
     cx.studio.play.play.request(Request::Vr(VrOp::CaptureWide(wide)));
-    (cx.app.vr_desk.view, cx.app.vr_desk.see) = (View::Picture, See::Wide);
+    (cx.app.vr_desk.view, cx.app.vr_desk.see) = (View::Look, See::Wide);
     Ok(())
 }
 
@@ -82,9 +85,25 @@ fn orbit_to(o: &Orbit, turn: [f32; 2], near: f32) -> OrbitPatch {
     }
 }
 
+/// The game can draw an eye without a headset taking the stream.
+fn source(mode: SourceMode, connected: bool) -> &'static str {
+    match mode {
+        SourceMode::Replay => "Left eye · Replay",
+        SourceMode::Live if connected => "Left eye · Live",
+        _ => "Left eye · Game",
+    }
+}
+
+/// Two eyes arrive as one picture, the left first. Zoom within the
+/// chosen part so the neighbouring eye never enters the view.
+fn crop(view: &str, see: See, near: f32) -> [[f32; 2]; 2] {
+    let across = if view == "eyes" && see == See::Eye { [0.0, 0.5] } else { [0.0, 1.0] };
+    let (u, v) = (nearer(across, near), nearer([0.0, 1.0], near));
+    [[u[0], v[0]], [u[1], v[1]]]
+}
+
 impl Picture {
-    fn shown(&self, cx: &mut Cx<'_, '_>) -> Option<Shown> {
-        let see = cx.app.vr_desk.see;
+    fn shown(cx: &mut Cx<'_, '_>, see: See, near: f32) -> Option<Shown> {
         let play = &mut cx.studio.play;
         if see == See::Body {
             let picture = cx.app.pairing.picture.as_mut()?;
@@ -98,9 +117,8 @@ impl Picture {
         let of: &[&str] = if see == See::Wide { &["wide"] } else { &["eyes", "left"] };
         let shot = play.play.vr.shot.as_ref().filter(|s| of.contains(&s.view.as_str()))?;
         let texture = play.game_view.vr_shot(shot, cx.gpu)?;
-        // Two eyes are one picture, the left first.
-        let across = if shot.view == "eyes" && see == See::Eye { [0.0, 0.5] } else { [0.0, 1.0] };
-        let (u, v) = (nearer(across, self.near), nearer([0.0, 1.0], self.near));
+        let part = crop(&shot.view, see, near);
+        let [[left, top], [right, bottom]] = part;
         let [w, h] = shot.size.map(|v| v.max(1) as f32);
         let eye = if shot.view == "eyes" { shot.size[0] / 2 } else { shot.size[0] };
         let words = if see == See::Wide {
@@ -109,27 +127,75 @@ impl Picture {
         } else {
             format!("{eye} x {} for each eye, at most {:.0} times a second here", shot.size[1], play.play.editor.stream.fps)
         };
-        Some(Shown { texture, part: [[u[0], v[0]], [u[1], v[1]]], aspect: w * (u[1] - u[0]) / (h * (v[1] - v[0])), words })
+        Some(Shown { texture, part, aspect: w * (right - left) / (h * (bottom - top)), words })
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, room) = (cx.ui, cx.room);
         if !cx.studio.play.play.displayed_link(cx.app).paired {
             return idle(cx);
         }
-        let Some(shown) = self.shown(cx) else { return self.waiting(cx) };
+        let see = cx.app.vr_desk.see;
+        let Some(shown) = Self::shown(cx, see, self.near) else { return Self::waiting(cx, see) };
+        Self::stage(cx, "vr-picture", see, shown, &mut self.near);
+    }
+
+    /// The left eye the game sends, beside the same eye of the stand-in.
+    /// Neither changes the camera or the number of eyes chosen under Look.
+    pub(super) fn fitting(&mut self, cx: &mut Cx<'_, '_>, look: &mut Look) {
+        let (ui, room) = (cx.ui, cx.room);
+        let [x, y] = ui.cursor_screen_pos();
+        let left = ((room[0] - size::PANE_GAP) * 0.5).floor().max(1.0);
+        let height = (room[1] - start::SECTION).max(1.0);
+        cx.room = [left, height];
+        self.fitting_eye(cx);
+        let offset = left + size::PANE_GAP;
+        ui.set_cursor_screen_pos([x + offset, y]);
+        cx.room = [(room[0] - offset).max(1.0), height];
+        look.fitting(cx);
+        cx.room = room;
+        touch::end_at(ui, [x, y + room[1]]);
+    }
+
+    fn fitting_eye(&mut self, cx: &mut Cx<'_, '_>) {
+        // A previous stream's final shot can still be cached. Wait for
+        // the first frame of the subscription owned by play::vr_editor.
+        let play = &cx.studio.play.play;
+        let stream = &play.editor.stream;
+        let ready = play.can_stream_eyes() && play.vr.on() && stream.active() && stream.frames > 0;
+        let shown = if ready { Self::shown(cx, See::Eye, self.fit_near) } else { None };
+        let play = &cx.studio.play.play;
+        let connected = play.vr.status.as_ref().is_some_and(|s| s.perf.transport.route.is_some() && s.pose_held);
+        let title = if shown.is_some() { source(play.bench.source, connected) } else { "Left eye · Headset" };
+        start::section(cx.ui, title, cx.room[0], [0.0; 2], || {});
+        if !play.is_paired() {
+            return idle(cx);
+        }
+        let Some(mut shown) = shown else { return Self::waiting(cx, See::Eye) };
+        // Giving a weapon to the player is explicit. Choosing one on
+        // the desk alone says nothing about what the player is holding.
+        shown.words.clear();
+        if let (Some(equipped), Some(selected)) = (&play.bench.equipped, &cx.app.vr_desk.hold.weapon)
+            && equipped.name != *selected
+        {
+            shown.words = format!("Player holds {}", crate::app::vr_desk::words(&equipped.name));
+        }
+        Self::stage(cx, "vr-fit-eye", See::Eye, shown, &mut self.fit_near);
+    }
+
+    fn stage(cx: &mut Cx<'_, '_>, id: &str, see: See, shown: Shown, near: &mut f32) {
+        let (ui, room) = (cx.ui, cx.room);
         let [x, y] = ui.cursor_screen_pos();
         let size = if room[0] / room[1].max(1.0) > shown.aspect { [room[1] * shown.aspect, room[1]] } else { [room[0], room[0] / shown.aspect] };
         let size = size.map(|v| v.floor().max(1.0));
         ui.set_cursor_screen_pos([x + ((room[0] - size[0]) * 0.5).floor(), y + ((room[1] - size[1]) * 0.5).floor()]);
-        let see = cx.app.vr_desk.see;
         let tip = match see {
-            See::Eye => Tip::new("Left eye", "What the headset's left eye has. The wheel looks closer"),
+            See::Here => return,
+            See::Eye => Tip::new("Left eye", "The game's left eye. Scroll or use + and - to zoom"),
             See::Both => Tip::new("Both eyes", "What the headset has, the left eye first. The wheel looks closer"),
             See::Body => Tip::new("The player", "Drag to walk round, scroll to come closer"),
             See::Wide => Tip::new("Wide shot", "The one taken last. The wheel looks closer"),
         };
-        let stage = Stage { id: "vr-picture", tip, picture: Some(shown.texture), icon: Icon::Headset, words: &shown.words, busy: false };
+        let stage = Stage { id, tip, picture: Some(shown.texture), icon: Icon::Headset, words: &shown.words, busy: false };
         let hit = stage.show_part(ui, size, &[], shown.part);
         touch::end_at(ui, [x, y + room[1]]);
         if !hit.moved() {
@@ -139,15 +205,14 @@ impl Picture {
             let patch = orbit_to(&cx.studio.play.play.bench.orbit, hit.turn, hit.nearer);
             cx.studio.play.play.request(Request::Bench(BenchOp::Orbit(patch)));
         } else {
-            self.near = (self.near * hit.nearer).clamp(1.0, NEAREST);
+            *near = (*near * hit.nearer).clamp(1.0, NEAREST);
         }
     }
 
     /// A game runs and its picture is not here.
-    fn waiting(&mut self, cx: &mut Cx<'_, '_>) {
+    fn waiting(cx: &mut Cx<'_, '_>, see: See) {
         let (ui, room) = (cx.ui, cx.room);
         let play = &cx.studio.play.play;
-        let see = cx.app.vr_desk.see;
         let on = Request::Vr(VrOp::Enable { lan: false });
         match see {
             See::Eye | See::Both if !play.can_stream_eyes() => {
@@ -170,7 +235,7 @@ impl Picture {
                     cx.app.info(why);
                 }
             }
-            See::Eye | See::Both | See::Body => {
+            See::Here | See::Eye | See::Both | See::Body => {
                 feedback::empty(ui, "vr-wait", Icon::Clock, "Waiting for the first picture", "A held game draws none: let it run", None, room);
             }
         }
@@ -284,7 +349,7 @@ fn wide_shot(cx: &mut Cx<'_, '_>) {
 }
 
 /// No game: the scene that would start, or why it does not.
-fn idle(cx: &mut Cx<'_, '_>) {
+pub(super) fn idle(cx: &mut Cx<'_, '_>) {
     let (ui, room) = (cx.ui, cx.room);
     let (request, off) = super::headset::start(cx);
     let (words, hint) = match super::headset::scene_line(cx) {
@@ -304,6 +369,22 @@ fn idle(cx: &mut Cx<'_, '_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_eye_alone_is_no_evidence_of_a_live_headset() {
+        assert_eq!(source(SourceMode::Live, false), "Left eye · Game");
+        assert_eq!(source(SourceMode::None, true), "Left eye · Game");
+        assert_eq!(source(SourceMode::Replay, true), "Left eye · Replay");
+        assert_eq!(source(SourceMode::Live, true), "Left eye · Live");
+    }
+
+    #[test]
+    fn fitting_zooms_only_the_left_eye_and_leaves_look_whole() {
+        let picture = Picture { fit_near: 2.0, ..Picture::default() };
+        assert_eq!(crop("eyes", See::Eye, picture.fit_near), [[0.125, 0.25], [0.375, 0.75]]);
+        assert_eq!(crop("left", See::Eye, picture.fit_near), [[0.25; 2], [0.75; 2]]);
+        assert_eq!(crop("eyes", See::Both, picture.near), [[0.0; 2], [1.0; 2]]);
+    }
 
     #[test]
     fn looking_closer_keeps_the_middle_and_never_goes_past_the_edges() {

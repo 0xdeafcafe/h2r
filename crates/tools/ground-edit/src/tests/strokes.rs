@@ -64,7 +64,7 @@ fn smooth_makes_hills_smoother_and_leaves_level_ground_alone() {
 fn flatten_brings_ground_to_one_height_from_the_side_asked() {
     let mut g = hills(2);
     let at = middle(&g);
-    let mut hard = Stroke::new(Brush::Flatten { to: Some(0.25), amount: 1.0, side: Side::Both }, vec![at], 5.0);
+    let mut hard = Stroke::new(Brush::Flatten { to: Some(0.25), amount: 1.0, side: Side::Both, lean: [0.0; 2] }, vec![at], 5.0);
     hard.soft = 0.0;
     let start = g.clone();
     checked(&mut g, &Op::Stroke(hard.clone()));
@@ -72,10 +72,10 @@ fn flatten_brings_ground_to_one_height_from_the_side_asked() {
         assert_eq!(g.z(c, r), 0.25);
     }
     let mut cut = start.clone();
-    hard.brush = Brush::Flatten { to: Some(0.25), amount: 1.0, side: Side::Cut };
+    hard.brush = Brush::Flatten { to: Some(0.25), amount: 1.0, side: Side::Cut, lean: [0.0; 2] };
     checked(&mut cut, &Op::Stroke(hard.clone()));
     let mut fill = start.clone();
-    hard.brush = Brush::Flatten { to: Some(0.25), amount: 1.0, side: Side::Fill };
+    hard.brush = Brush::Flatten { to: Some(0.25), amount: 1.0, side: Side::Fill, lean: [0.0; 2] };
     checked(&mut fill, &Op::Stroke(hard));
     for r in 56..72 {
         for c in 56..72 {
@@ -86,12 +86,27 @@ fn flatten_brings_ground_to_one_height_from_the_side_asked() {
 }
 
 #[test]
+fn flatten_leans_about_where_it_began() {
+    let mut g = hills(2);
+    let at = middle(&g);
+    let lean = Brush::Flatten { to: Some(1.0), amount: 1.0, side: Side::Both, lean: [0.5, -0.25] };
+    let path = vec![at, [at[0] + 6.0, at[1]]];
+    checked(&mut g, &Op::Stroke(Stroke { soft: 0.0, ..Stroke::new(lean, path, 4.0) }));
+    for (east, north) in [(0.0, 0.0), (8.0, 0.0), (6.0, 3.0), (-3.0, 1.0)] {
+        let z = g.at_place([at[0] + east, at[1] + north]).expect("on it").z;
+        assert_eq!(z, 1.0 + 0.5 * east - 0.25 * north, "{east} {north}");
+    }
+    let steep = Brush::Flatten { to: None, amount: 1.0, side: Side::Both, lean: [9.0, 0.0] };
+    assert!(g.apply(&Op::Stroke(Stroke::new(steep, vec![at], 4.0))).is_err());
+}
+
+#[test]
 fn flatten_without_a_height_keeps_the_one_it_began_on() {
     let mut g = hills(2);
     let at = middle(&g);
     let z = g.height(64, 64);
     let path = vec![at, [at[0] + 8.0, at[1]]];
-    checked(&mut g, &Op::Stroke(Stroke::new(Brush::Flatten { to: None, amount: 1.0, side: Side::Both }, path, 4.0)));
+    checked(&mut g, &Op::Stroke(Stroke::new(Brush::Flatten { to: None, amount: 1.0, side: Side::Both, lean: [0.0; 2] }, path, 4.0)));
     assert_eq!(g.height(64, 64), z);
     assert_eq!(g.height(80, 64), z);
 }

@@ -14,6 +14,7 @@ use workspace::slot_art::{self, SlotFacts, SlotTarget};
 use super::{MethodDef, P, Provider, Reply, def, err, tag_fields};
 use crate::App;
 use crate::app::assets::CopyRefusal;
+use crate::app::package_journal::Added;
 
 /// The provider.
 #[derive(Default)]
@@ -133,13 +134,18 @@ fn import(app: &mut App, p: &P) -> Reply {
         Some(id) => id.to_owned(),
         None => stem,
     };
-    let w = slot_art::into_package(&dir, &package, &target, &id, &bytes, maps).map_err(|e| {
-        super::import::copy_error(match e {
+    let file = format!("{id}.png");
+    let write = |_: &mut App| -> Result<slot_art::Written, CopyRefusal> {
+        let added = Added::before(&dir).map_err(CopyRefusal::Failed)?;
+        let w = slot_art::into_package(&dir, &package, &target, &id, &bytes, maps).map_err(|e| match e {
             ImportRefusal::Params(m) => CopyRefusal::Params(m),
             ImportRefusal::Refused(m) => CopyRefusal::Refused(m),
             ImportRefusal::Failed(m) => CopyRefusal::Failed(m),
-        })
-    })?;
+        })?;
+        added.record(&package, &dir).map_err(CopyRefusal::Failed)?;
+        Ok(w)
+    };
+    let w = app.past_brings(std::path::Path::new(&file), write).map_err(super::import::copy_error)?;
     app.packages_changed();
     Ok(json!({
         "package": package,

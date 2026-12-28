@@ -64,9 +64,9 @@ Overrides  <--- render.pass.set / reset          pass_tree::latest
 | Mandatory | an op that belongs to no pass (the world, the opaque objects' depth, the clears and copies) always draws, and `render.pass.set` refuses it by name: stages after it read what it leaves |
 | Bypass | a skipped stage records nothing. The stages draw in place on the bound colour and depth, so both keep their contents: an identity pass, nothing is cleared or copied in its place |
 
-The overrides act on every walk of the renderer, the displayed frame and
-private captures (`render.view`, `render.capture`), like the `pass.*`
-toggles, which they sit beside: a pass group's own toggle stays what
+The overrides act on every walk of the renderer, so on what
+`render.capture` writes too, like the `pass.*` toggles, which they sit
+beside: a pass group's own toggle stays what
 `render.toggle` says, and the tree reports it as `toggle_on`.
 
 They never touch the sim, a package, a tag or the scene: a skipped stage is

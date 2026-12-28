@@ -21,7 +21,6 @@ use super::stage::Stage;
 use super::{Pointer, Press};
 use crate::app::rays::{axis_param, ground_hit};
 use crate::theme::{ACCENT, faded};
-use crate::ui::controls;
 
 const GOLD: [f32; 4] = [0.95, 0.80, 0.45, 0.8];
 const WORDS: [f32; 4] = [1.0; 4];
@@ -219,7 +218,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             .rounding(3.0)
             .build();
         list.add_text(at, WORDS, words);
-        controls::record_overlay(words, at, [w, h]);
+        crate::ui::kit::overlay::record_overlay(words, at, [w, h]);
     };
     let dashed = |[x0, y0]: [f32; 2], [x1, y1]: [f32; 2], colour: [f32; 4]| {
         let count = (apart([x0, y0], [x1, y1]) / DASH).clamp(1.0, 200.0) as usize;
@@ -254,7 +253,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             let way = [(x - from[0]) / off, (y - from[1]) / off];
             let side = |k: f32| [x - way[0] * 8.0 - way[1] * 6.0 * k, y - way[1] * 8.0 + way[0] * 6.0 * k];
             list.add_triangle([x + way[0] * 6.0, y + way[1] * 6.0], side(1.0), side(-1.0), GOLD).filled(true).build();
-            controls::record_overlay_block("mist drift", [x - 7.0, y - 7.0], [14.0; 2]);
+            crate::ui::kit::overlay::record_overlay_block("mist drift", [x - 7.0, y - 7.0], [14.0; 2]);
             let words = if drift.speed > 0.0 { format!("Drift {:.2}, to the {}", drift.speed, compass(drift.towards)) } else { "It stands still".to_owned() };
             say([x, y], &words);
         }
@@ -268,7 +267,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
         if let Some([x, y]) = s.at(ahead(camera, z, wide)) {
             let half = if matches!(held, Some(Drag::Sight { .. })) { 7.0 } else { 5.0 };
             list.add_circle([x, y], half, GOLD).filled(true).build();
-            controls::record_overlay_block("fog sight", [x - half, y - half], [2.0 * half; 2]);
+            crate::ui::kit::overlay::record_overlay_block("fog sight", [x - half, y - half], [2.0 * half; 2]);
             say([x, y], &format!("You see {far:.0} units"));
         }
     }
@@ -284,7 +283,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
         let tip = y - ARROW;
         list.add_line([x, y], [x, tip + 6.0], ACCENT).thickness(2.0).build();
         list.add_triangle([x, tip - 6.0], [x + 6.0, tip + 6.0], [x - 6.0, tip + 6.0], ACCENT).filled(true).build();
-        controls::record_overlay_block("mist height", [x - 7.0, tip - 7.0], [14.0; 2]);
+        crate::ui::kit::overlay::record_overlay_block("mist height", [x - 7.0, tip - 7.0], [14.0; 2]);
         let over = fogs.under([at[0], at[1]], at[2]).map(|z| at[2] - z).filter(|over| *over > 0.0);
         if let Some(foot) = over.and_then(|over| s.at([at[0], at[1], at[2] - over])) {
             dashed([x, y], foot, WORDS);

@@ -144,6 +144,8 @@ pub(crate) enum Mark<'a> {
     Dashes(&'a [[[f32; 2]; 2]]),
     /// The line a drag is drawing, over any picture.
     Line { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
+    /// A preview of the brush, in its actual colour.
+    Stroke { from: [f32; 2], to: [f32; 2], ink: [f32; 4] },
     /// Lines one pixel of the screen wide, as round each piece of a model's
     /// skin.
     Wires { lines: &'a [[[f32; 2]; 2]], ink: [f32; 4] },
@@ -222,7 +224,7 @@ impl Easel<'_> {
         let size = self.size.map(|s| s as f32);
         view.settle(size, room);
         let on = touch(ui, &label("", self.id), room, &self.tip);
-        let live = theme::posed().is_none() && theme::off_now().is_none();
+        let live = crate::ui::kit::touch::posed().is_none() && crate::ui::kit::touch::disabled::off_now().is_none();
         let moving = live && self.steer(ui, &on, view, room);
         view.settle(size, room);
         let lies = lies(view, on.min, room);
@@ -232,7 +234,7 @@ impl Easel<'_> {
             tips::withdraw();
         }
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, t::DOCUMENT);
+        fill(&dl, on.min, on.max, theme::STAGE);
         {
             let _in = dl.clip(on.min, on.max);
             self.paint(ui, &dl, &lies, &on);
@@ -294,9 +296,9 @@ impl Easel<'_> {
             let draw = ui.get_window_draw_list();
             for (x, y) in [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (0.0, 1.0), (1.0, 1.0)].into_iter().filter(|_| self.around) {
                 let at = [a[0] + x * wide[0], a[1] + y * wide[1]];
-                draw.add_image(picture, at, [at[0] + wide[0], at[1] + wide[1]], [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, AROUND]));
+                draw.add_image(picture, at, [at[0] + wide[0], at[1] + wide[1]], [0.0; 2], [1.0; 2], theme::value_ink(theme::white(AROUND)));
             }
-            draw.add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
+            draw.add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
         });
         if lies.zoom >= PIXELS_FROM {
             self.rule(dl, lies, on, 1.0, t::SHADE);
@@ -417,15 +419,16 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
                 let [p, q, s] = corners.map(|c| lies.screen(c));
                 let near = |i: usize| p[i].max(q[i]).max(s[i]) >= on.min[i] && p[i].min(q[i]).min(s[i]) <= on.max[i];
                 if near(0) && near(1) {
-                    let ink = theme::ink([f32::from(*r) / 255.0, f32::from(*g) / 255.0, f32::from(*b) / 255.0, TINT]);
+                    let ink = theme::value_ink([f32::from(*r) / 255.0, f32::from(*g) / 255.0, f32::from(*b) / 255.0, TINT]);
                     draw.add_triangle(p, q, s, ink).filled(true).build();
                 }
             }
         }
-        Mark::Line { from, to, ink } => {
+        Mark::Line { from, to, ink } | Mark::Stroke { from, to, ink } => {
             let (a, b) = (lies.screen(*from), lies.screen(*to));
             dl.add_line(a, b, dark).thickness(3.0).build();
-            dl.add_line(a, b, theme::ink(*ink)).build();
+            let colour = if matches!(mark, Mark::Stroke { .. }) { theme::value_ink(*ink) } else { theme::ink(*ink) };
+            dl.add_line(a, b, colour).build();
         }
         Mark::Dots { at, ink, picked } => {
             let r = DOTS[usize::from(*picked)];
@@ -439,7 +442,7 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             let [x, y] = lies.screen(*at);
             let (a, b) = ([x - CORNER, y - CORNER], [x + CORNER, y + CORNER]);
             fill(dl, a, b, if *held { t::ACCENT } else { t::ON_SELECTED });
-            line(dl, a, b, t::DOCUMENT);
+            line(dl, a, b, t::MARK_EDGE);
         }
         Mark::Cross(at) => {
             let [x, y] = lies.screen(*at);
@@ -452,12 +455,12 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             let high = size[1].max(1.0);
             let top = lies.pixel([on.min[0], on.min[1] + (on.max[1] - on.min[1]) * from])[1].clamp(0.0, high);
             if top < high {
-                ui.get_window_draw_list().add_image(*picture, lies.screen([0.0, top]), lies.screen([size[0], high]), [0.0, top / high], [1.0; 2], theme::ink([1.0; 4]));
+                ui.get_window_draw_list().add_image(*picture, lies.screen([0.0, top]), lies.screen([size[0], high]), [0.0, top / high], [1.0; 2], theme::value_ink(theme::IMAGE));
             }
         }
         Mark::Face { picture, corners, ink } => {
             let [a, b, c, d] = corners.map(|p| lies.screen(p));
-            ui.get_window_draw_list().add_image_quad(*picture, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], theme::ink(*ink));
+            ui.get_window_draw_list().add_image_quad(*picture, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], theme::value_ink(*ink));
         }
     }
 }

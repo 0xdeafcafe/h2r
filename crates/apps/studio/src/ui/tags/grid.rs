@@ -2,7 +2,7 @@
 //! document grid"): one left edge, one row height, one gap scale, one
 //! label-column rule and one value-column rule, which the head
 //! (`frame/tag_header.rs`), the view row and the field grid
-//! (`controls::sheet`) all place themselves on.
+//! (`crate::ui::kit::form::sheet`) all place themselves on.
 //! A tab's own content (Bytes, a group's view) fits itself to the same
 //! numbers.
 //!
@@ -19,9 +19,9 @@
 #![allow(dead_code, unused_imports)]
 
 use crate::theme;
-use crate::ui::controls::sheet;
+use crate::ui::kit::form::sheet;
 
-pub use sheet::{LABEL, VALUE, WIDE};
+pub use sheet::{LABEL, VALUE};
 
 /// The one left edge, points in from the document's window edge (and the
 /// same in from its right edge): the head's kind tile, the first tab's
@@ -41,9 +41,9 @@ pub const HEAD_TWO_ROWS_UNDER: f32 = 560.0 + (theme::RAIL_W - 28.0);
 /// The gap between the parts of a row.
 pub const GAP: f32 = sheet::GAP;
 /// The gap between two rows: the form density's item spacing.
-pub const ROW_GAP: f32 = theme::Density::Form.space().item_spacing[1];
+pub const ROW_GAP: f32 = crate::ui::kit::tokens::density::Density::Form.space().item_spacing[1];
 /// Vertical gap between two sections.
-pub const SECTION_GAP: f32 = theme::Density::Form.space().section_gap;
+pub const SECTION_GAP: f32 = crate::ui::kit::tokens::density::Density::Form.space().section_gap;
 /// The change bar's gutter, left of the field labels: a field's label
 /// stands on the edge, its bar in the gutter.
 pub const GUTTER: f32 = sheet::LEAD;
@@ -51,7 +51,7 @@ pub const GUTTER: f32 = sheet::LEAD;
 /// The one row height: a control's, at the density drawn (26 comfortable,
 /// 24 on Tag data, 22 compact).
 pub fn row() -> f32 {
-    theme::control_h()
+    crate::ui::kit::tokens::density::control_h()
 }
 
 /// Centre the row inside the common pane head.
@@ -78,9 +78,9 @@ mod tests {
 
     #[test]
     fn pane_heads_share_the_document_height_in_every_density() {
-        use theme::Density;
+        use crate::ui::kit::tokens::density::Density;
         assert_eq!((HEAD_H, EDGE, GAP), (56.0, 12.0, 8.0));
-        assert_eq!(crate::ui::controls::page_head::band_h(), HEAD_H);
+        assert_eq!(crate::ui::kit::page_head::band_h(), HEAD_H);
         for d in [Density::Comfortable, Density::Form, Density::Compact] {
             let row = d.space().control_h;
             assert_eq!(row + 2.0 * head_inset(row), HEAD_H);
@@ -90,6 +90,6 @@ mod tests {
 
     #[test]
     fn rows_and_sections_keep_their_gaps() {
-        assert_eq!((ROW_GAP, SECTION_GAP), (2.0, 8.0));
+        assert_eq!((ROW_GAP, SECTION_GAP), (6.0, 8.0));
     }
 }

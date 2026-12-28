@@ -245,8 +245,10 @@ impl Session {
         let mut next: Vec<(BlockKind, usize)> = Vec::new();
         let mut ops = Vec::new();
         let mut copies = Vec::new();
+        let mut ids = s.object_ids();
         for &(kind, i) in &all {
-            let entry = s.new_entry(kind, Some(i), None)?;
+            let mut entry = s.new_entry(kind, Some(i), None)?;
+            Self::identify_copy(kind, &mut entry, &mut ids)?;
             let n = next.iter().filter(|e| e.0 == kind).count();
             next.push((kind, i));
             copies.push((kind, s.block(kind).len() + n));
@@ -318,6 +320,9 @@ impl Session {
         }
         let s = self.scenario().ok_or(Error::Save("no map is open"))?;
         let mut entry = s.new_entry(kind, like, Some(at))?;
+        if like.is_some() {
+            Self::identify_copy(kind, &mut entry, &mut s.object_ids())?;
+        }
         self.lay_on_surface(kind, &mut entry, at);
         let index = s.block(kind).len();
         let mut command = Command::add(kind, entry);

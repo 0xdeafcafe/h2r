@@ -174,7 +174,7 @@ run into each other with no crease at a stop and none brighter than the two it
 is between (`Rise`, **Test** `tests/gradients.rs`). Clouds draw out into
 streaks (`stretch`, `along`) and tear into wisps (`wisps`), and `moonlit` is
 how much of a moon's colour they take on the side to it (**Test**
-`tests/moments.rs`). The preset `harvest moon` has all of it.
+`tests/moments.rs`).
 
 ### Numbers over the day
 
@@ -274,13 +274,15 @@ written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`)
 | Rule | Test |
 |---|---|
 | A drag is one undo step, and written once it pauses | `a_drag_of_one_control_is_one_step_and_adding_a_layer_is_its_own`, `a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own` |
+| A failed document write keeps its draft for the next save. A build waits for its source files to be written successfully | `a_failed_water_write_keeps_the_water_and_sky_for_the_next_save` |
 | All changes of a call go in, or none | `all_of_a_call_goes_in_or_none_and_undo_takes_it_back_in_the_package_too` |
-| While a level has a sky of its own, the time bar, the sun handle and the sun's strength change that sky | `the_time_bar_and_the_sun_handle_change_the_sky_and_the_game_gets_what_it_can` |
+| While a level has a sky of its own, the time, the sun handle and the sun's strength change that sky | `the_time_bar_and_the_sun_handle_change_the_sky_and_the_game_gets_what_it_can` |
 | All ground under the ground's water level is under water, with no document too | `all_below_the_ground_s_water_level_is_under_water_with_no_document` |
+| The ground's paint has a shore round each body once it rests, and the built ground is dark where it is wet. `terrain.json` says where they stand (`pools`), for the build | `a_lake_paints_its_own_beach_and_takes_it_along`, `ground_is_dark_in_a_pool_and_just_round_it` |
 | A level with no height sheet takes rectangles and outlines, and names the lakes and rivers left out | `a_level_with_no_height_sheet_has_pools_and_no_lakes_or_rivers` |
 | **Build** of a map made here puts its sky in; `built` says whether the open map wears it | `a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in` |
 | A map built under its sky has that light in it, so the environment file sets no sun and no strength over it. The file is written again when the built map is read | `a_build_under_a_sky_puts_the_environment_file_right` |
-| The clouds with depth of a map made here are in its sky (`Sky::depth`, a `clds` tag's fields as text). Each build lays them as the map's `clds` tag (`workspace::lay_clouds`), an edit of that tag in the open map goes back to the sky before a build, and another sky leaves them | `a_look_gives_a_map_made_here_clouds_for_its_build`, `a_sky_s_clouds_with_depth_are_in_what_is_built_and_in_its_key`, `a_map_s_own_clouds_with_depth_are_laid_once` |
+| A sky has one set of clouds, its Clouds layers. A build paints them on a part of their own and lays the `clds` tag that stands in for it under Lighting Evolve ([one set of clouds](design/skybox.md#one-set-of-clouds)) | `a_build_lays_a_sky_s_clouds_with_depth_over_its_painted_ones`, `painted_clouds_are_a_part_of_their_own` |
 | A level of the disc has its sky as an item of the package, for as long as all of its files are there | `a_level_of_the_disc_has_its_sky_as_an_item_of_the_package` |
 | Its light is in the sky tag, so the environment file leaves it out | `a_level_of_the_disc_has_its_light_once_in_the_tag_or_in_the_file` |
 
@@ -293,7 +295,7 @@ options bar has the three ways to make one.
 
 | Way | Gesture on ground with no water | Makes |
 |---|---|---|
-| **Sheet** | drag | a `Rectangle` between the corners, an eighth of a unit over the ground the drag began on. Its size stands beside it while it is dragged |
+| **Sheet** | drag | a `Rectangle` between the corners, an eighth of a unit over the surface the drag began on, including a raised ground sheet. Its size stands beside it while it is dragged |
 | **Fill the ground** | press in a hollow | a `Lake` there, as high as the hollow holds before it runs over |
 | **Stream** | press for each bend, from its source down; Return or a double click ends it | a `River`. Delete takes the last bend back, Escape all of them |
 
@@ -316,11 +318,15 @@ Undo and Redo take the changes of all three in the order they were made
 
 | In the pane | Has |
 |---|---|
-| The picked water | its name, height, size, place, turn, depth, and for a stream its speed and width; **Dig its bed** cuts the ground with `river::dig`, which is a step of the ground's |
-| **Look** | each look as a picture. A press gives it to the picked water, or with none picked to the next one made |
-| **How it looks** | the look's numbers. They change all water of that look; **Keep as new** makes a look for this water alone, **As it was** puts a preset back |
-| **Moves**, **Being in it** | flow; whether things float, how far one sees under water, whether it drowns |
-| **In this level** | **All low ground**, the ground's own water level, then each body, then what [`water.add` placed](water.md) and the water the level came with |
+| The picked water | Its name, height and what the ground beneath it allows |
+| **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. **More looks** has the rest |
+| **Moves**, **Under the water** | Flow, whether things float, how far one sees under water and whether it drowns |
+| **More water settings** | Shape, position, wave and foam details. **Keep as new** makes a look for this water alone. **As it was** restores a preset |
+| **Shape** | Size, position and turn for a rectangle placed with [`water.add`](water.md) |
+
+Pick existing water under **Water** in **Level**. **All low ground** is
+available on a ground sheet. Pick built-in water for its style controls.
+The toolbar removes a selected sheet or body.
 
 What a gesture makes of a body is `app::pools`, with no screen. **Tests:**
 `app::pools`, `one_drag_on_the_ground_is_a_sheet_of_water`,
@@ -338,21 +344,17 @@ the top:
 
 | Band | Has |
 |---|---|
-| **Ready-made looks** | a sky, clouds and mist that go together, in one press ([the looks](design/skybox.md#ready-made-looks)) |
-| **Skies** | each preset as a picture of itself, towards its sun or its ring. A press gives the level that sky, whole. Under them **Take the level's own apart**, whether the game has it yet, and **Take the sky away** |
-| **The day** | the sun's height over the hours with the sun on it, and a gold mark at each hour something has a key. A press or a drag sets the hour, Left and Right a quarter of one. Dawn, Noon, Dusk, Night; the **Clock** stands or runs, and how long a day takes; the way the sun goes |
-| **Sun** | strength, colour, size, glow, how much the air reddens it |
-| **Behind it all** | the colours from overhead down, or a picture from the disk; the horizon; how far all of it is turned |
-| **In the sky** | clouds with depth, clouds, hills, moons, planets, pieces, the ring and stars, the nearest at the top ([the list](design/skybox.md#the-list)). Under the list, the name and the numbers of the one pressed last, **Nearer**, **Further** and **Remove**. A colour with keys has its whole day as a gradient |
-| **Fog** | how far one sees through the air, a list with an eye each when the sky has several fogs, and **Open the Fog tool**, which has the rest ([fog.md](design/fog.md)) |
-| **Weather**, **Wind** | rain, snow, lightning, thunder; the wind's way, speed and gusts |
-| **Its light** | how strong the sky's light and the moon's are, and the light from above and from below when they are not the sky's |
-| **The air**, **Night**, **Getting used to the light** | what the renderer adds to any sky: the atmosphere, the night's light and Evolve's exposure ([light-lens.md](light-lens.md#sections)) |
+| **Sky** | Three preset pictures and **More skies**. A press applies a whole sky |
+| **Day** | Drag the sun to set the hour. The curve shows the keyed hours. Set the clock, the sun's strength and colour, and how long a running day takes |
+| **Clouds** | The picked cloud layer or the first one. A level with its own cloud tag has **More cloud settings** for pictures and presets |
+| **Fog** | Visibility and **Open the Fog tool** for the [full editor](design/fog.md) |
+| **Night**, **Lightning and weather** | The night light and the sky's weather |
+| **More sky settings** | Skybox, day keyframes, hour presets, [ready-made looks](design/skybox.md#ready-made-looks), sun path, backdrop, [layers](design/skybox.md#the-list), wind, light, air and exposure |
 
 Under the bands, while the day or the light of the level is not saved, **Save** and
 **Put back**, and **As the game has it** while anything is changed.
 
-**The day** under the picture has a row for the horizon, for each part of the
+**Show day keyframes** opens a pane under the picture with a row for the horizon, for each part of the
 sky and for what else has keys, midnight to midnight. It is the
 [Skybox's pane](design/skybox.md#the-day), and a button in it adds the mists.
 
@@ -382,7 +384,7 @@ With the tool in hand (`crates/apps/studio/src/viewport/sky_tool.rs`):
 
 | Gesture on the open sky | Does |
 |---|---|
-| Click | Picks the nearest thing there, and again the one behind it: pieces, then what is painted, the sun, and the clouds with depth. The pane goes to its numbers |
+| Click | Picks the nearest thing there, and again the one behind it: pieces, then what is painted, the sun, and the clouds of the level's `clds` tag. The pane goes to its numbers |
 | Shift click, Cmd click | Picks a run of the list, one more |
 | Drag | Turns what **Drag turns** says: the sun, the whole sky but the sun, or what is picked |
 | Shift while dragging | Round, and no higher or lower |
@@ -434,6 +436,11 @@ A map made here after a build, and a level of the disc whose package has a sky:
 | Rain, snow, lightning, wind | no | no | [below](#what-the-renderer-and-the-simulation-need) |
 | Water: level, lakes, rivers, rectangles, outlines | yes, their own mesh with shore, foam, flow and waves | yes | nothing in split screen |
 | Being in it: floating, drowning, its fog and sound | no | no | [below](#what-the-renderer-and-the-simulation-need) |
+
+A build draws the dome from the document and packs it. Studio keeps the last
+four it drew, so a build after another change does not draw it again
+(`starter_map::sky::dress`, **Test** `a_sky_that_did_not_change_is_drawn_once`).
+A sky with pictures of its own is drawn each time.
 
 While a game runs, Evolve can also take the sun's place and strength, a day
 that runs and the night's light of a document

@@ -25,6 +25,8 @@
 //!   geometry's included.
 //! - [`object_collision`]: each placed object's `coll` BSPs and `phmo`
 //!   shapes, posed by their nodes, as wire shapes.
+//! - [`halves`]: a line across the level, and where what is on one side of it
+//!   is on the other.
 //! - [`nav_view`]: the structure BSPs' pathfinding data.
 //! - [`water`]: the open water and the pools a level comes with.
 //!
@@ -41,6 +43,7 @@ pub mod encounters;
 #[doc(hidden)]
 pub mod fixture;
 pub mod geometry;
+pub mod halves;
 pub mod layers;
 pub mod layout;
 pub mod nav_view;

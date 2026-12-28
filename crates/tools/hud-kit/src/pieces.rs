@@ -200,6 +200,17 @@ pub fn set(yaml: &str, id: &str, field: &str, value: &str) -> Result<String, Str
     cut.join()
 }
 
+/// `yaml` with piece `id` written as `text`, under the comment it has.
+pub(crate) fn rewrite(yaml: &str, id: &str, text: &str) -> Result<String, String> {
+    let (mut cut, hud) = Cut::of(yaml)?;
+    let at = places(&hud, &[id.to_owned()])?[0];
+    let was = &cut.pieces[at];
+    let over: String = was.lines().take_while(|l| is_comment(l)).map(|l| format!("{l}\n")).collect();
+    let gap = was.lines().rev().take_while(|l| l.is_empty()).count();
+    cut.pieces[at] = over + text + &"\n".repeat(gap);
+    cut.join()
+}
+
 /// The lines of the pieces `ids`, for [`put`] to put in this HUD or another.
 pub fn take(yaml: &str, ids: &[String]) -> Result<Vec<String>, String> {
     let (cut, hud) = Cut::of(yaml)?;

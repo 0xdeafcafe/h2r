@@ -64,7 +64,7 @@ pub(in crate::ui::screens) fn words_in(ui: &Ui, words: &str) {
     ui.set_cursor_screen_pos([x + space::EDGE, y + 2.0]);
     {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room.max(40.0));
-        ui.text_disabled(words);
+        crate::ui::kit::words::muted(ui, words);
     }
     end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
 }

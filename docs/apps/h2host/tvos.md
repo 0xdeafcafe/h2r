@@ -110,6 +110,10 @@ provisioning profile.
 
 ### Install from the command line
 
+`just device play apple-tv` builds, signs and sends only what changed, and
+follows the game ([device-play.md](../device-play/device-play.md)). The
+recipes below make the self-contained app.
+
 `just tvos-install` builds, signs, installs and launches. Add
 `device="Living Room"` to pick one of several paired devices.
 For a smaller install use `just tvos-install maps=external`, then

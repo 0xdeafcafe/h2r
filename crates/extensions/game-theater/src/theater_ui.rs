@@ -6,6 +6,7 @@ pub mod link;
 mod overlay;
 pub use link::external_link;
 mod pages;
+pub use pages::FILM_LINK;
 pub mod pause_screen;
 mod playback_page;
 pub mod preview;

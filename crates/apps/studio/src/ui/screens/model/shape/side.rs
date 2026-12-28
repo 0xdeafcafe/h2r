@@ -100,7 +100,7 @@ fn buttons(ui: &Ui, draw: impl FnOnce()) {
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     draw();
-    end_at(ui, [x, y + size::BUTTON + space::ICON + space::WORD]);
+    end_at(ui, [x, (y + size::button() + space::icon()).max(ui.item_rect_max()[1]) + space::word()]);
 }
 
 impl Shape {
@@ -275,9 +275,10 @@ impl Shape {
         }
         let (mut again, mut open) = (false, false);
         buttons(ui, || {
-            again = act(ui, "shape-unwrap", "Unwrap", Op::Unwrap.does(), off);
-            ui.same_line_with_spacing(0.0, space::WORD);
-            open = act(ui, "shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4", None);
+            crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+                again = row.show(Button::new("shape-unwrap", "Unwrap", Op::Unwrap.does()).off(off));
+                open = row.show(Button::new("shape-open-wrap", "Open the wrap", "Goes to Wrap, where the picture is flat and the faces are moved on it. 4"));
+            });
         });
         if again {
             self.run(cx, now, Op::Unwrap);
@@ -332,7 +333,7 @@ impl Shape {
             }
         }
         let tip = Tip::new("Seen from", "The level draws a plainer copy from further away. This is the one you change");
-        property(ui, "shape-seen-from", tip, "", None, |w| self.seen_from(cx, w, false));
+        property(ui, "shape-seen-from", tip, "", None, |w| self.seen_from(cx, "shape-seen-row", w));
         let further = now.sections.len() > now.copy + 1;
         let off = (!further).then_some("There is no copy for further away");
         let tip = Tip::new("Further away", "This one is drawn from further away too, in place of the plainer copies");

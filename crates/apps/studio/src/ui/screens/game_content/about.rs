@@ -4,6 +4,7 @@
 use super::{act, icon, send};
 use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::game_content::{Row as Item, RowAction};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::{self as icons, Icon};
@@ -45,15 +46,16 @@ fn head(cx: &mut Cx<'_, '_>, row: &Item) {
         at = ui.item_rect_max()[1] + space::WORD;
     }
     ui.set_cursor_screen_pos([x + space::EDGE, at]);
-    let half = ((w - space::WORD) * 0.5).floor();
-    if Button::new("content-about-open", "Open", "Opens its script").tone(Tone::Primary).width(half).show(ui) {
-        act(cx, row, RowAction::Open);
-    }
-    ui.same_line_with_spacing(0.0, space::WORD);
-    let off = cx.app.game_content_refusal(row, RowAction::Playtest);
-    if Button::new("content-about-play", "Play", "Plays it on the open level").width(half).off(off.as_deref()).show(ui) {
-        act(cx, row, RowAction::Playtest);
-    }
+    let half = ((w - space::word()) * 0.5).floor();
+    bar::action_group_spaced(ui, space::word(), |actions| {
+        if actions.show(Button::new("content-about-open", "Open", "Opens its script").tone(Tone::Primary).width(half)) {
+            act(cx, row, RowAction::Open);
+        }
+        let off = cx.app.game_content_refusal(row, RowAction::Playtest);
+        if actions.show(Button::new("content-about-play", "Play", "Plays it on the open level").width(half).off(off.as_deref())) {
+            act(cx, row, RowAction::Playtest);
+        }
+    });
     end_at(ui, [x, at + size::BUTTON + space::EDGE]);
 }
 

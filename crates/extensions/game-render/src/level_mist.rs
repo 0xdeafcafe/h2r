@@ -133,8 +133,10 @@ pub fn frame() {
 const CONE_SOFT: f32 = 0.6;
 
 /// `light` as a lamp in the mist, drawn so many times further and brighter
-/// than its tag says (`native_lights_glue::drawn_over_tag`). `None` for one
-/// that lights nothing.
+/// than its tag says (`native_lights_glue::drawn_over_tag`). The mist takes the
+/// root of how much brighter: a headlight is raised for a road that it meets at
+/// a graze, and mist is lit the same from any side. `None` for one that lights
+/// nothing.
 fn lamp(light: &Light, (further, brighter): (f32, f32)) -> Option<Lamp> {
     let l = h3_render::lights::of_scene(light).ok()?;
     let fall = l.falloff;
@@ -142,7 +144,7 @@ fn lamp(light: &Light, (further, brighter): (f32, f32)) -> Option<Lamp> {
         let gone = -fall.cone_bias / fall.cone_scale;
         (l.forward, [gone + (1.0 - gone) * CONE_SOFT, gone])
     });
-    Some(Lamp { at: l.position, reach: fall.reach_squared()?.sqrt() * further, colour: l.colour.map(|c| c * brighter), cone })
+    Some(Lamp { at: l.position, reach: fall.reach_squared()?.sqrt() * further, colour: l.colour.map(|c| c * brighter.max(0.0).sqrt()), cone })
 }
 
 /// Lights the mist of game view `view` with the game's own lights that are
@@ -199,10 +201,10 @@ mod tests {
             far: 10.0,
             far_extent: [5.0, 5.0],
         });
-        let beam = lamp(&torch, (2.0, 3.0)).expect("a lamp");
+        let beam = lamp(&torch, (2.0, 4.0)).expect("a lamp");
         let (way, [whole, gone]) = beam.cone.expect("a cone");
         assert!(way[0] > 0.999 && (gone - 0.894).abs() < 1e-3 && whole > gone && whole < 1.0, "{way:?} {whole} {gone}");
-        assert!(beam.reach > 20.0 && (beam.colour[0] - 1.5).abs() < 1e-6, "a headlight goes further than its tag says");
+        assert!(beam.reach > 20.0 && (beam.colour[0] - 1.0).abs() < 1e-6, "a headlight goes further than its tag says, and is brighter by the root");
         assert!(lamp(&Light::host_light(0, [0.0; 3], [0.0; 3], 4.0), (1.0, 1.0)).is_none(), "a dark one");
     }
 

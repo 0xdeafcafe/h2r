@@ -4,19 +4,15 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use dear_imgui_rs::Ui;
 
 use super::Captures;
 use super::parts::{Thing, counted, leaf};
 use crate::app::films::Key;
 use crate::app::{Action, App};
-use crate::ui::controls;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
-use crate::ui::kit::words::paragraph;
+use crate::ui::kit::tokens as t;
 use crate::ui::shell::Cx;
 
 const STOP: &str = "Stop the running game?###captures-stop-game";
@@ -29,13 +25,15 @@ pub(super) enum Ask {
     Open(Key),
     /// A film's page, with nothing started.
     Show(PathBuf),
+    /// Keep a clip selected on its own film without starting playback.
+    InspectClip(Key),
     /// Open the level where a screenshot was taken.
     Level(PathBuf),
     Remove(BTreeSet<Key>),
     /// Its file, outside Studio.
     Reveal(PathBuf),
     /// The name of the clip picked.
-    Name,
+    Name(Key),
 }
 
 /// The menu of one of them. More may be picked than the one it is on.
@@ -58,7 +56,10 @@ pub(super) fn menu(cx: &mut Cx<'_, '_>, key: &Key, thing: &Thing) -> Option<Ask>
     let gone = film.is_none().then_some("Its film is not here");
     let film_words = if matches!(thing, Thing::Film(_)) { "Open without playing" } else { "Open its film" };
     if MenuRow::new("captures-film", film_words).icon(Icon::Film).does("Shows its timeline, its clips and who played").off(gone).show(ui) {
-        ask = film.map(Ask::Show);
+        ask = film.map(|path| match thing {
+            Thing::Clip(..) => Ask::InspectClip(key.clone()),
+            _ => Ask::Show(path),
+        });
     }
     if let Thing::Shot(s) = thing {
         let off = (!s.placeable()).then_some(NOWHERE);
@@ -67,8 +68,8 @@ pub(super) fn menu(cx: &mut Cx<'_, '_>, key: &Key, thing: &Thing) -> Option<Ask>
         }
     }
     menu::rule(ui);
-    if matches!(thing, Thing::Clip(..)) && MenuRow::new("captures-rename", "Rename").icon(Icon::Label).does("Goes to its name in Properties").show(ui) {
-        ask = Some(Ask::Name);
+    if matches!(thing, Thing::Clip(..)) && MenuRow::new("captures-rename", "Rename").icon(Icon::Label).does("Goes to its name in Properties").key(Bound::Own("F2")).show(ui) {
+        ask = Some(Ask::Name(key.clone()));
     }
     if let Some(path) = thing.path()
         && MenuRow::new("captures-reveal", "Show its file").icon(Icon::FolderOpen).does("Shows the file outside Studio").show(ui)
@@ -91,8 +92,6 @@ pub(super) const NOT_PLAYING: &str = "Watch the film first";
 #[derive(Debug)]
 pub(super) struct Going {
     keys: BTreeSet<Key>,
-    /// It is still to be asked.
-    ask: bool,
 }
 
 /// `Delete Lockout, 3 Dec 2026, 10:11?`, or how many of each.
@@ -128,6 +127,17 @@ impl Captures {
                 None => {}
             },
             Ask::Show(path) => cx.app.show_film(&path),
+            Ask::InspectClip(key) => {
+                if let Some(path) = cx.app.films.clip_at(&key).and_then(|clip| clip.film_path.clone()) {
+                    if self.at != super::At::Film(path.clone()) {
+                        cx.app.show_film(&path);
+                    }
+                    cx.app.films.pick(Some(key));
+                    cx.show_pane(super::PROPERTIES);
+                } else {
+                    cx.app.films.notice = Some("This clip's film is missing".into());
+                }
+            }
             Ask::Level(path) => {
                 let meta = cx.app.films.shot(&path).map(|s| s.meta.clone()).unwrap_or_default();
                 if let (Some(map), Some(pose)) = (meta.map, meta.camera) {
@@ -135,8 +145,12 @@ impl Captures {
                 }
             }
             Ask::Reveal(path) => cx.actions.push(Action::RevealPath(path.display().to_string())),
-            Ask::Name => cx.show_pane(super::PROPERTIES),
-            Ask::Remove(keys) if keys.iter().any(|k| k.file().is_some()) => self.going = Some(Going { keys, ask: true }),
+            Ask::Name(key) => {
+                cx.app.films.pick(Some(key.clone()));
+                self.side.rename(key);
+                cx.show_pane(super::PROPERTIES);
+            }
+            Ask::Remove(keys) if keys.iter().any(|k| k.file().is_some()) => self.going = Some(Going { keys }),
             Ask::Remove(keys) => self.remove(cx, &keys),
         }
     }
@@ -175,21 +189,13 @@ impl Captures {
             self.asked = None;
             return;
         };
-        if self.asked.as_ref() != Some(&path) {
-            self.asked = Some(path.clone());
-            ui.open_popup(STOP);
-        }
-        let mut answer = Some(false);
-        if let Some(_dialog) = controls::auto_dialog(ui, STOP, None) {
-            let w = controls::dialog_width(ui, size::FORM_W);
-            let words = format!("The game plays {}, so the one that runs now stops. Where you are in it is lost.", leaf(&path));
-            paragraph(ui, &words, t::TEXT, w);
-            space_below(ui);
-            answer = menu::dialog_foot(ui, "captures-stop", "Stop it and watch", true, None);
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        }
+        self.asked = Some(path.clone());
+        let mut answer = None;
+        crate::ui::kit::dialog::Dialog::new(STOP).show(ui, &mut true, |d| {
+            d.body(|| d.ask(&format!("Stop this game to watch {}?", leaf(&path)), "You lose your place in the running game."));
+            answer = d.action("captures-stop", "Stop it and watch", true, None);
+            answer.is_some()
+        });
         match answer {
             Some(true) => cx.app.request_film(&path, Some(session)),
             Some(false) => {
@@ -204,18 +210,12 @@ impl Captures {
     fn deleting(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let Some(going) = &mut self.going else { return };
-        if std::mem::take(&mut going.ask) {
-            ui.open_popup(DELETE);
-        }
-        let mut answer = Some(false);
-        if let Some(_dialog) = controls::auto_dialog(ui, DELETE, None) {
-            paragraph(ui, &question(cx.app, &going.keys), t::TEXT, controls::dialog_width(ui, size::FORM_W));
-            space_below(ui);
-            answer = menu::dialog_foot(ui, "captures-delete", "Delete", true, None);
-            if answer.is_some() {
-                ui.close_current_popup();
-            }
-        }
+        let mut answer = None;
+        crate::ui::kit::dialog::Dialog::new(DELETE).show(ui, &mut true, |d| {
+            d.body(|| d.ask(&question(cx.app, &going.keys), ""));
+            answer = d.action("captures-delete", "Delete", true, None);
+            answer.is_some()
+        });
         let Some(yes) = answer else { return };
         if let Some(going) = self.going.take()
             && yes
@@ -223,9 +223,4 @@ impl Captures {
             self.remove(cx, &going.keys);
         }
     }
-}
-
-fn space_below(ui: &Ui) {
-    let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::WORD]);
 }

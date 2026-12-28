@@ -99,11 +99,10 @@ pub fn put(doc: &env::EnvDoc) {
     }
 }
 
-/// The preset's air (its atmosphere dials over the map's look, its eye, its
-/// cloud layer) for the draft, when the 3D sky is on and a preset is picked:
+/// The preset's air (its atmosphere dials over the map's look and its eye) for the draft, when the 3D sky is on and a preset is picked:
 /// the one overlay over the base look. Under the original sky, or with no
 /// pick, there is none, and the base look is back with no reload.
-fn air_of(app: &App) -> Option<(level_light::sky_preset_package::Hand, bool)> {
+fn air_of(app: &App) -> Option<level_light::sky_preset_package::Hand> {
     let d = &app.pairing.environment.draft;
     if d.sky != SkyChoice::Threed || !d.resolved {
         return None;
@@ -111,7 +110,7 @@ fn air_of(app: &App) -> Option<(level_light::sky_preset_package::Hand, bool)> {
     let pick = d.preset.as_deref()?;
     let lib = super::sky_library::read(app).ok()?;
     let map = open_map(app).ok()?;
-    level_light::sky_selection::plan(&lib.presets, &map, Some(pick), &d.edits).ok()??.hand(&lib.dir)
+    level_light::sky_selection::plan(&lib.presets, &map, Some(pick), &d.edits).ok()??.hand()
 }
 
 /// What the air was last put as: the pick, none for no overlay.

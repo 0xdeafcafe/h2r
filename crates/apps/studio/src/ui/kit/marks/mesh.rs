@@ -6,7 +6,8 @@ use dear_imgui_rs::Ui;
 
 use super::{LINE, Over, off_line};
 use crate::theme;
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::flat;
+use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::touch::hair;
 
 const DOT: f32 = 1.5;
@@ -207,20 +208,46 @@ impl Over {
         }
     }
 
-    /// How far it is from `a` to `b`, in words beside the line.
+    /// How far it is from `a` to `b`: a line, and beside the middle of what
+    /// shows of it the plates a flat picture's distances have, one for each
+    /// line of `words`. Nothing for one that is all off the picture.
     pub(crate) fn measure(&self, ui: &Ui, a: [f32; 2], b: [f32; 2], words: &str) {
+        let Some([a, b]) = within(a, b) else { return };
         let (from, to) = (self.at(a), self.at(b));
-        {
-            let dl = theme::paint();
-            let _clip = dl.clip(self.min, self.max);
-            dl.add_line(from, to, theme::ink(t::GOLD)).thickness(LINE).build();
-            for p in [from, to] {
-                dl.add_circle(p, PICKED_DOT, theme::ink(t::GOLD)).filled(true).build();
-            }
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        dl.add_line(from, to, theme::ink(t::KEYFRAME)).thickness(LINE).build();
+        for p in [from, to] {
+            dl.add_circle(p, PICKED_DOT, theme::ink(t::KEYFRAME)).filled(true).build();
         }
-        let mid = [(from[0] + to[0]) * 0.5 + space::WORD, (from[1] + to[1]) * 0.5 - size::TOOL - space::ICON];
-        self.chip(ui, mid, words, t::TEXT);
+        let plates: Vec<(&str, f32)> = words.lines().map(|w| (w, flat::plate_width(ui, w))).collect();
+        let wide = plates.iter().map(|p| p.1).fold(0.0, f32::max);
+        let tall = plates.len() as f32 * flat::PLATE;
+        let mid = [(from[0] + to[0]) * 0.5 + space::WORD, (from[1] + to[1]) * 0.5 - tall - space::ICON];
+        let room = [self.max[0] - wide, self.max[1] - tall];
+        let at = [0, 1].map(|i| mid[i].min(room[i]).max(self.min[i]).round());
+        for (n, (words, wide)) in plates.into_iter().enumerate() {
+            flat::distance_plate(ui, &dl, [at[0], at[1] + n as f32 * flat::PLATE], wide, words);
+        }
     }
+}
+
+/// The part of the line from `a` to `b` that is on the picture.
+fn within(a: [f32; 2], b: [f32; 2]) -> Option<[[f32; 2]; 2]> {
+    let (mut near, mut far) = (0.0_f32, 1.0_f32);
+    for i in 0..2 {
+        let d = b[i] - a[i];
+        if d == 0.0 {
+            if !(0.0..=1.0).contains(&a[i]) {
+                return None;
+            }
+            continue;
+        }
+        let (p, q) = (-a[i] / d, (1.0 - a[i]) / d);
+        near = near.max(p.min(q));
+        far = far.min(p.max(q));
+    }
+    (near <= far).then(|| [near, far].map(|t| [0, 1].map(|i| a[i] + (b[i] - a[i]) * t)))
 }
 
 #[cfg(test)]
@@ -238,6 +265,16 @@ mod tests {
         assert_eq!(over().arm_at(&arms, [22.0, 20.0]), Some(1));
         assert_eq!(over().arm_at(&arms, [21.0, 50.0]), None, "on the middle");
         assert_eq!(over().arm_at(&arms, [60.0, 70.0]), None, "beside them");
+    }
+
+    #[test]
+    fn a_measure_is_what_shows_of_it() {
+        let near = |got: Option<[[f32; 2]; 2]>, want: [[f32; 2]; 2]| got.is_some_and(|got| (0..2).all(|k| (0..2).all(|i| (got[k][i] - want[k][i]).abs() < 1e-5)));
+        assert!(near(within([0.2, 0.2], [0.6, 0.4]), [[0.2, 0.2], [0.6, 0.4]]));
+        assert!(near(within([-1.0, 0.5], [2.0, 0.5]), [[0.0, 0.5], [1.0, 0.5]]));
+        assert!(near(within([0.5, 0.5], [0.5, 3.0]), [[0.5, 0.5], [0.5, 1.0]]));
+        assert_eq!(within([-1.0, 0.5], [0.5, 3.0]), None, "past a corner");
+        assert_eq!(within([0.2, 1.5], [0.8, 1.5]), None);
     }
 
     #[test]

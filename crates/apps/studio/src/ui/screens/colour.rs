@@ -14,7 +14,7 @@ pub(super) struct Colour;
 
 impl SharedPane for Colour {
     fn pane(&self) -> Pane {
-        Pane::new("colour", "Colour", Icon::Colour, Place::Below).size(430.0).floats()
+        Pane::new("colour-picker", "Colour picker", Icon::Colour, Place::Below).size(430.0).floats()
     }
 
     fn beside(&self, _: &App, _: Page) -> bool {

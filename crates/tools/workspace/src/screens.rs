@@ -3,11 +3,12 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek};
 use std::path::Path;
+use std::sync::Arc;
 
 use content::package::Maps;
 use content::patch::{OverlayView, Reader};
 use game::ui_kit::inject::settings::{self, SettingsDoc};
-use game::ui_kit::{data, inject, retail_edits};
+use game::ui_kit::{data, icons, inject, parts, retail_edits};
 use map::{FourCC, Map};
 use map::build::TagSet;
 use tags::ui::SCREEN;
@@ -28,8 +29,39 @@ use crate::{MAX_FILE_BYTES, MapUnpin};
 fn plan(job: &Job<'_>) -> Result<Vec<inject::Entry>, Failure> {
     let text = std::str::from_utf8(job.source).map_err(|e| e.to_string())?;
     let design = data::DesignDoc::parse(text).map_err(|e| e.to_string())?;
+    // A screen is laid out with the package's own design, icons and parts,
+    // and a tool that checks a package has none installed.
+    data::with_design(design.clone(), || {
+        let listed = |path: &str| -> Result<Option<&str>, Failure> {
+            if !job.item.inputs.iter().any(|p| p == path) {
+                return Ok(None);
+            }
+            let bytes = job.files.get(path).ok_or_else(|| format!("{path}: missing file"))?;
+            Ok(Some(std::str::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?))
+        };
+        if let Some(text) = listed("icons.yaml")? {
+            icons::offer(icons::Icons::parse(text).map_err(|e| e.to_string())?);
+        }
+        let parts = match listed("parts.yaml")? {
+            Some(text) => parts::Parts::parse(text, None).map_err(|e| e.to_string())?,
+            None => parts::Parts::default(),
+        };
+        parts::with_parts(Arc::new(parts), || entries(job, design))
+    })
+}
+
+fn entries(job: &Job<'_>, design: data::DesignDoc) -> Result<Vec<inject::Entry>, Failure> {
     let mut docs = BTreeMap::new();
     for path in &job.item.inputs {
+        if matches!(path.as_str(), "icons.yaml" | "parts.yaml") {
+            continue;
+        }
+        if path == "links.yaml" {
+            let bytes = job.files.get(path).ok_or("links.yaml: missing links file")?;
+            let text = std::str::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?;
+            data::links::parse_shared(text).map_err(|e| e.to_string())?;
+            continue;
+        }
         let file = Path::new(path);
         let name = file
             .file_stem()

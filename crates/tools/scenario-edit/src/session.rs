@@ -2,7 +2,7 @@
 //! its edit history, the selection, the camera, the markers, viewport
 //! drags and gizmo gestures, packages. `h2studio`'s scenario tool
 //! (`crates/apps/studio`) drives a [`Session`].
-use crate::edit::{Command, History};
+use crate::edit::{Command, History, Tried};
 use crate::geometry::{self, Bounds, Camera, Marker, Ray, Tri, Vec3};
 use crate::layers::{LayerId, Layers};
 use crate::layout::{BlockKind, Role};
@@ -10,6 +10,7 @@ use crate::package::{self, PackageForm, SavedPackage};
 use crate::save::MapSource;
 use crate::save_job::{SaveJob, SaveTo, Saved};
 use crate::scenario::{Changes, GeometryChanges, Scenario, Value};
+use crate::scenario::object_ids::ObjectIds;
 use crate::scene::Scene;
 use crate::volumes::{VolumeKind, Volumes};
 use crate::{Error, Result};
@@ -21,26 +22,31 @@ use std::sync::atomic::AtomicU64;
 
 mod area;
 mod collision;
+mod bsp;
 mod flocks;
 mod fog;
 mod ground;
+mod halves;
 mod level;
 mod multi;
 mod names;
 mod nav;
 mod plants;
+mod opening;
+pub use opening::OpeningPoses;
 mod props;
 mod read;
 mod slide;
 pub(crate) mod stood;
 mod volume_edit;
 pub use area::AreaFrom;
+pub use halves::{Across, HalfCopy, Halved};
 pub use level::LevelWrites;
 pub use multi::FieldEdit;
-pub use props::{GROUND_LIFT, yaw_towards};
+pub use props::{CARRIED, GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
 pub use read::{
-    ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
+    MapDetail, ReadDetails, ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
 };
 pub use volume_edit::NEW_VOLUME_SIZE;
 
@@ -82,15 +88,20 @@ struct Doc {
     opened_plants: content::plants_doc::Plants,
     /// The flocks at the last save to a package, as the plants.
     saved_flocks: Vec<content::creatures_doc::Flock>,
-    world: Vec<Tri>,
+    /// The newest step at the last save ([`Session::unsaved_steps`]).
+    saved_step: Option<u64>,
+    world: Arc<Vec<Tri>>,
+    max_clusters: Option<usize>,
+    opening_point: Option<usize>,
     /// How many BSP sections failed to load.
     world_failed: usize,
+    picker_geometry: Option<geometry::LitWorld>,
     /// The water the map came with, or why it did not read
     /// ([`crate::water`]).
     water: std::result::Result<crate::water::LevelWater, String>,
     /// The structure BSPs' collision surfaces, classified against the
     /// drawn triangles ([`crate::collision_view`]).
-    collision: crate::collision_view::LevelCollision,
+    collision: Option<crate::collision_view::LevelCollision>,
     /// The placed object tags' collision, read once per tag when the map
     /// opens or a placement first places it ([`crate::object_collision`]).
     objects: crate::object_collision::ObjectCollisions,
@@ -123,6 +134,19 @@ struct Doc {
     /// The map's tag memory as opened: its limit and its `+0x1c`; none for
     /// a cache type with no known limit.
     tag_memory: Option<(u32, u32)>,
+    /// The type of the map's cache, which its limits go by.
+    cache_type: map::CacheType,
+    /// What a build adds to the map's file, as a number that stands for it
+    /// ([`Session::set_added`]), and as it was at the last save.
+    added: u64,
+    saved_added: u64,
+}
+
+/// What [`Session::try_out`] set aside, for [`Session::take_back`].
+pub struct TryOut {
+    history: Tried,
+    selection: Vec<(BlockKind, usize)>,
+    volume: Option<usize>,
 }
 
 /// The native renderer's art for an open map ([`Doc::native`]).
@@ -302,6 +326,7 @@ pub struct BakeRoots {
 /// The editor state over one map.
 pub struct Session {
     doc: Option<Doc>,
+    current_bsp: Option<usize>,
     /// The read-only map shown when no map is open for editing.
     reference: Option<Reference>,
     disc_maps: Vec<(String, MapSource)>,
@@ -381,6 +406,8 @@ pub struct Session {
     scenes: Vec<(String, Arc<Scene>)>,
     /// Whether opening a map builds its [`Scene`] (textures and models).
     pub build_scenes: bool,
+    /// Retain the textured structure of multi-BSP levels for one picker draw.
+    pub keep_picker_geometry: bool,
 }
 
 impl Default for Session {
@@ -393,6 +420,7 @@ impl Session {
     pub fn new() -> Self {
         Self {
             doc: None,
+            current_bsp: None,
             reference: None,
             disc_maps: Vec::new(),
             #[cfg(feature = "native-preview")]
@@ -430,6 +458,7 @@ impl Session {
             last_package: None,
             scenes: Vec::new(),
             build_scenes: true,
+            keep_picker_geometry: false,
         }
     }
 
@@ -523,7 +552,15 @@ impl Session {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         // An edit made while it is written is a step of its own.
         doc.history.seal();
-        Ok(SaveJob { rev, source: doc.source.clone(), scenario: doc.scenario.clone(), mouths: Vec::new(), to })
+        Ok(SaveJob {
+            rev,
+            source: doc.source.clone(),
+            scenario: doc.scenario.clone(),
+            mouths: Vec::new(),
+            finish: None,
+            added: doc.added,
+            to,
+        })
     }
 
     /// Whether `job` is of the map open now.
@@ -552,6 +589,8 @@ impl Session {
         }
         if let Some(doc) = self.doc.as_mut() {
             doc.saved_level = SavedLevel::of(&job.scenario);
+            doc.saved_step = doc.history.step_serial();
+            doc.saved_added = job.added;
         }
         true
     }
@@ -560,6 +599,7 @@ impl Session {
         let doc = self.doc.as_mut().expect("a package save needs an open map");
         doc.saved = changes;
         doc.saved_level = SavedLevel::of(&doc.scenario);
+        doc.saved_step = doc.history.step_serial();
         doc.package = Some(dir.to_owned());
         self.last_package = Some((dir.to_owned(), saved.id));
         self.status = format!(
@@ -724,6 +764,7 @@ impl Session {
             reference.markers.len()
         );
         self.reference = Some(reference);
+        self.current_bsp = None;
         self.world_rev += 1;
         self.refresh_markers();
     }
@@ -751,6 +792,7 @@ impl Session {
         self.stood_selected = None;
         self.drag = None;
         self.gesture = None;
+        self.current_bsp = None;
         self.world_rev += 1;
         self.refresh_markers();
     }
@@ -777,6 +819,12 @@ impl Session {
         Some((&doc.cache_name, &doc.scenario_path))
     }
 
+    /// Largest room count, read with the structure without a second
+    /// pass over the level's geometry targets.
+    pub fn max_clusters(&self) -> Option<usize> {
+        self.doc.as_ref()?.max_clusters
+    }
+
     /// The open map's source.
     pub fn source(&self) -> Option<&MapSource> {
         self.doc.as_ref().map(|d| &d.source)
@@ -786,7 +834,7 @@ impl Session {
     #[doc(hidden)]
     pub fn set_world_for_tests(&mut self, tris: Vec<Tri>) {
         if let Some(d) = self.doc.as_mut() {
-            d.world = tris;
+            d.world = Arc::new(tris);
         }
     }
 
@@ -1009,6 +1057,10 @@ impl Session {
         }
     }
 
+    pub fn opening_point(&self) -> Option<usize> {
+        self.doc.as_ref()?.opening_point
+    }
+
     pub fn camera(&self) -> &Camera {
         &self.camera
     }
@@ -1033,7 +1085,7 @@ impl Session {
     /// three-quarter view gives way to a view across the level when the
     /// structure hides its placements ([`Camera::frame_play_clear`]).
     pub fn frame_play(&mut self, aspect: f32) {
-        self.camera = opening_camera(self.world().0, &self.markers, aspect);
+        self.camera = Camera::frame_play_clear(&self.opening_bounds(), aspect, self.world().0, &opening_points(&self.markers));
     }
     /// Point the camera at the selected placement.
     pub fn focus_selected(&mut self) {
@@ -1168,7 +1220,8 @@ impl Session {
         self.doc
             .as_ref()
             .is_some_and(|d| {
-                *d.scenario.plants() != d.saved_plants
+                d.added != d.saved_added
+                    || *d.scenario.plants() != d.saved_plants
                     || *d.scenario.fog() != d.saved_fog
                     || d.scenario.flocks() != d.saved_flocks
                     || d.scenario.changes() != d.saved
@@ -1203,9 +1256,11 @@ impl Session {
     pub fn mark_placed_saved(&mut self) {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved_level.placed = doc.scenario.placed_changes();
+            doc.saved_step = doc.history.step_serial();
             doc.saved_plants = doc.scenario.plants().clone();
             doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
+            doc.saved_added = doc.added;
             doc.history.seal();
         }
     }
@@ -1233,9 +1288,11 @@ impl Session {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
             doc.saved_level = SavedLevel::of(&doc.scenario);
+            doc.saved_step = doc.history.step_serial();
             doc.saved_plants = doc.scenario.plants().clone();
             doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();
+            doc.saved_added = doc.added;
             doc.history.seal();
         }
     }
@@ -1252,12 +1309,27 @@ impl Session {
 
     /// Apply an edit as one undo step (or merged into the last, by its
     /// merge key).
-    pub fn apply(&mut self, mut command: Command) -> Result<()> {
+    pub fn apply(&mut self, command: Command) -> Result<()> {
+        self.apply_command(command, false)
+    }
+
+    /// The package supplies the saved structure assignments along with
+    /// its rows, even when the editor has not classified the floors yet.
+    pub fn apply_saved_rows(&mut self, command: Command) -> Result<()> {
+        self.apply_command(command, true)
+    }
+
+    fn apply_command(&mut self, mut command: Command, saved: bool) -> Result<()> {
         if let Some(why) = self.held {
             return Err(Error::Refused(why));
         }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         command.ops = doc.scenario.with_flag_rules(command.ops);
+        if let Some(level) = &doc.collision {
+            bsp::place(&doc.scenario, level, self.current_bsp, &mut command);
+        } else if !saved && bsp::needs_location(&doc.scenario, &command) {
+            return Err(Error::Refused("The level's collision is still being read"));
+        }
         let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
         doc.history.share_steps(&self.steps);
         doc.history.apply(&mut doc.scenario, command)?;
@@ -1277,6 +1349,20 @@ impl Session {
     /// made meanwhile would be in neither.
     pub fn hold(&mut self, why: Option<&'static str>) {
         self.held = why;
+    }
+
+    /// Say what a build adds to the map's file when it is saved: `key`
+    /// stands for all of it, 0 for nothing. A map whose file lacks some of it
+    /// has unsaved changes.
+    pub fn set_added(&mut self, key: u64) {
+        if let Some(doc) = &mut self.doc {
+            doc.added = key;
+        }
+    }
+
+    /// The type of the open map's cache.
+    pub fn cache_type(&self) -> Option<map::CacheType> {
+        self.doc.as_ref().map(|d| d.cache_type)
     }
 
     /// The map's tag memory and what the edits so far append to it: the
@@ -1348,6 +1434,11 @@ impl Session {
     pub fn steps(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, &str)> {
         self.doc.iter().flat_map(move |doc| doc.history.steps(undo, made))
     }
+    /// The steps made since the last save, the newest first.
+    pub fn unsaved_steps(&self) -> impl Iterator<Item = (u64, &str)> {
+        let saved = self.doc.as_ref().and_then(|doc| doc.saved_step).unwrap_or(0);
+        self.steps(true, 0).take_while(move |(serial, _)| *serial > saved)
+    }
     pub fn undo(&mut self) -> bool {
         self.step(true)
     }
@@ -1405,6 +1496,27 @@ impl Session {
     pub fn can_redo(&self) -> bool {
         self.doc.as_ref().is_some_and(|d| d.history.can_redo())
     }
+    /// Edits from here on may be taken back whole ([`Self::take_back`]):
+    /// a dry run of them. `None` with no map open.
+    pub fn try_out(&mut self) -> Option<TryOut> {
+        let (selection, volume) = (self.selection(), self.volume);
+        let history = self.doc.as_mut()?.history.try_out();
+        Some(TryOut { history, selection, volume })
+    }
+
+    /// Take back every edit since `tried` as if none had been made: Undo,
+    /// Redo and what was selected are as they were.
+    pub fn take_back(&mut self, tried: TryOut) -> Result<()> {
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        doc.history.take_back(&mut doc.scenario, tried.history)?;
+        self.drag = None;
+        self.gesture = None;
+        self.select_many(tried.selection);
+        self.volume = tried.volume;
+        self.refresh_markers();
+        Ok(())
+    }
+
     /// End the current merge run: the next edit is a new undo step.
     pub fn seal(&mut self) {
         if let Some(doc) = self.doc.as_mut() {
@@ -1524,6 +1636,8 @@ impl Session {
         };
         let mut next = state.now.clone();
         let out = edit(&mut next, limits)?;
+        let level = doc.collision.as_ref().ok_or(Error::Refused("The level's collision is still being read"))?;
+        bsp::encounters(&state.now, &mut next, level, self.pathfinding(), self.current_bsp)?;
         if next == state.now {
             return Ok(out);
         }
@@ -1761,7 +1875,10 @@ impl Session {
             return Err(Error::Refused(why));
         }
         let s = self.scenario().ok_or(Error::Save("no map is open"))?;
-        let entry = s.new_entry(kind, like, Some(self.camera.target))?;
+        let mut entry = s.new_entry(kind, like, Some(self.camera.target))?;
+        if like.is_some() {
+            Self::identify_copy(kind, &mut entry, &mut s.object_ids())?;
+        }
         let index = s.block(kind).len();
         let mut command = Command::add(kind, entry);
         if let Some(i) = like {
@@ -1770,6 +1887,18 @@ impl Session {
         self.apply(command)?;
         self.select(Some((kind, index)));
         Ok(index)
+    }
+
+    fn identify_copy(kind: BlockKind, entry: &mut [u8], ids: &mut ObjectIds) -> Result<()> {
+        let block = crate::layout::block(kind);
+        if block.object_type.is_some() {
+            ids.give(entry)?;
+        }
+        if let Some(field) = block.field("name index") {
+            let at = field.offset as usize;
+            entry[at..at + 2].copy_from_slice(&(-1i16).to_le_bytes());
+        }
+        Ok(())
     }
 
     /// [`Session::add_entry`] for an object placement as a copy of element
@@ -2117,13 +2246,6 @@ pub(crate) fn opening_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
     // Fewer than 4 placements: `play_space` takes the trimmed structure
     // and never compares widths.
     play_space(world, markers, 1.0, OPEN_WORLD_TRIM)
-}
-
-/// The view a level opens on, in open air over the play space its
-/// placements mark ([`Camera::frame_play_clear`]). It is searched for with
-/// rays through `world`, the structure's opaque triangles.
-pub fn opening_camera(world: &[Tri], markers: &[Marker], aspect: f32) -> Camera {
-    Camera::frame_play_clear(&opening_bounds(world, markers), aspect, world, &opening_points(markers))
 }
 
 /// The placements that mark where a level is played, as a player sees

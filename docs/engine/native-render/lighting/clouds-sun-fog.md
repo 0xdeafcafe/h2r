@@ -21,7 +21,7 @@ panel describes, and by nothing else.
 | A layer a map load or an earlier map left in the global state | not drawn: `sync` replaces it | the next frame |
 | The saved environment's cloud fields | not drawn (`drop_start_clouds` after the map's seed) | a map change |
 | `clouds.*` render overrides (`clouds.set`, the cover slider on a draft) | over the layer only; with no layer, nothing | Remove, **Clear**, a map change |
-| The sky's painted cloud layers | the sky's own, crossfaded with the layer (`sky_clouds::painted_share`) | not a cloud setting |
+| The sky's painted clouds | the sky's own, whole, where no layer stands in for them; else left out, and the layer has their place, cover and colour ([clouds.md](../post/clouds.md#one-kind-at-a-time)) | not a cloud setting |
 
 Remove takes the layer out of the renderer at once, resets every
 override over it (`clear_overrides`) and sets `EnvState::cloud_removed`, so
@@ -31,8 +31,10 @@ the global state's together (`clouds::overrides`).
 
 ## The sun and the clouds
 
-No cloud layer dims the sun or shadows the world, under either Lighting
-value. The sun's strength is its light's weight at the live scale
+No cloud layer dims the sun, under either Lighting value. Under Evolve one
+that places its own clouds shades the level as they pass
+([clouds.md](../post/clouds.md#the-shadow)); one in the place of painted clouds
+does not, since the level's own light was made under those. The sun's strength is its light's weight at the live scale
 (`gpu.rs` `sun_frame`). Under Dynamic the layer is lit by the day: its sun
 through the air to the layer's base, or the moon's at night, and its ambient
 by the sky's mean tint (`frame_graph.rs` `lit_clouds`;

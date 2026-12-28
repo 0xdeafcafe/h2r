@@ -1,136 +1,177 @@
 # Devices
 
-Status: Built, in the desktop window. No device was used to check it since it
-was drawn from the kit.
-The game on a phone, an Apple TV, a Quest or an Xbox: what is on each, what
-goes on it, and the jobs that build it, put it there and start it.
-Code: `crates/apps/studio/src/ui/screens/devices/` (`Devices`), `crates/apps/studio/src/device_build.rs`, `crates/apps/studio/src/device_discovery.rs`, `crates/apps/studio/src/ui/kit/portrait.rs`.
-Tests: `ui::screens::devices`, `device_build`, `device_discovery`, `api::tests::jobs_tests` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
-Switch: `H2_XBOX`.
+Status: Built, in the desktop window. No real device was used to check the page.
+A person's own devices by name, the game on each, and the one button that plays there.
+Code: `crates/apps/studio/src/ui/screens/devices/` (the page), `crates/apps/studio/src/ui/play_on.rs` (the choice beside Play), `crates/apps/studio/src/ui/kit/device.rs` (their pictures), `crates/apps/studio/src/app/device_hub.rs` (`Hub`, `Machine`), `crates/apps/device-play/src/board.rs` (`Board`, `Ask`), `crates/apps/studio/src/api/devices.rs`.
+Tests: `ui::screens::devices`, `app::device_hub`, `api::tests::devices_tests`, `ui::kit::device`.
 
-```text
- | next  stop | look again
-+----------------+--------------------------------------------+----------------+
-| Apple          | [drawing] iPhone & iPad                    | On this Mac 9  |
-| [ ] iPhone     |           iOS and iPadOS                   | v Disc images  |
-|     Built 2 h  |           Built 2 h ago                    |   halo2.iso    |
-| [ ] Apple TV   | Goes to   [Pocket, iPhone 18.0  v] connected|  mappack.iso  |
-| Meta Quest     | Steps                                      | v Halo 1 levels|
-| [ ] Quest      | > Setup    Xcode.app found        [Set up] | v Custom maps  |
-| [ ] Viewer     | v Content  Halo 2, Map Pack, Bundled       |   Lockout      |
-| Xbox           |     Halo 2    [disc/halo2.iso] [Choose...] |                |
-| [ ] Xbox       | > Build    Built 2 h ago          [Build]  |                |
-|                | > Install  Next.                  [Install]|                |
-|                | > Run                             [Launch] |                |
-|                | More: Debug, Data, Reload                  |                |
-|                +--------------------------------------------+                |
-|                | Job log                                    |                |
-+----------------+--------------------------------------------+----------------+
-```
+| Devices | Game | What is on it |
+|---|---|---|
+| Name and status, model on hover | Transport, current game and live picture | Free space |
+| Other computers | Frame times and memory | Maps, packages and saves |
+| Connection and Details | Game log and Command | Next start with Play latest, Crashes |
+
+When the game stops the document shows the device, Play and the stages of
+the last command. Details opens in that space too. The game log has its own
+search and level filter. Switching tabs or hiding a pane leaves the game alone.
+Each stage shows its last measured duration on that device when available.
+Those measurements can come from different runs. The installation date comes
+from the last app the computer actually put there.
 
 **Tools > Devices** opens it, and so do **A console, phone or headset** on Home,
-**Quest builds** on the VR page and `shell.open {page: "devices"}`. It is one
-page of the strip, over whatever was in front, which keeps its unsaved edits.
-Opening it starts no job.
-
-| Size | Points |
-|---|---|
-| The pane of devices | 280 wide to start with |
-| A device | 50 high, its drawing 64 wide |
-| The drawing over the steps | 104 by 60 |
+the box beside Play and `shell.open {page: "devices"}`. It is one page of the
+strip, over whatever was in front, which keeps its unsaved edits. Opening it
+starts nothing on a device, and leaving it stops nothing.
 
 | Key | Does |
 |---|---|
-| 1 to 5 | Picks the device, in the pane's order |
-| N | Does the next step. Content opens; a step that can't start opens and says why |
-| R | Looks for devices, discs and maps again |
-| Cmd+C | Copies the job's log, or the lines picked, while the log has the keyboard |
+| 1 to 9 | Picks a device, in the list's order |
+| P, S | Plays on it, stops it |
+| K, `.` | Holds the game still or lets it go on; one tick of it |
+| A | Adds a device, and goes back |
+| D | Opens and shuts Details |
+| R | Looks for devices again |
+| V | Switches between Game and Performance |
+| Left, Right, Home, End | Picks a second on the focused chart |
+| Esc | Follows the latest readings |
+| Shift F10 | Opens actions for the current row |
+| Cmd C | Copies selected lines or the open crash report |
 
-## The devices
+Tab and the arrows, or a controller, reach every control
+([component kit](../component-kit.md#keyboard)).
 
-Each stands under who makes it, with a line on how it is: how long its job has
-run, or that it is not there, or what is on it. The tooltip has all of it and
-the next step. The makers' marks are credited in
-[Studio device marks](../../../../THIRD_PARTIES.md#studio-device-marks).
+## Who does it
 
-| Says | When |
+The page, the toolbar and the API read one `Board` and ask one thing at a time
+(`App::ask_device`). A `Machine` does what is asked and fills the board once a
+frame; it never waits for a device. With no machine the page says that ick
+can't reach devices here.
+
+| Part | Is |
 |---|---|
-| Installed 2 h ago from 1a2b3c4 | Studio installed it since it was started. **Behind the checkout** when there is a newer commit |
-| Built 2 h ago | There is a build in the checkout. **Older than the checkout** when it is from before the last commit |
-| Not built | Neither. Studio does not read what another tool put on the device |
+| `Board` | The devices, the runs, the games that answer, crashes, what is on each, a set-up |
+| `Ask` | Look, play, stop, pause, step, debugger, read, send, remove, bring, clean, forget, and the steps of a set-up |
+| `Hub::goes` | Where Play goes, kept in `play-on.json` |
+| `Hub::mission` | The mission a device was last sent, for each new start there until its game has ended |
+| `Hub::sends` | What goes to each kind of device and who signs it, kept in `device-sends.json` |
+| `device_hub::stand_in` | Devices that are nobody's, for the tests and the captures |
 
-| Device | Takes | Goes to |
-|---|---|---|
-| iPhone & iPad | All maps from the Halo 2 disc, and the Map Pack where there is one | A paired one, by name, identifier or UDID |
-| Apple TV | The same | The same |
-| Quest | The game itself, on a screen in the room | ADB serial |
-| Quest viewer | The picture a Mac sends it, so no disc | ADB serial, the same headset |
-| [Xbox](../../uwp-host/xbox.md) | The disc, and the Map Pack where there is one | The console's IP address, or `H2_XBOX` |
+## A device's picture
 
-**Goes to** lists the paired Apple devices the last look found:
+`kit::device::Model` draws every device, on one lighter plate, since many are
+black. A linked computer has a plain frame. Studio never substitutes another
+model's picture. Other computers opens the remote game chooser or the linked
+game. It cannot install a build or change where Play goes.
 
-| From | Listed as |
+| Device | Picture |
 |---|---|
-| `xcrun devicectl list devices` | Paired iPhones, iPads and Apple TVs. A pick is kept as its UDID, which stays the same when it is renamed |
-| `xcrun simctl list devices` | Simulators, off: the recipes build for the hardware (`Target::takes_simulator`) |
-| `H2_XBOX` | The console Studio was started with |
+| Apple's | macOS's own, for that exact model code (`host_shell::device_picture`). Read while Studio runs and kept in memory only |
+| Quest 3, Xbox Series X, the original Xbox | A photograph, `crates/apps/studio/assets/devices/` ([credits](../../../../THIRD_PARTIES.md#photographs-of-devices)) |
+| Any other, and Apple's away from macOS | The maker's mark |
 
-One that can't take a job is off, with why: not paired, locked, away from the
-network, a simulator, or hardware no recipe builds for. **Type its name…**
-opens a field for one that is not listed. A Quest's serial is always typed.
+## Getting there
 
-A job's destination is checked against the last look first
-(`device_discovery::destination`):
+One press runs every stage. Each has a tick when it is done, how long it took,
+and how long it took last time on that device while it waits.
 
-| Destination | Result |
+| Stage | Is |
 |---|---|
-| Blank, one there | That one, by UDID |
-| Blank, several there | Refused: pick one |
-| A name, identifier or UDID of one that is there | That one, by UDID |
-| Not there, or not in the last look | Refused with why. Look again, or pick another |
-| `devicectl` did not answer | Sent as typed |
+| Check | The tools, the disc and the device are there |
+| Build | The game, when something changed |
+| Install | It is signed and put on the device |
+| Content | The maps and packages the device lacks |
+| Start | |
+| Connect | The game answers |
 
-## The steps
+A stop says what went wrong, what to do, and has the button that does it
+(`Mend`): try again, a step of the set-up, the disc, room on the device, who
+signs, or all of it anew. **What the tool said** has the tool's own words.
 
-A section each, with how it stands after its name, a bar in the colour of that,
-and the one button that does it. The next one says **Next** and has the primary
-button.
+What plays is the tag in front, where the game runs there and takes edits; else
+the level that is open; else the game from its start (`App::what_plays`). An Xbox
+always gets the game from its start: its recipe takes only the whole app.
 
-| Step | How it stands | In it |
-|---|---|---|
-| Setup | Whether Xcode (`xcode-select -p`) or the Android SDK (`adb` under `ANDROID_HOME`, `~/Library/Android/sdk` or `PATH`) is there. Read when the page opens and after a job | What an Xbox needs, which has no recipe for it |
-| Content | What goes, and how it is packed | [The sources](#content) |
-| Build | How old the build is, against the last commit | Where it goes, and [the signing](#signing) |
-| Install | When it was installed from here, and from which commit | Who signs it, and what the device needs |
-| Run | When it was started from here | |
-| Debug | | The app's console on Apple, the log on Quest, the startup report on Xbox |
-| Data | | Apple and Quest: [the files without the app](#data) |
-| Reload | | Apple and Xbox: one screen of the game's UI |
+| A device that is | Does |
+|---|---|
+| Asleep or locked | Plays: the run asks for it to be woken or unlocked |
+| Not set up | Has **Set up** in place of Play |
+| Away | Is listed under **Not here**, with Play off |
+| Never to be played on from this computer | Says why, and Play is off |
 
-The order of what is next (`Choices::next_step`):
+## From anywhere
 
-1. **Setup**, while its tools are missing.
-2. **Content**, while the Halo 2 disc is missing.
-3. **Run**, when what was installed from here is current.
-4. **Install**, when the device is there.
-5. **Build**, when there is no current build.
+The box beside Play in the toolbar has where Play goes: this computer, with
+[this game or the original Xbox's file](../xbox-export.md#play-it-as-the-original-has-it),
+then each device. Playing on a device from the page picks it there too.
 
-A section is open while its job runs, after that failed, and while it is next
-and can't start. Folded or opened by hand, it stays so. **Command** in it is the
-recipe that runs in the checkout ([building](../../cli/building.md)), and a press
-copies it.
+While a device is picked, Play, Stop, Pause and Resume in the toolbar and the
+menus are the device's (`ui/menu_commands.rs`). One that is gone says so: Play
+never falls back to this computer.
 
-One job runs at a time. It is the app's, so it goes on with another device or
-page in front, and the status bar shows it ([activity](../activity.md)). The
-**Job log** pane has the command and the last 200 lines. **Show the app** opens
-the folder of a finished build.
+The status bar says **Editing the game on Living Room** while what is changed
+here shows there, and has the run while it is under way.
 
-**Reload** sends a saved screen from `content/ui/screens/`. The game shows it
-the next time the screen opens. An Xbox needs the
-[agent](../../uwp-host/xbox.md#remote-control) with `agent-on`, on a network you
-trust.
+## The game on it
 
-## Content
+| Part | With less |
+|---|---|
+| Its picture, live, with how many come a second | How old the last one is, or why there is none |
+| Pause, one step, stop, **Open in the debugger** | Off, with why |
+| Frame times and memory of the last two minutes | Two lines of words in a low window |
+| Its log, by level and by the words that are in it | |
+
+**Performance** aligns the last two minutes of samples with the game log.
+The time is elapsed run time. A gap means no reading. Frame duration is
+an average derived from the reported frame rate. The lines show the 60
+and 30 fps display budgets. Choose a bar or drag along either graph to
+highlight lines from that second. A device must report a memory limit
+before Studio can show how much room is left. When the game ends, the
+last picture, readings and log remain available until restart or forget.
+The old readings have no live controls.
+
+**Crashes** has each time the game ended by itself, in words, with the call
+stack: the game's own functions bright, the system's dim.
+
+## What is on it
+
+Maps, packages and saves with their size, beside what is here, and the room
+left. What is ticked can be sent, removed or, for saves, brought back. A save
+that only the device has is asked about before it is removed.
+
+## Setting one up
+
+With no devices listed, setup is available while discovery runs. The right
+pane shows how to connect each kind. With devices listed, **Add a device**
+opens the same choices. **Continue setup** returns to unfinished checks.
+The connection pane shows a single matching device or the confirmed one.
+
+Choosing a kind opens its steps (`Need::of`). A step
+ticks itself off when it is seen to be done. One that can't be seen from here
+waits for **It is done**. Setup checks shows the disc defaults and the outcome of each
+check. Setup history records elapsed time, the check name and its outcome.
+Only **Allow** grants game access. Trust is given on the unlocked phone.
+A manual team ID stays a draft until **Use this team** or Return. It takes
+ten letters or digits. Undo restores the previous choice. Xcode determines
+whether the signing team can provision the app.
+
+| Kind | Steps |
+|---|---|
+| iPhone, iPad | Xcode, the cable, trust, Developer Mode, who signs, following the game, the disc |
+| Apple TV | Xcode, the network, the code it shows, Developer Mode, who signs, following the game, the disc |
+| Quest | The Android tools, Developer Mode, the cable, USB debugging, following the game, the disc |
+| Xbox | Developer Mode, its address, the disc |
+
+| Computer | Plays on |
+|---|---|
+| Mac | All of them |
+| Windows, Linux | Quest and Xbox. An Apple device says that it needs a Mac |
+| Browser | None, and says to install ick on a computer |
+
+## Details
+
+What goes on every device of the kind, who signs it, the
+[recipes](../../cli/building.md) one by one, and starting over. **Command** at
+the foot is the log of the last recipe.
 
 | Source | Blank takes | Else |
 |---|---|---|
@@ -139,98 +180,38 @@ trust.
 | Halo 1 | None | A disc image. Its levels are turned into ones this engine plays |
 | Halo 3 | None | A disc image: the multiplayer maps, and campaign missions as an experiment |
 
-Turning levels takes room for them on this Mac and again on the device.
-
-Apple has a choice of **Packaging**. **Bundled** puts everything in the app.
-**ISO in Files** (**Separate ISO** on Apple TV) makes a smaller app with no maps,
-and [Data](#data) sends them. That build still needs the disc, to make the
-game's code.
-
-**On this Mac**, at the right, has what the last look found, in groups that fold.
-The same list is [`devices.list`](../agent-api/agent-api-workspace.md#deviceslist).
-
-| Group | A press on a row |
-|---|---|
-| Disc images | Makes it the source of its game |
-| Halo 1 levels, Halo 3 levels | Nothing. **Take the imported levels** fills a blank Halo 1 or Halo 3 with the disc they came from (`Options::carry`), and the pack step imports them again for the device |
-| Custom maps, and a group for each mode | Sends it, or keeps it back |
-| Content packages | Nothing: they stay on this Mac |
-
-A custom map is a package under `<data>/maps`, made with New scenario or a
-block-out build, or imported:
-
-| Goes | Stays |
-|---|---|
-| `manifest.toml` and each file it names | Studio's receipt, `report.json` and `sources/` |
-| The newest `.h2lm` of each BSP in `<data>/lightmaps/<map>-bsp<N>` | Older ones |
-
-The recipe gets their names as `custom=` and the data root as `customdata=`,
-checked first (`device_discovery::custom_picks`). One whose files changed since
-its manifest was written, or that the last look did not find, is refused with
-why, and **Leave it out** drops it. The pack step and the device check again.
-
-Loose `.map` files, folders of maps and levels whose disc image is not in the
-disc folder are listed with why they stay.
-
-## Data
-
-Apple's goes to the app's Incoming folder (`ship/platform/apple/data.sh`). Only
-an app with no files inside reads it (`crates/apps/h2host/src/layout.rs`), so
-Studio checks first (`device_build::data_refusal`):
-
-| The app on the device | Data |
-|---|---|
-| Installed from here | Goes by how it was built |
-| Not installed from here | Off until **It was built as** is answered |
-| Bundled | Off. **Install it with these maps** goes to Install with the same picks |
-| Without files | Says what it sends and how much, "at least" where a part is sized only once it is packed (`device_build::payload`) |
-
-The files are staged when the job ends. The app takes them or turns them down
-when it next opens. On an iPhone or iPad the disc image can also be opened from
-Files.
-
-On **Quest**, close the game first. The pack has to be the one built with the
-installed app, so a changed disc goes with **Install**.
+A recipe's destination is checked against the last look
+(`device_discovery::destination`), and **Send maps** against how the app on the
+device was built (`device_build::data_refusal`).
 
 ## Signing
 
 | For | Signed with |
 |---|---|
 | Apple | The team picked, the Xcode project's, or a team ID that is typed. Without one a build is unsigned. Xcode sees to the provisioning |
-| Quest | This Mac's Android debug key, `~/.android/debug.keystore`. Build shows the start of its SHA-256 |
+| Quest | The Android build tools on this computer |
 | Xbox | A development certificate in a folder outside Git, made when there is none. Updates need the same folder |
 
-A headset takes an update, and keeps its saves, only from the key that installed
-the app (`device_build::android_key`). To build updates on another Mac, **Export
-key** there and **Import key** here. **Import key** checks that the file opens
-as a debug key and asks before it takes the place of this Mac's, which is kept
-beside it as `debug.keystore.backup`. Other debug apps signed here then need
-installing again.
-
-An install refused with `INSTALL_FAILED_UPDATE_INCOMPATIBLE` says that another
-key signed the app on the headset, and how to bring that key here.
+A headset needs the same signing key for updates. The page leaves signing
+to the platform tools. The Apple team picker reads project IDs and accepts a
+manual team ID. Refresh reads the project settings again.
 
 ## For agents
 
-`device.build` runs the same job and stops it, `devices.list` looks, and
-`device.signing` reports the debug key and puts an export or an import in the
-Review panel, where **Accept** does it
-([Device builds](../agent-api/agent-api-workspace.md#device-builds),
-[device.signing](../agent-api/agent-api-workspace.md#devicesigning)).
-`shell.menu {"item":"device-builds"}` opens the page.
+[`device.*`](../agent-api/agent-api-workspace.md#a-persons-devices) does what the
+page does, but for a set-up, which is the person's.
 
 | Widget id | What it is |
 |---|---|
-| `###device-target-{0..4}` | A device, in the pane's order |
-| `###device-step-{setup,content,build,install,run}`, `###device-tool-{debug,data,reload}` | A section |
-| `###device-start-{action}`, `###device-step-{step}-stop` | Its button, and that while its job runs |
-| `###device-next`, `###device-stop`, `###device-refresh` | The bar's tools |
-| `##device-pick`, `###device-manual`, `##device-destination` | The Apple device, **Type its name…**, and the field that is typed in |
-| `##device-iso`, `##device-mappack`, `##device-halo1`, `##device-halo3`, `##device-screen` | The files, each with `-browse` and `-clear` |
-| `###device-content-{0,1}`, `###device-installed-{0,1,2}` | Packaging, and how the installed app was built |
-| `###device-group-{key}`, `###device-found-{i}`, `###device-custom-{i}` | What was found |
-| `##device-command-{action}` | The command |
-| `###device-key-export`, `###device-key-import` | The Android key's buttons |
+| `###device-<id>`, `###devices-add` | A device in the list, and **Add a device** |
+| `###device-play`, `###device-stop-run`, `###device-stop-game`, `###device-set-up` | The large button, by what the device is doing |
+| `##device-stages-<n>`, `###device-mend`, `###device-said` | A stage; what puts a stop right, and the tool's words |
+| `###device-item-<id>`, `###device-send`, `-remove`, `-bring`, `-read` | What is on it |
+| `###device-kind-<key>`, `###device-need-act`, `##device-need-typed`, `###device-need-said` | The set-up |
+| `###device-pause`, `###device-step`, `###device-debugger`, `##device-log-find`, `###device-log-level-<n>` | The game that runs |
+| `###device-crash-<id>`, `###device-frame-<n>` | A crash and a place of its stack |
+| `###device-details`, `###device-by-hand-<action>`, `###device-clean`, `###device-forget` | Details |
+| `###menu-bar-play-on`, `###menu-play-on-<id>`, `###menu-play-on-add` | **Play on** in Play's menu |
 
 ## Related
 

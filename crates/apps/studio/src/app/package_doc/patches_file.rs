@@ -34,6 +34,17 @@ pub fn put_patches(
     list: &[::workspace::patches::Patch],
     lowered: &::workspace::patches::Lowered,
 ) -> Res<bool> {
+    put_patches_from(data, id, list, lowered, false)
+}
+
+/// A move carries the source package's disc provenance with its patches.
+pub(in crate::app) fn put_patches_from(
+    data: &Path,
+    id: &str,
+    list: &[::workspace::patches::Patch],
+    lowered: &::workspace::patches::Lowered,
+    from_disc: bool,
+) -> Res<bool> {
     use ::workspace::patches as pt;
     let old_list = read_patches(data, id)?;
     let k = known(data);
@@ -42,6 +53,7 @@ pub fn put_patches(
     let file = dir.join(pt::FILE);
     let old_text = fs::read_to_string(&file).unwrap_or_default();
     let mut manifest = loaded.package.manifest.clone();
+    manifest.package.built_from_disc |= from_disc || content::disc_mark::holds(old_text.as_bytes());
     manifest
         .items
         .retain(|i| !(pt::is_lowered(&old_list, i) || pt::is_lowered(list, i)));

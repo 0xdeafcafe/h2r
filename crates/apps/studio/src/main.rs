@@ -1,13 +1,15 @@
 //! h2studio: the Dear ImGui editor suite. See crates/apps/studio/README.md.
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
-use dear_imgui_rs::Context;
+use dear_imgui_rs::{Context, PopupQueryFlags};
 use dear_imgui_wgpu::{FramebufferExtent, GammaMode, WgpuInitInfo, WgpuRenderer};
 use dear_imgui_winit::{HiDpiMode, WinitPlatform};
+use serde_json::{Value, json};
 use studio::app::game_window::{Placement, Rect as GameRect};
-use studio::app::{Action, App, ToolKind};
+use studio::app::{Action, App, RestartWriter, ToolKind};
 use studio::ui::Studio;
 use studio::viewport::Gpu;
 use winit::application::ApplicationHandler;
@@ -18,11 +20,14 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::window::{Window, WindowId};
 
+mod library;
+mod restart_window;
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 mod rules_window;
 mod side_window;
 mod splash_window;
 
+use restart_window::SavedWindow;
 use side_window::SideWindow;
 use splash_window::SplashWindow;
 
@@ -31,7 +36,7 @@ use splash_window::SplashWindow;
 static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
     studio::perf::Counting(mem_watch::TaggedAllocator);
 
-const USAGE: &str = "usage: h2studio call <call> [args] | h2studio extract <map> [--help] | h2studio --serve [--socket PATH] [...] | h2studio <file.h2film | screenshot.png>
+const USAGE: &str = "usage: h2studio call <call> [args] | h2studio mcp [--help] | h2studio extract <map> [--help] | h2studio --serve [--socket PATH] [...] | h2studio <file.h2film | screenshot.png>
        h2studio [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
 [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map>] [--overlay on|off] [--tool scenario|tags|scripts|textures|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
 [--hud-map <map>|--hud-package <key>] [--hud <nhdt name>] [--hud-widget <name>] [--pick <map>] [--select <block>:<index>] [--hopper <file.dat>|default] \
@@ -41,7 +46,9 @@ const USAGE: &str = "usage: h2studio call <call> [args] | h2studio extract <map>
 [--crop <target>]... [--pad <points>] [--crop-height <points>] [--callout <target>=<badge>]...]
 --serve: the agent API with no window (docs/apps/studio/agent-api/agent-api.md); the window listens too, \
 on --socket, else $H2_STUDIO, else the cache directory's studio.sock (--no-listen: not at all). \
-`h2studio call` (or `h2 studio`) is the client.
+`h2studio call` (or `h2 studio`) is the client. --with-stdin: --serve ends when its stdin does. \
+--isolated: serve with private data, config, cache, game discovery and socket. \
+h2studio mcp gives an AI Studio's tools (docs/apps/studio/agent-api/studio-tools.md).
 --do steps (separated by ;): hover|click|rclick|dclick|move <target>, down, up, \
 type <text>, key <name>[*n], wait <frames>, sleep <ms>, wheel <dy>. A target: x,y | win:<name> | \
 [<window>>]<label>[#n], each optionally @dx,dy from its top left (see studio::script).";
@@ -94,6 +101,10 @@ struct Args {
     callouts: Vec<(String, String)>,
     /// The agent API with no window.
     serve: bool,
+    /// A private serve session for tools that open their own copy of Studio.
+    isolated: bool,
+    /// `--serve` ends when its stdin does.
+    with_stdin: bool,
     /// Where the agent API listens.
     socket: Option<PathBuf>,
     /// The window does not listen.
@@ -143,6 +154,8 @@ fn args() -> Result<Args> {
         crop_height: None,
         callouts: Vec::new(),
         serve: false,
+        isolated: false,
+        with_stdin: false,
         socket: None,
         no_listen: false,
         restore: None,
@@ -235,6 +248,8 @@ fn args() -> Result<Args> {
                 a.callouts.push((target.to_owned(), badge.to_owned()));
             }
             "--serve" => a.serve = true,
+            "--isolated" => a.isolated = true,
+            "--with-stdin" => a.with_stdin = true,
             "--socket" => a.socket = Some(value()?.into()),
             "--no-listen" => a.no_listen = true,
             "--scale" => a.scale = value()?.parse()?,
@@ -257,6 +272,17 @@ fn args() -> Result<Args> {
                 a.open = Some(path);
             }
             _ => bail!("unknown argument {flag}\n{USAGE}"),
+        }
+    }
+    if a.isolated {
+        let private = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
+        if !a.serve || a.screenshot.is_some() || !a.socket.as_ref().is_some_and(|p| p.is_absolute()) {
+            bail!("--isolated requires --serve and an absolute --socket");
+        }
+        if private("H2_DATA").as_ref() != a.data.as_ref() || a.data.is_none()
+            || private("H2_CACHE_ROOT").is_none() || private("H2_CONFIG_ROOT").is_none()
+        {
+            bail!("--isolated needs absolute H2_DATA, H2_CACHE_ROOT and H2_CONFIG_ROOT, with --data equal to H2_DATA");
         }
     }
     Ok(a)
@@ -300,7 +326,9 @@ fn nudge_selection(app: &mut App, d: [f32; 3]) {
 /// commit, as the game's window shows it, so a screenshot says which
 /// build it came from.
 fn window_title(app: &App) -> String {
-    format!("{} \u{b7} {}", app.title(), ::app::BuildInfo::baked().sha)
+    let title = app.restart_opening().map(|title| studio::brand::title(Some(title)))
+        .unwrap_or_else(|| app.title());
+    format!("{} \u{b7} {}", title, ::app::BuildInfo::baked().sha)
 }
 
 fn imgui_err(e: impl std::fmt::Display) -> anyhow::Error {
@@ -311,7 +339,45 @@ fn ini_path() -> PathBuf {
     content::store::default_data_root().join("h2studio.ini")
 }
 
+fn theme_file() -> PathBuf {
+    ini_path().with_extension("theme")
+}
+
+fn save_theme(theme: studio::theme::Theme) -> Result<(), String> {
+    let path = theme_file();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|why| why.to_string())?;
+    }
+    std::fs::write(path, theme.key()).map_err(|why| why.to_string())
+}
+
+fn window_theme() -> Option<winit::window::Theme> {
+    use studio::theme::Theme;
+    match studio::theme::choice() {
+        Theme::Dark => Some(winit::window::Theme::Dark),
+        Theme::Light => Some(winit::window::Theme::Light),
+        Theme::System => None,
+    }
+}
+
 fn main() -> Result<()> {
+    // A start from ick.app's Dock tile goes through the app's script, and
+    // comes back here.
+    studio::dock_start::hand_over();
+    #[cfg(windows)]
+    if studio::console_window::leave() {
+        return Ok(());
+    }
+    let ended = run();
+    #[cfg(windows)]
+    if let Err(e) = &ended {
+        studio::console_window::tell(&format!("{e:#}"));
+    }
+    ended
+}
+
+fn run() -> Result<()> {
+    let started = Instant::now();
     // The games, before any subcommand runs: a sandbox file names its games
     // by their keys, and the level store's games are theirs.
     boot::register_games();
@@ -319,9 +385,15 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2studio call", std::env::args().skip(2).collect());
     }
-    // Expired captures, old bakes and dead sockets, in the background at
-    // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
-    host_dirs::tidy::run_due(&[]);
+    // Studio's tools for an AI, as an MCP server on stdio: `h2studio mcp`.
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        library::install();
+        return studio_proto::mcp::run(std::env::args().skip(2).collect());
+    }
+    // A server of tools the owner added, for the assistant.
+    if std::env::args().nth(1).as_deref() == Some(studio::assistant::serve::VERB) {
+        return studio::assistant::serve::run(std::env::args().skip(2).collect());
+    }
     // The tag definitions, before anything reads one.
     boot::install_tag_definitions();
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).
@@ -339,12 +411,31 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("extract") {
         return studio::extract_cli::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    // An assistant tried on twenty small jobs, with no window: `h2studio tasks`.
+    if std::env::args().nth(1).as_deref() == Some("tasks") {
+        library::install();
+        return studio::tasks::command(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     let args = args()?;
-    // The maps a killed Studio played from, each time: one is a few hundred
-    // megabytes. This one's go when `main` is left, after its game.
-    let _ = std::thread::Builder::new()
-        .name("tidy-temp".into())
-        .spawn(|| host_dirs::tidy::studio_temp(&std::env::temp_dir()));
+    if args.isolated {
+        studio::play::pair::isolate_discovery();
+    } else {
+        // Expired captures, old bakes and dead sockets, in the background
+        // at most every six hours (docs/runtime/vfs/storage.md, "Tidying").
+        host_dirs::tidy::run_due(&[]);
+        let _ = std::thread::Builder::new()
+            .name("tidy-temp".into())
+            .spawn(|| host_dirs::tidy::studio_temp(&std::env::temp_dir()));
+    }
+    let window_session = !args.serve && args.screenshot.is_none();
+    if window_session && studio::update::run_from_build_copy()? {
+        return Ok(());
+    }
+    library::install();
+    if args.serve && args.with_stdin {
+        studio::stop::with_stdin();
+    }
+    // This Studio's temporary play copies go after its game.
     let _scratch = studio::play::launch::ScratchGuard;
     let data = args
         .data
@@ -352,6 +443,10 @@ fn main() -> Result<()> {
         .unwrap_or_else(content::store::default_data_root);
     mem_watch::start(&data, option_env!("H2_BUILD_SHA"));
     let mut app = App::new();
+    if args.isolated {
+        app.live_account = studio::app::live_account::LiveAccount::isolated();
+    }
+    app.loads.stream_details = args.serve || window_session;
     // Edits are lines in the edit target (docs/apps/studio/studio-redesign.md).
     app.edits_to_target();
     if let Some(d) = &args.data {
@@ -360,6 +455,9 @@ fn main() -> Result<()> {
     app.scripts.doc_path = args.hs_doc.clone();
     // The field panel's, the workspace's and the frame's settings live in the layout's
     // file (`shutdown`).
+    let preferred = std::fs::read_to_string(theme_file()).ok()
+        .and_then(|s| studio::theme::Theme::parse(s.trim())).unwrap_or_default();
+    studio::theme::init_theme(preferred, false, save_theme);
     let ini = std::fs::read_to_string(ini_path()).unwrap_or_default();
     app.tag_fields = studio::fields::Settings::from_ini(&ini);
     app.workspace = studio::app::workspace::Workspace::from_ini(&ini);
@@ -367,7 +465,16 @@ fn main() -> Result<()> {
     if let Some(start) = studio::play::pair::game_start_from_ini(&ini) {
         app.pairing.set_game_start(start);
     }
+    app.pairing.game_warms = studio::play::pair::game_warms_from_ini(&ini);
+    if args.isolated {
+        app.pairing.set_game_start(studio::play::pair::GameStart::Never);
+        app.pairing.game_warms = false;
+    }
+    app.pairing.trial_options = studio::play::try_it::TryOptions::from_ini(&ini);
     app.frame.read_ini(&ini);
+    app.model_view.backdrop = studio::app::pose_background::Backdrop::from_ini(&ini);
+    app.pose.background = app.model_view.backdrop.background();
+    app.preview_light.restore_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -381,9 +488,9 @@ fn main() -> Result<()> {
         .clone()
         .or_else(h1_view::view::default_source)
         .filter(|_| !args.no_disc);
-    let window_session = !args.serve && args.screenshot.is_none();
     app.no_window = !window_session;
-    let normal_session = !args.no_disc && window_session;
+    // A no-disc window with its own data directory has its own workspace.
+    let normal_session = window_session && (!args.no_disc || args.data.is_some());
     // What to show, named past the source: read before anything after it.
     let names_document = args.pick.is_some()
         || args.package.is_some()
@@ -402,166 +509,172 @@ fn main() -> Result<()> {
         || args.camera.is_some()
         || args.nudge.is_some()
         || args.dialog.is_some();
-    // A run that did not end last time offers a safe start (Home,
-    // the default layout, no game) over its session; this run's marker
-    // goes down now and comes up at a clean exit (`App::begin_run`).
+    let workspace = normal_session && !explicit_document && !scripted;
     if normal_session {
-        app.begin_run(!explicit_document && args.restore.is_none());
+        app.begin_run(workspace);
     }
-    // A plain start shows the splash first, then opens the sources and
-    // holds the last session for Home, which checks it before it
-    // reopens anything (docs/apps/studio/home.md, "Home"). A start that
-    // names what to show (`--map`, `--tool`, ...) skips both and reads it
-    // all here; `--restore` (a restart) applies at once.
+    let record = if window_session {
+        app.read_window_restart(args.restore.as_deref(), workspace)
+    } else {
+        None
+    };
+    let restored = record.is_some();
+    let held = !restored && app.continue_check().is_some();
+    let mut saved_window = SavedWindow::default();
+    if let Some(view) = record.as_ref().and_then(|record| record.get("window")).or_else(|| app.held_window_record()) {
+        match serde_json::from_value(view.clone()) {
+            Ok(window) => saved_window = window,
+            Err(why) => app.notice(format!("Restart: window placement was skipped ({why})")),
+        }
+    }
+    if let Some(record) = record {
+        app.prepare_window_restart(record, started);
+    }
     let sources: Vec<PathBuf> = [disc, mappack, halo1].into_iter().flatten().collect();
     let mut startup = None;
-    if window_session && !names_document && !scripted {
-        if let Some(first) = sources.first() {
+    if restored || (!held && window_session && !names_document && !scripted) {
+        if !restored && let Some(first) = sources.first() {
             app.info(format!("Opening {}", first.display()));
         }
-        startup = Some(Startup {
-            sources,
-            restore: args.restore.clone(),
-            session: normal_session && !explicit_document && args.restore.is_none(),
-        });
-    } else {
+        startup = Some(Startup { sources, restored });
+    } else if !held {
         for src in sources {
             app.dispatch(Action::OpenSource(src));
         }
+        if !window_session && let Some(file) = &args.restore {
+            restore_from(&mut app, file);
+        }
     }
-    if startup.is_some() {
-        // The window's first turn restores ([`Startup::run`]).
-    } else if let Some(file) = &args.restore {
-        restore_from(&mut app, file);
-    } else if normal_session && !explicit_document {
-        app.load_session_snapshot();
-    }
-    if let Some(name) = &args.pick {
-        app.dispatch(Action::SelectMap(name.clone()));
-    }
-    if let Some(key) = &args.package {
-        app.dispatch(Action::OpenPackageEntry(key.clone()));
-    }
-    if let Some(name) = &args.halo1_map {
-        app.dispatch(Action::SelectHalo1Map(name.clone()));
-    }
-    if let Some(on) = args.overlay {
-        app.dispatch(Action::SetOverlay(on));
-    }
-    // The Playlists tool is a Live admin's: `--hopper` and `--tool
-    // playlists` say so and open nothing for anyone else.
-    let playlists = args.hopper.is_some() || args.tool == Some(ToolKind::Playlists);
-    let refused = if playlists { app.playlists_refusal() } else { None };
-    if let Some(why) = refused {
-        eprintln!("h2studio: {why}");
-        app.error(why);
-    }
-    match args.hopper.as_deref().filter(|_| refused.is_none()) {
-        Some("default") => app.dispatch(Action::NewDefaultHopper),
-        Some(path) => app.dispatch(Action::OpenHopper(path.into())),
-        None => {}
-    }
-    if let Some(tool) = args.tool.filter(|_| refused.is_none() || args.tool != Some(ToolKind::Playlists)) {
-        app.dispatch(Action::Show(tool.into()));
-    }
-    if let Some(pick) = &args.ui_screen {
-        let (screen, state) = pick.split_once('/').unwrap_or((pick, ""));
-        let state = match state {
-            "" => studio::app::UiScreens::tree()
-                .into_iter()
-                .find(|(n, _)| *n == screen)
-                .and_then(|(_, s)| s.into_iter().next())
-                .unwrap_or_default(),
-            s => s.to_owned(),
-        };
-        app.dispatch(Action::SetTool(ToolKind::UiScreens));
-        app.dispatch(Action::UiPick(studio::app::Pick::Native {
-            screen: screen.to_owned(),
-            state,
-        }));
-        for p in args.ui_press.iter().flat_map(|p| p.split(',')) {
-            match boot::ui_kit::input::Input::named(p.trim()) {
-                Some(i) => app.dispatch(Action::UiPress(i)),
-                None => bail!("--ui-press: no input {p:?}"),
+    // A handoff's workspace takes precedence over document arguments from
+    // the original launch. The same arguments still supply data and socket paths.
+    if !restored {
+        if let Some(name) = &args.pick {
+            app.dispatch(Action::SelectMap(name.clone()));
+        }
+        if let Some(key) = &args.package {
+            app.dispatch(Action::OpenPackageEntry(key.clone()));
+        }
+        if let Some(name) = &args.halo1_map {
+            app.dispatch(Action::SelectHalo1Map(name.clone()));
+        }
+        if let Some(on) = args.overlay {
+            app.dispatch(Action::SetOverlay(on));
+        }
+        // The Playlists tool is a Live admin's: `--hopper` and `--tool
+        // playlists` say so and open nothing for anyone else.
+        let playlists = args.hopper.is_some() || args.tool == Some(ToolKind::Playlists);
+        let refused = if playlists { app.playlists_refusal() } else { None };
+        if let Some(why) = refused {
+            eprintln!("h2studio: {why}");
+            app.error(why);
+        }
+        match args.hopper.as_deref().filter(|_| refused.is_none()) {
+            Some("default") => app.dispatch(Action::NewDefaultHopper),
+            Some(path) => app.dispatch(Action::OpenHopper(path.into())),
+            None => {}
+        }
+        if let Some(tool) = args.tool.filter(|_| refused.is_none() || args.tool != Some(ToolKind::Playlists)) {
+            app.dispatch(Action::Show(tool.into()));
+        }
+        if let Some(pick) = &args.ui_screen {
+            let (screen, state) = pick.split_once('/').unwrap_or((pick, ""));
+            let state = match state {
+                "" => studio::app::UiScreens::tree()
+                    .into_iter()
+                    .find(|(n, _)| *n == screen)
+                    .and_then(|(_, s)| s.into_iter().next())
+                    .unwrap_or_default(),
+                s => s.to_owned(),
+            };
+            app.dispatch(Action::SetTool(ToolKind::UiScreens));
+            app.dispatch(Action::UiPick(studio::app::Pick::Native {
+                screen: screen.to_owned(),
+                state,
+            }));
+            for p in args.ui_press.iter().flat_map(|p| p.split(',')) {
+                match boot::ui_kit::input::Input::named(p.trim()) {
+                    Some(i) => app.dispatch(Action::UiPress(i)),
+                    None => bail!("--ui-press: no input {p:?}"),
+                }
             }
         }
-    }
-    if args.hud_map.is_some() || args.hud_package.is_some() {
-        app.dispatch(Action::SetTool(ToolKind::Hud));
-        if let Some(m) = &args.hud_map {
-            app.dispatch(Action::HudOpenMap(m.clone()));
+        if args.hud_map.is_some() || args.hud_package.is_some() {
+            app.dispatch(Action::SetTool(ToolKind::Hud));
+            if let Some(m) = &args.hud_map {
+                app.dispatch(Action::HudOpenMap(m.clone()));
+            }
+            if let Some(k) = &args.hud_package {
+                app.dispatch(Action::HudOpenPackage(k.clone()));
+            }
+            let session = app.hud.session.as_ref();
+            if let Some(name) = &args.hud {
+                let id = session
+                    .and_then(|s| s.huds.iter().find(|e| e.name == *name || e.name.ends_with(&format!("\\{name}"))))
+                    .map(|e| e.id)
+                    .ok_or_else(|| anyhow!("--hud: no HUD {name:?}"))?;
+                app.dispatch(Action::HudPick(id));
+            }
+            if let Some(name) = &args.hud_widget {
+                let key = app
+                    .hud
+                    .session
+                    .as_ref()
+                    .and_then(|s| s.hud())
+                    .and_then(|h| h.widgets.iter().find(|w| w.name == *name))
+                    .map(|w| w.key)
+                    .ok_or_else(|| anyhow!("--hud-widget: no widget {name:?}"))?;
+                app.dispatch(Action::HudSelect(Some(key)));
+            }
         }
-        if let Some(k) = &args.hud_package {
-            app.dispatch(Action::HudOpenPackage(k.clone()));
+        if let Some(m) = &args.tags_map {
+            app.dispatch(Action::SetTool(ToolKind::Tags));
+            app.dispatch(Action::BrowseTags(Some(m.clone())));
+            if app.browsing().is_none() {
+                bail!("--tags-map: {m} could not be browsed (the log says why)");
+            }
         }
-        let session = app.hud.session.as_ref();
-        if let Some(name) = &args.hud {
-            let id = session
-                .and_then(|s| s.huds.iter().find(|e| e.name == *name || e.name.ends_with(&format!("\\{name}"))))
-                .map(|e| e.id)
-                .ok_or_else(|| anyhow!("--hud: no HUD {name:?}"))?;
-            app.dispatch(Action::HudPick(id));
+        if let Some(t) = &args.tag {
+            app.dispatch(Action::SetTool(ToolKind::Tags));
+            match studio::app::tag_api::find_tag(app.shown_tags(), t) {
+                Some(id) => app.dispatch(Action::Tag(studio::app::TagAction::Select(id))),
+                None => bail!("--tag: no tag {t:?} in the map shown"),
+            }
         }
-        if let Some(name) = &args.hud_widget {
-            let key = app
-                .hud
-                .session
-                .as_ref()
-                .and_then(|s| s.hud())
-                .and_then(|h| h.widgets.iter().find(|w| w.name == *name))
-                .map(|w| w.key)
-                .ok_or_else(|| anyhow!("--hud-widget: no widget {name:?}"))?;
-            app.dispatch(Action::HudSelect(Some(key)));
+        if let Some(i) = args.playlist {
+            app.hopper_selected = i;
         }
-    }
-    if let Some(m) = &args.tags_map {
-        app.dispatch(Action::SetTool(ToolKind::Tags));
-        app.dispatch(Action::BrowseTags(Some(m.clone())));
-        if app.browsing().is_none() {
-            bail!("--tags-map: {m} could not be browsed (the log says why)");
+        if let Some(action) = args.open.as_deref().and_then(studio::app::films::opens) {
+            app.dispatch(action);
         }
-    }
-    if let Some(t) = &args.tag {
-        app.dispatch(Action::SetTool(ToolKind::Tags));
-        match studio::app::tag_api::find_tag(app.shown_tags(), t) {
-            Some(id) => app.dispatch(Action::Tag(studio::app::TagAction::Select(id))),
-            None => bail!("--tag: no tag {t:?} in the map shown"),
+        if let Some(sel) = &args.select {
+            app.dispatch(Action::Select(Some(parse_selection(sel)?)));
         }
-    }
-    if let Some(i) = args.playlist {
-        app.hopper_selected = i;
-    }
-    if let Some(action) = args.open.as_deref().and_then(studio::app::films::opens) {
-        app.dispatch(action);
-    }
-    if let Some(sel) = &args.select {
-        app.dispatch(Action::Select(Some(parse_selection(sel)?)));
-    }
-    if let Some(i) = args.preset {
-        app.hopper_preset = Some(i);
-    }
-    if args.focus {
-        app.dispatch(Action::FocusSelected);
-    }
-    if let Some([yaw, pitch, distance]) = args.camera {
-        let c = app.session.camera_mut();
-        c.yaw = yaw.to_radians();
-        c.pitch = pitch.to_radians();
-        c.distance = distance;
-    }
-    if let Some(d) = args.nudge {
-        nudge_selection(&mut app, d);
-    }
-    match args.dialog.as_deref() {
-        None => {}
-        Some("edit-target") => app.edits.open_picker(),
-        // An unsaved edit (the selection nudged, or a variant copy) and
-        // Quit: the unsaved-changes prompt.
-        Some("unsaved") => {
-            nudge_selection(&mut app, [0.5, 0.0, 0.0]);
-            app.dispatch(Action::Quit);
+        if let Some(i) = args.preset {
+            app.hopper_preset = Some(i);
         }
-        Some(d) => bail!("unknown dialog {d}\n{USAGE}"),
+        if args.focus {
+            app.dispatch(Action::FocusSelected);
+        }
+        if let Some([yaw, pitch, distance]) = args.camera {
+            let c = app.session.camera_mut();
+            c.yaw = yaw.to_radians();
+            c.pitch = pitch.to_radians();
+            c.distance = distance;
+        }
+        if let Some(d) = args.nudge {
+            nudge_selection(&mut app, d);
+        }
+        match args.dialog.as_deref() {
+            None => {}
+            Some("edit-target") => app.edits.open_picker(),
+            // An unsaved edit (the selection nudged, or a variant copy) and
+            // Quit: the unsaved-changes prompt.
+            Some("unsaved") => {
+                nudge_selection(&mut app, [0.5, 0.0, 0.0]);
+                app.dispatch(Action::Quit);
+            }
+            Some(d) => bail!("unknown dialog {d}\n{USAGE}"),
+        }
     }
     if let Some(out) = &args.screenshot {
         // The map grid's names and pictures, so a shot shows them.
@@ -596,6 +709,11 @@ fn main() -> Result<()> {
     // (docs/tools/workspace/tag-workspace.md, "First start"). With no tree the
     // start page shows instead.
     app.start_workspace();
+    // The person's devices are reached from here on, and not by a render or
+    // a check that ends above.
+    if !args.isolated {
+        studio::app::device_machine::begin(&mut app);
+    }
     if args.serve {
         return serve(app, &socket);
     }
@@ -610,15 +728,15 @@ fn main() -> Result<()> {
                 app.set_agent_socket(Some(socket.clone()));
                 app.incursion_door = Some(l.0.incursion_door());
                 studio::director::live::recover(app.data_root());
-                // The Chat's listener: the whole API but the owner's
-                // verdicts (docs/apps/studio/studio-chat.md, "Scope").
-                let chat = studio::app::chat_session::chat_socket(&socket);
+                // The listener of the assistant's tools: the whole API but the
+                // owner's verdicts (docs/apps/studio/assistant.md, "Scope").
+                let chat = studio::api::server::chat_socket(&socket);
                 match l.0.chat(&chat) {
                     Ok(c) => {
                         app.set_chat_socket(Some(chat));
                         chat_listener = Some(c);
                     }
-                    Err(e) => app.info(format!("the Chat's socket is off: {e}")),
+                    Err(e) => app.info(format!("the assistant's tools are off: {e}")),
                 }
                 // The Director's listener: director.act, director.obs, director.terrain, director.site, director.places and director.templates
                 // only (docs/apps/studio/director.md).
@@ -641,17 +759,40 @@ fn main() -> Result<()> {
     let mut api = studio::api::Api::new();
     api.window = true;
     // The window watches its own executable, and can start itself again.
-    app.update.watch_studio(studio::update::Watch::from_current_exe());
-    app.update.set_can_relaunch(true);
+    app.update.watch_studio();
+    let data_root = app.data_root();
+    app.update.load_settings(&data_root);
+    let writer = match RestartWriter::spawn() {
+        Ok(writer) => {
+            app.enable_restart_drafts();
+            Some(writer)
+        }
+        Err(why) => {
+            app.error(format!("The workspace writer did not start ({why})"));
+            None
+        }
+    };
+    app.update.set_can_relaunch(writer.is_some());
     // The app menu and the Dock read the process name (src/brand.rs).
     Studio::name_process();
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
+    #[cfg(all(feature = "native", debug_assertions))]
+    {
+        let proxy = event_loop.create_proxy();
+        if let Err(why) = studio::theme::start_live_look(&data_root, move || {
+            let _ = proxy.send_event(());
+        }) {
+            eprintln!("h2studio: live values worker: {why}");
+        }
+    }
     // An agent request wakes an idle window (studio::perf::Redraw).
     let proxy = event_loop.create_proxy();
     studio::api::server::set_waker(move || {
         let _ = proxy.send_event(());
     });
+    // So does a press on a notice of a job that ended.
+    host_shell::notice::on_press(studio::api::server::wake);
     let redraw = studio::perf::Redraw::from_env();
     studio::perf::with(|r| r.mode = redraw.mode());
     // The window reads levels on a worker and stays live while they load
@@ -671,20 +812,21 @@ fn main() -> Result<()> {
         redraw,
         redraw_covered_at: std::time::Instant::now(),
         save_session: normal_session,
+        writer,
+        save_window: saved_window,
+        checkpoint: None,
+        checkpoint_at: Instant::now() + CHECKPOINT_INTERVAL,
+        checkpoint_writing: false,
+        finalising: false,
+        handoff: None,
+        reach: Default::default(),
         keys: Default::default(),
         buttons: Default::default(),
     };
     event_loop.run_app(&mut runner)?;
-    // A restart: the level and chain wait in a file for the next Studio,
-    // which starts once this one has let go of its window and socket.
-    if runner.app.update.relaunch_requested() {
-        let restore = studio::update::restore_path();
-        let written = std::fs::write(&restore, runner.app.restore_snapshot().to_string());
+    if let Some((launch, file)) = runner.handoff.take() {
         drop(runner);
-        if let Err(e) = written {
-            eprintln!("h2studio: restart: the level and chain were not kept: {e}");
-        }
-        studio::update::relaunch(&restore)?;
+        launch.relaunch(&file)?;
     }
     Ok(())
 }
@@ -692,8 +834,10 @@ fn main() -> Result<()> {
 /// How long `--serve` waits for a request before running the game link.
 const SERVE_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
-/// `h2studio --serve`: the agent API with no window, until killed.
+/// `h2studio --serve`: the agent API with no window, until a signal
+/// ([`studio::stop`]). What it runs is let go of on the way out.
 fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
+    studio::stop::watch();
     let (listener, rx) = studio::api::server::listen(socket)
         .map_err(|e| anyhow!("listening on {}: {e}", socket.display()))?;
     eprintln!("h2studio: agent API on {} (no window)", socket.display());
@@ -716,7 +860,8 @@ fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
     // The game link runs here as it does between the window's frames.
     let mut play = studio::play::Play::discovering();
     play.update(&mut app);
-    while api.serve_once(&mut app, &mut play, &rx, SERVE_FRAME) {}
+    while studio::stop::asked().is_none() && api.serve_once(&mut app, &mut play, &rx, SERVE_FRAME) {}
+    studio::stop::say();
     Ok(())
 }
 
@@ -725,6 +870,7 @@ fn restore_from(app: &mut App, file: &std::path::Path) {
     match std::fs::read_to_string(file)
         .map_err(|e| e.to_string())
         .and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))
+        .and_then(studio::restart_record::open)
     {
         Ok(snapshot) => app.apply_restore(&snapshot),
         Err(e) => app.error(format!("restart: {} was not read: {e}", file.display())),
@@ -732,29 +878,26 @@ fn restore_from(app: &mut App, file: &std::path::Path) {
     let _ = std::fs::remove_file(file);
 }
 
-/// What a plain start opens once the splash is on screen: the sources,
-/// then the restart's level (its level loads on its worker,
-/// `studio::app::loading`), or Home with the last session held.
+/// Work deferred until a window or splash has had a frame.
 struct Startup {
     sources: Vec<PathBuf>,
-    restore: Option<PathBuf>,
-    session: bool,
+    restored: bool,
 }
 
 impl Startup {
     fn run(self, app: &mut App) {
-        app.frame.panes.fresh = true;
-        for src in self.sources {
-            app.dispatch(Action::OpenSource(src));
-        }
-        if let Some(file) = &self.restore {
-            restore_from(app, file);
-        } else if self.session {
-            app.load_session_snapshot();
-            app.open_last_session();
+        if self.restored {
+            app.start_window_restart();
+        } else {
+            app.frame.panes.fresh = true;
+            for src in self.sources {
+                app.dispatch(Action::OpenSource(src));
+            }
         }
     }
 }
+
+const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(3);
 
 /// How often a covered window tries a frame ([`Win::covered`]).
 const COVERED_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
@@ -774,7 +917,7 @@ struct Runner {
         studio::api::server::Listener,
         std::sync::mpsc::Receiver<studio::api::server::Incoming>,
     )>,
-    /// The Chat's listener, beside the agent API's socket on its queue.
+    /// The listener of the assistant's tools, beside the agent API's socket on its queue.
     _chat_listener: Option<studio::api::server::Listener>,
     /// The Director's listener, beside the agent API's socket on its queue.
     _director_listener: Option<studio::api::server::Listener>,
@@ -783,6 +926,15 @@ struct Runner {
     /// The next frame tried while the window is covered ([`Win::covered`]).
     redraw_covered_at: std::time::Instant,
     save_session: bool,
+    writer: Option<RestartWriter>,
+    save_window: SavedWindow,
+    checkpoint: Option<Value>,
+    checkpoint_at: Instant,
+    checkpoint_writing: bool,
+    finalising: bool,
+    handoff: Option<(studio::update::LaunchImage, PathBuf)>,
+    /// The system's notifications, and the Dock icon or the taskbar.
+    reach: studio::app::notices::Reach,
     /// Keys and mouse buttons held: the viewport's fly keys and drags
     /// draw at full rate until released.
     keys: std::collections::HashSet<winit::keyboard::PhysicalKey>,
@@ -790,6 +942,7 @@ struct Runner {
 }
 
 struct Win {
+    preference: studio::theme::Theme,
     // Drop the AppKit child before its parent window.
     #[cfg(all(target_os = "macos", feature = "rules-web"))]
     rules: rules_window::RulesWindow,
@@ -824,6 +977,7 @@ struct Win {
     /// keeps Studio busy, and polling a surface that gives nothing spun a
     /// core.
     covered: bool,
+    restart_blocked: bool,
     // Declared last: dropped after the platform and renderer. `None` only
     // while a side window's context is current (`side_window`).
     ctx: Option<Context>,
@@ -831,8 +985,11 @@ struct Win {
 
 impl Win {
     /// `shown`: at once, not after the splash.
-    fn new(event_loop: &ActiveEventLoop, title: String, shown: bool) -> Result<Self> {
-        let look = Window::default_attributes().with_title(&title).with_inner_size(LogicalSize::new(1600.0, 1000.0)).with_visible(shown);
+    fn new(event_loop: &ActiveEventLoop, title: String, shown: bool, saved: &SavedWindow) -> Result<Self> {
+        let system = event_loop.system_theme() == Some(winit::window::Theme::Light);
+        studio::theme::init_theme(studio::theme::choice(), system, save_theme);
+        let look = Window::default_attributes().with_theme(window_theme()).with_title(&title).with_inner_size(LogicalSize::new(1600.0, 1000.0)).with_visible(shown);
+        let look = saved.attributes(look, event_loop);
         // Studio draws the title row itself (`ui::shell::chrome`), with the
         // system's lights over it.
         #[cfg(target_os = "macos")]
@@ -840,7 +997,7 @@ impl Win {
         let window = Arc::new(event_loop.create_window(look)?);
         display_rate(&window);
         // Unbundled, the editor gives its Dock tile ick's mark, the icon
-        // ick.app carries. Run from ick.app (its launcher sets
+        // ick.app carries. Run from ick.app (its start script sets
         // H2_STUDIO_APP), the bundle's icon stays
         // (crates/apps/cli/src/studio_app.rs).
         if std::env::var_os("H2_STUDIO_APP").is_none()
@@ -901,6 +1058,7 @@ impl Win {
         Ok(Self {
             #[cfg(all(target_os = "macos", feature = "rules-web"))]
             rules: Default::default(),
+            preference: studio::theme::choice(),
             _census: census,
             window,
             instance,
@@ -919,6 +1077,7 @@ impl Win {
             game: None,
             drew: std::time::Instant::now(),
             covered: false,
+            restart_blocked: false,
             ctx: Some(ctx),
         })
     }
@@ -959,7 +1118,7 @@ impl Win {
         }
     }
 
-    fn redraw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<()> {
+    fn redraw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<bool> {
         let _scope = mem_watch::scope("studio.render");
         studio::perf::begin_frame();
         let r = self.draw(app, api);
@@ -974,7 +1133,7 @@ impl Win {
             self.draw_game(app);
         }
         studio::perf::end_frame();
-        r.map(|_| ())
+        r
     }
 
     /// The Game window's frame, when it is open.
@@ -1103,12 +1262,18 @@ impl Win {
         self.pads.hold(front || self.game.as_ref().is_some_and(|g| g.side.window.has_focus()), studio::pads::side(app));
         self.feed_pads(app, front)?;
         self.studio.take_menu_picks(app, main_ctx(&mut self.ctx)?.io_mut(), front);
+        studio::theme::refresh(main_ctx(&mut self.ctx)?.style_mut());
         self.platform
             .prepare_frame(main_ctx(&mut self.ctx)?, &self.window)
             .map_err(imgui_err)?;
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         studio::ui::rules_slot::begin();
-        let ui = main_ctx(&mut self.ctx)?.frame();
+        #[cfg(all(feature = "native", debug_assertions))]
+        studio::theme::apply_live_look(main_ctx(&mut self.ctx)?.style_mut());
+        let pixels = frame.as_ref().map_or([self.config.width, self.config.height], |f| {
+            [f.texture.width(), f.texture.height()]
+        });
+        let ui = studio::theme::typography::frame(main_ctx(&mut self.ctx)?, pixels, self.config.format);
         let mut gpu = Gpu {
             device: &self.device,
             queue: &self.queue,
@@ -1120,6 +1285,8 @@ impl Win {
             self.studio.title_lights(cfg!(target_os = "macos") && self.window.fullscreen().is_none());
             self.studio.frame(ui, app, api, &mut gpu);
         }
+        self.restart_blocked = ui.io().want_text_input()
+            || ui.is_any_item_active() || ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
         self.platform
             .prepare_render(ui, &self.window)
             .map_err(imgui_err)?;
@@ -1134,8 +1301,8 @@ impl Win {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("h2studio window capture"),
                 size: wgpu::Extent3d {
-                    width: self.config.width,
-                    height: self.config.height,
+                    width: pixels[0],
+                    height: pixels[1],
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -1174,7 +1341,7 @@ impl Win {
                 multiview_mask: None,
             });
             let consumer = self.renderer.renderer_consumer().map_err(imgui_err)?;
-            let pending = main_ctx(&mut self.ctx)?.try_render(consumer).map_err(imgui_err)?;
+            let pending = studio::theme::typography::finish(main_ctx(&mut self.ctx)?, consumer).map_err(imgui_err)?;
             self.renderer
                 .render(
                     pending,
@@ -1226,6 +1393,11 @@ impl Win {
         // A capture frame is not shown: the window draws the next one.
         if shot.is_none() && let Some(frame) = frame {
             self.queue.present(frame);
+            if app.restart_needs_view_observation() {
+                let observed = self.studio.restart_views(app);
+                app.restart_view_observed(observed);
+            }
+            app.restart_frame_presented();
         }
         drop(present);
         if reconfigure {
@@ -1274,8 +1446,11 @@ impl Win {
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
-        ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start()));
+        ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start(), app.pairing.game_warms));
         ini.push_str(&app.frame.ini());
+        ini.push_str(&app.model_view.backdrop.ini());
+        ini.push_str(&app.pairing.trial_options.ini());
+        ini.push_str(&app.preview_light.ini_fields());
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2studio: the layout was not saved: {e}");
         }
@@ -1401,6 +1576,7 @@ impl Runner {
                     self.buttons.clear();
                 }
                 self.app.game_window.focus(*focused);
+                self.app.notices.front(*focused);
             }
             _ => {}
         }
@@ -1443,13 +1619,161 @@ impl Runner {
     }
 }
 
+impl Runner {
+    fn snapshot(&mut self, drafts: bool) -> Value {
+        let mut snapshot = self.app.checkpoint_snapshot();
+        if let Some(win) = self.win.as_ref() {
+            self.save_window.remember(&win.window);
+            if self.app.restart_opening().is_none() && !snapshot["world"].is_null() {
+                let camera = win.studio.world_camera_for_restart(&self.app);
+                snapshot["world"]["camera"] = json!(studio::restart_record::CameraRecord::from_camera(&camera));
+            }
+            if self.app.restart_opening().is_none() || snapshot["views"].is_null() {
+                snapshot["views"] = win.studio.restart_views(&self.app);
+            }
+        }
+        snapshot["window"] = json!(self.save_window);
+        if drafts {
+            snapshot["string_drafts"] = json!(self.app.restart_string_drafts());
+        } else {
+            snapshot.as_object_mut().expect("workspace record").remove("string_drafts");
+        }
+        snapshot.as_object_mut().expect("workspace record").remove("draft_report");
+        snapshot.as_object_mut().expect("workspace record").remove("from_pid");
+        snapshot
+    }
+
+    fn finish_or_checkpoint(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let written = self.writer.as_ref().map(RestartWriter::written).transpose();
+        match written {
+            Ok(Some(Some(written))) => {
+                if written.final_write {
+                    match written.result {
+                        Ok(()) => self.finish_exit(event_loop),
+                        Err(why) => self.exit_failed(&why),
+                    }
+                    return true;
+                }
+                self.checkpoint_writing = false;
+                if let Err(why) = written.result {
+                    self.checkpoint = None;
+                    self.app.notice(format!("Workspace checkpoint failed ({why})"));
+                }
+            }
+            Err(why) => {
+                self.writer = None;
+                if self.finalising {
+                    self.exit_failed(&why);
+                    return true;
+                }
+                self.app.update.set_can_relaunch(false);
+                self.app.notice(format!("Workspace checkpoint failed ({why})"));
+            }
+            _ => {}
+        }
+        if self.finalising {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return true;
+        }
+        if self.app.should_quit() && self.win.is_some() {
+            self.start_exit(event_loop);
+            return true;
+        }
+        let now = Instant::now();
+        if now >= self.checkpoint_at && self.save_session && self.app.owns_workspace()
+            && self.app.checkpoint_available() && !self.app.loads.busy()
+            && !self.checkpoint_writing && self.writer.is_some() && self.drawn
+        {
+            self.checkpoint_at = now + CHECKPOINT_INTERVAL;
+            let snapshot = self.snapshot(true);
+            if self.checkpoint.as_ref() != Some(&snapshot) {
+                let sent = self.writer.as_ref().expect("writer checked").queue(
+                    Some(self.app.session_dir()), None, snapshot.clone(), false,
+                );
+                match sent {
+                    Ok(()) => {
+                        self.checkpoint_writing = true;
+                        self.checkpoint = Some(snapshot);
+                    }
+                    Err(why) => self.app.notice(format!("Workspace checkpoint failed ({why})")),
+                }
+            }
+        }
+        false
+    }
+
+    fn start_exit(&mut self, event_loop: &ActiveEventLoop) {
+        let restart = self.app.update.relaunch_requested();
+        if restart {
+            match self.app.update.prepare_relaunch() {
+                Ok(launch) => self.handoff = Some((launch, studio::update::restore_path())),
+                Err(why) => {
+                    self.exit_failed(&why.to_string());
+                    return;
+                }
+            }
+        }
+        let session = (self.save_session && self.app.owns_workspace() && self.app.workspace_can_write())
+            .then(|| self.app.session_dir());
+        if self.writer.is_none() || (session.is_none() && self.handoff.is_none()) {
+            if restart {
+                self.exit_failed("the workspace writer is unavailable");
+            } else {
+                self.finish_exit(event_loop);
+            }
+            return;
+        }
+        let mut snapshot = self.snapshot(restart);
+        let handoff = self.handoff.as_ref().map(|(_, file)| file.clone());
+        if handoff.is_some() {
+            snapshot["from_pid"] = json!(std::process::id());
+        }
+        match self.writer.as_ref().expect("writer checked").queue(session, handoff, snapshot, true) {
+            Ok(()) => {
+                self.finalising = true;
+                event_loop.set_control_flow(ControlFlow::Wait);
+            }
+            Err(why) => self.exit_failed(&why),
+        }
+    }
+
+    fn exit_failed(&mut self, why: &str) {
+        self.handoff = None;
+        self.finalising = false;
+        self.app.cancel_window_exit();
+        self.app.error(format!("Studio stayed open ({why})"));
+        self.redraw.wake(Instant::now(), "restart refused");
+        if let Some(win) = &self.win {
+            win.window.request_redraw();
+        }
+    }
+
+    fn finish_exit(&mut self, event_loop: &ActiveEventLoop) {
+        if self.save_session {
+            self.app.note_work_now();
+            self.app.end_run();
+        }
+        if let Some(win) = self.win.as_mut() {
+            if let Some(splash) = self.splash.take() {
+                splash.close(win);
+            }
+            win.shutdown(&self.app);
+        }
+        event_loop.exit();
+    }
+}
+
 impl ApplicationHandler for Runner {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.win.is_none() {
             // A plain start has the splash first, and the window after it.
-            let opening = self.startup.as_ref().map(|s| s.sources.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()));
-            match Win::new(event_loop, window_title(&self.app), opening.is_none()) {
+            let restored = self.startup.as_ref().is_some_and(|s| s.restored);
+            let opening = self.startup.as_ref().filter(|s| !s.restored)
+                .map(|s| s.sources.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()));
+            let created_at = Instant::now();
+            match Win::new(event_loop, window_title(&self.app), opening.is_none() && !restored, &self.save_window) {
                 Ok(mut w) => {
+                    self.app.report_restart("window", json!(self.save_window), created_at);
                     if let Some(opening) = opening {
                         match SplashWindow::open(event_loop, &mut w, opening) {
                             Ok(splash) => self.splash = Some(splash),
@@ -1475,6 +1799,13 @@ impl ApplicationHandler for Runner {
                         }
                         self.app.rules_view.record();
                     }
+                    if restored {
+                        // Some compositors give a surface while it is still
+                        // hidden, so the first frame can already be queued.
+                        self.drawn = matches!(w.redraw(&mut self.app, &mut self.api), Ok(true));
+                        w.window.set_visible(true);
+                        w.window.request_redraw();
+                    }
                     self.win = Some(w);
                     // The Game panel can pop out into a window of its own.
                     self.app.game_window.set_hosted(true);
@@ -1488,6 +1819,22 @@ impl ApplicationHandler for Runner {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.finalising {
+            return;
+        }
+        if matches!(&event,
+            WindowEvent::MouseInput { state: ElementState::Pressed, .. }
+            | WindowEvent::KeyboardInput { event: winit::event::KeyEvent { state: ElementState::Pressed, .. }, .. }
+            | WindowEvent::Ime(winit::event::Ime::Commit(_))
+            | WindowEvent::DroppedFile(_)
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::Touch(_)
+        ) {
+            self.app.restart_user_input();
+            if let Some(win) = self.win.as_mut() {
+                win.studio.cancel_restart_views();
+            }
+        }
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         if self.route_rules_event(id, &event) {
             return;
@@ -1528,7 +1875,9 @@ impl ApplicationHandler for Runner {
                     ElementState::Pressed => self.keys.insert(key.physical_key),
                     ElementState::Released => self.keys.remove(&key.physical_key),
                 };
-                self.redraw.wake(std::time::Instant::now(), "input");
+                let now = std::time::Instant::now();
+                self.app.pairing.hand.key(now);
+                self.redraw.wake(now, "input");
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 match state {
@@ -1550,15 +1899,24 @@ impl ApplicationHandler for Runner {
             // never shows the last frame stretched to it.
             WindowEvent::Resized(size) => {
                 win.resize(size.width, size.height);
+                self.save_window.remember(&win.window);
                 win.window.request_redraw();
             }
+            WindowEvent::Moved(_) => self.save_window.remember(&win.window),
             WindowEvent::ScaleFactorChanged { .. } => {
                 let size = win.window.inner_size();
                 win.resize(size.width, size.height);
                 win.window.request_redraw();
             }
+            WindowEvent::ThemeChanged(theme) if id == win.window.id() => {
+                if window_theme().is_none() {
+                    studio::theme::system_changed(theme == winit::window::Theme::Light);
+                    win.window.request_redraw();
+                }
+            }
             WindowEvent::Focused(focused) if id == win.window.id() => {
                 win.studio.play.play.window_focus(&self.app, focused);
+                self.app.notices.front(focused);
             }
             WindowEvent::CloseRequested => self.app.dispatch(Action::Quit),
             // Files from the Finder over the window: it is outlined, with
@@ -1580,25 +1938,24 @@ impl ApplicationHandler for Runner {
             }
             _ => {}
         }
-        if self.app.should_quit() {
-            if self.save_session {
-                self.app.note_work_now();
-            }
-            if self.save_session && let Err(why) = self.app.save_session_snapshot() {
-                eprintln!("h2studio: the workspace was not saved: {why}");
-            }
-            if self.save_session {
-                self.app.end_run();
-            }
-            if let Some(splash) = self.splash.take() {
-                splash.close(win);
-            }
-            win.shutdown(&self.app);
-            event_loop.exit();
-        }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(win) = self.win.as_mut()
+            && win.preference != studio::theme::choice()
+        {
+            win.preference = studio::theme::choice();
+            win.studio.sync_native_theme();
+            win.window.set_theme(window_theme());
+            if window_theme().is_none() {
+                let system = event_loop.system_theme().or_else(|| win.window.theme());
+                studio::theme::system_changed(system == Some(winit::window::Theme::Light));
+            }
+            win.window.request_redraw();
+        }
+        if self.finish_or_checkpoint(event_loop) {
+            return;
+        }
         #[cfg(all(target_os = "macos", feature = "rules-web"))]
         self.pump_rules_view();
         // The sources and the last level, once the splash or the window is
@@ -1622,7 +1979,27 @@ impl ApplicationHandler for Runner {
         }
         // A level read on its worker, before the agent calls waiting on it.
         if self.app.poll_loads() {
-            self.redraw.wake(std::time::Instant::now(), "level loaded");
+            self.redraw.wake(Instant::now(), "level loaded");
+        }
+        if self.win.as_ref().is_some_and(|w| w.studio.native_menu_picked()) {
+            self.app.restart_user_input();
+        }
+        let was_restoring = self.app.restart_working();
+        if let Some(views) = self.app.poll_window_restart()
+            && let Some(w) = self.win.as_mut()
+        {
+            let at = Instant::now();
+            let result = match w.studio.restore_restart_views(&mut self.app, &views) {
+                Ok(()) => json!({"installed": true}),
+                Err(why) => {
+                    self.app.notice(format!("Restart: views were skipped ({why})"));
+                    json!({"skipped": why})
+                }
+            };
+            self.app.report_restart("views", result, at);
+        }
+        if was_restoring && !self.app.restart_working() {
+            self.redraw.wake(Instant::now(), "workspace reopened");
         }
         if self.save_session {
             self.app.note_work();
@@ -1637,10 +2014,38 @@ impl ApplicationHandler for Runner {
             self.redraw.wake(std::time::Instant::now(), "cinematic seek");
         }
         if self.app.update.poll() {
-            self.app
-                .info("ick update ready. Restart from the bar to use it.");
-            self.redraw
-                .wake(std::time::Instant::now(), "release update");
+            self.app.info(if self.app.update.can_restart_when_built() && self.app.update.restart_when_built() {
+                "Studio build ready. Restart when built is in Settings."
+            } else {
+                "Studio update ready. Restart from the status bar."
+            });
+            self.redraw.wake(Instant::now(), "update");
+        }
+        let blocked = self.splash.is_some() || !self.drawn || !self.keys.is_empty() || !self.buttons.is_empty()
+            || self.win.as_ref().is_some_and(|w| w.restart_blocked)
+            || self.app.pending().is_some() || self.app.loads.busy() || self.app.saves.busy()
+            || self.app.restart_working()
+            || self.app.session.in_gesture() || self.app.session.dragging() || self.app.terrain.dragging()
+            || self.app.rules_view.composing || self.app.rules_view.focus_owner == "editor";
+        if self.app.update.take_auto_restart(blocked, Instant::now()) {
+            self.app.dispatch(Action::RestartStudio);
+            self.redraw.wake(Instant::now(), "restart");
+        }
+        if self.app.should_quit() && self.finish_or_checkpoint(event_loop) {
+            return;
+        }
+        if let Some(win) = &self.win {
+            let back = self.reach.turn(&mut self.app);
+            if back.forward {
+                win.window.set_minimized(false);
+                win.window.focus_window();
+            }
+            if let Some(note) = &back.note {
+                studio::ui::tell_back(note);
+            }
+            if back.forward || back.note.is_some() {
+                self.redraw.wake(std::time::Instant::now(), "notice");
+            }
         }
         if self.win.as_ref().is_some_and(|w| w.studio.native_menu_picked()) {
             self.redraw.wake(std::time::Instant::now(), "menu");
@@ -1657,6 +2062,10 @@ impl ApplicationHandler for Runner {
             }
         };
         let now = std::time::Instant::now();
+        #[cfg(all(feature = "native", debug_assertions))]
+        if studio::theme::poll_live_look() {
+            self.redraw.wake(now, "live look");
+        }
         if served > 0 {
             self.redraw.wake(now, "agent");
         }

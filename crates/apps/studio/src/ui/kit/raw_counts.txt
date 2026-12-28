@@ -1,56 +1,10 @@
-# Raw Dear ImGui calls still made outside the kit, by file (raw.rs). Lines may
-# only fall.
-12 fields/curve.rs
-2 fields/fx.rs
-2 fields/fx/hover.rs
-10 fields/fx/sky.rs
-2 fields/picker.rs
-1 fields/shader.rs
-1 fields/table.rs
-8 fields/view_as_ui.rs
-7 ui.rs
-7 ui/about.rs
-1 ui/campaign_evolved_scan.rs
-1 ui/chain_row.rs
-3 ui/cinematic_drafts.rs
-1 ui/console/ask.rs
-1 ui/console/director.rs
-4 ui/console/terminal.rs
-10 ui/console/terminal/paint.rs
-1 ui/destination.rs
-2 ui/forge_palette.rs
-1 ui/forge_variant.rs
-5 ui/frame.rs
-2 ui/frame/docking.rs
-17 ui/frame/tag_header.rs
-6 ui/frame/tag_tabs.rs
-3 ui/game_view.rs
-4 ui/interact.rs
-2 ui/library/converted.rs
-2 ui/mesh_ask.rs
-2 ui/message.rs
-2 ui/modeling.rs
-13 ui/music.rs
-1 ui/new_map_dialog.rs
-1 ui/new_tag.rs
-2 ui/outliner.rs
-4 ui/outliner/tree.rs
-1 ui/pending_edits.rs
-5 ui/play.rs
-3 ui/play/lab.rs
-1 ui/play/loading.rs
-4 ui/play/recovery.rs
-3 ui/play/toasts.rs
-1 ui/play_setup.rs
-1 ui/playlist_table.rs
-1 ui/pose/background.rs
-3 ui/pose/lighting.rs
-3 ui/pose/picker.rs
-4 ui/rebuild.rs
-9 ui/sound.rs
-1 ui/source_view.rs
-2 ui/states.rs
-5 ui/tag_preview.rs
-5 ui/tag_preview/sound.rs
-1 ui/toolbar.rs
-5 ui/uv.rs
+# Raw drawing and row layout in Studio screens. Counts may only fall.
+8 fields/fx/sky.rs # sky projection and light-direction dial
+8 fields/view_as_ui.rs # controller vectors and stick guides
+1 ui/about.rs # modal shortcut grid keeps its measured half-column
+1 ui/campaign_evolved_scan.rs # package and entry panes scroll independently
+4 ui/console/ask.rs # separate inks within a request status line and before/after prose
+10 ui/console/terminal/paint.rs # terminal glyphs, selection and cursor
+1 ui/reference/article.rs # measured punctuation and link spacing within rich prose
+1 ui/source_view.rs # source mesh wireframe projection
+1 ui/toolbar.rs # viewport menus anchored to a measured right edge

@@ -64,6 +64,9 @@ workspace_library(
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
         ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows",
+        ],
         "DEFAULT": [],
     }),
 )
@@ -103,6 +106,9 @@ workspace_test(
             "//build/third-party/rust:objc2-core-foundation",
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows",
         ],
         "DEFAULT": [],
     }),
@@ -145,6 +151,9 @@ workspace_test(
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
         ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows",
+        ],
         "DEFAULT": [],
     }),
 )
@@ -185,6 +194,9 @@ workspace_test(
             "//build/third-party/rust:objc2-core-foundation",
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows",
         ],
         "DEFAULT": [],
     }),
@@ -227,6 +239,9 @@ workspace_test(
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
         ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows",
+        ],
         "DEFAULT": [],
     }),
 )
@@ -267,6 +282,9 @@ workspace_test(
             "//build/third-party/rust:objc2-core-foundation",
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
+        ],
+        "config//os:windows": [
+            "//build/third-party/rust:windows",
         ],
         "DEFAULT": [],
     }),

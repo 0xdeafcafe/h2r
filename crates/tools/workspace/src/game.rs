@@ -435,11 +435,7 @@ pub fn read_loose(root: &Path) -> Result<Vec<LoosePackage>, String> {
             if p.fs_is_dir() {
                 walk(base, &p, out)?;
             } else {
-                let rel = p
-                    .strip_prefix(base)
-                    .expect("under the package")
-                    .to_string_lossy()
-                    .replace('\\', "/");
+                let rel = hostfs::slash_path(p.strip_prefix(base).expect("under the package"));
                 let bytes = hostfs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
                 out.push((rel, bytes));
             }

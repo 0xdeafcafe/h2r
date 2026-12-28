@@ -156,13 +156,17 @@ impl SharedSurface {
         Ok(SharedSurface { surface, size })
     }
 
-    /// Opens another process's global surface by its id.
-    pub fn lookup(id: u32) -> Result<SharedSurface, String> {
+    /// Opens another process's global surface by its id and the size it
+    /// says it has.
+    pub fn lookup(id: u32, wanted: (u32, u32)) -> Result<SharedSurface, String> {
         let surface = objc2_io_surface::IOSurfaceRef::lookup(id)
             .ok_or_else(|| format!("no shared surface {id} (IOSurfaceLookup refused it)"))?;
         let size = (surface.width() as u32, surface.height() as u32);
         if surface.bytes_per_element() != 4 {
             return Err(format!("shared surface {id} has {} bytes a pixel, not 4", surface.bytes_per_element()));
+        }
+        if size != wanted {
+            return Err(format!("shared surface {id} is {}x{}, not the {}x{} it was given as", size.0, size.1, wanted.0, wanted.1));
         }
         Ok(SharedSurface { surface, size })
     }
@@ -302,10 +306,11 @@ mod shared_tests {
         let made = SharedSurface::create((3, 2)).unwrap();
         let px: Vec<u8> = (0..24).collect();
         made.write_rgba(&px).unwrap();
-        let opened = SharedSurface::lookup(made.id()).unwrap();
+        let opened = SharedSurface::lookup(made.id(), (3, 2)).unwrap();
         assert_eq!(opened.size(), (3, 2));
         assert_eq!(opened.read_rgba().unwrap(), px);
-        assert!(SharedSurface::lookup(u32::MAX).is_err(), "an unknown id is refused, not a panic");
+        assert!(SharedSurface::lookup(made.id(), (2, 3)).is_err(), "it is not the size it was given as");
+        assert!(SharedSurface::lookup(u32::MAX, (3, 2)).is_err(), "an unknown id is refused, not a panic");
         assert!(SharedSurface::create((0, 4)).is_err());
     }
 }

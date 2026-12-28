@@ -156,6 +156,12 @@ impl Rig {
         self.t.0.join("checkout")
     }
 
+    /// The binary `part`'s next start is told to run, with no links in its
+    /// path: a Mac's temp folder is one.
+    pub fn runs_instead(&self, part: Part) -> Option<PathBuf> {
+        self.app.rebuild.run_instead(part).map(|p| p.canonicalize().unwrap())
+    }
+
     /// The picture of the game the link leads to, once Studio's own open
     /// of it was refused.
     fn feed(&mut self) {
@@ -318,7 +324,7 @@ fn a_new_game_that_does_not_start_gives_the_old_one_back() {
     assert_eq!((&r["after"], &r["boot_s"]), (&Value::Null, &Value::Null), "{v}");
     assert!(rig.play.is_paired() && rig.pid().is_some());
     let kept = rig.root().join("target/release/h2-before");
-    assert_eq!(rig.app.rebuild.run_instead(Part::Game), Some(kept.as_path()));
+    assert_eq!(rig.runs_instead(Part::Game), Some(kept.canonicalize().unwrap()));
 
     // A second bad build does not write the broken binary over the kept one,
     // and a good one runs from its own place again.

@@ -14,7 +14,7 @@ use sky_light::world::{SkyWorld, WorldKind};
 
 /// Each Halo 1 level's world by its stem (**Design**, 2026-12-07, by the
 /// level's place in the story; the same stems as
-/// [`crate::sky_clouds::VIBE_COVERAGE`]).
+/// [`crate::sky_clouds::DEPTH`]).
 pub const WORLDS: &[(&str, WorldKind)] = &[
     // Multiplayer, Xbox disc.
     ("beavercreek", WorldKind::Ring),
@@ -71,11 +71,11 @@ mod tests {
     /// reads back as the world it was written from.
     #[test]
     fn every_judged_level_has_a_world_that_reads_back() {
-        for (stem, _) in crate::sky_clouds::VIBE_COVERAGE {
+        for (stem, _) in crate::sky_clouds::DEPTH {
             let w = world(stem).unwrap_or_else(|| panic!("{stem} has no world"));
             assert_eq!(SkyWorld::parse(&document(stem).unwrap()), Ok(w), "{stem}");
         }
-        assert_eq!(WORLDS.len(), crate::sky_clouds::VIBE_COVERAGE.len());
+        assert_eq!(WORLDS.len(), crate::sky_clouds::DEPTH.len());
         assert_eq!(world("BloodGulch").map(|w| w.kind), Some(WorldKind::Ring));
         assert_eq!(world("a10").map(|w| w.kind), Some(WorldKind::Fixed));
         assert_eq!(document("community_map"), None);
@@ -85,9 +85,9 @@ mod tests {
     /// keeps the tag's sun; an open level turns with the ring.
     #[test]
     fn interiors_are_fixed_and_open_levels_turn_with_the_ring() {
-        for (stem, coverage) in crate::sky_clouds::VIBE_COVERAGE {
+        for (stem, open) in crate::sky_clouds::DEPTH {
             let kind = world(stem).unwrap().kind;
-            if coverage.is_some() {
+            if *open {
                 assert_eq!(kind, WorldKind::Ring, "{stem}: open, on Alpha Halo");
             }
         }

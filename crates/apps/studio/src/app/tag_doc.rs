@@ -98,6 +98,12 @@ pub const SHARED_CHILDREN: &str = "the element has nonempty child blocks or data
 /// answers **Edit both** once ([`TagDoc::allow_shared`]) and the write goes
 /// through, filed under every owner.
 pub const SHARED_PREFIX: &str = "shared:";
+/// What [`TagDoc::try_out`] set aside, for [`TagDoc::take_back`].
+pub struct TryOut {
+    mark: usize,
+    redo: Vec<Step>,
+    shared_ok: std::collections::BTreeSet<TagId>,
+}
 /// Why a structural field is shown only: a count, address or resource
 /// pointer, which by hand would corrupt the map.
 pub const STRUCTURAL: &str = "Set by the editor. Add or remove list items to change it.";
@@ -350,6 +356,9 @@ struct Step {
     strings: Vec<String>,
     /// The copies this step put in the document ([`TagDoc::copy_tag`]).
     made: Vec<(TagEntry, copies::Copied)>,
+    /// The copies this step took out of the document
+    /// ([`TagDoc::drop_copies`]), after everything else it did.
+    gone: Vec<(TagEntry, copies::Copied)>,
     /// The step changed a block's count or a data reference's length.
     shape: bool,
     /// The tag the step edits: its document's undo stack
@@ -395,7 +404,7 @@ fn conflicts(a: &Step, b: &Step) -> bool {
     if !a.strings.is_empty() && !b.strings.is_empty() {
         return true;
     }
-    if copies::writes_in(&a.made, b) || copies::writes_in(&b.made, a) {
+    if [&a.made, &a.gone].into_iter().any(|list| copies::writes_in(list, b)) || [&b.made, &b.gone].into_iter().any(|list| copies::writes_in(list, a)) {
         return true;
     }
     a.writes.iter().any(|((ra, aa), _, wa)| {
@@ -468,6 +477,9 @@ struct Loaded {
     left: BTreeMap<u32, (u32, u32)>,
     /// The tags a package adds: copies of the map's own ([`copies`]).
     copies: BTreeMap<TagId, copies::Copied>,
+    /// The copies a package makes that a step took out, with their names
+    /// ([`TagDoc::taken_out`]).
+    taken_out: BTreeMap<TagId, (FourCC, String)>,
     /// The models brought in as mesh files, and the map they are drawn from
     /// ([`brought`]).
     brought: Option<Arc<BroughtMap>>,
@@ -804,6 +816,7 @@ impl TagDoc {
     pub(super) fn search_snapshot(&self) -> Self {
         let mut snapshot = Self::new(self.registry);
         snapshot.loaded = self.loaded.clone();
+        snapshot.shared_writes.clone_from(&self.shared_writes);
         snapshot.rev = self.rev;
         snapshot
     }
@@ -935,6 +948,7 @@ impl TagDoc {
             allocs: BTreeMap::new(),
             left: BTreeMap::new(),
             copies: BTreeMap::new(),
+            taken_out: BTreeMap::new(),
             brought: None,
         });
         self.rev += 1;
@@ -1290,7 +1304,7 @@ impl TagDoc {
 
     /// Show `bytes` at `address` without an undo step: for a tool that
     /// keeps its own edits and history (the HUD tool) and draws them with
-    /// [`crate::fields::panel`]. Outside the metadata, nothing.
+    /// `crate::fields::panel_with_marks`. Outside the metadata, nothing.
     pub fn mirror(&mut self, address: u32, bytes: &[u8]) {
         let len = bytes.len() as u32;
         if self
@@ -2038,6 +2052,14 @@ impl TagDoc {
         self.stack(undo, 0).filter(move |s| tag.is_none() || s.tag == tag).map(|s| (s.serial, s.label.as_str()))
     }
 
+    /// The next name-only edit. Strings can take it without changing fields.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn string_name_step(&self, undo: bool) -> Option<u64> {
+        let step = self.stack(undo, 0).next()?;
+        (!step.strings.is_empty() && step.writes.is_empty() && !step.shape && step.made.is_empty() && step.gone.is_empty())
+            .then_some(step.serial)
+    }
+
     /// Those of any tag that are good while `made` is the number of the map's
     /// newest step: an undone one that was undone before it was made is gone
     /// (`App::map_made`).
@@ -2081,6 +2103,9 @@ impl TagDoc {
     fn undo_at(&mut self, i: usize) -> String {
         let mut step = self.undo.remove(i);
         step.undone_at = self.steps.load(Ordering::Relaxed);
+        if let Some(l) = self.loaded.as_mut() {
+            step.gone.iter().rev().for_each(|gone| l.bring_back(gone.clone()));
+        }
         for (at, before, _) in step.writes.iter().rev() {
             self.put(*at, before);
         }
@@ -2098,7 +2123,7 @@ impl TagDoc {
                 l.drop_copy(t.id);
             }
         }
-        if !step.strings.is_empty() || !step.made.is_empty() {
+        if !step.strings.is_empty() || !step.made.is_empty() || !step.gone.is_empty() {
             self.rev += 1;
         }
         let label = step.label.clone();
@@ -2132,8 +2157,9 @@ impl TagDoc {
             if !step.strings.iter().all(|s| l.new_strings.contains(s)) {
                 l.new_strings.extend(step.strings.iter().cloned());
             }
+            step.gone.iter().for_each(|gone| l.take_out(gone));
         }
-        if !step.strings.is_empty() || !step.made.is_empty() {
+        if !step.strings.is_empty() || !step.made.is_empty() || !step.gone.is_empty() {
             self.rev += 1;
         }
         let label = step.label.clone();
@@ -2246,6 +2272,21 @@ impl TagDoc {
             self.redo.clear();
         }
     }
+    /// Edits from here on may be taken back whole ([`Self::take_back_tried`]).
+    /// What Redo had is set aside, for a new edit drops it.
+    pub fn try_out(&mut self) -> TryOut {
+        self.seal();
+        TryOut { mark: self.undo.len(), redo: std::mem::take(&mut self.redo), shared_ok: self.shared_ok.clone() }
+    }
+
+    /// Take back every edit since `tried` as if none had been made: Undo,
+    /// Redo and the tabs that answered **Edit both** are as they were.
+    pub fn take_back_tried(&mut self, tried: TryOut) {
+        self.rollback(tried.mark);
+        self.redo = tried.redo;
+        self.shared_ok = tried.shared_ok;
+    }
+
     /// Make the steps past `mark` one undo step named `label` (an import
     /// is one step). Undoing it reverts their writes newest first and
     /// takes back the strings they added.
@@ -2271,6 +2312,7 @@ impl TagDoc {
             one.origins.extend(s.origins);
             one.strings.extend(s.strings);
             one.made.extend(s.made);
+            one.gone.extend(s.gone);
         }
         self.undo.push(one);
         self.sealed = true;
@@ -2335,7 +2377,7 @@ impl TagDoc {
             if let Region::Bsp(space) = region {
                 let bytes = l.disc_diff(region);
                 patches.extend(
-                    changed_runs(&bytes)
+                    changed_runs(&self.without_copies(region, bytes))
                         .into_iter()
                         .map(|(address, bytes)| BspPatch {
                             space,

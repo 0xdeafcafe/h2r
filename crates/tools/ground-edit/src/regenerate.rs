@@ -13,7 +13,7 @@ use crate::erode::{Weather, steepness};
 use crate::field::Field;
 use crate::shape::Shape;
 use crate::sheet::{CELL, Ground, Z_UNITS};
-use crate::{Result, within};
+use crate::{Result, bad, within};
 
 /// The steps the new shape comes up in, before the weather.
 pub const RISES: u32 = 12;
@@ -70,6 +70,10 @@ pub struct Regenerate {
     /// level when it has one.
     #[serde(default)]
     pub level: Option<f32>,
+    /// The south-west and north-east corners of the ground its shape is laid
+    /// out on, for land that goes on from it; the area's own when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub laid_on: Option<[[f32; 2]; 2]>,
     /// How many of [`Regenerate::steps`] are done; all when not given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop: Option<u32>,
@@ -79,7 +83,7 @@ impl Style {
     pub const ALL: [Style; 5] = [Style::Hills, Style::Canyon, Style::Coast, Style::Mesa, Style::SnowRidges];
 
     /// How high and how large it is, in world units, when not told.
-    fn size(self) -> (f32, f32) {
+    pub fn size(self) -> (f32, f32) {
         match self {
             Style::Hills => (16.0, 56.0),
             Style::Canyon => (12.0, 64.0),
@@ -104,7 +108,7 @@ impl Style {
 
 impl Regenerate {
     pub fn new(area: Area, style: Style, seed: u32) -> Regenerate {
-        Regenerate { area, style, seed, soft: soft(), rise: None, scale: None, level: None, stop: None }
+        Regenerate { area, style, seed, soft: soft(), rise: None, scale: None, level: None, laid_on: None, stop: None }
     }
 
     /// How many steps the whole of it takes.
@@ -125,8 +129,16 @@ impl Regenerate {
         let mean = field.moving.iter().map(|&i| field.at[i as usize]).sum::<f64>() / field.moving.len() as f64 * CELL;
         let level = level.or(sea).unwrap_or(mean);
         let (lo, hi) = self.area.shape()?.bounds(base);
-        let middle = [0, 1].map(|a| (lo[a] + hi[a]) / 2.0);
-        let half = [0, 1].map(|a| (hi[a] - lo[a]) / 2.0);
+        let [a0, b0] = self.laid_on.map_or([lo, hi], |on| on.map(|p| p.map(f64::from)));
+        if !(0..2).all(|a| a0[a].abs() <= 200_000.0 && b0[a].abs() <= 200_000.0 && a0[a] < b0[a]) {
+            return Err(bad("new ground", "what its shape is laid out on is on no map"));
+        }
+        let middle = [0, 1].map(|a| (a0[a] + b0[a]) / 2.0);
+        // From there to the end of what is made.
+        let half = [0, 1].map(|a| match self.laid_on {
+            Some(_) => (hi[a] - middle[a]).max(middle[a] - lo[a]),
+            None => (hi[a] - lo[a]) / 2.0,
+        });
         let shape = Shape::new(self.style, self.seed, [rise, scale], middle, half);
         let target = field
             .moving

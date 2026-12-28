@@ -16,11 +16,10 @@
 //! it, so the widget's `FrameBg` is cleared and [`frame`] paints
 //! `theme::SCRIPT_FRAME` itself.
 
-use dear_imgui_rs::{InputTextCallbackHandler, MouseButton, TextCallbackData, Ui, WindowFlags, sys};
+use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags, StyleColor, MouseButton, TextCallbackData, Ui, WindowFlags, sys};
 
 use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, Span};
 use crate::theme::{self, Fonts};
-use crate::ui::controls;
 
 /// The most rows the list at the caret shows before it scrolls.
 const MENU_ROWS: usize = 10;
@@ -75,8 +74,25 @@ impl InputTextCallbackHandler for Caret<'_> {
             data.set_cursor_pos(at);
             data.clear_selection();
         }
+        super::field::triple_click(&mut data);
         *self.cursor = data.cursor_pos();
     }
+}
+
+/// The input beneath the painted source. The caller offers a word-specific
+/// tooltip over symbols, and keeps the editor's undo and completion policy.
+pub(crate) fn editor(ui: &Ui, id: &str, value: &mut String, size: [f32; 2], caret: Caret<'_>) {
+    let _style = theme::Around::default()
+        .colour(StyleColor::Text, theme::HIDDEN_TEXT)
+        .colour(StyleColor::FrameBg, theme::HIDDEN_TEXT)
+        .colour(StyleColor::FrameBgHovered, theme::HIDDEN_TEXT)
+        .colour(StyleColor::FrameBgActive, theme::HIDDEN_TEXT)
+        .colour(StyleColor::InputTextCursor, theme::TEXT);
+    ui.input_text_multiline(id, value, size)
+        .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
+        .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
+        .build();
+    super::tips::last(ui, &super::tips::Tip::new("Source", "Edit the script. Move over a symbol to see what it does"));
 }
 
 /// `at`, clamped to the text and moved back to a character's start.
@@ -153,7 +169,7 @@ pub(crate) fn current_line(ui: &Ui, text: &str, cursor: usize, left: [f32; 2], r
     let line = rules_edit::position_at(text, cursor).line as f32;
     let y = left[1] + line * lh;
     ui.get_window_draw_list()
-        .add_rect([left[0], y], [right, y + lh], theme::SCRIPT_LINE)
+        .add_rect([left[0], y], [right, y + lh], theme::ink(theme::SCRIPT_LINE))
         .filled(true)
         .build();
 }
@@ -173,10 +189,28 @@ pub(crate) fn line_numbers(
     pad: f32,
     lh: f32,
 ) {
+    numbered(ui, source, cursor, marked, left, gutter, pad, lh, &[]);
+}
+
+/// Folded source has gaps in its line numbers. `original` gives the
+/// zero-based source line for each visible row. An empty slice means
+/// that every line is present.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn numbered(
+    ui: &Ui,
+    source: &str,
+    cursor: usize,
+    marked: &[(usize, &str)],
+    left: [f32; 2],
+    gutter: f32,
+    pad: f32,
+    lh: f32,
+    original: &[usize],
+) {
     let lines = source.split('\n').count().max(1);
     let list = ui.get_window_draw_list();
     let edge = left[0] + gutter - pad;
-    list.add_line([left[0] + gutter - 1.0, left[1] - pad], [left[0] + gutter - 1.0, left[1] + lines as f32 * lh + pad], theme::RULE)
+    list.add_line([left[0] + gutter - 1.0, left[1] - pad], [left[0] + gutter - 1.0, left[1] + lines as f32 * lh + pad], theme::ink(theme::RULE))
         .build();
     let top = ui.window_pos()[1];
     let bottom = top + ui.window_size()[1];
@@ -192,13 +226,13 @@ pub(crate) fn line_numbers(
         }
     }
     for n in first..last {
-        let text = (n + 1).to_string();
+        let text = (original.get(n).copied().unwrap_or(n) + 1).to_string();
         let y = left[1] + n as f32 * lh;
         let x = edge - ui.calc_text_size(&text)[0];
         let colour = if n == current { theme::TEXT } else { theme::FAINT };
-        list.add_text([x, y], colour, &text);
+        list.add_text([x, y], theme::ink(colour), &text);
         if let Some(s) = worst[n] {
-            list.add_circle([left[0] + pad, y + lh * 0.5], 2.5, theme::severity_colour(s))
+            list.add_circle([left[0] + pad, y + lh * 0.5], 2.5, theme::ink(theme::severity_colour(s)))
                 .filled(true)
                 .build();
         }
@@ -209,7 +243,7 @@ pub(crate) fn line_numbers(
 pub(crate) fn frame(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
     let rounding = ui.clone_style().frame_rounding();
     ui.get_window_draw_list()
-        .add_rect(min, max, theme::SCRIPT_FRAME)
+        .add_rect(min, max, theme::ink(theme::SCRIPT_FRAME))
         .rounding(rounding)
         .filled(true)
         .build();
@@ -232,7 +266,7 @@ pub(crate) fn highlight(ui: &Ui, text: &str, marks: &[Mark], origin: [f32; 2], l
         let x0 = origin[0] + ui.calc_text_size(&line[..m.start])[0];
         let x1 = origin[0] + ui.calc_text_size(&line[..m.end])[0];
         let y = origin[1] + m.line as f32 * lh;
-        list.add_rect([x0, y], [x1, y + lh], theme::SCRIPT_MARK)
+        list.add_rect([x0, y], [x1, y + lh], theme::ink(theme::SCRIPT_MARK))
             .filled(true)
             .build();
     }
@@ -244,7 +278,7 @@ pub(crate) fn paint(ui: &Ui, text: &str, spans: &[Span], origin: [f32; 2], lh: f
     let list = ui.get_window_draw_list();
     if spans.is_empty() {
         for (row, line) in text.split('\n').enumerate() {
-            list.add_text([origin[0], origin[1] + row as f32 * lh], theme::TEXT, line);
+            list.add_text([origin[0], origin[1] + row as f32 * lh], theme::ink(theme::TEXT), line);
         }
         return;
     }
@@ -264,7 +298,7 @@ pub(crate) fn paint(ui: &Ui, text: &str, spans: &[Span], origin: [f32; 2], lh: f
                 return;
             }
             let x = origin[0] + ui.calc_text_size(&line[..from])[0];
-            list.add_text([x, y], colour, &line[from..to]);
+            list.add_text([x, y], theme::ink(colour), &line[from..to]);
         };
         for s in runs {
             if s.start < at {
@@ -296,7 +330,7 @@ pub(crate) fn underline(ui: &Ui, text: &str, problems: &[(usize, usize, &str)], 
             x0 + ui.calc_text_size("M")[0]
         };
         let y = origin[1] + (line + 1.0) * lh - 1.0;
-        list.add_line([x0, y], [x1, y], theme::severity_colour(severity)).thickness(1.5).build();
+        list.add_line([x0, y], [x1, y], theme::ink(theme::severity_colour(severity))).thickness(1.5).build();
     }
 }
 
@@ -337,17 +371,17 @@ pub(crate) fn draw_notes(ui: &Ui, text: &str, notes: &[rules_edit::LineNote], or
         }
         let mut x = origin[0] + ui.calc_text_size(row)[0] + ui.calc_text_size(NOTE_GAP)[0];
         if !note.text.is_empty() {
-            list.add_text([x, y], theme::FAINT, &note.text);
+            list.add_text([x, y], theme::ink(theme::FAINT), &note.text);
             x += ui.calc_text_size(&note.text)[0];
         }
         for (i, (title, action)) in note.links.iter().enumerate() {
             if i > 0 || !note.text.is_empty() {
-                list.add_text([x, y], theme::FAINT, LINK_GAP);
+                list.add_text([x, y], theme::ink(theme::FAINT), LINK_GAP);
                 x += ui.calc_text_size(LINK_GAP)[0];
             }
             let w = ui.calc_text_size(title)[0];
             let over = over_window && mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + lh;
-            list.add_text([x, y], if over { theme::TEXT } else { theme::ACCENT }, title);
+            list.add_text([x, y], theme::ink(if over { theme::TEXT } else { theme::ACCENT_BRIGHT }), title);
             if over {
                 ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::Hand));
                 if ui.is_mouse_clicked(MouseButton::Left) {
@@ -422,7 +456,7 @@ pub(crate) fn caret_menu(
         | WindowFlags::NO_NAV
         | WindowFlags::ALWAYS_AUTO_RESIZE;
     let mut chosen = None;
-    controls::anchored_window(ui, id, controls::Host::point(at), controls::Anchor::TopLeft, [0.0, 0.0], flags)
+    crate::ui::kit::anchored::anchored_window(ui, id, crate::ui::kit::anchored::Host::point(at), crate::ui::kit::anchored::Anchor::TopLeft, [0.0, 0.0], flags)
         .build(|| {
             // In front of the script's window, which a click on the text
             // brings forward.
@@ -430,7 +464,7 @@ pub(crate) fn caret_menu(
             if let Some(title) = title {
                 ui.text_disabled(title);
             }
-            theme::bounded_list(ui, &format!("{id}-rows"), width, row, rows.len(), MENU_ROWS, || {
+            crate::ui::kit::pane::window::bounded(ui, &format!("{id}-rows"), width, row, rows.len(), MENU_ROWS, || {
                 for (i, (label, detail)) in rows.iter().enumerate() {
                     if ui
                         .selectable_config(format!("{label}##choice{i}"))
@@ -473,7 +507,7 @@ pub(crate) fn doc_blocks(ui: &Ui, fonts: &Fonts, blocks: &[HoverBlock], width: f
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
         if b.code {
             let _font = ui.push_font(fonts.code);
-            ui.text_colored(theme::token_colour(::rules::ide::TokenKind::Function), &b.text);
+            crate::ui::kit::words::coloured(ui, theme::token_colour(::rules::ide::TokenKind::Function), &b.text);
         } else {
             ui.text(&b.text);
         }

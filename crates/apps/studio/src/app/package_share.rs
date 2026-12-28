@@ -8,18 +8,26 @@
 //! what Live would refuse is said here first where this machine can know it.
 //! The operator's list of retail files, what an admin took down and which
 //! accounts may share models are Live's alone.
+//!
+//! A `PackageId` leaves out what a package says of itself: its title,
+//! description, picture and credit ([`Says`]). A package with other words
+//! here than on Live is [`OnLive::Words`], not the same one. The title,
+//! description and picture go up on their own
+//! ([`App::share_words_start`]). The credit does not: Live keeps the one the
+//! package was shared with, under an admin's.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use ::workspace::{Finding, Loaded, check_package, forbidden_files, store_findings};
 use content::disc_mark::{self, Way};
 use live_proto::Xuid;
-use live_proto::packages::{self, FileState, Holdings, MODEL_KINDS, PackageDocument, PackageSummary};
+use live_proto::packages::{self, FileState, Holdings, Lock, MODEL_KINDS, Manifest, PackageDocument, PackageSummary};
 use serde_json::{Value, json};
 
 use super::App;
-use super::live_account::{Publish, Published};
-use super::package_doc::loaded_local;
+use super::live_account::{Listed, Publish, Published};
+use super::package_doc::{archive, loaded_local};
 use super::patch_store::{SCRATCH, UNSORTED_OFF};
 
 /// What puts a [`Said`] right.
@@ -55,6 +63,108 @@ pub struct Said {
     pub fix: Option<Fix>,
 }
 
+impl Said {
+    fn json(&self) -> Value {
+        json!({
+            "stops": self.stops,
+            "words": self.words,
+            "fix": self.fix.map(Fix::word),
+            "item": match self.fix { Some(Fix::Item(i)) => Some(i), _ => None },
+        })
+    }
+}
+
+/// A part of what a package says of itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Title,
+    Description,
+    Picture,
+    Credit,
+}
+
+impl Part {
+    /// Whether it goes to Live without sharing the package again.
+    pub fn goes(self) -> bool {
+        self != Part::Credit
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Part::Title => "title",
+            Part::Description => "description",
+            Part::Picture => "picture",
+            Part::Credit => "credit",
+        }
+    }
+}
+
+/// What a package says of itself, which its `PackageId` leaves out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Says {
+    title: String,
+    description: String,
+    /// The picture's hash: the same picture under another name is the same.
+    picture: Option<content_hash::Sha256>,
+    credit: content::package::Credit,
+}
+
+impl Says {
+    pub fn of(manifest: &Manifest, lock: &Lock) -> Self {
+        let p = &manifest.package;
+        Says {
+            title: p.name.trim().to_owned(),
+            description: p.description.as_deref().unwrap_or_default().trim().to_owned(),
+            picture: p.image.as_ref().and_then(|file| lock.files.get(file)).copied(),
+            credit: manifest.credit.clone(),
+        }
+    }
+
+    /// The parts that are not as `live` has them.
+    pub fn other_than(&self, live: &Says) -> Vec<Part> {
+        [
+            (Part::Title, self.title != live.title),
+            (Part::Description, self.description != live.description),
+            (Part::Picture, self.picture != live.picture),
+            (Part::Credit, self.credit != live.credit),
+        ]
+        .into_iter()
+        .filter_map(|(part, other)| other.then_some(part))
+        .collect()
+    }
+}
+
+/// The button that sends what is newer here of what a package says.
+pub const UPDATE: &str = "Update on Live";
+/// Why **Share** is off when only a package's credit is newer here.
+pub const CREDIT_STAYS: &str = "Live keeps the credit a package was shared with";
+
+/// `parts` in a sentence: "title, description and picture".
+pub fn named(parts: &[Part]) -> String {
+    let names: Vec<&str> = parts.iter().map(|p| p.word()).collect();
+    match names.as_slice() {
+        [] => "words".to_owned(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// `parts` are newer here, and how each gets to Live.
+pub fn newer_words(parts: &[Part]) -> String {
+    let (go, stay): (Vec<Part>, Vec<Part>) = parts.iter().copied().partition(|p| p.goes());
+    let newer = |parts: &[Part]| {
+        format!("Its {} {} newer here.", named(parts), if parts.len() == 1 { "is" } else { "are" })
+    };
+    let mut said = Vec::new();
+    if !go.is_empty() {
+        said.push(format!("{} {UPDATE} sends only {}.", newer(&go), if go.len() == 1 { "that" } else { "those" }));
+    }
+    if !stay.is_empty() {
+        said.push(format!("{} {CREDIT_STAYS}. The next share that changes what is in it takes it along.", newer(&stay)));
+    }
+    said.join(" ")
+}
+
 /// How a package is shared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Form {
@@ -74,9 +184,14 @@ pub struct Check {
     pub form: Form,
     /// The `PackageId` it has on Live: the same files make the same one.
     pub package_id: Option<String>,
+    /// What it says of itself here.
+    pub says: Says,
     pub files: usize,
     pub bytes: u64,
     pub said: Vec<Said>,
+    /// Findings by manifest item source. A finding about an input also
+    /// appears under the source of each item that uses it.
+    pub file_findings: BTreeMap<String, Vec<Said>>,
     /// The gamertag it is shared as.
     pub who: Option<String>,
 }
@@ -96,6 +211,32 @@ impl Check {
         }
     }
 
+    fn stop_file(&mut self, manifest: &Manifest, file: &str, words: String) {
+        let mut fix = None;
+        for (index, item) in manifest.items.iter().enumerate() {
+            if !item.files().any(|name| name == file) {
+                continue;
+            }
+            fix.get_or_insert(Fix::Item(index));
+            self.record_file(item.source.as_deref(), &words, index);
+        }
+        self.stop(words, fix);
+    }
+
+    fn stop_item(&mut self, manifest: &Manifest, index: usize, words: String) {
+        self.record_file(manifest.items.get(index).and_then(|item| item.source.as_deref()), &words, index);
+        self.stop(words, Some(Fix::Item(index)));
+    }
+
+    fn record_file(&mut self, source: Option<&str>, words: &str, index: usize) {
+        if let Some(source) = source {
+            let findings = self.file_findings.entry(source.to_owned()).or_default();
+            if !findings.iter().any(|said| said.words == words && said.fix == Some(Fix::Item(index))) {
+                findings.push(Said { stops: true, words: words.to_owned(), fix: Some(Fix::Item(index)) });
+            }
+        }
+    }
+
     pub fn stops(&self) -> impl Iterator<Item = &Said> {
         self.said.iter().filter(|s| s.stops)
     }
@@ -104,6 +245,11 @@ impl Check {
     pub fn refusal(&self) -> Option<String> {
         let all: Vec<&str> = self.stops().map(|s| s.words.as_str()).collect();
         (!all.is_empty()).then(|| all.join("\n"))
+    }
+
+    /// [`Self::package_id`] as Live's lists have it.
+    pub fn live_id(&self) -> Option<packages::PackageId> {
+        self.package_id.as_deref()?.parse().ok()
     }
 
     /// `package.share.check`'s answer.
@@ -117,12 +263,10 @@ impl Check {
             "files": self.files,
             "bytes": self.bytes,
             "gamertag": self.who,
-            "said": self.said.iter().map(|s| json!({
-                "stops": s.stops,
-                "words": s.words,
-                "fix": s.fix.map(Fix::word),
-                "item": match s.fix { Some(Fix::Item(i)) => Some(i), _ => None },
-            })).collect::<Vec<_>>(),
+            "said": self.said.iter().map(Said::json).collect::<Vec<_>>(),
+            "file_findings": self.file_findings.iter().map(|(source, findings)| {
+                (source.clone(), Value::Array(findings.iter().map(Said::json).collect()))
+            }).collect::<serde_json::Map<String, Value>>(),
         })
     }
 }
@@ -163,7 +307,9 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
     let (mut loaded, dir) = match loaded_local(data, id) {
         Ok(found) => found,
         Err(e) => {
-            c.stop(e.to_string(), None);
+            if !unread_sources(data, id, &mut c) {
+                c.stop(e.to_string(), None);
+            }
             return (c, None);
         }
     };
@@ -174,37 +320,63 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
     if loaded.package.manifest.items.is_empty() {
         c.stop("There is nothing in it yet.", None);
     }
-    let from_disc = {
-        let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
-        disc_mark::check_package(&loaded.package.manifest, files, Way::Publish).err()
-    };
-    if let Some(why) = from_disc {
+    if loaded.files.iter().any(|(path, bytes)| {
+        path.ends_with(".provenance.json")
+            && super::asset_maker::picture_references::provenance_has_halo(bytes)
+    }) {
+        c.note("Contains art made from a Halo picture.", None);
+    }
+    let manifest = &loaded.package.manifest;
+    let marked: Vec<_> = archive::marked_files(&loaded).collect();
+    let patches = ::workspace::patches::FILE;
+    let marked_patches = !loaded.files.contains_key(patches)
+        && hostfs::read(dir.join(patches)).is_ok_and(|bytes| disc_mark::holds(&bytes));
+    if manifest.package.built_from_disc || !marked.is_empty() || marked_patches {
         match recipe_of(&loaded) {
             Some(recipe) => {
                 loaded = recipe;
                 c.form = Form::Recipe;
             }
             None => {
-                c.stop(why.to_string(), None);
-                c.note("Studio can't make its recipe yet, so it stays on this Mac.", None);
+                let refusal = |name| disc_mark::Refused { name, way: Way::Publish }.to_string();
+                if manifest.package.built_from_disc {
+                    c.stop(refusal(c.name.clone()), None);
+                }
+                for file in marked {
+                    c.stop_file(manifest, file, refusal(format!("{file} in {}", c.name)));
+                }
+                if marked_patches {
+                    c.stop(refusal(format!("{patches} in {}", c.name)), None);
+                }
+                c.note(host_shell::words::fixed("Studio can't make its recipe yet, so it stays on this Mac."), None);
             }
         }
     }
+    let manifest = &loaded.package.manifest;
     for what in forbidden_files(&dir) {
-        c.stop(format!("{what}. A package can't hold it."), None);
+        let words = format!("{what}. A package can't hold it.");
+        if let Some((file, _)) = what.split_once(": ") {
+            c.stop_file(manifest, file, words);
+        } else {
+            c.stop(words, None);
+        }
     }
     for f in store_findings(store, &loaded) {
         let file = f.file.as_deref().unwrap_or("A file");
-        c.stop(format!("{file} is one of the game's own files, so it can't be shared."), f.item.map(Fix::Item));
+        c.stop_file(manifest, file, format!("{file} is one of the game's own files, so it can't be shared."));
     }
     for f in check_package(&loaded) {
-        c.stop(finding_words(&f), f.item.map(Fix::Item));
+        let words = finding_words(&f);
+        if let Some(index) = f.item {
+            c.stop_item(manifest, index, words);
+        } else {
+            c.stop(words, None);
+        }
     }
 
-    let manifest = &loaded.package.manifest;
     for (i, item) in manifest.items.iter().enumerate() {
         if packages::FIRST_PARTY_KINDS.contains(&item.kind) {
-            c.stop(format!("Item {} is one only the built-in packages hold.", i + 1), Some(Fix::Item(i)));
+            c.stop_item(manifest, i, format!("Item {} is one only the built-in packages hold.", i + 1));
         }
     }
     let models = manifest.items.iter().filter(|i| MODEL_KINDS.contains(&i.kind)).count();
@@ -215,6 +387,7 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
 
     let document =
         PackageDocument { manifest: manifest.clone(), lock: loaded.package.lock.clone(), credit: None };
+    c.says = Says::of(&document.manifest, &document.lock);
     c.files = loaded.files.len();
     c.bytes = loaded.files.values().map(|b| b.len() as u64).sum();
     match document.id() {
@@ -259,6 +432,32 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
     (c, ready.then(|| Publish { document, files: files.into_iter().collect() }))
 }
 
+/// Loading stops at the first unreadable file. Recover the manifest's
+/// source keys so the Files page can show which items need repair.
+fn unread_sources(data: &Path, id: &str, check: &mut Check) -> bool {
+    use content::package::{MANIFEST_FILE, valid_slug};
+    use hostfs::PathExt;
+
+    if !valid_slug(id) {
+        return false;
+    }
+    let dir = data.join(::workspace::PACKAGES_DIR).join(id);
+    let Some(manifest) = hostfs::read_to_string(dir.join(MANIFEST_FILE))
+        .ok()
+        .and_then(|text| Manifest::from_toml(&text).ok())
+        .filter(|manifest| manifest.package.id == id)
+    else {
+        return false;
+    };
+    check.name.clone_from(&manifest.package.name);
+    for file in manifest.items.iter().flat_map(|item| item.files()) {
+        if !dir.join(file).fs_is_file() {
+            check.stop_file(&manifest, file, format!("The package has no file {file}."));
+        }
+    }
+    !check.file_findings.is_empty()
+}
+
 /// The packages of `ids` that don't come with the game.
 fn not_built_in(ids: &[String]) -> Vec<&str> {
     if ids.is_empty() {
@@ -291,22 +490,29 @@ pub enum OnLive {
     Nothing,
     /// The package as it is here, shared at this time.
     Same { at: String },
+    /// What is in it is as it is here, shared at this time, and these parts
+    /// of what it says are newer here.
+    Words { at: String, newer: Vec<Part> },
     /// Only older ones: the last at this time, and how many there are.
     Older { at: String, count: usize },
 }
 
 impl OnLive {
-    /// What `list` has of package `slug` by `who`, when it is
-    /// `package_id` here now.
-    pub fn of(list: &[PackageSummary], who: Xuid, slug: &str, package_id: Option<&str>) -> Self {
-        let mine: Vec<&PackageSummary> = list.iter().filter(|p| p.publisher.xuid == who && p.slug == slug).collect();
-        if let Some(same) = mine.iter().find(|p| package_id == Some(p.id.to_string().as_str())) {
-            return OnLive::Same { at: same.published_at.clone() };
+    /// What `live` has of the package `here` that `who` shares. `None` when
+    /// Live lists the same contents and what it says of them is not read.
+    pub fn of(live: &Listed, who: Xuid, here: &Check) -> Option<Self> {
+        let mine: Vec<&PackageSummary> =
+            live.items.iter().filter(|p| p.publisher.xuid == who && p.slug == here.id).collect();
+        let id = here.live_id();
+        if let Some(same) = mine.iter().find(|p| Some(p.id) == id) {
+            let newer = here.says.other_than(live.says_of(&same.id)?);
+            let at = same.published_at.clone();
+            return Some(if newer.is_empty() { OnLive::Same { at } } else { OnLive::Words { at, newer } });
         }
-        match mine.iter().max_by_key(|p| p.position) {
+        Some(match mine.iter().max_by_key(|p| p.position) {
             Some(last) => OnLive::Older { at: last.published_at.clone(), count: mine.len() },
             None => OnLive::Nothing,
-        }
+        })
     }
 
     pub fn words(&self) -> String {
@@ -314,6 +520,7 @@ impl OnLive {
         match self {
             OnLive::Nothing => "Not on Live.".to_owned(),
             OnLive::Same { at } => format!("On Live as it is here, since {}.", day(at)),
+            OnLive::Words { newer, .. } => newer_words(newer),
             OnLive::Older { at, count: 1 } => {
                 format!("Live has an older one, from {}. Sharing adds this one beside it.", day(at))
             }
@@ -327,6 +534,10 @@ impl OnLive {
         match self {
             OnLive::Nothing => json!({"on_live": "nothing", "words": self.words()}),
             OnLive::Same { at } => json!({"on_live": "same", "at": at, "words": self.words()}),
+            OnLive::Words { at, newer } => {
+                let parts: Vec<_> = newer.iter().map(|p| p.word()).collect();
+                json!({"on_live": "words", "at": at, "newer": parts, "words": self.words()})
+            }
             OnLive::Older { at, count } => {
                 json!({"on_live": "older", "at": at, "count": count, "words": self.words()})
             }
@@ -392,19 +603,39 @@ impl App {
         }
     }
 
-    /// What Live has of package `id`, from a list read already; `None` when
-    /// signed out or before the list is in.
-    pub(crate) fn on_live(&self, id: &str, package_id: Option<&str>) -> Option<OnLive> {
+    /// `package.share.words`: sends the title, description and picture that
+    /// are newer here than on Live, and waits for its answer.
+    pub fn share_words_now(&mut self, id: &str) -> Result<Published, String> {
+        let (c, ready) = self.share_check(id);
+        let publish = ready.ok_or_else(|| c.refusal().unwrap_or_default())?;
+        self.live_account.reword(id, &publish)
+    }
+
+    /// The page's **Update on Live**: starts that on a thread.
+    pub(crate) fn share_words_start(&mut self, id: &str) {
+        let (c, ready) = self.share_check(id);
+        let started = ready
+            .ok_or_else(|| c.refusal().unwrap_or_default())
+            .and_then(|publish| self.live_account.start_reword(id, publish));
+        match started {
+            Ok(()) => self.info(format!("Updating {} on Live", c.name)),
+            Err(why) => self.error(why),
+        }
+    }
+
+    /// What Live has of the package `here`, from what was read already;
+    /// `None` when signed out or before the answer is in.
+    pub(crate) fn on_live(&self, here: &Check) -> Option<OnLive> {
         let who = self.live_account.entry_ref()?.xuid;
-        let list = self.live_account.packages.as_ref()?.as_ref().ok()?;
-        Some(OnLive::of(list, who, id, package_id))
+        let live = self.live_account.packages.as_ref()?.as_ref().ok()?;
+        OnLive::of(live, who, here)
     }
 
     /// `package.shared`: reads Live's list again.
     pub fn shared(&mut self, id: &str) -> Result<Value, String> {
         let (c, _) = self.share_check(id);
-        self.live_account.read_packages()?;
-        let on = self.on_live(id, c.package_id.as_deref()).unwrap_or(OnLive::Nothing);
+        self.live_account.read_packages(c.live_id())?;
+        let on = self.on_live(&c).unwrap_or(OnLive::Nothing);
         let mut v = on.json();
         v["id"] = json!(id);
         v["package_id"] = json!(c.package_id);

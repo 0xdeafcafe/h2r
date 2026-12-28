@@ -50,9 +50,9 @@ const EDIT: MethodDef = def(
 
 const TOOL: MethodDef = def(
     m::CREATURE_TOOL,
-    "The Creature tool's settings: what the next press on the picture puts down (a flock, a source or a sink of the selected flock, its area; null: a press only picks), what a new flock is of, how it goes about, and whether the flocks go about in the picture (they do while the tool is in hand: world.tool creature). Answers them all, with what was given changed",
-    r#"{"placing?":"flock|source|sink|area|null","creature?":"string","manner?":"string","moving?":"boolean"}"#,
-    r#"{"placing":"flock|source|sink|area|null","creature":"string|null","manner":"string","moving":"boolean","in_hand":"boolean"}"#,
+    "The Creature tool's settings: what the next press on the picture puts down (a flock, a source or a sink of the selected flock, its area; null: a press only picks), what a new flock is of, how it goes about, and whether the flocks go about in the picture (they do while the tool is in hand: world.tool creature). flight shows the selected flock’s recent path, restart resets the preview with the same seed. Answers the current settings",
+    r#"{"placing?":"flock|source|sink|area|null","creature?":"string","manner?":"string","moving?":"boolean","flight?":"boolean","restart?":"boolean"}"#,
+    r#"{"placing":"flock|source|sink|area|null","creature":"string|null","manner":"string","moving":"boolean","flight":"boolean","in_hand":"boolean"}"#,
     r#"{"placing":"flock","moving":true}"#,
 );
 
@@ -426,11 +426,19 @@ fn tool(app: &mut App, p: &P) -> Reply {
         }
     };
     let (creature, manner, moving) = (p.opt_str("creature")?.map(str::to_owned), manner_of(p)?, opt_bool(p, "moving")?);
+    let flight = opt_bool(p, "flight")?;
+    let restart = opt_bool(p, "restart")?.unwrap_or(false);
     if creature.is_some() || manner.is_some() {
         app.creature_apply(CreatureAction::Hold { creature, manner }).map_err(refusal)?;
     }
     if let Some(put) = placing {
         app.creature_apply(CreatureAction::Arm(put)).map_err(refusal)?;
+    }
+    if let Some(on) = flight {
+        app.creatures.show_flight = on;
+    }
+    if restart {
+        app.creatures.restart();
     }
     if let Some(on) = moving {
         app.creature_apply(CreatureAction::Moving(on)).map_err(refusal)?;
@@ -441,6 +449,7 @@ fn tool(app: &mut App, p: &P) -> Reply {
         "creature": held,
         "manner": app.manner_held(held.as_deref().unwrap_or_default()).id,
         "moving": app.creatures.moving,
+        "flight": app.creatures.show_flight,
         "in_hand": app.creatures.on,
     }))
 }

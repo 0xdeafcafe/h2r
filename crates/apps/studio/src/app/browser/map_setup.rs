@@ -1,6 +1,7 @@
 //! What Firefight and Siege ask of the open level, in the browser
 //! (docs/apps/studio/game-setup.md): which level takes them, the pane beside
-//! its picture, and their Save into the package the page keeps.
+//! its picture, and their Save into the package the page keeps. Save of the
+//! skull set and the campaign that are open goes through here too.
 //!
 //! A map variant names the map it is over by the SHA-256 of the whole map,
 //! and the page holds only parts of one. The disc's worker has it, so the
@@ -14,12 +15,15 @@ use super::App;
 use super::game_setup::{MapMode, OpenLevel, mode_blocker};
 use super::level_tab::LevelTab;
 use super::patch_store::package_label;
+use super::shell::Doc;
 use super::world_tool::WorldTool;
 use crate::web::start::Ask;
 
 /// Which setup a Save writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Saved {
+    Skulls,
+    Campaign,
     Firefight,
     Siege,
 }
@@ -33,10 +37,21 @@ impl Saved {
         }
     }
 
-    fn mode(self) -> MapMode {
+    /// The skull set or the campaign, when `doc` is its page.
+    pub(super) fn of_doc(doc: Doc) -> Option<Self> {
+        match doc {
+            Doc::Skulls => Some(Self::Skulls),
+            Doc::Campaigns => Some(Self::Campaign),
+            _ => None,
+        }
+    }
+
+    /// The mode it is a map's setup for.
+    fn mode(self) -> Option<MapMode> {
         match self {
-            Self::Firefight => MapMode::Firefight,
-            Self::Siege => MapMode::Siege,
+            Self::Skulls | Self::Campaign => None,
+            Self::Firefight => Some(MapMode::Firefight),
+            Self::Siege => Some(MapMode::Siege),
         }
     }
 }
@@ -66,7 +81,7 @@ impl App {
     /// none. What waited for it is saved.
     pub(crate) fn map_summed(&mut self, file: &str, got: Result<String, String>) {
         let Some((of, waits)) = self.game_setup.sums.waits.take() else { return };
-        let modes = waits.iter().map(|what| what.mode().label()).collect::<Vec<_>>().join(" and ");
+        let modes = waits.iter().filter_map(|what| what.mode()).map(MapMode::label).collect::<Vec<_>>().join(" and ");
         let sum = got.and_then(|sum| sum.parse::<Sha256>().map_err(|e| e.to_string()));
         let same = of.1 == file && self.map_of_disc().as_ref() == Some(&of);
         match sum {
@@ -83,18 +98,20 @@ impl App {
         }
     }
 
-    /// Save `what` as the open map's variant, in the package saves go to.
+    /// Save `what` in the package saves go to: a mode's setup as the open
+    /// map's variant.
     pub(super) fn save_setup(&mut self, what: Saved) -> Result<(), String> {
+        let Some(mode) = what.mode() else { return self.save_open_one(what, None) };
         if let Some(why) = self.map_mode_blocker() {
-            return Err(format!("{}: {why}", what.mode().label()));
+            return Err(format!("{}: {why}", mode.label()));
         }
         if self.map_sum().is_none() {
             return self.sum_first(what);
         }
         let package = self.save_package(None)?;
-        let saved = match what {
-            Saved::Firefight => self.firefight_save(&package),
-            Saved::Siege => self.siege_save(&package),
+        let saved = match mode {
+            MapMode::Firefight => self.firefight_save(&package),
+            MapMode::Siege => self.siege_save(&package),
         };
         let path = saved.map_err(|e| e.to_string())?;
         self.packages_changed();

@@ -9,6 +9,8 @@
 //! hash and a model item without the flag are each refused; an admin's
 //! credit outranks the publisher's, which outranks the manifest's. What is
 //! built from a player's own disc is refused as a file and as a package.
+//! A package's publisher changes its words and picture, nobody else does,
+//! and what is in it stays as it was published.
 use axum::{
     body::{Body, to_bytes},
     http::Request,
@@ -16,7 +18,7 @@ use axum::{
 use live_proto::{
     Xuid, lxm,
     maps::Sha256,
-    packages::{self, Lock, Manifest, PackageDocument},
+    packages::{self, Lock, Manifest, PackageAnswer, PackageDocument, Picture, Words},
     sign::{AccountRequest, EventBody, KeyPair, issue_token},
 };
 use live_server::{
@@ -135,6 +137,127 @@ async fn publish(live: &Arc<Live>, who: &Who, jws: String) -> (u16, Value) {
 
 fn stream_of(doc: &PackageDocument) -> String {
     packages::stream(&doc.id().unwrap())
+}
+
+/// `who` sets `data` as the words of the package `doc`.
+async fn set_words(live: &Arc<Live>, who: &Who, doc: &PackageDocument, data: Value) -> (u16, Value) {
+    let kind = packages::PACKAGE_WORDS_SET;
+    let jws = EventBody::at_unix(&who.key, &who.id, &stream_of(doc), kind, data, now()).sign(&who.key);
+    put_words(live, who, doc, jws).await
+}
+
+async fn put_words(live: &Arc<Live>, who: &Who, doc: &PackageDocument, jws: String) -> (u16, Value) {
+    let url = format!("/v1/packages/{}/words", doc.id().unwrap());
+    call(live, "PUT", &url, who.token(lxm::CONTENT_WRITE), jws.into_bytes()).await
+}
+
+fn words(name: &str, description: &str, picture: Option<(&str, Sha256)>) -> Value {
+    serde_json::to_value(Words {
+        name: name.into(),
+        description: Some(description.into()),
+        picture: picture.map(|(file, sha256)| Picture { file: file.into(), sha256 }),
+    })
+    .unwrap()
+}
+
+/// The words and picture of a published package.
+async fn exercise_words(live: &Arc<Live>, admin: &Who, file: Sha256, retail: Sha256) {
+    // An account of its own: uploads slow down past the first twenty.
+    let maker = &account(live, "Writer").await;
+    let stranger = account(live, "Stranger").await;
+    let shared = document("worded", "tag", file);
+    let id = shared.id().unwrap();
+    let url = format!("/v1/packages/{id}");
+    let picture = upload(live, maker, b"a picture").await;
+    let better = words("Better", "What it does", Some(("picture.png", picture)));
+
+    let (status, v) = set_words(live, maker, &shared, better.clone()).await;
+    assert_eq!(status, 404, "it is not published yet: {v}");
+    let (status, first) = publish(live, maker, signed(maker, &stream_of(&shared), &shared)).await;
+    assert_eq!(status, 201, "{first}");
+    assert!(first["package"]["words_at"].is_null(), "{first}");
+
+    // Nobody but its publisher, an admin included.
+    for other in [&stranger, admin] {
+        let (status, v) = set_words(live, other, &shared, better.clone()).await;
+        assert_eq!(status, 403, "{v}");
+        assert!(v["message"].as_str().unwrap().contains("only its publisher"), "{v}");
+    }
+    // Nor the publisher's token on words somebody else signed.
+    let data = better.clone();
+    let kind = packages::PACKAGE_WORDS_SET;
+    let forged = EventBody::at_unix(&stranger.key, &stranger.id, &stream_of(&shared), kind, data, now());
+    let (status, v) = put_words(live, maker, &shared, forged.sign(&stranger.key)).await;
+    assert_eq!(status, 403, "{v}");
+    let (_, read) = call(live, "GET", &url, None, vec![]).await;
+    assert_eq!(read["package"], first["package"]);
+
+    // Its publisher, and only the words and the picture move.
+    let (status, v) = set_words(live, maker, &shared, better.clone()).await;
+    assert_eq!(status, 200, "{v}");
+    let (_, read) = call(live, "GET", &url, None, vec![]).await;
+    assert_eq!(read["package"], v["package"]);
+    assert_eq!(read["package"]["name"], "Better");
+    assert_eq!(read["package"]["description"], "What it does");
+    assert_eq!(read["manifest"]["package"]["image"], "picture.png");
+    assert_eq!(read["lock"]["files"]["picture.png"], picture.to_string());
+    assert!(read["package"]["words_at"].is_string(), "{read}");
+    for same in ["id", "slug", "publisher", "credit", "kinds", "items", "sim", "requires", "published_at", "position"] {
+        assert_eq!(read["package"][same], first["package"][same], "{same}");
+    }
+    assert_eq!(read["manifest"]["item"], first["manifest"]["item"]);
+    assert_eq!(read["manifest"]["credit"], first["manifest"]["credit"]);
+    assert_eq!(read["lock"]["files"]["a.yaml"], first["lock"]["files"]["a.yaml"]);
+    assert_eq!(read["jws"], first["jws"]);
+    // A client takes the two signatures together.
+    let answer: PackageAnswer = serde_json::from_value(read.clone()).unwrap();
+    let doc = packages::verify_answer(&answer, &[maker.key.public().clone()]).unwrap();
+    assert_eq!(doc.id().unwrap(), id);
+    let (_, list) = call(live, "GET", "/v1/packages", None, vec![]).await;
+    let row = list["items"].as_array().unwrap().iter().find(|p| p["id"] == id.to_string()).unwrap();
+    assert_eq!(row, &read["package"]);
+
+    // The same words again, and the package published again, change nothing.
+    let (status, v) = set_words(live, maker, &shared, better.clone()).await;
+    assert_eq!((status, &v["words_jws"]), (200, &read["words_jws"]));
+    let (status, v) = publish(live, maker, signed(maker, &stream_of(&shared), &shared)).await;
+    assert_eq!((status, &v["package"]), (200, &read["package"]));
+
+    // Words that do not fit, and anything that is not words.
+    let long = "x".repeat(packages::MAX_NAME + 1);
+    let longer = "x".repeat(packages::MAX_DESCRIPTION + 1);
+    let mut items = better.clone();
+    items["item"] = first["manifest"]["item"].clone();
+    let marked = Sha256::of(&live_proto::disc_mark::seal(b"a wall"));
+    for (data, want, why) in [
+        (words(&long, "", None), 400, "over 80 characters"),
+        (words("Fine", &longer, None), 400, "over 2000 characters"),
+        (words(" ", "", None), 400, "name"),
+        (items, 400, "item"),
+        (words("Fine", "", Some(("a.yaml", picture))), 400, "one of its other files"),
+        (words("Fine", "", Some(("../up.png", picture))), 400, "up.png"),
+        // The mark keeps such a file out of the store, so it can't be named.
+        (words("Fine", "", Some(("wall.png", marked))), 409, "wall.png"),
+        (words("Fine", "", Some(("retail.png", retail))), 403, "retail"),
+    ] {
+        let (status, v) = set_words(live, maker, &shared, data).await;
+        assert_eq!(status, want, "{v}");
+        assert!(v["message"].as_str().unwrap().contains(why), "{why}: {v}");
+    }
+    // Words signed for another package, and an event of another kind.
+    let other = document("mine", "tag", file);
+    let elsewhere = EventBody::at_unix(&maker.key, &maker.id, &stream_of(&other), kind, better, now());
+    let (status, v) = put_words(live, maker, &shared, elsewhere.sign(&maker.key)).await;
+    assert_eq!(status, 400, "{v}");
+    let (status, v) = put_words(live, maker, &shared, signed(maker, &stream_of(&shared), &shared)).await;
+    assert_eq!(status, 400, "{v}");
+    let (_, after) = call(live, "GET", &url, None, vec![]).await;
+    assert_eq!(after["package"], read["package"]);
+
+    // Without a picture again.
+    let (status, v) = set_words(live, maker, &shared, words("Better", "What it does", None)).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["lock"], first["lock"]);
 }
 
 pub async fn exercise(live: Arc<Live>) {
@@ -276,6 +399,8 @@ pub async fn exercise(live: Arc<Live>) {
     .await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["package"]["credit"]["authors"], json!(["Original Team"]));
+
+    exercise_words(&live, &admin, file, retail).await;
 
     // Built from the maker's own disc: its file is not stored, under any name,
     // and the package is not published.

@@ -1,12 +1,13 @@
-//! What is in front in every shape of the window and of the split screen
-//! at once (docs/apps/studio/design/hud-ui.md, "Every shape"): one picture
-//! with a cell for each, and the pieces in each cell. How a piece moves on
+//! What is in front at the size of the window that is picked, or at every
+//! size and in every split screen at once
+//! (docs/apps/studio/design/hud-ui.md, "Sizes"): one picture with a cell for
+//! each, and the pieces in each cell. How a piece moves on
 //! a wide window is the game's own rule (`hud_edit::shapes`); the edits
 //! are those of the one shape, `super::pieces`.
 
 use std::sync::Arc;
 
-use hud_edit::shapes::{self as shape, Anchor, Held, WINDOWS};
+use hud_edit::shapes::{self as shape, Anchor, Held, Window};
 use hud_edit::{HudState, Mode};
 use hud_kit::views::superbounce_all;
 
@@ -36,6 +37,11 @@ impl Spot {
         [at[0] - x, at[1] - y, at[2] - x, at[3] - y]
     }
 
+    /// How far it is on the sheet from its place at 640 by 480.
+    pub fn moved(&self) -> [f32; 2] {
+        self.by
+    }
+
     /// Where it is counted from and where it is, on the sheet.
     pub fn held(&self) -> Option<[[f32; 2]; 2]> {
         self.piece.held.map(|ends| ends.map(|p| [p[0] + self.by[0], p[1] + self.by[1]]))
@@ -45,12 +51,14 @@ impl Spot {
 /// One shape of the window, as one player of so many sees it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cell {
-    /// Its number in [`WINDOWS`].
+    /// Its number among the windows of the sheet.
     pub window: usize,
     pub mode: Mode,
     pub name: String,
     /// Where the HUD's corners are kept, on the sheet.
     pub frame: [f32; 4],
+    /// The whole of what the player sees, on the sheet.
+    pub whole: [f32; 4],
     pub spots: Vec<Spot>,
 }
 
@@ -68,7 +76,8 @@ impl Sheet {
             let of = pieces.iter().find(|(mode, _)| *mode == c.mode).map(|(_, pieces)| pieces.as_slice()).unwrap_or_default();
             // What can't be moved and is not drawn has no place to show.
             let spots = of.iter().filter(|p| p.drawn || p.stays.is_none()).map(|p| Spot { by: c.offset(p.anchor, sheet.pinned).map(|v| v as f32), piece: p.clone() });
-            Cell { window: c.window, mode: c.mode, name: name_of(c.window, c.mode), frame: frame_of(c, sheet.pinned, safe), spots: spots.collect() }
+            let whole = whole_of(c);
+            Cell { window: c.window, mode: c.mode, name: name_of(&c.of, c.mode), frame: frame_of(c, sheet.pinned, safe), whole, spots: spots.collect() }
         });
         let cells = cells.collect();
         let c = sheet.canvas;
@@ -85,6 +94,12 @@ impl Sheet {
     }
 }
 
+/// The picture's edges on the sheet, independent of the safe area.
+pub(super) fn whole_of(cell: &shape::Cell) -> [f32; 4] {
+    let [x, y] = cell.at.map(|v| v as f32);
+    [x, y, x + cell.size[0] as f32, y + cell.size[1] as f32]
+}
+
 /// The safe area of a cell, on the sheet: where a HUD's corners are kept,
 /// or `safe`, a menu's, which stays in the middle with it.
 pub fn frame_of(cell: &shape::Cell, pinned: bool, safe: Option<[f32; 4]>) -> [f32; 4] {
@@ -97,8 +112,8 @@ pub fn frame_of(cell: &shape::Cell, pinned: bool, safe: Option<[f32; 4]>) -> [f3
 }
 
 /// What a cell is called.
-fn name_of(window: usize, mode: Mode) -> String {
-    let window = WINDOWS[window].name;
+pub(super) fn name_of(window: &Window, mode: Mode) -> String {
+    let window = window.name;
     match mode {
         Mode::Full => window.to_owned(),
         Mode::Half => format!("{window}, two players"),
@@ -115,6 +130,10 @@ pub fn modes_of(front: &Front) -> &'static [Mode] {
     }
 }
 
+/// What a sheet is of: what is in front at which drawing of it, the HUD at the
+/// edges or not, and the windows and split screens of its cells.
+type Drawn = (Front, u64, bool, Vec<Window>, Vec<Mode>);
+
 /// Whether every shape is shown, and the last sheet drawn.
 #[derive(Debug, Default)]
 pub struct Shapes {
@@ -122,7 +141,7 @@ pub struct Shapes {
     /// The game's setting HUD Position: in the 4:3 box in the middle of the
     /// window, not out at its edges.
     pub centred: bool,
-    kept: Option<((Front, u64, bool), Arc<Sheet>)>,
+    kept: Option<(Drawn, Arc<Sheet>)>,
 }
 
 impl App {
@@ -148,9 +167,13 @@ impl App {
         }
     }
 
-    /// `front` in every shape, drawn again when anything of it is another.
+    /// `front` in the window that is picked, or in every shape. Drawn again
+    /// when anything of it is another. Nothing at 4:3, where the picture is
+    /// the window.
     pub fn flat_shapes(&mut self, front: &Front) -> Option<Arc<Sheet>> {
-        let of = (front.clone(), self.flat_rev(front)?, self.shapes.centred);
+        let windows = self.menus_windows().filter(|_| self.board.show == Show::Now)?;
+        let modes = if self.shapes.on { modes_of(front).to_vec() } else { vec![self.flat_mode(front)] };
+        let of: Drawn = (front.clone(), self.flat_rev(front)?, self.shapes.centred, windows.clone(), modes.clone());
         if let Some((kept, sheet)) = &self.shapes.kept
             && *kept == of
         {
@@ -158,11 +181,16 @@ impl App {
         }
         let pinned = !self.shapes.centred;
         let (sheet, pieces, safe) = match front {
-            Front::Hud(_) => self.hud_sheet(pinned).map(|(sheet, pieces)| (sheet, pieces, None))?,
-            Front::Package(name) => self.package_sheet(name, pinned).map(|(sheet, pieces)| (sheet, pieces, None))?,
+            Front::Hud(_) => match self.hud_sheet(&windows, &modes, pinned) {
+                Some((sheet, pieces)) => (sheet, pieces, None),
+                // The last one stays while this one is read.
+                None if self.hud.reading() => return self.shapes.kept.as_ref().filter(|((of, ..), _)| of == front).map(|(_, sheet)| sheet.clone()),
+                None => return None,
+            },
+            Front::Package(name) => self.package_sheet(name, &windows, &modes, pinned).map(|(sheet, pieces)| (sheet, pieces, None))?,
             Front::Menu(_) | Front::Ours(_) => {
                 let pieces = self.pieces(front)?.to_vec();
-                (self.menu_sheet()?, vec![(Mode::Full, pieces)], Some(self.menu_safe()))
+                (self.menu_sheet(&windows)?, vec![(Mode::Full, pieces)], Some(self.menu_safe()))
             }
             Front::Parts => return None,
         };
@@ -171,10 +199,10 @@ impl App {
         Some(sheet)
     }
 
-    /// The menu shown in every shape of the window.
-    pub(crate) fn menu_sheet(&mut self) -> Option<shape::Sheet> {
+    /// The menu shown in each of `windows`.
+    pub(crate) fn menu_sheet(&mut self, windows: &[Window]) -> Option<shape::Sheet> {
         let wide = self.ui_screens.background();
-        let mut sheet = shape::Sheet::new(&[Mode::Full], true);
+        let mut sheet = shape::Sheet::over(windows, &[Mode::Full], true);
         sheet.put_menu(&self.ui_screens.shot()?.canvas.rgba, wide.as_ref().map(|c| c.rgba.as_slice()));
         Some(sheet)
     }
@@ -188,29 +216,35 @@ impl App {
         [left, top, right, bottom]
     }
 
-    /// The HUD shown in every shape at the state shown, and its pieces in
-    /// each.
-    pub(crate) fn hud_sheet(&mut self, pinned: bool) -> Option<(shape::Sheet, Vec<(Mode, Vec<Piece>)>)> {
+    /// The HUD shown in each of `windows` and `modes` at the state shown, and
+    /// its pieces in each.
+    pub(crate) fn hud_sheet(&mut self, windows: &[Window], modes: &[Mode], pinned: bool) -> Option<(shape::Sheet, Vec<(Mode, Vec<Piece>)>)> {
         let was = self.hud.was().cloned();
-        let mut sheet = shape::Sheet::new(&Mode::ALL, pinned);
-        let mut pieces = Vec::new();
-        for mode in Mode::ALL {
-            let state = HudState { mode, ..self.hud.state.clone() };
-            let session = self.hud.session.as_mut()?;
-            let picture = session.draw(&state)?;
-            let held: Vec<Held<'_>> = picture.placed.iter().map(Held::from).collect();
-            sheet.put(mode, &picture.canvas, &held, Anchor::Centre);
-            pieces.push((mode, super::pieces::of_hud(&picture, session.hud()?, was.as_ref())));
+        if self.hud.reading() {
+            return None;
         }
-        Some((sheet, pieces))
+        let state = self.hud.state.clone();
+        let drawn = self.hud.read("a HUD in every shape", |session| {
+            let mut sheet = shape::Sheet::over(windows, modes, pinned);
+            let mut pieces = Vec::new();
+            for mode in modes.iter().copied() {
+                let nothing = || "It has nothing to draw".to_owned();
+                let picture = session.draw(&HudState { mode, ..state.clone() }).ok_or_else(nothing)?;
+                let held: Vec<Held<'_>> = picture.placed.iter().map(Held::from).collect();
+                sheet.put(mode, &picture.canvas, &held, Anchor::Centre);
+                pieces.push((mode, super::pieces::of_hud(&picture, session.hud().ok_or_else(nothing)?, was.as_ref())));
+            }
+            Ok((sheet, pieces))
+        });
+        drawn.ok()
     }
 }
 
-/// Every shape of `shots`, a HUD of a package at one state. The score plate
-/// that some are drawn over is held to the bottom right corner.
-pub fn of_shots<'a>(shots: impl Iterator<Item = &'a hud_kit::preview::Shot> + Clone, pinned: bool) -> shape::Sheet {
+/// Each of `windows` with `shots`, a HUD of a package at one state. The score
+/// plate that some are drawn over is held to the bottom right corner.
+pub fn of_shots<'a>(windows: &[Window], shots: impl Iterator<Item = &'a hud_kit::preview::Shot> + Clone, pinned: bool) -> shape::Sheet {
     let modes: Vec<Mode> = shots.clone().map(|s| s.mode).collect();
-    let mut sheet = shape::Sheet::new(&modes, pinned);
+    let mut sheet = shape::Sheet::over(windows, &modes, pinned);
     for shot in shots {
         sheet.put(shot.mode, &shot.canvas, &shot.held(), Anchor::BottomRight);
     }

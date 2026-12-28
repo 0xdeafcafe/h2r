@@ -6,9 +6,7 @@
 use std::sync::Arc;
 
 use map::TagId;
-#[cfg(feature = "native")]
-use sound_edit::mixdown::BLOCK;
-use sound_edit::mixdown::{LoopMix, LoopParts};
+use sound_edit::mixdown::{BLOCK, LoopMix, LoopParts};
 use sound_edit::project::Loop;
 use sound_edit::{Looping, Pool, Project, Target, Wave};
 
@@ -21,7 +19,6 @@ use super::open::{key_of, leaf};
 
 /// What is before a document's loop, the loop and what is after it, each as
 /// long as it is saved.
-#[cfg(feature = "native")]
 pub(super) struct Around {
     /// [`PARTS`]' sounds.
     pub parts: [Option<Wave>; 3],
@@ -49,7 +46,6 @@ const DETAIL_SOUND: u32 = 4;
 const PIECES: [[u32; 3]; 2] = [[0x14, 0x1c, 0x24], [0x40, 0x2c, 0x34]];
 /// What of a sound's end is only its loop brought to whole blocks of the
 /// game's codec, frames of the output.
-#[cfg(feature = "native")]
 const ROUNDED: usize = BLOCK / 2;
 
 /// One thing a looping sound plays: round and round, or the one sound of a
@@ -284,7 +280,6 @@ impl App {
     }
 
     /// Sound `id` cut where its loop is marked.
-    #[cfg(feature = "native")]
     pub(super) fn loop_around(&mut self, id: u64) -> Result<Around, String> {
         let mix = self.mixes.get_mut(id)?;
         let points = mix.project().loop_points.ok_or("no part of it is marked to go round: Shift and a drag on the ruler marks it")?;
