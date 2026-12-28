@@ -11,7 +11,6 @@ use crate::app::activity::Task;
 use crate::app::frame::Drawer;
 use crate::plain;
 use crate::play::LinkTone;
-use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Mode, Status};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Pad};
@@ -20,7 +19,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::Studio;
 
 /// The widest the work's words and an error's are drawn.
-const WORDS_MAX: f32 = size::RIGHT.0;
+const WORDS_MAX: f32 = size::LIST_SIDE_MIN * 2.0;
 
 /// What pressing a cell does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,8 +110,8 @@ fn one_line(text: &str) -> String {
 
 impl Studio {
     /// Draw the status bar over `r`.
-    pub(super) fn status_row(&mut self, ui: &Ui, app: &mut App, r: Rect) {
-        row(ui, "##status-row", r, || self.status_bar(ui, app, Area::new(r.pos, r.size)));
+    pub(super) fn status_row(&mut self, ui: &Ui, app: &mut App, r: Area) {
+        row(ui, "##status-row", r, || self.status_bar(ui, app, r));
     }
 
     fn status_bar(&mut self, ui: &Ui, app: &mut App, area: Area) {
@@ -138,7 +137,7 @@ impl Studio {
         }
         // The kit fits cells from the right, so a restart stays beside the game
         // even when document facts have to give way.
-        let compact = area.width() < 960.0;
+        let compact = area.width() < size::DIALOG_WIDTH * 2.0;
         for item in app.update.bar_items() {
             let (id, short) = match item.kind {
                 Restart::Studio => ("update-Studio", "Restart ick"),
@@ -158,7 +157,7 @@ impl Studio {
         if let Some(more) = view.issue_summary() {
             state = format!("{state}, {more}");
         }
-        let link_width = if compact { size::FACT_LABEL[1] } else { WORDS_MAX };
+        let link_width = if compact { size::FACT_LABEL[1] + space::WORD } else { WORDS_MAX };
         let does = "The running game: pause it, step it, follow its aim, send it your edits";
         cells.push(Cell {
             icon: match view.tone {

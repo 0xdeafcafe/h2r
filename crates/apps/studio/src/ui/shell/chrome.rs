@@ -25,11 +25,6 @@ pub(in crate::ui) fn height() -> f32 {
     size::TITLE + size::MENU_BAR + size::toolbar() + size::PANE_GAP + super::doc_tabs::HEIGHT
 }
 
-// The pinned-window helpers still take the frame's rectangle.
-fn pinned_rect(area: Area) -> super::Rect {
-    super::Rect { pos: area.corners().0, size: area.size() }
-}
-
 /// What the rows keep between frames.
 #[derive(Default)]
 pub(crate) struct Chrome {
@@ -58,8 +53,8 @@ fn title(front: Option<&str>) -> String {
 }
 
 impl Studio {
-    /// Draw the rows; how tall they are together.
-    pub(in crate::ui) fn chrome(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) -> f32 {
+    /// Draw the rows and return the space left for the page.
+    pub(in crate::ui) fn chrome(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) -> Area {
         app.frame.hovered = None;
         let vp = ui.main_viewport();
         let all = Area::new(vp.work_pos(), vp.work_size());
@@ -69,12 +64,12 @@ impl Studio {
         let tools = dock.cut(Edge::Top, Len::Is(size::toolbar()));
         self.title_row(ui, app, title);
         let ask = self.want_menu.take();
-        row(ui, "##menu-row", pinned_rect(menus), || {
+        row(ui, "##menu-row", menus, || {
             bar::top(ui, Top::Menu, menus.width());
             self.menu_row(ui, app, ask, actions);
         });
-        self.toolbar(ui, app, pinned_rect(tools), actions);
-        all.height() - dock.rest().height()
+        self.toolbar(ui, app, tools, actions);
+        dock.rest()
     }
 
     /// The find box was pressed since this was last asked.
@@ -86,13 +81,13 @@ impl Studio {
 
     fn title_row(&mut self, ui: &Ui, app: &App, area: Area) {
         self.chrome.free = None;
-        row(ui, "##title-row", pinned_rect(area), || {
+        row(ui, "##title-row", area, || {
             bar::top(ui, Top::Title, area.width());
             let mut dock = Dock::new(ui, area);
             dock.cut(Edge::Right, Len::Is(space::icon()));
             let find = dock.gap(space::WORD).cut(
                 Edge::Right,
-                Len::Part { share: 0.4, least: 0.0, most: size::RIGHT.0 },
+                Len::Part { share: 0.4, least: 0.0, most: size::RIGHT.0 - space::ICON },
             );
             let free = dock.rest();
             let (a, b) = free.corners();

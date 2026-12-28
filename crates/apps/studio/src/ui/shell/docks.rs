@@ -9,13 +9,14 @@ use dear_imgui_rs::{PopupQueryFlags, StyleVar, Ui, WindowFlags};
 use super::focus::{self, Holder, Part};
 use super::places::{self, Placed};
 use super::window_panes::{self, WindowPane};
-use super::{Cx, FLAGS, Pane, Place, Rect, Shell, doc_tabs};
+use super::{Cx, FLAGS, Pane, Place, Shell, doc_tabs};
 use crate::app::App;
 use crate::app::panes::{ASSISTANT, LEVEL, LIBRARY, Layout, PAGES, Seen, WINDOW};
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command as K;
 use crate::theme;
 use crate::ui::frame::{self, pinned};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pane::{self, PaneHit, Pin, Side, Splitter, Title};
 use crate::ui::kit::tips::Bound;
@@ -27,7 +28,7 @@ const DOCK: &str = "dock";
 /// How many frames the keyboard waits for a part that is not drawn yet.
 const TRIES: u8 = 3;
 /// The row of the panes put away: their words over their bars.
-const EDGE: f32 = 24.0;
+const EDGE: f32 = size::FOOT_TAB;
 
 /// Where a pane's menu can dock it.
 const PLACES: [(Place, &str, &str); 4] = [
@@ -153,8 +154,11 @@ pub(super) fn popup_open(ui: &Ui) -> bool {
 /// A window of the frame over `r`, `cx` made to say its room and whether
 /// the keyboard is in its part. One `over` the page lies above it, in
 /// front from the frame it comes.
-pub(super) fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, has: bool, over: Option<bool>, body: impl FnOnce(&mut Cx<'_, '_>)) {
+pub(super) fn part(cx: &mut Cx<'_, '_>, name: &str, r: Area, has: bool, over: Option<bool>, body: impl FnOnce(&mut Cx<'_, '_>)) {
     let ui = cx.ui;
+    if r.is_empty() {
+        return;
+    }
     let flags = FLAGS | WindowFlags::NO_FOCUS_ON_APPEARING;
     let mut window = pinned(ui.window(name), r, flags);
     if let Some(fresh) = over {
@@ -163,7 +167,7 @@ pub(super) fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, has: bool, over: Op
     window.build(|| {
         // What opens from the part has its own inset.
         let _popups = crate::ui::kit::popup_anchor::padding(ui);
-        cx.room = r.size;
+        cx.room = r.size();
         cx.focused = has;
         body(cx);
     });
@@ -323,7 +327,7 @@ impl Shell {
 
     /// Draw the page in `all`, the room between the toolbar and the
     /// window's end: screen `n`'s, or one with no screen yet.
-    pub(super) fn draw(&mut self, n: Option<usize>, all: Rect, cx: &mut Cx<'_, '_>) {
+    pub(super) fn draw(&mut self, n: Option<usize>, all: Area, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let id = n.map_or(PAGES, |n| self.screens[n].kept_as(cx.app));
         self.now = n;
@@ -359,7 +363,9 @@ impl Shell {
                 self.want = Some((Part::Pane(place_of(&cx.app.frame.panes.layout(id), &items[item])), TRIES));
             }
         }
-        if cx.app.frame.library.focus && let Some(item) = items.iter().find(|i| i.pane.id == LIBRARY) {
+        if cx.app.frame.library.focus
+            && let Some(item) = items.iter().find(|i| i.pane.id == LIBRARY)
+        {
             // Its search takes the keyboard itself.
             self.show(cx, id, item);
             self.filled = self.filled.filter(|id| *id == LIBRARY);
@@ -384,17 +390,15 @@ impl Shell {
         }
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let (r, foot) = all.cut_top(all.size[1] - size::STATUS - if away.is_empty() { 0.0 } else { EDGE });
-        let gap = size::PANE_GAP;
-        let r = Rect {
-            pos: [r.pos[0] + gap, r.pos[1] + gap],
-            size: [(r.size[0] - 2.0 * gap).max(1.0), (r.size[1] - gap).max(1.0)],
-        };
+        let mut frame = Dock::new(ui, all);
+        let status = frame.cut(Edge::Bottom, Len::Is(size::STATUS));
+        let row = frame.cut(Edge::Bottom, Len::Is(if away.is_empty() { 0. } else { EDGE }));
+        let r = frame.rest().pad(Pad { bottom: 0., ..Pad::all(size::PANE_GAP) });
         let locked = cx.app.frame.panel.locked;
         let mut asks = Vec::new();
         self.halves.clear();
         self.parts.clear();
-        let mut seen: Vec<(usize, Rect)> = Vec::new();
+        let mut seen: Vec<(usize, Area)> = Vec::new();
 
         let filled = self.filled.and_then(|id| docked.iter().find_map(|g| Some((g, *g.here.iter().find(|&&i| items[i].pane.id == id)?))));
         if let Some((g, i)) = filled {
@@ -412,7 +416,9 @@ impl Shell {
                 seen.push((g.front(), at));
             }
             self.parts.push((Part::Document, placed.document));
-            let (strip, document) = placed.document.cut_top(doc_tabs::HEIGHT);
+            let mut body = Dock::new(ui, placed.document);
+            let strip = body.cut(Edge::Top, Len::Is(doc_tabs::HEIGHT));
+            let document = body.rest();
             // Answered once the frame is drawn: a tab picked changes the page
             // the rest is drawing.
             let focused = self.has == Part::Document;
@@ -456,18 +462,15 @@ impl Shell {
         let words: Vec<(&str, String)> = edge.iter().map(|&i| (items[i].pane.id, self.tab_words(cx, n, &items[i]))).collect();
         let words: Vec<(&str, &str)> = words.iter().map(|(id, words)| (*id, words.as_str())).collect();
         let on = self.out.and_then(|id| edge.iter().position(|&i| items[i].pane.id == id));
-        let (row, status) = foot.cut_top(foot.size[1] - size::STATUS);
         let mut picked = None;
         if !words.is_empty() {
             part(cx, "##edge-row", row, false, None, |cx| {
-                let [x, y] = row.pos;
-                touch::fill(&theme::paint(), row.pos, [x + row.size[0], y + row.size[1]], t::WINDOW);
-                cx.ui.set_cursor_screen_pos([x + space::edge(), y]);
-                picked = tabs::edge_tabs(cx.ui, "edge", &words, on);
+                let tabs_area = row.paint(t::WINDOW).pad(Pad::sides(space::edge(), 0.));
+                picked = tabs_area.draw(cx.ui, |_| tabs::edge_tabs(cx.ui, "edge", &words, on)).flatten();
             });
         }
         cx.studio.chrome.said = n.map(|n| self.screens[n].status(cx.app)).unwrap_or_default();
-        cx.studio.status_row(ui, cx.app, if words.is_empty() { foot } else { status });
+        cx.studio.status_row(ui, cx.app, status);
         if let Some(pick) = picked {
             if on == Some(pick) {
                 self.out = None;
@@ -496,14 +499,17 @@ impl Shell {
     }
 
     /// What `layout.get` and the captures say the page had.
-    fn note_seen(&self, cx: &mut Cx<'_, '_>, id: &'static str, layout: &Layout, items: &[Item], docked: &[Group], drawn: &[(usize, Rect)]) {
+    fn note_seen(&self, cx: &mut Cx<'_, '_>, id: &'static str, layout: &Layout, items: &[Item], docked: &[Group], drawn: &[(usize, Area)]) {
         let seen = items.iter().enumerate().map(|(i, item)| {
             let shut = match item.kind {
                 Kind::Window(_) => cx.app.frame.panes.window_shut(item.pane.id),
                 _ => layout.shut.contains(item.pane.id),
             };
             let docked = docked.iter().any(|g| g.here.contains(&i));
-            let rect = drawn.iter().find(|(n, _)| *n == i).map(|(_, r)| [r.pos[0], r.pos[1], r.size[0], r.size[1]]);
+            let rect = drawn.iter().find(|(n, _)| *n == i).map(|(_, r)| {
+                let [x, y] = r.corners().0;
+                [x, y, r.width(), r.height()]
+            });
             Seen {
                 id: item.pane.id,
                 words: item.pane.words,
@@ -522,7 +528,7 @@ impl Shell {
     }
 
     /// The document, with its screen's bars, or a page with no screen yet.
-    pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, n: Option<usize>, r: Rect) {
+    pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, n: Option<usize>, r: Area) {
         let half = self.halves.windows(true);
         let has = self.has == Part::Document;
         let Some(n) = n else {
@@ -532,26 +538,24 @@ impl Shell {
         };
         let screen = self.screens[n].as_mut();
         let id = screen.id();
-        let mut document = r;
+        let mut document = Dock::new(cx.ui, r);
         let bars = screen.bars(cx.app);
         if bars.strip {
-            let (strip, rest) = document.cut_left(size::STRIP);
-            document = rest;
+            let strip = document.cut(Edge::Left, Len::Is(size::STRIP));
             part(cx, &format!("###strip-{id}{half}"), strip, has, None, |cx| {
                 bar::strip(cx.ui, cx.room[1], || screen.strip(cx));
             });
         }
         if bars.tools {
-            let (tools, rest) = document.cut_top(size::toolbar());
-            document = rest;
+            let tools = document.cut(Edge::Top, Len::Is(size::toolbar()));
             part(cx, &format!("###tools-{id}{half}"), tools, has, None, |cx| {
                 bar::ground(cx.ui, cx.room[0], cx.room[1]);
                 screen.tools(cx);
                 // A bar that ends on a gap, or has nothing in it, still ends on an item.
-                touch::end_at(cx.ui, tools.pos);
+                touch::end_at(cx.ui, tools.corners().0);
             });
         }
-        part(cx, &format!("###screen-{id}{half}"), document, has, None, |cx| {
+        part(cx, &format!("###screen-{id}{half}"), document.rest(), has, None, |cx| {
             pane::ground(cx.ui, cx.room, true);
             screen.document(cx);
         });
@@ -570,7 +574,7 @@ impl Shell {
     /// Draw group `g` over `r`: the title of the pane in front, its content
     /// and, with others there, their tabs at its foot.
     #[allow(clippy::too_many_arguments)]
-    fn group(&mut self, cx: &mut Cx<'_, '_>, id: &str, items: &[Item], g: &Group, r: Rect, look: Look, asks: &mut Vec<Ask>) {
+    fn group(&mut self, cx: &mut Cx<'_, '_>, id: &str, items: &[Item], g: &Group, r: Area, look: Look, asks: &mut Vec<Ask>) {
         let i = g.front();
         let item = &items[i];
         let p = item.pane;
@@ -594,32 +598,33 @@ impl Shell {
         let said = if let Kind::Shared(i) = item.kind { shared[i].title() } else { None };
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
-            let [w, h] = cx.room;
-            title(cx, item, said.as_deref().unwrap_or(p.words), i, g.place, me, look, asks);
-            cx.room = [w, (h - size::PANE_TITLE - foot).max(1.0)];
+            let mut dock = Dock::new(ui, r);
+            dock.top(size::PANE_TITLE, |_| title(cx, item, said.as_deref().unwrap_or(p.words), i, g.place, me, look, asks));
+            let tabs_area = dock.cut(Edge::Bottom, Len::Is(foot));
+            let content = dock.rest();
+            cx.room = content.size();
             pane::ground(ui, cx.room, false);
             if over.is_some() {
                 // It lies over the others: a line says where it ends.
-                touch::line(&theme::paint(), r.pos, [r.pos[0] + r.size[0], r.pos[1] + r.size[1]], t::LINE);
+                let (start, end) = r.corners();
+                touch::line(&theme::paint(), start, end, t::LINE);
             }
-            touch::scroll(ui, &format!("##pane-{}", p.id), cx.room, || {
-                let mut body = || match (item.kind, n) {
-                    (Kind::Window(p), _) => window_panes::draw_window_pane(cx, p),
-                    (Kind::Shared(i), _) => shared[i].draw(cx),
-                    (_, Some(n)) => screens[n].pane(p.id, cx),
-                    _ => {}
-                };
-                if seek {
-                    found = field::seeking(body);
-                } else {
-                    body();
-                }
+            content.draw(ui, |area| {
+                touch::scroll(ui, &format!("##pane-{}", p.id), area.size(), || {
+                    let mut body = || match (item.kind, n) {
+                        (Kind::Window(p), _) => window_panes::draw_window_pane(cx, p),
+                        (Kind::Shared(i), _) => shared[i].draw(cx),
+                        (_, Some(n)) => screens[n].pane(p.id, cx),
+                        _ => {}
+                    };
+                    if seek {
+                        found = field::seeking(body);
+                    } else {
+                        body();
+                    }
+                })
             });
-            if foot > 0.0 {
-                // At the pane's own foot: the space after the content would push them past it.
-                ui.set_cursor_screen_pos([r.pos[0], r.pos[1] + h - foot]);
-                tabs(ui, w, asks);
-            }
+            tabs_area.draw(ui, |a| tabs(ui, a.width(), asks));
         });
         if found {
             self.seek = None;
@@ -797,7 +802,7 @@ fn place_of(layout: &Layout, item: &Item) -> Place {
 }
 
 /// The page cut up, after what was dragged this frame.
-fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Rect, locked: bool) -> Placed {
+fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Area, locked: bool) -> Placed {
     let has = |place| docked.iter().any(|g| g.place == place);
     let cut = |app: &App| {
         let layout = app.frame.panes.layout(id);
@@ -808,25 +813,25 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Rec
     for (place, gap) in &placed.gaps {
         let of = placed.at(*place).or_else(|| placed.at(Place::Below)).unwrap_or_default();
         let upright = matches!(place, Place::Left | Place::Right);
-        let now = of.size[usize::from(!upright)];
+        let now = of.size()[usize::from(!upright)];
         let ends = match place {
             Place::Left => size::LEFT.1,
             Place::Right => size::RIGHT.1,
-            Place::Below => [places::PANE, r.size[1] - places::PANE - size::PANE_GAP],
-            Place::Foot => [places::PANE, r.size[1] - places::DOCUMENT[1] - size::PANE_GAP],
+            Place::Below => [places::PANE, r.height() - places::PANE - size::PANE_GAP],
+            Place::Foot => [places::PANE, r.height() - places::DOCUMENT[1] - size::PANE_GAP],
         };
         let usual = usual(items, docked, *place);
         let gap_id = format!("splitter-{}", place.id());
         let mut to = now;
         part(cx, &format!("###{gap_id}"), *gap, false, None, |cx| {
-            touch::fill(&theme::paint(), gap.pos, [gap.pos[0] + gap.size[0], gap.pos[1] + gap.size[1]], t::WINDOW);
+            gap.paint(t::WINDOW);
             if locked {
                 return;
             }
             let splitter = Splitter {
                 id: &gap_id,
                 upright,
-                length: gap.size[usize::from(upright)],
+                length: gap.size()[usize::from(upright)],
                 after: *place != Place::Left,
                 usual: &[usual],
                 // A window too small for them can leave less.
@@ -891,7 +896,11 @@ fn title(cx: &mut Cx<'_, '_>, item: &Item, words: &str, i: usize, place: Place, 
     }
     menu::rule(ui);
     let filled = look == Look::Filled;
-    let (fill, does) = if filled { ("Back to its place", "Shows the rest of the page again") } else { ("Fill the window", "Shows this pane alone. The title's double click does too") };
+    let (fill, does) = if filled {
+        ("Back to its place", "Shows the rest of the page again")
+    } else {
+        ("Fill the window", "Shows this pane alone. The title's double click does too")
+    };
     if MenuRow::new("pane-fill", fill).does(does).show(ui) {
         asks.push(Ask::Fill(i));
     }
@@ -925,7 +934,7 @@ fn landing(on: Option<Place>, side: Side, has: impl Fn(Place) -> bool) -> Option
 }
 
 /// While a pane is carried: where it would go, drawn over the page.
-fn targets(ui: &Ui, items: &[Item], docked: &[Group], placed: &Placed, r: Rect, asks: &mut Vec<Ask>) {
+fn targets(ui: &Ui, items: &[Item], docked: &[Group], placed: &Placed, r: Area, asks: &mut Vec<Ask>) {
     if !drag::carries(DOCK) {
         return;
     }
@@ -934,8 +943,8 @@ fn targets(ui: &Ui, items: &[Item], docked: &[Group], placed: &Placed, r: Rect, 
     let flags = (frame::PANE - WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS) | FLAGS | WindowFlags::NO_INPUTS | WindowFlags::NO_BACKGROUND;
     pinned(ui.window("###dock-targets"), r, WindowFlags::empty()).flags(flags).build(|| {
         for (on, at) in on {
-            let end = [at.pos[0] + at.size[0], at.pos[1] + at.size[1]];
-            let Some((side, id)) = pane::dock_guide(ui, at.pos, end, DOCK, |side| landing(on, side, has).is_some()) else { continue };
+            let (start, end) = at.corners();
+            let Some((side, id)) = pane::dock_guide(ui, start, end, DOCK, |side| landing(on, side, has).is_some()) else { continue };
             if let (Some(to), Some(i)) = (landing(on, side, has), items.iter().position(|i| i.pane.id == id)) {
                 asks.push(Ask::Move(i, to));
             }

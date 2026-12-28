@@ -690,7 +690,7 @@ impl Studio {
         // clear it: an open peek closes when it moves to another row.
         app.frame.hovered_before = app.frame.hovered.clone();
         let bar_span = span("ui.bar");
-        let top = self.chrome(ui, app, &mut actions);
+        let body = self.chrome(ui, app, &mut actions);
         // The page picks the device when it is drawn.
         if app.device_build.open_target.is_some() {
             screens::devices::open(app);
@@ -722,7 +722,7 @@ impl Studio {
             app.info(format!("{asset}: open it from the Library"));
         }
         self.command_panel(app);
-        self.frame_body(ui, app, gpu, top, &mut actions);
+        self.frame_body(ui, app, gpu, body, &mut actions);
         self.previous_scope = Some(scope);
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).

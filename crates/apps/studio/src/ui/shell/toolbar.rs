@@ -12,7 +12,6 @@ use crate::app::step_names::LISTED;
 use crate::app::{Action, App, crumbs, frame as chain};
 use crate::play::possession::{self, Op};
 use crate::play::{Apply, pair::Request};
-use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Button, Split, Tool, ToolHit};
 use crate::ui::kit::field;
 use crate::ui::kit::icon::Icon;
@@ -28,11 +27,11 @@ use crate::ui::{Studio, package_bar, package_dialogs, play_on, rebuild};
 /// Between "Saves to" and its box.
 const SAVES_GAP: f32 = bar::NEXT + space::GROUP;
 /// Below this width the history and edit tools join the game tools.
-const FOLDED: f32 = 420.0;
+const FOLDED: f32 = size::FORM_W - size::ROW;
 /// The window's width under which the setup's combo is narrow.
-const NARROW: f32 = 1100.0;
+const NARROW: f32 = size::FORM_W * 2.5;
 /// Below this width the game tools open together, leaving room for Saves to.
-const GAME_FLYOUT: f32 = 620.0;
+const GAME_FLYOUT: f32 = size::FORM_W + size::ROW * 9.0;
 const HISTORY: usize = 15;
 
 /// What the toolbar keeps between frames.
@@ -60,9 +59,9 @@ enum Act {
 }
 
 impl Studio {
-    pub(super) fn toolbar(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
+    pub(super) fn toolbar(&mut self, ui: &Ui, app: &mut App, r: Area, actions: &mut Vec<Action>) {
         row(ui, "##studio-bar", r, || {
-            let w = Area::new(r.pos, r.size).width();
+            let w = r.width();
             bar::top(ui, bar::Top::Tools, w);
             bar::grip(ui);
             let folded = w < FOLDED;
@@ -210,7 +209,7 @@ impl Studio {
             self.play_where(ui, app, actions);
         });
         bar::next(ui);
-        self.setup(ui, app, if compact { size::DIALOG_MIN_BUTTON } else { size::FACT_LABEL[1] });
+        self.setup(ui, app, if compact { size::DIALOG_MIN_BUTTON + bar::NEXT } else { size::FACT_LABEL[1] + space::WORD });
         if width >= GAME_FLYOUT {
             crate::ui::play_setup::popup(ui, app);
         }
@@ -309,10 +308,10 @@ impl Studio {
         let inline = inline_width <= notice_room;
         let notice_width = if inline { inline_width } else if notice_room >= size::TOOL { size::TOOL } else { 0.0 };
         let mut dock = Dock::new(ui, area);
-        let package_area = dock.cut(Edge::Right, Len::Is(package_width));
         if package_width > 0.0 {
             dock.gap(bar::NEXT);
         }
+        let package_area = dock.cut(Edge::Right, Len::Is(package_width));
 
         let mut pressed = None;
         dock.right(Len::Is(notice_width), |area| {

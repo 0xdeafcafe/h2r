@@ -10,7 +10,6 @@ use super::{Go, Shell, level_drag, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::split::Side;
 use crate::app::{Action, App, Doc};
-use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::field::TextField;
@@ -21,7 +20,7 @@ use crate::ui::kit::popup_anchor;
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::tabs::{self, DocTab, TabHit};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::tags::{class, preview};
 
 /// The one tab of the menus and the HUDs (`app::menus`).
@@ -160,10 +159,10 @@ pub(super) fn carried(app: &App, key: &str) -> Option<Page> {
 /// Draw the strip over `r`, [`HEIGHT`] tall, for a document with the
 /// keyboard or without. What was done to a tab: [`answer`] does it, once
 /// the page the tab may change is drawn.
-pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
+pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Area, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
     let mut done = None;
     row(ui, "##document-tabs", r, || {
-        let area = Area::new(r.pos, r.size).paint(t::WINDOW);
+        let area = r.paint(t::WINDOW);
         let mut dock = Dock::new(ui, area);
         done = dock.top(size::TAB, |strip| draw_strip(ui, shell, app, strip, focused, actions)).flatten();
         dock.fill(|line| tabs::doc_line(ui, line.width(), focused));
@@ -184,7 +183,7 @@ fn draw_strip(ui: &Ui, shell: &mut Shell, app: &mut App, strip: Area, focused: b
     let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
     let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front, focused).width(ui)).collect();
     if widths.iter().sum::<f32>() > room.width() {
-        widths.iter_mut().for_each(|w| *w = w.min(size::LEVEL_CARD));
+        widths.iter_mut().for_each(|w| *w = w.min(size::LEVEL_CARD + space::LEVEL_CARD_GAP));
     }
     if let Some(f) = front {
         widths[f] = widths[f].min(room.width());

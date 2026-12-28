@@ -38,9 +38,8 @@ enum Does {
 
 impl Studio {
     /// Draw the status bar in the shell's pinned window.
-    pub(super) fn status_row(&mut self, ui: &Ui, app: &mut App, window: super::Rect) {
-        let area = Area::new(window.pos, window.size);
-        row(ui, "##status-row", window, || {
+    pub(super) fn status_row(&mut self, ui: &Ui, app: &mut App, area: Area) {
+        row(ui, "##status-row", area, || {
             area.draw(ui, |area| self.status_bar(ui, app, area.width()));
         });
     }

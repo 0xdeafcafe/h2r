@@ -54,7 +54,8 @@ mod window_panes;
 use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
 
 use super::Studio;
-use super::frame::{Rect, pinned};
+use super::frame::pinned;
+use crate::ui::kit::layout::Area;
 use super::kit::icon::Icon;
 use super::kit::tips::Bound;
 use super::kit::tokens::size;
@@ -314,7 +315,7 @@ pub(crate) struct Shell {
     /// The screen that is drawn.
     now: Option<usize>,
     /// The parts of the page the last frame drew, those over others last.
-    parts: Vec<(Part, Rect)>,
+    parts: Vec<(Part, Area)>,
     /// The part with the keyboard.
     has: Part,
     /// The part it is on its way to, and for how many frames more it is
@@ -360,7 +361,7 @@ impl Default for Shell {
 const FLAGS: WindowFlags = WindowFlags::NO_SCROLLBAR.union(WindowFlags::NO_SCROLL_WITH_MOUSE);
 
 /// A row of the frame, `r` big, `body` drawn from its top left.
-pub(crate) fn row(ui: &Ui, name: &str, r: Rect, body: impl FnOnce()) {
+pub(crate) fn row(ui: &Ui, name: &str, r: Area, body: impl FnOnce()) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
     let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
     pinned(ui.window(name), r, FLAGS | WindowFlags::NO_FOCUS_ON_APPEARING).build(|| {
@@ -411,7 +412,7 @@ impl Shell {
 impl Studio {
     /// Draw `page` over `r`, from the toolbar to the window's end: its
     /// document, the panes round it and the foot.
-    pub(super) fn page_frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) {
+    pub(super) fn page_frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Area, actions: &mut Vec<Action>) {
         self.follow_split(app);
         // A press on another page must never rebind a button.
         if page != Page::Link(crate::app::shell::LinkPage::Controls) {
@@ -422,7 +423,7 @@ impl Studio {
         // the rest of it.
         let mut shell = std::mem::take(&mut self.shell);
         let mut asked = Vec::new();
-        let mut cx = Cx { ui, app, gpu, actions, studio: self, page, room: r.size, focused: false, asked: &mut asked };
+        let mut cx = Cx { ui, app, gpu, actions, studio: self, page, room: r.size(), focused: false, asked: &mut asked };
         shell.draw(n, r, &mut cx);
         cx.actions.extend(crate::ui::interact::take_row_copy());
         self.shell = shell;
