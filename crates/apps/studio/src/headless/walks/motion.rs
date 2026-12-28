@@ -463,7 +463,14 @@ fn lip_sync_keys_the_mouth_and_reopens_the_line() -> Result<()> {
         w.step("keyboard-key", |w| {
             let at = tick.context("no playhead tick")?;
             let was = mouse.as_ref().context("no mouse key")?[at];
-            // The Open slider has the keyboard after the click.
+            // A control takes Home and End once the keyboard is on it, and a
+            // click alone leaves them to the page: Tab on, and back.
+            w.key(Key::Tab)?;
+            w.h.hold(Key::ModShift, true);
+            let back = w.key(Key::Tab);
+            w.h.hold(Key::ModShift, false);
+            back?;
+            w.input(Step::Wait(2))?;
             ensure!(lips::tick_at(w.app.lips.head) == at, "the slider lost the playhead");
             w.key(if was < 128 { Key::End } else { Key::Home })?;
             ensure!(lips::tick_at(w.app.lips.head) == at, "the inspector key moved the playhead");
