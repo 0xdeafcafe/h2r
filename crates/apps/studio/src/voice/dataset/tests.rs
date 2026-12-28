@@ -124,8 +124,10 @@ fn resampling_keeps_the_pitch_and_the_length() {
         })
         .collect();
     let out = resample(&high, 44_100, RATE);
-    let peak = out[1000..].iter().map(|s| s.unsigned_abs()).max().unwrap();
-    assert!(peak < 50, "{peak}");
+    // Not the last 40 ms: there the tone is cut off, and a cut has every
+    // pitch in it.
+    let peak = out[1000..23_000].iter().map(|s| s.unsigned_abs()).max().unwrap();
+    assert!(peak < 5, "{peak}");
     // The top of the speech stays: 10 kHz of a 32 kHz line keeps its level.
     let top: Vec<i16> = (0..32_000u32)
         .map(|i| {

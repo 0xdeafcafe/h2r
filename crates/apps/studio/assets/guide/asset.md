@@ -29,4 +29,4 @@ Start from one of the game's vehicles or weapons, and yours borrows its movement
 The whole asset in your package, half made too, with its pictures and models. Home lists it under *Recent*.
 
 ## What it needs
-- Pictures made from words need Codex signed in, under *File > New picture > Codex*. You see the price first. A picture of your own costs nothing.
+- Pictures made from words need Codex signed in. While it is not, a picture's *Make* pane has *Sign in*. You see the price first. A picture of your own costs nothing.

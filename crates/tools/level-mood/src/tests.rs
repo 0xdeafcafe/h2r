@@ -101,6 +101,25 @@ fn a_mood_mixed_with_itself_is_that_mood() {
     assert_eq!(other.sky.weather.sound, None, "and the sound is the larger share's");
 }
 
+/// How strong a mood is changes on every frame of a drag, and each is told of
+/// the hand's changes by what the one before left.
+#[test]
+fn a_change_by_hand_is_still_one_after_the_strength_changed() {
+    let before = level(Sky::default());
+    let mut last = first(&before, &full(Mood::GoldenHour));
+    let mut now = last.clone();
+    now.sky.wind.speed = 7.0.into();
+    now.sky.layers.push(Layer::new("more", Kind::Clouds(Clouds::default())));
+    for strong in [0.9, 0.6, 0.3] {
+        let hand = changed(&last, &now);
+        assert_eq!(hand, [Row::Clouds, Row::Wind], "at {strong}");
+        let made = change(&before, &last, &now, &Ask { strong, ..Ask::of(Mood::GoldenHour) }, &hand).level;
+        assert_eq!(made.sky.wind.speed, now.sky.wind.speed, "at {strong}");
+        last = left(&last, &now, &made, &hand);
+        now = made;
+    }
+}
+
 #[test]
 fn locked_rows_and_changes_by_hand_stay() {
     let before = level(Sky::default());

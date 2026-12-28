@@ -233,7 +233,7 @@ impl Lists {
                 act(cx.app, &Act::Best { take });
             }
             bar::next(ui);
-            if Tool::new("mocap-remove", Icon::Delete, "Take it off the list", "Undo brings it back").off(none).show(ui)
+            if Tool::new("mocap-remove", Icon::Delete, "Take it off the list", "The take in front goes. Undo brings it back").off(none).show(ui)
                 && let Some(take) = front
             {
                 act(cx.app, &Act::Remove { take });

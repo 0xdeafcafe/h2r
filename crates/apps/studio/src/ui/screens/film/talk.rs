@@ -14,7 +14,7 @@ use super::{Goes, Shared, act, edit, secs};
 use crate::app::App;
 use crate::app::film::Act;
 use crate::app::film::found::Kind;
-use crate::app::film::video::WHERE;
+use crate::app::film::video::TYPED;
 use crate::app::mixes::ByHand;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -37,7 +37,7 @@ const FACE_PX: [u32; 2] = [136, 120];
 /// The most lines of the game that a search shows.
 const SHOWN: usize = 40;
 const WAYS: [(&str, &str); 3] = [
-    ("Type it", WHERE.typed),
+    ("Type it", TYPED),
     ("Record it", "Say it yourself: the lips follow what you said"),
     ("From the game", "A line the game already has"),
 ];
@@ -307,7 +307,7 @@ fn this_line(ui: &Ui, app: &mut App, shared: &mut Shared, line: &Line, film: &Fi
     if let Some(on) = tick(ui, "film-line-subtitle", "Subtitle, the same words", "Shows the words at the foot of the video while he says them", line.subtitle, None) {
         edit(app, &Edit::Line { id: line.id, set: LineSet { subtitle: Some(on), ..LineSet::default() } }, None);
     }
-    if button(ui, Button::new("film-line-remove", "Take the line out", "Undo brings it back").icon(Icon::Delete)) {
+    if button(ui, Button::new("film-line-remove", "Take the line out", "The line and its subtitle leave the film. Undo brings them back").icon(Icon::Delete)) {
         edit(app, &Edit::Remove { id: line.id }, None);
     }
 }
