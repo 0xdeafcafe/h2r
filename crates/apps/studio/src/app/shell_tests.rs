@@ -681,6 +681,12 @@ fn every_undo_button_runs_undo_doc() {
                     "History's Undo it must step the level's history");
                 continue;
             }
+            // The browser has no command catalogue: its App steps the front
+            // document on Undo and Redo themselves (app/browser.rs).
+            if path.ends_with("shell/browser_panes.rs") && (line.contains("\"changes-undo\"") || line.contains("\"changes-redo\"")) {
+                assert!(rest.contains(&format!("cx.actions.push(Action::{word});")), "the browser's {word}");
+                continue;
+            }
             let local = [
                 ("\"recordings-undo\"", "if undo && let Err(why) = cx.app.profiler.undo_recording()"),
                 ("\"device-undo-team\"", "&& let Some(before) = previous.pop()"),
