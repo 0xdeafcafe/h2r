@@ -181,13 +181,15 @@ fn rest(app: &mut App, whole: bool) {
 }
 
 /// The lamps he stands in.
-fn rig_light(cx: &mut Cx<'_, '_>, width: f32) {
+fn rig_light(cx: &mut Cx<'_, '_>, width: f32, bar: bool) {
     let ui = cx.ui;
     let light = &mut cx.app.pose.light;
     let names: Vec<&str> = stage_light::PRESETS.iter().map(|p| p.label).collect();
     let shown = light.name();
     let tip = Tip::new("Lit by", "The light he stands in. Its pane changes each lamp").key(Bound::Own("L"));
-    if let Some(n) = Combo::new("rig-lit-by", tip, &shown, width).choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
+    let field = Combo::new("rig-lit-by", tip, &shown, width);
+    let field = if bar { field.bar() } else { field };
+    if let Some(n) = field.choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
         light.pick(n);
     }
 }
@@ -456,7 +458,7 @@ impl Rig {
         if let Some(backdrop) = rows.show(ui, "Backdrop", |width| super::lit_by::backdrop(cx, "rig-backdrop", width)) {
             cx.app.pose.background = backdrop.background();
         }
-        rows.show(ui, "Lit by", |width| rig_light(cx, width));
+        rows.show(ui, "Lit by", |width| rig_light(cx, width, false));
         if matching {
             self.table.settings(cx, &rows);
         } else {
@@ -480,6 +482,8 @@ impl Rig {
         if cx.app.pose.bench == RigBench::Pose {
             bar::word(ui, "Turn about");
             Self::turn_about(cx, size::COMBO_MIN, true);
+            bar::gap(ui);
+            rig_light(cx, size::COMBO_MIN, true);
             bar::gap(ui);
         }
         let tip = Tip::new("Show", "What stands over him, where he is seen from, and what he stands against");
@@ -622,7 +626,7 @@ impl Screen for Rig {
         }
         let posing = cx.app.pose.bench == RigBench::Pose;
         let settings = if posing {
-            cx.ui.calc_text_size("Turn about")[0].ceil() + size::COMBO_MIN + bar::gap_width()
+            cx.ui.calc_text_size("Turn about")[0].ceil() + 2.0 * size::COMBO_MIN + 2.0 * bar::gap_width()
                 + crate::ui::kit::tokens::space::WORD
         } else {
             size::TOOL + bar::next_width()

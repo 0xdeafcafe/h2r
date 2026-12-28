@@ -674,6 +674,10 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             w.reveal(pane, "###pose-light-soft_front")?;
             w.click(&format!("{pane}>###pose-light-soft_front"))?;
             ensure!(w.app.pose.light.name() == "Soft front", "the Soft tile did not restore its light");
+            let noon = crate::app::stage_light::PRESETS.iter().position(|p| p.id == "noon").context("missing Noon light")?;
+            w.click("tools-rig>###rig-lit-by")?;
+            w.click(&format!("###rig-lit-by-{noon}"))?;
+            ensure!(w.app.pose.light.name() == "Noon", "the toolbar did not change the stage light");
             Ok(())
         });
         w.step("save-pose", |w| {
