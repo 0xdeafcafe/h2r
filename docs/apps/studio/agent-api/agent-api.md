@@ -1032,7 +1032,7 @@ Moved to [agent-api-media.md](agent-api-media.md#voices).
 | `sandbox.library.bind {asset,name?}` | Sets a mix in the same package on `package:arena` or a variant or type such as `item:arena:0`. Omit name to clear. Returns the asset and name or null. |
 | `sandbox.library.selected {package?,map_variant?,game_type?}` | Returns the applicable `id` or null. Variant precedes type, then package. Without arguments uses the current selection. |
 | `hud.weapons {}` | Returns installed `weapons` with `game,path,name,review`. Use the full path as `weapon`. |
-| `hud.design {game?,view?,weapon?,panel?,piece?,state?,size?,width?,position?,playback?,at?,out?}` | Opens the selected view and optionally writes the selected HUD to a PNG outside Git. Use a returned panel name and piece ID, a unique widget name or `shield`. |
+| `hud.design {game?,view?,picture_view?,weapon?,panel?,piece?,state?,size?,width?,position?,playback?,at?,out?}` | Opens the selected view and optionally writes the selected HUD to a PNG outside Git. Set `picture_view` to `now` for the draft or `before` for the opened HUD and weapon art. Use a returned panel name and piece ID, a unique widget name or `shield`. |
 | `hud.design.set {piece?,field,value}` | Sets a field from the HUD editor tables. Supply its value as a string, for example `{"field":"x0","value":"-4"}`. |
 | `hud.design.picture {fit?,png?,reset?}` | Edits the held weapon. A PNG path selects a local picture. Reset restores the model fitting. |
 | `hud.design.copy {to,whole?}` | Copies the look or, with `whole:true`, the whole selected piece to the matching piece in another game. |

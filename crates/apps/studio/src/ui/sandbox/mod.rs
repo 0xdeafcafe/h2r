@@ -55,7 +55,7 @@ pub(crate) struct Desk {
     return_to: Option<Doc>,
     pub(crate) failure: Option<String>,
     free_drag: bool,
-    before: bool,
+    pub(crate) before: bool,
 }
 
 impl Desk {

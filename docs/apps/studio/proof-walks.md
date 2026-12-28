@@ -112,7 +112,9 @@ The gameplay walks live under `headless/walks/gameplay/`. Select them with
 `-E 'test(headless::walks::gameplay)'`. The three HUD walks and the Sandbox
 mixer need an extracted tag store with Lockout and the imported Halo and
 Halo 3 sandbox sources. Set `H2_TAGS` to that store. Each walk keeps its
-personal HUD design beside an isolated view of the store.
+personal HUD design beside an isolated view of the store. The three
+HUD walks switch to Before and back to Now after editing a piece and
+check the piece's drawn position and its draft offset.
 
 Playlists uses the offline Live fixture for admin access. The walk opens
 and saves through the editor, then reopens the file from the command pane's

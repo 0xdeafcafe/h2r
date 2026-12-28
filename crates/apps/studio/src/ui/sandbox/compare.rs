@@ -60,10 +60,9 @@ fn preview_huds(session: &HudSession) -> impl Iterator<Item = &Hud> {
 }
 
 impl Preview {
-    fn read(app:&App,game:usize,session: &mut HudSession, state: &HudState, background: Option<&Arc<Picture>>, old: &mut Option<Self>) {
+    fn read(app:&App,game:usize,session: &mut HudSession, state: &HudState, before: bool, background: Option<&Arc<Picture>>, old: &mut Option<Self>) {
         let shape = Shape::of(app,state.mode);
-        let before = app.sandbox_design.before;
-        let fit=super::weapons::fit_for(app,game);
+        let fit=if before {Default::default()} else {super::weapons::fit_for(app,game)};
         // Include the edits to both the unit and the carried weapon. Selection
         // does not change the texture and is drawn as a separate kit overlay.
         if old.as_ref().is_some_and(|p| {
@@ -83,10 +82,14 @@ impl Preview {
             *old = None;
             return;
         };
-        let fitted=super::canvas::WeaponSlot::read(session,&picture,state.mode).and_then(|slot|{
-            let [w,h]=slot.size();
-            super::icon_for(app,game,w,h).ok().map(|pixels|(slot,pixels))
-        });
+        let fitted = if before {
+            None
+        } else {
+            super::canvas::WeaponSlot::read(session, &picture, state.mode).and_then(|slot| {
+                let [w, h] = slot.size();
+                super::icon_for(app, game, w, h).ok().map(|pixels| (slot, pixels))
+            })
+        };
         let mut canvas = picture.canvas;
         if let Some((slot,_))=&fitted {slot.clear(&mut canvas);}
         if let Some(background) = background {
@@ -456,10 +459,11 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>) {
     let state = &super::playback::state(cx.app);
     let frame = Shape::of(cx.app,state.mode).size();
     let background = shared_background(cx.app);
+    let before = super::canvas::before(cx);
     for game in 0..3 {
         let mut old=cx.app.sandbox_design.compare.previews[game].take();
         if let Some(mut session)=cx.app.sandbox_design.sessions[game].take(){
-            Preview::read(cx.app,game,&mut session,state,background.as_ref(),&mut old);
+            Preview::read(cx.app,game,&mut session,state,before,background.as_ref(),&mut old);
             cx.app.sandbox_design.sessions[game]=Some(session);
             cx.app.sandbox_design.compare.previews[game]=old;
         }

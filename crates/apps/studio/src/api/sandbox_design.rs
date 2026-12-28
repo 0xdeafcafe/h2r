@@ -13,7 +13,7 @@ use std::path::Path;
 use studio_proto::code;
 
 pub struct Design;
-const RESULT: &str = r#"{"playback":"object","size":"string","width":"integer","position":"string","view":"string","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
+const RESULT: &str = r#"{"playback":"object","size":"string","width":"integer","position":"string","view":"string","picture_view":"now|before","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
 
 pub(super) const TOUR_HUD_COMPARE: MethodDef = def(
     "tour.hud_compare",
@@ -87,7 +87,7 @@ impl Provider for Design {
             def(
                 "hud.design",
                 "Open Design, Weapons or Compare. Set a view, play or seek a HUD example and render a local PNG.",
-                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","playback?":"hit|recharge|pause|resume|stop","at?":"number","out?":"string"}"#,
+                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","picture_view?":"now|before","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","playback?":"hit|recharge|pause|resume|stop","at?":"number","out?":"string"}"#,
                 RESULT,
                 r#"{"game":"halo1","view":"design"}"#,
             ),
@@ -301,6 +301,12 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             }
         };
         let (size, centred) = window(p)?;
+        let before = match p.opt_str("picture_view")? {
+            Some("before") => true,
+            Some("now") => false,
+            Some(_) => return Err(err(code::INVALID_PARAMS, "Choose now or before")),
+            None => app.sandbox_design.before,
+        };
         let clip = playback(app, p)?;
         desk::open(app, view, i, p.opt_str("weapon")?).map_err(refused)?;
         hud::state(app, p)?;
@@ -317,6 +323,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             pick(app, piece)?;
         }
         app.sandbox_design.playback = clip;
+        app.sandbox_design.before = before;
         if let Some(file) = p.opt_str("out")? {
             let path = Path::new(file);
             super::docs::outside_git(path)?;
@@ -397,6 +404,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         "playback":{"clip":d.playback.name(),"playing":d.playback.playing,"at":d.playback.at,"duration":d.playback.duration()},
         "size":app.menus.size.key(),"width":app.menus.window().size[0],"position":if app.shapes.centred {"centred"} else {"edges"},
         "view":match d.mode {Mode::Compare=>"compare",Mode::Weapons=>"weapons",_=>"design"},
+        "picture_view":if d.before {"before"} else {"now"},
         "game":GAMES[i],"panel":h.name,"panels":panels,"piece":d.pick.map(id_of),
         "pieces":h.widgets.iter().map(|w|json!({"id":id_of(w.key),"name":w.name,"offset":w.offset(app.hud.state.mode),"dirty":w.is_dirty()})).collect::<Vec<_>>(),
         "weapon":d.weapons.selected.map(|i|&d.weapons.rows[i].path),

@@ -181,6 +181,27 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             );
             Ok(())
         });
+        w.step("before-and-now", |w| {
+            let (key, item, _) = picked.as_ref().context("No edited HUD piece")?;
+            let original = old_rect.context("No reference rectangle")?;
+            let edited = w.gameplay_rect(item)?;
+            w.click("###sandbox-picture-view-1")?;
+            let before = w.gameplay_rect(item)?;
+            ensure!(
+                (before[0] - original[0]).abs() <= 1.0 && edited[0] > before[0] + 1.0,
+                "Before did not show the original position"
+            );
+            ensure!(
+                Some(offset(w, game, *key)?) == nudged,
+                "Viewing Before changed the edited position"
+            );
+            w.click("###sandbox-picture-view-0")?;
+            ensure!(
+                (w.gameplay_rect(item)?[0] - edited[0]).abs() <= 1.0,
+                "Now did not show the edited position"
+            );
+            Ok(())
+        });
         w.step("save", |w| {
             w.click("###hud-view")?;
             w.click("##hud-design-save")?;

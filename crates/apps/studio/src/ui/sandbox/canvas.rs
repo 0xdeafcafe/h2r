@@ -587,7 +587,7 @@ fn draw_flat(
                 at: moved,
                 does: MOVE,
                 keeps: Some(FIXED_SIZE),
-                stays: shot.before.then_some("Release B to edit the HUD"),
+                stays: shot.before.then_some("Return to Now to edit the HUD"),
                 tone: if p.drawn { Tone::Plain } else { Tone::Faint },
             }
         })
@@ -701,10 +701,11 @@ pub(super) fn render(
     path: &std::path::Path,
 ) -> Result<(), String> {
     let state = &super::playback::state(app);
+    let before = app.sandbox_design.before;
     let mut shot = Shape::of(app, state.mode)
-        .draw(session, state, false)
+        .draw(session, state, before)
         .ok_or("No HUD to draw")?;
-    if app.sandbox_design.weapons.selected.is_some()
+    if !before && app.sandbox_design.weapons.selected.is_some()
         && let Some(slot) = WeaponSlot::read(session, &shot, state.mode)
     {
         let [w, h] = slot.size();
@@ -713,6 +714,17 @@ pub(super) fn render(
         slot.paint(&mut shot.canvas, &pixels);
     }
     shot.canvas.write_png(path).map_err(|why| why.to_string())
+}
+
+pub(super) fn before(cx: &Cx<'_, '_>) -> bool {
+    let ui = cx.ui;
+    cx.app.sandbox_design.before
+        || (cx.focused
+            && !ui.io().want_text_input()
+            && ui.is_key_down(Key::B)
+            && !ui.io().key_ctrl()
+            && !ui.io().key_super()
+            && !ui.io().key_alt())
 }
 
 /// The main document in Design or Weapons mode.
@@ -734,13 +746,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
     }
     let state = super::playback::state(cx.app);
     let shape = Shape::of(cx.app, state.mode);
-    let before = cx.app.sandbox_design.before
-        || (cx.focused
-            && !ui.io().want_text_input()
-            && ui.is_key_down(Key::B)
-            && !ui.io().key_ctrl()
-            && !ui.io().key_super()
-            && !ui.io().key_alt());
+    let before = before(cx);
     let background = cx.app.sandbox_design.sessions[game]
         .as_ref()
         .and_then(|session| background(cx.app, session));
@@ -789,6 +795,7 @@ pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
             let icon = doc
                 .drawing
                 .as_ref()
+                .filter(|shot| !shot.before)
                 .and_then(|d| d.slot.as_ref())
                 .and_then(|slot| {
                     let [w, h] = slot.size();
