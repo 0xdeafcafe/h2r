@@ -27,82 +27,93 @@ reads only Halo 1's numbers ([asset-store.md](asset-store.md),
 "The sandbox table"). Halo 3's bipeds use the same setting and dispatch
 ([h3-bipeds.md](../h3/bipeds.md)).
 
+## One physics for the match
+
+A match has one physics. The game chosen (Halo 1, 2 or 3) moves everything
+in it: players, AI, every vehicle, thrown grenades and loose objects, with
+their gravity, jump and fall, whatever game each came from. With nothing
+chosen the level's own game decides for everything on it.
+
+```text
+ Physics row, or `game.sandbox.physics`      `native`: the level's own game
+              └──────────────┬──────────────────────────┘
+                             ▼
+        the mix's `physics` axis: movement and falling damage
+                             │ the level build fits every vehicle to it
+                             ▼
+        `movement::start` ─► `MovementSteps::whole` ─► one word
+                             │ `movement::physics()`
+     ┌────────┬──────────┬───┴──────┬─────────────┬──────────┐
+  players     AI      vehicles   grenades   items, crates  bots
+```
+
+The match keeps two words (`sim_objects::movement::Match`):
+
+| Word | Read by | Set by |
+|---|---|---|
+| physics (`movement::physics`) | the biped and vehicle steps, gravity, the grenade launch, Halo 3's vehicle behaviours, bots' reach | the `physics` axis: the sandbox's `movement` |
+| rules (`movement::model`) | shields, damage, melee, weapons and equipment | the `gameplay` axis: the sandbox's `rules` |
+
+`MovementSteps::whole` keeps the set whole. A game whose step moves only
+bipeds, or only vehicles, is never half used: the match runs Halo 2's set
+for both. `h3-sim` moves no vehicle, so **Halo 3's physics is Halo 2's for
+players and vehicles** until it does, on Halo 3's own levels too, and the
+row's help says so.
+
+| Physics | A biped | A vehicle | Gravity | A thrown grenade |
+|---|---|---|---|---|
+| Halo 1 | Halo 1's step, on its own or the level build's `h1mv` record | Halo 1's step, on its own or the build's record | Halo 1's | Halo 1's launch |
+| Halo 2 | Halo 2's update | Halo 2's update, on its own drive or the build's refit | the world's | Halo 2's release |
+| Halo 3 | as Halo 2 | as Halo 2 | the world's | Halo 2's release |
+
+`workspace`'s `every_thing_in_a_match_runs_one_games_physics` walks the
+chosen game, the level's game, the thing's game and the kind of thing, and
+asks each row for the one game.
+
 ## Which objects
 
-The match has one movement model. At game start the sandbox's `movement`
-field sets it (`halo1.sandbox.yaml` names `halo1`, Halo 2's `halo2`, Halo
-3's `halo3`); a game type script may replace it through a rules capability
-before the first tick. Movement, shields and damage taken follow it. At
-object creation each biped and vehicle looks for that model's data:
+The level build prepares every object for the chosen physics
+([cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)):
 
-| Model | Data an object needs | Has it | Lacks it |
-|---|---|---|---|
-| `halo1` | an `h1mv` entry named by `vehi` or `bipd`, including the shared player record | the Halo 1 vehicle or biped step | a missing required record is a build fault. The host dispatch gap is described below |
-| `halo2` | a vehicle: a Halo 2 drive; a biped: none | a vehicle: Halo 2's step, its update (`sim_objects::vehicle::Halo2Step`, run in place); a biped: Halo 2's update (`sim_objects::biped`); a converted Halo 1 vehicle runs the Halo 1 step (below) | a vehicle: a named gap, then Halo 2's update |
-| `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's step (its update) with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)); a converted Halo 1 vehicle runs the Halo 1 step (below) | a biped as `halo1`; a vehicle: Halo 3's step moves bipeds only, so Halo 2's step drives it, as under `halo2` |
+| Physics | Data an object needs | Lacks it |
+|---|---|---|
+| Halo 1 | an `h1mv` entry named by `vehi` or `bipd`, the shared player record included | the object is held still and a gap names it: it is never handed to another game's step |
+| Halo 2, Halo 3 | a vehicle: a whole Halo 2 drive (`sim_objects::vehicle_body::Halo2Body::complete`); a biped: none | a vehicle: a gap names it, and Halo 2's update runs on what it has |
 
 With the Halo 1 import present the build prepares records on every
-reachable level unit, including campaign, multiplayer and Studio units.
-This happens before the game type can override movement. The build has
-the tag graph, marker transforms and donor store available. The runtime
-only needs a datum lookup. Rebuild cached levels to use these bindings.
+reachable level unit, including campaign, multiplayer and Studio units, so
+a game type script can choose Halo 1's physics before the first tick. The
+build has the tag graph, marker transforms and donor store. The runtime
+only needs a datum lookup.
 
-| Body under `halo1` | Record | Host requirement |
-|---|---|---|
-| Converted biped | Its own `h1mv` | The format claim selects the step |
-| Foreign player including Chief, Arbiter, Elite and Brute | The Halo 1 campaign or multiplayer cyborg entry shared by the definition | Feed `lookup::player_record` into `movement::Data::globals` for players. The host match table reader alone only finds Halo 3 tables |
-| Driven vehicle, including scripted placement | Its own or the build's `h1mv` | Give the selected model priority over native and scripted selection, also in the contact filter |
-| Turret | No drive | Keep its ordinary update |
+| Body under Halo 1's physics | Record |
+|---|---|
+| Converted biped | its own `h1mv` |
+| Foreign biped, a player's or an actor's | the Halo 1 campaign or multiplayer cyborg entry its definition names (`MovementStep::biped_record`, `h1_sim::lookup::player_record`) |
+| Vehicle, in scripted motion too | its own or the build's `h1mv` |
+| Turret | none: a turret has no drive in any game |
 
-The host integration is open. Without the required-record dispatch,
-foreign players can report a gap and native or scripted vehicles can
-select their source game. The required path must stop on an unreadable
-record or refused step. Seat attachment and the dead body's ragdoll
-still own placement. Discard the walking state on attachment and death
-so ejection and respawn take the new velocity and pose. The port carries
-the previous crouch request, including blocked headroom, in the save.
-No separate ladder control is established by these checks.
+A foreign flier, such as a Sentinel or a Drone, has the cyborg's record too.
 
-A vehicle's game is `MovementSteps::vehicle_model`'s. A sole registered
-step that pins its format's vehicles (`MovementStep::pins_vehicles`)
-keeps those whose definition has no complete Halo 2 body under every
-gameplay model. Halo 1's step pins Halo 1's format. Under `halo2` and
-`halo3` the level build refits a Halo 2 drive into a converted Halo 1
-vehicle ([cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)):
-the donor's drive on its own points, the wheel phantom's spheres, the
-lift box and the donor's powered seats. That is the body Halo 2's update
-needs (`sim_objects::vehicle_body::Halo2Body::complete`;
-[object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
-"The vehicle body a definition needs"), so the gameplay's game runs it:
-Halo 2's update, with Havok's structure contacts (`Halo1Vehicles` asks
-the same rule). A converted vehicle with no refit (under `halo1`, or a
-level built without the step) and a turret (no drive) stay pinned to the
-Halo 1 step. `world.object`'s `drive.body` shows which a vehicle has.
-A vehicle a package takes from a converted level has the same two ends: no
-refit, unless its take names a Halo 2 vehicle
+Under Halo 2's physics the build refits a Halo 2 drive into a converted
+Halo 1 vehicle: the donor's drive on its own points, the wheel phantom's
+spheres, the lift box and the donor's powered seats. A vehicle with no
+sandbox role takes the Halo 2 vehicle of its type. A vehicle a package takes
+from a converted level is refit when it is taken
 ([tag-workspace.md](../../tools/workspace/tag-workspace.md#physics-of-a-taken-vehicle)).
-Any other vehicle's game is
-`movement::vehicle_game`'s: the match's model, or its definition's game
-when Gameplay is set to Native (`movement::own_game`) or scripted motion
-is active. That game's registered step claims the vehicle by the data its
-definition carries, never by its format (`MovementSteps::vehicle_claim`,
-`MovementStep::claims_vehicle`): Halo 1's step
-(`h1_sim::seam::Halo1Movement`) claims a vehicle whose definition names a
-readable `h1mv` entry, the mark a converter or the level build's
-`vehicle.drive` maker writes. So under `halo1` a Halo 2 Warthog with a
-made record runs the Halo 1 step.
+`world.object`'s `drive.body` shows which a vehicle has. A dropship or plane
+has no Halo 2 donor (`donors.vehicle.type3: none`), so it is a named gap.
+
+A vehicle's data is what its definition carries, never its format
+(`MovementSteps::vehicle_claim`, `MovementStep::claims_vehicle`): Halo 1's
+step claims one whose definition names a readable `h1mv` entry.
 
 Halo 2's update needs the definition's Halo 2 drive. A tread, wheeled or
-hover vehicle (types 0, 1, 4) on it with no friction and no hover points
-whose definition another game's step claims (it carries that game's
-record and no Halo 2 drive) is a named `halo2` gap
-(`sim_objects::vehicle::update`).
+hover vehicle (types 0, 1, 4) on it with no friction and no hover points is
+a named `halo2` gap (`sim_objects::vehicle::update`).
 
-During recorded control or scripted hover, `sim_objects::vehicle::scripted_motion`
-selects the vehicle definition's game. Playback sets unit flag 22 at
-`0x1fb48d` and clears it at `0x1fb696`. The hover hold uses vehicle state
-bit 2 and can continue after playback. Clearing both returns to the ordinary
-vehicle selection on the next update.
+Recorded control and scripted hover do not change the physics. Playback sets
+unit flag 22 at `0x1fb48d` and clears it at `0x1fb696`.
 
 A vehicle reads crouch and jump from bits 0 and 1 of the unit control
 word at `+0x148`. The recording player writes that word through
@@ -111,27 +122,18 @@ The biped crouch state at `+0x134` bit 23 stays clear on the vehicle.
 
 A Halo 1 biped moves at the globals' run and sneak speeds (player physics, `bipd` flag bit 1) when its tag has the bit or a player drives it (`h1_sim::biped::drive`). Halo 1 lets a player drive only the cyborg, which has the bit, so retail is unchanged; the Halo 1 sandbox's multiplayer Elite is the campaign Elite biped, which has not, and a player in it runs at the cyborg's speeds ([multiplayer-sandbox.md](multiplayer/multiplayer-sandbox.md), "The Elite").
 
-A Halo 1 weapon, item, projectile or scenery object runs Halo 2's update
-with Halo 1 gravity under `halo1` (see "Gravity").
+A weapon, item, projectile or scenery object runs Halo 2's update at the
+physics' gravity (see "Gravity").
 
 The dispatch is one place in `sim-objects` (`movement::route`, with
-`MovementModel`, `Data` and `Route`): the biped update asks it with the
-match's model, the vehicle update with the vehicle's game, and both with the
-data the definition has.
+`MovementModel`, `Data` and `Route`): the biped update and the vehicle
+update both ask it with `movement::resolve_physics` and the data the
+definition has. The first dispatch seals the physics.
 
-The first dispatch seals the sandbox’s movement model. A biped takes its
-own data first, then the selected model’s match table when available
-(`movement::Data::globals`). Halo 1 reads the object’s movement entry through
-`h1_sim::seam`. Halo 3 supplies `h3_biped_movement` in its globals.
-
-When the selected step lacks both sources, a unit with an actor and no
-player uses the sole registered biped step claiming its definition’s format.
-Sierra 117 can therefore keep the Arbiter’s Halo 3 movement alongside a Halo 1
-player. Damage still follows the match model.
-
-A missing match step or unresolved biped reports a gap once per definition
-and runs Halo 2’s update. Players and unattended bipeds never switch to an
-actor’s movement step. Vehicles keep their own numbers under every model.
+A biped takes its own data first, then the match's table when there is one
+(`movement::Data::globals`). Halo 1 reads the object's movement entry
+through `h1_sim::seam`. Halo 3 supplies `h3_biped_movement` in its globals.
+Vehicles keep their own numbers under every physics.
 
 A converted tag's identity is the
 source-format marker in its `H2TG` header (`vehi·h1`,
@@ -309,7 +311,7 @@ Halo 1's release (`0x00040320`, **E**) runs on the throw animation's key frame: 
 | a dropped grenade | `0x40541..0x40607`: at frame `+0x23e` of `+0x240`, under a full share, `f v + (1 - f) r aim`, `r` from `0x11000` between 0.02 and 0.0467 | `dropped` |
 | the velocity applied | `0x4060b`: the grenade's velocity plus the stored difference | `applied` |
 
-The release reaches the host through `sim-objects`' launch seam: `h1_sim::grenade::Halo1Launch` is a `LaunchStep` the shared router gives a unit whose definition is a converted Halo 1 tag under Halo 1's gameplay (`grenade_steps::launch_for`, `sim_objects::bridge`). Halo 2's release `e7900` (`sim-bridge` `sim_grenade::release`, docs/games/h3/weapon-sim.md, "Grenade slots") asks it for a unit with no actor at the converted animation's release event: it fills a `Throwing` (origin, aim, crouch, player, actor, standing, the held grenade's velocity a second, and for a throw cut short its `DropShare`: the share and a draw from 0 to 1) and gets back a `Launch`, the position (a player's only, placed with `b75a0`) and the velocity a second, which `fa820` applies.
+The release reaches the host through `sim-objects`' launch seam: `h1_sim::grenade::Halo1Launch` is the `LaunchStep` of every throw under Halo 1's physics, whatever game the thrower came from (`grenade_steps::launch_for`). Halo 2's release `e7900` (`sim-bridge` `sim_grenade::release`, docs/games/h3/weapon-sim.md, "Grenade slots") asks it for a unit with no actor at the converted animation's release event: it fills a `Throwing` (origin, aim, crouch, player, actor, standing, the held grenade's velocity a second, and for a throw cut short its `DropShare`: the share and a draw from 0 to 1) and gets back a `Launch`, the position (a player's only, placed with `b75a0`) and the velocity a second, which `fa820` applies.
 
 The drop scales the draw into `0.02..0.0467` as `0x11000` does (`grenade::random_speed`) and blends it (`grenade::blend`). Halo 2's support velocity (`109e00`) is not added: Halo 1's release has none. The words come from the unit's `h1mv` entry in the `H1` store: `unit` `+0x2c0`, `biped` `+0x400`, `+0x404`, `player` `+0x68`.
 
@@ -395,8 +397,8 @@ palette or a referenced row without a mapped type raises a named gap.
 | Biped against vehicle, crate, scenery, biped | the host: Halo 2's character physics does not run for a biped the step placed, so after the step's own move the host slides the biped's pill from where it was to where the step put it over the level's rays and sweeps with the objects made solid (the ground probe's query rejects an object whose body state bit 22 is clear, and a vehicle or a crate has none, as retail's: the host drops that test and names biped, vehicle, scenery, crate and creature, `BipedHost::step_solid_objects`), and when a hit's surface is an object's (`sim_objects::biped::step_host::object_clip`) the biped is placed where the slide ended and the velocity into the object is lost; a hit on the structure is the step's, which already answered it |
 | Gravity on a vehicle with `phys` | the Halo 1 step applies gravity and reconciles the body's motion with the host on the next tick |
 
-The filter uses the same selection as `vehicle::update`: the vehicle's game
-(`MovementSteps::vehicle_model`, Halo 1's format pinned unless the definition carries a complete Halo 2 body, scripted motion included) and the `h1mv` entry its
+The filter uses the same selection as `vehicle::update`: the match's physics
+and the `h1mv` entry its
 definition names, native or made. Each vehicle is checked separately, even
 when both use the same definition. A missing or unreadable `phys` keeps
 Havok contacts.
@@ -599,8 +601,8 @@ Halo 1's gravity is the cell `0x1fb648` (`h1_sim::physics::GRAVITY`,
 standard gravity is `[0x004455d8]` (4.1712594), the first float of the
 physics constants `0x1eb584` stores and `0x1eb5b9` publishes at
 `[0x51e9c4]`. The vehicle and biped steps apply Halo 1's cell themselves.
-Every other Halo 1 object runs Halo 2's update with the world's gravity
-times a factor (`h1_sim::gravity::factor`, 0.7692308):
+Under Halo 1's physics every other object, whatever game it came from,
+runs Halo 2's update with the world's gravity times a factor (`h1_sim::gravity::factor`, 0.7692308):
 
 | Where Halo 2's update applies gravity | The scaled value |
 |---|---|
@@ -609,15 +611,15 @@ times a factor (`h1_sim::gravity::factor`, 0.7692308):
 | A biped's character physics (`0x1e55d0` reaches `0x1ec690`, which reads `[[0x51e9c4]]` at `0x1ece19`) | the record's gravity for that one call (`sim_objects::biped::movement_step`) |
 
 The seam is `sim_objects::gravity` (`GravityScale`, `register`, `factor`,
-`scaled`). A scale claims a source format under one movement model; `h1-sim`
-registers `Halo1Gravity` (format `Halo1`, model `halo1`) from
-`h1_sim::register`. A Halo 2 definition, another model or no registered
-scale takes the world's gravity bit for bit. The converter copies every
+`scaled`). A scale is registered under a physics; `h1-sim` registers
+`Halo1Gravity` from `h1_sim::register`. Another physics, or no registered
+scale, takes the world's gravity bit for bit. The converter copies every
 gravity word, jump speed and landing threshold as Halo 1 holds it.
 
-Not reached: a Havok body (a dropped weapon, a crate) falls under Havok's
-world gravity; the biped's probe and carry (`biped/post/probe.rs`,
-`carry.rs`) read the world's gravity unscaled.
+A Havok body (a dropped weapon, a crate) takes the same factor through the
+contact filter (`Halo1Vehicles::gravity_factor`). The biped's probe scales
+the world's gravity too (`biped/post/probe.rs`). A limp body is Halo 2's
+ragdoll at Halo 2's gravity.
 
 ## Saves and networking
 
@@ -709,7 +711,7 @@ tuning are Halo 1's own mass points and type routine, kept as-is in `h1mv`.
 A converted `vehi` holds the definition's default drive (but Halo 1's speeds and wheel circumference, for the pose), no friction or hover
 points, no powered seats and one physics element (the turret's role).
 
-Under a sandbox whose gameplay is not Halo 1's, the level build writes
+Under a sandbox whose physics is not Halo 1's, the level build writes
 Halo 2 drive data into the image's copy of a converted vehicle of
 every type but the turret (a turret has no drive: a named claim, never an
 error) (a tread one with no turning points, a hover,

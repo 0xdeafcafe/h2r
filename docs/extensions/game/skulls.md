@@ -251,13 +251,13 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
   disabled, the first row leads straight to Review Mission.
 - **Sandbox** uses a two-column list (`h1_options::CampaignPage`,
   `content/ui/screens/skulls.sandbox.yaml`). After **Review Mission**,
-  the rows are **All**, **Gameplay**, **HUD**, **Weapons**, **Vehicles**,
+  the rows are **All**, **Gameplay**, **Physics**, **HUD**, **Weapons**, **Vehicles**,
   **Player** and **AI Characters**, in multiplayer order.
-  - **All** sets all six options, replacing any individual choices.
+  - **All** sets all seven options, replacing any individual choices.
     It shows **Custom** when the rows differ.
   - Each option shows its effective game. **Native** uses the level's game.
     A opens the picker and B goes back one screen at a time.
-    Multiplayer saves its own choices.
+    Multiplayer saves its own choices, but **Physics** is one value for both.
 - **A collected skull** is its name and its value, "Mythic: On" or
   "Mythic: Off" (`components::row::pick` on the level select's skin,
   which has one text a row, so the value is in the label; the design

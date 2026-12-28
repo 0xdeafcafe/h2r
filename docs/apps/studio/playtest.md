@@ -21,9 +21,11 @@ the dice's.
 
 **Sandbox and loadout** in the toolbar's **Played as** list edits
 one choice per open map for the session. Pick [Map native](editor-play.md#sandbox)
-or one game's preset. **Mix sources** opens the mixer. Multiplayer and
+or one game's preset. **Physics** is one game's for everything that moves in the
+match, or the level's own
+([physics.md](../../games/h1/physics.md#one-physics-for-the-match)). **Mix sources** opens the mixer. Multiplayer and
 Campaign each have Gameplay, Weapons, Vehicles, Players, AI characters and
-HUD. Map follows the level. Own lists installed alternatives. A row's tip
+HUD, and both share one Physics. Map follows the level. Own lists installed alternatives. A row's tip
 names what follows it. **Try mix** plays the level once. In the Mixes pane's
 options menu, **Use for Play** changes the session's setup. **Next load**
 marks differences from a connected Studio launch, and **Reload to use them**

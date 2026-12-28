@@ -22,7 +22,7 @@ sandbox: halo3
 name: Halo 3
 prefix: 'halo3\'
 health: halo2                 # Halo 3's own health model: not yet
-movement: halo3               # Halo 3 bipeds move by Halo 3's step (docs/games/h3/bipeds.md, "Which objects"); one without its data logs a gap and runs Halo 2's update
+movement: halo3               # the physics of a match on this sandbox: it runs Halo 2's for players and vehicles until Halo 3's step moves vehicles too (docs/games/h1/physics.md, "One physics for the match")
 hud: halo3                    # Halo 3's own HUD (docs/games/h3/hud.md): its biped and weapons name it; the style moves the motion sensor
 weapon_icon: { widgets: h3_weapon_picture }
 # Prefer the human scope over the carbine for otherwise equal zoom donors.
@@ -80,7 +80,7 @@ starting: [weapon.rifle.automatic, weapon.pistol]
 donors:
   unit: player.multiplayer
   # A vehicle of another game whose drive is not at home under this
-  # sandbox's gameplay (a converted Halo 1 vehicle) and that has no role
+  # sandbox's physics (a converted Halo 1 vehicle) and that has no role
   # or alias of its type here takes the drive of the vehicle of its type:
   # `vehicle.type<N>` by the type word, 0 tread, 1 wheeled, 4 hover, 5 flying; no sandbox has a
   # multiplayer boat (2) or plane (3: the Pelican, the Hornet) (`vehicle.drive`,
@@ -91,8 +91,8 @@ donors:
   vehicle.type4: vehicle.ghost
   vehicle.type5: vehicle.banshee
 # This sandbox's vehicles carry Halo 2's drive fields, which Halo 2's
-# and Halo 3's gameplay run: their drive is at home in both. Under Halo
-# 1's gameplay each gets an `h1mv` record made from its own contact
+# and Halo 3's physics run: their drive is at home in both. Under Halo
+# 1's physics each gets an `h1mv` record made from its own contact
 # points and the tuning of Halo 1's vehicle of its type (`vehicle.drive`).
 homes:
   vehicle.drive: [halo2, halo3]

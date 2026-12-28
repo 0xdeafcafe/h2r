@@ -80,6 +80,11 @@ The Phantom, Pelican and their attached turrets use matching Halo 2 vehicle tags
 
 ### The Hornet and the Chopper
 
+These behaviours run under Halo 3's physics, which a match does not reach
+while `h3-sim` moves no vehicles
+([physics.md](../h1/physics.md#one-physics-for-the-match)): the Hornet and
+the Chopper move by Halo 2's update alone.
+
 Each runs on the Halo 2 type nearest its handling, and what that type
 has no field for goes in the engine extension past the retail root
 ([objects.md](../../formats/tags/objects.md), "Engine extension: vehi").
@@ -220,9 +225,9 @@ A function Halo 3 names that the template already exports keeps the template's, 
 | `vehicle.hornet` | Hornet | alias: Banshee | alias: Banshee |
 | `weapon.turret.machinegun`, `weapon.turret.plasma` | the detached turret weapons ([Detaching a turret](#detaching-a-turret)) | `none` | `none` |
 
-### Under Halo 1's gameplay
+### Under Halo 1's physics
 
-A Halo 3 vehicle kept under a sandbox whose gameplay is Halo 1's gets an
+A Halo 3 vehicle kept under a sandbox whose physics is Halo 1's gets an
 `h1mv` record made from its own points by its Halo 2 type, and Halo 1's
 step moves it, as a Halo 2 vehicle does (`vehicle.drive`,
 [cross-game-data.md](../../dev/cross-game-data.md)). A role or alias of

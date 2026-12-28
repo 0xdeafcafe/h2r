@@ -115,7 +115,8 @@ One game session per Studio instance, launched or connected locally or through a
   and optional keys for the per-mode cast and campaign overrides
   (`multiplayer_characters`, `characters`, `campaign_hud`,
   `campaign_weapons`, `campaign_vehicles`, `campaign_bipeds`,
-  `campaign_gameplay`). It is read and returned in the format used by
+  `campaign_gameplay`) and for `physics`, which follows `gameplay` when it is
+  left out. It is read and returned in the format used by
   `vfs::level_map::Mix`.
 
   ```json
@@ -128,6 +129,10 @@ One game session per Studio instance, launched or connected locally or through a
   content. The explicit setup takes precedence over a package or variant's
   saved mix for the open level's session. In Studio, **Try mix** plays
   the draft once and keeps the selected setup for the next regular Play.
+
+  `physics` (`native`, `halo1`, `halo2`, `halo3`) sets the one physics of the
+  whole match on whatever `sandbox` is chosen, and the answer has it
+  ([physics.md](../../../games/h1/physics.md#one-physics-for-the-match)).
 
   Read the allowed loadout ID and label pairs from `loadout_choices`.
   A null slot restores the mode default and a null loadout resets all

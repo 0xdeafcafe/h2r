@@ -383,32 +383,25 @@ gestalt as changed.
 
 #### Physics of a taken vehicle
 
-A converted vehicle runs its own game's update on a Halo 2 map
-([physics.md](../../games/h1/physics.md#which-objects)). Its take can name
-a Halo 2 vehicle whose drive it runs in place of that:
-
-```yaml
-take: 'halo1_bloodgulch'
-drive: 'vehi:objects\vehicles\warthog\warthog'
-```
+A taken vehicle moves by the match's physics, as everything in the match
+does ([physics.md](../../games/h1/physics.md#one-physics-for-the-match)). A
+take says nothing about it: there is no `drive` key, and a file with one is
+refused by the name of the key.
 
 The build puts the refit of `vehicle.drive`
 ([cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)) between
-the donor layer and the map, for that vehicle and its two models
-(`sandbox_source::refit::Refit`). The donor is read from the tag tree and is
-not added.
+the donor layer and the map, for every converted Halo 1 vehicle taken and
+its two models (`sandbox_source::refit::Refit`). The Halo 2 donor is the
+vehicle of the same role in the shipped sandboxes when it is of the same
+type, else the `donors` row for the type. It is read from the tag tree and
+is not added.
 
 | Refused, named | Why |
 |---|---|
-| a take from a Halo 2 map | its vehicles run Halo 2's physics already |
-| a Halo 3 vehicle | so does it |
-| a turret, or a vehicle with no movement record | there is no drive to change |
-| a donor of another type | a wheeled vehicle takes no hover drive |
-| two packages that take one vehicle on different physics | a map holds one of it |
+| a vehicle Halo 2 has none of the type of (a dropship) | it has no Halo 2 drive, and it does not run its own game's |
 
-`take::halo2_physics` answers the donor a mixed level would use: the Halo 2
-vehicle of the same role when it is of the same type, else the `donors` row
-for the type.
+A turret has no drive in any game, and a Halo 2 or Halo 3 vehicle has Halo 2's
+already, so both are taken as they are.
 
 #### Taking from a converted level
 

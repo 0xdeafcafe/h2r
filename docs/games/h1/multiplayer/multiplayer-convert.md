@@ -64,7 +64,7 @@ it is there.
 
 ## Halo 1 options (**Built**, tests only: `boot::h1_options`, `boot::h1_options_row`)
 
-Open **Game Setup → Sandbox Options** to choose **All**, **Gameplay**,
+Open **Game Setup → Sandbox Options** to choose **All**, **Gameplay**, **Physics**,
 **HUD**, **Weapons**, **Vehicles**, **Player** and **AI Characters**.
 **All** sets every row, replacing any individual choices. It shows
 **Custom** when the rows differ. **Native** uses the map's game.

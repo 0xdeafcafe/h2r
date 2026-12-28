@@ -1166,7 +1166,6 @@ What the other games have to place, off the owner's own discs ([other-games.md](
 |---|---|
 | `other_games.list {game, kind?, state?, text?, offset?, limit?}` | the things, each `ready`, `on_disc` or `broken` with why; every kind's count; `missing`, why there is nothing; `converting`, how far the disc is. `reading` is true while the first read runs |
 | `other_games.take {game, id}` | `took`: `in_hand`, `brought` (a character, into the package) or `converting` (its source first, then in hand) |
-| `other_games.physics {id, set?}` | whose physics a Halo 1 vehicle runs, `own` or `halo2`, and `as`, the Halo 2 vehicle it runs as. `REFUSED` for a thing with one physics |
 
 ### A level's picture
 
