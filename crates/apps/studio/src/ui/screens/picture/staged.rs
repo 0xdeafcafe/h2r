@@ -193,12 +193,16 @@ impl Preview {
         let zoom = percent(self.view.zoom());
         let inside = area.pad(Pad::all(space::edge()));
         aside(ui, || {
-            for (where_, words) in [(Stick::BottomLeft, dimensions.as_str()), (Stick::BottomRight, zoom.as_str())] {
-                let width = ui.calc_text_size(words)[0].ceil() + 2.0 * space::word();
-                if inside.width() >= width && (where_ == Stick::BottomLeft || room[0] >= size::COMBO_MIN) {
-                    let chip = inside.stick(where_, [width, size::TOOL]);
-                    over.chip(ui, chip.corners().0, words, t::TEXT);
-                }
+            let measure = |words| ui.calc_text_size(words)[0].ceil() + 2.0 * space::word();
+            let size_width = measure(dimensions.as_str());
+            if inside.width() >= size_width {
+                let chip = inside.stick(Stick::BottomLeft, [size_width, size::TOOL]);
+                over.chip(ui, chip.corners().0, &dimensions, t::TEXT);
+            }
+            let zoom_width = measure(zoom.as_str());
+            if inside.width() >= size_width + space::word() + zoom_width {
+                let chip = inside.stick(Stick::BottomRight, [zoom_width, size::TOOL]);
+                over.chip(ui, chip.corners().0, &zoom, t::TEXT);
             }
         });
     }

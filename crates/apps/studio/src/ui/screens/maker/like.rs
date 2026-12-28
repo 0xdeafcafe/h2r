@@ -216,19 +216,18 @@ impl Like {
             self.picking(cx, "maker-like-here");
             return;
         };
-        Area::here(ui, room).scroll(ui, "##maker-like", |column| {
-            column.inset(Pad::all(2.0 * space::edge()), |inset| {
-                inset.put(|width| {
-                    let body = Area::here(ui, [width, room[1]]).stick(Stick::Top, [WIDE, room[1]]);
-                    body.draw(ui, |area| {
-                        if cx.app.imagegen.source_name() == "codex"
-                            && let Some(why) = sign_in(cx, area.corners().0[0], area.width())
-                        {
-                            cx.app.maker.ui.said = Some(Err(why));
-                        }
-                        self.four(cx, area.width(), area.height(), &of);
-                    });
+        let body = Area::here(ui, room).pad(Pad::all(2.0 * space::edge()));
+        body.stick(Stick::Top, [WIDE, body.height()]).scroll(ui, "##maker-like", |column| {
+            if cx.app.imagegen.source_name() == "codex" {
+                column.put(|width| {
+                    let line = Area::here(ui, [width, size::row()]);
+                    if let Some(why) = sign_in(cx, line.corners().0[0], width) {
+                        cx.app.maker.ui.said = Some(Err(why));
+                    }
                 });
+            }
+            column.put(|width| {
+                self.four(cx, width, ui.content_region_avail()[1], &of);
             });
         });
     }
