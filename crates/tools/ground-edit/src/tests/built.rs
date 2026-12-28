@@ -179,3 +179,31 @@ fn what_is_seen_does_not_jump_from_place_to_place() {
         }
     }
 }
+
+/// A new level's look is laid without making its ground, and comes out as it
+/// does on the ground made.
+#[test]
+fn a_look_from_the_steps_is_the_look_on_the_ground() {
+    let steps = |ops: Vec<Op>| Recipe {
+        at: [0, 0],
+        blocks: [2, 2],
+        z: 0.0,
+        steps: vec![Step::new("Steps", ops)],
+        pools: Vec::new(),
+    };
+    let raise = || Op::Stroke(Stroke::new(Brush::Raise { by: 4.0 }, vec![[40.0, 40.0]], 12.0));
+    let snow = Look::Snow.dress(&level(2), &Look::Snow.offers()).unwrap().paint;
+    let wider = crate::Resize { at: [0, 0], blocks: [3, 2] };
+    let by_hand = vec![raise(), Op::Paint(snow), fill([40.0, 40.0], 4.0, 1), Op::Resize(wider)];
+    for ops in [Vec::new(), vec![raise()], by_hand] {
+        let bare = steps(ops);
+        for look in Look::ALL {
+            let mut ground = bare.make().unwrap();
+            let on_it = Op::Paint(look.dress(&ground, &look.offers()).unwrap().paint);
+            ground.apply(&on_it).unwrap();
+            let dressed = bare.clone().dressed(look).unwrap();
+            assert_eq!(dressed.steps.last().unwrap().ops, [on_it], "{look:?}");
+            assert_eq!(dressed.make().unwrap(), ground, "{look:?}");
+        }
+    }
+}

@@ -165,6 +165,11 @@ impl Look {
     /// The look made of `offers`. Of two materials of a kind it takes the
     /// first.
     pub fn dress(self, ground: &Ground, offers: &[Offer]) -> Result<Dress> {
+        self.dress_over(ground.paint(), offers)
+    }
+
+    /// [`Self::dress`] on ground whose materials and rules are `now`.
+    pub(crate) fn dress_over(self, now: &Paint, offers: &[Offer]) -> Result<Dress> {
         let pick = |kind: Kind| offers.iter().find(|o| o.kind() == Some(kind));
         let mut paint = Paint { materials: Vec::new(), rules: Vec::new() };
         let mut kinds = Vec::new();
@@ -184,8 +189,7 @@ impl Look {
         }
         // Hand paint goes on, in the nearest thing the new look has.
         let known = |name: &str| offers.iter().find(|o| o.name == name).map_or_else(|| Kind::of(name), Offer::kind);
-        let swap = ground
-            .paint()
+        let swap = now
             .materials
             .iter()
             .filter(|m| paint.find(&m.name).is_none())

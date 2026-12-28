@@ -9,6 +9,7 @@ use crate::area::Area;
 use crate::cave::Cave;
 use crate::look::{Look, Offer};
 use crate::op::Op;
+use crate::paint::Paint;
 use crate::pools::Stretch;
 use crate::regenerate::{Regenerate, Style};
 use crate::resize::Resize;
@@ -150,10 +151,23 @@ impl Recipe {
         self
     }
 
-    /// Lays `look`, of the disc's own ground, as the next step.
+    /// The materials and rules its steps leave. Only a step of paint sets
+    /// them, so the ground is not made to know them.
+    fn paint(&self) -> Paint {
+        let ops = self.steps.iter().flat_map(|s| &s.ops);
+        let last = ops.rev().find_map(|op| match op {
+            Op::Paint(p) => Some(p.paint.clone()),
+            _ => None,
+        });
+        last.unwrap_or_default()
+    }
+
+    /// Lays `look`, of the disc's own ground, as the next step. The ground is
+    /// not made for it: a step that cannot be done is refused by
+    /// [`Self::make`].
     pub fn dressed(mut self, look: Look) -> Result<Recipe> {
         let offers: Vec<Offer> = look.offers();
-        let dress = look.dress(&self.make()?, &offers)?;
+        let dress = look.dress_over(&self.paint(), &offers)?;
         self.steps.push(Step::new("Look", vec![Op::Paint(dress.paint)]));
         Ok(self)
     }
