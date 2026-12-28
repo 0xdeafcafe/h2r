@@ -49,6 +49,11 @@ launch. Its `game/check.json` describes the in-game check.
 face fixed and ticks **Kills on entry**. It checks each edit through Undo
 and Redo, then checks the saved box and the kill trigger on reopening.
 
+The `set_flock_population` walk chooses a creature from the disc, draws
+its area on Coagulation, picks its entry in Level, pauses and restarts the
+preview, and changes the maximum population. It checks the box and flock
+together through Undo and Redo and compares the reopened flock document.
+
 The `set_event_delay` walk starts an event script in World on Coagulation,
 adds a named event and edits **After**. It compares all event fields before
 and after Undo and Redo, then opens the saved script from Game types and
