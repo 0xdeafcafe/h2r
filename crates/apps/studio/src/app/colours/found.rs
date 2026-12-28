@@ -150,7 +150,7 @@ fn of_light(place: Place, name: String, group: &str, raw: [f32; 3], most: f32) -
 /// The colours of the open level: its own sky, fog and water where it has
 /// them, the ones it was built with where it has not, and its lights.
 pub(crate) fn of_level(app: &App) -> Vec<Found> {
-    const SKY: &str = "Sky and air";
+    const SKY: &str = "Sky and weather";
     const WATER: &str = "Water";
     let mut out = Vec::new();
     if let Some(sky) = app.level_sky() {

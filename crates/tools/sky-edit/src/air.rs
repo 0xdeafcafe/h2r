@@ -205,6 +205,10 @@ pub struct Weather {
     /// Neither falls here: under a roof, in a cave.
     pub dry: Vec<Volume>,
     pub lightning: Lightning,
+    /// A looping sound that is heard everywhere with it, by the name of its
+    /// tag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
 }
 
 impl Default for Weather {
@@ -214,6 +218,7 @@ impl Default for Weather {
             snow: Fall { amount: 0.0.into(), speed: 0.45.into(), size: 0.012, taken: 0.9 },
             dry: Vec::new(),
             lightning: Lightning::default(),
+            sound: None,
         }
     }
 }
@@ -368,6 +373,9 @@ impl Weather {
             return Err(bad("weather", format!("{} dry places; a map holds {MAX_DRY}", self.dry.len())));
         }
         self.dry.iter().try_for_each(|v| v.check("dry place"))?;
+        if self.sound.as_ref().is_some_and(|name| name.trim().is_empty()) {
+            return Err(bad("weather", "its sound needs a name"));
+        }
         within("lightning's nearest", self.lightning.near, 0.0, 1e5)?;
         within("lightning's furthest", self.lightning.far, self.lightning.near, 1e5)
     }

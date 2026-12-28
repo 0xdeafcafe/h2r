@@ -294,6 +294,36 @@ impl Over {
         dl.add_polyline(round.to_vec(), ink).thickness(LINE).build();
     }
 
+    /// A round handle on a line of the same colour.
+    pub(crate) fn knob(&self, at: [f32; 2], ink: [f32; 4], hot: bool) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let (at, r) = (self.at(at), if hot { HANDLE + 1.5 } else { HANDLE });
+        dl.add_circle(at, r, theme::ink(if hot { t::MARK } else { ink })).filled(true).build();
+        dl.add_circle(at, r, theme::ink(t::MARK_EDGE)).thickness(EDGE).build();
+    }
+
+    /// An arrow whose tip at `at` is dragged.
+    pub(crate) fn arrow(&self, from: [f32; 2], at: [f32; 2], ink: [f32; 4], hot: bool) {
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        let (from, tip) = (self.at(from), self.at(at));
+        let d = [tip[0] - from[0], tip[1] - from[1]];
+        let long = d[0].hypot(d[1]).max(0.01);
+        let [x, y] = [d[0] / long, d[1] / long];
+        let head = if hot { 2.0 * HANDLE + 2.0 } else { 2.0 * HANDLE };
+        let foot = [tip[0] - x * head, tip[1] - y * head];
+        let side = [-y * head * 0.5, x * head * 0.5];
+        let ink = theme::ink(if hot { t::MARK } else { ink });
+        dl.add_line(from, foot, ink).thickness(LINE).build();
+        dl.add_triangle(tip, [foot[0] + side[0], foot[1] + side[1]], [foot[0] - side[0], foot[1] - side[1]], ink).filled(true).build();
+    }
+
+    /// Where a place 0 to 1 over the picture is, in window points.
+    pub(crate) fn place(&self, p: [f32; 2]) -> [f32; 2] {
+        self.at(p)
+    }
+
     /// Whether `p`, in points, takes the handle at `at`.
     pub(crate) fn on_handle(&self, at: [f32; 2], p: [f32; 2]) -> bool {
         let at = self.at(at);

@@ -115,6 +115,9 @@ pub(super) static BANDS: [Band; 7] = [
             }),
             Line::Dial(Dial { of: Of::Cover, when: When::Own, ..dial(COVER, "coverage", "Cover", "How much of the sky is cloud. The sun is dimmer under more of it", [0.0, 100.0], PERCENT, 100.0) }),
             Line::Dial(Dial { of: Of::Size, when: When::Own, ..dial("clouds-size", "shape_size", "Size", "How large a cloud is, with all its parts", [300.0, 8_000.0], UNITS, 1.0) }),
+            number("clouds-depth", "thickness", "Thickness", "From their undersides to the highest tops", [50.0, 5_000.0], UNITS),
+            number("clouds-height", "altitude", "Height", "How far up their undersides are", [-3_000.0, 8_000.0], UNITS),
+            share("clouds-broken", "detail", "Broken up", "How much is eaten out of their edges"),
             share("clouds-kind", "cloud_type", "Heaped", "0 is flat sheets, 50 is heaps, and 100 is towers"),
             Line::Dial(Dial { when: When::Own, ..dial("clouds-joined", "deck", "Joined up", "0 is separate clouds, and 100 is one sheet with gaps in it", [0.0, 100.0], PERCENT, 100.0) }),
             percent(OPACITY, "opacity", "Solid", "How much of the sky a whole cloud hides", [5.0, 95.0]),
@@ -125,11 +128,9 @@ pub(super) static BANDS: [Band; 7] = [
     },
     Band {
         id: "clouds-place",
-        name: "Height and wind",
+        name: "Wind",
         lines: &[
-            number("clouds-height", "altitude", "Height", "How far up their undersides are", [-3_000.0, 8_000.0], UNITS),
-            number("clouds-depth", "thickness", "Depth", "From their undersides to the highest tops", [50.0, 5_000.0], UNITS),
-            Line::Dial(Dial { of: Of::Towards, ..dial("clouds-towards", "wind.x", "Blow towards", "0 is north, and 90 is west", [0.0, 360.0], DEGREES, 1.0) }),
+            Line::Dial(Dial { of: Of::Towards, ..dial("clouds-towards", "wind.x", "Blows towards", "0 is north, and 90 is west", [0.0, 360.0], DEGREES, 1.0) }),
             Line::Dial(Dial { of: Of::Speed, ..dial("clouds-speed", "wind.x", "Speed", "How far they go in a second", [0.0, WIND_MAX], UNITS, 1.0) }),
         ],
     },
@@ -138,16 +139,16 @@ pub(super) static BANDS: [Band; 7] = [
         name: "Light",
         lines: &[
             tint("clouds-sun-colour", "Sunlit side", "The colour the sun gives them. The hour colours it as well", ["sun_tint.r", "sun_tint.g", "sun_tint.b"], true),
+            tint("clouds-shade", "Shade", "The light on them where the sky is not drawn", ["ambient.r", "ambient.g", "ambient.b"], true),
+            share("clouds-rim", "silver", "Round the sun", "How the edges of those in front of the sun light up"),
             percent("clouds-sun", "sun_strength", "Sunlight", "How bright the side to the sun is", [0.0, 300.0]),
             percent("clouds-sky", "sky_strength", "Light of the sky", "How much they take of the colours round them: the sides away from the sun", [0.0, 800.0]),
             share("clouds-under", "ambient_bottom", "Underneath", "How much of the sky's light gets to their undersides"),
             percent("clouds-ground", "bounce", "From the ground", "The light the ground and the horizon send up to them", [0.0, 200.0]),
-            share("clouds-rim", "silver", "Bright rims", "How the edges of those in front of the sun light up"),
             percent("clouds-inside", "multi", "Glow inside", "How far the light gets into them. Less is darker middles", [0.0, 95.0]),
             share("clouds-cracks", "powder", "Dark creases", "How dark it is between the billows"),
             percent("clouds-beams", "shafts", "Sunbeams", "The light that comes down through the gaps", [0.0, 400.0]),
             share("clouds-contrast", "contrast", "Contrast", "How far apart their light and dark sides are"),
-            tint("clouds-shade", "Shade", "The light on them where the sky is not drawn", ["ambient.r", "ambient.g", "ambient.b"], true),
         ],
     },
     Band {
@@ -155,7 +156,6 @@ pub(super) static BANDS: [Band; 7] = [
         name: "Edges",
         lines: &[
             percent("clouds-soft", "softness", "Soft", "10 is a crisp edge, and 100 is a veil", [10.0, 100.0]),
-            share("clouds-broken", "detail", "Broken up", "How much is eaten out of their edges"),
             share("clouds-frayed", "edge", "Frayed", "How torn the thinnest parts are"),
             number("clouds-pulled", "streak", "Pulled", "How far the torn parts are drawn out along the wind", [1.0, 16.0], TIMES),
             percent("clouds-curl", "curl", "Curled", "How far the wisps turn in on themselves", [0.0, 200.0]),
@@ -244,6 +244,16 @@ impl Dial {
             out.set_field(field, v);
         }
         out
+    }
+
+    /// The least and the most of it. A painted layer is nearer and as many
+    /// times smaller.
+    pub(super) fn ends_of(&self, flat: bool) -> [f32; 2] {
+        match self.id {
+            "clouds-size" if flat => [20.0, 2_000.0],
+            "clouds-height" if flat => [10.0, 2_000.0],
+            _ => self.ends,
+        }
     }
 
     /// The places it is shown with.

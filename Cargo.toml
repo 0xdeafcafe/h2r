@@ -282,6 +282,8 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.sky-edit]
 opt-level = 2
+[profile.dev.package.sky-weather]
+opt-level = 2
 [profile.dev.package.h1-assets]
 opt-level = 2
 [profile.dev.package.building-chunks]

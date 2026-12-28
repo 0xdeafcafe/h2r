@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
-use water_edit::{Look, Op};
+use water_edit::{Halo, Look, Op};
 
 use super::level_sky::{level, ops, refused, written};
 use super::{MethodDef, P, Provider, Reply, def, err};
@@ -38,11 +38,20 @@ const SELECT: MethodDef = def(
     r#"{}"#,
 );
 
+const OF_METHOD: &str = "level_water.of";
+const OF: MethodDef = def(
+    OF_METHOD,
+    "Make all water in the level Halo 1's, Halo 2's or Halo 3's, and the water made next: the level's own (sheets, lakes, streams, low ground), placed rectangles, and what the level came with once the game has listed it. One step of Undo (level_sky.undo takes it back). With no `of` nothing changes. `all` is whose all of it is, null when it is not one's or there is none. REFUSED when the level cannot keep water yet",
+    r#"{"of?":"halo1|halo2|halo3"}"#,
+    r#"{"all":"string|null","next":"string","listed":"boolean (whether the water the level came with is known)","said":"string|null"}"#,
+    r#"{"of":"halo3"}"#,
+);
+
 pub struct LevelWaterApi;
 
 impl Provider for LevelWaterApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, DO, SELECT]
+        vec![STATE, DO, SELECT, OF]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -50,6 +59,7 @@ impl Provider for LevelWaterApi {
         match method {
             m::LEVEL_WATER_STATE => Some(level(app).and_then(|()| state(app))),
             m::LEVEL_WATER_DO => Some(level(app).and_then(|()| change(app, &p))),
+            OF_METHOD => Some(level(app).and_then(|()| whose(app, &p))),
             SELECT_METHOD => Some(level(app).and_then(|()| select(app, &p))),
             _ => None,
         }
@@ -97,6 +107,22 @@ fn change(app: &mut App, p: &P) -> Reply {
     app.level_water_edit_all(&ops).map_err(refused)?;
     written(app);
     state(app)
+}
+
+fn whose(app: &mut App, p: &P) -> Reply {
+    let mut said = None;
+    if let Some(id) = p.opt_str("of")? {
+        let of = Halo::known(id).ok_or_else(|| err(code::INVALID_PARAMS, format!("of: no Halo {id:?}; halo1, halo2 or halo3")))?;
+        let count = app.water_all_is(of).map_err(refused)?;
+        written(app);
+        said = Some(app.water_all_said(of, count));
+    }
+    Ok(json!({
+        "all": app.water_all_of().map(Halo::id),
+        "next": app.water_next_of().id(),
+        "listed": app.water.listed,
+        "said": said,
+    }))
 }
 
 fn select(app: &mut App, p: &P) -> Reply {

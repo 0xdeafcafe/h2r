@@ -3,8 +3,10 @@
 //! One that is pointed at is in Studio's picture for as long as it is
 //! ([`super::environment::level_look`]), and the level keeps its own.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use sky_edit::Sky;
 use sky_edit::looks::{self, LOOKS, Look};
 use timeline::host_clock::Instant;
 
@@ -14,23 +16,51 @@ use super::{App, clouds};
 /// frames, so a pane that closes leaves none behind.
 const STAYS: Duration = Duration::from_millis(250);
 
-/// The look that is pointed at.
+/// The sky that is to be in the picture: a look's, or a weather's
+/// (`app::weather`).
+#[derive(Clone, Debug)]
+pub(super) struct Asked {
+    pub look: Option<&'static Look>,
+    pub sky: Arc<Sky>,
+}
+
+/// What is pointed at.
 #[derive(Debug, Default)]
 pub struct Looks {
-    asked: Option<(&'static Look, Instant)>,
+    asked: Option<(Asked, Instant)>,
 }
 
 impl App {
     /// Shows `look` in the level's picture. Asked for each frame, and gone
     /// soon after the last.
     pub fn look_show(&mut self, look: &'static Look) {
-        self.looks.asked = Some((look, Instant::now()));
+        if let Some((asked, at)) = &mut self.looks.asked
+            && asked.look == Some(look)
+        {
+            *at = Instant::now();
+            return;
+        }
+        self.looks.asked = Some((Asked { look: Some(look), sky: Arc::new(look.sky()) }, Instant::now()));
     }
 
-    /// The look the picture is to have now.
-    pub(super) fn look_asked(&self) -> Option<&'static Look> {
-        let (look, at) = self.looks.asked?;
-        (Instant::now().duration_since(at) <= STAYS).then_some(look)
+    /// Shows the level under `sky` instead, as [`Self::look_show`] does.
+    pub(super) fn sky_show(&mut self, sky: Sky) {
+        let sky = match self.looks.asked.take() {
+            Some((had, _)) if had.look.is_none() && *had.sky == sky => had.sky,
+            _ => Arc::new(sky),
+        };
+        self.looks.asked = Some((Asked { look: None, sky }, Instant::now()));
+    }
+
+    /// Nothing is pointed at any more.
+    pub(super) fn show_nothing(&mut self) {
+        self.looks.asked = None;
+    }
+
+    /// The sky the picture is to have now.
+    pub(super) fn look_asked(&self) -> Option<Asked> {
+        let (asked, at) = self.looks.asked.as_ref()?;
+        (Instant::now().duration_since(*at) <= STAYS).then(|| asked.clone())
     }
 
     /// Why no look can be given to the open level.
@@ -73,7 +103,7 @@ impl App {
         let layer = clouds::of_look(self, &sky);
         let fog = self.fog_of_look(look, &sky)?;
         self.fog_let_go();
-        self.level_look_change(sky, fog, layer)?;
+        self.level_look_change(self.environment_run(), "the ready-made look", sky, fog, layer)?;
         self.looks.asked = None;
         self.fog.picked = None;
         self.sky_pick(Vec::new());

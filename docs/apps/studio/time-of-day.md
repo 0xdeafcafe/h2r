@@ -136,7 +136,7 @@ placement, volume, surface or navigation pick lets go of the sky pick
 
 While something of the sky is picked, **Properties** says what it is and has
 **Take the Sky tool**, whose pane has the day, the sun, the clouds and the air
-([world.md](design/world.md#sky-and-air)).
+([world.md](design/world.md#sky-and-weather)).
 
 `view.pick {uv, select?, size?}` answers what a click at `uv` (0 to 1 over
 the picture) would pick, with the same tests in the same order, and with

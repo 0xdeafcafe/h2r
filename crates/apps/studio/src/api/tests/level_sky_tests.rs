@@ -27,7 +27,7 @@ fn game_file(app: &App) -> env::EnvDoc {
 fn every_level_sky_method_has_a_short_one_line_help() {
     let brief = call(&mut Api::new(), &mut App::new(), m::METHODS, json!({"prefix": "level_sky.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 6, "{brief:?}");
+    assert_eq!(brief.len(), 7, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
@@ -168,4 +168,29 @@ fn a_picture_is_put_in_the_package_once_and_the_sky_names_it() {
     assert_eq!(other["name"], json!("sky-2"), "another of that name");
     let text = t.path("example.map");
     assert_eq!(code_of(api.call(&mut app, m::LEVEL_SKY_PICTURE, json!({"file": text}))), code::REFUSED);
+}
+
+#[test]
+fn a_weather_is_one_call_and_one_step() {
+    let mut api = Api::new();
+    let t = Temp::new("level-sky-weather");
+    let mut app = app(&t);
+    let rain = call(&mut api, &mut app, m::LEVEL_SKY_WEATHER, json!({"words": "raining at dusk"}));
+    assert_eq!((&rain["is"], &rain["weather"]), (&json!("Rain, 18:50"), &json!("rain")));
+    let kept = starter_map::sky::read(&sources(&t)).unwrap().expect("it is in the package");
+    assert_eq!(Some(&kept), app.level_sky());
+
+    let storm = call(&mut api, &mut app, m::LEVEL_SKY_WEATHER, json!({"weather": "storm", "amount": 1.0, "locked": ["wind"]}));
+    assert_eq!((&storm["weather"], &storm["locked"]), (&json!("storm"), &json!(["wind"])));
+    let rows = storm["rows"].as_array().unwrap();
+    assert!(rows.contains(&json!("lightning")) && !rows.contains(&json!("wind")), "{rows:?}");
+    call(&mut api, &mut app, m::LEVEL_SKY_UNDO, json!({}));
+    assert_eq!(app.weather_said().as_deref(), Some("Rain, 18:50"));
+
+    for bad in [json!({}), json!({"words": "elephants"}), json!({"weather": "soup"}), json!({"weather": "rain", "amount": 2}), json!({"locked": ["roof"]}), json!({"words": "rain", "hour": 3})] {
+        assert_eq!(code_of(api.call(&mut app, m::LEVEL_SKY_WEATHER, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    let some = call(&mut api, &mut app, m::LEVEL_SKY_WEATHER, json!({"words": "snow and elephants"}));
+    assert_eq!(some["weather"], json!("snow"));
+    assert!(some["notes"].to_string().contains("elephants"), "{some}");
 }

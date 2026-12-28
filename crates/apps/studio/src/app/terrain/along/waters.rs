@@ -246,7 +246,7 @@ mod tests {
     }
 
     fn body(id: &str, shape: Shape) -> Body {
-        Body { id: id.into(), look: "sea".into(), shape, floats: true, flow: [1.0, 0.5], deep: 4.0, under: Default::default() }
+        Body { id: id.into(), look: "sea".into(), of: Default::default(), shape, floats: true, flow: [1.0, 0.5], deep: 4.0, under: Default::default() }
     }
 
     fn after(mut waters: Waters, across: &Across<'_>, spans: &[&str]) -> (Waters, Count) {

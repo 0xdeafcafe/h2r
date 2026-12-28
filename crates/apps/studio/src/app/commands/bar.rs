@@ -3,6 +3,7 @@
 use command_search::{Bias, Index, Rank};
 use crate::app::{disc_search, guide};
 mod library;
+mod said;
 use library::{Library, LibraryInput};
 use std::collections::{BTreeSet, HashSet};
 
@@ -607,7 +608,15 @@ impl CommandSources {
             out.retain(|(rank, _)| !rank.corrected());
         }
         out.sort_by_key(|(rank, _)| *rank);
-        out.into_iter().take(limit).map(|(_, row)| row).collect()
+        let mut out: Vec<BarEntry> = out.into_iter().take(limit).map(|(_, row)| row).collect();
+        if limit > 0
+            && matches!(mode, Mode::All | Mode::Commands)
+            && let Some((row, first)) = said::row(text)
+        {
+            out.truncate(limit - 1);
+            out.insert(if first { 0 } else { out.len() }, row);
+        }
+        out
     }
 
     pub(crate) fn warning(&self) -> Option<&str> {

@@ -19,8 +19,9 @@ tags are edited as [tags](#clouds-and-the-world-as-tags) and saved in
 ## How it works
 
 Open a level, then press **Sky** or **Light** in the World's strip. **View >
-Sky and air** (Shift+Cmd+L) takes Sky, and **Level > Lightmaps** takes Light.
-Each has one pane on the right, of bands that fold.
+Sky and weather** (Shift+Cmd+L) takes Sky, and **Level > Lightmaps** takes Light.
+Each has one pane on the right, of bands that fold. Sky's are in four tabs:
+Weather, Clouds, Sky and Air ([water-and-sky.md](water-and-sky.md#the-sky-tool)).
 
 ### Sections
 
@@ -46,6 +47,8 @@ takes the tool that has a section, opens its band and brings it into view:
 
 | Id | Band | With a sky of the level's own |
 |---|---|---|
+| `weather` | the Weather tab | the same |
+| `air` | The air | Wind and what falls |
 | `sun` | [Sun](#sun) | the sky's Sun |
 | `sky` | Skies | Skies |
 | `clouds` | [Clouds](#clouds) | In the sky |

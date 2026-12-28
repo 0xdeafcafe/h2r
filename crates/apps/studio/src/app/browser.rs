@@ -66,6 +66,8 @@ pub mod clouds;
 pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
+/// Where the clouds a person changes are kept.
+pub mod clouds_home;
 pub mod clouds_view;
 #[path = "colours/browser.rs"]
 pub(crate) mod colours;
@@ -358,6 +360,9 @@ pub mod ui_flow;
 #[cfg(feature = "web-screens")]
 pub mod ui_screens;
 pub mod water;
+pub mod water_of;
+/// Weather in one pick.
+pub mod weather;
 pub(crate) mod word_match;
 pub mod working_package;
 pub(crate) mod world_cameras;
@@ -582,6 +587,8 @@ pub enum Action {
     Script(ScriptAction),
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
+    /// All water in the level is this Halo's, and what is made next.
+    WaterOf(water_of::Halo),
     /// What is done to the picked mist.
     Fog(mist_places::FogAction),
     Mix(mixes::MixAction),
@@ -726,8 +733,12 @@ pub struct App {
     pub fog: level_fog::FogTool,
     /// What is in the level's sky, and which of it is picked.
     pub sky_list: sky_list::State,
+    /// Whose water is made next ([`water_of`]).
+    water_of: kept::Kept<water_of::Halo>,
     /// The ready-made look that is pointed at (`app::looks`).
     looks: looks::Looks,
+    /// What the Weather tab has that is no part of the level.
+    weather: weather::Desk,
     sky_scene: sky_scene::State,
     /// The Skybox screen, and its shelf of the game's skies.
     pub sky_screen: sky_screen::State,
@@ -934,7 +945,9 @@ impl App {
             lighting_tool: Default::default(),
             fog: Default::default(),
             sky_list: Default::default(),
+            water_of: kept::Kept::named(water_of::FILE),
             looks: Default::default(),
+            weather: Default::default(),
             sky_scene: Default::default(),
             sky_screen: Default::default(),
             sky_shelf: Default::default(),
@@ -1573,6 +1586,10 @@ impl App {
             Action::RefreshPickerVariants => self.playlist_choices_again(),
             Action::Script(action) => self.run_script(action),
             Action::Cinematic(action) => self.run_cinematic(action),
+            Action::WaterOf(of) => match self.water_all_is(of) {
+                Ok(count) => self.info(self.water_all_said(of, count)),
+                Err(why) => self.error(why),
+            },
             Action::Sky(action) => {
                 if let Err(why) = self.sky_act(&action) {
                     self.error(why);

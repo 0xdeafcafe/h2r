@@ -12,7 +12,7 @@ use crate::app::shell_tests::{Temp, level_app};
 
 fn pond(app: &mut App) {
     let shape = Shape::Rectangle { at: [12.0, -8.0], size: [4.0, 3.0], turn: 0.0, z: 0.3 };
-    let body = Body { id: "pond".into(), look: "sea".into(), shape, floats: true, flow: [0.0; 2], deep: 4.0, under: Default::default() };
+    let body = Body { id: "pond".into(), look: "sea".into(), of: Default::default(), shape, floats: true, flow: [0.0; 2], deep: 4.0, under: Default::default() };
     app.level_water_edit(&WaterOp::Put { body, at: None }).unwrap();
 }
 

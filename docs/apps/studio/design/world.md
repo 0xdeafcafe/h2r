@@ -61,7 +61,7 @@ clears a brush mix. Paint pieces opens Paint.
 | T | Ground | Ground | One dab | One stroke |
 | B | Paint | Paint | One dab | One stroke |
 | W | Water | Water | Picks a sheet | A new sheet on the ground |
-| K | Sky | Sky and air | Picks the sun, a moon, clouds or a piece; again, what is behind it | Turns what **Drag turns** says |
+| K | Sky | Sky and weather | Picks the sun, a moon, clouds or a piece; again, what is behind it | Turns what **Drag turns** says |
 | M | Fog | Fog and mist | | The ring, how far one sees. The arrow, how high the mist lies |
 | L | Light | Light | Picks a light, or puts one where there is none | Moves it |
 | H | Building | Building | Puts it down. On an arrow, shows what else fits there | Moves it. On an arrow, adds bays or storeys, or takes them away |
@@ -158,7 +158,7 @@ The view keeps the way it looks.
 | Part | Does |
 |---|---|
 | Select box | Drag over the placement rows to select them together |
-| Sky and air | The arrow opens Fog and mist and the places where it stands |
+| Sky and weather | The arrow opens Fog and mist and the places where it stands |
 | Level name | Folds the tree. A search still finds rows inside it |
 | Show | Chooses the same marks as **Show** above the picture |
 | Cinematics | Lists the levelâs scenes and opens the selected scene in Cinematics |
@@ -446,7 +446,7 @@ picked water over a line. Looks are pictures: a calm lake, a rough sea and
 shallows first. **All low ground** in the pane is one height for the whole map.
 Its parts: [the Water tool](../water-and-sky.md#the-water-tool).
 
-### Sky and air
+### Sky and weather
 
 Skies as pictures, the day as a curve with the sun on it, clouds, weather,
 the night and the air. Dragging the sun along the curve sets the hour. **Run the day**

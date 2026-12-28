@@ -82,6 +82,12 @@ impl Look {
     }
 }
 
+/// Any sky over the same small valley at an hour, four bytes a pixel from the
+/// top left. Rain and snow are not in it.
+pub fn over_a_valley(sky: &Sky, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
+    fogs::shown(sky, None, hour, width, height)
+}
+
 /// `sky` under one grey deck, with no rain.
 fn grey(sky: &mut Sky) {
     let stops = vec![Stop::new(30.0, [0.3, 0.33, 0.37])];

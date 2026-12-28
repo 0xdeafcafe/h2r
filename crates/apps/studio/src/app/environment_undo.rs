@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ::content::fog_doc::LevelFog;
+use level_packs::water_authored::Doc as Placed;
 use sky_edit::Sky;
 use sky_light::world::SkyWorld;
 use timeline::host_clock::Instant;
@@ -74,6 +75,8 @@ pub struct ManyBefore {
     run: u64,
     sky: Option<env::level_sky::Before>,
     water: Option<env::level_water::Before>,
+    /// The styles of placed water and of what the level came with.
+    placed: Option<Box<Placed>>,
     /// The mist of a map made here ([`crate::app::level_fog`]).
     fog: Option<LevelFog>,
     /// The clouds with depth, all of them.
@@ -88,6 +91,7 @@ impl ManyBefore {
     fn join(&mut self, later: ManyBefore) {
         self.sky = self.sky.take().or(later.sky);
         self.water = self.water.take().or(later.water);
+        self.placed = self.placed.take().or(later.placed);
         self.fog = self.fog.take().or(later.fog);
         self.clouds = self.clouds.take().or(later.clouds);
         for write in later.tags {
@@ -480,7 +484,7 @@ impl App {
             self.push_tag_patches();
         }
         let what = "the level's colours";
-        let before = ManyBefore { run, sky: sky_was, water: water_was, fog: None, clouds: None, tags: tags_were, what };
+        let before = ManyBefore { run, sky: sky_was, water: water_was, placed: None, fog: None, clouds: None, tags: tags_were, what };
         if before.sky.is_some() || before.water.is_some() || !before.tags.is_empty() {
             note_many(self, before);
         }
@@ -491,6 +495,28 @@ impl App {
     /// change makes an old one.
     pub(super) fn environment_run(&self) -> u64 {
         self.tags.step_clock().load(Ordering::Relaxed)
+    }
+
+    /// Changes the level's own water with `ops` and the document of its placed
+    /// and built-in water to `placed`, as one step of Undo, and every call
+    /// with the same `run` ([`Self::environment_run`]) as that step. Both are
+    /// done, or neither.
+    pub(super) fn level_waters_change(&mut self, run: u64, ops: &[water_edit::Op], placed: Option<Placed>) -> Result<(), String> {
+        let water_was = env::level_water::unlisted(self, ops)?;
+        let placed_was = match placed.map(|doc| self.desk_mut().water_swap(doc)).transpose() {
+            Ok(was) => was.map(Box::new),
+            Err(why) => {
+                if let Some(was) = water_was {
+                    was.put_back(self);
+                }
+                return Err(why);
+            }
+        };
+        if water_was.is_some() || placed_was.is_some() {
+            let what = "the level's water";
+            note_many(self, ManyBefore { run, sky: None, water: water_was, placed: placed_was, fog: None, clouds: None, tags: Vec::new(), what });
+        }
+        Ok(())
     }
 
     /// Changes the air of a map made here, which is its sky's, and its mist as
@@ -509,14 +535,16 @@ impl App {
         };
         if sky_was.is_some() || fog_was.is_some() {
             let what = "the level's fog";
-            note_many(self, ManyBefore { run, sky: sky_was, water: None, fog: fog_was, clouds: None, tags: Vec::new(), what });
+            note_many(self, ManyBefore { run, sky: sky_was, water: None, placed: None, fog: fog_was, clouds: None, tags: Vec::new(), what });
         }
         Ok(())
     }
 
     /// Gives the level a sky, its fog and, with `clouds`, another layer of them as
-    /// one step of Undo. All of it is done, or none.
-    pub(super) fn level_look_change(&mut self, sky: Sky, fog: LevelFog, clouds: Option<clouds::Layer>) -> Result<(), String> {
+    /// one step of Undo, and every call with the same `run`
+    /// ([`Self::environment_run`]) as that step. All of it is done, or none.
+    /// `what` names it in the status line.
+    pub(super) fn level_look_change(&mut self, run: u64, what: &'static str, sky: Sky, fog: LevelFog, clouds: Option<clouds::Layer>) -> Result<(), String> {
         let sky_was = env::level_sky::wear_unlisted(self, sky)?;
         let back = |app: &mut App, was: Option<env::level_sky::Before>| was.map_or(Ok(()), |was| was.put_back(app).map(drop));
         let fog_was = match self.session.swap_fog(fog) {
@@ -536,8 +564,7 @@ impl App {
         };
         let fog_was = Some(fog_was).filter(|was| self.session.fog() != Some(was));
         if sky_was.is_some() || fog_was.is_some() || clouds_was.is_some() {
-            let (run, what) = (self.environment_run(), "the ready-made look");
-            note_many(self, ManyBefore { run, sky: sky_was, water: None, fog: fog_was, clouds: clouds_was, tags: Vec::new(), what });
+            note_many(self, ManyBefore { run, sky: sky_was, water: None, placed: None, fog: fog_was, clouds: clouds_was, tags: Vec::new(), what });
         }
         Ok(())
     }
@@ -608,9 +635,10 @@ impl App {
             Step::LevelClouds(before) => Step::LevelClouds(env::level_clouds::swap(self, before)),
             Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
             Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),
-            Step::LevelColours(ManyBefore { run, sky, water, fog, clouds, tags, what }) => {
+            Step::LevelColours(ManyBefore { run, sky, water, placed, fog, clouds, tags, what }) => {
                 // The parts that can be refused go first. No step has tags and
                 // one of the others.
+                let placed = placed.map(|before| self.desk_mut().water_swap(*before)).transpose()?.map(Box::new);
                 let clouds = clouds.map(|before| clouds::put_unlisted(self, before)).transpose()?.flatten();
                 let tags = self.tags.write_unlisted(COLOURS, tags)?;
                 if !tags.is_empty() {
@@ -621,6 +649,7 @@ impl App {
                     run,
                     sky: sky.map(|before| before.put_back(self)).transpose()?,
                     water: water.map(|before| before.put_back(self)),
+                    placed,
                     fog,
                     clouds,
                     tags,

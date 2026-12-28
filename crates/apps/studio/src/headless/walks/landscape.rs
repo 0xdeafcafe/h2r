@@ -13,6 +13,7 @@ mod building;
 mod lights;
 mod rows;
 mod shape;
+mod weather;
 
 const MAP: &str = "walkyard";
 const GROUND: &str = "##ground-pane";
@@ -830,6 +831,7 @@ fn hide_a_moon_in_skybox() -> Result<()> {
         new_ground(&mut w);
         w.step("pick-the-moon", |w| {
             take(w, WorldTool::Sky)?;
+            action(w, SKY, "###sky-tab-2")?;
             action(w, SKY, "###sky-start-night-under-the-ring")?;
             skybox(w)?;
             w.click("###sky-layer-moon")?;

@@ -273,21 +273,19 @@ fn says(note: &Note) -> &'static str {
     }
 }
 
-/// What it is like in the water.
-/// The looping sound that is heard under it. Whether it is another.
-fn sound(cx: &mut Cx<'_, '_>, now: &mut Option<String>) -> bool {
+/// A looping sound of the open level. Whether it is another.
+pub(in crate::ui::screens::world) fn looping_sound(cx: &mut Cx<'_, '_>, id: &str, tip: Tip<'_>, now: &mut Option<String>) -> bool {
     let ui = cx.ui;
     let mut paths: Vec<String> = cx.app.shown_tags().tags().iter().filter(|t| t.group.0 == *b"lsnd").map(|t| t.name.to_string()).collect();
     paths.sort_unstable();
     let names: Vec<&str> = paths.iter().map(|path| leaf(path)).collect();
     let path = now.clone().unwrap_or_default();
     let on = paths.iter().position(|p| p.eq_ignore_ascii_case(&path)).unwrap_or(usize::MAX);
-    let tip = Tip::new("Sound", "What is heard under water. It is kept: the game does not play it yet");
     let off = (paths.is_empty() && path.is_empty()).then_some("The open level has no looping sounds");
     let (mut hit, mut to) = (None, None);
-    land::property(ui, "water-sound", tip, None, |width| {
+    land::property(ui, id, tip, None, |width| {
         let field = TagField {
-            id: "water-sound", tip, icon: Icon::Sound, path: &path, class: "lsnd", missing: false, takes: &["lsnd"],
+            id, tip, icon: Icon::Sound, path: &path, class: "lsnd", missing: false, takes: &["lsnd"],
             width, change: Change::None, off,
         };
         (hit, to) = field.choose_named(ui, leaf(&path), &names, on);
@@ -311,6 +309,7 @@ fn leaf(path: &str) -> &str {
     crate::app::tag_api::path_leaf(path).unwrap_or(path)
 }
 
+/// What it is like in the water.
 pub(super) fn under(cx: &mut Cx<'_, '_>, on: &Target, was: &Under, floats: bool) {
     let usual = Under::default();
     let mut next = was.clone();
@@ -319,7 +318,8 @@ pub(super) fn under(cx: &mut Cx<'_, '_>, on: &Target, was: &Under, floats: bool)
     let tip = Tip::new("Fog", "How far one sees with one's head under it");
     changed |= number(cx, "water-fog", tip, Some(usual.fog), &mut next.fog, [0.1, 100.0], 0.05, "units");
     changed |= swatch::colour(cx.ui, "water-under", Tip::new("Colour", "What it fades to under water"), &mut next.colour, 1.0);
-    changed |= sound(cx, &mut next.sound);
+    let tip = Tip::new("Sound", "What is heard under water. It is kept: the game does not play it yet");
+    changed |= looping_sound(cx, "water-sound", tip, &mut next.sound);
     let tip = Tip::new("Swim or drown", NOT_YET);
     if let Some(n) = land::choice(cx.ui, "water-drown", tip, &["Swim", "Drown"], usize::from(next.drown)) {
         next.drown = n == 1;

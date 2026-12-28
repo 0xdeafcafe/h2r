@@ -1,7 +1,7 @@
 //! How water looks: the looks as pictures, and the numbers of the one that is
 //! picked. A look is the map's: all the water that has it changes with it.
 
-use water_edit::{Look, Op, Waters};
+use water_edit::{Halo, Look, Op, Waters};
 
 use super::Target;
 use crate::app::map_pack::Picture;
@@ -103,11 +103,12 @@ impl Looks {
 
     fn cards<'a>(&mut self, cx: &mut Cx<'_, '_>, on: &Target, has: &str, looks: &[&'a Look]) -> Option<&'a str> {
         let does = format!("Gives {} this look", on.words());
+        let of = on.whose(cx.app);
         let mut tiles = Vec::new();
         let mut pictures = Vec::new();
         for look in looks {
             tiles.push(tile::Thumb::new(format!("water-look-{}", look.name), card_words(&look.name), &does));
-            pictures.push(self.made.show(cx, &look.name, look, picture));
+            pictures.push(self.made.show(cx, &look.name, &of.wears((*look).clone()), picture));
         }
         let selected = looks.iter().position(|look| look.name == has);
         let hit = swatch::presets(cx.ui, &tiles, selected, size::WATER_PICTURE, Icon::Water, |i| pictures[i]);
@@ -136,9 +137,17 @@ fn numbers(cx: &mut Cx<'_, '_>, on: &Target, was: &Look, advanced: bool) {
     let usual = Look::presets().into_iter().find(|l| l.name == was.name).unwrap_or_else(|| was.clone());
     let all_of_it = format!("All water that looks like {} changes with it", words(&was.name));
     let mut changed = false;
+    let of: Halo = on.whose(cx.app);
+    // What this Halo's water has no use for is off, and says why.
+    let off = |id: &str| match id {
+        "water-clear" => of.no_depth(),
+        "water-shine" => of.no_shine(),
+        "water-ripples" => None,
+        _ => of.no_waves(),
+    };
     let number = |id: &'static str, name: &'static str, does: &'static str, usual: f32, value: &mut f32, ends: [f32; 2], step: f32, unit: &'static str| {
         let decimals = if step < 0.01 { 3 } else { 2 };
-        land::number(ui, id, Tip::new(name, does).note(&all_of_it), usual, value, |n| n.ends(ends).step(step, decimals).unit(unit))
+        land::number(ui, id, Tip::new(name, does).note(&all_of_it), usual, value, |n| n.ends(ends).step(step, decimals).unit(unit).off(off(id)))
     };
     let units = "units";
     if advanced {
@@ -165,7 +174,9 @@ fn numbers(cx: &mut Cx<'_, '_>, on: &Target, was: &Look, advanced: bool) {
         changed |= drawn_by(cx, &mut look);
     } else {
         let tip = Tip::new("Colour", "The colour of water too deep to see through").note(&all_of_it);
-        changed |= swatch::colour(ui, "water-colour", tip, &mut look.colour, 1.0);
+        land::property(ui, "water-colour", tip, None, |w| {
+            changed |= swatch::colour_in(ui, "water-colour", tip, &mut look.colour, w, 1.0, of.no_colour());
+        });
         changed |= number("water-clear", "Clear to", "How far down one sees into it", usual.clarity, &mut look.clarity, [0.05, 60.0], 0.02, units);
         changed |= number(
             "water-waves",

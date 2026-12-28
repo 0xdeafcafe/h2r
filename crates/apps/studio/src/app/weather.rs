@@ -1,0 +1,152 @@
+//! Weather in one pick (docs/apps/studio/sky-weather.md). A card, or a few
+//! plain words, sets the clouds, the sun, the light, the fog, the wind, what
+//! falls, the lightning, the sound and the hour of the level's own sky, all in
+//! one step of Undo. A card that is pointed at is in the picture for as long
+//! as it is, by the same way as a ready-made look (`app::looks`).
+
+use sky_edit::{Clock, Day, Sky};
+use sky_weather::{Amount, Change, Now, Pick, Row, Weather};
+
+use super::environment::clock;
+use super::{App, clouds, light_sets};
+
+/// What the step is called.
+const STEP: &str = "the weather";
+
+/// What the Weather tab has that is no part of the level.
+#[derive(Debug, Default)]
+pub struct Desk {
+    /// The rows the next pick leaves alone, and the level they are of.
+    locked: Vec<Row>,
+    of: Option<String>,
+    /// The step a drag of "How much" is.
+    run: Option<u64>,
+}
+
+/// What a pick did, in words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Done {
+    /// The weather the level has now, and its hour.
+    pub is: String,
+    /// What changed.
+    pub rows: Vec<Row>,
+    /// What did not go, and the words that mean nothing.
+    pub notes: Vec<String>,
+}
+
+impl App {
+    /// Why the level can be given no weather.
+    pub fn weather_off(&self) -> Option<String> {
+        self.look_off()
+    }
+
+    /// The weather the level's own sky has. None for a level with none: its
+    /// sky is the one it was built with, and nothing says what weather that is.
+    pub fn weather_now(&self) -> Option<Now> {
+        Some(sky_weather::now(self.level_sky()?, self.sky_hour()))
+    }
+
+    /// The weather and the hour, as the level's list has them: "Rain, 18:50".
+    pub fn weather_said(&self) -> Option<String> {
+        let now = self.weather_now()?;
+        Some(format!("{}, {}", now.weather.name(), clock(self.sky_hour())))
+    }
+
+    /// The rows a pick leaves alone.
+    pub fn weather_locked(&self) -> &[Row] {
+        if self.weather.of == light_sets::map_of(self) { &self.weather.locked } else { &[] }
+    }
+
+    pub fn weather_lock(&mut self, row: Row, on: bool) {
+        let mut locked = self.weather_locked().to_vec();
+        locked.retain(|had| *had != row);
+        if on {
+            locked.push(row);
+        }
+        self.weather.of = light_sets::map_of(self);
+        self.weather.locked = locked;
+    }
+
+    /// What a level with no sky of its own is given its weather over: a plain
+    /// day at the hour it stands at.
+    fn weather_under(&self) -> Sky {
+        self.level_sky().cloned().unwrap_or_else(|| {
+            let sky = Sky::default();
+            Sky { day: Day { clock: Clock::Still { hour: self.sky_hour() }, ..sky.day }, ..sky }
+        })
+    }
+
+    fn weather_of(&self, pick: &Pick, locked: &[Row]) -> Result<Change, String> {
+        sky_weather::change(&self.weather_under(), pick, self.sky_hour(), locked).map_err(|e| e.to_string())
+    }
+
+    /// Shows the level under a weather. Asked for each frame, and gone soon
+    /// after the last.
+    pub fn weather_show(&mut self, weather: Weather) {
+        let pick = Pick { weather: Some(weather), ..Pick::default() };
+        if let Ok(change) = self.weather_of(&pick, &self.weather_locked().to_vec()) {
+            self.sky_show(change.sky);
+        }
+    }
+
+    /// Gives the level what `pick` asks for, in one step of Undo or none of it.
+    pub fn weather_set(&mut self, pick: &Pick) -> Result<Done, String> {
+        self.weather.run = None;
+        self.weather_put(pick, self.environment_run())
+    }
+
+    /// The weather there is, so much of it. A drag that began is one step.
+    pub fn weather_much(&mut self, amount: f32, begin: bool) -> Result<Done, String> {
+        let now = self.weather_now().ok_or("Pick a weather first")?;
+        let run = match self.weather.run.filter(|_| !begin) {
+            Some(run) => run,
+            None => self.environment_run(),
+        };
+        self.weather.run = Some(run);
+        self.weather_put(&Pick::of(now.weather, amount), run)
+    }
+
+    /// Gives the level what `words` ask for: "raining at dusk".
+    pub fn weather_words(&mut self, words: &str) -> Result<Done, String> {
+        let said = sky_weather::read(words);
+        if said.pick.is_empty() {
+            return Err(said.problem().unwrap_or_else(|| "Say a weather, a time, or both: \u{201c}raining at dusk\u{201d}".into()));
+        }
+        let mut done = self.weather_set(&said.pick)?;
+        done.notes.extend(said.problem());
+        Ok(done)
+    }
+
+    fn weather_put(&mut self, pick: &Pick, run: u64) -> Result<Done, String> {
+        if let Some(why) = self.weather_off() {
+            return Err(why);
+        }
+        let new = self.level_sky().is_none();
+        // A level's first sky has all of it: there is nothing of its own to
+        // leave alone.
+        let locked = if new { Vec::new() } else { self.weather_locked().to_vec() };
+        let Change { sky, sets, rows, mut notes, .. } = self.weather_of(pick, &locked)?;
+        let layer = sets.contains(&Row::Clouds).then(|| clouds::of_look(self, &sky)).flatten();
+        let fog = self.fog_of_weather(&sky, new || sets.contains(&Row::Fog), new || sets.contains(&Row::Wind))?;
+        if sky.light.keeps_level {
+            notes.push("This level keeps the light it was made with, so the sun and the sky do not light it".into());
+        }
+        if new {
+            notes.push("The level has a sky of its own from here on".into());
+        }
+        self.fog_let_go();
+        self.level_look_change(run, STEP, sky, fog, layer)?;
+        self.show_nothing();
+        Ok(Done { is: self.weather_said().unwrap_or_default(), rows, notes })
+    }
+}
+
+/// A pick by its parts: the agent API's.
+pub fn pick_of(weather: Option<Weather>, amount: Option<f32>, hour: Option<f32>) -> Pick {
+    let amount = amount.map_or(Amount::Kept, Amount::Of);
+    Pick { weather, amount, hour: hour.map(sky_weather::When::At), ..Pick::default() }
+}
+
+#[cfg(test)]
+#[path = "weather_tests.rs"]
+mod tests;

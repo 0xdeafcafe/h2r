@@ -6,18 +6,21 @@
 use std::sync::Arc;
 
 use sky_edit::Sky;
-use sky_edit::looks::{LOOKS, Look};
+use sky_edit::looks::Look;
 use sky_light::own_light::OwnLight;
 
 use super::SunAt;
 use super::level_docs::{Bake, Of, Own};
 use super::level_sky::{self, Drawn};
 use crate::app::App;
+use crate::app::looks::Asked;
+use crate::app::sky_scene::Skies;
 
-/// A look as this level would have it.
+/// A look, or a weather, as this level would have it.
 #[derive(Clone, Debug)]
 pub(in crate::app) struct Worn {
-    pub look: &'static Look,
+    /// None for a weather, which has no mist of its own.
+    pub look: Option<&'static Look>,
     pub sky: Arc<Sky>,
     /// Where its light stands, and how strong it is.
     pub light: (SunAt, f32),
@@ -34,6 +37,8 @@ pub(super) struct Tried {
     /// What `drawn` is of.
     on: Option<Worn>,
     drawn: Bake<Drawn>,
+    /// One more for each other sky that was pointed at.
+    number: u64,
 }
 
 impl Own {
@@ -51,23 +56,26 @@ impl Own {
 
 /// Follows what is pointed at. `eye` is where the fog is looked at from, as
 /// the level's own sky has it. Answers whether the map wears another sky.
-pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>) -> bool {
-    let Some(look) = app.look_asked() else {
+pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>, skies: Option<Arc<Skies>>) -> bool {
+    let Some(Asked { look, sky }) = app.look_asked() else {
         let Some(tried) = app.pairing.environment.own.tried.take() else { return false };
         crate::perf::keep_drawing("a ready-made look goes");
         return tried.on.is_some();
     };
     crate::perf::keep_drawing("a ready-made look");
-    if app.pairing.environment.own.tried.as_ref().is_none_or(|t| t.want.look != look) {
-        let sky = look.sky();
+    if app.pairing.environment.own.tried.as_ref().is_none_or(|t| t.want.look != look || t.want.sky != sky) {
         let own = &mut app.pairing.environment.own;
         let (light, own_light) = level_sky::light_under(own, &sky);
-        let want = Worn { look, light, own_light, sky: Arc::new(sky) };
+        let want = Worn { look, light, own_light, sky };
         match &mut own.tried {
-            Some(tried) => tried.want = want,
-            None => own.tried = Some(Tried { want, making: None, on: None, drawn: Bake::default() }),
+            Some(tried) => {
+                tried.want = want;
+                tried.number += 1;
+            }
+            None => own.tried = Some(Tried { want, making: None, on: None, drawn: Bake::default(), number: 0 }),
         }
     }
+    let landed = skies.as_ref().map_or(0, |skies| skies.landed());
     let own = &mut app.pairing.environment.own;
     let eye = own.made.as_ref().map(|m| m.eye).or(eye);
     let Some(tried) = &mut own.tried else { return false };
@@ -75,13 +83,14 @@ pub(super) fn follow(app: &mut App, eye: Option<[f32; 3]>) -> bool {
     if new {
         tried.on = tried.making.take().filter(|_| tried.drawn.failed.is_none());
     }
-    let number = LOOKS.iter().position(|l| l == look).unwrap_or(LOOKS.len());
-    let of = Of { rev: [number as u64, 0], fine: false };
+    let of = Of { rev: [tried.number, landed], fine: false };
     if tried.drawn.wants(of) {
         let sky = Arc::clone(&tried.want.sky);
         tried.making = Some(tried.want.clone());
-        // No look has a picture or a piece of its own to load.
-        tried.drawn.start(of, move || level_sky::draw(&sky, &Default::default(), eye, None, false));
+        // A look has no picture and no piece of its own. A weather keeps the
+        // level's.
+        let (loaded, skies) = if look.is_some() { Default::default() } else { (Arc::clone(&own.loaded), skies) };
+        tried.drawn.start(of, move || level_sky::draw(&sky, &loaded, eye, skies.as_deref(), false));
     }
     new
 }

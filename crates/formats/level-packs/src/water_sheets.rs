@@ -24,6 +24,9 @@ pub const LIMIT: f32 = 100_000.0;
 /// The most texels a side of a mirror's face has.
 pub const MAX_SIDE: u32 = 128;
 
+/// The games whose water a sheet can be drawn as.
+pub const STYLES: [&str; 3] = ["halo1", "halo2", "halo3"];
+
 /// The numbers a sheet looks by. Colours are in linear light.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +35,10 @@ pub struct SheetLook {
     /// numbers on a level that has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<String>,
+    /// The game whose water it is drawn as, one of [`STYLES`]; Halo 3's when
+    /// not given. The others are flat and take only some of the numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
     /// The colour of deep water, each 0 to 1.
     pub colour: [f32; 3],
     /// The depth at which hardly any of the bed shows, world units.
@@ -89,6 +96,9 @@ impl SheetLook {
                 Err(format!("{what} {v} is not between {lo} and {hi}"))
             }
         };
+        if let Some(style) = self.style.as_deref().filter(|style| !STYLES.contains(style)) {
+            return Err(format!("there is no water style {style:?}: halo1, halo2 or halo3"));
+        }
         for v in self.colour {
             part("colour", v, 0.0, 1.0)?;
         }
@@ -222,6 +232,7 @@ mod tests {
     fn look() -> SheetLook {
         SheetLook {
             material: None,
+            style: None,
             colour: [0.01, 0.07, 0.09],
             clarity: 4.0,
             waves: [0.2, 6.0, 2.0],

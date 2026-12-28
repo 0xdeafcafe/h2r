@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sky_edit::looks::{self, LOOKS};
 use sky_edit::{Op, presets};
+use sky_weather::{Row, Weather};
 use studio_proto::{code, method as m};
 use timeline::host_clock::Instant;
 
@@ -13,6 +14,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::environment::level_docs;
 use crate::app::environment::level_sky::Built;
+use crate::app::weather::pick_of;
 
 /// The most changes one call makes.
 pub(super) const MOST_OPS: usize = 64;
@@ -43,6 +45,14 @@ const DO: MethodDef = def(
     r#"{"ops":[{"op":"number","name":"sun.strength","value":3.2},{"op":"day","day":{"clock":{"still":{"hour":17}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}"#,
 );
 
+const WEATHER: MethodDef = def(
+    m::LEVEL_SKY_WEATHER,
+    "Give the open level a weather, all of it as one step of Undo. It sets the clouds, sun, sky light, fog, wind, rain or snow, lightning and sound of the level's own sky together, and starts that sky on a level with none. `weather` is clear, fair, cloudy, overcast, rain, storm, snow or mist, `amount` how much of it, 0 to 1, and `hour` the hour. `words` say it in their place: \"raining at dusk\", \"light snow\", \"stop the rain\", \"noon\". `locked` names the rows this call and later ones leave alone, as the Weather tab's locks do, and [] lets them all go. `rows` in the answer is what changed, and `notes` what did not go and the words that mean nothing. INVALID_PARAMS for words with no meaning in them, a weather or a row there is not, REFUSED on a level whose fog has nowhere to be kept",
+    r#"{"weather?":"string","amount?":"number","hour?":"number","words?":"string","locked?":"[hour|clouds|sun|light|fog|wind|falls|lightning|sound]"}"#,
+    r#"{"is":"string (Rain, 18:50)","weather":"string|null","amount":"number|null","rows":"[string]","locked":"[string]","notes":"[string]"}"#,
+    r#"{"words":"raining at dusk"}"#,
+);
+
 const DROP: MethodDef = def(
     m::LEVEL_SKY_DROP,
     "Take the level's own sky away: it has the light it was built with again. Its pictures stay in the package. One step of Undo",
@@ -71,7 +81,7 @@ pub struct LevelSkyApi;
 
 impl Provider for LevelSkyApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, START, DO, DROP, PICTURE, UNDO]
+        vec![STATE, START, DO, WEATHER, DROP, PICTURE, UNDO]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -80,6 +90,7 @@ impl Provider for LevelSkyApi {
             m::LEVEL_SKY_STATE => state,
             m::LEVEL_SKY_START => start,
             m::LEVEL_SKY_DO => change,
+            m::LEVEL_SKY_WEATHER => weather,
             m::LEVEL_SKY_DROP => drop_it,
             m::LEVEL_SKY_PICTURE => picture,
             m::LEVEL_SKY_UNDO => undo,
@@ -196,6 +207,70 @@ fn change(app: &mut App, p: &P) -> Reply {
     app.level_sky_edit_all(&ops).map_err(refused)?;
     written(app);
     state(app, &P(&Value::Null))
+}
+
+fn weather(app: &mut App, p: &P) -> Reply {
+    let invalid = |why: String| err(code::INVALID_PARAMS, why);
+    let names = |all: Vec<&str>| all.join(", ").to_lowercase();
+    let locked = match p.get("locked") {
+        None | Some(Value::Null) => None,
+        Some(list) => {
+            let list = list.as_array().ok_or_else(|| invalid("locked: a list of rows".into()))?;
+            let read = |row: &Value| {
+                let known = row.as_str().and_then(Row::named);
+                known.ok_or_else(|| invalid(format!("locked {row}: one of {}", names(Row::ALL.map(Row::key).to_vec()))))
+            };
+            Some(list.iter().map(read).collect::<Result<Vec<Row>, _>>()?)
+        }
+    };
+    let words = p.opt_str("words")?;
+    let (amount, hour) = (p.opt_f32("amount")?, p.opt_f32("hour")?);
+    let weather = match p.opt_str("weather")? {
+        None => None,
+        Some(name) => Some(Weather::named(name).ok_or_else(|| {
+            invalid(format!("weather {name:?}: one of {}", names(Weather::ALL.map(Weather::name).to_vec())))
+        })?),
+    };
+    if amount.is_some_and(|a| !(0.0..=1.0).contains(&a)) {
+        return Err(invalid("amount: 0 to 1".into()));
+    }
+    if hour.is_some_and(|h| !(0.0..=24.0).contains(&h)) {
+        return Err(invalid("hour: 0 to 24".into()));
+    }
+    let pick = pick_of(weather, amount, hour);
+    if words.is_some() && !pick.is_empty() {
+        return Err(invalid("words, or weather, amount and hour: not both".into()));
+    }
+    if words.is_none() && pick.is_empty() && locked.is_none() {
+        return Err(invalid("a weather, an hour, or words".into()));
+    }
+    if let Some(words) = words {
+        let said = sky_weather::read(words);
+        if said.pick.is_empty() {
+            return Err(invalid(said.problem().unwrap_or_else(|| "words: say a weather, a time, or both".into())));
+        }
+    }
+    if let Some(locked) = locked {
+        for row in Row::ALL {
+            app.weather_lock(row, locked.contains(&row));
+        }
+    }
+    let done = match words {
+        Some(words) => Some(app.weather_words(words).map_err(refused)?),
+        None if pick.is_empty() => None,
+        None => Some(app.weather_set(&pick).map_err(refused)?),
+    };
+    written(app);
+    let now = app.weather_now();
+    let keys = |rows: &[Row]| rows.iter().map(|row| row.key()).collect::<Vec<_>>();
+    Ok(json!({
+        "is": app.weather_said(),
+        "weather": now.map(|n| n.weather.name().to_lowercase()),
+        "amount": now.map(|n| n.amount),
+        "rows": done.as_ref().map_or_else(Vec::new, |done| keys(&done.rows)),
+        "locked": keys(app.weather_locked()),
+        "notes": done.map(|done| done.notes).unwrap_or_default(),
+    }))
 }
 
 fn drop_it(app: &mut App, _: &P) -> Reply {

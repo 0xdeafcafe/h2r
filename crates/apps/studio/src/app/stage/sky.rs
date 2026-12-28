@@ -6,8 +6,11 @@ use timeline::host_clock::Instant;
 use crate::app::App;
 use crate::app::clouds;
 use crate::app::environment::{self as env, EnvState, SkyPick};
-use crate::app::sky_list::Press;
+use crate::app::clouds_hands::CloudGrip;
+use crate::app::sky_list::{Press, SkyTab};
 use crate::app::sky_pick::{self, Lights};
+use crate::app::world_tool::WorldTool;
+use crate::viewport::cloud_marks::{self, CloudSeen};
 use crate::viewport::stage::Sky;
 
 impl Sky for App {
@@ -59,5 +62,24 @@ impl Sky for App {
         if let Err(why) = clouds::open_editor(self) {
             self.say(why);
         }
+    }
+
+    fn cloud_marks(&mut self, eye: [f32; 3], way: [f32; 3]) -> Option<CloudSeen> {
+        if self.world_tool() != WorldTool::Sky || self.sky_list.tab != SkyTab::Clouds {
+            return None;
+        }
+        cloud_marks::seen(self, eye, way)
+    }
+
+    fn clouds_hold(&mut self, grip: CloudGrip, eye: [f32; 3], from: [f32; 3], way: [f32; 3]) -> Result<(), String> {
+        App::clouds_hold(self, grip, eye, from, way)
+    }
+
+    fn clouds_pull(&mut self, to: [f32; 3], level: bool) -> Result<(), String> {
+        App::clouds_pull(self, to, level)
+    }
+
+    fn clouds_let_go(&mut self, put_back: bool) {
+        App::clouds_let_go(self, put_back);
     }
 }

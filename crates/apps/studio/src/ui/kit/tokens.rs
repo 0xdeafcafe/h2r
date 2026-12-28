@@ -347,6 +347,7 @@ pub(crate) mod size {
     pub(crate) const POSE_LIGHT_TILE: f32 = 40.0;
     pub(crate) const SKY_PICTURE: [f32; 2] = [88.0, 44.0];
     pub(crate) const SKY_HOUR_PICTURE: [f32; 2] = [64.0, 36.0];
+    pub(crate) const WEATHER_PICTURE: [f32; 2] = [64.0, 40.0];
     pub(crate) const SKYBOX_LEFT: f32 = 260.0;
     pub(crate) const SKYBOX_INSET: [f32; 2] = [248.0, 180.0];
     pub(crate) const SKYBOX_RAMP: f32 = 172.0;

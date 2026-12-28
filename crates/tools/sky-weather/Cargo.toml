@@ -1,0 +1,19 @@
+[package]
+name = "sky-weather"
+description = "One picked weather, or plain words such as \"raining at dusk\", as the changes to a sky document that set its clouds, sun, sky light, fog, wind, rain, snow, lightning, sound and hour together, and the weather a document has"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/sky-weather.md"]
+
+[dependencies]
+# Colours that change over the day.
+key-curves = { path = "../../formats/key-curves" }
+# The document that is changed.
+sky-edit = { path = "../sky-edit" }
+
+[lints]
+workspace = true

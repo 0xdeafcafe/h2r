@@ -1,14 +1,18 @@
-//! Sun and moon handles over the level. The Sky pane and The day hold
-//! playback, cycle, cloud cover and time controls.
+//! Sun and moon handles over the level, and the marks of its clouds while the
+//! Clouds tab is worked in. The Sky pane and The day hold playback, cycle,
+//! cloud cover and time controls.
 
-use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
+use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 
+use crate::app::clouds_hands::CloudGrip;
 use crate::app::environment::{self as env, SkyPick};
 use crate::app::level_tab::LevelTab;
 use crate::app::sky_pick;
 use crate::theme::{self, Paint};
+use crate::ui::kit::marks::Over;
 use scenario_edit::geometry::Camera;
 
+use super::cloud_marks::{self, Placed};
 use super::desk::Desk;
 use super::stage::{Sky, Stage};
 
@@ -22,9 +26,18 @@ enum Drag {
     Sun { moon: bool },
 }
 
+/// A mark of the clouds that is held.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CloudDrag {
+    grip: CloudGrip,
+    /// It was refused, and does nothing until it is let go of.
+    refused: bool,
+}
+
 #[derive(Default)]
 pub struct Daylight {
     drag: Option<Drag>,
+    clouds: Option<CloudDrag>,
     last_sun: Option<[f32; 2]>,
 }
 
@@ -69,6 +82,7 @@ impl Daylight {
         let shown = level && shown(&stage.desk(), size);
         let Some(sky) = stage.sky_mut().filter(|_| shown) else {
             self.drag = None;
+            self.clouds = None;
             return (false, false);
         };
         let mouse = ui.io().mouse_pos();
@@ -76,7 +90,59 @@ impl Daylight {
             self.drag = None;
             self.last_sun = None;
         }
-        self.sun_handle(ui, sky, origin, size, camera, mouse)
+        let (over_sun, using_sun) = self.sun_handle(ui, sky, origin, size, camera, mouse);
+        let free = !over_sun && !using_sun;
+        let (over_clouds, using_clouds) = self.cloud_marks(ui, sky, origin, size, camera, mouse, free);
+        (over_sun || over_clouds, using_sun || using_clouds)
+    }
+
+    /// The marks round the clouds the picture looks at. Each is dragged, and
+    /// Escape puts it back.
+    #[allow(clippy::too_many_arguments)]
+    fn cloud_marks(&mut self, ui: &Ui, sky: &mut dyn Sky, origin: [f32; 2], size: [f32; 2], camera: &Camera, mouse: [f32; 2], free: bool) -> (bool, bool) {
+        let aspect = size[0] / size[1].max(1.0);
+        let (eye, looks) = (camera.eye(), camera.ray(0.5, 0.5, aspect).dir);
+        let Some(seen) = sky.cloud_marks(eye, looks) else {
+            if self.clouds.take().is_some() {
+                sky.clouds_let_go(false);
+            }
+            return (false, false);
+        };
+        // So far off that the way alone says where it is in the picture.
+        let far = camera.near_far().1 * 0.5;
+        let placed = Placed::new(&seen, |way| camera.project([0, 1, 2].map(|n| eye[n] + way[n] * far), aspect));
+        let at = [mouse[0] - origin[0], mouse[1] - origin[1]];
+        let inside = at[0] >= 0.0 && at[1] >= 0.0 && at[0] <= size[0] && at[1] <= size[1];
+        let over = (free && inside && self.clouds.is_none()).then(|| placed.mark(size, at)).flatten();
+        let way = camera.ray(at[0] / size[0].max(1.0), at[1] / size[1].max(1.0), aspect).dir;
+        if let Some(grip) = over
+            && ui.is_mouse_clicked(MouseButton::Left)
+        {
+            let held = sky.clouds_hold(grip, eye, way, looks);
+            self.clouds = Some(CloudDrag { grip, refused: held.is_err() });
+            if let Err(why) = held {
+                sky.say(why);
+            }
+        }
+        let using = self.clouds;
+        if let Some(drag) = using {
+            crate::perf::keep_drawing("clouds in the sky");
+            let back = ui.is_key_pressed(Key::Escape);
+            if back || !ui.is_mouse_down(MouseButton::Left) {
+                sky.clouds_let_go(back);
+                self.clouds = None;
+            } else if !drag.refused && let Err(why) = sky.clouds_pull(way, ui.io().key_shift()) {
+                sky.say(why);
+                self.clouds = Some(CloudDrag { refused: true, ..drag });
+            }
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeAll));
+        }
+        placed.draw(ui, &Over::new(origin, size), using.map(|d| d.grip).or(over));
+        if let Some(grip) = over {
+            ui.set_mouse_cursor(Some(MouseCursor::Hand));
+            ui.tooltip_text(cloud_marks::does(grip));
+        }
+        (over.is_some(), using.is_some())
     }
 
     /// The sun's handle in the sky, and the moon's at night.

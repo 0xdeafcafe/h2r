@@ -380,7 +380,8 @@ impl App {
         let id = self.level_water().map_or_else(|| Waters::default().new_id(named), |w| w.new_id(named));
         let known = |look: &String| self.level_water().map_or_else(|| Waters::default().look(look), |w| w.look(look)).is_some();
         let look = Some(self.water.pools.next_look()).filter(known).unwrap_or_else(|| "lake".to_owned());
-        let body = Body { id: id.clone(), look, shape, floats: true, flow: [0.0; 2], deep: 4.0, under: water_edit::Under::default() };
+        let of = self.water_next_of();
+        let body = Body { id: id.clone(), look, of, shape, floats: true, flow: [0.0; 2], deep: 4.0, under: water_edit::Under::default() };
         self.pool_put(body)?;
         self.pool_pick(Some(id.clone()));
         Ok(id)
@@ -477,6 +478,9 @@ impl App {
 
     /// The height all lower ground is under water to; `None` for none.
     pub fn pool_set_level(&mut self, level: Option<f32>) -> Result<(), String> {
+        if level.is_some() {
+            self.water_level_begins()?;
+        }
         self.desk_mut().terrain_do("Water", vec![ground_edit::Op::Water { level }])
     }
 

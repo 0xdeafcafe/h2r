@@ -116,7 +116,7 @@ fn the_level_s_sky_and_water_shift_together_and_any_undo_of_the_map_takes_it_bac
     call(&mut api, &mut app, m::LEVEL_SKY_START, json!({"preset": "golden evening"}));
     let sky = app.level_sky().cloned().unwrap();
     let before = found(&mut api, &mut app, json!({}));
-    assert!(before.iter().any(|c| c["group"] == "Sky and air"), "{before:?}");
+    assert!(before.iter().any(|c| c["group"] == "Sky and weather"), "{before:?}");
 
     call(&mut api, &mut app, m::COLOUR_SHIFT, json!({"hue": 180, "brightness": -0.5}));
     let changed = app.level_sky().cloned().unwrap();

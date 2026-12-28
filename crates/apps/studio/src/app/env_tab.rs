@@ -9,7 +9,7 @@ use super::level_tab::LevelTab;
 use super::world_tool::WorldTool;
 
 /// The sections' ids: the Sky tool's, then the Light tool's.
-pub const IDS: [&str; 8] = ["sun", "sky", "clouds", "fog", "world", "bounce", "bake", "more"];
+pub const IDS: [&str; 10] = ["sun", "sky", "clouds", "fog", "world", "weather", "air", "bounce", "bake", "more"];
 
 /// The asked and the shown section.
 #[derive(Debug)]

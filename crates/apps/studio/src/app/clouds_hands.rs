@@ -24,6 +24,7 @@ use sky_clouds::SkyClouds;
 
 use super::App;
 use super::clouds;
+use super::clouds_home::{self, Home};
 
 type Vec2 = [f32; 2];
 type Vec3 = [f32; 3];
@@ -54,6 +55,9 @@ const POINTS: usize = 48;
 
 /// Why the clouds do not go where they are dragged.
 pub const PAINTED: &str = "The painted sky says where these clouds are. Give them a shape of their own first";
+
+/// Why the painted clouds of a sky are not moved, and have no depth to drag.
+pub const FLAT: &str = "These clouds are painted on the sky: change how much, how large and how they blow. A build gives them their depth";
 
 /// What a drag has hold of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,14 +283,22 @@ fn taken(layer: &SkyClouds, eye: Vec3, times: f32) -> SkyClouds {
 }
 
 impl App {
+    /// The clouds as they are changed, and the eye they are seen from: a sky
+    /// that is painted is the same from everywhere in the level.
+    fn clouds_seen(&mut self, eye: Vec3) -> Option<(Home, SkyClouds, Vec3)> {
+        let home = clouds_home::home(self).ok()?;
+        let layer = home.now(self)?;
+        let eye = if home.is_flat() { [0.0; 3] } else { eye };
+        Some((home, layer, eye))
+    }
+
     /// The marks of the clouds for a picture from `eye` that looks `way`.
     /// `None` with no clouds, hidden ones, or an eye outside the level.
     pub fn cloud_marks(&mut self, eye: Vec3, way: Vec3) -> Option<CloudMarks> {
         if clouds::hidden(self) {
             return None;
         }
-        let tag = clouds::find(self).ok()?;
-        let layer = clouds::now(self, &tag)?;
+        let (_, layer, eye) = self.clouds_seen(eye)?;
         // They stand still while one of them is dragged.
         let held = self.pairing.environment.cloud_hold.filter(|h| h.grip != CloudGrip::Body);
         let way = held.map_or(way, |h| way_to(eye, [h.round.mid[0], h.round.mid[1], h.start.altitude]));
@@ -295,24 +307,33 @@ impl App {
 
     /// Why a drag on a cloud moves none of them.
     pub fn clouds_stay(&mut self) -> Option<&'static str> {
-        let tag = clouds::find(self).ok()?;
-        let layer = clouds::now(self, &tag)?;
-        tag.stays().or(tag.painting_places(&layer).then_some(PAINTED))
+        let home = clouds_home::home(self).ok()?;
+        let layer = home.now(self)?;
+        match &home {
+            Home::Tag(tag) => tag.stays().or(tag.painting_places(&layer).then_some(PAINTED)),
+            _ => Some(FLAT),
+        }
+    }
+
+    /// Why a drag on one of their marks does nothing.
+    pub fn clouds_grip_off(&mut self, grip: CloudGrip) -> Option<&'static str> {
+        let home = clouds_home::home(self).ok()?;
+        let layer = home.now(self)?;
+        let Home::Tag(tag) = &home else {
+            return matches!(grip, CloudGrip::Body | CloudGrip::Depth).then_some(FLAT);
+        };
+        let placed = matches!(grip, CloudGrip::Body | CloudGrip::Size | CloudGrip::Cover) && tag.painting_places(&layer);
+        tag.stays().or(placed.then_some(PAINTED))
     }
 
     /// Takes hold of `grip` of the clouds, with the pointer at `way` in a
     /// picture from `eye`. For a mark, `middle` is the way the picture looks:
     /// the one it asked [`App::cloud_marks`] with.
     pub fn clouds_hold(&mut self, grip: CloudGrip, eye: Vec3, way: Vec3, middle: Vec3) -> Result<(), String> {
-        let moves = matches!(grip, CloudGrip::Body | CloudGrip::Size | CloudGrip::Cover);
-        if moves && let Some(why) = self.clouds_stay() {
+        if let Some(why) = self.clouds_grip_off(grip) {
             return Err(why.to_owned());
         }
-        let tag = clouds::find(self)?;
-        if let Some(why) = tag.stays() {
-            return Err(why.to_owned());
-        }
-        let start = clouds::now(self, &tag).ok_or("The level has no clouds with depth")?;
+        let (_, start, eye) = self.clouds_seen(eye).ok_or("The level has no clouds to take hold of")?;
         const INSIDE: &str = "The clouds cannot be taken hold of from here";
         let round = round_at(&start, eye, middle).ok_or(INSIDE)?;
         let from = on_base(&start, eye, way, DRAG_UP).ok_or(INSIDE)?;
@@ -333,19 +354,16 @@ impl App {
         if fields.is_empty() {
             return Ok(());
         }
-        if held.grip == CloudGrip::Cover {
-            // The sun is dimmer under more cloud, as the pane's Cover has it.
-            clouds::set_cover(self, Some(fields[0].1), !held.begun)?;
-        } else {
-            self.clouds_put(&fields, !held.begun)?;
-        }
+        self.clouds_put(&fields, !held.begun)?;
         self.clouds_began();
         Ok(())
     }
 
     fn clouds_put(&mut self, fields: &[(&str, f32)], begin: bool) -> Result<(), String> {
-        let fields: Vec<(&str, Option<f32>)> = fields.iter().map(|(field, v)| (*field, Some(*v))).collect();
-        clouds::set_fields(self, &fields, "clouds in the sky", begin).map(drop)
+        let home = clouds_home::home(self)?;
+        // A painted layer has one size and no place of its own.
+        let fields: Vec<(&str, Option<f32>)> = fields.iter().filter(|(field, _)| home.off(field).is_none()).map(|(field, v)| (*field, Some(*v))).collect();
+        home.set(self, &fields, "clouds in the sky", begin)
     }
 
     fn clouds_began(&mut self) {
@@ -377,9 +395,16 @@ impl App {
     /// The drag is over. `put_back`: all of it is as it was before.
     pub fn clouds_let_go(&mut self, put_back: bool) {
         let Some(held) = self.pairing.environment.cloud_hold.take() else { return };
-        if put_back && held.begun
-            && let Err(why) = clouds::take_back(self)
-        {
+        if !put_back || !held.begun {
+            return;
+        }
+        let back = if self.clouds_flat() {
+            let was: Vec<(&str, f32)> = sky_clouds::FIELDS.iter().filter_map(|(field, _)| Some((*field, held.start.field(field)?))).collect();
+            self.clouds_put(&was, false)
+        } else {
+            clouds::take_back(self)
+        };
+        if let Err(why) = back {
             self.error(why);
         }
     }

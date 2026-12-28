@@ -532,7 +532,7 @@ pub enum Command {
     CloseOthers,
     ReopenClosed,
     PreviewInGame,
-    /// The World's Sky tool (View > Sky and air).
+    /// The World's Sky tool (View > Sky and weather).
     LightLens,
     /// What the running game says, over the level or not (View > Game text).
     GameText,

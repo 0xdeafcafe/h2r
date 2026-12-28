@@ -5,6 +5,7 @@
 //!   and the bodies of water beside it. [`Op`] changes it, and gives the op
 //!   that undoes it.
 //! - [`look`]: colour, clarity, waves and foam, by name.
+//! - [`halo`]: whose water it is, Halo 1, Halo 2 or Halo 3.
 //! - [`lay`]: [`Pools`], the document laid on a [`ground_edit::Ground`]: where
 //!   each body is wet, how high it stands and how far the shore is.
 //!   [`lake`]: water that fills the ground round a place. [`river`]: water
@@ -20,6 +21,7 @@
 
 pub mod doc;
 pub mod game;
+pub mod halo;
 pub mod lake;
 pub mod lay;
 pub mod look;
@@ -29,6 +31,7 @@ pub mod rects;
 pub mod river;
 
 pub use doc::{Bend, Body, Level, Op, Shape, Under, Waters};
+pub use halo::Halo;
 pub use lay::{LEVEL, Laid, Note, Pools};
 pub use look::{Foam, Look, Waves};
 pub use mesh::{Sheet, Vertex};

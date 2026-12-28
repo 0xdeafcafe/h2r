@@ -1,7 +1,10 @@
-//! Sky and air (docs/apps/studio/water-and-sky.md, "The Sky tool"): a sky to
-//! start from, the day with the sun on it, and then each part of it. A level
-//! with no sky of its own has the parts of the one it was made with in their
-//! place. The air, the night and the eye are the renderer's, over either.
+//! Sky and weather (docs/apps/studio/water-and-sky.md, "The Sky tool"), in
+//! four tabs. Weather is all of it in one pick, with the time of day. Clouds
+//! is the cloud builder, for whichever kind the level has. Sky is what is
+//! behind and in it, with its sun and its light. Air is the fog and the wind.
+//! A level with no sky of its own has the parts of the one it was made with in
+//! their place. The air, the night and the eye are the renderer's, over
+//! either.
 
 mod air;
 pub(in crate::ui::screens) mod dials;
@@ -24,6 +27,7 @@ mod own {
 }
 pub(in crate::ui::screens) mod skies;
 pub(in crate::ui::screens) mod volume;
+mod weather;
 
 use dear_imgui_rs::Ui;
 use key_curves::{Curve, Ease, Key, Keyed};
@@ -37,7 +41,7 @@ use crate::app::App;
 use crate::app::environment::level_sky::Built;
 use crate::app::environment::{self as env, CycleKind, PERIOD_MAX};
 use crate::app::level_tab::LevelTab;
-use crate::app::sky_list::{Item, Press, SkyAction, Turns};
+use crate::app::sky_list::{Item, Press, SkyAction, SkyTab, Turns};
 use crate::app::world_tool::WorldTool;
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
@@ -48,7 +52,7 @@ use crate::ui::kit::day::DayLine;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Pad, column};
+use crate::ui::kit::layout::{self, Len, Pad, column};
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -117,10 +121,9 @@ enum Part {
     Air,
     Night,
     Eye,
-    Settings,
 }
 
-const PARTS: usize = Part::Settings as usize + 1;
+const PARTS: usize = Part::Eye as usize + 1;
 
 impl Part {
     /// The band that has section `id` of `app::env_tab`, on a level with a
@@ -128,13 +131,21 @@ impl Part {
     fn of(id: &str, own: bool) -> Part {
         match (id, own) {
             ("sun", _) => Part::Sun,
-            ("clouds", true) => Part::Layers,
-            ("clouds", false) => Part::Clouds,
-            ("fog", true) => Part::Fog,
-            ("fog", false) => Part::Fog,
-            ("world", true) => Part::Day,
+            ("clouds", _) => Part::Clouds,
+            ("fog" | "air", _) => Part::Fog,
+            ("weather", _) | ("world", true) => Part::Day,
             ("world", false) => Part::World,
             _ => Part::Skies,
+        }
+    }
+
+    /// The tab the band is on.
+    fn tab(self) -> SkyTab {
+        match self {
+            Part::Day | Part::Weather => SkyTab::Weather,
+            Part::Clouds => SkyTab::Clouds,
+            Part::Fog | Part::Wind | Part::Air | Part::Eye => SkyTab::Air,
+            Part::Looks | Part::Skies | Part::Sun | Part::Behind | Part::Layers | Part::Light | Part::Bodies | Part::World | Part::Night => SkyTab::Sky,
         }
     }
 }
@@ -162,6 +173,9 @@ pub(in crate::ui::screens) struct Sky {
     day_rows: Rows,
     keyframes: bool,
     sun_angles: Option<[f32; 2]>,
+    weather: weather::Desk,
+    /// What the bar under the picture says of the clouds.
+    clouds_said: Option<String>,
     #[cfg(feature = "native")]
     air: game::Air,
 }
@@ -169,18 +183,7 @@ pub(in crate::ui::screens) struct Sky {
 impl Default for Sky {
     fn default() -> Self {
         let mut open = [true; PARTS];
-        for part in [
-            Part::Looks,
-            Part::Weather,
-            Part::Wind,
-            Part::Light,
-            Part::Bodies,
-            Part::World,
-            Part::Air,
-            Part::Night,
-            Part::Eye,
-            Part::Settings,
-        ] {
+        for part in [Part::Looks, Part::Light, Part::Bodies, Part::World, Part::Air, Part::Night, Part::Eye] {
             open[part as usize] = false;
         }
         Self {
@@ -199,6 +202,8 @@ impl Default for Sky {
             day_rows: Rows::sky(),
             keyframes: false,
             sun_angles: None,
+            weather: Default::default(),
+            clouds_said: None,
             #[cfg(feature = "native")]
             air: Default::default(),
         }
@@ -211,7 +216,9 @@ impl Sky {
     pub(in crate::ui::screens) fn beside_the_list() -> Self {
         let mut sky = Self { beside: true, ..Self::default() };
         sky.open[Part::Looks as usize] = true;
-        sky.open[Part::Fog as usize] = false;
+        for part in [Part::Fog, Part::Weather, Part::Wind] {
+            sky.open[part as usize] = false;
+        }
         sky
     }
 
@@ -229,12 +236,14 @@ impl Sky {
             form::band_with(ui, id, words, note, open, tools_w, tools);
             return *open;
         }
-        let mut settings = self.open[Part::Settings as usize];
-        let more = Tool::new("#sky-more-presets", Icon::Down, "More skies", "Shows the rest of the sky presets");
-        let details = Tool::new("#sky-settings", Icon::Settings, "More sky settings", "Shows keyframes and sky details below");
-        super::swatch::preset_band(ui, id, words, note, &mut self.open[part as usize], (Some(more), &mut self.skies.more_open), (details, &mut settings));
-        self.open[Part::Settings as usize] = settings;
-        self.open[part as usize]
+        let more = Tool::new("#sky-more-presets", Icon::Down, "More skies", "Shows the rest of the sky presets").switch(self.skies.more_open);
+        let mut expand = false;
+        form::band_with(ui, id, words, note, open, size::TOOL, || expand = more.show(ui));
+        if expand {
+            self.skies.more_open = !*open || !self.skies.more_open;
+            *open = true;
+        }
+        *open
     }
 
     fn told(&mut self, done: Result<(), String>) {
@@ -279,13 +288,19 @@ impl Sky {
         }
         // What is picked in the picture opens the band that has its numbers.
         if !self.beside && std::mem::take(&mut cx.app.sky_list.show) {
-            self.want = Some(Part::of("clouds", has));
+            self.want = Some(if on_a_cloud(cx.app) { Part::Clouds } else { Part::Layers });
         }
         let on_sun = cx.app.pairing.environment.picked == Some(env::SkyPick::Sun);
         if on_sun && !std::mem::replace(&mut self.on_sun, on_sun) {
             self.want = Some(Part::Sun);
         }
         self.on_sun = on_sun;
+        if let Some(want) = self.want.filter(|_| !self.beside) {
+            cx.app.sky_list.tab = want.tab();
+        }
+        if !self.beside {
+            self.tabs(cx);
+        }
         if let Some(why) = cx.app.level_sky_problem().map(str::to_owned) {
             land::say(ui, Level::Error, &why);
         }
@@ -302,42 +317,101 @@ impl Sky {
         if self.beside {
             self.settings(cx, dials.as_ref());
         } else {
-            let note = if self.open[Part::Skies as usize] {
-                sky.as_ref().map(|_| self.skies.count().to_string())
-            } else {
-                sky.as_ref().and_then(|sky| self.skies.named(sky))
-            };
-            if self.band(ui, Part::Skies, "sky-skies", "Sky", note.as_deref().unwrap_or("")) {
-                self.skies(cx, sky.as_ref());
-                self.sky_tag(cx);
+            match cx.app.sky_list.tab {
+                SkyTab::Weather => self.weather_tab(cx, dials.as_ref(), now, runs),
+                SkyTab::Clouds => {
+                    let done = self.volume.draw(cx);
+                    self.heard(done);
+                }
+                SkyTab::Sky => self.sky_tab(cx, dials.as_ref()),
+                SkyTab::Air => self.air_tab(cx, dials.as_ref()),
             }
-            if self.band(ui, Part::Day, "sky-day", "Day", "") {
-                self.day(cx, dials.as_ref(), now, runs);
-            }
-            if let Some(dials) = &dials {
-                self.parts(cx, dials);
-            }
-            if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
-                self.clouds(cx, dials.as_ref());
-            }
-            self.fog(cx, dials.as_ref());
-            #[cfg(feature = "native")]
-            if dials.is_none() && self.band(ui, Part::Night, "sky-night", "Night", "") {
-                let done = game::the_night(cx);
-                self.heard(done);
-            }
-            self.weather(cx, dials.as_ref());
-            if let Some(dials) = &dials {
-                self.wind(cx, dials);
-            }
-            if self.want.is_some() {
-                self.open[Part::Settings as usize] = true;
-            }
-            if self.open[Part::Settings as usize] {
-                self.settings(cx, dials.as_ref());
-            }
+            // One that this level has no band of is not waited for.
+            self.want = None;
         }
         self.keep(cx);
+    }
+
+    /// The four tabs, with Undo and the lock at their right.
+    fn tabs(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let words = SkyTab::ALL.map(|tab| (tab.name(), tab.about()));
+        let on = SkyTab::ALL.iter().position(|tab| *tab == cx.app.sky_list.tab).unwrap_or(0);
+        let mut to = None;
+        column(ui, |body| body.inset(Pad::sides(space::EDGE, space::GROUP), |line| {
+            line.put(|width| {
+                let cells = [Len::REST, Len::Is(size::TOOL), Len::Is(size::TOOL)];
+                layout::across(ui, [width, size::TOOL], &cells, 0.0, |n, _| match n {
+                    0 => to = tabs::strip_tabs(ui, "sky-tab", &words, on),
+                    1 => weather::undo(cx),
+                    _ => weather::locks(cx),
+                });
+            });
+        }));
+        if let Some(n) = to {
+            cx.app.sky_list.tab = SkyTab::ALL[n];
+        }
+    }
+
+    /// What is behind everything and in it, its sun, and the light it gives.
+    fn sky_tab(&mut self, cx: &mut Cx<'_, '_>, dials: Option<&Dials<'_>>) {
+        let ui = cx.ui;
+        let sky = dials.map(|d| d.sky);
+        let note = if self.open[Part::Skies as usize] { sky.map(|_| self.skies.count().to_string()) } else { sky.and_then(|sky| self.skies.named(sky)) };
+        if self.band(ui, Part::Skies, "sky-skies", "Sky", note.as_deref().unwrap_or("")) {
+            self.skies(cx, sky);
+            self.sky_tag(cx);
+            self.sky_actions(cx, sky);
+        }
+        if self.band(ui, Part::Looks, "sky-looks", "Ready-made looks", "") {
+            let done = self.looks.draw(cx);
+            self.heard(done);
+        }
+        match dials {
+            Some(dials) => {
+                self.parts(cx, dials);
+                if self.band(ui, Part::Light, "sky-light", "Its light", "") {
+                    self.light(cx, dials);
+                }
+            }
+            #[cfg(feature = "native")]
+            None => self.made_with(cx),
+            #[cfg(not(feature = "native"))]
+            None => land::say(ui, Level::Info, NOT_HERE),
+        }
+        #[cfg(feature = "native")]
+        self.night(cx);
+    }
+
+    /// The fog, the wind, and what the renderer adds to any sky.
+    fn air_tab(&mut self, cx: &mut Cx<'_, '_>, dials: Option<&Dials<'_>>) {
+        self.fog(cx, dials);
+        match dials {
+            Some(dials) => self.wind(cx, dials),
+            None => land::say(cx.ui, Level::Info, "The level has the sky it was built with, which has no wind to change. Pick a weather and it has one of its own"),
+        }
+        #[cfg(feature = "native")]
+        self.any_air(cx);
+    }
+
+    /// The hours a day is known by, and the way to all of its keys.
+    fn hours(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let off = held(cx.app);
+        let on = env::PRESETS.iter().position(|(_, time)| *time == hour(cx.app)).unwrap_or(usize::MAX);
+        let names = env::PRESETS.map(|(name, _)| name);
+        let tips = ["Sets the hour of the day"];
+        if let Some(n) = tabs::segmented_all(ui, &names, &tips, &[off; env::PRESETS.len()], "sky-time", on) {
+            let done = env::set_hour(cx.app, env::PRESETS[n].1).map(drop);
+            self.told(done);
+        }
+        let mut timeline = false;
+        let does = "Shows every track and key over the day";
+        land::acts(ui, |w| timeline = Button::new("sky-keyframes", "Show day keyframes", does).width(w).show(ui));
+        if timeline {
+            self.keyframes = true;
+            cx.show_pane(DAY);
+        }
     }
 
     fn sky_tag(&self, cx: &Cx<'_, '_>) {
@@ -418,63 +492,20 @@ impl Sky {
         }
     }
 
-    fn clouds(&mut self, cx: &mut Cx<'_, '_>, dials: Option<&Dials<'_>>) {
-        if let Some(dials) = dials
-            && let Some(id) = cloud_layer(dials.sky, cx.app.sky_picked().lead())
-        {
-            let asked = dials.show(cx, id, &["cover", "height", "drift"]);
-            self.edit(cx, asked.as_slice());
-        } else if crate::app::clouds::in_its_sky(cx.app) {
-            let ui = cx.ui;
-            land::acts(ui, |w| {
-                let does = "Opens the sky layers list where clouds can be added";
-                if Button::new("sky-cloud-add", "Edit sky layers", does).width(w).show(ui) {
-                    self.want = Some(Part::Layers);
-                }
-            });
-        } else {
-            let done = self.volume.draw_compact(cx);
-            self.heard(done);
+    /// Rain, snow and lightning on the Skybox, which has no tabs.
+    fn falls(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
+        if self.band(cx.ui, Part::Weather, "sky-weather", "Weather", "") {
+            let asked = air::weather(cx, dials);
+            self.edit(cx, &asked);
+            air::not_drawn(cx, dials.sky, &[("rain", "rain"), ("snow", "snow"), ("lightning", "lightning")]);
         }
     }
 
-    fn weather(&mut self, cx: &mut Cx<'_, '_>, dials: Option<&Dials<'_>>) {
-        let note = if dials.is_none() { "none" } else { "" };
-        let title = if dials.is_some() { "Weather" } else { "Lightning and weather" };
-        if self.band(cx.ui, Part::Weather, "sky-weather", title, note) {
-            if let Some(dials) = dials {
-                let asked = air::weather(cx, dials);
-                self.edit(cx, &asked);
-                air::not_drawn(cx, dials.sky, &[("rain", "rain"), ("snow", "snow"), ("lightning", "lightning")]);
-            } else {
-                land::say(cx.ui, Level::Info, "Choose a sky above to add weather.");
-            }
-        }
-    }
-
+    /// The same bands under each other, beside the Skybox's list.
     fn settings(&mut self, cx: &mut Cx<'_, '_>, dials: Option<&Dials<'_>>) {
         let ui = cx.ui;
-        if self.beside {
-            if self.band(ui, Part::Skies, "sky-skies", "Skies", "") {
-                self.skies(cx, dials.map(|d| d.sky));
-            }
-        } else {
-            self.sky_actions(cx, dials.map(|d| d.sky));
-            let mut timeline = false;
-            let does = "Shows every track and key over the day";
-            land::acts(ui, |w| timeline = Button::new("sky-keyframes", "Show day keyframes", does).width(w).show(ui));
-            if timeline {
-                self.keyframes = true;
-                cx.show_pane(DAY);
-            }
-            let off = held(cx.app);
-            let on = env::PRESETS.iter().position(|(_, time)| *time == hour(cx.app)).unwrap_or(usize::MAX);
-            let names = env::PRESETS.map(|(name, _)| name);
-            let tips = ["Sets the hour of the day"];
-            if let Some(n) = tabs::segmented_all(ui, &names, &tips, &[off; env::PRESETS.len()], "sky-time", on) {
-                let done = env::set_hour(cx.app, env::PRESETS[n].1).map(drop);
-                self.told(done);
-            }
+        if self.band(ui, Part::Skies, "sky-skies", "Skies", "") {
+            self.skies(cx, dials.map(|d| d.sky));
         }
         if self.band(ui, Part::Looks, "sky-looks", "Ready-made looks", "") {
             let done = self.looks.draw(cx);
@@ -482,11 +513,9 @@ impl Sky {
         }
         match dials {
             Some(dials) => {
-                if self.beside {
-                    self.parts(cx, dials);
-                    self.weather(cx, Some(dials));
-                    self.wind(cx, dials);
-                }
+                self.parts(cx, dials);
+                self.falls(cx, dials);
+                self.wind(cx, dials);
                 if self.band(ui, Part::Light, "sky-light", "Its light", "") {
                     self.light(cx, dials);
                 }
@@ -497,7 +526,10 @@ impl Sky {
             None => land::say(ui, Level::Info, NOT_HERE),
         }
         #[cfg(feature = "native")]
-        self.any_sky(cx, self.beside || dials.is_some());
+        {
+            self.any_air(cx);
+            self.night(cx);
+        }
     }
 
     /// The parts of the sky a level was made with, while it has none of its
@@ -506,7 +538,7 @@ impl Sky {
     fn made_with(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if self.band(ui, Part::Sun, "sky-sun", "Sun", own::sun_note(cx.app)) {
-            let done = own::sun_rows(cx, self.beside || !self.open[Part::Day as usize]);
+            let done = own::sun_rows(cx, true);
             self.heard(done);
         }
         if self.band(ui, Part::Bodies, "sky-far", "Ring, planet and moon", "") {
@@ -521,18 +553,22 @@ impl Sky {
 
     /// What the renderer adds to any sky.
     #[cfg(feature = "native")]
-    fn any_sky(&mut self, cx: &mut Cx<'_, '_>, night: bool) {
+    fn any_air(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if self.band(ui, Part::Air, "sky-air", "The air", "") {
             let done = self.air.draw(cx);
             self.heard(done);
         }
-        if night && self.band(ui, Part::Night, "sky-night", "Night", "") {
-            let done = game::the_night(cx);
-            self.heard(done);
-        }
         if self.band(ui, Part::Eye, "sky-eye", "Getting used to the light", "") {
             let done = game::the_eye(cx);
+            self.heard(done);
+        }
+    }
+
+    #[cfg(feature = "native")]
+    fn night(&mut self, cx: &mut Cx<'_, '_>) {
+        if self.band(cx.ui, Part::Night, "sky-night", "Night", "") {
+            let done = game::the_night(cx);
             self.heard(done);
         }
     }
@@ -692,7 +728,7 @@ impl Sky {
         let ui = cx.ui;
         let kinds = [CycleKind::Static, CycleKind::Cycle, CycleKind::Scripted];
         let labels = ["Stands still", "Runs", "Is a script's"];
-        let tip = Tip::new("Clock", "Whether it is always this hour, or the day goes on from it while one plays");
+        let tip = Tip::new("Moves", "Whether it is always this hour, or the day goes on from it while one plays");
         let on = if authored { usize::from(runs) } else { kinds.iter().position(|&kind| kind == cx.app.pairing.environment.draft.kind).unwrap_or(0) };
         let labels = if authored { &labels[..2] } else { &labels[..] };
         if let Some(n) = land::choice(ui, "sky-clock", tip, labels, on).filter(|n| *n != on) {
@@ -995,7 +1031,7 @@ impl Hand for Sky {
     }
 
     fn does(&self) -> &'static str {
-        "Sets the time of day, the sky, the clouds and the air"
+        "Sets the weather, the time of day, the sky, the clouds and the air"
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
@@ -1049,7 +1085,7 @@ impl Hand for Sky {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        let mut panes = vec![Pane::new("sky", "Sky and air", Icon::Sky, Place::Right).size(size::RIGHT.0)];
+        let mut panes = vec![Pane::new("sky", "Sky and weather", Icon::Sky, Place::Right).size(size::RIGHT.0)];
         if self.keyframes {
             panes.push(Pane::new(DAY, "Day keyframes", Icon::Clock, Place::Foot).size(TALL));
         }
@@ -1068,6 +1104,7 @@ impl Hand for Sky {
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        self.clouds_said = if cx.app.session.is_open() && cx.app.sky_list.tab == SkyTab::Clouds { cx.app.clouds_said() } else { None };
         self.sun_angles =
             if cx.app.session.is_open() { crate::app::sky_pick::lights(cx.app, Instant::now()).map(|lights| sky_edit::angles(lights.sun)) } else { None };
     }
@@ -1075,6 +1112,15 @@ impl Hand for Sky {
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let angles = self.sun_angles.filter(|_| app.session.is_open())?;
         let time = env::clock(hour(app));
+        match app.sky_list.tab {
+            SkyTab::Clouds => return Some(("Clouds".to_owned(), format!("{}   {time}", self.clouds_said.as_deref().unwrap_or("None")))),
+            SkyTab::Weather => {
+                if let Some(now) = app.weather_now() {
+                    return Some((now.weather.name().to_owned(), time));
+                }
+            }
+            SkyTab::Sky | SkyTab::Air => {}
+        }
         let scope = if app.level_sky_kept() {
             "Kept for this level"
         } else if app.level_sky().is_some() {
@@ -1086,29 +1132,33 @@ impl Hand for Sky {
     }
 
     fn status(&self, app: &App) -> Status {
-        let hint = if !app.session.is_open() {
-            ""
-        } else {
-            match app.sky_list.turns {
-                Turns::Sun if held(app).is_some() => SCRIPTED,
-                Turns::Sun => "Drag the sun or drag in the sky to turn it.",
-                Turns::Sky if held(app).is_none() => "Drag the sun along its path, or drag in the picture to turn the sky.",
-                Turns::Sky => "Drag in the picture to turn the sky.",
-                Turns::Picked => "Click a layer to pick it, then drag to turn it.",
-            }
+        let hint = match app.sky_list.turns {
+            _ if !app.session.is_open() => "",
+            _ if app.sky_list.tab == SkyTab::Weather => "Pick the weather. Everything under it is set to match, and each can be changed after. A locked row stays as it is.",
+            _ if app.sky_list.tab == SkyTab::Clouds => crate::viewport::cloud_marks::legend(app.level_sky().is_some()),
+            Turns::Sun if held(app).is_some() => SCRIPTED,
+            Turns::Sun => "Drag the sun or drag in the sky to turn it.",
+            Turns::Sky if held(app).is_none() => "Drag the sun along its path, or drag in the picture to turn the sky.",
+            Turns::Sky => "Drag in the picture to turn the sky.",
+            Turns::Picked => "Click a layer to pick it, then drag to turn it.",
         }
         .to_owned();
         Status { hint, cells: Vec::new() }
     }
 }
 
+/// What is picked is a layer of clouds, or the clouds with depth.
+fn on_a_cloud(app: &App) -> bool {
+    match app.sky_picked().lead() {
+        Some(Item::Volume) => true,
+        Some(Item::Layer(id)) => app.level_sky().and_then(|sky| sky.layer(id)).is_some_and(|layer| matches!(layer.kind, Kind::Clouds(_))),
+        None => false,
+    }
+}
+
 fn first_layer<'a>(sky: &'a Doc, picked: Option<&Item>, matches: impl Fn(&Kind) -> bool) -> Option<&'a str> {
     let picked = picked.and_then(Item::layer).and_then(|id| sky.layer(id)).filter(|layer| matches(&layer.kind));
     picked.or_else(|| sky.layers.iter().find(|layer| matches(&layer.kind))).map(|layer| layer.id.as_str())
-}
-
-fn cloud_layer<'a>(sky: &'a Doc, picked: Option<&Item>) -> Option<&'a str> {
-    first_layer(sky, picked, |kind| matches!(kind, Kind::Clouds(_)))
 }
 
 fn moon_layer<'a>(sky: &'a Doc, picked: Option<&Item>) -> Option<&'a str> {
@@ -1151,7 +1201,6 @@ mod tests {
         let picked = Item::Layer("another-moon".to_owned());
         assert_eq!(moon_layer(&sky, Some(&picked)), Some("another-moon"));
         assert_eq!(moon_layer(&sky, Some(&Item::Volume)), Some(sky.layers[0].id.as_str()));
-        assert_eq!(cloud_layer(&sky, Some(&picked)), None);
     }
 
     #[test]
@@ -1162,8 +1211,19 @@ mod tests {
 
     #[test]
     fn a_section_that_is_asked_for_is_a_band_of_either_sky() {
-        assert_eq!(["sun", "sky", "clouds", "world"].map(|id| Part::of(id, true)), [Part::Sun, Part::Skies, Part::Layers, Part::Day]);
-        assert_eq!(["sun", "sky", "clouds", "world"].map(|id| Part::of(id, false)), [Part::Sun, Part::Skies, Part::Clouds, Part::World]);
+        let ids = ["sun", "sky", "clouds", "weather", "air", "world"];
+        assert_eq!(ids.map(|id| Part::of(id, true)), [Part::Sun, Part::Skies, Part::Clouds, Part::Day, Part::Fog, Part::Day]);
+        assert_eq!(ids.map(|id| Part::of(id, false)), [Part::Sun, Part::Skies, Part::Clouds, Part::Day, Part::Fog, Part::World]);
+        assert_eq!(ids.map(|id| Part::of(id, false).tab()), [SkyTab::Sky, SkyTab::Sky, SkyTab::Clouds, SkyTab::Weather, SkyTab::Air, SkyTab::Sky]);
+    }
+
+    #[test]
+    fn the_weather_tab_is_the_first_and_its_bands_are_open() {
+        let sky = Sky::default();
+        assert_eq!(SkyTab::default(), SkyTab::ALL[0]);
+        for part in [Part::Day, Part::Weather] {
+            assert!(part.tab() == SkyTab::Weather && sky.open[part as usize]);
+        }
     }
 
     #[test]
