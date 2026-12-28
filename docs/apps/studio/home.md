@@ -156,7 +156,9 @@ Every document that was in front is written to `<data>/studio/work.json`
 a package, a game type, a HUD, a voice, a film, a picture taken of the game.
 An entry has its level, the camera, what was picked, and what to say about
 it: the base it was near, and what was changed in the package's journal
-while it was open. Levels opened before there was a list come from
+while it was open. A level of a package goes on the list as it opens
+(`App::remember_package_level`), and so does one just made, also in a run
+with no window. Levels opened before there was a list come from
 `tags_side::RecentLevels`.
 
 | Action | Result |

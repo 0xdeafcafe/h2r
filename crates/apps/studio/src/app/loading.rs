@@ -1012,6 +1012,9 @@ impl App {
         if let Open::Derived { key, .. } = open {
             self.rocks_seen_again(key);
         }
+        if self.opened_package.is_some() {
+            self.remember_package_level();
+        }
         self.warn_left_out_flags();
         self.warn_deep_level();
         self.told_of_this_map();
