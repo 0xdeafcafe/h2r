@@ -373,7 +373,7 @@ impl Page<'_, '_> {
             Entry::Used { id, tool, with, went, text, pictures, changed, yours } => {
                 layout::column_wide(ui, width, |entry| {
                     if let Some(changed) = changed {
-                        entry.put(|width| self.changed(id, changed, with, text, width));
+                        entry.put(|width| self.changed(id, changed, with, *went, text, width));
                     } else if !yours.as_ref().is_some_and(Yours::needs_make) {
                         entry.put(|width| self.used(id, tool, with, *went, text, width));
                     }
@@ -425,15 +425,15 @@ impl Page<'_, '_> {
         let ui = self.ui;
         let open = self.open.contains(id);
         let line = says::line(tool, with);
-        let (icon, note) = match went {
-            Went::Working => (Icon::Clock, "Working"),
-            Went::Well => (Icon::Done, ""),
-            Went::Badly => (Icon::Warning, "Did not work"),
-            Went::Refused => (Icon::Lock, "Not done"),
-        };
         let key = format!("assistant-used-{id}");
-        let hit = Row::new(&key, &line).tree(0, Some(open)).icon(icon).note(note).dim(went == Went::Well)
-            .does("Folds open: what it was given, and what came back").show_width(ui, width);
+        let row = Row::new(&key, &line).tree(0, Some(open));
+        let row = match went {
+            Went::Working => row.icon(Icon::Clock).note("Working"),
+            Went::Well => row.dim(true).pitch(size::ICON),
+            Went::Badly => row.icon(Icon::Warning).note("Did not work"),
+            Went::Refused => row.icon(Icon::Lock).note("Not done"),
+        };
+        let hit = row.does("Folds open: what it was given, and what came back").show_width(ui, width);
         if hit.clicked || hit.fold.is_some() {
             self.todo.push(Do::Fold(id.to_owned()));
         }
@@ -460,7 +460,7 @@ impl Page<'_, '_> {
 
     /// One edit batch has one verdict. A failed trial must never offer
     /// Accept for the rows that happened to pass it.
-    fn changed(&mut self, id: &str, c: &Changed, with: &Value, text: &str, width: f32) {
+    fn changed(&mut self, id: &str, c: &Changed, with: &Value, went: Went, text: &str, width: f32) {
         let ui = self.ui;
         let over = c.kept || c.undone;
         let count = match c.rows.len() {
@@ -478,9 +478,12 @@ impl Page<'_, '_> {
         let header = |title: &str, w: f32, todo: &mut Vec<Do>| {
             let key = format!("assistant-used-{id}");
             let note = if c.undone { "Taken back" } else if c.rows.is_empty() { "" } else { &count };
-            let row = Row::new(&key, title).tree(0, Some(open)).icon(Icon::Level).note(note)
-                .does("Show the request and its result").show_width(ui, w);
-            if row.clicked || row.fold.is_some() {
+            let icon = if c.undone { Icon::Undo } else { Icon::Level };
+            let row = {
+                let _bold = words::push_bold(ui);
+                Row::new(&key, title).pitch(size::ICON).icon(icon).note(note).does("Show the request and its result").show_width(ui, w)
+            };
+            if row.clicked || row.at.key(ui, if open { Key::LeftArrow } else { Key::RightArrow }) {
                 todo.push(Do::Fold(id.to_owned()));
             }
             if open {
@@ -503,11 +506,23 @@ impl Page<'_, '_> {
             return;
         }
         if over && !self.open.contains(&card(id)) {
-            let (icon, note) = if c.undone { (Icon::Undo, "Taken back") } else { (Icon::Done, "Accepted") };
             let key = format!("assistant-card-{id}");
-            let hit = Row::new(&key, &subject).tree(0, Some(false)).icon(icon).of(&count).note(note)
-                .does("Show what changed").show_width(ui, width);
-            if hit.clicked || hit.fold.is_some() {
+            let title = if went == Went::Refused { format!("{subject} refused") } else { subject };
+            let of = if c.rows.is_empty() { "" } else { &count };
+            let row = Row::new(&key, &title).of(of).does("Show what changed");
+            let expand = if c.undone {
+                let mut expand = false;
+                talk::card(ui, width, t::LINE, |w| {
+                    let _bold = words::push_bold(ui);
+                    let hit = row.pitch(size::ICON).icon(Icon::Undo).note("Taken back").show_width(ui, w);
+                    expand = hit.clicked || hit.at.key(ui, Key::RightArrow);
+                });
+                expand
+            } else {
+                let hit = row.tree(0, Some(false)).icon(Icon::Done).note("Accepted").show_width(ui, width);
+                hit.clicked || hit.fold.is_some()
+            };
+            if expand {
                 self.todo.push(Do::Fold(card(id)));
             }
             return;

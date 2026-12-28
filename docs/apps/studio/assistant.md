@@ -76,9 +76,11 @@ makes it the source checkout instead.
 
 ## What goes along
 
-Labels above the box say what is sent beside the words: the package, the map,
-the tag in front, the selection, the camera and the page in front
-(`labels.rs`). Pressing one leaves it out until it would say something else.
+The labels above the box show the map, the tag in front and the selection.
+Right-click the attachment button or press Down while it has focus to see
+the package, camera and page in front (`labels.rs`). Press a label or menu
+entry to leave that context out until it would say something else.
+**Put labels back** in the menu restores it.
 Tags, things of the level and structures dropped on the pane go along as lines
 that name them. Files and pictures come from the button, or from the Finder
 while the pane has the keyboard.

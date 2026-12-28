@@ -129,7 +129,7 @@ fn of(app: &App, c: &Conversation) -> String {
 
 impl SharedPane for Assistant {
     fn pane(&self) -> Pane {
-        Pane::new(ASSISTANT, "Assistant", Icon::Chat, Place::Right).size(size::EMPTY_WIDTH).key(Bound::Shell(K::Row(ASSISTANT)))
+        Pane::new(ASSISTANT, "Assistant", Icon::Chat, Place::Right).size_when_front(size::ASSISTANT_PANE).key(Bound::Shell(K::Row(ASSISTANT)))
     }
 
     fn beside(&self, app: &App, _: Page) -> bool {

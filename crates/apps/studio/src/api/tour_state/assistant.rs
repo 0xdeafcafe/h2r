@@ -21,7 +21,17 @@ pub(super) fn conversation(
         .tempdir_in(dir)
         .map_err(|why| why.to_string())?;
     let comparison = comparison(files.path())?;
-    let step = if scene { place_cover(app)? } else { None };
+    let step = if scene {
+        match place_cover(app) {
+            Ok(step) => step,
+            Err(why) => {
+                eprintln!("Studio tour Assistant cover: {why}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let you = |text| Entry::You {
         message: Message::text(text),
         turn: None,
@@ -116,7 +126,7 @@ pub(super) fn conversation(
     };
     let mut assistant = Assistant::default();
     assistant.links = Links::signed_in_stand_in();
-    assistant.show_tour_question(chat, question);
+    assistant.show_tour_conversation(chat, (!scene).then_some(question));
     Ok((assistant, files))
 }
 
