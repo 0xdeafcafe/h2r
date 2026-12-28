@@ -221,6 +221,7 @@ pub(crate) fn wash(fill: [f32; 4]) -> ([f32; 4], [f32; 4]) {
 
 /// Glass over the picture. Small badges take its dark end alone.
 pub(crate) const GLASS: [f32; 4] = [40.0 / 255.0, 40.0 / 255.0, 44.0 / 255.0, 192.0 / 255.0];
+pub(crate) const JOB_FACE: [f32; 4] = [GLASS[0], GLASS[1], GLASS[2], 240.0 / 255.0];
 pub(crate) const GLASS_TOP: [f32; 4] = [60.0 / 255.0, 60.0 / 255.0, 66.0 / 255.0, 200.0 / 255.0];
 pub(crate) const GLASS_EDGE: [f32; 4] = crate::theme::white(38.0 / 255.0);
 

@@ -25,6 +25,7 @@ pub(crate) use copy::{MESSAGE_W, copy_line};
 
 use super::button::{Button, Tone, Tool};
 use super::icon::{self, Icon};
+use super::layout::{Area, Pad, Stick};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{aside, end_at, fill, label, line, mid, text, touch};
@@ -66,32 +67,41 @@ pub(crate) fn progress_at(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f3
     progress_in(ui, min, max, done, t::ACCENT);
 }
 
+const JOB_PAD: f32 = 12.0;
+const JOB_EDGE: f32 = 1.0;
+const JOB_HEIGHT: f32 = 2.0 * (JOB_PAD + JOB_EDGE) + size::BODY_LINE + space::WORD + PROGRESS_HEIGHT;
+
+fn job_bounds(host: Area) -> Area {
+    let bottom = 24.0_f32.min((host.height() - JOB_HEIGHT).max(0.0));
+    host.inset(Stick::Bottom, [420.0, JOB_HEIGHT], Pad { bottom, ..Pad::sides(JOB_PAD, 0.0) })
+}
+
+#[test]
+fn picture_job_is_centred_clear_of_the_foot() {
+    let job = job_bounds(Area::new([12.0, 4.0], [600.0, 300.0]));
+    assert_eq!(job.corners(), ([102.0, 226.0], [522.0, 280.0]));
+    assert_eq!(job_bounds(Area::new([0.0; 2], [320.0, 60.0])).size(), [296.0, JOB_HEIGHT]);
+}
+
 /// A cancellable job over a live picture. Its own child takes the press
 /// before the model behind it can pick a surface or begin a drag.
 pub(crate) fn picture_job(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, stop: Button<'_>) -> bool {
-    const MAX_WIDTH: f32 = 420.0;
-    let outer = space::EDGE;
-    let width = (w - 2.0 * outer).clamp(1.0, MAX_WIDTH);
-    let pad = outer.min((width - 1.0) * 0.5);
-    let height = size::field() + 2.0 * outer;
-    let left = x + (w - width) * 0.5;
-    let top = y + (h - height - 2.0 * outer).max(0.0);
     let mut pressed = false;
-    ui.set_cursor_screen_pos([left, top]);
-    super::touch::still(ui, "##picture-job", [width, height], || {
+    let job = job_bounds(Area::new([x, y], [w, h]));
+    job.overlay_controls(ui, "##picture-job", |area| {
         let dl = theme::paint();
-        super::touch::glass(&dl, [left, top], [left + width, top + height]);
-        let stop_w = stop.measured_width(ui).min(width - 2.0 * pad);
-        let right = left + width - pad - stop_w;
-        let text_w = ui.calc_text_size(words)[0].min(width * 0.45).min(right - left - 2.0 * pad);
-        text(ui, &dl, left + pad, top, height, text_w, t::TEXT, words);
-        let start = left + 2.0 * pad + text_w;
-        if right > start + pad {
-            let bar = top + (height - PROGRESS_HEIGHT) * 0.5;
-            progress_at(ui, [start, bar], [right - pad, bar + PROGRESS_HEIGHT], None);
+        let (a, b) = area.paint(t::JOB_FACE).corners();
+        line(&dl, a, b, t::LINE);
+        let pad = (JOB_PAD + JOB_EDGE).min(((area.height() - size::field()) * 0.5).max(0.0));
+        let content = area.pad(Pad::sides(JOB_PAD + JOB_EDGE, pad));
+        let button = content.stick(Stick::Right, [stop.measured_width(ui), size::field()]);
+        let width = content.width() - button.width() - JOB_PAD;
+        if width > 0.0 {
+            let ([left, top], [_, bottom]) = content.corners();
+            text(ui, &dl, left, top, size::BODY_LINE, width, t::TEXT, words);
+            progress_at(ui, [left, bottom - PROGRESS_HEIGHT], [left + width, bottom], None);
         }
-        ui.set_cursor_screen_pos([right, top + outer]);
-        pressed = stop.beside_field().width(stop_w).show(ui);
+        button.draw(ui, |slot| pressed = stop.beside_field().width(slot.width()).show(ui));
     });
     end_at(ui, [x, y + h]);
     pressed

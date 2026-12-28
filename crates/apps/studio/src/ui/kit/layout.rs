@@ -214,6 +214,21 @@ impl Area {
         Some(out)
     }
 
+    /// Draw over existing content, leaving the cursor and popup anchor
+    /// on the host. A child gives interactive overlays their own hit area.
+    pub(crate) fn overlay(self, ui: &Ui, body: impl FnOnce(Self)) {
+        let resume = ui.cursor_screen_pos();
+        super::popup_anchor::keep_last_item(|| {
+            self.draw(ui, body);
+            ui.set_cursor_screen_pos(resume);
+        });
+    }
+
+    /// Keep a toolbar or other interactive inset above a picture.
+    pub(crate) fn overlay_controls(self, ui: &Ui, id: &str, body: impl FnOnce(Self)) {
+        self.overlay(ui, |area| super::touch::still(ui, id, area.size(), || body(area)));
+    }
+
     /// [`Area::draw`] for what may be taller than this: it scrolls.
     pub(crate) fn scroll(self, ui: &Ui, id: &str, body: impl FnOnce(&mut Column<'_>)) {
         self.draw(ui, |area| {
