@@ -343,7 +343,9 @@ impl<'p> Hand<'p> {
         // SAFETY: between two frames of the one context. The page begins with
         // no list open, no field in hand and nothing scrolled.
         unsafe {
-            sys::igClosePopupToLevel(0, false);
+            if sys::igGetCurrentContext().as_ref().is_some_and(|ctx| ctx.OpenPopupStack.Size > 0) {
+                sys::igClosePopupToLevel(0, false);
+            }
             sys::igClearActiveID();
             if let Some(ctx) = sys::igGetCurrentContext().as_ref() {
                 for i in 0..ctx.Windows.Size as usize {
