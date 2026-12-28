@@ -144,3 +144,64 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn weapon_wrap_numbers_pick_and_a_double_click_takes_the_piece() -> Result<()> {
+    use crate::app::model_view::bench::Bench;
+    use crate::script::Button;
+    const SHEET: &str = "###model-lay-easel";
+    walk("assets-weapon-wrap", |run| {
+        let mut w = open_level(run)?;
+        let mut weapon = TagId::NULL;
+        w.step("open-weapon-wrap", |w| {
+            weapon = tag(w, *b"weap", SNIPER)?;
+            if !w.app.shows_model(w.app.front_page()) {
+                w.click("##tag-head-more")?;
+                w.click("###tag-lens-1")?;
+            }
+            w.until("weapon model", |w| w.h.scene.find("###model-picture").is_ok())?;
+            w.click("###model-picture")?;
+            w.key(Key::Key4)?;
+            w.until("weapon wrap sheet", |w| w.h.scene.find(SHEET).is_ok())?;
+            ensure!(w.app.model_view.state.bench() == Bench::Wrap, "4 did not open Wrap");
+            Ok(())
+        });
+        let before = model_uv(&mut w, weapon)?;
+        w.step("pick-keys", |w| {
+            w.click(SHEET)?;
+            for (key, tip) in [(Key::Key1, "picks a point"), (Key::Key2, "picks the edge"),
+                (Key::Key3, "picks a face"), (Key::Key4, "picks all that hangs together")] {
+                w.key(key)?;
+                w.input(Step::Wait(2))?;
+                ensure!(w.app.model_view.state.bench() == Bench::Wrap, "{key:?} left Wrap");
+                ensure!(w.h.scene.items.iter().any(|i| i.label.ends_with("##model-lay-pick") && i.tip.contains(tip)),
+                    "{key:?} did not set Pick to the mode that {tip}");
+            }
+            Ok(())
+        });
+        w.step("double-click", |w| {
+            w.key(Key::Key1)?;
+            let sheet = rect(w, SHEET)?;
+            // A point pick does not take a piece. Try the middle of the
+            // picture and the quarters to allow for clear space in the wrap.
+            for y in [0.5, 0.4, 0.6, 0.3, 0.7] {
+                for x in [0.5, 0.25, 0.75, 0.375, 0.625] {
+                    w.input(Step::Click(point(part(sheet, x, y)), Button::Double))?;
+                    if w.h.scene.find("##lay-across").is_ok() && w.h.scene.find("###lay-faces-name").is_ok() {
+                        ensure!(model_uv(w, weapon)? == before, "picking moved the wrap");
+                        return Ok(());
+                    }
+                }
+            }
+            Err(anyhow!("no whole piece after double-clicking on the wrap"))
+        });
+        w.step("bumps", |w| {
+            w.click("tools-model>###model-bench-4")?;
+            ensure!(w.app.model_view.state.bench() == Bench::Bumps, "Bumps did not open");
+            ensure!(!w.app.shown_tags().is_changed(weapon), "the weapon was edited");
+            Ok(())
+        });
+        Ok(())
+    })
+}

@@ -420,7 +420,7 @@ In Wrap:
 
 | Key | Does |
 |---|---|
-| ⇧1, ⇧2, ⇧3, ⇧4 | A press picks points, edges, faces, pieces |
+| ⇧1, ⇧2, ⇧3, ⇧4 | A press picks points, edges, faces, pieces. In a weapon’s Wrap, 1 to 4 also work without Shift. Double-click the model or the flat picture for the whole piece |
 | Click, ⇧ click, drag, ⇧ drag | Pick, add or take away, pick in a box, add what is in it |
 | G, R, S | Move, turn, size with the pointer. X, Y keep it to a line |
 | U, P, E | Lay flat, pack, even out |

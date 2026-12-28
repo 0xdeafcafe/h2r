@@ -412,8 +412,11 @@ impl Model {
         if shaping && io.key_shift() {
             return;
         }
-        // With Shift they are what a press picks of a wrap.
-        for (key, bench) in KEYS.into_iter().zip(Bench::ALL).filter(|_| !wrapping || !io.key_shift()) {
+        // In a weapon's wrap the first four numbers belong to Pick.
+        let weapon_wrap = wrapping && f.setup.target.group.0 == *b"weap";
+        for (key, bench) in KEYS.into_iter().zip(Bench::ALL).filter(|(_, b)| {
+            !wrapping || (!io.key_shift() && (!weapon_wrap || *b == Bench::Bumps))
+        }) {
             if ui.is_key_pressed(key) && Bench::of(f.setup.target.alone()).contains(&bench) {
                 self.go_to(cx.app, bench);
             }
@@ -853,7 +856,14 @@ impl Screen for Model {
                         self.go_to(cx.app, Bench::PLAIN[n]);
                     }
                 } else if bench == Bench::Wrap {
-                    if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "model-bench", &BENCHES, bench as usize)) {
+                    let mut benches = BENCHES;
+                    if f.setup.target.group.0 == *b"weap" {
+                        for (i, (_, tip)) in benches[..4].iter_mut().enumerate() {
+                            let text = *tip;
+                            *tip = text.strip_suffix([" 1", " 2", " 3", " 4"][i]).unwrap_or(text);
+                        }
+                    }
+                    if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "model-bench", &benches, bench as usize)) {
                         self.go_to(cx.app, Bench::ALL[n]);
                     }
                 } else {
@@ -944,7 +954,15 @@ impl Screen for Model {
                 cells.push(Cell { id: "look", words, does: "The look the picture wears", acts: false });
             }
         }
-        cells.extend(tag::cells(app, id));
+        if bench == Bench::Wrap && f.setup.target.group.0 == *b"weap" {
+            cells.extend(tag::cells(app, id).into_iter().filter(|c| c.id != "live"));
+            cells.push(Cell {
+                id: "wrap-live", words: "Preview in Studio".to_owned(), acts: false,
+                does: "The running game cannot take a changed wrap. Save the level and open it in the game to see it there",
+            });
+        } else {
+            cells.extend(tag::cells(app, id));
+        }
         let part = self.desk.part.as_deref();
         let hint = match bench {
             _ if self.desk.refused.is_some() => self.desk.refused.clone().unwrap_or_default(),
