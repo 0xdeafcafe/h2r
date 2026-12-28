@@ -364,3 +364,11 @@ fn no_two_keys_of_a_view_do_two_things() {
         }
     }
 }
+
+#[test]
+fn going_between_the_views_moves_none_of_the_games_tools() {
+    use crate::ui::screens::steady::{Sides, hold};
+    page("vr-steady", |h, app| {
+        hold(h, app, &Sides { window: "tools-vr", switch: "vr-view", count: 4, shared: &["##vr-start", "##vr-stream"], last: None });
+    });
+}

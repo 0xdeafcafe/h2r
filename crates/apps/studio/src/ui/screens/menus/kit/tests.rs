@@ -92,3 +92,15 @@ fn dropping_on_a_page_without_a_view_leaves_it_alone() {
         assert_eq!(doc(app), was);
     });
 }
+
+#[test]
+fn going_between_views_parts_and_icons_moves_nothing_over_the_list() {
+    use crate::ui::screens::steady::{Sides, hold};
+    page(|h, app| {
+        open(h, app, "layout.list");
+        hold(h, app, &Sides {
+            window: "pane-menus-design-kit", switch: "menus-kit", count: 3,
+            shared: &["##menus-kit-icon-settings"], last: Some("##menus-kit-icon-settings"),
+        });
+    });
+}

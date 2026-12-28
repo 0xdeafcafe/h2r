@@ -227,3 +227,13 @@ fn the_match_clock_writes_the_script_and_undo_restores_the_level_light() {
     assert_eq!(before, app.rules.text);
     assert!(h.scene.find("screen-game-type>##match-hour").is_ok());
 }
+
+#[test]
+fn going_between_match_script_and_map_setup_keeps_the_switch_whole() {
+    use crate::ui::screens::steady::{Sides, hold};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Slayer");
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    hold(&mut h, &mut app, &Sides { window: "tools-game-type", switch: "game-type-lens", count: 3, shared: &[], last: None });
+}

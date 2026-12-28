@@ -610,10 +610,11 @@ impl Vr {
         }
     }
 
-    fn left_tools(&mut self, cx: &mut Cx<'_, '_>) {
+    fn left_tools(&mut self, cx: &mut Cx<'_, '_>, views: f32) {
         let ui = cx.ui;
         let mut asked = None;
-        if let Some(n) = tabs::switch(ui, "vr-view", &VIEWS, cx.app.vr_desk.view as usize) {
+        let [names, does] = [VIEWS.map(|v| v.0), VIEWS.map(|v| v.1)];
+        if let Some(n) = tabs::choice(ui, "View", &names, &does, "vr-view", cx.app.vr_desk.view as usize, views) {
             asked = Some(Does::View(View::ALL[n]));
         }
         bar::gap(ui);
@@ -1004,13 +1005,19 @@ impl Screen for Vr {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let view = cx.app.vr_desk.view;
+        let hold = give_button().natural(cx.ui) + worn_button().natural(cx.ui) + size::TOOL + 2.0 * bar::next_width();
+        let against = cx.ui.calc_text_size("Against")[0].ceil() + bar::next_width() + AGAINST_W;
         let right = match view {
-            View::Weapons => give_button().natural(cx.ui) + worn_button().natural(cx.ui) + size::TOOL + 2.0 * bar::NEXT,
-            View::Speed => cx.ui.calc_text_size("Against")[0].ceil() + bar::NEXT + AGAINST_W,
+            View::Weapons => hold,
+            View::Speed => against,
             _ => 0.0,
         };
+        // Beside the widest right end, the game's tools and the arrow: the
+        // views fold into one field in all of them or in none.
+        let beside = hold.max(against) + 2.0 * bar::gap_width() + 3.0 * size::TOOL + bar::next_width() + 2.0 * space::WORD;
+        let views = (cx.room[0] - beside).max(size::COMBO_MIN);
         bar::tools(cx.ui, "vr-more", cx.room[0], right, |end, _| match (end, view) {
-            (bar::End::Left, _) => self.left_tools(cx),
+            (bar::End::Left, _) => self.left_tools(cx, views),
             (bar::End::Right, View::Weapons) => hold_actions(cx),
             (bar::End::Right, View::Speed) => self.against_tools(cx),
             (bar::End::Right, _) => {}

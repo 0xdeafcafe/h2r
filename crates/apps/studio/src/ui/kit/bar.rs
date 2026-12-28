@@ -744,6 +744,40 @@ mod tests {
         assert_eq!(whole(&[], 30.0, 26.0), None);
     }
 
+    /// A page that counts its two tools and not the gap between them still
+    /// has them end as far from the right as the first starts from the left.
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_bar_has_as_much_room_at_its_right_as_at_its_left() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = crate::headless::Headless::new([400.0, 200.0], 1.0).unwrap();
+        let mut ends = [0.0; 4];
+        for _ in 0..3 {
+            h.draw(|ui| {
+                ui.window("##bar-ends").build(|| {
+                    let [x, _] = ui.cursor_screen_pos();
+                    ends[0] = x;
+                    ends[3] = x + 200.0;
+                    pane_tools(ui, 200.0, 2.0 * size::TOOL, |end| match end {
+                        End::Left => {
+                            Tool::new("bar-first", Icon::Add, "First", "Is a tool").show(ui);
+                            ends[1] = ui.item_rect_min()[0];
+                        }
+                        End::Right => {
+                            Tool::new("bar-second", Icon::Add, "Second", "Is a tool").show(ui);
+                            next(ui);
+                            Tool::new("bar-last", Icon::Add, "Last", "Is a tool").show(ui);
+                            ends[2] = ui.item_rect_max()[0];
+                        }
+                    });
+                });
+            })
+            .unwrap();
+        }
+        assert_eq!(ends[1] - ends[0], PANE_INSET);
+        assert_eq!(ends[3] - ends[2], PANE_INSET);
+    }
+
     /// Two of the four tools of a strip have no room: they are no items,
     /// they keep their places, and what holds the rest draws those two alone.
     #[cfg(feature = "native")]

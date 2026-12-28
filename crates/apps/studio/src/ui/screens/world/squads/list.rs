@@ -155,9 +155,13 @@ impl List {
 
     fn tools(&mut self, s: &mut Shown<'_>, w: f32) {
         let ui = s.ui;
-        bar::pane_bar(ui, "squads-tools", w, SEARCH_W, |end, _| match end {
+        bar::pane_bar(ui, "squads-tools", w, SEARCH_W, |end, room| match end {
             bar::End::Left => {
-                if let Some(view) = tabs::switch(ui, "squads-view", &VIEWS, self.view) {
+                // The room of the most tools a list has is kept in all of
+                // them, so the lists fold into one field in all or in none.
+                let tools = bar::gap_width() + 5.0 * size::TOOL + 4.0 * bar::next_width();
+                let [names, does] = [VIEWS.map(|v| v.0), VIEWS.map(|v| v.1)];
+                if let Some(view) = tabs::choice(ui, "List", &names, &does, "squads-view", self.view, (room - tools).max(size::COMBO_MIN)) {
                     self.turn(view);
                     // Reading the game starts with the first look at it.
                     if view == GAME && s.game.is_none() && s.no_game.is_none() {
