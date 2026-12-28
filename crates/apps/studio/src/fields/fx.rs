@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use super::{PanelState, colour};
 use crate::ui::kit::colour::ColourField;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::tips;
 use tips::Tip;
 use crate::App;
@@ -27,9 +28,6 @@ use crate::theme;
 use crate::viewport::Gpu;
 
 mod hover;
-
-/// A thumbnail's side, in points.
-const THUMB: f32 = 40.0;
 
 /// What a read is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -289,16 +287,16 @@ pub(super) struct Canvas {
 impl Canvas {
     /// A well as wide as the pane and `height` high, taking its place.
     pub(super) fn take(ui: &Ui, id: &str, height: f32, does: &str) -> (Canvas, bool, bool) {
-        let width = ui.content_region_avail()[0].max(120.0);
-        let origin = ui.cursor_screen_pos();
-        let hit = crate::ui::kit::touch::touch(ui, id, [width, height], &crate::ui::kit::tips::Tip::new("Preview", does));
-        let hovered = hit.hovered;
-        let active = ui.is_item_active();
-        let c = Canvas {
-            origin,
-            size: [width, height],
-        };
-        crate::ui::kit::card::picture::frame(ui, [origin, c.corner()], theme::WELL, None);
+        let area = Area::here(ui, [ui.content_region_avail()[0], height]);
+        let (origin, corner) = area.corners();
+        let c = Canvas { origin, size: area.size() };
+        let (hovered, active) = area.draw(ui, |area| {
+            let tip = Tip::new("Preview", does);
+            let hit = crate::ui::kit::touch::touch(ui, id, area.size(), &tip);
+            let active = ui.is_item_active();
+            crate::ui::kit::card::picture::frame(ui, [origin, corner], theme::WELL, None);
+            (hit.hovered, active)
+        }).unwrap_or_default();
         (c, hovered, active)
     }
     pub(super) fn corner(self) -> [f32; 2] {
