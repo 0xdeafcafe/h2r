@@ -195,7 +195,8 @@ pub enum MeshOp {
         copy: bool,
     },
     /// One face from an ordered vert cycle, or (`verts` absent) from the
-    /// closed chain of selected edges.
+    /// closed chain of selected edges, else one for each opening whose every
+    /// edge is selected.
     Fill {
         #[serde(default)]
         verts: Option<Vec<VertId>>,

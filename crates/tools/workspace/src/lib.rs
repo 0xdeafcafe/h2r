@@ -294,6 +294,7 @@ pub use delta::{image, unimage};
 pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, hex_bytes, hex_text, parse_edits};
 pub use firefight_sets::sets as wave_sets;
 pub use fog_item::{lay_clouds, lay_fog};
+pub use plants_item::lay_plants;
 pub use game::{
     CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,
     read_loose,

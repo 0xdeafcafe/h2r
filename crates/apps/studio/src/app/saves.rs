@@ -273,6 +273,8 @@ impl App {
                 self.game_maps_stale = true;
                 if self.session.landed(job, &saved) {
                     self.info(self.session.status().to_owned());
+                    #[cfg(feature = "native")]
+                    self.plants_built_in(job.level());
                     self.package_saved(paths);
                 } else {
                     self.refresh_packages();

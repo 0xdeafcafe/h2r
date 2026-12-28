@@ -988,7 +988,10 @@ plant is no placement (`app/plants.rs`).
 - The plants the level shipped with are not listed, and no eraser takes them.
 - A map built with the package that is on shows the package's plants once, and
   the eraser takes them ([plants-document.md](../../tools/scenario-edit/plants-document.md#a-built-map-in-studio)).
-- A map saved as a file of its own has no place for them, and Export map
+- A level made here has them in its own map: Save lays them there, and keeps
+  them beside its ground for the next build
+  ([plants-document.md](../../tools/scenario-edit/plants-document.md#on-a-map-made-here)).
+- A disc level saved as a file of its own has no place for them, and Export map
   leaves them out. The brush refuses there, and says so.
 - A document that does not open (a newer version, another scenario) is named,
   Save leaves it alone, and none are laid over it.
@@ -1038,6 +1041,7 @@ the level is not opened again: it names the tag as one to come
 |---|---|
 | Placing | Each tag's closure is walked first (`App::takes_preview`). A blocked one refuses the stroke, naming what stops it |
 | Save | A take for every tag the level places and no package takes, named "Placed on the level" (`App::save_brought`). One of those takes that nothing places any more leaves |
+| Save of a map that is a file or a map package of its own, as a level made here is | The tags are built into the map itself, with the placements that name them (`App::with_copies`). It holds them from then on, and a build of it keeps them |
 | Opening the level | The takes of its packages are named again, before the level document is laid |
 | Play, Walk here | The copy is written without them, then built once more with their takes (`App::brought_into`). One that cannot be built plays without, and says why |
 | The game's own package build | The takes are laid in with the level ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "New from this and Bring into") |
@@ -1045,7 +1049,12 @@ the level is not opened again: it names the tag as one to come
 - `brings` in a preview says how many tags and bytes each thing adds.
 - The game does not draw a brought thing before Play: its model is not in the
   open map. World shows it with [the ghost](#the-ghost).
-- A map saved as a file of its own takes nothing in, and says so.
+- The other levels' tags have to be read first. Until they are, a thing the
+  level lacks is refused with what is missing: no tags on this computer, or how
+  many levels are read so far.
+- Trees, bushes and boulders are scenery and come in this way. Grass and ground
+  cover are [plants](#plants): their set comes in the same way, and they are
+  laid in the level's structure.
 - A thing brings its sounds with it ([tag-workspace.md](../../tools/workspace/tag-workspace.md#sounds-of-a-take)).
 - Halo 1's and Halo 3's things come the same way, their disc converted first
   when it must be ([other-games.md](other-games.md)).

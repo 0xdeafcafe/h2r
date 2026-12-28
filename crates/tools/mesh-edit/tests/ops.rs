@@ -330,6 +330,17 @@ fn fill_a_hole_and_loose_verts() {
     assert_eq!(m.counts(), (8, 12, 6));
     assert!(close3(m.face_normal(r.new_faces[0]), UP), "the lid faces out");
 
+    // A box drawn round the opening has the edges beside it too.
+    let mut m = fixtures::open_box(1.0);
+    let all: Vec<_> = m.edge_ids().collect();
+    select_edges(&mut m, &all);
+    let r = ok(&mut m, MeshOp::Fill { verts: None });
+    assert_eq!((m.counts(), r.new_faces.len()), ((8, 12, 6), 1));
+    // Part of the way round is no opening.
+    let mut m = fixtures::open_box(1.0);
+    select_edges(&mut m, &rim[..3]);
+    refused(&mut m, MeshOp::Fill { verts: None }, MeshError::BadInput("the selected edges are not one closed chain".into()));
+
     let mut m = Mesh::new();
     let ids: Vec<VertId> =
         [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].iter().map(|&p| m.add_vert(p, None)).collect();

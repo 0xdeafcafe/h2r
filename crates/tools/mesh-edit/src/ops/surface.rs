@@ -80,14 +80,18 @@ impl Mesh {
     }
 
     /// `Fill`: one face from an ordered vert cycle, or from the closed
-    /// chain of selected edges. F +1, E + the missing edges.
+    /// chain of selected edges, else one for each opening whose every edge is
+    /// selected. F +1 each, E + the missing edges.
     pub(crate) fn fill(&mut self, verts: Option<&[VertId]>) -> Result<(), MeshError> {
-        let cycle = match verts {
-            Some(verts) => verts.to_vec(),
-            None => self.selected_edge_cycle()?,
+        let cycles = match verts {
+            Some(verts) => vec![verts.to_vec()],
+            None => match self.selected_edge_cycle() {
+                Ok(cycle) => vec![cycle],
+                Err(why) => self.selected_openings().ok_or(why)?,
+            },
         };
-        let f = self.add_fill_face(cycle)?;
-        self.select_result(&[], &[], &[f]);
+        let faces = cycles.into_iter().map(|cycle| self.add_fill_face(cycle)).collect::<Result<Vec<_>, _>>()?;
+        self.select_result(&[], &[], &faces);
         Ok(())
     }
 
@@ -123,6 +127,23 @@ impl Mesh {
             return Err(not_a_cycle());
         }
         Ok(cycle)
+    }
+
+    /// The openings whose every edge is selected, among whatever else is, as a
+    /// box drawn round them selects. `None` with none.
+    fn selected_openings(&self) -> Option<Vec<Vec<VertId>>> {
+        let mut left: BTreeSet<EdgeId> = self.selected_edges().into_iter().filter(|&e| self.edge_face_count(e) == 1).collect();
+        let mut out = Vec::new();
+        while let Some(e) = left.pop_first() {
+            let Ok(cycle) = self.boundary_cycle(e) else { continue };
+            let ends = cycle.iter().zip(cycle.iter().cycle().skip(1));
+            let round: Vec<EdgeId> = ends.filter_map(|(a, b)| self.find_edge(*a, *b)).collect();
+            let rest: Vec<bool> = round.iter().filter(|r| **r != e).map(|r| left.remove(r)).collect();
+            if rest.iter().all(|held| *held) {
+                out.push(cycle);
+            }
+        }
+        (!out.is_empty()).then_some(out)
     }
 
     /// The closed boundary through boundary edge `e`, as verts, wound so

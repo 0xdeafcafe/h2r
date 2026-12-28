@@ -42,6 +42,9 @@ plants = [
 | 8 | its size: 0 the least its set gives it, 1 the greatest |
 | 9 | its tint: 0 the first of its set's two, 1 the second |
 
+`whole = true` after `scenario` says these are all the plants the map has: its
+build takes the map's others out. Without it they join the map's own.
+
 A plant to a line, so two versions of a level compare plant by plant. Which
 of the set's pictures a plant shows is worked out by the build, from where it
 stands, and is the same every time.
@@ -53,7 +56,7 @@ stands, and is the same every time.
 | The sets | each is looked for in the scenario's list at `+0x378` and added when it is not there, 128 at most |
 | The place | a plant is laid in every BSP whose collision has it in a cluster, looked for a little way off its surface |
 | One that is there | a plant is not laid where the level has one of its set, within the 1/128 of a unit a cache keeps a place to (`PlantGrid::places`). A package built again over a map it built lays only what is new |
-| The cache | the plants join the ones the level has. The map's own plants are kept |
+| The cache | the plants join the ones the level has. The map's own plants are kept, unless the document is `whole` |
 | A disc map's BSP | its bytes stay where they are, and the changed cache goes in the ordinary metadata (`TagSet::bsp_arrays`) |
 | A BSP the build makes | takes the cache as any array of its own. One that already has plants is refused |
 
@@ -84,6 +87,23 @@ the package. Opened while the package is on, each is drawn once.
   file still has it until the level is built from its own map again.
 - A plant the file has and the document lacks, as one taken off since that
   build, is the map's own.
+
+## On a map made here
+
+Such a map is its own file, not a disc level under a package, so its plants
+are laid in the map (`starter_map::plants`).
+
+```text
+ Save  --> the map, with them in its structure's cache, and sources/<map>/plants.toml
+ build --> a new structure, which has none --> laid again from plants.toml
+```
+
+- The document is `whole`: one taken off leaves the map with the next Save.
+- The sets of other levels come into the map with the Save that first lays them.
+- A plant whose ground is gone after a build is left out, and the build says how
+  many were.
+- Making the map anew from another template clears the document.
+- A map shared for others to build goes without them, and Share says so.
 
 ## Not verified
 

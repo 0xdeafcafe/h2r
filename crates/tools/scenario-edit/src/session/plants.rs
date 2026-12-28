@@ -91,6 +91,19 @@ mod tests {
         // The whole map does not write them, so they are still unsaved.
         ed.save_as(dir.join("out.map")).unwrap();
         assert!(ed.is_dirty());
+        // A save that lays them in what it wrote has them.
+        let was = ed.plants().unwrap().clone();
+        let job = ed.file_save(dir.join("with.map")).unwrap().with_finish(std::sync::Arc::new(|bytes: Vec<u8>| Ok::<_, String>(bytes)));
+        let job = job.with_plants();
+        ed.take_plants(|_, at| at[0] > 5.0).unwrap();
+        let saved = job.write().unwrap();
+        assert!(ed.landed(&job, &saved));
+        assert!(ed.is_dirty(), "one was taken off since");
+        assert!(ed.undo());
+        assert_eq!(ed.plants(), Some(&was));
+        assert!(!ed.is_dirty());
+        ed.take_plants(|_, at| at[0] > 5.0).unwrap();
+        assert!(ed.undo());
         let doc = ed.plants_doc().unwrap().unwrap();
         ed.mark_saved();
         assert!(!ed.is_dirty());

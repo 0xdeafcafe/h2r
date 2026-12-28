@@ -142,7 +142,7 @@ pub fn lay_clouds(base: &[u8], map: &str, source: &str) -> Result<BuiltMap, Stri
 
 /// `base`, the file of the map `map`, with one item laid over it: its kind
 /// and the tag it adds, and its file.
-fn lay_one(
+pub(crate) fn lay_one(
     base: &[u8],
     map: &str,
     (kind, tag): (Kind, Option<&str>),

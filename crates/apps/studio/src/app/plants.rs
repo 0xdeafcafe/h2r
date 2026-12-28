@@ -1,7 +1,9 @@
 //! Plants on the open level (docs/apps/studio/editor-scenario.md, "Plants"):
 //! what the brush lays of a decorator set, what its eraser takes off, and
 //! the plants document that keeps them in a package
-//! (docs/tools/scenario-edit/plants-document.md).
+//! (docs/tools/scenario-edit/plants-document.md). A map made here has them in
+//! its own map, laid by its Save, and the document beside its ground
+//! (`starter_map::plants`), where the next build reads it.
 //!
 //! A plant is no placement: it is in none of the scenario's blocks, cannot
 //! be selected, and the game draws it once the package is built.
@@ -11,8 +13,10 @@ use std::sync::Arc;
 use ::content::package::{Kind, Maps};
 use ::content::plants_doc::{self, PlantRow, Plants, PlantsDoc};
 use map::TagId;
+use scenario_edit::Scenario;
 use scenario_edit::geometry::{self, Vec3};
 
+use super::environment::level_docs::{is_made_here, made_sources};
 use super::place_tools::Item;
 use super::{App, brush_tool, package_doc, patch_store};
 use crate::viewport::brush::nearest;
@@ -80,7 +84,7 @@ fn inside(area: &Region, at: Vec3) -> Result<bool, &'static str> {
 }
 
 /// `n` plants, in words.
-fn words(n: usize) -> String {
+pub(super) fn words(n: usize) -> String {
     format!("{n} plant{}", if n == 1 { "" } else { "s" })
 }
 
@@ -198,7 +202,7 @@ impl App {
 
     /// Why no plants can be laid on the open level, if none can.
     pub fn plants_refusal(&self) -> Option<String> {
-        if !self.kept_in_package() {
+        if !self.kept_in_package() && !is_made_here(self) {
             return Some("plants are kept in a package, and this map is saved as a file of its own".into());
         }
         let file = &self.level_file.plants;
@@ -221,7 +225,7 @@ impl App {
     /// Lay the plants the enabled packages have for the map just opened.
     pub(super) fn open_plants_item(&mut self) {
         let Some(map) = self.session.map_name().map(str::to_owned) else { return };
-        let mut docs = self.level_items(&map, Kind::Plants).into_iter();
+        let mut docs = self.plants_kept(&map).into_iter();
         let Some((pkg, text)) = docs.next() else { return };
         let read = text
             .and_then(|t| PlantsDoc::parse(&t))
@@ -238,6 +242,46 @@ impl App {
         self.level_file.plants = PlantsFile { package: Some(pkg.clone()), unread: read.err() };
         for (other, _) in docs {
             self.notice(format!("{map}: {other} also has plants for it. A map takes one document, so {pkg}'s is used"));
+        }
+    }
+
+    /// The text of each plants document kept for `map`, which is open, with
+    /// its package. A map made here has one of its own and takes no other.
+    fn plants_kept(&self, map: &str) -> Vec<(String, Result<String, String>)> {
+        let Some(sources) = made_sources(self) else { return self.level_items(map, Kind::Plants) };
+        let file = sources.join(starter_map::plants::FILE);
+        match std::fs::read_to_string(&file) {
+            Ok(text) => vec![(map.to_owned(), Ok(text))],
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => vec![(map.to_owned(), Err(format!("{}: {e}", file.display())))],
+        }
+    }
+
+    /// All the plants a save of `level`, the open map made here, lays in its
+    /// map. `None` when the map has them as they are, and for any other map.
+    pub(super) fn plants_to_lay(&self, level: &Scenario) -> Result<Option<PlantsDoc>, String> {
+        if !is_made_here(self) || self.session.opened_plants() == Some(level.plants()) {
+            return Ok(None);
+        }
+        let map = self.session.map_name().ok_or("no map is open")?.to_owned();
+        let scenario = level.level_tag().map_err(|e| e.to_string())?;
+        Ok(Some(PlantsDoc { map, scenario, plants: level.plants().clone(), whole: true }))
+    }
+
+    /// `level` is saved in the map made here that is open: its plants are
+    /// written down for the next build of it.
+    pub(super) fn plants_built_in(&mut self, level: &Scenario) {
+        if self.level_file.plants.unread.is_some() {
+            return;
+        }
+        let Some(sources) = made_sources(self) else { return };
+        let kept = (|| {
+            let map = self.session.map_name().ok_or("no map is open")?;
+            let doc = level.plants_doc(map).map_err(|e| e.to_string())?;
+            starter_map::plants::write(&sources, doc.as_ref()).map_err(|e| e.to_string())
+        })();
+        if let Err(why) = kept {
+            self.error(format!("the plants are in the map, and the next build of it would leave them out: {why}"));
         }
     }
 

@@ -186,6 +186,9 @@ pub struct PlantsDoc {
     /// The map's scenario, `scnr:<tag path>`.
     pub scenario: String,
     pub plants: Plants,
+    /// They are all the plants the map has: a build takes off any other. For a
+    /// map made here, which has none but its author's.
+    pub whole: bool,
 }
 
 #[derive(Deserialize)]
@@ -194,6 +197,8 @@ struct Read {
     version: u32,
     map: String,
     scenario: String,
+    #[serde(default)]
+    whole: bool,
     #[serde(default)]
     set: Vec<ReadSet>,
 }
@@ -232,6 +237,7 @@ impl PlantsDoc {
                 map: read.map,
                 scenario: read.scenario,
                 plants,
+                whole: read.whole,
             }),
         }
     }
@@ -248,6 +254,9 @@ impl PlantsDoc {
             text(&self.map),
             text(&self.scenario)
         );
+        if self.whole {
+            out.push_str("whole = true\n");
+        }
         for s in &self.plants.0 {
             write!(out, "\n[[set]]\ntag = {}\nplants = [\n", text(&s.set)).expect("a string");
             for p in s.plants.iter() {
@@ -280,6 +289,7 @@ mod tests {
             map: "example".into(),
             scenario: r"scnr:scenarios\test\example".into(),
             plants,
+            whole: false,
         }
     }
 
@@ -297,6 +307,8 @@ mod tests {
         // Whole numbers a person typed are numbers too.
         let typed = text.replace("[0.1, 0.333, -2.0, 0.0, 0.0, 1.0,", "[0.1, 0.333, -2, 0, 0, 1,");
         assert_eq!(PlantsDoc::parse(&typed).unwrap(), doc);
+        let none = PlantsDoc { plants: Plants::default(), whole: true, ..doc };
+        assert_eq!(PlantsDoc::parse(&none.to_toml().unwrap()).unwrap(), none);
     }
 
     #[test]

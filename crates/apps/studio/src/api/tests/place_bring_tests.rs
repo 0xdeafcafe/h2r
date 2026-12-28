@@ -187,7 +187,7 @@ fn a_drop_a_brush_and_a_palette_bring_a_thing_too() {
 }
 
 #[test]
-fn a_map_that_is_a_file_of_its_own_brings_nothing() {
+fn a_map_whose_changes_are_saved_nowhere_brings_nothing() {
     let t = Temp::new("place-bring-file");
     let mut app = app(&t);
     tree(&app.tags_root());
@@ -198,5 +198,5 @@ fn a_map_that_is_a_file_of_its_own_brings_nothing() {
     app.session.set_world_for_tests(floor());
     let e = Api::new().call(&mut app, m::PLACE_SCATTER, stroke(item(KIT), json!({"bring": true}))).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
-    assert!(e.message.contains("file of its own"), "{}", e.message);
+    assert!(e.message.contains("saved nowhere"), "{}", e.message);
 }

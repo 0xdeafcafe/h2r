@@ -7,9 +7,11 @@
 //! cache goes in the ordinary metadata (`TagSet::bsp_arrays`); a BSP the
 //! build lays out itself takes it as any array of its own. A plant is laid
 //! in every BSP it stands inside of, unless one of its set stands there: a
-//! map built with the document has its plants already. A map takes one
-//! plants document.
-use content::plants_doc::{PlantRow, PlantsDoc, SUFFIX, Stand};
+//! map built with the document has its plants already. A document that is of
+//! the whole of them (`PlantsDoc::whole`) takes off all the map has first. A
+//! map takes one plants document.
+use content::package::Kind;
+use content::plants_doc::{PlantRow, PlantsDoc, SUFFIX, Stand, file};
 use map::build::{Block, FixupKind};
 use map::{ResourceFile, TagId};
 use tags::collision::Bsp;
@@ -19,6 +21,8 @@ use tags::geometry::RawSource;
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
 use crate::edits::parse_key;
+use crate::fog_item::lay_one;
+use crate::onto::BuiltMap;
 use crate::structures::{Structure, structures};
 
 /// `scnr`: the decorator sets the caches' groups name by place.
@@ -59,6 +63,12 @@ fn read(job: &Job<'_>) -> Result<PlantsDoc, Failure> {
     Ok(doc)
 }
 
+/// `base`, a map's file, with the plants of `doc` in it as this item lays them
+/// in a package's build.
+pub fn lay_plants(base: &[u8], doc: &PlantsDoc) -> Result<BuiltMap, String> {
+    lay_one(base, &doc.map, (Kind::Plants, None), file(&doc.map), doc.to_toml()?)
+}
+
 /// Whether the document reads, with no map to build it on.
 pub fn check(job: &Job<'_>) -> Result<(), Failure> {
     read(job).map(drop)
@@ -82,7 +92,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
             ))
             .into());
     }
-    if !doc.plants.is_empty() {
+    if doc.whole || !doc.plants.is_empty() {
         cx.touch(id)?;
         let mut scenario = cx.read_owned_block(id)?;
         cx.keep_base(id, &scenario);
@@ -95,7 +105,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
             .enumerate()
             .map(|(i, at)| level(at).map_err(|e| format!("structure {i}: {e}")))
             .collect::<Result<Vec<_>, _>>()?;
-        let laid = lay(cx, levels, &sets, &doc.plants.0)?;
+        let laid = lay(cx, levels, &sets, &doc)?;
         if laid.added {
             cx.write_block(id, &key, scenario)?;
         }
@@ -261,10 +271,12 @@ struct Laid {
 
 /// Lay every stand in the BSPs its plants stand in, and give the changed
 /// caches to the set.
-fn lay(cx: &mut Cx<'_>, levels: Vec<LevelBsp>, sets: &Sets, stands: &[Stand]) -> Result<Laid, Failure> {
+fn lay(cx: &mut Cx<'_>, levels: Vec<LevelBsp>, sets: &Sets, doc: &PlantsDoc) -> Result<Laid, Failure> {
+    let stands = &doc.plants.0;
     let mut inside: Vec<Vec<bool>> = stands.iter().map(|s| vec![false; s.plants.len()]).collect();
     for mut level in levels {
-        let mut grid = level.grid.clone();
+        let had = level.grid.as_ref().map_or(0, PlantGrid::count);
+        let mut grid = level.grid.clone().filter(|_| !doc.whole);
         let mut raw = Shipped {
             cx: &*cx,
             unread: None,
@@ -306,9 +318,15 @@ fn lay(cx: &mut Cx<'_>, levels: Vec<LevelBsp>, sets: &Sets, stands: &[Stand]) ->
                 return Err(cx.refuse(format!("{}: {why}", stand.set)).into());
             }
         }
-        let Some(grid) = grid.filter(|g| level.grid.as_ref().map_or(0, PlantGrid::count) != g.count()) else {
+        let Some(grid) = grid else {
+            if had > 0 {
+                level.at.put_array(cx, CACHE_BLOCK, 0, Block::zeroed(0))?;
+            }
             continue;
         };
+        if !doc.whole && grid.count() == had {
+            continue;
+        }
         let made = grid.block(level.at.id, &mut |bytes| cx.set.add_raw(bytes, RAW_ALIGN));
         let array = made.map_err(|e| e.to_string())?;
         level.at.put_array(cx, CACHE_BLOCK, 1, array)?;
