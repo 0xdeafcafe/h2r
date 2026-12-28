@@ -222,6 +222,9 @@ pub enum SlotValue {
 pub struct Setting {
     pub path: &'static str,
     pub label: &'static str,
+    /// What it changes, and what a person may look for it to change that it
+    /// does not.
+    pub does: &'static str,
     pub value: Plain,
 }
 
@@ -235,6 +238,20 @@ struct SettingRow {
 
 const fn row(label: &'static str, path: &'static str, copy: Option<&'static str>) -> SettingRow {
     SettingRow { label, path, copy }
+}
+
+/// What the setting at `path` changes.
+fn does(path: &str) -> &'static str {
+    match path {
+        "parameters[0].self_illum_color" => {
+            "The colour of the light it gives a level. The colour its glow is drawn in is under Colours or in its picture"
+        }
+        "parameters[0].specular_color" => {
+            "The highlight a level's light is worked out with. The highlight that is drawn is under Colours and Numbers"
+        }
+        p if p.starts_with("parameters[0].lightmap_") => "Read when a level's light is worked out, not when the material is drawn",
+        _ => "One of the material's own settings",
+    }
 }
 
 const SETTINGS: [SettingRow; 15] = [
@@ -473,6 +490,7 @@ impl ShaderTag {
                 Some(Setting {
                     path: row.path,
                     label: row.label,
+                    does: does(row.path),
                     value: plain(self.state.record.at(row.path)?)?,
                 })
             })
@@ -509,6 +527,31 @@ impl ShaderTag {
                 let lanes: Option<Vec<f32>> = l.iter().map(float).collect();
                 SlotValue::Vector(lanes?.try_into().ok()?)
             }
+        })
+    }
+
+    /// What the form calls the value at `path`, `names` being
+    /// [`Self::names`]; nothing where the form has no name for it.
+    pub fn field_name(names: &Names, path: &str) -> Option<String> {
+        if let Some(row) = SETTINGS.iter().find(|r| r.path == path || r.copy == Some(path)) {
+            return Some(row.label.to_owned());
+        }
+        let (list, rest) = path.strip_prefix("postprocess[0].")?.split_once('[')?;
+        let (index, part) = rest.split_once(']')?;
+        let index: usize = index.parse().ok()?;
+        let part = part.strip_prefix('.').unwrap_or("");
+        let kind = match list {
+            "bitmaps" => SlotKind::Bitmap,
+            "colors" => SlotKind::Colour,
+            "vectors" => SlotKind::Vector,
+            "properties" => return Some(format!("What moves {}", index + 1)),
+            _ => return None,
+        };
+        let name = &names.of(Slot::new(kind, index))?.name;
+        Some(match part {
+            "image" => format!("{name}, which image"),
+            "lod_offset" => format!("{name}, which copy is loaded"),
+            _ => name.clone(),
         })
     }
 

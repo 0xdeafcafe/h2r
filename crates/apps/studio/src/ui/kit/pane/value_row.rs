@@ -59,7 +59,7 @@ fn name_beside(width: f32, label_w: f32, name_w: f32, number_w: f32) -> bool {
 /// whole part over 9999 grouped by commas (`125,000.0 lx`), as
 /// [`crate::ui::kit::words::thousands`] groups a count.
 fn shown_number(v: f32, decimals: usize, unit: &str) -> String {
-    let n = grouped(&format!("{v:.decimals$}"));
+    let n = grouped(&crate::ui::kit::number::fixed(v, decimals));
     match unit {
         "" => n,
         "%" | "°" | "x" => format!("{n}{unit}"),

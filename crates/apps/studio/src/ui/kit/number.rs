@@ -518,7 +518,7 @@ fn number_f32_box(
         NumberBox {
             value: f64::from(*v),
             rest: shown.map_or_else(|| {
-                if SHEET_NUMBERS.get().is_some() { v.to_string() } else { format!("{:.*}", decimals, *v) }
+                if SHEET_NUMBERS.get().is_some() { v.to_string() } else { fixed(*v, decimals) }
             }, str::to_owned),
             speed,
             whole: false,
@@ -698,9 +698,28 @@ pub fn bar_fraction(v: f32, lo: f32, hi: f32) -> f32 {
     ((v - lo) / (hi - lo)).clamp(0.0, 1.0)
 }
 
+/// Where a bar's fill starts and ends for `v` between `lo` and `hi`: from
+/// nothing, so a value of nothing is an empty bar, and one that can go both
+/// ways fills to the side it is on.
+pub fn bar_span(v: f32, lo: f32, hi: f32) -> [f32; 2] {
+    let (at, nothing) = (bar_fraction(v, lo, hi), bar_fraction(0.0, lo, hi));
+    if v.is_finite() && lo < 0.0 && hi > 0.0 { [at.min(nothing), at.max(nothing)] } else { [0.0, at] }
+}
+
+/// `v` with `decimals` places, as every number on the screens is written:
+/// what rounds to nothing is nothing, never minus nothing.
+pub fn fixed(v: f32, decimals: usize) -> String {
+    let text = format!("{v:.decimals$}");
+    match text.strip_prefix('-') {
+        Some(rest) if rest.bytes().all(|b| matches!(b, b'0' | b'.')) => rest.to_owned(),
+        _ => text,
+    }
+}
+
 /// The number a visual control hints: `decimals` places and its unit.
 pub fn hint_number(v: f32, decimals: usize, unit: &str) -> String {
-    if unit.is_empty() { format!("{v:.decimals$}") } else { format!("{v:.decimals$} {unit}") }
+    let n = fixed(v, decimals);
+    if unit.is_empty() { n } else { format!("{n} {unit}") }
 }
 
 /// Where a value control's track ends and its number's well begins, in a
@@ -789,10 +808,11 @@ pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar
     let number = shown.map_or_else(|| hint_number(*v, bar.decimals, bar.unit), str::to_owned);
     let number_w = ui.calc_text_size(&number)[0];
     let track_x1 = value_well_left(ui, x0, x1, number_w, if shown.is_some() { None } else { Some(&bar) });
-    let frac = bar_fraction(*v, bar.lo, bar.hi);
-    let right = x0 + 1.0 + (track_x1 - x0 - 1.0) * frac;
-    if right > x0 + 1.5 {
-        let _clip = dl.clip([x0, y0], [right, y1]);
+    let across = |share: f32| x0 + 1.0 + (track_x1 - x0 - 1.0) * share;
+    let right = across(bar_fraction(*v, bar.lo, bar.hi));
+    let [from, to] = bar_span(*v, bar.lo, bar.hi).map(across);
+    if to > from + 0.5 {
+        let _clip = dl.clip([if from > x0 + 1.0 { from } else { x0 }, y0], [to, y1]);
         dl.add_rect([x0 + 1.0, y0 + 1.0], [x1 - 1.0, y1 - 1.0], ink(fill)).rounding((CONTROL_R - 1.0).max(0.0)).filled(true).build();
     }
     if track_x1 < x1 - 1.0 {
@@ -858,6 +878,25 @@ mod tests {
         assert_eq!(bar_fraction(9.0, 0.0, 1.0), 1.0);
         assert_eq!(bar_fraction(1.0, 1.0, 1.0), 0.0);
         assert_eq!(bar_fraction(f32::NAN, 0.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn a_bar_that_goes_both_ways_fills_from_nothing() {
+        // 0% of -300% to 99% is an empty bar.
+        let [from, to] = bar_span(0.0, -300.0, 99.0);
+        assert_eq!(from, to);
+        assert_eq!(bar_span(50.0, -100.0, 100.0), [0.5, 0.75]);
+        assert_eq!(bar_span(-50.0, -100.0, 100.0), [0.25, 0.5]);
+        assert_eq!(bar_span(0.5, 0.0, 1.0), [0.0, 0.5]);
+        assert_eq!(bar_span(5.0, 0.0, 0.0), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn no_number_reads_minus_nothing() {
+        for (v, places, text) in [(-0.0, 1, "0.0"), (-0.04, 1, "0.0"), (-0.0, 0, "0"), (-0.06, 1, "-0.1"), (-10.0, 0, "-10"), (0.5, 2, "0.50"), (f32::NEG_INFINITY, 1, "-inf")] {
+            assert_eq!(fixed(v, places), text);
+        }
+        assert_eq!(hint_number(-0.001, 1, "\u{b0}"), "0.0 \u{b0}");
     }
 
     #[test]

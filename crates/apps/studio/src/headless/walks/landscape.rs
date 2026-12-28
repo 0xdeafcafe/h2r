@@ -6,7 +6,7 @@ use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::{Key, MouseButton};
 use serde_json::json;
 
-use super::{Button, OPEN, Step, Walk, picture::Rect, walk, world::point};
+use super::{Button, OPEN, Step, Walk, gameplay::tag_view, picture::Rect, walk, world::point};
 use crate::app::{App, pools::Way, terrain::ShapeTool, world_tool::WorldTool};
 
 mod building;
@@ -1281,12 +1281,18 @@ fn scenery(app: &App) -> usize {
     app.session.scenario().map_or(0, |s| s.block(scenario_edit::BlockKind::Scenery).len())
 }
 
+fn grass(app: &App) -> usize {
+    app.session.plants().map_or(0, |plants| plants.count())
+}
+
 #[test]
-#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC), level-view and extracted levels in H2_TAGS"]
 fn paint_rocks_and_plants() -> Result<()> {
     use level_palettes::{Palette, Route};
     walk("landscape-things", |run| {
         let mut w = run.open()?;
+        // A tree of another level is copied out of the levels' tags.
+        tag_view(&w.app.tags_root())?;
         new_ground(&mut w);
         w.step("things-brush", |w| {
             ground_view(w, WorldTool::Paint)?;
@@ -1297,7 +1303,7 @@ fn paint_rocks_and_plants() -> Result<()> {
             Ok(())
         });
         let baseline = w.last.clone();
-        let mut rock = String::new();
+        let (mut rock, mut tree) = (String::new(), String::new());
         w.step("rock-mouse", |w| {
             rock = palette(w, Palette::Rocks, |e| matches!(e.route(|_, _| false), Route::Structure(_)))?;
             drag(w, BRUSH, DRAG)?;
@@ -1316,7 +1322,10 @@ fn paint_rocks_and_plants() -> Result<()> {
         let planted_before = scenery(&w.app);
         w.step("plant-keyboard", |w| {
             action(w, PAINT, &format!("##on-{rock}-trail"))?;
-            palette(w, Palette::Plants, |e| matches!(e.route(|_, _| false), Route::Bring { group: "scen", .. }))?;
+            w.app.start_index();
+            w.app.wait_index();
+            ensure!(w.app.index_now().is_some(), "the other levels' tags were not read: {}", w.app.index_status());
+            tree = palette(w, Palette::Plants, |e| matches!(e.route(|_, _| false), Route::Bring { group: "scen", .. }))?;
             dab(w, plant_at, true)?;
             ensure!(scenery(&w.app) > planted_before, "Return laid no scenery plants");
             clear_pointer(w)
@@ -1329,6 +1338,14 @@ fn paint_rocks_and_plants() -> Result<()> {
             ensure!(scenery(&w.app) == planted, "Redo did not place the same plants");
             Ok(())
         });
+        w.step("grass-keyboard", |w| {
+            action(w, PAINT, &format!("##on-{tree}-trail"))?;
+            palette(w, Palette::Cover, |e| matches!(e.route(|_, _| false), Route::Bring { group: "DECR", .. }))?;
+            dab(w, [6., 6.], true)?;
+            ensure!(grass(&w.app) > 0, "Return laid no grass");
+            clear_pointer(w)
+        });
+        let sown = grass(&w.app);
         let built = |app: &App| app.structures_placed(MAP).map(|p| p.placed.len());
         let before = built(&w.app)?;
         w.step("save-and-build-rocks", |w| {
@@ -1339,7 +1356,7 @@ fn paint_rocks_and_plants() -> Result<()> {
             })?;
             ground_ready(w)?;
             ensure!(built(&w.app)? == before + rocks, "rock placements were lost in the build");
-            ensure!(scenery(&w.app) == planted, "the build lost the saved plants");
+            ensure!(scenery(&w.app) == planted && grass(&w.app) == sown, "the build lost the saved plants");
             ground_view(w, WorldTool::Paint)
         });
         w.step("things-picture", |w| w.compare(&baseline, w.view()?, patch(w, BRUSH, 16., 5.)?, true));
@@ -1348,7 +1365,7 @@ fn paint_rocks_and_plants() -> Result<()> {
         let mut w = run.open()?;
         reopen_ground(&mut w);
         w.step("things-reopened", |w| {
-            ensure!(built(&w.app)? == before + rocks && scenery(&w.app) == planted, "rocks or plants did not reopen");
+            ensure!(built(&w.app)? == before + rocks && scenery(&w.app) == planted && grass(&w.app) == sown, "rocks or plants did not reopen");
             ground_view(w, WorldTool::Paint)
         });
         w.step("things-retained", |w| w.compare(&baseline, w.view()?, patch(w, BRUSH, 16., 5.)?, true));

@@ -11,7 +11,7 @@ use map::TagId;
 use serde_json::Value;
 use timeline::host_clock::Instant;
 
-use crate::app::App;
+use crate::app::{App, ToolKind};
 use crate::app::tag_changes::{Counts, Record, SaveReceipt};
 
 /// How long a Changes account with the packages' lines is kept before it
@@ -93,7 +93,8 @@ pub fn unsaved(app: &mut App, cache: &mut Cache, id: TagId) -> usize {
     if app.shown_tags().tag(id).is_none() {
         return 0;
     }
-    Counts::of(records(app, cache, Some(id), false)).not_clean()
+    let shapes = if app.tool_dirty(ToolKind::Scenario) { app.shape_changes(Some(id)).len() } else { 0 };
+    Counts::of(records(app, cache, Some(id), false)).not_clean() + shapes
 }
 
 /// A value in the row's display form: a list element's `added` or
@@ -105,7 +106,7 @@ pub fn value_words(v: &Value) -> String {
         Value::String(s) => s.clone(),
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => match n.as_f64() {
-            Some(f) if n.is_f64() => format!("{:.4}", f),
+            Some(f) if n.is_f64() => crate::ui::kit::number::fixed(f as f32, 4),
             _ => n.to_string(),
         },
         Value::Array(items) => items.iter().map(value_words).collect::<Vec<_>>().join(", "),

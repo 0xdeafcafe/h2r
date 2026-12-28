@@ -16,12 +16,13 @@
 //! revision ([`cross_game::Donation`]), and a write after the store moved is
 //! refused, so what was counted is what is written.
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use ::tags::repo::{TagKey, TagRepo};
 use ::workspace::edits::{key_text, parse_key};
-use ::workspace::patches::{self, Patch, Receipt, Resolution};
+use ::workspace::patches::{self, MapInfo, Patch, Receipt, Resolution, World};
 use ::workspace::reach::{self, Reach};
-use content::package::Maps;
+use content::package::{MapScope, Maps};
 use serde_json::{Value, json};
 
 use crate::App;
@@ -268,18 +269,32 @@ impl App {
         self.bring_preview(pkg, patch)
     }
 
+    /// `world` with the open map in it, when `maps` is that map alone and the
+    /// tree has none of its name: one made here holds what it was built with.
+    fn world_with_open(&mut self, world: Arc<World>, maps: &Maps) -> Arc<World> {
+        let Maps::Names(names) = maps else { return world };
+        let Some(open) = self.loaded_map().map(str::to_owned) else { return world };
+        let held = |world: &World| world.maps.keys().chain(world.forks.keys()).any(|m| m.eq_ignore_ascii_case(&open));
+        if !matches!(&names[..], [one] if one.eq_ignore_ascii_case(&open)) || held(&world) {
+            return world;
+        }
+        self.sync_tags();
+        let tags = self.tags.tags().iter().map(|t| (TagKey::new(t.group, &t.name), None)).collect();
+        let mut with = World::clone(&world);
+        with.maps.insert(names[0].clone(), MapInfo { class: MapScope::Shared, tags });
+        Arc::new(with)
+    }
+
     /// `patch` resolved over the maps and each applying map's closure
     /// counted. Nothing is written.
     pub fn bring_preview(&mut self, pkg: &str, patch: Patch) -> Result<Preview, String> {
         let world = self
             .tree_world()
             .ok_or_else(|| "the Index is not ready (no tree, or it is still building)".to_owned())?;
-        let resolution = self
-            .patch_resolutions(std::slice::from_ref(&patch))?
-            .into_iter()
-            .next()
-            .map(|(_, r)| r)
-            .ok_or_else(|| "the patch has no resolution".to_owned())?;
+        let world = self.world_with_open(world, &patch.maps);
+        let mut guard = self.guard_for(true);
+        let resolution = patches::resolve_after(&patch, &world, &patches::Made::default(), &mut *guard)?;
+        drop(guard);
         let root = self.tags_root();
         let key = patch.key()?;
         // A take from a converted level: the level read once, its fault

@@ -446,6 +446,13 @@ pub(in crate::app) fn made_sources(app: &App) -> Option<PathBuf> {
     level_sky::Made::of(&sources, name).map(|_| sources)
 }
 
+/// Whether the level that is open is a map made here: as it was read, or by its
+/// files while it was not yet.
+pub(in crate::app) fn is_made_here(app: &App) -> bool {
+    let own = &app.pairing.environment.own;
+    if own.key.is_some() && own.key == open_key(app) { own.made_here() } else { made_sources(app).is_some() }
+}
+
 /// The session's mist is as its file has it.
 pub(in crate::app) fn mist_opened(app: &mut App) {
     let doc = app.session.fog_doc().ok().flatten();

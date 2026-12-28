@@ -23,6 +23,17 @@ pub(crate) struct Copies {
     pub sections: Vec<usize>,
 }
 
+/// A mesh of a render model that was edited, for the list of changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ShapeChange {
+    pub mode: TagId,
+    pub section: usize,
+    /// The part and the version of it that the mesh draws.
+    pub part: String,
+    /// What was done, in order; the same thing again is said once.
+    pub did: Vec<&'static str>,
+}
+
 /// What the Model screen has of the mesh in edit mode.
 #[derive(Debug, Default)]
 pub(crate) struct Shaping {
@@ -134,15 +145,36 @@ impl App {
     /// render model, a model or a thing that has it.
     #[cfg(feature = "native")]
     pub(crate) fn shape_edited(&self, tag: TagId) -> bool {
+        !self.shape_changes(Some(tag)).is_empty()
+    }
+
+    /// What was done to each mesh since the level was opened: of what `tag`
+    /// draws, or of every one. Its bytes are made at the save, so no field of
+    /// the tag says it.
+    pub(crate) fn shape_changes(&self, tag: Option<TagId>) -> Vec<ShapeChange> {
         let session = &self.modeling.session;
-        let edited = |t: &MeshTarget| t.kind == TargetKind::ModeSection && session.ops(*t).iter().any(|op| !op.only_selects());
-        let edited: Vec<TagId> = session.open_targets().iter().filter(|t| edited(t)).map(|t| t.tag).collect();
-        if edited.is_empty() || edited.contains(&tag) {
-            return !edited.is_empty();
+        let mut out = Vec::new();
+        for t in session.open_targets().iter().filter(|t| t.kind == TargetKind::ModeSection) {
+            let mut did: Vec<&'static str> = session.ops(*t).iter().filter(|op| !op.only_selects()).map(|op| op.does()).collect();
+            did.dedup();
+            if !did.is_empty() {
+                out.push(ShapeChange { mode: t.tag, section: t.index as usize, part: String::new(), did });
+            }
         }
-        let doc = self.shown_tags();
-        let mode = self.model_of(tag).and_then(|hlmt| super::blank::reference(doc, hlmt, "render_model")).flatten();
-        mode.is_some_and(|mode| edited.contains(&mode))
+        if let Some(tag) = tag.filter(|tag| out.iter().any(|c| c.mode != *tag)) {
+            let doc = self.shown_tags();
+            let drawn = self.model_of(tag).and_then(|hlmt| super::blank::reference(doc, hlmt, "render_model")).flatten();
+            out.retain(|c| c.mode == tag || Some(c.mode) == drawn);
+        }
+        for c in &mut out {
+            let copies = self.model_copies(c.mode).unwrap_or_default();
+            c.part = match copy_of(&copies, c.section) {
+                Some((of, 0)) => format!("{}, {}", of.part, of.version),
+                Some((of, n)) => format!("{}, {}, from further away {n}", of.part, of.version),
+                None => format!("Mesh {}", c.section),
+            };
+        }
+        out
     }
 
     /// Keeps the Model screen with edit mode, before each frame: a mesh it

@@ -176,7 +176,11 @@ fn thing_from(app: &mut App, v: &Value, name: &str, bring: bool) -> Result<Thing
             "{} is in {}, not in the open level: `bring: true` brings it in with what it needs, and Save puts it in {}",
             crate::app::tag_tree::leaf(&key.path),
             maps.join(", "),
-            app.level_file.package.clone().unwrap_or_else(|| app.patch_package(None))
+            if app.kept_in_package() {
+                app.level_file.package.clone().unwrap_or_else(|| app.patch_package(None))
+            } else {
+                "the map".to_owned()
+            }
         )));
     }
     Ok(Thing::Foreign(key))

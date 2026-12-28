@@ -584,6 +584,9 @@ spacing (`gap`, 0 to 40 dots) used by **Lay flat** and `model.wrap.set`'s
 | `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, fitted?, camera?, root_motion?, plain?, seconds?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, fitted, png, width, height, covered, notes, light, plain, left_out, seconds, swing}` |
 | `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, plain?, seconds?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes, light, plain, left_out, seconds, swing}` |
 
+- `model.damage.set`, `model.setup.set`: what a look shows changes in that
+  look alone (`variant`, default the one shown), also where the disc has looks
+  share it. `every_look: true` changes all of them.
 - `model.wrap.read`: `check` is what the Wrap bench's Check says: `far`,
   faces whose pixels are over twice as wide or as narrow as usual;
   `nowhere`, faces with no room on the picture; `over`, pieces a little past

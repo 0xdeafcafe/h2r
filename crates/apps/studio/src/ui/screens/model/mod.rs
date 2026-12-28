@@ -45,7 +45,7 @@ use crate::app::model_damage::hit::{Blow, Hurt};
 use crate::app::model_damage::plan::{Plan, State};
 use crate::app::model_damage::damage_of;
 use crate::app::model_view::bench::Bench;
-use crate::app::model_view::{Preset, Setup, SetupEdit, Shading};
+use crate::app::model_view::{Garment, Preset, Setup, SetupEdit, Shading};
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
 use crate::ui::interact;
@@ -166,6 +166,8 @@ struct Desk {
     refused: Option<String>,
     /// It was just given its model: what it still needs shows.
     brought: bool,
+    /// What the damage page changes in the look shown changes in every look.
+    every: bool,
     /// The thing that opens next, on its damage.
     hurt_next: Option<TagId>,
     draft: Draft,
@@ -200,6 +202,14 @@ impl Desk {
         }
     }
 
+    /// Has the look shown wear these, or every look with [`Self::every`] on.
+    fn dress(&mut self, app: &mut App, f: &Facts, garments: Vec<Garment>) {
+        let looks = if self.every { f.setup.variants.len() } else { 0 };
+        let all = (0..looks).flat_map(|index| garments.iter().map(move |g| Garment { index, ..g.clone() }));
+        let all: Vec<Garment> = all.collect();
+        self.edit(app, f, SetupEdit::Dress(if all.is_empty() { garments } else { all }));
+    }
+
     /// Renames a look. The field that submitted the name shows any refusal.
     fn rename_look(&mut self, app: &mut App, f: &Facts, index: usize, name: &str) -> Result<(), String> {
         app.model_setup_edit(f.tag, SetupEdit::Rename { index, name: name.trim().to_owned() })?;
@@ -208,10 +218,11 @@ impl Desk {
         Ok(())
     }
 
-    /// Changes the damage: in every look when a step is `new`, else what the
-    /// look shows changes in that look alone.
+    /// Changes the damage: in every look when a step is `new` or
+    /// [`Self::every`] is on, else what the look shows changes in that look
+    /// alone.
     fn damage(&mut self, app: &mut App, f: &Facts, new: bool, edits: &[Edit]) {
-        match app.model_damage_edit(f.tag, None, new, edits) {
+        match app.model_damage_edit(f.tag, None, new || self.every, edits) {
             Ok(_) => self.refused = None,
             Err(why) => self.said(app, &why),
         }
@@ -331,7 +342,7 @@ impl Model {
         if self.tag != Some(entry.id) {
             self.tag = Some(entry.id);
             state.show_damage |= self.desk.hurt_next == Some(entry.id);
-            self.desk = Desk { tags: true, with: self.desk.with.take(), ..Desk::default() };
+            self.desk = Desk { tags: true, with: self.desk.with.take(), every: self.desk.every, ..Desk::default() };
         }
         let selection = state.selection_request.take();
         // What was under the pointer in the last frame is on it in this one.

@@ -196,7 +196,7 @@ selected face on one side only), `Vb` the verts on `B`.
 | `Merge` | selected verts become one, at the centre, the first, the last, or the cursor; faces left with under three verts, doubled edges and doubled faces go. Corner attributes of the kept corner win | V -(n-1) |
 | `Weld` | verts of the selection within `distance` are clustered (grid hash, lowest id first) and each cluster merged at its lowest id | as `Merge` per cluster |
 | `LoopCut` | the ring of `SelectRing` from an edge; each ring edge gets `cuts` new verts at `factor`, each quad becomes `cuts + 1` quads. Position, coordinates and skin interpolate; weights are renormalised to 255 | ring of k edges, m quads: V +cuts·k, E +cuts·(k+m), F +cuts·m |
-| `Fill` | one face from an ordered vert cycle or a closed chain of selected edges; attributes from the neighbouring corners | F +1, E +missing edges |
+| `Fill` | one face from an ordered vert cycle or a closed chain of selected edges, else one for each opening whose every edge is selected; attributes from the neighbouring corners | F +1, E +missing edges |
 | `Flip` | reverses the selected faces' loop order and negates their corner normals | none |
 | `RecalcNormals` | per connected component, orient faces alike across two-face edges; a closed component faces out (positive volume), an open one agrees with the majority of its source normals. Then every fan is recomputed | none |
 | `SmoothNormals` | the selected faces share a normal at a vert where they meet at no more than `angle` degrees (default 30), going from face to face round it; every other edge of them is sharp, the border with the rest included, and flagged so. Positions stay (`crates/tools/mesh-edit/src/ops/shade.rs`) | none |

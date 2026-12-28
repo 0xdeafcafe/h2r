@@ -414,3 +414,28 @@ fn a_bitmap_saved_over_a_layered_picture_keeps_its_layers() {
     let shown = fresh.pixels_doc().unwrap().composite();
     assert_eq!((&shown[..4], &shown[10 * 4..11 * 4]), (&[255, 0, 0, 255][..], &[0, 0, 255, 255][..]));
 }
+
+/// What a package has of a picture shows on a level that is opened again, as
+/// what is saved: nothing to save and nothing to undo.
+#[test]
+fn a_saved_picture_is_on_the_level_when_it_is_opened_again() {
+    let t = Temp::new("tex-laid-again");
+    let (mut api, mut app) = opened(&t);
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    let tag = "bitm:levels\\test\\bitmaps\\floor";
+    call(&mut api, &mut app, m::PIXELS_IMPORT, json!({"tag": tag}));
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "paint"}));
+    let dot = json!({"op": "brush", "points": [[2.5, 2.5]], "color": [0, 0, 255, 255], "size": 1, "hardness": 1});
+    call(&mut api, &mut app, m::PIXELS_STROKE, dot);
+    call(&mut api, &mut app, m::PIXELS_SAVE, json!({"package": "mine"}));
+    let id = app.resolve_bitmap("floor").unwrap();
+    let at = bitmap_edit::LayerId::default();
+    let painted = app.textures.open[&id].bitmap.layer(at).unwrap().canvas.to_rgba();
+
+    let (_api, mut again) = opened(&t);
+    again.lay_saved_picture("mine", tag, at).unwrap();
+    let bitmap = &again.textures.open[&id].bitmap;
+    assert_eq!(bitmap.layer(at).unwrap().canvas.to_rgba(), painted);
+    assert!(bitmap.is_edited() && !bitmap.can_undo());
+    assert!(!again.picture_dirty(id), "it is what the package has");
+}

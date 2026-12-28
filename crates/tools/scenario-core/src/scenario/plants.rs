@@ -38,6 +38,7 @@ impl Scenario {
             map: map.to_owned(),
             scenario: self.level_tag()?,
             plants: self.plants.clone(),
+            whole: false,
         }))
     }
 

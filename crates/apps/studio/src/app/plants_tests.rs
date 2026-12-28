@@ -184,3 +184,29 @@ fn a_layer_grows_its_own_plants_as_thick_as_it_says_and_only_where_it_lies() {
     app.dispatch(Action::Undo);
     assert_eq!(app.session.plants(), Some(&before));
 }
+
+/// A map made here has its plants in the map itself, and beside its ground for
+/// the next build of it (`starter_map::plants`).
+#[test]
+fn a_map_made_here_lays_all_its_plants_and_keeps_them_for_its_next_build() {
+    let (t, mut app) = open("plants-made");
+    let level = |app: &App| app.session.scenario().unwrap().clone();
+    lay(&mut app, &[0.0, 1.0]);
+    assert_eq!(app.plants_to_lay(&level(&app)), Ok(None), "a level of the disc has them in its package");
+
+    let dir = content::store::maps_dir(&t.data()).join("ours");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"kind": "multiplayer", "template": "courtyard"}"#).unwrap();
+    app.opened_package = Some("ours".to_owned());
+    assert_eq!(app.plants_refusal(), None);
+    let doc = app.plants_to_lay(&level(&app)).unwrap().unwrap();
+    assert_eq!((doc.whole, doc.plants.count()), (true, 2));
+
+    app.plants_built_in(&level(&app));
+    let file = made_sources(&app).unwrap().join(starter_map::plants::FILE);
+    let kept = PlantsDoc::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!((kept.whole, &kept.plants), (true, app.session.plants().unwrap()));
+    assert_eq!(app.plants_take(&around(0.0, 5.0), None), Ok(2));
+    app.plants_built_in(&level(&app));
+    assert!(!file.exists(), "with the last one gone, so is the file");
+}

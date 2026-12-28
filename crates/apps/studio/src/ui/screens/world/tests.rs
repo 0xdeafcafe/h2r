@@ -574,6 +574,18 @@ fn the_structure_is_worked_on_from_its_row_and_left_from_the_status_bar() {
 }
 
 #[test]
+fn the_ground_has_its_row_and_takes_its_tool() {
+    world("world-ground-row", |h, app| {
+        assert!(h.scene.find("pane-world-level>###ground").is_err(), "a level with no sheet has none");
+        let sheet = ground_edit::Recipe { at: [-1, -1], blocks: [2, 3], z: 0.0, steps: Vec::new(), pools: Vec::new() };
+        app.desk_mut().terrain_lay(sheet).unwrap();
+        frames(h, app, 6);
+        press(h, app, "pane-world-level>###ground");
+        assert_eq!(app.world_tool(), WorldTool::Ground);
+    });
+}
+
+#[test]
 fn water_and_a_path_have_a_pane_and_no_window_over_the_picture() {
     world("world-water", |h, app| {
         press(h, app, "strip-world>##water");

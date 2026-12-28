@@ -134,6 +134,18 @@ impl Sheet {
         true
     }
 
+    /// What is on the ground already as `edit` is a step the level was made
+    /// with ([`Step::made`]): it is in the file, and Undo does not reach it.
+    fn lay_made(&mut self, step: Step, edit: &Edit) {
+        if edit.is_empty() {
+            return;
+        }
+        if edit.resizes() {
+            self.recipe.pools = self.ground.stands();
+        }
+        self.recipe.steps.push(step);
+    }
+
     /// `clock` is the map's, as for [`Self::keep`].
     pub fn undo(&mut self, clock: &AtomicU64) -> Result<Option<Change>, String> {
         let done = self.history.undo(&mut self.ground).map_err(|e| e.to_string())?;
@@ -216,7 +228,11 @@ impl Opening {
                 let edit = std::mem::take(&mut self.edit);
                 self.op = 0;
                 if let Some(step) = self.left.pop_front() {
-                    self.sheet.keep(step, edit, None);
+                    if step.made {
+                        self.sheet.lay_made(step, &edit);
+                    } else {
+                        self.sheet.keep(step, edit, None);
+                    }
                 }
             }
         }

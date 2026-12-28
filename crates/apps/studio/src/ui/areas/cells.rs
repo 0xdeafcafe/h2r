@@ -106,7 +106,9 @@ pub(in crate::ui) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<
             flags |= TreeNodeFlags::DEFAULT_OPEN;
         }
         let mark = if here && list.len() > 1 { " · current" } else { "" };
-        let label = format!("{} · {}{mark}", group.label, faces_label(group.faces()));
+        let areas = group.clusters.iter().chain(&group.instances);
+        let faces = areas.fold(group.faces(), |n, area| app.faces_now(area.target, n));
+        let label = format!("{} · {}{mark}", group.label, faces_label(faces));
         let Some(_tree) = tree_node(ui, &format!("structure-{:08x}", group.tag.0), &label, flags) else {
             continue;
         };
@@ -143,7 +145,7 @@ fn rows(
     for area in areas {
         let target = area.target;
         let id = target.id();
-        let faces = faces_label(area.faces);
+        let faces = faces_label(app.faces_now(target, area.faces));
         let off = if area.local {
             edit_off
         } else {

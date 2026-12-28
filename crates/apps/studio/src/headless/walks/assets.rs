@@ -1602,6 +1602,62 @@ fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
     })
 }
 
+/// Takes a part off in its New cell: off the look shown alone, though looks
+/// that are alike share it on the disc, and off every look with **Every
+/// look** on. Each is one Undo step.
+fn damage_looks(w: &mut Walk<'_>, id: TagId) -> Result<()> {
+    use crate::app::model_damage::plan::{Choice, Plan};
+
+    let count = w.app.model_setup(id).map_err(anyhow::Error::msg)?.variants.len();
+    let shown = w.app.model_setup(id).map_err(anyhow::Error::msg)?.variant.context("no look is shown")?;
+    let read = |w: &Walk<'_>, row: usize| -> Result<Vec<Vec<Choice>>> {
+        (0..count)
+            .map(|look| {
+                let plan = Plan::read(&w.app.tags, id, Some(look)).map_err(anyhow::Error::msg)?;
+                Ok(plan.parts.get(row).context("the part is gone")?.choices.clone())
+            })
+            .collect()
+    };
+    let parts = w.app.model_damage_plan(id).map_err(anyhow::Error::msg)?.parts.len();
+    let drawn = |look: &[Choice]| look.iter().any(|c| c.shows.is_some());
+    let mut found = None;
+    for row in 0..parts {
+        let looks = read(w, row)?;
+        if looks.iter().filter(|look| drawn(look)).count() > 1 && drawn(&looks[shown]) && rect(w, &format!("###model-damage-{}-2", row + 1)).is_ok() {
+            found = Some((row, looks));
+            break;
+        }
+    }
+    let (row, before) = found.context("no part that two looks show")?;
+    let cell = format!("###model-damage-{}-2", row + 1);
+    let none = |w: &mut Walk<'_>| {
+        w.click(&cell)?;
+        w.key(Key::Enter)?;
+        w.input(Step::Wait(3))?;
+        w.click("###menu-model-damage-choice-0")
+    };
+    w.step("one-look", |w| {
+        none(w)?;
+        let after = read(w, row)?;
+        ensure!(!drawn(&after[shown]), "None left the part on the look shown");
+        for look in (0..count).filter(|look| *look != shown) {
+            ensure!(after[look] == before[look], "the edit of look {shown} changed look {look}");
+        }
+        w.shortcut(Key::Z, false)?;
+        ensure!(read(w, row)? == before, "one Undo did not put the look back");
+        Ok(())
+    });
+    w.step("every-look", |w| {
+        w.click("###damage-every-look")?;
+        none(w)?;
+        ensure!(read(w, row)?.iter().all(|look| !drawn(look)), "Every look left the part on one of them");
+        w.shortcut(Key::Z, false)?;
+        ensure!(read(w, row)? == before, "one Undo did not put every look back");
+        w.click("###damage-every-look")
+    });
+    Ok(())
+}
+
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn damage_variant_moves_its_threshold() -> Result<()> {
@@ -1692,6 +1748,7 @@ fn damage_variant_moves_its_threshold() -> Result<()> {
             );
             Ok(())
         });
+        damage_looks(&mut w, id)?;
         w.step("save", |w| w.shortcut(Key::S, false));
         drop(w);
 

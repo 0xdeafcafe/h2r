@@ -125,10 +125,17 @@ fn changes(app: &mut App, p: &P) -> Reply {
     let records: Vec<Record> = app.tag_records(only, saved);
     let counts = Counts::of(&records);
     let name = |id: map::TagId| tag_name(app, id);
+    let mut shader = app.shader_words();
     let rows: Vec<Value> = records
         .iter()
         .filter(|r| state.is_none_or(|s| r.state.word() == s))
-        .map(|r| r.json(&name))
+        .map(|r| {
+            let mut row = r.json(&name);
+            if let Some(words) = shader(r.addr.tag, r.addr.path.as_str()) {
+                row["words"] = json!(words);
+            }
+            row
+        })
         .collect();
     Ok(json!({ "changes": rows, "counts": counts, "unsaved": counts.not_clean() }))
 }

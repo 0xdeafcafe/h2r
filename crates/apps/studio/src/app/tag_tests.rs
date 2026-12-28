@@ -1751,3 +1751,75 @@ fn starting_a_new_line_leaves_the_documents_tag_selected_and_loaded() {
     assert_eq!(app.shown_tags().selected, Some(weap_id()));
     assert_eq!(read_tag(app.shown_tags(), weap_id()).unwrap()["fields"]["speed"], json!(2.5));
 }
+
+/// The weapon with parts that each hold a list, as a model's looks do.
+fn sharing_registry() -> &'static Registry {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "sharing",
+            "\
+group weap 0x10
+  0x0 f32 speed
+  0x4 flags16 flags bits=loud|quiet
+  0x6 enum16 mode values=off|on|auto
+  0x8 block parts 0xc align 4
+    0x0 block bones 0x4 align 4
+      0x0 u32 bone
+    0x8 u32 value
+",
+        )
+        .unwrap();
+        Registry::build(&schema, &defs)
+    })
+}
+
+/// Two elements the disc points at one list, as it does for looks that are
+/// alike: the one edited has a list of its own first, and one Undo puts both
+/// back on the one they shared.
+#[test]
+fn an_element_that_shares_a_list_has_its_own_before_an_edit() {
+    let t = Temp::new("own-lists");
+    let mut src = map_at_end();
+    let p = META_FILE + 0x1110;
+    let shared = PARTS + 0x18;
+    for (at, value) in [(p, 7), (p + 0xc, 9)] {
+        put(&mut src, at, 2);
+        put(&mut src, at + 4, shared);
+        put(&mut src, at + 8, value);
+    }
+    put(&mut src, p + 0x18, 3);
+    put(&mut src, p + 0x1c, 4);
+    let (mut app, ..) = app_with_registry(&t.0, src, sharing_registry());
+    let bones = |app: &App| {
+        let f = fields(app);
+        [0usize, 1].map(|i| [0usize, 1].map(|j| f["parts"][i]["bones"][j]["bone"].as_u64().unwrap()))
+    };
+    assert_eq!(bones(&app), [[3, 4], [3, 4]]);
+
+    // A full block that may not grow has no room for a copy: said, not done.
+    assert!(app.tags.own_lists(weap_id(), "parts[1].bones[0].bone").is_err());
+    assert_eq!(app.tags.undo_len(), 0);
+
+    app.dispatch(Action::SetAllowGrowth(true));
+    let mark = app.tags.undo_len();
+    assert_eq!(app.tags.own_lists(weap_id(), "parts[1].bones[0].bone"), Ok(1), "the parts are the tag's alone");
+    set(&mut app, "parts[1].bones[0].bone", json!(8));
+    app.tags.squash(mark, "one look".into());
+    assert_eq!(bones(&app), [[3, 4], [8, 4]]);
+    assert_eq!(app.tags.own_lists(weap_id(), "parts[1].bones[1].bone"), Ok(0), "it has its own already");
+
+    // What is saved is the one value, by the path it was edited at.
+    let edit = crate::app::edit_lines::of_tag(&app.tags, weap_id()).unwrap();
+    assert!(edit.block.is_empty(), "{:?}", edit.block);
+    let paths: Vec<&str> = edit.set.iter().map(|l| l.path.as_str()).collect();
+    assert_eq!(paths, ["parts[1].bones[0].bone"]);
+
+    app.dispatch(Action::Undo);
+    assert_eq!(bones(&app), [[3, 4], [3, 4]]);
+    assert!(!app.tags.is_changed(weap_id()));
+    app.dispatch(Action::Redo);
+    assert_eq!(bones(&app), [[3, 4], [8, 4]]);
+}

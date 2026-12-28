@@ -26,11 +26,14 @@ const JOINED: f32 = 12.0;
 pub struct Step {
     pub name: String,
     pub ops: Vec<Op>,
+    /// The level was made with it, and nobody did it: Undo stops after it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub made: bool,
 }
 
 impl Step {
     pub fn new(name: impl Into<String>, ops: Vec<Op>) -> Step {
-        Step { name: name.into(), ops }
+        Step { name: name.into(), ops, made: false }
     }
 }
 
@@ -134,6 +137,17 @@ impl Recipe {
         }
         ground.set_pools(&self.pools)?;
         Ok(ground)
+    }
+
+    /// The same ground, as a new level starts with it: its steps so far are the
+    /// level's own making ([`Step::made`]). One that has such steps already is
+    /// as it was, with those done since a person's.
+    #[must_use]
+    pub fn as_made(mut self) -> Recipe {
+        if !self.steps.iter().any(|s| s.made) {
+            self.steps.iter_mut().for_each(|s| s.made = true);
+        }
+        self
     }
 
     /// Lays `look`, of the disc's own ground, as the next step.

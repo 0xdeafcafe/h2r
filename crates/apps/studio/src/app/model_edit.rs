@@ -64,7 +64,7 @@ fn path_key(name: &str) -> String {
 impl App {
     /// The render model (`mode`) `query` names in the open map: its tag id
     /// (`e1000002`, `0xe1000002`), its path, or a unique part of its path
-    /// (`warthog`). A name more than one model matches is refused with the
+    /// (`warthog`), each with `mode:` before it or not. A name more than one model matches is refused with the
     /// candidates.
     pub fn find_model(&self, query: &str) -> Result<TagId, String> {
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
@@ -85,7 +85,7 @@ impl App {
                 .map(|(t, _)| *t)
                 .ok_or_else(|| format!("{query} is not a render model (mode) of this scenario"));
         }
-        let want = path_key(query);
+        let want = path_key(query.strip_prefix("mode:").unwrap_or(query));
         if let Some((id, _)) = models.iter().find(|(_, n)| path_key(n) == want) {
             return Ok(*id);
         }

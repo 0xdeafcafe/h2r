@@ -1041,8 +1041,11 @@ fn write_over(built: &Built, data_root: &Path, again: bool) -> Result<Written> {
     let fog = crate::fog::doc_of(&req.name, &built.report.scenario, built.fog.as_ref());
     crate::fog::write(&sources, fog.as_ref())?;
     crate::fog::keep_built(&sources, fog.as_ref())?;
-    crate::ground::keep(&sources, built.land.as_ref()).map_err(io)?;
-    crate::ground::keep_built(&sources, built.land.as_ref()).map_err(io)?;
+    // A map built from its template has none of the placements the last had.
+    crate::plants::write(&sources, None)?;
+    let land = built.land.clone().map(crate::ground::Recipe::as_made);
+    crate::ground::keep(&sources, land.as_ref()).map_err(io)?;
+    crate::ground::keep_built(&sources, land.as_ref()).map_err(io)?;
     // Nor are the structures that stood in it ([`write_again`] keeps them).
     remove_if_there(&sources.join(structure_pack::placed::FILE)).map_err(io)?;
     Ok(Written {
@@ -1278,6 +1281,7 @@ fn rebuild<D: Disc>(
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
     let (mut template, _) = template.with_sky(worn).prepared_from(kind, disc)?;
     template.fog = crate::fog::read(&package.dir.join("sources").join(name))?;
+    let plants = crate::plants::read(&package.dir.join("sources").join(name))?;
     template.cut_sky(kind, name, disc)?;
     let mut rows = Vec::new();
     timing::add(&mut rows, "prepare", started.elapsed().as_secs_f32(), 1);
@@ -1306,6 +1310,9 @@ fn rebuild<D: Disc>(
     // The source the package keeps, made once: the key and the package share it.
     text.extend_from_slice(template.worn.as_ref().map_or("", |w| w.worn.key.as_str()).as_bytes());
     text.extend_from_slice(fog_key(&template).as_bytes());
+    if let Some(plants) = &plants {
+        text.extend_from_slice(plants.to_toml().map_err(|e| pkg(&e))?.as_bytes());
+    }
     let kept = match &own {
         Own::Mesh(mesh) => Some(mesh.source()?),
         Own::Brushes(_) | Own::Ground => None,
@@ -1410,6 +1417,7 @@ fn rebuild<D: Disc>(
     let of_the_disc = !structures.is_empty() || template.land.is_some() || mesh_is;
     let (floor_bytes, fog_notes) = crate::fog::lay(floor.bytes, &template, name, &base.scenario.path)?;
     let floor_bytes = crate::sky::lay_clouds(floor_bytes, &template, name)?;
+    let (floor_bytes, plant_notes) = crate::plants::lay(floor_bytes, plants.as_ref())?;
     let (floor_bytes, weather_notes) = crate::sky::lay_weather(floor_bytes, &template, name)?;
     let floor_bytes = if of_the_disc { placed::marked(&floor_bytes)? } else { floor_bytes };
 
@@ -1473,9 +1481,9 @@ fn rebuild<D: Disc>(
         if change.mesh.is_some() {
             notes.push(RESTRUCTURED.into());
         }
-        let again = ["sky: ", "ground: ", crate::fog::SAID];
+        let again = ["sky: ", "ground: ", crate::fog::SAID, crate::plants::SAID];
         notes.retain(|n| !n.as_str().is_some_and(|n| again.iter().any(|a| n.starts_with(a))));
-        notes.extend(weather_notes.into_iter().chain(fog_notes).map(serde_json::Value::from));
+        notes.extend(weather_notes.into_iter().chain(fog_notes).chain(plant_notes).map(serde_json::Value::from));
         notes.extend(ground.map(|g| serde_json::Value::from(g.note())));
         notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| serde_json::Value::from(format!("sky: {n}")))));
     }

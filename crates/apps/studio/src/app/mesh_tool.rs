@@ -315,14 +315,13 @@ pub fn extrude_offset(mesh: &Mesh, distance: f32) -> Vec3 {
     math::scale(n, distance)
 }
 
-/// The two edges F bridges: the selected edges are all boundary edges and
-/// fall into exactly two chains that share no vertex; the lowest edge of
-/// each. Anything else is a fill.
+/// The two edges F bridges: the open edges of the selection fall into exactly
+/// two chains that share no vertex; the lowest edge of each. Anything else is
+/// a fill. A box drawn round two openings has the edges beside them too, which
+/// are passed over.
 pub fn bridge_pair(mesh: &Mesh) -> Option<(EdgeId, EdgeId)> {
-    let edges = selected_edges(mesh);
-    if edges.len() < 2 || edges.iter().any(|&e| mesh.edge_face_count(e) != 1) {
-        return None;
-    }
+    let mut edges = selected_edges(mesh);
+    edges.retain(|&e| mesh.edge_face_count(e) == 1);
     // Chains by shared vertex: each edge joins the chain of its ends.
     let mut chain_of: BTreeMap<u32, usize> = BTreeMap::new();
     let mut chains: Vec<Vec<EdgeId>> = Vec::new();

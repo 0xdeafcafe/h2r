@@ -60,6 +60,12 @@ fn loop_cut_counts_on_a_grid_and_at_a_pole() {
     assert_eq!(m.counts(), (before.0 + 2, before.1 + 3, before.2 + 1));
 }
 
+/// What the disc's meshes are made of: the words say what to do first.
+#[test]
+fn a_cut_through_triangles_says_to_make_quads_of_them() {
+    assert!(MeshError::NotQuadRing.to_string().contains("Make quads"));
+}
+
 #[test]
 fn loop_cut_on_a_dead_edge_changes_nothing() {
     let mut m = fixtures::grid(1, 1, 1.0);

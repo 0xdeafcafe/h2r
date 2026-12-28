@@ -323,6 +323,13 @@ impl Bitmap {
         self.redo.clear();
     }
 
+    /// Forgets every step: the layers as they are now are what there is to
+    /// go back to (a picture that was saved, put on the bitmap it is for).
+    pub fn forget_history(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
+
     pub fn layers(&self) -> &[Layer] {
         &self.layers
     }

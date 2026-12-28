@@ -488,6 +488,9 @@ pub fn share(data_root: &Path, name: &str, tools: &Tools) -> Result<Shared> {
     if has_baked_light(data_root, &was)? {
         left_out.push("the light you baked: the shared map has New map's own".into());
     }
+    if crate::plants::read(&sources)?.is_some() {
+        left_out.push("the plants you laid: the shared map has none".into());
+    }
     r.level = level_of(&bytes, was, name)?;
     // As whoever gets it reads it.
     let file = r.encode().map_err(|e| refused(e.to_string()))?;

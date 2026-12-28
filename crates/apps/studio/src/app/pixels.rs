@@ -36,6 +36,9 @@ use super::side_reads::Want;
 use super::textures::BitmapAction;
 use super::{Action, App};
 
+#[cfg(feature = "native")]
+mod saved;
+
 /// What the bench is doing with its pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pen {

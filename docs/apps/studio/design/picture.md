@@ -375,6 +375,7 @@ full size  ── made ──▶  copy 2  ── what is painted on it goes over
 | Save | Writes the picture and every copy that has paint, whichever is in front. Into another package, the ones that were never opened go along |
 | In the game | The running game has a copy's paint as it has the full size's, where the level's picture has that copy. The level in Studio shows the full size alone |
 | The smallest ones | The game keeps a compressed picture down to the first copy that fits one block of 4 by 4 pixels (`assets::bitmap::stored_dxt_levels`). The ones after that it only counts, so nothing is painted on them |
+| Open a level | Every picture its packages have for it is on it, as what is saved: not a change, and not a step to undo (`App::lay_saved_pictures`) |
 | Far away | The game draws a smaller one yet, until the picture itself is read. It is made again of what is painted, at the end of a stroke, in a saved level and in a package's build ([the build's low-detail region](../../../formats/tags/low-detail-region.md)) |
 | Written out | What is in front, a copy as it is painted |
 

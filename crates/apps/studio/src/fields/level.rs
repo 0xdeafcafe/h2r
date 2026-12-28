@@ -28,8 +28,8 @@ impl Own {
     fn of(v: &FieldValues, field: Option<&Field>) -> Self {
         let everywhere = v.everywhere.as_ref().map_or_else(String::new, |v| match field {
             Some(f) if row::is_angle(f) => field_says::plain(&row::degrees_json(v)),
-            Some(f) => field_says::named(f, v).unwrap_or_else(|| field_says::plain(v)),
-            None => field_says::plain(v),
+            Some(f) => field_says::named(f, v).unwrap_or_else(|| field_says::plain(&short(v))),
+            None => field_says::plain(&short(v)),
         });
         Self { everywhere, why: v.why.clone() }
     }

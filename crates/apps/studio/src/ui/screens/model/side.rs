@@ -531,7 +531,7 @@ impl Side {
                     && let Some(index) = f.setup.variant
                 {
                     let permutation = n.checked_sub(1).map(|n| versions[n].clone());
-                    desk.edit(cx.app, f, SetupEdit::Dress(vec![Garment { index, region: who.to_owned(), permutation }]));
+                    desk.dress(cx.app, f, vec![Garment { index, region: who.to_owned(), permutation }]);
                 }
                 words_in(ui, "Pick a cell after New to say what damage does.");
             }

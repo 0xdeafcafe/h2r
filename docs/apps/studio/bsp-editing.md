@@ -505,9 +505,9 @@ steps, the collision rebuild and the save are the retexture's own.
 | The whole BSP is not open | none yet: the drop opens the default structure's whole BSP, then plans again | `open the whole BSP, then change the material of the faces under the pointer to <new>` |
 
 A shader the BSP's list lacks adds ` (the shader is added to the BSP's materials)` to the line:
-its slot is one more element of the materials block. A full block grows
-only with **Edit > Allow growing full blocks** on, so with it off the check
-says the refusal the apply would meet (`App::slot_refusal`, the block
+its slot is one more element of the materials block. A structure's block does
+not grow past the room its map gave it, so on a blank level, whose one material
+fills it, no other shader goes on: the check says the refusal the apply would meet (`App::slot_refusal`, the block
 Add's `TagDoc::block_refusal`). A
 refusal is a sentence with its reason: no level is open, the pointer meets
 no surface, the tag is not a shader, the faces already use the shader, the
@@ -536,7 +536,7 @@ shader's base map (`base_name`) and its face count.
 | Cut (Ctrl+R) | the ring through the edge under the pointer, in its area | loops, where one sits along the edge |
 | Divide | edges | cuts |
 | Slice | faces | the plane, which half stays, capped or open |
-| Bridge, Fill (F) | two open loops of one area; a closed chain of edges | |
+| Bridge, Fill (F) | two openings of one area; the edges round one or more openings. Edges beside them that are selected too are passed over | |
 | Mirror | the selection, or a copy of it | the plane |
 | Copy half | the half in front of the plane, in place of the other | the plane |
 | Weld | corners nearer than a distance | distance |

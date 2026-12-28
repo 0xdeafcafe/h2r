@@ -681,6 +681,9 @@ impl Tree<'_> {
             let row = Row::new(&key, &words).icon(icon).tree(2, None).does(&does).dim(true);
             let row = if add { row.trail_on_hover(Icon::Add, "Add", "Shows the ways to add one") } else { row };
             let hit = row.show(ui);
+            if key == "ground" && hit.clicked {
+                self.did.push(Did::Take(WorldTool::Ground));
+            }
             if add && let Some(_menu) = menu::context_at(ui, &format!("level-{key}"), hit.at.rect(),
                 hit.trail || hit.clicked || hit.opened || hit.at.asks_menu(ui))
             {
@@ -968,6 +971,32 @@ impl Tree<'_> {
             .tree(2, None).selected(selected, self.focused).off(available.err());
         if row.show(self.ui).clicked && !selected {
             self.did.push(Did::Textures);
+        }
+    }
+
+    /// The ground sheet, and how far it goes.
+    fn ground(&mut self, app: &App) {
+        let does = "The ground you shape and paint: takes the Ground tool";
+        let note = match (app.terrain.sheet(), app.terrain.opening()) {
+            (Some(sheet), _) => {
+                let [x, y] = sheet.recipe().blocks.map(|n| n * ground_edit::sheet::SIZE as usize);
+                format!("{x} \u{d7} {y}")
+            }
+            (None, Some(_)) => "opening".to_owned(),
+            (None, None) => {
+                if !self.finding() && !self.level.short {
+                    self.unused.push(("ground".to_owned(), Icon::Ground, "Ground".to_owned(), does.to_owned()));
+                }
+                return;
+            }
+        };
+        if self.finding() && !outliner::matches(self.find, "Ground", "land terrain", 0) {
+            return;
+        }
+        self.any = true;
+        let on = app.world_tool() == WorldTool::Ground;
+        if Row::new("ground", "Ground").icon(Icon::Ground).note(&note).tree(1, None).selected(on, self.focused).does(does).show(self.ui).clicked {
+            self.did.push(Did::Take(WorldTool::Ground));
         }
     }
 
@@ -1666,7 +1695,7 @@ impl Level {
         let faces = if app.areas.rendered.cached().is_some_and(|l| l.len() > 1) {
             app.areas.rendered.label()
         } else {
-            format!("{} faces", crate::ui::kit::words::thousands(app.session.world().0.len()))
+            format!("{} faces", crate::ui::kit::words::thousands(app.structure_faces()))
         };
         let on = app.world.structure;
         #[cfg(not(feature = "native"))]
@@ -1850,6 +1879,7 @@ impl Level {
         if app.path_tool.on {
             tree.paths(app);
         }
+        tree.ground(app);
         tree.waters(app);
         if tool == WorldTool::Creature {
             tree.flocks(app);

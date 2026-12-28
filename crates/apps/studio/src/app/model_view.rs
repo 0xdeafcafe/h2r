@@ -49,7 +49,7 @@ use super::art_reads::is_reading;
 use super::model_damage::hit::{Blow, Hurt};
 use super::model_damage::plan::{Plan, State};
 use super::modeling::section_edit;
-use super::tag_doc::{BlockOp, TagDoc};
+use super::tag_doc::{BlockOp, TagAction, TagDoc};
 use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
 use crate::fields::reference::datum;
@@ -708,6 +708,15 @@ pub struct ModelView {
 pub(crate) const UNSAVED: &str = "Showing unsaved geometry edits";
 
 impl ModelView {
+    /// The tags are read afresh: what was hit, tried on and picked was of the
+    /// ones before, also where the next has the same id.
+    pub(crate) fn forget_state(&mut self) {
+        self.state.tag = None;
+        self.state.blows.clear();
+        self.state.overrides.clear();
+        self.state.trying = None;
+    }
+
     /// The state for `tag`: another tag's starts over, keeping the look.
     pub fn state_for(&mut self, tag: TagId) -> &mut ViewState {
         if self.state.tag != Some(tag) {
@@ -1701,12 +1710,38 @@ fn said(label: String, notes: Vec<String>) -> String {
     }
 }
 
+/// Give the look `path` is in lists of its own on the way there. Looks that
+/// are alike share them on the disc, so without this a write to one look
+/// changes the others (`tag_doc/own_lists.rs`).
+fn own_look(app: &mut App, hlmt: TagId, path: &str) -> Result<(), String> {
+    if !path.starts_with("variants[") {
+        return Ok(());
+    }
+    app.tags.own_lists(hlmt, path).map(drop).map_err(|e| match app.tags.growth_refusal(hlmt) {
+        Some(_) => "looks that are alike share this on the disc, and one can't have its own while full lists may not grow: turn on Edit > Allow growing full blocks".into(),
+        None => format!("{path}: {e}"),
+    })
+}
+
 pub(super) fn set(app: &mut App, hlmt: TagId, path: &str, value: Value) -> Result<(), String> {
-    let action = tag_api::set_field(&app.tags, hlmt, path, &value).map_err(|e| format!("{path}: {e}"))?;
-    app.tag_edit(action)
+    let action = |app: &App| tag_api::set_field(&app.tags, hlmt, path, &value).map_err(|e| format!("{path}: {e}"));
+    let edit = action(app)?;
+    if !path.starts_with("variants[") {
+        return app.tag_edit(edit);
+    }
+    // What it says already needs no list of its own to say it in.
+    if let TagAction::Write(w) = &edit
+        && app.tags.read(hlmt, w.address, w.bytes.len() as u32).as_ref() == Some(&w.bytes)
+    {
+        return Ok(());
+    }
+    own_look(app, hlmt, path)?;
+    let edit = action(app)?;
+    app.tag_edit(edit)
 }
 
 pub(super) fn block(app: &mut App, hlmt: TagId, path: &str, op: BlockOp) -> Result<(), String> {
+    own_look(app, hlmt, path)?;
     let action = tag_api::block(&app.tags, hlmt, path, op).map_err(|e| format!("{path}: {e}"))?;
     app.tag_edit(action)
 }
