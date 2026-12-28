@@ -435,8 +435,9 @@ picture, in the World (`level-view`) and in Studio's viewport alike:
 
 A map that already wears its sky has no dome drawn over it (**Test**
 `a_map_built_under_its_sky_has_nothing_set_over_it`). The light on the ground
-and the objects is the lightmap's, so it changes with a build. Rain, snow,
-lightning and wind are not drawn. A drag draws a smaller dome and fewer
+and the objects is the lightmap's, so it changes with a build. The World shows
+the sheets of its rain or snow ([weather.md](weather.md), "In the picture");
+Studio's viewport does not, and lightning is not drawn. A drag draws a smaller dome and fewer
 triangles of water, and the whole follows when it rests.
 
 ## What the game draws
@@ -451,7 +452,8 @@ A map made here after a build, and a level of the disc whose package has a sky:
 | Light of the sun and the sky | yes, in the lightmap and the sky's light; on a level of the disc the baked light changes colour and its shadows stay ([design/skybox.md](design/skybox.md), "The level's light") | yes | |
 | Fog | one over the whole map, by distance | the same | fog areas: the view's fog set from `Air::ramp` at the eye |
 | A day that runs | no, the hour it was built at | yes, by the game's own path of the sun | the painted sky does not go with it; the document's path; numbers read at their hour |
-| Rain, snow, lightning, wind | no | no | [below](#what-the-renderer-and-the-simulation-need) |
+| Rain, snow, and the wind that leans them | in the level as the game's own weather, and an original Xbox draws it ([weather.md](weather.md)); not drawn | the same | [below](#what-the-renderer-and-the-simulation-need) |
+| Lightning | no | no | [below](#what-the-renderer-and-the-simulation-need) |
 | Water: level, lakes, rivers, rectangles, outlines | yes, their own mesh with shore, foam, flow and waves | yes | nothing in split screen |
 | Being in it: floating, drowning, its fog and sound | no | no | [below](#what-the-renderer-and-the-simulation-need) |
 
@@ -479,9 +481,9 @@ marks a part where the author sets it.
 | Water in split views | a pass per view |
 | Ring, planet, moon and pieces that move | the sky draw taking a place, a tint and a strength for each part each frame |
 | Fog areas | the view's fog (`frame_scene::view_fog::ViewFog`) set from `Air::ramp` |
-| Rain and snow | the plates of `native-render/src/weather_scene.rs` from `Sky::falls`, and `Weather::falls_at` for dry places |
+| Rain and snow | `scene_extract::weather` moving the sheets of the level's weather (`weather_plates::Moving`), and a draw of the drops between them |
 | Lightning | `Sky::flash` on the sun's light, `Strike::heard` for thunder |
-| Wind | one value that clouds, waves, fog, rain and snow read |
+| Wind | one value that painted clouds, waves and fog read too |
 | Keys over the day | the game reading each number at its hour |
 
 ## Not verified

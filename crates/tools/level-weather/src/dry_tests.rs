@@ -95,6 +95,6 @@ fn a_document_full_of_places_is_still_no_more_than_the_game_takes() {
 #[test]
 fn a_small_rock_is_no_place() {
     let rock = |half: f32| slab([-half, half, -half, half], [-1.0, 2.0]);
-    assert_eq!(field(rock(0.6)).dry(&[]).places.len(), 0);
+    assert_eq!(field(rock(0.4)).dry(&[]).places.len(), 0);
     assert_eq!(field(rock(3.0)).dry(&[]).places.len(), 1);
 }

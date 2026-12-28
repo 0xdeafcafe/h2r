@@ -17,3 +17,14 @@ pub mod outside;
 
 pub use dry::{Dry, MOST, Place};
 pub use fall::{Falling, Kind, Tag};
+use sky_edit::Sky;
+
+/// What of `sky` falls at the hour a map is built at, and what of it does not.
+pub fn now(sky: &Sky) -> (Option<Falling>, Option<String>) {
+    let hour = sky.day.hour(0.0);
+    // The haze over the horizon is what is lit in the air. A sky behind a
+    // picture that is not here is taken as it is without.
+    let light = sky.at(hour, 0.0, None).map(|now| now.light().horizon);
+    let light = light.map_or([0.7; 3], |l| l.map(|v| v.max(0.0).powf(1.0 / 2.2).min(1.0)));
+    fall::falling(sky, hour, light)
+}

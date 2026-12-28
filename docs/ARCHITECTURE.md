@@ -241,6 +241,7 @@ the workspace checks are in
 | `voice` | platform | The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md) | [live-voice.md](platform/voice/live-voice.md) |  |
 | `voice-f5` (bin `voice-f5`) | platform | Local F5-TTS v1 Base speech synthesis and voice adaptation |  |  |
 | `vr-tuning` | platform | The VR session's tuning: the numbers that shape how VR feels and where its HUD stands, as data the content/vr package sets (docs/extensions/game/vr-head-look.md, "Tuning is content") | [vr-head-look.md](extensions/game/vr-head-look.md) |  |
+| `weather-plates` | platform | How the sheets of a Halo 2 weather tag move in front of an eye (docs/apps/studio/weather.md) | [weather.md](apps/studio/weather.md) |  |
 | `wma` | platform | Native WMAv2 decoder ([wma.md](platform/wma/wma.md)) † | [wma.md](platform/wma/wma.md) | done |
 | `xapi` | platform | Guest XAPI service replacements for Halo 2 | [xapi.md](platform/xapi/xapi.md) | done |
 | `xr-projection` | platform | Stereo projection policy and the development module ABI | [vr-head-look.md](extensions/game/vr-head-look.md) |  |

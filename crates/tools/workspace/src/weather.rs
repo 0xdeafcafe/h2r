@@ -16,7 +16,7 @@
 
 use level_weather::fall::{PARTICLES, PLATES};
 use level_weather::outside::{Cluster, Face};
-use level_weather::{Falling, MOST, Place};
+use level_weather::{Falling, MOST, Place, now as falling};
 use map::build::{Block, FixupKind, TagSet};
 use map::{FourCC, TagId};
 use sky_edit::Sky;
@@ -60,16 +60,6 @@ const MOST_SYSTEMS: usize = 8;
 /// A collision surface nothing is drawn of: the walls round a level and the
 /// lid over it. Rain falls through.
 const INVISIBLE: u8 = 0x02;
-
-/// What of `sky` falls on a map built at its hour, and what of it does not.
-pub fn falling(sky: &Sky) -> (Option<Falling>, Option<String>) {
-    let hour = sky.day.hour(0.0);
-    // The haze over the horizon is what is lit in the air. A sky behind a
-    // picture that is not here is taken as it is without.
-    let light = sky.at(hour, 0.0, None).map(|now| now.light().horizon);
-    let light = light.map_or([0.7; 3], |l| l.map(|v| v.max(0.0).powf(1.0 / 2.2).min(1.0)));
-    level_weather::fall::falling(sky, hour, light)
-}
 
 /// The disc's map and tag the weather of `sky` is made from.
 pub fn weather_source(sky: &Sky) -> Option<(&'static str, TagKey)> {
