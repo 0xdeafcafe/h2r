@@ -334,6 +334,16 @@ impl App {
                 let _ = self.session.expect_tag(key.group, &key.path);
             }
         }
+        // A vehicle built from a GLB already has an id in the tag overlay.
+        // Use it when reading the level's palette, as in the draft.
+        self.sync_tags();
+        let vehicles: Vec<_> = self.tags.brought().into_iter().flat_map(|m| &m.models)
+            .filter_map(|m| Some((m.vehicle()?, m.path.clone()))).collect();
+        for (id, path) in vehicles {
+            if !self.session.expect_tag_as(id, map::FourCC(*b"vehi"), &path).unwrap_or(false) {
+                self.notice(format!("The level cannot use {path}: another tag has its number"));
+            }
+        }
     }
 
     /// Show the level the enabled packages have for the open map.

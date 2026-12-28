@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use asset_flow::{Asset, Hurt, Role};
+use content_kit::brought::Brought;
 use map::build::Block;
 
 use crate::{Donor, Refusal, Report, words::*};
@@ -10,6 +11,45 @@ const DAMAGE: u32 = 0x60;
 const TARGETS: u32 = 0x68;
 const REGIONS: u32 = 0x70;
 const HIDDEN: &str = "lost";
+
+fn state_name(state: Hurt) -> &'static str {
+    match state {
+        Hurt::Minor => "damage_minor",
+        Hurt::Medium => "damage_medium",
+        Hurt::Major => "damage_major",
+        Hurt::Destroyed => "damage_destroyed",
+    }
+}
+
+/// Alternate files move on the original rig. Omitted parts have no render
+/// or shot mesh in that state; the solid physics hull comes from the original.
+pub(crate) fn variants(asset: &Asset, base: &Brought, sources: &BTreeMap<Hurt, Brought>) -> Result<Vec<(String, Brought)>, Refusal> {
+    asset.damage.shown.iter().map(|(state, path)| {
+        let refuse = |why: String| Refusal::new(
+            format!("damage.shown.{state:?}"),
+            why,
+            "Use the same part names and origin as the original model",
+        );
+        let mut alt = sources.get(state).ok_or_else(|| refuse(format!("the vehicle model does not carry {path}")))?.clone();
+        if alt.triangles() > asset_flow::steps::TRIANGLES {
+            return Err(refuse(format!("it has {} triangles, and a state takes at most {}", alt.triangles(), asset_flow::steps::TRIANGLES)));
+        }
+        for part in &mut alt.parts {
+            let original = base.parts.iter().find(|p| p.name == part.name)
+                .ok_or_else(|| refuse(format!("{} is not a part of the original model", part.name)))?;
+            let weights = original.vertices.first().map(|vertex| vertex.bones)
+                .ok_or_else(|| refuse(format!("{} of the original model has no vertices", part.name)))?;
+            if original.vertices.iter().any(|vertex| vertex.bones != weights) {
+                return Err(refuse(format!("{} is skinned and cannot be fitted as a rigid part", part.name)));
+            }
+            for vertex in &mut part.vertices {
+                vertex.bones = weights;
+            }
+        }
+        alt.bones.clone_from(&base.bones);
+        Ok((state_name(*state).to_owned(), alt))
+    }).collect()
+}
 
 pub(crate) fn donor_variant(donor: &Donor) -> Result<Option<Block>, Refusal> {
     let variants = rows(&donor.model, VARIANTS, 0x38)?;
@@ -38,17 +78,18 @@ pub(crate) fn write(
     coll: &mut Block,
     report: &mut Report,
 ) -> Result<(), Refusal> {
-    if let Some((state, path)) = asset.damage.shown.iter().next() {
-        return Err(Refusal::new(
-            format!("damage.shown.{state:?}"),
-            format!("the alternate model {path} is not part of this built mesh"),
-            "Clear this alternate file, or represent the state as parts that come off",
-        ));
-    }
     let mut regions = rows(model, REGIONS, 0x10)?;
     let names: Vec<_> = regions.iter().map(|r| sid(r, 0, &donor.strings)).collect();
     let losses = losses(asset, &names)?;
     let hit_permutations = add_hidden_collision(coll, &regions, &names, &losses)?;
+    let collision = rows(coll, 0x1c, 0xc)?;
+    let alternate: Vec<_> = asset.damage.shown.keys().copied().collect();
+    if !alternate.is_empty() {
+        report.notes.push("Damage state meshes change what is drawn and what shots hit. The vehicle still bumps by its original hull.".into());
+    }
+    let responses: BTreeSet<_> = names.iter().flat_map(|name| {
+        alternate.iter().copied().chain(losses.get(name).copied()).map(move |state| (name, state))
+    }).collect();
     let mut variant = donor_variant(donor)?.unwrap_or_else(|| {
         let mut row = Block::zeroed(0x38);
         set_ref(&mut row, 0x30, None);
@@ -60,6 +101,8 @@ pub(crate) fn write(
         &names,
         &losses,
         &hit_permutations,
+        &collision,
+        &alternate,
         &skin,
         donor,
     )?;
@@ -79,7 +122,7 @@ pub(crate) fn write(
     }
     set_rows(model, TARGETS, 0x1c, 4, targets);
     let mut damage = rows(&donor.model, DAMAGE, 0xf8)?;
-    if damage.is_empty() && (asset.damage.health.is_some() || !losses.is_empty()) {
+    if damage.is_empty() && (asset.damage.health.is_some() || !responses.is_empty()) {
         return Err(Refusal::new(
             "damage",
             "the donor has no damage definition to fit",
@@ -109,8 +152,8 @@ pub(crate) fn write(
         let mut sections = rows(info, 0xbc, 0x38)?;
         let mut have_responses = false;
         for (i, section) in sections.iter_mut().enumerate() {
-            let mut responses = rows(section, 0xc, 0x50)?;
-            for response in &mut responses {
+            let mut section_responses = rows(section, 0xc, 0x50)?;
+            for response in &mut section_responses {
                 let name = sid(response, 0x1c, &donor.strings);
                 if !name.is_empty() {
                     let region = names.iter().position(|r| r == &name).unwrap_or(body);
@@ -131,7 +174,7 @@ pub(crate) fn write(
                 set_sid(response, 0x40, "");
             }
             if i == 0 {
-                for (name, state) in &losses {
+                for (name, state) in &responses {
                     let mut row = Block::zeroed(0x50);
                     row.put_u32(4, 1 << 21)
                         .put_f32(8, 1.0 - state.begins())
@@ -141,14 +184,14 @@ pub(crate) fn write(
                             0x22,
                             names
                                 .iter()
-                                .position(|r| r == name)
+                                .position(|r| r == *name)
                                 .expect("known built region") as u16,
                         );
                     set_sid(&mut row, 0x1c, name);
                     for at in [0xc, 0x14, 0x30] {
                         set_ref(&mut row, at, None);
                     }
-                    responses.push(row);
+                    section_responses.push(row);
                     have_responses = true;
                 }
             }
@@ -158,12 +201,12 @@ pub(crate) fn write(
                 set_sid(section, 0x30, "");
             }
             section.put_u16(0x34, restored_index.map_or(u16::MAX, |v| v as u16));
-            set_rows(section, 0xc, 0x50, 4, responses);
+            set_rows(section, 0xc, 0x50, 4, section_responses);
         }
-        if !losses.is_empty() && !have_responses {
+        if !responses.is_empty() && !have_responses {
             return Err(Refusal::new(
                 "damage.loses",
-                "the donor has no damage section for part loss",
+                "the donor has no section for damage states",
                 "Choose a vehicle with a body damage section",
             ));
         }
@@ -236,6 +279,8 @@ fn fit_variants(
     names: &[String],
     losses: &BTreeMap<String, Hurt>,
     hit_permutations: &BTreeMap<String, u8>,
+    collision: &[Block],
+    alternate: &[Hurt],
     source: &[Block],
     donor: &Donor,
 ) -> Result<Vec<Block>, Refusal> {
@@ -263,31 +308,49 @@ fn fit_variants(
             .transpose()?
             .unwrap_or_default();
         let hidden = losses.get(name).copied();
+        let hits = collision.get(region.bytes[4] as usize).map(|row| rows(row, 4, 0x14))
+            .transpose()?.unwrap_or_default();
+        let mut region_perms = rows(region, 8, 8)?;
+        for state in alternate {
+            let name = state_name(*state);
+            let mut permutation = Block::zeroed(8);
+            set_sid(&mut permutation, 0, name);
+            let coll = hits.iter().position(|row| sid(row, 0, &donor.strings) == name).map_or(0xff, |i| i as u8);
+            permutation.bytes[4..7].copy_from_slice(&[1, coll, 0xff]);
+            region_perms.push(permutation);
+        }
         if hidden.is_some() {
-            let mut region_perms = rows(region, 8, 8)?;
             let mut hidden_perm = Block::zeroed(8);
             set_sid(&mut hidden_perm, 0, HIDDEN);
             let coll = hit_permutations.get(name).copied().unwrap_or(0xff);
             hidden_perm.bytes[4..7].copy_from_slice(&[1, coll, 0xff]);
             region_perms.push(hidden_perm);
-            set_rows(region, 8, 8, 4, region_perms);
-            for state in Hurt::ALL
-                .into_iter()
-                .filter(|h| hidden.is_some_and(|first| h >= &first))
-            {
-                if !states.iter().any(|r| u16_at(r, 6) == state_id(state)) {
-                    let mut row = Block::zeroed(0x18);
-                    row.put_u16(6, state_id(state)).put_f32(0x14, 1.0);
-                    set_ref(&mut row, 8, None);
-                    states.push(row);
-                }
+        }
+        let chosen = |wire| {
+            if hidden.is_some_and(|h| wire >= state_id(h)) {
+                HIDDEN
+            } else {
+                alternate.iter().rev().find(|h| state_id(**h) <= wire).copied().map_or("base", state_name)
+            }
+        };
+        for state in Hurt::ALL {
+            let wire = state_id(state);
+            if chosen(wire) != "base" && !states.iter().any(|r| u16_at(r, 6) == wire) {
+                let mut row = Block::zeroed(0x18);
+                row.put_u16(6, wire).put_f32(0x14, 1.0);
+                set_ref(&mut row, 8, None);
+                states.push(row);
             }
         }
         for state in &mut states {
-            let hides = hidden.is_some_and(|h| u16_at(state, 6) >= state_id(h));
-            set_sid(state, 0, if hides { HIDDEN } else { "base" });
-            state.bytes[4] = u8::from(hides);
+            let name = chosen(u16_at(state, 6));
+            let index = region_perms.iter().position(|r| sid(r, 0, &donor.strings) == name).ok_or_else(|| {
+                Refusal::new("damage", format!("the region has no {name} permutation"), "Rebuild the model and its damage meshes")
+            })?;
+            set_sid(state, 0, name);
+            state.bytes[4] = index as u8;
         }
+        set_rows(region, 8, 8, 4, region_perms);
         set_rows(&mut permutation, 0xc, 0x18, 4, states);
         set_rows(&mut variant, 8, 0x20, 4, vec![permutation]);
         out.push(variant);
@@ -349,4 +412,44 @@ fn add_hidden_permutations(
     }
     set_rows(mode, 0x1c, 0x10, 4, regions);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use asset_flow::Drive;
+    use map::FourCC;
+
+    #[test]
+    fn a_damage_mesh_replaces_render_and_shots_in_its_original_regions() {
+        let (mut tags, shading, mut asset, model) = crate::fixture::vehicle(Drive::Wheels);
+        let donor = Donor::read(&asset, &tags, |id| crate::built(&tags, id).cloned().map_err(|why| why.to_string())).unwrap();
+        let mut damaged = model.clone();
+        damaged.parts.retain(|p| p.name != "wheel_1");
+        damaged.parts[0].vertices.iter_mut().for_each(|v| v.position[2] *= 0.75);
+        asset.damage.shown.insert(Hurt::Minor, "assets/fixture/damage/1.glb".into());
+        let path = asset.tag_path();
+        let (added, report) = crate::install_with_damage(&mut tags, &shading, &path, &model, &asset, &donor, &BTreeMap::from([(Hurt::Minor, damaged)])).unwrap();
+        assert!(report.notes.iter().any(|note| note.contains("original hull")));
+        let root = crate::built(&tags, added.model).unwrap();
+        let variants = rows(root, VARIANTS, 0x38).unwrap();
+        let regions = rows(&variants[0], 0x14, 0x14).unwrap();
+        let body = regions.iter().find(|r| sid(r, 0, &[]) == "body").unwrap();
+        let version = rows(body, 8, 0x20).unwrap();
+        let states = rows(&version[0], 0xc, 0x18).unwrap();
+        assert!(states.iter().any(|state| u16_at(state, 6) == state_id(Hurt::Major) && sid(state, 0, &[]) == "damage_minor"));
+        let tag = |group| crate::built(&tags, tags.find(FourCC(group), &path).unwrap()).unwrap();
+        let render = rows(tag(*b"mode"), 0x1c, 0x10).unwrap();
+        for (name, draws) in [("body", true), ("wheel_1", false)] {
+            let part = render.iter().find(|r| sid(r, 0, &[]) == name).unwrap();
+            let version = rows(part, 8, 0x10).unwrap();
+            let minor = version.iter().find(|v| sid(v, 0, &[]) == "damage_minor").unwrap();
+            assert_eq!(u16_at(minor, 0xe) != u16::MAX, draws, "draw mesh for {name}");
+            let collision = rows(tag(*b"coll"), 0x1c, 0xc).unwrap();
+            let part = collision.iter().find(|r| sid(r, 0, &[]) == name).unwrap();
+            let version = rows(part, 4, 0x14).unwrap();
+            let minor = version.iter().find(|v| sid(v, 0, &[]) == "damage_minor").unwrap();
+            assert_eq!(!rows(minor, 4, 0x44).unwrap().is_empty(), draws, "shot mesh for {name}");
+        }
+    }
 }

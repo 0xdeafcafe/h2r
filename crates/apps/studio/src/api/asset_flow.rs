@@ -9,13 +9,13 @@
 
 use std::path::Path;
 
-use asset_flow::{Start, State, Step};
+use asset_flow::{Hurt, Start, State, Step, StepId};
 use serde_json::{Value, json};
 use studio_proto::code;
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::asset_docs::{TRIES, kind_of, kind_word, step_of, step_word};
+use crate::app::asset_docs::{Comparison, TRIES, kind_of, kind_word, step_of, step_word};
 use crate::app::shell::{Doc, Page};
 
 /// The `asset.*` provider of the new asset flow.
@@ -95,9 +95,16 @@ const METHODS: &[MethodDef] = &[
         r#"{"picture":0}"#,
     ),
     def(
+        "asset.concept.draw",
+        "Open a blank Picture canvas for the concept, or return to its existing drawing. Save in Picture, then import the returned file as the concept",
+        r#"{"id?":"integer"}"#,
+        r#"{"tag":"string","path":"string"}"#,
+        "{}",
+    ),
+    def(
         "asset.picture.own",
-        "Bring in a picture of your own: as the concept, picked (`as` concept), as the model sheet of four views (sheet), or as a material's colours (the material's name in `material`)",
-        r#"{"id?":"integer","path":"string (a PNG or JPEG)","as?":"concept|sheet|material","material?":"string"}"#,
+        "Bring in a picture as the picked concept, four-view model sheet or a material's colours. Set from_game for a picture generated using pictures of the game so it keeps that provenance",
+        r#"{"id?":"integer","path":"string (a PNG or JPEG)","as?":"concept|sheet|material","material?":"string","from_game?":"boolean"}"#,
         r#"{"picture":"string (in the package)"}"#,
         r#"{"path":"$OUT/own.png"}"#,
     ),
@@ -137,10 +144,45 @@ const METHODS: &[MethodDef] = &[
         "{}",
     ),
     def(
+        "asset.view",
+        "Read or change the asset tab's projection, comparison picture, Show triangles, See through and Missing only controls",
+        r#"{"id?":"integer","projection?":"perspective|orthographic","comparison?":"hidden|corner|beside","triangles?":"boolean","see_through?":"boolean","missing_only?":"boolean","part?":"string|null"}"#,
+        r#"{"projection":"perspective|orthographic","comparison":"hidden|corner|beside","triangles":"boolean","see_through":"boolean","missing_only":"boolean","part":"string|null"}"#,
+        "{}",
+    ),
+    def(
+        "asset.marks.copy",
+        "Copy the drive settings, wheels, weight and seat marks from another vehicle",
+        r#"{"id?":"integer","from":"vehicle tag address"}"#,
+        STATE,
+        r#"{"from":"vehi:objects\\vehicles\\warthog\\warthog"}"#,
+    ),
+    def(
+        "asset.damage.file",
+        "Import a mesh file for a damage state. The asset previews that file at this damage state",
+        r#"{"id?":"integer","state":"minor|medium|major|destroyed","path":"string"}"#,
+        r#"{"file":"string (in the package)"}"#,
+        r#"{"state":"minor","path":"$OUT/truck.obj"}"#,
+    ),
+    def(
+        "asset.damage.preview",
+        "Pick the damage state to show in the Damage and Try it pages",
+        r#"{"id?":"integer","state":"new|minor|medium|major|destroyed"}"#,
+        r#"{"state":"new|minor|medium|major|destroyed"}"#,
+        r#"{"state":"minor"}"#,
+    ),
+    def(
+        "asset.attachment.file",
+        "Keep a package copy of a sound or effect file and assign it to the named event",
+        r#"{"id?":"integer","step":"effects|sounds","when":"string","path":"string"}"#,
+        r#"{"file":"string (in the package)"}"#,
+        r#"{"step":"sounds","when":"hit","path":"$OUT/hit.wav"}"#,
+    ),
+    def(
         "asset.try",
-        "Put the asset in the open level's draft and start trying it (Put it in the level). Refused with the first thing that stops it",
-        r#"{"id?":"integer"}"#,
-        r#"{"trying":"string"}"#,
+        "Put the asset in the open level's draft as one undo step. A second Put replaces the vehicle in place. The first placement uses at in world units or the ground at the camera's aim",
+        r#"{"id?":"integer","at?":"[x,y,z]"}"#,
+        r#"{"placed":"string","tag":"integer"}"#,
         "{}",
     ),
 ];
@@ -199,6 +241,14 @@ fn point(p: &P, key: &str) -> Result<[f32; 2], agent_proto::RpcError> {
         Some([x, y]) if x.is_number() && y.is_number() => Ok([x, y].map(|v| v.as_f64().unwrap_or_default() as f32)),
         _ => Err(bad(format!("{key} is [x, y] in the sheet's pixels"))),
     }
+}
+
+fn flag(p: &P, key: &str) -> Result<Option<bool>, agent_proto::RpcError> {
+    p.get(key).map(|v| v.as_bool().ok_or_else(|| bad(format!("{key} is true or false")))).transpose()
+}
+
+fn hurt(word: &str) -> Result<Hurt, agent_proto::RpcError> {
+    serde_json::from_value(json!(word)).map_err(|_| bad("Choose minor, medium, major or destroyed"))
 }
 
 fn run(app: &mut App, method: &str, p: &P) -> Reply {
@@ -266,14 +316,19 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
             app.asset_docs.get_mut(id).map_err(no)?.looks_at = n;
             Ok(json!({"picked": n}))
         }
+        "asset.concept.draw" => {
+            let (tag, path) = app.asset_draw_concept(id).map_err(no)?;
+            Ok(json!({"tag":tag, "path":path}))
+        }
         "asset.picture.own" => {
             let path = Path::new(p.str("path")?);
+            let from_game = flag(p, "from_game")?.unwrap_or_default();
             let kept = match p.opt_str("as")?.unwrap_or("concept") {
                 "concept" => {
-                    let n = app.asset_own_picture(id, path).map_err(no)?;
+                    let n = app.asset_import_picture(id, path, from_game).map_err(no)?;
                     app.asset_docs.get(id).map_err(no)?.asset().concept.tries[n].picture.clone()
                 }
-                "sheet" => app.asset_own_sheet(id, path).map_err(no)?,
+                "sheet" => app.asset_import_sheet(id, path, from_game).map_err(no)?,
                 "material" => app.asset_colour(id, p.str("material")?, path).map_err(no)?,
                 _ => return Err(bad("as is concept, sheet or material")),
             };
@@ -307,9 +362,60 @@ fn run(app: &mut App, method: &str, p: &P) -> Reply {
             let marks: Vec<String> = app.asset_docs.get(id).map_err(no)?.asset().physics.marks.iter().map(|m| m.name.clone()).collect();
             Ok(json!({"marks": marks}))
         }
+        "asset.view" => {
+            let perspective = match p.opt_str("projection")? {
+                Some("perspective") => Some(true),
+                Some("orthographic") => Some(false),
+                None => None,
+                Some(_) => return Err(bad("projection is perspective or orthographic")),
+            };
+            let (triangles, see_through, missing_only) = (flag(p, "triangles")?, flag(p, "see_through")?, flag(p, "missing_only")?);
+            let comparison = p.opt_str("comparison")?
+                .map(|word| Comparison::parse(word).ok_or_else(|| bad("comparison is hidden, corner or beside")))
+                .transpose()?;
+            let open = app.asset_docs.get_mut(id).map_err(no)?;
+            let part = match p.get("part") {
+                None => open.model_focus.clone(),
+                Some(Value::Null) => None,
+                Some(Value::String(name)) if open.asset().part(name).is_some() => Some(name.clone()),
+                _ => return Err(bad("part must name one of the model's parts or be null")),
+            };
+            open.perspective = perspective.unwrap_or(open.perspective);
+            open.show_triangles = triangles.unwrap_or(open.show_triangles);
+            open.see_through = see_through.unwrap_or(open.see_through);
+            open.missing_only = missing_only.unwrap_or(open.missing_only);
+            open.model_focus = part;
+            open.model_comparison = comparison.unwrap_or(open.model_comparison);
+            Ok(json!({
+                "projection": if open.perspective { "perspective" } else { "orthographic" },
+                "triangles": open.show_triangles, "see_through": open.see_through, "missing_only": open.missing_only,
+                "part": open.model_focus,
+                "comparison": open.model_comparison.word(),
+            }))
+        }
+        "asset.marks.copy" => {
+            app.asset_marks_copy(id, p.str("from")?).map_err(no)?;
+            state(app, id)
+        }
+        "asset.damage.file" => Ok(json!({
+            "file": app.asset_damage_file(id, hurt(p.str("state")?)?, Path::new(p.str("path")?)).map_err(no)?
+        })),
+        "asset.damage.preview" => {
+            let word = p.str("state")?;
+            app.asset_damage_preview(id, if word == "new" { None } else { Some(hurt(word)?) }).map_err(no)?;
+            Ok(json!({"state": word}))
+        }
+        "asset.attachment.file" => {
+            let step = step(p.str("step")?)?;
+            if !matches!(step, StepId::Effects | StepId::Sounds) {
+                return Err(bad("step is effects or sounds"));
+            }
+            let file = app.asset_attachment_file(id, step, p.str("when")?, Path::new(p.str("path")?)).map_err(no)?;
+            Ok(json!({"file": file}))
+        }
         "asset.try" => {
-            app.asset_try(id).map_err(no)?;
-            Ok(json!({"trying": app.asset_docs.get(id).map_err(no)?.title()}))
+            let tag = app.asset_try_at(id, p.opt_vec3("at")?).map_err(no)?;
+            Ok(json!({"placed": app.asset_docs.get(id).map_err(no)?.title(), "tag": tag.0}))
         }
         _ => Err(bad(format!("no method {method}"))),
     }

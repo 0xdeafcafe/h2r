@@ -14,10 +14,12 @@ use structure_import::model::{Plan, Skeleton};
 
 use crate::assets::{Assets, Takes};
 use crate::base::Base;
-use crate::build::{Shading, Unpin};
+use crate::build::{Cx, Shading, State, Unpin};
 use crate::model::{disc_donor, donor_loan, donor_refusal, leaf, planned};
 use crate::onto::over;
 use crate::unpin::MapUnpin;
+
+mod slots;
 
 /// A mesh file and the path of the model it is.
 #[derive(Clone, Copy, Debug)]
@@ -67,6 +69,31 @@ pub fn plan(base: Base<'_>, mesh: Mesh<'_>) -> Result<Plan, String> {
     Ok(plan)
 }
 
+/// Read a donor's physics without adding any tags or placements to the level.
+pub fn vehicle_marks(
+    base: Base<'_>,
+    disc: &Path,
+    vehicle: &str,
+    asset: &asset_flow::Asset,
+    shapes: &[asset_flow::Shaped],
+) -> Result<asset_flow::Physics, String> {
+    let mut map = base.map().map_err(|why| why.to_string())?;
+    let unpin = MapUnpin::new(&mut map)?;
+    let mut set = TagSet::from_map_streamed(&mut map).map_err(|why| why.to_string())?;
+    let mut disc = Takes(disc.to_owned());
+    if let Some((key, map)) = disc_donor(&set, vec![vehicle.to_owned()], &mut disc).map_err(|why| why.to_string())? {
+        content_kit::kit::make_index_room(&mut set);
+        let level = set.name.clone();
+        disc.take(&mut set, &key, &map, None, &level, &mut crate::take::Brought::new()).map_err(|why| {
+            match why { crate::take::Why::Broke(words) | crate::take::Why::Refused(words) => words }
+        })?;
+    }
+    asset_compile::copy_vehicle_marks(&set, |id| match set.tag(id).map(|t| &t.payload) {
+        Some(TagPayload::Built(block)) => Ok(block.clone()),
+        _ => unpin.owned_tree(id),
+    }, vehicle, asset, shapes).map_err(|why| why.to_string())
+}
+
 /// What stands for the map where a build sums it: all zeroes. The map is
 /// looked at, and what looks at it checks no sum, so its raw data is not
 /// read for one.
@@ -105,6 +132,18 @@ pub fn build(base: Base<'_>, meshes: &[Mesh<'_>]) -> Result<Built, String> {
 /// Build the preview and return the compiler's field, reason and fix.
 /// The native tag tree supplies disc donors when the level has none.
 pub fn build_reported(base: Base<'_>, meshes: &[Mesh<'_>], disc: Option<&Path>) -> Result<Built, Refusal> {
+    build_reusing(base, meshes, disc, &[], 0)
+}
+
+/// Keep the draft's tag numbers when rebuilding a model changes how many
+/// tags it makes. The unused numbers below `reserved` stay out of use.
+pub fn build_reusing(
+    base: Base<'_>,
+    meshes: &[Mesh<'_>],
+    disc: Option<&Path>,
+    previous: &[(FourCC, String, TagId)],
+    reserved: usize,
+) -> Result<Built, Refusal> {
     let level = |why: String| Refusal::new("level", why, "Open a Halo 2 level with its model materials");
     let model = |why: String| Refusal::new("model.file", why, "Check the mesh and how it is brought into Studio");
     let mut map = base.map().map_err(|e| level(format!("the level does not read: {e}")))?;
@@ -119,6 +158,7 @@ pub fn build_reported(base: Base<'_>, meshes: &[Mesh<'_>], disc: Option<&Path>) 
         p.clear_index_tail();
     }
     content_kit::kit::make_index_room(&mut set);
+    let first_added = set.slots.len();
     let mut disc = disc.map(|root| Takes(root.to_owned()));
     let mut taken = crate::take::Brought::new();
     let mut loaned = Vec::new();
@@ -154,7 +194,19 @@ pub fn build_reported(base: Base<'_>, meshes: &[Mesh<'_>], disc: Option<&Path>) 
                 Some(TagPayload::Built(root)) => Ok(root.clone()),
                 _ => unpin.as_ref().map_err(Clone::clone)?.owned_tree(id),
             })?;
-            let (added, mut report) = asset_compile::install(&mut set, &shading, mesh.path, &plan.model, asset, &donor)?;
+            let files = structure_import::model::vehicle_inputs(mesh.glb).map_err(|why| model(why.to_string()))?;
+            let damaged = crate::vehicle_files::damage(asset, &files)?;
+            let first = set.slots.len();
+            let map_name = set.name.clone();
+            let mut state = State::default();
+            let mut cx = Cx::for_preview(&mut set, &mut state, &map_name, unpin.as_ref().ok().map(|u| u as &dyn Unpin));
+            let asset = crate::vehicle_files::resolve(&mut cx, mesh.path, asset, &files)?;
+            let added_files: Vec<_> = set.slots[first..].iter().filter_map(|s| {
+                let tag = s.tag.as_ref()?;
+                Some((tag.group, s.name.clone()?, tag.id))
+            }).collect();
+            let (mut added, mut report) = asset_compile::install_with_damage(&mut set, &shading, mesh.path, &plan.model, &asset, &donor, &damaged)?;
+            added.tags.extend(added_files);
             report.borrowed.extend(loan);
             (added, Some(report))
         } else {
@@ -165,6 +217,10 @@ pub fn build_reported(base: Base<'_>, meshes: &[Mesh<'_>], disc: Option<&Path>) 
         };
         models.push(added.tags);
         vehicles.push(vehicle);
+    }
+    let ids = slots::reuse(&mut set, first_added, previous, reserved).map_err(level)?;
+    for (_, _, tag) in models.iter_mut().flatten().chain(&mut loaned) {
+        *tag = ids.get(tag).copied().unwrap_or(*tag);
     }
     let (built, layout) = set.build_streamed(&mut Unread { at: 0, len: base.len() }).map_err(|e| level(format!("building the map: {e}")))?;
     Ok(Built { overlay: over(base.len(), built), raw: layout.raw.clone(), set, models, vehicles, loaned })
@@ -195,6 +251,25 @@ mod tests {
         for t in was.tags() {
             let same = now.tags().iter().find(|n| n.id == t.id).unwrap();
             assert_eq!((same.group, &same.name, same.location.map(|l| l.address)), (t.group, &t.name, t.location.map(|l| l.address)));
+        }
+    }
+
+    #[test]
+    fn adding_tags_before_an_existing_model_keeps_its_numbers_and_references() {
+        let bytes = fixture(0);
+        let glb = kept(&plain());
+        let base = Base::Bytes(&bytes);
+        let old = Mesh { path: r"mine\box", glb: &glb };
+        let built = build(base, &[old]).unwrap();
+        let fixed = &built.models[0];
+        let added = Mesh { path: r"mine\new", glb: &glb };
+        let rebuilt = build_reusing(base, &[added, old], None, fixed, 0).unwrap();
+        assert_eq!(&rebuilt.models[1], fixed);
+        assert!(rebuilt.models[0].iter().all(|(_, _, id)| !fixed.iter().any(|(_, _, prior)| prior == id)));
+        let map = rebuilt.overlay.materialise(bytes);
+        let read = Map::from_reader(Cursor::new(&map)).unwrap();
+        for (group, path, id) in rebuilt.models.iter().flatten() {
+            assert!(read.tags().iter().any(|tag| tag.id == *id && tag.group == *group && tag.name.as_ref() == Some(path)));
         }
     }
 

@@ -85,6 +85,12 @@ struct Way<'a> {
 /// The ways, side by side at the top of `dock`. The one pressed.
 fn ways<const N: usize>(ui: &Ui, dock: &mut Dock<'_>, ways: [Way<'_>; N]) -> Option<usize> {
     let mut hit = None;
+    each_way(ui, dock, ways, |n| hit = Some(n));
+    hit
+}
+
+/// Run a card's press while it is still the anchor for a list below it.
+fn each_way<const N: usize>(ui: &Ui, dock: &mut Dock<'_>, ways: [Way<'_>; N], mut picked: impl FnMut(usize)) {
     dock.top(CHOICE + 2.0 * space::EDGE, |area| {
         let area = area.paint(crate::ui::kit::tokens::WINDOW).pad(Pad::all(space::EDGE));
         area.draw(ui, |area| {
@@ -92,12 +98,11 @@ fn ways<const N: usize>(ui: &Ui, dock: &mut Dock<'_>, ways: [Way<'_>; N]) -> Opt
                 let way = &ways[n];
                 let card = Card { id: way.id, tip: Tip::new(way.name, way.does), note: way.note, picture: None, icon: way.icon, selected: way.on, off: way.off };
                 if card.choice(ui, cell.width()).clicked {
-                    hit = Some(n);
+                    picked(n);
                 }
             });
         });
     });
-    hit
 }
 
 /// What stands in the place of a page's picture.
@@ -138,11 +143,19 @@ fn faults(cx: &mut Cx<'_, '_>, id: u64, step: &Step) {
                 if column.put(|_| Button::new(&button, &words, does).tone(if n == 0 { Tone::Primary } else { Tone::Plain }).show(ui)) {
                     run = Some(AssetAction::Mend { id, fix: fix.clone() });
                 }
+                if let Fix::Split(part) = fix {
+                    let show = format!("asset-fix-show-{n}");
+                    if column.put(|_| Button::new(&show, "Show me", "Shows where this part turns in the model").show(ui))
+                        && let Ok(open) = cx.app.asset_docs.get_mut(id)
+                    {
+                        open.model_focus = Some(part.clone());
+                    }
+                }
             }
             let mends = step.faults.iter().filter(|f| f.fix.as_ref().is_some_and(|f| !matches!(f, Fix::Go(_) | Fix::Paint(_)))).count();
             if mends > 1 {
                 let words = if mends == 2 { "Fix both".to_owned() } else { format!("Fix all {mends}") };
-                if column.put(|w| Button::new("asset-fix-all", &words, "Does each of these, one step of Undo each").width(w).show(ui)) {
+                if column.put(|w| Button::new("asset-fix-all", &words, "Does each of these in one undo step").width(w).show(ui)) {
                     run = Some(AssetAction::MendAll { id, step: step.id });
                 }
             }
@@ -179,6 +192,8 @@ impl AssetScreen {
                     }
                 });
             });
+        } else if step == StepId::TryIt {
+            dock.bottom(rest::PUT_HEIGHT, |area| rest::put(cx, id, area));
         }
         let rest = dock.rest();
         rest.scroll(ui, "##asset-side", |column| {
@@ -237,6 +252,8 @@ impl Screen for AssetScreen {
         let open = app.asset_docs.get(on(app.front_page())?).ok()?;
         match id {
             STEPS => Some(format!("New {}", kind_word(open.asset().kind))),
+            SIDE if open.step == StepId::Model => Some("Check the model".into()),
+            SIDE if open.step == StepId::TryIt => Some("What is left".into()),
             SIDE => Some(open.step.words().to_owned()),
             _ => None,
         }

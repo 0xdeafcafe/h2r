@@ -140,13 +140,27 @@ pub(crate) fn leaf(path: &str) -> &str {
 /// The mesh file `source` planned as the model at `path`, on the bones
 /// `skeleton` finds when it is taken with a game model's.
 pub(crate) fn planned(source: &[u8], path: &str, skeleton: impl FnOnce(&str) -> Result<Skeleton, String>) -> Result<(Plan, Option<Skeleton>, Take), String> {
-    let source = file::read(source).map_err(|e| e.to_string())?;
-    if source.take.vehicle.is_some() && source.take.bones.is_some() {
+    let mut model = file::read(source).map_err(|e| e.to_string())?;
+    if let Some(asset) = &model.take.vehicle
+        && asset.materials.values().any(|m| m.shader.is_none() && m.way == asset_flow::Way::Import && m.colour.is_some())
+    {
+        let files = file::vehicle_inputs(source).map_err(|why| why.to_string())?;
+        for material in &mut model.scene.materials {
+            let Some(path) = asset.materials.get(&material.name)
+                .filter(|m| m.shader.is_none() && m.way == asset_flow::Way::Import).and_then(|m| m.colour.as_ref()) else { continue };
+            let bytes = files.get(path).ok_or_else(|| format!("{}'s colours are missing from the vehicle file", material.name))?;
+            let (width, height, rgba) = bitmap_edit::decode_png(bytes)
+                .map_err(|why| format!("{}'s colours: {why}", material.name))?;
+            material.picture = Some(structure_import::Picture { width, height, rgba, name: material.name.clone() });
+            material.colour = [1.0; 4];
+        }
+    }
+    if model.take.vehicle.is_some() && model.take.bones.is_some() {
         return Err(VEHICLE_BONES.into());
     }
-    let skeleton = source.take.bones.as_deref().map(skeleton).transpose()?;
-    let plan = file::plan(&source, leaf(path), skeleton.as_ref()).map_err(|e| e.to_string())?;
-    Ok((plan, skeleton, source.take))
+    let skeleton = model.take.bones.as_deref().map(skeleton).transpose()?;
+    let plan = file::plan(&model, leaf(path), skeleton.as_ref()).map_err(|e| e.to_string())?;
+    Ok((plan, skeleton, model.take))
 }
 
 /// A mesh file as the tags of a model.
@@ -180,7 +194,10 @@ fn apply_brought(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     }).transpose().map_err(|e| e.to_string())?;
     kit::make_index_room(cx.set);
     let added = if let Some((asset, donor)) = asset.zip(donor.as_ref()) {
-        let (added, mut report) = asset_compile::install(cx.set, shading, &path, &plan.model, asset, donor).map_err(|e| e.to_string())?;
+        let files = file::vehicle_inputs(job.source).map_err(|why| why.to_string())?;
+        let damaged = crate::vehicle_files::damage(asset, &files).map_err(|why| why.to_string())?;
+        let asset = crate::vehicle_files::resolve(cx, &path, asset, &files).map_err(|why| why.to_string())?;
+        let (added, mut report) = asset_compile::install_with_damage(cx.set, shading, &path, &plan.model, &asset, donor, &damaged).map_err(|e| e.to_string())?;
         if let Some((key, map)) = &source {
             report.borrowed.push(donor_loan(key, map));
         }

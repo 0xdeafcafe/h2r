@@ -145,7 +145,7 @@ mod tests {
 
 impl App {
     /// `f` on the file of the map `map`, without what is edited in it.
-    fn on_map<T>(&self, map: &str, f: impl FnOnce(Base<'_>) -> Result<T, String>) -> Result<T, String> {
+    pub(super) fn on_map<T>(&self, map: &str, f: impl FnOnce(Base<'_>) -> Result<T, String>) -> Result<T, String> {
         let (from, region, _) = self.reader_of(map)?;
         let mut bytes = MapBytes::new(from, region)?;
         f(Base::Shared(&Shared::new(&mut bytes)))
@@ -235,26 +235,61 @@ impl App {
 
     /// `map` built with the models `doc` has of files, and `more` after them.
     pub(super) fn built_with(&self, map: &str, doc: &TagDoc, more: &[(String, Arc<[u8]>)]) -> Result<Installation, ::asset_compile::Refusal> {
+        self.built_meshes(map, doc, more, None)
+    }
+
+    pub(super) fn built_replacing(&self, map: &str, index: usize, glb: Arc<[u8]>) -> Result<Installation, ::asset_compile::Refusal> {
+        self.built_meshes(map, &self.tags, &[], Some((index, glb)))
+    }
+
+    fn built_meshes(
+        &self,
+        map: &str,
+        doc: &TagDoc,
+        more: &[(String, Arc<[u8]>)],
+        replacement: Option<(usize, Arc<[u8]>)>,
+    ) -> Result<Installation, ::asset_compile::Refusal> {
         let bad_level = |why| ::asset_compile::Refusal::new("level", why, "Reopen the level and try again.");
         let have = doc.brought().map(|m| m.models.as_slice()).unwrap_or_default();
         let there = |m: &Brought| m.model().is_some_and(|id| doc.tag(id).is_some());
         // One that was undone leaves its path and keeps its place, so that
         // the ids after it stay.
         let paths = have.iter().enumerate().map(|(n, m)| if there(m) { m.path.clone() } else { format!("undone\\{n}") });
-        let all: Vec<(String, Arc<[u8]>)> = paths.zip(have.iter().map(|m| m.glb.clone())).chain(more.iter().cloned()).collect();
+        let files = have.iter().enumerate().map(|(index, mesh)| {
+            replacement.as_ref().filter(|(slot, _)| *slot == index)
+                .map_or_else(|| mesh.glb.clone(), |(_, glb)| glb.clone())
+        });
+        let all: Vec<(String, Arc<[u8]>)> = paths.zip(files).chain(more.iter().cloned()).collect();
         let meshes: Vec<Mesh<'_>> = all.iter().map(|(path, glb)| Mesh { path, glb }).collect();
+        let mut previous: Vec<_> = have.iter().zip(&all).flat_map(|(model, (path, _))| {
+            let named = move |(group, name, id): &ModelTag| {
+                let name = name.strip_prefix(&model.path).map_or_else(|| name.clone(), |suffix| format!("{path}{suffix}"));
+                (*group, name, *id)
+            };
+            model.tags.iter().map(named).chain(model.loaned.iter().cloned())
+        }).collect();
+        previous.sort_unstable_by_key(|(_, _, id)| id.0);
+        previous.dedup();
+        let reserved = doc.brought_reserved();
         #[cfg(feature = "native")]
         let disc = self.tags_root();
         #[cfg(not(feature = "native"))]
         let disc = self.data_root().join("tags");
-        let built = self.on_map(map, |base| Ok(onto::build_reported(base, &meshes, Some(&disc)))).map_err(bad_level)??;
+        let built = self.on_map(map, |base| Ok(onto::build_reusing(base, &meshes, Some(&disc), &previous, reserved))).map_err(bad_level)??;
         let loans = built.loaned.iter().map(|loan| (loan.2, loan)).collect();
         let models: Vec<Brought> = all.into_iter().zip(built.models).map(|((path, glb), tags)| {
             let loaned = borrowed_tags(&built.set, &tags, &loans);
             Brought { path, glb, tags, loaned }
         }).collect();
-        if have.iter().zip(&models).any(|(was, now)| was.root() != now.root() || was.model() != now.model()) {
-            return Err(bad_level("the models brought in before would have other ids".to_owned()));
+        for (index, (was, now)) in have.iter().zip(&models).enumerate() {
+            if was.root() != now.root() || was.model() != now.model() {
+                return Err(bad_level(format!("{} would have a different tag number", was.path)));
+            }
+            if replacement.as_ref().is_some_and(|(slot, _)| *slot != index)
+                && there(was) && (was.tags != now.tags || was.loaned != now.loaned)
+            {
+                return Err(bad_level(format!("Replacing this vehicle would move the tags of {}", was.path)));
+            }
         }
         Ok(Installation {
             map: BroughtMap { models, overlay: Arc::new(built.overlay) },

@@ -744,6 +744,10 @@ impl Cx<'_> {
 }
 
 impl<'a> Cx<'a> {
+    pub(crate) fn for_preview(set: &'a mut TagSet, state: &'a mut State, map: &'a str, unpin: Option<&'a dyn Unpin>) -> Self {
+        Self { set, state, map, package: "studio", unpin, assets: None, requires: &[], item: 0, shading: None, base: None }
+    }
+
     /// What the base map lends a model: its shader templates and material.
     /// The caller of [`build_with`] reads them from the map; a build with
     /// none given refuses a `model` item by name.

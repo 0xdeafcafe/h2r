@@ -6,9 +6,10 @@ const BOX: &str = "o body\nv -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nv -1 1 -1\nv 
 
 /// The methods here that need an asset in front.
 pub(super) fn is(method: &str) -> bool {
-    const NEW: [&str; 17] = [
+    const NEW: &[&str] = &[
         "asset.list", "asset.open", "asset.state", "asset.set", "asset.step", "asset.mend", "asset.save", "asset.like", "asset.pictures",
         "asset.pick", "asset.picture.own", "asset.sheet", "asset.scale", "asset.model.file", "asset.model.shape", "asset.marks.guess", "asset.try",
+        "asset.concept.draw", "asset.view", "asset.marks.copy", "asset.damage.file", "asset.damage.preview", "asset.attachment.file",
     ];
     NEW.contains(&method)
 }
@@ -20,6 +21,8 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp) {
     import_tests::package(&t.path("data/packages/mine"), "mine");
     std::fs::create_dir_all(t.path("out")).unwrap();
     std::fs::write(t.path("out/truck.obj"), BOX).unwrap();
+    let wave = sound_edit::Wave { channels: 1, rate: 22_050, pcm: vec![0; 220] };
+    std::fs::write(t.path("out/hit.wav"), wave.to_wav()).unwrap();
     // Four dark blocks on white: a picture, and a sheet of four views.
     let (w, h) = (400u32, 240u32);
     let dark = |n: u32, of: u32| (n % of) > of / 8 && (n % of) < of - of / 8;
@@ -65,4 +68,22 @@ fn an_agent_makes_the_document_and_the_owner_the_pictures() {
     assert!(owners(&app, "asset.new", json!({"kind": "icon", "prompt": "a badge"})));
     assert!(owners(&app, "asset.pictures", json!({})));
     assert!(owners(&app, "asset.sheet", json!({})));
+}
+
+#[test]
+fn protected_model_pictures_are_refused_by_both_agent_job_routes() {
+    let t = Temp::new("asset-model-provenance");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    setup(&mut api, &mut app, &t);
+    let path = t.path("out/own.png");
+    call(&mut api, &mut app, "asset.picture.own", json!({"path":path,"as":"sheet","from_game":true}));
+    call(&mut api, &mut app, "asset.scale", json!({"from":[30,60],"to":[170,60],"metres":4.0}));
+    let params = json!({"asset":"farm_truck","package":"mine","source":"codex"});
+    let refusal = api.call(&mut app, "asset.model.build", params.clone()).unwrap_err();
+    assert_eq!(refusal.data.unwrap()["error"], "ai.disc_upload");
+    assert!(app.start_job("asset-model", &params).unwrap_err().starts_with("ai.disc_upload"));
+    let mut spoof = params;
+    spoof["window"] = json!(true);
+    assert!(app.start_job("asset-model", &spoof).unwrap_err().contains("unknown parameter window"));
 }

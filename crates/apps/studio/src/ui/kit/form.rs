@@ -6,7 +6,7 @@
 pub(crate) mod header;
 mod dialog;
 pub(crate) use dialog::{dialog_row, picker, source_card};
-pub(super) use dialog::source_height;
+pub(super) use dialog::{dialog_row_with_label, source_height};
 pub(crate) mod layout;
 pub(crate) mod sheet;
 

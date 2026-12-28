@@ -201,6 +201,7 @@ mod tagitem;
 pub mod take;
 mod take_sounds;
 mod unpin;
+mod vehicle_files;
 pub mod xbox;
 
 #[cfg(test)]

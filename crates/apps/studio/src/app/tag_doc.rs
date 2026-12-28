@@ -360,6 +360,10 @@ struct Step {
     /// The copies this step took out of the document
     /// ([`TagDoc::drop_copies`]), after everything else it did.
     gone: Vec<(TagEntry, copies::Copied)>,
+    /// The map before and after a brought vehicle is rebuilt in place.
+    brought: Option<(Arc<brought::BroughtMap>, Arc<brought::BroughtMap>)>,
+    /// The overlay to resume when an appended model is redone.
+    brought_append: Option<Arc<brought::BroughtMap>>,
     /// The step changed a block's count or a data reference's length.
     shape: bool,
     /// The tag the step edits: its document's undo stack
@@ -406,6 +410,11 @@ fn conflicts(a: &Step, b: &Step) -> bool {
         return true;
     }
     if [&a.made, &a.gone].into_iter().any(|list| copies::writes_in(list, b)) || [&b.made, &b.gone].into_iter().any(|list| copies::writes_in(list, a)) {
+        return true;
+    }
+    if (a.brought.is_some() && (!b.made.is_empty() || b.brought.is_some()))
+        || (b.brought.is_some() && !a.made.is_empty())
+    {
         return true;
     }
     a.writes.iter().any(|((ra, aa), _, wa)| {
@@ -2114,7 +2123,25 @@ impl TagDoc {
         let mut step = self.undo.remove(i);
         step.undone_at = self.steps.load(Ordering::Relaxed);
         if let Some(l) = self.loaded.as_mut() {
+            if let Some((before, _)) = &step.brought {
+                // A replacement may reuse the same ids as the previous build.
+                for (tag, _) in &step.made {
+                    l.drop_copy(tag.id);
+                }
+                l.brought = Some(before.clone());
+            }
             step.gone.iter().rev().for_each(|gone| l.bring_back(gone.clone()));
+            if let Some((before, after)) = &step.brought {
+                for old in &before.models {
+                    if let Some(id) = old.vehicle()
+                        && after.models.iter().find(|m| m.vehicle() == Some(id))
+                            .is_some_and(|m| !Arc::ptr_eq(&old.glb, &m.glb))
+                        && let Some(copy) = l.copies.get_mut(&id)
+                    {
+                        copy.filed = false;
+                    }
+                }
+            }
         }
         for (at, before, _) in step.writes.iter().rev() {
             self.put(*at, before);
@@ -2129,8 +2156,10 @@ impl TagDoc {
             if l.new_strings.ends_with(&step.strings) {
                 l.new_strings.truncate(l.new_strings.len() - step.strings.len());
             }
-            for (t, _) in step.made.iter().rev() {
-                l.drop_copy(t.id);
+            if step.brought.is_none() {
+                for (t, _) in step.made.iter().rev() {
+                    l.drop_copy(t.id);
+                }
             }
         }
         if !step.strings.is_empty() || !step.made.is_empty() || !step.gone.is_empty() {
@@ -2152,6 +2181,14 @@ impl TagDoc {
     fn redo_at(&mut self, i: usize) -> String {
         let step = self.redo.remove(i);
         if let Some(l) = self.loaded.as_mut() {
+            if let Some((_, after)) = &step.brought {
+                for (tag, _) in &step.gone {
+                    l.drop_copy(tag.id);
+                }
+                l.brought = Some(after.clone());
+            } else if let Some(after) = step.brought_append.as_ref().filter(|_| !step.made.is_empty()) {
+                l.brought = Some(after.clone());
+            }
             for made in &step.made {
                 l.add_copy(made.clone());
             }
@@ -2167,7 +2204,9 @@ impl TagDoc {
             if !step.strings.iter().all(|s| l.new_strings.contains(s)) {
                 l.new_strings.extend(step.strings.iter().cloned());
             }
-            step.gone.iter().for_each(|gone| l.take_out(gone));
+            if step.brought.is_none() {
+                step.gone.iter().for_each(|gone| l.take_out(gone));
+            }
         }
         if !step.strings.is_empty() || !step.made.is_empty() || !step.gone.is_empty() {
             self.rev += 1;
@@ -2323,6 +2362,13 @@ impl TagDoc {
             one.strings.extend(s.strings);
             one.made.extend(s.made);
             one.gone.extend(s.gone);
+            if let Some((before, after)) = s.brought {
+                let before = one.brought.take().map_or(before, |(first, _)| first);
+                one.brought = Some((before, after));
+            }
+            if s.brought_append.is_some() {
+                one.brought_append = s.brought_append;
+            }
         }
         self.undo.push(one);
         self.sealed = true;

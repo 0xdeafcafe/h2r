@@ -11,6 +11,7 @@ use super::{Headless, ONE_CONTEXT, cine_shots};
 use crate::app::{App, package_doc};
 use crate::script::{Button, Step};
 
+mod asset_join;
 mod assets;
 mod face;
 mod film;
@@ -95,6 +96,7 @@ impl Run {
         });
         Ok(w)
     }
+
 }
 
 /// A fatal setup error is a step too. Ordinary failures stay with their

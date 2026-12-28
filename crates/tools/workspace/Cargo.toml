@@ -85,6 +85,7 @@ vfs.workspace = true
 # look is built into; the content stage (`stage`) is its map build.
 content-kit = { path = "../content-kit" }
 asset-compile = { path = "../asset-compile" }
+asset-flow = { path = "../asset-flow" }
 # A `model` item that is a mesh file brought in (`structure_import::model`),
 # and a mesh of a sky's own.
 structure-import = { path = "../structure-import" }
@@ -121,7 +122,6 @@ sim-objects.workspace = true
 sim-tags.workspace = true
 sim-world.workspace = true
 asset-compile = { path = "../asset-compile", features = ["fixture"] }
-asset-flow = { path = "../asset-flow" }
 h1-contract.workspace = true
 h1-sim = { path = "../../games/h1-sim" }
 tag-defs-data.workspace = true

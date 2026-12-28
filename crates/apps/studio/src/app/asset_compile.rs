@@ -1,10 +1,11 @@
 //! Compile a vehicle document from the active package into the level's
 //! draft. Its GLB keeps the inputs that the package's bring patch builds.
 
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use ::asset_compile::{Refusal, Report};
 use asset_flow::{Asset, Kind};
+use map::TagId;
 use structure_import::model as file;
 
 use super::edit_target::TagsOf;
@@ -28,6 +29,10 @@ impl App {
     }
 
     pub(crate) fn compile_asset(&mut self, package: &str, name: &str) -> Result<Report, Refusal> {
+        self.compile_vehicle(package, name).map(|(_, report)| report)
+    }
+
+    pub(super) fn compile_vehicle(&mut self, package: &str, name: &str) -> Result<(TagId, Report), Refusal> {
         if let Some(fix) = self.asset_compile_refusal() {
             return Err(Refusal::new("level", "the level cannot take a vehicle here", fix));
         }
@@ -47,10 +52,15 @@ impl App {
         if asset.kind != Kind::Vehicle {
             return Err(Refusal::new("kind", "this document is for another kind of asset", "Choose a vehicle document to compile."));
         }
-        let path = asset.tag_path();
-        if self.tags.tags().iter().any(|tag| tag.group.0 == *b"vehi" && tag.name.eq_ignore_ascii_case(&path)) {
-            return Err(Refusal::new("name", format!("{path} already exists in this level"), "Choose an unused asset name, or undo the draft compile."));
+        if let Some(why) = ::asset_compile::authored_refusal(&asset) {
+            return Err(why);
         }
+        let path = asset.tag_path();
+        let replace = self.tags.tags().iter().find(|tag| tag.group.0 == *b"vehi" && tag.name.eq_ignore_ascii_case(&path))
+            .map(|tag| {
+                self.tags.brought().and_then(|b| b.models.iter().position(|m| m.vehicle() == Some(tag.id)))
+                    .ok_or_else(|| Refusal::new("name", format!("{path} is a vehicle of this level"), "Give the new asset a different name."))
+            }).transpose()?;
         let rel = asset.model.file.clone()
             .ok_or_else(|| Refusal::new("model.file", "the document names no built model", "Save the built model as a GLB in the package and choose it in the document."))?;
         if !Path::new(&rel).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("glb")) {
@@ -64,18 +74,47 @@ impl App {
         }
         let bad_model = |why: structure_import::Error| Refusal::new("model.file", why.to_string(), format!("Fix the GLB {rel}."));
         let mut take = file::read(glb).map_err(bad_model)?.take;
+        let attachments = asset.effects.iter().chain(&asset.sounds).map(|a| &a.what)
+            .filter(|file| !file.contains(':'));
+        let colours = asset.materials.values().filter(|m| m.shader.is_none() && m.way == asset_flow::Way::Import)
+            .filter_map(|m| m.colour.as_ref());
+        let mut inputs = BTreeMap::new();
+        let mut size = glb.len() as u64;
+        for path in attachments.chain(asset.damage.shown.values()).chain(colours) {
+            if inputs.contains_key(path) {
+                continue;
+            }
+            let bytes = loaded.files.get(path)
+                .ok_or_else(|| Refusal::new(path, "the asset's file is missing", "Import it again on its page."))?;
+            size += bytes.len() as u64;
+            if size > ::workspace::MAX_FILE_BYTES {
+                return Err(Refusal::new(path, "the model and its files are too large for the package", "Use smaller files."));
+            }
+            inputs.insert(path.clone(), bytes.clone());
+        }
         take.vehicle = Some(asset);
-        let glb = file::taken_as(glb, &take).map_err(bad_model)?;
+        let glb = file::taken_as_with_inputs(glb, &take, &inputs).map_err(bad_model)?;
         if glb.len() as u64 > ::workspace::MAX_FILE_BYTES {
             return Err(too_large());
         }
-        let first = self.tags.brought().map_or(0, |held| held.models.len());
-        let mut made = self.built_with(&map, &self.tags, &[(path, glb.into())])?;
+        let (first, mut made) = match replace {
+            Some(index) => (index, self.built_replacing(&map, index, glb.into())?),
+            None => {
+                let first = self.tags.brought().map_or(0, |held| held.models.len());
+                (first, self.built_with(&map, &self.tags, &[(path, glb.into())])?)
+            }
+        };
+        let tag = made.map.models.get(first).and_then(|m| m.vehicle())
+            .ok_or_else(|| Refusal::new("model.file", "the build made no vehicle tag", "Check the model and the vehicle it starts from."))?;
         let report = made.vehicles.get_mut(first).and_then(Option::take)
             .ok_or_else(|| Refusal::new("model.file", "the vehicle document did not reach the build", "Export the model as a new GLB and compile it again."))?;
         self.tag_step(format!("compile {name}"), |app| {
-            app.tags.lay_brought(made.map, &made.set, &made.raw, first, false)
+            if replace.is_some() {
+                app.tags.replace_brought(made.map, &made.set, &made.raw, first)
+            } else {
+                app.tags.lay_brought(made.map, &made.set, &made.raw, first, false)
+            }
         }).map_err(|why| Refusal::new("level", why, "Check the level's tag names and resources."))?;
-        Ok(report)
+        Ok((tag, report))
     }
 }

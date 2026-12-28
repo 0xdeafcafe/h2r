@@ -23,8 +23,8 @@ const MODEL_STATE: &str = r#"{"state":"idle|running|stopping|stopped|done|failed
 const METHODS: &[MethodDef] = &[
     def(
         "asset.model.build",
-        "Build the saved asset from its picked concept and four-view sheet. The source defaults to the current picture provider. Use recipe to rebuild the hand-edited YAML locally. One job, stopped with job.stop. Refused for disc pictures or an unfinished concept",
-        r#"{"asset":"name","package?":"local package id, default edit target","source?":"codex|claude|recipe"}"#,
+        "Build the asset from its picked concept and scaled four-view sheet. The source is Claude when selected for pictures, otherwise Codex. Use source recipe to build a local YAML file, or rebuild its saved recipe. Stop with job.stop. AI refuses pictures made from the game's pictures whenever an agent calls it. A person can press AI from the concept in the window",
+        r#"{"asset":"name","package?":"local package id, default edit target","source?":"codex|claude|recipe","recipe?":"path to a local YAML file, for source recipe"}"#,
         MODEL_STATE,
         r#"{"asset":"block"}"#,
     ),
@@ -259,14 +259,24 @@ fn keep(app: &mut App, p: &P) -> Reply {
 
 fn model_build(app: &mut App, p: &P) -> Reply {
     let asset = p.str("asset")?;
-    let package = p.opt_str("package")?;
+    let package = p.opt_str("package")?.map(str::to_owned)
+        .or_else(|| crate::app::package_doc::target(&app.data_root()));
     let source = p.opt_str("source")?;
-    if package.is_none() && source.is_none() {
-        return app.asset_model_build(asset).map_err(|why| err(code::REFUSED, why));
+    let recipe = p.opt_str("recipe")?;
+    if let Some(id) = package.as_deref().and_then(|package| app.asset_docs.find(package, asset)).map(|open| open.id) {
+        app.asset_save(id).map_err(|why| err(code::REFUSED, why))?;
     }
     let mut params = json!({"asset":asset});
     if let Some(pkg) = package { params["package"] = json!(pkg); }
     if let Some(source) = source { params["source"] = json!(source); }
-    app.start_job("asset-model", &params).map_err(|why| err(code::REFUSED, why))?;
+    if let Some(recipe) = recipe { params["recipe"] = json!(recipe); }
+    app.start_job("asset-model", &params).map_err(|why| {
+        let protected = why.starts_with("ai.disc_upload");
+        let mut error = err(code::REFUSED, why);
+        if protected {
+            error.data = Some(json!({"error":"ai.disc_upload"}));
+        }
+        error
+    })?;
     Ok(app.asset_model_ai.json())
 }

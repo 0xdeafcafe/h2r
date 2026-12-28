@@ -262,13 +262,20 @@ Without `id` each works on the asset in front. [New asset](../new-asset-flow.md)
 | `asset.like {id?, thing?, path?}` | Adds a picture to go by: a thing of the game, or a file of yours |
 | `asset.pictures {id?, count?, like?}` | Owner's, for its cost. Concept pictures, four without `count`, or more `like` one |
 | `asset.pick {id?, picture}` | Picks a concept picture |
-| `asset.picture.own {id?, path, as?, material?}` | Your own picture as the concept, the sheet, or a material's colours |
+| `asset.concept.draw {id?}` | Opens the asset's blank canvas in Picture and returns the PNG path it saves |
+| `asset.picture.own {id?, path, as?, material?, from_game?}` | Import a concept, sheet or material colours. Set `from_game` for a concept or sheet generated from game references |
 | `asset.sheet {id?}` | Owner's, for its cost. The model sheet from the picked concept |
 | `asset.scale {id?, from, to, metres}` | The sheet's scale from one known length |
 | `asset.model.file {id?, path}` | The model from a glTF or OBJ file |
 | `asset.model.shape {id?, turn?, apart?, split?, cut?}` | One change to the model that is there |
+| `asset.model.build {asset, package?, source?, recipe?}` | Build from a picked concept and a scaled sheet. With `source: "recipe"`, use a local YAML file or the saved recipe. Read `asset.model.state` or stop with `job.stop`. Generated pictures based on game references require a press in the window |
+| `asset.view {id?, projection?, comparison?, triangles?, see_through?, missing_only?, part?}` | Reads or sets the asset tab's view controls. Comparison is `hidden`, `corner` or `beside`. Pass `part: null` to clear the spotlight |
 | `asset.marks.guess {id?, again?}` | Marks where the parts say they are |
-| `asset.try {id?}` | Puts it in the open level's draft and tries it, or says what stops it |
+| `asset.marks.copy {id?, from}` | Copy another vehicle's marks and drive settings |
+| `asset.damage.file {id?, state, path}` | Import a mesh for a damage state |
+| `asset.damage.preview {id?, state}` | Select a damage state to preview, including `new` |
+| `asset.attachment.file {id?, step, when, path}` | Import a file for an event on Effects or Sounds |
+| `asset.try {id?, at?}` | Puts the vehicle in the open level as one undo step. Repeating it replaces the previous build in place. Use `preview.try` to drive or test damage |
 
 `ai.providers` always lists `codex` (kinds `image`, cloud) with a `state` row equal to `codex.status`; `ai.generate {provider:"codex"}` makes a picture through it, at no dollar cost.
 

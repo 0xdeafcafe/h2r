@@ -32,7 +32,7 @@ pub(crate) struct Loaded {
 }
 
 impl Loaded {
-    fn new(scene: Scene, of_the_disc: bool) -> Self {
+    pub(super) fn new(scene: Scene, of_the_disc: bool) -> Self {
         let triangles: Vec<Vec<[u32; 3]>> = scene.meshes.iter().map(|m| m.triangles.iter().map(|t| t.vertices).collect()).collect();
         let raw: Vec<shape::Raw<'_>> = scene.meshes.iter().zip(&triangles).map(|(m, triangles)| shape::Raw { name: &m.name, points: &m.positions, triangles }).collect();
         let shapes = shape::boxes(&raw);
@@ -62,7 +62,7 @@ impl Loaded {
 /// `scene` in the asset's space: up is up, in world units, the longer way
 /// along `X`, its middle over the origin and its foot on the ground. Its
 /// parts and its materials each get a name of their own.
-fn stood(mut scene: Scene, take: &Take) -> Scene {
+pub(super) fn stood(mut scene: Scene, take: &Take) -> Scene {
     let up = take.up.unwrap_or(scene.up);
     let scale = take.scale.unwrap_or_else(|| file::units(scene.metres.unwrap_or(1.0)));
     let turned = |v: [f32; 3]| if up == Up::Y { [v[0], -v[2], v[1]] } else { v };
@@ -360,8 +360,14 @@ impl App {
         // It reads the saved file, and refuses one that was changed since.
         self.asset_save(id)?;
         self.ai_start(&package, &name)?;
-        self.asset_docs.building = Some((id, String::new(), None));
         Ok(())
+    }
+
+    pub(crate) fn asset_model_started(&mut self) {
+        let state = self.asset_model_ai.json();
+        self.asset_docs.building = state["package"].as_str().zip(state["asset"].as_str())
+            .and_then(|(package, name)| self.asset_docs.find(package, name))
+            .map(|open| (open.id, "Reading the model sheet".to_owned(), None));
     }
 
     pub(crate) fn asset_model_ai_stop(&mut self) -> Result<(), String> {
@@ -373,7 +379,7 @@ impl App {
         self.asset_docs.building.as_ref().filter(|b| b.0 == id).map(|(_, words, done)| AiWork { words: words.clone(), done: *done })
     }
 
-    pub(super) fn asset_model_ai_turn(&mut self) {
+    pub(crate) fn asset_model_ai_turn(&mut self) {
         let Some((id, ..)) = self.asset_docs.building else { return };
         let end = match self.ai_says() {
             Ai::Running(AiWork { words, done }) => {
@@ -396,9 +402,14 @@ impl App {
     /// Takes in the file another part of ick wrote, as one step.
     fn asset_reread(&mut self, id: u64) -> Result<(), String> {
         let open = self.asset_docs.get(id)?;
+        if open.history.dirty() {
+            return Err("You changed the open asset while the model was being built. Your edits are still open and the model is saved in the package".into());
+        }
         let (package, name) = (open.package.clone(), open.asset().name.clone());
         let saved = super::read(&self.asset_dir(&package)?, &name)?;
-        self.asset_edit(id, "Model by AI", None, saved)?;
+        let words = if self.asset_model_ai.json()["source"] == "recipe" { "Build from recipe" } else { "Model by AI" };
+        self.asset_edit(id, words, None, saved)?;
+        self.asset_docs.get_mut(id)?.build = None;
         self.asset_docs.get_mut(id)?.history.mark_saved();
         Ok(())
     }
@@ -407,6 +418,14 @@ impl App {
     /// and then what the level itself lacks.
     pub(crate) fn asset_try_off(&self, id: u64) -> Option<String> {
         let open = self.asset_docs.get(id).ok()?;
+        match open.asset().kind {
+            Kind::Vehicle => {}
+            Kind::Weapon => return Some("The compiler cannot build weapon tags yet".to_owned()),
+            Kind::Skybox => return Some("The compiler cannot build skybox tags yet".to_owned()),
+        }
+        if let Some(why) = ::asset_compile::authored_refusal(open.asset()) {
+            return Some(why.to_string());
+        }
         let all = open.steps();
         let stops = all.iter().filter(|s| s.id != StepId::TryIt);
         for step in stops {
@@ -420,34 +439,64 @@ impl App {
         self.asset_compile_off().map(str::to_owned)
     }
 
-    /// Puts it in the open level's draft and starts trying it.
+    pub(crate) fn asset_put_off(&self, id: u64) -> Option<String> {
+        self.asset_try_off(id).or_else(|| {
+            if self.asset_placed_tag(id).is_some() {
+                return None;
+            }
+            let Some(kind) = self.placing_block(map::FourCC(*b"vehi")) else {
+                return Some("This level has no vehicle palette".into());
+            };
+            if let Some(why) = self.session.add_refusal(kind) {
+                return Some(why.to_owned());
+            }
+            self.session.ground_below(self.session.camera().target).is_none()
+                .then(|| "Point the level's camera at ground where the vehicle can stand".to_owned())
+        })
+    }
+
+    /// Puts it in the open level's draft and shows it there.
     pub(crate) fn asset_try(&mut self, id: u64) -> Result<(), String> {
+        self.asset_try_at(id, None).map(drop)
+    }
+
+    pub(crate) fn asset_try_at(&mut self, id: u64, at: Option<[f32; 3]>) -> Result<TagId, String> {
         if let Some(why) = self.asset_try_off(id) {
             return Err(why);
         }
         self.asset_save(id)?;
         let open = self.asset_docs.get(id)?;
-        let (package, name, kind) = (open.package.clone(), open.asset().name.clone(), open.asset().kind);
-        let tag: TagId = self.asset_compiled(&package, &name)?;
-        use crate::play::try_it::{Kind as How, Op, request};
-        let how = match kind {
-            Kind::Vehicle => How::Drive,
-            Kind::Weapon => How::Fire,
-            Kind::Skybox => return Err("A sky is looked at in its level: open it and press Play".into()),
-        };
-        request(self, Op::Try { kind: how, tag, seat: None })
+        let (package, name, path) = (open.package.clone(), open.asset().name.clone(), open.asset().tag_path());
+        let tag = self.asset_compiled(&package, &name, &path, at)?;
+        self.bring_world_forward();
+        self.frame_selection();
+        Ok(tag)
     }
 
     /// Everything the page mends by itself, one press.
     pub(crate) fn asset_mend_all(&mut self, id: u64, step: StepId) -> Result<usize, String> {
-        let mut done = 0;
-        // A mend can change what else is wrong: each is asked for afresh.
-        for _ in 0..16 {
-            let all = self.asset_docs.get(id)?.steps();
-            let faults = all.into_iter().filter(|s| s.id == step).flat_map(|s| s.faults);
-            let Some(fix) = faults.filter_map(|f| f.fix).find(|f| !matches!(f, Fix::Go(_) | Fix::Paint(_))) else { break };
-            self.asset_mend(id, &fix)?;
-            done += 1;
+        let history = self.asset_docs.get(id)?.history.clone();
+        let result: Result<_, String> = (|| {
+            let mut done = 0;
+            // A mend can change what else is wrong: each is asked for afresh.
+            for _ in 0..16 {
+                let open = self.asset_docs.get(id)?;
+                let faults = open.steps().into_iter().filter(|s| s.id == step).flat_map(|s| s.faults);
+                let Some(fix) = faults.filter_map(|f| f.fix).find(|f| !matches!(f, Fix::Go(_) | Fix::Paint(_))) else { break };
+                let before = open.asset().clone();
+                self.asset_mend(id, &fix)?;
+                if self.asset_docs.get(id)?.asset() == &before {
+                    break;
+                }
+                done += 1;
+            }
+            Ok((done, self.asset_docs.get(id)?.asset().clone()))
+        })();
+        self.asset_docs.get_mut(id)?.history = history;
+        self.asset_model_turn(id);
+        let (done, next) = result?;
+        if done > 0 {
+            self.asset_edit(id, &format!("Fix {}", step.words()), None, next)?;
         }
         Ok(done)
     }
@@ -455,7 +504,7 @@ impl App {
 
 /// A file of ours read back: `glb` writes `(x, y, z)` as `(x, z, -y)`, in
 /// metres.
-fn back(mut scene: Scene) -> Scene {
+pub(super) fn back(mut scene: Scene) -> Scene {
     let scale = file::units(scene.metres.unwrap_or(1.0));
     for mesh in &mut scene.meshes {
         mesh.positions.iter_mut().for_each(|p| *p = [p[0], -p[2], p[1]].map(|c| c * scale));

@@ -94,6 +94,22 @@ impl Canvas {
     /// [`Self::triangle_with`] with holes: where `shade` gives nothing, what
     /// is behind the triangle still shows.
     pub fn triangle_cut(&mut self, p: [[f32; 3]; 3], mut shade: impl FnMut([f32; 3]) -> Option<[u8; 3]>) {
+        self.triangle_sampled(p, true, None, |weights| shade(weights));
+    }
+
+    /// Shade a face in the chosen projection. When asked for, the visible
+    /// triangle edges stand out one pixel inside each face.
+    pub(crate) fn triangle_preview(
+        &mut self,
+        p: [[f32; 3]; 3],
+        perspective: bool,
+        outline: Option<[u8; 4]>,
+        mut shade: impl FnMut([f32; 3]) -> [u8; 3],
+    ) {
+        self.triangle_sampled(p, perspective, outline, |weights| Some(shade(weights)));
+    }
+
+    fn triangle_sampled(&mut self, p: [[f32; 3]; 3], perspective: bool, outline: Option<[u8; 4]>, mut shade: impl FnMut([f32; 3]) -> Option<[u8; 3]>) {
         let edge = |a: [f32; 3], b: [f32; 3], x: f32, y: f32| (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
         let area = edge(p[0], p[1], p[2][0], p[2][1]);
         if area.abs() < 1e-6 || !area.is_finite() {
@@ -105,7 +121,14 @@ impl Canvas {
         // 1 / depth per corner, for the perspective-correct weights; a
         // corner at or behind the eye keeps the screen's weights.
         let inv = p.map(|q| if q[2] > 1e-6 { 1.0 / q[2] } else { 0.0 });
-        let perspective = inv.iter().all(|i| *i > 0.0 && i.is_finite());
+        let perspective = perspective && inv.iter().all(|i| *i > 0.0 && i.is_finite());
+        let outline = outline.map(|ink| {
+            let altitude: [f32; 3] = std::array::from_fn(|i| {
+                let (a, b) = (p[(i + 1) % 3], p[(i + 2) % 3]);
+                area.abs() / (a[0] - b[0]).hypot(a[1] - b[1])
+            });
+            (ink, altitude)
+        });
         for y in y0..=y1 {
             for x in x0..=x1 {
                 let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
@@ -127,10 +150,23 @@ impl Canvas {
                 } else {
                     [w0, w1, w2]
                 };
-                let Some(c) = shade(weights) else { continue };
+                let Some(mut c) = shade(weights) else { continue };
+                if let Some((ink, altitude)) = outline
+                    && (w0 * altitude[0]).min(w1 * altitude[1]).min(w2 * altitude[2]) < 1.0
+                {
+                    let a = f32::from(ink[3]) / 255.0;
+                    c = std::array::from_fn(|i| (f32::from(c[i]) * (1.0 - a) + f32::from(ink[i]) * a).round() as u8);
+                }
                 self.depth[at] = z;
                 self.blend(x, y, [c[0], c[1], c[2], 255]);
             }
+        }
+    }
+
+    /// Reveal the background through the nearest drawn face at each pixel.
+    pub(crate) fn reveal_background(&mut self, background: &[u8], opacity: f32) {
+        for (face, under) in self.rgba.iter_mut().zip(background) {
+            *face = (f32::from(*face) * opacity + f32::from(*under) * (1.0 - opacity)).round() as u8;
         }
     }
 

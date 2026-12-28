@@ -8,14 +8,17 @@ use asset_flow::guess::side_of;
 use asset_flow::{Asset, Drive, Kind, Mark, Seat, Shaped, Side, Sits, StepId, Way as Made, What, Wheel, shape};
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use dear_imguizmo::{GuizmoExt, Mode, MoveType, Operation};
+use map::FourCC;
 use scenario_edit::geometry;
 
-use super::model::{Seen, View};
-use super::{Way, act, edit, needs_model, nothing, say, ways};
+use super::model::{Seen, View, projection};
+use super::things::Things;
+use super::{Way, act, each_way, edit, needs_model, nothing, say};
 use crate::app::asset_docs::AssetAction;
-use crate::app::model_build::on_level;
-use crate::ui::kit::button::Button;
-use crate::ui::kit::field::{Change, Combo, Number, Vector};
+use crate::app::model_build::{Surface, on_level};
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, button_width};
+use crate::ui::kit::field::{Change, Combo, Number, TextField, Vector};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Pad};
@@ -32,6 +35,7 @@ use crate::viewport::gizmo_look;
 /// The corners a ring is drawn with.
 const RING: usize = 40;
 const ADD: &str = "##asset-mark-add";
+const COPY: &str = "##asset-marks-donor";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Shows {
@@ -58,6 +62,7 @@ impl Shows {
 #[derive(Default)]
 pub(super) struct PhysicsPage {
     view: View,
+    things: Things,
     shows: Shows,
     /// The mark picked, by name.
     picked: Option<(u64, String)>,
@@ -144,15 +149,20 @@ impl PhysicsPage {
         let asset = open.asset().clone();
         let loaded = open.loaded().cloned();
         let off = needs_model(&asset);
+        let copy_off = cx.app.asset_marks_copy_off(id).err();
         let mut dock = Dock::new(ui, area);
-        match ways(ui, &mut dock, [
-            Way { id: "asset-marks-copy", name: "Import", note: "Copy a vehicle in the game", does: "Takes the marks of one of the game's", icon: Icon::Download, on: false, off: Some("Reading the marks out of a game vehicle is not in this build of ick yet. Put them on here, or start from the first guess") },
+        each_way(ui, &mut dock, [
+            Way { id: "asset-marks-copy", name: "Import", note: "Copy a vehicle in the game", does: "Replaces the marks with the ones copied from a vehicle", icon: Icon::Download, on: asset.physics.way == Made::Import, off: copy_off.as_deref() },
             Way { id: "asset-marks-build", name: "Build here", note: "Drag the marks on the model", does: "Pick a mark and drag it, or add one", icon: Icon::Wheel, on: asset.physics.way == Made::Build, off },
             Way { id: "asset-marks-guess", name: "AI first guess", note: "Sets the marks from the model", does: "Puts every mark where the parts say it goes, in place of the ones there are. It is worked out here and nothing is sent", icon: Icon::Star, on: asset.physics.way == Made::Ai, off },
-        ]) {
-            Some(1) => edit(cx, id, "Build here", None, |a| a.physics.way = Made::Build),
-            Some(2) => act(cx, AssetAction::Guess(id)),
+        ], |picked| match picked {
+            0 => self.things.open(ui, cx.app, COPY, &[FourCC(*b"vehi")]),
+            1 => edit(cx, id, "Build here", None, |a| a.physics.way = Made::Build),
+            2 => act(cx, AssetAction::Guess(id)),
             _ => {}
+        });
+        if let Some(from) = self.things.show(ui, COPY) {
+            act(cx, AssetAction::MarksCopy { id, from });
         }
         let Some(loaded) = loaded else {
             dock.fill(|area| nothing(ui, area, Icon::Wheel, "No model yet", "The marks stand on the model: make that first"));
@@ -161,9 +171,27 @@ impl PhysicsPage {
         let whole = shape::whole(&loaded.shapes);
         dock.top(size::PANE_TOOLS, |area| area.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |_| {
             let on = Shows::ALL.iter().position(|s| *s == self.shows).unwrap_or_default();
-            if let Some(at) = tabs::segmented(ui, &["All", "Wheels", "Weight", "Seats"], "asset-marks-shown", on) {
+            let tips = ["Shows every mark", "Shows wheels and lift points", "Shows the balance mark", "Shows seats and their ways in"];
+            if let Some(at) = tabs::segmented_tips(ui, &["All", "Wheels", "Weight", "Seats"], &tips, "asset-marks-shown", on) {
                 self.shows = Shows::ALL[at];
             }
+            if asset.kind == Kind::Vehicle {
+                ui.same_line_with_spacing(0.0, space::EDGE);
+                if let Ok(open) = cx.app.asset_docs.get_mut(id) {
+                    bar::word(ui, "Truck");
+                    let tip = Tip::new("Truck", "See through fades the truck to reveal the ground and its marks");
+                    let options = ["Solid", "See through"];
+                    let on = usize::from(open.see_through);
+                    if let Some(at) = Combo::new("asset-marks-truck", tip, options[on], button_width(ui, "See through")).choose(ui, &options, on) {
+                        open.see_through = at == 1;
+                    }
+                    self.view.surface(if open.see_through { Surface::SeeThrough } else { Surface::Opaque });
+                }
+            } else {
+                self.view.surface(Surface::Opaque);
+            }
+            ui.same_line_with_spacing(0.0, space::EDGE);
+            projection(ui, cx.app, id, "asset-marks-perspective", None);
             ui.same_line_with_spacing(0.0, space::EDGE);
             if Button::new("asset-mark-add", "Add a mark", "Puts a wheel, a seat, a muzzle or another mark on the model").icon(Icon::Add).show(ui) {
                 menu::open_below(ui, ADD, false);
@@ -263,7 +291,7 @@ impl PhysicsPage {
         let _id = g.push_id_str("asset-gizmo");
         g.set_drawlist_window();
         g.set_rect(seen.corner[0], seen.corner[1], seen.room[0], seen.room[1]);
-        g.set_orthographic(false);
+        g.set_orthographic(seen.camera.ortho.is_some());
         gizmo_look::begin(&g, seen.room, handle);
         let view = geometry::flat(&seen.camera.view());
         let projection = geometry::flat(&seen.camera.proj(seen.aspect));
@@ -306,6 +334,12 @@ impl PhysicsPage {
         }
         if asset.kind == Kind::Vehicle {
             weight(cx, id, &asset);
+            wheels(cx, id, &asset);
+            if let Some(from) = &asset.physics.copied_from {
+                let path = crate::ui::screens::model::parts::short(from);
+                let mut show = true;
+                band(ui, "asset-marks-copied", "Marks copied from", path, &mut show);
+            }
         }
         let mut show = true;
         band(ui, "asset-marks", "Marks", &asset.physics.marks.len().to_string(), &mut show);
@@ -405,6 +439,14 @@ impl PhysicsPage {
                     }
                 });
                 number("asset-seat-reach", "Reach", "How near they must stand to get in", "units", [0.01, 2.0], &mut seat.reach);
+                let tip = Tip::new("Animations", "The rider animation mode, such as warthog_d. Clear it to match the donor's seat role");
+                let mut mode = seat.moves_like.clone().unwrap_or_default();
+                property(ui, "asset-seat-animations", tip, "", None, |w| {
+                    if TextField::new("asset-seat-animations-field", tip, "As the donor", w).show(ui, &mut mode) {
+                        seat.moves_like = (!mode.trim().is_empty()).then(|| mode.trim().to_owned());
+                        field = Some("animations");
+                    }
+                });
             }
             What::Balance | What::Lamp | What::Exhaust | What::Muzzle => {
                 number("asset-mark-facing", "Faces", "Turned left from ahead", "\u{b0}", [-180.0, 180.0], &mut now.facing);
@@ -445,6 +487,17 @@ fn weight(cx: &mut Cx<'_, '_>, id: u64, asset: &Asset) {
     if changed {
         edit(cx, id, "Weight", Some("weight"), |a| a.physics.weight = (kilos > 0.0).then_some(kilos));
     }
+    if let Some(mark) = asset.physics.marks.iter().find(|m| matches!(m.what, What::Balance)) {
+        let mut at = mark.at;
+        let tip = Tip::new("Balances at", "The centre of mass, measured ahead, left and up");
+        let mut changed = false;
+        property(ui, "asset-balance", tip, "", None, |w| {
+            changed = Vector { id: "asset-balance-field", tip, width: w, speed: 0.005, decimals: 2, unit: "", steers: false, change: Change::None, off: None }.show(ui, &mut at).changed;
+        });
+        if changed {
+            change_mark(cx, id, "Balance", Some("balance"), &mark.name, |m| m.at = at);
+        }
+    }
     let mut speed = asset.physics.speed.unwrap_or_default() / UNITS_PER_METRE * 3.6;
     let tip = Tip::new("Top speed", "Straight ahead on the flat. Nothing takes it from what lends it its physics");
     let mut changed = false;
@@ -454,6 +507,73 @@ fn weight(cx: &mut Cx<'_, '_>, id: u64, asset: &Asset) {
     if changed {
         edit(cx, id, "Top speed", Some("speed"), |a| a.physics.speed = (speed > 0.0).then_some(speed / 3.6 * UNITS_PER_METRE));
     }
+}
+
+fn wheels(cx: &mut Cx<'_, '_>, id: u64, asset: &Asset) {
+    let ui = cx.ui;
+    let count = asset.physics.wheels().count();
+    if count == 0 {
+        return;
+    }
+    let mut show = true;
+    band(ui, "asset-wheels", "Wheels", &count.to_string(), &mut show);
+    let powered = asset.physics.wheels().filter(|(_, w)| w.driven).count();
+    let on = if powered == count { 0 } else if powered == 0 { 1 } else { 2 };
+    let words = ["All wheels", "No wheels", "Selected wheels"];
+    let tip = Tip::new("Driven by", "Powers all or none. Pick individual wheels to power a subset");
+    let mut choose = None;
+    property(ui, "asset-wheels-driven", tip, "", None, |w| {
+        choose = Combo::new("asset-wheels-driven-field", tip, words[on], w).choose(ui, &words[..2], on);
+    });
+    if let Some(to) = choose {
+        edit(cx, id, "Driven wheels", None, |asset| {
+            for mark in &mut asset.physics.marks {
+                if let What::Wheel(wheel) = &mut mark.what {
+                    wheel.driven = to == 0;
+                }
+            }
+        });
+    }
+    let mut steering = asset.physics.wheels().find_map(|(_, wheel)| (wheel.steers > 0.0).then_some(wheel.steers)).unwrap_or_default();
+    let mut spring = asset.physics.wheels().next().map_or(0.0, |(_, wheel)| wheel.spring);
+    let various_steering = asset.physics.wheels().any(|(_, wheel)| wheel.steers != 0.0 && wheel.steers != steering);
+    let various_springs = asset.physics.wheels().any(|(_, wheel)| wheel.spring != spring);
+    let mut steered = false;
+    let tip = Tip::new("Steers", "Changes how far the steering wheels turn");
+    let off = (steering == 0.0).then_some("Pick a wheel and give it a steering angle first");
+    property(ui, "asset-wheels-steers", tip, "", None, |w| {
+        steered = Number::new("asset-wheels-steers-field", tip, w).unit("\u{b0}").ends([0.0, 80.0])
+            .differs(various_steering).off(off).show(ui, &mut steering);
+    });
+    if steered {
+        edit(cx, id, "Steers", Some("wheels-steer"), |asset| {
+            for mark in &mut asset.physics.marks {
+                if let What::Wheel(wheel) = &mut mark.what && wheel.steers != 0.0 {
+                    wheel.steers = steering;
+                }
+            }
+        });
+    }
+    let mut sprung = false;
+    let tip = Tip::new("Spring", "Changes the travel of every wheel");
+    property(ui, "asset-wheels-spring", tip, "", None, |w| {
+        sprung = Number::new("asset-wheels-spring-field", tip, w).unit("units").ends([0.0, 2.0])
+            .differs(various_springs).show(ui, &mut spring);
+    });
+    if sprung {
+        edit(cx, id, "Spring", Some("wheel-springs"), |asset| {
+            for mark in &mut asset.physics.marks {
+                if let What::Wheel(wheel) = &mut mark.what {
+                    wheel.spring = spring;
+                }
+            }
+        });
+    }
+    let why = "The drive donor supplies the contact material";
+    let tip = Tip::new("Tyre", why);
+    property(ui, "asset-wheels-tyre", tip, "", None, |w| {
+        Combo::new("asset-wheels-tyre-field", tip, "As the drive donor", w).off(Some(why)).choose(ui, &[], 0);
+    });
 }
 
 /// A ring of `radius` about `at`, standing along the way it rolls or lying

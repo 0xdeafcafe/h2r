@@ -30,6 +30,9 @@ pub enum Drive {
 pub struct Physics {
     #[serde(default)]
     pub way: Way,
+    /// Vehicle whose marks were copied, even after the marks are edited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_from: Option<String>,
     #[serde(default)]
     pub drive: Drive,
     /// Kilograms; by its size when none.
@@ -44,7 +47,7 @@ pub struct Physics {
 
 impl Default for Physics {
     fn default() -> Self {
-        Self { way: Way::None, drive: Drive::default(), weight: None, speed: None, marks: Vec::new() }
+        Self { way: Way::None, copied_from: None, drive: Drive::default(), weight: None, speed: None, marks: Vec::new() }
     }
 }
 

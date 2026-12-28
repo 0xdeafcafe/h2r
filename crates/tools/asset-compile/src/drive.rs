@@ -7,10 +7,10 @@ use crate::donor::{Donor, drive_type};
 use crate::rig::{Marker, ReadMarker};
 use crate::{Refusal, Report, words::*};
 
-const FRICTION: u32 = 0x2f0;
-const LIFT: u32 = 0x2e8;
+pub(crate) const FRICTION: u32 = 0x2f0;
+pub(crate) const LIFT: u32 = 0x2e8;
 const PHANTOM: u32 = 0x2f8;
-const POINT_SIZE: usize = 0x4c;
+pub(crate) const POINT_SIZE: usize = 0x4c;
 const PHANTOM_SIZE: usize = 0x2a0;
 const MAX_CONTACTS: usize = 16;
 const CLEARANCE: f32 = 0.02 * asset_flow::doc::UNITS_PER_METRE;

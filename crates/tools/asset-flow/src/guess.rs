@@ -111,6 +111,7 @@ pub fn side_of(at: [f32; 3], all: &Shaped) -> Side {
 pub fn set(asset: &mut Asset, parts: &[Shaped]) {
     asset.physics.marks = guess(asset, parts);
     asset.physics.way = Way::Ai;
+    asset.physics.copied_from = None;
 }
 
 /// Adds only what is missing, and moves nothing a person put there.

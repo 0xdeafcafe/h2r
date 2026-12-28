@@ -4,6 +4,7 @@
 //! Page lists levels.
 
 pub(crate) mod captioned;
+pub(crate) mod checklist;
 mod illustration;
 pub(crate) mod level;
 pub(crate) mod picture;

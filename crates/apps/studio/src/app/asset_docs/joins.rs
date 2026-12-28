@@ -1,19 +1,8 @@
 //! Where the asset's pages meet the parts that are built apart from them:
 //! the model by AI (`app/asset_model_ai.rs`) and the tags of the vehicle
 //! (`app/asset_compile.rs`). Each is asked for here and nowhere else.
-//!
-//! Neither is in this build yet, and each page's button says so. To join
-//! one, put its call in place of the refusal:
-//!
-//! ```text
-//! off            None once it is there
-//! ai_start       self.asset_save(id)?; self.asset_model_build(&name).map(drop)
-//! ai_stop        self.asset_model_stop()
-//! ai_says        self.asset_model_state(): state, step, attempt, limit
-//! compile        self.compile_asset(&package, &name), and then the tag
-//! ```
 
-use map::TagId;
+use map::{FourCC, TagId};
 
 use super::super::App;
 
@@ -27,42 +16,105 @@ pub(crate) struct AiWork {
 /// How a build of the model ended, or that it goes on.
 pub(super) enum Ai {
     Idle,
-    #[allow(dead_code)] // Answered once the builder is joined.
     Running(AiWork),
-    #[allow(dead_code)]
     Done,
-    #[allow(dead_code)]
     Failed(String),
 }
-
-const NO_AI: &str = "The AI model builder is not in this build of ick yet. Import a model or build one here";
-const NO_COMPILE: &str = "Turning an asset into the game's tags is not in this build of ick yet. Everything here is saved until it is";
 
 impl App {
     /// Why AI can't build the model of an asset.
     pub(crate) fn asset_ai_off(&self) -> Option<&'static str> {
-        Some(NO_AI)
+        self.asset_model_ai.running().then_some("Stop the current model build or let it finish first")
     }
 
     /// Why an asset can't be put in the level.
     pub(crate) fn asset_compile_off(&self) -> Option<&'static str> {
-        Some(NO_COMPILE)
+        self.asset_compile_refusal()
     }
 
-    pub(super) fn ai_start(&mut self, _package: &str, _name: &str) -> Result<(), String> {
-        Err(NO_AI.into())
+    pub(super) fn ai_start(&mut self, package: &str, name: &str) -> Result<(), String> {
+        self.start_asset_model_in_window(&serde_json::json!({"asset":name, "package":package})).map(drop)
     }
 
     pub(super) fn ai_stop(&mut self) -> Result<(), String> {
-        Err("No model is being built".into())
+        self.asset_model_stop()
     }
 
     pub(super) fn ai_says(&mut self) -> Ai {
-        Ai::Idle
+        let state = self.asset_model_ai.json();
+        let words = state["step"].as_str().unwrap_or_default().to_owned();
+        match state["state"].as_str() {
+            Some("running" | "stopping") => {
+                let attempt = state["attempt"].as_u64().unwrap_or(0);
+                let done = state["limit"].as_u64().filter(|n| *n > 0)
+                    .map(|n| attempt.saturating_sub(1) as f32 / n as f32);
+                Ai::Running(AiWork { words, done })
+            }
+            Some("done") => Ai::Done,
+            Some("failed") => Ai::Failed(words),
+            _ => Ai::Idle,
+        }
     }
 
-    /// Puts the asset's tags in the open level's draft. Its own tag.
-    pub(super) fn asset_compiled(&mut self, _package: &str, _name: &str) -> Result<TagId, String> {
-        Err(NO_COMPILE.into())
+    /// Compiles and places the vehicle as one level edit. A new build keeps
+    /// the first placement's transform, name and palette slot.
+    pub(super) fn asset_compiled(&mut self, package: &str, name: &str, path: &str, at: Option<[f32; 3]>) -> Result<TagId, String> {
+        self.sync_tags();
+        let already_placed = self.tags.tags().iter()
+            .find(|tag| tag.group.0 == *b"vehi" && tag.name.eq_ignore_ascii_case(path))
+            .is_some_and(|tag| self.asset_placement(tag.id).is_some());
+        let at = if already_placed {
+            None
+        } else {
+            let kind = self.placing_block(FourCC(*b"vehi")).ok_or("This level has no vehicle palette")?;
+            if let Some(why) = self.session.add_refusal(kind) {
+                return Err(why.to_owned());
+            }
+            Some(at.or_else(|| self.session.ground_below(self.session.camera().target))
+                .filter(|at| at.iter().all(|value| value.is_finite()))
+                .ok_or("Point the level's camera at ground where the vehicle can stand")?)
+        };
+        let label = format!("Put {name} in the level");
+        let since = self.step_clock_now();
+        let trial = self.try_edits();
+        let result = (|| {
+            let (tag, _) = self.compile_vehicle(package, name).map_err(|why| why.to_string())?;
+            if !self.session.expect_tag_as(tag, FourCC(*b"vehi"), path).map_err(|why| why.to_string())? {
+                return Err("The level uses this vehicle's tag number already".to_owned());
+            }
+            if let Some((kind, index)) = self.asset_placement(tag) {
+                self.session.select(Some((kind, index)));
+            } else if let Some(at) = at {
+                use super::super::interact::{Payload, Target};
+                self.drop_apply(&Payload::Tag(format!("vehi:{path}")), &Target::Viewport { at })?;
+            } else {
+                return Err("The previous vehicle's placement could not be found".into());
+            }
+            Ok(tag)
+        })();
+        match result {
+            Ok(tag) => {
+                self.keep_together(since, label);
+                Ok(tag)
+            }
+            Err(why) => {
+                self.take_back_edits(trial)?;
+                Err(why)
+            }
+        }
+    }
+
+    fn asset_placement(&self, tag: TagId) -> Option<(scenario_edit::BlockKind, usize)> {
+        let level = self.session.scenario()?;
+        let kind = self.placing_block(FourCC(*b"vehi"))?;
+        (0..level.block(kind).len()).find(|&index| {
+            level.placed_tags(kind, index).iter().any(|t| t.id == tag)
+        }).map(|index| (kind, index))
+    }
+
+    pub(crate) fn asset_placed_tag(&self, id: u64) -> Option<TagId> {
+        let path = self.asset_docs.get(id).ok()?.asset().tag_path();
+        let tag = self.tags.tags().iter().find(|t| t.group.0 == *b"vehi" && t.name.eq_ignore_ascii_case(&path))?;
+        self.asset_placement(tag.id).map(|_| tag.id)
     }
 }

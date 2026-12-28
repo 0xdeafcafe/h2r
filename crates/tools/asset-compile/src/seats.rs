@@ -27,13 +27,21 @@ fn refuse(mark: &str, why: impl Into<String>, fix: &str) -> Refusal {
     Refusal::new(mark, why, fix)
 }
 
-fn role(row: &Block) -> Sits {
+pub(crate) fn role(row: &Block) -> Sits {
     match u32_at(row, 0) & (DRIVER | GUNNER) {
         DRIVER => Sits::Driver,
         GUNNER => Sits::Gunner,
         _ if u32_at(row, 0) & DRIVER != 0 => Sits::Driver,
         _ => Sits::Passenger,
     }
+}
+
+pub(crate) fn playable(row: &Block) -> bool {
+    u32_at(row, 0) & (BOARDING | INVALID_FOR_PLAYER) == 0
+}
+
+pub(crate) fn templates(vehicle: &Block) -> Result<Vec<Block>, Refusal> {
+    rows(vehicle, SEATS, STRIDE)
 }
 
 fn fitting_seats(asset: &Asset) -> Result<Vec<(&Mark, &Seat)>, Refusal> {
@@ -66,14 +74,13 @@ pub(crate) fn write(
     markers: &mut Vec<Marker>,
     report: &mut Report,
 ) -> Result<Vec<SeatCheck>, Refusal> {
-    let templates = rows(&donor.vehicle, SEATS, STRIDE)?;
+    let templates = templates(&donor.vehicle)?;
     let authored = fitting_seats(asset)?;
     let mut seats = Vec::new();
     let mut used_names: BTreeSet<_> = markers.iter().map(|m| m.name.clone()).collect();
     let mut by_template = BTreeMap::new();
     let mut checks = Vec::new();
     for (i, (mark, seat)) in authored.into_iter().enumerate() {
-        let playable = |row: &Block| u32_at(row, 0) & (BOARDING | INVALID_FOR_PLAYER) == 0;
         let fits = |row: &Block| playable(row) && role(row) == seat.role;
         let (source_index, template) = templates
             .iter()
