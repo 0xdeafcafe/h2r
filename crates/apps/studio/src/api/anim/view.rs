@@ -252,6 +252,8 @@ pub(super) fn act(app: &mut App, p: &P) -> Reply {
     // An edit of the graph gives it another key, and its clips again.
     app.clip_follow(tag);
     let s = app.clip_showing();
+    // Save is about this clip before the page is next drawn.
+    app.clip_hold(s.as_ref());
     let doc = s.as_ref().and_then(|s| s.doc);
     Ok(json!({
         "did": did,

@@ -130,6 +130,21 @@ impl App {
         }
     }
 
+    /// The shape of what `tag` draws was edited since the level was opened: a
+    /// render model, a model or a thing that has it.
+    #[cfg(feature = "native")]
+    pub(crate) fn shape_edited(&self, tag: TagId) -> bool {
+        let session = &self.modeling.session;
+        let edited = |t: &MeshTarget| t.kind == TargetKind::ModeSection && session.ops(*t).iter().any(|op| !op.only_selects());
+        let edited: Vec<TagId> = session.open_targets().iter().filter(|t| edited(t)).map(|t| t.tag).collect();
+        if edited.is_empty() || edited.contains(&tag) {
+            return !edited.is_empty();
+        }
+        let doc = self.shown_tags();
+        let mode = self.model_of(tag).and_then(|hlmt| super::blank::reference(doc, hlmt, "render_model")).flatten();
+        mode.is_some_and(|mode| edited.contains(&mode))
+    }
+
     /// Keeps the Model screen with edit mode, before each frame: a mesh it
     /// did not put there itself brings the model forward on Shape, and edit
     /// mode ends when the screen no longer shows its mesh. The edits stay.
@@ -155,11 +170,33 @@ impl App {
         // The thing in front, or the one last looked at, when it is drawn by
         // this one.
         let front = self.front_tag_doc().filter(|&tag| self.model_setup(tag).is_ok_and(|m| m.target.mode == t.tag));
-        let here = front.or_else(|| self.model_view.source.as_ref().filter(|m| m.target.mode == t.tag).map(|m| m.target.tag));
+        // An object opens on its form, so one that has to be opened is its
+        // model.
+        let last = self.model_view.source.as_ref().filter(|m| m.target.mode == t.tag);
+        let here = front.or_else(|| last.map(|m| m.target.hlmt.unwrap_or(m.target.tag)));
         let tag = here.unwrap_or(t.tag);
         self.model_view.state_for(tag).shape = true;
+        if front.is_some() {
+            self.show_model_tab(tag);
+        }
         Some(self.brings(tag))
     }
+
+    /// Turns the tab of `tag`, which is in front, to its Model page: an
+    /// object opens on its form.
+    #[cfg(feature = "native")]
+    pub(crate) fn show_model_tab(&mut self, tag: TagId) {
+        let kind = self.tag_address(tag).as_ref().and_then(crate::app::frame::kind_tab_of);
+        if let Some(kind) = kind.filter(|k| k.rich == Some(crate::fields::model_view::ID))
+            && let Err(why) = self.show_tag_tab(tag, kind.id, None)
+        {
+            self.error(why);
+        }
+    }
+
+    /// The browser shows a model on the page of its tag.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn show_model_tab(&mut self, _tag: TagId) {}
 }
 
 #[cfg(test)]

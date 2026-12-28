@@ -12,6 +12,7 @@ use crate::app::tag_tests;
 
 const BIPED: &str = r"bipd:invented\stickman";
 const MODE: &str = r"mode:invented\stickman";
+const GRAPH: &str = r"jmad:invented\stickman";
 
 struct Temp(PathBuf);
 impl Temp {
@@ -56,6 +57,7 @@ fn a_call_sets_the_bench_and_how_the_wrap_is_looked_at() {
     assert_eq!((&first["tag"], &first["bench"], &first["wrap"], &first["brighter"]), (&json!(BIPED), &json!("looks"), &json!("picture"), &Value::Null));
     assert_eq!(first["benches"], json!(["looks", "damage", "shape", "wrap", "bumps"]));
     assert_eq!(app.front_tag_doc().and_then(|id| crate::app::edit_lines::tag_ref(&app.tags, id)).as_deref(), Some(BIPED), "it is brought to the front");
+    assert!(app.shows_model(app.front_page()), "on its Model page, not its form");
 
     let set = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "bench": "damage", "wrap": "stretch", "brighter": 2.5 }));
     assert_eq!((&set["bench"], &set["wrap"], &set["brighter"]), (&json!("damage"), &json!("stretch"), &json!(2.5)));
@@ -106,7 +108,28 @@ fn a_mesh_that_is_open_already_brings_the_page_to_shape_again() {
         frame(&mut app);
         assert_eq!(app.model_view.state.bench(), Bench::Shape);
         assert_eq!(app.front_tag_doc(), Some(biped), "the thing in front is drawn by this mesh: it stays");
+        assert!(app.shows_model(app.front_page()), "and on its Model page");
         assert!(app.sync_shape().is_none(), "once is enough");
         app.model_view.state_for(biped).set_bench(Bench::Looks);
+        app.show_tag_tab(biped, "data", None).unwrap();
     }
+}
+
+#[test]
+fn a_tab_is_marked_while_the_shape_or_a_clip_of_it_is_not_saved() {
+    let t = Temp::new("marked");
+    let (mut app, mut api) = open(&t);
+    call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED }));
+    let biped = crate::app::Doc::Tag(app.front_tag_doc().unwrap());
+    call(&mut api, &mut app, m::MESH_OPEN, json!({ "tag": "stickman", "section": 0 }));
+    call(&mut api, &mut app, m::MESH_SELECT, json!({ "mode": "vert", "ids": [0] }));
+    assert!(!app.doc_dirty(biped), "picking a point changes nothing");
+    call(&mut api, &mut app, m::MESH_TRANSFORM, json!({ "translate": [0.0, 0.0, 0.1] }));
+    assert!(app.doc_dirty(biped), "the thing in front has another shape");
+    app.dispatch(crate::app::Action::UndoDoc(crate::app::Doc::Map));
+    assert!(!app.doc_dirty(biped), "Undo takes it back");
+
+    call(&mut api, &mut app, m::ANIM_NEW, json!({ "tag": GRAPH, "name": "wave", "frames": 10 }));
+    let graph = app.tags.tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    assert!(app.doc_dirty(crate::app::Doc::Tag(graph)), "a clip of the graph is not saved");
 }
