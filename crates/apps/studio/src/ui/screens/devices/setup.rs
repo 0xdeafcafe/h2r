@@ -105,7 +105,7 @@ impl State {
         let elapsed = self.began.get_or_insert_with(Instant::now).elapsed().as_secs_f32();
         let states: Vec<_> = now.needs.iter().map(|(need, met)| (*need, outcome(met))).collect();
         if self.before.is_empty() {
-            self.changes.push((told::clock(elapsed), format!("Checking {}", now.kind.words())));
+            self.changes.push((told::clock(elapsed), format!("Setup · Checking {}", now.kind.words())));
         }
         for &(need, state) in &states {
             if !self.before.contains(&(need, state)) && (!self.before.is_empty() || state == "Done") {
@@ -268,14 +268,12 @@ impl Devices {
         let changes = &self.setup.changes;
         let pick = &mut self.setup.pick;
         let mut copy = pick.keys(ui, cx.focused);
-        dock.top(size::PANE_TOOLS, |area| {
-            bar::pane_tools(ui, area.width(), size::TOOL, |end| match end {
-                End::Left => bar::said(ui, "Time since setup began"),
-                End::Right => {
-                    let name = pick.copy_words(changes.len(), "Copy setup history");
-                    copy |= Tool::new("setup-copy", Icon::Copy, &name, "Copies check names, times and outcomes")
-                        .off(changes.is_empty().then_some("No checks yet")).key(Bound::Own("Cmd+C")).show(ui);
-                }
+        dock.top(size::TABLE_ROW, |area| {
+            lines::setup_head(ui, area.width(), size::TOOL, ["Time", "Source", "Message"]);
+            area.pad(Pad::sides(space::EDGE, 0.0)).stick(Stick::Right, [size::TOOL, size::TOOL]).draw(ui, |_| {
+                let name = pick.copy_words(changes.len(), "Copy setup history");
+                copy |= Tool::new("setup-copy", Icon::Copy, &name, "Copies check names, times and outcomes")
+                    .off(changes.is_empty().then_some("No checks yet")).key(Bound::Own("Cmd+C")).show(ui);
             });
         });
         let reveal = pick.navigate(ui, cx.focused, changes.len());
@@ -351,9 +349,10 @@ impl Devices {
         };
         let leave = Button::new("device-setup-leave", words, does);
         let mut played = false;
-        layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |column| {
+        let header_pad = Pad::sides(size::DIALOG_INSET, size::DIALOG_INSET - space::GROUP);
+        layout::column(ui, |column| column.inset(header_pad, |column| {
             let leave_w = leave.natural(ui);
-            let side = size::VALUE_ROW_INLINE;
+            let side = size::DEVICE_SETUP_PLATE;
             let columns = [Len::Is(side), Len::REST, Len::Is(leave_w)];
             let code = device.as_ref().map_or_else(|| example_code(kind), |d| d.code.as_str());
             let mut left = false;
@@ -422,10 +421,13 @@ impl Devices {
             _ if next => (Stage::Next, told::need_how(need, kind)),
             _ => (Stage::Later, ""),
         };
-        start::step_open(ui, n, stage, check_name(need, kind), about, width);
+        let value = if stage == Stage::Done { check_value(need, met, next) } else { String::new() };
+        start::step_outcome(ui, n, stage, check_name(need, kind), "", &value, width);
         if next {
-            let pad = Pad { left: STEP_WORDS, right: PAD, bottom: PAD, ..Pad::default() };
+            let pad = Pad { left: STEP_WORDS, right: PAD, top: size::DIALOG_INSET - space::GROUP, bottom: PAD };
             layout::column_wide(ui, width, |column| column.inset(pad, |column| {
+                column.gap(space::ICON);
+                column.put(|room| paragraph(ui, about, t::TEXT, room));
                 if need == Need::Signing && kind.apple() {
                     column.put(|_| self.details.sign(cx, kind));
                 }
