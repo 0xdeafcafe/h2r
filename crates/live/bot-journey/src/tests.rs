@@ -137,7 +137,9 @@ impl Play {
                 return;
             };
             let back = Reach::from(&self.grid, goal, &|c| shut.contains(&c));
-            let here = self.grid.on(self.s.at).unwrap();
+            let Some(here) = self.grid.on(self.s.at) else {
+                return;
+            };
             if here == end {
                 goal
             } else {
@@ -343,7 +345,7 @@ fn hints_are_weighed_only_when_they_are_on() {
             at,
             inside: false,
         });
-        let world = |s: &mut Sight, _| s.hints.retain(|h| apart(h.at, s.at) > 1.0);
+        let world = |s: &mut Sight, _| s.hints.retain(|h| apart(h.at, s.at) > REACHED);
         assert!(p.play(200, world, |p| p.s.hints.is_empty()));
         p.play(1, |_, _| {}, |_| false);
         assert_eq!(p.brain.report().by_hint, u32::from(hints));

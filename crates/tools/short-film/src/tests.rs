@@ -340,6 +340,7 @@ fn auto_cut_alternates_and_word_drag_moves_the_transition() {
     let shots = cut_for_me(&film).unwrap();
     assert_eq!(shots.len(), 2);
     assert_ne!(shots[0].camera, shots[1].camera);
+    near(shots[0].at, film.range.from);
     let cut = shots[1].at;
     near(cut, film.lines[1].span.from + 0.5);
     let mut edited = shots[1].clone();

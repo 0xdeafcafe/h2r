@@ -409,13 +409,19 @@ impl Journey {
         }
     }
 
-    /// Notes what stopped an aim that failed, so it doesn't try all the
-    /// ground behind it one piece at a time.
+    /// Notes the ground it got to, which it may not stand on when it flies
+    /// or drives over it, and what stopped an aim that failed, so it doesn't
+    /// try all the ground behind it one piece at a time.
     fn learn(&mut self, was: &Aim, s: &Sight, ground: &dyn Ground) {
-        let failed = self
-            .steps
-            .last()
-            .is_some_and(|s| s.outcome == Outcome::Failed);
+        let outcome = self.steps.last().map(|s| s.outcome);
+        if outcome == Some(Outcome::Done)
+            && was.kind == Kind::Explore
+            && let Some(cell) = was.name.strip_prefix("ground ").and_then(|n| n.parse().ok())
+        {
+            self.seen.insert(cell);
+            self.ever.insert(cell);
+        }
+        let failed = outcome == Some(Outcome::Failed);
         if !failed || !matches!(was.kind, Kind::Explore | Kind::NavPoint | Kind::Hint) {
             return;
         }

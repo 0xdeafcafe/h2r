@@ -34,7 +34,7 @@ fn four() -> (Desk, Vec<Id>) {
         desk.edit(&Edit::AddShot { kind, at }, None).unwrap();
     }
     let ids = laid(desk.film()).iter().map(|s| s.id).collect::<Vec<_>>();
-    assert_eq!(ids.len(), 4);
+    assert_eq!(ids.len(), 4, "{:?}", laid(desk.film()));
     (desk, ids)
 }
 

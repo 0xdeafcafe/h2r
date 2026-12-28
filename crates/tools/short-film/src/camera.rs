@@ -127,6 +127,10 @@ pub fn cut_for_me(film: &Film) -> Result<Vec<Shot>, String> {
         shots.push(suggestion(film, id, kind, start, subject, other));
         previous = Some(kind);
     }
+    // Something is on from the start, before anybody speaks.
+    if let Some(first) = shots.first_mut() {
+        first.at = film.range.from;
+    }
     Ok(shots)
 }
 
