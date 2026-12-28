@@ -478,3 +478,27 @@ fn a_map_made_here_has_one_set_of_clouds() {
     assert!(app.environment_undo_redo(true));
     assert_eq!(app.level_sky(), Some(&kept), "the drag was one step");
 }
+
+#[test]
+fn a_failed_water_write_keeps_the_water_and_sky_for_the_next_save() {
+    let t = Temp::new("write-retry");
+    let mut app = app(&t);
+    let sources = made(&t, &mut app, "mine");
+    follow(&mut app).unwrap();
+    app.level_sky_start(Some("storm")).unwrap();
+    app.pairing.environment.own.water.put(Some(water_edit::Waters::default()));
+
+    // An obstructed parent prevents both writes. Leave the drafts available
+    // for a retry after the obstruction is removed.
+    std::fs::create_dir_all(sources.parent().unwrap()).unwrap();
+    std::fs::write(&sources, "obstructed").unwrap();
+    assert!(flush_for_build(&mut app).is_err());
+    assert!(app.pairing.environment.own.water.waits());
+    assert!(app.pairing.environment.own.sky.waits());
+    std::fs::remove_file(&sources).unwrap();
+
+    flush_for_build(&mut app).unwrap();
+    assert!(sources.join("water.json").is_file());
+    assert!(sources.join("sky.json").is_file());
+    assert!(!app.pairing.environment.own.unwritten());
+}

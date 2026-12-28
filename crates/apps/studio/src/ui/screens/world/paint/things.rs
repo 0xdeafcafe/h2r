@@ -83,7 +83,7 @@ pub(super) fn options(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let on = cx.app.place_tools.scatter.brush.erase;
     for (n, (erase, icon, name, does)) in [
-        (false, Icon::Paint, "Brush", "Lays what is picked along a drag"),
+        (false, Icon::Paint, "Brush", "Lays what is picked along a drag. Return lays it under the pointer"),
         (true, Icon::Eraser, "Eraser", "Takes the plants you laid off again. Other things are picked and deleted"),
     ]
     .into_iter()
@@ -113,8 +113,8 @@ pub(super) fn hint(app: &App) -> String {
         _ if brush.erase => "Drag takes the plants you laid off again. Escape leaves them.".into(),
         (0, _) => "Pick what to paint with in the pane.".into(),
         (_, Some(why)) => why.to_owned(),
-        (1, _) => "Drag lays it over the level. Escape gives up a stroke.".into(),
-        (n, _) => format!("Drag lays {n} things over the level, mixed. Escape gives up a stroke."),
+        (1, _) => "Drag or Return lays it. Escape gives up a stroke.".into(),
+        (n, _) => format!("Drag or Return lays {n} things, mixed. Escape gives up a stroke."),
     }
 }
 

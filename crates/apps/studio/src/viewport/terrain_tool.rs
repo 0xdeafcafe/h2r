@@ -16,7 +16,7 @@ use super::{Pointer, Press};
 use crate::app::rays::{axis_param, ground_hit};
 use crate::app::terrain::edges::{Edge, Ends};
 use crate::app::terrain::grips::{Grip, Which};
-use crate::app::terrain::{Held, Holding, ShapeTool, TerrainTool};
+use crate::app::terrain::{CoatTool, Held, Holding, ShapeTool, TerrainTool};
 use crate::theme;
 
 const SHAPE: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
@@ -336,6 +336,20 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
                 if held.smooth { b.press_harder(up) } else { b.resize(up) }
             }
         }
+    }
+    let can_dab = match desk.terrain.holding {
+        Holding::Shape => matches!(desk.terrain.tool, ShapeTool::Raise | ShapeTool::Dig | ShapeTool::Erode),
+        Holding::Coat => matches!(desk.terrain.coat, CoatTool::Brush | CoatTool::Eraser),
+        Holding::Nothing => false,
+    };
+    if can_dab && !io.want_text_input() && !io.key_ctrl() && !io.key_super()
+        && !press.pressed && !ui.is_mouse_down(MouseButton::Left)
+        && let Some(at) = desk.terrain.cursor
+        && (ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false))
+    {
+        desk.terrain_down(at, held);
+        desk.terrain_up();
+        return true;
     }
     if !press.pressed {
         return false;

@@ -479,8 +479,8 @@ impl Hand for Paint {
             land::not_ready(app).unwrap_or_else(|| {
                 let layer = app.coat().and_then(|c| c.materials.get(app.terrain.layer)).map_or_else(String::new, |m| material_words(&m.name));
                 match app.terrain.coat {
-                    CoatTool::Brush => format!("Drag paints {layer}. Hold Ctrl to take it off, Option click picks the layer under the pointer."),
-                    CoatTool::Eraser => "Drag takes paint off. What lies there on its own comes back.".into(),
+                    CoatTool::Brush => format!("Drag or Return paints {layer}. Hold Ctrl to take it off, Option click picks the layer under the pointer."),
+                    CoatTool::Eraser => "Drag or Return takes paint off. What lies there on its own comes back.".into(),
                     CoatTool::Fill => format!("Press lays {layer} over the whole ground."),
                     CoatTool::Pick => "Press picks the layer under the pointer.".into(),
                 }
