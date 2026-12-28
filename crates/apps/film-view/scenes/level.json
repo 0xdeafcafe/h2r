@@ -1,0 +1,23 @@
+{
+  "people": [
+    {
+      "id": 1, "map": "03a_oldmombasa", "object": "bipd:objects/characters/marine/marine", "variant": "johnson",
+      "at": [-0.22, 0.0, 0.0], "facing": -20.0,
+      "doing": [{ "doing": { "animation": { "name": "combat:unarmed:idle", "seconds": 0.5, "round": true, "moves": false } }, "weight": 1.0 }],
+      "look": { "at": { "person": { "id": 2, "part": "head" } }, "head": 0.8, "eyes": 1.0 }
+    },
+    {
+      "id": 2, "map": "03a_oldmombasa", "object": "bipd:objects/characters/marine/marine",
+      "at": [0.22, 0.05, 0.0], "facing": 200.0,
+      "doing": [{ "doing": { "animation": { "name": "combat:unarmed:cheer", "seconds": 0.8, "round": true, "moves": false } }, "weight": 1.0 }],
+      "look": { "at": { "person": { "id": 1, "part": "head" } }, "head": 0.8, "eyes": 1.0 }
+    }
+  ],
+  "lights": [
+    { "id": 10, "at": [-1.2, -1.4, 1.4], "kind": { "spot": { "toward": [0.0, 0.0, 0.4], "wide": 60.0 } }, "colour": [1.0, 0.886, 0.722], "strength": 0.6, "soft": 0.12 }
+  ],
+  "ambient": { "strength": 0.0 },
+  "backdrop": { "level": { "map": "03a_oldmombasa", "at": [0.0, 0.0, 0.0], "facing": 0.0 } },
+  "camera": { "at": [0.1, -1.9, 0.5], "toward": [0.0, 0.0, 0.4], "lens": 34.0 },
+  "seconds": 0.8
+}

@@ -31,7 +31,11 @@ pub struct Bone {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Bones(pub Vec<Bone>);
+pub struct Bones(pub Vec<Bone>, pub [Option<Tip>; 2]);
+
+/// Where a hand holds things: a bone and a place on it, the left hand first.
+/// A body with no bone for its hands, as the Grunt, reaches with this.
+pub type Tip = (usize, Vec3);
 
 /// `Bip01 L UpperArm` as `l_upperarm`.
 pub fn plain_name(name: &str) -> String {
@@ -72,12 +76,30 @@ impl Bones {
         self.sided(hand, &["hand", "wrist"])
     }
 
-    /// The shoulder and the elbow of a hand's arm.
+    fn tip(&self, hand: Hand) -> Option<Tip> {
+        self.1[usize::from(hand == Hand::Right)].filter(|(bone, _)| *bone < self.0.len())
+    }
+
+    /// Where a hand holds things, on the stage.
+    pub fn holds(&self, hand: Hand) -> Option<Frame> {
+        if let Some((bone, at)) = self.tip(hand) {
+            let frame = self.0[bone].frame;
+            return Some(Frame { at: frame.point(at), ..frame });
+        }
+        self.hand(hand).map(|i| self.0[i].frame)
+    }
+
+    /// The shoulder, the elbow and the wrist of an arm. One with no wrist has
+    /// its elbow twice.
+
     fn arm(&self, hand: Hand) -> Option<[usize; 3]> {
-        let wrist = self.hand(hand)?;
+        let Some(wrist) = self.hand(hand) else {
+            let (elbow, _) = self.tip(hand)?;
+            return Some([self.0[elbow].parent?, elbow, elbow]);
+        };
         let elbow = self.sided(hand, &["forearm", "lowerarm", "lower_arm", "elbow"]).or(self.0[wrist].parent)?;
         let shoulder = self.sided(hand, &["upperarm", "upper_arm", "shoulder"]).or(self.0[elbow].parent)?;
-        (shoulder != elbow && elbow != wrist && shoulder != wrist).then_some([shoulder, elbow, wrist])
+        (shoulder != elbow && elbow != wrist).then_some([shoulder, elbow, wrist])
     }
 
     /// The eyes, each with its lids left out.
@@ -87,10 +109,6 @@ impl Bones {
             name.contains("eye") && !["lid", "brow", "bulge"].iter().any(|n| name.contains(n))
         };
         (0..self.0.len()).filter(|&i| is(&self.0[i])).collect()
-    }
-
-    pub fn eyelids(&self) -> Vec<usize> {
-        (0..self.0.len()).filter(|&i| plain_name(&self.0[i].name).contains("lid")).collect()
     }
 
     fn hangs_from(&self, bone: usize, top: usize) -> bool {
@@ -133,7 +151,7 @@ impl Bones {
     }
 
     /// A direction of the model at rest as `bone` has it.
-    fn carried(&self, bone: usize, way: Vec3) -> Vec3 {
+    pub(crate) fn carried(&self, bone: usize, way: Vec3) -> Vec3 {
         along(&self.0[bone].frame.axes, against(&self.0[bone].rest.axes, way))
     }
 
@@ -210,8 +228,11 @@ impl Bones {
         if weight <= 0.0 {
             return true;
         }
-        let [a, b, c] = [shoulder, elbow, wrist].map(|i| self.0[i].frame.at);
-        let palm = self.palm(wrist);
+        let wristless = elbow == wrist;
+        let end = |s: &Self| if wristless { s.holds(hand).unwrap_or_default().at } else { s.0[wrist].frame.at };
+        let [a, b] = [shoulder, elbow].map(|i| self.0[i].frame.at);
+        let c = end(self);
+        let palm = if wristless { None } else { self.palm(wrist) };
         // The fingers touch it, not the wrist.
         let ahead = unit(sub(to, a)).unwrap_or([1.0, 0.0, 0.0]);
         let wrist_to = sub(to, scale(ahead, palm.map_or(0.0, |(_, long)| long)));
@@ -231,9 +252,9 @@ impl Bones {
         let out = (upper * upper - before * before).max(0.0).sqrt();
         let elbow_to = add(a, add(scale(way, before), scale(side, out)));
         self.turn(shoulder, &turn_to(sub(b, a), sub(elbow_to, a), 1.0, 9.0));
-        let (b, c) = (self.0[elbow].frame.at, self.0[wrist].frame.at);
+        let (b, c) = (self.0[elbow].frame.at, end(self));
         self.turn(elbow, &turn_to(sub(c, b), sub(add(a, scale(way, long)), b), 1.0, 9.0));
-        if let Some((points, _)) = self.palm(wrist) {
+        if let Some((points, _)) = self.palm(wrist).filter(|_| !wristless) {
             let c = self.0[wrist].frame.at;
             self.turn(wrist, &turn_to(points, sub(to, c), weight, 1.2));
         }
@@ -288,7 +309,7 @@ mod tests {
             bone("l_hand", Some(6), [0.0, 0.07, 0.31]),
             bone("l_finger", Some(7), [0.0, 0.07, 0.28]),
             bone("l_foot", Some(0), [0.0, 0.03, 0.03]),
-        ])
+        ], [None; 2])
     }
 
     fn lengths(bones: &Bones) -> Vec<f32> {
@@ -307,6 +328,18 @@ mod tests {
             }
             assert_eq!(rest.0[3], bones.0[3], "the head is left alone");
         }
+    }
+
+    #[test]
+    fn a_body_with_no_hands_reaches_with_the_end_of_its_arm() {
+        let mut bones = sticks();
+        bones.0.truncate(7);
+        assert!(!bones.reach(Hand::Left, [0.1, 0.05, 0.45], 1.0), "nothing says where it ends");
+        let end = bones.0[6].frame.within([0.0, 0.07, 0.29]);
+        bones.1[0] = Some((6, end));
+        let to = [0.1, 0.09, 0.42];
+        assert!(bones.reach(Hand::Left, to, 1.0));
+        assert!(near(bones.holds(Hand::Left).unwrap().at, to));
     }
 
     #[test]

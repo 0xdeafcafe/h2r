@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// A thing's number in its film. People, props and lights count together, so
 /// a number is one thing.
-pub type Id = u32;
+pub type Id = u64;
 
 /// The scene at one moment. Its picture is the same at every size; only its
 /// shape shows more or less at the sides (`lens::View`).
@@ -53,6 +53,8 @@ pub struct Person {
     pub expression: Option<(Expression, f32)>,
     /// How far the eyes are shut, 0 to 1.
     pub blink: f32,
+    /// How far the head is down in a nod, 0 to 1.
+    pub nod: f32,
 }
 
 impl Default for Person {
@@ -71,6 +73,7 @@ impl Default for Person {
             mouth: Mouth::default(),
             expression: None,
             blink: 0.0,
+            nod: 0.0,
         }
     }
 }
@@ -152,6 +155,8 @@ pub struct Look {
 #[serde(rename_all = "snake_case")]
 pub enum Target {
     At([f32; 3]),
+    /// So far before the camera, whatever is there. For a focus alone.
+    Ahead(f32),
     Person { id: Id, part: Part },
     /// A place on a prop, along its own front, left and up from its foot.
     /// None is its middle.
@@ -170,8 +175,9 @@ pub enum Part {
     Feet,
 }
 
-/// How much of each shape a mouth makes, 0 to 1. Someone with no shapes and
-/// no jaw nods with `open` instead, as the Grunt does.
+/// How much of each shape a mouth makes, 0 to 1. Someone whose
+/// model has neither shapes nor a jaw keeps it shut: the Grunt nods
+/// ([`Person::nod`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mouth {
@@ -252,8 +258,8 @@ impl Default for Light {
 pub enum LightKind {
     /// Shines at a place, `wide` degrees across.
     Spot { toward: [f32; 3], wide: f32 },
-    /// Every way.
-    Round,
+    /// Every way, whole at half its reach and none past it.
+    Round { reach: f32 },
 }
 
 impl Default for LightKind {

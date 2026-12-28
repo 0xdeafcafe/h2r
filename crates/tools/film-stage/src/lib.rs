@@ -12,13 +12,14 @@
 //! Everything of a moment is on the stage: a level is moved under it.
 
 pub mod body;
+pub mod face;
 pub mod lens;
 pub mod light;
 pub mod math;
 pub mod moment;
 pub mod pick;
 
-pub use body::{Bone, Bones};
+pub use body::{Bone, Bones, Tip};
 pub use lens::View;
 pub use moment::{
     Ambient, Backdrop, BonePose, BoneTurn, Camera, Doing, Expression, Fade, Focus, Hand, Id, Layer, Light, LightKind, Look, Moment,

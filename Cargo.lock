@@ -4645,6 +4645,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "film-view"
+version = "0.1.0"
+dependencies = [
+ "agent-proto-render",
+ "assets",
+ "bytemuck",
+ "film-stage",
+ "frame-scene",
+ "frame-types",
+ "gfx",
+ "level-frame",
+ "level-objects",
+ "level-picture",
+ "level-view",
+ "map",
+ "native-render",
+ "scenario-edit",
+ "serde_json",
+ "tags",
+ "wgpu 30.0.2",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

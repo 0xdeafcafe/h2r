@@ -13,9 +13,6 @@ use crate::moment::{Ambient, Light, LightKind};
 pub const DRAWN: usize = 8;
 pub const CASTING: usize = 4;
 
-/// A round light is half as strong this far off.
-const HALF_AT: f32 = 4.0;
-
 /// The way to a light from a place, one long, and what it gives there.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Given {
@@ -36,13 +33,19 @@ pub fn in_spot(off: f32, wide: f32) -> f32 {
     part * part * (3.0 - 2.0 * part)
 }
 
+/// How much of a round light is left `off` from it: whole to half its reach.
+pub fn in_reach(off: f32, reach: f32) -> f32 {
+    let part = ((reach - off) / (reach * 0.5).max(1e-3)).clamp(0.0, 1.0);
+    part * part * (3.0 - 2.0 * part)
+}
+
 impl Light {
     /// What the light gives at `p`, with nothing between.
     pub fn at_place(&self, p: Vec3) -> Given {
         let Some(way) = unit(sub(self.at, p)) else { return Given::default() };
         let left = match self.kind {
             LightKind::Spot { toward, wide } => in_spot(angle(sub(toward, self.at), scale(way, -1.0)), wide),
-            LightKind::Round => 1.0 / (1.0 + (far(self.at, p) / HALF_AT).powi(2)),
+            LightKind::Round { reach } => in_reach(far(self.at, p), reach),
         };
         Given { way, colour: scale(self.colour, self.strength.max(0.0) * left) }
     }
@@ -101,7 +104,7 @@ mod tests {
         assert_eq!(one.at_place([5.0, 0.0, 0.0]).colour, [0.0; 3]);
         let edge = one.at_place([1.0, 0.0, 0.0]).colour[0];
         assert!((0.0..1.0).contains(&edge) && edge > 0.0);
-        let round = Light { kind: LightKind::Round, ..one };
+        let round = Light { kind: LightKind::Round { reach: 16.0 / 3.0 }, ..one };
         assert!((round.at_place([0.0, 0.0, -2.0]).colour[0] - 0.5).abs() < 1e-4);
         assert!(drawn(&[Light { strength: 0.0, ..light([1.0; 3], [1.0; 3], 0.0) }]).is_empty());
     }

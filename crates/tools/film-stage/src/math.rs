@@ -83,6 +83,13 @@ pub fn square_to(v: Vec3) -> Vec3 {
     unit(cross(v, other)).unwrap_or([0.0, 1.0, 0.0])
 }
 
+/// Ahead, left and up for something level that looks along `ahead`.
+pub fn facing(ahead: Vec3) -> Axes {
+    let ahead = unit(ahead).unwrap_or(STRAIGHT[0]);
+    let left = unit(cross([0.0, 0.0, 1.0], ahead)).unwrap_or(STRAIGHT[1]);
+    [ahead, left, cross(ahead, left)]
+}
+
 /// `[x, y, z, w]` as axes.
 pub fn quat(q: [f32; 4]) -> Axes {
     let long = q.iter().map(|v| v * v).sum::<f32>().sqrt();
