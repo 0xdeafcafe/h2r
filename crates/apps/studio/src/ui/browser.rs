@@ -31,6 +31,14 @@ mod appears_in;
 pub mod kit;
 /// New from this.
 pub(crate) mod bring;
+/// The commands of the game that plays: the native Console's first tab.
+pub(crate) mod console {
+    mod game;
+    pub(in crate::ui) use game::Game;
+
+    /// No bar over it names the game, so the view always does.
+    const NAMES_GAME: f32 = f32::INFINITY;
+}
 /// A cinematic written as a script by hand.
 mod cinematic_drafts;
 /// What can be made and the first steps, for Home.

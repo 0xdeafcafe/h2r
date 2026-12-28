@@ -157,6 +157,11 @@ pub struct Game {
     calls: calls::Calls,
     asks: Vec<Ask>,
     said: Vec<Said>,
+    /// How many games have ended or been replaced: a number of its own for
+    /// each one, as the numbers of calls begin again with it.
+    run: u32,
+    /// The map the last one was started on.
+    map: String,
 }
 
 const NOT_RUNNING: &str = "No game is running";
@@ -199,6 +204,16 @@ impl Game {
     /// Whether the game's picture stands where the level's does.
     pub fn shows(&self) -> bool {
         self.running()
+    }
+
+    /// Which game this is: another once one is started or has ended.
+    pub fn run(&self) -> u32 {
+        self.run
+    }
+
+    /// The map it was started on, by its file's name.
+    pub fn map(&self) -> &str {
+        &self.map
     }
 
     /// Why Play cannot be pressed.
@@ -313,6 +328,7 @@ impl Game {
             Way::Free => Some(Walk::away(place, now)),
             Way::Round => None,
         };
+        self.map.clone_from(&start.level.stem);
         self.lobby = start.bots.map(|_| Lobby::default());
         self.phase = Phase::Starting { words: "Starting the game".to_owned(), share: None };
         self.asks.push(Ask::Start(start));
@@ -327,6 +343,7 @@ impl Game {
 
     /// Nothing of a game is left.
     fn over(&mut self) {
+        self.run += 1;
         self.phase = Phase::Off;
         self.paused = false;
         self.focused = false;
@@ -444,14 +461,17 @@ impl Game {
         id
     }
 
-    /// A call this knows nothing of, and its number: the answer waits in
-    /// [`Self::take_apart`]. None is made while no game runs.
+    /// A call this knows nothing of, and its number: [`Self::answer`] has what
+    /// came back. None is made while no game runs.
     pub fn call_apart(&mut self, method: &'static str, params: Value) -> Option<u32> {
         self.running().then(|| self.call(Kind::Apart, method, params))
     }
 
-    pub fn take_apart(&mut self) -> Vec<(u32, Result<Value, String>)> {
-        std::mem::take(&mut self.apart)
+    /// The answer to the call `id` of [`Self::call_apart`], once it is here;
+    /// taken once.
+    pub fn answer(&mut self, id: u32) -> Option<Result<Value, String>> {
+        let at = self.apart.iter().position(|(asked, _)| *asked == id)?;
+        Some(self.apart.swap_remove(at).1)
     }
 
     /// What the page is to do, in order; taken once.

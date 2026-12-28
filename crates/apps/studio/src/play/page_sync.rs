@@ -142,8 +142,9 @@ pub fn follow(app: &mut App, now: f64) {
         app.pairing.sync = PageSync::default();
         return;
     }
-    for (id, got) in app.pairing.game.take_apart() {
-        heard(app, id, got, now);
+    let out = app.pairing.sync.flight.as_ref().map(|(id, _)| *id);
+    if let Some(got) = out.and_then(|id| app.pairing.game.answer(id)) {
+        heard(app, got, now);
     }
     // The room a tag is tried in is another map, with addresses of its own.
     if !app.pairing.game.running() || app.pairing.game.trial().is_some() || app.pairing.sync.flight.is_some() {
@@ -202,10 +203,10 @@ fn send(app: &mut App, epoch: u64) {
     ask(app, "edit.batch", json!({"epoch": epoch, "writes": writes}), Sent::Fields { tags, placed });
 }
 
-fn heard(app: &mut App, id: u32, got: Result<Value, String>, now: f64) {
+fn heard(app: &mut App, got: Result<Value, String>, now: f64) {
     let scenario = app.session.scenario();
     let sync = &mut app.pairing.sync;
-    let Some((_, sent)) = sync.flight.take_if(|(asked, _)| *asked == id) else { return };
+    let Some((_, sent)) = sync.flight.take() else { return };
     let reply = match (got, &sent) {
         (Ok(reply), _) => reply,
         (Err(_), Sent::Map) => {

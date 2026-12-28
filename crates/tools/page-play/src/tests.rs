@@ -323,11 +323,15 @@ fn a_call_apart_gives_its_answer_to_whoever_made_it() {
     let id = game.call_apart("edit.map", Value::Null).unwrap();
     assert_eq!(only_call(&mut game).0, id);
     game.heard_answer(id, Ok(json!({"epoch": 3})), 1.0);
-    assert_eq!(game.take_apart(), [(id, Ok(json!({"epoch": 3})))]);
-    assert!(game.take_apart().is_empty());
-    game.call_apart("edit.map", Value::Null).unwrap();
+    assert_eq!(game.answer(id + 1), None, "it is not another's");
+    assert_eq!(game.answer(id), Some(Ok(json!({"epoch": 3}))));
+    assert_eq!(game.answer(id), None);
+    let id = game.call_apart("edit.map", Value::Null).unwrap();
+    game.heard_answer(id, Ok(Value::Null), 1.1);
+    let run = game.run();
     game.stop();
-    assert!(game.take_apart().is_empty(), "an answer of a game that ended is nobody's");
+    assert_ne!(game.run(), run);
+    assert_eq!(game.answer(id), None, "an answer of a game that ended is nobody's");
 }
 
 #[test]
