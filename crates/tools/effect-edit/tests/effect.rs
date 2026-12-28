@@ -1369,3 +1369,14 @@ fn an_edit_says_what_it_does() {
         "set damage radius"
     );
 }
+
+#[test]
+fn an_effect_plays_once_or_goes_back_to_an_event() {
+    let mut e = open();
+    assert!(time(&e).loops);
+    e.apply(&Edit::PlayOnce).expect("it can play once");
+    assert!(!time(&e).loops);
+    e.apply(&Edit::LoopTo { event: 0 }).expect("it can repeat");
+    let line = time(&e);
+    assert_eq!((line.loops, line.loops_to), (true, 0));
+}

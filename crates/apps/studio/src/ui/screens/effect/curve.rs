@@ -32,6 +32,8 @@ pub(super) enum Did {
     /// Its new shape; the number is of the drag it is part of.
     Shape(Shape, Option<u64>),
     Drive(Drive),
+    /// As it was before it was changed.
+    Back,
 }
 
 /// A value to draw.
@@ -46,6 +48,8 @@ pub(super) struct Of<'a> {
     /// What moves it, for one that says.
     pub drive: Option<Drive>,
     pub off: Option<&'a str>,
+    /// What it was, for one that was changed.
+    pub was: Option<&'a str>,
     /// There is room for a form's rows.
     pub wide: bool,
 }
@@ -91,7 +95,8 @@ impl Curves {
         let scales = !matches!(of.shape, Shape::Colour { .. } | Shape::Other { .. });
         let list = format!("##{}-menu", of.id);
         let mut did = None;
-        let property = Property { id: of.id, tip: of.tip, change: Change::None, value: &drawn.shown, selected: open, off: of.off, ..Property::default() };
+        let change = if of.was.is_some() { Change::Everywhere } else { Change::None };
+        let property = Property { id: of.id, tip: of.tip, change, was: of.was.unwrap_or(""), value: &drawn.shown, selected: open, off: of.off, ..Property::default() };
         let hit = row(ui, of.wide, &property, |w| {
             let curve = CurveField {
                 id: &format!("{}-curve", of.id),
@@ -102,7 +107,7 @@ impl Curves {
                 width: w.min(WIDE),
                 open,
                 scales,
-                change: Change::None,
+                change,
                 off: of.off,
             };
             let hit = curve.show(ui);
@@ -122,6 +127,9 @@ impl Curves {
                 menu::open_at(ui, &list, Some(anchor));
             }
         });
+        if hit.reset {
+            did = Some(Did::Back);
+        }
         if hit.selected || hit.edit {
             if open { self.close() } else { self.open(of.id) }
         }

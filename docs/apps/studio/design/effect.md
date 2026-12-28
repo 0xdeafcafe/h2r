@@ -80,7 +80,18 @@ Select **At once** or clear the selection to see the effect's settings.
 Each value is a curve with its number. A click opens the curve below it, a
 drag on the number scales the whole curve, a right click has flat, rise, fall,
 hump and flicker, copy and paste. A value that differs each time has two
-curves with the space between them filled.
+curves with the space between them filled. One that was changed has the mark
+of a changed value: it says what it was, and a press puts back the very bytes
+the saved tag has, or the disc's when it is saved.
+
+## The effect itself
+
+| Row | Does |
+|---|---|
+| Repeats | Whether it goes back and plays on for as long as what plays it wants it. Off is `loop_start_event` -1 |
+| Repeats from | The event it goes back to, once there is more than one |
+| Hum | The looping sound that goes on as long as the effect does |
+| Used by | The first things that play it. A press opens one, with Command beside this one |
 
 ## The picture
 
@@ -96,6 +107,9 @@ curves with the space between them filled.
 properties in place and shows the paired desktop game's picture. A click
 (Enter for the centre) casts from the frame camera against the open
 level's triangles. The point and facing normal ignore moving objects.
+The bar then has **Preview | In the game** and **At**, which says the place
+and has **Pick a point** and **Use a marker**. The timeline's clock stays the
+preview's, and its bar steps it one tick back and on.
 **Use a marker** picks a live copy of **Fired from** and one of its named
 markers. Changing level, effect or game epoch discards the target. Losing
 an object clears its marker. These choices do not edit the tag.
