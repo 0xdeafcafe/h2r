@@ -179,8 +179,10 @@ file name, including fields in the closed **Every field** group. The Camera
 tool draws the level's camera handles. The Cinematics overlay of shot points
 and direction lines stays off the World picture unless a package cinematic is on display. A trigger volume has its box and what uses it.
 
-The Volume tool offers **Add trigger** when nothing is selected. **Box**
-moves the whole volume. **Faces** puts a square at each face centre. Drag one or choose a side,
+The Volume tool offers **Add trigger** when nothing is selected and the
+level has room for a trigger. If the level can grow and growth is off,
+the tool offers **Allow growth**. **Box** moves the whole volume.
+**Faces** puts a square at each face centre. Drag one or choose a side,
 enter a signed distance and press **Move face**. Positive goes outwards.
 **Keep opposite** holds the far side still. Untick it to grow or shrink
 both sides equally. Each length stops at 0.01 units. **Isolate** hides other

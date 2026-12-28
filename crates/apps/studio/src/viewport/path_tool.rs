@@ -777,7 +777,8 @@ mod tests {
         let mut recipe = PathRecipe::polyline(&[[0.0, 0.0, 0.0], [8.0, 0.0, 0.0]], false);
         recipe.pieces = vec![spec];
         let id = app.desk_mut().path_add(None, PathDoc { recipe: recipe.clone(), pieces: vec![piece] }).unwrap();
-        app.desk_mut().path_set_tool(true).unwrap();
+        app.dispatch(Action::PathTool(true));
+        assert!(app.path_tool.on);
         app.desk_mut().path_select(Some(&id)).unwrap();
         app.path_tool.point = Some(0);
 

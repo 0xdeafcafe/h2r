@@ -65,11 +65,13 @@ fn the_pixel_detail_opens_its_face_in_the_same_pane() {
     h.frames(&mut app, 4).unwrap();
     app.land_pick(&canned_pick(), [0.5, 0.25], true);
     h.frames(&mut app, 4).unwrap();
+    let page = app.front_page();
     let face = "##inspect-address>###pick-face";
     assert!(h.scene.find(face).is_ok());
     h.step(&mut app, &Step::Click(face.into(), Button::Left)).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(here(&app), "game:face/0/c0/0/1");
+    assert_eq!(app.front_page(), page, "the inspector keeps the same document");
     h.step(&mut app, &Step::Click("##inspect-address>###inspect-face-more".into(), Button::Left)).unwrap();
     assert!(h.scene.find("##inspect-address>###inspect-copy-face").is_ok());
     assert!(h.scene.find("###pick-face").is_err());
