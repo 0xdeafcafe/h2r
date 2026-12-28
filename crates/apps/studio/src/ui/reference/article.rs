@@ -27,7 +27,7 @@ use crate::ui::states;
 const FRESH: Duration = Duration::from_secs(2);
 
 /// Indent of a list item, points.
-const INDENT: f32 = 16.0;
+const INDENT: f32 = crate::ui::kit::tokens::size::INDENT;
 
 /// A word of a paragraph with its look.
 #[derive(Clone, Debug, PartialEq, Eq)]

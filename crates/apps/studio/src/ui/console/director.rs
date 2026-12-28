@@ -23,11 +23,12 @@ use crate::ui::kit::plot::{Canvas, Stroke};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, tight};
+use crate::ui::kit::touch::{scroll, tight};
+use crate::ui::kit::layout::{self, Area};
 use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{form, pane};
 
-const AGENT_W: f32 = 120.0;
+const AGENT_W: f32 = size::FORM_INLINE_MIN;
 /// Seconds of the pace line.
 const PACE_SPAN: f32 = 120.0;
 /// Decisions listed.
@@ -603,21 +604,14 @@ fn incursion_off(m: &Model, blockout: bool) -> Option<&'static str> {
 
 /// Buttons side by side, on another line where `w` ends. The one pressed.
 fn buttons(ui: &Ui, w: f32, all: &[Button<'_>]) -> Option<usize> {
-    let [x, y] = ui.cursor_screen_pos();
-    let mut at = [x, y];
+    let sizes: Vec<_> = all.iter().map(|button| [button.natural(ui), size::button()]).collect();
     let mut hit = None;
-    for (n, button) in all.iter().enumerate() {
-        let wide = button.natural(ui);
-        if at[0] > x && at[0] + wide > x + w {
-            at = [x, at[1] + size::BUTTON + space::ICON];
-        }
-        ui.set_cursor_screen_pos(at);
-        if button.show(ui) {
-            hit = Some(n);
-        }
-        at[0] += wide + space::ICON;
-    }
-    end_at(ui, [x, at[1] + size::BUTTON + space::ICON]);
+    layout::column_wide(ui, w, |column| {
+        column.put(|w| layout::flow(ui, w, [space::ICON; 2], &sizes, |n, cell| {
+            if all[n].width(cell.width()).show(ui) { hit = Some(n); }
+        }));
+        column.space(space::ICON);
+    });
     hit
 }
 
@@ -957,27 +951,28 @@ fn start(app: &mut App, source: Source, agent: Option<&str>) -> Result<(), Strin
 
 /// The pace line over its target, [`PACE_SPAN`] seconds wide.
 fn pace_line(ui: &Ui, points: &[[f32; 3]], width: f32) {
-    let height = 56.0;
-    let [x, y] = ui.cursor_screen_pos();
-    ui.dummy([width, height]);
-    let dl = theme::paint();
-    Canvas { origin: [x, y], size: [width, height] }.ground(&dl, theme::ink(t::DOCUMENT));
-    let (Some(first), Some(last)) = (points.first(), points.last()) else {
-        return;
-    };
-    let top = points.iter().fold(1.0_f32, |m, p| m.max(p[1]).max(p[2]));
-    let end = last[0].max(first[0] + 1.0);
-    let trace = Canvas { origin: [x, y + 3.0], size: [width, height - 6.0] };
-    for (n, ink, thick) in [(2, t::DIM, 1.0), (1, t::ACCENT, 1.5)] {
-        let samples: Vec<_> = points
-            .iter()
-            .map(|p| {
-                let t = ((p[0] - (end - PACE_SPAN)) / PACE_SPAN).clamp(0.0, 1.0);
-                trace.point([t, p[n] / top])
-            })
-            .collect();
-        Stroke::Joined.draw(&dl, &samples, theme::ink(ink), thick);
-    }
+    let height = size::PANE_TOOLS * 2.0;
+    Area::here(ui, [width, height]).draw(ui, |area| {
+        let ([x, y], _) = area.corners();
+        let dl = theme::paint();
+        Canvas { origin: [x, y], size: [width, height] }.ground(&dl, theme::ink(t::DOCUMENT));
+        let (Some(first), Some(last)) = (points.first(), points.last()) else {
+            return;
+        };
+        let top = points.iter().fold(1.0_f32, |m, p| m.max(p[1]).max(p[2]));
+        let end = last[0].max(first[0] + 1.0);
+        let trace = Canvas { origin: [x, y + 3.0], size: [width, height - 6.0] };
+        for (n, ink, thick) in [(2, t::DIM, 1.0), (1, t::ACCENT, 1.5)] {
+            let samples: Vec<_> = points
+                .iter()
+                .map(|p| {
+                    let t = ((p[0] - (end - PACE_SPAN)) / PACE_SPAN).clamp(0.0, 1.0);
+                    trace.point([t, p[n] / top])
+                })
+                .collect();
+            Stroke::Joined.draw(&dl, &samples, theme::ink(ink), thick);
+        }
+    });
 }
 
 /// Each decision: what it did, what the gate said and why.

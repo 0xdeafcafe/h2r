@@ -15,13 +15,14 @@ use crate::app::shell::LinkPage;
 use crate::app::training::View;
 use crate::app::{Action, App, map_review};
 use crate::play::mode::Mode;
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool, check};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::row::{Row, group};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, touch};
 use crate::ui::screens::parts::{opens, words_in};
 use crate::ui::shell::Cx;
 use crate::viewport::playtest::{count_shown, refused_shown};
@@ -133,11 +134,11 @@ fn fix_does(fix: Fix) -> String {
 
 /// Words as long as they need to be, with their level's icon.
 fn explain(ui: &Ui, level: Level, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    let room = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
-    feedback::explain(ui, level, words, room);
-    touch::end_at(ui, [x, ui.item_rect_max()[1].max(y + size::ROW) + space::ICON]);
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, space::ICON), |body| {
+            body.put(|width| feedback::explain(ui, level, words, width));
+        });
+    });
 }
 
 /// Whether the level is ready, and when that was found.
@@ -189,12 +190,12 @@ fn types(ui: &Ui, report: &Report, ask: &mut Option<Ask>) {
                 words_in(ui, detail);
             }
             let Some(fix) = need.fix else { continue };
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE + size::ICON + space::ICON, y]);
-            if Button::new(&format!("{id}-fix-{n}"), fix.label(), &fix_does(fix)).tone(Tone::Link).show(ui) {
+            let id = format!("{id}-fix-{n}");
+            let does = fix_does(fix);
+            let button = Button::new(&id, fix.label(), &does).tone(Tone::Link);
+            if inset_button(ui, space::EDGE + size::ICON + space::ICON, 0.0, button) {
                 *ask = Some(Ask::Fix(fix));
             }
-            touch::end_at(ui, [x, y + size::BUTTON + space::ICON]);
         }
     }
 }
@@ -246,12 +247,10 @@ fn about(kind: &str) -> usize {
 fn review(ui: &Ui, app: &App, focused: bool, ask: &mut Option<Ask>) {
     let review = &app.map_review;
     let again = |ui: &Ui, ask: &mut Option<Ask>| {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        if Button::new("review-again", "Review again", "Goes over every start and surface once more").icon(Icon::Repeat).show(ui) {
+        let button = Button::new("review-again", "Review again", "Goes over every start and surface once more").icon(Icon::Repeat);
+        if inset_button(ui, space::EDGE, 0.0, button) {
             *ask = Some(Ask::ReviewAgain);
         }
-        touch::end_at(ui, [x, y + size::BUTTON + space::ICON]);
     };
     if review.running() {
         explain(ui, Level::Info, "Going over the starts, the ways through, the surfaces and the lightmaps");
@@ -292,33 +291,40 @@ fn review(ui: &Ui, app: &App, focused: bool, ask: &mut Option<Ask>) {
     again(ui, ask);
 }
 
+fn inset_button(ui: &Ui, left: f32, top: f32, button: Button<'_>) -> bool {
+    layout::column(ui, |column| {
+        column.inset(Pad { left, top, right: space::EDGE, bottom: space::ICON }, |body| {
+            body.put(|width| button.width(button.natural(ui).min(width)).show(ui))
+        })
+    })
+}
+
 /// The marks the matches on show left in the picture, a switch each.
 fn marks(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let mut layers = app.layers.clone();
     let mut changed = false;
-    let [mut x, y] = ui.cursor_screen_pos();
-    x += space::EDGE;
-    ui.set_cursor_screen_pos([x, y + space::ICON]);
-    if Button::new("marks-all", "Show them all", "Shows each kind of mark, and puts the other layers away").icon(Icon::Show).show(ui) {
+    let button = Button::new("marks-all", "Show them all", "Shows each kind of mark, and puts the other layers away").icon(Icon::Show);
+    if inset_button(ui, space::EDGE, space::ICON, button) {
         layers.apply(Preset::Playtest);
         changed = true;
     }
-    touch::end_at(ui, [x - space::EDGE, y + size::BUTTON + 2.0 * space::ICON]);
-    for layer in PlaytestLayer::ALL {
-        let id = LayerId::Playtest(layer);
-        let mut on = layers.visible(id);
-        let why = refused_shown(layer, &app.playtest);
-        let marks = plural(count_shown(layer, &app.playtest), "mark", "marks");
-        let name = format!("{}: {marks}", layer.label());
-        let tip = Tip::new(&name, why.as_deref().unwrap_or("Shows or hides these in the picture"));
-        let [_, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x, y]);
-        if check(ui, &format!("marks-{}", id.id()), &tip, &mut on, false, None) {
-            layers.set(id, on);
-            changed = true;
-        }
-        touch::end_at(ui, [x - space::EDGE, y + size::ROW]);
-    }
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, 0.0), |body| {
+            for layer in PlaytestLayer::ALL {
+                let id = LayerId::Playtest(layer);
+                let mut on = layers.visible(id);
+                let why = refused_shown(layer, &app.playtest);
+                let marks = plural(count_shown(layer, &app.playtest), "mark", "marks");
+                let name = format!("{}: {marks}", layer.label());
+                let tip = Tip::new(&name, why.as_deref().unwrap_or("Shows or hides these in the picture"));
+                if body.put(|_| check(ui, &format!("marks-{}", id.id()), &tip, &mut on, false, None)) {
+                    layers.set(id, on);
+                    changed = true;
+                }
+                body.space((size::ROW - size::button()).max(0.0));
+            }
+        });
+    });
     if changed {
         actions.push(Action::SetLayers(layers));
     }
@@ -340,7 +346,7 @@ impl Playtest {
         let app = &*cx.app;
         let actions = &mut *cx.actions;
         let mut ask = None;
-        touch::scroll(ui, "##world-playtest", cx.room, || {
+        Area::here(ui, cx.room).scroll(ui, "##world-playtest", |column| column.put(|_| {
             head(ui, app);
             if let Some(Ok(report)) = &app.readiness.report {
                 let ready = report.ready.iter().filter(|r| r.verdict() == Verdict::Ready).count();
@@ -361,7 +367,7 @@ impl Playtest {
             if app.playtest.is_shown() && opens(ui, "playtest-marks", "Marks of the matches", &format!("run {}", app.playtest.run), &mut self.marks) {
                 marks(ui, app, actions);
             }
-        });
+        }));
         if let Some(Err(why)) = ask.map(|a| act(cx.app, a)) {
             cx.app.error(why);
         }

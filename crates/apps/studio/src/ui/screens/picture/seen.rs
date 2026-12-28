@@ -19,9 +19,10 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::card::cover;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, label, line, mid, scroll, still, text, touch};
+use crate::ui::kit::touch::{fill, label, line, still, text, touch};
 use crate::ui::screens::model::free;
 use crate::ui::screens::parts::{texels, words_in};
 use crate::ui::shell::Cx;
@@ -31,18 +32,18 @@ use super::{glows, who};
 
 const KEY: &str = "picture-seen";
 /// The least a card is wide, before they go under one another.
-const CARD_W: f32 = 150.0;
+const CARD_W: f32 = size::LEVEL_CHOOSER;
 /// The least of its picture.
-const PICTURE_H: f32 = 72.0;
+const PICTURE_H: f32 = size::VALUE_ROW_NUMBER;
 /// What is under it: its name, and what is said of it.
-const WORDS: f32 = 2.0 * size::ROW;
-const PLAYER_W: f32 = 120.0;
+const WORDS: f32 = size::ROW * 2.0;
+const PLAYER_W: f32 = size::FORM_INLINE_MIN;
 const HELD_BY: &str = "Held by";
 /// Of one swing of a glow, side by side on a card: the most there are, the
 /// fewest, and how wide each is before one is left out.
 const MOMENTS: usize = 5;
 const FEWEST: usize = 3;
-const MOMENT_W: f32 = 56.0;
+const MOMENT_W: f32 = size::VALUE_ROW_INLINE;
 
 /// The way whose number was pressed.
 pub(super) fn key(cx: &Cx<'_, '_>) -> Option<Way> {
@@ -130,62 +131,71 @@ struct Card<'a> {
 
 impl Card<'_> {
     /// Draws it `room` large. What of it was pressed.
-    fn show(&self, cx: &Cx<'_, '_>, room: [f32; 2]) -> Option<Press> {
+    fn show(&self, cx: &Cx<'_, '_>, area: Area) -> Option<Press> {
         let ui = cx.ui;
         let name = self.name;
         let (says, warns) = match self.sight {
             Ok(sight) => (said(sight), self.lacks.map(|[why, ..]| why).or(sight.lacks.as_deref())),
             Err(why) => (why.to_owned(), None),
         };
-        let start = ui.cursor_screen_pos();
-        let end = [start[0] + room[0], start[1] + room[1]];
+        let (_, end) = area.corners();
         let number = Way::ALL.iter().position(|w| *w == self.way).map_or("", |n| ["1", "2", "3", "4"][n]);
         let does = warns.map_or_else(|| format!("{says}. A press has the page paint on it as it is seen here"), |why| format!("{says}. {why}"));
         let mut tip = Tip::new(name, &does);
         tip.key = Bound::Own(number);
         let _off = crate::ui::kit::touch::disabled::off(ui, self.sight.err());
-        // The row with a button in it is not a part of what is pressed.
-        let pressed = [room[0], room[1] - if self.lacks.is_some() { size::ROW } else { 0.0 }];
+        let mut card = Dock::new(ui, area);
+        let note = card.cut(Edge::Bottom, Len::Is(size::ROW));
+        let title = card.cut(Edge::Bottom, Len::Is(size::ROW));
+        let image = card.rest();
+        // The footer button is outside the card’s selection target.
+        let pressed = if self.lacks.is_some() { [area.width(), image.height() + title.height()] } else { area.size() };
         let on = touch(ui, &label(name, &format!("picture-seen-{}", self.way.id())), pressed, &tip);
         let dl = theme::paint();
         fill(&dl, on.min, end, if self.on { t::SELECTED_CARD } else { on.ease(theme::FLAT_BUTTON, t::BUTTON_HOVER, t::BUTTON_PRESS) });
-        let foot = [end[0], end[1] - WORDS];
-        fill(&dl, on.min, foot, t::WELL);
-        let wide = room[0] - 2.0 * space::ICON;
+        image.paint(t::WELL);
         match self.picture {
             Some(picture) => {
-                // It was drawn for this room.
-                let size = [0, 1].map(|i| (foot[i] - on.min[i]).round() as u32);
-                cover(ui, (picture, size), on.min, foot, [0.5; 2]);
+                let (a, b) = image.corners();
+                cover(ui, (picture, image.size().map(|side| side.round() as u32)), a, b, [0.5; 2]);
             }
             None => {
-                let words = crate::ui::kit::words::fit(ui, if self.sight.is_ok() { "Being drawn" } else { "Not seen this way" }, wide);
-                let x = on.min[0] + ((room[0] - ui.calc_text_size(&words)[0]) * 0.5).floor();
-                text(ui, &dl, x, on.min[1], foot[1] - on.min[1], wide, t::DIM, &words);
+                let message = if self.sight.is_ok() { "Being drawn" } else { "Not seen this way" };
+                let message = crate::ui::kit::words::fit(ui, message, image.width());
+                let label = image.stick(Stick::Centre, [ui.calc_text_size(&message)[0].ceil(), size::ROW]);
+                write(ui, label, t::DIM, &message);
             }
         }
-        let x = on.min[0] + space::ICON;
-        text(ui, &dl, x, foot[1], size::ROW, wide, t::TEXT, &crate::ui::kit::words::fit(ui, name, wide));
-        let (mut at, ink) = (x, if warns.is_some() { t::WARN } else { t::DIM });
+        write(ui, title.pad(Pad::sides(space::ICON, 0.0)), t::TEXT, name);
+        let mut footer = Dock::new(ui, note.pad(Pad { left: space::ICON, ..Pad::default() }));
+        footer.gap(space::ICON);
         if warns.is_some() {
-            icon::draw_at(ui, Icon::Warning, [x, mid(foot[1] + size::ROW, size::ROW, size::ICON)], size::ICON, 1.0);
-            at += size::ICON + space::ICON;
+            let icon = footer.cut(Edge::Left, Len::Is(size::ICON)).stick(Stick::Centre, [size::ICON; 2]);
+            icon::draw_at(ui, Icon::Warning, icon.corners().0, size::ICON, 1.0);
         }
         let mut to = None;
-        let mut left = end[0] - space::ICON - at;
         if let Some([_, word, does]) = self.lacks {
-            let button = Button::new(if self.way == Way::Hands { "picture-seen-set-up" } else { "picture-seen-paint-far" }, word, does).beside_field();
-            let from = (end[0] - button.natural(ui)).max(at);
-            ui.set_cursor_screen_pos([from, foot[1] + size::ROW]);
-            to = button.show(ui).then_some(Press::Mend);
-            left = from - space::ICON - at;
+            let id = if self.way == Way::Hands { "picture-seen-set-up" } else { "picture-seen-paint-far" };
+            let button = Button::new(id, word, does).beside_field();
+            footer.right(Len::Is(button.natural(ui)), |field| {
+                to = button.width(field.width()).show(ui).then_some(Press::Mend);
+            });
         }
-        text(ui, &dl, at, foot[1] + size::ROW, size::ROW, left, ink, warns.unwrap_or(&says));
+        let ink = if warns.is_some() { t::WARN } else { t::DIM };
+        write(ui, footer.rest().pad(Pad { right: space::ICON, ..Pad::default() }), ink, warns.unwrap_or(&says));
         if self.on {
             line(&dl, on.min, end, t::LINK);
         }
         on.ring(ui, &dl, self.on);
         to.or(on.clicked.then_some(Press::See))
+    }
+}
+
+fn write(ui: &dear_imgui_rs::Ui, area: Area, ink: [f32; 4], words: &str) {
+    if !area.is_empty() {
+        let ([x, y], _) = area.corners();
+        let words = crate::ui::kit::words::fit(ui, words, area.width());
+        text(ui, &theme::paint(), x, y, area.height(), area.width(), ink, &words);
     }
 }
 
@@ -216,18 +226,21 @@ fn swing_words(glow: &Glow, long: f32) -> [String; 2] {
 /// the glow's own colour until it is drawn. A drag across it stands the clock.
 fn swing(cx: &mut Cx<'_, '_>, glow: &Glow, long: f32, moments: &[Option<TextureId>], room: [f32; 2]) {
     let ui = cx.ui;
-    let start = ui.cursor_screen_pos();
-    let end = [start[0] + room[0], start[1] + room[1]];
-    let foot = [end[0], end[1] - WORDS];
+    let area = Area::here(ui, room);
+    let (_, end) = area.corners();
+    let mut dock = Dock::new(ui, area);
+    let caption = dock.cut(Edge::Bottom, Len::Is(WORDS)).pad(Pad::sides(space::ICON, 0.0));
+    let image = dock.rest();
+    let (_, foot) = image.corners();
     let [title, does] = swing_words(glow, long);
     let tip = Tip::new(&title, "From its start to its end. Drag across to stop it anywhere, on everything that is drawn as in the game");
     let on = touch(ui, &label(&title, "picture-seen-swing"), room, &tip);
     let dl = theme::paint();
     fill(&dl, on.min, end, on.ease(theme::FLAT_BUTTON, t::BUTTON_HOVER, t::BUTTON_PRESS));
     let of = moments.len().max(1) as f32;
-    let at = |n: usize| (start[0] + room[0] * n as f32 / of).round();
-    for (n, picture) in moments.iter().enumerate() {
-        let (a, b) = ([at(n), start[1]], [at(n + 1) - if n + 1 < moments.len() { 1.0 } else { 0.0 }, foot[1]]);
+    let cells = image.columns(&vec![Len::REST; moments.len()], size::DIALOG_BORDER);
+    for (n, (picture, cell)) in moments.iter().zip(cells).enumerate() {
+        let (a, b) = cell.corners();
         match picture {
             // It was drawn as wide as it is high.
             Some(picture) => cover(ui, (*picture, [1, 1]), a, b, [0.5; 2]),
@@ -239,9 +252,9 @@ fn swing(cx: &mut Cx<'_, '_>, glow: &Glow, long: f32, moments: &[Option<TextureI
         }
     }
     glows::across(ui, &mut cx.app.object_clock, &on, foot, f64::from(long));
-    let (x, wide) = (start[0] + space::ICON, room[0] - 2.0 * space::ICON);
-    text(ui, &dl, x, foot[1], size::ROW, wide, t::TEXT, &crate::ui::kit::words::fit(ui, &title, wide));
-    text(ui, &dl, x, foot[1] + size::ROW, size::ROW, wide, t::DIM, &crate::ui::kit::words::fit(ui, &does, wide));
+    let labels = caption.rows(&[Len::REST; 2], 0.0);
+    write(ui, labels[0], t::TEXT, &title);
+    write(ui, labels[1], t::DIM, &does);
     on.ring(ui, &dl, false);
 }
 
@@ -326,35 +339,31 @@ impl Cards {
         let has_ways = cx.app.bitmap_has_ways();
         let ways = if has_ways { cx.app.bitmap_ways() } else { Some(Err(String::new())) };
         let count = things(&users).len();
-        head(cx, ways.as_ref().and_then(|w| w.as_ref().ok()), &users);
-        let [x, y] = ui.cursor_screen_pos();
-        let room = [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)];
-        let beside = Worn::width(count, room[0], has_ways);
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |_| head(cx, ways.as_ref().and_then(|w| w.as_ref().ok()), &users));
+        let beside = Worn::width(count, pane.rest().width(), has_ways);
         if beside > 0.0 {
-            let levels = cx.app.pixels.tag.clone().and_then(|tag| cx.app.picture_changes(&tag));
-            let levels = levels.filter(|is| is.everywhere).and_then(|is| is.levels);
-            let at = x + room[0] - beside;
-            if has_ways {
-                let dl = theme::paint();
-                fill(&dl, [at, y + space::ICON], [at + 1.0, y + room[1] - space::ICON], t::TOOL_LINE);
-            }
-            ui.set_cursor_screen_pos([at, y]);
-            if let Some(to) = self.worn.draw(cx, [beside, room[1]], &users, levels) {
-                put_on(cx.app, to);
-            }
+            pane.right(Len::Is(beside), |worn| {
+                let levels = cx.app.pixels.tag.clone().and_then(|tag| cx.app.picture_changes(&tag));
+                let levels = levels.filter(|is| is.everywhere).and_then(|is| is.levels);
+                if has_ways {
+                    worn.pad(Pad::sides(0.0, space::ICON)).stick(Stick::Left, [size::DIALOG_BORDER, worn.height()]).paint(t::TOOL_LINE);
+                }
+                if let Some(to) = self.worn.draw(cx, worn.size(), &users, levels) {
+                    put_on(cx.app, to);
+                }
+            });
         }
-        if !has_ways {
-            return end_at(ui, [x, y + room[1]]);
+        if has_ways {
+            pane.fill(|body| still(ui, "##picture-seen-of", body.size(), || match ways {
+                None => {
+                    crate::perf::keep_drawing(KEY);
+                    words_in(ui, FINDING);
+                }
+                Some(Err(why)) => words_in(ui, &why),
+                Some(Ok(ways)) => draw(cx, self, &ways, &users, glow.and_then(|g| Some((g, g.seconds?))), body.size()),
+            }));
         }
-        ui.set_cursor_screen_pos([x, y]);
-        still(ui, "##picture-seen-of", [(room[0] - beside).max(1.0), room[1]], || match ways {
-            None => {
-                crate::perf::keep_drawing(KEY);
-                words_in(ui, FINDING);
-            }
-            Some(Err(why)) => words_in(ui, &why),
-            Some(Ok(ways)) => draw(cx, self, &ways, &users, glow.and_then(|g| Some((g, g.seconds?))), [(room[0] - beside).max(1.0), room[1]]),
-        });
     }
 }
 
@@ -405,29 +414,39 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, ways: &Arc<Ways>, users: &[User]
         _ => None,
     });
     let mut to = None;
-    scroll(ui, "##picture-seen-cards", room, || {
-        let [x, y] = ui.cursor_screen_pos();
-        let cell = |n: usize| [x + gap + (n % columns) as f32 * (wide + gap), y + (n / columns) as f32 * (high + gap)];
-        for (n, (way, sight)) in ways.each.iter().enumerate() {
-            ui.set_cursor_screen_pos(cell(n));
-            let picture = pictures.iter().find(|(w, _)| w == way);
-            let picture = match game.iter().find(|(w, _)| w == way) {
-                Some((_, id)) => Some(*id),
-                None => picture.and_then(|(w, p)| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}-{}", w.id()), p)),
-            };
-            let sight = sight.as_ref().map_err(String::as_str);
-            let lacks = match way {
-                Way::Far => far_lacks(far),
-                _ => ways.set_up(*way).filter(|_| sight.is_ok()).map(|_| SET_UP),
-            };
-            let card = Card { way: *way, name: &ways.title(*way), sight, picture, on: on == Some(*way), lacks };
-            to = card.show(cx, [wide, high]).map(|press| (*way, press)).or(to.take());
-        }
-        if let Some(((glow, long), (at, w))) = glow.zip(last) {
-            ui.set_cursor_screen_pos(cell(at));
-            swing(cx, glow, long, &moments, [w, high]);
-        }
-        end_at(ui, [x, y + rows as f32 * (high + gap)]);
+    Area::here(ui, room).scroll(ui, "##picture-seen-cards", |column| {
+        column.gap(gap);
+        column.inset(Pad::sides(gap, 0.0), |grid| {
+            grid.gap(gap);
+            for row in 0..rows {
+                grid.band(high, |area| {
+                    let widths = vec![Len::Is(wide); columns];
+                    let cells = area.columns(&widths, gap);
+                    for (n, cell) in cells.into_iter().enumerate() {
+                        let n = row * columns + n;
+                        let Some((way, sight)) = ways.each.get(n) else { break };
+                        cell.draw(ui, |cell| {
+                            let picture = pictures.iter().find(|(w, _)| w == way);
+                            let picture = match game.iter().find(|(w, _)| w == way) {
+                                Some((_, id)) => Some(*id),
+                                None => picture.and_then(|(w, p)| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}-{}", w.id()), p)),
+                            };
+                            let sight = sight.as_ref().map_err(String::as_str);
+                            let lacks = match way {
+                                Way::Far => far_lacks(far),
+                                _ => ways.set_up(*way).filter(|_| sight.is_ok()).map(|_| SET_UP),
+                            };
+                            let card = Card { way: *way, name: &ways.title(*way), sight, picture, on: on == Some(*way), lacks };
+                            to = card.show(cx, cell).map(|press| (*way, press)).or(to.take());
+                        });
+                    }
+                    if let Some(((glow, long), (at, w))) = glow.zip(last).filter(|(_, (at, _))| at / columns == row) {
+                        let parts = [Len::Is((at % columns) as f32 * (wide + gap)), Len::Is(w)];
+                        area.columns(&parts, 0.0)[1].draw(ui, |cell| swing(cx, glow, long, &moments, cell.size()));
+                    }
+                });
+            }
+        });
     });
     match to {
         Some((way, Press::See)) => show(cx.app, way),

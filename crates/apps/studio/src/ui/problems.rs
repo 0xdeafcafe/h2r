@@ -30,8 +30,8 @@ use crate::ui::{interact, states};
 
 /// The levels over the list, in its order.
 const LEVELS: [Severity; 3] = [Severity::Error, Severity::Warning, Severity::Note];
-const SEARCH_W: f32 = 200.0;
-const SOURCE_W: f32 = 140.0;
+const SEARCH_W: f32 = size::LEFT.1[0];
+const SOURCE_W: f32 = size::PROBLEM_SOURCE;
 const MENU: &str = "##problem-menu";
 
 /// The pane's own state.

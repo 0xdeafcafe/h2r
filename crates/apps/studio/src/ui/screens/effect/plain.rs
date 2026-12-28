@@ -23,7 +23,7 @@ use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 
 /// The most a value's field takes of a form.
-pub(super) const WIDE: f32 = 280.0;
+pub(super) const WIDE: f32 = crate::ui::kit::tokens::size::DIALOG_PREVIEW;
 
 /// How a plain value is drawn.
 #[derive(Clone, Copy)]

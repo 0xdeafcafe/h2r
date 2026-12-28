@@ -48,7 +48,7 @@ const FILTER: &str = "##voice-filter-list";
 const FIND_W: f32 = size::LEFT.1[0];
 const STOP_W: f32 = size::VALUE_ROW_NUMBER;
 /// The room at the page's sides.
-const MARGIN: f32 = 2.0 * space::EDGE;
+const MARGIN: f32 = size::DIALOG_INSET;
 
 /// Whether the keyboard is the voice's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {

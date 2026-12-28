@@ -19,12 +19,11 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::Area;
 use crate::ui::screens::parts::{Run, leaf, opens, words_in};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
-const LIST_W: f32 = 320.0;
 const LIST_ROWS: usize = 12;
 /// Places of a decal in the level before the rest are a count.
 const PLACES: usize = 12;
@@ -237,15 +236,18 @@ impl AloneSide {
             let uses = uses.get_or_insert_with(|| used_by(cx.app, tag));
             menu::group(ui, "Effects that have it");
             let rows = uses.len().clamp(1, LIST_ROWS);
-            scroll(ui, "##effect-within-rows", [LIST_W, rows as f32 * size::dialog_row()], || {
-                if uses.is_empty() {
-                    menu::group(ui, "None in this level");
-                }
-                for (id, name) in uses.iter() {
-                    if MenuRow::new(&format!("effect-within-{:x}", id.0), leaf(name)).does(name).icon(Icon::Effect).check(now == Some(*id)).show(ui) {
-                        to = Some(Some(*id));
+            let list = Area::here(ui, [size::ADD_MENU_MIN, rows as f32 * size::dialog_row()]);
+            list.scroll(ui, "##effect-within-rows", |column| {
+                column.put(|_| {
+                    if uses.is_empty() {
+                        menu::group(ui, "None in this level");
                     }
-                }
+                    for (id, name) in uses.iter() {
+                        if MenuRow::new(&format!("effect-within-{:x}", id.0), leaf(name)).does(name).icon(Icon::Effect).check(now == Some(*id)).show(ui) {
+                            to = Some(Some(*id));
+                        }
+                    }
+                });
             });
             if to.is_some() {
                 ui.close_current_popup();

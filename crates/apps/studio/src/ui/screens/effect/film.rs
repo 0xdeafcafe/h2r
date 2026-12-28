@@ -29,7 +29,7 @@ use crate::ui::kit::pad::Does;
 use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::mid;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::screens::parts::{leaf, objects, on_glass};
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
@@ -405,7 +405,7 @@ impl Film {
         }
         let ui = cx.ui;
         let room = cx.room;
-        let corner = ui.cursor_screen_pos();
+        let area = Area::here(ui, room);
         let size = texels(ui.io().display_framebuffer_scale(), room);
         let aspect = room[0] / room[1].max(1.0);
         let missing = self.thing(cx.app).and_then(|got| got.as_ref().err().cloned());
@@ -493,7 +493,9 @@ impl Film {
         let stage = Stage { id: "effect-stage", tip, picture, icon: Icon::Effect, words, busy };
         // A particle alone and a flare are seen from one side.
         let flies = !matches!(of, Of::Particle(..) | Of::Lens(_));
-        let hit = stage.show_as(ui, room, &faces, flies.then_some(Does { slides: true, picked: Some("Shows it whole") }));
+        let Some(hit) = area.draw(ui, |area| {
+            stage.show_as(ui, area.size(), &faces, flies.then_some(Does { slides: true, picked: Some("Shows it whole") }))
+        }) else { return };
         if hit.moved() {
             self.centre = view.slid(hit.slid.map(|v| v / room[1].max(1.0)));
             self.turn = [self.turn[0] - hit.turn[0], (self.turn[1] + hit.turn[1]).clamp(-STEEP, STEEP)];
@@ -503,15 +505,13 @@ impl Film {
             self.fit();
         }
         self.keys(ui, length);
-        ui.set_cursor_screen_pos(corner);
-        self.said(cx, corner, matches!(of, Of::Effect { .. } | Of::Within(_)), missing.as_deref(), refused);
+        self.said(cx, area, matches!(of, Of::Effect { .. } | Of::Within(_)), missing.as_deref(), refused);
         cx.studio.tags.keep_preview(RESTART, &Restart {
             turn: self.turn,
             away: self.away,
             centre: self.centre,
             time: self.time,
         });
-        ui.set_cursor_screen_pos([corner[0], corner[1] + room[1]]);
     }
 
     /// The shape each source sends its particles from; those picked are
@@ -549,10 +549,10 @@ impl Film {
 
     /// The time, the count and how far off it is, on glass at the foot; over
     /// them what keeps something from being seen.
-    fn said(&mut self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], counts: bool, missing: Option<&str>, refused: Option<(TagId, String)>) {
+    fn said(&mut self, cx: &mut Cx<'_, '_>, area: Area, counts: bool, missing: Option<&str>, refused: Option<(TagId, String)>) {
         let ui = cx.ui;
-        let foot = y + cx.room[1] - space::EDGE - size::TOOL;
-        let left = x + space::EDGE;
+        let mut notes = Dock::new(ui, area.pad(Pad::all(space::EDGE)));
+        notes.gap(space::ICON);
         let time = format!("{:.3} s", self.time);
         let count = if self.count == 1 { "1 particle".to_owned() } else { format!("{} particles", self.count) };
         let from = format!("Seen from {} units", number(f64::from(self.away.unwrap_or(0.0))));
@@ -561,27 +561,37 @@ impl Film {
         if counts {
             parts.extend([(count.as_str(), ink), (from.as_str(), t::DIM)]);
         }
-        on_glass(ui, "effect-facts", [left, foot], None, &parts);
-        let mut above = foot - size::TOOL - space::ICON;
+        let facts = notes.cut(Edge::Bottom, Len::Is(size::TOOL));
+        facts.overlay(ui, |area| on_glass(ui, "effect-facts", area.corners().0, None, &parts));
         let first = self.first.filter(|first| counts && self.count == 0 && !self.playing && self.time < *first);
         if let Some(first) = first {
             let words = format!("Starts after {first:.2} s");
-            on_glass(ui, "effect-starts", [left, above], Some(Level::Info), &[(&words, t::TEXT)]);
-            let w = ui.calc_text_size(&words)[0].ceil() + size::ICON + space::ICON + 2.0 * space::EDGE + space::WORD;
-            ui.set_cursor_screen_pos([left + w, mid(above, size::TOOL, size::BUTTON)]);
-            if Button::new("effect-go", "Go there", "Puts the clock where the first of it is seen").show(ui) {
-                self.go(first);
-            }
-            above -= size::TOOL + space::ICON;
+            let note = notes.cut(Edge::Bottom, Len::Is(size::TOOL));
+            let mut row = Dock::new(ui, note);
+            row.gap(space::WORD);
+            let width = ui.calc_text_size(&words)[0].ceil() + size::ICON + space::ICON + 2.0 * space::EDGE;
+            let message = row.cut(Edge::Left, Len::Is(width));
+            message.overlay(ui, |area| on_glass(ui, "effect-starts", area.corners().0, Some(Level::Info), &[(&words, t::TEXT)]));
+            let go = Button::new("effect-go", "Go there", "Puts the clock where the first of it is seen");
+            row.rest().stick(Stick::Left, [go.natural(ui), size::BUTTON]).overlay(ui, |area| {
+                if go.width(area.width()).show(ui) {
+                    self.go(first);
+                }
+            });
         }
         if let Some((tag, why)) = refused {
             let doc = cx.app.shown_tags();
             let name = doc.tag(tag).map_or_else(String::new, |t| leaf(&t.name).to_owned());
-            on_glass(ui, "effect-refused", [left, above], Some(Level::Warning), &[(&format!("{name} is not drawn"), t::TEXT), (&why, t::DIM)]);
-            above -= size::TOOL + space::ICON;
+            let note = notes.cut(Edge::Bottom, Len::Is(size::TOOL));
+            note.overlay(ui, |area| {
+                on_glass(ui, "effect-refused", area.corners().0, Some(Level::Warning), &[(&format!("{name} is not drawn"), t::TEXT), (&why, t::DIM)]);
+            });
         }
         if let Some(why) = missing {
-            on_glass(ui, "effect-no-thing", [left, above], Some(Level::Warning), &[("What it is fired from does not open", t::TEXT), (why, t::DIM)]);
+            let note = notes.cut(Edge::Bottom, Len::Is(size::TOOL));
+            note.overlay(ui, |area| {
+                on_glass(ui, "effect-no-thing", area.corners().0, Some(Level::Warning), &[("What it is fired from does not open", t::TEXT), (why, t::DIM)]);
+            });
         }
     }
 

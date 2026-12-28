@@ -26,7 +26,7 @@ pub(super) struct Events {
 }
 
 /// The room [`Events::tools`] takes.
-pub(super) const TOOLS_W: f32 = 2.0 * size::TOOL + bar::NEXT;
+pub(super) const TOOLS_W: f32 = size::TOOL * 2.0 + bar::NEXT;
 
 impl Events {
     fn shown<'a>(&self, app: &'a App) -> Vec<&'a LogLine> {

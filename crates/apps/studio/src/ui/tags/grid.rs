@@ -6,6 +6,7 @@
 
 use crate::theme;
 use crate::ui::kit::form::sheet;
+use crate::ui::kit::layout::Area;
 
 pub use sheet::{LABEL, VALUE};
 
@@ -42,14 +43,17 @@ pub fn head_inset(row: f32) -> f32 {
 /// A head first in a window includes its top padding. Nested heads
 /// start at the cursor. Keep both in the window's scroll coordinates.
 pub fn head_top(ui: &dear_imgui_rs::Ui) -> f32 {
-    let y = ui.cursor_pos()[1];
-    let top = ui.cursor_screen_pos()[1];
-    if y <= EDGE { top - y } else { top }
+    let ([_, top], _) = Area::here(ui, ui.content_region_avail()).corners();
+    let window_top = ui.window_pos()[1] - ui.scroll_y();
+    if top - window_top <= EDGE { window_top } else { top }
 }
 
 /// Centre a normal control row without changing its hit height.
 pub fn head_row(ui: &dear_imgui_rs::Ui) {
-    ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], head_top(ui) + head_inset(row())]);
+    let area = Area::here(ui, ui.content_region_avail());
+    let top = area.corners().0[1];
+    let inset = head_top(ui) + head_inset(row()) - top;
+    Area::here(ui, [area.width(), inset]).draw(ui, |_| {});
 }
 
 #[cfg(test)]
