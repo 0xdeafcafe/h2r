@@ -1056,13 +1056,14 @@ impl App {
         permutation: usize,
     ) -> Result<bool, SoundError> {
         let slot = (self.sound_key(id).0, id, range, permutation);
-        let Some(old) = self.audition.mouth.edits.remove(&slot) else {
+        let Some(place) = self.audition.mouth.edits.get(&slot).map(|edit| edit.place.clone()) else {
             return Ok(false);
         };
-        let after = match &old.place {
+        let after = match &place {
             Place::Map(_) => None,
             place => Some(self.sound_mouth_own(place, id, range, permutation)?),
         };
+        let old = self.audition.mouth.edits.remove(&slot).expect("checked above");
         if let (Some(facial), Some(drawn)) = (old.facial, &after) {
             self.audition.mouth.edits.insert(slot.clone(), Edit {
                 place: old.place.clone(),
