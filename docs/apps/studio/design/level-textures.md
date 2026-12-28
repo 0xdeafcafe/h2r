@@ -52,7 +52,7 @@ resting on its corner shows it as it was. A double click opens it in
 |---|---|
 | Arrows | Go from card to card |
 | Space | Tick the picked picture |
-| 1 to 4 | Show one kind of picture. The same key again shows all |
+| 1, 2, 3, 4 | Show ground, rock, leaves or bark alone. The same key again shows all |
 | F | Look at the largest face that wears the picked picture |
 | + | Add a stop to the gradient |
 | Command+A, Shift+Command+A | Tick or untick the matching pictures |
