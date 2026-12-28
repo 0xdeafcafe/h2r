@@ -255,6 +255,18 @@ pub fn items() -> Vec<Item> {
     FRAME.with(|f| f.borrow().items.clone())
 }
 
+/// How many are recorded so far, and those after the first `n`: what one
+/// part of a page drew.
+#[cfg(test)]
+pub(crate) fn count() -> usize {
+    FRAME.with_borrow(|f| f.items.len())
+}
+
+#[cfg(test)]
+pub(crate) fn items_from(n: usize) -> Vec<Item> {
+    FRAME.with_borrow(|f| f.items.get(n..).map(<[Item]>::to_vec).unwrap_or_default())
+}
+
 /// What the kit painted, after fitting. A widget's ID can still carry its
 /// full name even when its caption is cut short or scrolled out of view.
 #[cfg(test)]
