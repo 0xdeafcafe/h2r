@@ -46,6 +46,11 @@ fn choose(selected: &mut String, previous: &mut Vec<String>, id: &str) {
 }
 
 impl Signing {
+    pub(super) fn show_draft(&mut self, target: Target, draft: &str) {
+        self.requested = true;
+        self.draft[usize::from(target == Target::Tvos)] = Some(draft.to_owned());
+    }
+
     fn refresh(&mut self, root: PathBuf) {
         if self.pending.is_some() {
             return;

@@ -78,8 +78,14 @@ fn computers(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let play = &cx.studio.play.play;
     row::group(ui, "Other computers");
-    if let Some(agent_proto::Endpoint::Lab { host, target, .. }) = play.endpoint() {
+    let paired = play.endpoint().and_then(|endpoint| match endpoint {
+        agent_proto::Endpoint::Lab { host, target, .. } => Some((host.as_str(), target.as_str())),
+        _ => None,
+    });
+    let stand_in = cx.app.devices.tour.as_ref().map(|tour| (tour.computer, "player"));
+    if let Some((host, target)) = stand_in.or(paired) {
         let status = if !play.is_paired() { "Not connected" } else if play.lab_read_only() { "Connected, read only" } else { "Connected" };
+        let status = if stand_in.is_some() { "Game running" } else { status };
         let does = if play.is_paired() { "Opens the running game on this computer" } else { "Opens the game chooser to reconnect" };
         let role = if target == "player" { "Player’s game" } else { "Lab game" };
         let row = DeviceRow {
@@ -88,10 +94,10 @@ fn computers(cx: &mut Cx<'_, '_>) {
             picture: None,
             status,
             selected: false,
-            away: !play.is_paired(),
+            away: stand_in.is_none() && !play.is_paired(),
             progress: None,
         };
-        if row.show(ui, &cx.studio.fonts, cx.focused).clicked {
+        if row.show(ui, &cx.studio.fonts, cx.focused).clicked && stand_in.is_none() {
             other_computer(cx);
         }
     } else {

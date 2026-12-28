@@ -90,7 +90,6 @@ pub(super) fn board(pose: Devices) -> Board {
         Devices::List => board.live.push(stand_in::live(TV, stand_in::LIVE)),
         Devices::Setup => {
             let mut setup = stand_in::set_up(Kind::Phone);
-            setup.device = Some("phone".into());
             for (need, met) in &mut setup.needs {
                 *met = match need {
                     Need::Connect => Met::Yes("My phone, USB".into()),
@@ -160,7 +159,23 @@ pub(super) fn apply(app: &mut App, pose: Devices) {
     if matches!(pose, Devices::None) {
         app.devices = Default::default();
     } else {
+        use crate::app::device_hub::TourDevices;
         stand_in::give(app, board(pose));
+        let setup = matches!(pose, Devices::Setup);
+        app.devices.tour = Some(TourDevices {
+            computer: "Work Mac (stand-in)",
+            setup_team: setup.then_some("M6T9KL2"),
+            setup_log: if setup {
+                &[
+                    ("10:31:25", "USB · My phone connected."),
+                    ("10:31:39", "Pairing · Trust confirmed on My phone."),
+                    ("10:32:18", "Pairing · My phone reconnected with Developer Mode on."),
+                    ("10:32:19", "Xcode · No signing team found."),
+                ]
+            } else {
+                &[]
+            },
+        });
         app.devices.adds = matches!(pose, Devices::Setup);
         app.devices.picked = Some(if app.devices.adds { "phone" } else { TV }.into());
         app.devices.performance = matches!(pose, Devices::Debug).then(|| TV.into());
@@ -190,6 +205,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn setup_supplies_a_display_only_computer_draft_and_log() {
+        let mut app = App::new();
+        apply(&mut app, Devices::Setup);
+        let fixture = app.devices.tour.as_ref().unwrap();
+        assert_eq!(fixture.computer, "Work Mac (stand-in)");
+        assert_eq!(fixture.setup_team.unwrap().len(), 7);
+        assert_eq!(fixture.setup_log.len(), 4);
+        assert_eq!(app.devices.picked.as_deref(), Some("phone"));
+        assert!(app.devices.sends(Kind::Phone).team.is_empty());
+        apply(&mut app, Devices::None);
+        assert!(app.devices.tour.is_none());
+    }
+
+    #[test]
     fn device_states_feed_the_board() {
         let list = board(Devices::List);
         assert_eq!(list.devices.len(), 4);
@@ -200,7 +229,7 @@ mod tests {
 
         let setup = board(Devices::Setup).set_up.unwrap();
         assert_eq!(setup.next(), Some(Need::Signing));
-        assert_eq!(setup.device.as_deref(), Some("phone"));
+        assert!(setup.device.is_none(), "setup is still in progress");
 
         let debug = board(Devices::Debug);
         let live = debug.live(TV).unwrap();

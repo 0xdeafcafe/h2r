@@ -109,6 +109,9 @@ impl Details {
         let kept = app.devices.sends(kind);
         if self.kind != Some(kind) || kept != self.kept {
             self.signing.load(target_of(kind), &kept.team, &kept.xbox_keys);
+            if kind.apple() && let Some(draft) = app.devices.tour.as_ref().and_then(|tour| tour.setup_team) {
+                self.signing.show_draft(target_of(kind), draft);
+            }
             self.kind = Some(kind);
             self.sends = kept.clone();
             self.kept = kept;
