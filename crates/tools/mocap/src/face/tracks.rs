@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use glam::{EulerRot, Quat};
 use serde::{Deserialize, Serialize};
 
 use crate::FPS;
@@ -7,6 +8,14 @@ use crate::FPS;
 use super::solve::Sample;
 
 pub const MAX_TICKS: usize = 32_768;
+
+/// Apply the captured turn to a game-space local head rotation. Halo's
+/// axes are forward X, left Y, up Z. Vision's roll looks at the actor
+/// from the front and its pitch is positive for a downward nod.
+pub fn head_rotation(base: crate::Quat, [roll, yaw, pitch]: [f32; 3]) -> crate::Quat {
+    let turn = Quat::from_euler(EulerRot::ZYX, yaw, pitch, -roll);
+    (Quat::from_array(base) * turn).normalize().to_array()
+}
 
 #[repr(usize)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
