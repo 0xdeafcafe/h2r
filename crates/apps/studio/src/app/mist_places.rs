@@ -232,7 +232,7 @@ pub(super) enum Since {
 
 /// `number` has a key at `hour` when it is not as it was. Whether it is not.
 fn key_changed<V: Value + PartialEq>(number: &mut Keyed<V>, was: &Keyed<V>, hour: f32) -> bool {
-    let changed = number != was;
+    let changed = *number != *was;
     if changed {
         key_there(number, hour);
     }
