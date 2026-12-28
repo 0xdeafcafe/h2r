@@ -11,16 +11,22 @@ use crate::app::shell::{LinkPage, Page};
 use crate::app::split::Side;
 use crate::app::{Action, App, Doc};
 use crate::theme;
-use crate::ui::controls::popup_anchor;
+use crate::ui::kit::popup_anchor;
 use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::drag::{self, Cargo};
+use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tabs::{self, DocTab, TabHit};
-use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::touch;
 use crate::ui::tags::{class, preview};
+
+/// The one tab of the menus and the HUDs (`app::menus`).
+const MENUS: &str = "Menus and HUD";
 
 /// The widest a tab is drawn when they do not all fit.
 const TIGHT: f32 = 180.0;
@@ -49,7 +55,7 @@ fn level_tip(app: &App) -> String {
 /// Every page of the strip, in its order.
 fn entries(app: &App) -> Vec<Entry> {
     let names = app.tab_names();
-    app.strip_pages()
+    app.menus_folded(app.strip_pages())
         .into_iter()
         .map(|page| {
             let (id, words, icon, tip) = match page {
@@ -68,7 +74,14 @@ fn entries(app: &App) -> Vec<Entry> {
                 }
             };
             let doc = document(page);
-            Entry { page, id, words, icon, dirty: doc.is_some_and(|d| app.doc_dirty(d)), preview: doc.is_some_and(|d| is_preview(app, d)), tip }
+            if app.of_menus(page) {
+                // The menus, the HUDs and their words are one page, whichever
+                // of them it is on.
+                let dirty = app.menus_pages().into_iter().filter_map(document).any(|d| app.doc_dirty(d));
+                return Entry { page, id, words: MENUS.to_owned(), icon: Icon::Picture, dirty, preview: false, tip: format!("Every menu and HUD, and their words. It is on {words}") };
+            }
+            let dirty = doc.is_some_and(|d| app.doc_dirty(d)) || (page == Page::Link(LinkPage::Controls) && app.controls.dirty());
+            Entry { page, id, words, icon, dirty, preview: app.frame.loose_page == Some(page) || doc.is_some_and(|d| is_preview(app, d)), tip }
         })
         .collect()
 }
@@ -106,7 +119,7 @@ fn visible(widths: &[f32], front: Option<usize>, room: f32) -> Vec<usize> {
 }
 
 /// How tall the strip is: a gap, the tabs and the line under them.
-pub(super) const HEIGHT: f32 = space::ICON + size::TAB + size::TAB_LINE;
+pub(super) const HEIGHT: f32 = size::TAB + size::TAB_LINE;
 
 /// What was done to a page's tab.
 #[derive(Clone, Copy, Debug)]
@@ -125,6 +138,7 @@ enum Did {
     Beside(Side),
     /// Shown with no other beside it.
     Alone,
+    Rename,
 }
 
 impl Asked {
@@ -150,16 +164,16 @@ pub(super) fn carried(app: &App, key: &str) -> Option<Page> {
 /// Draw the strip over `r`, [`HEIGHT`] tall, for a document with the
 /// keyboard or without. What was done to a tab: [`answer`] does it, once
 /// the page the tab may change is drawn.
-pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
+pub(super) fn draw(ui: &Ui, shell: &mut Shell, app: &mut App, r: Rect, focused: bool, actions: &mut Vec<Action>) -> Option<Asked> {
     let mut done = None;
     row(ui, "##document-tabs", r, || {
         let ([x, top], [w, h]) = (r.pos, r.size);
         touch::fill(&theme::paint(), r.pos, [x + w, top + h], t::WINDOW);
-        let y = top + space::ICON;
+        let y = top;
         let entries = entries(app);
         let page = app.front_page();
         let front = entries.iter().position(|e| e.page == page || (page == Page::Doc(Doc::Map) && e.page == Page::World));
-        let room = w - 2.0 * space::ICON - size::TOOL;
+        let room = w - size::TOOL;
         let mut widths: Vec<f32> = entries.iter().enumerate().map(|(i, e)| doc_tab(e, Some(i) == front, focused).width(ui)).collect();
         if widths.iter().sum::<f32>() > room {
             widths.iter_mut().for_each(|w| *w = w.min(TIGHT));
@@ -168,14 +182,37 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
             widths[f] = widths[f].min(room.max(1.0));
         }
         let mut asked: Option<(usize, Did)> = None;
-        let mut left = x + space::ICON;
+        if let Some(loose) = app.frame.loose_page.filter(|loose| *loose != page) {
+            app.frame.loose_page = None;
+            if let Some(i) = entries.iter().position(|e| e.page == loose) {
+                asked = Some((i, Did::Hit(TabHit::Close)));
+            }
+        }
+        let mut left = x;
         let shown = visible(&widths, front, room);
+        shell.tab_name.take_if(|draft| !shown.iter().any(|&i| {
+            let page = entries[i].page;
+            page == draft.of.page && app.page_key(page) == draft.of.key
+        }));
         let mut stops = vec![left];
         for &i in &shown {
             let e = &entries[i];
             ui.set_cursor_screen_pos([left, y]);
-            let hit = doc_tab(e, Some(i) == front, focused).show(ui, widths[i]);
-            asked = hit.map(|hit| (i, Did::Hit(hit))).or(asked);
+            if shell.tab_name.as_ref().is_some_and(|draft| draft.of.page == e.page) {
+                name_field(ui, shell, app, e, widths[i]);
+                left += widths[i];
+                stops.push(left);
+                continue;
+            }
+            let hit = doc_tab(e, Some(i) == front, focused).show_in(ui, widths[i], i, entries.len());
+            if hit == Some((i, TabHit::Rename)) {
+                if let Some((target, name)) = tab_name(app, e.page) {
+                    shell.tab_name = Some(Draft::new(target, &name));
+                    crate::perf::keep_drawing("tab rename");
+                }
+            } else {
+                asked = hit.map(|(to, hit)| (to, Did::Hit(hit))).or(asked);
+            }
             let area = popup_anchor::Rect { min: [left, y], max: [left + widths[i], y + size::TAB] };
             if let Some(Doc::Tag(id)) = document(e.page)
                 && let Some(tag) = app.tags.tag(id)
@@ -187,7 +224,7 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
                 preview::offer(ui, &::tags::repo::TagKey::new(tag.group, &tag.name), &e.tip);
             }
             let list = format!("##{}-menu", e.id);
-            if hit == Some(TabHit::Menu) {
+            if hit == Some((i, TabHit::Menu)) {
                 popup_anchor::open_popup_from(ui, &list, area);
             }
             if let Some(_menu) = menu::popup(ui, &list)
@@ -203,7 +240,7 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
         let first = entries.iter().filter(|e| e.page.stays_first()).count();
         let landed = drag::land_along(ui, [x, y], [x + w - size::TOOL, y + size::TAB], &stops, |c, n| {
             matches!(&c.what, Cargo::Entry { of, .. } if of == tabs::TAB).then(|| {
-                if gap(n) < first { Err("Start and the level stay first".to_owned()) } else { Ok("Put it here".to_owned()) }
+                if gap(n) < first { Err("Home and the level stay first".to_owned()) } else { Ok("Put it here".to_owned()) }
             })
         });
         if let Some((n, carried)) = landed
@@ -212,7 +249,7 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
         {
             asked = Some((i, Did::Move(gap(n))));
         }
-        ui.set_cursor_screen_pos([x + w - size::TOOL, y]);
+        ui.set_cursor_screen_pos([x + w - size::TAB + 1.0, y]);
         let open = Tool::new("document-overflow", Icon::Down, "Open documents", "Lists every tab").side(size::TAB).show(ui);
         button::fly_out(ui, "document-list", open, || {
             for (i, e) in entries.iter().enumerate() {
@@ -233,8 +270,66 @@ pub(super) fn draw(ui: &Ui, shell: &Shell, app: &mut App, r: Rect, focused: bool
 }
 
 fn doc_tab(e: &Entry, on: bool, focused: bool) -> DocTab<'_> {
-    let pinned = matches!(e.page, Page::Doc(_)).then_some(!e.preview);
+    let pinned = close_from_strip(e.page).is_some().then_some(!e.preview);
     DocTab { id: &e.id, words: &e.words, icon: Some(e.icon), on, focused, dirty: e.dirty, pinned, closes: close_from_strip(e.page).is_some(), moves: !e.page.stays_first(), tip: &e.tip }
+}
+
+/// The page and the document identity a name draft belongs to. A package
+/// may replace another package in the same tab.
+#[derive(Clone, Debug)]
+pub(super) struct NameTarget {
+    page: Page,
+    key: String,
+}
+
+pub(super) type Name = Draft<NameTarget>;
+
+fn tab_name(app: &App, page: Page) -> Option<(NameTarget, String)> {
+    let name = match page {
+        Page::Doc(Doc::Package) => {
+            let package = &app.package_document;
+            let read = package.read.as_ref()?;
+            if read["editable"] != true || package.id()? == crate::app::patch_store::SCRATCH {
+                return None;
+            }
+            package.name()?.to_owned()
+        }
+        Page::Doc(Doc::Material(id)) => app.shader_graphs.get(id).ok()?.title(),
+        Page::Doc(doc @ Doc::SourceAsset(_)) => {
+            let own = app.own_picture(doc)?;
+            own.tag.split_once(':')?.1.rsplit('\\').next()?.to_owned()
+        }
+        _ => return None,
+    };
+    Some((NameTarget { page, key: app.page_key(page) }, name))
+}
+
+fn name_field(ui: &Ui, shell: &mut Shell, app: &mut App, e: &Entry, width: f32) {
+    let Some(draft) = shell.tab_name.as_mut() else { return };
+    let [x, y] = ui.cursor_screen_pos();
+    let id = format!("{}-name", e.id);
+    let tip = Tip::new("Document name", "Return keeps it. Escape puts it back").key(Bound::Own("Return"));
+    ui.set_cursor_screen_pos([x, touch::mid(y, size::TAB, size::FIELD)]);
+    let finished = draft.show_checked(ui, TextField::new(&id, tip, "A name", width), |name| rename_tab(app, e.page, name));
+    touch::end_at(ui, [x + width, y]);
+    if finished.is_some() {
+        shell.tab_name = None;
+    }
+}
+
+fn rename_tab(app: &mut App, page: Page, name: &str) -> Result<(), String> {
+    match page {
+        Page::Doc(Doc::Package) => app.rename_package_document(name),
+        Page::Doc(Doc::Material(graph)) => app.shader_graphs.edit(graph, &[shader_edit::graph::Op::Rename { name: name.into() }], None).map(drop),
+        Page::Doc(doc @ Doc::SourceAsset(_)) => {
+            let said = app.own_picture_rename(doc, name)?;
+            if !said.is_empty() {
+                app.info(said);
+            }
+            Ok(())
+        }
+        _ => Err("This document keeps its name".into()),
+    }
 }
 
 /// The right-click menu of the `i`th tab: what it asks of the strip.
@@ -249,7 +344,7 @@ fn menu_rows(ui: &Ui, shell: &Shell, app: &mut App, entries: &[Entry], i: usize,
         }
     };
     menu::rule(ui);
-    let stays = e.page.stays_first().then_some("Start and the level stay first");
+    let stays = e.page.stays_first().then_some("Home and the level stay first");
     let first = i == 0 || entries[i - 1].page.stays_first();
     let last = i + 1 == entries.len();
     let left = MenuRow::new("move-left", "Move left").does("Puts it before the tab at its left").off(stays.or(first.then_some("It is the first"))).show(ui);
@@ -260,6 +355,11 @@ fn menu_rows(ui: &Ui, shell: &Shell, app: &mut App, entries: &[Entry], i: usize,
         (.., true) => Some(Did::Move(i + 2)),
         _ => None,
     };
+    if tab_name(app, e.page).is_some()
+        && MenuRow::new("rename", "Rename").icon(Icon::Label).does("Changes the document name").key(Bound::Own("F2")).show(ui)
+    {
+        did = Some(Did::Rename);
+    }
     menu::rule(ui);
     for (side, id, words, does) in [
         (Side::Left, "beside-left", "Show at the left", "Stands it at the left of the document, the page in front beside it"),
@@ -284,10 +384,22 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
     let Some(asked) = shell.tab.take() else { return };
     let hit = match asked.did {
         Did::Hit(hit) => hit,
-        Did::Move(slot) => return app.move_tab(asked.page, slot),
+        Did::Move(slot) => {
+            // A tab may stand for more than one page.
+            let all = app.strip_pages();
+            let next = app.menus_folded(all.clone()).get(slot).and_then(|page| all.iter().position(|p| p == page));
+            return app.move_tab(asked.page, next.unwrap_or(all.len()));
+        }
         Did::Beside(side) => {
             if let Err(why) = app.split_beside(asked.page, side) {
                 app.error(why);
+            }
+            return;
+        }
+        Did::Rename => {
+            if let Some((target, name)) = tab_name(app, asked.page) {
+                shell.tab_name = Some(Draft::new(target, &name));
+                crate::perf::keep_drawing("tab rename");
             }
             return;
         }
@@ -310,16 +422,24 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
                 app.error(why);
             }
         }
-        (TabHit::Close, page) => match close_from_strip(page) {
-            // Its editor asks about unsaved edits first.
-            Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
-            Some(StripClose::Link(link)) => app.close_link_page(link),
-            Some(StripClose::Level(page)) => app.close_level_page(page),
-            None => {}
-        },
+        (TabHit::Close, page) => {
+            let all = if app.of_menus(page) { app.menus_pages() } else { vec![page] };
+            for page in all {
+                match close_from_strip(page) {
+                    // Its editor asks about unsaved edits first.
+                    Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
+                    Some(StripClose::Link(link)) => app.close_link_page(link),
+                    Some(StripClose::Level(page)) => app.close_level_page(page),
+                    None => {}
+                }
+            }
+        }
+        (TabHit::Pin, Page::World | Page::Doc(Doc::Map)) => app.info("The level stays open until you close it"),
         (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, asked.preview)),
+        // Unpinned, a page goes when another takes the front (`draw`).
+        (TabHit::Pin, page) => app.frame.loose_page = (!asked.preview).then_some(page),
         (TabHit::Fill, _) => shell.go(Go::Fold),
-        (TabHit::Pin | TabHit::Menu, _) => {}
+        (TabHit::Menu | TabHit::Rename, _) => {}
     }
 }
 
@@ -332,11 +452,11 @@ enum StripClose {
     Level(Page),
 }
 
-/// The close the strip offers on `page`, if any. Home and the level stay:
-/// File > Close scenario closes the level, its scripts and its cinematics.
+/// The close the strip offers on `page`, if any: Home stays. The level's
+/// closes the level as File > Close level does, asking about its edits.
 fn close_from_strip(page: Page) -> Option<StripClose> {
     match page {
-        Page::World | Page::Doc(Doc::Map) => None,
+        Page::World | Page::Doc(Doc::Map) => Some(StripClose::Doc(Doc::Map)),
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
         Page::Link(link) => link.close_off().is_none().then_some(StripClose::Link(link)),
         Page::Scripts | Page::Cinematics | Page::Sky => Some(StripClose::Level(page)),
@@ -347,14 +467,13 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
 fn doc_icon(app: &App, doc: Doc) -> Icon {
     match doc {
         Doc::Map => Icon::Level,
-        Doc::Playlists | Doc::Skulls | Doc::Campaigns => Icon::Flag,
+        Doc::Playlists | Doc::Campaigns => Icon::Flag,
+        Doc::Skulls => Icon::Skull,
         Doc::Ui | Doc::Hud => Icon::Picture,
         Doc::Rules | Doc::GameContent => Icon::Script,
         Doc::Voice => Icon::Mic,
         Doc::Sound(_) => Icon::Sound,
-        #[cfg(feature = "native")]
         Doc::SourceAsset(_) if app.own_picture(doc).is_some() => Icon::Picture,
-        #[cfg(feature = "native")]
         Doc::SourceAsset(_) if app.camera_track_tab(doc).is_some() => Icon::Camera,
         Doc::Forge | Doc::SourceAsset(_) => Icon::Crate,
         Doc::Material(_) => Icon::Paint,
@@ -376,12 +495,13 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
         LinkPage::Pose => Icon::Players,
         LinkPage::Extract => Icon::FolderOpen,
         LinkPage::Films => Icon::Film,
-        LinkPage::Packages => Icon::Package,
         LinkPage::Strings | LinkPage::Fonts => Icon::Text,
+        LinkPage::Controls => Icon::Controller,
         LinkPage::Make => Icon::Star,
         LinkPage::History => Icon::Clock,
         LinkPage::Shortcuts => Icon::Key,
         LinkPage::Training => Icon::Bot,
+        LinkPage::Settings => Icon::Settings,
         LinkPage::Kit => Icon::Building,
         LinkPage::GenerateLightmaps => Icon::Light,
     }
@@ -395,18 +515,19 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Vr => "Poses and the headset view of the running game",
         LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => "The running game's level, objects, passes, timing and memory",
         LinkPage::Profiler => "The running game's frame times, what took them, and recordings",
-        LinkPage::Devices => "Builds, installs and debugs the apps for Apple, Quest and Xbox",
+        LinkPage::Devices => "Plays the game on your phone, Apple TV, Quest or Xbox, and follows it there",
         LinkPage::Games => "Your discs and folders of maps, and what opens from them",
         LinkPage::Pose => "Poses a character's bones and face",
         LinkPage::Extract => "Writes tags out as glb, wav, png and json files",
         LinkPage::Films => "This machine's films and screenshots",
-        LinkPage::Packages => "The edits in your packages and their load order",
         LinkPage::Strings => "The string tables",
         LinkPage::Fonts => "The fonts the menus and the HUD draw with",
+        LinkPage::Controls => "Edit menu cursors, headset pointers and controller prompts",
         LinkPage::Make => "Pictures like one of the game's, and pictures and sounds from code",
-        LinkPage::History => "A project's folder in Git: its commits and branches",
+        LinkPage::History => "Everything that was done, before and after, and the way back to it",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
         LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",
+        LinkPage::Settings => "Theme, notifications and assistant settings",
         LinkPage::Kit => "Every part of the window in every state",
         LinkPage::NewPicture => "Begins a picture: painted, brought in or made, and kept in a package",
         LinkPage::GenerateLightmaps => "Bakes levels' light and follows the queue",
@@ -417,12 +538,13 @@ fn link_tip(link: LinkPage) -> &'static str {
 mod tests {
     use super::*;
 
-    /// The level is pinned: no middle click, no Close, whichever page of
-    /// it a tab shows (docs/apps/studio/frame.md, "Documents").
+    /// Every tab but Home's closes, the level's as File > Close level does
+    /// (docs/apps/studio/frame.md, "Documents").
     #[test]
-    fn the_strip_never_closes_the_level() {
-        assert_eq!(close_from_strip(Page::World), None);
-        assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
+    fn the_strip_closes_every_tab_but_home() {
+        for level in [Page::World, Page::Doc(Doc::Map)] {
+            assert_eq!(close_from_strip(level), Some(StripClose::Doc(Doc::Map)));
+        }
         assert_eq!(close_from_strip(Page::Tag), None);
         for own in [Page::Scripts, Page::Cinematics, Page::Sky] {
             assert_eq!(close_from_strip(own), Some(StripClose::Level(own)));

@@ -7,6 +7,8 @@
 //! - [`mesh`]: the floors, scale and movement references and enclosures as
 //!   convex faces, each drawn with one of two surfaces; the same faces are
 //!   the render triangles and the collision polygons.
+//! - `bitmaps`: a picture packed as the bitmap its use asks for, and the
+//!   ones packed last kept for the next build.
 //! - [`brushed`]: a structure made of brushes (`blockout-build`): the faces,
 //!   materials and collision that `kit::install_with` writes in place of the
 //!   floor.
@@ -43,9 +45,12 @@
 //! the map is built.
 #![forbid(unsafe_code)]
 
+mod bitmaps;
 pub mod brushed;
 pub mod data;
 pub mod fits;
+#[cfg(any(test, feature = "fixture"))]
+pub mod fixture;
 pub mod kit;
 pub mod layout;
 pub mod light;

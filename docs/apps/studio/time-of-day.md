@@ -11,9 +11,9 @@ save is refused. **Put back** discards edits since the last save.
 
 | To get | Choose | Set |
 |---|---|---|
-| The original sky | Stands still | **Where it was made**, under **Sun** |
-| A fixed afternoon | Stands still | **17:30** on the line of the day, or on the time bar |
-| A day in 12 minutes | Runs | Start at **06:00** and set **A day takes** to 12 minutes |
+| The original sky | Static | **Where it was made**, under **Sun** |
+| A fixed afternoon | Static | **17:30** on the line of the day |
+| A day in 12 minutes | Cycle | Start at **06:00** and set **A day takes** to 12 minutes |
 | A sunset cued by a scene | Scripted | Drive the sun from [Halo Script](../../formats/hs/haloscript.md) |
 
 To try a cycle for one match, choose **Game Setup → Quick Options → Day-night cycle → On**
@@ -26,9 +26,8 @@ game to see the colours of the sky and fog follow the clock.
 ## What the map saves
 
 The line of the day marks the hour on the sun's height. **Save** and **Put
-back** are at the foot of the pane while something is not saved. The time bar's
-clock says **Preview · unsaved** while a change is live and not saved, and
-Quit, Restart or another map asks first: Save all saves it, Discard reverts it.
+back** are at the foot of the pane while an edit is pending. Quit, Restart
+or another map asks whether to keep pending edits.
 
 | Cycle type | Saved | Map default in Studio and the game |
 |---|---|---|
@@ -43,7 +42,7 @@ uses the saved state. Cycle and Scripted always keep their own clocks.
 
 `strength` multiplies the day's light (the Sun strip's scale). A change
 goes into the renderer's state at once, under Lighting Dynamic, which a
-change chooses. Under Cycle the bar and the tool's line run with Studio's
+change chooses. Under Cycle the tool's line runs with Studio's
 clock from when the cycle was put on the draft; the renderer's own hour is
 `render.sun`'s `cycle.hour`.
 
@@ -114,7 +113,6 @@ click (no Alt, no tool armed, the objects mode) picks, in order:
 
 | Under the pointer | Hover | Click |
 |---|---|---|
-| The time bar, with the Light or Sky tool open | its controls' own | the bar's control |
 | The sun's or the moon's handle, with the same tools (within 14 points, `sky_pick::REACH`) | ring and "Sun · drag to move the sun, click to select" | picks the **Sun** (a drag moves it, above) |
 | A live object, placement, volume, navigation pick or collision surface that no shown structure hides | the placement's hover | selects the tightest of them as ever (below), and lets go of any sky pick |
 | A shown surface with nothing on it | none | clears the selection and the sky pick |
@@ -126,7 +124,7 @@ What a click picks, and Alt-click cycling, is in [editor-scenario.md](editor-sce
 Open sky is a ray no pick takes and no shown surface meets
 (`viewport::open_sky`). Studio's viewport draws no volumetric clouds, so
 the clouds are the high band of the open sky, not a shape: a map has a
-cloud layer when it has a `clds` tag (as `clouds::find` last read it), its
+cloud layer when it has a `clds` tag (as `clouds::find` last read it) and its clouds are not its sky's own, its
 draft sets a cloud field or a paired game lists `clouds.*` params
 (`sky_pick::has_clouds`).
 

@@ -166,12 +166,13 @@ fn page_tables() {
             ],
             after: "FORGE | focus 3 Map variants...",
         },
+        // A count does nothing.
         Case {
-            kind: Kind::MapLimits,
-            from: "open",
-            inputs: &[A, Down, A, B],
-            effects: vec![Nothing, Focus(1), Nothing, Hook],
-            after: "MAP LIMITS | focus 1 Scenery = 4 / 16",
+            kind: Kind::Menu,
+            from: "limits",
+            inputs: &[A, Down, A],
+            effects: vec![Nothing, Focus(1), Nothing],
+            after: "FORGE | focus 1 Scenery = 4 / 16",
         },
         // A variant's row opens its dialog.
         Case {
@@ -643,8 +644,8 @@ fn the_forge_menu_lists_the_old_forge_rows() {
     assert_eq!(labels(&menu::sheet(Tab::Placed, &f)), ["Placed objects"]);
     assert_eq!(
         menu::sheet(Tab::Limits, &f).rows,
-        map_limits::sheet(&f.map_limits).rows,
-        "the Map limits page's rows"
+        map_limits::rows(&f.map_limits),
+        "a count a row"
     );
     let all: Vec<String> = Tab::ALL
         .into_iter()

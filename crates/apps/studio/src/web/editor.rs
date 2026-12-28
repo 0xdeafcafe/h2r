@@ -11,16 +11,22 @@ use h2_web::scenario::Session;
 use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
+use ::workspace::one_level::LevelRow;
+use ::workspace::xbox::Check;
+
 use super::files::Files;
+use super::made::Built;
+use super::restart::Workspace;
 use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 use crate::app::environment::level_docs;
+use crate::app::game_setup::{Saved as Setup, SetupAction};
 use crate::app::material::MaterialAction;
 use crate::app::mixes::MixAction;
 use crate::app::shell::{Doc, LinkPage, Page};
 use crate::app::sky_list::SkyAction;
 use crate::app::{Action, App};
-use crate::theme;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::Studio;
 use crate::ui::frame::Rect;
 
@@ -29,6 +35,10 @@ pub use crate::viewport::Gpu;
 /// The window's screens and the map they show. One is made with the page.
 pub struct Editor {
     app: App,
+    // Each session starts with the same world revision. Use the page's
+    // unique level number so even reopening the same file cancels the job.
+    details: Option<(u64, Box<scenario_edit::session::ReadDetails>)>,
+    first_frame: bool,
     studio: Studio,
     /// The copy of the level that the disc worker is writing, its tags'
     /// edits in it.
@@ -41,7 +51,30 @@ pub struct Editor {
 
 impl Editor {
     pub fn new() -> Self {
-        Self { app: App::new(), studio: Studio::new(), saving: None, came_back: false, first: None }
+        Self { app: App::new(), details: None, first_frame: false, studio: Studio::new(), saving: None, came_back: false, first: None }
+    }
+
+    /// The page has the visitor's keys, or something else does.
+    pub fn front(&mut self, front: bool) {
+        self.app.notices.front(front);
+    }
+
+    pub(crate) fn backdrop(&self) -> crate::app::pose_background::Backdrop {
+        self.app.model_view.backdrop
+    }
+
+    pub(crate) fn preview_light(&mut self) -> &mut crate::app::object_light::PreviewLight {
+        &mut self.app.preview_light
+    }
+
+    pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
+        self.app.model_view.backdrop = backdrop;
+        self.app.pose.background = backdrop.background();
+    }
+
+    /// Tells the visitor what there is to tell of the long jobs.
+    pub fn tell(&mut self, reach: &mut crate::app::notices::Reach) -> crate::app::notices::Back {
+        reach.turn(&mut self.app)
     }
 
     /// What there is to open, which Home shows.
@@ -63,8 +96,10 @@ impl Editor {
     /// Open the tags of the map at `path` of `files`, in place of the map
     /// that is open, which stays when they cannot be read. The level's own
     /// tag comes to the front. Whether the map has a level to read.
-    pub fn open_tags(&mut self, files: &Files, path: &Path) -> Result<bool, String> {
+    pub fn open_tags(&mut self, files: &Files, path: &Path, background: bool) -> Result<bool, String> {
         let app = &mut self.app;
+        let previous = app.front_page();
+        let link = background.then(|| app.frame.chain.current().cloned()).flatten();
         files.scoped(|| {
             let file = hostfs::portable::File::open(path).map_err(|e| e.to_string())?;
             let mut map = map::Map::from_reader(file).map_err(|e| e.to_string())?;
@@ -72,11 +107,21 @@ impl Editor {
             app.load_tags(&name, &mut map)
         })?;
         self.saving = None;
+        self.details = None;
         let tags = app.tags.tags();
         let scenario = tags.iter().find(|t| t.group == FourCC(*b"scnr")).map(|t| t.id);
         self.first = scenario.or_else(|| tags.first().map(|t| t.id)).map(Doc::Tag);
-        if let Some(doc) = self.first {
-            app.dispatch(Action::OpenDoc(doc));
+        if background {
+            if let Some(link) = link {
+                app.frame.chain.open(link);
+            } else if let Page::Doc(doc) = previous {
+                app.dispatch(Action::FocusDoc(doc));
+            }
+        } else {
+            if let Some(doc) = self.first {
+                app.dispatch(Action::OpenDoc(doc));
+            }
+            app.show_awaited();
         }
         Ok(scenario.is_some())
     }
@@ -88,26 +133,63 @@ impl Editor {
 
     /// Show the level, read from the same map. It comes to the front unless
     /// another page was opened while it was read.
-    pub fn open_level(&mut self, session: Session) {
+    pub fn open_level(&mut self, session: Session, mut details: Box<scenario_edit::session::ReadDetails>, background: bool) {
+        let previous = self.app.front_page();
+        let link = background.then(|| self.app.frame.chain.current().cloned()).flatten();
         let waiting = match self.app.front_page() {
             Page::Doc(doc) => Some(doc) == self.first,
             Page::Link(page) => page == LinkPage::Home,
             _ => true,
         };
         self.app.open_level(session);
-        if waiting {
+        details.restore_opening(&mut self.app.session);
+        self.details = Some((self.app.level, details));
+        self.first_frame = true;
+        if background {
+            if let Some(link) = link {
+                self.app.frame.chain.open(link);
+            } else if previous == Page::Link(LinkPage::Home) {
+                self.show_home();
+            }
+        } else if waiting {
             self.show_level();
         }
     }
 
+    pub fn workspace(&self) -> Workspace {
+        let camera = self.studio.world_camera_for_restart(&self.app);
+        let mut state = self.app.workspace(&camera);
+        state.ui = self.studio.restart_view(&self.app);
+        state
+    }
+
+    pub fn prepare_workspace(&mut self, workspace: &Workspace) {
+        self.app.prepare_workspace(workspace);
+        self.studio.restore_restart_view(&mut self.app, &workspace.ui);
+    }
+
+    pub fn restore_workspace(&mut self, workspace: &Workspace, focus: bool) {
+        self.app.restore_workspace(workspace, focus);
+    }
+
+    pub fn cancel_restore_focus(&mut self) {
+        self.studio.cancel_restore_focus();
+    }
+
+    pub fn restart_needs_save(&self) -> bool {
+        !self.app.pending_edits(crate::app::pending_edits::Scope::Exit).is_empty()
+    }
+
     /// Close the level alone, for its memory: the tags stay, edits and all.
     pub fn close_level(&mut self) {
+        self.details = None;
         self.saving = None;
         self.app.close_level();
     }
 
     /// Close the map.
     pub fn close(&mut self) {
+        self.details = None;
         self.saving = None;
         self.first = None;
         self.app.close_map();
@@ -157,7 +239,9 @@ impl Editor {
     /// "Saving"). [`Self::saved`] once it is written.
     pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
         if !self.app.level_changed() && !self.app.tags_changed() {
-            return Ok(None);
+            // One made here is nowhere else.
+            let made = self.app.opened_package().map(|_| h2_web::ranges::encode_patches(&[]));
+            return Ok(made);
         }
         let tags = &self.app.tags;
         if !tags.copies().is_empty() {
@@ -213,13 +297,104 @@ impl Editor {
         self.app.building_cut(level, got.map_err(Clone::clone));
     }
 
-    /// Whether a save may write a level's geometry.
-    pub fn unverified_geometry(&self) -> bool {
-        self.app.modeling.allow_unverified
+    /// The map `file` is next of those whose tags are listed.
+    pub fn map_listing(&mut self, file: &str, done: usize, of: usize) {
+        self.app.map_listing(file, done, of);
     }
 
-    pub fn allow_unverified_geometry(&mut self, allow: bool) {
-        self.app.dispatch(Action::SetAllowUnverifiedGeometry(allow));
+    /// The list of the tags of the map `file`, or why there is none.
+    pub fn map_listed(&mut self, file: &str, got: Result<Vec<u8>, String>) {
+        self.app.map_listed(file, got.as_deref().map_err(Clone::clone));
+    }
+
+    /// No more lists come (`Incoming::Lists`).
+    pub fn maps_listed(&mut self, missing: usize, of: usize, failed: Vec<String>, unkept: Option<String>) {
+        self.app.maps_listed(missing, of, failed, unkept);
+    }
+
+    pub fn structure_export_off(&self) -> Option<&'static str> {
+        if self.app.start.reading.is_some() {
+            return Some("Wait until the open level is ready");
+        }
+        if self.app.session.scenario().is_some_and(|s| s.geometry_changes().from_disc) {
+            return Some("This geometry is built from your disc");
+        }
+        (!self.app.session.is_open()).then_some("Open a level first")
+    }
+
+    pub fn structure_export(&mut self, file: &str) -> (Option<Lay>, bool) {
+        (self.app.geometry_for_export(file), self.app.opened_package().is_none())
+    }
+
+    /// Open the searchable list before choosing a file.
+    pub fn open_dialog(&mut self) {
+        self.studio.open_picker.open = true;
+    }
+
+    pub fn new_map(&mut self) {
+        self.app.dialogs.new_map.get_or_insert_default();
+    }
+
+    pub fn new_map_from_mesh_off(&self) -> Option<&'static str> {
+        if self.app.new_map_running().is_some() {
+            return Some("A map is being built");
+        }
+        self.app.start.disc.is_none().then_some("Open your Halo 2 disc first")
+    }
+
+    pub fn new_map_from_mesh(&mut self, name: String, bytes: Vec<u8>) {
+        if let Err(why) = self.app.start_mesh_map(name, bytes) {
+            self.app.error(why);
+        }
+    }
+
+    /// The step the build of a map is at.
+    pub fn map_building(&mut self, doing: String, done: usize, of: usize) {
+        self.app.map_building(doing, done, of);
+    }
+
+    /// The map that was built, or why there is none.
+    pub fn map_built(&mut self, got: Result<Built, String>) {
+        self.app.map_built(got);
+    }
+
+    /// The level the build of a package is at.
+    pub fn package_building(&mut self, doing: String, done: usize, of: usize) {
+        self.app.package_building(doing, done, of);
+    }
+
+    /// The levels a package was built on, or why there are none.
+    pub fn package_built(&mut self, got: Result<Vec<LevelRow>, String>) {
+        self.app.package_built(got);
+    }
+
+    /// Tag-only copies need no level target.
+    pub fn offer_level_copy(&mut self) -> bool {
+        if !self.app.session.is_open() {
+            return false;
+        }
+        self.app.ask_game_export();
+        true
+    }
+
+    /// Why the open level can't go to the original Xbox, if it can't.
+    pub fn xbox_off(&self) -> Option<&'static str> {
+        self.app.xbox_export_off()
+    }
+
+    /// The window of the export for the original Xbox.
+    pub fn export_xbox(&mut self) {
+        self.app.ask_xbox_export();
+    }
+
+    /// The step the file for the original Xbox is at.
+    pub fn xbox_making(&mut self, doing: String, done: usize, of: usize) {
+        self.app.xbox_making(doing, done, of);
+    }
+
+    /// What came of that file, or why there is none.
+    pub fn xbox_made(&mut self, got: Result<(Check, bool), String>) {
+        self.app.xbox_made(got);
     }
 
     /// Files of the last visit came back: the ground, the water and the sky
@@ -231,6 +406,7 @@ impl Editor {
         self.app.package_files_changed();
         self.app.cinematics_came();
         self.app.screens_came();
+        self.app.notices_came_back();
         self.came_back = true;
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
@@ -249,7 +425,7 @@ impl Editor {
 
     /// Bring what the visitor's packages change to the front.
     pub fn show_changes(&mut self) {
-        self.app.open_tool_page(LinkPage::Packages);
+        self.app.open_working_package();
     }
 
     /// Whether a material of the visitor's own is in front.
@@ -280,6 +456,16 @@ impl Editor {
     /// The Skybox of the open level.
     pub fn show_skybox(&mut self) {
         self.app.dispatch(Action::Sky(SkyAction::Open));
+    }
+
+    /// Whether the open level is worked on as a block-out.
+    pub fn blocking_out(&self) -> bool {
+        self.app.blockout.on
+    }
+
+    /// Block out the open level, or stop.
+    pub fn switch_blockout(&mut self) {
+        self.app.blockout_toggle(!self.app.blockout.on);
     }
 
     /// Open the script whose file is `name` and holds `bytes`.
@@ -336,7 +522,193 @@ impl Editor {
         }
     }
 
-    /// Why they cannot be shown, if they cannot.
+    /// The HUDs, in front: the open map's own, or the packages'.
+    pub fn show_hud(&mut self) {
+        if let Err(why) = self.app.open_page("hud") {
+            self.app.error(why);
+        }
+    }
+
+    /// The skull set that is open, in front.
+    pub fn show_skulls(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::Skulls));
+    }
+
+    /// The campaign that is open, in front.
+    pub fn show_campaigns(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::Campaigns));
+    }
+
+    /// Every game type there is, in front.
+    pub fn show_game_types(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::GameContent));
+    }
+
+    /// The playlists, in front.
+    pub fn show_playlists(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::Playlists));
+    }
+
+    /// Whether the playlists that are open are in front.
+    pub fn playlists_in_front(&self) -> bool {
+        self.app.playlists_in_front()
+    }
+
+    /// Save them into the package saves go to. Whether they are.
+    pub fn save_playlists(&mut self) -> bool {
+        let front = self.playlists_in_front();
+        if front {
+            self.app.dispatch(Action::SaveHopper);
+        }
+        front
+    }
+
+    /// Whether the file `name` is of playlists.
+    pub fn takes_playlists(name: &str) -> bool {
+        App::takes_playlists(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn playlists_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.playlists_came(name, bytes);
+    }
+
+    /// Asks where a new camera track goes, which its page then opens.
+    pub fn new_camera_track(&mut self) {
+        crate::ui::bring::camera_track(&mut self.app);
+    }
+
+    /// A character's bones, in front.
+    pub fn show_pose(&mut self) {
+        self.app.open_tool_page(LinkPage::Pose);
+    }
+
+    /// Whether a character is posed in front.
+    pub fn pose_in_front(&self) -> bool {
+        self.app.pose_in_front()
+    }
+
+    /// Keep his pose, which asks for its name. Whether there is one.
+    pub fn save_pose(&mut self) -> bool {
+        self.app.save_pose()
+    }
+
+    /// Whether the file `name` holds clips to match to the character in
+    /// front.
+    pub fn takes_match(&self, name: &str) -> bool {
+        self.app.takes_match(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn match_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.match_came(name, bytes);
+    }
+
+    pub fn has_colour_tag(&self) -> bool {
+        self.app.front_tag_doc().is_some()
+    }
+
+    pub fn change_colours(&mut self, level: bool) {
+        if let Err(why) = self.app.change_colours(level) {
+            self.app.info(why);
+        }
+    }
+
+    /// The Strings page, in front.
+    pub fn show_strings(&mut self) {
+        self.app.open_tool_page(LinkPage::Strings);
+    }
+
+    pub fn strings_in_front(&self) -> bool {
+        self.app.strings_in_front()
+    }
+
+    pub fn strings_can_save(&self) -> bool {
+        self.app.strings_save_filter().is_some()
+    }
+
+    /// Spend the shortcut on the visible Strings page, as on the desktop.
+    pub fn save_strings(&mut self) -> bool {
+        if !self.strings_in_front() {
+            return false;
+        }
+        if let Some(filter) = self.app.strings_save_filter() {
+            for why in self.app.save_string_drafts(&filter) {
+                self.app.error(why);
+            }
+        }
+        true
+    }
+
+    pub fn show_controls(&mut self) {
+        self.app.open_tool_page(LinkPage::Controls);
+    }
+
+    pub fn controls_in_front(&self) -> bool {
+        self.app.front_page() == Page::Link(LinkPage::Controls)
+    }
+
+    pub fn controls_dirty(&self) -> bool {
+        self.app.controls.dirty()
+    }
+
+    pub fn save_controls(&mut self) -> bool {
+        let front = self.controls_in_front();
+        if front && self.controls_dirty() {
+            self.app.dispatch(Action::SaveControls);
+        }
+        front
+    }
+
+    pub fn discard_controls(&mut self) {
+        self.app.controls_discard();
+    }
+
+    /// The Fonts page, in front.
+    pub fn show_fonts(&mut self) {
+        self.app.open_tool_page(LinkPage::Fonts);
+    }
+
+    /// Whether a font is open and in front.
+    pub fn font_in_front(&self) -> bool {
+        self.app.fonts_in_front() && self.app.font_edit.open.is_some()
+    }
+
+    /// Download the font in front. Whether there is one.
+    pub fn save_font(&mut self) -> bool {
+        let front = self.font_in_front();
+        if front {
+            self.app.dispatch(Action::SaveFont);
+        }
+        front
+    }
+
+    /// Whether the file `name` that holds `bytes` is a font.
+    pub fn takes_font(name: &str, bytes: &[u8]) -> bool {
+        App::takes_font(name, bytes)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn font_came(&mut self, name: &str, bytes: Vec<u8>) {
+        self.app.font_came(name, bytes);
+    }
+
+    /// What saving the skull set or the campaign in front is called, while
+    /// one is.
+    pub fn setup_in_front(&self) -> Option<&'static str> {
+        self.app.setup_in_front().map(|what| if what == Setup::Skulls { "Save the skull set" } else { "Save the campaign" })
+    }
+
+    /// Save it into the package saves go to. Whether there is one.
+    pub fn save_setup(&mut self) -> bool {
+        let front = self.app.setup_in_front();
+        if let Some(what) = front {
+            self.app.dispatch(Action::GameSetup(SetupAction::Save(what)));
+        }
+        front.is_some()
+    }
+
+    /// Why the UI screens and the HUDs cannot be shown, if they cannot.
     pub fn screens_off(&self) -> Option<&'static str> {
         self.app.screens_off()
     }
@@ -380,11 +752,6 @@ impl Editor {
         crate::app::App::takes_picture(name)
     }
 
-    /// The page a picture of the visitor's own begins on, in front.
-    pub fn new_picture(&mut self) {
-        self.app.open_tool_page(LinkPage::NewPicture);
-    }
-
     /// Whether a picture that a package adds is in front.
     pub fn picture_in_front(&self) -> bool {
         self.app.own_picture_in_front().is_some()
@@ -413,11 +780,6 @@ impl Editor {
         self.app.front_sound().is_some()
     }
 
-    /// An empty sound, in front.
-    pub fn new_sound(&mut self) {
-        self.app.dispatch(Action::Mix(MixAction::New));
-    }
-
     /// Ask the page for a sound's file, to open as one of its own.
     pub fn pick_sound(&mut self) {
         self.app.pick_sound(None);
@@ -440,13 +802,24 @@ impl Editor {
         self.app.mesh_came(name, bytes, asked);
     }
 
-    /// Save the sound in front. Whether there is one.
+    /// Give the visitor the sound in front as a finished file.
+    pub fn download_sound(&mut self) {
+        if let Some(id) = self.app.front_sound() {
+            self.app.dispatch(Action::Mix(MixAction::Download(id)));
+        }
+    }
+
+    /// Save the sound in front into its package. Whether there is one.
     pub fn save_sound(&mut self) -> bool {
         let front = self.app.front_sound();
         if let Some(id) = front {
             self.app.dispatch(Action::Mix(MixAction::Save(id)));
         }
         front.is_some()
+    }
+
+    pub(super) fn edit_clipboard(&mut self, ui: &Ui, command: crate::app::shortcuts::Command) {
+        self.studio.edit_clipboard(ui, &mut self.app, command);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -476,6 +849,16 @@ impl Editor {
         self.app.open_tool_page(LinkPage::Home);
     }
 
+    /// Bring the settings to the front.
+    pub fn show_settings(&mut self) {
+        self.app.open_tool_page(LinkPage::Settings);
+    }
+
+    /// Open the shared Guide.
+    pub fn show_guide(&mut self) {
+        self.app.open_tool_page(LinkPage::Guide);
+    }
+
     /// Bring the list of keys to the front.
     pub fn show_keys(&mut self) {
         self.app.open_tool_page(LinkPage::Shortcuts);
@@ -494,18 +877,43 @@ impl Editor {
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, pos: [f32; 2], size: [f32; 2]) {
         // Once for all of them: a package is several files.
         if std::mem::take(&mut self.came_back) {
+            self.app.made_maps.look();
             self.app.lay_what_came();
+        }
+        if let Some((level, mut details)) = self.details.take()
+            && level == self.app.level && self.app.session.is_open()
+        {
+            if !std::mem::take(&mut self.first_frame)
+                && let Some(part) = details.step(&|| false)
+            {
+                let session = &mut self.app.session;
+                session.install_detail(session.world_rev(), part);
+            }
+            if details.stage().is_some() {
+                self.details = Some((level, details));
+                crate::perf::keep_drawing("the level's collision");
+            }
         }
         self.app.read_tables();
         self.app.poll_mixes();
         self.app.poll_reads();
         self.app.poll_building();
+        self.app.poll_every_map();
+        self.app.poll_new_map();
+        self.app.poll_blockout();
+        self.app.poll_package_build();
+        self.app.poll_xbox();
         self.app.keep_screens();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.
             self.studio.picture.close(gpu);
         }
         self.studio.frame(ui, &mut self.app, gpu, Rect::new(pos[0], pos[1], size[0], size[1]));
+        // Actions run at the end of Studio::frame. Publish their text in
+        // this frame, while the browser still accepts the copy or cut.
+        if let Some(text) = self.app.take_clipboard_text() {
+            crate::ui::interact::set_system_text(ui, &text);
+        }
         self.app.feed_sound();
     }
 
@@ -513,12 +921,12 @@ impl Editor {
     /// ticked while they show, and all of them back where they start.
     pub fn window_menu(&mut self, ui: &Ui) {
         for (id, words, shown) in self.studio.panes(&self.app) {
-            if theme::MenuEntry::new(words).checked(shown).show(ui) {
+            if MenuRow::new(words, words).mark(shown).show(ui) {
                 self.studio.pick_pane(id);
             }
         }
-        ui.separator();
-        if theme::MenuEntry::new("Reset the panes").show(ui) {
+        menu::rule(ui);
+        if MenuRow::new("Reset the panes", "Reset the panes").show(ui) {
             self.app.frame.panes.reset();
         }
     }

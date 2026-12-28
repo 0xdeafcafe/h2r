@@ -148,6 +148,10 @@ fn the_tool_holds_what_the_next_flock_is() {
     assert_eq!((&v["placing"], &v["creature"], &v["moving"], &v["in_hand"]), (&json!("flock"), &json!(DEER), &json!(true), &json!(false)));
     let v = call(&mut api, &mut app, m::CREATURE_TOOL, json!({"placing": null, "manner": "swarm", "moving": false}));
     assert_eq!((&v["placing"], &v["manner"], &v["moving"]), (&Value::Null, &json!("swarm"), &json!(false)));
+    let v = call(&mut api, &mut app, m::CREATURE_TOOL, json!({"flight": true, "restart": true, "moving": false}));
+    assert_eq!(v["flight"], true);
+    assert_eq!(v["moving"], false);
+    assert!(app.session.flocks().is_empty());
 }
 
 #[test]

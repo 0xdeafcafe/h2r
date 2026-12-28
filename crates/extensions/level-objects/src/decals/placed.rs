@@ -813,6 +813,7 @@ impl Built {
 
 /// `shots` on `level`, in their order, as a view of `scene`.
 fn build_view(
+    bsp: usize,
     level: &Level,
     tags: &Tags,
     shots: &[Shot],
@@ -833,7 +834,9 @@ fn build_view(
     let key = ViewKey {
         kind: ViewKind::Game,
         player: 0,
-        view: 0,
+        // A structure with no shots produces no view. Keep the scenario
+        // index so that those holes do not renumber the remaining views.
+        view: u8::try_from(bsp).map_err(|_| "structure index exceeds the view key")?,
     };
     // The decals are drawn for the frame's own camera.
     let camera = RenderCamera {
@@ -943,7 +946,7 @@ pub fn build(map: &mut NativeMap, library: &ShaderLibrary) -> Result<Placed, Str
                 return Ok(());
             }
             let level = Level::read(&bytes, address)?;
-            tally.add(build_view(&level, &tags, &shots, clusters, &mut scene)?);
+            tally.add(build_view(index, &level, &tags, &shots, clusters, &mut scene)?);
             Ok::<_, String>(())
         };
         if let Err(why) = structure() {

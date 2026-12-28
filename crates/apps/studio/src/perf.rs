@@ -375,24 +375,44 @@ impl Drop for Span {
     }
 }
 
-/// Asks for the next frame at full rate: something on screen moves (a
-/// clip playing, a picture streaming). Any code may call it while a frame
-/// builds; [`take_keep_drawing`] reads it once the frame is done.
+/// Asks for the next frame at full rate while a panel loads or changes.
+/// Call [`keep_animating`] when it is already ready and stays in motion.
 pub fn keep_drawing(reason: &'static str) {
-    KEEP.with(|k| {
-        if k.get().is_none() {
-            k.set(Some(reason));
+    ask_frame(reason, true);
+}
+
+/// Asks for frames for motion in an already drawn picture.
+pub(crate) fn keep_animating(reason: &'static str) {
+    ask_frame(reason, false);
+}
+
+fn ask_frame(reason: &'static str, settling: bool) {
+    KEEP.with(|slot| {
+        let mut frame = slot.get();
+        frame.redraw.get_or_insert(reason);
+        if settling {
+            frame.settling.get_or_insert(reason);
         }
+        slot.set(frame);
     });
 }
 
-/// What asked for the next frame during this one ([`keep_drawing`]).
-pub fn take_keep_drawing() -> Option<&'static str> {
-    KEEP.with(|k| k.take())
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Drawing {
+    pub redraw: Option<&'static str>,
+    pub settling: Option<&'static str>,
+}
+
+/// What asked for the next frame, with continuous motion separated from
+/// changes the shell should wait for before taking a picture.
+pub(crate) fn take_drawing() -> Drawing {
+    KEEP.with(|slot| slot.take())
 }
 
 thread_local! {
-    static KEEP: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    static KEEP: std::cell::Cell<Drawing> = const {
+        std::cell::Cell::new(Drawing { redraw: None, settling: None })
+    };
 }
 
 /// After input, frames go on at full rate this long: Dear ImGui settles
@@ -505,12 +525,15 @@ mod tests {
     }
 
     #[test]
-    fn keep_drawing_is_read_once_and_keeps_the_first_reason() {
-        assert_eq!(take_keep_drawing(), None);
-        keep_drawing("clip");
-        keep_drawing("other");
-        assert_eq!(take_keep_drawing(), Some("clip"));
-        assert_eq!(take_keep_drawing(), None);
+    fn keep_drawing_records_settling_even_when_the_page_is_animated() {
+        assert_eq!(take_drawing().redraw, None);
+        keep_animating("clip");
+        keep_drawing("picture loading");
+        keep_drawing("another picture");
+        let drawing = take_drawing();
+        assert_eq!(drawing.redraw, Some("clip"));
+        assert_eq!(drawing.settling, Some("picture loading"));
+        assert_eq!(take_drawing().settling, None);
     }
 
     fn frame_at(r: &mut Recorder, t0: Instant, start_ms: u64, len_ms: u64, stages: &[(&'static str, u64)]) {

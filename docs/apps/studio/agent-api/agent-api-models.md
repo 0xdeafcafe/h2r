@@ -125,16 +125,32 @@ several tags is `INVALID_PARAMS` with the candidates.
   the background before the marks), `pieces`, `cameras` and `notes`.
   `bench.stage {tool: "vr_grip"}` calls it for the open grip.
 - `model.render {tag, view?, variant?, parts?, character?, biped?, pose?, hands?, hands_model?, lit?,
-  plain?, seconds?, animation?, frame?, size?, camera?, out?}`: the model drawn offscreen to a PNG under
+  plain?, backdrop?, light?, brightness?, seconds?, animation?, frame?, size?, camera?, out?}`: the model drawn offscreen to a PNG under
   the cache directory's `studio/model/`, never into a Git checkout
   (`REFUSED`). `NO_GPU` where there is no adapter.
 
-  The picture is the game's own renderer's, as the owner's screens show it
-  ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)):
-  the light `view.object_light` names, a shadow and a floor (none in
-  `first_person`), and the open map's unsaved edits. The first one on a level
-  waits for the level's light and the object's pipelines, at most 30 s each.
-  `light` names the light, and `left_out` what that renderer left out.
+  The picture uses the game's renderer without a running game.
+  `backdrop` is `grid`, `plain` or `level` and is echoed in the reply.
+  Omitting it uses Studio's saved backdrop, with Plain for first person.
+  Grid has world-unit lines and a contact shadow. Level uses the open level
+  and requires the game renderer.
+
+  `light` takes any name from `view.object_light`, ignoring case. With a
+  backdrop in the request and no light, the backdrop supplies the light.
+  Grid and Plain use Studio. Level uses its own floor spot, or Daylight
+  where it has no spot. With neither parameter, Studio's saved light
+  choice applies to the picture's backdrop. `brightness` defaults to
+  `"auto"` and also accepts 25 to 400 percent. Null uses Auto.
+  An unavailable light name or an out-of-range value is `INVALID_PARAMS`.
+  `brightness` echoes the requested mode or percentage. `brightness_used`
+  gives the percentage applied to this object. Both and `light` are null
+  for a plain fallback or an unlit picture. A picture's settings leave
+  the window's settings in place.
+  [Preview lighting](../level-lights.md#the-light-of-an-objects-picture)
+
+  The first picture can wait up to 30 s each for the level's light and the
+  object's pipelines, plus time to read the object. `left_out` names what
+  the renderer leaves out. [Call progress](agent-api.md#a-call-that-takes-long)
 
   `seconds` (0 or more, default 0) is the time of what moves by itself in its
   materials, a glow or a sliding texture
@@ -144,20 +160,25 @@ several tags is `INVALID_PARAMS` with the candidates.
   null for the plain picture, which has no glow.
 
   Where that renderer refuses it, the picture is the quick preview
-  (`scenario_edit::native_view::preview`: base maps on an even background)
-  and `plain` says why. `plain: true` asks for that one: it is quicker and has
-  no floor, so it suits a silhouette or a row of small pictures.
+  (`scenario_edit::native_view::preview`, with the model's base maps)
+  and `plain` says why. `plain: true` asks for the quick renderer, with
+  either `backdrop: "grid"` or `backdrop: "plain"`.
+
+  Both are of the open map with its unsaved edits: its tags, what is painted,
+  and the shapes and the wraps of its models. A change to a model that a save
+  refuses is in neither, and `notes` says why. A map asked for by `map` is
+  drawn as it is on the disc.
 
   `view` is one of:
-  - `ground` (the default): the object's world model at its variant, or a standalone `mode`,
-    orbited to fit (`camera` takes `yaw`, `pitch` in degrees, `distance`,
-    `target`). `parts` (`{"turret": "gauss", "wheels": "off"}`) draws the
-    child objects too, each at its marker as its own default variant, with
-    every group of `model.attachments` set as given: a choice to one of its
-    options, a switch or one of its parts (`lf_wheel`) to `on`, `off` or a
-    boolean. A group left out is as the variant has it, so `{}` is the whole
-    variant. The answer's `groups` are what was drawn, and `notes` names an
-    object that could not be. Without `parts` the object is drawn alone.
+  - `ground` (the default): the object's world model with its chosen
+    variant's attachments, or a standalone `mode`. The automatic camera
+    centres the active projected outline. The stock energy sword shows the
+    hilt in the offline ground view, with the absent blade in `notes`.
+    `camera` takes `yaw` and `pitch` in degrees, `distance` and `target`.
+    `parts` overrides groups from `model.attachments`
+    (`{"turret": "gauss", "wheels": "off"}`). An omitted group keeps the
+    variant's choice. `pieces` lists what the picture contains and an
+    explicit `parts` request also returns `groups`.
   - `third_person`: on a player biped (the globals' player
     representation `character`, default 0, or `biped`), the weapon at the
     biped's right-hand marker (`unit right_hand_node`). `pose` is `rest`
@@ -542,7 +563,7 @@ Code: `api/anim/player.rs`.
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?, two}` |
-| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, paint?, room?}` | `{faces, said}` |
+| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, smaller?, paint?, room?}` | `{faces, said}` |
 | `model.view` | `{tag, bench?, wrap?, brighter?, shows?}` | `{tag, bench, benches, wrap, brighter, shows}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
@@ -573,22 +594,27 @@ Code: `api/anim/player.rs`.
   Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`,
   `app/model_view/wearers.rs`.
 - `model.wrap.set`: changes how the pictures of a material lie, as one step
-  of Undo. `faces` are `model.wrap.read`'s numbers, and `whole` takes every
+  of Undo with what it paints: `doc.undo {"doc": "model"}` takes the last one
+  back, whatever is in front. `faces` are `model.wrap.read`'s numbers, and `whole` takes every
   piece one of them is in. `corners`, `[[face, corner]]` with corners from 0
   to 2, moves, turns or sizes those points alone, and the faces of the piece
   that have them stretch after them. `op` is `move`, `turn`, `size`, `mirror`,
   `straighten`, `flat`, `own`, `pack`, `even`, `cut`, `join`, `pin`, `ahead`,
   `sides` or `round`, and `by` is
-  in pixels, degrees or times. `even` takes the pieces `faces` are of, or all
+  in pixels, degrees or times. `pack` keeps the pieces at the size they are.
+  With no room for that it is refused, and says how wide each would be, there
+  and on a picture of the material's own: `picture` and then `pack` is what
+  keeps them sharp, and `smaller: true` packs them where they are. `even` takes the pieces `faces` are of, or all
   of them with none. `cut` and `join` take the sides from each of
   `corners` to the next corner of its face. `pin` keeps `corners` where they
   are, or frees them when all are pinned; no other `op` moves one that is, and
   those that take whole pieces refuse. `ahead`, `sides` and `round` lay `faces`
   out as they are seen: as one, each from the side it looks to, or as a label
   goes round a tin. `picture` takes only `material`: it gives the material a
-  copy of each picture that lies on it once and that others wear, as it is
-  painted, and is refused while the material is on another model or on the
-  level. `match` takes only `tag`: the other of a weapon's two models is laid
+  copy of each picture that lies on it once and that another material shows, on
+  this model or elsewhere, as it is painted. It is refused while the material
+  is on another model or on the level. The other of a weapon's two models is
+  no such model: it shows the copy too. `match` takes only `tag`: the other of a weapon's two models is laid
   as the one that shows is, where that was moved since the level was opened,
   and the pictures stay.
   Every picture of the material lies the same way. `paint` (default

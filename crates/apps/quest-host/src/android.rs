@@ -33,6 +33,46 @@ pub unsafe extern "C" fn quest_init(vm: *mut c_void, activity: *mut c_void) {
     std::panic::set_hook(Box::new(|report| log(6, &report.to_string())));
 }
 
+/// Listens for the computer the person paired with this headset, if they did
+/// and the app is built for it. True when it does.
+///
+/// # Safety
+/// Both are NUL-terminated paths. Called once, before quest_init.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quest_link_begin(files: *const c_char, inside: *const c_char) -> bool {
+    // SAFETY: the caller's contract.
+    let (Ok(files), Ok(inside)) =
+        (unsafe { (CStr::from_ptr(files).to_str(), CStr::from_ptr(inside).to_str()) })
+    else {
+        return false;
+    };
+    let (files, inside) = (Path::new(files), Path::new(inside));
+    h2host::link::begin(
+        h2host::link::Where::for_android(files, inside),
+        // The library the app came with is known only later. Without a
+        // module in either place the start says so.
+        &h2host::Layout::for_android(files, &inside.join("module")),
+        Some(|line| log(4, line)),
+    );
+    h2host::link::on()
+}
+
+/// Whether the game waits for the computer, with the words for the card.
+///
+/// # Safety
+/// `words` points to 256 writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quest_link_held(words: *mut c_char) -> bool {
+    match h2host::link::held() {
+        None => false,
+        Some(why) => {
+            // SAFETY: the caller's contract.
+            unsafe { write_words(words, &why) };
+            true
+        }
+    }
+}
+
 /// # Safety
 /// See quest_init. Called after quest_stop, before releasing the JNI global.
 #[unsafe(no_mangle)]
@@ -41,7 +81,8 @@ pub unsafe extern "C" fn quest_release() {
 }
 
 /// # Safety
-/// Paths are UTF-8 C strings, stamp is the APK asset of stamp_len bytes,
+/// Paths are UTF-8 C strings, stamp is the APK asset of stamp_len bytes or
+/// null in an app whose module a computer sends,
 /// window stays alive through quest_stop, error points to 256 writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn quest_start(
@@ -66,12 +107,20 @@ pub unsafe extern "C" fn quest_start(
         let (libs, expected) = unsafe {
             (
                 CStr::from_ptr(libs),
-                std::slice::from_raw_parts(stamp, stamp_len),
+                if stamp.is_null() {
+                    &[]
+                } else {
+                    std::slice::from_raw_parts(stamp, stamp_len)
+                },
             )
         };
         let libs = Path::new(libs.to_str().map_err(|_| "Invalid app directory")?);
-        super::check_pack(files, expected)?;
         let layout = h2host::Layout::for_android(files, libs);
+        // What a paired computer sent is known by its hashes; what a script
+        // pushed is checked here.
+        if h2host::link::arrange(layout.clone()) == layout {
+            super::check_pack(files, expected)?;
+        }
         // SAFETY: the OpenXR surface owns this window for the shell's lifetime.
         let (shell, _) = unsafe { h2host::start_in(window, (width, height), layout) }
             .map_err(|e| format!("{e:#}"))?;
@@ -98,10 +147,17 @@ pub unsafe extern "C" fn quest_start(
 
 unsafe fn report(error: *mut c_char, reason: &str) {
     log(6, reason);
-    let n = reason.len().min(255);
+    unsafe { write_words(error, reason) };
+}
+
+unsafe fn write_words(to: *mut c_char, words: &str) {
+    let mut n = words.len().min(255);
+    while !words.is_char_boundary(n) {
+        n -= 1;
+    }
     unsafe {
-        std::ptr::copy_nonoverlapping(reason.as_ptr(), error.cast(), n);
-        error.add(n).write(0);
+        std::ptr::copy_nonoverlapping(words.as_ptr(), to.cast(), n);
+        to.add(n).write(0);
     }
 }
 
@@ -120,6 +176,7 @@ pub unsafe extern "C" fn quest_frame(
         if code != 1 || !game.shown {
             game.launch.mark("failed");
         }
+        h2host::link::ended(&text);
         unsafe { report(error, &text) };
         return -code;
     }
@@ -155,6 +212,8 @@ pub unsafe extern "C" fn quest_frame(
 pub extern "C" fn quest_pause(game: &Game, paused: bool) {
     if paused {
         game.pad.clear();
+    } else {
+        h2host::link::woke();
     }
     game.shell.set_paused(paused);
 }

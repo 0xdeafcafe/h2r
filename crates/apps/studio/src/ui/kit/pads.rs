@@ -1,19 +1,24 @@
 //! The two hand controllers of a headset, drawn, with what each button does
-//! beside it. A button is pressed on its words or on the picture, and
-//! answers by its place in the list the screen gave.
+//! beside it. A button is pressed on its words or on the picture, what it
+//! does is carried to another ([`super::drag`]), and it answers by its place
+//! in the list the screen gave.
 
 use dear_imgui_rs::Ui;
 
+use super::drag::{self, Cargo, Carried};
+use super::icon::Icon;
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, label, line, mid, past_tab, text, touch};
 use crate::theme::{self, Paint};
 
-/// The box a controller is drawn in, and how tall that is on the screen.
+/// The box a controller is drawn in.
 const BOX: [f32; 2] = [100.0, 120.0];
-const HIGH: f32 = 150.0;
-/// The least the words of a button take beside it.
+/// The least and the most the words of a button take beside it.
 const WORDS_W: f32 = 104.0;
+const WORDS_MOST: f32 = 240.0;
+/// Which strip an action that is carried belongs to.
+pub(crate) const ACTION: &str = "controller-action";
 /// Between the words and the controller, where the lines go.
 const GAP: f32 = 12.0;
 
@@ -32,6 +37,23 @@ pub(crate) struct Pad<'a> {
     /// The next press on the controller goes here.
     pub waits: bool,
     pub changed: bool,
+    /// More than one thing is on it at once.
+    pub clash: bool,
+    /// What it does, to be carried away: its key and its name.
+    pub carries: Option<(&'a str, &'a str)>,
+}
+
+/// What was done to the picture: buttons by their place in the list.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct PadHit {
+    pub pressed: Option<usize>,
+    /// The action of this key was dropped on this button.
+    pub dropped: Option<(usize, String)>,
+}
+
+/// An action called `name`, on its way to a button.
+pub(crate) fn carried(key: &str, name: &str) -> Carried {
+    Carried { what: Cargo::Entry { of: ACTION.to_owned(), key: key.to_owned() }, name: name.to_owned(), icon: Icon::Controller, picture: None, count: 1 }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,6 +124,7 @@ fn ink_of(pad: &Pad<'_>, at: &Touch, over: bool) -> [f32; 4] {
     match pad {
         Pad { waits: true, .. } => t::GOLD,
         Pad { picked: true, .. } => t::ACCENT,
+        Pad { clash: true, .. } => t::WARN,
         _ if at.hovered || at.focused || over => t::LINK,
         _ => t::LABEL,
     }
@@ -132,18 +155,19 @@ fn button(ui: &Ui, dl: &Paint, on: &Place, at: [f32; 2], shape: Shape, colour: [
     }
 }
 
-/// One controller in `w` points, its words on the outer side. Which of
-/// `pads` was pressed.
-fn controller(ui: &Ui, id: &str, pads: &[Pad<'_>], left: bool, w: f32) -> Option<usize> {
+/// What a drop of the action `key` on a button does, or why it can't.
+pub(crate) type Says<'a> = &'a dyn Fn(usize, &str) -> Result<String, String>;
+
+/// One controller in `w` points and `high`, its words on the outer side.
+fn controller(ui: &Ui, id: &str, pads: &[Pad<'_>], left: bool, [w, high]: [f32; 2], says: Says<'_>, hit: &mut PadHit) {
     let [x, y] = ui.cursor_screen_pos();
-    let scale = HIGH / BOX[1];
+    let scale = high / BOX[1];
     let wide = BOX[0] * scale;
     let words_w = (w - wide - GAP).max(1.0);
     let place = Place { min: [if left { x + words_w + GAP } else { x }, y], scale, left };
     let words_x = if left { x } else { x + wide + GAP };
     let dl = theme::paint();
     body(&dl, &place);
-    let mut hit = None;
     let here = SHAPES.iter().filter(|(_, l, ..)| *l == left);
     for (row, (input, _, at, shape)) in here.enumerate() {
         let Some((n, pad)) = pads.iter().enumerate().find(|(_, p)| p.input == *input) else { continue };
@@ -151,61 +175,107 @@ fn controller(ui: &Ui, id: &str, pads: &[Pad<'_>], left: bool, w: f32) -> Option
         let [a, b] = place.round(*at, half(*shape));
         ui.set_cursor_screen_pos(a);
         let shown = past_tab(ui, || touch(ui, &format!("##{id}-{input}-part"), [b[0] - a[0], b[1] - a[1]], &tip));
-        let top = y + (row as f32 * HIGH / 5.0).round() + mid(0.0, HIGH / 5.0, size::ROW).round();
+        let top = y + (row as f32 * high / 5.0).round() + mid(0.0, high / 5.0, size::ROW).round();
         ui.set_cursor_screen_pos([words_x, top]);
         let on = touch(ui, &label(pad.words, &format!("{id}-{input}")), [words_w, size::ROW], &tip);
         let colour = ink_of(pad, &on, shown.hovered);
         let lit = pad.picked || pad.waits;
+        if let Some((key, name)) = pad.carries {
+            drag::carry(ui, &on, || carried(key, name));
+            drag::carry(ui, &shown, || carried(key, name));
+        }
+        for (from, to) in [(on.min, on.max), (a, b)] {
+            let takes = |c: &Carried| match &c.what {
+                Cargo::Entry { of, key } if of == ACTION => Some(says(n, key)),
+                _ => None,
+            };
+            if let Some(Carried { what: Cargo::Entry { key, .. }, .. }) = drag::land(ui, from, to, takes) {
+                hit.dropped = Some((n, key));
+            }
+        }
         fill(&dl, on.min, on.max, if lit { t::SELECTED_IDLE } else { on.ease(t::FIELD, t::BUTTON_HOVER, t::BUTTON_PRESS) });
-        line(&dl, on.min, on.max, if lit { colour } else { t::LINE });
+        line(&dl, on.min, on.max, if lit || pad.clash { colour } else { t::LINE });
         if pad.changed {
             fill(&dl, on.min, [on.min[0] + 3.0, on.max[1]], t::TEXT);
         }
         let room = words_w - 2.0 * space::WORD;
-        text(ui, &dl, on.min[0] + space::WORD, on.min[1], size::ROW, room, if lit { t::TEXT } else { t::LABEL }, &theme::fit(ui, pad.words, room));
+        text(ui, &dl, on.min[0] + space::WORD, on.min[1], size::ROW, room, if lit { t::TEXT } else { t::LABEL }, &crate::ui::kit::words::fit(ui, pad.words, room));
         on.ring(ui, &dl, false);
         // The line goes from the words to the button's near side.
         let from = [if left { on.max[0] } else { on.min[0] }, (on.min[1] + on.max[1]) * 0.5];
         let to = [if left { a[0] } else { b[0] }, (a[1] + b[1]) * 0.5];
-        dl.add_line(from, to, theme::ink(if lit || on.hovered || shown.hovered { colour } else { t::LINE })).build();
+        dl.add_line(from, to, theme::ink(if lit || pad.clash || on.hovered || shown.hovered { colour } else { t::LINE })).build();
         button(ui, &dl, &place, *at, *shape, colour, lit);
         if on.clicked || shown.clicked {
-            hit = Some(n);
+            hit.pressed = Some(n);
         }
     }
-    end_at(ui, [x, y + HIGH]);
+    end_at(ui, [x, y + high]);
+}
+
+/// How wide a controller is that is `high`, with its words.
+fn wide_of(high: f32, words: f32) -> f32 {
+    BOX[0] * high / BOX[1] + GAP + words
+}
+
+/// Both controllers in the middle of `w` points, each `high`: side by side,
+/// or one under the other where they do not fit.
+pub(crate) fn show(ui: &Ui, id: &str, pads: &[Pad<'_>], [w, high]: [f32; 2], says: Says<'_>) -> PadHit {
+    let [x, y] = ui.cursor_screen_pos();
+    let mut hit = PadHit::default();
+    let half = ((w - 2.0 * GAP) * 0.5).floor();
+    if half >= wide_of(high, WORDS_W) {
+        let half = half.min(wide_of(high, WORDS_MOST).floor());
+        let from = x + ((w - 2.0 * (half + GAP)) * 0.5).floor();
+        ui.set_cursor_screen_pos([from, y]);
+        controller(ui, id, pads, true, [half, high], says, &mut hit);
+        ui.set_cursor_screen_pos([from + half + 2.0 * GAP, y]);
+        controller(ui, id, pads, false, [half, high], says, &mut hit);
+        end_at(ui, [x, y + high]);
+        return hit;
+    }
+    let one = w.min(wide_of(high, WORDS_MOST)).floor();
+    let from = x + ((w - one) * 0.5).floor();
+    ui.set_cursor_screen_pos([from, y]);
+    controller(ui, id, pads, true, [one, high], says, &mut hit);
+    ui.set_cursor_screen_pos([from, y + high + GAP]);
+    controller(ui, id, pads, false, [one, high], says, &mut hit);
+    end_at(ui, [x, y + 2.0 * high + GAP]);
     hit
 }
 
-/// Both controllers in `w` points: side by side, or one under the other
-/// where they do not fit. Which of `pads` was pressed.
-pub(crate) fn show(ui: &Ui, id: &str, pads: &[Pad<'_>], w: f32) -> Option<usize> {
-    let [x, y] = ui.cursor_screen_pos();
-    let half = ((w - 2.0 * GAP) * 0.5).floor();
-    if half >= BOX[0] * HIGH / BOX[1] + GAP + WORDS_W {
-        let left = controller(ui, id, pads, true, half);
-        ui.set_cursor_screen_pos([x + half + 2.0 * GAP, y]);
-        let right = controller(ui, id, pads, false, half);
-        end_at(ui, [x, y + HIGH]);
-        return left.or(right);
-    }
-    let left = controller(ui, id, pads, true, w);
-    ui.set_cursor_screen_pos([x, y + HIGH + GAP]);
-    let right = controller(ui, id, pads, false, w);
-    left.or(right)
+/// How tall [`show`] draws each controller in `w` by `h` points, `least` at
+/// the least: as tall as both fit.
+pub(crate) fn high_in([w, h]: [f32; 2], least: f32) -> f32 {
+    let beside = (((w - 2.0 * GAP) * 0.5 - GAP - WORDS_W) * BOX[1] / BOX[0]).min(h);
+    let under = ((h - GAP) * 0.5).min((w - GAP - WORDS_W) * BOX[1] / BOX[0]);
+    beside.max(under).max(least).floor()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::vr_keys::INPUTS;
+    use workspace::vr_tuning::Input;
 
     #[test]
     fn every_input_that_can_be_set_is_on_the_picture() {
-        for input in INPUTS {
-            assert_eq!(SHAPES.iter().filter(|s| s.0 == input.id).count(), 1, "{}", input.id);
+        for input in Input::ALL {
+            assert_eq!(SHAPES.iter().filter(|s| s.0 == input.id()).count(), 1, "{}", input.id());
         }
-        assert_eq!(SHAPES.len(), INPUTS.len());
+        assert_eq!(SHAPES.len(), Input::ALL.len());
+    }
+
+    #[test]
+    fn the_controllers_are_as_tall_as_both_of_them_fit() {
+        let fits = |[w, h]: [f32; 2], high: f32| {
+            let beside = high <= h && (w - 2.0 * GAP) * 0.5 >= wide_of(high, WORDS_W);
+            beside || 2.0 * high + GAP <= h && w >= wide_of(high, WORDS_W)
+        };
+        for room in [[1200.0, 700.0], [560.0, 700.0], [900.0, 260.0]] {
+            let high = high_in(room, 120.0);
+            assert!(high > 120.0 && fits(room, high) && !fits(room, high + 4.0), "{room:?}: {high}");
+        }
+        assert_eq!(high_in([200.0, 100.0], 120.0), 120.0);
     }
 
     #[test]

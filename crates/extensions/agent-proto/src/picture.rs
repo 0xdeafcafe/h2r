@@ -4,9 +4,10 @@
 //! Three transports share one set of params and one per-frame stamp
 //! ([`PictureEvent`]):
 //!
-//! - **surface**: a pair of IOSurfaces the game copies each frame into on
-//!   the GPU, opened by a client on the same Mac as textures: no frame
-//!   crosses the CPU ([`crate::picture_surface`]). A game that cannot
+//! - **surface**: three IOSurfaces (Direct3D 12 textures on Windows) the
+//!   game copies each frame into on the GPU, opened by a client on the same
+//!   machine as textures: no frame crosses the CPU
+//!   ([`crate::picture_surface`]). A game that cannot
 //!   share surfaces refuses it with `UNAVAILABLE` and the client opens a
 //!   ring.
 //! - **ring**: a memory-mapped file of [`SLOTS`] RGBA slots under the cache
@@ -152,7 +153,7 @@ pub enum Transport {
     Ring,
     /// JPEG frames on this connection, after the reply.
     Stream,
-    /// A pair of shared GPU surfaces: same Mac only
+    /// Shared GPU surfaces: same machine only, a Mac or Windows
     /// ([`crate::picture_surface`]).
     Surface,
 }
@@ -182,6 +183,10 @@ pub struct OpenParams {
     pub fps: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport: Option<Transport>,
+    /// A stream whose frames are asked for one by one ([`ask_stream_frame`]):
+    /// the reader decides how fast they come, and one at most is on its way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<bool>,
 }
 
 impl OpenParams {
@@ -206,6 +211,9 @@ impl OpenParams {
         }
         if !(1..=max_fps).contains(&fps) {
             return Err(format!("fps must be 1 to {max_fps}"));
+        }
+        if self.asked == Some(true) && transport != Transport::Stream {
+            return Err("only a stream's frames are asked for one by one".into());
         }
         Ok((width, fps, transport))
     }
@@ -409,6 +417,29 @@ pub struct SlotMeta {
     pub height: u32,
     /// The camera the frame was drawn with, when the source knows it.
     pub camera: Option<PictureCamera>,
+}
+
+/// Makes the folder pictures' files are in. On Windows it also clears what
+/// earlier pictures left: a file cannot be deleted while anyone has it
+/// mapped, so the one that made it often cannot. One still in use stays.
+pub fn files_dir(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    if cfg!(windows) {
+        // Longer than a reader takes from the reply to its mapping.
+        sweep(dir, std::time::Duration::from_secs(60));
+    }
+    Ok(())
+}
+
+/// Removes the pictures' files in `dir` made longer ago than `age`; one that
+/// will not go is left.
+fn sweep(dir: &Path, age: std::time::Duration) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = || Some(entry.metadata().ok()?.created().ok()?.elapsed().ok()? >= age);
+        if entry.file_name().to_string_lossy().starts_with("picture-") && old() == Some(true) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// A picture's ring, mapped: the game creates it ([`Ring::create`]), a
@@ -718,6 +749,13 @@ pub fn read_stream_frame(r: &mut impl Read) -> io::Result<StreamFrame> {
     Ok(StreamFrame { event, jpeg })
 }
 
+/// Asks for the next frame of a stream opened with [`OpenParams::asked`], on
+/// the stream's own connection.
+pub fn ask_stream_frame(w: &mut impl Write) -> io::Result<()> {
+    w.write_all(b"next\n")?;
+    w.flush()
+}
+
 /// Writes one stream frame.
 pub fn write_stream_frame(w: &mut impl Write, event: &PictureEvent, jpeg: &[u8]) -> io::Result<()> {
     w.write_all(&encode_stream_frame(event, jpeg))
@@ -761,7 +799,9 @@ pub struct Handoff {
 pub type HandoffStats = Box<dyn Fn() -> Option<Handoff> + Send + Sync>;
 
 /// The shell's readback: the newest presented frame unless it is `after`.
-pub type Grab = Box<dyn Fn(Option<u64>) -> Result<Option<Grabbed>, String> + Send + Sync>;
+/// The second value is the widest picture it is for: a source may give the
+/// frame smaller than it is, at least that wide or high.
+pub type Grab = Box<dyn Fn(Option<u64>, u32) -> Result<Option<Grabbed>, String> + Send + Sync>;
 
 /// Where the window shell (or a headless host) and `render.picture` meet.
 /// [`hub`] is the process's; tests make their own.
@@ -840,11 +880,12 @@ impl Hub {
         self.lock().is_some()
     }
 
-    /// The newest frame unless it is `after`; the readback runs on the
-    /// calling thread, outside the hub's lock.
-    pub fn grab(&self, after: Option<u64>) -> Result<Option<Grabbed>, String> {
+    /// The newest frame unless it is `after`, for a picture `width` wide
+    /// ([`Grab`]); the readback runs on the calling thread, outside the
+    /// hub's lock.
+    pub fn grab(&self, after: Option<u64>, width: u32) -> Result<Option<Grabbed>, String> {
         let grab = self.lock().clone().ok_or(NO_SOURCE)?;
-        grab(after)
+        grab(after, width)
     }
 }
 
@@ -912,6 +953,10 @@ mod tests {
         let p: OpenParams = serde_json::from_str(r#"{"width":320,"transport":"stream"}"#).unwrap();
         assert_eq!(p.resolve().unwrap(), (320, STREAM_FPS, Transport::Stream));
         assert!(serde_json::from_str::<OpenParams>(r#"{"size":1}"#).is_err());
+        let p: OpenParams = serde_json::from_str(r#"{"transport":"stream","asked":true}"#).unwrap();
+        assert!(p.resolve().is_ok());
+        let p: OpenParams = serde_json::from_str(r#"{"asked":true}"#).unwrap();
+        assert!(p.resolve().is_err(), "a ring's reader takes the newest");
     }
 
     #[test]
@@ -998,6 +1043,22 @@ mod tests {
     }
 
     #[test]
+    fn the_sweep_takes_old_pictures_and_nothing_else() {
+        let dir = scratch("sweep");
+        let (picture, other) = (dir.join("picture-1-1.rgba"), dir.join("notes.txt"));
+        std::fs::write(&picture, b"x").unwrap();
+        std::fs::write(&other, b"x").unwrap();
+        sweep(&dir, std::time::Duration::from_secs(3600));
+        assert!(picture.exists(), "a new picture stays");
+        if std::fs::metadata(&picture).unwrap().created().is_ok() {
+            sweep(&dir, std::time::Duration::ZERO);
+            assert!(!picture.exists());
+        }
+        assert!(other.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_ring_written_without_cameras_still_opens_and_reads_none() {
         let dir = scratch("camera-old");
         let path = dir.join("r.rgba");
@@ -1061,8 +1122,8 @@ mod tests {
     #[test]
     fn the_hub_needs_a_source() {
         let hub = Hub::new();
-        assert_eq!(hub.grab(None).unwrap_err(), NO_SOURCE);
-        hub.attach(Box::new(|after| {
+        assert_eq!(hub.grab(None, 640).unwrap_err(), NO_SOURCE);
+        hub.attach(Box::new(|after, _| {
             Ok((after != Some(1)).then(|| Grabbed {
                 seq: 1,
                 size: (1, 1),
@@ -1072,8 +1133,8 @@ mod tests {
             }))
         }));
         assert!(hub.attached());
-        assert_eq!(hub.grab(None).unwrap().unwrap().seq, 1);
-        assert_eq!(hub.grab(Some(1)).unwrap(), None);
+        assert_eq!(hub.grab(None, 640).unwrap().unwrap().seq, 1);
+        assert_eq!(hub.grab(Some(1), 640).unwrap(), None);
         hub.detach();
         assert!(!hub.attached());
     }

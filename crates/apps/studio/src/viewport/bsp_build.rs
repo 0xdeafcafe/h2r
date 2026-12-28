@@ -261,7 +261,7 @@ fn chip(ui: &Ui, list: &DrawListMut<'_>, at: [f32; 2], text: &str, colour: [f32;
     let [w, h] = ui.calc_text_size(text);
     list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
     list.add_text(at, colour, text);
-    crate::ui::controls::record_overlay(text, at, [w, h]);
+    crate::ui::kit::overlay::record_overlay(text, at, [w, h]);
     h
 }
 

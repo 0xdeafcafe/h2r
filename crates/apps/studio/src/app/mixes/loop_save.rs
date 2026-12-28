@@ -30,11 +30,12 @@ use sound_edit::mixdown::mixdown_of;
 use sound_edit::{Looping, Target, Wave, When};
 
 use super::super::audition::sound_named;
-use super::super::music::{self, LSND};
+use super::super::lsnd::{self, LSND};
 use super::super::sound_replace::{NewTake, Placing, package_dir_in};
 use super::super::{App, package_doc};
 use super::open::leaf;
 use super::save::Saved;
+use super::take_out::What;
 use super::{Around, PARTS, Takes};
 
 /// Where [`PARTS`]' sounds are in a track: as it usually goes, and the
@@ -101,7 +102,7 @@ impl Slot {
     }
 
     /// Its sound in `level`'s looping sound.
-    fn sound(self, level: &music::Looping) -> Option<TagId> {
+    fn sound(self, level: &lsnd::Looping) -> Option<TagId> {
         let sound = match self {
             Slot::Piece { track, segment } => level.tracks.get(track)?.pieces[segment],
             Slot::Detail(n) => level.details.get(n)?.sound,
@@ -123,7 +124,7 @@ pub(super) enum Has {
 /// A looping sound as it is once a package is built.
 struct Held {
     /// It as the open level has it.
-    level: Option<music::Looping>,
+    level: Option<lsnd::Looping>,
     /// The file of one of the package's own.
     source: String,
     /// What the package says of it.
@@ -180,7 +181,7 @@ impl App {
     /// neither has yet is empty.
     fn loop_held(&self, package: &str, path: &str) -> Result<Held, String> {
         if let Some(tag) = self.loop_tag(path) {
-            let level = Some(music::read(self.shown_tags(), tag)?);
+            let level = Some(lsnd::read(self.shown_tags(), tag)?);
             let whole = super::super::edit_lines::tag_ref(self.shown_tags(), tag).ok_or("the looping sound has no path in this level")?;
             let label = label_of(&whole);
             let mut file = LoopFile::default();
@@ -205,12 +206,12 @@ impl App {
         let own = tags.into_iter().find(|(tag, source)| tag.eq_ignore_ascii_case(path) && source.ends_with(EXTENSION));
         let Some((_, source)) = own else {
             let hash = content_hash::Sha256::of(path.to_ascii_lowercase().as_bytes()).to_string();
-            let stem = super::super::sound_import::file_stem(path, "sound");
+            let stem = ::workspace::importer::file_stem(path, "sound");
             return Ok(Held { level: None, source: format!("sounds/{stem}-{}{EXTENSION}", &hash[..16]), file: LoopFile::default() });
         };
         let file = dir.join(&source);
         let said = |e: String| format!("{}: {e}", file.display());
-        let text = std::fs::read_to_string(&file).map_err(|e| said(e.to_string()))?;
+        let text = hostfs::read_to_string(&file).map_err(|e| said(e.to_string()))?;
         Ok(Held { level: None, source, file: LoopFile::parse(&text).map_err(said)? })
     }
 
@@ -417,6 +418,8 @@ impl App {
         if !in_level && let Some(maps) = self.mix_elsewhere(LSND, &target.tag) {
             return Err(format!("{} is a looping sound of {maps}: open that level to save over it", target.tag));
         }
+        #[cfg(not(feature = "native"))]
+        self.loop_whole(target)?;
         let (waves, none, duration_ms, clipped) = if into.goes_round() {
             let Around { parts, none } = self.loop_around(id)?;
             let made = self.mixes.get_mut(id)?.parts().ok_or("the loop could not be made")?;
@@ -487,6 +490,13 @@ impl App {
             }
             goes.push((slot, to, at, wave));
         }
+        // One that is still on the disc would leave some of the parts written.
+        #[cfg(not(feature = "native"))]
+        for (_, to, ..) in &goes {
+            if let Has::Level(tag) = to {
+                self.sound_whole(*tag)?;
+            }
+        }
         let said = Placing { class: target.class.clone(), distance: target.distance, pitch_cents: target.pitch_cents };
         // A new sound of one of the level's is as the others of it are.
         let like = match &held.level {
@@ -550,6 +560,21 @@ impl App {
         Ok(Saved { package, tag: target.tag.clone(), path, duration_ms, clipped })
     }
 
+    /// Whether the sounds of the level that a save as `target` copies are read
+    /// from the disc, those a new one is made alike too.
+    #[cfg(not(feature = "native"))]
+    fn loop_whole(&mut self, target: &Target) -> Result<(), String> {
+        let Some(tag) = self.loop_tag(&target.tag) else { return Ok(()) };
+        let level = lsnd::read(self.shown_tags(), tag)?;
+        for slot in Slot::of(target.looping.unwrap_or_default()) {
+            if let Some(sound) = slot.sound(&level) {
+                self.sound_whole(sound)?;
+            }
+        }
+        let like = level.tracks.iter().flat_map(|t| t.pieces).find(|&s| s != TagId::NULL);
+        like.map_or(Ok(()), |like| self.sound_info(like).map(drop).map_err(|e| e.to_string()))
+    }
+
     /// How the level's sound `tag` is heard, as a new one is to be.
     fn placing_of(&mut self, tag: TagId) -> Result<Placing, String> {
         let info = self.sound_info(tag).map_err(|e| e.to_string())?;
@@ -560,7 +585,8 @@ impl App {
     /// Takes what sound `id` goes into out of its looping sound: a detail, the
     /// way out of an alternate, an alternate with its way out, or a track that
     /// the package added with all of its. The sounds themselves stay, and `id`
-    /// goes nowhere. The tracks after one are called one less.
+    /// goes nowhere. The tracks after one are called one less. It is one step
+    /// of `id`.
     pub fn mix_loop_out(&mut self, id: u64) -> Result<(), String> {
         let mix = self.mixes.get(id)?;
         let named = mix.package.clone();
@@ -578,8 +604,14 @@ impl App {
                 false => "it is the looping sound's only track".to_owned(),
             });
         }
-        let (track, alternate) = (into.goes_round() && !into.alternate, into.goes_round() && into.alternate);
-        if track {
+        let alternate = into.goes_round() && into.alternate;
+        let name = match into.detail {
+            Some(n) => format!("Take out now and then {}", n + 1),
+            None if into.way_out => "Take out the way out of the alternate".to_owned(),
+            None if alternate => "Take out the alternate".to_owned(),
+            None => format!("Take out track {}", n + 1),
+        };
+        if into.goes_round() && !alternate {
             held.file.take_row(TRACKS, rows, n);
         } else {
             let back = alternate.then_some(Slot::Piece { track: n, segment: WAY_OUT });
@@ -589,23 +621,11 @@ impl App {
                 }
             }
         }
-        self.loop_write(&package, &target.tag, &held)?;
-        self.packages_changed();
-        let now = |target_now: &mut Option<Target>| {
-            let Some(goes) = target_now.as_mut().filter(|t| t.tag.eq_ignore_ascii_case(&target.tag)) else { return };
-            let Some(l) = goes.looping.as_mut() else { return };
-            let of_track = l.detail.is_none() && l.track == n;
-            let gone = match (track, alternate) {
-                (true, _) => of_track,
-                (_, true) => of_track && l.alternate,
-                _ => *l == into,
-            };
-            if gone {
-                *target_now = None;
-            } else if track && l.detail.is_none() && l.track > n {
-                l.track -= 1;
-            }
-        };
-        self.mix_moved(&package, Vec::new(), &now, &|goes, _| Self::loop_stem(goes))
+        let what = What::Part { tag: target.tag.clone(), into };
+        self.mix_out(id, package.clone(), name, what, |app, gone| {
+            app.loop_write(&package, &target.tag, &held)?;
+            app.packages_changed();
+            Ok((app.mix_moved(&package, Vec::new(), gone, &|goes, _| Self::loop_stem(goes))?, Vec::new()))
+        })
     }
 }

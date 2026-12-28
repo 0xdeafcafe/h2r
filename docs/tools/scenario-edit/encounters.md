@@ -38,14 +38,15 @@ and the area's first and count name it (`Zone::regroup`). Adding a
 position puts it at the end of its area's run. Moving one sets its area's
 mean again and clears its pathfinding sector to all ones, as retail leaves
 positions the sectors miss. A new position copies the flags and cluster
-of the zone's nearest one.
+of the zone's nearest one. The session replaces the cluster from the
+collision leaf and binds the sector in that same structure.
 
 `Encounters::put_sector(zone, index, on)` binds a position to the sector
 it stands on (`nav_view::OnSector`: the sector's index in its BSP's data
 and the surface's yaw and pitch at `+0x18`), or clears it with `None`.
 `Session::bind_firing_positions(zone?, merge)` binds every position (of
-one zone) as one undo step, the zone's fixed BSP (`+0x24`) first; the
-Halo 1 converter binds the same way (`h1-campaign/src/ai/floors.rs`).
+one zone) as one undo step, using only the zone's fixed BSP (`+0x24`)
+when one is set.
 The editor binds an added, filled or moved position in its own step
 ([encounters.md](../../apps/studio/encounters.md#sectors)).
 

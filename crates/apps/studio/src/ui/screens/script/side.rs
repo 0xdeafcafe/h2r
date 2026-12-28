@@ -10,9 +10,9 @@ use crate::app::scripts::{Entry, LinkKind, Loaded};
 use crate::app::{Action, ScriptAction};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::{self as icons, Icon};
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::words::{Words, paragraph};
 use crate::ui::screens::parts::{fact, opens, words_in};
 use crate::ui::shell::Cx;
@@ -55,15 +55,21 @@ fn link_icon(kind: LinkKind) -> Icon {
 
 /// Its name, and what it does.
 fn head(ui: &Ui, cx: &Cx<'_, '_>, e: &Entry) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    let at = y + space::EDGE;
-    icons::draw(ui, icon(e.source.item), [x + space::EDGE, at]);
-    ui.set_cursor_screen_pos([x + space::EDGE + size::ICON + space::ICON, at]);
-    Words::Strong.show(ui, &cx.studio.fonts(), &e.source.name);
-    ui.set_cursor_screen_pos([x + space::EDGE, at + size::ROW + space::ICON]);
-    paragraph(ui, kind_words(&e.kind), t::LABEL, w);
-    end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
+    layout::column(ui, |col| {
+        col.inset(Pad::all(space::EDGE), |col| {
+            col.gap(space::ICON);
+            col.put(|w| layout::across(ui, [w, size::ROW], &[Len::Is(size::ICON), Len::REST], space::ICON, |n, cell| {
+                if n == 0 {
+                    let at = cell.stick(Stick::Centre, [size::ICON; 2]).corners().0;
+                    icons::draw(ui, icon(e.source.item), at);
+                } else {
+                    let words = crate::ui::kit::words::fit(ui, &e.source.name, cell.width());
+                    Words::Strong.show(ui, &cx.studio.fonts(), &words);
+                }
+            }));
+            col.put(|w| paragraph(ui, kind_words(&e.kind), t::LABEL, w));
+        });
+    });
 }
 
 /// `×3`, or nothing for once.
@@ -81,7 +87,7 @@ impl About {
             return;
         };
         let mut go = None;
-        scroll(ui, "##script-about", room, || {
+        Area::here(ui, room).scroll(ui, "##script-about", |col| col.put(|_| {
             head(ui, cx, e);
             if opens(ui, "script-facts", if e.kind == nav::GLOBAL { "Global" } else { "Script" }, "", &mut self.facts) {
                 if e.kind == nav::GLOBAL {
@@ -94,7 +100,7 @@ impl About {
             }
             let refers = self.refers_to(ui, cx, l, e);
             go = self.used_by(ui, l, e).or(refers);
-        });
+        }));
         cx.actions.extend(go.map(Action::Script));
     }
 

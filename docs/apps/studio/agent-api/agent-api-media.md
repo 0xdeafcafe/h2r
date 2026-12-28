@@ -24,12 +24,11 @@ jobs together. The last sixteen jobs are kept.
 `image.generate`'s params:
 
 - `prompt`: what the picture is.
-- `references`: a list, empty for none. Each is a PNG path, or
-  `{bitmap, image?}`, an image of the open map's bitmap, exported as a
-  PNG into the job's directory for the generator. The references are
-  the user's choice: an agent passes the ones the user named (for a menu
-  icon, the other icons of the same bitmap), and never picks disc images
-  of its own accord.
+- `references`: a list of PNG paths picked by the user. Disc pictures,
+  including marked copies and `{bitmap, image?}` references from the
+  disc map, and pictures of unknown origin return `ai.disc_upload`.
+  The [Make page](#pictures-from-references) can measure those references
+  for an API call. Its **Make** button is the person's way to send them.
 - `bitmap` and `image` (default 0): the slot, named as `bitmap.*` names
   a bitmap. The picture is fitted to the slot, at the size it is painted
   at: its document's where that is another than the map's. `image: "new"` (which
@@ -37,7 +36,9 @@ jobs together. The last sixteen jobs are kept.
   shaped like image `like` (default 0) or made at `size`, and makes it
   the slot; the answer's `slot` names it. Without a slot, `size
   [w, h]` fits it to that size as 32-bit RGBA; with neither, it is kept
-  as it came. A slot and a size together are `INVALID_PARAMS` (a `new`
+  as it came. An ordinary slot's dimensions and format can fit a generated
+  picture without sending the slot's pixels. A slot and a size together
+  are `INVALID_PARAMS` (a `new`
   slot is the one case that takes both).
 - `alpha`: where the slot's alpha comes from.
   - `image`: the picture's own alpha.
@@ -61,9 +62,10 @@ jobs together. The last sixteen jobs are kept.
   prompt. The result and the provenance name it.
 - `brief`: the `sha256` of a `reference.brief` ([Reference cards](#reference-cards)).
   Its text opens the prompt and `provenance.json` records `brief`
-  (`sha256`, `index_revision`). A reference of the open map's bitmaps,
-  or a file under `<data>/reference` (a retail capture), is `REFUSED`
-  with `ai.disc_upload` in the message and `data.error`.
+  (`sha256`, `index_revision`). A reference file under
+  `<data>/reference` is disc art. A protected reference returns
+  `REFUSED` with `ai.disc_upload` in the message and `data.error`,
+  including without a brief.
 - `review`: `{title, note?}`. The picture is queued as a review item for
   the owner and the answer adds `review`, the item's id
   ([Reviews](#reviews)). No `image.apply` or `image.accept` follows: the
@@ -162,7 +164,7 @@ there is stored in LFS.
 **The source.** `imagegen::ImageSource` makes the picture.
 Studio uses Codex unless `H2_IMAGEGEN` names another source
 (`imagegen::source_named`). OpenAI runs only when `H2_IMAGEGEN=openai`
-or a `concept.*` call passes `source: "openai"`; a key in the Keychain never picks it.
+or a `concept.*` call passes `source: "openai"`; a key the system keeps never picks it.
 Codex signed out is refused with `unauthenticated` and a message naming
 `codex login`; nothing falls back to OpenAI. The source, OpenAI model and
 quality are configurable in [switches](../../../runtime/switches.md).
@@ -174,17 +176,16 @@ quality are configurable in [switches](../../../runtime/switches.md).
   on the user's ChatGPT sign-in to the Codex CLI, with no API key. It
   first runs `codex --version` and `codex login status`. Then it runs
   `codex exec --image <ref>... --json --skip-git-repo-check --sandbox
-  workspace-write --cd <job dir> --output-last-message <job
-  dir>/codex-last-message.txt` once, with the prompt on stdin (`--image`
+  workspace-write --cd <job dir>` once, with the prompt on stdin (`--image`
   takes many values, so a prompt argument after it would be read as an
   image). The prompt asks Codex to make one image with its image
   generation tool and copy it to `out.png` in the job's directory. The
   picture is `out.png`, else a `saved_path` in the run's events, else
   the newest PNG in `$CODEX_HOME/generated_images/<thread id>/` (Codex
   saves each picture there, the thread id from the `thread.started`
-  event), else a PNG path in the last message. The events are kept as
-  `codex-events.jsonl` in the job's directory. A run may take up to ten
-  minutes. Studio never reads Codex's credentials.
+  event), else a PNG path in the last message. Studio reads events in
+  memory. It saves neither a transcript nor raw sign-in diagnostics in
+  the job. A run may take up to ten minutes. Codex handles its own sign-in.
 - **The fake** (`imagegen::fake::FakeSource`) draws a disc on a
   transparent ground, its colour from the prompt. The tests use it, and
   `H2_IMAGEGEN=fake` tries the flow with no generator.
@@ -193,31 +194,28 @@ quality are configurable in [switches](../../../runtime/switches.md).
 as a PNG path (slot dimensions, transparent where the image may change)
 or a list of rectangles in slot pixels, measured from the top left.
 Studio composites the result through the mask after fitting it to the
-slot. Optional references use the same form as `image.generate`.
+slot. The snapshot is generator input and follows the same origin
+check as optional references.
 
 `image.variations` takes a bitmap, an optional image index (default 0)
 and a count `n` from 1 to 8 (default 1). Its `ids` identify separate
 candidates. Read each with `image.result` and accept the one to keep.
-
-```sh
-h2 studio image.edit '{"bitmap":"floor","prompt":"fill the crack with moss","mask":[{"x":4,"y":2,"w":8,"h":5}]}'
-h2 studio image.variations '{"bitmap":"floor","n":3}'
-```
+Its source image follows the same origin check.
 
 Into an image the map has (here `mp_games2`'s last icon), then into no
 slot, at the icons' size, for an image made later, then into an image
 the bitmap did not have, added first:
 
 ```sh
-h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0},{"bitmap":"mp_games2","image":3}],"bitmap":"mp_games2","image":10}'
+h2 studio image.generate '{"prompt":"a radar dish","bitmap":"mp_games2","image":10}'
 h2 studio image.result '{"id":1}'
 h2 studio image.apply '{"id":1}'
 h2 studio game.preview '{"what":"ui"}'
 h2 studio image.accept '{"id":1,"save":"art/ui-icons"}'
 h2 studio doc.save '{"doc":"bitmaps"}'
-h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0}],"size":[40,40]}'
+h2 studio image.generate '{"prompt":"a radar dish","size":[40,40]}'
 h2 studio image.accept '{"id":2,"save":"art/ui-icons"}'
-h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0},{"bitmap":"mp_games2","image":3}],"bitmap":"mp_games2","image":"new"}'
+h2 studio image.generate '{"prompt":"a radar dish","bitmap":"mp_games2","image":"new"}'
 h2 studio image.apply '{"id":3}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 ```
@@ -252,15 +250,65 @@ h2 studio asset.new.keep '{"package":"mine"}'
 
 ## Asset makers
 
-`make.*` ([asset-makers.md](../asset-makers.md); `src/api/asset_maker.rs`) makes new assets like existing ones. Halo 1, Halo 2 and Halo 3 bitmaps of the open map work; the style source is stated in each answer's `source` (`cards` for Halo 2's approved image cards, `traits` for the measured traits alone).
+`make.*` ([asset-makers.md](../asset-makers.md), `src/api/asset_maker.rs`) uses the Make page and its jobs.
+
+### Pictures from references
+
+Picture AI opens with a target or an empty draft. A target is
+`{kind:"bitmap", bitmap, image?, package?}` or
+`{kind:"material", material}`. The bitmap's image defaults to zero. Name its
+package when it is a package picture. A run continues when you leave the
+page. Calls that omit `id` use the open draft's run.
 
 | Method | Does |
 |---|---|
+| `make.picture.open {target?, update?, rect?}` | Opens a draft with a pick or an empty draft. `update` prepares to replace the target in place. For a bitmap, `rect: [x,y,w,h]` picks a sprite in the image. |
+| `make.picture.draft {notes?, size?, tag?, package?, map_only?, view?, before?, part?}` | Reads or changes the draft. A target fixes its size. Without a target, `size: [w,h]` sets the size in pixels and `size: null` returns to the reference's size. Change size between runs. An empty package uses the edit target. Map only needs an open map. Use `view: "model"` or `view: "flat"`. Set `before: true` to show the original and `false` to return to the selection. A model part has a zero-based index. Pass `part: null` to change the whole picture. |
+| `make.picture.reference.add {target?, file?, role?}` | Adds one tag or local file. `role` is `style`, `shape` or `colours` and defaults to `style`. Each reference has `index`, `name`, `role`, `thumbnail`, `protected`, `send_pixels` and `picked`. |
+| `make.picture.reference.set {index, role?, send_pixels?, remove?}` | Changes a reference's role or pixel setting, or removes it. Set `send_pixels: false` to use measured words. |
+| `make.picture.quote` | Gives the source, account, request count, number of alternatives, size, cost in USD where available, use count for an update and any source limitation. |
+| `make.picture.start {words_only?}` | Makes the draft on request after the quote. `words_only: true` uses measurements for protected references. Returns the run `id`. |
+| `make.picture.result {id?}` | Returns `state` (`running`, `done`, `failed` or `stopped`), `preview`, `outputs`, `alternatives`, `picked`, `error`, `why` and `kept`. A picture has four alternatives. A material has one set of maps in `outputs` and no alternatives. |
+| `make.picture.pick {id?, index}` | Selects a finished alternative in the open draft and returns the updated result. Index zero is the first result after Before. Only the selected picture appears in `outputs`. |
+| `make.picture.stop {id?}` | Stops the run and returns its result. A finished picture stays available. |
+| `make.picture.more {id?}` | Adds the selected result as a reference and returns the draft. It sends nothing. Editing the words or references for the next run leaves the current result available. |
+| `make.picture.keep {id?, accept_used_by?}` | Owner's. Keeps the previewed picture or material and its provenance in the chosen destination. To replace a shared asset, pass the use count shown for the update when asked. |
+
+Studio reads the origin as it adds a reference. Disc pictures, including
+marked copies, and pictures of unknown origin are protected. A call to
+`make.picture.start` with protected pictures set to send returns
+`REFUSED` with `data.error: "ai.disc_upload"`. Set those references to
+words or give `words_only: true` to generate through the API. To send a
+protected picture whole, the person picks it in Studio and presses **Make**.
+The read-only `picked` flag records that personal choice. Opening a target,
+adding a reference, choosing **More like this** or enabling `send_pixels`
+through the API leaves the affected reference unpicked. Upscaled pictures
+stay local. Only the owner can start a paid OpenAI run or keep a result.
+
+```sh
+h2 studio make.picture.open '{"target":{"kind":"bitmap","bitmap":"mp_games2","image":3}}'
+h2 studio make.picture.reference.add '{"target":{"kind":"bitmap","bitmap":"mp_games2","image":0},"role":"shape"}'
+h2 studio make.picture.reference.add '{"target":{"kind":"bitmap","bitmap":"mp_games2","image":1},"role":"colours"}'
+h2 studio make.picture.draft '{"notes":"A matchmaking icon with a radar dish","tag":"ui\\icons\\matchmaking","package":"mine"}'
+h2 studio make.picture.quote
+h2 studio make.picture.start '{"words_only":true}'
+h2 studio make.picture.result
+```
+
+### Candidate sets and code
+
+`make.like` works with Halo 1, Halo 2 and Halo 3 bitmaps of the open map.
+Its answer's `source` says where the style comes from (`cards` for Halo 2's
+approved image cards, `traits` for the measured traits alone).
+
+| Method | Does |
+|---|---|
+| `make.stage {file,kind?,name?,package?}` | Open Make on a file preview. Returns the filename, pixel size, transparency, destination package and either a proposed tag or the reason it cannot be kept. The use is texture, icon, decal or sprite. A marked file is refused. No generation or write. |
 | `make.kinds {kind?}` | The capability table: each kind (bitmap, sound, model, shader, material, effect) by its Classic and AI maker, with methods, prerequisites met or missing, `state` (`ready`, `needs`, `none`) and the image source. Makes nothing ([asset-makers.md](../asset-makers.md#what-each-kind-is-made-with-makekinds)). |
 | `make.like {bitmap, image?, n?, notes?, game?, cards?}` | Measures the image, cuts the brief, starts `n` candidates with no reference. Answers `{set, source, cite, traits, prompt, jobs}`. |
 | `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. `sheet_state` is `pending`, `ready`, `failed` (with `sheet_error`) or `none`. |
 | `make.like.keep {set, candidate, package, tag}` | Owner's, once `make.like.result` has built the sheet (REFUSED before). `import.bitmap` plus provenance with the cards cited. |
-| `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the Chat. |
+| `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the assistant. |
 | `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
 | `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
 | `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_toolchain`, `failed`, `timeout`, `no_output`, `bad_output`). |
@@ -289,18 +337,18 @@ stateDiagram-v2
     changes_asked --> discarded: Discard
 ```
 
-`review.*` is the Review panel's list: work an agent leaves for the
+`review.*` is History's list: work an agent leaves for the
 owner's verdict (`crates/apps/studio/src/api/review.rs`,
-`src/app/review.rs`, `src/ui/review.rs`). The panel's buttons and
+`src/app/review.rs`, `src/ui/review.rs`). History's review buttons and
 `review.resolve` run the same command (`App::review_resolve`). What
 the owner does is on the guide's page
-[Chat and review](../../../../crates/apps/studio/assets/guide/chat.md).
+[Assistant and review](../../../../crates/apps/studio/assets/guide/assistant.md).
 
 | Method | Params | Answers |
 |---|---|---|
 | `review.add` | `kind`, `title`, `note`, `target`, `image_job?` | `{id, item}` |
 | `review.list` | `state?` | `{items, counts, seq, file}`, oldest first |
-| `review.get` | `id`, `open?` | the item; `open` selects it in the panel and opens its target |
+| `review.get` | `id`, `open?`, `details?` | `open` opens the target and selects the item in History. With `open:true`, set `details:true` for the full proposal or `false` for a comparison where available. Neither gives a verdict. |
 | `review.resolve` | `id`, `verdict`, `comment?` | `{id, state, seq, line, item}` |
 | `review.wait` | `id` or `any` (with `after?`), `timeout_ms` | `{resolved, item, seq, waited_ms}` |
 
@@ -325,6 +373,7 @@ the picture is accepted: it is added back, empty, for the item to open in.
 | `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the board: a row a view, its clay then its paintings, with the owner's Key, Pick, Keep, Drop and Settle |
 | `look_proposal` | `{look_proposal}`, a `look.generate` id of this session ([Look](#look)) | the painting beside the before and after previews, the patch, what is kept and repainted, each outline with the owner's Confirm outline |
 | `device_key` | `{device_key, path, fingerprint}`: an export or an import of the Android debug key that [`device.signing`](agent-api-workspace.md#devicesigning) checked and put up | what Accept does with the file ([Device builds](agent-api-workspace.md#device-builds)) |
+| `change_set` | `{change_set}`, the set of an assistant's copy | clashes first with the original value above **Keep mine** and **Take the change** side by side, then reasons for skipped edits and a table of what Accept does |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
 item's candidate. `target` may then be null: the job's slot is the
@@ -348,7 +397,7 @@ under `content/reference/` ([visual-bible.md](../visual-bible.md#review-and-appr
 
 | `verdict` | The card becomes |
 |---|---|
-| `accepted` | `approved`; only the owner's verdict in the Review panel, an agent's `review.resolve` is `REFUSED` |
+| `accepted` | `approved`; only the owner's verdict in History, an agent's `review.resolve` is `REFUSED` |
 | `changes_asked` | `measured`, the comment kept on the item |
 | `discarded` | `retired` |
 
@@ -358,7 +407,7 @@ agent's `review.resolve` accepting it is `REFUSED`; `changes_asked` and
 `discarded` write nothing.
 
 A `look_proposal` item is the owner's alone, like `plan_read`:
-`review.resolve` refuses it. Its Accept in the Review panel, once every
+`review.resolve` refuses it. Its Accept in History, once every
 measured outline is confirmed, writes the look into the package
 ([Look](#look)); its Discard drops the proposal and writes nothing.
 
@@ -367,6 +416,12 @@ A `device_key` item is the owner's alone in the same way:
 Its Accept copies or replaces the key on the file as it was checked; one
 that changed since is `REFUSED`, and the agent asks again. Its Discard
 moves nothing.
+
+A `change_set` item is the owner's alone too, and `review.add` refuses the
+kind: `history` with do `offer` puts one up. Its Accept makes the edits in
+the open level as one step of Undo, but for each field the owner has changed
+since and did not take ([A copy of its own](studio-tools.md#a-copy-of-its-own)).
+Its Discard leaves the level as it is.
 
 An accepted or discarded item takes no other verdict (`REFUSED`). A
 candidate still being generated cannot be accepted (`REFUSED`).
@@ -394,7 +449,7 @@ it. A job's id belongs to its session and is not saved; the candidate's
 path is.
 
 ```sh
-h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0}],"bitmap":"mp_games2","image":10,"review":{"title":"Radar icon","note":"Matches icon 0; check the line weight"}}'
+h2 studio image.generate '{"prompt":"a radar dish","bitmap":"mp_games2","image":10,"review":{"title":"Radar icon","note":"Check the line weight at menu size"}}'
 h2 studio review.add '{"kind":"screen","title":"Lobby rows","note":"Rows on the 8 px grid","target":{"screen":"signin-code","state":"code-wrong"}}'
 h2 studio review.wait '{"any":true,"timeout_ms":600000}'
 h2 studio review.list '{"state":"changes_asked"}'
@@ -410,7 +465,7 @@ OpenAI API) as the edit input, and the paintings come back beside it
 (`crates/apps/studio/src/api/concepts.rs`, `src/app/concepts.rs`;
 [concepts.md](../concepts.md#the-board)). The socket estimates, starts,
 reads and cancels. The key, the picks, Keep, Accept and settling money
-are the owner's, on the board in the Review panel on a `concept_set`
+are the owner's, on the board in History on a `concept_set`
 item.
 
 | Method | Params | Answers |
@@ -522,8 +577,8 @@ above keep their own jobs and keys until they move onto it.
 | Piece | File | What it does |
 |---|---|---|
 | Provider | `ai/provider.rs` | `Provider`: id, kinds (image, speech, sfx, model, upscale, remesh), privacy (local or cloud), estimate, run. `Ctx` gives a run its directory, the keys, progress and the cancel flag |
-| Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio`, read when a request is sent. A key prints as `[key]` and is in no error, log or record |
-| Policy | `ai/policy.rs` | Disc pixels may go to a cloud provider. Other disc files, and a cloned voice, never do: `ai.disc_upload`. Local providers are never refused, except that a request with a `brief` takes no input of origin `disc` at all |
+| Keys | `ai/keys.rs` | Keychain services `openai` and `fishaudio` (generic credentials of those names in Windows Credential Manager), read when a request is sent. A key prints as `[key]` and is in no error, log or record |
+| Policy | `ai/policy.rs`, `asset_maker::references::access` | Disc and unknown pixels are refused with `ai.disc_upload`. Other disc files and cloned voices are refused under the cloud source's rules. |
 | Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
 | Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent, `brief` (`sha256`, `index_revision`). In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
@@ -543,9 +598,11 @@ above keep their own jobs and keys until they move onto it.
 
 An input's `origin` is `generated`, `user` (the default) or `disc`; its
 `media` is `pixels` (the default), `audio` or `other`. `brief` is the
-`sha256` of a `reference.brief`: its text opens the prompt, and an input
-of origin `disc`, or any file under `<data>/reference`, is
-`ai.disc_upload` whatever the provider. A failure carries
+`sha256` of a `reference.brief`. Its text opens the prompt. Studio
+also checks the file's origin, including disc marks and the
+`<data>/reference` folder, independently of the caller's label.
+Only the Make page's **Make** button can send protected picture pixels.
+A failure carries
 its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
 `ai.bad_request`, `ai.disc_upload`, `ai.over_budget`, `ai.no_key`,
 `ai.quota`, `ai.failed`, `ai.not_found`.
@@ -553,8 +610,8 @@ its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
 ### Text
 
 Studio has no text model provider and keeps no text key. Every text call is the
-[Chat](../studio-chat.md), a Rush session on the user's own sign-in. The script
-editor's Ask AI sends it a message ([Ask AI](../studio-chat.md#ask-ai)); the
+[assistant](../assistant.md), on the owner's own account. The script
+editor's Ask AI sends it a message ([Ask AI](../assistant.md#ask-ai)); the
 `openai` key serves image generation only.
 
 ## Content checks
@@ -697,7 +754,7 @@ back), `target` (`lufs`, `from`: `given`, `retail`, `our clips` or
 `fallback`, and `why` when not retail), `verdict` (as `sound.measure`),
 `playback`, and with `clip` a `ready` object: the checkout path
 `content/announcer/<clip>.wav`, the `CLIPS` entry to add, and whether the clip
-exists. With no key in the Keychain the error is `REFUSED`, its message
+exists. With no key kept the error is `REFUSED`, its message
 says to add the key with the exact command, and its `data` is
 `{step: "add_key", service, command}`. A bad param is `INVALID_PARAMS`
 before the service is asked; the service's errors and a silent line are
@@ -870,7 +927,7 @@ The reply contains `saved`, `failed` and each row's result.
 ### New lines
 
 `voice.newline.*` (`api/voice_newline.rs`, over `app/new_line.rs`) is a new
-line of the [Voice screen](../design/voice.md) as calls, so the Chat can do the whole flow
+line of the [Voice screen](../design/voice.md) as calls, so the assistant can do the whole flow
 (for example, "give Johnson a new line when the player enters zone X"): pick
 the voice, set it up once, write the line, make takes, audition, keep. It
 is one path with the screen ([voice-cloning.md](../voice-cloning.md), "New
@@ -882,8 +939,8 @@ lines"); a draft started by a call shows there and the other way round.
 | `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends. A chain that did work ends with `sample`, a first line said in the new voice; a stopped one gives `reached` |
 | `voice.newline.cancel {character}` | Stops a running setup: the dataset build before its next map, a transcription before its next batch, a fine-tune at once (its sidecar is killed); the shared model's install runs on. The step becomes `cancelled` |
 | `voice.newline.start {tag?, character?, context?, text?}` | A draft. `tag` is the game sound it goes beside; the character defaults to the voice its path maps to |
-| `voice.newline.write {draft, context?, count?}` | Asks the Chat (Studio's Rush session) for variants of the scene `context`. REFUSED without a Chat session. The Chat is sent the character's name, the scene and the tag's path: never a dataset line or audio |
-| `voice.newline.offer {draft, lines}` | The variants (the Chat's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
+| `voice.newline.write {draft, context?, count?}` | Asks the assistant for variants of the scene `context`. REFUSED when nobody answers there. The assistant is sent the character's name, the scene and the tag's path: never a dataset line or audio |
+| `voice.newline.offer {draft, lines}` | The variants (the assistant's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
 | `voice.newline.pick {draft, variant? \| text?}` | The variant (1 based) or text to say |
 | `voice.newline.set {draft, character?, context?, text?, like?, speed?, takes?, picked?, name?, replaces?, class?, words?, subtitle?, lips?}` | Changes a draft. How it is said: `like`, a real line whose way of saying it is copied; `speed`, 0.5 to 2; `takes`, 1 to 6. What the kept take becomes: `name`, or `replaces`, the game sound it is heard in place of; `class`; whether its `words` are a subtitle, and `subtitle` when that is not what is said; `lips`, from the `sound` or `shut`. What is left out stays, and an empty string is the draft's own again. Everything is read before anything is changed |
 | `voice.newline.generate {draft, text?, takes?, retake?, backend?, wait?}` | As many takes as the draft asks for, three at first, said one after another away from the window (`wait` runs them, `voice.stop` ends them). With no `like`, each is from another dataset reference at its own pace. The same words again are new takes. REFUSED when the voice has no dataset or nothing here can speak for it; a take that fails fails alone with `why` |
@@ -914,7 +971,7 @@ window shows.
 | `voice.line.play {voice?, kind, id}` | Plays a row of that list |
 | `voice.compare {draft, take, line?}` | Plays a real line and then the take |
 | `voice.made.open {voice, id}` | Puts a made line back as a draft with its take |
-| `voice.made.remove {voice, id}` | Deletes a made line from this Mac. The copy in a package stays |
+| `voice.made.remove {voice, id}` | Deletes a made line from this computer. The copy in a package stays |
 | `voice.cast.set {voice, name?, ends?, folders?, language?}` | What is set about a voice: how the names of its lines end, folders besides, the language it is listened to in. An empty one is the game's own again |
 | `voice.cast.add {name, ends?, folders?, language?}` | A voice of the user's own |
 | `voice.cast.remove {voice}` | Takes it off the list. Its files stay in `dir`. Refused while a step of its set-up runs |
@@ -928,7 +985,7 @@ materials and its sun and fill (`crates/apps/studio/src/api/look.rs`,
 [concepts.md](../concepts.md#material-look),
 [Lighting](../concepts.md#lighting)). The socket
 measures, suggests, stages and generates the exact patch. Confirming each
-outline and Accept are the owner's, in the Review panel on a
+outline and Accept are the owner's, in History on a
 `look_proposal` item; nothing reaches the package before.
 
 | Method | Params | Answers |

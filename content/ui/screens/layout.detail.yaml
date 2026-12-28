@@ -1,0 +1,34 @@
+screen: layout.detail
+view: detail
+backing: shell
+states:
+  rest:
+    focus: 0
+  full:
+    focus: 0
+widgets:
+  title:
+    text: "Title"
+  page.fact.0.label:
+    text: "Fact 1"
+  page.fact.0.value:
+    text: "Value 1"
+  page.fact.1.label:
+    text: "Fact 2"
+  page.fact.1.value:
+    text: "Value 2"
+  page.fact.2.label:
+    text: "Fact 3"
+  page.fact.2.value:
+    text: "Value 3"
+  page.check.heading:
+    text: "Ticks"
+  page.check.0.0:
+    text: "☑ Tick 1"
+  page.check.0.1:
+    text: "☐ Tick 2"
+rows:
+  row.0:
+    kind: action
+    text: "Action"
+    help: "What the action does now."

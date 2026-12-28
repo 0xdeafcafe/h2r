@@ -10,22 +10,18 @@ use dear_imgui_rs::{ListClipper, Ui};
 use crate::app::App;
 use crate::app::frame::plural;
 use crate::app::patch_store::PickerRow;
-use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tone, check, radio};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll, tight};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::tight;
 use ::workspace::patches::{Outcome, Patch, Resolution};
 
 const DIALOG: &str = "Levels it is for###tag-levels";
 /// The key of the levels ticked one by one.
 const TICKED: &str = "choose";
-/// What stands under the list: the links, and the foot.
-const UNDER: f32 = size::FORM_ROW + 2.0 * space::WORD + size::DIALOG_BUTTON[1];
 
 /// A level that has the tag: its map, its name, and why it would keep its
 /// own value.
@@ -149,18 +145,18 @@ impl Levels {
         }
     }
 
-    /// The levels that have the tag, each with a tick, in `room`.
-    fn list(&mut self, ui: &Ui, room: [f32; 2]) {
+    /// The levels that have the tag, each with a tick.
+    fn list(&mut self, ui: &Ui, d: &crate::ui::kit::dialog::Body<'_>) {
         let typed = self.find.to_lowercase();
         let shown: Vec<&Level> = self.levels.iter().filter(|l| l.name.to_lowercase().contains(&typed) || l.map.to_lowercase().contains(&typed)).collect();
         if shown.is_empty() {
             let words = if self.levels.is_empty() { "No level has the tag" } else { "No level has that name" };
-            feedback::empty(ui, "tag-levels-none", Icon::Level, words, "", None, room);
+            feedback::empty(ui, "tag-levels-none", Icon::Level, words, "", None, [d.width(), size::dialog_row()]);
             return;
         }
         let mut flipped = None;
-        scroll(ui, "##tag-levels-list", room, || {
-            for i in ListClipper::new(shown.len()).items_height(size::BUTTON).begin(ui).iter() {
+        d.well("##tag-levels-list", shown.len() as f32 * size::button(), || {
+            for i in ListClipper::new(shown.len()).items_height(size::button()).begin(ui).iter() {
                 let l = shown[i];
                 let mut on = self.ticked.contains(&l.map);
                 let why = l.why.as_ref().map(|why| format!("It keeps its own value: {why}"));
@@ -182,33 +178,27 @@ impl Levels {
 pub(super) fn draw(ui: &Ui, app: &mut App, ask: &mut Option<Levels>) {
     let Some(mut st) = ask.take() else { return };
     let mut want = true;
-    controls::dialog(ui, DIALOG, &mut want, [440.0, 460.0], [560.0, 640.0], || {
-        let [w, _] = ui.content_region_avail();
-        feedback::message(ui, feedback::Level::Info, &format!("{} in {}", st.words, st.package), w);
-        // The page has one map open, and reads no other's list of tags.
-        #[cfg(not(feature = "native"))]
-        feedback::message(ui, feedback::Level::Info, "The counts are of the open level: the browser reads no other's tags", w);
-        st.scopes(ui, app);
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::ICON]);
-        if ui.is_window_appearing() {
-            ui.set_keyboard_focus_here();
-        }
-        let tip = Tip::new("Find a level", "Lists only the levels with these words in their name");
-        search(ui, "tag-levels-find", tip, "Find a level", &mut st.find, w);
-        let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
-        st.list(ui, room);
-        let clear = Button::new("tag-levels-clear", "Tick none", "Takes every tick away").tone(Tone::Link);
-        if clear.off(st.ticked.is_empty().then_some("None are ticked")).show(ui) {
-            st.ticked.clear();
-        }
+    let lead = format!("Apply *{}* in *{}* to these levels.", st.words, st.package);
+    crate::ui::kit::dialog::Dialog::new(DIALOG).lead(&lead).show(ui, &mut want, |d| {
+        d.body(|| {
+            // The page has one map open, and reads no other's list of tags.
+            #[cfg(not(feature = "native"))]
+            feedback::message(ui, feedback::Level::Info, "The counts are of the open level: the browser reads no other's tags", d.width());
+            st.scopes(ui, app);
+            d.search("tag-levels-find", "Find a level", &mut st.find);
+            st.list(ui, d);
+            let clear = Button::new("tag-levels-clear", "Tick none", "Takes every tick away").tone(Tone::Link);
+            if clear.off(st.ticked.is_empty().then_some("None are ticked")).show(ui) {
+                st.ticked.clear();
+            }
+        });
         let picked = st.picked();
         let off = match &picked {
             None => Some("Pick which levels first"),
             Some(maps) if same(maps, &st.patch.maps) => Some("It is for these levels already"),
             Some(_) => None,
         };
-        let foot = menu::dialog_foot(ui, "tag-levels", "Use these levels", false, off);
+        let foot = d.action("tag-levels", "Use these levels", false, off);
         if let Some(maps) = picked.filter(|_| foot == Some(true))
             && let Err(why) = app.patches_edit(&st.package, |list| ::workspace::patches::rescope(list, &st.patch.id, maps))
         {

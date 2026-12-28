@@ -1,6 +1,5 @@
 screen: layout.list
-kind: list
-layout: controls
+view: list
 backing: shell
 states:
   focus-0:
@@ -9,13 +8,11 @@ states:
     focus: 1
   focus-2:
     focus: 2
+  full:
+    focus: 2
 widgets:
   title:
-    component: title
     text: "Title"
-  legend:
-    component: legend
-    prompts: [[A, "SELECT"], [B, "BACK"]]
 rows:
   row.0:
     kind: action

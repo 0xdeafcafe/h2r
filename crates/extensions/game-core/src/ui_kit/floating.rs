@@ -455,6 +455,12 @@ impl Live for FloatingPage {
             None => false,
         }
     }
+
+    fn with_doc(&self, doc: std::sync::Arc<ScreenDoc>) -> Option<Box<dyn Live>> {
+        let menu = Menu::of(doc.floating.as_ref()?);
+        let focus = self.focus.min(menu.actions.len().saturating_sub(1));
+        Some(Box::new(Self { doc, menu, focus, projected: self.projected }))
+    }
 }
 
 #[cfg(test)]

@@ -19,9 +19,25 @@ the dice's.
 
 **Sandbox and loadout** in the toolbar's **Played as** list edits
 one choice per open map for the session. Pick [Map native](editor-play.md#sandbox)
-or a Halo 1, 2 or 3 sandbox. On multiplayer maps,
-choose a primary, secondary and starting grenades or leave each to the
-game mode. A script can replace these choices on spawn.
+or one game's preset. **Mix sources** opens the mixer. Multiplayer and
+Campaign each have Gameplay, Weapons, Vehicles, Players, AI characters and
+HUD. Map follows the level. Own lists installed alternatives. A row's tip
+names what follows it. **Try mix** plays the level once. In the Mixes pane's
+options menu, **Use for Play** changes the session's setup. **Next load**
+marks differences from a connected Studio launch, and **Reload to use them**
+applies the draft and starts play.
+The backdrop uses the open level's picture while its HUD source changes.
+
+Enter a name in Properties and choose **Save a copy** in Mixes to save it
+in the working package. Bind the saved mix to that package, its
+map variant or a game type. An explicit setup takes priority. Forge checks
+the selected variant and Play checks the game type before the package.
+The package journal covers changes to `sandbox-mixes.json`. Equivalent
+choices may reopen as inherited when they have the same canonical ID.
+
+On multiplayer maps, choose a primary, secondary and starting grenades
+or leave each to the game mode. Long lists open a grouped picker with
+search. A script can replace these choices on spawn.
 
 **Apply** ends Studio's game for that map. With live World on, Studio
 prepares the new setup at rest. **Defaults** stages a reset and **Cancel**
@@ -106,8 +122,148 @@ touches.
 | `poll` | a match is over when `results/runs/<id>/spatial.bin` and `report.json` both read whole (`<id>` is `<map>-<game type>-s<seed>`, with `-swapped` on a second leg); a batch that exits first fails every match without a result, with the last lines of its log |
 | `cancel` | ends the process group |
 
-Parallel matches are half the cores, at most four. The run's `playtest.status`,
-`result` and `compare` pump `poll` on each call.
+The run's `playtest.status`, `result`, `compare`, `matches` and `watch` pump
+`poll` on each call.
+
+A match opens no window and draws no frame. Whether it still builds what a
+frame would need is the game's side, in
+[sim-render-split.md](../../engine/sim-bridge/sim-render-split.md).
+
+### What runs with no picture
+
+`app::sim_work::ALL` lists what Studio has the simulation do on its own, each
+with the call that starts it or what this build lacks. `playtest.kinds` gives
+it. What the running `h2` or game does not have is found out when it is asked,
+and refused in one plain line (`Lack`).
+
+| Kind | Started by |
+|---|---|
+| Matches of bots (`matches`) | `playtest.run` |
+| Whether the level starts and can be walked (`walk`) | `playtest.run` with one seed and one minute, then `walked` of `playtest.matches` |
+| Matches of a rules script (`script`) | `playtest.run {script}` |
+| A script's own scenarios (`scenarios`) | `rules.scenarios.run` |
+| Superbounce practice (`superbounce`) | `playtest.run {game_types: ["superbounce"]}` |
+| Training a clanker (`clankers`) | `train.start` |
+| A campaign level, a look at it, its pace (`campaign`, `snapshot`, `pace`) | `playtest.level {action}` |
+| Squads against each other, a shot and its damage, an object let go (`squads`, `damage`, `physics`) | `playtest.level` with `place`, `shoot` or `drop` |
+| A look at a match, and another pace, while it is played (`match_now`, `match_pace`) | `playtest.watch` |
+
+| Kind | This build can't yet, because |
+|---|---|
+| The shots, effects and sounds of a moment (`events`) | a look says where things are, not what happened |
+
+### A campaign level with no picture
+
+`play::apart` runs one campaign level by itself: `h2 serve --campaign-light`,
+with no window, no drawing and no sound, beside the game in the World.
+**Game > Run a mission with no picture** starts and ends it, as does
+**Mission without a picture** in the Session pane; `playtest.level` is the
+method. The saved level is run, so unsaved edits are refused.
+
+| Asked | Call of the game | Without it |
+|---|---|---|
+| Start | `h2 serve --campaign-light LEVEL` | the older `h2` ends at once, and `ended` says the build can't do that yet |
+| Pace: real time, 2, 4 or 8 times, or no limit | `match.pace {pace}` | refused; the pace stays |
+| Look | `live.snapshot {}`, once a press | refused; nothing is drawn |
+| Follow | `live.snapshot {}`, one after another | refused; nothing is drawn |
+| Its squads, and some of one put down | `sim.ai.squads`, `sim.ai.place` | refused |
+| An object let go | `sim.spawn` | refused |
+| A shot at a character or a vehicle | `probe.hit` | refused |
+| How far and how fast | `session.status`, once a second: `speed` is its ticks against the clock | |
+
+A look is asked for only by a person or a method, and only while the level is
+the one in the World. The renderer draws everything in it with its own model
+([a run of the simulation](level-view.md#a-run-of-the-simulation)). What has
+no model there is marked (`viewport::apart_marks`): a character or vehicle as
+a post in its team's colour, with a tick at each joint of its pose, anything
+else as a small cross. `clipped_nodes` counts what had more joints than a look
+carries.
+
+**Follow it** asks for the next look 50 ms after the last came, and things move
+between the two for as long as the two were apart. It stops asking a second
+after the World was last on screen. Shots, effects and sounds are not in a
+look, and it cannot be played on from. The last one stays until **Put the look
+away**.
+
+**Put something in it** sets the mission up while it runs, then looks at it:
+
+| Row | Does |
+|---|---|
+| Squad, How many, Team, **Put them down** | 1 to 16 of a squad's characters where the middle of the World's picture is, for its own team or another. Two squads of two teams near each other fight |
+| **Drop the picked object** | a copy of what is picked in the World falls there |
+| Projectile, **Shoot at it** | a shot from where you look at the character or vehicle of the last look nearest the middle of the picture. The game answers with its health and shield before and after |
+
+None of it is saved in the level.
+
+The process has a data folder of its own, which goes with it. So the player's
+saves are not touched, and two games never write one cache. It asks for the
+processor after everything else, as matches do.
+
+### Playing a rules script
+
+`playtest.run {script}` plays a script in place of a game type, over Slayer in
+two teams: `open` for the one in the rules editor, a built-in's name, or a
+`.rules` file. **The script in the rules editor** is a game type of Setup.
+The text as it is then goes to `<run>/script.rules` beside the match file, so
+a later edit does not reach a match that is being played.
+
+A script that does not build plays nothing and says why. The readiness list is
+not asked: what a script needs of the level only the script knows. The run
+ends on its `minutes`, or after the practice's length when none are named.
+
+### What a match leaves
+
+Each match leaves a report and a spatial trace. `playtest.matches` reads both
+(`app::playtest::outcome`), and the **Playtest** view lists the matches with
+their score, length and speed.
+
+| Given | From |
+|---|---|
+| How it ended, the winner, the scores, each player | the report |
+| `speed`: times real time, while the match itself played | the report's `wall` |
+| `digest`: one over every tick's state | the report's `state_digest_v1` |
+| `walked`: world units all the bots went | the trace; 0 when nobody could move |
+| Each death with when, where, from where and by whom | the trace |
+
+A line the report lacks is null, never a number.
+
+### Watching a match
+
+A press of a match, or `playtest.watch {match}`, goes over it in the World
+with no game. It is what [a round](design/training.md#watching-a-round) of a
+clanker's training is shown with, so it has the same pane and keys. The pane
+lists each bot with its kills and deaths up to then. `at` takes an event's
+`at`.
+
+| The match left | In the World |
+|---|---|
+| A film | everything that moves with its own model, posed as it was at each tick, bots in the colours of their rows ([a run of the simulation](level-view.md#a-run-of-the-simulation)) |
+| A trace alone | a post for each bot with the way it looks: a trace has a stand of each five times a second, and no pose or weapon |
+
+**Films** in Setup, or `films` of `playtest.run`, says which matches leave one:
+the first of each game type and side (the default), every match, or none.
+Superbounce practice never does. The sim writes it beside the trace as
+`match.h2film` (`h2 sim batch`,
+[Following a run](../../live/sim-bench/sim-parallel.md#following-a-run)).
+
+A film counts its ticks from the start of the process and a trace from the
+start of the match. `app::training::reel` lays one against the other by where
+the bots walk, and a film that fits nowhere is refused in the pane.
+
+#### While it is played
+
+A match with a film can be watched before it ends: **Being played** on the
+page lists those, and `playtest.matches` gives them as `now`. What there is of
+it grows. A film is written 150 ticks at a time, so its end is up to 5 s of the
+match's time behind, and it goes by from one end to the next: at real time
+without a stop, and faster where the match is played faster. Going back leaves
+the newest, and **Newest** (End) follows it again.
+
+**Pace** in the pane, or `playtest.watch {pace}`, has the match go in real
+time, 2, 4 or 8 times that, or as fast as it can (`match.pace` on the match's
+own socket). It is refused where the `h2` opened no socket. A match that ends
+while it is watched stays on show as its film had it, and a press of it on the
+page has its report's names and scores.
 
 ### Superbounce as a game type
 
@@ -460,10 +616,25 @@ not.
 
 ### How many and how fast
 
-One match is one process: the guest's tick on one thread, with bot
-thinking on workers. A batch runs as many processes as the machine has
-performance cores, less two for Studio, with `bot_threads` off so each
-match keeps to one core. A tick with bots costs between a third and a
+One match is one process: the guest's tick on one thread, with `bot_threads`
+off so each match keeps to one core. It waits for no clock: a match goes as
+fast as the machine lets it. The view and `playtest.status` say how fast that
+is, as times real time.
+
+How many go at once is `play::room::matches`, asked when a run starts:
+
+| What | Rule |
+|---|---|
+| Cores | half of them, at most 8 |
+| Memory | what is free over the 4 GiB, or the quarter, the machine keeps; a match counts for the most one of this session held, or 4 GiB before one has ended |
+| A machine with no room, or one that is busy | one after the other |
+| A system that does not say what is free | at most two |
+
+They go after everything else on the machine: a `nice` of 10 on macOS and
+Linux, the below normal priority class on Windows. **Stop** (X) or
+`playtest.cancel` ends them. What came back stays.
+
+A tick with bots costs between a third and a
 half of real time on the retail maps measured
 ([sim.md](../../live/sim-bench/sim.md), "Bot navigation performance";
 [sim-budget.md](../../live/sim-bench/sim-budget.md)), so one process plays about two
@@ -556,10 +727,14 @@ and the stuck-spot measure to be tested against.
 | Method | Access | Params | Result |
 |---|---|---|---|
 | `playtest.static` (**Code**) | read | `{wait?}` | `{ok, nav, problems: [{kind, text, target, at, plain}], ready: [{game_type, engine, ok, verdict, missing, needs: [{text, blocks, fix}]}]}`; `verdict` is `ready`, `needs_work` or `cant_run`; a `fix` is `{add: netgame_flag, type, team}` or `{add: starting_location, team}`; a placement `target` goes to `nav.go`, a polygon's to `nav.pick`. It checks the open map; a project param comes with the workspace's projects |
-| `playtest.run` (**Code**) | act | `{preset?, game_types?, seeds?, minutes?, bots?, compare_to?}` | `{run, build, matches, parallel, cached}` at once |
-| `playtest.status` (**Code**) | read | `{run?}` | `{run, state, preset, build, done, total, speedup, stale, coarse, failed: [{game_type, seed, swapped, why, died}]}`; `died` is [Where a run died](#where-a-run-died) |
+| `playtest.run` (**Code**) | act | `{preset?, game_types?, script?, seeds?, minutes?, bots?, films?, compare_to?}` | `{run, build, matches, parallel, cached}` at once |
+| `playtest.status` (**Code**) | read | `{run?}` | `{run, state, preset, script, build, done, total, speedup, stale, coarse, failed: [{game_type, seed, swapped, why, died}]}`; `died` is [Where a run died](#where-a-run-died) |
 | `playtest.result` (**Code**) | read | `{run?, game_type?, measure?}` | the run's build, match file and seeds, and the measures each `ok` or refused; or one in full with its bins |
 | `playtest.compare` (**Code**) | read | `{a?, b?, game_type?}`: `a` is the run's `compare_to`, else `baseline`; `b` the newest run | `{compared, a, b, game_type, measures: [{name, a, b, spread, n_a, n_b, changed}], changed, traces, layers: {layer: {marks, top, refused?}}, static: {gained, lost}}`; `{compared: false, why}` with nothing to compare |
+| `playtest.matches` (**Code**) | read | `{run?, match?}`; a match is `slayer-s3`, or `slayer-s3-swapped` | `{run, state, script, matches: [{match, game_type, seed, swapped, seconds, ticks, deaths, walked, end, winner, teams, speed, digest}], now, match}`: `now` has those still played that can be watched, `match` is the one named, with its `players` and `events` |
+| `playtest.watch` (**Code**) | act | `{run?, match?, play?, at?, speed?, kill?, newest?, pace?, close?}` | `{watching: {run, match, map, at, long, playing, speed, open, live, film, drawn, game, bots}}` at once; `film` is null for a match that left none, `drawn` how many things have their model in the World, `game` the match's own `{tick, speed, pace, refused}` while it is played |
+| `playtest.level` (**Code**) | act | `{action?, level?, pace?, on?, squad?, count?, team?, at?, tag?, yaw?, projectile?, target?, from?, to?}`: `status` (default), `start`, `pace`, `look`, `follow`, `squads`, `place`, `drop`, `shoot`, `forget`, `stop` | `{level, state, tick, speed, pace, memory, refused, ended, follows, squads, came, look}` at once; read `status` for what a start or a look came to, and `came` for what the game answered to the last `place`, `drop` or `shoot` |
+| `playtest.kinds` (**Code**) | read | `{}` | `{kinds: [{id, name, method, params, lacks}], at_once}` |
 | `playtest.cancel` (**Code**) | act | `{run?}` | `{cancelled}` |
 | `view.layers` (**Code**) | act | the playtest layers by name (`playtest_kills`, `playtest_deaths`, `playtest_spawns`, `playtest_traffic`, `playtest_flow`, `playtest_unvisited`, `playtest_sightlines`, `playtest_weapon_use`, `playtest_stuck`), the `playtest` preset; `diff` (`true`, a run id, `baseline`, or `false`) | as now, and `diff: {a, b, game_type}` or null; a playtest row's `count` is its marks (the difference's with `diff`) and its `refused` the refusal |
 | `match.start` | act (the sim) | `{file}` on a sim whose match is over | `{queued}` |
@@ -579,7 +754,10 @@ child's world stream as it takes a paired game's.
 - The bots are the players. What a layer shows is how these bots play
   this map; the panel says which bots, skill and count.
 - A measure with too few events says so instead of drawing a layer.
-- Only game types the static checks call ready are run.
+- Only game types the static checks call ready are run. A rules script is run
+  whatever they say.
+- The page in a browser has no Playtest: it starts no process, and a match is
+  one.
 
 ## Evidence
 
@@ -608,6 +786,16 @@ child's world stream as it takes a paired game's.
 - That the bots' mesh builder accepts a hand-made level's collision.
 - That a sim process can take a second match without a restart.
 - The number of processes a machine runs before they slow each other.
+- How fast a real match plays at the lower priority, and what it holds.
+- That a real script's match plays from its file.
+- A match watched in a window, with its models or its marks.
+- What a film takes on the disc and of a match's speed, and that a match with
+  one goes the same way as without.
+- A match watched and re-paced while it is played.
+- A campaign level with no picture: that it comes up, its pace, its look, and
+  that it takes squads, objects and shots. The tests give the replies.
+- That it ends when Studio is killed outright: `h2 serve` does not watch for
+  that, where `h2 play` does.
 - That matches with `bot_threads` off are the matches with it on.
 - How many seeds make each measure's spread small enough to act on.
 - That the difference layers' two-deviation rule calls out the changes a person would on a real edit, such as a moved spawn.

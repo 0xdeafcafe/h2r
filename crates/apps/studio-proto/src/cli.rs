@@ -25,7 +25,7 @@ pub static HELP: Help = Help {
     commands: crate::short::FORMS,
     options: &[
         ("--socket <PATH>", "the studio's socket (default: $H2_STUDIO, else studio.sock in the cache folder)"),
-        ("--timeout <SECONDS>", "how long to wait for an answer; 0 waits for ever (default 120)"),
+        ("--timeout <SECONDS>", "how long to wait for an answer, or for the next word of what a slow call is doing; 0 waits for ever (default 120)"),
     ],
     sections: &[
         (
@@ -48,6 +48,7 @@ pub static HELP: Help = Help {
             &[
                 ("result", "JSON on stdout, one per line in a script"),
                 ("error", "JSON on stderr and exit status 1; a script stops at its first error"),
+                ("progress", "a line on stderr every 5 seconds while a slow call says what it is doing"),
             ],
         ),
     ],
@@ -165,6 +166,7 @@ pub fn exec(
     };
     let mut c = connect(&path)?;
     c.set_timeout(timeout)?;
+    c.on_progress(|p| eprintln!("h2studio: {} ({} s)", p.doing, p.seconds));
     if let Some(token) = &env.grant
         && let Err(e) = bind(&mut c, token)?
     {
@@ -209,6 +211,10 @@ fn call(c: &mut Client, m: &str, p: Value) -> Result<Result<Value, RpcError>> {
     match c.call(m, p) {
         Ok(v) => Ok(Ok(v)),
         Err(CallError::Rpc(e)) => Ok(Err(e)),
+        // What a read that ran out of time says is the system's: "os error 35".
+        Err(e) if e.is_timeout() => Err(anyhow::anyhow!(
+            "{m}: no answer in the time --timeout gives. Studio may still be working on it, and answers the next call after it; --timeout SECONDS waits longer, 0 for ever"
+        )),
         Err(e) => Err(anyhow::anyhow!("{m}: {e}")),
     }
 }

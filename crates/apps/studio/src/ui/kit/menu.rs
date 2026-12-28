@@ -1,30 +1,42 @@
 //! Menus and what floats: a menu's rows, the menu bar and its mnemonics,
-//! a right-click menu, a dialog's foot, and a popup's face.
+//! a right-click menu, a popup's actions and its face.
 
 use std::cell::Cell;
 
-use dear_imgui_rs::{Key, MouseButton, Ui};
+pub(crate) mod rich;
+
+use dear_imgui_rs::{Key, MouseButton, PopupQueryFlags, StyleColor, Ui, WindowHoveredFlags, sys};
 
 use super::button::{Button, Tone};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{fill, label, line, mid, text, tight, touch};
+use super::touch::{Touch, fill, fill_value, label, line, mid, text, tight, touch};
 use crate::theme;
-use crate::ui::controls;
-use crate::ui::controls::popup_anchor::{self, AnchoredPopup, Rect};
+use crate::ui::kit::popup_anchor::{self, AnchoredPopup, Rect};
 
-/// The room a row's icon takes, and the least a menu is wide.
-const ICON_W: f32 = 28.0;
+/// The popup's one point border and two points of vertical inset.
+const POPUP_INSET: [f32; 2] = [1.0, 3.0];
+const ICON_COLUMN: f32 = 20.0;
+const LABEL_X: f32 = 4.0 + ICON_COLUMN + 8.0;
+const RULE_X: f32 = 28.0;
+const RULE_COLOUR: [f32; 4] = t::RULE_COLOUR;
+const TRAIL_GAP: f32 = 8.0 + 24.0;
+const MORE_SIZE: f32 = 12.0;
+const HEAD_H: f32 = 20.0;
+const HEAD_TRACKING: f32 = 0.01 * theme::FONT_SIZE;
 const LEAST_W: f32 = 160.0;
 
 /// Words with their mnemonic marked: `&File` is File, opened by F.
 /// Answers the words, the letter's place in them and the letter.
 fn mnemonic(words: &str) -> (String, Option<(usize, char)>) {
-    let Some(at) = words.find('&') else { return (words.to_owned(), None) };
-    let plain = format!("{}{}", &words[..at], &words[at + 1..]);
-    let letter = plain[at..].chars().next().map(|c| (at, c.to_ascii_lowercase()));
-    (plain, letter)
+    for (at, _) in words.match_indices('&') {
+        if let Some(c) = words[at + 1..].chars().next().filter(char::is_ascii_alphanumeric) {
+            let plain = format!("{}{}", &words[..at], &words[at + 1..]);
+            return (plain, Some((at, c.to_ascii_lowercase())));
+        }
+    }
+    (words.to_owned(), None)
 }
 
 /// Draw `words` with the letter at `under` underlined.
@@ -34,53 +46,110 @@ fn words_at(ui: &Ui, dl: &theme::Paint, [x, y]: [f32; 2], h: f32, ink: [f32; 4],
     let Some(letter) = words[at..].chars().next() else { return };
     let from = x + ui.calc_text_size(&words[..at])[0];
     let to = from + ui.calc_text_size(&words[at..at + letter.len_utf8()])[0];
-    let foot = theme::text_top(ui, y, h) + theme::FONT_SIZE + 1.0;
+    let foot = crate::ui::kit::words::text_top(ui, y, h) + theme::FONT_SIZE + 1.0;
     fill(dl, [from.round(), foot.round()], [to.round(), foot.round() + 1.0], ink);
 }
 
-thread_local! {
-    /// When and where the press that opened a list went down, while the
-    /// button is still held: letting go over a row picks it.
-    static PRESS: Cell<Option<(f64, [f32; 2])>> = const { Cell::new(None) };
-    /// A row was picked this frame: every menu over it closes too.
-    static PICKED: Cell<bool> = const { Cell::new(false) };
-    /// Left and Right belong to a [`sub`] this frame, and did last frame:
-    /// they do not step the menu bar.
-    static INSIDE: Cell<[bool; 2]> = const { Cell::new([false; 2]) };
+#[derive(Clone, Copy)]
+struct Press {
+    popup: u32,
+    from: [f32; 2],
+    dragged: bool,
 }
 
-/// Open the list `id` under the last item; `held` when the press that
-/// opened it is still down.
+impl Press {
+    fn moved(self, to: [f32; 2]) -> bool {
+        self.dragged || (to[0] - self.from[0]).hypot(to[1] - self.from[1]) >= 3.0
+    }
+}
+
+thread_local! {
+    static PRESS: Cell<Option<Press>> = const { Cell::new(None) };
+    /// A row was picked this frame: every menu over it closes too.
+    static PICKED: Cell<bool> = const { Cell::new(false) };
+    /// The focused submenu row seen last frame owns Right.
+    static SUBMENU_FOCUS: Cell<Option<(usize, u32)>> = const { Cell::new(None) };
+    /// Give a pointer moving into a child time to cross the parent.
+    static AIM: Cell<Option<(u32, f64)>> = const { Cell::new(None) };
+}
+
+fn start_press(ui: &Ui, popup: u32) {
+    PRESS.set(Some(Press { popup, from: ui.io().mouse_pos(), dragged: false }));
+}
+
+/// The popup currently drawing and whether it is part of the press's
+/// menu. The menu may itself be open inside a dialog or another popup.
+fn popup_press(ui: &Ui) -> (Option<u32>, Option<Press>) {
+    // SAFETY: reads the current context's begun popup stack during this frame.
+    unsafe {
+        let stack = &(*sys::igGetCurrentContext()).BeginPopupStack;
+        if stack.Size == 0 {
+            return (None, None);
+        }
+        let stack = std::slice::from_raw_parts(stack.Data, stack.Size as usize);
+        let press = PRESS.get().filter(|p| stack.iter().any(|entry| entry.PopupId == p.popup) && ui.is_mouse_pos_valid());
+        (stack.last().map(|p| p.PopupId), press)
+    }
+}
+
+/// Open a list under the last item. The caller passes whether the press
+/// that opened it is still down.
 pub(crate) fn open_below(ui: &Ui, id: &str, held: bool) {
-    controls::open_popup_below(ui, id);
+    crate::ui::kit::popup_anchor::open_popup_below(ui, id);
     if held {
-        PRESS.set(Some((ui.time(), ui.io().mouse_pos())));
+        start_press(ui, ui.get_id(id).raw());
     }
 }
 
 /// The press ends with the frame its button is let go in.
 pub(super) fn end(ui: &Ui) {
     PICKED.set(false);
-    let [now, _] = INSIDE.get();
-    INSIDE.set([false, now]);
-    if !ui.is_mouse_down(MouseButton::Left) {
+    if ui.is_mouse_down(MouseButton::Left) {
+        if let Some(mut press) = PRESS.get().filter(|_| ui.is_mouse_pos_valid()) {
+            press.dragged = press.moved(ui.io().mouse_pos());
+            PRESS.set(Some(press));
+        }
+    } else {
         PRESS.set(None);
     }
 }
 
-/// A release that ends a drag into a list, not the click that opened it.
-fn let_go(ui: &Ui) -> bool {
-    let Some((since, from)) = PRESS.get() else { return false };
-    let [x, y] = ui.io().mouse_pos();
-    ui.is_mouse_released(MouseButton::Left) && (ui.time() - since > 0.3 || (x - from[0]).hypot(y - from[1]) > 3.0)
+const MENU_HOVER: WindowHoveredFlags = WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_POPUP.union(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM);
+
+fn menu_hovered(ui: &Ui) -> bool {
+    ui.is_window_hovered_with_flags(MENU_HOVER)
+}
+
+/// Close the popup immediately above this window's level.
+fn close_popup_here(_ui: &Ui) {
+    // SAFETY: the currently begun popup count indexes the next open level.
+    unsafe {
+        let ctx = &*sys::igGetCurrentContext();
+        let depth = ctx.BeginPopupStack.Size;
+        if depth < ctx.OpenPopupStack.Size {
+            sys::igClosePopupToLevel(depth, true);
+        }
+    }
 }
 
 /// The list `id`, while it is open, under the part that opened it.
 pub(crate) fn popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
-    let style = theme::popup_style(ui);
-    let open = controls::begin_popup_below(ui, id);
-    drop(style);
-    open
+    popup_anchor::place_next_popup(ui, id);
+    begin_popup(ui, id)
+}
+
+fn begin_popup<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
+    begin_popup_inset(ui, id, POPUP_INSET)
+}
+
+fn begin_popup_inset<'ui>(ui: &'ui Ui, id: &str, inset: [f32; 2]) -> Option<AnchoredPopup<'ui>> {
+    let _look = theme::Around::default()
+        .colour(StyleColor::PopupBg, t::POPUP)
+        .colour(StyleColor::Border, t::LINE)
+        .pair(sys::ImGuiStyleVar_WindowPadding, inset)
+        .one(sys::ImGuiStyleVar_PopupRounding, 0.0)
+        .one(sys::ImGuiStyleVar_PopupBorderSize, 1.0);
+    popup_anchor::begin_placed(ui, id)
 }
 
 /// The list `id`, while it is open, laid so that row `on` of `rows` is
@@ -89,17 +158,14 @@ pub(super) fn popup_over<'ui>(ui: &'ui Ui, id: &str, field: Rect, on: usize, row
     if !ui.is_popup_open(id) {
         return None;
     }
-    let pad = theme::POPUP_PADDING[1];
+    let pad = POPUP_INSET[1];
     let tall = rows as f32 * size::MENU_ROW + 2.0 * pad;
     let screen = ui.io().display_size()[1];
     let mid = field.min[1] + (field.max[1] - field.min[1] - size::MENU_ROW) * 0.5;
     let y = (mid - pad - on as f32 * size::MENU_ROW).min(screen - tall).max(0.0).round();
-    controls::next_popup_size([field.max[0] - field.min[0], 0.0], [f32::MAX, (screen - y).max(size::MENU_ROW)]);
-    controls::next_popup_at([field.min[0], y], ui);
-    let style = theme::popup_style(ui);
-    let open = popup_anchor::begin_placed(ui, id);
-    drop(style);
-    open
+    crate::ui::kit::popup_anchor::next_popup_size([field.max[0] - field.min[0], 0.0], [f32::MAX, (screen - y).max(size::MENU_ROW)]);
+    crate::ui::kit::popup_anchor::next_popup_at([field.min[0], y], ui);
+    begin_popup(ui, id)
 }
 
 /// The menu `id` at the pointer, for a part that says itself what was
@@ -109,33 +175,61 @@ pub(crate) fn here<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     if !ui.is_popup_open(id) {
         return None;
     }
-    let style = theme::popup_style(ui);
-    let open = popup_anchor::begin_placed(ui, id);
-    drop(style);
-    open
+    begin_popup(ui, id)
 }
 
 pub(crate) fn open_here(ui: &Ui, id: &str) {
+    popup_anchor::forget(ui, id);
     ui.open_popup(id);
+}
+
+/// A context menu for a custom canvas item, or at the pointer over its background.
+pub(crate) fn open_at(ui: &Ui, id: &str, anchor: Option<Rect>) {
+    if let Some(rect) = anchor {
+        popup_anchor::open_popup_from(ui, id, rect);
+    } else {
+        open_here(ui, id);
+    }
+}
+
+/// What floats over a place of the page while it is open ([`open_here`]): at
+/// `at`, `width` wide. A field over the words it changes.
+pub(crate) fn over<'ui>(ui: &'ui Ui, id: &str, at: [f32; 2], width: f32) -> Option<AnchoredPopup<'ui>> {
+    if !ui.is_popup_open(id) {
+        return None;
+    }
+    let screen = ui.io().display_size();
+    crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, screen[1]]);
+    crate::ui::kit::popup_anchor::next_popup_at([at[0].min(screen[0] - width).max(0.0), at[1].max(0.0)], ui);
+    begin_popup(ui, id)
 }
 
 /// The right-click menu of the part just drawn (the menu key and Shift+F10
 /// open it while the part has the ring). Its rows are [`MenuRow`]s.
 pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> Option<AnchoredPopup<'ui>> {
-    if on.key(ui, Key::Menu) || (ui.io().key_shift() && on.key(ui, Key::F10)) {
-        controls::open_popup_below(ui, &format!("##{id}-context"));
+    context_at(ui, id, on.rect(), on.asks_menu(ui))
+}
+
+/// A context menu for a sub-item whose containing control owns the keys.
+pub(crate) fn context_at<'ui>(ui: &'ui Ui, id: &str, rect: Rect, asked: bool) -> Option<AnchoredPopup<'ui>> {
+    let list = format!("##{id}-context");
+    if asked {
+        ui.open_popup(&list);
     }
-    controls::context_menu(ui, id)
+    popup_anchor::place_next_popup_against(ui, &list, rect);
+    begin_popup(ui, &list)
 }
 
 /// One command in a menu.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct MenuRow<'a> {
     id: &'a str,
+    label: Option<&'a str>,
     words: &'a str,
     does: &'a str,
     icon: Option<Icon>,
     key: Bound,
+    note: &'a str,
     checked: bool,
     picked: bool,
     lit: bool,
@@ -151,6 +245,12 @@ impl<'a> MenuRow<'a> {
         Self { id, words, ..Self::default() }
     }
 
+    /// An option with an existing Dear ImGui label, including its ID.
+    pub(crate) fn from_label(label: &'a str) -> Self {
+        let words = label.split("##").next().unwrap_or(label);
+        Self { label: Some(label), ..Self::new(label, words) }
+    }
+
     /// What it does, in one sentence.
     pub(crate) fn does(mut self, does: &'a str) -> Self {
         self.does = does;
@@ -164,6 +264,12 @@ impl<'a> MenuRow<'a> {
 
     pub(crate) fn key(mut self, key: Bound) -> Self {
         self.key = key;
+        self
+    }
+
+    /// A few words at its end, where one with a key has that.
+    pub(crate) fn note(mut self, note: &'a str) -> Self {
+        self.note = note;
         self
     }
 
@@ -203,53 +309,115 @@ impl<'a> MenuRow<'a> {
 
     /// Whether it was picked. A pick closes the menu.
     pub(crate) fn show(&self, ui: &Ui) -> bool {
-        let (words, letter) = mnemonic(self.words);
-        let chord = self.key.chord();
-        let trail = if chord.is_empty() { 0.0 } else { ui.calc_text_size(&chord)[0] + 24.0 };
-        let more = if self.more { size::ICON } else { 0.0 };
-        let natural = ICON_W + space::ICON + ui.calc_text_size(&words)[0] + trail + more + space::WORD;
-        let w = natural.max(ui.content_region_avail()[0]).max(LEAST_W).ceil();
-        let off = theme::off(ui, self.off);
-        let tip = Tip::new(&words, self.does).key(self.key);
-        let on = tight(ui, || touch(ui, &label(&words, &format!("menu-{}", self.id)), [w, size::MENU_ROW], &tip));
-        let over = on.hovered || (PRESS.get().is_some() && ui.is_mouse_hovering_rect(on.min, on.max));
-        let dl = theme::paint();
-        let lit = on.held || self.picked;
-        fill(&dl, on.min, on.max, if lit { t::ACCENT } else if over || self.lit || on.focused { t::POPUP_HOVER } else { theme::FLAT_BUTTON });
-        let y = on.min[1];
-        if let Some(icon) = self.icon.or(self.checked.then_some(Icon::Done)) {
-            let at = [on.min[0] + 6.0, mid(y, size::MENU_ROW, size::ICON)];
-            if self.checked && self.icon.is_some() {
-                line(&dl, [at[0] - 2.0, at[1] - 2.0], [at[0] + 18.0, at[1] + 18.0], t::LINK);
-            }
-            icon::draw(ui, icon, at);
-        }
-        let ink = match (lit, self.danger) {
-            (true, _) => t::ON_SELECTED,
-            (_, true) => t::ERROR,
-            _ => t::TEXT,
+        self.show_row(ui).1
+    }
+
+    fn show_row(&self, ui: &Ui) -> (Touch, bool) {
+        let (words, letter) = if self.label.is_some() {
+            (self.words.to_owned(), None)
+        } else {
+            mnemonic(self.words)
         };
-        words_at(ui, &dl, [on.min[0] + ICON_W + space::ICON, y], size::MENU_ROW, ink, &words, letter.map(|(at, _)| at));
-        let right = on.max[0] - space::WORD - more;
-        text(ui, &dl, right - (trail - 24.0).max(0.0), y, size::MENU_ROW, trail + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, &chord);
+        let _paint = crate::paint_probe::role("menu-item");
+        let chord = if self.note.is_empty() { self.key.chord() } else { self.note.into() };
+        let chord_w = ui.calc_text_size(&chord)[0];
+        let more = if self.more { MORE_SIZE } else { 0.0 };
+        let natural = LABEL_X + ui.calc_text_size(&words)[0] + TRAIL_GAP + chord_w + more + space::word();
+        // Search pickers put menu choices in a fixed-width scrolling child.
+        // Ordinary menus still measure themselves from the full command.
+        // SAFETY: this menu is drawn in the current window of the UI frame.
+        let picker = unsafe {
+            let flags = (*sys::igGetCurrentWindow()).Flags;
+            flags & sys::ImGuiWindowFlags_ChildWindow != 0 && flags & sys::ImGuiWindowFlags_ChildMenu == 0
+        };
+        let height = if picker { size::dialog_row() } else { size::MENU_ROW };
+        let available = ui.content_region_avail()[0];
+        let w = if picker { available.max(1.0) } else { natural.max(available).max(LEAST_W).ceil() };
+        let off = crate::ui::kit::touch::disabled::off(ui, self.off);
+        let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
+        let tip = Tip::new(&words, self.does).key(self.key).note(self.note);
+        let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(&words, &format!("menu-{}", self.id))), std::borrow::Cow::Borrowed);
+        let on = tight(ui, || touch(ui, &item, [w, height], &tip));
+        super::focus::row(ui);
+        drop(off);
+        let (popup, press) = popup_press(ui);
+        if !disabled
+            && on.pressed
+            && press.is_none()
+            && let Some(popup) = popup
+        {
+            start_press(ui, popup);
+        }
+        let drag_over = press.is_some_and(|p| p.moved(ui.io().mouse_pos())) && menu_hovered(ui) && ui.is_mouse_hovering_rect(on.min, on.max);
+        let over = on.hovered || drag_over;
+        let dl = theme::paint();
+        let lit = !disabled && ((on.held && (over || on.focused)) || (drag_over && ui.is_mouse_down(MouseButton::Left)) || self.picked);
+        let hover = !disabled && (over || self.lit || on.focused);
+        let mut face = theme::look_colour(t::POPUP_HOVER);
+        face[3] *= theme::motion::hover_key(ui, on.id, hover || lit);
+        if !disabled {
+            let face = if lit { theme::look_colour(t::ACCENT) } else { face };
+            fill_value(&dl, on.min, on.max, face);
+        }
+        let y = on.min[1];
+        let grid = picker.then(|| super::row::RowGrid::new(ui, on.min[0], w, 0, more));
+        let icon_alpha = if disabled { 0.35 } else { 1.0 };
+        if let Some(icon) = self.icon.or(self.checked.then_some(Icon::Done)) {
+            let left = grid.map_or(on.min[0] + 4.0 + (ICON_COLUMN - size::ICON) * 0.5, |g| g.icon);
+            let at = [left, mid(y, height, size::ICON)];
+            if self.checked && self.icon.is_some() {
+                let mut edge = t::LINK;
+                edge[3] = icon_alpha;
+                line(&dl, [at[0] - 2.0, at[1] - 2.0], [at[0] + 18.0, at[1] + 18.0], edge);
+            }
+            icon::on_face(ui, icon, at, size::ICON, icon_alpha, lit);
+        }
+        let ink = if disabled {
+            t::DISABLED
+        } else if lit {
+            t::ON_SELECTED
+        } else if self.danger {
+            t::ERROR
+        } else {
+            t::TEXT
+        };
+        let underline = (ui.io().key_alt() || on.focused || (ui.is_window_focused() && super::keys::steering())).then(|| letter.map(|(at, _)| at)).flatten();
+        let dim = if lit { t::ON_SELECTED } else { t::DIM };
+        let right = if let Some(grid) = grid {
+            super::audit::row(ui, self.id, grid, y, height);
+            super::audit::list_row(&words, [on.min[0], y, on.max[0], on.max[1]], grid, false, self.icon.is_some() || self.checked);
+            let fit = grid.fit(ui, &words, &chord);
+            let name = super::words::fit_key(ui, &words, fit.room);
+            words_at(ui, &dl, [grid.name, y], height, ink, &name, underline.filter(|_| name == words));
+            text(ui, &dl, fit.x, y, height, fit.width, dim, fit.value);
+            grid.action
+        } else {
+            words_at(ui, &dl, [on.min[0] + LABEL_X, y], height, ink, &words, underline);
+            let right = on.max[0] - space::word() - more;
+            text(ui, &dl, right - chord_w, y, height, chord_w + 1.0, dim, &chord);
+            right
+        };
         if self.more {
-            icon::draw(ui, Icon::Closed, [on.max[0] - size::ICON - 2.0, mid(y, size::MENU_ROW, size::ICON)]);
+            icon::on_face(ui, Icon::Closed, [right, mid(y, height, more)], more, icon_alpha, lit);
         }
         on.ring(ui, &dl, lit);
         let typed = letter.is_some_and(|(_, c)| ui.is_window_focused() && super::keys::letter(ui) == Some(c));
-        let picked = self.off.is_none() && theme::posed().is_none() && (on.clicked || typed || (over && let_go(ui)));
-        drop(off);
-        if picked && !self.stay {
-            PICKED.set(true);
-            ui.close_current_popup();
+        let released = drag_over && ui.is_mouse_released(MouseButton::Left);
+        let picked = !disabled && crate::ui::kit::touch::posed().is_none() && !PICKED.get() && (on.clicked || typed || released);
+        if picked {
+            if typed {
+                super::keys::take();
+            }
+            if released && !self.more {
+                PRESS.set(None);
+            }
+            if !self.stay {
+                PICKED.set(true);
+                ui.close_current_popup();
+            }
         }
-        picked
+        (on, picked)
     }
-}
-
-/// Whether `at` is in `a`..`b`.
-fn within(at: [f32; 2], a: [f32; 2], b: [f32; 2]) -> bool {
-    at[0] >= a[0] && at[0] < b[0] && at[1] >= a[1] && at[1] < b[1]
 }
 
 /// A row with a menu of its own beside it, drawn by `rows`. The pointer
@@ -257,40 +425,59 @@ fn within(at: [f32; 2], a: [f32; 2], b: [f32; 2]) -> bool {
 /// the pointer over another row, closes it, and a pick in it closes every
 /// menu it came from.
 pub(crate) fn sub(ui: &Ui, id: &str, words: &str, does: &str, off: Option<&str>, rows: impl FnOnce()) {
+    sub_with_icon(ui, id, words, does, off, None, rows);
+}
+
+/// A submenu row with a command icon in the same column as regular rows.
+pub(crate) fn sub_with_icon(ui: &Ui, id: &str, words: &str, does: &str, off: Option<&str>, icon: Option<Icon>, rows: impl FnOnce()) {
     let list = format!("##{id}-sub");
-    let open = off.is_none() && ui.is_popup_open(&list);
-    let hit = MenuRow { lit: open, ..MenuRow::new(id, words).does(does).off(off).more() }.show(ui);
-    let row = popup_anchor::last_item_rect(ui);
-    let focused = theme::keyboard_focus(ui);
-    let parent = (ui.window_pos(), ui.window_size());
-    let pointer = !super::keys::steering();
-    let pointed = pointer && ui.is_window_hovered() && ui.is_mouse_hovering_rect(row.min, row.max);
-    if focused || open {
-        INSIDE.set([true, INSIDE.get()[1]]);
+    let popup = ui.get_id(&list).raw();
+    let open = ui.is_popup_open(&list);
+    let enabled = off.is_none() && crate::ui::kit::touch::disabled::off_now().is_none();
+    let (on, hit) = MenuRow { lit: open, icon, ..MenuRow::new(id, words).does(does).off(off).more() }.show_row(ui);
+    let row = Rect { min: on.min, max: on.max };
+    if crate::ui::kit::touch::posed().is_some() {
+        return;
     }
-    if off.is_none() && theme::posed().is_none() && !open && (hit || pointed || (focused && ui.is_key_pressed(Key::RightArrow))) {
+    if !enabled {
+        if open {
+            close_popup_here(ui);
+        }
+        return;
+    }
+    if on.focused {
+        SUBMENU_FOCUS.set(Some((ui.frame_count(), on.id)));
+    }
+    let child = submenu_window(ui);
+    let aiming = child.is_some_and(|child| !child.hidden && submenu_aim(ui, child));
+    let recently_aimed = child.is_some_and(|child| AIM.get().is_some_and(|(id, _)| id == child.id));
+    let on_parent = menu_hovered(ui) && (!super::keys::steering() || ui.io().mouse_delta() != [0.0; 2] || recently_aimed);
+    let pointed = on_parent && ui.is_mouse_hovering_rect(row.min, row.max);
+    if open && on_parent && !pointed && !aiming {
+        close_popup_here(ui);
+        return;
+    }
+    let right = on.key(ui, Key::RightArrow);
+    if !open && (hit || right || (pointed && !aiming)) {
         ui.open_popup(&list);
+        AIM.set(None);
+        if right {
+            super::keys::take();
+            ui.set_nav_cursor_visible(true);
+        }
     }
     if !ui.is_popup_open(&list) {
         return;
     }
     let screen = ui.io().display_size();
-    let top = row.min[1] - theme::POPUP_PADDING[1];
-    controls::next_popup_size([0.0, 0.0], [f32::MAX, (screen[1] - top).max(6.0 * size::MENU_ROW)]);
-    if row.max[0] + 1.5 * LEAST_W > screen[0] {
-        controls::next_popup_under_right([row.min[0] + 2.0, top]);
-    } else {
-        popup_anchor::next_at([row.max[0] - 2.0, top]);
-    }
-    let style = theme::popup_style(ui);
-    let shown = popup_anchor::begin_placed(ui, &list);
-    drop(style);
-    if let Some(_menu) = shown {
+    let measured = child.filter(|child| child.id == popup).map(|child| child.size);
+    let at = submenu_position(row, measured.unwrap_or([LEAST_W, 0.0]), screen);
+    crate::ui::kit::popup_anchor::next_popup_size([0.0; 2], screen);
+    popup_anchor::next_at(at);
+    if let Some(_menu) = begin_popup(ui, &list) {
+        let back = ui.is_window_focused() && ui.is_key_pressed(Key::LeftArrow);
         rows();
-        let at = ui.io().mouse_pos();
-        let ([x, y], [w, h]) = parent;
-        let away = pointer && !ui.is_window_hovered() && within(at, [x, y], [x + w, y + h]) && !within(at, row.min, row.max);
-        if away || (ui.is_window_focused() && open && ui.is_key_pressed(Key::LeftArrow)) {
+        if back {
             ui.close_current_popup();
         }
     }
@@ -299,74 +486,302 @@ pub(crate) fn sub(ui: &Ui, id: &str, words: &str, does: &str, off: Option<&str>,
     }
 }
 
+fn submenu_position(row: Rect, size: [f32; 2], screen: [f32; 2]) -> [f32; 2] {
+    // The row stops one point inside its popup's border.
+    let left = row.min[0] - POPUP_INSET[0];
+    let right = row.max[0] + POPUP_INSET[0];
+    let wide = size[0].min(screen[0]);
+    let x = if right + wide <= screen[0] || screen[0] - right >= left { right } else { left - wide };
+    let y = row.min[1] - POPUP_INSET[1];
+    [x.clamp(0.0, screen[0] - wide), y.clamp(0.0, (screen[1] - size[1]).max(0.0))]
+}
+
+#[derive(Clone, Copy)]
+struct Child {
+    id: u32,
+    rect: Rect,
+    size: [f32; 2],
+    hidden: bool,
+}
+
+/// The child opened by the menu currently drawing, including a sibling
+/// whose row has yet to be submitted this frame.
+fn submenu_window(_ui: &Ui) -> Option<Child> {
+    // SAFETY: reads the open-popup stack and its live child window.
+    unsafe {
+        let ctx = &*sys::igGetCurrentContext();
+        let depth = ctx.BeginPopupStack.Size;
+        if ctx.OpenPopupStack.Size <= depth {
+            return None;
+        }
+        let pop = &*ctx.OpenPopupStack.Data.add(depth as usize);
+        let w = pop.Window.as_ref()?;
+        if w.ParentWindowInBeginStack != ctx.CurrentWindow {
+            return None;
+        }
+        let p = w.Pos;
+        let s = w.Size;
+        let c = w.ContentSizeIdeal;
+        Some(Child {
+            id: pop.PopupId,
+            rect: Rect { min: [p.x, p.y], max: [p.x + s.x, p.y + s.y] },
+            size: [s.x.max(c.x + 2.0 * POPUP_INSET[0]), s.y.max(c.y + 2.0 * POPUP_INSET[1])],
+            hidden: w.Hidden,
+        })
+    }
+}
+
+/// A pointer advancing inside the triangle from its previous position
+/// to the child's near edge is heading to that child.
+fn towards_submenu(from: [f32; 2], at: [f32; 2], child: Rect, right: bool) -> bool {
+    let edge = if right { child.min[0] } else { child.max[0] };
+    let run = edge - from[0];
+    if run == 0.0 || (run > 0.0) != right {
+        return false;
+    }
+    let progress = (at[0] - from[0]) / run;
+    if !(0.0 < progress && progress <= 1.0) {
+        return false;
+    }
+    let slope = (at[1] - from[1]) / progress;
+    let slack = (run.abs() * 0.3).clamp(6.0, 30.0);
+    (child.min[1] - from[1] - slack..=child.max[1] - from[1] + slack).contains(&slope)
+}
+
+fn submenu_aim(ui: &Ui, child: Child) -> bool {
+    if !menu_hovered(ui) || !ui.is_mouse_pos_valid() {
+        return false;
+    }
+    let at = ui.io().mouse_pos();
+    let [dx, dy] = ui.io().mouse_delta();
+    if [dx, dy] != [0.0, 0.0] {
+        let right = child.rect.min[0] > ui.window_pos()[0];
+        let aiming = towards_submenu([at[0] - dx, at[1] - dy], at, child.rect, right);
+        AIM.set(aiming.then_some((child.id, ui.time() + 0.3)));
+    }
+    let keeping = AIM.get().is_some_and(|(id, until)| id == child.id && ui.time() < until);
+    if keeping {
+        crate::perf::keep_drawing("submenu aim");
+    }
+    keeping
+}
+
 /// A line between groups of rows.
 pub(crate) fn rule(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(LEAST_W);
-    fill(&theme::paint(), [x + ICON_W, y + 3.0], [x + w, y + 4.0], t::LINE);
+    fill(&theme::paint(), [x + RULE_X, y + 3.0], [x + w, y + 4.0], RULE_COLOUR);
     tight(ui, || ui.dummy([1.0, 7.0]));
 }
 
 /// A group's name over its rows.
 pub(crate) fn group(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    let w = text(ui, &theme::paint(), x + space::WORD, y, size::MENU_ROW, f32::MAX, t::DIM, words);
-    tight(ui, || ui.dummy([w + 2.0 * space::WORD, size::MENU_ROW]));
+    let w = text(ui, &theme::paint(), x + space::word(), y, size::MENU_ROW, f32::MAX, t::DIM, words);
+    tight(ui, || ui.dummy([w + 2.0 * space::word(), size::MENU_ROW]));
 }
 
 /// The menu bar: `heads` with their mnemonics marked (`&File`), drawn in
 /// capitals. Option and the letter, or F10 and the arrows, open one;
 /// while one is open, pointing at another opens that. `ask` opens one
 /// from outside. `rows` draws the open menu's rows.
-pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, mut rows: impl FnMut(&Ui, usize)) {
+pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, rows: impl FnMut(&Ui, usize)) {
+    bar_with_labels(ui, id, heads, ask, false, rows);
+}
+
+/// The viewport's menu bar. It reserves its height in the viewport's
+/// work area. Each heading keeps its existing label as its item ID.
+pub(crate) fn viewport_bar(ui: &Ui, id: &str, heads: &[&str], rows: impl FnMut(&Ui, usize)) {
+    let pad = ((size::MENU_BAR - ui.text_line_height()) * 0.5).max(0.0);
+    let look = theme::Around::default().pair(sys::ImGuiStyleVar_FramePadding, [space::FIELD, pad]);
+    let window = ui.begin_main_menu_bar();
+    drop(look);
+    let Some(_window) = window else { return };
+    super::bar::top(ui, super::bar::Top::Menu, ui.window_size()[0]);
+    bar_with_labels(ui, id, heads, None, true, rows);
+}
+
+pub(crate) fn heads_fit(ui: &Ui, width: f32, heads: &[&str]) -> bool {
+    let headings: f32 = heads.iter().map(|head| head_width(ui, &mnemonic(&head.to_uppercase()).0)).sum();
+    headings + 2.0 * space::FIELD <= width
+}
+
+/// Not rounded: ten headings would drift a point each.
+fn head_width(ui: &Ui, words: &str) -> f32 {
+    ui.calc_text_size(words)[0] + words.chars().count() as f32 * HEAD_TRACKING + 2.0 * space::word()
+}
+
+fn bar_with_labels(
+    ui: &Ui,
+    id: &str,
+    heads: &[&str],
+    ask: Option<usize>,
+    heading_is_id: bool,
+    mut rows: impl FnMut(&Ui, usize),
+) {
     let list = |n: usize| format!("##{id}-{n}");
     let open = (0..heads.len()).find(|n| ui.is_popup_open(list(*n)));
-    let first = open.is_none() && ui.is_key_pressed(Key::F10) && !ui.io().key_shift();
-    let by_letter = || {
-        let c = super::keys::option_letter(ui)?;
-        heads.iter().position(|head| mnemonic(head).1.is_some_and(|(_, l)| l == c))
-    };
-    let mut want = if first { Some(0) } else { ask.or_else(by_letter) };
-    if let Some(on) = open.filter(|_| !INSIDE.get()[1]) {
-        let step = i32::from(ui.is_key_pressed(Key::RightArrow)) - i32::from(ui.is_key_pressed(Key::LeftArrow));
-        if step != 0 {
-            want = Some((on as i32 + step).rem_euclid(heads.len() as i32) as usize);
-        }
-    }
+    let pointer = menu_hovered(ui);
+    let pressed = pointer && ui.is_mouse_clicked(MouseButton::Left);
+    let moved = pointer && ui.io().mouse_delta() != [0.0, 0.0];
+    let mut hot = None;
+    let mut chosen = None;
+    let mut focused = None;
+    let mut labels = Vec::with_capacity(heads.len());
     for (n, head) in heads.iter().enumerate() {
         let (words, letter) = mnemonic(&head.to_uppercase());
         if n > 0 {
             ui.same_line_with_spacing(0.0, 0.0);
         }
-        let w = (ui.calc_text_size(&words)[0] + 2.0 * space::WORD).ceil();
-        let on = touch(ui, &label(&words, &format!("{id}-head-{n}")), [w, size::MENU_BAR], &Tip::new(&words, "Opens its menu"));
-        let anchor = popup_anchor::last_item_rect(ui);
-        let dl = theme::paint();
-        let up = open == Some(n);
-        fill(&dl, on.min, on.max, if up { t::POPUP } else { on.ease(theme::FLAT_BUTTON, t::BUTTON, t::ACCENT) });
-        words_at(ui, &dl, [on.min[0] + space::WORD, on.min[1]], size::MENU_BAR, t::TEXT, &words, letter.map(|(at, _)| at));
-        on.ring(ui, &dl, false);
-        // An open menu takes the pointer from the bar: the heads are read
-        // by their rectangles. A pointer that rests on one leaves the menu
-        // the arrows opened alone.
-        let moved = ui.io().mouse_delta() != [0.0, 0.0];
-        let swept = moved && open.is_some_and(|o| o != n) && ui.is_mouse_hovering_rect(on.min, on.max);
-        if (on.pressed && !up) || (on.clicked && on.focused) || swept || want == Some(n) {
-            popup_anchor::open_popup_from(ui, &list(n), anchor);
-            if on.pressed {
-                PRESS.set(Some((ui.time(), ui.io().mouse_pos())));
+        let w = head_width(ui, &words);
+        let item = if heading_is_id { mnemonic(head).0 } else { label(&words, &format!("{id}-head-{n}")) };
+        let on = touch(ui, &item, [w, size::MENU_BAR], &Tip::new(&words, "Opens its menu"));
+        if (pressed || moved) && ui.is_mouse_hovering_rect(on.min, on.max) {
+            hot = Some(n);
+        }
+        if on.focused {
+            focused = Some(n);
+            if on.clicked || on.key(ui, Key::DownArrow) {
+                chosen = Some(n);
             }
         }
-        if let Some(_menu) = popup(ui, &list(n)) {
-            rows(ui, n);
+        labels.push((words, letter, on));
+    }
+
+    let io = ui.io();
+    let plain = !io.key_shift() && !io.key_ctrl() && !io.key_super() && !io.key_alt() && !io.want_text_input();
+    let accepts_keys = open.is_some() || !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
+    let alt = io.key_alt() && !io.key_shift() && !io.key_ctrl() && !io.key_super();
+    let match_key = |c| labels.iter().position(|(_, letter, _)| letter.is_some_and(|(_, l)| l == c));
+    if accepts_keys && crate::ui::kit::touch::posed().is_none() {
+        if alt {
+            chosen = chosen.or_else(|| super::keys::option_letter(ui).and_then(match_key));
+        } else if plain {
+            if open.is_none() && ui.is_key_pressed_with_repeat(Key::F10, false) && !heads.is_empty() {
+                chosen = focused.or(Some(0));
+            } else if open.is_none() && focused.is_some() {
+                chosen = chosen.or_else(|| super::keys::letter(ui).and_then(match_key));
+            }
+            if let Some(n) = open {
+                let step = i32::from(ui.is_key_pressed(Key::RightArrow)) - i32::from(ui.is_key_pressed(Key::LeftArrow));
+                if step != 0 && !submenu_owns_arrow(ui, ui.get_id(&list(n)).raw(), step) {
+                    chosen = Some(step_head(n, step, heads.len()));
+                }
+            }
         }
+    }
+
+    // Decide the active head after laying out every label. No earlier
+    // sibling's popup can see a press intended for one later in the bar.
+    let mut active = open;
+    let mut next = ask.filter(|n| *n < heads.len()).or(chosen);
+    if crate::ui::kit::touch::posed().is_none() {
+        if let Some(n) = hot.filter(|_| pressed || open.is_some()) {
+            if pressed && open == Some(n) {
+                close_popup_here(ui);
+                PRESS.set(None);
+                active = None;
+                next = None;
+            } else if open != Some(n) {
+                next = Some(n);
+            }
+        }
+    }
+    if let Some(n) = next.filter(|n| Some(*n) != active) {
+        let old = active.map(|n| ui.get_id(&list(n)).raw());
+        let target = list(n);
+        ui.open_popup(&target);
+        active = Some(n);
+        let popup = ui.get_id(&target).raw();
+        if pressed && hot == Some(n) {
+            start_press(ui, popup);
+        } else if moved
+            && hot == Some(n)
+            && let Some(mut press) = PRESS.get().filter(|p| Some(p.popup) == old)
+        {
+            press.popup = popup;
+            PRESS.set(Some(press));
+        } else if chosen == Some(n) {
+            super::keys::take();
+            ui.set_nav_cursor_visible(true);
+        }
+    }
+
+    let dl = theme::paint();
+    let mnemonics = io.key_alt() || focused.is_some() || (active.is_some() && super::keys::steering());
+    let inset = (size::MENU_BAR - HEAD_H) * 0.5;
+    for (n, (words, letter, on)) in labels.iter().enumerate() {
+        let _paint = crate::paint_probe::role("menu");
+        let a = [on.min[0], on.min[1] + inset];
+        let b = [on.max[0], on.max[1] - inset];
+        if active == Some(n) {
+            fill(&dl, a, b, t::POPUP);
+            line(&dl, [a[0] - 1.0, a[1] - 1.0], [b[0] + 1.0, b[1] + 1.0], t::LINE);
+        }
+        let underline = letter.filter(|_| mnemonics).map(|(at, _)| at);
+        // CalcTextSize rounds each prefix up to a point. Preserve the
+        // face's advances and the tracking until the device-pixel snap.
+        let mut font = ui.current_baked_font();
+        let left = a[0] + space::word();
+        let mut x = left;
+        // The caption is painted one letter at a time for tracking. The
+        // measurement reports its full text and actual accumulated advance.
+        let letters = crate::paint_probe::role("tracked-menu-letter");
+        for (byte, ch) in words.char_indices() {
+            let glyph = &words[byte..byte + ch.len_utf8()];
+            words_at(ui, &dl, [x, a[1]], HEAD_H, t::TEXT, glyph, (underline == Some(byte)).then_some(0));
+            x += font.char_advance(ch).unwrap_or_else(|| ui.calc_text_size(glyph)[0]) + HEAD_TRACKING;
+        }
+        drop(letters);
+        if crate::paint_probe::active() {
+            let top = crate::ui::kit::words::text_top(ui, a[1], HEAD_H);
+            crate::paint_probe::text_run(&dl, [left, top, x - HEAD_TRACKING, top + ui.text_line_height()],
+                words, theme::u32_colour(theme::ink(t::TEXT)));
+        }
+        super::touch::finish(ui, &dl, a, b, on.focused, false);
+    }
+
+    if let Some(n) = active {
+        let (_, _, on) = &labels[n];
+        let anchor = Rect { min: on.min, max: [on.max[0], on.max[1] - popup_anchor::POPUP_GAP] };
+        let list = list(n);
+        let popup = ui.get_id(&list).raw();
+        let over_bar = pointer && labels.iter().any(|(_, _, head)| ui.is_mouse_hovering_rect(head.min, head.max));
+        popup_anchor::place_next_popup_against(ui, &list, anchor);
+        if let Some(_menu) = begin_popup(ui, &list) {
+            if id == "menus" {
+                crate::paint_probe::pose::menu(&labels[n].0);
+            }
+            rows(ui, n);
+            if !over_bar
+                && ui.is_mouse_released(MouseButton::Left)
+                && PRESS.get().is_some_and(|p| p.popup == popup && ui.is_mouse_pos_valid() && p.moved(ui.io().mouse_pos()))
+                && !ui.is_window_hovered_with_flags(MENU_HOVER | WindowHoveredFlags::CHILD_WINDOWS)
+            {
+                ui.close_current_popup();
+            }
+        }
+    }
+}
+
+fn step_head(on: usize, step: i32, count: usize) -> usize {
+    (on as i32 + step).rem_euclid(count as i32) as usize
+}
+
+fn submenu_owns_arrow(ui: &Ui, popup: u32, step: i32) -> bool {
+    // SAFETY: reads the current navigation target and open popup chain.
+    unsafe {
+        let ctx = &*sys::igGetCurrentContext();
+        let depth = ctx.BeginPopupStack.Size;
+        let nested = ctx.OpenPopupStack.Size > depth + 1 && (*ctx.OpenPopupStack.Data.add(depth as usize)).PopupId == popup;
+        nested || (step > 0 && SUBMENU_FOCUS.get().is_some_and(|(frame, id)| frame + 1 == ui.frame_count() && id == ctx.NavId))
     }
 }
 
 /// A popup's face drawn in place around `body`, for the kit's page.
 pub(crate) fn popup_face(ui: &Ui, body: impl FnOnce()) {
     let [x, y] = ui.cursor_screen_pos();
-    let pad = [9.0, 7.0];
+    let pad = POPUP_INSET;
     let layers = theme::Layers::split();
     layers.labels();
     ui.set_cursor_screen_pos([x + pad[0], y + pad[1]]);
@@ -376,73 +791,149 @@ pub(crate) fn popup_face(ui: &Ui, body: impl FnOnce()) {
     layers.fills();
     let dl = theme::paint();
     fill(&dl, [x, y], b, t::POPUP);
-    line(&dl, [x, y], b, t::BUTTON_LINE);
+    line(&dl, [x, y], b, t::LINE);
     drop(layers);
     ui.set_cursor_screen_pos([x, y]);
     ui.dummy([b[0] - x, b[1] - y]);
 }
 
-/// A dialog's foot: the action that Return runs, and Cancel, at the right.
-/// `Some(true)` to go ahead, `Some(false)` to leave.
-pub(crate) fn dialog_foot(ui: &Ui, id: &str, does: &str, danger: bool, off: Option<&str>) -> Option<bool> {
-    dialog_foot_after(ui, id, does, danger, off, None).filter(|hit| *hit != Foot::Other).map(|hit| hit == Foot::Does)
-}
-
-/// [`dialog_foot`] under a field that is typed in: `returned` is Return
-/// pressed there (`field::returned`), which runs the action too.
-pub(crate) fn dialog_foot_typed(ui: &Ui, id: &str, does: &str, off: Option<&str>, returned: bool) -> Option<bool> {
-    dialog_foot(ui, id, does, false, off).or((returned && off.is_none()).then_some(true))
-}
-
-/// What the foot of a dialog with a third answer was asked
-/// ([`dialog_foot_after`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Foot {
-    Does,
-    Leaves,
-    Other,
-}
-
-/// [`dialog_foot`] with one more button before the two: what puts the
-/// dialog back as it opened.
-pub(crate) fn dialog_foot_after(ui: &Ui, id: &str, does: &str, danger: bool, off: Option<&str>, other: Option<&Button<'_>>) -> Option<Foot> {
+/// The two actions under the contents of a small anchored popup.
+pub(crate) fn popup_actions(ui: &Ui, id: &str, does: &str, danger: bool, off: Option<&str>) -> Option<bool> {
     let ok = format!("{id}-ok");
     let cancel = format!("{id}-cancel");
     let tone = if danger { Tone::Danger } else { Tone::Primary };
     let go = Button::new(&ok, does, does).tone(tone).key(Bound::Own("Return")).off(off);
     let leave = Button::new(&cancel, "Cancel", "Closes it and changes nothing").key(Bound::Own("Escape"));
-    let (go, leave) = (go.dialog(ui), leave.dialog(ui));
-    let [w, lw] = [go, leave].map(|b| b.natural(ui).max(size::DIALOG_BUTTON[0]));
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0];
-    let from = x + (room - w - lw - space::EDGE).max(0.0);
-    let mut hit = None;
-    if let Some(other) = other {
-        ui.set_cursor_screen_pos([from - other.natural(ui) - space::EDGE, y]);
-        hit = other.show(ui).then_some(Foot::Other);
+    let (yes, no) = super::bar::action_group(ui, |row| (row.show(go), row.show(leave)));
+    let keys = super::touch::posed().is_none() && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
+    if no || (keys && ui.is_key_pressed(Key::Escape)) {
+        Some(false)
+    } else {
+        (yes || (keys && off.is_none() && super::popup_anchor::enter_pressed(ui))).then_some(true)
     }
-    ui.set_cursor_screen_pos([from, y]);
-    if go.show(ui) {
-        hit = Some(Foot::Does);
-    }
-    ui.same_line_with_spacing(0.0, space::EDGE);
-    if leave.show(ui) {
-        hit = Some(Foot::Leaves);
-    }
-    if hit.is_none() && theme::posed().is_none() && off.is_none() && controls::enter_pressed(ui) {
-        hit = Some(Foot::Does);
-    }
-    hit
 }
 
 #[cfg(test)]
 mod tests {
-    use super::mnemonic;
+    use super::*;
+    use crate::headless::{Headless, ONE_CONTEXT};
 
     #[test]
     fn an_ampersand_marks_the_mnemonic() {
         assert_eq!(mnemonic("&File"), ("File".into(), Some((0, 'f'))));
         assert_eq!(mnemonic("Save &As..."), ("Save As...".into(), Some((5, 'a'))));
+        assert_eq!(mnemonic("Café &Tools"), ("Café Tools".into(), Some((6, 't'))));
+        assert_eq!(mnemonic("Tools & Settings"), ("Tools & Settings".into(), None));
         assert_eq!(mnemonic("Plain"), ("Plain".into(), None));
+    }
+
+    #[test]
+    fn a_held_click_turns_into_a_drag_at_three_points() {
+        let press = Press { popup: 1, from: [10.0, 20.0], dragged: false };
+        assert!(!press.moved([10.0, 20.0]));
+        assert!(!press.moved([12.0, 22.0]));
+        assert!(press.moved([13.0, 20.0]));
+        assert!(Press { dragged: true, ..press }.moved(press.from));
+    }
+
+    #[test]
+    fn submenu_aim_follows_the_near_edge_on_either_side() {
+        let to_right = Rect { min: [200.0, 20.0], max: [360.0, 165.0] };
+        let to_left = Rect { min: [20.0, 20.0], max: [180.0, 165.0] };
+        assert!(towards_submenu([150.0, 36.0], [168.0, 51.0], to_right, true));
+        assert!(towards_submenu([230.0, 36.0], [212.0, 51.0], to_left, false));
+        assert!(!towards_submenu([150.0, 36.0], [150.0, 60.0], to_right, true));
+        assert!(!towards_submenu([150.0, 36.0], [149.0, 40.0], to_right, true));
+        assert!(!towards_submenu([150.0, 36.0], [151.0, 70.0], to_right, true));
+    }
+
+    #[test]
+    fn a_submenu_abuts_its_parent_and_flips_to_fit() {
+        let row = Rect { min: [101.0, 303.0], max: [299.0, 327.0] };
+        let wide = [160.0, 96.0];
+        assert_eq!(submenu_position(row, wide, [800.0, 600.0]), [300.0, 300.0]);
+        assert_eq!(submenu_position(row, [180.0, 240.0], [320.0, 420.0]), [0.0, 180.0]);
+        let right = Rect { min: [501.0, 303.0], max: [699.0, 327.0] };
+        assert_eq!(submenu_position(right, wide, [800.0, 350.0]), [340.0, 254.0]);
+    }
+
+    #[test]
+    fn the_menu_bar_arrows_wrap() {
+        assert_eq!(step_head(0, -1, 3), 2);
+        assert_eq!(step_head(2, 1, 3), 0);
+        assert_eq!(step_head(0, 1, 1), 0);
+    }
+
+    #[test]
+    fn dragging_through_a_sibling_picks_only_an_enabled_row() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 360.0], 1.0) else { return };
+        let frame = |h: &mut Headless| {
+            let mut shown = None;
+            let mut picked = None;
+            h.draw(|ui| {
+                super::super::begin_frame(ui);
+                ui.window("Menu harness").position([0.0, 0.0], dear_imgui_rs::Condition::Always).size([400.0, 320.0], dear_imgui_rs::Condition::Always).build(
+                    || {
+                        bar(ui, "test-menu", &["&File", "&Edit"], None, |ui, n| {
+                            shown = Some(n);
+                            if MenuRow::new("cut", "Cu&t").off(Some("There is no selection")).show(ui) {
+                                picked = Some("cut");
+                            }
+                            if MenuRow::new("paste", "&Paste").show(ui) {
+                                picked = Some("paste");
+                            }
+                        });
+                    },
+                );
+                super::super::end_frame(ui);
+            })
+            .unwrap();
+            (shown, picked)
+        };
+        let at = |h: &Headless, label| h.scene.find(label).unwrap().1;
+        frame(&mut h);
+        let file = at(&h, "###test-menu-head-0");
+        let edit = at(&h, "###test-menu-head-1");
+
+        h.mouse(file, false);
+        frame(&mut h);
+        h.mouse(file, true);
+        assert_eq!(frame(&mut h).0, Some(0));
+        h.mouse(edit, true);
+        assert_eq!(frame(&mut h).0, Some(1));
+        frame(&mut h);
+        let cut = at(&h, "###menu-cut");
+        h.mouse(cut, true);
+        frame(&mut h);
+        h.mouse(cut, false);
+        assert_eq!(frame(&mut h), (Some(1), None));
+
+        h.mouse(edit, true);
+        assert_eq!(frame(&mut h).0, None);
+        h.mouse(edit, false);
+        frame(&mut h);
+        h.hold(Key::ModAlt, true);
+        h.hold(Key::E, true);
+        assert_eq!(frame(&mut h).0, Some(1));
+        h.hold(Key::ModAlt, false);
+        h.hold(Key::E, false);
+        frame(&mut h);
+        h.hold(Key::T, true);
+        assert_eq!(frame(&mut h), (Some(1), None));
+        h.hold(Key::T, false);
+        frame(&mut h);
+
+        h.mouse(file, true);
+        assert_eq!(frame(&mut h).0, Some(0));
+        h.mouse(edit, true);
+        assert_eq!(frame(&mut h).0, Some(1));
+        frame(&mut h);
+        let paste = at(&h, "###menu-paste");
+        h.mouse(paste, true);
+        frame(&mut h);
+        h.mouse(paste, false);
+        assert_eq!(frame(&mut h), (Some(1), Some("paste")));
+        assert_eq!(frame(&mut h), (None, None));
     }
 }

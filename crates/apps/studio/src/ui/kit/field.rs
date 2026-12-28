@@ -2,11 +2,14 @@
 //! colour, a slider and a reference to a tag. Each is [`size::FIELD`] tall
 //! and fills the width it is given.
 
+pub(crate) mod launcher;
+pub(crate) mod state;
+
 use std::cell::Cell;
 
-use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, Key, MouseCursor, StyleColor, TextCallbackData, Ui};
+use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags, Key, MouseButton, MouseCursor, StyleColor, StyleVar, TextCallbackData, Ui};
 
-use super::button::{Button, Tool};
+use super::button::Button;
 use super::colour::{ColourField, Kept};
 use super::drag::{self, Cargo, Carried};
 use super::icon::{self, Icon};
@@ -14,8 +17,7 @@ use super::menu::{self, MenuRow};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
-use crate::theme::{self, Pose};
-use crate::ui::controls;
+use crate::{theme::{self, Paint}, ui::kit::touch::Pose};
 
 /// How a value stands against what the game shipped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,14 +45,161 @@ impl Change {
     }
 }
 
-/// A field's fill and its edge.
-fn well(on: &Touch, change: Change) -> ([f32; 4], [f32; 4]) {
-    (on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD), change.edge())
+thread_local! {
+    /// The value drawn last has no box, as nothing changes it here.
+    static PLAIN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a value nothing changes was drawn since the last call: its row
+/// has no mark either ([`super::form::Property::show`]).
+pub(super) fn plain() -> bool {
+    PLAIN.take()
+}
+
+const BORDER: f32 = 1.0;
+const VALUE_PAD: f32 = BORDER + space::FIELD;
+#[inline(always)]
+fn search_pad() -> f32 {
+    BORDER + space::edge()
+}
+const TRAIL_ICON: f32 = 14.0;
+const HOVER_EDGE: [f32; 4] = t::HOVER_EDGE;
+
+/// Fields name their disabled colours, including the fill and border.
+pub(super) fn field_off<'ui>(ui: &'ui Ui, why: Option<&str>) -> crate::ui::kit::touch::disabled::Off<'ui> {
+    let _alpha = ui.push_style_var(StyleVar::DisabledAlpha(1.0));
+    crate::ui::kit::touch::disabled::off(ui, why)
+}
+
+#[derive(Clone, Copy)]
+struct Well {
+    hover: bool,
+    disabled: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FieldBorder {
+    Value(Change),
+    Search,
+    Invalid,
+}
+
+impl Well {
+    fn at(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> Self {
+        Self { hover: over(ui, a, b), disabled: crate::ui::kit::touch::disabled::off_now().is_some() }
+    }
+
+    fn face(self) -> [f32; 4] {
+        if self.disabled { t::WINDOW } else if self.hover { t::FIELD_HOVER } else { t::FIELD }
+    }
+
+    fn edge(self, border: FieldBorder, focused: bool) -> [f32; 4] {
+        if self.disabled {
+            return t::LINE;
+        }
+        match border {
+            FieldBorder::Invalid => t::ERROR,
+            _ if focused => t::LINK,
+            FieldBorder::Search => t::LINE,
+            FieldBorder::Value(Change::None) if self.hover => HOVER_EDGE,
+            FieldBorder::Value(change) => change.edge(),
+        }
+    }
+
+    fn input_ink(self) -> [f32; 4] {
+        if self.disabled { t::DISABLED } else { t::TEXT }
+    }
+
+    fn finish(self, ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], border: FieldBorder, focused: bool) {
+        let focused = focused && !self.disabled;
+        {
+            let _paint = crate::paint_probe::role("field");
+            line(dl, a, b, self.edge(border, focused));
+        }
+        crate::paint_probe::structure("field", "", [a[0], a[1], b[0], b[1]], &[]);
+        if focused && border != FieldBorder::Search {
+            line(dl, a.map(|v| v - BORDER), b.map(|v| v + BORDER), t::LINK);
+        }
+        finish(ui, dl, a, b, false, false);
+    }
+}
+
+/// A range's fill reaches the border and has no tick at its end.
+fn range_fill(dl: &Paint, a: [f32; 2], b: [f32; 2], along: f32) {
+    let left = a[0] + BORDER;
+    let width = (b[0] - a[0] - 2.0 * BORDER).max(0.0);
+    fill(dl, [left, a[1] + BORDER], [left + width * along.clamp(0.0, 1.0), b[1] - BORDER], t::VALUE);
+}
+
+/// A 14 point icon and its four point gap to the adjacent item.
+#[inline(always)]
+pub(super) fn action_pitch() -> f32 {
+    TRAIL_ICON + space::icon()
+}
+/// Room beyond the last action box when the glyph has the field's padding.
+#[inline(always)]
+pub(super) fn action_end() -> f32 {
+    VALUE_PAD - space::icon() * 0.5
+}
+
+/// An action inside a field, measured by its glyph and the gap around it.
+pub(super) fn field_action(ui: &Ui, id: &str, icon: Icon, tip: Tip<'_>, height: f32, why: Option<&str>) -> Touch {
+    let _off = field_off(ui, why);
+    let at = touch(ui, &format!("##{id}"), [action_pitch(), height], &tip);
+    let dl = theme::paint();
+    let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
+    if !disabled && (at.hovered || at.held) {
+        fill(&dl, [at.min[0], at.min[1] + BORDER], [at.max[0], at.max[1] - BORDER], if at.held { t::ACCENT_PRESS } else { t::FIELD_HOVER });
+    }
+    let p = [mid(at.min[0], action_pitch(), TRAIL_ICON), mid(at.min[1], height, TRAIL_ICON)];
+    icon::on_face(ui, icon, p, TRAIL_ICON, if disabled { 0.35 } else { 1.0 }, at.held);
+    if at.focused && !disabled {
+        line(&dl, at.min, at.max, t::LINK);
+    }
+    at
+}
+
+/// The three values a checkbox can show.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tick {
+    Off,
+    On,
+    Mixed,
+}
+
+const TICK_EDGE: [f32; 4] = t::TICK_EDGE;
+const MIXED_SIDE: f32 = 6.0;
+
+fn tick_colours(state: Tick, hovered: bool, disabled: bool) -> ([f32; 4], [f32; 4]) {
+    let face = if disabled { t::WINDOW } else if state == Tick::On { t::TICK_FILL } else { t::FIELD };
+    let edge = if disabled { t::BUTTON_LINE } else if hovered { t::LINK } else if state == Tick::On { t::TICK_LINE } else { TICK_EDGE };
+    (face, edge)
+}
+
+/// Paint a 14 point tick box. Its caller owns the row hit area and focus.
+pub(crate) fn tick_face(dl: &Paint, a: [f32; 2], state: Tick, hovered: bool, disabled: bool) {
+    let b = a.map(|v| v + size::CHECK);
+    let (face, edge) = tick_colours(state, hovered, disabled);
+    fill(dl, a, b, face);
+    line(dl, a, b, edge);
+    let ink = if disabled { t::DISABLED } else { t::TEXT };
+    match state {
+        Tick::Off => {}
+        Tick::On => {
+            let at = |x: f32, y: f32| [a[0] + BORDER + x, a[1] + BORDER + y];
+            let points = vec![at(2.5, 6.0), at(5.0, 8.5), at(9.5, 3.5)];
+            dl.add_polyline(points, theme::ink(if disabled { ink } else { t::ON_SELECTED })).thickness(1.8).build();
+        }
+        Tick::Mixed => {
+            let at = a.map(|v| mid(v, size::CHECK, MIXED_SIDE));
+            fill(dl, at, at.map(|v| v + MIXED_SIDE), ink);
+        }
+    }
 }
 
 /// Dear ImGui's own frame drawn clear: the box under it is the kit's.
-fn bare<T>(draw: impl FnOnce() -> T) -> T {
-    let _boxed = theme::boxed();
+pub(super) fn bare<T>(draw: impl FnOnce() -> T) -> T {
+    let _boxed = crate::ui::kit::field::state::boxed();
     const FRAME: [StyleColor; 4] = [StyleColor::FrameBg, StyleColor::FrameBgHovered, StyleColor::FrameBgActive, StyleColor::Border];
     for c in FRAME {
         theme::push_colour(c, theme::FLAT_BUTTON);
@@ -79,29 +228,28 @@ impl Boxed<'_> {
     /// last item.
     pub(crate) fn show<T>(&self, ui: &Ui, draw: impl FnOnce(f32) -> T) -> T {
         let [x, y] = ui.cursor_screen_pos();
-        let max = [x + self.width, y + size::FIELD];
+        let max = [x + self.width, y + size::field()];
         let dl = theme::paint();
-        fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
-        if let Some(along) = self.along {
-            let end = x + self.width * along.clamp(0.0, 1.0);
-            fill(&dl, [x, y], [end, max[1]], t::VALUE);
-            fill(&dl, [end - 1.0, y], [end, max[1]], t::ACCENT);
+        let well = Well::at(ui, [x, y], max);
+        fill(&dl, [x, y], max, well.face());
+        if let Some(along) = self.along.filter(|_| !well.disabled) {
+            range_fill(&dl, [x, y], max, along);
         }
         let mut lead = 0.0;
         if let Some(icon) = self.icon {
-            icon::draw_at(ui, icon, [x + space::FIELD, mid(y, size::FIELD, 14.0)], 14.0, 1.0);
-            lead = 14.0 + space::ICON;
+            icon::draw_at(ui, icon, [x + VALUE_PAD, mid(y, size::field(), TRAIL_ICON)], TRAIL_ICON, if well.disabled { 0.35 } else { 1.0 });
+            lead = TRAIL_ICON + space::icon();
         }
         if lead > 0.0 {
             ui.set_cursor_screen_pos([x + lead, y]);
         }
         let out = bare(|| draw((self.width - lead).max(1.0)));
         tips::offer(ui, &self.tip, [x, y], max);
-        if let Some(ink) = self.axis {
+        let focused = item_focused(ui);
+        well.finish(ui, &dl, [x, y], max, FieldBorder::Value(self.change), focused);
+        if let Some(ink) = self.axis.filter(|_| !well.disabled && !focused) {
             fill(&dl, [x, y], [x + theme::AXIS_EDGE, max[1]], ink);
         }
-        line(&dl, [x, y], max, self.change.edge());
-        finish(ui, &dl, [x, y], max, item_focused(ui), false);
         out
     }
 }
@@ -109,20 +257,29 @@ impl Boxed<'_> {
 /// The text of a [`Boxed`], `width` wide. Whether Return stored it: the
 /// page reads the item for every other way out.
 pub(crate) fn typed(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32) -> bool {
-    theme::push_colour(StyleColor::TextDisabled, t::DIM);
-    theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, ((size::FIELD - theme::FONT_SIZE) * 0.5).max(0.0)]);
+    typed_at_end(ui, id, value, hint, width, &mut false)
+}
+
+/// The boxed text field, with a pending request to move the caret to the end.
+pub(super) fn typed_at_end(ui: &Ui, id: &str, value: &mut String, hint: &str, width: f32, end: &mut bool) -> bool {
+    let disabled = crate::ui::kit::touch::disabled::off_now().is_some();
+    let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(if disabled { t::DISABLED } else { t::TEXT }));
+    let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if disabled { t::DISABLED } else { t::DIM }));
+    let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, size::field())]));
     ui.set_next_item_width(width);
-    let entered = ui.input_text(id, value).auto_select_all(true).hint(hint).enter_returns_true(true).build();
-    theme::pop_vars(1);
-    theme::pop_colours(1);
-    entered
+    ui.input_text(id, value).auto_select_all(!*end).hint(hint).enter_returns_true(true)
+        .callback(CaretEnd(end)).callback_flags(InputTextCallback::ALWAYS).build()
+}
+
+fn frame_pad(ui: &Ui, height: f32) -> f32 {
+    ((height - ui.text_line_height()) * 0.5).max(0.0)
 }
 
 /// Whether the item just drawn has the keyboard: typed in, or ringed.
-fn item_focused(ui: &Ui) -> bool {
-    match theme::posed() {
+pub(super) fn item_focused(ui: &Ui) -> bool {
+    match crate::ui::kit::touch::posed() {
         Some(p) => p == Pose::Focused,
-        None => ui.is_item_active() || theme::keyboard_focus(ui),
+        None => ui.is_item_active() || crate::ui::kit::focus::keyboard_focus(ui),
     }
 }
 
@@ -130,6 +287,7 @@ fn item_focused(ui: &Ui) -> bool {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Combo<'a> {
     id: &'a str,
+    label: Option<&'a str>,
     tip: Tip<'a>,
     shown: &'a str,
     icon: Option<Icon>,
@@ -142,8 +300,15 @@ pub(crate) struct Combo<'a> {
     off: Option<&'a str>,
 }
 
+/// An editable choice with the caller's own popup contents and a full ID.
+pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
+    let label = theme::hidden(id);
+    let name = id.trim_start_matches('#').split("##").next().filter(|name| !name.is_empty()).unwrap_or("Choice");
+    Combo::from_label(&label, Tip::new(name, "Opens the available choices"), preview, width.max(size::COMBO_MIN)).begin_list(ui, false)
+}
+
 /// A list longer than this has a search at its top.
-const LONG: usize = 14;
+const LONG: usize = 12;
 
 thread_local! {
     /// What is typed in the open list's search.
@@ -152,7 +317,12 @@ thread_local! {
 
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
-        Self { id, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
+        Self { id, label: None, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
+    }
+
+    /// Keep a full Dear ImGui label, including its original ID separators.
+    pub(crate) fn from_label(label: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
+        Self { label: Some(label), ..Self::new(label, tip, shown, width) }
     }
 
     /// It is a cell of a table's row ([`super::row::choice_row`]): as tall as
@@ -195,45 +365,88 @@ impl<'a> Combo<'a> {
         self
     }
 
+    pub(super) fn item_label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
     fn face(&self, ui: &Ui) -> Touch {
-        let _off = theme::off(ui, self.off);
-        let h = if self.cell { size::ROW } else { size::FIELD };
-        let part = || touch(ui, &label(self.shown, self.id), [self.width, h], &self.tip);
+        self.face_with(ui, "")
+    }
+
+    /// A secondary fact yields to the current choice when space runs out.
+    pub(super) fn face_with(&self, ui: &Ui, fact: &str) -> Touch {
+        let _off = field_off(ui, self.off);
+        let h = if self.cell { size::row() } else { super::dialog::field_height(size::field()) };
+        super::dialog::first_field(ui, !self.cell && !self.bar && super::touch::disabled::off_now().is_none());
+        let default_label = label(self.shown, self.id);
+        let part = || touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &self.tip);
         let on = if self.bar { super::bar::centred(ui, h, part) } else { part() };
         let dl = theme::paint();
+        let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
+        let open = ui.is_popup_open(&format!("##{}-list", self.id));
         if self.cell {
             fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS));
         } else {
-            let (face, edge) = well(&on, self.change);
-            fill(&dl, on.min, on.max, face);
-            line(&dl, on.min, on.max, edge);
+            fill(&dl, on.min, on.max, well.face());
         }
-        let mut x = on.min[0] + space::FIELD;
-        let side = 14.0;
-        let y = mid(on.min[1], h, side);
+        let mut x = on.min[0] + VALUE_PAD;
+        let alpha = if well.disabled { 0.35 } else { 1.0 };
         if let Some(icon) = self.icon {
-            icon::draw_at(ui, icon, [x, y], side, 1.0);
-            x += side + space::ICON;
+            icon::draw_at(ui, icon, [x, mid(on.min[1], h, size::ICON)], size::ICON, alpha);
+            x += size::ICON + space::icon();
         }
-        let arrow = on.max[0] - 16.0;
-        text(ui, &dl, x, on.min[1], h, arrow - x, self.ink, self.shown);
-        icon::draw_at(ui, Icon::Down, [arrow, y], side, 1.0);
-        on.ring(ui, &dl, false);
+        let arrow = on.max[0] - VALUE_PAD - TRAIL_ICON;
+        let ink = if well.disabled { t::DISABLED } else { self.ink };
+        let mut right = arrow - space::icon();
+        if !fact.is_empty() {
+            let width = ui.calc_text_size(fact)[0];
+            if x + ui.calc_text_size(self.shown)[0] + space::edge() + width <= right {
+                text(ui, &dl, right - width, on.min[1], h, width + 1.0, t::DIM, fact);
+                right -= width + space::edge();
+            }
+        }
+        text(ui, &dl, x, on.min[1], h, right - x, ink, self.shown);
+        if arrow >= on.min[0] {
+            icon::draw_at(ui, Icon::Down, [arrow, mid(on.min[1], h, TRAIL_ICON)], TRAIL_ICON, alpha);
+        }
+        if self.cell {
+            on.ring(ui, &dl, false);
+        } else {
+            let border = if self.ink == t::ERROR { FieldBorder::Invalid } else { FieldBorder::Value(self.change) };
+            well.finish(ui, &dl, on.min, on.max, border, on.focused || on.held || open);
+        }
         on
     }
 
     /// Its list drawn by the caller, as [`MenuRow`]s: groups, rules and
     /// menus of their own.
     pub(crate) fn list(&self, ui: &Ui, rows: impl FnOnce()) {
+        if let Some(_list) = self.begin_list(ui, false) {
+            rows();
+        }
+    }
+
+    /// A menu audited at its opener, before the popup draws any rows.
+    pub(super) fn list_as_menu(&self, ui: &Ui, rows: impl FnOnce()) {
+        if let Some(_list) = self.begin_list(ui, true) {
+            rows();
+        }
+    }
+
+    fn begin_list<'ui>(&self, ui: &'ui Ui, audit_menu: bool) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
         let at = self.face(ui);
+        if audit_menu && at.id != 0 {
+            let default_label = label(self.shown, self.id);
+            super::audit::record_shown(super::audit::Kind::Menu, self.label.unwrap_or(&default_label),
+                &format!("{} {}", self.shown, super::audit::CHEVRON));
+        }
         let list = format!("##{}-list", self.id);
         let asked = at.pressed || self.open || (at.clicked && at.focused) || at.key(ui, Key::DownArrow);
         if self.off.is_none() && asked && !ui.is_popup_open(&list) {
             menu::open_below(ui, &list, at.pressed);
         }
-        if let Some(_list) = menu::popup(ui, &list) {
-            rows();
-        }
+        menu::popup(ui, &list)
     }
 
     /// Pick one of `options`. The list opens with the choice in effect
@@ -242,9 +455,18 @@ impl<'a> Combo<'a> {
     /// list opens under the field with a search. `on` past the end is no
     /// choice in effect.
     pub(crate) fn choose(&self, ui: &Ui, options: &[&str], on: usize) -> Option<usize> {
+        self.choose_impl(ui, options, on, None::<fn(f32)>)
+    }
+
+    /// The same choices, with a related control under the list.
+    pub(crate) fn choose_with_footer(&self, ui: &Ui, options: &[&str], on: usize, footer: impl FnOnce(f32)) -> Option<usize> {
+        self.choose_impl(ui, options, on, Some(footer))
+    }
+
+    fn choose_impl(&self, ui: &Ui, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
         let at = self.face(ui);
         let list = format!("##{}-list", self.id);
-        let field = controls::popup_anchor::Rect { min: at.min, max: at.max };
+        let field = crate::ui::kit::popup_anchor::Rect { min: at.min, max: at.max };
         let long = options.len() > LONG;
         if self.off.is_none() && (at.pressed || self.open || (at.clicked && at.focused)) {
             if self.open && !at.pressed {
@@ -257,18 +479,29 @@ impl<'a> Combo<'a> {
         }
         let step = i32::from(at.key(ui, Key::DownArrow)) - i32::from(at.key(ui, Key::UpArrow));
         let stepped = on.saturating_add_signed(step as isize).min(options.len().saturating_sub(1));
-        let mut picked = (step != 0 && stepped != on).then_some(stepped);
-        if at.focused && theme::posed().is_none() && !ui.is_popup_open(&list) {
+        let mut picked = (step != 0 && stepped != on && stepped < options.len()).then_some(stepped);
+        if at.focused && crate::ui::kit::touch::posed().is_none() && !ui.is_popup_open(&list) {
             picked = picked.or_else(|| super::keys::jump(ui, options.iter().copied(), Some(on)));
         }
         if long {
-            return self.found(ui, &list, options, on).or(picked).filter(|_| self.off.is_none());
+            return self.found(ui, &list, options, on, footer).or(picked).filter(|_| self.off.is_none());
         }
-        if let Some(_list) = menu::popup_over(ui, &list, field, on, options.len()) {
+        let popup = if footer.is_some() {
+            if ui.is_popup_open(&list) {
+                crate::ui::kit::popup_anchor::next_popup_size([self.width.max(180.0), 0.0], ui.io().display_size());
+            }
+            menu::popup(ui, &list)
+        } else {
+            menu::popup_over(ui, &list, field, on, options.len())
+        };
+        if let Some(_list) = popup {
             for (n, words) in options.iter().enumerate() {
                 if MenuRow::new(&format!("{}-{n}", self.id), words).radio(n == on).show(ui) {
                     picked = Some(n);
                 }
+            }
+            if let Some(footer) = footer {
+                footer(ui.content_region_avail()[0]);
             }
         }
         picked.filter(|_| self.off.is_none())
@@ -276,20 +509,22 @@ impl<'a> Combo<'a> {
 
     /// The open list of many choices, those with the words typed. Return
     /// picks the first.
-    fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize) -> Option<usize> {
-        let _list = menu::popup(ui, list)?;
+    fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize, footer: Option<impl FnOnce(f32)>) -> Option<usize> {
         let w = self.width.max(200.0);
-        let mut typed = TYPED.take().unwrap_or_default();
-        let opening = ui.is_window_appearing();
-        if opening {
-            ui.set_keyboard_focus_here();
+        if !ui.is_popup_open(list) {
+            super::popup_anchor::forget(ui, list);
+            return None;
         }
-        search(ui, &format!("{}-find", self.id), Tip::new("Find a choice", "Shows only the choices with these words"), "Find a choice", &mut typed, w);
-        let enter = !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+        let mut typed = TYPED.take().unwrap_or_default();
+        let tip = Tip::new("Find a choice", "Shows only the choices with these words");
+        let _list = search_popup(ui, list, self.id, tip, &mut typed, w)?;
+        let opening = ui.is_window_appearing();
+        let enter = !opening && (footer.is_none() || ui.is_item_active())
+            && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
         let hits: Vec<usize> =
             (0..options.len()).filter(|n| typed.trim().is_empty() || super::find::fits(options[*n], typed.trim()).is_some()).collect();
         let mut picked = None;
-        let h = hits.len().clamp(1, 16) as f32 * size::MENU_ROW;
+        let h = hits.len().clamp(1, 16) as f32 * size::dialog_row();
         scroll(ui, &format!("##{}-found", self.id), [w, h], || {
             if hits.is_empty() {
                 note(ui, "None by that name");
@@ -304,12 +539,27 @@ impl<'a> Combo<'a> {
                 }
             }
         });
+        if let Some(footer) = footer {
+            footer(w);
+        }
         if picked.is_some() {
             ui.close_current_popup();
         }
         TYPED.set(Some(typed));
         picked
     }
+}
+
+/// The same anchored, focused search above ordinary choices and virtual rows.
+pub(super) fn search_popup<'ui>(
+    ui: &'ui Ui, list: &str, id: &str, tip: Tip<'_>, typed: &mut String, width: f32,
+) -> Option<super::popup_anchor::AnchoredPopup<'ui>> {
+    let popup = menu::popup(ui, list)?;
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    search(ui, &format!("{id}-find"), tip, tip.name, typed, width);
+    Some(popup)
 }
 
 /// A line of text.
@@ -320,18 +570,26 @@ pub(crate) struct TextField<'a> {
     hint: &'a str,
     width: f32,
     secret: bool,
+    enter: bool,
+    select_all: bool,
     change: Change,
     off: Option<&'a str>,
 }
 
 impl<'a> TextField<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, hint: &'a str, width: f32) -> Self {
-        Self { id, tip, hint, width, secret: false, change: Change::None, off: None }
+        Self { id, tip, hint, width, secret: false, enter: false, select_all: false, change: Change::None, off: None }
     }
 
     /// What is typed shows as dots.
     pub(crate) fn secret(mut self) -> Self {
         self.secret = true;
+        self
+    }
+
+    /// Select the old name when the field takes the keyboard.
+    pub(crate) fn select_all(mut self) -> Self {
+        self.select_all = true;
         self
     }
 
@@ -345,53 +603,101 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Whether the text changed.
-    pub(crate) fn show(&self, ui: &Ui, value: &mut String) -> bool {
-        let _off = theme::off(ui, self.off);
-        let look = Input { id: self.id, tip: self.tip, hint: self.hint, width: self.width, height: size::FIELD, trail: 0.0, secret: self.secret, change: self.change };
-        input(ui, &look, value)
+    /// Report Return instead of reporting each edit.
+    pub(crate) fn on_return(mut self) -> Self {
+        self.enter = true;
+        self
     }
+
+    pub(super) fn width(&self) -> f32 {
+        self.width
+    }
+
+    pub(super) fn id(&self) -> &str {
+        self.id
+    }
+
+    pub(super) fn with_width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Whether the text changed, or Return was pressed with `on_return`.
+    pub(crate) fn show(&self, ui: &Ui, value: &mut String) -> bool {
+        self.show_at_end(ui, value, &mut false)
+    }
+
+    /// Move the caret to the end once when the caller requests it.
+    pub(crate) fn show_at_end(&self, ui: &Ui, value: &mut String, end: &mut bool) -> bool {
+        self.with_callback(ui, value, CaretEnd(end), InputTextCallback::ALWAYS)
+    }
+
+    /// Keep completion, history and caret edits in the active input buffer.
+    pub(crate) fn with_callback(&self, ui: &Ui, value: &mut String, handler: impl InputTextCallbackHandler, flags: InputTextCallback) -> bool {
+        let height = super::dialog::field_height(size::field());
+        super::dialog::first_field(ui, self.off.is_none());
+        let _off = field_off(ui, self.off);
+        if left_out(ui, [self.width, height]).is_some() {
+            return false;
+        }
+        let a = ui.cursor_screen_pos();
+        let b = [a[0] + self.width, a[1] + height];
+        let dl = theme::paint();
+        let well = Well::at(ui, a, b);
+        fill(&dl, a, b, well.face());
+        let _words = ui.push_style_color(StyleColor::Text, theme::look_colour(well.input_ink()));
+        let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
+        let _pad = ui.push_style_var(StyleVar::FramePadding([VALUE_PAD, frame_pad(ui, height)]));
+        ui.set_next_item_width(self.width.max(1.0));
+        let changed = bare(|| ui.input_text(format!("##{}", self.id), value)
+            .hint(self.hint).password(self.secret).enter_returns_true(self.enter).auto_select_all(self.select_all)
+            .callback(handler).callback_flags(flags).build());
+        if !self.secret {
+            paint_idle_input(ui, &dl, a, b[0], height, VALUE_PAD, value, self.hint);
+        }
+        tips::offer(ui, &self.tip, a, b);
+        well.finish(ui, &dl, a, b, FieldBorder::Value(self.change), item_focused(ui));
+        changed
+    }
+}
+
+/// ImGui paints the hint or value in its inset text area. During editing
+/// the value can be horizontally scrolled, so only measure its resting face.
+#[allow(clippy::too_many_arguments)]
+fn paint_idle_input(ui: &Ui, dl: &Paint, a: [f32; 2], right: f32, height: f32, pad: f32, value: &str, hint: &str) {
+    if !crate::paint_probe::active() || ui.is_item_active() || !ui.is_item_visible() {
+        return;
+    }
+    let (words, style) = if value.is_empty() { (hint, StyleColor::TextDisabled) } else { (value, StyleColor::Text) };
+    let _paint = crate::paint_probe::role("field");
+    let [width, height_text] = ui.calc_text_size(words);
+    let left = a[0] + pad;
+    let top = a[1] + frame_pad(ui, height);
+    let rgba = theme::u32_colour(theme::value_ink(ui.style_color(style)));
+    crate::paint_probe::text_run(dl, [left, top, (left + width).min(right), top + height_text], words, rgba);
+}
+
+/// A number that is typed directly. Keep the whole label for its value ID.
+pub(crate) fn input_f32(ui: &Ui, label: &str, tip: Tip<'_>, value: &mut f32, width: f32) -> bool {
+    Boxed { tip, width, ..Default::default() }.show(ui, |w| {
+        ui.set_next_item_width(w);
+        ui.input_float(label, value)
+    })
+}
+
+/// A whole number with the native step buttons and keyboard editing.
+pub(crate) fn input_i32(ui: &Ui, label: &str, tip: Tip<'_>, value: &mut i32, width: f32) -> bool {
+    Boxed { tip, width, ..Default::default() }.show(ui, |w| {
+        ui.set_next_item_width(w);
+        ui.input_int(label, value)
+    })
 }
 
 /// Whether Return was pressed in the one-line field just drawn, which lets
 /// go of the keys with it: a dialog's foot takes it as its own
-/// ([`menu::dialog_foot_typed`]).
+/// (the dialog's main action).
 pub(crate) fn returned(ui: &Ui) -> bool {
     ui.is_item_deactivated() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
-}
-
-/// The text box every field that is typed in shares. `trail` is kept
-/// clear at its right.
-pub(super) struct Input<'a> {
-    pub id: &'a str,
-    pub tip: Tip<'a>,
-    pub hint: &'a str,
-    pub width: f32,
-    pub height: f32,
-    pub trail: f32,
-    pub secret: bool,
-    pub change: Change,
-}
-
-pub(super) fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
-    if left_out(ui, [look.width, look.height]).is_some() {
-        return false;
-    }
-    let [x, y] = ui.cursor_screen_pos();
-    let max = [x + look.width, y + look.height];
-    let dl = theme::paint();
-    fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
-    let pad = ((look.height - theme::FONT_SIZE) * 0.5).max(0.0);
-    theme::push_colour(StyleColor::TextDisabled, t::DIM);
-    theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, pad]);
-    ui.set_next_item_width((look.width - look.trail).max(1.0));
-    let typed = bare(|| ui.input_text(format!("##{}", look.id), value).hint(look.hint).password(look.secret).build());
-    theme::pop_vars(1);
-    theme::pop_colours(1);
-    tips::offer(ui, &look.tip, [x, y], max);
-    line(&dl, [x, y], max, look.change.edge());
-    finish(ui, &dl, [x, y], max, item_focused(ui), false);
-    typed
 }
 
 /// A box for more than one line of text. Whether the text changed.
@@ -399,26 +705,69 @@ pub(crate) fn area(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f
     area_at(ui, id, tip, value, size, &mut 0)
 }
 
+/// Keep the example out of the editable value, the clipboard and Undo.
+pub(crate) fn area_hint(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, room: [f32; 2], hint: &str) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let changed = area(ui, id, tip, value, room);
+    if value.is_empty() && !ui.is_item_active() && ui.is_item_visible() {
+        let width = room[0] - 2.0 * VALUE_PAD;
+        let h = ui.text_line_height();
+        let dl = theme::paint();
+        for (i, line) in super::words::wrap_lines(ui, hint, width).iter().enumerate() {
+            let top = VALUE_PAD + i as f32 * h;
+            if top + h > room[1] { break }
+            text(ui, &dl, x + VALUE_PAD, y + top, h, width, t::DIM, line);
+        }
+    }
+    changed
+}
+
 /// [`area`] that keeps where its caret is, in bytes from the start, for a
 /// page that puts something in there.
 pub(crate) fn area_at(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2], caret: &mut usize) -> bool {
+    area_input(ui, id, tip, value, size, InputTextMultilineFlags::empty(), caret)
+}
+
+/// A multiline field with editing options, such as a read-only copy or literal Tab.
+pub(crate) fn area_flags(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2], flags: InputTextMultilineFlags) -> bool {
+    area_input(ui, id, tip, value, size, flags, &mut 0)
+}
+
+fn area_input(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut String, size: [f32; 2], flags: InputTextMultilineFlags, caret: &mut usize) -> bool {
     let [x, y] = ui.cursor_screen_pos();
-    let max = [x + size[0], y + size[1]];
+    let width = if size[0] < 0.0 { (ui.content_region_avail()[0] + size[0]).max(1.0) } else { size[0] };
+    let max = [x + width, y + size[1]];
     let dl = theme::paint();
-    fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
-    theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, space::FIELD]);
-    let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, size).callback(InputTextCallback::ALWAYS, CaretAt(caret)).build());
-    theme::pop_vars(1);
+    let well = Well::at(ui, [x, y], max);
+    fill(&dl, [x, y], max, well.face());
+    let look = theme::Around::default()
+        .colour(StyleColor::Text, well.input_ink())
+        .pair(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [VALUE_PAD, VALUE_PAD]);
+    let typed = bare(|| ui.input_text_multiline(format!("##{id}"), value, [width, size[1]]).flags(flags)
+        .callback(InputTextCallback::ALWAYS, CaretAt(caret)).build());
+    drop(look);
     tips::offer(ui, &tip, [x, y], max);
-    line(&dl, [x, y], max, t::FIELD_LINE);
-    finish(ui, &dl, [x, y], max, item_focused(ui), false);
+    well.finish(ui, &dl, [x, y], max, FieldBorder::Value(Change::None), item_focused(ui));
     typed
 }
 
 struct CaretAt<'a>(&'a mut usize);
 
+/// Keep Dear ImGui's word selection on the second click. On the third,
+/// select the full UTF-8 buffer, including lines outside the viewport.
+pub(super) fn triple_click(data: &mut TextCallbackData<'_>) {
+    // SAFETY: this callback runs on the UI thread in the active text item.
+    if unsafe { (*dear_imgui_rs::sys::igGetIO_Nil()).MouseClickedCount[0] } == 3 {
+        let end = data.str().len();
+        data.set_selection_start(0);
+        data.set_selection_end(end);
+        data.set_cursor_pos(end);
+    }
+}
+
 impl InputTextCallbackHandler for CaretAt<'_> {
-    fn on_always(&mut self, data: TextCallbackData<'_>) {
+    fn on_always(&mut self, mut data: TextCallbackData<'_>) {
+        triple_click(&mut data);
         *self.0 = data.cursor_pos();
     }
 }
@@ -436,25 +785,8 @@ impl InputTextCallbackHandler for CaretEnd<'_> {
             data.set_selection_start(end);
             data.set_selection_end(end);
         }
+        triple_click(&mut data);
     }
-}
-
-/// Text typed straight onto a bar, with no box of its own: the command
-/// pane's search. `caret` puts the caret at the end, once, when it is next
-/// typed in. Whether it changed, and whether it is typed in.
-pub(super) fn line_edit(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, caret: &mut bool, [w, h]: [f32; 2]) -> (bool, bool) {
-    let [x, y] = ui.cursor_screen_pos();
-    theme::push_colour(StyleColor::TextDisabled, t::DIM);
-    theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [0.0, ((h - theme::FONT_SIZE) * 0.5).max(0.0)]);
-    ui.set_next_item_width(w.max(1.0));
-    let typed = bare(|| {
-        ui.input_text(format!("##{id}"), value).hint(hint).callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build()
-    });
-    theme::pop_vars(1);
-    theme::pop_colours(1);
-    let typing = ui.is_item_active();
-    tips::offer(ui, &tip, [x, y], [x + w, y + h]);
-    (typed, typing)
 }
 
 thread_local! {
@@ -473,35 +805,117 @@ pub(crate) fn seeking(draw: impl FnOnce()) -> bool {
 /// A search box: its glass at the right, a cross in its place once it
 /// holds something. Escape clears it.
 pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, width: f32) -> bool {
-    if SEEK.replace(false) {
-        ui.set_keyboard_focus_here();
+    Search { id, tip, hint, width, count: "" }.show(ui, value, &mut false).0
+}
+
+/// The same search well with room to show a match count.
+pub(crate) struct Search<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    pub hint: &'a str,
+    pub width: f32,
+    pub count: &'a str,
+}
+
+impl<'a> Search<'a> {
+    /// A search named by its hint, with the kit's standard explanation.
+    pub(crate) fn new(id: &'a str, hint: &'a str, width: f32) -> Self {
+        let name = hint.split("##").next().unwrap_or(hint);
+        let tip = Tip::new(name, "Lists only what has these words in it");
+        Self { id, tip, hint, width, count: "" }
     }
-    let at = ui.cursor_screen_pos();
-    let look = Input { id, tip, hint, width, height: size::SEARCH, trail: size::SEARCH, secret: false, change: Change::None };
-    let mut changed = input(ui, &look, value);
-    // Escape lets go of the box in the frame it is pressed, with the words
-    // that were there when it was gone into.
-    if (ui.is_item_active() || ui.is_item_deactivated()) && ui.is_key_pressed(Key::Escape) && !value.is_empty() {
-        value.clear();
-        changed = true;
+
+    /// Whether the text changed and whether the search has the keyboard.
+    pub(crate) fn show(&self, ui: &Ui, value: &mut String, caret: &mut bool) -> (bool, bool) {
+        self.input(ui, value, caret, false, dear_imgui_rs::InputTextFlags::empty())
     }
-    let button = [mid(at[0] + width - size::SEARCH, size::SEARCH, size::FIELD), mid(at[1], size::SEARCH, size::FIELD)];
-    if value.is_empty() {
-        icon::draw_at(ui, Icon::Search, button.map(|v| mid(v, size::FIELD, 14.0)), 14.0, 1.0);
-    } else {
-        ui.set_cursor_screen_pos(button);
-        if Tool::new(&format!("{id}-clear"), Icon::Close, "Clear", "Empties the search").key(Bound::Focused("Esc")).side(size::FIELD).show(ui) {
+
+    pub(crate) fn input(&self, ui: &Ui, value: &mut String, caret: &mut bool, focus: bool, flags: dear_imgui_rs::InputTextFlags) -> (bool, bool) {
+        let height = super::dialog::field_height(size::SEARCH);
+        let width = self.width.max(1.0);
+        if left_out(ui, [width, height]).is_some() {
+            return (false, false);
+        }
+        let a = ui.cursor_screen_pos();
+        let b = [a[0] + width, a[1] + height];
+        let dl = theme::paint();
+        let well = Well::at(ui, a, b);
+        fill(&dl, a, b, well.face());
+        let icon_x = b[0] - VALUE_PAD - TRAIL_ICON;
+        let action_x = icon_x - space::icon() * 0.5;
+        let count_w = ui.calc_text_size(self.count)[0].ceil();
+        let count_x = icon_x - space::icon() - count_w;
+        let count = !self.count.is_empty() && count_x - a[0] >= 64.0;
+        // The text box has its own right padding. The clear target starts
+        // two points before the glyph and leaves the outer border free.
+        let input_w = if count { count_x - a[0] } else { action_x - a[0] };
+        let first = super::dialog::first_field(ui, !well.disabled);
+        let requested = (SEEK.replace(false) || focus || first) && !well.disabled;
+        if requested && !first {
+            ui.set_keyboard_focus_here();
+        }
+        let id = theme::hidden(self.id).into_owned();
+        let typing = requested || crate::ui::kit::field::state::editing_input(ui, &id) || crate::ui::kit::touch::posed() == Some(Pose::Focused);
+        let ink = if well.disabled { t::DISABLED } else if typing { t::TEXT } else { t::DIM };
+        let mut changed = {
+            let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(ink));
+            let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::look_colour(if well.disabled { t::DISABLED } else { t::DIM }));
+            let _pad = ui.push_style_var(StyleVar::FramePadding([search_pad(), frame_pad(ui, height)]));
+            ui.set_next_item_width(input_w.max(1.0));
+            let changed = bare(|| ui.input_text(&id, value).hint(self.hint).flags(flags)
+                .callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build());
+            paint_idle_input(ui, &dl, a, a[0] + input_w, height, search_pad(), value, self.hint);
+            changed
+        };
+        let active = ui.is_item_active();
+        let focused = item_focused(ui);
+        // Escape releases the input and can restore the text it started with.
+        if !well.disabled && (active || ui.is_item_deactivated()) && ui.is_key_pressed(Key::Escape) && !value.is_empty() {
             value.clear();
             changed = true;
         }
+        tips::offer(ui, &self.tip, a, b);
+        if count {
+            text(ui, &dl, count_x, a[1], height, count_w + 1.0, t::DIM, self.count);
+        }
+        let mut action_focus = false;
+        crate::ui::kit::popup_anchor::keep_last_item(|| {
+            if icon_x >= a[0] {
+                if value.is_empty() || well.disabled {
+                    icon::draw_at(ui, if value.is_empty() { Icon::Search } else { Icon::Close },
+                        [icon_x, mid(a[1], height, TRAIL_ICON)], TRAIL_ICON, if well.disabled { 0.35 } else { 1.0 });
+                } else {
+                    ui.set_cursor_screen_pos([action_x, a[1]]);
+                    let clear = Tip::new("Clear", "Empties the search").key(Bound::Focused("Esc"));
+                    let on = field_action(ui, &format!("{}-clear", self.id), Icon::Close, clear, height, None);
+                    action_focus = on.focused;
+                    if on.clicked {
+                        value.clear();
+                        changed = true;
+                    }
+                }
+            }
+            ui.set_cursor_screen_pos(a);
+            ui.dummy([width, height]);
+        });
+        well.finish(ui, &dl, a, b, FieldBorder::Search, focused || action_focus);
+        (changed, active)
     }
-    ui.set_cursor_screen_pos(at);
-    ui.dummy([width, size::SEARCH]);
-    changed
 }
 
 /// What a field says that stands for several things with values of their own.
 pub(crate) const DIFFER: &str = "differ";
+
+/// A field and its associated button, together filling the form column.
+pub(crate) fn with_button<T>(ui: &Ui, width: f32, button: Button<'_>, field: impl FnOnce(f32) -> T) -> (T, bool) {
+    let button_width = button.measured_width(ui);
+    let field_width = (width - button_width - super::bar::NEXT).max(1.0);
+    ui.group(|| {
+        let value = field(field_width);
+        ui.same_line_with_spacing(0.0, super::bar::NEXT);
+        (value, button.show(ui))
+    })
+}
 
 /// A number. A press dragged sideways scrubs it (Shift a tenth, Option
 /// ten times), a click types it or a sum, Up and Down step it. Its unit
@@ -513,7 +927,9 @@ pub(crate) struct Number<'a> {
     width: f32,
     speed: f32,
     decimals: usize,
+    usual: Option<f32>,
     unit: &'a str,
+    axis: Option<[f32; 4]>,
     ends: Option<[f32; 2]>,
     differs: bool,
     change: Change,
@@ -522,7 +938,7 @@ pub(crate) struct Number<'a> {
 
 impl<'a> Number<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, width: f32) -> Self {
-        Self { id, tip, width, speed: 0.05, decimals: 2, unit: "", ends: None, differs: false, change: Change::None, off: None }
+        Self { id, tip, width, speed: 0.05, decimals: 2, usual: None, unit: "", axis: None, ends: None, differs: false, change: Change::None, off: None }
     }
 
     /// What a point of drag adds, and the places it shows.
@@ -531,9 +947,20 @@ impl<'a> Number<'a> {
         self
     }
 
+    /// One click types, a drag scrubs and a double click restores this value.
+    pub(crate) fn usual(mut self, value: f32) -> Self {
+        self.usual = Some(value);
+        self
+    }
+
     /// Its unit in words: `world units`, `° a second`.
     pub(crate) fn unit(mut self, unit: &'a str) -> Self {
         self.unit = unit;
+        self
+    }
+
+    fn axis(mut self, ink: [f32; 4]) -> Self {
+        self.axis = Some(ink);
         self
     }
 
@@ -563,42 +990,84 @@ impl<'a> Number<'a> {
     }
 
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
-        if left_out(ui, [self.width, size::FIELD]).is_some() {
+        self.show_meter(ui, value, self.ends)
+    }
+
+    /// Scale the fill independently of the allowed values. For example, a
+    /// magazine's capacity can change while its loaded count stays editable.
+    pub(crate) fn show_meter(&self, ui: &Ui, value: &mut f32, scale: Option<[f32; 2]>) -> bool {
+        if left_out(ui, [self.width, size::field()]).is_some() {
             return false;
         }
-        let _off = theme::off(ui, self.off);
-        let _size = theme::density(ui, theme::Density::Compact);
+        let _off = field_off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
-        let max = [x + self.width, y + size::FIELD];
+        let max = [x + self.width, y + size::field()];
         let dl = theme::paint();
-        fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
-        if let Some([lo, hi]) = self.ends.filter(|_| !self.differs) {
-            let end = x + self.width * theme::bar_fraction(*value, lo, hi);
-            fill(&dl, [x, y], [end, max[1]], t::VALUE);
-            fill(&dl, [end - 1.0, y], [end, max[1]], t::ACCENT);
+        let well = Well::at(ui, [x, y], max);
+        fill(&dl, [x, y], max, well.face());
+        if let Some([lo, hi]) = scale.filter(|_| !well.disabled && !self.differs) {
+            range_fill(&dl, [x, y], max, crate::ui::kit::number::bar_fraction(*value, lo, hi));
         }
         // A hair off the first one's own, so that typing that very number is
         // a change too: it is one for the others.
         let mut now = if self.differs { value.next_up() } else { *value };
         let says = self.differs.then_some(DIFFER);
-        let mut moved = bare(|| theme::number_f32_shown(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says));
+        let pad = VALUE_PAD + if self.axis.is_some() && !well.disabled { 1.0 } else { 0.0 };
+        let words = if self.differs { DIFFER.to_owned() } else { format!("{:.*}", self.decimals, *value) };
+        let width = ui.calc_text_size(&words)[0];
+        let unit_w = ui.calc_text_size(self.unit)[0].ceil();
+        let right = max[0] - VALUE_PAD;
+        let unit_x = number_unit(self.unit, x + pad, right, width, unit_w);
+        let suffix = inline_unit(self.unit);
+        let (moved, invalid) = {
+            let _size = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
+            let inner = crate::ui::kit::tokens::density::control_h();
+            ui.set_cursor_screen_pos([x, mid(y, size::field(), inner)]);
+            let _padding = ui.push_style_var(StyleVar::FramePadding([pad, frame_pad(ui, inner)]));
+            let _words = ui.push_style_color(StyleColor::Text, theme::look_colour(well.input_ink()));
+            // Only the drawing is clipped. The whole box still scrubs.
+            let clip_right = unit_x.filter(|_| !suffix).map_or(max[0], |at| at - space::icon());
+            let _clip = dl.clip([x + BORDER, y + 2.0], [(clip_right - BORDER).max(x + BORDER), max[1] - 2.0]);
+            bare(|| crate::ui::kit::number::number_f32_with_unit(ui, &format!("##{}", self.id), &mut now, self.width, self.speed, self.decimals, says, self.unit, self.usual.filter(|_| !well.disabled)))
+        };
         if moved {
-            *value = now;
+            *value = if let Some([lo, hi]) = self.ends { now.clamp(lo.min(hi), lo.max(hi)) } else { now };
         }
-        if let Some([lo, hi]) = self.ends.filter(|_| moved) {
-            *value = value.clamp(lo, hi);
-            moved = true;
-        }
-        tips::offer(ui, &self.tip, [x, y], max);
+        let reason = invalid.then(|| match self.unit.trim() {
+            "" => "Enter a finite number or sum, or press Escape to restore the value".to_owned(),
+            unit => format!("Enter a finite number or sum, with \"{unit}\" if needed. Press Escape to restore the value"),
+        });
+        let tip = Tip { does: reason.as_deref().unwrap_or(self.tip.does), ..self.tip };
+        tips::offer(ui, &tip, [x, y], max);
         let focused = item_focused(ui);
-        let unit_w = ui.calc_text_size(self.unit)[0];
-        if !focused && self.width > unit_w + 48.0 {
-            text(ui, &dl, max[0] - unit_w - space::FIELD, y, size::FIELD, unit_w + 1.0, t::DIM, self.unit);
+        if let Some(at) = unit_x.filter(|_| !invalid && (!suffix || !ui.is_item_active())) {
+            let ink = if well.disabled { t::DISABLED } else if suffix { t::TEXT } else { t::DIM };
+            text(ui, &dl, at, y, size::field(), unit_w + 1.0, ink, self.unit);
         }
-        line(&dl, [x, y], max, self.change.edge());
-        finish(ui, &dl, [x, y], max, focused, false);
+        let border = if invalid { FieldBorder::Invalid } else { FieldBorder::Value(self.change) };
+        well.finish(ui, &dl, [x, y], max, border, focused);
+        if let Some(ink) = self.axis.filter(|_| !well.disabled && !focused) {
+            fill(&dl, [x, y], [x + theme::AXIS_EDGE, max[1]], ink);
+        }
+        crate::ui::kit::popup_anchor::keep_last_item(|| {
+            ui.set_cursor_screen_pos([x, y]);
+            ui.dummy([self.width, size::field()]);
+        });
         moved
     }
+}
+
+fn inline_unit(unit: &str) -> bool {
+    matches!(unit, "°" | "%" | "×")
+}
+
+fn number_unit(unit: &str, left: f32, right: f32, value_w: f32, unit_w: f32) -> Option<f32> {
+    if unit.is_empty() {
+        return None;
+    }
+    let at = if inline_unit(unit) { left + value_w } else { right - unit_w };
+    let gap = if inline_unit(unit) { 0.0 } else { space::icon() };
+    (at >= left + value_w + gap && at + unit_w <= right).then_some(at)
 }
 
 /// The button that opens **Steer in 3D** ([`super::steer`]), at the right of
@@ -647,14 +1116,13 @@ impl Vector<'_> {
             let axis = AXIS[i.min(3)];
             let name = format!("{} {axis}", self.tip.name);
             let tip = Tip { name: &name, ..self.tip };
-            let at = ui.cursor_screen_pos();
             hit.changed |= Number::new(&format!("{}-{i}", self.id), tip, each)
                 .step(self.speed, self.decimals)
                 .unit(self.unit)
+                .axis(theme::AXES[i.min(3)])
                 .change(self.change)
                 .off(self.off)
                 .show(ui, v);
-            fill(&theme::paint(), at, [at[0] + theme::AXIS_EDGE, at[1] + size::FIELD], theme::AXES[i.min(3)]);
         }
         if self.steers {
             ui.same_line_with_spacing(0.0, GAP);
@@ -665,7 +1133,7 @@ impl Vector<'_> {
 
     /// A drag along the vector's label moves every axis alike.
     pub(crate) fn drag_all(&self, ui: &Ui, on: &Touch, value: &mut [f32]) -> bool {
-        if !on.held || self.off.is_some() || theme::posed().is_some() {
+        if !on.held || self.off.is_some() || crate::ui::kit::touch::posed().is_some() {
             return false;
         }
         ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
@@ -697,22 +1165,45 @@ pub(crate) struct Slider<'a> {
     pub off: Option<&'a str>,
 }
 
+thread_local! {
+    /// A double click resets this slider. The rest of that press does not drag it.
+    static SLIDER_RESET: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
 impl Slider<'_> {
+    /// A slider that also accepts an exact value. Uses the full label so
+    /// the item keeps its identity and the caller can track the edit.
+    pub(crate) fn typed(
+        ui: &Ui, label: &str, tip: Tip<'_>, value: &mut f32, width: f32,
+        [lo, hi]: [f32; 2], format: dear_imgui_rs::NumericFormat<'_, f32>, flags: dear_imgui_rs::SliderFlags,
+    ) -> bool {
+        Boxed { tip, width, along: Some(crate::ui::kit::number::bar_fraction(*value, lo, hi)), ..Default::default() }.show(ui, |w| {
+            ui.set_next_item_width(w);
+            ui.slider_config(label, lo, hi).display_format(format).flags(flags).build(value)
+        })
+    }
+
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
         let [lo, hi] = self.ends;
-        let _off = theme::off(ui, self.off);
-        let on = touch(ui, &format!("##{}", self.id), [self.width, size::FIELD], &self.tip);
+        let _off = field_off(ui, self.off);
+        let on = touch(ui, &format!("##{}", self.id), [self.width, size::field()], &self.tip);
+        let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let was = *value;
         let words = |v: f32| format!("{v:.*}{}", self.decimals, self.unit);
-        let number_w = ui.calc_text_size(words(lo))[0].max(ui.calc_text_size(words(hi))[0]).ceil() + space::FIELD;
-        let (left, right) = (on.min[0] + 5.0, on.max[0] - number_w - 7.0);
-        if theme::posed().is_none() && self.off.is_none() {
-            if on.held {
+        let number_w = ui.calc_text_size(words(lo))[0].max(ui.calc_text_size(words(hi))[0]).ceil() + VALUE_PAD;
+        let left = on.min[0] + VALUE_PAD;
+        let right = (on.max[0] - number_w - 7.0).max(left);
+        if crate::ui::kit::touch::posed().is_none() && !well.disabled {
+            if on.pressed {
+                let double = on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+                SLIDER_RESET.set(double.then_some(on.id));
+                if double {
+                    *value = self.usual;
+                }
+            }
+            if on.held && SLIDER_RESET.get() != Some(on.id) {
                 let along = ((ui.io().mouse_pos()[0] - left) / (right - left).max(1.0)).clamp(0.0, 1.0);
                 *value = lo + (hi - lo) * along;
-            }
-            if on.hovered && ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
-                *value = self.usual;
             }
             let step = (hi - lo) / 100.0 * if ui.io().key_shift() { 10.0 } else { 1.0 };
             for (key, by) in [(Key::RightArrow, step), (Key::LeftArrow, -step), (Key::Home, lo - hi), (Key::End, hi - lo)] {
@@ -722,13 +1213,17 @@ impl Slider<'_> {
             }
         }
         let dl = theme::paint();
-        let mid = on.min[1] + size::FIELD * 0.5;
-        let at = left + (right - left) * theme::bar_fraction(*value, lo, hi);
+        let mid = on.min[1] + size::field() * 0.5;
+        let at = left + (right - left) * crate::ui::kit::number::bar_fraction(*value, lo, hi);
+        fill(&dl, on.min, on.max, well.face());
         fill(&dl, [left, mid - 1.0], [right, mid + 1.0], t::BUTTON_LINE);
-        fill(&dl, [left, mid - 1.0], [at, mid + 1.0], t::ACCENT);
-        fill(&dl, [at - 3.0, mid - 7.0], [at + 3.0, mid + 7.0], on.ease(t::LABEL, t::ACCENT_HOVER, t::ACCENT));
-        text(ui, &dl, on.max[0] - number_w, on.min[1], size::FIELD, number_w, t::LABEL, &words(*value));
-        on.ring(ui, &dl, false);
+        let active = if well.disabled { t::DISABLED } else { t::ACCENT };
+        fill(&dl, [left, mid - 1.0], [at, mid + 1.0], active);
+        let handle = if well.disabled { t::DISABLED } else { on.ease(t::LABEL, t::ACCENT_HOVER, t::ACCENT) };
+        fill(&dl, [at - 3.0, mid - 7.0], [at + 3.0, mid + 7.0], handle);
+        let unit_left = (on.max[0] - number_w).max(left);
+        text(ui, &dl, unit_left, on.min[1], size::field(), on.max[0] - VALUE_PAD - unit_left, well.input_ink(), &words(*value));
+        well.finish(ui, &dl, on.min, on.max, FieldBorder::Value(Change::None), on.focused || on.held);
         *value != was
     }
 }
@@ -736,7 +1231,7 @@ impl Slider<'_> {
 /// What was done to a [`TagField`].
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum TagHit {
-    /// Its name, its arrow or Return: open the picker beside it.
+    /// Its name, search icon or Return: open the picker beside it.
     Pick,
     /// Its open icon, or Command Return.
     Open,
@@ -748,7 +1243,7 @@ pub(crate) enum TagHit {
 
 /// A reference to a tag, on one line like every other field: its class's
 /// icon, its path, then open, pick and clear. Its picture is in its
-/// tooltip.
+/// tooltip. Opening a referenced tag works even when the value is locked.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TagField<'a> {
     pub id: &'a str,
@@ -771,19 +1266,23 @@ pub(crate) struct TagField<'a> {
 
 impl TagField<'_> {
     pub(crate) fn show(&self, ui: &Ui) -> Option<TagHit> {
-        const TOOLS: f32 = 3.0 * size::FIELD;
-        let off = theme::off(ui, self.off);
         let [x, y] = ui.cursor_screen_pos();
-        let max = [x + self.width, y + size::FIELD];
-        let dl = theme::paint();
-        fill(&dl, [x, y], max, if over(ui, [x, y], max) { t::FIELD_HOVER } else { t::FIELD });
+        let max = [x + self.width, y + size::field()];
         let none = self.path.is_empty();
+        let off = field_off(ui, self.off);
+        let well = Well::at(ui, [x, y], max);
+        let dl = theme::paint();
+        fill(&dl, [x, y], max, well.face());
         let shown = if none { "None" } else { self.path };
-        let on = touch(ui, &label(shown, self.id), [(self.width - TOOLS).max(1.0), size::FIELD], &self.tip);
-        let mut left = x + space::FIELD;
+        let buttons = if none || well.disabled { 1 } else { 3 };
+        let tools = max[0] - BORDER - buttons as f32 * action_pitch();
+        let left = x + VALUE_PAD;
+        let name_x = left + size::ICON + space::icon();
+        let on = touch(ui, &label(shown, self.id), [(tools - x).max(1.0), size::field()], &self.tip);
+        if name_x <= max[0] {
+            icon::draw_at(ui, self.icon, [left, mid(y, size::field(), size::ICON)], size::ICON, if well.disabled { 0.35 } else { 1.0 });
+        }
         if !none {
-            icon::draw_at(ui, self.icon, [left, mid(y, size::FIELD, 14.0)], 14.0, 1.0);
-            left += 14.0 + space::ICON;
             let name = self.path.rsplit('\\').next().unwrap_or(self.path);
             drag::carry(ui, &on, || Carried {
                 what: Cargo::Tag { path: self.path.to_owned(), class: self.class.to_owned() },
@@ -794,31 +1293,49 @@ impl TagField<'_> {
             });
         }
         // A long path keeps its end, the tag's own name.
-        let room = max[0] - TOOLS - left - 2.0;
-        let path = theme::fit_middle(ui, shown, room);
-        let ink = if self.missing { t::ERROR } else if none { t::DIM } else { t::TEXT };
-        text(ui, &dl, left, y, size::FIELD, room + 1.0, ink, &path);
+        let room = tools - name_x - space::icon() * 0.5;
+        let path = crate::ui::kit::words::fit_middle(ui, shown, room.max(0.0));
+        let ink = if well.disabled { t::DISABLED } else if self.missing { t::ERROR } else if none { t::DIM } else { t::TEXT };
+        text(ui, &dl, name_x, y, size::field(), room, ink, &path);
         drop(off);
         let command = ui.io().key_super() || ui.io().key_ctrl();
         let mut hit = on.clicked.then_some(if command && on.focused { TagHit::Open } else { TagHit::Pick });
-        if !none && self.off.is_none() && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
+        if !none && !well.disabled && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
             hit = Some(TagHit::Clear);
         }
-        let nothing = none.then_some("It refers to no tag");
-        let gone = nothing.or(self.missing.then_some("The level has no such tag"));
-        for (icon, part, name, does, key, why, answer) in [
-            (Icon::FolderOpen, "open", "Open", "Opens the tag in a tab", "Cmd+Return", gone, TagHit::Open),
-            (Icon::Down, "pick", "Pick", "Finds another tag for it", "Return", self.off, TagHit::Pick),
-            (Icon::Close, "clear", "Clear", "Leaves it with no tag", "Delete", self.off.or(nothing), TagHit::Clear),
-        ] {
-            ui.same_line_with_spacing(0.0, 0.0);
-            if Tool::new(&format!("{}-{part}", self.id), icon, name, does).key(Bound::Focused(key)).side(size::FIELD).off(why).show(ui) {
-                hit = Some(answer);
+        let gone = if none { Some("It refers to no tag") } else { self.missing.then_some("The level has no such tag") };
+        let mut focused = on.focused || on.held;
+        crate::ui::kit::popup_anchor::keep_last_item(|| {
+            let mut at = tools;
+            for (icon, part, tip, why, answer) in [
+                (Icon::Open, "open", Tip::new("Open", "Opens the tag in a tab").key(Bound::Focused("Cmd+Return")), gone, TagHit::Open),
+                (Icon::Search, "pick", Tip::new("Pick", "Finds another tag for it").key(Bound::Focused("Return")), self.off, TagHit::Pick),
+                (Icon::Close, "clear", Tip::new("Clear", "Leaves it with no tag").key(Bound::Focused("Delete")), None, TagHit::Clear),
+            ] {
+                let show = match answer {
+                    TagHit::Open => !none,
+                    TagHit::Pick => none || !well.disabled,
+                    TagHit::Clear => !none && !well.disabled,
+                    TagHit::Drop(_) => false,
+                };
+                if !show || at < x {
+                    continue;
+                }
+                ui.set_cursor_screen_pos([at, y]);
+                let tool = field_action(ui, &format!("{}-{part}", self.id), icon, tip, size::field(), why);
+                focused |= tool.focused;
+                if tool.clicked {
+                    hit = Some(answer);
+                }
+                at += action_pitch();
             }
-        }
-        line(&dl, [x, y], max, if self.missing { t::ERROR } else { self.change.edge() });
-        finish(ui, &dl, [x, y], max, on.focused, false);
-        if self.off.is_none()
+            ui.set_cursor_screen_pos([x, y]);
+            ui.dummy([self.width, size::field()]);
+        });
+        PLAIN.set(well.disabled);
+        let border = if self.missing { FieldBorder::Invalid } else { FieldBorder::Value(self.change) };
+        well.finish(ui, &dl, [x, y], max, border, focused);
+        if !well.disabled
             && let Some(Carried { what: Cargo::Tag { path, .. }, .. }) = drag::land(ui, [x, y], max, |c| self.judge(c))
         {
             hit = Some(TagHit::Drop(path));
@@ -837,8 +1354,9 @@ impl TagField<'_> {
     }
 }
 
-/// A value that is only shown, or that opens what holds it: raw bytes, a
-/// curve, a block of data. It has a field's face and is pressed whole.
+/// A value that is only shown: plain words with no box, for nothing here
+/// changes it. One that [`opens`](Shown::opens) what holds it, a curve or a
+/// block of data, has a field's face and is pressed whole.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Shown<'a> {
     pub id: &'a str,
@@ -850,37 +1368,140 @@ pub(crate) struct Shown<'a> {
     /// Room kept clear at its left for a picture the page draws.
     pub lead: f32,
     pub off: Option<&'a str>,
+    /// A press on it opens what holds it.
+    pub pressed: bool,
 }
 
 impl<'a> Shown<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, words: &'a str, width: f32) -> Self {
-        Self { id, tip, words, width, change: Change::None, ink: t::TEXT, lead: 0.0, off: None }
+        Self { id, tip, words, width, change: Change::None, ink: t::DIM, lead: 0.0, off: None, pressed: false }
+    }
+
+    /// One that is pressed to open what holds it.
+    pub(crate) fn opens(id: &'a str, tip: Tip<'a>, words: &'a str, width: f32) -> Self {
+        Self { ink: t::TEXT, pressed: true, ..Self::new(id, tip, words, width) }
     }
 
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
-        let _off = theme::off(ui, self.off);
-        let on = touch(ui, &label(self.words, self.id), [self.width, size::FIELD], &self.tip);
+        let _off = field_off(ui, self.off);
+        let height = super::dialog::field_height(size::field());
+        let on = touch(ui, &label(self.words, self.id), [self.width, height], &self.tip);
         let dl = theme::paint();
-        let (face, edge) = well(&on, self.change);
-        fill(&dl, on.min, on.max, face);
-        line(&dl, on.min, on.max, edge);
-        let x = on.min[0] + self.lead + space::FIELD;
-        text(ui, &dl, x, on.min[1], size::FIELD, on.max[0] - space::FIELD - x, self.ink, self.words);
-        on.ring(ui, &dl, false);
+        let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
+        let mut x = on.min[0] + self.lead;
+        if self.pressed {
+            fill(&dl, on.min, on.max, well.face());
+            x += VALUE_PAD;
+        }
+        PLAIN.set(!self.pressed);
+        let ink = if well.disabled { t::DISABLED } else { self.ink };
+        text(ui, &dl, x, on.min[1], height, on.max[0] - VALUE_PAD - x, ink, self.words);
+        if self.pressed {
+            well.finish(ui, &dl, on.min, on.max, FieldBorder::Value(self.change), on.focused || on.held);
+        } else {
+            on.ring(ui, &dl, false);
+        }
         on
+    }
+}
+
+/// How near a count is to the most there can be: a bar behind the number,
+/// and the most at its right. It turns gold at nine in ten and red when it is
+/// full. Nothing here changes it, so it has no edge.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limit<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    pub now: usize,
+    pub most: usize,
+    pub width: f32,
+}
+
+impl Limit<'_> {
+    /// The colour of its bar.
+    fn ink(&self) -> [f32; 4] {
+        let shade = |[r, g, b, _]: [f32; 4]| [r * 0.5, g * 0.5, b * 0.5, 1.0];
+        if self.now >= self.most {
+            shade(t::ERROR)
+        } else if self.now * 10 >= self.most * 9 {
+            shade(t::GOLD)
+        } else {
+            t::VALUE
+        }
+    }
+
+    pub(crate) fn show(&self, ui: &Ui) {
+        let now = crate::ui::kit::words::thousands(self.now);
+        let most = format!("of {}", crate::ui::kit::words::thousands(self.most));
+        let on = touch(ui, &label(&now, self.id), [self.width, size::field()], &self.tip);
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, t::FIELD);
+        let along = if self.most == 0 { 1.0 } else { (self.now as f32 / self.most as f32).min(1.0) };
+        fill(&dl, on.min, [on.min[0] + (self.width * along).round(), on.max[1]], self.ink());
+        let w = ui.calc_text_size(&most)[0].ceil();
+        let x = on.min[0] + space::FIELD;
+        text(ui, &dl, x, on.min[1], size::field(), on.max[0] - w - 2.0 * space::FIELD - x, t::TEXT, &now);
+        text(ui, &dl, on.max[0] - w - space::FIELD, on.min[1], size::field(), w + 1.0, t::DIM, &most);
+        PLAIN.set(true);
+        on.ring(ui, &dl, false);
     }
 }
 
 /// Words after a field, dim: a note, what it was.
 pub(crate) fn note(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    let w = text(ui, &theme::paint(), x, y, size::FIELD, f32::MAX, t::DIM, words);
+    let w = text(ui, &theme::paint(), x, y, size::field(), f32::MAX, t::DIM, words);
     end_at(ui, [x + w, y]);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_metrics_match_the_ick_boxes() {
+        assert_eq!((size::field(), size::SEARCH, size::CHECK), (20.0, 24.0, 14.0));
+        assert_eq!((VALUE_PAD, search_pad(), TRAIL_ICON), (5.0, 9.0, 14.0));
+        assert_eq!((action_pitch(), action_end(), MIXED_SIDE), (18.0, 3.0, 6.0));
+        assert_eq!(LONG, 12);
+    }
+
+    #[test]
+    fn field_edges_follow_hover_focus_error_and_disable() {
+        let rest = Well { hover: false, disabled: false };
+        let hot = Well { hover: true, ..rest };
+        let off = Well { disabled: true, ..hot };
+        let value = FieldBorder::Value(Change::None);
+        assert_eq!(rest.edge(value, false), t::FIELD_LINE, "the drawn line at rest");
+        assert_eq!(hot.edge(value, false), HOVER_EDGE);
+        assert_eq!(hot.edge(FieldBorder::Search, false), t::LINE);
+        assert_eq!(hot.edge(FieldBorder::Search, true), t::LINK);
+        assert_eq!(hot.edge(FieldBorder::Invalid, true), t::ERROR);
+        assert_eq!(off.edge(FieldBorder::Invalid, true), t::LINE);
+        assert_eq!(off.face(), t::WINDOW);
+        assert_eq!(tick_colours(Tick::On, false, false), (t::TICK_FILL, t::TICK_LINE));
+        assert_eq!(tick_colours(Tick::On, true, true), (t::WINDOW, t::BUTTON_LINE));
+        assert_eq!(tick_colours(Tick::Mixed, false, false), (t::FIELD, TICK_EDGE));
+    }
+
+    #[test]
+    fn number_units_leave_room_for_the_value() {
+        assert_eq!(number_unit("units", 5.0, 95.0, 24.0, 28.0), Some(67.0));
+        assert_eq!(number_unit("units", 5.0, 57.0, 24.0, 28.0), None);
+        assert_eq!(number_unit("°", 5.0, 95.0, 24.0, 6.0), Some(29.0));
+        assert_eq!(number_unit("°", 5.0, 34.0, 24.0, 6.0), None);
+        assert_eq!(number_unit("", 5.0, 95.0, 24.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_limit_is_gold_at_nine_in_ten_and_red_when_full() {
+        let ink = |now, most| Limit { id: "faces", tip: Tip::new("Faces", ""), now, most, width: 100.0 }.ink();
+        assert_eq!(ink(61, 100), t::VALUE);
+        assert_eq!(ink(89, 100), t::VALUE);
+        assert_ne!(ink(90, 100), t::VALUE);
+        assert_ne!(ink(90, 100), ink(100, 100));
+        assert_eq!(ink(100, 100), ink(120, 100));
+    }
 
     #[test]
     fn a_reference_takes_only_its_classes() {

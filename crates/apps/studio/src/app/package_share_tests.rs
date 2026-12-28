@@ -1,6 +1,8 @@
 //! What keeps a package on this Mac, in words, and a share over the fake
 //! Live, which runs the server's own check over what arrives.
 
+use std::sync::atomic::Ordering;
+
 use super::*;
 use crate::app::live_account::tests as live;
 use crate::play::testing::Temp;
@@ -79,7 +81,7 @@ fn a_package_built_from_the_disc_stays_here() {
     let (c, ready) = look(&t, true);
     assert!(ready.is_none());
     assert!(stops(&c)[0].starts_with("Mine is built from your own disc, so it can't be published"), "{:?}", c.said);
-    assert!(says(&c, "stays on this Mac"));
+    assert!(says(&c, &format!("stays on {}", host_shell::words::this_computer())));
 
     // The package does not say so, but a file in it does.
     let t = Temp::new("share-disc-file");
@@ -88,6 +90,111 @@ fn a_package_built_from_the_disc_stays_here() {
     let (c, ready) = look(&t, true);
     assert!(ready.is_none());
     assert!(stops(&c)[0].contains("edits/kit.yaml in Mine is built from your own disc"), "{:?}", c.said);
+    let finding = &c.file_findings["edits/kit.yaml"][0];
+    assert!(finding.stops && finding.fix == Some(Fix::Item(0)));
+    assert_eq!(c.json()["file_findings"]["edits/kit.yaml"][0]["item"], 0);
+}
+
+#[test]
+fn marked_geometry_and_its_inputs_are_reported_by_item_source() {
+    let t = Temp::new("share-geometry");
+    package(&t.0, "built_from_disc = true", EDIT_ITEM);
+    let base = vec![0; 1_024];
+    let patch = |marked| {
+        let edited = if marked { disc_mark::seal(&base) } else { base.clone() };
+        content::patch::diff(&base, &edited, "geometry").bytes
+    };
+    let sum = content_hash::Sha256::of(&base);
+    let first = crate::app::package_doc::put_map_patch(&t.0, "mine", "alpha", sum, &patch(true)).unwrap();
+    let second = crate::app::package_doc::put_map_patch(&t.0, "mine", "beta", sum, &patch(false)).unwrap();
+    let base_file = t.0.join("packages/mine").join(&second.base);
+    let text = std::fs::read_to_string(&base_file).unwrap();
+    std::fs::write(&base_file, disc_mark::seal_toml(&text)).unwrap();
+
+    let (check, ready) = look(&t, false);
+    assert!(ready.is_none());
+    assert!(check.stops().any(|said| said.fix == Some(Fix::SignIn)));
+    assert!(check.file_findings[&first.patch].iter().any(|said| {
+        said.words.contains(&first.patch) && said.fix == Some(Fix::Item(first.item))
+    }));
+    assert!(check.file_findings[&second.patch].iter().any(|said| {
+        said.words.contains(&second.base) && said.fix == Some(Fix::Item(second.item))
+    }));
+    assert!(!check.file_findings.contains_key(&second.base));
+    assert!(!check.file_findings.contains_key("edits/kit.yaml"));
+}
+
+#[test]
+fn a_missing_source_has_its_own_finding() {
+    let t = Temp::new("share-missing-source");
+    package(&t.0, "", EDIT_ITEM);
+    std::fs::remove_file(t.0.join("packages/mine/edits/kit.yaml")).unwrap();
+    let (check, ready) = look(&t, true);
+    assert!(ready.is_none());
+    assert_eq!(check.file_findings["edits/kit.yaml"][0].fix, Some(Fix::Item(0)));
+    assert!(check.file_findings["edits/kit.yaml"][0].words.contains("has no file"));
+}
+
+#[test]
+fn marked_patch_list_blocks_both_export_preflight_and_archive() {
+    let t = Temp::new("share-marked-list");
+    package(&t.0, "", EDIT_ITEM);
+    let list = ::workspace::patches::FILE;
+    std::fs::write(t.0.join("packages/mine").join(list), disc_mark::seal_toml("[]")).unwrap();
+    for store in [None, Some(t.0.as_path())] {
+        let preflight = archive::exportable(&t.0, store, "mine").err().unwrap().to_string();
+        let pack = archive::pack(&t.0, store, "mine").unwrap_err().to_string();
+        assert_eq!(preflight, pack);
+        assert!(pack.contains(list) && pack.contains("can't be exported"), "{pack}");
+    }
+    let (check, ready) = look(&t, true);
+    assert!(ready.is_none() && says(&check, list));
+    assert!(check.file_findings.is_empty());
+}
+
+#[test]
+fn moving_an_item_out_of_a_disc_package_keeps_its_provenance() {
+    use crate::app::changes_rows::RowKey;
+    use crate::app::package_doc;
+
+    let t = Temp::new("share-moved-disc");
+    package(&t.0, "built_from_disc = true", EDIT_ITEM);
+    package_doc::new(&t.0, "other", "Other").unwrap();
+    let (mut app, _) = app(&t);
+    let moved = app.move_rows("mine", "other", &[RowKey::Item("edits/kit.yaml".into())]).unwrap();
+    assert_eq!(moved.rows, 1, "{moved:?}");
+    let (loaded, _) = loaded_local(&t.0, "other").unwrap();
+    assert!(loaded.package.manifest.package.built_from_disc);
+    assert_eq!(loaded.files["edits/kit.yaml"], EDITS.as_bytes());
+    assert!(app.share_now("other").unwrap_err().contains("built from your own disc"));
+    assert!(archive::pack(&t.0, None, "other").unwrap_err().to_string().contains("built from your own disc"));
+}
+
+#[test]
+fn marked_picture_cannot_go_via_update_or_forge_upload() {
+    let t = Temp::new("share-marked-picture");
+    package(&t.0, "", EDIT_ITEM);
+    let (mut app, fake) = app(&t);
+    app.share_now("mine").unwrap();
+    let marked = disc_mark::seal_png(&png()).unwrap();
+    let path = t.0.join("picture.png");
+    std::fs::write(&path, &marked).unwrap();
+    crate::app::package_doc::picture(&t.0, "mine", Some(&path)).unwrap();
+    let why = app.share_words_now("mine").unwrap_err();
+    assert!(why.contains("picture.png") && why.contains("built from your own disc"), "{why}");
+
+    // A caller with a prepared payload must still pass the transfer check.
+    let (loaded, _) = loaded_local(&t.0, "mine").unwrap();
+    let publish = Publish {
+        document: PackageDocument { manifest: loaded.package.manifest, lock: loaded.package.lock, credit: None },
+        files: loaded.files.into_iter().collect(),
+    };
+    assert!(app.live_account.publish("mine", &publish).unwrap_err().contains("built from your own disc"));
+    assert!(app.live_account.reword("mine", &publish).unwrap_err().contains("built from your own disc"));
+    assert!(app.live_account.upload("{}", Some(&marked)).unwrap_err().contains("can't be uploaded"));
+    assert_eq!(fake.published.load(Ordering::Relaxed), 1);
+    assert!(fake.reworded.lock().unwrap().is_empty());
+    assert!(fake.sent.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -142,15 +249,183 @@ fn a_share_lands_on_live_and_the_same_one_again_adds_nothing() {
     assert_eq!(fake.packages.lock().unwrap().len(), 1);
     assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
 
-    // A changed package is another one beside it. Its words alone are no
-    // change: a package is known by what it does (`PackageId`).
-    package(&t.0, "description = \"Better\"", EDIT_ITEM);
-    assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+    // The second share sent nothing.
+    assert_eq!(fake.published.load(Ordering::Relaxed), 1);
+
+    // A package with something else in it is another one beside it.
     std::fs::write(t.0.join("packages/mine/edits/kit.yaml"), EDITS.replace("value: 1", "value: 2")).unwrap();
     let older = app.shared("mine").unwrap();
     assert_eq!((older["on_live"].as_str(), older["count"].as_u64()), (Some("older"), Some(1)));
     assert!(app.share_now("mine").unwrap().created);
     assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+}
+
+#[test]
+fn words_and_a_picture_changed_after_a_share_are_newer_here() {
+    use crate::app::package_doc::picture;
+    let t = Temp::new("share-words");
+    let head = "description = \"Good\"\nimage = \"picture.png\"";
+    let toml = t.0.join("packages/mine/package.toml");
+    package(&t.0, head, EDIT_ITEM);
+    let shot = t.0.join("packages/mine/picture.png");
+    std::fs::write(&shot, png()).unwrap();
+    let (mut app, fake) = app(&t);
+    let first = app.share_now("mine").unwrap();
+    let was = std::fs::read_to_string(&toml).unwrap();
+
+    let credited = format!("{was}\n[credit]\nauthors = [\"Someone\"]\n");
+    let changes = [
+        ("title", was.replace("\"Mine\"", "\"Mine too\"")),
+        ("description", was.replace("Good", "Better")),
+        ("description", was.replace("description = \"Good\"\n", "")),
+        ("picture", was.replace("image = \"picture.png\"\n", "")),
+        ("credit", credited),
+    ];
+    for (part, text) in changes {
+        std::fs::write(&toml, text).unwrap();
+        let on = app.shared("mine").unwrap();
+        assert_eq!((on["on_live"].as_str(), &on["newer"]), (Some("words"), &json!([part])), "{on}");
+        assert_eq!(on["package_id"], json!(first.package_id), "the contents are the same");
+        assert!(on["words"].as_str().unwrap().starts_with(&format!("Its {part} is newer here. ")), "{on}");
+        let why = app.share_now("mine").unwrap_err();
+        assert_eq!(on["words"], json!(why));
+    }
+
+    // Another picture in the same file. The same one in another file is not newer.
+    std::fs::write(&toml, &was).unwrap();
+    let from = t.0.join("shot.png");
+    std::fs::write(&from, png()).unwrap();
+    std::fs::rename(&shot, t.0.join("packages/mine/view.png")).unwrap();
+    std::fs::write(&toml, was.replace("picture.png", "view.png")).unwrap();
+    assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+    picture(&t.0, "mine", Some(&from)).unwrap();
+    assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+    let mut other = png();
+    other.extend_from_slice(b"more");
+    std::fs::write(&from, other).unwrap();
+    picture(&t.0, "mine", Some(&from)).unwrap();
+    assert_eq!(app.shared("mine").unwrap()["newer"], json!(["picture"]));
+
+    // Nothing was sent for any of it, and Live has the first words.
+    assert_eq!(fake.published.load(Ordering::Relaxed), 1);
+    assert!(fake.reworded.lock().unwrap().is_empty());
+    assert_eq!(fake.packages.lock().unwrap()[0].description.as_deref(), Some("Good"));
+
+    // A change to what is in it takes them along.
+    std::fs::write(&toml, was.replace("Good", "Better")).unwrap();
+    std::fs::write(t.0.join("packages/mine/picture.png"), png()).unwrap();
+    std::fs::write(t.0.join("packages/mine/edits/kit.yaml"), EDITS.replace("value: 1", "value: 2")).unwrap();
+    assert!(app.share_now("mine").unwrap().created);
+    assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+    assert_eq!(fake.packages.lock().unwrap()[1].description.as_deref(), Some("Better"));
+}
+
+#[test]
+fn only_the_newer_words_and_picture_go_to_live() {
+    use crate::app::package_doc::picture;
+    let t = Temp::new("share-reword");
+    package(&t.0, "description = \"Good\"", EDIT_ITEM);
+    let (mut app, fake) = app(&t);
+    let why = app.share_words_now("mine").unwrap_err();
+    assert!(why.starts_with("Live does not have it as it is here"), "{why}");
+    let first = app.share_now("mine").unwrap();
+    let was = fake.documents.lock().unwrap()[0].clone();
+    // Nothing is newer, so nothing goes.
+    assert!(app.share_words_now("mine").unwrap().words.is_empty());
+    assert!(fake.reworded.lock().unwrap().is_empty());
+
+    let credit = format!("{EDIT_ITEM}\n[credit]\nauthors = [\"Someone\"]\n");
+    package(&t.0, "description = \"Better\"", &credit);
+    let sent = app.share_words_now("mine").unwrap();
+    assert_eq!((sent.words, sent.package_id, sent.created), (vec![Part::Description], first.package_id, false));
+    assert_eq!(*fake.reworded.lock().unwrap(), [false], "no file went with it");
+    // The credit is the one it was shared with, and the page still says so.
+    let on = app.shared("mine").unwrap();
+    assert_eq!(on["newer"], json!(["credit"]));
+    assert!(on["words"].as_str().unwrap().contains(CREDIT_STAYS), "{on}");
+    assert!(app.share_words_now("mine").unwrap().words.is_empty());
+
+    // A picture goes as its file and its name, off the page's own button.
+    package(&t.0, "description = \"Better\"", EDIT_ITEM);
+    let from = t.0.join("shot.png");
+    std::fs::write(&from, png()).unwrap();
+    picture(&t.0, "mine", Some(&from)).unwrap();
+    app.share_words_start("mine");
+    assert!(app.live_account.sending.as_ref().is_some_and(|s| s.words));
+    assert_eq!(live::finished(&mut app.live_account).unwrap(), "Live has the new picture of Mine");
+    assert_eq!(*fake.reworded.lock().unwrap(), [false, true]);
+    assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+
+    // What is in it is as it was shared, and nothing was shared again.
+    let now = fake.documents.lock().unwrap()[0].clone();
+    assert_eq!((now.package.id, &now.manifest.items), (was.package.id, &was.manifest.items));
+    assert_eq!(now.lock.files["edits/kit.yaml"], was.lock.files["edits/kit.yaml"]);
+    assert_eq!(now.manifest.package.description.as_deref(), Some("Better"));
+    assert_eq!(fake.published.load(Ordering::Relaxed), 1);
+
+    // Words over Live's limit are said here, before anything is sent.
+    let long = "x".repeat(packages::MAX_DESCRIPTION + 1);
+    package(&t.0, &format!("description = \"{long}\""), EDIT_ITEM);
+    let why = app.share_words_now("mine").unwrap_err();
+    assert_eq!(why, "The description is over 2000 characters.");
+    assert!(look(&t, true).0.stops().any(|s| s.words == why && s.fix == Some(Fix::Words)));
+    // Live's own refusal is told as it is.
+    package(&t.0, "description = \"Best\"", EDIT_ITEM);
+    *fake.refuse_with.lock().unwrap() = Some("Live refused: only its publisher changes a package's words".into());
+    app.share_words_start("mine");
+    assert!(live::finished(&mut app.live_account).unwrap_err().contains("only its publisher"));
+    assert_eq!(fake.reworded.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn the_page_compares_the_words_once_they_are_read() {
+    fn looked(app: &mut App) -> Option<OnLive> {
+        let c = app.share_shown("mine");
+        app.live_account.look_at_packages(c.live_id());
+        for _ in 0..5000 {
+            app.live_account.poll();
+            if let Some(on) = app.on_live(&c) {
+                return Some(on);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        None
+    }
+    let t = Temp::new("share-look");
+    package(&t.0, "", EDIT_ITEM);
+    let (mut app, _) = app(&t);
+    // The list is read while Live has none of it, then again after the share.
+    assert_eq!(looked(&mut app), Some(OnLive::Nothing));
+    app.share_now("mine").unwrap();
+    assert!(matches!(looked(&mut app), Some(OnLive::Same { .. })));
+
+    package(&t.0, "description = \"Better\"", EDIT_ITEM);
+    app.package_document.revision += 1;
+    let Some(OnLive::Words { newer, .. }) = looked(&mut app) else { panic!("not newer") };
+    assert_eq!(newer, [Part::Description]);
+
+    // Other contents here, then the shared ones again.
+    let edits = t.0.join("packages/mine/edits/kit.yaml");
+    std::fs::write(&edits, EDITS.replace("value: 1", "value: 2")).unwrap();
+    app.package_document.revision += 1;
+    assert!(matches!(looked(&mut app), Some(OnLive::Older { count: 1, .. })));
+    package(&t.0, "", EDIT_ITEM);
+    app.package_document.revision += 1;
+    assert!(matches!(looked(&mut app), Some(OnLive::Same { .. })));
+}
+
+#[test]
+fn several_newer_parts_are_one_sentence() {
+    assert_eq!(newer_words(&[Part::Description]), "Its description is newer here. Update on Live sends only that.");
+    assert_eq!(
+        newer_words(&[Part::Title, Part::Description, Part::Picture]),
+        "Its title, description and picture are newer here. Update on Live sends only those."
+    );
+    // The credit does not go that way, so it is said apart.
+    let both = newer_words(&[Part::Title, Part::Credit]);
+    assert!(both.starts_with("Its title is newer here. Update on Live sends only that. Its credit is newer here."), "{both}");
+    assert!(newer_words(&[Part::Credit]).contains(CREDIT_STAYS) && !newer_words(&[Part::Credit]).contains(UPDATE));
+    assert!(CREDIT_STAYS.chars().count() <= 90);
 }
 
 #[test]

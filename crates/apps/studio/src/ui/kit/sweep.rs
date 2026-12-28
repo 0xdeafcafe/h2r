@@ -74,7 +74,7 @@ pub(crate) struct SweepHit {
     /// Go this many steps on through them.
     pub turned: f32,
     /// The menu of the place that is picked is asked for.
-    pub menu: bool,
+    pub menu: Option<crate::ui::kit::popup_anchor::Rect>,
     /// It has the keyboard: the ring is on it, or it was pressed last.
     keys: bool,
 }
@@ -182,7 +182,7 @@ impl Sweep<'_> {
         let tip = Tip::new(self.name, self.does).note(&said).key(Bound::Focused("Left, Right, Up, Down"));
         let part = touch(ui, &format!("##{}", self.id), size, &tip);
         let mut hit = SweepHit { touch: part, ..SweepHit::default() };
-        if theme::posed().is_none() {
+        if crate::ui::kit::touch::posed().is_none() {
             self.pointer(ui, &mut hit, view, under, on, grip);
             let free = !keys::steering() && !ui.io().want_text_input() && !popup_open(ui);
             hit.keys = part.focused || (grip.keys && free);
@@ -196,14 +196,19 @@ impl Sweep<'_> {
     fn pointer(&self, ui: &Ui, hit: &mut SweepHit, view: View, under: Option<usize>, on: Option<usize>, grip: &mut Grip) {
         let part = hit.touch;
         let mouse = ui.io().mouse_pos();
-        hit.menu = part.asks_menu(ui) && on.is_some();
         if ui.is_mouse_clicked(MouseButton::Left) && !popup_open(ui) {
             grip.keys = part.hovered;
         }
-        if part.hovered && ui.is_mouse_clicked(MouseButton::Right) {
-            hit.menu = under.is_some();
+        let menu = if part.right_click(ui) {
             hit.picked = under.map(Some);
-        }
+            under
+        } else {
+            on.filter(|_| part.menu_key(ui))
+        };
+        hit.menu = menu.map(|i| {
+            let at = view.screen(self.places[i].at);
+            crate::ui::kit::popup_anchor::Rect { min: at.map(|v| v - NEAR), max: at.map(|v| v + NEAR) }
+        });
         if part.pressed {
             hit.picked = Some(under);
             grip.held = under.map(|i| Held::new(view, self.places, i, mouse));
@@ -257,13 +262,13 @@ impl Sweep<'_> {
         behind(ui, view, a, b);
         let middle = view.screen([0.0, 0.0]);
         for by in [[6.0, 0.0], [0.0, 6.0]] {
-            dl.add_line([middle[0] - by[0], middle[1] - by[1]], [middle[0] + by[0], middle[1] + by[1]], t::WARN).thickness(2.0).build();
+            dl.add_line([middle[0] - by[0], middle[1] - by[1]], [middle[0] + by[0], middle[1] + by[1]], crate::theme::ink(t::WARN)).thickness(2.0).build();
         }
         text(ui, &dl, middle[0] + space::ICON + 4.0, middle[1] + 2.0, WORDS, 200.0, t::DIM, self.middle);
 
         let ats: Vec<[f32; 2]> = self.places.iter().map(|p| view.screen(p.at)).collect();
         for pair in ats.windows(2) {
-            dl.add_line(pair[0], pair[1], t::ACCENT).thickness(2.0).build();
+            dl.add_line(pair[0], pair[1], crate::theme::ink(t::ACCENT)).thickness(2.0).build();
         }
         let ahead = |at: [f32; 2], faces: f32, long: f32| [at[0] + faces.cos() * long, at[1] - faces.sin() * long];
         for (i, (p, at)) in self.places.iter().zip(&ats).enumerate() {
@@ -274,14 +279,14 @@ impl Sweep<'_> {
                 (_, _, true) => t::ACCENT_HOVER,
                 _ => t::ACCENT,
             };
-            dl.add_line(*at, ahead(*at, p.faces, FACES), ink).thickness(if picked { 2.0 } else { 1.0 }).build();
-            dl.add_circle(*at, if picked { PICKED } else { DOT }, ink).filled(true).build();
+            dl.add_line(*at, ahead(*at, p.faces, FACES), crate::theme::ink(ink)).thickness(if picked { 2.0 } else { 1.0 }).build();
+            dl.add_circle(*at, if picked { PICKED } else { DOT }, crate::theme::ink(ink)).filled(true).build();
             text(ui, &dl, at[0] + 7.0, at[1] - 16.0, WORDS, 40.0, if picked { t::TEXT } else { t::DIM }, &i.to_string());
         }
         if let Some(now) = self.now {
             let at = view.screen(now.at);
-            dl.add_line(at, ahead(at, now.faces, NOW_FACES), t::OK).thickness(2.0).build();
-            dl.add_circle(at, DOT, t::OK).build();
+            dl.add_line(at, ahead(at, now.faces, NOW_FACES), crate::theme::ink(t::OK)).thickness(2.0).build();
+            dl.add_circle(at, DOT, crate::theme::ink(t::OK)).build();
         }
         text(ui, &dl, a[0] + space::EDGE, a[1], size::ROW, b[0] - a[0] - 2.0 * space::EDGE, t::DIM, self.ways);
         line(&dl, a, b, t::LINE);

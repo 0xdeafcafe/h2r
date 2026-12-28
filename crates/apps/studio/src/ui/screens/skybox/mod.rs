@@ -36,6 +36,7 @@ use crate::ui::screens::world::day::{Day, TALL, Whose};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 pub(in crate::ui) use picture::rest;
+pub(in crate::ui) use picture::borrowed_world_camera;
 
 const LAYERS: &str = "layers";
 const PICKED: &str = "picked";
@@ -271,7 +272,7 @@ impl Screen for Skybox {
         let wears = self.open.wears(cx.app);
         self.picture.draw(cx, wears.as_deref(), &mut self.library);
         self.open.draw(cx);
-        crate::theme::settle_cursor(ui);
+        crate::ui::kit::touch::settle_cursor(ui);
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -279,7 +280,7 @@ impl Screen for Skybox {
             Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(260.0),
             Pane::new(PICKED, "Picked", Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
-            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL),
+            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL + 92.0),
             Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(TALL),
         ]
     }
@@ -323,7 +324,20 @@ impl Screen for Skybox {
             cells.push(Cell { id: "sky-shown", words, does: "How much of the sky's list is in the sky. Press to show all of it", acts: hidden > 0 });
         }
         let (words, does) = built(app.level_sky_built());
-        if app.level_sky().is_some() && !words.is_empty() {
+        #[cfg(not(feature = "native"))]
+        let (words, does) = match (app.level_with_sky(), app.level_sky_builds()) {
+            (Some(_), _) => ("Built", "The level is built with this sky. Download gives it to you"),
+            (None, true) => ("Not in the level yet", "Build puts this sky in the level, for you to download"),
+            (None, false) => (words, does),
+        };
+        #[cfg(not(feature = "native"))]
+        if let Some(running) = &app.package_levels.running {
+            cells.push(Cell { id: "sky-built", words: running.step(), does: "The package of this sky is being built", acts: false });
+            return Status { hint: self.hint(app), cells };
+        }
+        if let Some(running) = app.new_map_running() {
+            cells.push(Cell { id: "sky-built", words: running.step(), does: "The map is being built", acts: false });
+        } else if app.level_sky().is_some() && !words.is_empty() {
             cells.push(Cell { id: "sky-built", words: words.into(), does, acts: false });
         }
         Status { hint: self.hint(app), cells }
@@ -342,8 +356,7 @@ fn built(built: Built) -> (&'static str, &'static str) {
         Built::Never => ("Studio only", "The level has no sky of its own to change, so the game keeps what it has"),
         Built::Given => ("In the game at the next load", "The package has this sky, and the game puts it in when it loads the level"),
         Built::Yes => ("In the game", "The map was built with this sky"),
-        Built::No if cfg!(feature = "native") => ("Not in the game yet", "Build puts this sky in the map"),
-        Built::No => ("Not in the game yet", "h2studio puts this sky in the map, when it builds the package"),
+        Built::No => ("Not in the game yet", "Build puts this sky in the map"),
         Built::Drawing => ("Being drawn for the game", "It is drawn finely once nothing has changed for a moment"),
     }
 }

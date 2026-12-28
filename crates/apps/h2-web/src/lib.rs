@@ -27,6 +27,14 @@
 //! The buildings a level has (`buildings`, feature `buildings`, on by
 //! default) are cut out of it for Studio's Building tool.
 //!
+//! A map of the visitor's own (`made_maps`, feature `maps`, on by default) is
+//! built over the disc for Studio's New scenario, and built again as it is
+//! changed. A package (`package_build`, the same feature) is built on one level
+//! of the disc at a time.
+//!
+//! For Studio's Index of every level `h2w_tag_list` reads what tags one map
+//! holds and which of them each names ([`tag_lists`]).
+//!
 //! The boot load (`boot`, feature `boot`, on by default) runs the game's
 //! asset loads for the main menu over the page's files, one step per
 //! `h2w_boot_step`.
@@ -41,6 +49,14 @@ mod buildings;
 #[cfg(feature = "boot")]
 pub mod boot;
 pub mod doc;
+#[cfg(feature = "maps")]
+mod level_glb;
+#[cfg(feature = "maps")]
+pub mod made_maps;
+#[cfg(all(target_arch = "wasm32", feature = "module", feature = "maps"))]
+mod map_exports;
+#[cfg(feature = "maps")]
+pub mod package_build;
 #[cfg(feature = "movie")]
 pub mod movie;
 #[cfg(feature = "module")]
@@ -51,6 +67,9 @@ pub mod ranges;
 pub mod report;
 #[cfg(feature = "scenario")]
 pub mod scenario;
+pub mod tag_lists;
+#[cfg(feature = "maps")]
+pub mod xbox;
 
 // The page calls the module's own installer; a test binary needs one too.
 #[cfg(test)]
@@ -251,6 +270,37 @@ mod editor {
         })())
     }
 
+    /// What the list of a map's tags is kept under (`tag_lists::key`): the
+    /// map as `h2w_doc_open` names it. Answers the key.
+    ///
+    /// # Safety
+    /// `path_ptr..+path_len` is from `h2w_alloc` (or `path_len` is 0).
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_tag_list_key(handle: u32, path_ptr: *const u8, path_len: u32) -> u32 {
+        // SAFETY: the caller's contract.
+        let path = unsafe { path_arg(path_ptr, path_len) };
+        answer(region(handle, &path).and_then(|(base, len)| tag_lists::key(PageFile::new(handle), base, len)))
+    }
+
+    /// The tags of a map and what each names (`tag_lists::MapTags::encode`)
+    /// into the binary result: the map as `h2w_doc_open` names it. Answers
+    /// how many there are.
+    ///
+    /// # Safety
+    /// `path_ptr..+path_len` is from `h2w_alloc` (or `path_len` is 0).
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_tag_list(handle: u32, path_ptr: *const u8, path_len: u32) -> u32 {
+        // SAFETY: the caller's contract.
+        let path = unsafe { path_arg(path_ptr, path_len) };
+        answer((|| -> Result<usize, String> {
+            let (base, len) = region(handle, &path)?;
+            let mut map = map::Map::from_region(PageFile::new(handle), base, len).map_err(|e| e.to_string())?;
+            let list = tag_lists::read(&mut map, registry()).map_err(|e| e.to_string())?;
+            SAVED.with_borrow_mut(|s| *s = list.encode());
+            Ok(list.tags.len())
+        })())
+    }
+
     /// One file of a level: its name, and where it is as `region` takes it.
     #[cfg(feature = "scenario")]
     #[derive(serde::Deserialize)]
@@ -267,6 +317,15 @@ mod editor {
         handle: u32,
         base: u64,
         len: u64,
+    }
+
+    #[cfg(feature = "scenario")]
+    impl PageRegion {
+        /// Where it starts in the page's file.
+        #[cfg(feature = "maps")]
+        pub(super) fn begins(&self) -> u64 {
+            self.base
+        }
     }
 
     #[cfg(feature = "scenario")]
@@ -404,6 +463,12 @@ mod editor {
                 Some(written) => written?,
                 None => ranges::save_patched(&mut map, &ranges::decode_patches(patches)?, &mut out)?,
             };
+            #[cfg(feature = "maps")]
+            content::disc_mark::check(
+                std::path::Path::new(&path).file_name().and_then(|name| name.to_str()).unwrap_or("The map"),
+                out.get_ref(),
+                content::disc_mark::Way::Export,
+            ).map_err(|why| why.to_string())?;
             SAVED.with_borrow_mut(|s| *s = out.into_inner());
             Ok(serde_json::json!({ "bytes": n }))
         })())

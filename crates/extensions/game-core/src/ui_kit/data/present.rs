@@ -58,6 +58,9 @@ fn placed(rect: [i16; 4], at: Option<[i16; 2]>, size: Option<[u16; 2]>) -> [i16;
 /// the design system `design`'s presets.
 pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<ScreenSpec, DataError> {
     let mut s = s.clone();
+    if doc.settings.is_some() && doc.widget("caption").is_none() {
+        s.texts.retain(|t| t.id != "caption");
+    }
     let style = |c: &Option<String>| -> Result<Option<(i16, [f32; 3])>, DataError> {
         match c {
             Some(c) if design.component(c)?.font.is_some() => Ok(Some(design.text_style(c)?)),
@@ -134,7 +137,8 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
                     if let Some(text) = text_over(doc, id, w, &slot, &t.text.clone())? {
                         t.text = text;
                     }
-                    if let Some((font, colour)) = style(&w.component)? {
+                    // The tab that is on has its own style, by state.
+                    if let Some((font, colour)) = style(&w.component)?.filter(|_| !id.starts_with("tab.")) {
                         t.font = font;
                         t.colour = colour;
                     }
@@ -144,13 +148,43 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
                     t.rect = placed(t.rect, w.at, w.size);
                     continue;
                 }
+                // Pieces that exist only in the file, including the
+                // caption added after the original spec was drawn.
+                let added = crate::ui_kit::parts::owner(&doc.parts, id).is_some() || (doc.settings.is_some() && id == "caption");
+                if added && let (Some(at), Some(size), Some(c)) = (w.at, w.size, &w.component)
+                {
+                    if let Some(a) = w.art {
+                        let art = Art::Screen { screen_id: a.screen, pane: a.pane, index: a.index, image: a.image };
+                        if !s.art.iter().any(|drawn| drawn.at == at && drawn.art == art) {
+                            s.art.push(crate::ui_kit::view::PaneArt { art, at, size, depth: 0 });
+                        }
+                    } else if let Some(text) = &w.text {
+                        let (font, colour) = design.text_style(c)?;
+                        s.texts.push(crate::ui_kit::spec::PaneText {
+                            id: id.clone(),
+                            rect: placed([0; 4], Some(at), Some(size)),
+                            font,
+                            colour,
+                            right: design.component(c)?.justify.as_deref() == Some("right"),
+                            text: text.clone(),
+                        });
+                    }
+                }
             }
         }
     }
-    let label = |i: usize| doc.row_text(i).filter(|t| !lone_slot(t));
+    // On a view, the list goes where the view puts it.
+    if let Some(l) = doc.placed.as_ref().and_then(|p| p.list)
+        && s.dialog.is_none()
+    {
+        s.list = crate::ui_kit::spec::ListPlace::from(Some(l));
+    }
+    // What stands in for the rows (loading, empty, failed) is none of them.
+    let stands_in = matches!(s.rows.as_slice(), [r] if doc.blank.values().any(|b| b.text == r.label));
+    let label = |i: usize| doc.row_text(i).filter(|t| !stands_in && !lone_slot(t));
     for (i, row) in s.rows.iter_mut().enumerate() {
         if let Some(label) = label(i) {
-            row.label = label.into();
+            row.label = if row.heading { label.to_uppercase() } else { label.into() };
         }
     }
     if let Some(d) = &mut s.dialog {

@@ -129,3 +129,55 @@ fn the_clouds_are_over_the_open_sky_and_shade_what_stands_before_it() {
     let ground = draw(Some(&deck), None, near);
     assert!(ground[2] < clear[2] && ground[0] <= clear[0], "{ground:?}, in the shade");
 }
+
+/// A full deck in a frame of the renderer's own takes its light from the sky
+/// the map wears, from the first frame that has it, and has none of the last.
+#[test]
+fn a_level_s_clouds_are_lit_by_the_sky_it_wears_now() {
+    use scenario_edit::geometry::Camera;
+    use scenario_edit::render::Viewport;
+
+    let Ok(ctx) = gfx::GfxContext::headless() else { return eprintln!("SKIPPED (no GPU adapter, not a pass)") };
+    let size = [64, 48];
+    let vp = Viewport::new(&ctx.device);
+    let deck = SkyClouds { coverage: 1.0, deck: 1.0, wind: [0.0; 2], shafts: 0.0, ..SkyClouds::default() };
+    let look = crate::LevelLook { clouds: Some(deck), sky: false, fog: false, ..Default::default() };
+    let up = RenderCamera { forward: [0.6, 0.0, 0.8], up: [-0.8, 0.0, 0.6], ..crate::camera(&Camera::default(), size) };
+    let under = |colour: [u8; 4]| {
+        let sky = Dome { width: 8, height: 4, rgba: colour.repeat(32) };
+        Some(Arc::new(Dressing { sky: Some(sky), ..Dressing::default() }))
+    };
+    let mut picture = crate::LevelPicture::default();
+    let mut draw = |dressing: Option<Arc<Dressing>>| {
+        let mut sum = [0_i64; 3];
+        for _ in 0..SETTLE {
+            let (worlds, _) = vp.native_shared();
+            let level = crate::Level {
+                worlds: &worlds,
+                objects: None,
+                collision: None,
+                fog: frame_scene::ViewFog::NONE,
+                camera: up,
+                dressing: dressing.clone(),
+                air: None,
+                mist: None,
+                scene: Vec::new(),
+            };
+            let frame = picture.draw(&ctx, level, &look, size).frame;
+            let pixels = gfx::readback::read_texture(&ctx, &frame.colour, wgpu::TextureAspect::All, 4, frame.size);
+            sum = [0, 1, 2].map(|c| pixels.chunks(4).map(|p| i64::from(p[c])).sum::<i64>() / (pixels.len() as i64 / 4));
+        }
+        sum
+    };
+    let dark = draw(under([6, 6, 6, 255]));
+    let red = draw(under([200, 20, 20, 255]));
+    let green_sky = under([20, 200, 20, 255]);
+    let green = draw(green_sky.clone());
+    let later = draw(green_sky);
+    let none = draw(None);
+    assert!(red.iter().sum::<i64>() > dark.iter().sum::<i64>() + 30, "{red:?} after a dark sky's {dark:?}");
+    assert!(red[0] - red[1] > green[0] - green[1] + 10, "{red:?} under a red sky, {green:?} under a green one");
+    let drift = (0..3).map(|c| (later[c] - green[c]).abs()).max().unwrap_or(0);
+    assert!(drift <= 6, "{green:?} still had the red sky, {later:?} later");
+    assert!((none[0] - none[1]).abs() < (green[0] - green[1]).abs(), "{none:?} has nothing of {green:?}");
+}

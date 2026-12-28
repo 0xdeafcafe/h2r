@@ -298,7 +298,7 @@ Group (`0x68`):
 | `48` block, stride 4 | Instance render info | E `0x0004d3c2`, `0x000d172b` (`[group+4Ch]`) |
 | `50` block, stride `c` | Instance bucket references | E `0x0004d373`..`0x0004d37c` (`[group+54h]`, `index × 0xc`) |
 | `58` block | Not reviewed | V: nonempty in 63 groups; not decoded |
-| `60` block, stride `c` | Cluster bucket references | E `0x0004d2f2`..`0x0004d303` (`[group+64h]`, `index × 0xc`) |
+| `60` block, stride `c` | Cluster bucket references: despite the name, taken for object records alone ([native-world.md](../../engine/native-render/world/native-world.md)) | E `0x0004d2f2`..`0x0004d303` (`[group+64h]`, `index × 0xc`) |
 
 Render info (4 bytes): i16 bitmap index at `00` (E `0x0004d3ff`), i8 palette
 index at `02` (E `0x0004d406`, `cmp -1` at `0x0004d40a`); −1 means none. V:
@@ -323,9 +323,10 @@ Bucket reference (`0xc`):
 
 The engine multiplies the selected offset by 4 and writes it into the
 bucket's first descriptor (`0x0004d3a1`, `0x0004d331`). For an instance it
-reads the first entry (E `0x0004d37f`, `0x0004d386`); for a cluster it reads
-the entry chosen by a 9-bit field of the render key (E `0x0004d309`..
-`0x0004d311`). Neither path tests for `0xffff`.
+reads the first entry (E `0x0004d37f`, `0x0004d386`); for an object, whose
+references are the cluster bucket references, it reads the entry chosen by a
+9-bit field of the render key (E `0x0004d309`..`0x0004d311`), the model
+section. Neither path tests for `0xffff`.
 
 The decoder's `None` for
 `0xffff` is a disc observation only: 66 references hold it as their first

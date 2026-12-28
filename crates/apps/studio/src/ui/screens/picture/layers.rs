@@ -17,6 +17,7 @@ use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Combo, Slider, TextField};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tile::{LAYER, Layer};
@@ -62,7 +63,7 @@ pub(super) struct Layers {
     more: BTreeSet<NodeId>,
     /// The one whose name is typed, the name so far, and whether its field
     /// has had the keyboard.
-    naming: Option<(NodeId, String, bool)>,
+    naming: Option<Draft<NodeId>>,
     /// The picked layer's mask is what is painted.
     pub mask: bool,
     /// Why nothing paints the lowest layer.
@@ -211,7 +212,7 @@ impl Layers {
         for (n, node) in nodes.iter().enumerate().rev() {
             let picture = self.small(cx, node);
             let fixed = disc && n == 0;
-            if self.naming.as_ref().is_some_and(|(id, ..)| *id == node.id) {
+            if self.naming.as_ref().is_some_and(|draft| draft.of == node.id) {
                 ask = self.name(ui, w).or(ask);
                 continue;
             }
@@ -250,10 +251,10 @@ impl Layers {
             if hit.clicked {
                 self.pick(ui, cx.app, nodes, node.id);
             }
-            if !fixed && hit.touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            if !fixed && off.is_none() && (rename::requested(ui, &hit.touch) || (hit.touch.hovered && ui.is_mouse_double_clicked(MouseButton::Left))) {
                 ask = Some(Ask::Name(node.id));
             }
-            ask = self.row_keys(ui, &hit.touch, node, n, off).or(ask);
+            ask = self.row_keys(ui, &hit.touch, n, off).or(ask);
             if n > 0 && off.is_none() {
                 drag::carry(ui, &hit.touch, || Carried {
                     what: Cargo::Entry { of: OWN.to_owned(), key: node.id.0.to_string() },
@@ -284,13 +285,10 @@ impl Layers {
         ask
     }
 
-    /// Return renames the layer that has the ring, and Delete takes it out.
-    fn row_keys(&self, ui: &Ui, on: &Touch, node: &Node, n: usize, off: Option<&str>) -> Option<Ask> {
+    /// Delete takes out the layer that has the ring.
+    fn row_keys(&self, ui: &Ui, on: &Touch, n: usize, off: Option<&str>) -> Option<Ask> {
         if off.is_some() || n == 0 {
             return None;
-        }
-        if on.key(ui, Key::F2) {
-            return Some(Ask::Name(node.id));
         }
         (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)).then_some(Ask::Remove)
     }
@@ -317,21 +315,18 @@ impl Layers {
 
     /// The field a layer's name is typed in, in its row's place.
     fn name(&mut self, ui: &Ui, w: f32) -> Option<Ask> {
-        let (id, words, had) = self.naming.as_mut()?;
+        let draft = self.naming.as_mut()?;
+        let id = draft.of;
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y + (LAYER - size::FIELD) * 0.5]);
-        if !*had {
-            ui.set_keyboard_focus_here();
-        }
-        TextField::new("layer-name", Tip::new("Name", "What the layer is called"), "A name", w - 2.0 * space::EDGE).show(ui, words);
-        let left = *had && !ui.is_item_active();
-        *had |= ui.is_item_active();
-        let done = (left && !ui.is_key_pressed(Key::Escape) && !words.trim().is_empty()).then(|| Ask::Set(*id, Change::Name(words.trim().to_owned())));
+        let field = TextField::new("layer-name", Tip::new("Name", "Return keeps it. Escape puts it back"), "A name", w - 2.0 * space::EDGE);
+        let finished = draft.show(ui, field);
         end_at(ui, [x, y + LAYER]);
-        if left {
+        if let Some(name) = finished {
             self.naming = None;
+            return name.map(|name| Ask::Set(id, Change::Name(name)));
         }
-        done
+        None
     }
 
     fn menu(&mut self, ui: &Ui, node: &Node, n: usize, disc: bool, alpha: Alpha, off: Option<&str>) -> Option<Ask> {
@@ -347,7 +342,7 @@ impl Layers {
             row(MenuRow::new("layer-back", "Put back").icon(Icon::Undo).does("Takes what is over it away where something is selected, or all of it, so it shows through"), off, Ask::PutBack);
             menu::rule(ui);
         }
-        row(MenuRow::new("layer-rename", "Rename").key(Bound::Own("F2")), fixed, Ask::Name(node.id));
+        row(MenuRow::new("layer-rename", "Rename").does("Changes the layer name").key(Bound::Own("F2")), fixed, Ask::Name(node.id));
         row(MenuRow::new("layer-double", "Duplicate").icon(Icon::Duplicate), off, Ask::Double);
         let join = lowest.or((disc && n == 1 && self.more.is_empty()).then_some(self.stays));
         let words = if self.more.len() > 1 { "Join the picked ones" } else { "Join with the one below" };
@@ -440,7 +435,7 @@ impl Layers {
             }
             Ask::Name(id) => {
                 let name = d.node(id).map(|n| n.name.clone()).unwrap_or_default();
-                self.naming = Some((id, name, false));
+                self.naming = Some(Draft::new(id, &name));
                 None
             }
         };

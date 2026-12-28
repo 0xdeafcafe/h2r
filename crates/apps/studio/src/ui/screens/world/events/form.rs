@@ -6,18 +6,22 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use ::rules::events::{Action as Does, Audience, Condition, Decimal, Door, Event, Part, Placing, Repeat, Ticks, Trigger, Who};
 
 use super::sheet::{Kinds, Num, Picked, Sheet, Typed, kind_rows};
-use super::no_list;
+use super::list::rename_event;
+use super::{no_list, scope};
 use crate::app::events::make::{self, Take};
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, words};
 use crate::app::{Action, props::TEAM_NAMES};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::field::{Change, TextField};
+use crate::ui::kit::form::Property;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{feedback, form};
 use crate::ui::screens::world::parts::lines;
 use crate::ui::shell::Cx;
@@ -37,34 +41,77 @@ pub(super) struct Form {
     /// The event that is of.
     of: Option<usize>,
     typed: Typed,
+    name: Option<Draft<(usize, String)>>,
     /// A number is being dragged: one step until it is let go.
     dragging: bool,
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { when: true, only_if: true, does: true, part: true, in_a_match: true, condition: None, of: None, typed: None, dragging: false }
+        Self { when: true, only_if: true, does: true, part: true, in_a_match: true, condition: None, of: None, typed: None, name: None, dragging: false }
     }
 }
 
 impl Form {
+    fn name(&mut self, cx: &mut Cx<'_, '_>, i: usize, event: &Event, was: Option<&Event>) -> bool {
+        let ui = cx.ui;
+        let draft = &mut self.name;
+        if draft.as_ref().is_none_or(|draft| draft.of.0 != i || draft.of.1 != event.name) {
+            *draft = Some(Draft::new((i, event.name.clone()), &event.name).unfocused());
+        }
+        let tip = Tip::new("Name", "What the list, the script and other events call it");
+        let was = was.map(|e| e.name.as_str()).filter(|name| *name != event.name);
+        let change = if was.is_some() { Change::Everywhere } else { Change::None };
+        let row = Property { id: "event-name", tip, change, was: was.unwrap_or_default(), value: &event.name, ..Property::default() };
+        let mut finished = None;
+        let hit = row.show(ui, |w, _| {
+            if let Some(draft) = draft.as_mut() {
+                let field = TextField::new("event-name", tip, "", w).change(change);
+                finished = draft.show_checked(ui, field, |name| rename_event(cx.app, i, event, name));
+            }
+        });
+        if let Some(finished) = finished {
+            *draft = None;
+            if finished.is_some() {
+                return true;
+            }
+        }
+        if let Some(name) = hit.copied.as_deref().or(was.filter(|_| hit.reset)) {
+            match rename_event(cx.app, i, event, name) {
+                Ok(()) => return true,
+                Err(why) => {
+                    let draft = draft.get_or_insert_with(|| Draft::new((i, event.name.clone()), &event.name));
+                    draft.refuse(why);
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn show(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow) {
         if now.reading != Reading::Ready {
             let room = cx.room;
             return no_list(cx, now, "event-none", room);
         }
-        let Some(i) = cx.app.events.selected else {
-            let (words, hint) = if now.list.events.is_empty() {
-                ("No events yet", "An event says: when this happens, do that")
+        let Some(i) = cx.app.events.selected.filter(|&i| i < now.list.events.len()) else {
+            let add = Some(("Add an event", "Adds an event you can edit"));
+            let (words, hint, act) = if now.list.events.is_empty() {
+                ("No events yet", "", add)
+            } else if cx.app.bsp_only() && scope::here(cx.app, &now.list.events).is_empty() {
+                ("No events in this BSP", "", add)
             } else {
-                ("No event is picked", "Pick one in Events, or press an area")
+                ("Pick an event", "Choose an event from the list below.", None)
             };
-            let act = Some(("Add an event", "Adds one that says its name when a round starts, for you to change"));
             if feedback::empty(cx.ui, "event-first", Icon::Event, words, hint, act, cx.room) {
                 cx.actions.push(Action::Event(EventAction::Add { name: None, event: None }));
             }
             return;
         };
+        let ui = cx.ui;
+        scroll(ui, "##event-form", cx.room, || self.selected(cx, now, i));
+    }
+
+    fn selected(&mut self, cx: &mut Cx<'_, '_>, now: &EventsNow, i: usize) {
         if self.of != Some(i) {
             (self.of, self.condition) = (Some(i), None);
         }
@@ -79,8 +126,10 @@ impl Form {
         self.condition = self.condition.filter(|n| *n < event.conditions.len());
 
         refused(ui, cx.app.events.refused.as_deref());
+        if self.name(cx, i, &event, was.as_ref()) {
+            return;
+        }
         let mut sheet = Sheet { ui, now, event: i, typed: &mut self.typed, moved: false };
-        sheet.text((&mut event, was.as_ref()), ("event-name", "Name", "What the list, the script and other events call it"), "", |e| Some(&mut e.name));
         form::band(ui, "event-when", "When", "", &mut self.when);
         if self.when {
             when(&mut sheet, &mut event, was.as_ref());
@@ -214,7 +263,7 @@ fn when(s: &mut Sheet<'_>, event: &mut Event, was: Option<&Event>) {
     let old = was.map(|w| &w.when);
     take(picked, &mut event.when, old);
     let at = &mut event.when;
-    s.named((&mut *at, old), ("event-area", "Area", "Where it happens. Press an area in the picture, or draw one"), Take::Area, |w| match w {
+    s.named((&mut *at, old), ("event-area", "Area", "Where it happens"), Take::Area, |w| match w {
         Trigger::Enters { area, .. } | Trigger::Leaves { area, .. } => Some(area),
         _ => None,
     });
@@ -615,7 +664,7 @@ fn action_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>, player: boo
 
 /// Doors, lifts and other objects.
 fn object_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
-    s.named((&mut *at, was), ("do-door", "Door", "The door it works. Take Door in the bar and press one"), Take::Object, |a| match a {
+    s.named((&mut *at, was), ("do-door", "Door", "The door the event changes"), Take::Object, |a| match a {
         Does::Door { door, .. } => Some(door),
         _ => None,
     });
@@ -637,7 +686,7 @@ fn object_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
         Does::Move { object, .. } => Some(object),
         _ => None,
     });
-    s.named((&mut *at, was), ("do-move-to", "To", "Where it goes. Take Place in the bar and press one"), Take::Spot, |a| match a {
+    s.named((&mut *at, was), ("do-move-to", "To", "Where the object goes"), Take::Spot, |a| match a {
         Does::Move { to, .. } => Some(to),
         _ => None,
     });
@@ -662,6 +711,10 @@ fn object_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
 const ARRIVES: [(&str, &str); 2] = [("", "Already there"), ("", "By drop ship")];
 
 fn squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
+    if matches!(at, Does::SpawnSquad { .. }) {
+        s.named((&mut *at, was), ("do-squad", "Squad", "Which squad arrives"), Take::Squad, |a| spawned(a, 0));
+        make::settle(at, s.event, s.now);
+    }
     let kinds = Kinds {
         says: ("do-arrives", "Arrives by", "Stands there at once, or a drop ship of its kind brings it"),
         names: &ARRIVES,
@@ -682,8 +735,8 @@ fn squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
         (_, same) => Ok(same.clone()),
     });
     take(picked, at, was);
-    if let Does::SpawnSquad { .. } = at {
-        return own_squad_rows(s, at, was);
+    if matches!(at, Does::SpawnSquad { .. }) {
+        return order_row(s, at, was);
     }
     let count_of = |a: &Does| if let Does::Spawn { squads } = a { squads.len() } else { 1 };
     let squads = count_of(&*at);
@@ -712,7 +765,7 @@ fn squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
         }
         s.choice((&mut *at, was), ("do-class", "Who", "What its members are"), None, &classes, NEVER, String::clone, |a| placing(a, k).map(|p| &mut p.class));
         count(s, (&mut *at, was), ("do-count", "How many", "How many members it has"), |a| placing(a, k).map(|p| &mut p.count));
-        s.named((&mut *at, was), ("do-at", "Where", "Where it stands. Take Place in the bar and press one"), Take::Place, |a| placing(a, k).map(|p| &mut p.at));
+        s.named((&mut *at, was), ("do-at", "Where", "Where the squad stands"), Take::Place, |a| placing(a, k).map(|p| &mut p.at));
     }
     if let Does::Spawn { squads } = at {
         if let Some(k) = gone {
@@ -737,21 +790,15 @@ fn spawned(a: &mut Does, k: usize) -> Option<&mut String> {
     }
 }
 
-/// A squad of the level's own, which says itself who comes and where.
-fn own_squad_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
-    let now = s.now;
-    s.named((&mut *at, was), ("do-squad", "Squad", "Which squad it is, for other events to ask about"), Take::Squad, |a| spawned(a, 0));
-    make::settle(at, s.event, now);
-    let mut orders = vec![(None, "As the squad has it".to_owned())];
-    orders.extend(now.level.names.orders().iter().map(|o| (Some(o.clone()), o.clone())));
+/// A level squad starts with its own order unless the event gives it another.
+fn order_row(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
+    let mut orders = vec![(None, "Squad’s order".to_owned())];
+    orders.extend(s.now.level.names.orders().iter().map(|o| (Some(o.clone()), o.clone())));
     let says = ("do-then", "Then", "The level's order it goes by. The Squad tool makes them");
     s.choice((&mut *at, was), says, None, &orders, NEVER, |o| o.clone().unwrap_or_default(), |a| match a {
         Does::SpawnSquad { order, .. } => Some(order),
         _ => None,
     });
-    if let Does::SpawnSquad { .. } = at {
-        lines(s.ui, Icon::Info, t::DIM, "Who it is, how many there are and where they stand are the squad's own. The Squad tool has them");
-    }
 }
 
 /// Lines a player reads.
@@ -798,7 +845,7 @@ fn show_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>) {
     let everywhere = |at: &Option<String>| at.clone().unwrap_or_else(|| "Everywhere".into());
     let mut spots = vec![(None, everywhere(&None))];
     spots.extend(now.names(Take::Spot).into_iter().map(|n| (Some(n.clone()), n)));
-    let says = ("do-sound-at", "Where", "Where it is heard from. Take Place in the bar and press one");
+    let says = ("do-sound-at", "Where", "Where the sound is heard from");
     s.choice((&mut *at, was), says, None, &spots, NEVER, everywhere, |a| match a {
         Does::PlaySound { at, .. } => Some(at),
         _ => None,

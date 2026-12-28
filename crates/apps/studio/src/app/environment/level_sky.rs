@@ -231,16 +231,17 @@ pub(super) fn given_by(now: &Now<'_>) -> Option<([f32; 3], OwnLight)> {
     own.check().is_ok().then_some((way, own))
 }
 
-/// Where the light would stand, and how strong it would be, with `sky`, which
-/// names no file, as the level's own.
-pub(super) fn light_under(own: &Own, sky: &Sky) -> (SunAt, f32) {
+/// Where the light would stand and how strong it would be, and what the clouds
+/// and the mist would have of it, with `sky`, which names no file, as the
+/// level's own.
+pub(super) fn light_under(own: &Own, sky: &Sky) -> ((SunAt, f32), Option<OwnLight>) {
     let doc = Light::under(own, sky, &built::Loaded::default()).0;
     let at = match (doc.sun, doc.kind) {
         (Some(angles), _) => SunAt::Angles(angles),
         (None, CycleKind::Cycle) => SunAt::Hour(doc.start_hour),
         (None, _) => SunAt::Own,
     };
-    (at, doc.strength)
+    ((at, doc.strength), doc.own_light)
 }
 
 /// `doc` as the game is to read it: the sky tag a level of the disc gets has
@@ -592,13 +593,10 @@ impl App {
     }
 
     /// Gives the level `sky` as its own, in place of the one it has. One step
-    /// of Undo. The clouds with depth of a map made here stay, as any other
-    /// level's do, unless `sky` has some.
-    pub fn level_sky_wear(&mut self, mut sky: Sky) -> Result<(), String> {
+    /// of Undo.
+    pub fn level_sky_wear(&mut self, sky: Sky) -> Result<(), String> {
         level_docs::follow(self)?;
-        if let Some(had) = self.pairing.environment.own.sky.open()?.filter(|_| sky.depth.is_empty()) {
-            sky.depth.clone_from(&had.depth);
-        }
+        self.pairing.environment.own.sky.open()?;
         note(self, None);
         put(self, Some(sky));
         Ok(())
@@ -668,7 +666,7 @@ impl App {
         let own = &self.pairing.environment.own;
         let Some(made) = &own.made else {
             return match own.given {
-                _ if own.sky.waits() && !own.sky_tags().is_empty() => Built::Drawing,
+                _ if own.sky.waits() && own.autosave_pending() && !own.sky_tags().is_empty() => Built::Drawing,
                 true => Built::Given,
                 false => Built::Never,
             };

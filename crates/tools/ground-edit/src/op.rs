@@ -5,16 +5,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::area::Area;
 use crate::brush::{Ramp, Stroke};
+use crate::cave::{self, Cave};
 use crate::cut::{Extrude, Slice};
 use crate::edit::Change;
 use crate::erode::Erode;
 use crate::join::{self, Join};
 use crate::paint::{Fill, Repaint};
 use crate::regenerate::Regenerate;
+use crate::resize::Resize;
 use crate::run::Run;
 use crate::sheet::{Draft, Ground, units};
 use crate::stamp::{Mirror, Stamp};
-use crate::{Result, within};
+use crate::{Result, bad, within};
 
 /// One change to a ground.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -44,6 +46,10 @@ pub enum Op {
     Join(Join),
     /// Takes a join off again.
     Unjoin { id: String },
+    /// Digs a tunnel or a chamber under the ground, with its openings.
+    Cave(Cave),
+    /// Fills a cave in again.
+    Uncave { id: String },
     /// Sets the materials and the rules that lay them.
     Paint(Repaint),
     /// Paints an area by hand, or gives it back to the rules.
@@ -52,6 +58,8 @@ pub enum Op {
     Erode(Erode),
     /// Makes new ground from a seed and a style.
     Regenerate(Regenerate),
+    /// Makes the sheet larger or smaller.
+    Resize(Resize),
 }
 
 impl Op {
@@ -70,9 +78,13 @@ impl Op {
             }
             Op::Join(j) => j.draft(ground),
             Op::Unjoin { id } => join::unjoin(ground, id),
+            Op::Cave(c) => c.draft(ground),
+            Op::Uncave { id } => cave::fill_in(ground, id),
             Op::Paint(p) => p.draft(ground),
             Op::Fill(f) => f.draft(ground),
             Op::Erode(_) | Op::Regenerate(_) => Run::new(ground, self)?.whole(ground),
+            // Not a change to samples there are.
+            Op::Resize(_) => Err(bad("sheet", "its size is no change to part of it")),
         }
     }
 }
@@ -81,7 +93,13 @@ impl Ground {
     /// Does an op. The same op on the same ground always gives the same
     /// ground; when it is refused, nothing has changed.
     pub fn apply(&mut self, op: &Op) -> Result<Change> {
-        let draft = op.draft(self)?;
-        self.commit(draft)
+        match op {
+            Op::Resize(r) => r.apply(self),
+            Op::Mirror(m) if !self.caves().is_empty() => cave::mirrored(self, m),
+            _ => {
+                let draft = op.draft(self)?;
+                self.commit(draft)
+            }
+        }
     }
 }

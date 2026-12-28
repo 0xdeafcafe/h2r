@@ -91,7 +91,7 @@ fn level_content_reads_a_fog_and_a_sky_and_refuses_the_rest() {
 
 /// `[clouds]` is a `sky-clouds` document's fields: a field left out keeps
 /// its default, an unknown or out-of-range one is refused, and none means
-/// no clouds. Valhalla's content has a layer; Guardian's has none.
+/// the level keeps the clouds its sky paints, as every authored level does.
 #[test]
 fn level_content_reads_an_optional_cloud_layer() {
     const BASE: &str = "[fog]\ncolor = [0.5, 0.5, 1]\ndensity = 0.4\nstart = 2\nopaque = 50.0\n[sky]\nfallback_color = [0.25, 0.5, 1]\n";
@@ -103,8 +103,9 @@ fn level_content_reads_an_optional_cloud_layer() {
         let e = parse_content(&format!("{BASE}{bad}")).unwrap_err();
         assert!(e.contains(says), "{bad:?}: {e}");
     }
-    assert!(content_of(&content(), "riverworld").unwrap().clouds.is_some());
-    assert_eq!(content_of(&content(), "guardian").unwrap().clouds, None);
+    for stem in ["riverworld", "guardian"] {
+        assert_eq!(content_of(&content(), stem).unwrap().clouds, None, "{stem}");
+    }
 }
 
 /// `[world]` is a `wrld` document's fields: a kind and the angles it

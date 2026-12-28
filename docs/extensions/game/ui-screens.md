@@ -17,7 +17,7 @@ again, and so a screen can be seen and checked before anyone runs the game.
 | `ui_kit::lifecycle` | Closing as B does, and work that waits until the screen is freed |
 | `ui_kit::spec` | A screen as data (`ScreenSpec`, the `Describe` trait) and the static checks |
 | `ui_kit::screen` | `KitScreen`: a declared screen on the list class |
-| `ui_kit::screens` | The skulls, co-op, sign-in and account screens described, with sample states |
+| `ui_kit::screens` | The skulls, co-op and sign-in screens described, with sample states |
 | `ui_kit::card`, `ui_kit::card_screen` | Cards, the card row and the carousel: a doc's `cards:` block, its offline page and its class in the game ("Cards and the card row") |
 | `ui_kit::floating` | The floating menu: a doc's `floating:` block, its anchor through `canvas_fit`, its offline page ("The floating menu") |
 | `ui_kit::preview` | A screen drawn offline from the disc's tags and fonts |
@@ -234,6 +234,56 @@ An existing screen that keeps its own `Rows` gets the checks and previews by
 implementing `ui_kit::spec::Describe` (see `ui_kit/screens.rs` for the skulls
 and co-op ones, and `signin_screen::spec_for`).
 
+## Links
+
+Where a button goes is in a file, not in Rust. A row, a card or a floating
+action that the file has names its screen by `open:`. A button that Rust
+presses is an entry of the file's `links:`, before `widgets:`:
+
+```yaml
+links:
+  new: { text: "New Campaign", open: campaigns }
+  coop:
+    text: "Co-op Campaign"
+    when:
+      guest: coop.join
+    open: coop
+```
+
+| Key | What it is |
+|---|---|
+| `text` | What the button says, for Studio's map |
+| `press` | The button of the pad, when it is not A |
+| `when` | Conditions Rust answers, each with its screen. The first that holds wins |
+| `open` | The screen it opens |
+
+A button on a screen with no file (one of the game's, Forge's place in a level,
+a page Rust draws) is in `content/ui/links.yaml`, under the screen it is on:
+`game:186`, `place:forge`, `pause-game-setup`. Those are buttons of ours. A few
+of the game's own go elsewhere by a package's file
+([ui-game-buttons.md](ui-game-buttons.md)).
+
+Rust names the button once and asks it where to go
+(`crates/extensions/game-core/src/ui_kit/links.rs`):
+
+```rust
+pub const COOP_LINK: Link = Link::new("game:186", "coop").when(&[GUEST]);
+COOP_LINK.to_when(guest.then_some(GUEST))
+```
+
+A decision stays in Rust as a condition the file lists. A test holds the two
+lists equal, and another every link of Rust against the files.
+
+A link goes only where the game can open the screen
+(`data::links::takes`, tables `MENUS`, `PAUSE` and `FORGE`). Some screens show
+what the press before them made ready: `mods.detail` needs the map that was
+chosen. The table names the links that do it, and any other is an error that
+says what the screen needs. A new screen goes in its table.
+
+These stay with Rust: a setting's list of values, a question, the keyboard, a
+page of the thing a row stands for (a round, a film, a variant), and what comes
+with no press.
+
 ## Cards and the card row
 
 A card is a framed tile. A card row lays cards side by side; a carousel is
@@ -243,28 +293,35 @@ no Rust of its own (`ui_kit::card`).
 ```
  row (kit.cards)                              carousel (firefight.wavesets)
  CARDS                                        WAVE SET
- +------++------++======++------++--                 +==============+
- | well || well || well || well || w          --+    |              |    +--
- |      ||      ||      ||      ||              |    |   map art    |    |
- | Name || Name || NAME || Name || N            |    |   220x207    |    |
- | stat || stat || stat || stat || s          --+    |  [ Holdout ] |    +--
- +------++------++======++------++--                 | 3 rounds, .. |
- help of the focused card       3 of 6               +==============+
+ +==============++--------------+                    +==============+
+ |   map art    ||   map art    |             --+    |              |    +--
+ |   220x207    ||   220x207    |               |    |   map art    |    |
+ | LOCKOUT      || Ascension    |               |    |   220x207    |    |
+ | 2 to 8 ...   || 2 to 8 ...   |             --+    |  [ Holdout ] |    +--
+ +==============++--------------+                    | 3 rounds, .. |
+ help of the focused card  1 of 6                    +==============+
  (<>) CHANGE  (A) SELECT  (B) BACK            help of the card         3 of 7
+
+ grid (layout.cards.grid)
+ +============++------------++------------+
+ | LOCKOUT    || Ascension  || Beaver ... |
+ | 2 to 8 ... || 2 to 8 ... || 2 to 8 ... |
+ +============++------------++------------+   three across, four down
 ```
 
-| Part | Row (`layout: row`) | Carousel (`layout: carousel`) |
-|---|---|---|
-| Card | 124 by 150, well 96 high, 8 apart | 232 by 280, well 220 by 207 (a map picture's size), 12 apart |
-| Shown whole | 4 | 1, centred |
-| Art | blueprint lines (the well's thirds) | `level:` the map's picture; blueprint lines without one |
-| Name | a text in the card, white with the focus | the screen's one list row, so the game's list has the focus and the press |
-| Stats, help, count | one line in the card; help and `N of M` under the row | the same |
-| Focus | bright frame, two units thick | the centred card |
+| Part | Row (`row`) | Grid (`grid`) | Carousel (`carousel`) |
+|---|---|---|---|
+| Card | 232 by 263, well 220 by 207 (a map picture's size), 12 apart | 168 by 56, no well, 8 apart | 232 by 280, well as the row's, 12 apart |
+| Shown whole | 2 | 12, and it takes no more | 1, centred |
+| Art | `level:` the map's picture; blueprint lines without one | none | as the row |
+| Name | a text in the card, white with the focus | the same | the screen's one list row, so the game's list has the focus and the press |
+| Stats, help, count | one line in the card; help and `N of M` under the cards, level with their sides | the same | the same |
+| Focus | bright frame, two units thick | the same | the centred card |
 
 | Press | Does (`card::Row::press`) |
 |---|---|
-| Left, Right (Up, Down) | focus moves a card; stops at the ends |
+| Left, Right | focus moves a card; stops at the ends |
+| Up, Down | the same as left and right; in a grid, a row of three |
 | past the last slot | the row slides one card: 6 UI ticks, eased out (`card::ease_out`) |
 | A | opens the focused card: its `open:` screen, the row's, or the feature's pick |
 | B, Back | closes |
@@ -274,9 +331,12 @@ Cards past either end peek in, cut at the row's window (`card::CLIP`, x
 and picture. Placement is canvas units through the screen's own `canvas_fit`
 fit, as every list screen's.
 
+A screen on the `cards` view names the layout in its options (`show: grid`)
+and leaves `layout` out ([ui-views.md](ui-views.md)).
+
 ```yaml
 cards:
-  layout: carousel          # row | carousel
+  layout: carousel          # row | grid | carousel
   bind: firefight.wavesets  # the feature's cards (card::bound); else items
   open: some.screen         # A's screen when a card names none
   items:
@@ -291,7 +351,8 @@ states:
 | `firefight.wavesets` | the lobby map's wave sets (`firefight_options::wave_cards`): name, map picture, `3 rounds, 15 waves, 12 lives`, help | A on the Firefight page's Wave set row (`open: firefight.wavesets` on the value row; left and right still step it) |
 | `siege.variants` | the map and its map variants | the preview only |
 
-**In the game** (`card_screen::screen`, `card_screen::class`) a carousel is
+**In the game** (`card_screen::screen`, `card_screen::class`) every layout is
+a carousel, made of
 retail widgets: the name is a default-skin list row under the well, the
 picture is the pregame lobby's map picture moved into the well and pointed
 at the focused card's map (`Rows::picture`), and stats, count and help are
@@ -446,10 +507,12 @@ d-pad bits and writes A and B to the pad's pressure array. It reads the pointer
 (`input::pointer`: a frame position, a moved flag, button edges, wheel
 notches) and publishes `menu_up`, true while a screen takes the pad.
 
-In Quest, aim either controller at the floating menu and pull its
-trigger. The visible ray keeps control until it leaves the panel or the
-other hand clicks. The cursor is drawn into both eyes at the same spot.
-[Quest pose and menu input](vr-head-look.md#immersive-pose)
+On Quest the [VR menu panel](vr-menu-panel.md) takes a single controller.
+A stationary hand acquires a new target as soon as it appears. Small
+movements inside that target leave a focus walk alone. Stick navigation
+suspends pointing. A press retains its own point until the pad reads it.
+The Quest draws the species and pressed variants of the centred dot in
+both eyes. The display renderer omits its arrow while the panel owns input.
 
 ```
 pointer -> hit(frame pos) -> widget under it
@@ -459,7 +522,7 @@ pointer -> hit(frame pos) -> widget under it
 
 | Input | Pad |
 |---|---|
-| Hover, pointer moved | d-pad steps until the focus is the widget: up or down between rows of one list, the larger axis between the rest. One step is a press and a release, so a step is one `0x24c1c5` focus step. The focus is left alone while the pointer rests. |
+| Mouse movement or a new hand target | d-pad steps until the focus is the widget: up or down between rows of one list, the larger axis between the rest. One step is a press and a release, so a step is one `0x24c1c5` focus step. The focus is left alone while the pointer rests. |
 | Primary press | Walk to the hovered widget, allowing 500 ms per step, then hold A for two reads. A screen change ends the pulse immediately. |
 | Secondary press | B. |
 | Wheel notch | One up or down step; the hover walk stops until the pointer moves. |
@@ -467,16 +530,22 @@ pointer -> hit(frame pos) -> widget under it
 A walk ends when a step leaves the focus where it was (a list's edge, a
 widget the d-pad cannot reach) or after 48 steps. A new screen drops it.
 
-`hit` names the owner and the widget under a point: the same owner
-`ui.audit` reports (a dialog wins over the menu beneath; none while the
-screen's transition bits, `+0x42 & 3`, are set), then the last enabled
-candidate in the tree whose rectangle holds the point.
+`hit` picks the last enabled candidate covering the point on the settled
+receiver. The shared modal windows 0 to 3, including the keyboard, take
+priority over a personal menu. The `ui.audit` token still requires one
+unambiguous receiver. A pending screen or transition blocks dispatch.
+An occupied channel keeps Pause on the panel through a transition.
 
 | Candidate | Rule |
 |---|---|
 | Row | Type 2, enabled, `+0x70` bound, child of a type 1 list; `row` is the datum index. |
 | Button | Type 3, enabled; `row` is `+0xf8`. |
 | Tab strip | Type 5; only its selected child (`+0x70`) is searched. |
+
+The main menu and Xbox Live move the labels independently of the row
+containers (`custom_games::repitch`). The first enabled text child with
+area supplies the hit rectangle on those lists and for empty containers.
+The list and bound datum index identify the row even if it changes widget.
 
 A rectangle is the widget header (`+0x20`, moved by the animated offset at
 `+0x58`) in canvas units, read by `scene_extract::ui::widget_rect`. The
@@ -503,7 +572,15 @@ characters, so a switch never moves the click point; the dots' is
 
 ### The cursor
 
-While `menu_up` is true and the active pointer has a position, the display
+[Studio cursor sets](../../apps/studio/design/controls.md) override the
+built-in pictures per character. The last enabled assignment wins.
+`game-core/src/pointer_cursor/package.rs` fits Rest and Pressed into the
+existing 128 px source, aligning the authored hot spot with (8, 8). The
+renderer caches the four variants on first use. Relaunch after changing
+art. A private game capture omits the desktop pointer, so check it in the
+game window. The [headset](vr-menu-panel.md) receives a centred pair.
+
+On desktop, while `menu_up` is true and the active pointer has a position, the display
 renderer draws one cursor quad over the frame's last view
 (`native_render::cursor`, appended after the frame's ops in
 `Renderer::draw`). It goes through the overlay stage's `OverlayGpu` as a
@@ -515,7 +592,7 @@ source (`render_glue::install_game`), so a private capture carries none.
 |---|---|
 | Size | 32 px on the 640x480 canvas, scaled by `min(w / 640, h / 480)` of the target |
 | Hot spot | (8, 8) of the 128 px source, on the pointer |
-| Art | `content/ui/art/cursor-{human,covenant}[-pressed].png`; pressed while the primary button is held |
+| Default art | `content/ui/art/cursor-{human,covenant}[-pressed].png`; pressed while the primary button is held |
 | Species | The model byte of controller 0's profile appearance block (`live_telemetry::layout::APPEARANCE_MODEL`, read by `pointer_cursor::note_species` at each pad read): Elite (1) takes covenant, anything else human |
 
 A missing or unreadable file is one `logging::gap!` and the cursor draws
@@ -562,8 +639,17 @@ package drops cached images for missing files and keeps unsaved edits.
 
 ### Font ids
 
-A text block's font index (`+0xa`, read at `0x2537d7`; flag
-bit 3 forces 1) becomes the widget's font id. Every text measure and draw
+A text block's font index (`+0xa`, read at `0x2537d7`) becomes the
+widget's font id. For a pane caption with flag bit 3, `Disc::block_face`
+uses font 1, no shadow and the shared scale at `wigl +0x4c`
+([`0x253765`, `0x22d04c`](../../engine/native-render/ui/native-menus-overlay.md)).
+The widget carries that scale as `caption_scale`. Wrapping, the baseline
+test, drawing and overflow checks apply it to font metrics. The rectangle
+stays in UI units. The Settings sample in
+`content/ui/retail-samples/settings.yaml` draws its two row labels from
+the screen's string table and focuses the row for the active pane.
+
+Every text measure and draw
 maps an id through the 11-entry table at `0x4e28f4` (`0x1407d8`,
 `0x122540`) to a slot (`0x1224c0`, under 10, stride `0x1d0` from
 `0x4e2920`), and the font init (`0x121fc0`) fills those slots line by line

@@ -172,3 +172,32 @@ fn layers_drawn_to_a_picture_look_the_same() {
     let now = sky.at(12.0, 0.0, None).expect("a sky");
     assert!(bright(now.colour(now.sun)) > 10.0 && bright(now.colour_without_sun(now.sun)) < 1.0);
 }
+
+/// A game draws the clouds as a part of their own over the sky with none, so
+/// that it can leave them out: together they are the sky as it is painted.
+#[test]
+fn a_sky_and_its_clouds_apart_are_the_sky() {
+    for (name, mut sky) in crate::presets::all() {
+        let hour = sky.day.hour(0.0);
+        // Hills stand before clouds, and no cloud is laid over them.
+        sky.layers.push(crate::Layer::new("ridge", crate::Kind::Far(crate::Far::default())));
+        let now = sky.at(hour, 0.0, None).expect(name);
+        let whole = now.panorama(64, true).expect(name).to_rgba8();
+        let (under, clouds) = now.layered(64).expect(name);
+        assert_eq!(clouds.is_some(), sky.has_clouds(hour), "{name}");
+        let Some(clouds) = clouds else {
+            assert_eq!(under.to_rgba8(), whole, "{name}");
+            continue;
+        };
+        assert_eq!((clouds.width, clouds.height, clouds.rgba.len()), (128, 32, 128 * 32 * 4));
+        let mut under = under.to_rgba8();
+        for (sky, cloud) in under.chunks_exact_mut(4).zip(clouds.rgba.chunks_exact(4)) {
+            let on = f32::from(cloud[3]) / 255.0;
+            for i in 0..3 {
+                sky[i] = (f32::from(sky[i]) * (1.0 - on) + f32::from(cloud[i]) * on + 0.5) as u8;
+            }
+        }
+        let worst = under.iter().zip(&whole).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(worst <= Some(1), "{name}: a colour is off by {worst:?}");
+    }
+}

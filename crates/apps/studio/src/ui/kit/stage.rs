@@ -28,7 +28,7 @@ const STEP: f32 = 1.12;
 const AHEAD: f32 = 1.5;
 const SLIDE: f32 = 0.8;
 /// The strip a build under way sweeps along the foot.
-const WORK_H: f32 = 3.0;
+const WORK_H: f32 = feedback::PROGRESS_HEIGHT;
 
 /// Something drawn over the picture. Places are 0 to 1 from the top left.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,10 +102,10 @@ fn paint_over(ui: &Ui, on: &Touch, over: &[Over]) {
     let at = |p: [f32; 2]| [0, 1].map(|i| on.min[i] + p[i] * (on.max[i] - on.min[i]));
     for part in over {
         match part {
-            Over::Line { from, to, ink } => dl.add_line(at(*from), at(*to), theme::ink(*ink)).build(),
+            Over::Line { from, to, ink } => dl.add_line(at(*from), at(*to), theme::value_ink(*ink)).build(),
             Over::Face { picture, corners, ink } => {
                 let [a, b, c, d] = corners.map(at);
-                ui.get_window_draw_list().add_image_quad(*picture, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], theme::ink(*ink));
+                ui.get_window_draw_list().add_image_quad(*picture, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], theme::value_ink(*ink));
             }
         }
     }
@@ -137,16 +137,16 @@ impl Stage<'_> {
     fn paint(&self, ui: &Ui, size: [f32; 2], over: &[Over], [from, to]: [[f32; 2]; 2], does: Option<Does>) -> StageHit {
         let on = touch(ui, &label("", self.id), size, &self.tip);
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, t::WELL);
+        fill(&dl, on.min, on.max, if self.picture.is_some() { theme::STAGE } else { t::WELL });
         match self.picture {
-            Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, from, to, theme::ink([1.0; 4])),
+            Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, from, to, theme::value_ink(theme::IMAGE)),
             None => self.nothing(ui, &on),
         }
         paint_over(ui, &on, over);
-        if self.picture.is_some() && !self.words.is_empty() {
-            let a = [on.min[0], on.max[1] - size::ROW];
-            fill(&dl, a, on.max, t::GLASS);
-            text(ui, &dl, a[0] + space::EDGE, a[1], size::ROW, size[0] - 2.0 * space::EDGE, t::LABEL, self.words);
+        if self.picture.is_some() && !self.words.is_empty() && size[1] >= size::CHIP {
+            let a = [on.min[0], on.max[1] - size::CHIP];
+            super::touch::glass(&dl, a, on.max);
+            text(ui, &dl, a[0] + space::EDGE, a[1], size::CHIP, size[0] - 2.0 * space::EDGE, t::TEXT, self.words);
         }
         if self.busy {
             ui.set_cursor_screen_pos([on.min[0], on.max[1] - WORK_H]);
@@ -165,7 +165,7 @@ impl Stage<'_> {
         const SIDE: f32 = 24.0;
         let dl = theme::paint();
         let room = on.max[0] - on.min[0] - 2.0 * space::EDGE;
-        let words = theme::fit(ui, self.words, room);
+        let words = crate::ui::kit::words::fit(ui, self.words, room);
         let mid = [0, 1].map(|i| (on.min[i] + on.max[i]) * 0.5);
         icon::draw_at(ui, self.icon, [(mid[0] - SIDE * 0.5).floor(), (mid[1] - SIDE).floor()], SIDE, 0.6);
         let x = (mid[0] - ui.calc_text_size(&words)[0] * 0.5).floor();
@@ -174,7 +174,7 @@ impl Stage<'_> {
 
     fn answer(&self, ui: &Ui, on: Touch) -> StageHit {
         let mut hit = StageHit { nearer: 1.0, touch: on, ..StageHit::default() };
-        if theme::posed().is_some() {
+        if crate::ui::kit::touch::posed().is_some() {
             return hit;
         }
         if on.held && ui.is_mouse_dragging_with_threshold(MouseButton::Left, SLOP) {
@@ -208,4 +208,3 @@ impl Stage<'_> {
         hit
     }
 }
-

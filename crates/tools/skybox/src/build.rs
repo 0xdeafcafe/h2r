@@ -7,24 +7,30 @@
 //! |---|---|
 //! | as its own sky has it | that very shader |
 //! | tinted, stronger or weaker, with air before it, or with another picture | a copy of its shader, each bitmap replaced by a dyed one, so it blends, tiles and moves as before |
-//! | a mesh of the map's own, and the painted dome | `one_alpha_env`, which every map of the game has |
+//! | a mesh of the map's own, and the painted dome | one on the game's sky template, `sky_one_alpha_env` |
+//!
+//! The template for surfaces, `one_alpha_env`, draws the same picture and then
+//! darkens it by the air between the eye and the surface. A sky has its air in
+//! its picture, and is as far off as the air goes, so on that template it is
+//! drawn at what is left past a level's thickest fog, over black. The game keeps
+//! a template for skies which does not (`h2 shader`: no `v0.a`).
 
 use std::collections::HashMap;
 
 use h1_assets::bitmaps::picture::dxt5;
 use h1_assets::models::h1::{Geometry, Model, Node, Part, Permutation, Region, ShaderRef, Vertex, triangles_strip};
 use h1_assets::models::mode::{ModelOptions, convert_model};
-use h1_convert::shad::{Bound, Fixed, Library, ONE_ALPHA_ENV, Role, lod_offset};
+use h1_convert::shad::{Bound, Fixed, Layout, Library, ONE_ALPHA_ENV, Role, SKY_PICTURE, lod_offset};
 use map::TagId;
 use map::build::{TagPayload, TagSet};
 use sky_edit::Sky;
 use tag_repo_build::build::add_closure;
-use tags::repo::TagKey;
+use tags::repo::{TagKey, TagSource};
 
 use crate::carried::Carried;
 use crate::cut::Cutter;
 use crate::haze::FINE;
-use crate::picture::{Dye, Picture};
+use crate::picture::{Dye, Paint, Picture};
 use crate::record::key;
 use crate::scene::{Placed, Scene, What};
 use crate::shape::{Point, Shape, cross, dot, long};
@@ -39,18 +45,27 @@ const MOST_PARTS: usize = 250;
 const MOST_SECTIONS: usize = 16;
 /// What a triangle takes in a strip that keeps their order.
 const INDICES: usize = 6;
+/// The shader of a sky's painted clouds, under the folder of its shaders: a
+/// game that draws them with depth leaves this part out for those
+/// (`level_objects::sky::given_parts`, which knows it by this end).
+pub const CLOUDS: &str = "painted\\clouds";
+/// How the template of the game's own painted clouds ends.
+const CLOUD_TEMPLATE: &str = "two_alpha_clouds";
 /// Rings and sides of the painted dome.
 const DOME: [usize; 2] = [32, 64];
 /// As near as a surface of a sky that goes with the eye is brought: past any
 /// level.
 pub const PAST_ANY_LEVEL: f32 = 4_000.0;
+/// A map of the game with the sky template in it, to bring it from
+/// ([`Prepared::bring_template`]). Eight have none: Zanzibar is one.
+pub const HAS_TEMPLATE: &str = "coagulation";
 
 /// The shader a part is drawn with.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Shader {
     /// One that goes along.
     Taken(TagKey),
-    /// One made on the map's own template over the bitmap at this place.
+    /// One made here over the bitmap at this place ([`template`]).
     Made { called: String, bitmap: usize },
 }
 
@@ -84,6 +99,8 @@ pub struct Prepared {
     pub clear: Option<[f32; 3]>,
     /// What of the document is not as it says, a line each.
     pub notes: Vec<String>,
+    /// The shaders its clouds are painted with, by their tags' paths.
+    pub clouds: Vec<String>,
     /// Of all that makes it: two that are the same build the same.
     key: String,
 }
@@ -104,12 +121,12 @@ pub struct Installed {
 }
 
 /// Gets the pieces of `sky` at `hour` ready to be built, its tags to go in
-/// `folder`. `painted` is the sky's own picture ([`sky_edit::Now::panorama`]),
-/// for one that has any paint ([`Sky::is_painted`]).
+/// `folder`. `painted` is the sky's own picture, for one that has any paint
+/// ([`Sky::is_painted`]).
 pub fn prepare(
     sky: &Sky,
     hour: f32,
-    painted: Option<Picture>,
+    painted: Option<Paint>,
     folder: &str,
     cutter: &mut Cutter,
     sources: &mut dyn Sources,
@@ -121,7 +138,8 @@ pub fn prepare(
     let mut making = Making { folder: folder.trim_matches('\\').to_owned(), ..Making::default() };
     let furthest = scene.pieces.iter().flat_map(|p| &p.shape.points).map(|p| long(p.at)).fold(0.0, f32::max);
     let has_paint = painted.is_some();
-    if let Some(picture) = painted {
+    let mut clouds: Vec<String> = Vec::new();
+    if let Some(Paint { sky: picture, clouds: over }) = painted {
         let behind = sky.behind_all_the_same();
         if !scene.pieces.is_empty() && !behind.is_empty() {
             notes.push(format!("{} is painted, and so is behind every piece", behind.join(", ")));
@@ -129,12 +147,24 @@ pub fn prepare(
         // No layer's id has a `\`, so none is called this.
         let bitmap = making.bitmap("painted\\dome", picture.fitted()?);
         // A sky of nothing else has it as far off as the kit's own.
-        let shape = dome((furthest * 1.05).max(1_000.0));
-        making.parts.push(Drawn { shape, shader: Shader::Made { called: "painted\\dome".into(), bitmap } });
+        let radius = (furthest * 1.05).max(1_000.0);
+        making.parts.push(Drawn { shape: dome(radius), shader: Shader::Made { called: "painted\\dome".into(), bitmap } });
+        if let Some(over) = over {
+            let bitmap = making.bitmap(CLOUDS, over.fitted()?);
+            making.parts.push(Drawn { shape: overhead(radius), shader: Shader::Made { called: CLOUDS.into(), bitmap } });
+            clouds.push(format!("{}\\shaders\\{CLOUDS}", making.folder));
+        }
     }
     for piece in &scene.pieces {
         let shader = making.shader(piece, cutter, sources, &mut notes)?;
         if let Some(shader) = shader {
+            // Clouds cut from a sky of the game's are its painted ones too.
+            if let (What::Game { cutout, .. }, Shader::Taken(key)) = (&piece.what, &shader)
+                && cutout.look.template.ends_with(CLOUD_TEMPLATE)
+                && !clouds.contains(&key.path)
+            {
+                clouds.push(key.path.clone());
+            }
             making.parts.push(Drawn { shape: piece.shape.clone(), shader });
         }
     }
@@ -147,7 +177,7 @@ pub fn prepare(
         _ => None,
     };
     let key = fingerprint(&parts, &bitmaps, &carried, sky.follows, clear);
-    Ok(Prepared { parts, bitmaps, carried, folder, nearest, follows: sky.follows, clear, notes, key })
+    Ok(Prepared { parts, bitmaps, carried, folder, nearest, follows: sky.follows, clear, notes, clouds, key })
 }
 
 fn fingerprint(
@@ -312,12 +342,22 @@ impl Making {
 /// A ball seen from inside, laid as [`sky_edit::Panorama`] is: its left edge
 /// is south, and it goes round by west, north and east.
 pub fn dome(radius: f32) -> Shape {
-    let [rings, sides] = DOME;
+    ball(radius, DOME[0], 180.0)
+}
+
+/// Its half over the horizon, laid as [`sky_edit::Overlay`] is.
+pub fn overhead(radius: f32) -> Shape {
+    ball(radius, DOME[0] / 2, 90.0)
+}
+
+/// So many degrees of a ball, from straight up.
+fn ball(radius: f32, rings: usize, down: f32) -> Shape {
+    let sides = DOME[1];
     let mut out = Shape::default();
     for i in 0..=rings {
         for j in 0..=sides {
             let (u, v) = (j as f32 / sides as f32, i as f32 / rings as f32);
-            let way = sky_edit::way(180.0 - 360.0 * u, 90.0 - 180.0 * v);
+            let way = sky_edit::way(180.0 - 360.0 * u, 90.0 - down * v);
             // Short of the picture's top and bottom, which are next to each
             // other when it repeats.
             let uv = [u, v.clamp(0.002, 0.998)];
@@ -332,7 +372,7 @@ pub fn dome(radius: f32) -> Shape {
             if i > 0 {
                 out.triangles.push([a, c, b]);
             }
-            if i + 1 < rings {
+            if i + 1 < rings || down < 180.0 {
                 out.triangles.push([b, c, d]);
             }
         }
@@ -494,15 +534,31 @@ pub(crate) fn model(parts: &[Drawn], shaders: &[Shader]) -> Result<Model> {
     })
 }
 
-/// The bitmaps [`ONE_ALPHA_ENV`] takes where it is given none.
+/// The bitmaps the templates take where they are given none, which every map
+/// of the game has.
 pub const FIXED: [Fixed; 4] =
     [Fixed::DefaultCube, Fixed::DefaultMultiplicative, Fixed::DefaultAdditive, Fixed::ColorWhite];
 
-/// What a map must have for a dome or a mesh of its own: the template and
-/// the bitmaps it takes.
+fn stem(layout: &Layout) -> TagKey {
+    key(b"stem", layout.stem)
+}
+
+/// The template a dome or a mesh of its own is made on in `set`, and its tag:
+/// the game's for skies, or on a map without that the one for surfaces, which
+/// every map has.
+fn template(set: &TagSet) -> Result<(&'static Layout, TagId)> {
+    let had = |layout: &'static Layout| {
+        let key = stem(layout);
+        set.find(key.group, &key.path).map(|id| (layout, id))
+    };
+    had(&SKY_PICTURE).or_else(|| had(&ONE_ALPHA_ENV)).ok_or_else(|| bad(format!("the map has no {}", stem(&SKY_PICTURE))))
+}
+
+/// What a dome or a mesh of its own is made of: the template and the bitmaps
+/// it takes.
 pub fn needs() -> Vec<TagKey> {
     let fixed = FIXED.iter().map(|f| key(b"bitm", f.path()));
-    std::iter::once(key(b"stem", ONE_ALPHA_ENV.stem)).chain(fixed).collect()
+    std::iter::once(stem(&SKY_PICTURE)).chain(fixed).collect()
 }
 
 impl Prepared {
@@ -513,6 +569,22 @@ impl Prepared {
     /// Two that are the same have the same.
     pub fn key(&self) -> &str {
         &self.key
+    }
+
+    fn makes_any(&self) -> bool {
+        self.parts.iter().any(|p| matches!(p.shader, Shader::Made { .. }))
+    }
+
+    /// Whether a part of it is made on the game's sky template and `set` has
+    /// none: it is dimmed there by the level's fog, unless one is brought.
+    pub fn lacks_template(&self, set: &TagSet) -> bool {
+        let sky = stem(&SKY_PICTURE);
+        self.makes_any() && self.carried.get(&sky).is_none() && set.find(sky.group, &sky.path).is_none()
+    }
+
+    /// Takes the sky template along out of `src`, a map that has it.
+    pub fn bring_template(&mut self, src: &mut dyn TagSource) -> Result<()> {
+        self.carried.take(src, &stem(&SKY_PICTURE))
     }
 
     pub fn triangles(&self) -> usize {
@@ -538,7 +610,9 @@ impl Prepared {
             }
         }
         let taken = |s: &Shader| if let Shader::Taken(key) = s { Some(key.clone()) } else { None };
-        let roots: Vec<TagKey> = shaders.iter().filter_map(taken).collect();
+        let mut roots: Vec<TagKey> = shaders.iter().filter_map(taken).collect();
+        // A map that has the template keeps its own.
+        roots.extend(Some(stem(&SKY_PICTURE)).filter(|key| self.makes_any() && self.carried.get(key).is_some()));
         add_closure(set, &mut self.carried.source(), &roots, None).map_err(of("the sky's shaders"))?;
         let mut library = None;
         let mut ids = Vec::with_capacity(shaders.len());
@@ -548,7 +622,7 @@ impl Prepared {
                     set.find(key.group, &key.path).ok_or_else(|| bad(format!("{key} did not go into the map")))?
                 }
                 Shader::Made { called, bitmap } => {
-                    let library = match &mut library {
+                    let (layout, library) = match &mut library {
                         Some(library) => library,
                         none => none.insert(templates(set)?),
                     };
@@ -557,7 +631,7 @@ impl Prepared {
                     let base = Bound { id: bitmaps[*bitmap], scale: [1.0, 1.0], lod_offset };
                     let what = key(b"shad", &format!("{}\\shaders\\{called}", self.folder));
                     let tree =
-                        library.build(&ONE_ALPHA_ENV, &HashMap::from([(Role::Base, base)])).map_err(of(&what))?;
+                        library.build(layout, &HashMap::from([(Role::Base, base)])).map_err(of(&what))?;
                     set.add_group(what.group, None, None);
                     set.add_tag(what.group, &what.path, TagPayload::Built(tree)).map_err(of(&what))?
                 }
@@ -573,15 +647,15 @@ impl Prepared {
 }
 
 /// The template for shaders of our own, as `set` has it.
-fn templates(set: &TagSet) -> Result<Library> {
-    let find = |key: &TagKey| set.find(key.group, &key.path).ok_or_else(|| bad(format!("the map has no {key}")));
-    let stem = find(&key(b"stem", ONE_ALPHA_ENV.stem))?;
+fn templates(set: &TagSet) -> Result<(&'static Layout, Library)> {
+    let (layout, stem) = template(set)?;
     let mut fixed = Vec::new();
     for f in FIXED {
         // The game's stand-ins are 8 pixels a side, but for the white one.
         let side = if f == Fixed::ColorWhite { 8 } else { 4 };
-        let id = find(&key(b"bitm", f.path()))?;
+        let key = key(b"bitm", f.path());
+        let id = set.find(key.group, &key.path).ok_or_else(|| bad(format!("the map has no {key}")))?;
         fixed.push((f, Bound { id, scale: [1.0, 1.0], lod_offset: lod_offset(side, side) }));
     }
-    Ok(Library::new(&[(ONE_ALPHA_ENV.stem, stem)], &fixed))
+    Ok((layout, Library::new(&[(layout.stem, stem)], &fixed)))
 }

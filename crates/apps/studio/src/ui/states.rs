@@ -7,7 +7,7 @@
 //! | State | Widget | Drawn as |
 //! | --- | --- | --- |
 //! | loading | [`loading`] | a spinner, or a bar when the share done is known, the step, **Cancel** when the work can stop |
-//! | empty | [`empty`], [`empty_action`] | the title saying what goes here, centred, and the one button that fills it (`theme::empty_state`) |
+//! | empty | [`empty`], [`empty_action`] | the title saying what goes here, centred, and the one button that fills it (`feedback::empty_state`) |
 //! | error | [`error`] | a banner: what failed, why in one plain line, and the button that fixes it |
 //! | stale or offline | [`stale`] | a banner: what is out of date or away, and the button that brings it back |
 //!
@@ -23,8 +23,8 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::Ui;
 
-use crate::theme::ButtonKind;
-use crate::ui::kit::tips::{self, Bound};
+use crate::ui::kit::button::{Button, ButtonKind};
+use crate::ui::kit::tips::Bound;
 
 use crate::app::App;
 use crate::app::panel_state::{Failure, Fix, Kind, Loading, Panel, Stale, State, line};
@@ -113,59 +113,6 @@ pub fn tooltip(text: &str, shortcut: Option<&str>) -> String {
     }
 }
 
-/// How wide a **?** popover's text runs before it wraps.
-const HELP_WIDTH: f32 = 360.0;
-
-/// A **?** beside the last item: the help too long for a tooltip, in a
-/// popover that opens on a click.
-pub fn help(ui: &Ui, id: &str, text: &str) {
-    ui.same_line();
-    let popup = format!("##help-{id}");
-    if theme::button(ui, &format!("?##help-button-{id}"), ButtonKind::Ghost) {
-        crate::ui::controls::open_popup_below(ui, &popup);
-    }
-    tips::says(ui, "More about this");
-    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, &popup) {
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + HELP_WIDTH);
-        ui.text(text);
-    }
-}
-
-/// The spinner's dots.
-const SPOKES: usize = 8;
-
-/// The width of a progress bar beside its step.
-const BAR_WIDTH: f32 = 140.0;
-
-/// A spinner a text line high, in the line's flow.
-pub(crate) fn spinner(ui: &Ui) {
-    let size = ui.text_line_height();
-    let at = ui.cursor_screen_pos();
-    ui.dummy([size, size]);
-    spinner_at(ui, at, theme::ACCENT);
-}
-
-/// The spinner a text line high at `[x, y]`, in `colour`, taking no room.
-pub(crate) fn spinner_at(ui: &Ui, [x, y]: [f32; 2], colour: [f32; 4]) {
-    let size = ui.text_line_height();
-    let radius = size * 0.36;
-    // Eight steps a second.
-    let turn = (ui.time() * 8.0) as usize;
-    let draw = theme::paint();
-    for i in 0..SPOKES {
-        let angle = i as f32 / SPOKES as f32 * std::f32::consts::TAU;
-        let age = (turn + SPOKES - i) % SPOKES;
-        let alpha = 1.0 - age as f32 / SPOKES as f32;
-        let at = [
-            x + size * 0.5 + angle.cos() * radius,
-            y + size * 0.5 + angle.sin() * radius,
-        ];
-        draw.add_circle(at, size * 0.08, theme::faded(colour, alpha))
-            .filled(true)
-            .build();
-    }
-}
-
 /// Work in progress: a bar when the share done is known, else a spinner,
 /// then the step. Whether **Cancel** was pressed (drawn only for work
 /// that can stop). A [quiet](Loading::quiet) state draws nothing.
@@ -174,33 +121,11 @@ pub fn loading(ui: &Ui, state: &Loading) -> bool {
     if state.quiet {
         return false;
     }
-    // A load shorter than `LOADING_SHOW` never flashes its spinner: the
-    // line is held empty until then (docs/apps/studio/design-standards.md,
-    // "Motion"). One key per ID scope, so a step whose words change as it
-    // goes keeps its wait.
-    let shown = theme::motion::fade_ui(ui, ui.get_id("##loading").raw(), true, LOADING_SHOW, 0.0);
-    if shown < 1.0 {
-        ui.dummy([BAR_WIDTH, ui.text_line_height()]);
-        return false;
-    }
-    match state.fraction {
-        Some(fraction) => ui
-            .progress_bar(fraction)
-            .size([BAR_WIDTH, ui.text_line_height()])
-            .build(),
-        None => spinner(ui),
-    }
-    ui.same_line();
-    ui.text(format!("{}...", state.step));
-    if !state.cancel {
-        return false;
-    }
-    ui.same_line();
-    tips::told(ui, theme::button(ui, &format!("Cancel##state-cancel-{}", state.step), ButtonKind::Ghost), format!("Stops {}", state.step.to_lowercase()))
+    let label = format!("Cancel##state-cancel-{}", state.step);
+    let does = format!("Stops {}", state.step.to_lowercase());
+    let cancel = state.cancel.then(|| Button::from_label(&label, ButtonKind::Ghost).does(&does));
+    feedback::loading_line(ui, &state.step, state.fraction, cancel)
 }
-
-/// How long a load runs before its spinner shows (seconds).
-pub const LOADING_SHOW: f32 = 0.15;
 
 /// [`loading`] for a step with no bar and no cancel.
 pub fn loading_step(ui: &Ui, step: &str) {
@@ -254,12 +179,12 @@ fn empty_drawn(ui: &Ui, what: &str, action: Option<&str>) -> bool {
     let glyph = panel_glyph(&crate::probe::current_window());
     let tall = ui.content_region_avail()[1] > EMPTY_CENTRE_MIN_H;
     match (tall, action) {
-        (true, Some(a)) => theme::empty_state_action(ui, glyph, title, hint, a),
+        (true, Some(a)) => feedback::empty_state_action(ui, glyph, title, hint, a),
         (true, None) => {
-            theme::empty_state(ui, glyph, title, hint);
+            feedback::empty_state(ui, glyph, title, hint);
             false
         }
-        (false, a) => theme::empty_inline(ui, glyph, title, hint, a),
+        (false, a) => feedback::empty_inline(ui, glyph, title, hint, a),
     }
 }
 
@@ -280,12 +205,7 @@ pub fn empty_action(ui: &Ui, what: &str, action: &str) -> bool {
     empty_drawn(ui, &shown, Some(&format!("{action}##state-{what}")))
 }
 
-/// The width of a banner's rule, and where its text starts after it.
-const BANNER_RULE: f32 = 3.0;
-const BANNER_INDENT: f32 = 10.0;
-
-/// A banner: a rule in the state's colour down its left, the mark and
-/// what happened, then why, dimmed, then the button.
+/// Assign the banner's command its stable label and shortcut.
 fn banner(
     ui: &Ui,
     colour: [f32; 4],
@@ -294,34 +214,12 @@ fn banner(
     why: Option<&str>,
     action: Option<(&str, &str)>,
 ) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.indent_by(BANNER_INDENT);
-    let mut pressed = false;
-    ui.group(|| {
-        ui.text_colored(colour, glyph);
-        ui.same_line();
-        {
-            let room = ui.content_region_avail()[0].min(crate::ui::message::MAX_WIDTH);
-            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room);
-            ui.text(what);
-        }
-        if let Some(why) = why {
-            crate::ui::message::line(ui, what, why, theme::DIM);
-        }
-        if let Some((action, does)) = action {
-            let (does, command) = crate::app::panel_state::action_does(action, does);
-            pressed = theme::button(ui, &format!("{action}##state-{what}"), ButtonKind::Secondary);
-            tips::says_key(ui, does, command.map_or(tips::Bound::None, tips::Bound::Shell));
-        }
+    let label = action.map(|(words, _)| format!("{words}##state-{what}"));
+    let button = action.zip(label.as_deref()).map(|((words, does), label)| {
+        let (does, command) = crate::app::panel_state::action_does(words, does);
+        Button::from_label(label, ButtonKind::Secondary).does(does).key(command.map_or(Bound::None, Bound::Shell))
     });
-    ui.unindent_by(BANNER_INDENT);
-    let bottom = ui.item_rect_max()[1];
-    theme::paint()
-        .add_rect([x, y], [x + BANNER_RULE, bottom], colour)
-        .rounding(theme::pill_r(BANNER_RULE))
-        .filled(true)
-        .build();
-    pressed
+    feedback::banner(ui, colour, glyph, what, why, button)
 }
 
 /// Something failed: what, why, and the button that fixes it. Whether a
@@ -367,7 +265,7 @@ pub fn stale_line(ui: &Ui, what: &str) {
 }
 
 /// Draw `state`; an empty state centred in the room left when `card` is
-/// set (`theme::empty_state`), under the panel's glyph. Nothing for
+/// set (`feedback::empty_state`), under the panel's glyph. Nothing for
 /// [`State::Ready`].
 pub fn draw(ui: &Ui, state: &State, card: bool) {
     let glyph = card.then(|| panel_glyph(&crate::probe::current_window()));
@@ -388,10 +286,10 @@ pub fn draw(ui: &Ui, state: &State, card: bool) {
                     let hint = hint.as_str();
                     match label {
                         Some(label) => {
-                            theme::empty_state_action(ui, glyph, title, hint, &format!("{label}##state-{}", e.what))
+                            feedback::empty_state_action(ui, glyph, title, hint, &format!("{label}##state-{}", e.what))
                         }
                         None => {
-                            theme::empty_state(ui, glyph, title, hint);
+                            feedback::empty_state(ui, glyph, title, hint);
                             false
                         }
                     }
@@ -429,7 +327,7 @@ pub fn draw_with_also(ui: &Ui, state: &State, also: Fix) {
     let centre = (avail > EMPTY_CENTRE_MIN_H).then_some(avail);
     let first = format!("{}##state-{}", fix.label(), e.what);
     let second = format!("{}##state-also-{}", also.label(), e.what);
-    match theme::empty_state_actions(ui, glyph, title, &hint, &[&first, &second], centre) {
+    match feedback::empty_state_actions(ui, glyph, title, &hint, &[&first, &second], centre) {
         Some(0) => press(fix),
         Some(_) => press(also),
         None => {}
@@ -532,8 +430,8 @@ mod tests {
                     empty_action(ui, "No playlist file open", "New playlist file");
                     error(ui, &Failure::new("The disc did not open", "Error: not an Xbox image").fix(Fix::ShowLog));
                     stale_line(ui, "No game paired");
-                    help(ui, "states-test", "Long help lives here, not in a tooltip.");
-                    draw(ui, &State::empty_with("Open a scenario to get started", Fix::OpenSource), true);
+                    crate::ui::kit::words::help(ui, "states-test", "Long help lives here, not in a tooltip.");
+                    draw(ui, &State::empty_with("Open a level to get started", Fix::OpenSource), true);
                 });
             })
             .unwrap();

@@ -26,6 +26,24 @@ const ROWS: usize = 12;
 /// How near and how far it is looked at from.
 const NEAR: [f32; 2] = [0.2, 8.0];
 
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Restart {
+    orbit: crate::ui::tags::restart::OrbitRecord,
+    subject: Option<serde_json::Value>,
+    lit: Option<bool>,
+    typed: String,
+}
+
+impl Restart {
+    fn subject(value: serde_json::Value) -> Option<Subject> {
+        match value["kind"].as_str()? {
+            "shape" => Shape::parse(value["shape"].as_str()?).map(Subject::Shape),
+            "user" => Some(Subject::User(value["tag"].as_str()?.to_owned())),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Preview {
     /// The tag it was last for.
@@ -59,6 +77,18 @@ impl Preview {
             cx.app.bitmap_preview.recall(&tag);
             self.typed.clear();
             self.of = Some(tag.clone());
+        }
+        if let Some(record) = cx.studio.tags.open_preview::<Restart>(cx.app, KEY, &tag) {
+            self.lit = record.lit;
+            self.typed = record.typed;
+            if let Some(subject) = record.subject.and_then(Restart::subject) {
+                cx.app.bitmap_preview.pick(&tag, subject);
+            }
+            if let Some(orbit) = record.orbit.orbit() {
+                cx.app.bitmap_preview.orbit = orbit;
+            } else {
+                cx.app.info(format!("Restart: {tag} dropped an invalid bitmap camera."));
+            }
         }
         let both = cx.app.bitmap_preview.both && cx.app.bumps_by_number().is_some_and(|by| by.is_ok());
         let waits = cx.app.bitmap_preview_waits(&tag);
@@ -115,6 +145,13 @@ impl Preview {
         if hit.picked {
             cx.app.bitmap_preview.orbit = Default::default();
         }
+        let preview = &cx.app.bitmap_preview;
+        cx.studio.tags.keep_preview(KEY, &Restart {
+            orbit: preview.orbit.into(),
+            subject: preview.chosen.as_ref().map(Subject::json),
+            lit: self.lit,
+            typed: self.typed.clone(),
+        });
     }
 
     /// What it is on, and its light.
@@ -154,7 +191,7 @@ impl Preview {
             }
             let typed = self.typed.to_lowercase();
             let found: Vec<&User> = users.iter().filter(|u| typed.split_whitespace().all(|w| u.name.to_lowercase().contains(w))).collect();
-            scroll(ui, "##picture-on-list", [LIST_W, found.len().clamp(1, ROWS) as f32 * size::MENU_ROW], || {
+            scroll(ui, "##picture-on-list", [LIST_W, found.len().clamp(1, ROWS) as f32 * size::dialog_row()], || {
                 if found.is_empty() {
                     menu::group(ui, "Nothing by that name");
                 }

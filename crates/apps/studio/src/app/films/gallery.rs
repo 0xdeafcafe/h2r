@@ -111,6 +111,16 @@ impl Films {
         self.notice = None;
     }
 
+    /// Set all picks at once, keeping the lead if it is still in the set.
+    pub(crate) fn pick_set(&mut self, picked: BTreeSet<Key>, lead: Option<Key>) {
+        let lead = lead.filter(|key| picked.contains(key)).or_else(|| picked.first().cloned());
+        if self.picked != picked || self.lead != lead {
+            self.picked = picked;
+            self.lead = lead;
+            self.notice = None;
+        }
+    }
+
     /// Pick `key` as well, or no longer.
     pub fn pick_also(&mut self, key: Key) {
         if self.picked.remove(&key) {
@@ -238,18 +248,24 @@ impl Films {
             if there { Ok(()) } else { Err(no_clip(root, &was)) }
         })?;
         let new = self.clip(root, &to_be).cloned().ok_or_else(|| no_clip(root, &to_be))?;
-        let old = Key::Clip { root: root.to_owned(), film: was.film.clone(), from: was.from_tick, to: was.to_tick };
-        if self.picked.remove(&old) {
-            self.picked.insert(Key::of_clip(&new));
-        }
-        if self.lead.as_ref() == Some(&old) {
-            self.lead = Some(Key::of_clip(&new));
-        }
-        if let Some(play) = self.player.clip.as_mut().filter(|p| p.root == root && p.clip.same_range(&was)) {
-            play.clip = new.clip.clone();
-        }
+        self.follow_range(root, &was, &new.clip);
         self.settle_picked();
         Ok(new)
+    }
+
+    /// The range is part of the key, even though trimming preserves the clip.
+    fn follow_range(&mut self, root: &Path, was: &Clip, now: &Clip) {
+        let key = |c: &Clip| Key::Clip { root: root.to_owned(), film: c.film.clone(), from: c.from_tick, to: c.to_tick };
+        let old = key(was);
+        if self.picked.remove(&old) {
+            self.picked.insert(key(now));
+        }
+        if self.lead.as_ref() == Some(&old) {
+            self.lead = Some(key(now));
+        }
+        if let Some(play) = self.player.clip.as_mut().filter(|p| p.root == root && p.clip.same_range(was)) {
+            play.clip = now.clone();
+        }
     }
 
     /// Whether an edit of a clip can be undone, and redone.
@@ -266,7 +282,7 @@ impl Films {
     /// Take the last edit of a clip back, or do it again.
     pub fn step(&mut self, undo: bool) -> Result<String, String> {
         let steps = if undo { &mut self.steps.undo } else { &mut self.steps.redo };
-        let step = steps.pop().ok_or_else(|| format!("nothing to {}", if undo { "undo" } else { "redo" }))?;
+        let step = steps.last().ok_or_else(|| format!("nothing to {}", if undo { "undo" } else { "redo" }))?;
         let (from, to) = if undo { (&step.now, &step.was) } else { (&step.was, &step.now) };
         let mut same = false;
         boot::theater_ui::adapter::update_clips(&clips_file(&step.root), |clips| {
@@ -275,6 +291,16 @@ impl Films {
                 *clips = to.clone();
             }
         })?;
+        let step = steps.pop().expect("the list was written for this step");
+        let (from, to) = if undo { (&step.now, &step.was) } else { (&step.was, &step.now) };
+        // Trim edits one range in place. Adds and deletions change the length.
+        if same && from.len() == to.len() {
+            for (was, now) in from.iter().zip(to) {
+                if was.film == now.film && !was.same_range(now) {
+                    self.follow_range(&step.root, was, now);
+                }
+            }
+        }
         self.reload_clips(&step.root);
         self.settle_picked();
         if !same {

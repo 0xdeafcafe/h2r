@@ -319,7 +319,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// The cargo profile directory `h2` is in, when cargo put it there.
-fn profile_dir(h2: &Path) -> Option<PathBuf> {
+pub(crate) fn profile_dir(h2: &Path) -> Option<PathBuf> {
     let real = std::fs::canonicalize(h2).ok();
     [Some(h2), real.as_deref()]
         .into_iter()
@@ -388,7 +388,8 @@ impl Plan {
         let admit = self.root.join("scripts/agent-build");
         let mut cmd = match builder {
             Some(program) => Command::new(program),
-            None if admit.is_file() => {
+            // A shell script, which Windows does not run.
+            None if host_shell::host() != host_shell::Host::Windows && admit.is_file() => {
                 let mut cmd = Command::new(admit);
                 cmd.arg("cargo");
                 cmd

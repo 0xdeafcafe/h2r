@@ -1,16 +1,16 @@
 # Studio's crates in the browser
 
 Status: Partly built. The crates behind Studio's documents take their files and clocks from the browser's layers and have a CI check; the tools' panels and the crates under "No check" stay native.
-Code: `.github/workflows/ci.yml` (job `wasm32`, step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/studio/src/web/files.rs`, `crates/apps/h2-web/src/ranges.rs` (`SentMap`).
+Code: `.github/actions/wasm/action.yml` (step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/studio/src/web/files.rs`, `crates/apps/h2-web/src/ranges.rs` (`SentMap`).
 Switch: none.
 
 Studio's native build links 219 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
 
 | State | Crates | Meaning |
 |---|---|---|
-| required | 160 | in the graph of a CI step that must pass |
+| required | 161 | in the graph of a CI step that must pass |
 | advisory | 22 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
-| none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
+| none | 29 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
 
 The required check also names `building-chunks` and `building-kit` by themselves.
@@ -60,7 +60,7 @@ The map packages under `<data>/maps` (`content::Library`, and the `vfs` readers 
 
 | Crate | Dependency | What it needs |
 |---|---|---|
-| `studio` (`native`) | everything in this table, `rfd`, `portable-pty`, `ureq` with TLS, Dear ImGui's test engine (C++) | the panels move to the `web` feature as their documents do |
+| `studio` (`native`) | everything in this table, `rfd` (through `host-shell`), `portable-pty`, `ureq` with TLS, Dear ImGui's test engine (C++) | the panels move to the `web` feature as their documents do |
 | `apps/app` | `cpal`; `gilrs` with `gamepads` | nothing: it is the desktop window |
 | `live/live-server` | `tokio`, `axum-server`, `rustls` (`ring`), `sqlx` (SQLite), `libwebp-sys`, `meshopt` | nothing: it is a server |
 | `apps/cmd-live` | `live-server`, `tokio`, `ureq`, `meshopt` | its account and catalogue calls in a crate over `live-net` |
@@ -102,7 +102,6 @@ The map packages under `<data>/maps` (`content::Library`, and the `vfs` readers 
 | `games/h3-sim` | none |
 | `crates/platform/voice` | threads 1 |
 | `runtime/lifted` | files 1 |
-| `tools/hud-kit` | files 3 |
 | `tools/light-bake` | files 8, clock 87, threads 8 |
 | `tools/reference-kit` | files 8 |
 
@@ -170,6 +169,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `runtime/timeline` | required | files 4, clock 4, process id 1 |
 | `runtime/vfs` | required | files 115, clock 4, threads 5, mmap 8 |
 | `tools/content-kit` | required | files 9, process 2 |
+| `tools/hud-kit` | required | files 3 |
 | `tools/level-sources` | required | files 5 |
 | `tools/workspace` | required | process 1 |
 
@@ -207,11 +207,16 @@ Partly built: the open map is the file `/maps/<name>.map`, and the tag and scena
 | 3 | `WebStudio::open_ranges`, `crates/apps/studio/src/web/files.rs` | the ranges are a `SentMap` in an `Overlay` over one `MemFs`, installed as `hostfs`'s file system. A read outside them is an error, not zeroes | built |
 | 4 | `shell::open_doc` | the document opens the path | built for the tag document |
 | 5 | `h2_web::scenario::record`, `h2w_scenario_open` | the worker opens the scenario document (`scenario_edit::Session`) over the map and the disc's shared caches, and sends the 4 KiB blocks of each file that were read | built |
-| 6 | `WebStudio::open_scenario`, `h2_web::scenario::open` | those files replace the map's, the shared caches beside it, and the same function opens the document from them | built |
+| 6 | `WebStudio::open_scenario`, `h2_web::scenario::open_shape` | the page opens the shape from those files and advances collision between frames | built |
 | 7 | `editor_core::MapSource` | opens the same path; `h2-web` needs a recorded load for each document over it | design |
 | 8 | Save | the level's and the tag document's changes go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the level and its tags |
 
-The level is read once the map's tags are open. It opens without its art (`Session::build_scenes` off): the sky, models and textures are not sent, and a document that reads them gets an error. The edits already made to the tags are handed to it. Asking for another map drops it first.
+The level opens once its tags are ready. The worker records the structure
+tags with the shape, skipping collision classification. The page uses
+those ranges for collision. Sky, models and textures come through the
+[frame readers](viewport-desk.md#the-levels-materials) separately
+(`Session::build_scenes` off). The level receives edits already made to
+the tags. Another open drops the remaining work.
 
 `scenario_edit::MapSource::on` names a file of a file system the caller has, with its shared caches beside it, on every target. The worker, Studio and the host tests all open the level through it.
 
@@ -314,7 +319,7 @@ A level's decoded textures pass through it on the way to the GPU. `NativeLoad::r
 
 | Batch | Crates | Work |
 |---|---|---|
-| imports | `hud-kit`, `reference-kit`, `h1-view`, `campaign-evolved-*`, `vista-mcc-map` | their files through `hostfs` |
+| imports | `reference-kit`, `h1-view`, `campaign-evolved-*`, `vista-mcc-map` | their files through `hostfs` |
 | the viewport's crates | `level-frame`, `scenario-edit` with `native-preview`, `game-render` | "The viewport" |
 
 ## Not verified

@@ -9,7 +9,7 @@ Tests: `ui::screens::effect`, `api::effect::tests`, `app::fx`, `crates/tools/eff
 Switch: none.
 
 ```text
- add | start play repeat  Speed [0.25x] | Fired from [battle_rifle] again   [Show] | behind it [Dark] | [Timeline|Form]
+ add | start play repeat Speed [0.25x] | Fired from [battle_rifle] again [Show] | [lamp] [Retail] | [Timeline|Form]
 +---------------------------------------------------------------+  +---------------+
 | the effect, drawn by the game's own code                      |  | what is picked|
 +---------------------------------------------------------------+  | how many      |
@@ -20,10 +20,18 @@ Switch: none.
 +---------------------------------------------------------------+  +---------------+
 ```
 
-One screen for effects, particles, decals, flares and lights. One of these
-opened alone has one track, with its own curves under it. **Seen in** in the
-bar of a particle plays it in an effect that has it. **Form** is the tag's
-fields by name.
+Effects, particles, decals, flares and lights share one screen. A part
+opened alone has one track with its own curves underneath. **Seen in**
+plays a particle in an effect that uses it. The bar keeps playback,
+source, **Show**, the lamp and the lighting choice beside the switch
+between **Timeline** and **Form**. The lamp changes the level's light.
+Particles keep their own colours.
+
+**Properties** starts with [Edits apply to](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map).
+**Backdrop** follows it. The Effect screen and Tag preview share that
+choice. **Grid** draws before the particles so their blends and distortion
+sample it. **Plain** adds **Behind it** to choose a dark or light ground.
+**Level** is for model previews.
 
 | Size | Points |
 |---|---|
@@ -78,11 +86,26 @@ curves with the space between them filled.
 | Drag, wheel, F | Turns, zooms, fits. A [controller](../component-kit.md#a-controller) flies it |
 | Show | Where each particle starts, its path, its box, the ground, a figure for size |
 | Again | Plays it once more from the start |
-| Behind it | Dark or light. No light of the level is on the particles |
+| Lamp | Changes the lighting of the level. The particles use their own colours |
 
-The screen is the same in the browser, its picture drawn by the page's own
-device. **Play it there** is off there, and says that a page can't reach a
-running game.
+**Preview** runs the local clock. **In the game** keeps the timeline and
+properties in place and shows the paired desktop game's picture. A click
+(Enter for the centre) casts from the frame camera against the open
+level's triangles. The point and facing normal ignore moving objects.
+**Use a marker** picks a live copy of **Fired from** and one of its named
+markers. Changing level, effect or game epoch discards the target. Losing
+an object clears its marker. These choices do not edit the tag.
+
+**Dependencies** checks the effect and its direct references against the
+loaded tag set, or the map's own entries before that set arrives. Hover a
+missing name for its path. Bring missing tags into the map before using
+**Play level** for the usual build and reload path. The browser has the
+local preview and checks. It cannot connect to a game. Individual playback,
+replay and stop need simulation support and stay disabled.
+
+For a decal, **Form → Preview** draws the bitmap at the larger radius
+with the midpoint tint and starting opacity. Drag to orbit, scroll to
+zoom and press F to fit.
 
 ## States
 
@@ -91,6 +114,7 @@ running game.
 | Nothing in it | What to drag there, **Add particles**, **Start from another effect** |
 | Nothing to see yet | "Starts after 0.40 s" and **Go there** |
 | Building | The last picture stays |
+| Decal bitmap | Loading while the picture is read, or a reason if the picture is missing |
 | A part is missing | Its track is red with **Pick another** |
 | Too many particles | The count is gold over 4,000, the most drawn alone (`MAX_PARTICLES`) |
 | Something this screen can't draw | The track says "In the game only" |

@@ -9,7 +9,7 @@ The Tags tool: field names, the field registry, the document, bundles, and the w
 
 Every field of any tag of the open map (a disc map, a package, a
 converted Halo 1 map), labelled, with a widget per type. Edits save with
-the map. **Save** and **Export map...** write them
+the map. **Save** and **Export map for this game...** write them
 through the same lossless `MapEditor` path as the scenario's. Any other map of
 the source (the shared caches among them) can be browsed and edited the
 same way, its edits saved as patches over it and never into its file, and
@@ -209,7 +209,7 @@ own over the one every map has (`app/level_values.rs`):
 | Reading both | `App::field_values`: here, everywhere, the disc, whose value it is. `App::level_values` lists every one of the level's own; `LevelIndex` keeps what the packages give, by layer, until one changes. |
 | Taking the level's away | `App::level_clear`: an edit back to the value everywhere, one undo step. |
 | Moving one | `App::level_move`: an unsaved value is filed in the other layer at Save; a saved one moves in its package at once, a change its history takes back. |
-| In the form | A row with a value of the level's own has a gold bar, and says after its field what the value is everywhere else; a press on those words takes the level's away. A blue bar is a change for every map. Under **The value is for**, the row's menu has **Everywhere** and **Only** the level, to move it (`fields/level.rs`, `PanelState::follow_level`). |
+| In the form | A row with a value of the level's own has a gold bar, and says after its field what the value is everywhere else; a press on those words takes the level's away. A blue bar is a change for every map. Under **The value is for**, the row's menu has **In every map** and **Everywhere on this map**, to move it (`fields/level.rs`, `PanelState::follow_level`). |
 
 Save writes each value to its own layer (`workspace::patch_layers`): the
 other layer's line is never changed for it. A level's line sits after the
@@ -554,7 +554,7 @@ When the tag has its own fields, inherited sections start folded until a
 click or a jump to a field opens them.
 
 ```text
- blaster > Weapon       Edits apply to [Every level v] [Find a field] [v]
+ blaster > Weapon       Edits apply to [In every map v] [Find a field] [v]
  v Weapon                                                 5 fields
    Speed               [ 2.5          world units a second ]  was 3
    Spread              [ 0.25                            ° ]
@@ -576,15 +576,15 @@ click or a jump to a field opens them.
 | Section header | A strip with the fold triangle, the name in its rail's colour, the count of fields and of changed ones, and a menu with **Copy section**, **Paste into section**, **Reset section to saved**, **Fold all others** and **Show unnamed here**. It stays at the top of the form while its rows scroll under it, with the way down to them | `Cx::section`, `ui/kit/form.rs` |
 | Rail | A bar down the left of each level, one colour a depth, the same as the level's crumb over the form | `form::top_rail`, `form::rail_in`, `bar::inks` |
 | Section body | Rows 20 pt apart. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `Cx::unnamed` |
-| List | One bordered block: a header with the count and the tools, a row for each entry (index, title, two facts), the first six until **Show all**, and the fields of the entry shown under them | `fields/block_bar.rs`, `ui/kit/list.rs` |
+| List | The title and one entry's fields share a box. A list of 2–40 entries at least 720 pt wide outside other entries has a resizable side. Longer, narrower and nested lists have a searchable title picker. See [Lists of entries](component-kit.md#lists-of-entries) | `fields/block_bar.rs`, `ui/kit/list/title.rs` |
 | Empty lists | An empty list is its header, which still adds and pastes. Three or more empty lists fold behind **Show empty (n)**. A focused empty list stays visible | `fields::EMPTY_FOLD`, `Cx::empty_toggle` |
-| List commands | The header's tools add, insert, duplicate, delete, copy and paste, each with its reason when off. Its right-click menu has **Paste at the end**, **Delete all**, **Copy all**, **Show as a table**, **Open alone** and **Show in Bytes** | `Cx::list_hit`, `Cx::list_menu` |
+| List commands | **Add** appends. **More** or right click on the bar or an entry opens the same commands, including **Copy all**, **Delete all**, **Paste at the end**, **Show as a table**, **Sort by name**, **Open alone** and **Show in Bytes** | `Cx::list_hit`, `Cx::list_menu` |
 | Picking and moving | Shift-click picks a run and Cmd/Ctrl-click toggles an entry. A drag moves the picked entries, ⌥ copies them. **Move to** takes an index from zero. Deletes and moves act on the picked entries in list order as one undo step | `Cx::list_hit`, `Cx::move_row`, `form::moved_order`, `app/tag_structure.rs` |
-| Entry menu | The tools again, with **Cut**, **Paste over**, **Move to** and **Compare with** | `Cx::element_menu` |
+| Entry menu | The list commands include **Cut**, **Paste over**, **Move to** and **Compare with** | `Cx::element_menu` |
 | Element table | On by the list's **Show as a table**. The grip reorders. The index, title, up to four default columns and one menu per element share a 32 pt pitch including the 8 × 4 pt cell inset. **Columns** picks scalar and fixed text fields. A list of names uses one editable name column | `fields/table.rs`, `fields/titles.rs` |
-| Titles | Use the definition's title, fixed text, string ID, reference leaf or index, in that order. Equal titles gain the first differing field where possible | `row::element_title`, `titles::read` |
+| Titles | Use the definition's title, fixed text, string ID, reference leaf or index, in that order. In the table, equal titles gain the first differing field where possible | `row::element_title`, `titles::read` |
 | Table tools | **Filter** matches the index, title and cells (`=0.65` for a value). **Go to #** jumps by index. **Changed** shows edits. Click a heading to sort without changing the indices | `table::order`, `table::jump` |
-| Table editing | Enter sets a number, choice or text cell. The remaining fields open under the table when the cells cannot edit the whole element. Up and Down select, Cmd+Up and Cmd+Down jump to the ends, Alt+Up and Alt+Down move an element. The table starts at eight rows, draws only visible rows and resizes by its lower edge or the maximise button | `Cx::element_table` |
+| Table editing | Enter sets a number, choice or text cell. The remaining fields open under the table when the cells cannot edit the whole element. Up and Down select, Cmd+Up and Cmd+Down jump to the ends, Alt+Up and Shift+Alt+Down move an element. The table starts at eight rows, draws only visible rows and resizes by its lower edge or the maximise button | `Cx::element_table` |
 | Compare | **Compare with** *n* (another entry's menu) shows the two elements side by side in the element's place: a bar on each field that differs, **Only differing**, **Back to element** | `fields/compare.rs` |
 | Copy and paste | copied elements paste into any list of the same element, in this tag or another: before or after an element, at the end, or into an empty list from its header. Pasted elements start with empty nested lists and data. **Paste over** replaces the values of the element and the ones after it (as many as were copied; none is added) and keeps their own nested lists | `app/interact.rs` (`paste_elements`, `paste_over`, `copy_elements`, `remove_elements`) |
 | Duplicate, Delete and moves | act on the picked entries in list order as one undo step | `Cx::duplicate`, `Cx::delete`, `Cx::move_chunk`, `app/tag_structure.rs` |

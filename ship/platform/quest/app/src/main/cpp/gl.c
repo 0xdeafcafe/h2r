@@ -6,7 +6,14 @@
 
 #include <EGL/egl.h>
 #include <GLES2/gl2ext.h> // the OES external-texture pieces
+#include <stdlib.h>
 #include <string.h>
+
+#ifndef H2QUEST_GAME
+#include <android/data_space.h>
+#include <android/imagedecoder.h>
+#include "cursor_png.h"
+#endif
 
 #include "xrmath.h"
 
@@ -18,6 +25,10 @@ static GLuint g_program;
 static GLuint g_vao, g_vbo;
 static GLint g_mvp, g_model, g_tex, g_rect, g_fov_x, g_fov_y, g_solid, g_disc;
 static GLint g_inset_rect, g_inset_win, g_feather, g_half_texel;
+static GLint g_show_cursor;
+static GLuint g_cursor[2][2]; // [covenant][pressed]
+static GLuint g_package_cursor[2]; // [pressed]
+static enum cursor_mode g_cursor_mode;
 
 GLuint g_external; // the decoder's texture (GL_TEXTURE_EXTERNAL_OES)
 
@@ -43,6 +54,8 @@ static const char *FS =
     "precision highp float;\n"
     "in vec2 vUv;\n"
     "uniform samplerExternalOES uTex;\n"
+    "uniform sampler2D uCursor;\n"
+    "uniform bool uShowCursor;\n"
     "uniform mat4 uTexMatrix;\n"
     "uniform vec4 uRect;\n" // u0 u1 v0 v1 of the sampled region
     // The foveation per axis (record.h, struct fov_axis): scale, centre,
@@ -58,7 +71,7 @@ static const char *FS =
     "uniform vec4 uInsetWin;\n"
     "uniform float uFeather;\n"
     "uniform vec2 uHalfTexel;\n"
-    // A solid draw (the menu laser and its dot): rgba with alpha above 0
+    // A solid draw (the laser): rgba with alpha above 0
     // replaces the picture; uDisc above 0.5 cuts the quad to a disc.
     "uniform vec4 uSolid;\n"
     "uniform float uDisc;\n"
@@ -86,6 +99,10 @@ static const char *FS =
     "  return texture(uTex, clamp(c, r.xz + uHalfTexel, r.yw - uHalfTexel));\n"
     "}\n"
     "void main() {\n"
+    "  if (uShowCursor) {\n"
+    "    o = texture(uCursor, vec2(vUv.x, 1.0 - vUv.y));\n"
+    "    return;\n"
+    "  }\n"
     "  if (uSolid.a > 0.0) {\n"
     "    if (uDisc > 0.5 && length(vUv - 0.5) > 0.5) discard;\n"
     "    o = uSolid;\n"
@@ -111,6 +128,57 @@ static const char *FS =
     "  vec3 hi = pow((c.rgb + 0.055) / 1.055, vec3(2.4));\n"
     "  o = vec4(mix(lo, hi, step(vec3(0.04045), c.rgb)), c.a);\n"
     "}\n";
+
+#ifndef H2QUEST_GAME
+// Decode once per GL context, in linear light with premultiplied alpha so
+// mipmaps preserve the coloured edges against transparent padding.
+static GLuint cursor_texture(const uint8_t *png, size_t size) {
+    AImageDecoder *decoder;
+    if (AImageDecoder_createFromBuffer(png, size, &decoder) != ANDROID_IMAGE_DECODER_SUCCESS)
+        return 0;
+    const AImageDecoderHeaderInfo *info = AImageDecoder_getHeaderInfo(decoder);
+    int w = AImageDecoderHeaderInfo_getWidth(info), h = AImageDecoderHeaderInfo_getHeight(info);
+    if (w != 128 || h != 128) {
+        AImageDecoder_delete(decoder);
+        return 0;
+    }
+    size_t stride = (size_t)w * 4;
+    uint8_t *rgba = malloc(stride * h);
+    GLuint texture = 0;
+    if (rgba &&
+        AImageDecoder_setAndroidBitmapFormat(decoder, ANDROID_BITMAP_FORMAT_RGBA_8888) == 0 &&
+        AImageDecoder_setDataSpace(decoder, ADATASPACE_SRGB_LINEAR) == 0 &&
+        AImageDecoder_decodeImage(decoder, rgba, stride, stride * h) == 0) {
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    free(rgba);
+    AImageDecoder_delete(decoder);
+    return texture;
+}
+
+// Called before the eye loop, never while holding the pose queue lock.
+void gl_update_cursor(const struct cursor_art *art) {
+    glDeleteTextures(2, g_package_cursor);
+    memset(g_package_cursor, 0, sizeof g_package_cursor);
+    g_cursor_mode = art->mode;
+    if (art->mode != CURSOR_PICTURE)
+        return;
+    glActiveTexture(GL_TEXTURE1);
+    g_package_cursor[0] = cursor_texture(art->png, art->rest);
+    g_package_cursor[1] = cursor_texture(art->png + art->rest, art->pressed);
+    glActiveTexture(GL_TEXTURE0);
+    if (!g_package_cursor[0] || !g_package_cursor[1]) {
+        LOGE("Cannot read the package cursor pictures. Using a dot.");
+        g_cursor_mode = CURSOR_DOT;
+    }
+}
+#endif
 
 int gl_init(void) {
     g_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -182,6 +250,22 @@ int gl_init(void) {
     g_inset_win = glGetUniformLocation(g_program, "uInsetWin");
     g_feather = glGetUniformLocation(g_program, "uFeather");
     g_half_texel = glGetUniformLocation(g_program, "uHalfTexel");
+
+    // A 2D sampler and the decoder's external sampler need distinct units.
+    glUniform1i(glGetUniformLocation(g_program, "uCursor"), 1);
+    g_show_cursor = glGetUniformLocation(g_program, "uShowCursor");
+#ifndef H2QUEST_GAME
+    g_cursor_mode = CURSOR_STOCK;
+    memset(g_package_cursor, 0, sizeof g_package_cursor);
+    glActiveTexture(GL_TEXTURE1);
+    g_cursor[0][0] = cursor_texture(dot_human, sizeof dot_human);
+    g_cursor[0][1] = cursor_texture(dot_human_pressed, sizeof dot_human_pressed);
+    g_cursor[1][0] = cursor_texture(dot_covenant, sizeof dot_covenant);
+    g_cursor[1][1] = cursor_texture(dot_covenant_pressed, sizeof dot_covenant_pressed);
+    if (!g_cursor[0][0] || !g_cursor[0][1] || !g_cursor[1][0] || !g_cursor[1][1])
+        LOGE("menu cursor PNG decode failed, using a disc for missing variants");
+    glActiveTexture(GL_TEXTURE0);
+#endif
 
     // the quad: corners and [0,1] uv
     static const float verts[] = {
@@ -305,13 +389,9 @@ void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
-/// A solid quad in the world through one eye: the unit quad (corners at
-/// +-0.5) placed by `model`, drawn `rgba` over what is there, as a disc when
-/// `disc`. The menu laser is a thin quad turned to the eye and its dot a disc
-/// on the panel.
-void gl_draw_solid(const int32_t viewport[4], const float pos[3],
-                   const float quat[4], const float fov[4], float near_z,
-                   float far_z, const mat4 model, const float rgba[4], bool disc) {
+static void world_quad(const int32_t viewport[4], const float pos[3],
+                       const float quat[4], const float fov[4], float near_z,
+                       float far_z, const mat4 model) {
     glViewport(viewport[0], viewport[1], (GLsizei)viewport[2], (GLsizei)viewport[3]);
     mat4 proj, view, mvp;
     xm_proj(fov[0], fov[1], fov[2], fov[3], near_z, far_z, proj);
@@ -319,6 +399,13 @@ void gl_draw_solid(const int32_t viewport[4], const float pos[3],
     mat_mul(proj, view, mvp);
     glUniformMatrix4fv(g_mvp, 1, GL_FALSE, mvp);
     glUniformMatrix4fv(g_model, 1, GL_FALSE, model);
+}
+
+/// A solid quad in the world through one eye, optionally cut to a disc.
+void gl_draw_solid(const int32_t viewport[4], const float pos[3],
+                   const float quat[4], const float fov[4], float near_z,
+                   float far_z, const mat4 model, const float rgba[4], bool disc) {
+    world_quad(viewport, pos, quat, fov, near_z, far_z, model);
     glUniform4f(g_solid, rgba[0], rgba[1], rgba[2], rgba[3]);
     glUniform1f(g_disc, disc ? 1.0f : 0.0f);
     glEnable(GL_BLEND);
@@ -326,4 +413,31 @@ void gl_draw_solid(const int32_t viewport[4], const float pos[3],
     glDrawArrays(GL_TRIANGLES, 0, 6);
     glDisable(GL_BLEND);
     glUniform4f(g_solid, 0, 0, 0, 0);
+}
+
+void gl_draw_cursor(const int32_t viewport[4], const float pos[3],
+                    const float quat[4], const float fov[4], const mat4 model,
+                    bool covenant, bool pressed) {
+    GLuint texture = g_cursor_mode == CURSOR_STOCK ? g_cursor[covenant][pressed]
+                   : g_cursor_mode == CURSOR_PICTURE ? g_package_cursor[pressed] : 0;
+    if (!texture) {
+        static const float white[4] = {1, 1, 1, 1};
+        gl_draw_solid(viewport, pos, quat, fov, 0.05f, 100.0f, model, white, true);
+        return;
+    }
+    // Both motifs occupy the central 64 pixels of a 128 square. Scale the
+    // canvas about the shared hot spot, keeping the pressed art's inset.
+    mat4 canvas;
+    memcpy(canvas, model, sizeof canvas);
+    for (int i = 0; i < 8; i++) canvas[i] *= 2.0f;
+    world_quad(viewport, pos, quat, fov, 0.05f, 100.0f, canvas);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(g_show_cursor, 1);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDisable(GL_BLEND);
+    glUniform1i(g_show_cursor, 0);
 }

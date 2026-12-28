@@ -1,5 +1,5 @@
 //! Dock destinations shared by shell.panel and the command pane.
-use crate::app::{Action, App, Doc, Surface, level_tab::LevelTab, shell::Scope};
+use crate::app::{Action, App, Doc, Surface, frame::Drawer, level_tab::LevelTab, shell::Scope};
 
 pub(crate) struct Panel {
     pub id: &'static str,
@@ -13,6 +13,7 @@ enum Location {
     Editor(Surface),
     Document(Doc),
     Tag([u8; 4]),
+    Drawer(Drawer),
     Shared,
 }
 
@@ -81,10 +82,11 @@ impl Panel {
             app.choose_level_tab(tab);
             return;
         }
-        if let Some(drawer) = crate::app::frame::Drawer::parse(self.id) {
-            app.frame.drawer = Some(drawer);
-            app.command_panel = None;
-            return;
+        match self.id {
+            "packages" => return app.open_working_package(),
+            "patches" => return app.open_game_edits(),
+            "review" => return app.open_review_history(),
+            _ => {}
         }
         // The conversions are on the Games page (docs/apps/studio/imports.md).
         if self.id == "imports" {
@@ -118,7 +120,6 @@ impl Panel {
                 let dest = match self.id {
                     "browser" => Scope::Disc,
                     "vr-poses" => Scope::Disc,
-                    "packages" => Scope::Package,
                     "live-vr-poses" => Scope::Level,
                     "game" => Scope::Level,
                     "viewport" | "inspector" if !matches!(scope, Scope::Level | Scope::Disc) => {
@@ -127,7 +128,13 @@ impl Panel {
                     _ => scope,
                 };
                 app.set_scope(dest);
-                panel_id(dest, if self.id == "packages" { "browser" } else { self.id })
+                panel_id(dest, self.id)
+            }
+            Location::Drawer(drawer) => {
+                app.frame.panes.edit(crate::app::panes::WINDOW).shut.remove(drawer.id());
+                app.frame.drawer = Some(drawer);
+                app.command_panel = None;
+                return;
             }
         };
         app.command_panel = Some(window);
@@ -165,13 +172,16 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("viewport", "Viewport", Shared),
     Panel::new("inspector", "Inspector", Shared),
     Panel::new("game", "Game", Shared),
-    Panel::new("patches", "Changes", Shared),
-    Panel::new("jobs", "Output", Shared),
+    Panel::new("patches", "Edits for the game", Shared),
     Panel::new("imports", "Games", Shared),
-    Panel::new("console", "Console", Shared),
-    Panel::new("problems", "Problems", Shared),
-    Panel::new("review", "Review", Shared),
-    Panel::new("chat", "Chat", Shared),
+    Panel::new("problems", "Problems", Location::Drawer(Drawer::Problems)),
+    Panel::new("jobs", "Output", Location::Drawer(Drawer::Jobs)),
+    Panel::new("changes", "Changes", Location::Drawer(Drawer::Changes)),
+    Panel::new("review-drawer", "Review pane", Location::Drawer(Drawer::Review)),
+    Panel::new("console", "Console", Location::Drawer(Drawer::Console)),
+    Panel::new("chat", "Chat", Location::Drawer(Drawer::Chat)),
+    Panel::new("review", "Waiting for you", Shared),
+    Panel::new("assistant", "Assistant", Shared),
     Panel::new("project-home", "Levels", Location::Scope(Scope::Project)),
     Panel::new("outliner", "Scene outliner", Editor(Surface::Scene)),
     Panel::new("scripts", "Level scripts", Editor(Surface::Scripts)),

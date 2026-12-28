@@ -11,8 +11,11 @@ use super::nodes::index_of;
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
 use crate::app::frame::{self, NodeType};
+use crate::app::frame::columns::{Groups, index_groups};
 use crate::app::graph::{Address, DEFAULT_LIMIT, Index};
 use crate::app::places::{self, Place};
+
+mod object;
 
 const COLUMN: MethodDef = def(
     m::NODE_COLUMN,
@@ -58,13 +61,14 @@ pub struct Bench;
 
 impl Provider for Bench {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![COLUMN, LIBRARY, LIVE, TIMELINE, ENGINE_LIVE, super::bench_compare::COMPARE]
+        vec![COLUMN, LIBRARY, object::METHOD, LIVE, TIMELINE, ENGINE_LIVE, super::bench_compare::COMPARE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         match method {
             m::NODE_COLUMN => Some(column(app, &p)),
+            m::LIBRARY_OBJECT => Some(object::read(app, &p)),
             m::LIBRARY_LIST => Some(library(app, &p)),
             m::BENCH_LIVE => Some(live(app, &p)),
             m::BENCH_TIMELINE => Some(timeline(app, &p)),
@@ -89,56 +93,6 @@ fn exists(app: &mut App, ix: Option<&Index>, a: &Address) -> bool {
 }
 
 // ---- node.column ---------------------------------------------------------
-
-/// The groups of a column, in the order they are drawn.
-struct Groups<'a> {
-    out: Vec<Value>,
-    ix: Option<&'a Index>,
-}
-
-impl Groups<'_> {
-    fn push(&mut self, edge: &str, ty: Option<&str>, count: usize, items: &[Address]) {
-        if count == 0 {
-            return;
-        }
-        self.out.push(json!({
-            "edge": edge,
-            "type": ty,
-            "count": count,
-            "items": items.iter().map(|a| frame::chip(a, self.ix)).collect::<Vec<_>>(),
-        }));
-    }
-}
-
-/// The Index's edges of a node, as groups.
-fn index_groups(ix: &Index, a: &Address, limit: usize, g: &mut Groups) {
-    let Some((out, inn)) = ix.links(a, limit) else {
-        return;
-    };
-    let (out, inn) = (out.json(None), inn.json(None));
-    let sides = [
-        (&out, "uses", "uses"),
-        (&out, "holds", "holds"),
-        (&inn, "uses", "used by"),
-        (&inn, "holds", "held by"),
-        (&out, "in", "in maps"),
-        (&inn, "in", "holds"),
-    ];
-    for (side, edge, label) in sides {
-        let Some(types) = side[edge].as_object() else {
-            continue;
-        };
-        for (ty, v) in types {
-            let items: Vec<Address> = v["items"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|t| t.as_str().and_then(|t| Address::parse(t).ok()))
-                .collect();
-            g.push(label, Some(ty), v["count"].as_u64().unwrap_or(0) as usize, &items);
-        }
-    }
-}
 
 /// The Links column with up to `limit` items of each edge.
 pub(crate) fn links_up_to(app: &mut App, a: &Address, limit: usize) -> Option<serde_json::Value> {
@@ -660,4 +614,8 @@ fn timeline(app: &mut App, p: &P) -> Reply {
     v["lit"] = json!(lit);
     v["playhead"] = json!(app.cinematics.playhead);
     Ok(v)
+}
+
+pub(crate) fn library_index(app: &mut App) -> Result<std::sync::Arc<Index>, String> {
+    index_of(app).map_err(|e| e.message)
 }

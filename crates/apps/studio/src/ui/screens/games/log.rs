@@ -11,6 +11,7 @@ use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Tool, check};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::lines::{self, Pick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size};
@@ -76,8 +77,9 @@ impl Games {
         let mut take = log.pick.keys(ui, cx.focused);
         let of = when.map_or_else(|| label(*game).to_owned(), |ms| format!("{}, {}", label(*game), stamp(ms)));
         let mut only = log.only;
-        let only_w = ui.calc_text_size(ONLY)[0].ceil() + size::CHECK + 16.0;
-        bar::pane_tools(ui, cx.room[0], only_w + bar::NEXT + size::TOOL, |end| match end {
+        let only_w = ui.calc_text_size(ONLY)[0].ceil() + size::CHECK + size::ICON;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::PANE_TOOLS, |bar| bar::pane_tools(ui, bar.width(), only_w + bar::NEXT + size::TOOL, |end| match end {
             End::Left => bar::said(ui, now.as_deref().unwrap_or(&of)),
             End::Right => {
                 bar::centred(ui, size::FIELD, || {
@@ -86,7 +88,7 @@ impl Games {
                 bar::next(ui);
                 take |= Tool::new("games-copy-log", Icon::Copy, &copy, "Copies the log, or the lines picked").key(Bound::Own("Cmd+C")).show(ui);
             }
-        });
+        }));
         log.only = only;
         if take {
             crate::ui::console::copy_text(ui, &log.pick.of(&text).unwrap_or(&text).join("\n"));
@@ -103,7 +105,8 @@ impl Games {
         log.at = picked.clone();
         let before = log.pick.range();
         let pick = &mut log.pick;
-        lines::list(ui, "##games-log", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], shown.len(), now.is_some(), to, |n| {
+        let reveal = pick.navigate(ui, cx.focused, shown.len()).or(to);
+        dock.fill(|area| lines::list(ui, "##games-log", area.size(), shown.len(), now.is_some(), reveal, |n| {
             let line = &all[shown[n]];
             let ink = if line.bad {
                 t::ERROR
@@ -114,7 +117,7 @@ impl Games {
             };
             let lit = picked.as_deref().is_some_and(|p| is(&shown[n], p)) && line.head;
             lines::line(ui, "games-log", n, pick, &line.time, &line.words, ink, lit);
-        });
+        }));
         // A press on a line that went wrong picks its level.
         let line = log.pick.range().filter(|r| log.pick.range() != before && r.0 == r.1).and_then(|r| all.get(*shown.get(r.0)?))?;
         let level = line.level.as_deref().filter(|_| line.bad).and_then(|stem| row.as_ref()?.level(stem))?;

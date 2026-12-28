@@ -1123,6 +1123,46 @@ cargo.rust_library(
     deps = [":libloading-0.8"],
 )
 
+http_archive(
+    name = "async-channel-2.5.0.crate",
+    sha256 = "924ed96dd52d1b75e9c1a3e6275715fd320f5f9439fb5a4a11fa51f4221158d2",
+    strip_prefix = "async-channel-2.5.0",
+    urls = ["https://static.crates.io/crates/async-channel/2.5.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "async-channel-2",
+    srcs = [":async-channel-2.5.0.crate"],
+    crate = "async_channel",
+    crate_root = "async-channel-2.5.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "async_channel",
+        "CARGO_MANIFEST_DIR": "async-channel-2.5.0.crate",
+        "CARGO_PKG_AUTHORS": "Stjepan Glavina <stjepang@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Async multi-producer multi-consumer channel",
+        "CARGO_PKG_NAME": "async-channel",
+        "CARGO_PKG_REPOSITORY": "https://github.com/smol-rs/async-channel",
+        "CARGO_PKG_VERSION": "2.5.0",
+        "CARGO_PKG_VERSION_MAJOR": "2",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":concurrent-queue-2",
+        ":event-listener-strategy-0.5",
+        ":futures-core-0.3",
+        ":pin-project-lite-0.2",
+    ],
+)
+
 alias(
     name = "async-trait",
     actual = ":async-trait-0.1",
@@ -1947,6 +1987,37 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "bit-set-0.8.0.crate",
+    sha256 = "08807e080ed7f9d5433fa9b275196cfc35414f66a0c79d864dc51a0d825231a3",
+    strip_prefix = "bit-set-0.8.0",
+    urls = ["https://static.crates.io/crates/bit-set/0.8.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "bit-set-0.8",
+    srcs = [":bit-set-0.8.0.crate"],
+    crate = "bit_set",
+    crate_root = "bit-set-0.8.0.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "bit_set",
+        "CARGO_MANIFEST_DIR": "bit-set-0.8.0.crate",
+        "CARGO_PKG_AUTHORS": "Alexis Beingessner <a.beingessner@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "A set of bits",
+        "CARGO_PKG_NAME": "bit-set",
+        "CARGO_PKG_REPOSITORY": "https://github.com/contain-rs/bit-set",
+        "CARGO_PKG_VERSION": "0.8.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":bit-vec-0.8"],
+)
+
+http_archive(
     name = "bit-set-0.10.0.crate",
     sha256 = "09ec2f926cc3060f09db9ebc5b52823d85268d24bb917e472c0c4bea35780a7d",
     strip_prefix = "bit-set-0.10.0",
@@ -1975,6 +2046,36 @@ cargo.rust_library(
     },
     visibility = [],
     deps = [":bit-vec-0.9"],
+)
+
+http_archive(
+    name = "bit-vec-0.8.0.crate",
+    sha256 = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7",
+    strip_prefix = "bit-vec-0.8.0",
+    urls = ["https://static.crates.io/crates/bit-vec/0.8.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "bit-vec-0.8",
+    srcs = [":bit-vec-0.8.0.crate"],
+    crate = "bit_vec",
+    crate_root = "bit-vec-0.8.0.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "bit_vec",
+        "CARGO_MANIFEST_DIR": "bit-vec-0.8.0.crate",
+        "CARGO_PKG_AUTHORS": "Alexis Beingessner <a.beingessner@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "A vector of bits",
+        "CARGO_PKG_NAME": "bit-vec",
+        "CARGO_PKG_REPOSITORY": "https://github.com/contain-rs/bit-vec",
+        "CARGO_PKG_VERSION": "0.8.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
 )
 
 http_archive(
@@ -2073,6 +2174,36 @@ cargo.rust_library(
     ],
     visibility = [],
     deps = [":serde_core-1"],
+)
+
+http_archive(
+    name = "block-0.1.6.crate",
+    sha256 = "0d8c1fef690941d3e7788d328517591fecc684c084084702d6ff1641e993699a",
+    strip_prefix = "block-0.1.6",
+    urls = ["https://static.crates.io/crates/block/0.1.6/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "block-0.1",
+    srcs = [":block-0.1.6.crate"],
+    crate = "block",
+    crate_root = "block-0.1.6.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "block",
+        "CARGO_MANIFEST_DIR": "block-0.1.6.crate",
+        "CARGO_PKG_AUTHORS": "Steven Sheldon",
+        "CARGO_PKG_DESCRIPTION": "Rust interface for Apple's C language extension of blocks.",
+        "CARGO_PKG_NAME": "block",
+        "CARGO_PKG_REPOSITORY": "http://github.com/SSheldon/rust-block",
+        "CARGO_PKG_VERSION": "0.1.6",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "6",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
 )
 
 http_archive(
@@ -2371,8 +2502,11 @@ cargo.rust_library(
         "autodiff",
         "burn-autodiff",
         "burn-ndarray",
+        "burn-wgpu",
+        "metal",
         "ndarray",
         "std",
+        "wgpu",
     ],
     visibility = [],
     deps = [
@@ -2381,6 +2515,7 @@ cargo.rust_library(
         ":burn-ndarray-0.20",
         ":burn-nn-0.20",
         ":burn-optim-0.20",
+        ":burn-wgpu-0.20",
     ],
 )
 
@@ -2453,11 +2588,16 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["std"],
+    features = [
+        "cubecl",
+        "cubecl-wgpu",
+        "std",
+    ],
     visibility = [],
     deps = [
         ":burn-std-0.20",
         ":bytemuck-1",
+        ":cubecl-0.9",
         ":derive-new-0.7",
         ":hashbrown-0.16",
         ":num-traits-0.2",
@@ -2522,6 +2662,49 @@ cargo.rust_library(
         ":serde_json-1",
         ":spin-0.10",
         ":uuid-1",
+    ],
+)
+
+http_archive(
+    name = "burn-cubecl-0.20.1.crate",
+    sha256 = "8d6d13aff03fec966da4300459688883f8a1d741dddbf19d1bfc2562656a9a9b",
+    strip_prefix = "burn-cubecl-0.20.1",
+    urls = ["https://static.crates.io/crates/burn-cubecl/0.20.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "burn-cubecl-0.20",
+    srcs = [":burn-cubecl-0.20.1.crate"],
+    crate = "burn_cubecl",
+    crate_root = "burn-cubecl-0.20.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "burn_cubecl",
+        "CARGO_MANIFEST_DIR": "burn-cubecl-0.20.1.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Generic backend that can be compiled just-in-time to any shader language target",
+        "CARGO_PKG_NAME": "burn-cubecl",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/burn/tree/main/crates/burn-cubecl",
+        "CARGO_PKG_VERSION": "0.20.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "20",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [
+        ":burn-backend-0.20",
+        ":burn-ir-0.20",
+        ":burn-std-0.20",
+        ":cubecl-0.9",
+        ":cubek-0.1",
+        ":derive-new-0.7",
+        ":futures-lite-2",
+        ":log-0.4",
+        ":serde-1",
+        ":text_placeholder-0.5",
     ],
 )
 
@@ -2752,11 +2935,15 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["std"],
+    features = [
+        "cubecl",
+        "std",
+    ],
     visibility = [],
     deps = [
         ":bytemuck-1",
         ":bytes-1",
+        ":cubecl-0.9",
         ":cubecl-common-0.9",
         ":half-2",
         ":num-traits-0.2",
@@ -2803,6 +2990,46 @@ cargo.rust_library(
         ":derive-new-0.7",
         ":num-traits-0.2",
         ":serde-1",
+    ],
+)
+
+http_archive(
+    name = "burn-wgpu-0.20.1.crate",
+    sha256 = "df78d62afc9b9fbb8ee4e49b72006485bb64f778a790e185a2d919479bcfc008",
+    strip_prefix = "burn-wgpu-0.20.1",
+    urls = ["https://static.crates.io/crates/burn-wgpu/0.20.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "burn-wgpu-0.20",
+    srcs = [":burn-wgpu-0.20.1.crate"],
+    crate = "burn_wgpu",
+    crate_root = "burn-wgpu-0.20.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "burn_wgpu",
+        "CARGO_MANIFEST_DIR": "burn-wgpu-0.20.1.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "WGPU backend for the Burn framework",
+        "CARGO_PKG_NAME": "burn-wgpu",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/burn/tree/main/crates/burn-wgpu",
+        "CARGO_PKG_VERSION": "0.20.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "20",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "cubecl-msl",
+        "metal",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":burn-backend-0.20",
+        ":burn-cubecl-0.20",
+        ":cubecl-0.9",
     ],
 )
 
@@ -3904,6 +4131,37 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "codespan-reporting-0.12.0.crate",
+    sha256 = "fe6d2e5af09e8c8ad56c969f2157a3d4238cebc7c55f0a517728c38f7b200f81",
+    strip_prefix = "codespan-reporting-0.12.0",
+    urls = ["https://static.crates.io/crates/codespan-reporting/0.12.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "codespan-reporting-0.12",
+    srcs = [":codespan-reporting-0.12.0.crate"],
+    crate = "codespan_reporting",
+    crate_root = "codespan-reporting-0.12.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "codespan_reporting",
+        "CARGO_MANIFEST_DIR": "codespan-reporting-0.12.0.crate",
+        "CARGO_PKG_AUTHORS": "Brendan Zabarauskas <bjzaba@yahoo.com.au>",
+        "CARGO_PKG_DESCRIPTION": "Beautiful diagnostic reporting for text-based programming languages",
+        "CARGO_PKG_NAME": "codespan-reporting",
+        "CARGO_PKG_REPOSITORY": "https://github.com/brendanzab/codespan",
+        "CARGO_PKG_VERSION": "0.12.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "12",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":unicode-width-0.2"],
+)
+
+http_archive(
     name = "codespan-reporting-0.13.1.crate",
     sha256 = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681",
     strip_prefix = "codespan-reporting-0.13.1",
@@ -4112,10 +4370,12 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = [
-        "default",
-        "std",
-    ],
+    features = ["std"],
+    platform = {
+        "windows-msvc": dict(
+            features = ["default"],
+        ),
+    },
     visibility = [],
     deps = [":crossbeam-utils-0.8"],
 )
@@ -4503,6 +4763,45 @@ cargo.rust_library(
     deps = [
         ":bitflags-1",
         ":core-foundation-0.9",
+        ":libc-0.2",
+    ],
+)
+
+http_archive(
+    name = "core-graphics-types-0.2.0.crate",
+    sha256 = "3d44a101f213f6c4cdc1853d4b78aef6db6bdfa3468798cc1d9912f4735013eb",
+    strip_prefix = "core-graphics-types-0.2.0",
+    urls = ["https://static.crates.io/crates/core-graphics-types/0.2.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "core-graphics-types-0.2",
+    srcs = [":core-graphics-types-0.2.0.crate"],
+    crate = "core_graphics_types",
+    crate_root = "core-graphics-types-0.2.0.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "core_graphics_types",
+        "CARGO_MANIFEST_DIR": "core-graphics-types-0.2.0.crate",
+        "CARGO_PKG_AUTHORS": "The Servo Project Developers",
+        "CARGO_PKG_DESCRIPTION": "Bindings for some fundamental Core Graphics types",
+        "CARGO_PKG_NAME": "core-graphics-types",
+        "CARGO_PKG_REPOSITORY": "https://github.com/servo/core-foundation-rs",
+        "CARGO_PKG_VERSION": "0.2.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "link",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":core-foundation-0.10",
         ":libc-0.2",
     ],
 )
@@ -5970,12 +6269,60 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_MINOR": "2",
         "CARGO_PKG_VERSION_PATCH": "4",
         "CARGO_PKG_VERSION_PRE": "",
+        "OUT_DIR": "$(location :crunchy-0.2-build-script-run[out_dir])",
+    },
+    features = [
+        "default",
+        "limit_128",
+    ],
+    rustc_flags = ["@$(location :crunchy-0.2-build-script-run[rustc_flags])"],
+    visibility = [],
+)
+
+cargo.rust_binary(
+    name = "crunchy-0.2-build-script-build",
+    srcs = [":crunchy-0.2.4.crate"],
+    crate = "build_script_build",
+    crate_root = "crunchy-0.2.4.crate/build.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "build_script_build",
+        "CARGO_MANIFEST_DIR": "crunchy-0.2.4.crate",
+        "CARGO_PKG_AUTHORS": "Eira Fransham <jackefransham@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Crunchy unroller: deterministically unroll constant loops",
+        "CARGO_PKG_NAME": "crunchy",
+        "CARGO_PKG_REPOSITORY": "https://github.com/eira-fransham/crunchy",
+        "CARGO_PKG_VERSION": "0.2.4",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "4",
+        "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
         "default",
         "limit_128",
     ],
     visibility = [],
+)
+
+buildscript_run(
+    name = "crunchy-0.2-build-script-run",
+    package_name = "crunchy",
+    buildscript_rule = ":crunchy-0.2-build-script-build",
+    env = {
+        "CARGO_PKG_AUTHORS": "Eira Fransham <jackefransham@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Crunchy unroller: deterministically unroll constant loops",
+        "CARGO_PKG_REPOSITORY": "https://github.com/eira-fransham/crunchy",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "4",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "limit_128",
+    ],
+    version = "0.2.4",
 )
 
 http_archive(
@@ -6171,6 +6518,52 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "cubecl-0.9.0.crate",
+    sha256 = "053856efd5436224775b9423d43d86f53d5b1d3af9a6b9983d9a313a0922638f",
+    strip_prefix = "cubecl-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-0.9",
+    srcs = [":cubecl-0.9.0.crate"],
+    crate = "cubecl",
+    crate_root = "cubecl-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl",
+        "CARGO_MANIFEST_DIR": "cubecl-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Multi-platform high-performance compute language extension for Rust.",
+        "CARGO_PKG_NAME": "cubecl",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "cubecl-std",
+        "cubecl-wgpu",
+        "std",
+        "stdlib",
+        "wgpu",
+        "wgpu-msl",
+    ],
+    visibility = [],
+    deps = [
+        ":cubecl-core-0.9",
+        ":cubecl-ir-0.9",
+        ":cubecl-runtime-0.9",
+        ":cubecl-std-0.9",
+        ":cubecl-wgpu-0.9",
+        ":half-2",
+    ],
+)
+
+http_archive(
     name = "cubecl-common-0.9.0.crate",
     sha256 = "60bf8aaeb572c8cf2f2ffd07fa9bb1a2cf9336d1aa11ecd4d9a2f2e30c4be706",
     strip_prefix = "cubecl-common-0.9.0",
@@ -6199,10 +6592,19 @@ cargo.rust_library(
     },
     features = [
         "backtrace",
+        "cache",
+        "default",
+        "dirs",
+        "float4",
+        "float8",
+        "fp4",
+        "fp8",
         "futures-lite",
         "parking_lot",
+        "sanitize-filename",
         "serde",
         "serde_bytes",
+        "serde_json",
         "shared-bytes",
         "std",
     ],
@@ -6214,7 +6616,10 @@ cargo.rust_library(
         ":cfg-if-1",
         ":derive-new-0.7",
         ":derive_more-2",
+        ":dirs-6",
         ":embassy-futures-0.1",
+        ":float4-0.1",
+        ":float8-0.4",
         ":futures-lite-2",
         ":half-2",
         ":hashbrown-0.15",
@@ -6222,10 +6627,723 @@ cargo.rust_library(
         ":num-traits-0.2",
         ":parking_lot-0.12",
         ":rand-0.9",
+        ":sanitize-filename-0.6",
         ":serde-1",
         ":serde_bytes-0.11",
+        ":serde_json-1",
         ":spin-0.10",
         ":web-time-1",
+    ],
+)
+
+http_archive(
+    name = "cubecl-core-0.9.0.crate",
+    sha256 = "98374a31d2b68b55709891169832ccf205408c201c5e023964482441f213d0b9",
+    strip_prefix = "cubecl-core-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl-core/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-core-0.9",
+    srcs = [":cubecl-core-0.9.0.crate"],
+    crate = "cubecl_core",
+    crate_root = "cubecl-core-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl_core",
+        "CARGO_MANIFEST_DIR": "cubecl-core-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>:louisfd <louisfd94@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "CubeCL core create",
+        "CARGO_PKG_NAME": "cubecl-core",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-core",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":bytemuck-1",
+        ":cubecl-common-0.9",
+        ":cubecl-ir-0.9",
+        ":cubecl-macros-0.9",
+        ":cubecl-runtime-0.9",
+        ":derive-new-0.7",
+        ":derive_more-2",
+        ":enumset-1",
+        ":float-ord-0.3",
+        ":half-2",
+        ":hashbrown-0.15",
+        ":log-0.4",
+        ":num-traits-0.2",
+        ":paste-1",
+        ":serde-1",
+        ":serde_json-1",
+        ":variadics_please-1",
+    ],
+)
+
+http_archive(
+    name = "cubecl-cpp-0.9.0.crate",
+    sha256 = "fb24d96c1ff84ab4def0a529e384311a15cb771310aaf2b640c312384c3bca23",
+    strip_prefix = "cubecl-cpp-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl-cpp/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-cpp-0.9",
+    srcs = [":cubecl-cpp-0.9.0.crate"],
+    crate = "cubecl_cpp",
+    crate_root = "cubecl-cpp-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl_cpp",
+        "CARGO_MANIFEST_DIR": "cubecl-cpp-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "CPP transpiler for CubeCL",
+        "CARGO_PKG_NAME": "cubecl-cpp",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-cpp",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "metal",
+    ],
+    visibility = [],
+    deps = [
+        ":bytemuck-1",
+        ":cubecl-common-0.9",
+        ":cubecl-core-0.9",
+        ":cubecl-opt-0.9",
+        ":cubecl-runtime-0.9",
+        ":derive-new-0.7",
+        ":half-2",
+        ":itertools-0.14",
+        ":log-0.4",
+    ],
+)
+
+http_archive(
+    name = "cubecl-ir-0.9.0.crate",
+    sha256 = "361b608ff9f05024c7a7e381852689acd95b6af5af956d68734692b27d5f75ef",
+    strip_prefix = "cubecl-ir-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl-ir/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-ir-0.9",
+    srcs = [":cubecl-ir-0.9.0.crate"],
+    crate = "cubecl_ir",
+    crate_root = "cubecl-ir-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl_ir",
+        "CARGO_MANIFEST_DIR": "cubecl-ir-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>:louisfd <louisfd94@gmail.com",
+        "CARGO_PKG_DESCRIPTION": "Intermediate representation for CubeCL",
+        "CARGO_PKG_NAME": "cubecl-ir",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-ir",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "serde",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":cubecl-common-0.9",
+        ":cubecl-macros-internal-0.9",
+        ":derive-new-0.7",
+        ":derive_more-2",
+        ":enumset-1",
+        ":float-ord-0.3",
+        ":fnv-1",
+        ":half-2",
+        ":hashbrown-0.15",
+        ":num-traits-0.2",
+        ":portable-atomic-1",
+        ":serde-1",
+        ":variadics_please-1",
+    ],
+)
+
+http_archive(
+    name = "cubecl-macros-0.9.0.crate",
+    sha256 = "7c9a872d16207c6a27ed45942fd311a281394dd384b14a21f72131db1556a977",
+    strip_prefix = "cubecl-macros-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl-macros/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-macros-0.9",
+    srcs = [":cubecl-macros-0.9.0.crate"],
+    crate = "cubecl_macros",
+    crate_root = "cubecl-macros-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl_macros",
+        "CARGO_MANIFEST_DIR": "cubecl-macros-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>:louisfd <louisfd94@gmail.com",
+        "CARGO_PKG_DESCRIPTION": "Procedural macros for CubeCL",
+        "CARGO_PKG_NAME": "cubecl-macros",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-macros",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":cubecl-common-0.9",
+        ":darling-0.21",
+        ":derive-new-0.7",
+        ":ident_case-1",
+        ":prettyplease-0.2",
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+http_archive(
+    name = "cubecl-macros-internal-0.9.0.crate",
+    sha256 = "aa3fa0626cdf28b9c49084c2bb51493bfde44378e22d90624aacaafb81da3588",
+    strip_prefix = "cubecl-macros-internal-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl-macros-internal/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-macros-internal-0.9",
+    srcs = [":cubecl-macros-internal-0.9.0.crate"],
+    crate = "cubecl_macros_internal",
+    crate_root = "cubecl-macros-internal-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl_macros_internal",
+        "CARGO_MANIFEST_DIR": "cubecl-macros-internal-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>:louisfd <louisfd94@gmail.com",
+        "CARGO_PKG_DESCRIPTION": "Internal procedural macros for CubeCL",
+        "CARGO_PKG_NAME": "cubecl-macros-internal",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-macros-internal",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":darling-0.21",
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+http_archive(
+    name = "cubecl-opt-0.9.0.crate",
+    sha256 = "bdcff25fdcbd82ea4277c30a81e162722859f57c6ae105c0a3c53f8bb91154f6",
+    strip_prefix = "cubecl-opt-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl-opt/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-opt-0.9",
+    srcs = [":cubecl-opt-0.9.0.crate"],
+    crate = "cubecl_opt",
+    crate_root = "cubecl-opt-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl_opt",
+        "CARGO_MANIFEST_DIR": "cubecl-opt-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "Genna Wingert",
+        "CARGO_PKG_DESCRIPTION": "Compiler optimizations for CubeCL",
+        "CARGO_PKG_NAME": "cubecl-opt",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-opt",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":cubecl-common-0.9",
+        ":cubecl-core-0.9",
+        ":cubecl-ir-0.9",
+        ":float-ord-0.3",
+        ":log-0.4",
+        ":num-0.4",
+        ":petgraph-0.6",
+        ":smallvec-1",
+        ":stable-vec-0.4",
+        ":type-map-0.5",
+    ],
+)
+
+http_archive(
+    name = "cubecl-runtime-0.9.0.crate",
+    sha256 = "b02e28997a8d75311afae4d2cea7b593eb125312f845874118a59d78c7a6b34c",
+    strip_prefix = "cubecl-runtime-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl-runtime/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-runtime-0.9",
+    srcs = [":cubecl-runtime-0.9.0.crate"],
+    crate = "cubecl_runtime",
+    crate_root = "cubecl-runtime-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl_runtime",
+        "CARGO_MANIFEST_DIR": "cubecl-runtime-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "louisfd <louisfd94@gmail.com>:Nathaniel Simard",
+        "CARGO_PKG_DESCRIPTION": "Crate that helps creating high performance async runtimes for CubeCL.",
+        "CARGO_PKG_NAME": "cubecl-runtime",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-runtime",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "channel-cell",
+        "channel-mpsc",
+        "channel-mutex",
+        "default",
+        "dirs",
+        "std",
+        "storage-bytes",
+        "toml",
+    ],
+    visibility = [],
+    deps = [
+        ":async-channel-2",
+        ":bytemuck-1",
+        ":cfg-if-1",
+        ":cubecl-common-0.9",
+        ":cubecl-ir-0.9",
+        ":derive-new-0.7",
+        ":derive_more-2",
+        ":dirs-6",
+        ":enumset-1",
+        ":foldhash-0.1",
+        ":hashbrown-0.15",
+        ":log-0.4",
+        ":md5-0.8",
+        ":serde-1",
+        ":serde_json-1",
+        ":spin-0.10",
+        ":thiserror-2",
+        ":toml-0.9",
+        ":variadics_please-1",
+        ":web-time-1",
+    ],
+)
+
+http_archive(
+    name = "cubecl-std-0.9.0.crate",
+    sha256 = "e8ff5741c98b7a7a5944b4afb0b67dd7f5e0be41ce7f303b587f8b0d6430b29b",
+    strip_prefix = "cubecl-std-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl-std/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-std-0.9",
+    srcs = [":cubecl-std-0.9.0.crate"],
+    crate = "cubecl_std",
+    crate_root = "cubecl-std-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl_std",
+        "CARGO_MANIFEST_DIR": "cubecl-std-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>:louisfd <louisfd94@gmail.com>:maxtremblay <t.maxime@pm.me>",
+        "CARGO_PKG_DESCRIPTION": "CubeCL Standard Library.",
+        "CARGO_PKG_NAME": "cubecl-std",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-std",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["default"],
+    visibility = [],
+    deps = [
+        ":cubecl-common-0.9",
+        ":cubecl-core-0.9",
+        ":cubecl-runtime-0.9",
+        ":foldhash-0.1",
+        ":half-2",
+        ":num-traits-0.2",
+        ":paste-1",
+        ":serde-1",
+        ":spin-0.10",
+        ":variadics_please-1",
+    ],
+)
+
+http_archive(
+    name = "cubecl-wgpu-0.9.0.crate",
+    sha256 = "29787364632fc7ec6a11cf3d95187f82f6fcce17d6bb4f0fb0dde580b837631d",
+    strip_prefix = "cubecl-wgpu-0.9.0",
+    urls = ["https://static.crates.io/crates/cubecl-wgpu/0.9.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubecl-wgpu-0.9",
+    srcs = [":cubecl-wgpu-0.9.0.crate"],
+    crate = "cubecl_wgpu",
+    crate_root = "cubecl-wgpu-0.9.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubecl_wgpu",
+        "CARGO_MANIFEST_DIR": "cubecl-wgpu-0.9.0.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "WGPU runtime for the CubeCL",
+        "CARGO_PKG_NAME": "cubecl-wgpu",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-wgpu",
+        "CARGO_PKG_VERSION": "0.9.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "cubecl-cpp",
+        "msl",
+        "sanitize-filename",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":async-channel-2",
+        ":bytemuck-1",
+        ":cfg-if-1",
+        ":cubecl-common-0.9",
+        ":cubecl-core-0.9",
+        ":cubecl-cpp-0.9",
+        ":cubecl-ir-0.9",
+        ":cubecl-runtime-0.9",
+        ":derive-new-0.7",
+        ":derive_more-2",
+        ":half-2",
+        ":hashbrown-0.15",
+        ":log-0.4",
+        ":sanitize-filename-0.6",
+        ":wgpu-26",
+    ],
+)
+
+http_archive(
+    name = "cubek-0.1.1.crate",
+    sha256 = "1bb1cce47db02017925301bedec92ae84628493df3f9761ea7ac42a60c6146f8",
+    strip_prefix = "cubek-0.1.1",
+    urls = ["https://static.crates.io/crates/cubek/0.1.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubek-0.1",
+    srcs = [":cubek-0.1.1.crate"],
+    crate = "cubek",
+    crate_root = "cubek-0.1.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubek",
+        "CARGO_MANIFEST_DIR": "cubek-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>:louisfd <louisfd94@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "CubeK: CubeCL Kernels",
+        "CARGO_PKG_NAME": "cubek",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubek",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "attention",
+        "convolution",
+        "cubek-attention",
+        "cubek-convolution",
+        "cubek-matmul",
+        "cubek-quant",
+        "cubek-random",
+        "cubek-reduce",
+        "matmul",
+        "quantization",
+        "random",
+        "reduce",
+    ],
+    visibility = [],
+    deps = [
+        ":cubecl-0.9",
+        ":cubek-attention-0.1",
+        ":cubek-convolution-0.1",
+        ":cubek-matmul-0.1",
+        ":cubek-quant-0.1",
+        ":cubek-random-0.1",
+        ":cubek-reduce-0.1",
+    ],
+)
+
+http_archive(
+    name = "cubek-attention-0.1.1.crate",
+    sha256 = "7278bd122b2428af479f9af05285160613733c33c93b63ab3c6d25cd0460c18b",
+    strip_prefix = "cubek-attention-0.1.1",
+    urls = ["https://static.crates.io/crates/cubek-attention/0.1.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubek-attention-0.1",
+    srcs = [":cubek-attention-0.1.1.crate"],
+    crate = "cubek_attention",
+    crate_root = "cubek-attention-0.1.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubek_attention",
+        "CARGO_MANIFEST_DIR": "cubek-attention-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "louisfd <louisfd94@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "CubeK: Attention Kernels",
+        "CARGO_PKG_NAME": "cubek-attention",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubek/tree/main/crates/cubek-attention",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":bytemuck-1",
+        ":cubecl-0.9",
+        ":cubecl-common-0.9",
+        ":cubek-matmul-0.1",
+        ":cubek-random-0.1",
+        ":half-2",
+        ":serde-1",
+    ],
+)
+
+http_archive(
+    name = "cubek-convolution-0.1.1.crate",
+    sha256 = "18eb04bca4ae104d62a56def04b04f3d079c42fe49aac62202c96876f90fa28b",
+    strip_prefix = "cubek-convolution-0.1.1",
+    urls = ["https://static.crates.io/crates/cubek-convolution/0.1.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubek-convolution-0.1",
+    srcs = [":cubek-convolution-0.1.1.crate"],
+    crate = "cubek_convolution",
+    crate_root = "cubek-convolution-0.1.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubek_convolution",
+        "CARGO_MANIFEST_DIR": "cubek-convolution-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "Genna Wingert:louisfd <louisfd94@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "CubeK: Convolution Kernels",
+        "CARGO_PKG_NAME": "cubek-convolution",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubek/tree/main/crates/cubek-convolution",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":bytemuck-1",
+        ":cubecl-0.9",
+        ":cubecl-common-0.9",
+        ":cubek-matmul-0.1",
+        ":derive-new-0.7",
+        ":enumset-1",
+        ":half-2",
+        ":serde-1",
+    ],
+)
+
+http_archive(
+    name = "cubek-matmul-0.1.1.crate",
+    sha256 = "a28f3b04b113760e97c65a8a4dca9afc220744031eeecd5ad6cd0e3be91ba3a9",
+    strip_prefix = "cubek-matmul-0.1.1",
+    urls = ["https://static.crates.io/crates/cubek-matmul/0.1.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubek-matmul-0.1",
+    srcs = [":cubek-matmul-0.1.1.crate"],
+    crate = "cubek_matmul",
+    crate_root = "cubek-matmul-0.1.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubek_matmul",
+        "CARGO_MANIFEST_DIR": "cubek-matmul-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "louisfd <louisfd94@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "CubeK: Matrix Multiplication Kernels",
+        "CARGO_PKG_NAME": "cubek-matmul",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubek/tree/main/crates/cubek-matmul",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":bytemuck-1",
+        ":cubecl-0.9",
+        ":cubecl-common-0.9",
+        ":half-2",
+        ":serde-1",
+    ],
+)
+
+http_archive(
+    name = "cubek-quant-0.1.1.crate",
+    sha256 = "96ec3ae04af324df2d615c2b394e270d58d6f08cb833d67633e2ba794de75916",
+    strip_prefix = "cubek-quant-0.1.1",
+    urls = ["https://static.crates.io/crates/cubek-quant/0.1.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubek-quant-0.1",
+    srcs = [":cubek-quant-0.1.1.crate"],
+    crate = "cubek_quant",
+    crate_root = "cubek-quant-0.1.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubek_quant",
+        "CARGO_MANIFEST_DIR": "cubek-quant-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "CubeK: Quantization Library",
+        "CARGO_PKG_NAME": "cubek-quant",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubek/tree/main/crates/cubek-quant",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "kernels",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":cubecl-0.9",
+        ":cubecl-common-0.9",
+        ":half-2",
+        ":serde-1",
+    ],
+)
+
+http_archive(
+    name = "cubek-random-0.1.1.crate",
+    sha256 = "65a34844d8b7f739185c1d24896137dcb73f458830444103b45f678585ad983e",
+    strip_prefix = "cubek-random-0.1.1",
+    urls = ["https://static.crates.io/crates/cubek-random/0.1.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubek-random-0.1",
+    srcs = [":cubek-random-0.1.1.crate"],
+    crate = "cubek_random",
+    crate_root = "cubek-random-0.1.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubek_random",
+        "CARGO_MANIFEST_DIR": "cubek-random-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "CubeK: Random Number Generation",
+        "CARGO_PKG_NAME": "cubek-random",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubek/tree/main/crates/cubek-random",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":cubecl-0.9",
+        ":cubecl-common-0.9",
+        ":half-2",
+        ":num-traits-0.2",
+        ":rand-0.9",
+        ":serde-1",
+    ],
+)
+
+http_archive(
+    name = "cubek-reduce-0.1.1.crate",
+    sha256 = "42397d9ed85bb3084dfb56ed26de75690b5b07caf42a32f4006b57eb23d5b6d6",
+    strip_prefix = "cubek-reduce-0.1.1",
+    urls = ["https://static.crates.io/crates/cubek-reduce/0.1.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "cubek-reduce-0.1",
+    srcs = [":cubek-reduce-0.1.1.crate"],
+    crate = "cubek_reduce",
+    crate_root = "cubek-reduce-0.1.1.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "cubek_reduce",
+        "CARGO_MANIFEST_DIR": "cubek-reduce-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "nathanielsimard <nathaniel.simard.42@gmail.com>:louisfd <louisfd94@gmail.com>:maxtremblay <t.maxime@pm.me>",
+        "CARGO_PKG_DESCRIPTION": "CubeK: Reduce Kernels",
+        "CARGO_PKG_NAME": "cubek-reduce",
+        "CARGO_PKG_REPOSITORY": "https://github.com/tracel-ai/cubek/tree/main/crates/cubek-reduce",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":cubecl-0.9",
+        ":half-2",
+        ":num-traits-0.2",
+        ":serde-1",
+        ":thiserror-2",
     ],
 )
 
@@ -6571,6 +7689,44 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "darling-0.21.3.crate",
+    sha256 = "9cdf337090841a411e2a7f3deb9187445851f91b309c0c0a29e05f74a00a48c0",
+    strip_prefix = "darling-0.21.3",
+    urls = ["https://static.crates.io/crates/darling/0.21.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "darling-0.21",
+    srcs = [":darling-0.21.3.crate"],
+    crate = "darling",
+    crate_root = "darling-0.21.3.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "darling",
+        "CARGO_MANIFEST_DIR": "darling-0.21.3.crate",
+        "CARGO_PKG_AUTHORS": "Ted Driggs <ted.driggs@outlook.com>",
+        "CARGO_PKG_DESCRIPTION": "A proc-macro library for reading attributes into structs when implementing custom derives. ",
+        "CARGO_PKG_NAME": "darling",
+        "CARGO_PKG_REPOSITORY": "https://github.com/TedDriggs/darling",
+        "CARGO_PKG_VERSION": "0.21.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "21",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "suggestions",
+    ],
+    visibility = [],
+    deps = [
+        ":darling_core-0.21",
+        ":darling_macro-0.21",
+    ],
+)
+
+http_archive(
     name = "darling-0.24.1.crate",
     sha256 = "ed17f5901b6630b993ca003def43f2f8ef4014fc13b047b57aad617ff32bc2ec",
     strip_prefix = "darling-0.24.1",
@@ -6633,6 +7789,48 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "20",
         "CARGO_PKG_VERSION_PATCH": "11",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "strsim",
+        "suggestions",
+    ],
+    visibility = [],
+    deps = [
+        ":fnv-1",
+        ":ident_case-1",
+        ":proc-macro2-1",
+        ":quote-1",
+        ":strsim-0.11",
+        ":syn-2",
+    ],
+)
+
+http_archive(
+    name = "darling_core-0.21.3.crate",
+    sha256 = "1247195ecd7e3c85f83c8d2a366e4210d588e802133e1e355180a9870b517ea4",
+    strip_prefix = "darling_core-0.21.3",
+    urls = ["https://static.crates.io/crates/darling_core/0.21.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "darling_core-0.21",
+    srcs = [":darling_core-0.21.3.crate"],
+    crate = "darling_core",
+    crate_root = "darling_core-0.21.3.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "darling_core",
+        "CARGO_MANIFEST_DIR": "darling_core-0.21.3.crate",
+        "CARGO_PKG_AUTHORS": "Ted Driggs <ted.driggs@outlook.com>",
+        "CARGO_PKG_DESCRIPTION": "Helper crate for proc-macro library for reading attributes into structs when implementing custom derives. Use https://crates.io/crates/darling in your code. ",
+        "CARGO_PKG_NAME": "darling_core",
+        "CARGO_PKG_REPOSITORY": "https://github.com/TedDriggs/darling",
+        "CARGO_PKG_VERSION": "0.21.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "21",
+        "CARGO_PKG_VERSION_PATCH": "3",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
@@ -6722,6 +7920,42 @@ cargo.rust_library(
     visibility = [],
     deps = [
         ":darling_core-0.20",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+http_archive(
+    name = "darling_macro-0.21.3.crate",
+    sha256 = "d38308df82d1080de0afee5d069fa14b0326a88c14f15c5ccda35b4a6c414c81",
+    strip_prefix = "darling_macro-0.21.3",
+    urls = ["https://static.crates.io/crates/darling_macro/0.21.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "darling_macro-0.21",
+    srcs = [":darling_macro-0.21.3.crate"],
+    crate = "darling_macro",
+    crate_root = "darling_macro-0.21.3.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "darling_macro",
+        "CARGO_MANIFEST_DIR": "darling_macro-0.21.3.crate",
+        "CARGO_PKG_AUTHORS": "Ted Driggs <ted.driggs@outlook.com>",
+        "CARGO_PKG_DESCRIPTION": "Internal support for a proc-macro library for reading attributes into structs when implementing custom derives. Use https://crates.io/crates/darling in your code. ",
+        "CARGO_PKG_NAME": "darling_macro",
+        "CARGO_PKG_REPOSITORY": "https://github.com/TedDriggs/darling",
+        "CARGO_PKG_VERSION": "0.21.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "21",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":darling_core-0.21",
         ":quote-1",
         ":syn-2",
     ],
@@ -7479,6 +8713,8 @@ cargo.rust_library(
         "add_assign",
         "default",
         "display",
+        "eq",
+        "from",
         "is_variant",
         "mul",
         "mul_assign",
@@ -7521,6 +8757,8 @@ cargo.rust_library(
         "add_assign",
         "default",
         "display",
+        "eq",
+        "from",
         "is_variant",
         "mul",
         "mul_assign",
@@ -7735,6 +8973,85 @@ cargo.rust_library(
         ":x25519-dalek-3",
         ":x509-cert-0.3",
     ],
+)
+
+http_archive(
+    name = "dirs-6.0.0.crate",
+    sha256 = "c3e8aa94d75141228480295a7d0e7feb620b1a5ad9f12bc40be62411e38cce4e",
+    strip_prefix = "dirs-6.0.0",
+    urls = ["https://static.crates.io/crates/dirs/6.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "dirs-6",
+    srcs = [":dirs-6.0.0.crate"],
+    crate = "dirs",
+    crate_root = "dirs-6.0.0.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "dirs",
+        "CARGO_MANIFEST_DIR": "dirs-6.0.0.crate",
+        "CARGO_PKG_AUTHORS": "Simon Ochsenreither <simon@ochsenreither.de>",
+        "CARGO_PKG_DESCRIPTION": "A tiny low-level library that provides platform-specific standard locations of directories for config, cache and other data on Linux, Windows, macOS and Redox by leveraging the mechanisms defined by the XDG base/user directory specifications on Linux, the Known Folder API on Windows, and the Standard Directory guidelines on macOS.",
+        "CARGO_PKG_NAME": "dirs",
+        "CARGO_PKG_REPOSITORY": "https://github.com/soc/dirs-rs",
+        "CARGO_PKG_VERSION": "6.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "6",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":dirs-sys-0.5"],
+)
+
+http_archive(
+    name = "dirs-sys-0.5.0.crate",
+    sha256 = "e01a3366d27ee9890022452ee61b2b63a67e6f13f58900b651ff5665f0bb1fab",
+    strip_prefix = "dirs-sys-0.5.0",
+    urls = ["https://static.crates.io/crates/dirs-sys/0.5.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "dirs-sys-0.5",
+    srcs = [":dirs-sys-0.5.0.crate"],
+    crate = "dirs_sys",
+    crate_root = "dirs-sys-0.5.0.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "dirs_sys",
+        "CARGO_MANIFEST_DIR": "dirs-sys-0.5.0.crate",
+        "CARGO_PKG_AUTHORS": "Simon Ochsenreither <simon@ochsenreither.de>",
+        "CARGO_PKG_DESCRIPTION": "System-level helper functions for the dirs and directories crates.",
+        "CARGO_PKG_NAME": "dirs-sys",
+        "CARGO_PKG_REPOSITORY": "https://github.com/dirs-dev/dirs-sys-rs",
+        "CARGO_PKG_VERSION": "0.5.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    platform = {
+        "linux-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-x86_64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "macos-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "macos-x86_64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "windows-msvc": dict(
+            deps = [":windows-sys-0.61"],
+        ),
+    },
+    visibility = [],
+    deps = [":option-ext-0.2"],
 )
 
 http_archive(
@@ -8361,6 +9678,78 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "enumset-1.1.15.crate",
+    sha256 = "2e6bd2d7c76d078cd7a460fa169f778c42c026fe16d90e37d7a45d37181bdce5",
+    strip_prefix = "enumset-1.1.15",
+    urls = ["https://static.crates.io/crates/enumset/1.1.15/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "enumset-1",
+    srcs = [":enumset-1.1.15.crate"],
+    crate = "enumset",
+    crate_root = "enumset-1.1.15.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "enumset",
+        "CARGO_MANIFEST_DIR": "enumset-1.1.15.crate",
+        "CARGO_PKG_AUTHORS": "Alissa Rao <aura@aura.moe>",
+        "CARGO_PKG_DESCRIPTION": "A library for creating compact sets of enums.",
+        "CARGO_PKG_NAME": "enumset",
+        "CARGO_PKG_REPOSITORY": "https://github.com/Lymia/enumset",
+        "CARGO_PKG_VERSION": "1.1.15",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "15",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["serde"],
+    visibility = [],
+    deps = [
+        ":enumset_derive-0.15",
+        ":serde-1",
+    ],
+)
+
+http_archive(
+    name = "enumset_derive-0.15.1.crate",
+    sha256 = "f60587c2044cabd91c4d4c73e3912e9f1ea7d76905f31c7eec51869305dae044",
+    strip_prefix = "enumset_derive-0.15.1",
+    urls = ["https://static.crates.io/crates/enumset_derive/0.15.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "enumset_derive-0.15",
+    srcs = [":enumset_derive-0.15.1.crate"],
+    crate = "enumset_derive",
+    crate_root = "enumset_derive-0.15.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "enumset_derive",
+        "CARGO_MANIFEST_DIR": "enumset_derive-0.15.1.crate",
+        "CARGO_PKG_AUTHORS": "Alissa Rao <aura@aura.moe>",
+        "CARGO_PKG_DESCRIPTION": "An internal helper crate for enumset. Not public API.",
+        "CARGO_PKG_NAME": "enumset_derive",
+        "CARGO_PKG_REPOSITORY": "https://github.com/Lymia/enumset",
+        "CARGO_PKG_VERSION": "0.15.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "15",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":darling-0.21",
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+http_archive(
     name = "equivalent-1.0.3.crate",
     sha256 = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826",
     strip_prefix = "equivalent-1.0.3",
@@ -8526,6 +9915,41 @@ cargo.rust_library(
     visibility = [],
     deps = [
         ":parking-2",
+        ":pin-project-lite-0.2",
+    ],
+)
+
+http_archive(
+    name = "event-listener-strategy-0.5.4.crate",
+    sha256 = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93",
+    strip_prefix = "event-listener-strategy-0.5.4",
+    urls = ["https://static.crates.io/crates/event-listener-strategy/0.5.4/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "event-listener-strategy-0.5",
+    srcs = [":event-listener-strategy-0.5.4.crate"],
+    crate = "event_listener_strategy",
+    crate_root = "event-listener-strategy-0.5.4.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "event_listener_strategy",
+        "CARGO_MANIFEST_DIR": "event-listener-strategy-0.5.4.crate",
+        "CARGO_PKG_AUTHORS": "John Nunley <dev@notgull.net>",
+        "CARGO_PKG_DESCRIPTION": "Block or poll on event_listener easily",
+        "CARGO_PKG_NAME": "event-listener-strategy",
+        "CARGO_PKG_REPOSITORY": "https://github.com/smol-rs/event-listener-strategy",
+        "CARGO_PKG_VERSION": "0.5.4",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "4",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [
+        ":event-listener-5",
         ":pin-project-lite-0.2",
     ],
 )
@@ -8701,6 +10125,36 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "fixedbitset-0.4.2.crate",
+    sha256 = "0ce7134b9999ecaf8bcd65542e436736ef32ddca1b3e06094cb6ec5755203b80",
+    strip_prefix = "fixedbitset-0.4.2",
+    urls = ["https://static.crates.io/crates/fixedbitset/0.4.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "fixedbitset-0.4",
+    srcs = [":fixedbitset-0.4.2.crate"],
+    crate = "fixedbitset",
+    crate_root = "fixedbitset-0.4.2.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "fixedbitset",
+        "CARGO_MANIFEST_DIR": "fixedbitset-0.4.2.crate",
+        "CARGO_PKG_AUTHORS": "bluss",
+        "CARGO_PKG_DESCRIPTION": "FixedBitSet is a simple bitset collection",
+        "CARGO_PKG_NAME": "fixedbitset",
+        "CARGO_PKG_REPOSITORY": "https://github.com/petgraph/fixedbitset",
+        "CARGO_PKG_VERSION": "0.4.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+http_archive(
     name = "flagset-0.4.7.crate",
     sha256 = "b7ac824320a75a52197e8f2d787f6a38b6718bb6897a35142d749af3c0e8f4fe",
     strip_prefix = "flagset-0.4.7",
@@ -8842,6 +10296,97 @@ cargo.rust_library(
     ],
     visibility = [],
     deps = [":num-traits-0.2"],
+)
+
+http_archive(
+    name = "float-ord-0.3.2.crate",
+    sha256 = "8ce81f49ae8a0482e4c55ea62ebbd7e5a686af544c00b9d090bba3ff9be97b3d",
+    strip_prefix = "float-ord-0.3.2",
+    urls = ["https://static.crates.io/crates/float-ord/0.3.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "float-ord-0.3",
+    srcs = [":float-ord-0.3.2.crate"],
+    crate = "float_ord",
+    crate_root = "float-ord-0.3.2.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "float_ord",
+        "CARGO_MANIFEST_DIR": "float-ord-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "Michael Howell <michael@notriddle.com>",
+        "CARGO_PKG_DESCRIPTION": "A total ordering for floating-point numbers",
+        "CARGO_PKG_NAME": "float-ord",
+        "CARGO_PKG_REPOSITORY": "https://github.com/notriddle/rust-float-ord",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+http_archive(
+    name = "float4-0.1.0.crate",
+    sha256 = "5939bac0ef2ad7c83a53e4fb889c1d81f007b07061d648cd271071984d86f257",
+    strip_prefix = "float4-0.1.0",
+    urls = ["https://static.crates.io/crates/float4/0.1.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "float4-0.1",
+    srcs = [":float4-0.1.0.crate"],
+    crate = "float4",
+    crate_root = "float4-0.1.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "float4",
+        "CARGO_MANIFEST_DIR": "float4-0.1.0.crate",
+        "CARGO_PKG_AUTHORS": "Eric Buehler <ericlbuehler@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "MXFP4-compatible 4-bit floating point types and block formats for Rust.",
+        "CARGO_PKG_NAME": "float4",
+        "CARGO_PKG_REPOSITORY": "https://github.com/EricLBuehler/float4",
+        "CARGO_PKG_VERSION": "0.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+http_archive(
+    name = "float8-0.4.2.crate",
+    sha256 = "4203231de188ebbdfb85c11f3c20ca2b063945710de04e7b59268731e728b462",
+    strip_prefix = "float8-0.4.2",
+    urls = ["https://static.crates.io/crates/float8/0.4.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "float8-0.4",
+    srcs = [":float8-0.4.2.crate"],
+    crate = "float8",
+    crate_root = "float8-0.4.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "float8",
+        "CARGO_MANIFEST_DIR": "float8-0.4.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "8-bit floating point types for Rust",
+        "CARGO_PKG_NAME": "float8",
+        "CARGO_PKG_REPOSITORY": "https://github.com/EricLBuehler/float8",
+        "CARGO_PKG_VERSION": "0.4.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":half-2"],
 )
 
 http_archive(
@@ -9875,38 +11420,23 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "17",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["std"],
+    features = [
+        "js",
+        "js-sys",
+        "std",
+        "wasm-bindgen",
+    ],
     platform = {
         "linux-arm64": dict(
-            features = [
-                "js",
-                "js-sys",
-                "wasm-bindgen",
-            ],
             deps = [":libc-0.2"],
         ),
         "linux-x86_64": dict(
-            features = [
-                "js",
-                "js-sys",
-                "wasm-bindgen",
-            ],
             deps = [":libc-0.2"],
         ),
         "macos-arm64": dict(
-            features = [
-                "js",
-                "js-sys",
-                "wasm-bindgen",
-            ],
             deps = [":libc-0.2"],
         ),
         "macos-x86_64": dict(
-            features = [
-                "js",
-                "js-sys",
-                "wasm-bindgen",
-            ],
             deps = [":libc-0.2"],
         ),
     },
@@ -10396,6 +11926,36 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "glow-0.16.0.crate",
+    sha256 = "c5e5ea60d70410161c8bf5da3fdfeaa1c72ed2c15f8bbb9d19fe3a4fad085f08",
+    strip_prefix = "glow-0.16.0",
+    urls = ["https://static.crates.io/crates/glow/0.16.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "glow-0.16",
+    srcs = [":glow-0.16.0.crate"],
+    crate = "glow",
+    crate_root = "glow-0.16.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "glow",
+        "CARGO_MANIFEST_DIR": "glow-0.16.0.crate",
+        "CARGO_PKG_AUTHORS": "Joshua Groves <josh@joshgroves.com>:Dzmitry Malyshau <kvarkus@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "GL on Whatever: a set of bindings to run GL (Open GL, OpenGL ES, and WebGL) anywhere, and avoid target-specific code.",
+        "CARGO_PKG_NAME": "glow",
+        "CARGO_PKG_REPOSITORY": "https://github.com/grovesNL/glow",
+        "CARGO_PKG_VERSION": "0.16.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "16",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+http_archive(
     name = "glow-0.17.0.crate",
     sha256 = "29038e1c483364cc6bb3cf78feee1816002e127c331a1eec55a4d202b9e1adb5",
     strip_prefix = "glow-0.17.0",
@@ -10617,6 +12177,112 @@ buildscript_run(
 )
 
 http_archive(
+    name = "gpu-alloc-0.6.2.crate",
+    sha256 = "45cf04b2726f02df5508c6de726acdc90cdf97ac771a9a0ffd8ba10a6e696bf9",
+    strip_prefix = "gpu-alloc-0.6.2",
+    urls = ["https://static.crates.io/crates/gpu-alloc/0.6.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "gpu-alloc-0.6",
+    srcs = [":gpu-alloc-0.6.2.crate"],
+    crate = "gpu_alloc",
+    crate_root = "gpu-alloc-0.6.2.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "gpu_alloc",
+        "CARGO_MANIFEST_DIR": "gpu-alloc-0.6.2.crate",
+        "CARGO_PKG_AUTHORS": "Zakarum <roman@barykin.me>",
+        "CARGO_PKG_DESCRIPTION": "Implementation agnostic memory allocator for Vulkan like APIs",
+        "CARGO_PKG_NAME": "gpu-alloc",
+        "CARGO_PKG_REPOSITORY": "https://github.com/zakarumych/gpu-alloc",
+        "CARGO_PKG_VERSION": "0.6.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":gpu-alloc-types-0.3",
+    ],
+)
+
+http_archive(
+    name = "gpu-alloc-types-0.3.1.crate",
+    sha256 = "b2bbed164dd10ed526c2e4fe3e721ca4a71c61730e5aafac6844b417b3227058",
+    strip_prefix = "gpu-alloc-types-0.3.1",
+    urls = ["https://static.crates.io/crates/gpu-alloc-types/0.3.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "gpu-alloc-types-0.3",
+    srcs = [":gpu-alloc-types-0.3.1.crate"],
+    crate = "gpu_alloc_types",
+    crate_root = "gpu-alloc-types-0.3.1.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "gpu_alloc_types",
+        "CARGO_MANIFEST_DIR": "gpu-alloc-types-0.3.1.crate",
+        "CARGO_PKG_AUTHORS": "Zakarum <roman@barykin.me>",
+        "CARGO_PKG_DESCRIPTION": "Core types of gpu-alloc crate",
+        "CARGO_PKG_NAME": "gpu-alloc-types",
+        "CARGO_PKG_REPOSITORY": "https://github.com/zakarumych/gpu-alloc",
+        "CARGO_PKG_VERSION": "0.3.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":bitflags-2"],
+)
+
+http_archive(
+    name = "gpu-allocator-0.27.0.crate",
+    sha256 = "c151a2a5ef800297b4e79efa4f4bec035c5f51d5ae587287c9b952bdf734cacd",
+    strip_prefix = "gpu-allocator-0.27.0",
+    urls = ["https://static.crates.io/crates/gpu-allocator/0.27.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "gpu-allocator-0.27",
+    srcs = [":gpu-allocator-0.27.0.crate"],
+    crate = "gpu_allocator",
+    crate_root = "gpu-allocator-0.27.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "gpu_allocator",
+        "CARGO_MANIFEST_DIR": "gpu-allocator-0.27.0.crate",
+        "CARGO_PKG_AUTHORS": "Traverse Research <opensource@traverseresearch.nl>",
+        "CARGO_PKG_DESCRIPTION": "Memory allocator for GPU memory in Vulkan and DirectX 12",
+        "CARGO_PKG_NAME": "gpu-allocator",
+        "CARGO_PKG_REPOSITORY": "https://github.com/Traverse-Research/gpu-allocator",
+        "CARGO_PKG_VERSION": "0.27.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "27",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["d3d12"],
+    visibility = [],
+    deps = [
+        ":log-0.4",
+        ":presser-0.3",
+        ":thiserror-1",
+        ":windows-0.58",
+    ],
+)
+
+http_archive(
     name = "gpu-allocator-0.28.0.crate",
     sha256 = "51255ea7cfaadb6c5f1528d43e92a82acb2b96c43365989a28b2d44ee38f8795",
     strip_prefix = "gpu-allocator-0.28.0",
@@ -10661,6 +12327,76 @@ cargo.rust_library(
         ":presser-0.3",
         ":thiserror-2",
     ],
+)
+
+http_archive(
+    name = "gpu-descriptor-0.3.2.crate",
+    sha256 = "b89c83349105e3732062a895becfc71a8f921bb71ecbbdd8ff99263e3b53a0ca",
+    strip_prefix = "gpu-descriptor-0.3.2",
+    urls = ["https://static.crates.io/crates/gpu-descriptor/0.3.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "gpu-descriptor-0.3",
+    srcs = [":gpu-descriptor-0.3.2.crate"],
+    crate = "gpu_descriptor",
+    crate_root = "gpu-descriptor-0.3.2.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "gpu_descriptor",
+        "CARGO_MANIFEST_DIR": "gpu-descriptor-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "Zakarum <zakarumych@ya.ru>",
+        "CARGO_PKG_DESCRIPTION": "Implementation agnostic descriptor allocator for Vulkan like APIs",
+        "CARGO_PKG_NAME": "gpu-descriptor",
+        "CARGO_PKG_REPOSITORY": "https://github.com/zakarumych/gpu-descriptor",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":gpu-descriptor-types-0.2",
+        ":hashbrown-0.15",
+    ],
+)
+
+http_archive(
+    name = "gpu-descriptor-types-0.2.0.crate",
+    sha256 = "fdf242682df893b86f33a73828fb09ca4b2d3bb6cc95249707fc684d27484b91",
+    strip_prefix = "gpu-descriptor-types-0.2.0",
+    urls = ["https://static.crates.io/crates/gpu-descriptor-types/0.2.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "gpu-descriptor-types-0.2",
+    srcs = [":gpu-descriptor-types-0.2.0.crate"],
+    crate = "gpu_descriptor_types",
+    crate_root = "gpu-descriptor-types-0.2.0.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "gpu_descriptor_types",
+        "CARGO_MANIFEST_DIR": "gpu-descriptor-types-0.2.0.crate",
+        "CARGO_PKG_AUTHORS": "Zakarum <zakarumych@ya.ru>",
+        "CARGO_PKG_DESCRIPTION": "Core types of gpu-descriptor crate",
+        "CARGO_PKG_NAME": "gpu-descriptor-types",
+        "CARGO_PKG_REPOSITORY": "https://github.com/zakarumych/gpu-descriptor",
+        "CARGO_PKG_VERSION": "0.2.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":bitflags-2"],
 )
 
 http_archive(
@@ -10795,6 +12531,42 @@ cargo.rust_library(
         ":serde-1",
         ":zerocopy-0.8",
     ],
+)
+
+http_archive(
+    name = "hashbrown-0.13.2.crate",
+    sha256 = "43a3c133739dddd0d2990f9a4bdf8eb4b21ef50e4851ca85ab661199821d510e",
+    strip_prefix = "hashbrown-0.13.2",
+    urls = ["https://static.crates.io/crates/hashbrown/0.13.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "hashbrown-0.13",
+    srcs = [":hashbrown-0.13.2.crate"],
+    crate = "hashbrown",
+    crate_root = "hashbrown-0.13.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "hashbrown",
+        "CARGO_MANIFEST_DIR": "hashbrown-0.13.2.crate",
+        "CARGO_PKG_AUTHORS": "Amanieu d'Antras <amanieu@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "A Rust port of Google's SwissTable hash map",
+        "CARGO_PKG_NAME": "hashbrown",
+        "CARGO_PKG_REPOSITORY": "https://github.com/rust-lang/hashbrown",
+        "CARGO_PKG_VERSION": "0.13.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "13",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "ahash",
+        "default",
+        "inline-more",
+    ],
+    visibility = [],
+    deps = [":ahash-0.8"],
 )
 
 http_archive(
@@ -11072,6 +12844,36 @@ cargo.rust_library(
         ":outref-0.5",
         ":vsimd-0.8",
     ],
+)
+
+http_archive(
+    name = "hexf-parse-0.2.1.crate",
+    sha256 = "dfa686283ad6dd069f105e5ab091b04c62850d3e4cf5d67debad1933f55023df",
+    strip_prefix = "hexf-parse-0.2.1",
+    urls = ["https://static.crates.io/crates/hexf-parse/0.2.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "hexf-parse-0.2",
+    srcs = [":hexf-parse-0.2.1.crate"],
+    crate = "hexf_parse",
+    crate_root = "hexf-parse-0.2.1.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "hexf_parse",
+        "CARGO_MANIFEST_DIR": "hexf-parse-0.2.1.crate",
+        "CARGO_PKG_AUTHORS": "Kang Seonghoon <public+rust@mearie.org>",
+        "CARGO_PKG_DESCRIPTION": "Parses hexadecimal floats (see also hexf)",
+        "CARGO_PKG_NAME": "hexf-parse",
+        "CARGO_PKG_REPOSITORY": "https://github.com/lifthrasiir/hexf",
+        "CARGO_PKG_VERSION": "0.2.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
 )
 
 alias(
@@ -14619,6 +16421,37 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "malloc_buf-0.0.6.crate",
+    sha256 = "62bb907fe88d54d8d9ce32a3cceab4218ed2f6b7d35617cafe9adf84e43919cb",
+    strip_prefix = "malloc_buf-0.0.6",
+    urls = ["https://static.crates.io/crates/malloc_buf/0.0.6/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "malloc_buf-0.0.6",
+    srcs = [":malloc_buf-0.0.6.crate"],
+    crate = "malloc_buf",
+    crate_root = "malloc_buf-0.0.6.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "malloc_buf",
+        "CARGO_MANIFEST_DIR": "malloc_buf-0.0.6.crate",
+        "CARGO_PKG_AUTHORS": "Steven Sheldon",
+        "CARGO_PKG_DESCRIPTION": "Structs for handling malloc'd memory passed to Rust.",
+        "CARGO_PKG_NAME": "malloc_buf",
+        "CARGO_PKG_REPOSITORY": "https://github.com/SSheldon/malloc_buf",
+        "CARGO_PKG_VERSION": "0.0.6",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "6",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":libc-0.2"],
+)
+
+http_archive(
     name = "matchers-0.2.0.crate",
     sha256 = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9",
     strip_prefix = "matchers-0.2.0",
@@ -14786,6 +16619,40 @@ cargo.rust_library(
         ":cfg-if-1",
         ":digest-0.11",
     ],
+)
+
+http_archive(
+    name = "md5-0.8.1.crate",
+    sha256 = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c",
+    strip_prefix = "md5-0.8.1",
+    urls = ["https://static.crates.io/crates/md5/0.8.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "md5-0.8",
+    srcs = [":md5-0.8.1.crate"],
+    crate = "md5",
+    crate_root = "md5-0.8.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "md5",
+        "CARGO_MANIFEST_DIR": "md5-0.8.1.crate",
+        "CARGO_PKG_AUTHORS": "Daniel McKenna <danielmckenna93@gmail.com>:Ivan Ukhov <ivan.ukhov@gmail.com>:Kamal Ahmad <shibe@openmailbox.org>:Konstantin Stepanov <milezv@gmail.com>:Lukas Kalbertodt <lukas.kalbertodt@gmail.com>:Nathan Musoke <nathan.musoke@gmail.com>:Scott Mabin <scott@mabez.dev>:Tony Arcieri <bascule@gmail.com>:Wim de With <register@dewith.io>:Yosef Dinerstein <yosefdi@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "The package provides the MD5 hash function.",
+        "CARGO_PKG_NAME": "md5",
+        "CARGO_PKG_REPOSITORY": "https://github.com/stainless-steel/md5",
+        "CARGO_PKG_VERSION": "0.8.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
 )
 
 http_archive(
@@ -14957,6 +16824,49 @@ buildscript_run(
     rustc_link_lib = True,
     rustc_link_search = True,
     version = "0.7.0",
+)
+
+http_archive(
+    name = "metal-0.32.0.crate",
+    sha256 = "00c15a6f673ff72ddcc22394663290f870fb224c1bfce55734a75c414150e605",
+    strip_prefix = "metal-0.32.0",
+    urls = ["https://static.crates.io/crates/metal/0.32.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "metal-0.32",
+    srcs = [":metal-0.32.0.crate"],
+    crate = "metal",
+    crate_root = "metal-0.32.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "metal",
+        "CARGO_MANIFEST_DIR": "metal-0.32.0.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Rust bindings for Metal",
+        "CARGO_PKG_NAME": "metal",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/metal-rs",
+        "CARGO_PKG_VERSION": "0.32.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "32",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "link",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block-0.1",
+        ":core-graphics-types-0.2",
+        ":foreign-types-0.5",
+        ":log-0.4",
+        ":objc-0.2",
+        ":paste-1",
+    ],
 )
 
 http_archive(
@@ -15411,6 +17321,192 @@ cargo.rust_library(
     },
     proc_macro = True,
     visibility = [],
+)
+
+http_archive(
+    name = "naga-26.0.0.crate",
+    sha256 = "916cbc7cb27db60be930a4e2da243cf4bc39569195f22fd8ee419cd31d5b662c",
+    strip_prefix = "naga-26.0.0",
+    urls = ["https://static.crates.io/crates/naga/26.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "naga-26",
+    srcs = [":naga-26.0.0.crate"],
+    crate = "naga",
+    crate_root = "naga-26.0.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "naga",
+        "CARGO_MANIFEST_DIR": "naga-26.0.0.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Shader translator and validator. Part of the wgpu project",
+        "CARGO_PKG_NAME": "naga",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+        "OUT_DIR": "$(location :naga-26-build-script-run[out_dir])",
+    },
+    features = [
+        "default",
+        "spv-out",
+        "wgsl-in",
+        "wgsl-out",
+    ],
+    platform = {
+        "linux-arm64": dict(
+            features = [
+                "glsl-out",
+                "hlsl-out",
+            ],
+        ),
+        "linux-x86_64": dict(
+            features = [
+                "glsl-out",
+                "hlsl-out",
+            ],
+        ),
+        "macos-arm64": dict(
+            features = ["msl-out"],
+        ),
+        "macos-x86_64": dict(
+            features = ["msl-out"],
+        ),
+        "windows-msvc": dict(
+            features = [
+                "glsl-out",
+                "hlsl-out",
+            ],
+        ),
+    },
+    rustc_flags = ["@$(location :naga-26-build-script-run[rustc_flags])"],
+    visibility = [],
+    deps = [
+        ":arrayvec-0.7",
+        ":bit-set-0.8",
+        ":bitflags-2",
+        ":cfg-if-1",
+        ":codespan-reporting-0.12",
+        ":half-2",
+        ":hashbrown-0.15",
+        ":hexf-parse-0.2",
+        ":indexmap-2",
+        ":libm-0.2",
+        ":log-0.4",
+        ":num-traits-0.2",
+        ":once_cell-1",
+        ":rustc-hash-1",
+        ":spirv-0.3",
+        ":thiserror-2",
+        ":unicode-ident-1",
+    ],
+)
+
+cargo.rust_binary(
+    name = "naga-26-build-script-build",
+    srcs = [":naga-26.0.0.crate"],
+    crate = "build_script_build",
+    crate_root = "naga-26.0.0.crate/build.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "build_script_build",
+        "CARGO_MANIFEST_DIR": "naga-26.0.0.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Shader translator and validator. Part of the wgpu project",
+        "CARGO_PKG_NAME": "naga",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "spv-out",
+        "wgsl-in",
+        "wgsl-out",
+    ],
+    platform = {
+        "linux-arm64": dict(
+            features = [
+                "glsl-out",
+                "hlsl-out",
+            ],
+        ),
+        "linux-x86_64": dict(
+            features = [
+                "glsl-out",
+                "hlsl-out",
+            ],
+        ),
+        "macos-arm64": dict(
+            features = ["msl-out"],
+        ),
+        "macos-x86_64": dict(
+            features = ["msl-out"],
+        ),
+        "windows-msvc": dict(
+            features = [
+                "glsl-out",
+                "hlsl-out",
+            ],
+        ),
+    },
+    visibility = [],
+    deps = [":cfg_aliases-0.2"],
+)
+
+buildscript_run(
+    name = "naga-26-build-script-run",
+    package_name = "naga",
+    buildscript_rule = ":naga-26-build-script-build",
+    env = {
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Shader translator and validator. Part of the wgpu project",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "spv-out",
+        "wgsl-in",
+        "wgsl-out",
+    ],
+    platform = {
+        "linux-arm64": dict(
+            features = [
+                "glsl-out",
+                "hlsl-out",
+            ],
+        ),
+        "linux-x86_64": dict(
+            features = [
+                "glsl-out",
+                "hlsl-out",
+            ],
+        ),
+        "macos-arm64": dict(
+            features = ["msl-out"],
+        ),
+        "macos-x86_64": dict(
+            features = ["msl-out"],
+        ),
+        "windows-msvc": dict(
+            features = [
+                "glsl-out",
+                "hlsl-out",
+            ],
+        ),
+    },
+    version = "26.0.0",
 )
 
 alias(
@@ -16022,6 +18118,84 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "num-0.4.3.crate",
+    sha256 = "35bd024e8b2ff75562e5f34e7f4905839deb4b22955ef5e73d2fea1b9813cb23",
+    strip_prefix = "num-0.4.3",
+    urls = ["https://static.crates.io/crates/num/0.4.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "num-0.4",
+    srcs = [":num-0.4.3.crate"],
+    crate = "num",
+    crate_root = "num-0.4.3.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "num",
+        "CARGO_MANIFEST_DIR": "num-0.4.3.crate",
+        "CARGO_PKG_AUTHORS": "The Rust Project Developers",
+        "CARGO_PKG_DESCRIPTION": "A collection of numeric types and traits for Rust, including bigint, complex, rational, range iterators, generic integers, and more! ",
+        "CARGO_PKG_NAME": "num",
+        "CARGO_PKG_REPOSITORY": "https://github.com/rust-num/num",
+        "CARGO_PKG_VERSION": "0.4.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "num-bigint",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":num-bigint-0.4",
+        ":num-complex-0.4",
+        ":num-integer-0.1",
+        ":num-iter-0.1",
+        ":num-rational-0.4",
+        ":num-traits-0.2",
+    ],
+)
+
+http_archive(
+    name = "num-bigint-0.4.8.crate",
+    sha256 = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367",
+    strip_prefix = "num-bigint-0.4.8",
+    urls = ["https://static.crates.io/crates/num-bigint/0.4.8/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "num-bigint-0.4",
+    srcs = [":num-bigint-0.4.8.crate"],
+    crate = "num_bigint",
+    crate_root = "num-bigint-0.4.8.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "num_bigint",
+        "CARGO_MANIFEST_DIR": "num-bigint-0.4.8.crate",
+        "CARGO_PKG_AUTHORS": "The Rust Project Developers",
+        "CARGO_PKG_DESCRIPTION": "Big integer implementation for Rust",
+        "CARGO_PKG_NAME": "num-bigint",
+        "CARGO_PKG_REPOSITORY": "https://github.com/rust-num/num-bigint",
+        "CARGO_PKG_VERSION": "0.4.8",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "8",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [
+        ":num-integer-0.1",
+        ":num-traits-0.2",
+    ],
+)
+
+http_archive(
     name = "num-complex-0.4.6.crate",
     sha256 = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495",
     strip_prefix = "num-complex-0.4.6",
@@ -16115,10 +18289,89 @@ cargo.rust_library(
     },
     features = [
         "default",
+        "i128",
         "std",
     ],
     visibility = [],
     deps = [":num-traits-0.2"],
+)
+
+http_archive(
+    name = "num-iter-0.1.46.crate",
+    sha256 = "c92800bd69a1eac91786bcfe9da64a897eb72911b8dc3095decbd07429e8048b",
+    strip_prefix = "num-iter-0.1.46",
+    urls = ["https://static.crates.io/crates/num-iter/0.1.46/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "num-iter-0.1",
+    srcs = [":num-iter-0.1.46.crate"],
+    crate = "num_iter",
+    crate_root = "num-iter-0.1.46.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "num_iter",
+        "CARGO_MANIFEST_DIR": "num-iter-0.1.46.crate",
+        "CARGO_PKG_AUTHORS": "The Rust Project Developers",
+        "CARGO_PKG_DESCRIPTION": "External iterators for generic mathematics",
+        "CARGO_PKG_NAME": "num-iter",
+        "CARGO_PKG_REPOSITORY": "https://github.com/rust-num/num-iter",
+        "CARGO_PKG_VERSION": "0.1.46",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "46",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "i128",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":num-integer-0.1",
+        ":num-traits-0.2",
+    ],
+)
+
+http_archive(
+    name = "num-rational-0.4.2.crate",
+    sha256 = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824",
+    strip_prefix = "num-rational-0.4.2",
+    urls = ["https://static.crates.io/crates/num-rational/0.4.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "num-rational-0.4",
+    srcs = [":num-rational-0.4.2.crate"],
+    crate = "num_rational",
+    crate_root = "num-rational-0.4.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "num_rational",
+        "CARGO_MANIFEST_DIR": "num-rational-0.4.2.crate",
+        "CARGO_PKG_AUTHORS": "The Rust Project Developers",
+        "CARGO_PKG_DESCRIPTION": "Rational numbers implementation for Rust",
+        "CARGO_PKG_NAME": "num-rational",
+        "CARGO_PKG_REPOSITORY": "https://github.com/rust-num/num-rational",
+        "CARGO_PKG_VERSION": "0.4.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "num-bigint",
+        "num-bigint-std",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":num-bigint-0.4",
+        ":num-integer-0.1",
+        ":num-traits-0.2",
+    ],
 )
 
 http_archive(
@@ -16277,6 +18530,37 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
+)
+
+http_archive(
+    name = "objc-0.2.7.crate",
+    sha256 = "915b1b472bc21c53464d6c8461c9d3af805ba1ef837e1cac254428f4a77177b1",
+    strip_prefix = "objc-0.2.7",
+    urls = ["https://static.crates.io/crates/objc/0.2.7/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "objc-0.2",
+    srcs = [":objc-0.2.7.crate"],
+    crate = "objc",
+    crate_root = "objc-0.2.7.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "objc",
+        "CARGO_MANIFEST_DIR": "objc-0.2.7.crate",
+        "CARGO_PKG_AUTHORS": "Steven Sheldon",
+        "CARGO_PKG_DESCRIPTION": "Objective-C Runtime bindings and wrapper for Rust.",
+        "CARGO_PKG_NAME": "objc",
+        "CARGO_PKG_REPOSITORY": "http://github.com/SSheldon/rust-objc",
+        "CARGO_PKG_VERSION": "0.2.7",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "7",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":malloc_buf-0.0.6"],
 )
 
 http_archive(
@@ -18100,6 +20384,67 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "option-ext-0.2.0.crate",
+    sha256 = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d",
+    strip_prefix = "option-ext-0.2.0",
+    urls = ["https://static.crates.io/crates/option-ext/0.2.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "option-ext-0.2",
+    srcs = [":option-ext-0.2.0.crate"],
+    crate = "option_ext",
+    crate_root = "option-ext-0.2.0.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "option_ext",
+        "CARGO_MANIFEST_DIR": "option-ext-0.2.0.crate",
+        "CARGO_PKG_AUTHORS": "Simon Ochsenreither <simon@ochsenreither.de>",
+        "CARGO_PKG_DESCRIPTION": "Extends `Option` with additional operations",
+        "CARGO_PKG_NAME": "option-ext",
+        "CARGO_PKG_REPOSITORY": "https://github.com/soc/option-ext.git",
+        "CARGO_PKG_VERSION": "0.2.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+http_archive(
+    name = "ordered-float-4.6.0.crate",
+    sha256 = "7bb71e1b3fa6ca1c61f383464aaf2bb0e2f8e772a1f01d486832464de363b951",
+    strip_prefix = "ordered-float-4.6.0",
+    urls = ["https://static.crates.io/crates/ordered-float/4.6.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "ordered-float-4",
+    srcs = [":ordered-float-4.6.0.crate"],
+    crate = "ordered_float",
+    crate_root = "ordered-float-4.6.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "ordered_float",
+        "CARGO_MANIFEST_DIR": "ordered-float-4.6.0.crate",
+        "CARGO_PKG_AUTHORS": "Jonathan Reem <jonathan.reem@gmail.com>:Matt Brubeck <mbrubeck@limpet.net>",
+        "CARGO_PKG_DESCRIPTION": "Wrappers for total ordering on floats",
+        "CARGO_PKG_NAME": "ordered-float",
+        "CARGO_PKG_REPOSITORY": "https://github.com/reem/rust-ordered-float",
+        "CARGO_PKG_VERSION": "4.6.0",
+        "CARGO_PKG_VERSION_MAJOR": "4",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":num-traits-0.2"],
+)
+
+http_archive(
     name = "ordered-float-5.5.1.crate",
     sha256 = "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab",
     strip_prefix = "ordered-float-5.5.1",
@@ -18752,6 +21097,46 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "petgraph-0.6.5.crate",
+    sha256 = "b4c5cc86750666a3ed20bdaf5ca2a0344f9c67674cae0515bec2da16fbaa47db",
+    strip_prefix = "petgraph-0.6.5",
+    urls = ["https://static.crates.io/crates/petgraph/0.6.5/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "petgraph-0.6",
+    srcs = [":petgraph-0.6.5.crate"],
+    crate = "petgraph",
+    crate_root = "petgraph-0.6.5.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "petgraph",
+        "CARGO_MANIFEST_DIR": "petgraph-0.6.5.crate",
+        "CARGO_PKG_AUTHORS": "bluss:mitchmindtree",
+        "CARGO_PKG_DESCRIPTION": "Graph data structure library. Provides graph types and graph algorithms.",
+        "CARGO_PKG_NAME": "petgraph",
+        "CARGO_PKG_REPOSITORY": "https://github.com/petgraph/petgraph",
+        "CARGO_PKG_VERSION": "0.6.5",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "5",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "graphmap",
+        "matrix_graph",
+        "stable_graph",
+    ],
+    visibility = [],
+    deps = [
+        ":fixedbitset-0.4",
+        ":indexmap-2",
+    ],
+)
+
+http_archive(
     name = "phf-0.14.0.crate",
     sha256 = "010378780309880b08997fae13be7834dba947d36393bd372f2b1556deb2a2f6",
     strip_prefix = "phf-0.14.0",
@@ -19279,9 +21664,11 @@ cargo.rust_library(
         "default",
         "fallback",
         "require-cas",
+        "serde",
         "std",
     ],
     visibility = [],
+    deps = [":serde-1"],
 )
 
 alias(
@@ -19466,7 +21853,49 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    platform = {
+        "windows-msvc": dict(
+            features = [
+                "default",
+                "std",
+            ],
+        ),
+    },
     visibility = [],
+)
+
+http_archive(
+    name = "prettyplease-0.2.37.crate",
+    sha256 = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b",
+    strip_prefix = "prettyplease-0.2.37",
+    urls = ["https://static.crates.io/crates/prettyplease/0.2.37/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "prettyplease-0.2",
+    srcs = [":prettyplease-0.2.37.crate"],
+    crate = "prettyplease",
+    crate_root = "prettyplease-0.2.37.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "prettyplease",
+        "CARGO_MANIFEST_DIR": "prettyplease-0.2.37.crate",
+        "CARGO_PKG_AUTHORS": "David Tolnay <dtolnay@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "A minimal `syn` syntax tree pretty-printer",
+        "CARGO_PKG_NAME": "prettyplease",
+        "CARGO_PKG_REPOSITORY": "https://github.com/dtolnay/prettyplease",
+        "CARGO_PKG_VERSION": "0.2.37",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "37",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":proc-macro2-1",
+        ":syn-2",
+    ],
 )
 
 http_archive(
@@ -21255,21 +23684,14 @@ cargo.rust_library(
         "default",
         "dev_urandom_fallback",
         "std",
+        "wasm32_unknown_unknown_js",
     ],
     platform = {
         "linux-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
             deps = [":libc-0.2"],
-        ),
-        "linux-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
         ),
         "macos-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
             deps = [":libc-0.2"],
-        ),
-        "macos-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
         ),
     },
     rustc_flags = ["@$(location :ring-0.17-build-script-run[rustc_flags])"],
@@ -21305,21 +23727,8 @@ cargo.rust_binary(
         "default",
         "dev_urandom_fallback",
         "std",
+        "wasm32_unknown_unknown_js",
     ],
-    platform = {
-        "linux-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "linux-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "macos-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "macos-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-    },
     visibility = [],
     deps = [":cc-1"],
 )
@@ -21343,21 +23752,8 @@ buildscript_run(
         "default",
         "dev_urandom_fallback",
         "std",
+        "wasm32_unknown_unknown_js",
     ],
-    platform = {
-        "linux-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "linux-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "macos-arm64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-        "macos-x86_64": dict(
-            features = ["wasm32_unknown_unknown_js"],
-        ),
-    },
     rustc_link_lib = True,
     rustc_link_search = True,
     version = "0.17.14",
@@ -22855,6 +25251,37 @@ cargo.rust_library(
         ),
     },
     visibility = [],
+)
+
+http_archive(
+    name = "sanitize-filename-0.6.0.crate",
+    sha256 = "bc984f4f9ceb736a7bb755c3e3bd17dc56370af2600c9780dcc48c66453da34d",
+    strip_prefix = "sanitize-filename-0.6.0",
+    urls = ["https://static.crates.io/crates/sanitize-filename/0.6.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "sanitize-filename-0.6",
+    srcs = [":sanitize-filename-0.6.0.crate"],
+    crate = "sanitize_filename",
+    crate_root = "sanitize-filename-0.6.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "sanitize_filename",
+        "CARGO_MANIFEST_DIR": "sanitize-filename-0.6.0.crate",
+        "CARGO_PKG_AUTHORS": "Jacob Brown <kardeiz@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "A simple filename sanitizer, based on Node's sanitize-filename",
+        "CARGO_PKG_NAME": "sanitize-filename",
+        "CARGO_PKG_REPOSITORY": "https://github.com/kardeiz/sanitize-filename",
+        "CARGO_PKG_VERSION": "0.6.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":regex-1"],
 )
 
 http_archive(
@@ -24740,6 +27167,37 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "spirv-0.3.0+sdk-1.3.268.0.crate",
+    sha256 = "eda41003dc44290527a59b13432d4a0379379fa074b70174882adfbdfd917844",
+    strip_prefix = "spirv-0.3.0+sdk-1.3.268.0",
+    urls = ["https://static.crates.io/crates/spirv/0.3.0+sdk-1.3.268.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "spirv-0.3",
+    srcs = [":spirv-0.3.0+sdk-1.3.268.0.crate"],
+    crate = "spirv",
+    crate_root = "spirv-0.3.0+sdk-1.3.268.0.crate/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "spirv",
+        "CARGO_MANIFEST_DIR": "spirv-0.3.0+sdk-1.3.268.0.crate",
+        "CARGO_PKG_AUTHORS": "Lei Zhang <antiagainst@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Rust definition of SPIR-V structs and enums",
+        "CARGO_PKG_NAME": "spirv",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/rspirv",
+        "CARGO_PKG_VERSION": "0.3.0+sdk-1.3.268.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":bitflags-2"],
+)
+
+http_archive(
     name = "spirv-0.4.0+sdk-1.4.341.0.crate",
     sha256 = "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f",
     strip_prefix = "spirv-0.4.0+sdk-1.4.341.0",
@@ -25164,6 +27622,36 @@ cargo.rust_library(
         ":tracing-0.1",
         ":url-2",
     ],
+)
+
+http_archive(
+    name = "stable-vec-0.4.3.crate",
+    sha256 = "047720fbc1c4cc7daa75c925adba9ce3fa8e1f7b039337c281b142d4ecc6d86b",
+    strip_prefix = "stable-vec-0.4.3",
+    urls = ["https://static.crates.io/crates/stable-vec/0.4.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "stable-vec-0.4",
+    srcs = [":stable-vec-0.4.3.crate"],
+    crate = "stable_vec",
+    crate_root = "stable-vec-0.4.3.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "stable_vec",
+        "CARGO_MANIFEST_DIR": "stable-vec-0.4.3.crate",
+        "CARGO_PKG_AUTHORS": "Lukas Kalbertodt <lukas.kalbertodt@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "A Vec-like collection which guarantees stable indices and features O(1) element deletion (semantically similar to `Vec<Option<T>>`). Useful for allocations in graphs or similar data structures. ",
+        "CARGO_PKG_NAME": "stable-vec",
+        "CARGO_PKG_REPOSITORY": "https://github.com/LukasKalbertodt/stable-vec",
+        "CARGO_PKG_VERSION": "0.4.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
 )
 
 http_archive(
@@ -26121,6 +28609,48 @@ cargo.rust_library(
         ),
     },
     visibility = [],
+)
+
+http_archive(
+    name = "text_placeholder-0.5.1.crate",
+    sha256 = "dd5008f74a09742486ef0047596cf35df2b914e2a8dca5727fcb6ba6842a766b",
+    strip_prefix = "text_placeholder-0.5.1",
+    urls = ["https://static.crates.io/crates/text_placeholder/0.5.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "text_placeholder-0.5",
+    srcs = [":text_placeholder-0.5.1.crate"],
+    crate = "text_placeholder",
+    crate_root = "text_placeholder-0.5.1.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "text_placeholder",
+        "CARGO_MANIFEST_DIR": "text_placeholder-0.5.1.crate",
+        "CARGO_PKG_AUTHORS": "Bernardo Araujo <bernardo.amc@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "A flexible text template engine",
+        "CARGO_PKG_NAME": "text_placeholder",
+        "CARGO_PKG_REPOSITORY": "https://github.com/bernardoamc/text-placeholder",
+        "CARGO_PKG_VERSION": "0.5.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "serde",
+        "serde_json",
+        "std",
+        "struct_context",
+    ],
+    visibility = [],
+    deps = [
+        ":hashbrown-0.13",
+        ":serde-1",
+        ":serde_json-1",
+    ],
 )
 
 http_archive(
@@ -28023,6 +30553,37 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "type-map-0.5.1.crate",
+    sha256 = "cb30dbbd9036155e74adad6812e9898d03ec374946234fbcebd5dfc7b9187b90",
+    strip_prefix = "type-map-0.5.1",
+    urls = ["https://static.crates.io/crates/type-map/0.5.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "type-map-0.5",
+    srcs = [":type-map-0.5.1.crate"],
+    crate = "type_map",
+    crate_root = "type-map-0.5.1.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "type_map",
+        "CARGO_MANIFEST_DIR": "type-map-0.5.1.crate",
+        "CARGO_PKG_AUTHORS": "Jacob Brown <kardeiz@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Provides a typemap container with FxHashMap",
+        "CARGO_PKG_NAME": "type-map",
+        "CARGO_PKG_REPOSITORY": "https://github.com/kardeiz/type-map",
+        "CARGO_PKG_VERSION": "0.5.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":rustc-hash-2"],
+)
+
+http_archive(
     name = "typed-arena-2.0.2.crate",
     sha256 = "6af6ae20167a9ece4bcb41af5b80f8a1f1df981f6391189ce00fd257af04126a",
     strip_prefix = "typed-arena-2.0.2",
@@ -28047,6 +30608,40 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_MAJOR": "2",
         "CARGO_PKG_VERSION_MINOR": "0",
         "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+)
+
+http_archive(
+    name = "typed-path-0.12.4.crate",
+    sha256 = "54ec2755506471f54baf5e4bb5499d8e510cc1caf271270e778a736bd2d7336c",
+    strip_prefix = "typed-path-0.12.4",
+    urls = ["https://static.crates.io/crates/typed-path/0.12.4/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "typed-path-0.12",
+    srcs = [":typed-path-0.12.4.crate"],
+    crate = "typed_path",
+    crate_root = "typed-path-0.12.4.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "typed_path",
+        "CARGO_MANIFEST_DIR": "typed-path-0.12.4.crate",
+        "CARGO_PKG_AUTHORS": "Chip Senkbeil <chip@senkbeil.org>",
+        "CARGO_PKG_DESCRIPTION": "Provides typed variants of Path and PathBuf for Unix and Windows",
+        "CARGO_PKG_NAME": "typed-path",
+        "CARGO_PKG_REPOSITORY": "https://github.com/chipsenkbeil/typed-path",
+        "CARGO_PKG_VERSION": "0.12.4",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "12",
+        "CARGO_PKG_VERSION_PATCH": "4",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
@@ -28900,6 +31495,46 @@ cargo.rust_library(
     ],
     visibility = [],
     deps = [":getrandom-0.4"],
+)
+
+http_archive(
+    name = "variadics_please-1.1.0.crate",
+    sha256 = "41b6d82be61465f97d42bd1d15bf20f3b0a3a0905018f38f9d6f6962055b0b5c",
+    strip_prefix = "variadics_please-1.1.0",
+    urls = ["https://static.crates.io/crates/variadics_please/1.1.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "variadics_please-1",
+    srcs = [":variadics_please-1.1.0.crate"],
+    crate = "variadics_please",
+    crate_root = "variadics_please-1.1.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "variadics_please",
+        "CARGO_MANIFEST_DIR": "variadics_please-1.1.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Implement things as if rust had variadics",
+        "CARGO_PKG_NAME": "variadics_please",
+        "CARGO_PKG_REPOSITORY": "https://github.com/bevyengine/variadics_please",
+        "CARGO_PKG_VERSION": "1.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "1",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "default",
+    ],
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
 )
 
 http_archive(
@@ -30054,6 +32689,156 @@ cargo.rust_library(
     visibility = [],
 )
 
+http_archive(
+    name = "wgpu-26.0.1.crate",
+    sha256 = "70b6ff82bbf6e9206828e1a3178e851f8c20f1c9028e74dd3a8090741ccd5798",
+    strip_prefix = "wgpu-26.0.1",
+    urls = ["https://static.crates.io/crates/wgpu/26.0.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wgpu-26",
+    srcs = [":wgpu-26.0.1.crate"],
+    crate = "wgpu",
+    crate_root = "wgpu-26.0.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "wgpu",
+        "CARGO_MANIFEST_DIR": "wgpu-26.0.1.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_NAME": "wgpu",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.1",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+        "OUT_DIR": "$(location :wgpu-26-build-script-run[out_dir])",
+    },
+    features = [
+        "default",
+        "dx12",
+        "fragile-send-sync-non-atomic-wasm",
+        "gles",
+        "metal",
+        "parking_lot",
+        "std",
+        "vulkan",
+        "web",
+        "webgpu",
+        "wgsl",
+    ],
+    platform = {
+        "macos-arm64": dict(
+            features = ["vulkan-portability"],
+        ),
+        "macos-x86_64": dict(
+            features = ["vulkan-portability"],
+        ),
+    },
+    rustc_flags = ["@$(location :wgpu-26-build-script-run[rustc_flags])"],
+    visibility = [],
+    deps = [
+        ":arrayvec-0.7",
+        ":bitflags-2",
+        ":cfg-if-1",
+        ":document-features-0.2",
+        ":hashbrown-0.15",
+        ":log-0.4",
+        ":parking_lot-0.12",
+        ":profiling-1",
+        ":raw-window-handle-0.6",
+        ":smallvec-1",
+        ":static_assertions-1",
+        ":wgpu-core-26",
+        ":wgpu-hal-26",
+        ":wgpu-types-26",
+    ],
+)
+
+cargo.rust_binary(
+    name = "wgpu-26-build-script-build",
+    srcs = [":wgpu-26.0.1.crate"],
+    crate = "build_script_build",
+    crate_root = "wgpu-26.0.1.crate/build.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "build_script_build",
+        "CARGO_MANIFEST_DIR": "wgpu-26.0.1.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_NAME": "wgpu",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.1",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "dx12",
+        "fragile-send-sync-non-atomic-wasm",
+        "gles",
+        "metal",
+        "parking_lot",
+        "std",
+        "vulkan",
+        "web",
+        "webgpu",
+        "wgsl",
+    ],
+    platform = {
+        "macos-arm64": dict(
+            features = ["vulkan-portability"],
+        ),
+        "macos-x86_64": dict(
+            features = ["vulkan-portability"],
+        ),
+    },
+    visibility = [],
+    deps = [":cfg_aliases-0.2"],
+)
+
+buildscript_run(
+    name = "wgpu-26-build-script-run",
+    package_name = "wgpu",
+    buildscript_rule = ":wgpu-26-build-script-build",
+    env = {
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "dx12",
+        "fragile-send-sync-non-atomic-wasm",
+        "gles",
+        "metal",
+        "parking_lot",
+        "std",
+        "vulkan",
+        "web",
+        "webgpu",
+        "wgsl",
+    ],
+    platform = {
+        "macos-arm64": dict(
+            features = ["vulkan-portability"],
+        ),
+        "macos-x86_64": dict(
+            features = ["vulkan-portability"],
+        ),
+    },
+    version = "26.0.1",
+)
+
 alias(
     name = "wgpu",
     actual = ":wgpu-30",
@@ -30188,6 +32973,210 @@ buildscript_run(
         "wgsl",
     ],
     version = "30.0.2",
+)
+
+http_archive(
+    name = "wgpu-core-26.0.1.crate",
+    sha256 = "d5f62f1053bd28c2268f42916f31588f81f64796e2ff91b81293515017ca8bd9",
+    strip_prefix = "wgpu-core-26.0.1",
+    urls = ["https://static.crates.io/crates/wgpu-core/26.0.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wgpu-core-26",
+    srcs = [":wgpu-core-26.0.1.crate"],
+    crate = "wgpu_core",
+    crate_root = "wgpu-core-26.0.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "wgpu_core",
+        "CARGO_MANIFEST_DIR": "wgpu-core-26.0.1.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Core implementation logic of wgpu, the cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_NAME": "wgpu-core",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.1",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+        "OUT_DIR": "$(location :wgpu-core-26-build-script-run[out_dir])",
+    },
+    features = [
+        "default",
+        "dx12",
+        "fragile-send-sync-non-atomic-wasm",
+        "gles",
+        "metal",
+        "portable-atomic",
+        "raw-window-handle",
+        "renderdoc",
+        "std",
+        "vulkan",
+        "wgsl",
+    ],
+    platform = {
+        "linux-arm64": dict(
+            features = ["wgpu-core-deps-windows-linux-android"],
+            deps = [":wgpu-core-deps-windows-linux-android-26"],
+        ),
+        "linux-x86_64": dict(
+            features = ["wgpu-core-deps-windows-linux-android"],
+            deps = [":wgpu-core-deps-windows-linux-android-26"],
+        ),
+        "macos-arm64": dict(
+            features = [
+                "vulkan-portability",
+                "wgpu-core-deps-apple",
+            ],
+            deps = [":wgpu-core-deps-apple-26"],
+        ),
+        "macos-x86_64": dict(
+            features = [
+                "vulkan-portability",
+                "wgpu-core-deps-apple",
+            ],
+            deps = [":wgpu-core-deps-apple-26"],
+        ),
+        "windows-msvc": dict(
+            features = ["wgpu-core-deps-windows-linux-android"],
+            deps = [":wgpu-core-deps-windows-linux-android-26"],
+        ),
+    },
+    rustc_flags = ["@$(location :wgpu-core-26-build-script-run[rustc_flags])"],
+    visibility = [],
+    deps = [
+        ":arrayvec-0.7",
+        ":bit-set-0.8",
+        ":bit-vec-0.8",
+        ":bitflags-2",
+        ":document-features-0.2",
+        ":hashbrown-0.15",
+        ":indexmap-2",
+        ":log-0.4",
+        ":naga-26",
+        ":once_cell-1",
+        ":parking_lot-0.12",
+        ":profiling-1",
+        ":raw-window-handle-0.6",
+        ":rustc-hash-1",
+        ":smallvec-1",
+        ":thiserror-2",
+        ":wgpu-hal-26",
+        ":wgpu-types-26",
+    ],
+)
+
+cargo.rust_binary(
+    name = "wgpu-core-26-build-script-build",
+    srcs = [":wgpu-core-26.0.1.crate"],
+    crate = "build_script_build",
+    crate_root = "wgpu-core-26.0.1.crate/build.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "build_script_build",
+        "CARGO_MANIFEST_DIR": "wgpu-core-26.0.1.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Core implementation logic of wgpu, the cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_NAME": "wgpu-core",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.1",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "dx12",
+        "fragile-send-sync-non-atomic-wasm",
+        "gles",
+        "metal",
+        "portable-atomic",
+        "raw-window-handle",
+        "renderdoc",
+        "std",
+        "vulkan",
+        "wgsl",
+    ],
+    platform = {
+        "linux-arm64": dict(
+            features = ["wgpu-core-deps-windows-linux-android"],
+        ),
+        "linux-x86_64": dict(
+            features = ["wgpu-core-deps-windows-linux-android"],
+        ),
+        "macos-arm64": dict(
+            features = [
+                "vulkan-portability",
+                "wgpu-core-deps-apple",
+            ],
+        ),
+        "macos-x86_64": dict(
+            features = [
+                "vulkan-portability",
+                "wgpu-core-deps-apple",
+            ],
+        ),
+        "windows-msvc": dict(
+            features = ["wgpu-core-deps-windows-linux-android"],
+        ),
+    },
+    visibility = [],
+    deps = [":cfg_aliases-0.2"],
+)
+
+buildscript_run(
+    name = "wgpu-core-26-build-script-run",
+    package_name = "wgpu-core",
+    buildscript_rule = ":wgpu-core-26-build-script-build",
+    env = {
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Core implementation logic of wgpu, the cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "dx12",
+        "fragile-send-sync-non-atomic-wasm",
+        "gles",
+        "metal",
+        "portable-atomic",
+        "raw-window-handle",
+        "renderdoc",
+        "std",
+        "vulkan",
+        "wgsl",
+    ],
+    platform = {
+        "linux-arm64": dict(
+            features = ["wgpu-core-deps-windows-linux-android"],
+        ),
+        "linux-x86_64": dict(
+            features = ["wgpu-core-deps-windows-linux-android"],
+        ),
+        "macos-arm64": dict(
+            features = [
+                "vulkan-portability",
+                "wgpu-core-deps-apple",
+            ],
+        ),
+        "macos-x86_64": dict(
+            features = [
+                "vulkan-portability",
+                "wgpu-core-deps-apple",
+            ],
+        ),
+        "windows-msvc": dict(
+            features = ["wgpu-core-deps-windows-linux-android"],
+        ),
+    },
+    version = "26.0.1",
 )
 
 http_archive(
@@ -30385,6 +33374,41 @@ buildscript_run(
 )
 
 http_archive(
+    name = "wgpu-core-deps-apple-26.0.0.crate",
+    sha256 = "18ae5fbde6a4cbebae38358aa73fcd6e0f15c6144b67ef5dc91ded0db125dbdf",
+    strip_prefix = "wgpu-core-deps-apple-26.0.0",
+    urls = ["https://static.crates.io/crates/wgpu-core-deps-apple/26.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wgpu-core-deps-apple-26",
+    srcs = [":wgpu-core-deps-apple-26.0.0.crate"],
+    crate = "wgpu_core_deps_apple",
+    crate_root = "wgpu-core-deps-apple-26.0.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "wgpu_core_deps_apple",
+        "CARGO_MANIFEST_DIR": "wgpu-core-deps-apple-26.0.0.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Feature unification helper crate for Apple platforms",
+        "CARGO_PKG_NAME": "wgpu-core-deps-apple",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "metal",
+        "vulkan-portability",
+    ],
+    visibility = [],
+    deps = [":wgpu-hal-26"],
+)
+
+http_archive(
     name = "wgpu-core-deps-apple-30.0.2.crate",
     sha256 = "7d3f2f24aee039ffe9ef527300daf6b7428c58edeefdaa1700f4fa0fd754df16",
     strip_prefix = "wgpu-core-deps-apple-30.0.2",
@@ -30414,6 +33438,43 @@ cargo.rust_library(
     features = ["metal"],
     visibility = [],
     deps = [":wgpu-hal-30"],
+)
+
+http_archive(
+    name = "wgpu-core-deps-windows-linux-android-26.0.0.crate",
+    sha256 = "720a5cb9d12b3d337c15ff0e24d3e97ed11490ff3f7506e7f3d98c68fa5d6f14",
+    strip_prefix = "wgpu-core-deps-windows-linux-android-26.0.0",
+    urls = ["https://static.crates.io/crates/wgpu-core-deps-windows-linux-android/26.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wgpu-core-deps-windows-linux-android-26",
+    srcs = [":wgpu-core-deps-windows-linux-android-26.0.0.crate"],
+    crate = "wgpu_core_deps_windows_linux_android",
+    crate_root = "wgpu-core-deps-windows-linux-android-26.0.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "wgpu_core_deps_windows_linux_android",
+        "CARGO_MANIFEST_DIR": "wgpu-core-deps-windows-linux-android-26.0.0.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Feature unification helper crate for the Windows/Linux/Android platforms",
+        "CARGO_PKG_NAME": "wgpu-core-deps-windows-linux-android",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "dx12",
+        "gles",
+        "renderdoc",
+        "vulkan",
+    ],
+    visibility = [],
+    deps = [":wgpu-hal-26"],
 )
 
 http_archive(
@@ -30451,6 +33512,231 @@ cargo.rust_library(
     ],
     visibility = [],
     deps = [":wgpu-hal-30"],
+)
+
+http_archive(
+    name = "wgpu-hal-26.0.6.crate",
+    sha256 = "a8d0e67224cc7305b3b4eb2cc57ca4c4c3afc665c1d1bee162ea806e19c47bdd",
+    strip_prefix = "wgpu-hal-26.0.6",
+    urls = ["https://static.crates.io/crates/wgpu-hal/26.0.6/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wgpu-hal-26",
+    srcs = [":wgpu-hal-26.0.6.crate"],
+    crate = "wgpu_hal",
+    crate_root = "wgpu-hal-26.0.6.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "wgpu_hal",
+        "CARGO_MANIFEST_DIR": "wgpu-hal-26.0.6.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Hardware abstraction layer for wgpu, the cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_NAME": "wgpu-hal",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.6",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "6",
+        "CARGO_PKG_VERSION_PRE": "",
+        "OUT_DIR": "$(location :wgpu-hal-26-build-script-run[out_dir])",
+    },
+    features = [
+        "fragile-send-sync-non-atomic-wasm",
+        "portable-atomic",
+        "renderdoc",
+        "vulkan",
+    ],
+    platform = {
+        "linux-arm64": dict(
+            features = [
+                "dx12",
+                "gles",
+            ],
+            deps = [
+                ":glow-0.16",
+                ":khronos-egl-6",
+                ":libc-0.2",
+            ],
+        ),
+        "linux-x86_64": dict(
+            features = [
+                "dx12",
+                "gles",
+            ],
+            deps = [
+                ":glow-0.16",
+                ":khronos-egl-6",
+                ":libc-0.2",
+            ],
+        ),
+        "macos-arm64": dict(
+            features = ["metal"],
+            deps = [
+                ":block-0.1",
+                ":core-graphics-types-0.2",
+                ":libc-0.2",
+                ":metal-0.32",
+                ":objc-0.2",
+            ],
+        ),
+        "macos-x86_64": dict(
+            features = ["metal"],
+            deps = [
+                ":block-0.1",
+                ":core-graphics-types-0.2",
+                ":libc-0.2",
+                ":metal-0.32",
+                ":objc-0.2",
+            ],
+        ),
+        "windows-msvc": dict(
+            features = [
+                "dx12",
+                "gles",
+                "gpu-allocator",
+            ],
+            deps = [
+                ":bit-set-0.8",
+                ":glow-0.16",
+                ":glutin_wgl_sys-0.6",
+                ":gpu-allocator-0.27",
+                ":khronos-egl-6",
+                ":range-alloc-0.1",
+                ":windows-0.58",
+                ":windows-core-0.58",
+            ],
+        ),
+    },
+    rustc_flags = ["@$(location :wgpu-hal-26-build-script-run[rustc_flags])"],
+    visibility = [],
+    deps = [
+        ":arrayvec-0.7",
+        ":ash-0.38",
+        ":bitflags-2",
+        ":bytemuck-1",
+        ":cfg-if-1",
+        ":gpu-alloc-0.6",
+        ":gpu-descriptor-0.3",
+        ":hashbrown-0.15",
+        ":libloading-0.8",
+        ":log-0.4",
+        ":naga-26",
+        ":ordered-float-4",
+        ":parking_lot-0.12",
+        ":profiling-1",
+        ":raw-window-handle-0.6",
+        ":renderdoc-sys-1",
+        ":smallvec-1",
+        ":thiserror-2",
+        ":wgpu-types-26",
+    ],
+)
+
+cargo.rust_binary(
+    name = "wgpu-hal-26-build-script-build",
+    srcs = [":wgpu-hal-26.0.6.crate"],
+    crate = "build_script_build",
+    crate_root = "wgpu-hal-26.0.6.crate/build.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "build_script_build",
+        "CARGO_MANIFEST_DIR": "wgpu-hal-26.0.6.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Hardware abstraction layer for wgpu, the cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_NAME": "wgpu-hal",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.6",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "6",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "fragile-send-sync-non-atomic-wasm",
+        "portable-atomic",
+        "renderdoc",
+        "vulkan",
+    ],
+    platform = {
+        "linux-arm64": dict(
+            features = [
+                "dx12",
+                "gles",
+            ],
+        ),
+        "linux-x86_64": dict(
+            features = [
+                "dx12",
+                "gles",
+            ],
+        ),
+        "macos-arm64": dict(
+            features = ["metal"],
+        ),
+        "macos-x86_64": dict(
+            features = ["metal"],
+        ),
+        "windows-msvc": dict(
+            features = [
+                "dx12",
+                "gles",
+                "gpu-allocator",
+            ],
+        ),
+    },
+    visibility = [],
+    deps = [":cfg_aliases-0.2"],
+)
+
+buildscript_run(
+    name = "wgpu-hal-26-build-script-run",
+    package_name = "wgpu-hal",
+    buildscript_rule = ":wgpu-hal-26-build-script-build",
+    env = {
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Hardware abstraction layer for wgpu, the cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "6",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "fragile-send-sync-non-atomic-wasm",
+        "portable-atomic",
+        "renderdoc",
+        "vulkan",
+    ],
+    platform = {
+        "linux-arm64": dict(
+            features = [
+                "dx12",
+                "gles",
+            ],
+        ),
+        "linux-x86_64": dict(
+            features = [
+                "dx12",
+                "gles",
+            ],
+        ),
+        "macos-arm64": dict(
+            features = ["metal"],
+        ),
+        "macos-x86_64": dict(
+            features = ["metal"],
+        ),
+        "windows-msvc": dict(
+            features = [
+                "dx12",
+                "gles",
+                "gpu-allocator",
+            ],
+        ),
+    },
+    version = "26.0.6",
 )
 
 http_archive(
@@ -30741,6 +34027,48 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "wgpu-types-26.0.0.crate",
+    sha256 = "eca7a8d8af57c18f57d393601a1fb159ace8b2328f1b6b5f80893f7d672c9ae2",
+    strip_prefix = "wgpu-types-26.0.0",
+    urls = ["https://static.crates.io/crates/wgpu-types/26.0.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "wgpu-types-26",
+    srcs = [":wgpu-types-26.0.0.crate"],
+    crate = "wgpu_types",
+    crate_root = "wgpu-types-26.0.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "wgpu_types",
+        "CARGO_MANIFEST_DIR": "wgpu-types-26.0.0.crate",
+        "CARGO_PKG_AUTHORS": "gfx-rs developers",
+        "CARGO_PKG_DESCRIPTION": "Common types and utilities for wgpu, the cross-platform, safe, pure-rust graphics API",
+        "CARGO_PKG_NAME": "wgpu-types",
+        "CARGO_PKG_REPOSITORY": "https://github.com/gfx-rs/wgpu",
+        "CARGO_PKG_VERSION": "26.0.0",
+        "CARGO_PKG_VERSION_MAJOR": "26",
+        "CARGO_PKG_VERSION_MINOR": "0",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "fragile-send-sync-non-atomic-wasm",
+        "std",
+        "thiserror",
+        "web",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":bytemuck-1",
+        ":log-0.4",
+        ":thiserror-2",
+    ],
+)
+
+http_archive(
     name = "wgpu-types-30.0.2.crate",
     sha256 = "a9f6ee0bd50f5ab79fb8c25e3f33afb27126f034af4ba5909c7a0967058659e6",
     strip_prefix = "wgpu-types-30.0.2",
@@ -30896,6 +34224,66 @@ cargo.rust_library(
     deps = [":windows-sys-0.61"],
 )
 
+http_archive(
+    name = "windows-0.58.0.crate",
+    sha256 = "dd04d41d93c4992d421894c18c8b43496aa748dd4c081bac0dc93eb0489272b6",
+    strip_prefix = "windows-0.58.0",
+    urls = ["https://static.crates.io/crates/windows/0.58.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "windows-0.58",
+    srcs = [":windows-0.58.0.crate"],
+    crate = "windows",
+    crate_root = "windows-0.58.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "windows",
+        "CARGO_MANIFEST_DIR": "windows-0.58.0.crate",
+        "CARGO_PKG_AUTHORS": "Microsoft",
+        "CARGO_PKG_DESCRIPTION": "Rust for Windows",
+        "CARGO_PKG_NAME": "windows",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_VERSION": "0.58.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "58",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "Win32",
+        "Win32_Foundation",
+        "Win32_Graphics",
+        "Win32_Graphics_Direct3D",
+        "Win32_Graphics_Direct3D12",
+        "Win32_Graphics_Direct3D_Dxc",
+        "Win32_Graphics_Direct3D_Fxc",
+        "Win32_Graphics_DirectComposition",
+        "Win32_Graphics_Dxgi",
+        "Win32_Graphics_Dxgi_Common",
+        "Win32_Graphics_Gdi",
+        "Win32_Graphics_OpenGL",
+        "Win32_Security",
+        "Win32_System",
+        "Win32_System_Diagnostics",
+        "Win32_System_Diagnostics_Debug",
+        "Win32_System_Kernel",
+        "Win32_System_LibraryLoader",
+        "Win32_System_Performance",
+        "Win32_System_Threading",
+        "Win32_UI",
+        "Win32_UI_WindowsAndMessaging",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":windows-core-0.58",
+        ":windows-targets-0.52",
+    ],
+)
+
 alias(
     name = "windows",
     actual = ":windows-0.62",
@@ -30933,6 +34321,9 @@ cargo.rust_library(
         "ApplicationModel",
         "ApplicationModel_Activation",
         "ApplicationModel_Core",
+        "Data",
+        "Data_Xml",
+        "Data_Xml_Dom",
         "Devices",
         "Devices_Power",
         "Foundation",
@@ -30949,6 +34340,7 @@ cargo.rust_library(
         "UI",
         "UI_Composition",
         "UI_Core",
+        "UI_Notifications",
         "UI_ViewManagement",
         "Win32",
         "Win32_Devices",
@@ -30980,6 +34372,9 @@ cargo.rust_library(
         "Win32_System_Kernel",
         "Win32_System_LibraryLoader",
         "Win32_System_Performance",
+        "Win32_System_Power",
+        "Win32_System_Registry",
+        "Win32_System_SystemInformation",
         "Win32_System_SystemServices",
         "Win32_System_Threading",
         "Win32_System_Variant",
@@ -31031,6 +34426,47 @@ cargo.rust_library(
     features = ["std"],
     visibility = [],
     deps = [":windows-core-0.62"],
+)
+
+http_archive(
+    name = "windows-core-0.58.0.crate",
+    sha256 = "6ba6d44ec8c2591c134257ce647b7ea6b20335bf6379a27dac5f1641fcf59f99",
+    strip_prefix = "windows-core-0.58.0",
+    urls = ["https://static.crates.io/crates/windows-core/0.58.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "windows-core-0.58",
+    srcs = [":windows-core-0.58.0.crate"],
+    crate = "windows_core",
+    crate_root = "windows-core-0.58.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "windows_core",
+        "CARGO_MANIFEST_DIR": "windows-core-0.58.0.crate",
+        "CARGO_PKG_AUTHORS": "Microsoft",
+        "CARGO_PKG_DESCRIPTION": "Rust for Windows",
+        "CARGO_PKG_NAME": "windows-core",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_VERSION": "0.58.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "58",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":windows-implement-0.58",
+        ":windows-interface-0.58",
+        ":windows-result-0.2",
+        ":windows-strings-0.1",
+        ":windows-targets-0.52",
+    ],
 )
 
 alias(
@@ -31117,6 +34553,42 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "windows-implement-0.58.0.crate",
+    sha256 = "2bbd5b46c938e506ecbce286b6628a02171d56153ba733b6c741fc627ec9579b",
+    strip_prefix = "windows-implement-0.58.0",
+    urls = ["https://static.crates.io/crates/windows-implement/0.58.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "windows-implement-0.58",
+    srcs = [":windows-implement-0.58.0.crate"],
+    crate = "windows_implement",
+    crate_root = "windows-implement-0.58.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "windows_implement",
+        "CARGO_MANIFEST_DIR": "windows-implement-0.58.0.crate",
+        "CARGO_PKG_AUTHORS": "Microsoft",
+        "CARGO_PKG_DESCRIPTION": "The implement macro for the windows crate",
+        "CARGO_PKG_NAME": "windows-implement",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_VERSION": "0.58.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "58",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+http_archive(
     name = "windows-implement-0.60.2.crate",
     sha256 = "053e2e040ab57b9dc951b72c264860db7eb3b0200ba345b4e4c3b14f67855ddf",
     strip_prefix = "windows-implement-0.60.2",
@@ -31141,6 +34613,42 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "60",
         "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+http_archive(
+    name = "windows-interface-0.58.0.crate",
+    sha256 = "053c4c462dc91d3b1504c6fe5a726dd15e216ba718e84a0e46a88fbe5ded3515",
+    strip_prefix = "windows-interface-0.58.0",
+    urls = ["https://static.crates.io/crates/windows-interface/0.58.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "windows-interface-0.58",
+    srcs = [":windows-interface-0.58.0.crate"],
+    crate = "windows_interface",
+    crate_root = "windows-interface-0.58.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "windows_interface",
+        "CARGO_MANIFEST_DIR": "windows-interface-0.58.0.crate",
+        "CARGO_PKG_AUTHORS": "Microsoft",
+        "CARGO_PKG_DESCRIPTION": "The interface macro for the windows crate",
+        "CARGO_PKG_NAME": "windows-interface",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_VERSION": "0.58.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "58",
+        "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     proc_macro = True,
@@ -31263,6 +34771,41 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "windows-result-0.2.0.crate",
+    sha256 = "1d1043d8214f791817bab27572aaa8af63732e11bf84aa21a45a78d6c317ae0e",
+    strip_prefix = "windows-result-0.2.0",
+    urls = ["https://static.crates.io/crates/windows-result/0.2.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "windows-result-0.2",
+    srcs = [":windows-result-0.2.0.crate"],
+    crate = "windows_result",
+    crate_root = "windows-result-0.2.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "windows_result",
+        "CARGO_MANIFEST_DIR": "windows-result-0.2.0.crate",
+        "CARGO_PKG_AUTHORS": "Microsoft",
+        "CARGO_PKG_DESCRIPTION": "Windows error handling",
+        "CARGO_PKG_NAME": "windows-result",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_VERSION": "0.2.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [":windows-targets-0.52"],
+)
+
+http_archive(
     name = "windows-result-0.4.1.crate",
     sha256 = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5",
     strip_prefix = "windows-result-0.4.1",
@@ -31292,6 +34835,44 @@ cargo.rust_library(
     features = ["std"],
     visibility = [],
     deps = [":windows-link-0.2"],
+)
+
+http_archive(
+    name = "windows-strings-0.1.0.crate",
+    sha256 = "4cd9b125c486025df0eabcb585e62173c6c9eddcec5d117d3b6e8c30e2ee4d10",
+    strip_prefix = "windows-strings-0.1.0",
+    urls = ["https://static.crates.io/crates/windows-strings/0.1.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "windows-strings-0.1",
+    srcs = [":windows-strings-0.1.0.crate"],
+    crate = "windows_strings",
+    crate_root = "windows-strings-0.1.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "windows_strings",
+        "CARGO_MANIFEST_DIR": "windows-strings-0.1.0.crate",
+        "CARGO_PKG_AUTHORS": "Microsoft",
+        "CARGO_PKG_DESCRIPTION": "Rust for Windows",
+        "CARGO_PKG_NAME": "windows-strings",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_VERSION": "0.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":windows-result-0.2",
+        ":windows-targets-0.52",
+    ],
 )
 
 http_archive(
@@ -31482,8 +35063,10 @@ cargo.rust_library(
         "Win32_Security",
         "Win32_Security_Authentication",
         "Win32_Security_Authentication_Identity",
+        "Win32_Security_Authorization",
         "Win32_Security_Credentials",
         "Win32_Security_Cryptography",
+        "Win32_Security_Isolation",
         "Win32_Storage",
         "Win32_Storage_FileSystem",
         "Win32_System",
@@ -31493,6 +35076,7 @@ cargo.rust_library(
         "Win32_System_Diagnostics",
         "Win32_System_Diagnostics_Debug",
         "Win32_System_IO",
+        "Win32_System_JobObjects",
         "Win32_System_Kernel",
         "Win32_System_LibraryLoader",
         "Win32_System_Memory",
@@ -32783,6 +36367,48 @@ cargo.rust_library(
         ":proc-macro2-1",
         ":quote-1",
         ":syn-3",
+    ],
+)
+
+alias(
+    name = "zip",
+    actual = ":zip-7",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "zip-7.4.0.crate",
+    sha256 = "cc12baa6db2b15a140161ce53d72209dacea594230798c24774139b54ecaa980",
+    strip_prefix = "zip-7.4.0",
+    urls = ["https://static.crates.io/crates/zip/7.4.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "zip-7",
+    srcs = [":zip-7.4.0.crate"],
+    crate = "zip",
+    crate_root = "zip-7.4.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "zip",
+        "CARGO_MANIFEST_DIR": "zip-7.4.0.crate",
+        "CARGO_PKG_AUTHORS": "Mathijs van de Nes <git@mathijs.vd-nes.nl>:Marli Frost <marli@frost.red>:Ryan Levick <ryan.levick@gmail.com>:Chris Hennick <hennickc@amazon.com>",
+        "CARGO_PKG_DESCRIPTION": "Library to support the reading and writing of zip files. ",
+        "CARGO_PKG_NAME": "zip",
+        "CARGO_PKG_REPOSITORY": "https://github.com/zip-rs/zip2.git",
+        "CARGO_PKG_VERSION": "7.4.0",
+        "CARGO_PKG_VERSION_MAJOR": "7",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":crc32fast-1",
+        ":indexmap-2",
+        ":memchr-2",
+        ":typed-path-0.12",
     ],
 )
 

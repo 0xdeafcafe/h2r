@@ -64,11 +64,31 @@ fn with_no_map_the_page_says_so_and_offers_home() {
 }
 
 #[test]
+fn the_empty_preview_finds_tags_and_keeps_the_destination_actions_together() {
+    page("extract-layout", |h, app, _, _| {
+        let bounds = |id: &str| h.scene.find(id).unwrap().0;
+        let tags = bounds("win:pane-extract-tags");
+        let properties = bounds("win:pane-extract-options");
+        let path = bounds("##extract-out");
+        let choose = bounds("###extract-pick-folder");
+        let show = bounds("###extract-show-folder");
+        assert_eq!(tags[2] - tags[0], size::LEFT.0 + 2.0 * size::row());
+        assert!(path[2] - path[0] > (properties[2] - properties[0]) * 0.8);
+        assert!(choose[2] <= show[0] && choose[1] == show[1] && path[3] <= choose[1]);
+        press(h, app, &format!("{DOC}###extract-no-pick"));
+        h.step(app, &Step::Type("a tag name".into())).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.extract.query, "a tag name");
+        assert!(app.extract.picked.is_empty(), "search never picks everything");
+    });
+}
+
+#[test]
 fn a_tag_is_picked_and_written_and_its_files_are_listed() {
     page("extract-run", |h, app, sound, t| {
         app.extract.out = t.0.join("out").display().to_string();
         assert!(has(h, &format!("{DOC}###extract-no-pick")));
-        assert!(has(h, &format!("{OPTIONS_AT}###extract-obj")), "with nothing picked every kind has its options");
+        assert!(!has(h, &format!("{OPTIONS_AT}###extract-obj")), "kind options appear with the first pick");
         press(h, app, &format!("{TAGS_AT}###extract-tag-{:x}", sound.0));
         assert_eq!(app.extract.picked, [sound]);
         assert!(has(h, &format!("{OPTIONS_AT}###extract-flac")));
@@ -84,6 +104,17 @@ fn a_tag_is_picked_and_written_and_its_files_are_listed() {
         assert_eq!(app.extract.last[0].error, None);
         assert!(app.extract.last[0].files.iter().all(|f| f.is_file()));
         assert!(has(h, &format!("{DOC}###extract-line-0")), "the page went to what was written");
+        app.extract.out = t.0.join("next").display().to_string();
+        frames(h, app, 2);
+        assert_eq!(app.extract_result_root(), Some(t.0.join("out").as_path()));
+        assert!(has(h, &format!("{DOC}###extract-written-root")));
+        assert!(has(h, &format!("{DOC}###extract-file-0-0")));
+        let arrow = format!("{DOC}###extract-line-0@{},{}", crate::ui::kit::row::row_inset() + size::ICON * 0.5, size::row() * 0.5);
+        press(h, app, &arrow);
+        assert!(!has(h, &format!("{DOC}###extract-file-0-0")), "fold the result");
+        press(h, app, &arrow);
+        assert!(has(h, &format!("{DOC}###extract-file-0-0")), "open the result again");
+        assert!(!t.0.join("next").exists());
         press(h, app, &format!("{TOOLS_AT}###extract-view-0"));
         press(h, app, &format!("{DOC}##extract-line-0-trail"));
         assert!(app.extract.picked.is_empty(), "let go from the list of what is picked");
@@ -109,6 +140,31 @@ fn the_keys_pick_show_one_kind_and_find() {
         assert_eq!(app.extract.query, "no such tag");
         press(h, app, &format!("{TAGS_AT}###extract-none"));
         assert!(app.extract.query.is_empty() && has(h, &format!("{TAGS_AT}###extract-tag-{:x}", sound.0)));
+    });
+}
+
+#[test]
+fn a_box_picks_an_extract_tag_and_escape_leaves_the_original_picks() {
+    page("extract-box", |h, app, sound, _| {
+        key(h, app, Key::K);
+        let (rect, _) = h.scene.find(&format!("{TAGS_AT}###extract-tag-{:x}", sound.0)).unwrap();
+        let first = [rect[0] + 8.0, rect[1] + 4.0];
+        let last = [rect[0] + 20.0, rect[3] - 4.0];
+        let sweep = |h: &mut Headless, app: &mut App| {
+            for (at, down) in [(first, false), (first, true), (last, true)] {
+                h.mouse(at, down);
+                frames(h, app, 2);
+            }
+        };
+        sweep(h, app);
+        key(h, app, Key::Escape);
+        h.mouse(last, false);
+        frames(h, app, 2);
+        assert!(app.extract.picked.is_empty());
+        sweep(h, app);
+        h.mouse(last, false);
+        frames(h, app, 2);
+        assert_eq!(app.extract.picked, [sound]);
     });
 }
 

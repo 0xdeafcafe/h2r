@@ -18,14 +18,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use boot::ui_kit::data::{self, ScreenDoc};
-use content::package::{Kind, Manifest};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::stage_checks::Picture;
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
-use crate::app::ui_screens::edit::ours::{ART_DIR, SCREENS_DIR, UI_MANIFEST, file_of};
+use crate::app::ui_flow::made::{self, Does, Not};
+use crate::app::ui_screens::edit::ours::{ART_DIR, SCREENS_DIR};
 
 /// The provider.
 #[derive(Default)]
@@ -373,17 +373,7 @@ fn rule_check(app: &mut App, p: &P) -> Reply {
 /// for it); a changed one is taken from the file by the editor's poll of
 /// the folder, as a file changed by hand is.
 fn write_doc(checkout: &Path, doc: &ScreenDoc, install: bool) -> Result<PathBuf, RpcError> {
-    let text = data::to_yaml(doc);
-    ScreenDoc::parse(&doc.screen, &text, data::design()).map_err(|e| err(code::REFUSED, e.to_string()))?;
-    let file = file_of(checkout, &doc.screen);
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
-    }
-    std::fs::write(&file, text).map_err(|e| err(code::FAILED, format!("{}: {e}", file.display())))?;
-    if install {
-        data::reload(doc.clone()).map_err(|e| err(code::REFUSED, e.to_string()))?;
-    }
-    Ok(file)
+    made::write(checkout, doc, install).map_err(not)
 }
 
 /// Applies the copy fix to one string: runs of spaces become one, the ends
@@ -550,11 +540,6 @@ fn flow(app: &mut App, p: &P) -> Reply {
     }))
 }
 
-/// A YAML double-quoted scalar (JSON's string syntax is YAML's).
-fn quoted(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
-}
-
 fn screen_new(app: &mut App, p: &P) -> Reply {
     let name = p.str("name")?.to_owned();
     if !data::plain(&name) {
@@ -563,28 +548,23 @@ fn screen_new(app: &mut App, p: &P) -> Reply {
             format!("name {name:?}: lower case, digits, '.', '-', '_', starting with a letter"),
         ));
     }
-    let title = p.opt_str("title")?.unwrap_or(&name).to_uppercase();
-    let actions = p
+    let title = p.opt_str("title")?.unwrap_or(&name).to_owned();
+    let given = p
         .get("actions")
         .and_then(Value::as_array)
         .filter(|a| !a.is_empty())
         .ok_or_else(|| err(code::INVALID_PARAMS, "actions: a list of {text, open?, act?}, at least one"))?;
-    let checkout = checkout(app)?;
-    let (docs, _) = docs(&checkout);
-    if docs.contains_key(&name) || boot::ui_kit::screens::NAMES.contains(&name.as_str()) {
-        return Err(err(code::REFUSED, format!("{name} is a screen already")));
-    }
-    let mut rows = String::new();
-    for (i, a) in actions.iter().enumerate() {
+    let mut actions = Vec::with_capacity(given.len());
+    for (i, a) in given.iter().enumerate() {
         let text = a.get("text").and_then(Value::as_str).filter(|t| !t.is_empty());
         let open = a.get("open").and_then(Value::as_str);
         let act = a.get("act").and_then(Value::as_str);
         let Some(text) = text else {
             return Err(err(code::INVALID_PARAMS, format!("actions[{i}].text: the action's words")));
         };
-        let (key, to) = match (open, act) {
-            (Some(o), None) => ("open", o),
-            (None, Some(a)) => ("act", a),
+        let does = match (open, act) {
+            (Some(o), None) => Does::Open(o.to_owned()),
+            (None, Some(a)) => Does::Act(a.to_owned()),
             _ => {
                 return Err(err(
                     code::REFUSED,
@@ -592,50 +572,23 @@ fn screen_new(app: &mut App, p: &P) -> Reply {
                 ));
             }
         };
-        rows.push_str(&format!(
-            "    action.{i}:\n      text: {}\n      {key}: {}\n",
-            quoted(text),
-            quoted(to)
-        ));
+        actions.push((text.to_owned(), does));
     }
-    let text = format!(
-        "screen: {name}\nkind: list\nlayout: moved\nbacking: none\nstates:\n  centre:\n    focus: 0\n    point: [0, 0]\nwidgets:\n  title:\n    component: title\n    text: {title}\n  legend:\n    component: legend\n    prompts: [[A, \"SELECT\"], [B, \"BACK\"]]\nfloating:\n  anchor: world\n  offset: [12, 0]\n  actions:\n{rows}",
-        title = quoted(&title),
-    );
-    let doc = ScreenDoc::parse(&name, &text, data::design()).map_err(|e| err(code::REFUSED, e.to_string()))?;
-
-    // The package lists the screen in its `screens` item.
-    let manifest_path = checkout.join(UI_MANIFEST);
-    let manifest_text = std::fs::read_to_string(&manifest_path)
-        .map_err(|e| err(code::FAILED, format!("{}: {e}", manifest_path.display())))?;
-    let mut manifest = Manifest::from_toml(&manifest_text).map_err(|e| err(code::REFUSED, e.to_string()))?;
-    let input = format!("screens/{name}.yaml");
-    let item = manifest
-        .items
-        .iter_mut()
-        .find(|i| i.kind == Kind::Screens)
-        .ok_or_else(|| err(code::REFUSED, "the package has no `screens` item to list the screen in"))?;
-    let item_added = !item.inputs.contains(&input);
-    if item_added {
-        let at = item.inputs.partition_point(|i| *i < input);
-        item.inputs.insert(at, input);
-    }
-    let file = write_doc(&checkout, &doc, true)?;
-    if item_added {
-        manifest.validate().map_err(|e| err(code::REFUSED, e.to_string()))?;
-        std::fs::write(&manifest_path, manifest.to_toml())
-            .map_err(|e| err(code::FAILED, format!("{}: {e}", manifest_path.display())))?;
-    }
-    if !app.ui_screens.made.contains(&name) {
-        app.ui_screens.made.push(name.clone());
-    }
-    let states: Vec<String> = doc.states.keys().cloned().collect();
+    let made = made::make(app, &name, &title, &actions).map_err(not)?;
     Ok(json!({
-        "path": file.display().to_string(),
+        "path": made.file.display().to_string(),
         "screen": name,
-        "states": states,
-        "item_added": item_added,
+        "states": made.states,
+        "item_added": made.listed,
     }))
+}
+
+/// Why nothing was written, as the API answers it.
+fn not(why: Not) -> RpcError {
+    match why {
+        Not::Refused(why) => err(code::REFUSED, why),
+        Not::Failed(why) => err(code::FAILED, why),
+    }
 }
 
 #[cfg(test)]

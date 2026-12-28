@@ -265,7 +265,9 @@ Simulators window), trust the Mac, and turn on Developer Mode on the device
 (Settings > Privacy & Security > Developer Mode). `xcrun devicectl list
 devices` should then show it as available.
 
-From the root,
+`just device play iphone` builds, signs and sends only what changed, and
+follows the game ([device-play.md](../device-play/device-play.md)). For the
+self-contained app, from the root,
 run `just iphone-install` or `just ipad-install`. For a smaller install,
 use `just ios-install maps=external`, then **Choose ISO in Files**.
 
@@ -283,10 +285,10 @@ VPN & Device Management.
 ## CI
 
 [The iOS workflow](../../../.github/workflows/ios.yml) runs on `macos-latest`
-every six hours on `master`'s head, for pull requests and manual
-dispatches. It builds
+on demand and through [CI](../cli/building.md#ci) for pull requests
+and scheduled checks. It builds
 `libh2host.a` for `aarch64-apple-ios` as `ship/platform/apple/build.sh` does
-(`-Zbuild-std` on the pinned compiler) and type-checks the Swift host
+(`-Zbuild-std` on the pinned compiler). A second runner type-checks the Swift host
 (`ship/platform/ios/H2iOS` and `ship/platform/apple/*.swift`) against the
 iOS SDK and `h2host.h`. It does not build the app: `h2game.framework`,
 `disc/` and `bootcache/` come from the disc, which CI never has, and

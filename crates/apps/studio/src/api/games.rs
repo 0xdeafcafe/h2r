@@ -222,7 +222,7 @@ fn start_level(app: &mut App, p: &P<'_>) -> Reply {
     let level = app.games_rows().iter().find(|r| r.id == id).and_then(|r| r.level(stem)).map(|l| l.title.clone());
     let level = level.ok_or_else(|| err(code::REFUSED, format!("games.list has no level {stem} in {id}")))?;
     let name = p.opt_str("name")?.map_or_else(|| app.games_start_title(&level), str::to_owned);
-    app.games_start(id, stem, &name).map_err(|why| err(code::REFUSED, why))?;
+    app.inline(|app| app.games_start(id, stem, &name)).map_err(|why| err(code::REFUSED, why))?;
     app.wait_new_map();
     let written = app.new_map_written().filter(|_| app.new_map_error().is_none());
     let w = written.ok_or_else(|| err(code::FAILED, app.new_map_error().unwrap_or("nothing was written")))?;

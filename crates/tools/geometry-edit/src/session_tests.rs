@@ -320,9 +320,9 @@ fn an_unedited_grown_target_writes_nothing_and_undo_drops_the_append() {
 }
 
 #[test]
-fn a_bucket_lit_cluster_keeps_its_counts() {
+fn a_bucket_that_lights_scenery_leaves_the_clusters_free_to_grow() {
     let mut source = fixture::fixture_with_textured_bsp_last();
-    // A flagged bucket and one cluster reference with an offset, in the
+    // A flagged bucket and one reference of an object with an offset, in the
     // lightmap's spare room (its palette's tail), in the moved metadata.
     let meta = source.len() - 0x2000;
     let file = |at: usize| meta + at;
@@ -350,14 +350,29 @@ fn a_bucket_lit_cluster_keeps_its_counts() {
     let check = &s.check(None)[0];
     assert_eq!((check.class, check.refused.clone()), (WriteClass::Unchanged, None));
     assert_eq!(s.changes().unwrap(), Patches::default());
-    // A count change is refused when it is made, and leaves nothing behind.
-    let e = s.apply(cluster(), &extrude(), None).unwrap_err().to_string();
-    assert!(e.contains("lightmap bucket"), "{e}");
-    assert!(s.check(None)[0].refused.is_none());
+    // The cluster has its own coordinates on the lightmap, so its counts can
+    // change.
+    s.apply(cluster(), &extrude(), None).unwrap();
+    let check = &s.check(None)[0];
+    assert_eq!((check.class, check.refused.clone()), (WriteClass::Grown, None));
+    assert_eq!(s.changes().unwrap().appended.len(), 1);
     // A moved vertex is still in place.
     assert!(s.undo());
     lift(&mut s, [4.0, 4.0, 0.0], 1.0);
     assert!(s.changes().unwrap().appended.is_empty());
+}
+
+#[test]
+fn a_definition_that_a_bucket_lights_keeps_its_counts() {
+    let of = |kind, index| Target::new(kind, fixture::id(4), index);
+    let lit = LitSets { unreadable: false, definitions: vec![2] };
+    let why = lit_of(&lit, of(TargetKind::InstanceDef, 2)).unwrap();
+    assert!(why.contains("lightmap bucket"), "{why}");
+    assert!(lit_of(&lit, of(TargetKind::InstanceDef, 1)).is_none());
+    assert!(lit_of(&lit, of(TargetKind::Cluster, 2)).is_none(), "a cluster's number is not a definition's");
+    let unknown = LitSets { unreadable: true, ..LitSets::default() };
+    assert!(lit_of(&unknown, of(TargetKind::InstanceDef, 0)).is_some());
+    assert!(lit_of(&unknown, cluster()).is_none());
 }
 
 #[test]
@@ -515,12 +530,16 @@ fn model_in(file: map::ResourceFile, no_append: Option<&str>) -> (Target, Sectio
             rows.extend(c.to_le_bytes());
         }
     }
+    // A corner of the picture at each corner of the quad.
+    let uvs = [[-32767i16, -32767], [32767, -32767], [-32767, 32767], [32767, 32767]];
+    let uvs = uvs.iter().flatten().flat_map(|c| c.to_le_bytes()).collect();
     let resources = vec![
         res(ResourceKind::Block, 0, 0x48, part(6, 0xb, 0)),
         res(ResourceKind::Block, 8, 8, b16(&[0, 6, 0xffff, 0])),
         res(ResourceKind::Block, 0x20, 2, b16(&[0, 1, 2, 1, 3, 2])),
-        res(ResourceKind::Block, 0x38, 0x20, descriptors(&[(2, 6)])),
+        res(ResourceKind::Block, 0x38, 0x20, descriptors(&[(2, 6), (0x19, 4)])),
         res(ResourceKind::VertexBuffer, 0x38, 0, rows),
+        res(ResourceKind::VertexBuffer, 0x38, 1, uvs),
     ];
     let (quad, mut info) = section(MODEL_SECTION, resources);
     info.block = Some(RawPointer { file, offset: 0x8000 });
@@ -630,6 +649,46 @@ fn an_edit_that_writes_the_rest_of_a_model_again_is_from_the_disc() {
     let p = s.changes().unwrap();
     assert_eq!(p.appended.len(), 1);
     assert!(!p.from_disc);
+}
+
+/// Faces moved past the box of the model's texture coordinates are saved:
+/// the box grows, and the other part is written again in it.
+#[test]
+fn a_move_on_the_picture_past_the_models_box_grows_it() {
+    let (t, source, mut s) = model_in(map::ResourceFile::Local, None);
+    let slide = |by: f32| [MeshOp::SelectAll, MeshOp::UvTransform { matrix: [[0.5, 0.0, by], [0.0, 1.0, 0.0]] }];
+    // Half as wide and still in the box: only this part is written.
+    s.apply(t, &slide(0.25), None).unwrap();
+    let p = s.changes().unwrap();
+    assert!(p.tags.is_empty() && p.raw.iter().all(|w| w.owner == t) && !p.from_disc, "{:?}", p.tags);
+    s.undo();
+
+    s.apply(t, &slide(1.0), None).unwrap();
+    assert_eq!(s.check(Some(t))[0].refused, None);
+    let p = s.changes().unwrap();
+    let mut held = floats(&[-1.0, 1.0, -1.0, 1.0, 0.0, 2.0, 0.0, 1.0, 0.0, 1.0]);
+    for w in &p.tags {
+        let at = (w.address - 0x3000) as usize;
+        assert_eq!(held[at..at + w.was.len()], w.was);
+        held[at..at + w.bytes.len()].copy_from_slice(&w.bytes);
+    }
+    assert_eq!(held, floats(&[-1.0, 1.0, -1.0, 1.0, 0.0, 2.0, 0.0, 1.5, 0.0, 1.0]), "across alone, and no position");
+    assert!(p.from_disc, "the other part holds what nobody moved");
+
+    // Each part as it is once saved: where its corners lie across.
+    let across = |index: u32| -> Vec<f32> {
+        let mut block = source.bytes.clone();
+        for w in p.raw.iter().filter(|w| w.owner.index == index) {
+            block[w.offset as usize..][..w.bytes.len()].copy_from_slice(&w.bytes);
+        }
+        let rows = source.data.resource(tags::geometry::ResourceKind::VertexBuffer, 0x38, 1).unwrap();
+        // The stream's bytes are in the block as they are in the section.
+        let at = source.bytes.windows(rows.len()).position(|b| b == rows).unwrap();
+        block[at..at + 16].chunks(4).map(|r| (f32::from(i16::from_le_bytes([r[0], r[1]])) / 32767.0 + 1.0) * 0.75).collect()
+    };
+    let near = |got: Vec<f32>, want: [f32; 4]| assert!(got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-4), "{got:?} for {want:?}");
+    near(across(0), [1.0, 1.5, 1.0, 1.5]);
+    near(across(1), [0.0, 1.0, 0.0, 1.0]);
 }
 
 #[test]

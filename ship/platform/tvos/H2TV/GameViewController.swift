@@ -17,6 +17,7 @@ final class GameViewController: GamepadViewController {
     private var drawableSize = CGSize.zero
     private let label = UILabel()
     private var waitingForDisc = false
+    private var held: Timer?
 
     override func loadView() {
         view = metalView
@@ -25,6 +26,9 @@ final class GameViewController: GamepadViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        h2host_link_begin(
+            Bundle.main.bundlePath,
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].path, nil)
         label.textColor = .white
         label.numberOfLines = 0
         label.font = .systemFont(ofSize: 28)
@@ -51,7 +55,27 @@ final class GameViewController: GamepadViewController {
         if let tv {
             h2host_resize(tv, UInt32(size.width), UInt32(size.height))
         } else if !waitingForDisc {
-            start(size)
+            startWhenSent()
+        }
+    }
+
+    /// Starts the game, once a paired computer has sent what it lacks.
+    private func startWhenSent() {
+        guard tv == nil, held == nil else { return }
+        guard let words = h2host_link_held() else { return start(drawableSize) }
+        label.text = String(cString: words)
+        // A device that sleeps closes the connection the files come over.
+        UIApplication.shared.isIdleTimerDisabled = true
+        held = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            if let words = h2host_link_held() {
+                self.label.text = String(cString: words)
+                return
+            }
+            timer.invalidate()
+            UIApplication.shared.isIdleTimerDisabled = false
+            self.held = nil
+            self.start(self.drawableSize)
         }
     }
 
@@ -94,6 +118,7 @@ final class GameViewController: GamepadViewController {
     }
 
     @objc private func resume() {
+        h2host_link_woke()
         if let tv { h2host_set_paused(tv, false) }
         if waitingForDisc {
             let files = FileManager.default

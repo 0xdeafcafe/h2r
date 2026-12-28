@@ -8,10 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use forge_shapes::{PieceDef, Shape};
 use map::scenario_layout::ITEM_GROUPS;
 use serde::{Deserialize, Serialize};
-use content_kit::stage::{Layout, Player};
+use content_kit::stage::{Layout, Player, timing};
 use tags::repo::TagKey;
 
 use crate::coverage::Census;
+use crate::disc::{Disc, Whole};
+use crate::progress;
 use crate::{Error, Result};
 
 /// What kind of map New map makes.
@@ -278,6 +280,11 @@ pub struct Multiplayer {
     /// Add a starting-equipment entry that leaves the loadout to the variant.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub variant_loadout: bool,
+    /// The item collections (`itmc`) of the base a player spawns with in
+    /// every game type, by tag path: one roll of each. The game arms no one
+    /// on a map with no starting-equipment entry, whatever the game type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub starts_with: Vec<String>,
     pub items: Vec<Item>,
     /// Tags of the base kept in the map though nothing is placed from
     /// them, each `<group>:<path>` with what it reaches: a vehicle a game
@@ -320,6 +327,10 @@ pub fn tag_key(what: &str, s: &str) -> Result<TagKey> {
     tag_path(what, path)?;
     Ok(TagKey::new(map::FourCC(code), path.to_owned()))
 }
+
+/// The item collections one starting-equipment entry holds (`scnr +0x128`,
+/// references at `+0x3c + 8k`).
+pub const STARTS: usize = 5;
 
 /// A role's name: lower-case words joined by dots (`ground.grass`).
 fn role_name(s: &str) -> bool {
@@ -378,6 +389,31 @@ impl Multiplayer {
             if !out.contains(&key) && !imported.contains(&key) {
                 out.push(key);
             }
+        }
+        Ok(out)
+    }
+
+    /// The collections of [`Multiplayer::starts_with`].
+    pub fn starts(&self) -> Result<Vec<TagKey>> {
+        if self.starts_with.len() > STARTS {
+            return Err(Error::Template(format!(
+                "multiplayer: starts_with names {} collections; a starting-equipment entry holds {STARTS}",
+                self.starts_with.len()
+            )));
+        }
+        if self.variant_loadout && !self.starts_with.is_empty() {
+            return Err(Error::Template(
+                "multiplayer: variant_loadout leaves the start to the game type, so starts_with is not used".into(),
+            ));
+        }
+        let mut out: Vec<TagKey> = Vec::new();
+        for path in &self.starts_with {
+            tag_path("multiplayer: starts_with", path)?;
+            let key = TagKey::new(map::FourCC(*b"itmc"), path.clone());
+            if out.contains(&key) {
+                return Err(Error::Template(format!("multiplayer: starts_with names {path:?} twice")));
+            }
+            out.push(key);
         }
         Ok(out)
     }
@@ -723,24 +759,32 @@ impl Template {
         kind: Kind,
         disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     ) -> Result<(Template, Option<sky_edit::Sky>)> {
+        self.prepared_from(kind, &Whole::new(disc))
+    }
+
+    /// [`Self::prepared`] over any disc.
+    pub fn prepared_from<D: Disc>(&self, kind: Kind, disc: &D) -> Result<(Template, Option<sky_edit::Sky>)> {
         let mut out = self.clone();
         let sky = self.sky_preset.as_deref().filter(|_| self.worn.is_none()).map(preset).transpose()?;
         if let Some(sky) = &sky {
+            timing::starts(progress::SKY);
             let none = crate::sky::Loaded::default();
-            out.worn = Some(crate::sky::dress(sky, &none, self.eye(kind), crate::sky::ROWS)?);
+            let worn = crate::sky::dress(sky, &none, self.eye(kind), crate::sky::ROWS)?;
+            out.worn = Some(worn.with_parts(sky, none.files));
         }
         if let (Some(land), None) = (&self.land, &self.laid) {
-            out.laid = Some(crate::ground::ready(&land.recipe()?, self.common(kind).base, disc)?);
+            out.laid = Some(crate::ground::ready_from(&land.recipe()?, self.common(kind).base, disc)?);
         }
         Ok((out, sky))
     }
 
-    /// The pieces of the map's own sky cut from `disc`, for the map `name`.
+    /// The pieces of the map's own sky cut from `disc`, and its clouds, for
+    /// the map `name`.
     pub(crate) fn cut_sky(
         &mut self,
         kind: Kind,
         name: &str,
-        disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+        disc: &impl Disc,
     ) -> Result<()> {
         let scenario = self.common(kind).scenario_path(name);
         let folder = content_kit::stage::kit::Keys::new(&scenario).sky_pieces();
@@ -890,10 +934,19 @@ impl Template {
     }
 
     /// The base's tags kept in a map of `kind` beside what it places
-    /// ([`Multiplayer::kept`]); a campaign map keeps none.
+    /// ([`Multiplayer::kept`], [`Multiplayer::starts`]); a campaign map keeps
+    /// none.
     pub fn kept(&self, kind: Kind) -> Result<Vec<TagKey>> {
         match kind {
-            Kind::Multiplayer => self.multiplayer.kept(),
+            Kind::Multiplayer => {
+                let mut out = self.multiplayer.kept()?;
+                for key in self.multiplayer.starts()? {
+                    if !out.contains(&key) {
+                        out.push(key);
+                    }
+                }
+                Ok(out)
+            }
             Kind::Campaign => Ok(Vec::new()),
         }
     }
@@ -938,6 +991,7 @@ impl Template {
             return Err(Error::Template("multiplayer: a mode is named twice".into()));
         }
         mp.kept()?;
+        mp.starts()?;
         Census::of_template(mp)?.covers(&mp.modes).map_err(Error::Template)
     }
 

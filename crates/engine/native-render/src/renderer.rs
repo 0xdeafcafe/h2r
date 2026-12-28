@@ -751,6 +751,28 @@ impl Renderer {
         HostedFrame { colour: colour.texture, depth: depth.texture, size: colour.size, report }
     }
 
+    /// The sky the hosted frames' clouds are lit by, where no stage of a
+    /// frame draws one ([`crate::clouds::SkyCube::give`]). With `None` the
+    /// next frame that draws a sky is asked for it again.
+    pub fn set_hosted_sky(&mut self, faces: Option<&[Vec<u8>; 6]>) {
+        let (device, queue) = (&self.ctx.device, &self.ctx.queue);
+        let scale = scale_for(self.output);
+        let cube = self.hosted.get_or_insert_with(|| Targets::new(scale)).clouds(device).sky_cube(device);
+        let Some(faces) = faces else { return cube.refresh() };
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("clouds sky") });
+        cube.give(device, queue, &mut encoder, faces);
+        queue.submit([encoder.finish()]);
+        self.clouds_start_over();
+    }
+
+    /// The clouds of the next picture have nothing of the last ones'
+    /// ([`crate::clouds::Clouds::start_over`]).
+    pub fn clouds_start_over(&mut self) {
+        if let Some(targets) = &mut self.hosted {
+            targets.clouds(&self.ctx.device).start_over();
+        }
+    }
+
     /// [`Self::capture`] drawn with `options`.
     pub fn capture_with(&mut self, f: &mut Frame, size: (u32, u32), options: RenderOptions) -> Image {
         let captured = self.capture_frame_with(f, size, options);

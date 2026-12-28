@@ -408,6 +408,15 @@ The `halo3` sandbox's `scoreboard` row names `halo3\ui\chud\scoreboard_h3_hud`; 
 
 Both owners belong to the `halo3` sandbox alone, so no HUD swap pairs them. A mix that takes the Spartan from the `halo3` sandbox and the HUD from another (`hud=halo2`) gives the Spartan that sandbox's player unit's HUD interfaces at build time, so the unit draws that game's HUD and not Halo 3's: the Spartan's `unit.hud` is not at home under the `halo2` model, so the role ladder fills it from the `hud` sandbox's unit of the same role (rung 2, `workspace::facets`, [cross-game-data.md](../../dev/cross-game-data.md), [asset-store.md](../h1/asset-store.md#mixed-sandboxes)). The weapons do the same through `weapon.hud`, and Halo 3's Elite under another HUD takes that sandbox's Elite, else its kind donor's (`donors: { unit: player.multiplayer }`). `h2 sandbox explain <mix>` prints each fill. `hud: halo3` makes `hud::style_of` answer the `halo3` HUD model for a level built under it (`sandbox::Built::hud`, resolved through `game_registry::hud_model`); the model moves the sensor. `HudSwap::halo3` stays optional in the manifest for an owner shared with another game's HUD.
 
+## Weapon pictures
+
+The converter marks baked held and backpack schematics with
+`h3_weapon_picture`, preserving sprite dimensions, placement, tint and
+pass gates. The [weapon fitter](../../dev/cross-game-data.md#weapon-icons)
+uses the held model on each sprite. A source without a usable bake keeps
+its source sprite without a marker. A panel with no usable marker fails
+the fit. Re-import the HUDs before checking the disc matrix.
+
 ## The importer step
 
 `h2 import halo3` runs `h3_store_hud::hud` after the bitmaps. For each `chdt` with a shield collection (the player's), a `weapon_stats` or `crosshair` collection (a weapon's, a turret's), or the path `ui\chud\scoreboard` it plans, writes `<halo3 path>_h3_hud` as an `nhdt`, and puts one ramp per meter sprite as `<halo3 bitmap path>_ramp<sequence>`. A meter whose sequence gives no sprite size gets no ramp and is left out by name; the rest of its HUD is written. Errors are named, as for every step.
@@ -421,7 +430,7 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 | Shield meter and border, tracker frame and 25 m label | planned |
 | Helmet frame (`in_helmet_*` corner plates and bars) | not planned: named losses |
 | Four grenades, side by side, counts, selected highlight | built, not yet seen in game |
-| Weapon panel: icon, ammo meter (ticks), reserve count, divider; stowed weapon's icon; crosshair | planned |
+| Weapon panel, ammo ticks, reserve, divider, stowed icon and crosshair | converted, fitted pictures need in-game verification |
 | Halo 3's colours of static sprites and crosshairs | planned: baked at rest ([Colours](#colours)) |
 | Halo 3's colours of meters and texts | not planned: Halo 2's meter and text shaders colour from their constants |
 | Animations (`chad`: dimming, flashes, ping) | not planned: Halo 2's widgets have no animation tags. The empty shield's flash is the walk's ([Meters](#meters)) |

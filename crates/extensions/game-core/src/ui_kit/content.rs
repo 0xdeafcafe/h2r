@@ -258,10 +258,18 @@ fn spec_text(spec: &ScreenSpec) -> Vec<Finding> {
     findings.extend(case_findings(
         rows.iter()
             .enumerate()
+            .filter(|(_, row)| !row.heading)
             .map(|(i, row)| (format!("row.{i}.label"), row.label.clone())),
     ));
     for (i, row) in rows.iter().enumerate() {
         findings.extend(check_text(&format!("row.{i}.label"), &row.label, true));
+        if row.heading && row.label.chars().any(char::is_lowercase) {
+            findings.push(Finding::new(
+                "inconsistent_case",
+                format!("row.{i}.label"),
+                "Section headings use capitals",
+            ));
+        }
         if let Some(description) = &row.description {
             findings.extend(check_text(&format!("row.{i}.help"), description, false));
         }

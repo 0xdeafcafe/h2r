@@ -8,9 +8,9 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::chart::Step;
 use super::tips::{Bound, Tip};
-use super::tokens::{self as t, space};
+use super::tokens::{self as t, size, space};
 use super::touch::{Touch, fill, line, text, touch};
-use crate::theme;
+use crate::theme::{self, Paint};
 
 /// The room of the values at the left.
 const VALUES: f32 = 52.0;
@@ -26,6 +26,89 @@ const DOT: f32 = 4.0;
 const SMALL: f32 = 2.0;
 /// Points nearer to each other than this have no dot of their own.
 const APART: f32 = 14.0;
+
+/// Key for the plot's line, band and secondary dots, sized for a tools bar.
+pub(crate) struct Legend<'a> {
+    pub line: &'a str,
+    pub band: Option<&'a str>,
+    pub others: Option<&'a str>,
+}
+
+impl Legend<'_> {
+    fn entries(&self) -> impl Iterator<Item = (&str, [f32; 4])> {
+        [
+            Some((self.line, t::ACCENT)),
+            self.band.map(|name| (name, theme::faded(t::ACCENT, 0.4))),
+            self.others.map(|name| (name, t::DIM)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    pub(crate) fn width(&self, ui: &Ui) -> f32 {
+        self.entries().map(|(name, _)| size::ICON + ui.calc_text_size(name)[0].ceil() + space::word()).sum()
+    }
+
+    pub(crate) fn show(&self, ui: &Ui) {
+        let [start, y] = ui.cursor_screen_pos();
+        let dl = theme::paint();
+        let mut x = start;
+        let mid = y + size::TOOL * 0.5;
+        for (name, colour) in self.entries() {
+            fill(&dl, [x + DOT, mid - DOT], [x + 3.0 * DOT, mid + DOT], colour);
+            x += size::ICON;
+            let w = ui.calc_text_size(name)[0].ceil();
+            text(ui, &dl, x, y, size::TOOL, w + 1.0, t::LABEL, name);
+            x += w + space::word();
+        }
+        ui.dummy([x - start, size::TOOL]);
+    }
+}
+
+/// The drawing area of a plot. Sample coordinates run from 0 to 1 from
+/// left to right and bottom to top.
+#[derive(Clone, Copy)]
+pub(crate) struct Canvas {
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
+}
+
+impl Canvas {
+    pub(crate) fn point(self, [x, y]: [f32; 2]) -> [f32; 2] {
+        [self.origin[0] + self.size[0] * x, self.origin[1] + self.size[1] * (1.0 - y)]
+    }
+
+    pub(crate) fn ground(self, dl: &Paint, colour: [f32; 4]) {
+        let [x, y] = self.origin;
+        let [w, h] = self.size;
+        let colour = theme::look_colour(colour);
+        dl.add_rect([x, y], [x + w, y + h], colour).filled(true).build();
+    }
+}
+
+/// How consecutive samples meet. A gap breaks either kind of trace.
+#[derive(Clone, Copy)]
+pub(crate) enum Stroke {
+    Joined,
+    Segments,
+}
+
+impl Stroke {
+    /// Paint samples already projected into the current window.
+    pub(crate) fn draw(self, dl: &Paint, points: &[[f32; 2]], colour: [f32; 4], thickness: f32) {
+        let colour = theme::look_colour(colour);
+        for run in points.split(|[x, y]| !x.is_finite() || !y.is_finite()).filter(|run| run.len() > 1) {
+            match self {
+                Self::Joined => dl.add_polyline(run.to_vec(), colour).thickness(thickness).build(),
+                Self::Segments => {
+                    for pair in run.windows(2) {
+                        dl.add_line(pair[0], pair[1], colour).thickness(thickness).build();
+                    }
+                }
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Point {
@@ -142,6 +225,16 @@ pub(super) fn stepped(count: usize, picked: Option<usize>, step: Step) -> Option
 impl Plot<'_> {
     /// Draw it `size` big. `picked` is the point picked.
     pub(crate) fn show(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>) -> PlotHit {
+        self.draw(ui, size, picked, false)
+    }
+
+    /// Number each step below its dot and label the selection. Dense plots
+    /// retain just the two end labels and the selected value.
+    pub(crate) fn show_steps(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>) -> PlotHit {
+        self.draw(ui, size, picked, true)
+    }
+
+    fn draw(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>, steps: bool) -> PlotHit {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + size[0], y + size[1]]);
         let scale = Scale::new(self, [x + VALUES, y + AIR], [b[0] - AIR, (b[1] - FOOT).max(y + AIR + 1.0)]);
@@ -149,9 +242,9 @@ impl Plot<'_> {
         let said = under.map(|i| (self.said)(i)).unwrap_or_default();
         let on = touch(ui, &format!("##{}", self.id), size, &Tip::new(self.name, self.does).note(&said).key(Bound::Focused("Left, Right")));
         let mut hit = PlotHit { at: on, ..PlotHit::default() };
-        if theme::posed().is_none() {
+        if crate::ui::kit::touch::posed().is_none() {
             if on.held && ui.is_mouse_down(MouseButton::Left) {
-                hit.picked = under.filter(|i| Some(*i) != picked);
+                hit.picked = under.filter(|i| Some(*i) != picked || (steps && on.pressed));
             }
             for (key, by) in [(Key::LeftArrow, Step::By(-1)), (Key::RightArrow, Step::By(1)), (Key::Home, Step::First), (Key::End, Step::Last)] {
                 if on.key(ui, key) {
@@ -159,24 +252,27 @@ impl Plot<'_> {
                 }
             }
         }
-        self.paint(ui, &scale, a, b, picked, under.filter(|_| on.hovered));
+        let selected = if steps { hit.picked.or(picked) } else { picked };
+        let label = selected.filter(|_| steps).map(self.said);
+        self.paint(ui, &scale, a, b, selected, under.filter(|_| on.hovered), label.as_deref());
         on.ring(ui, &theme::paint(), false);
         hit
     }
 
-    fn paint(&self, ui: &Ui, scale: &Scale, a: [f32; 2], b: [f32; 2], picked: Option<usize>, under: Option<usize>) {
+    #[allow(clippy::too_many_arguments)]
+    fn paint(&self, ui: &Ui, scale: &Scale, a: [f32; 2], b: [f32; 2], picked: Option<usize>, under: Option<usize>, label: Option<&str>) {
         let dl = theme::paint();
         fill(&dl, a, b, t::WELL);
         let (left, right, top, foot) = (scale.a[0], scale.b[0], scale.a[1], scale.b[1]);
         for v in scale.lines() {
             let at = scale.at(scale.x[0], v)[1].round();
             fill(&dl, [left, at], [right, at + 1.0], theme::faded(t::LINE, 0.6));
-            text(ui, &dl, a[0] + space::EDGE, at - WORDS * 0.5, WORDS, VALUES - space::EDGE, t::DIM, &(self.value)(v));
+            text(ui, &dl, a[0] + space::edge(), at - WORDS * 0.5, WORDS, VALUES - space::edge(), t::DIM, &(self.value)(v));
         }
         if let Some(level) = self.level {
             let at = scale.at(scale.x[0], level.at)[1].round();
             fill(&dl, [left, at], [right, at + 1.0], theme::faded(t::TEXT, 0.45));
-            text(ui, &dl, left + space::EDGE, at - WORDS, WORDS, 200.0, t::LABEL, level.name);
+            text(ui, &dl, left + space::edge(), at - WORDS, WORDS, 200.0, t::LABEL, level.name);
         }
         let ats: Vec<[f32; 2]> = self.points.iter().map(|p| scale.at(p.x, p.y)).collect();
         for pair in self.points.windows(2) {
@@ -184,7 +280,7 @@ impl Plot<'_> {
             let (Some(one), Some(two)) = (p.within, q.within) else { continue };
             let up = [scale.at(p.x, p.y + one), scale.at(q.x, q.y + two)];
             let down = [scale.at(p.x, p.y - one), scale.at(q.x, q.y - two)];
-            dl.add_poly(&[up[0], up[1], down[1], down[0]], theme::faded(t::ACCENT, 0.18));
+            dl.add_poly(&[up[0], up[1], down[1], down[0]], theme::faded(theme::look_colour(t::ACCENT), 0.18));
         }
         // A band has no width at a point that stands alone.
         if let ([p], [at]) = (self.points, ats.as_slice())
@@ -194,30 +290,46 @@ impl Plot<'_> {
             fill(&dl, [at[0] - 1.0, up], [at[0] + 1.0, down], theme::faded(t::ACCENT, 0.5));
         }
         for o in self.others {
-            dl.add_circle(scale.at(o[0], o[1]), SMALL, theme::faded(t::DIM, 0.8)).filled(true).build();
+            dl.add_circle(scale.at(o[0], o[1]), SMALL, theme::faded(theme::look_colour(t::DIM), 0.8)).filled(true).build();
         }
-        for pair in ats.windows(2) {
-            dl.add_line(pair[0], pair[1], t::ACCENT).thickness(THICK).build();
-        }
+        Stroke::Segments.draw(&dl, &ats, t::ACCENT, THICK);
         let roomy = ats.len() < 2 || (right - left) / (ats.len() - 1) as f32 >= APART;
         for (i, at) in ats.iter().enumerate() {
             let point = &self.points[i];
             let last = i + 1 == ats.len();
             if roomy || point.marked || last {
                 // A ring of the ground keeps it apart from the line.
-                dl.add_circle(*at, DOT + 1.0, t::WELL).filled(true).build();
-                dl.add_circle(*at, DOT, if point.marked { t::GOLD } else { t::ACCENT }).filled(true).build();
+                dl.add_circle(*at, DOT + 1.0, theme::look_colour(t::WELL)).filled(true).build();
+                dl.add_circle(*at, DOT, theme::look_colour(if point.marked { t::GOLD } else { t::ACCENT })).filled(true).build();
             }
         }
-        for (i, ink) in [(under, theme::faded(t::TEXT, 0.35)), (picked, t::ON_SELECTED)] {
+        for (i, ink) in [(under, theme::faded(t::TEXT, 0.35)), (picked, t::TEXT)] {
             let Some(at) = i.and_then(|i| ats.get(i)) else { continue };
             fill(&dl, [at[0].round(), top], [at[0].round() + 1.0, foot], ink);
-            dl.add_circle(*at, DOT + 2.0, ink).thickness(1.5).build();
+            dl.add_circle(*at, DOT + 2.0, theme::look_colour(ink)).thickness(1.5).build();
         }
         let y = foot + (b[1] - foot - WORDS) * 0.5;
-        text(ui, &dl, left, y, WORDS, (right - left) * 0.5, t::DIM, self.feet[0]);
-        let wide = ui.calc_text_size(self.feet[1])[0];
-        text(ui, &dl, right - wide, y, WORDS, wide + 1.0, t::DIM, self.feet[1]);
+        let numbered = label.is_some() && ats.windows(2).all(|pair| pair[1][0] - pair[0][0] >= size::TOOL);
+        if numbered {
+            for (i, at) in ats.iter().enumerate() {
+                let words = self.points[i].x.to_string();
+                let w = ui.calc_text_size(&words)[0].ceil();
+                let ink = if Some(i) == picked { t::TEXT } else { t::DIM };
+                text(ui, &dl, (at[0] - w * 0.5).min(b[0] - w), y, WORDS, w + 1.0, ink, &words);
+            }
+        } else {
+            text(ui, &dl, left, y, WORDS, (right - left) * 0.5, t::DIM, self.feet[0]);
+            let wide = ui.calc_text_size(self.feet[1])[0];
+            text(ui, &dl, right - wide, y, WORDS, wide + 1.0, t::DIM, self.feet[1]);
+        }
+        if let (Some(label), Some(at)) = (label, picked.and_then(|i| ats.get(i))) {
+            let w = ui.calc_text_size(label)[0].ceil() + 2.0 * space::word();
+            let x = if at[0] + AIR + w <= right { at[0] + AIR } else { at[0] - AIR - w };
+            if !label.is_empty() && x >= left && top + size::row() <= foot {
+                fill(&dl, [x, top], [x + w, top + size::row()], t::SELECTED);
+                text(ui, &dl, x + space::word(), top, size::row(), w - space::word(), t::ON_SELECTED, label);
+            }
+        }
         line(&dl, a, b, t::LINE);
     }
 }

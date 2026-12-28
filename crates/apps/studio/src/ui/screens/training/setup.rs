@@ -7,24 +7,23 @@ use dear_imgui_rs::Ui;
 use sim_bench::clanker::{self, MAX_BOTS, MAX_MAPS, MAX_MINUTES, MAX_ROUNDS, MAX_STEPS, MAX_TRIES, MAX_WEIGHT, MOVES, Part, Player, REWARDS, Setup, Side};
 
 use super::{game_name, place, players};
-use crate::app::App;
+use crate::app::{Action, App};
+use crate::app::shell::Dest;
 use crate::app::frame::plural;
 use crate::app::training::{MAX_PARALLEL, TrainingAction, act};
 use crate::ui::kit::button::toggle;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Number, TextField, search};
 use crate::ui::kit::form::{Property, RowHit};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad, column_wide};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{opens, row, words_in};
 use crate::ui::shell::Cx;
 
-/// The pane's width from which a row has its value beside its name.
-const WIDE: f32 = 560.0;
-/// The list of maps: its width, and the rows seen at once.
-const MAPS_W: f32 = 260.0;
+/// How many rows of the map picker are seen at once.
 const MAPS_ROWS: usize = 14;
 
 const SIDES: [(Side, &str); 3] = [(Side::Both, "Both in turn"), (Side::Red, "Red"), (Side::Blue, "Blue")];
@@ -33,11 +32,12 @@ pub(super) struct Sheet {
     open: [bool; 5],
     /// What the list of maps is searched for.
     find: String,
+    choose_maps: bool,
 }
 
 impl Default for Sheet {
     fn default() -> Self {
-        Self { open: [true, true, true, false, true], find: String::new() }
+        Self { open: [true, true, true, false, true], find: String::new(), choose_maps: false }
     }
 }
 
@@ -112,19 +112,58 @@ fn maps_said(app: &App, setup: &Setup) -> String {
 }
 
 impl Sheet {
+    /// Opening a page never starts a run. Offer the next action on the
+    /// document itself, using the same map picker and draft as Setup.
+    pub(super) fn start(&mut self, cx: &mut Cx<'_, '_>) {
+        let training = &cx.app.training;
+        let show = |title: &str, hint: &str, action: (&str, &str)| feedback::empty(cx.ui, "training-none", Icon::Bot, title, hint, Some(action), cx.room);
+        if super::two_play(training) {
+            if show("Test match in progress", "Training can start when the match ends.", ("Show test match", "Show the results or stop the match")) {
+                cx.show_pane("compare");
+            }
+        } else if !training.runs().is_empty() {
+            if show("Review a run", "Compare the steps or keep a bot to play against.", ("Open the last run", "Open without resuming training")) {
+                cx.actions.push(act(TrainingAction::Open("last".into())));
+            }
+        } else if training.form.maps.is_empty() {
+            if cx.app.training_maps().is_empty() {
+                if show("Train a bot", "Training needs a Halo 2 multiplayer level.", ("Open Games", "Choose a disc or folder with multiplayer levels")) {
+                    cx.actions.push(Action::Go(Dest::Key("games".into())));
+                }
+            } else if show("Train a bot", "Try different tactics and see which ones win more rounds.", ("Choose maps…", "Pick the multiplayer levels for this run")) {
+                self.open[0] = true;
+                self.find.clear();
+                self.choose_maps = true;
+                cx.show_pane("setup");
+            }
+        } else if cx.app.training_off().is_none() {
+            let setup = &training.form;
+            let hint = format!("{} · {} · {} per step", game_name(&setup.game_type), maps_said(cx.app, setup), plural(setup.rounds_a_step(), "round", "rounds"));
+            if show("Train a bot", &hint, ("Start training", "Play the rounds in Setup")) {
+                cx.actions.push(act(TrainingAction::Start));
+            }
+        } else if show("Train a bot", "Check the settings before you start.", ("Review setup", "Show the settings for the next run")) {
+            cx.show_pane("setup");
+        }
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let wide = cx.room[0] >= WIDE;
+        let area = Area::here(ui, cx.room);
         let app = &*cx.app;
         let before = &app.training.form;
         let (mut form, base) = (before.clone(), Setup::default());
         let (mut name, mut parallel) = (app.training.name.clone(), app.training.parallel);
-        scroll(ui, "##training-setup", cx.room, || {
-            ready(ui, app, cx.room[0]);
-            if opens(ui, "training-where", "What is played", "", &mut self.open[0]) {
+        area.scroll(ui, "##training-setup", |column| column.put(|width| {
+            let wide = width >= size::RIGHT.1[1];
+            if self.choose_maps {
+                ui.set_scroll_y(0.0);
+            }
+            ready(ui, app, width);
+            if opens(ui, "training-where", "Match", "", &mut self.open[0]) {
                 let tip = Tip::new("Name", "What the run is called. Empty, it is named for who learns and where");
                 row(ui, wide, &Property { id: "training-name", tip, ..Property::default() }, |w| {
-                    TextField::new("training-name-value", tip, "Named by itself", w).show(ui, &mut name);
+                    TextField::new("training-name-value", tip, "Automatic", w).show(ui, &mut name);
                 });
                 self.maps(ui, wide, app, &mut form);
                 let types: Vec<_> = clanker::game_types().collect();
@@ -136,20 +175,20 @@ impl Sheet {
                 }
                 let tip = Tip::new("Minutes", "How long a round lasts at most, in the game's own time");
                 whole(ui, wide, "training-minutes", tip, &mut form.minutes, base.minutes, MAX_MINUTES);
-                let tip = Tip::new("Bots a side", "How many play in each team, all of them the same clanker");
+                let tip = Tip::new("Bots per side", "How many copies of each bot play on its team");
                 whole(ui, wide, "training-bots", tip, &mut form.bots, base.bots, MAX_BOTS);
             }
             if opens(ui, "training-who", "Who plays", "", &mut self.open[1]) {
                 who(ui, wide, app, &mut form, &base);
             }
             let weighed = REWARDS.iter().filter(|r| form.weight(r.key) != 0.0).count();
-            if opens(ui, "training-rewards", "What is rewarded", &weighed.to_string(), &mut self.open[2]) {
+            if opens(ui, "training-rewards", "Rewards", &weighed.to_string(), &mut self.open[2]) {
                 rewards(ui, wide, &mut form, &base);
             }
             if opens(ui, "training-moves", "What may change", &format!("{} of {}", form.moves.len(), MOVES.len()), &mut self.open[3]) {
                 moves(ui, wide, &mut form, &base);
             }
-            if opens(ui, "training-much", "How much is played", "", &mut self.open[4]) {
+            if opens(ui, "training-much", "Run length", "", &mut self.open[4]) {
                 let tip = Tip::new("Tries", "How many ways of playing a step tries beside the clanker as it is");
                 whole(ui, wide, "training-tries", tip, &mut form.tries, base.tries, MAX_TRIES);
                 let tip = Tip::new("Rounds", "How many rounds each try plays a map, from each side that learns");
@@ -159,7 +198,7 @@ impl Sheet {
                 at_once(ui, wide, app, &mut parallel);
                 words_in(ui, &how_much(app, &form));
             }
-        });
+        }));
         if name != app.training.name {
             cx.actions.push(act(TrainingAction::Name(name)));
         }
@@ -177,12 +216,13 @@ impl Sheet {
         let tip = Tip::new("Maps", "Where the rounds are played. Every try plays all of them");
         let none = Property { id: "training-maps", tip, value: &said, ..Property::default() };
         row(ui, wide, &none, |w| {
-            Combo::new("training-maps-value", tip, &said, w).list(ui, || {
+            Combo::new("training-maps-value", tip, &said, w).open(std::mem::take(&mut self.choose_maps)).list(ui, || {
                 let all = app.training_maps();
-                search(ui, "training-maps-find", Tip::new("Find a map", "Shows only the maps with these words"), "Find a map", &mut self.find, MAPS_W);
+                search(ui, "training-maps-find", Tip::new("Find a map", "Shows only the maps with these words"), "Find a map", &mut self.find, size::DIALOG_CAP);
                 let typed = self.find.trim().to_lowercase();
                 let found: Vec<_> = all.iter().filter(|(_, name)| name.to_lowercase().contains(&typed)).collect();
-                scroll(ui, "##training-maps-list", [MAPS_W, found.len().clamp(1, MAPS_ROWS) as f32 * size::MENU_ROW], || {
+                let area = Area::here(ui, [size::DIALOG_CAP, found.len().clamp(1, MAPS_ROWS) as f32 * size::dialog_row()]);
+                area.scroll(ui, "##training-maps-list", |column| column.put(|_| {
                     if found.is_empty() {
                         menu::group(ui, if all.is_empty() { "The open source has no multiplayer map" } else { "No map by that name" });
                     }
@@ -199,7 +239,7 @@ impl Sheet {
                             }
                         }
                     }
-                });
+                }));
                 menu::rule(ui);
                 if MenuRow::new("training-maps-none", "None").does("Takes every map out").show(ui) {
                     form.maps.clear();
@@ -211,12 +251,16 @@ impl Sheet {
 
 /// Why it cannot start, over the form.
 fn ready(ui: &Ui, app: &App, w: f32) {
-    for why in app.training.form.problems().iter().take(2) {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        feedback::explain(ui, Level::Warning, why, w - 2.0 * space::EDGE);
-        end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW + space::ICON)]);
+    if app.training.open.is_none() && app.training.runs().is_empty() && app.training.form.maps.is_empty() {
+        return;
     }
+    column_wide(ui, w, |column| {
+        for why in app.training.form.problems().iter().take(2) {
+            column.inset(Pad::sides(space::EDGE, space::GROUP), |note| {
+                note.put(|width| feedback::explain(ui, Level::Warning, why, width));
+            });
+        }
+    });
 }
 
 fn who(ui: &Ui, wide: bool, app: &App, form: &mut Setup, base: &Setup) {
@@ -254,7 +298,8 @@ fn who(ui: &Ui, wide: bool, app: &App, form: &mut Setup, base: &Setup) {
 fn rewards(ui: &Ui, wide: bool, form: &mut Setup, base: &Setup) {
     for r in &REWARDS {
         let id = format!("training-reward-{}", r.key);
-        let tip = Tip::new(r.name, r.does).note("0 leaves it out, -10 to 10");
+        let name = if r.key == "objective_ticks" { "Objective time" } else { r.name };
+        let tip = Tip::new(name, r.does).note("0 leaves it out, -10 to 10");
         let field = Field { id: &id, tip, value: form.weight(r.key), base: base.weight(r.key), ends: [-MAX_WEIGHT, MAX_WEIGHT], step: 0.01, digits: 2, filled: false };
         if let Some(v) = field.show(ui, wide) {
             if v == 0.0 {

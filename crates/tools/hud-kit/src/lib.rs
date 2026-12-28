@@ -14,6 +14,8 @@
 //!   reads a map's;
 //! - [`pieces`]: the pieces of a HUD's file put in, taken away and put in
 //!   another order;
+//! - [`parts`]: pieces drawn together by name (a counter, an icon and its
+//!   number), put in a HUD and found in one;
 //! - [`source`], [`synthetic`]: the disc and the invented map the
 //!   preview draws from;
 //! - [`preview`]: the 640 by 480 picture, its JSON, the sheet;
@@ -30,6 +32,7 @@ tag_defs_data::install_for_tests!();
 pub mod check;
 pub mod compile;
 pub mod hudg;
+pub mod parts;
 pub mod pieces;
 pub mod preview;
 pub mod rects;

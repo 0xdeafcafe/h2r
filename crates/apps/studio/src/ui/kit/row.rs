@@ -1,27 +1,71 @@
 //! Rows: a tree's and a list's, and a table's head and rows.
 
-use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
+pub(crate) mod facts;
+mod grid;
+pub(super) use grid::RowGrid;
+pub(crate) use grid::Rows;
+
+use dear_imgui_rs::{
+    Key, MouseButton, SelectableFlags, StyleColor, StyleVar, TableColumnFlags,
+    TableColumnWidth, TableFlags, TableOptions, TableRowFlags, TableToken, TextureId, Ui,
+};
 
 use super::button::Tool;
 use super::field::Change;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
-use super::tips::{Bound, Tip};
-use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, mid, text, tight, touch};
+use super::tips::{self, Bound, Tip};
+use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, mid, over, text, tight, touch};
 use crate::theme;
 
-/// What a row's fill says: selected, in a pane that has the keyboard or
-/// one that has not.
+const ROW_HOVER: [f32; 4] = t::ROW_HOVER;
+pub(super) const CELL_LINE: [f32; 4] = t::CELL_LINE;
+pub(super) const DISABLED_ICON: f32 = 0.45;
+
+/// Whether the row uses the active selection colours.
+pub(super) fn row_lit(on: &Touch, selected: bool, focused: bool) -> bool {
+    on.held || (selected && focused)
+}
+
 pub(super) fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
+    if row_lit(on, selected, focused) {
+        return t::SELECTED;
+    }
+    let [rest, hover, pressed] = row_colours(selected, focused);
+    on.ease(rest, hover, pressed)
+}
+
+pub(super) fn row_colours(selected: bool, focused: bool) -> [[f32; 4]; 3] {
     match (selected, focused) {
-        (true, true) => on.ease(t::SELECTED, theme::SELECT_HOVER, theme::SELECT_PRESS),
-        (true, false) => t::SELECTED_IDLE,
-        _ => on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS),
+        (true, true) => [t::SELECTED; 3],
+        (true, false) => [t::SELECTED_IDLE, t::SELECTED_IDLE, t::SELECTED],
+        (false, _) => [theme::FLAT_BUTTON, ROW_HOVER, t::SELECTED],
     }
 }
 
-/// The picture a row may have.
-const PICTURE: [f32; 2] = [26.0, 16.0];
+/// A list or tree row's left inset.
+pub(crate) fn row_inset() -> f32 {
+    space::icon()
+}
+
+/// Reserve a row for a section label in a clipped list.
+pub(crate) fn list_heading_space(ui: &Ui) {
+    tight(ui, || ui.dummy([ui.content_region_avail()[0].max(1.0), crate::ui::kit::tokens::density::row_h()]));
+}
+
+/// When disabled while focused, the old keyboard ring and its actions go too.
+fn row_touch(ui: &Ui, id: &str, width: f32, tip: &Tip<'_>, disabled: bool) -> Touch {
+    row_target(ui, id, width, size::row(), tip, disabled)
+}
+
+fn row_target(ui: &Ui, id: &str, width: f32, height: f32, tip: &Tip<'_>, disabled: bool) -> Touch {
+    let on = tight(ui, || touch(ui, id, [width, height], tip));
+    if disabled {
+        Touch { min: on.min, max: on.max, id: on.id, ..Touch::default() }
+    } else {
+        on
+    }
+}
 
 /// The colours of a row's words and of its note.
 fn inks(lit: bool, dim: bool, change: Change) -> [[f32; 4]; 2] {
@@ -48,21 +92,21 @@ pub(crate) struct RowHit {
     pub at: Touch,
 }
 
-/// How wide a row's box of a colour is.
-const SWATCH_W: f32 = 18.0;
-
 /// A row of a tree or a list.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Row<'a> {
     id: &'a str,
+    label: Option<&'a str>,
     words: &'a str,
     icon: Option<Icon>,
     picture: Option<TextureId>,
+    cutout: Option<(TextureId, [f32; 2])>,
+    enlarge: bool,
+    picture_slot: bool,
     tick: Option<bool>,
     swatch: Option<[f32; 4]>,
     of: &'a str,
     note: &'a str,
-    note_yields: bool,
     depth: usize,
     open: Option<bool>,
     list: bool,
@@ -73,13 +117,20 @@ pub(crate) struct Row<'a> {
     dim: bool,
     trail: Option<(Icon, &'a str, &'a str)>,
     trail_waits: bool,
+    hidden_eye: bool,
     does: &'a str,
     off: Option<&'a str>,
 }
 
 impl<'a> Row<'a> {
     pub(crate) fn new(id: &'a str, words: &'a str) -> Self {
-        Self { id, words, focused: true, ..Self::default() }
+        Self { id, words, focused: true, list: true, ..Self::default() }
+    }
+
+    /// A named row with an existing Dear ImGui label, including its ID.
+    pub(crate) fn from_label(label: &'a str) -> Self {
+        let (words, id) = label.split_once("###").or_else(|| label.split_once("##")).unwrap_or((label, label));
+        Self { label: Some(label), ..Self::new(id, words) }
     }
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
@@ -89,8 +140,23 @@ impl<'a> Row<'a> {
 
     /// A small picture of it in the place of its icon, when there is one.
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
+        self.picture_slot = true;
         self.picture = picture;
         self
+    }
+
+    /// An object silhouette occupies one row square, without a frame or
+    /// backing. Its kind's icon takes the same place until it is ready.
+    pub(crate) fn cutout(mut self, picture: Option<(TextureId, [f32; 2])>) -> Self {
+        self.picture_slot = true;
+        self.cutout = picture;
+        self
+    }
+
+    /// Keep a thumbnail in the row and show the picture at reading size on hover.
+    pub(crate) fn thumbnail(mut self, picture: Option<TextureId>) -> Self {
+        self.enlarge = true;
+        self.picture(picture)
     }
 
     /// A tick before all else: a press anywhere on the row, or Space, is a
@@ -118,17 +184,10 @@ impl<'a> Row<'a> {
         self
     }
 
-    /// The note has only the room the whole name leaves, for rows that are
-    /// told apart by their names.
-    pub(crate) fn name_first(mut self) -> Self {
-        self.note_yields = true;
-        self
-    }
-
     /// How deep it is in its tree, and whether its own rows are open
     /// (`None`: it has none).
     pub(crate) fn tree(mut self, depth: usize, open: Option<bool>) -> Self {
-        (self.depth, self.open) = (depth, open);
+        (self.depth, self.open, self.list) = (depth, open, false);
         self
     }
 
@@ -180,6 +239,13 @@ impl<'a> Row<'a> {
         self.trail(icon, name, does)
     }
 
+    /// An eye appears on hover or keyboard focus and stays struck out while off.
+    pub(crate) fn eye(mut self, shown: bool, name: &'a str, does: &'a str) -> Self {
+        self.hidden_eye = !shown;
+        self.trail_waits = shown;
+        self.trail(Icon::Show, name, does)
+    }
+
     pub(crate) fn off(mut self, why: Option<&'a str>) -> Self {
         self.off = why;
         self
@@ -187,91 +253,353 @@ impl<'a> Row<'a> {
 
     /// Draw it across `ui`'s width.
     pub(crate) fn show(&self, ui: &Ui) -> RowHit {
-        let _off = theme::off(ui, self.off);
+        self.show_width(ui, ui.content_region_avail()[0])
+    }
+
+    /// Draw a row in the part of the window's width kept for its list.
+    pub(crate) fn show_width(&self, ui: &Ui, width: f32) -> RowHit {
+        self.show_sized(ui, width, size::row(), None)
+    }
+
+    pub(super) fn pick(&self, ui: &Ui) -> RowHit {
+        self.show_sized(ui, ui.content_region_avail()[0], size::dialog_row(), None)
+    }
+
+    fn show_sized(&self, ui: &Ui, width: f32, height: f32, selection: Option<SelectableFlags>) -> RowHit {
+        let _alpha = self.off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
+        let disabled = self.off.is_some() || crate::ui::kit::touch::disabled::off_now().is_some() || (selection.is_none() && crate::ui::kit::field::state::read_only_now());
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0].max(size::ROW);
-        let trail = if self.trail.is_some() { size::ROW } else { 0.0 };
-        let on = tight(ui, || touch(ui, &label(self.words, self.id), [w - trail, size::ROW], &Tip::new(self.words, self.does).note(self.note)));
+        let w = width.min(ui.content_region_avail()[0]).max(1.0);
+        let picking = selection.is_none() && height != size::row();
+        let rows = Rows::here(ui).unwrap_or_else(|| {
+            // A standalone editable row can gain an action on selection.
+            if picking || selection.is_some() { Rows::default() } else { Rows::default().actions() }
+        });
+        // A tick can fill the icon square by itself. With artwork it
+        // occupies the preceding square, including during texture upload.
+        let leading_tick = self.tick.is_some() && (self.icon.is_some() || self.picture_slot || self.swatch.is_some());
+        let level = rows.level(self.depth, self.list) + usize::from(leading_tick);
+        let action = if self.trail.is_some() { size::row() } else { rows.action_width() };
+        let mut grid = RowGrid::new(ui, x, w, level, action);
+        let trail = self.trail.is_some() && grid.end > grid.action;
+        let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
+        let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note);
+        let tip = if self.enlarge { tip.picture(self.picture) } else { tip };
+        let ink = ui.style_color(StyleColor::Text);
+        let natural = selection.is_some() && width == 0.0;
+        let on = if let Some(flags) = selection {
+            let _text = ui.push_style_color(StyleColor::Text, theme::FLAT_BUTTON);
+            let _disabled = ui.push_style_color(StyleColor::TextDisabled, theme::FLAT_BUTTON);
+            let _rest = ui.push_style_color(StyleColor::Header, theme::FLAT_BUTTON);
+            let _hover = ui.push_style_color(StyleColor::HeaderHovered, theme::FLAT_BUTTON);
+            let _held = ui.push_style_color(StyleColor::HeaderActive, theme::FLAT_BUTTON);
+            let _ring = ui.push_style_color(StyleColor::NavCursor, theme::FLAT_BUTTON);
+            let width = if natural { 0.0 } else { w };
+            tight(ui, || selectable(ui, &item, self.selected, [width, height], flags, &tip.key(Bound::Focused("Return"))))
+        } else {
+            let on = row_target(ui, &item, if trail { grid.action - x } else { w }, height, &tip, disabled);
+            crate::ui::interact::copy_row(ui, &[self.words]);
+            on
+        };
+        let a = [x, y];
+        let b = [if natural { on.max[0] } else { x + w }, y + height];
+        if natural {
+            natural_room(x + ui.calc_text_size(self.words)[0] + 2.0 * space::word());
+            grid = RowGrid::at(x, b[0], 0, 0.0);
+            grid.name = x + space::word();
+        }
         let dl = theme::paint();
-        fill(&dl, [x, y], [x + w, y + size::ROW], row_fill(&on, self.selected, self.focused));
-        let lit = self.selected && self.focused;
-        let [ink, note_ink] = inks(lit, self.dim, self.change);
+        let _paint = crate::paint_probe::role("list-row");
+        let face = Touch { hovered: on.hovered || (!disabled && trail && over(ui, [on.max[0], y], b)), ..on };
+        let lit = !disabled && row_lit(&on, self.selected, self.focused);
+        if !disabled {
+            fill(&dl, a, b, if picking && lit { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
+        }
+        let [label_ink, note_ink] = if selection.is_some() {
+            [theme::on_select(lit, ink), theme::on_select(lit, t::DIM)]
+        } else if disabled {
+            [t::DISABLED; 2]
+        } else {
+            inks(lit, self.dim, self.change)
+        };
+        let icon_alpha = if disabled { DISABLED_ICON } else if self.dim && !lit { 0.5 } else { 1.0 };
         let mut hit = RowHit { clicked: on.clicked, at: on, ..RowHit::default() };
-        let mut at = x + space::ICON + self.depth as f32 * size::INDENT;
-        let icon_y = mid(y, size::ROW, size::ICON);
-        if !self.list {
-            if let Some(open) = self.open {
-                icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [at, icon_y]);
-                let mouse = ui.io().mouse_pos();
-                if on.clicked && !on.focused && mouse[0] < at + size::ICON {
-                    hit.fold = Some(!open);
-                    hit.clicked = false;
-                }
-                if on.key(ui, Key::RightArrow) && !open {
-                    hit.fold = Some(true);
-                } else if on.key(ui, Key::LeftArrow) && open {
-                    hit.fold = Some(false);
-                }
+        let requested = crate::paint_probe::pose::anchor(self.id, self.words, [y, b[1]], self.open);
+        hit.fold = requested.filter(|open| Some(*open) != self.open);
+        let icon_y = mid(y, height, size::ICON);
+        let clip = (grid.name > grid.value).then(|| dl.clip(a, [grid.action, b[1]]));
+        let on_arrow = self.open.is_some() && (grid.arrow..grid.icon).contains(&ui.io().mouse_pos()[0]);
+        if let Some(open) = self.open {
+            icon::on_face(ui, if open { Icon::Opened } else { Icon::Closed }, [grid.arrow, icon_y], size::ICON, icon_alpha, lit);
+            if on.clicked && on_arrow && ui.is_mouse_released(MouseButton::Left) {
+                hit.fold = Some(!open);
+                hit.clicked = false;
             }
-            at += size::ARROW;
+            if on.key(ui, Key::RightArrow) && !open {
+                hit.fold = Some(true);
+            } else if on.key(ui, Key::LeftArrow) && open {
+                hit.fold = Some(false);
+            }
         }
         if let Some(ticked) = self.tick {
-            super::button::tick_face(&dl, [at, mid(y, size::ROW, size::CHECK)], ticked, on.ease(t::DIM, t::TEXT, t::ACCENT));
-            at += size::CHECK + space::ICON;
+            let _faint = disabled.then(|| ui.push_style_var(StyleVar::Alpha(theme::ink(t::TEXT)[3] * DISABLED_ICON)));
+            let tick_ink = if on.held { t::ACCENT } else if face.hovered { t::TEXT } else { t::DIM };
+            let tick_x = if leading_tick { grid.arrow } else { grid.icon };
+            super::button::tick_face(&dl, [mid(tick_x, size::ICON, size::CHECK), mid(y, height, size::CHECK)], ticked, tick_ink);
         }
+        let a = [grid.icon, icon_y];
+        let b_icon = [grid.icon + size::ICON, icon_y + size::ICON];
         if let Some(ink) = self.swatch {
-            let faint = if self.dim && !lit { 0.5 } else { 1.0 };
-            let (a, b) = ([at, y + 5.0], [at + SWATCH_W, y + size::ROW - 5.0]);
-            fill(&dl, a, b, theme::faded(ink, faint));
-            line(&dl, a, b, t::LINE);
-            at += SWATCH_W + space::ICON;
-        }
-        if let Some(picture) = self.picture {
-            let faint = if self.dim && !lit { 0.4 } else { 1.0 };
-            let a = [at, mid(y, size::ROW, PICTURE[1])];
-            let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
-            ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, faint]));
-            line(&dl, a, b, t::FIELD_LINE);
-            at = b[0] + space::ICON;
+            super::touch::fill_value(&dl, a, b_icon, theme::faded(ink, icon_alpha));
+            line(&dl, a, b_icon, t::LINE);
+        } else if let Some((picture, pixels)) = self.cutout {
+            super::card::picture::fitted(ui, picture, pixels, [a, [size::ICON; 2]], f32::INFINITY,
+                theme::ink(theme::white(icon_alpha)));
+        } else if let Some(picture) = self.picture {
+            let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };
+            super::card::picture::part(ui, picture, [a, b_icon], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::white(faint)));
+            line(&dl, a, b_icon, t::FIELD_LINE);
         } else if let Some(icon) = self.icon {
-            let faint = if self.dim && !lit { 0.5 } else { 1.0 };
-            icon::draw_at(ui, icon, [at, icon_y], size::ICON, faint);
-            at += size::ICON + space::ICON;
-        } else if self.list {
-            at = x + space::EDGE;
+            icon::on_face(ui, icon, a, size::ICON, icon_alpha, lit);
         }
-        let end = x + w - trail - space::ICON;
-        let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
-        // The name keeps at least half of the row, or all it needs.
-        let note = if self.note_yields {
-            let left = (end - at - ui.calc_text_size(&shown)[0] - space::WORD).floor();
-            if left < size::ROW { String::new() } else { theme::fit(ui, self.note, left) }
-        } else {
-            theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0))
-        };
-        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
-        // Its whole name is in its tip.
-        let room = (end - note_w - at).max(0.0);
-        cut_to(&shown, &theme::fit(ui, &shown, room));
-        let name_w = text(ui, &dl, at, y, size::ROW, room, ink, &shown);
-        let of_at = at + name_w + space::WORD;
-        if !self.of.is_empty() && of_at < end - note_w {
-            text(ui, &dl, of_at, y, size::ROW, end - note_w - of_at, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.of);
+        drop(clip);
+        let line = self.words.lines().next().unwrap_or_default();
+        let shown = if self.changed { format!("{line} *") } else { line.to_owned() };
+        if !natural {
+            super::audit::row(ui, self.id, grid, y, height);
+            super::audit::list_row(self.words, [x, y, b[0], b[1]], grid, self.open.is_some(),
+                self.icon.is_some() || self.picture_slot || self.swatch.is_some() || self.tick.is_some());
         }
-        text(ui, &dl, end - note_w + space::WORD, y, size::ROW, note_w, note_ink, &note);
-        on.ring(ui, &dl, lit);
-        hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && hit.fold.is_none()) || on.key(ui, Key::Enter);
-        hit.rename = on.key(ui, Key::F2);
-        if let Some((icon, name, does)) = self.trail {
-            ui.same_line_with_spacing(0.0, 0.0);
-            let side = tight(ui, || touch(ui, &format!("##{}-trail", self.id), [size::ROW, size::ROW], &Tip::new(name, does)));
-            if !self.trail_waits || on.hovered || on.focused || side.hovered || side.focused {
-                icon::draw(ui, icon, [mid(side.min[0], size::ROW, size::ICON), icon_y]);
+        // The number stands at the row's end, and makes way for the action
+        // only while that is shown.
+        let acts = trail && (!self.trail_waits || face.hovered || on.focused);
+        if !natural && !acts {
+            grid.value = grid.end;
+        }
+        let fit = grid.fit(ui, &shown, self.note);
+        let at = grid.name;
+        let room = fit.room;
+        let name_w = if selection.is_some() {
+            // Callers that supply their own face still keep the exact row label.
+            if room > 0.0 && !self.words.is_empty() && label_ink[3] > 0.0 && ui.is_item_visible() {
+                let name = crate::ui::kit::words::fit_key(ui, &shown, room);
+                dl.add_text([at, crate::ui::kit::words::text_top(ui, y, height)], theme::ink(label_ink), &name);
+                cut_to(self.words, &name);
             }
-            side.ring(ui, &dl, lit);
+            0.0
+        } else {
+            cut_to(self.words, &crate::ui::kit::words::fit(ui, &shown, room));
+            text(ui, &dl, at, y, height, room, label_ink, &shown)
+        };
+        let of_at = at + name_w + space::icon();
+        if !self.of.is_empty() && of_at < at + room {
+            text(ui, &dl, of_at, y, height, at + room - of_at, note_ink, self.of);
+        }
+        text(ui, &dl, fit.x, y, height, fit.width, note_ink, fit.value);
+        Touch { max: b, ..on }.ring(ui, &dl, lit);
+        if selection.is_none() {
+            hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && !on_arrow) || on.key(ui, Key::Enter);
+            hit.rename = !disabled && super::rename::requested(ui, &on);
+        }
+        if let Some((icon, name, does)) = self.trail.filter(|_| trail) {
+            let trail = grid.end - grid.action;
+            ui.same_line_with_spacing(0.0, 0.0);
+            let side = row_touch(ui, &format!("##{}-trail", self.id), trail, &Tip::new(name, does), disabled);
+            if side.held {
+                fill(&dl, side.min, side.max, t::SELECTED);
+            }
+            if trail >= size::ICON && (!self.trail_waits || face.hovered || on.focused || side.focused) {
+                let at = [mid(grid.action, trail, size::ICON), icon_y];
+                icon::on_face(ui, icon, at, size::ICON, if self.hidden_eye { 1.0 } else { icon_alpha }, lit);
+                if self.hidden_eye {
+                    facts::hidden_eye(at, lit);
+                }
+            }
+            side.ring(ui, &dl, lit || side.held);
             hit.trail = side.clicked;
         }
         hit
+    }
+}
+
+/// A full-width choice whose last item remains the row. Its options
+/// control how the same row participates in native list and popup navigation.
+pub(crate) struct ListRow<'a> {
+    row: Row<'a>,
+    height: f32,
+    flags: SelectableFlags,
+}
+
+impl<'a> ListRow<'a> {
+    pub(crate) fn new(label: &'a str, selected: bool) -> Self {
+        let mut row = Row::from_label(label).list().selected(selected, true);
+        row.words = row.words.trim();
+        let does = if selected { "It is picked" } else { "Picks it" };
+        Self {
+            row: row.does(does),
+            height: crate::ui::kit::tokens::density::row_h(),
+            flags: SelectableFlags::empty(),
+        }
+    }
+
+    /// Use the same height as the clipper when a row contains a picture.
+    pub(crate) fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+
+    pub(crate) fn keep_open(mut self) -> Self {
+        self.flags.insert(SelectableFlags::NO_AUTO_CLOSE_POPUPS);
+        self
+    }
+
+    pub(crate) fn double_click(mut self) -> Self {
+        self.flags.insert(SelectableFlags::ALLOW_DOUBLE_CLICK);
+        self
+    }
+
+    pub(crate) fn draw(self, ui: &Ui) -> bool {
+        self.draw_with_width(ui, ui.content_region_avail()[0].max(1.0))
+    }
+
+    /// A compact picture at the start of the row and its name beside it.
+    /// The picture slot stays the same size while the texture uploads.
+    pub(crate) fn draw_picture(mut self, ui: &Ui, picture: Option<TextureId>, _side: f32, ink: [f32; 4]) -> bool {
+        let _text = ui.push_style_color(StyleColor::Text, theme::look_colour(ink));
+        self.row.picture = picture;
+        self.draw(ui)
+    }
+
+    fn draw_with_width(mut self, ui: &Ui, width: f32) -> bool {
+        self.row.focused = ui.is_window_focused();
+        self.row.show_sized(ui, width, self.height, Some(self.flags)).clicked
+    }
+}
+
+pub(crate) fn list_row(ui: &Ui, label: &str, selected: bool) -> bool {
+    ListRow::new(label, selected).draw(ui)
+}
+
+/// Keep the option's natural width so a popup can fit its full text.
+pub(crate) fn option_row(ui: &Ui, label: impl AsRef<str>, selected: bool) -> bool {
+    ListRow::new(label.as_ref(), selected).height(size::MENU_ROW).draw_with_width(ui, 0.0)
+}
+
+fn selectable(ui: &Ui, label: &str, selected: bool, size: [f32; 2], flags: SelectableFlags, tip: &Tip<'_>) -> Touch {
+    let clicked = ui.selectable_config(label).size(size).selected(selected).flags(flags).build();
+    #[cfg(feature = "native")]
+    crate::probe::label_last_item(label);
+    tips::drawn(label);
+    tips::last(ui, tip);
+    let pose = crate::ui::kit::touch::posed();
+    Touch {
+        clicked: clicked && pose.is_none(),
+        hovered: pose.map_or_else(|| ui.is_item_hovered(), |p| matches!(p, crate::ui::kit::touch::Pose::Hovered | crate::ui::kit::touch::Pose::Pressed)),
+        held: pose.map_or_else(|| ui.is_item_active(), |p| p == crate::ui::kit::touch::Pose::Pressed),
+        focused: crate::ui::kit::focus::keyboard_focus(ui),
+        min: ui.item_rect_min(),
+        max: ui.item_rect_max(),
+        // SAFETY: reads the last item in the UI thread's current frame.
+        id: unsafe { dear_imgui_rs::sys::igGetItemID() },
+        ..Touch::default()
+    }
+}
+
+/// Let the popup size itself from the uncut text.
+fn natural_room(right: f32) {
+    // SAFETY: the current window on the UI thread inside a frame, or null.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            let max = &mut (*window).DC.CursorMaxPos;
+            max.x = max.x.max(right);
+        }
+    }
+}
+
+/// A table whose cells can grow to hold images, words or other kit parts.
+/// The table lays the cells out and clips them. A cell can report its own
+/// action, or the whole row can be picked before its other cells draw.
+pub(crate) struct Table<'ui> {
+    ui: &'ui Ui,
+    _table: TableToken<'ui>,
+}
+
+impl<'ui> Table<'ui> {
+    /// A table embedded in a page without data row fills or borders.
+    pub(crate) fn plain(ui: &'ui Ui, id: impl AsRef<str>, columns: usize, room: [f32; 2]) -> Option<Self> {
+        let options = if room[0] == 0.0 {
+            TableOptions::new()
+        } else {
+            TableOptions::new().sizing_policy(dear_imgui_rs::TableSizingPolicy::StretchProp)
+        };
+        Self::begin(ui, id, columns, room, options)
+    }
+
+    /// A table of data. A bounded height gives the rows their own scroll.
+    pub(crate) fn data(ui: &'ui Ui, id: &str, columns: usize, room: [f32; 2]) -> Option<Self> {
+        let mut options = crate::ui::kit::row::table_flags();
+        if room[1] > 0.0 {
+            options.flags |= TableFlags::SCROLL_Y;
+        }
+        Self::begin(ui, id, columns, room, options)
+    }
+
+    fn begin(ui: &'ui Ui, id: impl AsRef<str>, columns: usize, room: [f32; 2], options: TableOptions) -> Option<Self> {
+        let table = ui.begin_table_with_sizing(id, columns, options, room, 0.0)?;
+        Some(Self { ui, _table: table })
+    }
+
+    /// Name and optionally give a width or share to each column, before
+    /// drawing any rows.
+    pub(crate) fn column(&self, name: impl AsRef<str>, width: Option<TableColumnWidth>) {
+        self.ui.table_setup_column(name, TableColumnFlags::NONE, width);
+    }
+
+    pub(crate) fn freeze_head(&self) {
+        self.ui.table_setup_scroll_freeze(0, 1);
+    }
+
+    /// A heading made of the columns' names.
+    pub(crate) fn head(&self, right: &[usize]) {
+        names_head(self.ui, right);
+    }
+
+    /// Start a heading whose cells hold their own controls.
+    pub(crate) fn heading(&self, height: f32) {
+        self.ui.table_next_row_with_flags(TableRowFlags::HEADERS, height);
+    }
+
+    pub(crate) fn row(&self, height: f32) {
+        self.ui.table_next_row_with_flags(TableRowFlags::NONE, height);
+    }
+
+    pub(crate) fn next_cell(&self) {
+        self.ui.table_next_column();
+    }
+
+    pub(crate) fn cell(&self, column: usize) {
+        self.ui.table_set_column_index(column);
+    }
+
+    /// Pick this row from any of its columns. Its other cells still draw
+    /// their values and show their own tips.
+    pub(crate) fn pick(&self, label: &str, tip: &Tip<'_>, selected: bool, height: f32) -> bool {
+        let ui = self.ui;
+        let posed = crate::ui::kit::touch::posed();
+        let pressed = posed == Some(crate::ui::kit::touch::Pose::Pressed);
+        let hovered = posed == Some(crate::ui::kit::touch::Pose::Hovered);
+        let active = if theme::is_light() { t::PICKED } else { t::SELECTED };
+        let fill = if pressed { active } else if hovered { t::ROW_LIT } else { t::SELECTED_IDLE };
+        let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
+        let _header = ui.push_style_color(StyleColor::Header, theme::look_colour(fill));
+        let _hover = ui.push_style_color(StyleColor::HeaderHovered, theme::look_colour(t::ROW_LIT));
+        let _active = ui.push_style_color(StyleColor::HeaderActive, theme::look_colour(active));
+        let flags = SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP;
+        let on = selectable(ui, label, selected || hovered || pressed, [0.0, height], flags, &tip.key(Bound::Focused("Return")));
+        ui.with_table_background_channel(|| on.ring(ui, &theme::paint(), false));
+        on.clicked
     }
 }
 
@@ -281,19 +609,19 @@ pub(crate) fn legend(ui: &Ui, change: Change, words: &str) {
     let Some(colour) = change.colour() else { return };
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    let bar = [x + space::EDGE, mid(y, size::ROW, BAR[1])];
+    let bar = [x + space::edge(), mid(y, size::row(), BAR[1])];
     fill(&dl, bar, [bar[0] + BAR[0], bar[1] + BAR[1]], colour);
-    let at = bar[0] + BAR[0] + space::WORD;
-    text(ui, &dl, at, y, size::ROW, x + ui.content_region_avail()[0] - at, t::DIM, words);
-    end_at(ui, [x, y + size::ROW]);
+    let at = bar[0] + BAR[0] + space::word();
+    text(ui, &dl, at, y, size::row(), x + ui.content_region_avail()[0] - at, t::DIM, words);
+    end_at(ui, [x, y + size::row()]);
 }
 
 /// The name of a group over its rows.
 pub(crate) fn group(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - space::EDGE;
-    text(ui, &theme::paint(), x + space::EDGE, y, size::ROW, room, t::DIM, words);
-    end_at(ui, [x, y + size::ROW]);
+    let grid = RowGrid::new(ui, x, ui.content_region_avail()[0], 0, Rows::here(ui).unwrap_or_default().action_width());
+    text(ui, &theme::paint(), grid.name, y, size::row(), grid.value - grid.name, t::DIM, words);
+    end_at(ui, [x, y + size::row()]);
 }
 
 /// The head of a list that a search made: how many it found (`9 fields
@@ -303,11 +631,11 @@ pub(crate) fn found(ui: &Ui, id: &str, count: &str, asked: &str) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
     let dl = theme::paint();
-    let end = x + w - size::TOOL - space::ICON;
-    let at = x + space::EDGE;
+    let end = x + w - size::TOOL - space::icon();
+    let at = x + space::edge();
     let count_w = text(ui, &dl, at, y, size::PANE_TOOLS, end - at, t::TEXT, count);
     {
-        let _bold = theme::push_bold(ui);
+        let _bold = crate::ui::kit::words::push_bold(ui);
         let at = at + count_w + space::FIELD;
         text(ui, &dl, at, y, size::PANE_TOOLS, (end - at).max(0.0), t::TEXT, asked);
     }
@@ -329,12 +657,19 @@ pub(crate) struct Column<'a> {
 /// Each column's left and width across `room`.
 pub(super) fn columns_at(columns: &[Column<'_>], room: f32) -> Vec<(f32, f32)> {
     let fixed: f32 = columns.iter().map(|c| c.width).sum();
-    let open = columns.iter().filter(|c| c.width == 0.0).count().max(1) as f32;
+    let open = columns.iter().filter(|c| c.width == 0.0).count();
+    let extra = (room - fixed).max(0.0) / open.max(1) as f32;
     let mut x = 0.0;
     columns
         .iter()
-        .map(|c| {
-            let w = if c.width == 0.0 { ((room - fixed) / open).max(24.0).floor() } else { c.width };
+        .enumerate()
+        .map(|(n, c)| {
+            let w = if c.width == 0.0 || (open == 0 && n + 1 == columns.len()) {
+                c.width + extra
+            } else {
+                c.width
+            };
+            let w = w.min((room - x).max(0.0));
             let at = (x, w);
             x += w;
             at
@@ -342,23 +677,54 @@ pub(super) fn columns_at(columns: &[Column<'_>], room: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// Drop complete detail columns if a list's fixed columns would leave
+/// no room for a name. Keep the final value as long as it fits. Blank
+/// cells retain their indices for sorting, copying and tooltips.
+fn table_cells(columns: &[Column<'_>], room: f32, lead: f32) -> Vec<(f32, f32)> {
+    let places = columns_at(columns, room);
+    let minimum = lead + 2.0 * size::ICON;
+    if columns.first().is_none_or(|c| c.width > 0.0) || places[0].1 >= minimum {
+        return places;
+    }
+    let mut fitted = columns.to_vec();
+    let mut slots = places;
+    while slots[0].1 < minimum && fitted.len() > 1 {
+        fitted.remove(1);
+        slots = columns_at(&fitted, room);
+    }
+    slots.splice(1..1, std::iter::repeat_n((0.0, 0.0), columns.len() - fitted.len()));
+    slots
+}
+
 /// A table's head: a column pressed is answered, to sort by. `sorted` is
 /// the column it is sorted by, and whether from the top down.
 pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
+    let rows = Rows::here(ui);
+    let grid = rows.unwrap_or_default().table_grid(ui);
+    let w = grid.action + space::icon() - x;
     let dl = theme::paint();
     let mut hit = None;
     fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
-    for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate() {
+    let places = if rows.is_some() { table_cells(columns, w, grid.name - x) } else { columns_at(columns, w) };
+    for (n, (c, (cx, cw))) in columns.iter().zip(places).enumerate().filter(|(_, (_, (_, cw)))| *cw > 0.0) {
         ui.set_cursor_screen_pos([x + cx, y]);
         let on = tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")));
-        fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::BAND, t::BUTTON_PRESS));
-        cell(ui, c, [on.min[0], y], cw, size::BAND, t::LABEL, c.title);
-        fill(&dl, [on.max[0] - 1.0, y + 3.0], [on.max[0], on.max[1] - 3.0], t::LINE);
-        if let Some((_, down)) = sorted.filter(|(by, _)| *by == n) {
+        fill(&dl, on.min, on.max, row_fill(&on, false, false));
+        let sort = sorted.filter(|(by, _)| *by == n && cw >= 2.0 * space::edge() + size::ICON);
+        let ink = if on.held { t::ON_SELECTED } else { t::LABEL };
+        let space_for_sort = if sort.is_some() { size::ICON } else { 0.0 };
+        if n == 0 && rows.is_some() && !c.right {
+            text(ui, &dl, grid.name, y, size::BAND, x + cw - space_for_sort - grid.name, ink, c.title);
+        } else {
+            cell(ui, c, on.min, cw - space_for_sort, size::BAND, ink, c.title);
+        }
+        if let Some((_, down)) = sort {
             let mark = if down { Icon::Down } else { Icon::Opened };
-            icon::draw_at(ui, mark, [on.max[0] - 15.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
+            icon::draw_at(ui, mark, [on.max[0] - space::edge() - 12.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
+        }
+        if n + 1 < columns.len() && cx + cw < w {
+            table_rule(&dl, on.min, cw, size::BAND, t::LINE);
         }
         on.ring(ui, &dl, false);
         if on.clicked {
@@ -380,11 +746,32 @@ pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
     };
 }
 
-pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
-    let room = w - 2.0 * space::FIELD;
-    let shown = theme::fit(ui, words, room);
-    let at = if c.right { x + w - space::FIELD - ui.calc_text_size(&shown)[0] } else { x + space::FIELD };
+/// A two-sided comparison uses a fixed centre and one scale for the table.
+/// An absent result leaves a blank cell. A measured zero still has a rule.
+pub(crate) fn difference(at: [f32; 2], width: f32, delta: Option<f64>, maximum: f64, ink: [f32; 4]) {
+    let Some(value) = delta.filter(|v| v.is_finite()) else { return };
+    let dl = theme::paint();
+    let x = at[0] + width * 0.5;
+    let y = at[1] + size::row() * 0.5;
+    let span = (width * 0.5 - space::icon()).max(0.0);
+    let extent = if maximum > 0.0 { (value / maximum).clamp(-1.0, 1.0) as f32 * span } else { 0.0 };
+    if extent != 0.0 {
+        let colour = if ink == t::ON_SELECTED { ink } else if extent > 0.0 { t::GOLD } else { t::OK };
+        fill(&dl, [x + extent.min(0.0), y - 4.0], [x + extent.max(0.0), y + 4.0], colour);
+    }
+    fill(&dl, [x, y - 7.0], [x + 1.0, y + 7.0], ink);
+}
+
+pub(crate) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
+    let room = w - 2.0 * space::edge();
+    let ink = if c.right && ink == t::TEXT { t::DIM } else { ink };
+    let shown = crate::ui::kit::words::fit(ui, words, room);
+    let at = if c.right { x + w - space::edge() - ui.calc_text_size(&shown)[0] } else { x + space::edge() };
     text(ui, &theme::paint(), at.round(), y, h, room + 1.0, ink, &shown);
+}
+
+pub(super) fn table_rule(dl: &theme::Paint, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4]) {
+    fill(dl, [x + (w - 1.0).max(0.0), y], [x + w, y + h], ink);
 }
 
 /// A table's row: a cell for each of `columns`.
@@ -404,19 +791,26 @@ pub(crate) fn table_row_with(
     focused: bool,
     off: Option<&str>,
 ) -> Touch {
-    let _off = theme::off(ui, off);
+    let _alpha = off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
+    let _off = crate::ui::kit::touch::disabled::off(ui, off);
     let words = cells.first().copied().unwrap_or("");
-    let tip = Tip::new(words, cells.get(1).copied().unwrap_or(""));
-    drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
-        let lead = match icon.filter(|_| n == 0) {
-            Some(icon) => {
-                icon::draw(ui, icon, [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
-                size::ICON + space::FIELD
+    let values = cells.get(1..).unwrap_or_default().join(" · ");
+    let tip = Tip::new(words, &values);
+    let grid = Rows::here(ui).unwrap_or_default().table_grid(ui);
+    let hit = drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
+        let words = cells.get(n).copied().unwrap_or("");
+        if let Some(icon) = icon.filter(|_| n == 0) {
+            let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
+            if grid.icon + size::ICON <= x + w {
+                icon::on_face(ui, icon, [grid.icon, mid(y, size::row(), size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
             }
-            None => 0.0,
-        };
-        cell(ui, &columns[n], [x + lead, y], w - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
-    })
+            text(ui, &theme::paint(), grid.name, y, size::row(), x + w - space::icon() - grid.name, ink, words);
+        } else {
+            cell(ui, &columns[n], [x, y], w, size::row(), ink, words);
+        }
+    });
+    crate::ui::interact::copy_row(ui, cells);
+    hit
 }
 
 /// A table's row whose cells the page draws, for one that holds more than
@@ -431,21 +825,29 @@ pub(crate) fn drawn_row(
     focused: bool,
     mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
 ) -> Touch {
-    let w = ui.content_region_avail()[0];
-    let on = tight(ui, || touch(ui, &label(tip.name, id), [w, size::ROW], &tip.key(Bound::Focused("Return"))));
+    let rows = Rows::here(ui).unwrap_or_default();
+    let [x, y] = ui.cursor_screen_pos();
+    let grid = rows.table_grid(ui);
+    let w = grid.action + space::icon() - x;
+    super::audit::row(ui, id, grid, y, size::row());
+    let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
+    let on = row_touch(ui, &label(tip.name, id), w, &tip.key(Bound::Focused("Return")), disabled);
+    super::focus::row(ui);
     let dl = theme::paint();
-    fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
-    let lit = selected && focused;
-    for (n, (cx, cw)) in columns_at(columns, w).into_iter().enumerate() {
-        let ink = match (lit, n) {
-            (true, _) => t::ON_SELECTED,
-            (_, 0) => t::TEXT,
-            _ => t::LABEL,
-        };
-        draw(n, [on.min[0] + cx, on.min[1]], cw, ink);
+    let lit = !disabled && row_lit(&on, selected, focused);
+    let _paint = crate::paint_probe::role("list-row");
+    super::audit::list_row(tip.name, [x, y, on.max[0], on.max[1]], grid, false, false);
+    if !disabled {
+        fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     }
-    if !lit {
-        line(&dl, [on.min[0], on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));
+    let ink = if disabled { t::DISABLED } else if lit { t::ON_SELECTED } else { t::TEXT };
+    let places = if Rows::here(ui).is_some() { table_cells(columns, w, grid.name - x) } else { columns_at(columns, w) };
+    for (n, (cx, cw)) in places.into_iter().enumerate().filter(|(_, (_, cw))| *cw > 0.0) {
+        let at = [on.min[0] + cx, on.min[1]];
+        draw(n, at, cw, ink);
+        if n + 1 < columns.len() && cx + cw < w {
+            table_rule(&dl, at, cw, size::row(), CELL_LINE);
+        }
     }
     on.ring(ui, &dl, lit);
     on
@@ -472,50 +874,121 @@ impl ChoiceRow<'_> {
     /// the rest of the row.
     pub(crate) fn show(&self, ui: &Ui, id: &str, choice: impl FnOnce(f32, [f32; 4])) -> Touch {
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
+        let w = ui.content_region_avail()[0].max(1.0);
         let places = columns_at(self.columns, w);
         let (from, wide) = places[self.at];
         let words = self.cells.first().copied().unwrap_or("");
+        let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
         let part = |id: &str, a: f32, b: f32| {
             ui.set_cursor_screen_pos([x + a, y]);
-            tight(ui, || touch(ui, &label(words, id), [b - a, size::ROW], &Tip::new(words, "").key(Bound::Focused("Return"))))
+            let hit = row_touch(ui, &label(words, id), b - a, &Tip::new(words, "").key(Bound::Focused("Return")), disabled);
+            crate::ui::interact::copy_row(ui, self.cells);
+            hit
         };
-        let mut on = part(id, 0.0, from);
-        if from + wide < w {
+        let mut on = if from > 0.0 {
+            part(id, 0.0, from)
+        } else if from + wide < w {
+            part(id, from + wide, w)
+        } else {
+            Touch::default()
+        };
+        if from > 0.0 && from + wide < w {
             let end = aside(ui, || part(&format!("{id}-end"), from + wide, w));
             on.clicked |= end.clicked;
             on.pressed |= end.pressed;
             on.hovered |= end.hovered;
             on.held |= end.held;
         }
-        on.max = [x + w, y + size::ROW];
+        let face = Touch {
+            hovered: on.hovered || (!disabled && wide > 0.0 && over(ui, [x + from, y], [x + from + wide, y + size::row()])),
+            ..on
+        };
+        on.min = [x, y];
+        on.max = [x + w, y + size::row()];
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, row_fill(&on, self.selected, self.focused));
-        let lit = self.selected && self.focused;
-        let asks = if lit { t::ON_SELECTED } else { t::GOLD };
-        for (n, (c, (cx, cw))) in self.columns.iter().zip(places).enumerate().filter(|(n, _)| *n != self.at) {
-            let ink = match (lit, n) {
-                (true, _) => t::ON_SELECTED,
-                (_, 0) => t::TEXT,
-                _ if self.asks => asks,
-                _ => t::LABEL,
-            };
-            let mut lead = 0.0;
-            if n == 0 {
-                icon::draw(ui, self.icon, [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
-                lead = size::ICON + space::FIELD;
-            }
-            cell(ui, c, [x + cx + lead, y], cw - lead, size::ROW, ink, self.cells.get(n).copied().unwrap_or(""));
+        let lit = !disabled && row_lit(&on, self.selected, self.focused);
+        if !disabled {
+            fill(&dl, on.min, on.max, row_fill(&face, self.selected, self.focused));
         }
-        if !lit {
-            line(&dl, [x, on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));
+        let asks = if lit { t::ON_SELECTED } else { t::GOLD };
+        for (n, (c, (cx, cw))) in self.columns.iter().zip(places).enumerate().filter(|(n, (_, (_, cw)))| *n != self.at && *cw > 0.0) {
+            let ink = if disabled { t::DISABLED } else if lit { t::ON_SELECTED } else if n != 0 && self.asks { asks } else { t::TEXT };
+            let mut lead = 0.0;
+            if n == 0 && cw >= space::edge() + size::ICON {
+                let alpha = if disabled { DISABLED_ICON } else { 1.0 };
+                icon::on_face(ui, self.icon, [x + space::edge(), mid(y, size::row(), size::ICON)], size::ICON, alpha, lit);
+                lead = size::ICON + space::icon();
+            }
+            cell(ui, c, [x + cx + lead, y], cw - lead, size::row(), ink, self.cells.get(n).copied().unwrap_or(""));
+            if n + 1 < self.columns.len() && cx + cw < w {
+                table_rule(&dl, [x + cx, y], cw, size::row(), CELL_LINE);
+            }
         }
         on.ring(ui, &dl, lit);
-        ui.set_cursor_screen_pos([x + from, y]);
-        let ink = if self.asks { asks } else if lit { t::ON_SELECTED } else { t::TEXT };
-        tight(ui, || choice(wide, ink));
-        end_at(ui, [x, y + size::ROW]);
+        if wide > 0.0 {
+            ui.set_cursor_screen_pos([x + from, y]);
+            let ink = if disabled { t::DISABLED } else if self.asks { asks } else if lit { t::ON_SELECTED } else { t::TEXT };
+            tight(ui, || choice(wide, ink));
+        }
+        end_at(ui, [x, y + size::row()]);
         on
+    }
+}
+
+/// A table's options: row fills, inner rules across only, columns
+/// stretched by their weights, the outer cells padded. The header row
+/// takes the chrome surface from the style.
+pub fn table_flags() -> TableOptions {
+    TableOptions::new()
+        .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X)
+        .sizing_policy(dear_imgui_rs::TableSizingPolicy::StretchProp)
+}
+
+/// A table's header row: each column's name as a `t::DIM` caption on the
+/// chrome surface, one row tall, level with the first row's text. The
+/// columns in `right` (the numbers) align at the right edge, as their
+/// cells do ([`cell_right`]). The columns are set up by the caller.
+fn names_head(ui: &Ui, right: &[usize]) {
+    ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, size::BAND);
+    for column in 0..ui.table_get_column_count() {
+        ui.table_set_column_index(column);
+        let name = ui.table_get_column_name(column);
+        let name = name.split("##").next().unwrap_or(&name);
+        ui.align_text_to_frame_padding();
+        if right.contains(&column) {
+            cell_right_coloured(ui, name, t::DIM);
+        } else {
+            super::words::coloured(ui, t::DIM, name);
+        }
+    }
+}
+
+/// `text` against the right edge of the table cell it is in: a number.
+pub fn cell_right(ui: &Ui, text: &str) {
+    cell_right_coloured(ui, text, t::TEXT);
+}
+
+pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
+    let room = ui.content_region_avail()[0];
+    let width = ui.calc_text_size(text)[0];
+    if room > width {
+        ui.set_cursor_pos_x(ui.cursor_pos()[0] + room - width);
+    }
+    super::words::coloured(ui, colour, text);
+}
+
+/// The next item takes no text baseline. A table cell starts on the row's
+/// baseline, which a button in an earlier cell raised, and Dear ImGui
+/// lowers a selectable by it. Keep the hit box level with the wells so
+/// the row pitch stays at the control height plus both cell insets.
+pub(crate) fn level_with_cell(ui: &Ui) {
+    // SAFETY: the current window on the UI thread inside a frame (`ui`
+    // borrows it); null outside a window.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            (*window).DC.CurrLineTextBaseOffset = 0.0;
+        }
     }
 }
 
@@ -535,5 +1008,109 @@ mod tests {
     fn a_column_with_no_width_takes_what_is_left() {
         let c = |width| Column { title: "", width, right: false };
         assert_eq!(columns_at(&[c(50.0), c(0.0), c(30.0)], 200.0), [(0.0, 50.0), (50.0, 120.0), (170.0, 30.0)]);
+    }
+
+    #[test]
+    fn row_grid_keeps_the_last_value_before_optional_table_columns() {
+        let c = |width| Column { title: "", width, right: false };
+        let columns = [c(0.0), c(110.0), c(120.0)];
+        assert_eq!(table_cells(&columns, 250.0, 52.0), [(0.0, 130.0), (0.0, 0.0), (130.0, 120.0)]);
+        assert_eq!(table_cells(&columns, 180.0, 52.0), [(0.0, 180.0), (0.0, 0.0), (0.0, 0.0)]);
+        assert_eq!(table_cells(&columns, 400.0, 52.0), columns_at(&columns, 400.0));
+    }
+
+    #[test]
+    fn table_columns_cover_the_width_and_stop_at_its_edge() {
+        let c = |width| Column { title: "", width, right: false };
+        assert_eq!(columns_at(&[c(20.0), c(30.0)], 60.0), [(0.0, 20.0), (20.0, 40.0)]);
+        assert_eq!(columns_at(&[c(20.0), c(0.0), c(0.0)], 61.0), [(0.0, 20.0), (20.0, 20.5), (40.5, 20.5)]);
+        assert_eq!(columns_at(&[c(20.0), c(30.0), c(0.0)], 32.0), [(0.0, 20.0), (20.0, 12.0), (32.0, 0.0)]);
+    }
+
+    #[test]
+    fn row_selection_and_press_use_the_drawn_colours() {
+        let rest = Touch::default();
+        let held = Touch { held: true, ..rest };
+        assert_eq!(row_fill(&rest, true, true), t::SELECTED);
+        assert_eq!(row_fill(&rest, true, false), t::SELECTED_IDLE);
+        assert_eq!(row_fill(&held, false, false), t::SELECTED);
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod list_tests {
+    use super::*;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::ui::kit::tokens::density::Density;
+
+    #[test]
+    fn panel_columns_and_bodies_inset_controls_even_in_a_flush_host() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([800.0, 700.0], 1.0) else {
+            return;
+        };
+        let mut checked = 0;
+        h.draw(|ui| {
+            for (i, density) in [Density::Comfortable, Density::Compact].into_iter().enumerate() {
+                let _density = crate::ui::kit::tokens::density::density(ui, density);
+                let _flush = ui.push_style_var(StyleVar::WindowPadding([0.0; 2]));
+                ui.window(format!("Host###insets-{i}"))
+                    .position([10.0, 10.0 + 300.0 * i as f32], dear_imgui_rs::Condition::Always)
+                    .size([640.0, 280.0], dear_imgui_rs::Condition::Always)
+                    .build(|| {
+                        let mut check = || {
+                            let [x, y] = ui.window_pos();
+                            let [w, h] = ui.window_size();
+                            let [px, py] = theme::WINDOW_PADDING;
+                            assert_eq!(ui.cursor_screen_pos(), [x + px, y + py]);
+                            assert_eq!(ui.content_region_avail(), [w - 2.0 * px, h - 2.0 * py]);
+                            list_row(ui, "Select", false);
+                            assert_eq!(ui.item_rect_min(), [x + px, y + py]);
+                            assert_eq!(ui.item_rect_max()[0], x + w - px);
+                            checked += 1;
+                        };
+                        crate::ui::kit::pane::window::beside(ui, "##column", 290.0, dear_imgui_rs::WindowFlags::empty(), &mut check);
+                        ui.same_line();
+                        crate::ui::kit::pane::window::body(ui, "##body", &mut check);
+                    });
+            }
+        })
+        .unwrap();
+        assert_eq!(checked, 4);
+    }
+
+    #[test]
+    fn inset_panes_keep_headers_and_targets_on_one_pitch_in_both_densities() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([800.0, 700.0], 1.0) else {
+            return;
+        };
+        h.draw(|ui| {
+            ui.window("Rows###rows-test")
+                .size([450.0, 520.0], dear_imgui_rs::Condition::Always)
+                .build(|| {
+                    for density in [Density::Compact, Density::Comfortable] {
+                        let _density = crate::ui::kit::tokens::density::density(ui, density);
+                        let start = ui.cursor_screen_pos();
+                        let [px, py] = theme::WINDOW_PADDING;
+                        let pitch = density.space().row_h;
+                        let gap = ui.clone_style().item_spacing();
+                        crate::ui::kit::pane::window::inset(ui, &format!("rows-{density:?}"), [360., 180.], || {
+                            let [x, y] = ui.cursor_screen_pos();
+                            assert_eq!([x, y], [start[0] + px, start[1] + py]);
+                            list_heading_space(ui);
+                            for (i, label) in ["First", "Second"].iter().enumerate() {
+                                list_row(ui, label, i == 1);
+                                let top = y + (i + 1) as f32 * pitch;
+                                assert_eq!(ui.item_rect_min(), [x, top]);
+                                assert_eq!(ui.item_rect_max(), [start[0] + 360. - px, top + pitch]);
+                                assert_eq!(ui.cursor_screen_pos(), [x, top + pitch]);
+                                assert_eq!(ui.clone_style().item_spacing(), gap);
+                            }
+                        });
+                    }
+                });
+        })
+        .unwrap();
     }
 }

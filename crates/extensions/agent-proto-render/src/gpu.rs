@@ -25,7 +25,7 @@ pub struct GpuProfileParams {
     /// Each stage's passes too, by label.
     #[serde(default)]
     pub passes: bool,
-    /// Whose frames: the display's (default), private captures', or both.
+    /// Whose frames: the display's (default), a private draw's, or both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<GpuFrameSource>,
 }

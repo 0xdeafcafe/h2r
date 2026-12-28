@@ -24,7 +24,6 @@ layers:
       bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\wall'
     - shader: 'scenarios\skies\solo\deltatemple\shaders\capital_ship'
       bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\capitol_ship'
-  cloud: delta
 atmosphere:
   eye: ground
   mie: 1.6

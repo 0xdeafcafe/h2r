@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tags::defs::fourcc_text;
 
 use super::graph::{Address, Index};
+use super::shell::Doc;
 
 /// What a node is, for the chip's mark and colour and the bench it opens in
 /// (the concept's "Types and destinations").
@@ -194,7 +195,7 @@ pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
         b"hlmt" | b"mode" => rich("model", "Model", "model"),
         b"shad" => rich("shader", "Shader", "shader"),
         b"jmad" => kind("animation", "Animation"),
-        b"scnr" | b"sbsp" => kind("scenario", "Scenario"),
+        b"scnr" | b"sbsp" => kind("scenario", "Level"),
         b"weap" => KindTab { views: &[("model", "Overview"), ("vr", "VR poses")], ..thing("weapon", "Weapon") },
         b"vehi" => thing("vehicle", "Vehicle"),
         b"bipd" => thing("biped", "Biped"),
@@ -372,8 +373,8 @@ impl Scope {
     /// (docs/apps/studio/tag-editing.md, "The tag sheet").
     pub fn label(&self) -> &'static str {
         match self {
-            Scope::Level(_) => "This scenario",
-            Scope::Everywhere => "All scenarios",
+            Scope::Level(_) => "This level",
+            Scope::Everywhere => "All levels",
         }
     }
 
@@ -595,14 +596,27 @@ impl LibraryState {
     }
 }
 
+/// The assistant's pane, beside every page while it is out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AssistantPane {
+    pub out: bool,
+    /// It comes in front with the keyboard at the next draw.
+    pub front: bool,
+    /// It has the keyboard.
+    pub keys: bool,
+}
+
 /// The frame's state in the App.
 #[derive(Default)]
 pub struct Frame {
+    /// The page whose tab was unpinned: it closes when another takes the front.
+    pub loose_page: Option<super::shell::Page>,
     /// Last evaluated gameplay overlay, shared by the Level view and snapshots.
     #[cfg(feature = "native")]
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The Library pane (`ui::screens::library`).
     pub library: LibraryState,
+    pub assistant: AssistantPane,
     /// The page the guide was left on (`app::guide`): "" before its first.
     pub guide: &'static str,
     pub chain: Chain,
@@ -718,6 +732,8 @@ pub struct Frame {
     /// Continue (`App::load_session_snapshot`, `App::continue_session`).
     #[cfg(feature = "native")]
     pub held_session: Option<super::restore::HeldSession>,
+    #[cfg(feature = "native")]
+    pub(crate) restart: Box<super::restore::RestartState>,
 }
 
 /// The Tags home's own filters, shared by its controls and `chain.layout`.
@@ -730,8 +746,53 @@ pub struct TagsHome {
     pub shared: bool,
     /// Under their classes rather than their folders.
     pub by_type: bool,
+    /// An owner and its parts, with other owners shown as links.
+    pub objects: bool,
+    /// Most recently opened first. Keep addresses so changing level or
+    /// rebuilding the index cannot point at a different object.
+    pub recent_objects: Vec<String>,
+    /// Reveal this object once its parts have been read. Never restored.
+    pub show_object: Option<String>,
     /// Search results as the folder tree rather than a flat list.
     pub search_tree: bool,
+}
+
+impl TagsHome {
+    pub(crate) fn remember_object(&mut self, address: &str) {
+        self.recent_objects.retain(|a| a != address);
+        self.recent_objects.insert(0, address.to_owned());
+        self.recent_objects.truncate(5);
+    }
+
+    pub(crate) fn snapshot(&self) -> Value {
+        json!({
+            "maps": self.maps,
+            "shared": self.shared,
+            "objects": self.objects,
+            "recent_objects": self.recent_objects,
+            "by_type": self.by_type,
+            "search_tree": self.search_tree,
+        })
+    }
+
+    pub(crate) fn restore(value: &Value) -> Self {
+        let mut home = Self {
+            maps: value["maps"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+            shared: value["shared"] == true,
+            objects: value["objects"] == true,
+            by_type: value["by_type"] == true,
+            search_tree: value["search_tree"] == true,
+            ..Self::default()
+        };
+        if let Some(recent) = value["recent_objects"].as_array() {
+            for address in recent.iter().take(5).rev().filter_map(Value::as_str) {
+                if matches!(Address::parse(address), Ok(Address::Tag { map: None, part: None, .. })) {
+                    home.remember_object(address);
+                }
+            }
+        }
+        home
+    }
 }
 
 /// The dragged widths of the frame's side panels, points; `None` follows
@@ -783,10 +844,10 @@ impl Frame {
         format!("{FRAME_INI_SECTION}\nAsideFolded={aside}\nStartHidden={start}\n")
     }
 
-    /// Take the settings an ini text keeps. One it does not name is off.
+    /// Take the settings an ini text keeps. A fresh window reopens its workspace.
     pub fn read_ini(&mut self, text: &str) {
         let mut inside = false;
-        (self.aside_folded, self.start_hidden) = (false, false);
+        (self.aside_folded, self.start_hidden) = (false, true);
         for line in text.lines().map(str::trim) {
             if line.starts_with('[') {
                 inside = line == FRAME_INI_SECTION;
@@ -882,35 +943,38 @@ impl Split {
 /// doing. `Frame::drawer` is the one that is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drawer {
-    Console,
     Problems,
     /// Studio tasks and their saved output.
     Jobs,
-    Patches,
-    /// The work agents left for the owner's verdict (`ui/review.rs`).
+    Changes,
     Review,
+    Console,
+    Chat,
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 5] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Review];
+    /// The order of the tabs at the foot of the window.
+    pub const ALL: [Drawer; 6] = [Drawer::Problems, Drawer::Jobs, Drawer::Changes, Drawer::Review, Drawer::Console, Drawer::Chat];
 
     pub fn id(self) -> &'static str {
         match self {
-            Drawer::Console => "console",
             Drawer::Problems => "problems",
             Drawer::Jobs => "jobs",
-            Drawer::Patches => "patches",
+            Drawer::Changes => "changes",
             Drawer::Review => "review",
+            Drawer::Console => "console",
+            Drawer::Chat => "chat",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Drawer::Console => "Console",
             Drawer::Problems => "Problems",
             Drawer::Jobs => "Output",
-            Drawer::Patches => "Changes",
+            Drawer::Changes => "Changes",
             Drawer::Review => "Review",
+            Drawer::Console => "Console",
+            Drawer::Chat => "Chat",
         }
     }
 
@@ -1304,10 +1368,23 @@ impl super::App {
     }
 }
 
+pub(crate) mod columns;
 #[cfg(feature = "native")]
 mod gameplay;
 #[cfg(feature = "native")]
 pub mod sync;
+
+/// The tool document `doc` is the one the bench of `link` opened: the HUD
+/// page for a package's HUD (`hud:`), whose tag's own tab has every other,
+/// UI Screens' for a screen (`wgit`, `screen:`, ...). It coming to the front
+/// keeps the chain.
+pub fn brought_by(link: &Link, doc: Doc) -> bool {
+    match doc {
+        Doc::Hud => matches!(&link.address, Address::Other { kind, .. } if kind == "hud"),
+        Doc::Ui => NodeType::of(&link.address) == NodeType::SCREEN,
+        _ => false,
+    }
+}
 
 #[cfg(test)]
 mod tests;

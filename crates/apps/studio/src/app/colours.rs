@@ -32,6 +32,7 @@ mod game;
 mod own;
 pub(crate) mod pictures;
 mod sort;
+mod sheet;
 pub(crate) mod together;
 
 use found::Found;
@@ -171,13 +172,19 @@ impl App {
             }
             Ask::Keep(colour) => self.colours_keep(colour),
             Ask::KeepGradient(clip) => self.gradient_keep("Gradient", &clip).map(drop),
-            Ask::RenameGradient { key, name } => self.gradient_rename(&key, &name),
+            Ask::RenameGradient { key, name } => {
+                swatches::rename_answer(&key, self.gradient_rename(&key, &name));
+                Ok(())
+            }
             Ask::DropGradient { key } => self.gradient_drop(&key),
             Ask::GradientPicture => pick_picture().map_or(Ok(()), |file| self.gradient_from_picture(&file).map(drop)),
             Ask::Make(swatches) => self.colours_make("Colours", &swatches).map(drop),
             Ask::Put { set, colour } => self.colours_put(&set, &Swatch { colour, name: String::new() }),
             Ask::Take { set, n } => self.colours_take(&set, n),
-            Ask::Rename { set, name } => self.colours_rename(&set, &name),
+            Ask::Rename { set, name } => {
+                swatches::rename_answer(&set, self.colours_rename(&set, &name));
+                Ok(())
+            }
             Ask::Remove { set } => self.colours_remove(&set),
             Ask::Picture => pick_picture().map_or(Ok(()), |file| self.colours_from_picture(&file).map(drop)),
             Ask::Read => self.game_colours_read(),

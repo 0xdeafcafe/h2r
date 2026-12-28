@@ -102,6 +102,9 @@ background.workspace = true
 # Structured logging (docs/runtime/logging/logging.md).
 logging.workspace = true
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+texture-pack = { path = "../../platform/texture-pack", optional = true }
+
 [features]
 # Each feature turns on the same feature of the core, and this crate's own deps.
 # `gpu` by default, as `game`'s defaults have it, so `-p game-render` alone
@@ -109,7 +112,7 @@ logging.workspace = true
 # default-features = false and passes its own.
 default = ["gpu"]
 desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
-gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "level-light/gpu", "dep:h1-render", "dep:h3-render", "dep:level-objects", "dep:level-mist", "dep:shaders", "dep:hud-edit"]
+gpu = ["dep:texture-pack", "game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "level-light/gpu", "dep:h1-render", "dep:h3-render", "dep:level-objects", "dep:level-mist", "dep:shaders", "dep:hud-edit"]
 movie-player = ["game-core/movie-player", "bink-hle/playback"]
 rules = ["game-core/rules", "dep:rules"]
 

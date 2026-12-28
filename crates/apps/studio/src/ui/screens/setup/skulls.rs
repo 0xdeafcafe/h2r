@@ -1,29 +1,38 @@
-//! The Skulls page: a card for every skull, with the box that puts it in
-//! the open set, and at the right the set's name and the skull picked.
+//! The picked skull and set membership are independent.
 
 use content::skull_set::{Dial, MAX_NAME, RETAIL, dials};
-use dear_imgui_rs::MouseButton;
+use dear_imgui_rs::{Key, TextureId};
+use crate::app::game_setup::{LevelsFrom, campaign::Pickable};
+use crate::app::shortcuts::{Context, Run};
+use crate::ui::kit::{bar, feedback, field, menu, tabs};
+use crate::ui::kit::coin::{Coin, miniatures};
+use crate::ui::kit::skull_art::Art;
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::tips::Bound;
 
-use super::{Destination, Kept, Question, many, none_saved, property, saved_row, saves, send};
+use super::{Destination, Kept, Question, many, packages_read, property, saves, send};
 use crate::app::game_setup::skulls::{Card as Skull, Listed, SkullsEdit, cards};
 use crate::app::game_setup::{Saved, SetupAction};
 use crate::app::shell::Page;
 use crate::app::{App, Doc};
-use crate::ui::kit::button::{Button, Tool, check};
-use crate::ui::kit::card::{CHOICE, Card};
+use crate::ui::kit::button::{Button, Tool, tick};
+use crate::ui::kit::card::{Card, Shot};
 use crate::ui::kit::field::{Change, Number, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::group;
+use crate::ui::kit::layout::{self, Area, Dock, Pad};
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::still;
 use crate::ui::screens::parts::{button, fact, opens, words_in};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-/// The narrowest a card is: they share the width that is left.
-const CARD_W: f32 = 220.0;
-const GAP: f32 = space::ICON;
+const FILTERS: [(&str, &str); 3] = [
+    ("All", "Every skull"),
+    ("In this set", "Only the skulls in the open set"),
+    ("Multiplayer", "Skulls allowed in a multiplayer game"),
+];
 
 fn edit(cx: &mut Cx<'_, '_>, edit: SkullsEdit) {
     send(cx, SetupAction::Skulls(edit));
@@ -31,6 +40,11 @@ fn edit(cx: &mut Cx<'_, '_>, edit: SkullsEdit) {
 
 pub(in crate::ui) struct Skulls {
     sets: Kept<Vec<Listed>>,
+    art: Art,
+    levels: Option<(LevelsFrom, Vec<Pickable>)>,
+    find: String,
+    find_set: String,
+    filter: usize,
     place: Kept<Destination>,
     /// The name or a dial is being written: one undo step until nobody is
     /// in it.
@@ -43,7 +57,7 @@ pub(in crate::ui) struct Skulls {
 
 impl Default for Skulls {
     fn default() -> Self {
-        Self { sets: Kept::default(), place: Kept::default(), writing: false, wrong: None, open: [true; 3] }
+        Self { art: Art::default(), levels: None, find: String::new(), find_set: String::new(), filter: 0, sets: Kept::default(), place: Kept::default(), writing: false, wrong: None, open: [true; 3] }
     }
 }
 
@@ -55,8 +69,12 @@ impl Skulls {
             self.wrong = None;
             cx.app.game_setup.skulls.steps.seal();
         }
+        let from = cx.app.campaign_levels_from();
+        if self.levels.as_ref().is_none_or(|(was, _)| *was != from) {
+            self.levels = Some((from, cx.app.campaign_levels()));
+        }
         let app = &*cx.app;
-        let (target, written) = (app.patch_package(None), app.game_setup.written);
+        let (target, written) = (app.patch_package(None), packages_read(app));
         self.sets.fit(format!("{target}|{written}"), || app.skull_sets());
         let page = &app.game_setup.skulls;
         self.place.fit(format!("{target}|{written}|{}|{:?}", page.set.name, page.source), || {
@@ -82,12 +100,15 @@ impl Skulls {
     }
 
     /// The set: its name, and where Save writes it.
-    fn set(&mut self, cx: &mut Cx<'_, '_>) {
+    fn set(&mut self, cx: &mut Cx<'_, '_>, all: &[Skull]) {
         let ui = cx.ui;
-        let count = cx.app.game_setup.skulls.set.on.len();
-        if !opens(ui, "skulls-set", "Skull set", &many(count, "skull"), &mut self.open[0]) {
+        let gold = all.iter().filter(|s| s.on && s.gold).count();
+        let silver = all.iter().filter(|s| s.on && !s.gold).count();
+        if !opens(ui, "skulls-set", "Skull set", "", &mut self.open[0]) {
             return;
         }
+        let tiers = format!("{gold} gold, {silver} silver");
+        fact(ui, "skull-set-difficulty", "Difficulty", "The gold and silver skulls in this set", &tiers);
         let set = cx.app.game_setup.skulls.set.clone();
         let tip = Tip::new("Name", "What the game's Skulls page calls it");
         let mut name = set.name.clone();
@@ -114,26 +135,42 @@ impl Skulls {
         if !opens(ui, "skulls-one", skull.name, "", &mut self.open[1]) {
             return;
         }
-        let tip = Tip::new("In the set", "Turns the skull on in a game that plays the set");
+        let tip = Tip::new("In this set", "Turns the skull on in a game that plays the set");
         let mut on = skull.on;
         let mut hit = false;
-        let words = if on { "On" } else { "Off" };
-        property("skull-on", tip).show(ui, |_, _| hit = check(ui, "skull-on", &Tip { name: words, ..tip }, &mut on, false, None));
+        property("skull-on", tip).show(ui, |_, _| hit = tick(ui, "skull-on", &tip, &mut on, None));
         if hit {
             edit(cx, SkullsEdit::Switch { index: skull.index, on });
         }
-        words_in(ui, skull.effect);
-        let tier = if skull.gold { "Gold, harder" } else { "Silver, for fun" };
+        let tier = if skull.gold { "Gold · Harder" } else { "Silver · For fun" };
         fact(ui, "skull-tier", "Kind", "Gold skulls make the game harder, silver ones are for fun", tier);
-        let ours = if skull.ours { "This game's" } else { "Halo 2's" };
-        fact(ui, "skull-whose", "Made by", "Halo 2 has fifteen skulls. The others are this game's own", ours);
-        let level = if skull.level.is_empty() { "Nowhere" } else { skull.level };
-        fact(ui, "skull-level", "Found in", "The level it lies in", level);
-        if skull.legendary {
-            fact(ui, "skull-legendary", "Difficulty", "It is only there on this difficulty", "Legendary");
-        }
-        let multiplayer = if skull.multiplayer { "Yes" } else { "No" };
+        words_in(ui, skull.effect);
+        let multiplayer = if skull.multiplayer { "Available" } else { "Unavailable" };
         fact(ui, "skull-multiplayer", "Multiplayer", "Whether a game type may turn it on", multiplayer);
+        if skull.level.is_empty() { return; }
+        crate::ui::kit::things::group(ui, "Where to find it", "", ui.content_region_avail()[0]);
+        let difficulty = if skull.legendary { "Legendary" } else { "Any difficulty" };
+        let level = self.levels.as_ref().and_then(|(_, list)| list.iter().find(|l| l.game == "halo2" && l.name.eq_ignore_ascii_case(skull.level)));
+        let photo = level.and_then(|level| cx.app.campaign_level_picture(&level.game, &level.map)).and_then(|p| {
+            let id = cx.studio.map_list.picture(cx.gpu, "skull-level", &p)?;
+            Some((id, [p.width, p.height]))
+        });
+        let why = level.and_then(|level| level.state.why()).or_else(|| cx.app.test_level_off().map(str::to_owned));
+        let off = why.as_deref().or(level.is_none().then_some("The mission's level is unavailable"));
+        let tip = Tip::new(skull.level, "Open this mission in the level editor");
+        let mut open = false;
+        if photo.is_some() {
+            let shot = Shot { id: "skull-level-picture", tip, note: difficulty, picture: photo, icon: Icon::Level, off };
+            open = shot.alone(ui, [ui.content_region_avail()[0], (ui.content_region_avail()[0] * 0.5).round()]).clicked;
+        }
+        property("skull-mission", Tip::new("Mission", tip.does)).show(ui, |w, _| {
+            let link = Button::new("skull-level", skull.level, tip.does).tone(crate::ui::kit::button::Tone::Link).off(off);
+            open |= link.width(link.natural(ui).min(w)).show(ui);
+        });
+        if open && let Some(level) = level {
+            cx.app.show_mission_level(&level.map, cx.actions);
+        }
+        fact(ui, "skull-level-difficulty", "Difficulty", "The difficulty needed to find this skull", difficulty);
     }
 
     /// The numbers of the effect of a skull of ours.
@@ -169,7 +206,8 @@ impl Skulls {
         let same = all.iter().all(|d| set.value(skull.key, d.key).is_none_or(|v| v == d.default));
         let back = Button::new("skull-dials-reset", "Defaults", "Puts every number of the effect back");
         if button(ui, back.off(same.then_some("They are the defaults already"))) {
-            to = all.iter().map(|d| (d.key, d.default)).collect();
+            edit(cx, SkullsEdit::Defaults(skull.key));
+            return;
         }
         for (key, value) in to {
             edit(cx, SkullsEdit::Dial { skull: skull.key.to_owned(), key: key.to_owned(), value });
@@ -177,38 +215,32 @@ impl Skulls {
     }
 }
 
-/// The cards of `skulls`, as many across as there is room for. The second
-/// is what a press asked for.
-fn grid(cx: &Cx<'_, '_>, skulls: &[Skull], picked: usize) -> Option<SkullsEdit> {
+fn grid(cx: &mut Cx<'_, '_>, art: &mut Art, skulls: &[&Skull], picked: usize, width: f32, (columns, height, bottom): (usize, f32, f32)) -> Option<SkullsEdit> {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    let across = ((room + GAP) / (CARD_W + GAP)).floor().max(1.0) as usize;
-    let w = ((room + GAP) / across as f32 - GAP).floor();
+    let least = (width / columns as f32).max(size::FORM_INLINE_MIN);
     let mut asked = None;
-    for (n, skull) in skulls.iter().enumerate() {
-        let (column, line) = ((n % across) as f32, (n / across) as f32);
-        ui.set_cursor_screen_pos([x + space::EDGE + column * (w + GAP), y + line * (CHOICE + GAP)]);
+    layout::tiles(ui, width, [least, height], 0.0, skulls.len(), |n, cell| {
+        let skull = skulls[n];
         let id = format!("skull-card-{}", skull.key);
-        let card = Card {
-            id: &id,
-            tip: Tip::new(skull.name, skull.effect),
-            note: skull.effect,
-            picture: None,
-            icon: Icon::Skull,
-            selected: picked == skull.index,
-            off: None,
+        let selected = picked == skull.index;
+        let coin = Coin {
+            id: &id, tip: Tip::new(skull.name, skull.effect), member: skull.on, selected,
+            art: art.get(cx, skull.index),
         };
-        let tick = if skull.on { Tip::new("Take it out", "Turns the skull off in the set") } else { Tip::new("Put it in", "Turns the skull on in the set") };
-        let (on, boxed) = card.member(ui, w, skull.on, &tick);
-        if boxed || (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left)) {
-            asked = Some(SkullsEdit::Switch { index: skull.index, on: !skull.on });
-        } else if on.clicked {
-            asked = Some(SkullsEdit::Select(skull.index));
-        }
-    }
-    let lines = skulls.len().div_ceil(across) as f32;
-    end_at(ui, [x, y + lines * (CHOICE + GAP)]);
+        let pad = Pad { top: space::EDGE, bottom, ..Default::default() };
+        cell.pad(pad).draw(ui, |room| {
+            let (hit, mut change) = coin.show(ui, room.size());
+            if let Some(_menu) = menu::context(ui, &id, &hit) {
+                change |= menu::MenuRow::new("skull-toggle", if skull.on { "Remove from set" } else { "Add to set" })
+                    .does(skull.effect).key(Bound::Focused("Space")).show(ui);
+            }
+            if change {
+                asked = Some(SkullsEdit::Switch { index: skull.index, on: !skull.on });
+            } else if hit.clicked || hit.focused && !selected {
+                asked = Some(SkullsEdit::Select(skull.index));
+            }
+        });
+    });
     asked
 }
 
@@ -226,12 +258,42 @@ impl Screen for Skulls {
         Self::question(cx);
         let page = &cx.app.game_setup.skulls;
         let (all, picked) = (cards(&page.set), page.selected);
+        crate::ui::interact::offer_keys(cx.ui, Context::Skulls, |_, run| matches!(run, Run::Panel));
+        let find = self.find.trim().to_lowercase();
+        let filter = self.filter;
+        let visible = |s: &&Skull| (match filter { 1 => s.on, 2 => s.multiplayer, _ => true })
+            && find.split_whitespace().all(|word| [s.name, s.level, s.effect].iter().any(|v| v.to_lowercase().contains(word)));
         let mut asked = None;
-        scroll(cx.ui, "##skulls", cx.room, || {
+        let ui = cx.ui;
+        let room = cx.room;
+        Area::here(ui, room).scroll(ui, "##skulls", |column| {
             let (retail, ours) = all.split_at(RETAIL.min(all.len()));
-            for (words, skulls) in [("Halo 2's skulls", retail), ("This game's skulls", ours)] {
-                group(cx.ui, words);
-                asked = asked.take().or(grid(cx, skulls, picked));
+            let mut found = false;
+            let groups = [
+                ("Halo 2", retail, 5, size::SCREEN_STRIP[0], space::FIELD),
+                ("Extra skulls", ours, 6, size::LIST_SIDE_MIN, 0.0),
+            ];
+            for (words, skulls, cols, height, bottom) in groups {
+                let shown: Vec<_> = skulls.iter().filter(visible).collect();
+                if shown.is_empty() { continue; }
+                found = true;
+                column.band(size::BAND, |head| crate::ui::kit::things::group(ui, words, &shown.len().to_string(), head.width()));
+                column.inset(Pad::sides(space::EDGE, space::ICON), |column| {
+                    let picked_edit = column.put(|width| grid(cx, &mut self.art, &shown, picked, width, (cols, height, bottom)));
+                    asked = picked_edit.or(asked.take());
+                });
+            }
+            if !found {
+                let (title, hint) = if filter == 1 && find.is_empty() {
+                    ("This set is empty", "Tick a skull to add it to the set.")
+                } else {
+                    ("No matching skulls", "Try a name, effect or mission.")
+                };
+                let reset = ("Show all skulls", "Clear the search and show every skull");
+                if column.put(|width| feedback::empty(ui, "skull-reset", Icon::Search, title, hint, Some(reset), [width, room[1]])) {
+                    self.find.clear();
+                    self.filter = 0;
+                }
             }
         });
         if let Some(asked) = asked {
@@ -250,15 +312,47 @@ impl Screen for Skulls {
             "sets" => {
                 let source = cx.app.game_setup.skulls.source.clone();
                 let mut open = None;
-                scroll(ui, "##skull-sets", room, || {
+                let mut dock = Dock::new(ui, Area::here(ui, room));
+                dock.gap(space::EDGE);
+                dock.top(size::SEARCH, |bar| {
+                    field::search(ui, "set-find", Tip::new("Find a set", "Searches saved set names"), "Find a set", &mut self.find_set, bar.width());
+                });
+                let find = self.find_set.trim().to_lowercase();
+                let list = dock.rest();
+                list.scroll(ui, "##skull-sets", |column| {
                     let sets = self.sets.get().map(Vec::as_slice).unwrap_or_default();
                     if sets.is_empty() {
-                        none_saved(ui);
+                        feedback::empty(ui, "skull-unsaved", Icon::Save, "No saved sets",
+                            "Tick the skulls you want, name the set in Properties and choose File > Save.", None, list.size());
+                        return;
+                    }
+                    if !sets.iter().any(|l| l.set.name.to_lowercase().contains(&find)) {
+                        if feedback::empty(ui, "skull-sets-reset", Icon::Search, "No matching sets", "",
+                            Some(("Show all sets", "Clear the set search")), list.size())
+                        {
+                            self.find_set.clear();
+                        }
+                        return;
                     }
                     for (n, l) in sets.iter().enumerate() {
+                        if !l.set.name.to_lowercase().contains(&find) { continue; }
                         let on = source.as_ref().is_some_and(|s| s.package == l.package && s.path == l.path);
                         let count = many(l.set.on.len(), "skull");
-                        if saved_row(cx, &format!("skull-set-{n}"), &l.set.name, &count, (l.package.as_str(), l.path.as_str()), on) {
+                        let pics: Vec<TextureId> = cards(&l.set).into_iter().filter(|s| s.on)
+                            .filter_map(|s| self.art.get(cx, s.index)).collect();
+                        let help = format!("{count} in {}", l.package);
+                        let id = format!("skull-set-{n}");
+                        let number = l.set.on.len().to_string();
+                        let hit = column.put(|_| Row::new(&id, &l.set.name).list().note(&number).does(&help).selected(on, cx.focused).show(ui));
+                        if !pics.is_empty() {
+                            column.band(size::row(), |members| {
+                                still(ui, &format!("##{id}-members"), members.size(), || {
+                                    let body = Area::here(ui, members.size()).pad(Pad { left: space::EDGE, ..Default::default() });
+                                    miniatures(ui, body.corners().0, body.width(), &pics);
+                                });
+                            });
+                        }
+                        if !on && (hit.clicked || hit.opened) {
                             open = Some(SetupAction::OpenSkulls { package: l.package.clone(), path: l.path.clone() });
                         }
                     }
@@ -267,13 +361,34 @@ impl Screen for Skulls {
                     send(cx, open);
                 }
             }
-            "about" => scroll(ui, "##skull-about", room, || {
+            "about" => Area::here(ui, room).scroll(ui, "##skull-about", |_| {
                 let page = &cx.app.game_setup.skulls;
-                let skull = cards(&page.set).into_iter().nth(page.selected);
-                self.set(cx);
-                if let Some(skull) = skull {
-                    self.skull(cx, &skull);
-                    self.effect(cx, &skull);
+                let all = cards(&page.set);
+                let picked = page.selected;
+                self.set(cx, &all);
+                if let Some(skull) = all.get(picked) {
+                    self.skull(cx, skull);
+                    self.effect(cx, skull);
+                }
+                let mut others = all.iter().filter(|s| s.on && s.index != picked).peekable();
+                if others.peek().is_some() { crate::ui::kit::things::group(ui, "Also in this set", "", room[0]); }
+                for other in others {
+                    let id = format!("skull-member-{}", other.key);
+                    let art = self.art.get(cx, other.index);
+                    let card = Card {
+                        id: &id, tip: Tip::new(other.name, "Select this skull").note(other.effect).picture(art),
+                        note: other.effect, picture: art, icon: Icon::Skull, selected: false, off: None,
+                    };
+                    let hit = if let Some(texture) = art {
+                        card.drawn(ui, ui.content_region_avail()[0], size::row(), |[x, y], _| {
+                            miniatures(ui, [x - size::row() * 0.5, y - size::row() * 0.5], size::row(), &[texture]);
+                        })
+                    } else {
+                        card.choice(ui, ui.content_region_avail()[0])
+                    };
+                    if hit.clicked {
+                        edit(cx, SkullsEdit::Select(other.index));
+                    }
                 }
             }),
             _ => {}
@@ -285,18 +400,38 @@ impl Screen for Skulls {
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        if Tool::new("skulls-new", Icon::New, "New", "Starts a skull set with nothing in it").show(cx.ui) {
-            edit(cx, SkullsEdit::New);
-        }
+        let ui = cx.ui;
+        let io = ui.io();
+        let keys = !io.want_text_input() && !ui.is_any_item_active() && !io.key_shift() && !io.key_alt()
+            && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+        let cmd = io.key_ctrl() || io.key_super();
+        bar::ends(ui, cx.room[0], (cx.room[0] * 0.26).min(size::SCREEN_STRIP[1]), |end| match end {
+            bar::End::Left => {
+                let new = Tool::new("skulls-new", Icon::Add, "New set", "Starts an empty skull set").key(Bound::Panel("Start an empty skull set"));
+                if new.show(ui) || keys && !cmd && ui.is_key_pressed_with_repeat(Key::N, false) {
+                    edit(cx, SkullsEdit::New);
+                }
+                bar::next(ui);
+                let copy = Tool::new("skulls-copy", Icon::Duplicate, "Duplicate set…", "Copies the set and its effects under a free name");
+                if copy.key(Bound::Panel("Duplicate the skull set")).show(ui) || keys && cmd && ui.is_key_pressed_with_repeat(Key::D, false) {
+                    send(cx, SetupAction::DuplicateSkulls);
+                }
+                bar::gap(ui);
+                if let Some(index) = tabs::switch(ui, "skull-filter", &FILTERS, self.filter) {
+                    self.filter = index;
+                }
+            }
+            bar::End::Right => {
+                field::search(ui, "skull-find", Tip::new("Find a skull", "Searches names, effects and missions"), "Find a skull", &mut self.find, ui.content_region_avail()[0]);
+            }
+        });
     }
 
     fn status(&self, app: &App) -> Status {
         let on = app.game_setup.skulls.set.on.len();
-        let mut cells = vec![Cell { id: "on", words: if on == 0 { "None on".into() } else { format!("{on} on") }, does: "The skulls the set turns on", acts: false }];
-        if let Some(place) = self.place.get() {
-            cells.push(Cell { id: "place", words: place.words(), does: "Where Save writes the set", acts: true });
-        }
-        Status { hint: "Pick a skull to see what it does. The box on it puts it in the set".into(), cells }
+        let cells = vec![Cell { id: "place", words: format!("{on} of {} selected", content::skull_set::KEYS.len()),
+            does: "Show the set and where it saves in Properties", acts: true }];
+        Status { hint: "Use the arrows to pick a skull. Space adds it to the set or takes it out.".into(), cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

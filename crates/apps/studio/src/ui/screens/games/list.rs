@@ -1,6 +1,6 @@
 //! The list of games, under the tools that add one and narrow it.
 
-use dear_imgui_rs::{Key as K, MouseButton, StyleVar, Ui};
+use dear_imgui_rs::{Key as K, MouseButton, Ui};
 
 use super::{Ask, Games, Keep};
 use crate::app::films::size_line;
@@ -12,20 +12,21 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level as Meant};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row::Rows;
 use crate::ui::kit::tabs;
-use crate::ui::kit::things::{self, Banner, Columns, Dot, THING, Thing};
+use crate::ui::kit::things::{self, Banner, Columns, Dot, Thing};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::touch::Touch;
 use crate::ui::shell::Cx;
 use cmd_import::Game;
 
 const FIND: &str = "Search games and levels";
-const FIND_W: f32 = 200.0;
 const ADD: (&str, &str) = ("Add a game\u{2026}", "Picks a disc image, or one of the .map files of a folder. Dropping it on the window does the same");
 const LOOK: (&str, &str) = ("Look in a folder\u{2026}", "Picks a folder. What is in it is listed, and it is looked in again each time");
-pub(super) const REVEAL: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in its folder" };
+pub(super) use host_shell::words::show_in_manager;
 
 /// The name of a group of rows, and what is true of all of them.
 fn group(game: Option<Game>) -> (&'static str, &'static str) {
@@ -34,7 +35,7 @@ fn group(game: Option<Game>) -> (&'static str, &'static str) {
         Some(Game::Halo2) => ("Halo 2", "Opens as it is, straight from the disc"),
         Some(Game::Halo1) => ("Halo", ONCE),
         Some(Game::Halo3) => ("Halo 3", ONCE),
-        Some(Game::CampaignEvolved) => ("Halo: Campaign Evolved", "Looked into, and one level can be brought in"),
+        Some(Game::CampaignEvolved) => ("Halo: Campaign Evolved", "Browse files or import one level"),
         None => ("Not games", "ick could not read these"),
     }
 }
@@ -57,27 +58,44 @@ impl Games {
         let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
         let needs = self.rows.iter().filter(|r| r.needs()).count();
         let mut ask = None;
-        bar::tools(ui, "games-more", cx.room[0], FIND_W, |end, _| match end {
+        let find_width = (cx.room[0] * 0.42).clamp(size::FORM_VALUE_MIN, size::FORM_LABEL_W);
+        bar::tools(ui, "games-more", cx.room[0], find_width, |end, _| match end {
             bar::End::Left => {
-                let add = Button::new("games-add", ADD.0, ADD.1).tone(Tone::Primary).key(Bound::Own("Cmd+O")).off(off);
+                let compact = self.half.is_some();
+                let add = Button::new("games-add", if compact { "Add…" } else { ADD.0 }, ADD.1).tone(Tone::Primary).key(Bound::Own("Cmd+O")).off(off);
                 if bar::centred(ui, size::BUTTON, || add.show(ui)) {
                     ask = Some(Ask::Add);
                 }
-                bar::next(ui);
-                if bar::centred(ui, size::BUTTON, || Button::new("games-look", LOOK.0, LOOK.1).off(off).show(ui)) {
-                    ask = Some(Ask::Look);
+                if !compact {
+                    bar::next(ui);
+                    if bar::centred(ui, size::BUTTON, || Button::new("games-look", LOOK.0, LOOK.1).off(off).show(ui)) {
+                        ask = Some(Ask::Look);
+                    }
+                }
+                if cx.app.content_scan_paused() {
+                    bar::next(ui);
+                    if bar::centred(ui, size::BUTTON, || Button::new("games-read-again", "Look again", "Lists the games in the folders already chosen").show(ui)) {
+                        ask = Some(Ask::Rescan);
+                    }
                 }
                 bar::gap(ui);
                 let need = if needs > 0 { format!("Need you {needs}") } else { "Need you".to_owned() };
-                let words = [("All", "Every game"), (need.as_str(), "Those that something went wrong with"), ("Ready", "Those with levels that open")];
+                let words = [("All", "Every game"), (need.as_str(), "Games that need attention"), ("Ready", "Those with levels that open")];
                 let show = &mut cx.app.imports.show;
                 let on = Show::ALL.iter().position(|s| s == show).unwrap_or(0);
                 if let Some(n) = tabs::switch(ui, "games-show", &words, on) {
                     *show = Show::ALL[n];
                 }
+                if compact {
+                    bar::gap(ui);
+                    if bar::centred(ui, size::BUTTON, || Button::new("games-look", LOOK.0, LOOK.1).off(off).show(ui)) {
+                        ask = Some(Ask::Look);
+                    }
+                }
             }
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
-                search(ui, "games-find", Tip::new(FIND, "By a game, a level or the folder it is in"), FIND, &mut cx.app.imports.query, FIND_W);
+                crate::ui::interact::find_here(ui, crate::ui::interact::Panel::Page);
+                search(ui, "games-find", Tip::new(FIND, "By a game, a level or the folder it is in"), FIND, &mut cx.app.imports.query, find_width);
             }),
         });
         ask
@@ -85,15 +103,22 @@ impl Games {
 
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Ask> {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let kept = kept(cx);
-        let mut ask = said(cx).or(kept);
-        let top = ui.cursor_screen_pos()[1];
-        let room = [cx.room[0], (cx.room[1] - (top - y)).max(1.0)];
-        ui.set_cursor_screen_pos([x, top]);
-        if self.shown.is_empty() || self.bare() {
-            return self.nothing(cx, room).or(ask);
-        }
+        let room = cx.room;
+        let mut ask = None;
+        Area::here(ui, room).scroll(ui, "##games-list", |column| {
+            let kept = column.put(|width| kept(cx, width));
+            ask = column.put(|width| said(cx, width)).or(kept);
+            if self.shown.is_empty() || self.bare() {
+                ask = column.put(|wide| self.nothing(cx, [wide, room[1]])).or(ask.take());
+            } else {
+                ask = self.rows(cx, column).or(ask.take());
+            }
+        });
+        ask
+    }
+
+    fn rows(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>) -> Option<Ask> {
+        let ui = cx.ui;
         let rows = self.rows.clone();
         let shown: Vec<&Row> = self.shown.iter().map(|n| &rows[*n]).collect();
         let sizes: Vec<String> = shown.iter().map(|r| if r.bytes > 0 { size_line(r.bytes) } else { String::new() }).collect();
@@ -116,28 +141,26 @@ impl Games {
                 off: no_window.filter(|_| matches!(row.next(), Some(Next::Add | Next::Find))),
             })
             .collect();
-        // The scroll bar's room is kept, so the heads stand over the rows.
-        let wide = room[0] - ui.clone_style().scrollbar_size();
+        let wide = column.width();
         let columns = Columns::of(ui, &things, wide);
-        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        if !columns.under() {
-            things::heads(ui, &columns, room[0]);
+        if self.half.is_none() && columns.shows_levels() {
+            column.put(|wide| things::heads(ui, &columns, wide));
         }
-        let used = ui.cursor_screen_pos()[1] - top;
+        let mut ask = None;
         let focused = cx.focused && !self.in_levels;
-        scroll(ui, "##games-list", [room[0], (room[1] - used).max(1.0)], || {
+        column.put(|wide| Rows::default().within(ui, || {
             let mut last = None;
             for (row, thing) in shown.iter().zip(&things) {
-                if last != Some(row.game) {
+                if self.half.is_none() && last != Some(row.game) {
                     let (name, note) = group(row.game);
                     things::group(ui, name, note, wide);
                     last = Some(row.game);
                 }
                 let on = self.picked().is_some_and(|p| p.id == row.id);
-                if on && std::mem::take(&mut self.go) {
-                    in_sight(ui);
-                }
                 let hit = thing.show(ui, &columns, wide, on, focused);
+                if on && std::mem::take(&mut self.go) {
+                    in_sight(ui, &hit.on);
+                }
                 if hit.on.clicked || (hit.on.asks_menu(ui) && !on) {
                     self.in_levels = false;
                     ask = Some(Ask::Pick(row.id.clone()));
@@ -156,7 +179,7 @@ impl Games {
             if let Some(back) = put_back(cx, wide) {
                 ask = Some(back);
             }
-        });
+        }));
         ask
     }
 
@@ -192,19 +215,19 @@ impl Games {
             ask = Some(Ask::Show(super::LOG));
         }
         let nowhere = (row.path.as_os_str().is_empty() || row.state == State::Gone).then_some("It is not there");
-        if MenuRow::new("games-reveal", REVEAL).icon(Icon::FolderOpen).does("Shows it outside ick").off(nowhere).show(ui) {
+        if MenuRow::new("games-reveal", show_in_manager()).icon(Icon::FolderOpen).does("Shows it outside ick").off(nowhere).show(ui) {
             ask = Some(Ask::Reveal(row.path.clone()));
         }
         menu::rule(ui);
         let stays = cx.app.games_stays(row);
-        if MenuRow::new("games-off", "Take it off the list\u{2026}").icon(Icon::Remove).does(OFF).key(Bound::Own("Backspace")).off(stays).show(ui) {
+        if MenuRow::new("games-off", "Remove from list\u{2026}").icon(Icon::Remove).does(OFF).key(Bound::Own("Backspace")).off(stays).show(ui) {
             ask = Some(Ask::TakeOff(id()));
         }
         ask
     }
 
     /// There is no game at all: what is listed is only what could be added.
-    fn bare(&self) -> bool {
+    pub(super) fn bare(&self) -> bool {
         self.rows.iter().all(|r| r.state == State::Missing)
     }
 
@@ -213,16 +236,20 @@ impl Games {
         if !self.bare() {
             let act = Some(("Show everything", "Empties the search and shows every game"));
             let needs = cx.app.imports.show == Show::Needs && cx.app.imports.query.is_empty();
-            let (words, hint) =
-                if needs { ("Nothing needs you", "Every game here is as it should be") } else { ("Nothing here fits", "Try a game, a level or a folder") };
+            let (words, hint) = if needs {
+                ("No games need you", "Every game is ready or can wait")
+            } else {
+                ("No matching games", "Try a game, level or folder name")
+            };
             return feedback::empty(ui, "games-everything", Icon::Search, words, hint, act, room).then_some(Ask::Everything);
         }
         if cx.app.content_scanning() {
-            feedback::empty(ui, "games-looking", Icon::Disc, "Looking for your games", "The folder ick was given, and every place you added", None, room);
-            return None;
+            let act = Some(("Cancel", crate::app::activity::CANCEL_LIST));
+            return feedback::empty(ui, "games-looking", Icon::Disc, "Looking for your games", "The folder ick was given, and every place you added", act, room)
+                .then_some(Ask::CancelScan);
         }
-        let act = cx.studio.dialogs.then_some(ADD);
-        let hint = "The .iso of the Xbox disc, or the folder its .map files are in. It is read where it is, and not changed";
+        let act = cx.studio.dialogs.then_some(("Choose…", ADD.1));
+        let hint = "Drop it on this page, or choose it: a disc image, a folder, or loose .map files. It is read where it is.";
         feedback::empty(ui, "games-first", Icon::Disc, "Add your Halo 2 disc", hint, act, room).then_some(Ask::Add)
     }
 }
@@ -230,7 +257,7 @@ impl Games {
 pub(super) const AGAIN: &str = "Makes every level of it again from the start. Your own levels stay as they are";
 pub(super) const DELETE: (&str, &str) =
     ("Delete levels\u{2026}", "Picks converted levels to delete, and says how much room that gives back. The game itself, your own levels and your packages stay");
-pub(super) const OFF: &str = "Its disc, the levels converted from it and your packages stay";
+pub(super) const OFF: &str = "Keeps the disc, converted levels and your packages";
 
 pub(super) fn converting(state: &State) -> Option<&'static str> {
     matches!(state, State::Converting(_) | State::Next(_)).then_some("It is being converted, or is about to be")
@@ -248,24 +275,24 @@ fn icon(next: Next) -> Icon {
 }
 
 /// Bring the row at the cursor into the list's sight.
-fn in_sight(ui: &Ui) {
-    let at = ui.cursor_screen_pos()[1] - ui.window_pos()[1];
+fn in_sight(ui: &Ui, row: &Touch) {
+    let at = row.min[1] - ui.window_pos()[1];
     let tall = ui.window_size()[1];
     if at < size::BAND {
         ui.set_scroll_y((ui.scroll_y() + at - size::BAND).max(0.0));
-    } else if at + THING > tall {
-        ui.set_scroll_y(ui.scroll_y() + at + THING - tall);
+    } else if row.max[1] > ui.window_pos()[1] + tall {
+        ui.set_scroll_y(ui.scroll_y() + row.max[1] - ui.window_pos()[1] - tall);
     }
 }
 
 /// What came of what was asked for last, over the list.
-fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
+fn said(cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
     let ui = cx.ui;
-    let width = cx.room[0];
     if let Some(place) = cx.app.games_adding() {
         let about = format!("ick is finding out what is in {}.", place.display());
-        Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &[] }.show(ui, width);
-        return None;
+        let acts = [Button::new("games-add-cancel", "Cancel", "Stops looking at this disc or folder")];
+        return Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &acts }
+            .show(ui, width).map(|_| Ask::CancelScan);
     }
     if let Some(files) = cx.app.games_copying() {
         let words = format!("Looking for {files}");
@@ -278,7 +305,10 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
     match cx.app.games.said.clone()? {
         Said::NoGame(path, why) => {
             let name = super::details::leaf(&path);
-            let words = format!("{name} is not a game ick reads");
+            let words = match why.as_str() {
+                "There are no levels on it" | "There are no discs and no .map files in it" => format!("{name} has no Halo levels in it"),
+                _ => format!("Could not open {name}"),
+            };
             let about = format!("{}. ick reads the discs of Halo 2, Halo and Halo 3, and folders of their .map files.", why.trim_end_matches('.'));
             let acts = [Button::new("games-another", "Choose another\u{2026}", ADD.1).tone(Tone::Primary).off(off), close];
             let banner = Banner { level: Meant::Error, words: &words, amount: "", bar: None, about: &about, note: "", acts: &acts };
@@ -294,7 +324,7 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
 
 /// How a move of the converted levels stands, and that their folder can't
 /// be reached.
-fn kept(cx: &mut Cx<'_, '_>) -> Option<Ask> {
+fn kept(cx: &mut Cx<'_, '_>, width: f32) -> Option<Ask> {
     let ui = cx.ui;
     let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
     let (level, words, amount, bar, about, acts) = match cx.app.games_keeping() {
@@ -336,7 +366,7 @@ fn kept(cx: &mut Cx<'_, '_>) -> Option<Ask> {
     };
     let buttons: Vec<Button<'_>> = acts.iter().map(|a| a.0).collect();
     let banner = Banner { level, words, amount: &amount, bar, about: &about, note: "", acts: &buttons };
-    banner.show(ui, cx.room[0]).and_then(|n| acts.get(n)).map(|a| Ask::Keep(a.1))
+    banner.show(ui, width).and_then(|n| acts.get(n)).map(|a| Ask::Keep(a.1))
 }
 
 /// The end of the list, where some were taken off it.
@@ -346,13 +376,16 @@ fn put_back(cx: &Cx<'_, '_>, width: f32) -> Option<Ask> {
     if count == 0 {
         return None;
     }
-    let [x, y] = ui.cursor_screen_pos();
     let words = if count == 1 { "Put back the one you took off".to_owned() } else { format!("Put back the {count} you took off") };
     let button = Button::new("games-put-back", &words, "Lists them again, where ick finds them").tone(Tone::Link);
-    ui.set_cursor_screen_pos([x + (width - button.natural(ui)) * 0.5, y + space::EDGE]);
-    let hit = button.show(ui);
-    end_at(ui, [x, y + 2.0 * space::EDGE + size::BUTTON]);
-    hit.then_some(Ask::PutBack)
+    layout::column_wide(ui, width, |column| {
+        column.inset(Pad::sides(0.0, space::EDGE), |inset| {
+            inset.band(size::button(), |line| {
+                let area = line.stick(Stick::Top, [button.natural(ui), size::button()]);
+                area.draw(ui, |area| button.width(area.width()).show(ui))
+            })
+        })
+    }).flatten().filter(|hit| *hit).map(|_| Ask::PutBack)
 }
 
 #[cfg(test)]

@@ -23,8 +23,9 @@ bound.
 **New cinematic** asks how it starts and makes a package cinematic
 ([Package cinematics](#package-cinematics)).
 
-**Go to → Cinematic drafts** opens a source draft with its timeline in a pane
-of the screen. Drafts are stored in the Studio data directory. Open a
+**Cinematic drafts** opens the draft workspace. The tree lists saved
+drafts and their timed cues. Pick a cue to inspect its source and edit
+it. Drafts are stored in the Studio data directory. Open a
 scenario and use **Compile into** to install the script in the open editor
 map. Its cues then appear in that scenario's Cinematics view. The cue being
 typed is written into the draft before **Compile into**, another cue or
@@ -231,7 +232,7 @@ reads the switch as the map plays it (`app::cinematics::bsp`):
 |---|---|---|
 | 1 | the scene's own literal `switch_bsp` / `switch_bsp_by_name` before the shot (`own_switch`) | that BSP |
 | 2 | the last literal switch before the call to the scene in a script that calls it, else in that one's callers, three levels up (`inherited`) | that BSP |
-| 3 | the BSP whose bounds hold the shot's camera point, or the cutscene flag its camera animation is put at (`anchor`, `holding`) | that BSP |
+| 3 | the structure containing the current shot's camera point, or the cutscene flag its camera animation is put at (`anchor`, `LevelCollision::locate`) | that BSP |
 
 A switch to an expression (`(switch_bsp (structure_bsp_index))`) is not
 followed. A level with one BSP has nothing to switch.
@@ -241,7 +242,7 @@ followed. A level with one BSP has nothing to switch.
 | The game | the seek that starts a scrub, after the start is saved, before the first burst (`seek::Session::bsp`, `Job::with_bsp`) | `sim.bsp.switch {bsp, queue: true}` with the scene's BSP (2, else 3 of the first shot), when it renders another; the burst's ticks take the switch and Stop's load puts the old one back. A game that will not switch runs nothing and keeps no start |
 | The game | playing it from the start, before `cinematic.play` | the same switch; a refusal plays nothing and says why |
 | The game | the scene's own switches (1) | it runs them itself |
-| Studio's view | the playhead goes into another shot (`App::cinematic_view_bsp`), once a shot | with `cine.set {follow: true}`, a shot whose camera is an animation is framed at the cutscene flag it is put at |
+| Studio's view | the playhead goes into another shot or across a literal BSP switch (`App::cinematic_view_bsp`) | with `cine.set {follow: true}`, a shot whose camera is an animation is framed at the cutscene flag it is put at |
 
 The ruler and `cinematic.scrub {in_game: true, tick}` hold the playhead to
 the static length (a lower bound when a wait could not be timed) or the
@@ -255,7 +256,7 @@ real end.
 |---|---|
 | The fields at the right, `cinematic.point.set` | `App::cinematic_point_set`, one undo step |
 | Gizmo drag in the viewport | the shared camera-keys gizmo (`ViewportView::camera_key_gizmo`, `viewport::cinematics::PointKey`), `CinematicAction::Gesture`, one undo step a drag |
-| To the map | `Level::patches` (24 bytes a changed point) to `scenario_edit::Session::set_cinematic_changes`. **Save** keeps them in the level's document ([level-document.md](../../tools/scenario-edit/level-document.md#the-camera-points)), and **Export map...** writes them with the map |
+| To the map | `Level::patches` (24 bytes a changed point) to `scenario_edit::Session::set_cinematic_changes`. **Save** keeps them in the level's document ([level-document.md](../../tools/scenario-edit/level-document.md#the-camera-points)), and **Export map for this game...** writes them with the map |
 | To the paired game | the game's `cinematic.point.set`, at the end of a drag and after each set |
 
 The viewport draws every point with the way it looks, the shown cutscene's
@@ -411,7 +412,7 @@ through as they do.
 | Shot | C, or a camera point dragged onto the timeline; its ends, its fields and its menu | **Shot from here** | `cine.shot.here`, `cine.edit` |
 | A mouth | ⇧L on a line or a Face clip, **Shape the mouth** in its menu, **Shape their mouth** in a line's fields, **From the lines** in a face's ([below](#a-mouth-on-the-timeline)) | | `cine.mouth`; `cine.edit` for its keys |
 | JMA shot | **Bring in a camera** (at the picked mark) | | `cine.shot.import` |
-| Save | ⌘S, or the unsaved-edits list | | `cine.save` |
+| Save | ⌘S, **Save it** in Properties, or the unsaved-edits list | | `cine.save` |
 
 | Template | Starts with |
 |---|---|
@@ -986,7 +987,9 @@ its edits across the four stacks that hold them.
 **Undo** and **Redo** in the Edit menu (Cmd-Z, Shift-Cmd-Z, `doc.undo`)
 while the Cinematic screen is in front run one
 call, `App::cinematic_history_step`: the newest edit, from whichever
-stack holds it. The Edit menu names the step, "Undo Move a camera point"
+stack holds it. The World's [Camera tool](design/world.md#camera) runs it too
+while the next step is a camera point's (`App::cameras_take_undo`).
+The Edit menu names the step, "Undo Move a camera point"
 (`Kind::does`; `EditOwner::Cinematic`, [studio-flow.md](studio-flow.md)). With no step
 left, Undo falls to the stacks the map's unsaved mark counts, and brings
 that editor forward and names it, as on any page. `shell.tabs` gives the

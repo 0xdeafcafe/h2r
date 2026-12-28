@@ -36,6 +36,8 @@
 //! thousands of units out: in the character's frame its far parts would
 //! be cut away.
 
+mod shown;
+
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -58,51 +60,8 @@ use super::pose_spots::{Spot, SpotKind};
 use super::stage_light::Rig;
 use crate::viewport::level::{Loading, SkyLayer};
 
-/// Which renderer drew the stage's picture: what `pose.render` answers as
-/// `quality`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Quality {
-    /// The game's own object draw.
-    Game,
-    /// The native preview: base maps and one key light.
-    Preview,
-}
-
-impl Quality {
-    pub fn name(self) -> &'static str {
-        match self {
-            Quality::Game => "game",
-            Quality::Preview => "preview",
-        }
-    }
-}
-
-/// What drew the page's stage last: what its renderer's chip says, and
-/// what the page's shots wait on.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum Shown {
-    /// Nothing drawn yet.
-    #[default]
-    None,
-    /// The game's renderer, and the parts not as in the game, each named.
-    Game(Vec<Lack>),
-    /// The preview while the game's renderer loads the character or
-    /// compiles its pipelines.
-    Loading,
-    /// The preview, and why the game's renderer cannot draw the character.
-    Preview(String),
-}
-
-impl Shown {
-    /// The quality the picture is in; `None` before the first.
-    pub fn quality(&self) -> Option<Quality> {
-        match self {
-            Shown::None => None,
-            Shown::Game(_) => Some(Quality::Game),
-            Shown::Loading | Shown::Preview(_) => Some(Quality::Preview),
-        }
-    }
-}
+pub use shown::{Quality, Shown};
+pub(crate) use shown::backdrop_scene;
 
 /// The scene key of the posed character: the frame holds it alone. It is
 /// the handle the probe arms the object tap with
@@ -1004,13 +963,6 @@ pub(crate) fn sky_view(view: frame_types::RenderCamera, reach: Option<f32>, turn
     let forward = [c * yaw.cos(), c * yaw.sin(), s];
     let up = [-s * yaw.cos(), -s * yaw.sin(), c];
     frame_types::RenderCamera { near: (far * 1e-4).max(view.near), far, forward, up, projection_xy: None, ..view }
-}
-
-/// What the backdrop pass needs of a picture of `model` at `camera` lit by
-/// `light`: the frame's view, the posed bounds and the key's way.
-pub(crate) fn backdrop_scene(camera: &Camera, size: [u32; 2], model: &PoseModel, light: &Rig) -> Scene {
-    let nodes: Vec<[f32; 3]> = model.nodes.iter().map(|n| n.position).collect();
-    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera), soles: backdrop::soles(&nodes, model.bounds), floor: None }
 }
 
 /// What the character's load reads of `app`, taken on the UI thread (the

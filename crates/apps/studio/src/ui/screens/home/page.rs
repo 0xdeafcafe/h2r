@@ -4,17 +4,16 @@
 use dear_imgui_rs::{Key, PopupQueryFlags};
 
 use super::levels::Levels;
-use super::parts::{LEFT, Pen, Pressed, RIGHT, WIDE};
+use super::parts::{LEFT, Pen, Pressed};
 use super::{disc, left, parts, waits, was};
+use super::was::Activity;
 use crate::app::App;
 use crate::app::guide::START;
 use crate::app::level_catalog::ContentSummary;
 use crate::app::shell::{LinkPage, Page};
-use crate::theme;
 use crate::ui::guide;
 use crate::ui::interact;
-use crate::ui::kit::tokens::{self as t, space};
-use crate::ui::kit::touch::{end_at, fill, scroll};
+use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{keys as kit_keys, start};
 use crate::ui::screens::game_type::New;
 use crate::ui::shell::{Cell, Cx, Screen, Status};
@@ -43,7 +42,6 @@ pub(in crate::ui::screens) struct Home {
 struct Keys {
     /// They are the page's: nothing is typed in and nothing is over it.
     free: bool,
-    make: bool,
 }
 
 impl Screen for Home {
@@ -71,21 +69,9 @@ impl Screen for Home {
         let first = self.asks && self.disc.first(&found);
         let keys = self.keys(cx, first);
 
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
-        let beside = w >= WIDE;
-        let right = if beside { RIGHT } else { 0.0 };
-        let middle = (w - LEFT - right).max(1.0);
-        {
-            let dl = theme::paint();
-            fill(&dl, [x, y], [x + LEFT - 1.0, y + h], t::PANE);
-            fill(&dl, [x + LEFT - 1.0, y], [x + LEFT, y + h], t::LINE);
-            if beside {
-                fill(&dl, [x + w - right, y], [x + w, y + h], t::PANE);
-                fill(&dl, [x + w - right, y], [x + w - right + 1.0, y + h], t::LINE);
-            }
-        }
-        scroll(ui, "##home-ways", [LEFT - 1.0, h], || left::draw(cx, &read, &mut self.new, keys.make, first, h));
+        let ([x, y], [middle, h], right) = parts::frame(ui, cx.room);
+        let beside = right > 0.0;
+        scroll(ui, "##home-ways", [LEFT - parts::BORDER, h], || left::draw(cx, &read, &mut self.new, first, h));
         ui.set_cursor_screen_pos([x + LEFT, y]);
         scroll(ui, "##home-page", [middle, h], || {
             interact::panel(ui, interact::Panel::Page);
@@ -98,8 +84,8 @@ impl Screen for Home {
             end_at(ui, [left, pen.y]);
         });
         if beside {
-            ui.set_cursor_screen_pos([x + w - right + 1.0, y]);
-            scroll(ui, "##home-side", [right - 1.0, h], || {
+            ui.set_cursor_screen_pos([x + LEFT + middle + parts::BORDER, y]);
+            scroll(ui, "##home-side", [right - parts::BORDER, h], || {
                 let mut pen = Pen::here(ui);
                 let left = pen.x;
                 self.side(cx, &mut pen, first);
@@ -135,10 +121,13 @@ impl Home {
         }
         let once = |key| ui.is_key_pressed_with_repeat(key, false);
         if io.key_super() || io.key_ctrl() {
-            if once(Key::O) && !first {
+            if once(Key::O) {
                 every_level(cx.app);
             }
-            return Keys { free: false, make: once(Key::N) };
+            if once(Key::N) {
+                cx.app.dialogs.new_map.get_or_insert_default();
+            }
+            return Keys::default();
         }
         if io.want_text_input() || ui.is_any_item_active() {
             return Keys::default();
@@ -149,7 +138,7 @@ impl Home {
             }
             return Keys::default();
         }
-        Keys { free: true, make: false }
+        Keys { free: true }
     }
 
     /// The middle: where the user was, or the question where the disc is,
@@ -162,20 +151,18 @@ impl Home {
                 pressed = Some(Pressed::All);
             }
             if self.disc.first(found) {
-                let (title, note) = ("Then, what do you want to make?", "You can read these now. They open once your disc is in.");
-                if start::title_width(ui, title) + ui.calc_text_size(note)[0] + 3.0 * start::INSET <= pen.w {
-                    pen.put(ui, |w| start::section_note(ui, title, note, w));
-                } else {
-                    pen.put(ui, |w| start::section_note(ui, title, "", w));
-                    let mut under = pen.inside(start::INSET);
-                    under.gap(space::WORD);
-                    under.tell(ui, t::DIM, note);
-                    pen.y = under.y;
-                }
+                let title = "Then, what do you want to make?";
+                let note = "You can read these now. They open once your disc is in.";
+                let fits = start::title_width(ui, title) + ui.calc_text_size(note)[0] + 3.0 * start::INSET <= pen.w;
+                pen.put(ui, |w| start::section_note(ui, title, if fits { note } else { "" }, w));
             }
         } else {
-            if self.was.draw(cx, pen, read, found, keys.free) {
+            let activity = self.was.draw(cx, pen, read, keys.free);
+            if matches!(activity, Activity::FindDisc) {
                 self.disc.ask();
+            }
+            if matches!(activity, Activity::Empty) {
+                was::start_with(cx, pen, read, found);
             }
             let done = cx.app.first_steps(read.halo2() > 0 || cx.app.source().is_some());
             pressed = parts::steps_bar(ui, pen, done);

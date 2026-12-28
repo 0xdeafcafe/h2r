@@ -74,11 +74,12 @@ pub(super) fn once(made: &Made) -> BTreeSet<(TagId, usize)> {
     made.sheets.iter().filter(|s| s.tile.unwrap_or_default().times == [1.0; 2]).map(|s| (s.bitmap, s.image)).collect()
 }
 
-/// What wears one of `shaders` beside `mode`.
-pub(super) fn wearing(shaders: &HashSet<TagId>, mode: TagId, graph: &Graph) -> Wearers {
+/// What wears one of `shaders` beside `mode`, and beside `two`, the other
+/// model of the same weapon, where that is no other.
+pub(super) fn wearing(shaders: &HashSet<TagId>, mode: TagId, two: Option<TagId>, graph: &Graph) -> Wearers {
     let any = |of: &[TagId]| of.iter().any(|s| shaders.contains(s));
     let name = |id: TagId| graph.names.get(&id).map_or("", String::as_str);
-    let models = graph.modes.iter().filter(|(id, of)| *id != mode && any(of)).map(|(id, _)| name(*id)).collect();
+    let models = graph.modes.iter().filter(|(id, of)| *id != mode && Some(*id) != two && any(of)).map(|(id, _)| name(*id)).collect();
     Wearers { models: called(models, name(mode)), level: graph.levels.iter().any(|(_, of)| any(of)) }
 }
 
@@ -86,11 +87,12 @@ impl App {
     /// Who else wears the pictures of material `made` of render model
     /// `mode` that are painted when its faces move ([`once`]).
     pub(crate) fn also_worn(&self, graph: &Graph, mode: TagId, made: &Made) -> Wearers {
-        self.wearers_of(graph, mode, &once(made))
+        self.wearers_of(graph, mode, &once(made), None)
     }
 
-    /// Who wears one of `ours`, images of bitmaps, beside `mode`.
-    pub(super) fn wearers_of(&self, graph: &Graph, mode: TagId, ours: &BTreeSet<(TagId, usize)>) -> Wearers {
+    /// Who wears one of `ours`, images of bitmaps, beside `mode`, by another
+    /// material than `but`.
+    pub(super) fn wearers_of(&self, graph: &Graph, mode: TagId, ours: &BTreeSet<(TagId, usize)>, but: Option<TagId>) -> Wearers {
         // Which image of a bitmap a material shows is asked of those with
         // several alone: a plain one can be on hundreds of materials.
         let stored = |id: TagId| tag_api::read_tag(self.shown_tags(), id).ok().and_then(|t| t["fields"]["bitmaps"].as_array().map(Vec::len)).unwrap_or(1);
@@ -100,8 +102,8 @@ impl App {
             named.iter().any(|id| alone.contains(id))
                 || named.iter().any(|id| ours.iter().any(|(b, _)| b == id)) && self.shader_sheets(shader).iter().any(|s| ours.contains(&(s.bitmap, s.image)))
         };
-        let shaders = graph.pictures.iter().filter(|(id, named)| shows(*id, named)).map(|(id, _)| *id).collect();
-        wearing(&shaders, mode, graph)
+        let shaders = graph.pictures.iter().filter(|(id, named)| Some(*id) != but && shows(*id, named)).map(|(id, _)| *id).collect();
+        wearing(&shaders, mode, None, graph)
     }
 
     /// Which material names which picture, read now.
@@ -128,13 +130,15 @@ mod tests {
 
     #[test]
     fn those_with_a_material_that_shows_them_are_told_apart_by_name() {
-        let on = wearing(&[TagId(10), TagId(11)].into(), OURS, &graph());
+        let on = wearing(&[TagId(10), TagId(11)].into(), OURS, None, &graph());
         assert_eq!(on, Wearers { models: vec!["axe (fp)".to_owned(), "rack".to_owned()], level: false });
         assert_eq!(on.many().as_deref(), Some("2 models"));
         assert_eq!(on.names(), "axe (fp), rack");
-        let level = wearing(&[TagId(12)].into(), OURS, &graph());
+        let two = wearing(&[TagId(10)].into(), OURS, Some(TagId(2)), &graph());
+        assert_eq!(two.many(), None, "the other model of the same weapon is no other");
+        let level = wearing(&[TagId(12)].into(), OURS, None, &graph());
         assert_eq!(level.many().as_deref(), Some("2 models and the level itself"));
-        assert_eq!(wearing(&HashSet::new(), OURS, &graph()).many(), None);
+        assert_eq!(wearing(&HashSet::new(), OURS, None, &graph()).many(), None);
     }
 
     #[test]

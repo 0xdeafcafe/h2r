@@ -1,6 +1,7 @@
 //! The desktop launcher owns the game module. The editor remains a sibling
 //! executable and protocol calls never start it (docs/apps/studio/editor.md).
 use super::{Launch, beside, exec};
+use crate::update_cmd::{UPSCALE_BIN, UPSCALE_BUILD};
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 use std::process::Command;
@@ -43,14 +44,16 @@ fn editor_args(args: &[String]) -> Option<&[String]> {
 /// to the one feature set `cargo h2-all` builds them with
 /// (docs/apps/studio/editor-play.md, "Launching Studio"), and the
 /// `level-view` Studio shows a level with beside it.
-fn editor_build(launch: &Launch) -> Option<Command> {
+const EDITOR_BUILD: &[&str] = &["-p", "cli", "-p", "studio", "-p", "level-view", "--bin", "h2studio", "--bin", "level-view"];
+
+fn editor_build(launch: &Launch, selection: &[&str]) -> Option<Command> {
     let (cargo, manifest) = launch.cargo.as_ref()?;
     let mut c = Command::new(cargo);
     c.arg("build")
         .args(launch.profile.args())
         .args(["-q", "--locked", "--manifest-path"])
         .arg(manifest.join("Cargo.toml"))
-        .args(["-p", "cli", "-p", "studio", "-p", "level-view", "--bin", "h2studio", "--bin", "level-view"]);
+        .args(selection);
     Some(c)
 }
 
@@ -72,7 +75,8 @@ fn editor_command(launch: &Launch, args: &[String]) -> Result<Command> {
                 h2.display()
             )
         })?;
-        Command::new(path)
+        // Started for ick.app: the app's own copy, which macOS takes for it.
+        Command::new(crate::studio_app::editor_here(&h2).unwrap_or(path))
     };
     editor.env("H2_BIN", h2).args(args);
     Ok(editor)
@@ -127,10 +131,14 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
         bail!("This Studio grant is for API calls. Give a method such as session.methods.");
     }
     let launch = Launch::current()?;
-    if let Some(mut build) = editor_build(&launch) {
-        let status = build.status().context("building h2studio")?;
-        if !status.success() {
-            bail!("building h2studio failed ({status})");
+    // Both builds write beside h2. Separate invocations keep the model
+    // runner's features out of the editor's dependency graph.
+    for (selection, label) in [(EDITOR_BUILD, "h2studio"), (UPSCALE_BUILD, UPSCALE_BIN)] {
+        if let Some(mut build) = editor_build(&launch, selection) {
+            let status = build.status().with_context(|| format!("building {label}"))?;
+            if !status.success() {
+                bail!("building {label} failed ({status})");
+            }
         }
     }
     let mut editor = editor_command(&launch, words)?;
@@ -250,10 +258,14 @@ mod tests {
             cargo: Some(("cargo".into(), PathBuf::from("cli"))),
             profile: super::super::CargoProfile::Play,
         };
-        let build = editor_build(&launch).unwrap();
+        let build = editor_build(&launch, EDITOR_BUILD).unwrap();
         let args: Vec<_> = build.get_args().map(|s| s.to_str().unwrap()).collect();
         assert!(args.starts_with(&["build", "--profile", "play"]));
         assert!(args.ends_with(&["-p", "cli", "-p", "studio", "-p", "level-view", "--bin", "h2studio", "--bin", "level-view"]));
+        let helper = editor_build(&launch, UPSCALE_BUILD).unwrap();
+        let args: Vec<_> = helper.get_args().map(|s| s.to_str().unwrap()).collect();
+        assert!(args.starts_with(&["build", "--profile", "play"]));
+        assert!(args.ends_with(&["-p", UPSCALE_BIN, "--bin", UPSCALE_BIN]));
         let cmd = editor_command(&launch, &words(&["--data", "My data"])).unwrap();
         assert_eq!(
             std::path::Path::new(cmd.get_program()),

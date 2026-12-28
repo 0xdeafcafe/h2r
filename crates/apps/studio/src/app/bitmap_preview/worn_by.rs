@@ -130,6 +130,17 @@ impl App {
         let tag = self.pixels.tag.clone()?;
         let now = self.pixels.canvas()?;
         let size = [now.width(), now.height()];
+        self.bitmap_lies_on(&tag, size, user, worn)
+    }
+
+    /// The same mapping for a draft that is not open in the paint editor.
+    pub(super) fn bitmap_lies_on(
+        &mut self,
+        tag: &str,
+        size: [u32; 2],
+        user: &User,
+        worn: &Arc<Worn>,
+    ) -> Option<Got<Arc<Skin>>> {
         // What the page's own is called, so that the one it has does too.
         let name = format!("{tag} {}", user.key());
         let key: SkinKey = (self.anim_graph_key(TagId::NULL), name, size);

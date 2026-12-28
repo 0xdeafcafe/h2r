@@ -19,6 +19,7 @@ use crate::ui::kit::field::{Change, Combo, Shown, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::end_at;
@@ -187,16 +188,15 @@ fn size_row(ui: &Ui, now: [u32; 2], was: [u32; 2], square: bool, wrong: Option<S
     let row = Property { id: "picture-side", tip, change: change(same), was: &was, value: &value, off, ..Property::default() };
     let hit = row.show(ui, |w, _| {
         let each = ((w - space::FIELD) * 0.5).floor();
-        for (n, name) in ["Across", "Down"].into_iter().enumerate() {
-            if n > 0 {
-                ui.same_line_with_spacing(0.0, space::FIELD);
+        crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
+            for (n, name) in ["Across", "Down"].into_iter().enumerate() {
+                if let Some(side) = row.item(each, |ui| side(ui, ["picture-across", "picture-down"][n], name, now[n], each, wrong.is_some(), off)) {
+                    let mut size = now;
+                    size[n] = side;
+                    to = Some(if square { [side; 2] } else { size });
+                }
             }
-            if let Some(side) = side(ui, ["picture-across", "picture-down"][n], name, now[n], each, wrong.is_some(), off) {
-                let mut size = now;
-                size[n] = side;
-                to = Some(if square { [side; 2] } else { size });
-            }
-        }
+        });
     });
     if hit.reset {
         to = Some(is_was);
@@ -278,7 +278,7 @@ fn on_full_size(app: &App) -> Option<&'static str> {
 }
 
 /// The band and what is under it. Answers a file that was brought in.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, named: &mut Option<String>, off: Option<&str>) -> Option<std::path::PathBuf> {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, named: &mut Option<Draft<(Doc, String)>>, off: Option<&str>) -> Option<std::path::PathBuf> {
     let (ui, tag) = (cx.ui, at.tag());
     if !opens(ui, "picture-about", "Picture", "", open) {
         return None;
@@ -287,6 +287,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, n
     let fixed = why.as_deref();
     if let Front::Own(n) = at {
         name_row(ui, cx.app, Doc::SourceAsset(n), named);
+    }
+    if let Some(bitmap) = cx.app.pixels.tag.as_deref() {
+        let owner = match at {
+            Front::Own(n) => cx.app.own_picture(Doc::SourceAsset(n)).map(|own| own.package),
+            _ => None,
+        };
+        if cx.app.picture_made_from_halo(bitmap, cx.app.pixels.at.image, owner.as_deref()) {
+            words_in(ui, "Made from a Halo picture");
+        }
     }
     match tag.and_then(|tag| Is::of(cx.app, tag)) {
         None if tag.is_none() => own(ui, cx.app, off),
@@ -309,15 +318,16 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, n
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let mut from = None;
-    if Button::new("picture-in", "Bring in\u{2026}", "Puts a picture on as a new layer: a PNG, JPG, TGA, PSD or DDS, or drop one on the page").off(off).show(ui) {
-        from = bring::ask(cx.app, bring::For::Layer);
-    }
-    ui.same_line_with_spacing(0.0, space::WORD);
-    if Button::new("picture-out", "Write out\u{2026}", "Writes what is shown to a PNG").show(ui)
-        && let Some(action) = bring::write_out(cx.app, tag, copy)
-    {
-        cx.actions.push(Action::Bitmap(action));
-    }
+    crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+        if row.show(Button::new("picture-in", "Bring in\u{2026}", "Puts a picture on as a new layer: a PNG, JPG, TGA, PSD or DDS, or drop one on the page").off(off)) {
+            from = bring::ask(cx.app, bring::For::Layer);
+        }
+        if row.show(Button::new("picture-out", "Write out\u{2026}", "Writes what is shown to a PNG"))
+            && let Some(action) = bring::write_out(cx.app, tag, copy)
+        {
+            cx.actions.push(Action::Bitmap(action));
+        }
+    });
     end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
     from
 }
@@ -337,7 +347,10 @@ const TAKES_DOES: &str = "What it and its smaller copies take of the memory of a
 /// (`workspace::stored_picture`).
 pub(super) fn own_facts(ui: &Ui, app: &App, path: &str, size: [u32; 2]) {
     let usual = Stored::usual(path, size);
-    let (words, does) = usual.format.map_or((SUITS.to_owned(), SUITS_DOES), |f| kept(f, Alpha::Clear));
+    let (words, does) = usual.format.map_or(
+        ("Automatic".to_owned(), "Choose the smallest format that preserves the picture when you save"),
+        |f| kept(f, Alpha::Clear),
+    );
     shown(ui, "picture-kept", Tip::new("Kept as", does), &words);
     // The most it can come to, for no pixel is there yet.
     let most = Stored { format: usual.format.or(Some(PixelFormat::Dxt5)), ..usual };
@@ -395,7 +408,7 @@ fn own_kept(ui: &Ui, app: &mut App, size: [u32; 2], off: Option<&str>) {
     Property { id: "picture-copies", tip, value: &count, off, ..Property::default() }.show(ui, |_, _| {
         let mut on = now.copies;
         if button::toggle(ui, "picture-copies-on", &Tip::new(&count, COPIES_DOES), &mut on, false, off) {
-            to = Some(Some(Stored { copies: on, ..now }));
+            to = Some(Some(Stored { copies: on, mip_count: None, ..now }));
         }
     });
     match is {
@@ -419,28 +432,32 @@ fn unseen(ui: &Ui, app: &App) {
 }
 
 /// What a picture that a package adds is called.
-fn name_row(ui: &Ui, app: &mut App, doc: Doc, typed: &mut Option<String>) {
+fn name_row(ui: &Ui, app: &mut App, doc: Doc, typed: &mut Option<Draft<(Doc, String)>>) {
     let Some(own) = app.own_picture(doc) else { return };
-    let now = leaf(own.tag.split_once(':').map_or(own.tag.as_str(), |(_, path)| path));
-    let does = format!("What it is called, whole {}. What names it in its package follows", own.tag);
+    let now = leaf(own.tag.split_once(':').map_or(own.tag.as_str(), |(_, path)| path)).to_owned();
+    let does = format!("What it is called, whole {}. Return keeps it. Escape puts it back", own.tag);
+    let key = (doc, own.tag.clone());
+    if typed.as_ref().is_none_or(|draft| draft.of != key) {
+        *typed = Some(Draft::new(key, &now).unfocused());
+    }
     let tip = Tip::new("Name", &does);
-    let mut to = None;
-    Property { id: "picture-name-row", tip, ..Property::default() }.show(ui, |w, _| {
-        let mut text = typed.take().unwrap_or_else(|| now.to_owned());
-        TextField::new("picture-name", tip, "A name", w).show(ui, &mut text);
-        if ui.is_item_active() {
-            *typed = Some(text);
-        } else if ui.is_item_deactivated_after_edit() && text.trim() != now {
-            to = Some(text);
+    Property { id: "picture-name-row", tip, ..Property::default() }.show(ui, |w, label| {
+        let field = TextField::new("picture-name", tip, "A name", w);
+        let draft = typed.as_mut().expect("picture name draft");
+        let done = draft.show_checked(ui, field, |name| {
+            let said = app.own_picture_rename(doc, name)?;
+            if !said.is_empty() {
+                app.info(said);
+            }
+            Ok(())
+        });
+        if rename::focused(ui) || rename::requested(ui, label) {
+            draft.focus();
+        }
+        if done.is_some() {
+            *typed = None;
         }
     });
-    if let Some(name) = to {
-        match app.own_picture_rename(doc, &name) {
-            Ok(said) if said.is_empty() => {}
-            Ok(said) => app.info(said),
-            Err(why) => app.error(why),
-        }
-    }
 }
 
 /// The rows of a picture that a package adds.

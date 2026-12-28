@@ -5,6 +5,13 @@
 
 mod about;
 mod list;
+mod objects;
+mod preview;
+
+const COLLECTIONS: [(&str, &str); 2] = [
+    ("Objects", "Browse objects and their placements in the level"),
+    ("Game types", "Browse rules, presets and their uses in playlists"),
+];
 
 use std::collections::BTreeSet;
 
@@ -21,23 +28,23 @@ use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::card::{CHOICE, Card};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Column, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{feedback, field, form};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-const FIND_W: f32 = 200.0;
-/// The least a card is wide, and the room between two.
-const CARD_W: f32 = 340.0;
-const GAP: f32 = space::WORD;
+const OBJECTS_PANE: &str = "objects";
+/// The object shelf leaves the preview visible above it.
+const OBJECTS_H: f32 = size::RIGHT.0;
 
 /// The author's own first.
 const ORIGINS: [Origin; 3] = [Origin::Package, Origin::BuiltIn, Origin::Example];
 
 #[derive(Default)]
 pub(super) struct GameContent {
+    objects: objects::Objects,
     new: New,
     about: about::About,
     list: list::List,
@@ -158,11 +165,11 @@ impl GameContent {
         }
     }
 
-    fn cards(&mut self, cx: &mut Cx<'_, '_>, rows: &[Row]) {
+    fn cards(&mut self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>, rows: &[Row]) {
         let ui = cx.ui;
         for (name, of) in groups(rows) {
             let mut open = !self.shut.contains(&name);
-            if form::band(ui, &format!("content-group-{name}"), &name, &of.len().to_string(), &mut open) {
+            if column.put(|_| form::band(ui, &format!("content-group-{name}"), &name, &of.len().to_string(), &mut open)) {
                 if open {
                     self.shut.remove(&name)
                 } else {
@@ -172,16 +179,13 @@ impl GameContent {
             if !open {
                 continue;
             }
-            let [x, y] = ui.cursor_screen_pos();
-            let room = ui.content_region_avail()[0] - GAP;
-            let across = ((room / (CARD_W + GAP)) as usize).max(1);
-            let width = (room / across as f32 - GAP).max(1.0).floor();
-            for (n, row) in of.iter().enumerate() {
-                let cell = [(n % across) as f32, (n / across) as f32];
-                ui.set_cursor_screen_pos([x + GAP + cell[0] * (width + GAP), y + GAP + cell[1] * (CHOICE + GAP)]);
-                self.card(cx, row, width);
-            }
-            end_at(ui, [x, y + GAP + of.len().div_ceil(across) as f32 * (CHOICE + GAP)]);
+            column.inset(Pad::sides(space::EDGE, space::GROUP), |cards| {
+                cards.put(|width| {
+                    layout::tiles(ui, width, [size::EMPTY_WIDTH, CHOICE], space::EDGE, of.len(), |n, cell| {
+                        self.card(cx, of[n], cell.width());
+                    });
+                });
+            });
         }
     }
 
@@ -220,7 +224,7 @@ impl GameContent {
 
     fn verbs(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if Tool::new("content-new", Icon::New, "New", "Starts a game type, empty or from one there is").show(ui) {
+        if Tool::new("content-new", Icon::Add, "New game type", "Starts a game type, empty or from one there is").show(ui) {
             self.new.open();
         }
         bar::gap(ui);
@@ -238,14 +242,17 @@ impl GameContent {
                 act(cx, row, what);
             }
         };
-        tool(cx, RowAction::Open, Icon::Open, "Open", "Opens its script, its presets and what it needs of a map", Bound::Own("Return"));
+        tool(cx, RowAction::Open, Icon::Script, "Edit rules", "Opens its script, its presets and what it needs of a map", Bound::Own("Return"));
         bar::next(ui);
-        tool(cx, RowAction::Playtest, Icon::Play, "Play", "Plays it on the open level", Bound::None);
+        tool(cx, RowAction::Playtest, Icon::Play, "Test this type", "Plays it on the open level", Bound::None);
         bar::next(ui);
         tool(cx, RowAction::MapSetup, Icon::Settings, "Map setup", "What the open map has for it", Bound::None);
         bar::gap(ui);
-        tool(cx, RowAction::Reveal, Icon::Folder, "Show the file", "Shows its file in its folder", Bound::None);
-        bar::next(ui);
+        #[cfg(feature = "native")]
+        {
+            tool(cx, RowAction::Reveal, Icon::Folder, "Show the file", "Shows its file in its folder", Bound::None);
+            bar::next(ui);
+        }
         if Tool::new("content-refresh", Icon::Refresh, "Read them again", "Looks for game types that were added or changed outside Studio").show(ui) {
             send(cx, SetupAction::ContentRefresh);
         }
@@ -262,15 +269,27 @@ impl Screen for GameContent {
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        use crate::app::shortcuts::{Context, Run};
+        crate::ui::interact::offer_keys(cx.ui, Context::GameContent, |_, run| matches!(run, Run::Panel));
+        if objects::showing(cx.app) {
+            self.objects.refresh(cx);
+            return self.objects.document(cx);
+        }
         let rows = cx.app.game_content_shown();
         if rows.is_empty() {
             return self.nothing(cx);
         }
-        let room = cx.room;
-        scroll(cx.ui, "##game-content-cards", room, || self.cards(cx, &rows));
+        Area::here(cx.ui, cx.room).scroll(cx.ui, "##game-content-cards", |column| self.cards(cx, column, &rows));
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        if objects::showing(app) {
+            return vec![
+                Pane::new("types", "Content", Icon::Folder, Place::Left),
+                Pane::new("about", "Placements", Icon::Level, Place::Right),
+                Pane::new(OBJECTS_PANE, "Objects", Icon::Grid, Place::Foot).size(OBJECTS_H),
+            ];
+        }
         vec![Pane::new("types", "Game types", Icon::Script, Place::Left), Pane::new("about", "Properties", Icon::Info, Place::Right)]
     }
 
@@ -278,11 +297,22 @@ impl Screen for GameContent {
         match place {
             Place::Left => Some("types"),
             Place::Right => Some("about"),
+            Place::Foot => Some(OBJECTS_PANE),
             _ => None,
         }
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if objects::showing(cx.app) {
+            self.objects.refresh(cx);
+            match id {
+                "types" => self.objects.list(cx),
+                "about" => self.objects.about(cx),
+                OBJECTS_PANE => self.objects.shelf(cx),
+                _ => {}
+            }
+            return;
+        }
         match id {
             "types" => self.reveal |= self.list.draw(cx),
             "about" => {
@@ -302,17 +332,46 @@ impl Screen for GameContent {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        bar::ends(ui, cx.room[0], FIND_W, |end| match end {
-            bar::End::Left => self.verbs(cx),
+        let show = objects::showing(cx.app);
+        if show {
+            self.objects.refresh(cx);
+            if cx.app.shown_map_name().is_some() {
+                self.objects.tools(cx);
+                return;
+            }
+        }
+        let find_width = size::LEFT.1[0];
+        bar::ends(ui, cx.room[0], if show { 0.0 } else { find_width }, |end| match end {
+            bar::End::Left => {
+                if let Some(i) = crate::ui::kit::tabs::switch(ui, "content-collection", &COLLECTIONS, usize::from(!show)) {
+                    cx.app.game_setup.objects.show = Some(i == 0);
+                    cx.show_pane("types");
+                    cx.show_pane("about");
+                }
+                bar::gap(ui);
+                if !show { self.verbs(cx); }
+            }
+            bar::End::Right if show => {},
             bar::End::Right => bar::centred(ui, size::SEARCH, || {
                 let tip = Tip::new("Find a game type", "Shows only those with these words in their name, package or presets");
-                field::search(ui, "content-search", tip, "Find a game type", &mut cx.app.game_setup.content_query, FIND_W);
+                field::search(ui, "content-search", tip, "Find a game type", &mut cx.app.game_setup.content_query, find_width);
             }),
         });
         self.new.show(cx);
     }
 
     fn status(&self, app: &App) -> Status {
+        if objects::showing(app) {
+            let (places, levels) = self.objects.counts(app);
+            let plural = crate::app::frame::plural;
+            let cells = if places == 0 { Vec::new() } else {
+                vec![
+                    Cell { id: "object-places", words: plural(places, "placement", "placements"), does: "Placements of the object in the open level", acts: false },
+                    Cell { id: "object-levels", words: plural(levels, "level", "levels"), does: "Levels whose placements are shown", acts: false },
+                ]
+            };
+            return Status { hint: "Drag to turn the model. Double-click a placement to go there.".into(), cells };
+        }
         let Some(rows) = &app.game_setup.rows else { return Status::default() };
         let mut cells = vec![Cell { id: "count", words: count(rows.len()), does: "How many game types there are", acts: false }];
         let broken = rows.iter().filter(|r| !r.ok).count();
@@ -342,5 +401,5 @@ impl Screen for GameContent {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests;

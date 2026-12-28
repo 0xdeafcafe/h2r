@@ -15,7 +15,9 @@ pub(super) fn draw(
     let [width, height] = cell_size;
     let highlight = ui.style_color(StyleColor::TextSelectedBg);
     let show_cursor = focused && (!screen.cursor_blink || ui.time() % 1.0 < 0.5);
-    let cursor_colour = colour(screen.cursor_colour, theme::TEXT);
+    let text_ink = theme::ink(theme::TEXT);
+    let paper = theme::ink(theme::CANVAS);
+    let cursor_colour = colour(screen.cursor_colour, text_ink);
     let cursor_width = if screen.cursor_wide {
         2.0 * width
     } else {
@@ -34,9 +36,9 @@ pub(super) fn draw(
             let x = origin[0] + f32::from(col) * width;
             if cell.inverse || cell.bg != Color::Default {
                 let bg = if cell.inverse {
-                    colour(cell.fg, theme::TEXT)
+                    colour(cell.fg, text_ink)
                 } else {
-                    colour(cell.bg, theme::CANVAS)
+                    colour(cell.bg, paper)
                 };
                 list.add_rect([x, y], [x + width, y + height], bg)
                     .filled(true)
@@ -52,9 +54,9 @@ pub(super) fn draw(
                 continue;
             }
             let mut fg = if cell.inverse {
-                colour(cell.bg, theme::CANVAS)
+                colour(cell.bg, paper)
             } else {
-                colour(cell.fg, theme::TEXT)
+                colour(cell.fg, text_ink)
             };
             if cell.dim {
                 fg[3] *= 0.6;
@@ -64,9 +66,9 @@ pub(super) fn draw(
                     .filled(true)
                     .build();
                 fg = if cell.inverse {
-                    colour(cell.fg, theme::TEXT)
+                    colour(cell.fg, text_ink)
                 } else {
-                    colour(cell.bg, theme::CANVAS)
+                    colour(cell.bg, paper)
                 };
                 // Keep the cursor glyph legible on an identically coloured cell.
                 if fg == cursor_colour {
@@ -123,7 +125,7 @@ pub(super) fn draw(
     // prompt's place shows before a click gives it the keys.
     if !focused && let Some((row, col)) = screen.cursor {
         let (x, y) = (origin[0] + f32::from(col) * width, origin[1] + f32::from(row) * height);
-        list.add_rect([x + 0.5, y + 0.5], [x + cursor_width - 0.5, y + height - 0.5], theme::DIM).build();
+        list.add_rect([x + 0.5, y + 0.5], [x + cursor_width - 0.5, y + height - 0.5], theme::ink(theme::DIM)).build();
     }
 }
 

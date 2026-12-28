@@ -17,7 +17,7 @@
 //!   apart.
 //! - **case**: a dialog's, a picker's and a code entry's title in
 //!   capitals.
-//! - **pitch**: a list's rows are its skin's row height apart.
+//! - **pitch**: neighbouring rows in each column are its skin's row height apart.
 //! - **fit**: a title and a legend fit their rectangles.
 //! - **items**: a list holds as many item widgets as it lays out
 //!   ([`crate::list_class::item_widgets`]), so no row sits on one never
@@ -225,7 +225,10 @@ fn view_rules(design: &DesignDoc, s: &ScreenSpec, v: &View, out: &mut Vec<Findin
             .filter(|w| w.id.starts_with("row.") && w.id.ends_with(".label"))
             .map(|w| (w.id.as_str(), i32::from(w.rect[0])))
             .collect();
-        for pair in tops.windows(2) {
+        for (i, pair) in tops.windows(2).enumerate() {
+            if s.second.is_some() && i + 1 == s.list.shown() {
+                continue;
+            }
             let gap = pair[0].1 - pair[1].1;
             if gap != pitch {
                 out.push(find(
@@ -500,7 +503,7 @@ fn list_rules(s: &ScreenSpec, v: &View, out: &mut Vec<Finding>) {
         .filter(|w| w.id.starts_with("row.") && w.id.ends_with(".label"))
         .map(|w| w.id.clone())
         .collect();
-    if drawn.len() > laid {
+    if drawn.len() > laid * s.columns() {
         let n = drawn.len();
         flag(
             drawn,

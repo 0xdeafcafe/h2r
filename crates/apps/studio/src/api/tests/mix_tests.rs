@@ -286,6 +286,11 @@ fn an_added_take_is_taken_out_by_a_call() {
     assert_eq!(both.code, code::INVALID_PARAMS);
     let v = call(api, app, m::MIX_TARGET, json!({"remove_take": true}));
     assert_eq!((&v["target"], &v["changed"]), (&Value::Null, &json!(true)));
+    let v = call(api, app, m::MIX_UNDO, json!({}));
+    assert_eq!((&v["undone"], &v["stopped"]), (&json!(["Take out take 2"]), &Value::Null));
+    assert_eq!(call(api, app, m::MIX_READ, json!({}))["project"]["target"]["permutation"], 1);
+    let v = call(api, app, m::MIX_UNDO, json!({"op": "redo"}));
+    assert_eq!(v["undone"], json!(["Take out take 2"]));
     let v = call(api, app, m::MIX_TARGET, json!({"tag": r"sounds\knock"}));
     assert_eq!((&v["takes"], &v["own"], &v["removable"]), (&json!(1), &json!(1), &json!(false)), "{v}");
 }

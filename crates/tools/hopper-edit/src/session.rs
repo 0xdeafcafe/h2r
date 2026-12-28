@@ -241,12 +241,19 @@ impl HopperSession {
 
     /// Adds a `.h2variant` file to the picker; returns its label.
     pub fn load_variant_file(&mut self, path: &Path) -> Result<String, String> {
+        let text = hostfs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.add_variant(path, &text)
+    }
+
+    /// [`Self::load_variant_file`] of the file at `path`, whose words are
+    /// `text`: one a browser was handed is on no disk.
+    pub fn add_variant(&mut self, path: &Path, text: &str) -> Result<String, String> {
         let v = self.variants.get_or_insert_with(|| VariantSources {
             auto_for: None,
             store: None,
             choices: Choices::default(),
         });
-        let c = v.choices.load_file(path)?;
+        let c = v.choices.add_text(path, text)?;
         Ok(if c.usable() {
             c.label()
         } else {

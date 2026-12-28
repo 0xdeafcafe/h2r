@@ -260,6 +260,10 @@ pub enum Kind {
     /// the meshes the document names, and `tag` the sky to change where the
     /// level has more than one.
     Skybox,
+    /// Where buttons of the game's own menus go: a `links.yaml`
+    /// (docs/extensions/game/ui-game-buttons.md). Changes no map; the game
+    /// reads it as it boots.
+    Links,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -283,7 +287,7 @@ impl Kind {
             | Convert | TagDelta | Sandbox | Cinematic | Level | Fog | Creatures => ItemScope::Sim,
             // Nothing in the simulation reads a plant, or a colour.
             Plants | Colours => ItemScope::Client,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Material | Card | Lightmap | Water | SkyPreset | Skybox => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Material | Card | Lightmap | Water | SkyPreset | Skybox | Links => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

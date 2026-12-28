@@ -3,6 +3,7 @@
 //! round it, and the build of the map with it. All of that is one step of
 //! the tool's Undo.
 
+#[cfg(feature = "native")]
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -15,6 +16,14 @@ use super::{InHand, Past, SUFFIX, Standing};
 use crate::app::App;
 use crate::app::structure::StructureError::{self, Failed, Invalid, Refused};
 
+#[cfg(feature = "native")]
+mod build;
+#[cfg(not(feature = "native"))]
+#[path = "../browser/building_stand.rs"]
+mod build;
+
+use build::Disc;
+
 /// Why the level takes no edit while it is built.
 const BUILDING: &str = "the building is being built into this level: it opens again when it is in";
 
@@ -26,7 +35,24 @@ pub(super) struct Stood {
     after: Placements,
     /// The number of the building in hand before this.
     stood: Option<u32>,
+    /// It was taken out of the map, and not put in.
+    taken: bool,
     ground: Option<Ground>,
+}
+
+impl Stood {
+    /// The number of the building in hand after it.
+    fn then(&self) -> Option<u32> {
+        (!self.taken).then_some(self.id)
+    }
+}
+
+/// A building that a map is built with for the first time.
+struct New {
+    disc: Disc,
+    hand: Arc<InHand>,
+    key: String,
+    name: String,
 }
 
 /// What a placing did to the ground.
@@ -48,7 +74,9 @@ pub(super) enum Placing {
 
 /// A building that is being built into the map.
 pub(crate) struct Placed {
+    #[cfg(feature = "native")]
     pub id: u32,
+    #[cfg(feature = "native")]
     pub file: PathBuf,
     /// Why the ground does not meet it, when it does not.
     pub apart: Option<String>,
@@ -110,8 +138,7 @@ impl App {
     /// front `turn` degrees from +x towards +y. With no `z` it stands on the
     /// level's ground. `over` is the building it takes the place of.
     ///
-    /// The map is built again with it on a thread of its own, and opens as it
-    /// is seen now.
+    /// The map is built again with it, and opens as it is seen now.
     pub(crate) fn building_place(&mut self, at: [f32; 2], z: Option<f32>, turn: f32, over: Option<u32>) -> Result<Placed, StructureError> {
         self.building.free()?;
         let hand = self.building.in_hand()?.clone();
@@ -124,7 +151,7 @@ impl App {
         if self.new_map_running().is_some() {
             return Err(Refused("a map is being built already: ask again when it is done".into()));
         }
-        let disc = self.whole_disc().ok_or_else(|| Refused("a building's pictures are read off your Halo 2 disc: open it first".into()))?;
+        let disc = self.standing_disc()?;
         let has_ground = self.ground_there()?;
         let z = z.or_else(|| self.terrain.on_ground(at).map(|p| p[2]));
         let z = z.ok_or_else(|| Invalid("at: give the height too, since no ground of the level's own is there".into()))?;
@@ -147,18 +174,8 @@ impl App {
             (None, Some("the level has no ground sheet to meet it".into()))
         };
         let doing = format!("building {name} into {map}...");
-        let (key, to) = (building.key, after.clone());
-        let started = self.start_map_work(&map, kind, doing, move |data, map, shared| {
-            let (ready, held) = (&hand.ready, &hand.held);
-            if !placed::has_building(data, &key) {
-                let broke = |e: anyhow::Error| starter_map::Error::Structure(format!("{e:#}"));
-                let dir = data.join(placed::BUILDINGS);
-                let files = ready.textures(&disc, &dir, &ready.styled.materials_of(held)).map_err(broke)?;
-                let standing = ready.styled.standing(held, &key, &name, &|m| files.get(&m).cloned());
-                placed::keep_building(data, &standing.packed)?;
-            }
-            starter_map::place_structures(data, map, &to, shared)
-        });
+        let new = New { disc, hand, key: building.key, name };
+        let started = self.start_standing(&map, kind, doing, after.clone(), Some(new));
         if let Err(why) = started {
             if let Some(ground) = &ground {
                 self.ground_back(id, ground);
@@ -166,7 +183,7 @@ impl App {
             return Err(Refused(why));
         }
         self.level_waits(&map);
-        let stood = Stood { map: map.clone(), id, before, after, stood: self.building.stands(), ground };
+        let stood = Stood { map: map.clone(), id, before, after, stood: self.building.stands(), taken: false, ground };
         self.building.remember(Past::Stood(Box::new(stood)));
         self.building.map = Some(map);
         self.building.names.stands = Some(id);
@@ -174,7 +191,13 @@ impl App {
         self.building.carried = false;
         self.building.stood = self.building.hand.clone().map(|hand| (hand, stand));
         self.building.placing = Some(Placing::First);
-        Ok(Placed { id, file, apart })
+        Ok(Placed {
+            #[cfg(feature = "native")]
+            id,
+            #[cfg(feature = "native")]
+            file,
+            apart,
+        })
     }
 
     /// Stands the building in hand where its ghost was put down, in the place
@@ -185,7 +208,7 @@ impl App {
         let at = at.ok_or_else(|| Refused("press on the ground to put the building down first".into()))?;
         let over = tool.stands();
         let placed = self.building_place([at.at[0], at.at[1]], Some(at.at[2]), at.turn, over)?;
-        self.bake_when_built();
+        self.light_when_built();
         Ok(placed)
     }
 
@@ -245,6 +268,7 @@ impl App {
 
     /// Why the ground cannot follow the buildings from where they stand in
     /// `from` to where they do in `to` yet: it opens, or is being changed.
+    #[cfg(feature = "native")]
     pub(in crate::app) fn buildings_wait(&mut self, from: &Placements, to: &Placements) -> Option<String> {
         let stand = |all: &Placements| -> Vec<(u32, Stand)> {
             all.placed.iter().filter(|p| all.building(&p.key).is_some()).map(|p| (p.id, p.stand())).collect()
@@ -259,6 +283,7 @@ impl App {
     /// Buildings were moved, taken away or put back by hand or by
     /// `structure.place`: the ground lets go of them, and meets those that
     /// stand elsewhere now. Whether it did anything.
+    #[cfg(feature = "native")]
     pub(in crate::app) fn buildings_moved(&mut self, from: &Placements, to: &Placements) -> bool {
         if !matches!(self.ground_there(), Ok(true)) {
             return false;
@@ -283,6 +308,7 @@ impl App {
     }
 
     /// The ground made to meet the kept building `p` where it stands.
+    #[cfg(feature = "native")]
     fn meets_again(&mut self, p: &structure_pack::Placed) -> Vec<Op> {
         match placed::building(&self.data_root(), &p.key) {
             Ok(packed) => meet(p.id, &p.stand(), &packed.rims, &[]),
@@ -299,7 +325,7 @@ impl App {
         let done = self.stand_again(&stood, undo);
         let is_done = done.is_ok();
         if is_done {
-            self.building.names.stands = if undo { stood.stood } else { Some(stood.id) };
+            self.building.names.stands = if undo { stood.stood } else { stood.then() };
             self.building.stood = None;
             self.building.placing = Some(if undo { Placing::Undo } else { Placing::Redo });
         }
@@ -331,7 +357,7 @@ impl App {
         // The level is held until it opens again, so nothing changes that the
         // build would have to ask about.
         let doing = format!("standing structures in {map}...");
-        let started = self.start_map_work(map, kind, doing, move |data, map, shared| starter_map::place_structures(data, map, &to, shared));
+        let started = self.start_standing(map, kind, doing, to, None);
         if let Err(why) = started {
             self.ground_step(stood, !undo);
             return Err(Refused(why));
@@ -362,7 +388,7 @@ impl App {
         let list = if way == Placing::Undo { &mut tool.undone } else { &mut tool.past };
         let Some(Past::Stood(stood)) = list.pop() else { return };
         self.ground_step(&stood, way != Placing::Undo);
-        self.building.names.stands = if way == Placing::Undo { Some(stood.id) } else { stood.stood };
+        self.building.names.stands = if way == Placing::Undo { stood.then() } else { stood.stood };
         self.building.stood = None;
         match way {
             // It never stood.
@@ -376,35 +402,6 @@ impl App {
     /// same one again.
     pub(in crate::app) fn building_left(&mut self, package: Option<&str>) {
         self.building.left(package);
-    }
-
-    /// The building in hand was moved or taken away as a structure is, with
-    /// the arrow tools or `structure.place`: the ghost goes with it, and one
-    /// that is gone is no longer the map's.
-    pub(super) fn follow_standing(&mut self) {
-        if self.building.is_busy() {
-            return;
-        }
-        let Some(id) = self.building.names.stands else {
-            self.building.seen = None;
-            return;
-        };
-        let now = self.standing.get(id).map(|p| p.stand());
-        let was = self.building.seen.filter(|(of, _)| *of == id).map(|(_, at)| at);
-        self.building.seen = now.map(|at| (id, at));
-        let (Some(was), true) = (was, was != now) else { return };
-        let tool = &mut self.building;
-        match now {
-            Some(at) => {
-                if tool.ghost == Some(was) {
-                    tool.ghost = Some(at);
-                }
-                if let Some((_, stood)) = &mut tool.stood {
-                    *stood = at;
-                }
-            }
-            None => (tool.names.stands, tool.stood) = (None, None),
-        }
     }
 
     /// Where the open map has the building of the file `name`, the first of

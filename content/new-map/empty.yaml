@@ -82,6 +82,8 @@ multiplayer:
     - { kind: territory, at: [5, -8, 0.05] }
     - { kind: territory, at: [-4, 8, 0.05] }
     - { kind: territory, at: [4, 8, 0.05] }
+  # What a player spawns with in every game type, as on a retail map.
+  starts_with: ['multiplayer\single_weapons\smg']
   # Netgame equipment: one weapon and one vehicle, by group and path.
   items:
     - { tag: 'weap:objects\weapons\rifle\battle_rifle\battle_rifle', at: [0, -8.5, 0.05], facing: 90 }

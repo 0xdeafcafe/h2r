@@ -9,6 +9,11 @@ The window draws its menus in a row under its title on every host
 them too. Its app menu is named for ick (the binary is `h2studio`, launched
 with `h2 studio`), from `brand::PRODUCT`.
 
+**View > Theme** marks the choice shared with [Settings](notices.md#settings).
+The window requests that appearance for its title bar. The macOS application
+sets the same appearance for native menus and clears the override for
+**As the computer is set**.
+
 ## One command list
 
 `native_menu::menus` builds the menus from the command catalogue
@@ -52,16 +57,16 @@ a window-drawn dialog, so a headless Studio refuses it
 |           [Cmd+K] Command pane  [Cmd+/] All shortcuts  +-----------+  |
 |           Credits, the source link                    |  caption  |  |
 |                                                       +-----------+  |
-| [Copy version info]                                           [ OK ] |
+|                                           [ OK ] [Copy version info] |
 +----------------------------------------------------------------------+
 ```
 
 | Part | Holds |
 |---|---|
 | Left | ick's [portrait](#icks-mark) at 96 pt, rendered by `app_icon::ick::icon` with an optional [logo override](#the-logo-slot) |
-| Middle, 380 pt | the name and what ick is; Version, Commit (sha on branch), Built and Platform as `theme::kv` rows (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`); **After H2EK**, the homage; **Where things are**, key hints from the shortcut table (`app::shortcuts::text`, `panel_text`: Command pane, All shortcuts, Play), two to a row when both fit; **Credits**, the source link and the trademark line. Every line wraps at the column's edge (`controls::note`, `kv`); text that outgrows the column scrolls it, nothing is cut |
+| Middle, 360 pt | the name and what ick is; Version, Commit (sha on branch), Built and Platform as `theme::kv` rows (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`); **After H2EK**, the homage; **Where things are**, key hints from the shortcut table (`app::shortcuts::text`, `panel_text`: Command pane, All shortcuts, Play), two to a row when both fit; **Credits**, the source link and the trademark line. Every line wraps at the column's edge (`controls::note`, `kv`); text that outgrows the column scrolls it, nothing is cut |
 | Right | the photo card (`ui::about::photo_card`) |
-| Footer | **Copy version info** at the left puts the build rows on the clipboard (one `label: value` line each, after `ick (h2studio)`) and reads **Copied** for 1.5 s; **OK**, the primary, at the right, carries the Enter ring. Enter, Escape and the close button dismiss the window |
+| Footer | **OK** closes the dialog. **Copy version info** beside it copies the build rows to the clipboard and reads **Copied** for 1.5 s. Return, Escape and the close button dismiss the dialog |
 
 The photo card is an homage to the Halo 2 Editing Kit's Error Report,
 which showed a photo captioned ".ASS Error!" (`.ass` was its export
@@ -172,7 +177,7 @@ keys still reach the window's shortcut handling.
 
 Where the page in front has a row of its own for a menu item's chord
 (`shortcuts::claims`), the key does what the page says: Cmd+N on Home opens
-the New list, and everywhere else New scenario. The item clicked always does
+the Home creation list. In the editor it opens New with Level selected. The item clicked always does
 what it says.
 
 | Picked | Page in front | Runs |

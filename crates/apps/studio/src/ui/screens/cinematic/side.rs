@@ -30,6 +30,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{self, Change as Mark, Combo, Number, Shown, TagField, TagHit, TextField, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::rename::{self, Draft as NameDraft};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::{end_at, scroll};
@@ -74,6 +75,8 @@ pub(super) struct Side {
     /// The bands that are folded.
     shut: BTreeSet<&'static str>,
     typed: Option<Typed>,
+    name: Option<NameDraft<(String, Words, String)>>,
+    ask_name: bool,
     /// How long a shot of the level's own is to be.
     lasts: Draft<f32>,
     /// How long its camera takes to go over to it.
@@ -320,7 +323,61 @@ fn put(cx: &mut Cx<'_, '_>, asked: Result<Change, String>) {
     }
 }
 
+pub(super) fn available_actor(line: &Timeline, own: &str, name: &str) -> Result<(), String> {
+    rename::unique(name, line.cast.iter().filter(|actor| actor.name != own).map(|actor| actor.name.as_str()))
+}
+
 impl Side {
+    pub(super) fn rename(&mut self, cx: &mut Cx<'_, '_>) {
+        if own(cx.app).is_none() {
+            return;
+        }
+        let band = match cx.app.cinematics.authored.picked {
+            Some(Pick::Track(_)) => "cine-track",
+            Some(Pick::Clip(_)) => "cine-clip",
+            None => "cine-whole",
+            _ => return,
+        };
+        self.shut.remove(band);
+        if band == "cine-track" {
+            self.shut.remove("cine-actor");
+        } else if band == "cine-clip" {
+            self.shut.remove("cine-shot");
+        }
+        self.ask_name = true;
+        cx.show_pane(super::PROPERTIES);
+        crate::perf::keep_drawing("cinematic Properties rename");
+    }
+
+    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str, tip: Tip<'_>, hint: &str, of: &Of<'_>, whose: Words, now: &str) {
+        let ui = cx.ui;
+        let target = (of.doc.script.clone(), whose.clone(), now.to_owned());
+        if self.name.as_ref().is_none_or(|draft| draft.of != target) {
+            self.name = Some(NameDraft::new(target, now).unfocused());
+        }
+        let draft = self.name.as_mut().expect("cinematic name draft");
+        if std::mem::take(&mut self.ask_name) {
+            draft.focus();
+        }
+        let mut finished = false;
+        land::property(ui, id, tip, None, |w| {
+            let field = TextField::new(id, tip, hint, w);
+            finished = draft.show_checked(ui, field, |name| {
+                if let Words::Actor(actor) = &whose {
+                    available_actor(of.line, actor, name)?;
+                }
+                let edit = wrote(of.doc, of.line, &whose, name).ok_or("This item is no longer available to rename")?;
+                cx.app.cinematic_author(Some(&of.doc.script), edit).map(drop).map_err(|why| why.message().to_owned())
+            }).is_some();
+            if !finished && rename::focused(ui) {
+                draft.focus();
+            }
+        });
+        if finished {
+            self.name = None;
+        }
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let room = cx.room;
@@ -404,7 +461,7 @@ impl Side {
         if !self.band(ui, "cine-whole", "The cinematic") {
             return;
         }
-        self.text(ui, "cine-title", Tip::new("Name", "What it is called here"), "Its name", of.doc, Words::Title, &of.doc.title);
+        self.name(cx, "cine-title", Tip::new("Name", "What it is called here"), "Its name", of, Words::Title, &of.doc.title);
         said(ui, "cine-in", Tip::new("In", "The level it plays in"), leaf(&of.doc.map), None);
         // What starts it.
         let others: Vec<String> = match &cx.app.cinematics.rows {
@@ -444,7 +501,7 @@ impl Side {
         let unsaved = cx.app.cinematics.authored.unsaved(of.doc);
         let off = (!unsaved).then_some("There is nothing to save");
         land::acts(ui, |w| {
-            if Button::new("cine-save", "Save it", "Writes it to the package").icon(Icon::Save).width(w).off(off).show(ui) {
+            if Button::new("cine-save", "Save it", "Writes it to the package").icon(Icon::Save).key(Bound::Own("Cmd+S")).width(w).off(off).show(ui) {
                 cx.actions.push(act(CinematicAction::Save(None)));
             }
         });
@@ -498,7 +555,7 @@ impl Side {
             return;
         }
         picture(cx, inside(clip, cx.app.cinematics.shown_tick()));
-        self.text(ui, "cine-shot-name", Tip::new("Name", "What the shot is called"), "Its name", of.doc, Words::Clip(clip.id), &clip.name);
+        self.name(cx, "cine-shot-name", Tip::new("Name", "What the shot is called"), "Its name", of, Words::Clip(clip.id), &clip.name);
         let now = acts::comes(of.line, clip);
         let on = Come::ALL.iter().position(|c| *c == now);
         let tip = Tip::new("Comes in", "How the picture goes from the shot before to this one");
@@ -626,7 +683,7 @@ impl Side {
             Kind::Sequence | Kind::Folder | Kind::Camera => "Part",
         };
         if self.band(ui, "cine-clip", head) {
-            self.text(ui, "cine-clip-name", Tip::new("Name", "What its bar is called"), &clip_name(clip), of.doc, Words::Clip(clip.id), &clip.name);
+            self.name(cx, "cine-clip-name", Tip::new("Name", "What its bar is called"), &clip_name(clip), of, Words::Clip(clip.id), &clip.name);
             self.what(cx, of, clip);
             // The face has a row for each shape, made or not.
             let shapes = Shape::ALL.map(mouth_prop);
@@ -819,7 +876,7 @@ impl Side {
         }
         let name = &actor.name;
         let set = |to: Actor| vec![Change::SetActor { actor: name.clone(), to }];
-        self.text(ui, "cine-actor-name", Tip::new("Name", "What the part is called"), "Its name", of.doc, Words::Actor(name.clone()), name);
+        self.name(cx, "cine-actor-name", Tip::new("Name", "What the part is called"), "Its name", of, Words::Actor(name.clone()), name);
         said(ui, "cine-actor-object", Tip::new("Played by", "What the level's scripts call who plays it"), &actor.object, None);
         if let Some((class, path)) = actor.tag_parts() {
             let (class, path) = (class.to_owned(), path.to_owned());
@@ -868,7 +925,7 @@ impl Side {
         if !self.band(ui, "cine-track", "Track") {
             return;
         }
-        self.text(ui, "cine-track-name", Tip::new("Name", "What the track is called"), "Its name", of.doc, Words::Track(id), &track.name);
+        self.name(cx, "cine-track-name", Tip::new("Name", "What the track is called"), "Its name", of, Words::Track(id), &track.name);
         let (mut mute, mut solo, mut lock) = (track.mute, track.solo, track.lock);
         let changed = [
             check(ui, "cine-track-mute", Tip::new("Left out", "It stays here and does nothing"), "Does nothing", &mut mute, None),
@@ -928,7 +985,7 @@ impl Side {
     fn gone(cx: &mut Cx<'_, '_>, pick: Pick) {
         let ui = cx.ui;
         land::acts(ui, |w| {
-            if Button::new("cine-gone", "Delete", "Takes it away").icon(Icon::Delete).tone(button::Tone::Danger).width(w).show(ui) {
+            if Button::new("cine-gone", "Delete", "Takes it away").icon(Icon::Delete).width(w).show(ui) {
                 cx.actions.extend(menus::remove(pick));
             }
         });

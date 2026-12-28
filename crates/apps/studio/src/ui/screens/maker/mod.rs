@@ -1,14 +1,14 @@
-//! Make (docs/apps/studio/asset-makers.md, "The Make page"): the two makers
-//! that need a page of their own. **Like another** has three pictures made
-//! in the style of one of the game's ([`like`]); **From code** runs a script
-//! that draws a picture or writes a sound, with a control for each of its
-//! values ([`code`]). Both keep into a package ([`keep`]). Everything else
-//! there is to make starts from File > New. The work is `App::make_*`, the
-//! same calls `make.*` runs; Keep is the owner's press here.
+//! Make (docs/apps/studio/asset-makers.md, "The Make page"). The picture
+//! route is either From references or Like another, with a preview before Keep.
+//! From code runs a script with a control for each value. The page and
+//! `make.*` share the same app jobs.
 
 mod code;
 mod keep;
 mod like;
+mod references;
+mod routes;
+mod shelf;
 
 use std::path::Path;
 
@@ -17,26 +17,47 @@ use dear_imgui_rs::Key;
 use super::model::free;
 use crate::app::App;
 use crate::app::shell::{LinkPage, Page};
-use crate::asset_maker::View;
+use crate::asset_maker::{Route, View};
 use crate::ui::interact;
-use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const ABOUT: &str = "about";
-const VIEWS: [(&str, &str); 2] = [
-    ("Like another", "Pictures in the style of one of the game's (1)"),
-    ("From code", "A picture or a sound that a script makes (2)"),
+const KINDS: &str = "kinds";
+const PICTURES: &str = "pictures";
+const STARTS: [&str; 5] = ["Blank", "From a file", "Words and references", "Like another", "From code"];
+const TIPS: [&str; 5] = [
+    "Open New picture to paint a blank or use a game picture's dimensions",
+    "Preview a picture before keeping it (3)",
+    "Describe a picture or material and add optional references",
+    "Make pictures in the style of a game picture",
+    "Make a picture or sound with a script (2)",
 ];
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Start {
+    #[default]
+    Picture,
+    Other,
+}
 
 /// The keys, as `app::shortcuts` names them.
 const GO_KEY: &str = "Make them, or run the script";
 const KEEP_KEY: &str = "Keep what was made";
 const OPEN_KEY: &str = "Open what was made";
-const AGAIN_KEY: &str = "Compare again, or have Chat write it";
+const AGAIN_KEY: &str = "Compare again, or have the assistant write it";
+
+fn with_references(app: &App) -> bool {
+    app.maker.ui.route == Route::References && app.maker.ui.picture.is_some()
+}
+
+pub(in crate::ui) fn takes_references(app: &App) -> bool {
+    has_keys(app) && with_references(app)
+}
 
 /// Whether the keyboard is the page's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
@@ -46,6 +67,9 @@ pub(in crate::ui) fn has_keys(app: &App) -> bool {
 /// A run finished, or a script was edited: run every frame, with the page
 /// shut too.
 pub(in crate::ui) fn tick(app: &mut App) {
+    if app.make_picture_tick() {
+        crate::perf::keep_drawing("maker-picture");
+    }
     let Some(id) = app.make_code_tick() else { return };
     let Some(run) = app.maker.runs.last().filter(|r| r.script == Path::new(&app.maker.ui.script)) else { return };
     let described = &run.described;
@@ -55,18 +79,48 @@ pub(in crate::ui) fn tick(app: &mut App) {
 
 /// Opens a file that was made in its own app.
 fn open(file: &Path) {
-    let _ = std::process::Command::new("open").arg(file).spawn();
+    if let Err(why) = host_shell::files::open(file) {
+        crate::ui::toast::push(why);
+    }
 }
 
 #[derive(Default)]
 pub(in crate::ui) struct Maker {
+    routes: routes::Routes,
+    shelf: shelf::Shelf,
+    import: super::picture::import::Import,
     like: like::Like,
+    references: references::References,
     code: code::Code,
 }
 
 impl Maker {
+    fn start(&mut self, app: &mut App, n: usize) {
+        app.maker.ui.said = None;
+        match n {
+            1 => app.maker.ui.route = Route::File,
+            0 => {
+                if let Err(why) = app.open_page("new-asset") {
+                    app.maker.ui.said = Some(Err(why));
+                }
+            }
+            2 if app.maker.ui.picture.is_some() => {
+                app.make_show(View::Like);
+                app.maker.ui.route = Route::References;
+            }
+            2 => {
+                if let Err(why) = app.make_picture_open(None, false) {
+                    app.maker.ui.said = Some(Err(why));
+                }
+            }
+            3 => app.make_show(View::Like),
+            _ => app.make_show(View::Code),
+        }
+    }
+
     fn go(&mut self, cx: &mut Cx<'_, '_>) {
         match cx.app.maker.ui.view {
+            View::Like if with_references(cx.app) => self.references.go(cx.app),
             View::Like => self.like.go(cx.app),
             View::Code => code::run(cx.app),
         }
@@ -74,6 +128,7 @@ impl Maker {
 
     fn keep(&mut self, cx: &mut Cx<'_, '_>) {
         match cx.app.maker.ui.view {
+            View::Like if with_references(cx.app) => self.references.keep(cx.app),
             View::Like => self.like.keep(cx.app),
             View::Code => self.code.keep(cx.app),
         }
@@ -81,6 +136,7 @@ impl Maker {
 
     fn open(&self, app: &App) {
         let file = match app.maker.ui.view {
+            View::Like if with_references(app) => self.references.preview(app),
             View::Like => like::sheet(app),
             View::Code => code::output(app),
         };
@@ -92,14 +148,28 @@ impl Maker {
     /// The page's own keys, in whichever part has the keyboard.
     fn keys(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if !cx.focused || !free(ui) || ui.is_any_item_active() {
+        if !cx.focused {
             return;
         }
         let io = ui.io();
         let pressed = |key| ui.is_key_pressed_with_repeat(key, false);
+        let generator = matches!(cx.app.maker.ui.route, Route::Like | Route::Code | Route::References);
+        // The prompt keeps plain Return for a new line.
+        if with_references(cx.app) && (io.key_super() || io.key_ctrl()) && pressed(Key::Enter)
+            && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+        {
+            self.go(cx);
+            return;
+        }
+        if !free(ui) || ui.is_any_item_active() {
+            return;
+        }
         if io.key_super() || io.key_ctrl() {
+            if !generator { return; }
             if pressed(Key::Enter) {
                 self.go(cx);
+            } else if pressed(Key::V) && with_references(cx.app) {
+                self.references.paste(cx.app);
             }
             return;
         }
@@ -108,10 +178,17 @@ impl Maker {
         }
         let by = isize::from(ui.is_key_pressed(Key::RightArrow)) - isize::from(ui.is_key_pressed(Key::LeftArrow));
         if pressed(Key::Key1) {
-            cx.app.make_show(View::Like);
+            let picture = if cx.app.maker.ui.picture.is_some() { 2 } else { 3 };
+            self.start(cx.app, picture);
         } else if pressed(Key::Key2) {
             cx.app.make_show(View::Code);
-        } else if by != 0 {
+        } else if pressed(Key::Key3) {
+            self.start(cx.app, 1);
+        } else if !generator {
+            return;
+        } else if with_references(cx.app) && self.references.keys(cx, by) {
+            return;
+        } else if by != 0 && cx.app.maker.ui.route == Route::Like {
             self.like.step(cx.app, by);
         } else if pressed(Key::K) {
             self.keep(cx);
@@ -119,6 +196,7 @@ impl Maker {
             self.open(cx.app);
         } else if pressed(Key::R) {
             match cx.app.maker.ui.view {
+                View::Like if with_references(cx.app) => {}
                 View::Like => self.like.compare_again(cx.app),
                 View::Code => code::have_written(cx.app),
             }
@@ -126,22 +204,11 @@ impl Maker {
     }
 }
 
-/// How the last thing asked went, over the page. The room left under it.
-fn says(cx: &Cx<'_, '_>, room: [f32; 2]) -> [f32; 2] {
-    let ui = cx.ui;
-    let Some(said) = &cx.app.maker.ui.said else { return room };
-    let (level, words) = match said {
-        Ok(words) => (Level::Done, words),
-        Err(why) => (Level::Error, why),
-    };
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    feedback::explain(ui, level, words, (room[0] - 2.0 * space::EDGE).max(1.0));
-    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
-    [room[0], (room[1] - (ui.cursor_screen_pos()[1] - y)).max(1.0)]
-}
-
 impl Screen for Maker {
+    fn kept_as(&self, app: &App) -> &'static str {
+        if with_references(app) { "picture-ai" } else { self.id() }
+    }
+
     fn id(&self) -> &'static str {
         "maker"
     }
@@ -153,44 +220,156 @@ impl Screen for Maker {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         self.keys(cx);
-        let room = says(cx, cx.room);
-        match cx.app.maker.ui.view {
-            View::Like => self.like.draw(cx, room),
-            View::Code => self.code.draw(cx, room),
+        let ui = cx.ui;
+        if !with_references(cx.app) && let Some(said) = &cx.app.maker.ui.said {
+            match said {
+                Ok(words) => keep::words(cx, Level::Done, words),
+                Err(why) => keep::words(cx, Level::Error, why),
+            }
+        }
+        Area::here(ui, ui.content_region_avail()).stick(Stick::TopLeft, cx.room).draw(ui, |body| {
+            let room = body.size();
+            let whole = std::mem::replace(&mut cx.room, room);
+            match cx.app.maker.ui.route {
+                Route::File => { self.import.draw(cx); }
+                Route::Other => self.routes.choices(cx),
+                Route::References => self.references.draw(cx, room),
+                Route::Like => self.like.draw(cx, room),
+                Route::Code => self.code.draw(cx, room),
+            }
+            cx.room = whole;
+        });
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        if with_references(app) {
+            return vec![Pane::new(ABOUT, "Picture AI", Icon::Picture, Place::Right).size(size::RIGHT.0 + 2.0 * space::EDGE)];
+        }
+        let mut panes = vec![Pane::new(KINDS, "Make", Icon::List, Place::Left).size(size::LEFT.0 + size::TOOL)];
+        if app.maker.ui.route != Route::Other {
+            panes.push(Pane::new(ABOUT, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
+        }
+        if app.maker.ui.route == Route::File {
+            let package = app.staged_package();
+            if app.package_set().listed.iter().any(|entry| entry.id == package && entry.dir.is_some()) {
+                panes.push(Pane::new(PICTURES, "Pictures in this package", Icon::Picture, Place::Foot).size(shelf::HEIGHT));
+            }
+        }
+        panes
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place {
+            Place::Left => Some(KINDS),
+            Place::Right => Some(ABOUT),
+            Place::Foot => Some(PICTURES),
+            _ => None,
         }
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new(ABOUT, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0)]
-    }
-
-    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.keys(cx);
-        match cx.app.maker.ui.view {
-            View::Like => self.like.rows(cx),
-            View::Code => self.code.rows(cx),
+        if id == KINDS {
+            if let Some(start) = self.routes.list(cx) {
+                cx.app.maker.ui.said = None;
+                cx.app.maker.ui.route = match start {
+                    Start::Picture => Route::File,
+                    Start::Other => Route::Other,
+                };
+            }
+            return;
+        }
+        if id == PICTURES {
+            if cx.app.maker.ui.route == Route::File {
+                self.shelf.draw(cx);
+            }
+            return;
+        }
+        match cx.app.maker.ui.route {
+            Route::File => { self.import.rows(cx); }
+            Route::Other => {}
+            Route::References => self.references.rows(cx),
+            Route::Like => self.like.rows(cx),
+            Route::Code => self.code.rows(cx),
         }
     }
 
-    fn bars(&self, _app: &App) -> Bars {
-        Bars { tools: true, strip: false }
+    fn bars(&self, app: &App) -> Bars {
+        Bars { tools: app.maker.ui.route != Route::Other, strip: false }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let view = cx.app.maker.ui.view;
-        if let Some(n) = tabs::switch(ui, "maker-view", &VIEWS, view as usize) {
-            cx.app.make_show([View::Like, View::Code][n]);
+        let selected = match cx.app.maker.ui.route {
+            Route::File => 1,
+            Route::References => 2,
+            Route::Like => 3,
+            Route::Code => 4,
+            Route::Other => return,
+        };
+        let toolbar = Area::here(ui, cx.room).pad(Pad::sides(space::icon(), 0.0));
+        if cx.app.maker.ui.route == Route::File {
+            let width = cx.room[0];
+            let zoom = super::picture::import::ZOOM_WIDTH;
+            let available = toolbar.columns(&[Len::REST, Len::Is(zoom)], space::WORD)[0].width();
+            let show_zoom = cx.app.new_asset.staged.is_some() && available >= size::COMBO_MIN;
+            let mut picked = None;
+            bar::tools(ui, "maker-file-tools", width, if show_zoom { zoom } else { 0.0 }, |end, room| match end {
+                bar::End::Left => {
+                    picked = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, room.max(1.0));
+                }
+                bar::End::Right if show_zoom => self.import.tools(cx),
+                bar::End::Right => {}
+            });
+            if let Some(n) = picked {
+                self.start(cx.app, n);
+            }
+            return;
+        }
+        if with_references(cx.app) {
+            // The preview mode belongs to the picture. Keep the other ways to
+            // start within reach without a second row of competing tabs.
+            let width = cx.room[0];
+            let menu = size::FORM_LABEL_W.min(toolbar.width());
+            let mut picked = None;
+            bar::tools(ui, "maker-preview-tools", width, menu, |end, _| match end {
+                bar::End::Left => self.references.tools(cx),
+                bar::End::Right => {
+                    picked = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, menu);
+                }
+            });
+            if let Some(n) = picked {
+                self.start(cx.app, n);
+            }
+            return;
+        }
+        let width = toolbar.columns(&[Len::REST, Len::Is(size::LEFT.0)], space::WORD)[0].width().max(size::COMBO_MIN);
+        if let Some(n) = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, width) {
+            self.start(cx.app, n);
         }
         bar::gap(ui);
-        match view {
-            View::Like => self.like.tools(cx),
-            View::Code => code::tools(cx),
+        match cx.app.maker.ui.route {
+            Route::Like => self.like.tools(cx),
+            Route::Code => code::tools(cx),
+            _ => {}
         }
     }
 
     fn status(&self, app: &App) -> Status {
+        match app.maker.ui.route {
+            Route::File => return Status {
+                hint: if app.new_asset.staged.is_some() {
+                    "Drop a PNG on the preview to change the source. K keeps the picture and opens it."
+                } else {
+                    "Choose Blank to paint, or Words and references to describe a picture."
+                }.into(),
+                cells: Vec::new(),
+            },
+            Route::Other => return Status { hint: "Choose how to begin.".into(), cells: Vec::new() },
+            _ => {}
+        }
         let (hint, words) = match app.maker.ui.view {
+            View::Like if with_references(app) => return self.references.status(app),
             View::Like => ("Left and Right pick one, K keeps it. The game's own picture is measured, never sent", like::state(app)),
             View::Code => ("Cmd+Enter runs the script, K keeps what it made", code::state(app)),
         };

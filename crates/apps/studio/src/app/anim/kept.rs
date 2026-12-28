@@ -1,7 +1,5 @@
-//! The clips a page keeps in the visitor's packages. The game's build puts
-//! them in their graphs, and a page builds nothing: the clips its packages
-//! have of a graph are opened as its documents the first time the graph is
-//! shown, and Save writes back what is changed of them.
+//! Open a graph's package clips as editor documents. The game builds the
+//! same sources into the graph it loads.
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,6 +10,7 @@ use map::TagId;
 use super::rig::SavedMark;
 use super::{AnimSummary, AnimationDocument, App, GraphKey};
 use crate::app::anim::DraftPlacement;
+#[cfg(not(feature = "native"))]
 use crate::app::into_package::CopyRefusal;
 use crate::app::package_set::read_set;
 
@@ -35,7 +34,7 @@ impl App {
     /// the one loaded.
     pub(crate) fn clips_come_back(&mut self, tag: TagId) {
         let place = self.anim_graph_place(tag);
-        let named = self.tags.tag(tag).map(|t| t.name.clone()).zip(self.shown_map_name().map(str::to_owned));
+        let named = self.shown_tags().tag(tag).map(|t| t.name.clone()).zip(self.shown_map_name().map(str::to_owned));
         let Some((graph, map)) = named else { return };
         if !self.anim.kept.read.insert(place) {
             return;
@@ -93,31 +92,30 @@ impl App {
         let doc = self.anim_add(AnimationDocument { graph, summary, retail_index: retail, clip });
         self.anim.saved.insert(doc, SavedMark { package: package.to_owned(), source: source.to_owned(), revision });
         if let Some(plays) = plays {
-            self.clip_plays(doc, plays);
-            self.clip_plays_kept(doc);
+            self.clip_plays_saved(doc, plays);
         }
         Ok(())
     }
 
     /// When the new clip `doc` plays is in its package.
-    pub(super) fn clip_plays_kept(&mut self, doc: u64) {
-        if self.anim_doc_clip(doc).is_ok_and(|clip| clip.is_none()) {
-            self.anim.kept.plays.insert(doc, self.clip_placement(doc));
-        }
+    pub(super) fn clip_plays_saved(&mut self, doc: u64, plays: DraftPlacement) {
+        self.clip_plays(doc, plays.clone());
+        self.anim.kept.plays.insert(doc, plays);
+    }
+
+    pub(super) fn clip_placement_dirty(&self, doc: u64) -> bool {
+        self.anim.kept.plays.get(&doc).is_some_and(|was| self.clip_placement(doc) != *was)
     }
 
     /// The clips with changes no package has, with their graphs.
+    #[cfg(not(feature = "native"))]
     pub(crate) fn clips_unsaved(&self) -> Vec<(u64, TagId)> {
         let here = |doc: u64| Some((doc, self.anim_doc_tag(doc).ok()?));
-        let mut docs: Vec<u64> = self.unsaved_animation_docs().into_iter().map(|(doc, ..)| doc).collect();
-        // When a new clip plays is no key of it.
-        docs.extend(self.anim.kept.plays.iter().filter(|(doc, was)| self.clip_placement(**doc) != **was).map(|(doc, _)| *doc));
-        docs.sort_unstable();
-        docs.dedup();
-        docs.into_iter().filter_map(here).collect()
+        self.unsaved_animation_docs().into_iter().filter_map(|(doc, ..)| here(doc)).collect()
     }
 
     /// Save them into `package`: what did not save, with why.
+    #[cfg(not(feature = "native"))]
     pub(crate) fn save_clips(&mut self, package: &str) -> Vec<String> {
         let mut left = Vec::new();
         for (doc, _) in self.clips_unsaved() {

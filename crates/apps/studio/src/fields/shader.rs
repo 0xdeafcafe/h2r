@@ -4,29 +4,24 @@
 //! paired game and taken away again. The Material screen draws it in its
 //! Code pane; the material itself is `ui::screens::material`.
 
+use crate::ui::kit::words;
 use std::collections::HashMap;
 
-#[cfg(feature = "native")]
 use dear_imgui_rs::InputTextMultilineFlags;
 use dear_imgui_rs::Ui;
 use map::TagId;
 use scenario_edit::native_view::code::{PassCode, ProgramCode};
 
-#[cfg(feature = "native")]
-use super::rich::ViewCx;
 use crate::App;
 use crate::app::shader::ShaderRead;
 use crate::app::Action;
-use crate::ui::kit::tips;
 #[cfg(feature = "native")]
-use crate::app::{NavAction, shader_override as ovr};
+use crate::app::shader_override as ovr;
 use crate::theme::{self, icon};
-#[cfg(feature = "native")]
-use crate::ui::controls;
 #[cfg(feature = "native")]
 use crate::ui::kit::button::{Button, Tone};
 #[cfg(feature = "native")]
-use tips::Bound;
+use crate::ui::kit::dialog::Dialog;
 
 /// What the passes read so far are of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,16 +41,6 @@ pub(crate) struct CodeUi {
     program: String,
 }
 
-/// The `shader` view where only a panel shows the tag: the Material screen
-/// has the whole of it.
-#[cfg(feature = "native")]
-pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
-    ui.text_disabled("A material opens in a tab of its own.");
-    if Button::new("shader-open", "Open", "Opens the material in a tab of its own").show(ui) {
-        actions.push(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
-    }
-}
-
 /// What the code is, over the passes.
 #[cfg(feature = "native")]
 const ABOUT: &str = "What the renderer is given. The listings are read only and nothing here is written into the map; an Override edits the linked program for the game's renderer.";
@@ -67,11 +52,11 @@ const ABOUT: &str = "What the renderer is given, to read. Not in the browser: an
 pub(crate) fn code(ui: &Ui, app: &App, read: &ShaderRead, st: &mut CodeUi, actions: &mut Vec<Action>) {
     let total: usize = read.passes.values().sum();
     if total == 0 {
-        ui.text_disabled("No pass of this material was read.");
+        words::muted(ui, "No pass of this material was read.");
         return;
     }
     let key = Key { tag: read.tag, rev: app.shown_tags().rev(), map: app.shown_map_name().map(str::to_owned) };
-    ui.text_disabled(ABOUT);
+    words::muted(ui, ABOUT);
     if st.code.as_ref().is_none_or(|(k, _)| *k != key) {
         st.code = Some((key, HashMap::new()));
     }
@@ -81,7 +66,7 @@ pub(crate) fn code(ui: &Ui, app: &App, read: &ShaderRead, st: &mut CodeUi, actio
         .flat_map(|(&l, &n)| std::iter::repeat_n(l, n))
         .collect();
     for (pass, layer) in layers.into_iter().enumerate() {
-        let Some(_node) = crate::theme::tree_node(ui, &format!("shader-code-{pass}"), &format!("Pass {pass} in layer {layer}"), dear_imgui_rs::TreeNodeFlags::empty())
+        let Some(_node) = crate::ui::kit::disclosure::tree_node(ui, &format!("shader-code-{pass}"), &format!("Pass {pass} in layer {layer}"), dear_imgui_rs::TreeNodeFlags::empty())
         else {
             continue;
         };
@@ -92,10 +77,10 @@ pub(crate) fn code(ui: &Ui, app: &App, read: &ShaderRead, st: &mut CodeUi, actio
             .entry(pass)
             .or_insert_with(|| app.shader_code(read.tag, pass, 0));
         match code {
-            Err(e) => ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT)),
+            Err(e) => words::warning(ui, format!("{} {e}", icon::ALERT)),
             Ok(c) => {
                 if c.implementations > 1 {
-                    ui.text_disabled(format!(
+                    words::muted(ui, format!(
                         "Implementation 0 of {}; `shader.code` reads the others.",
                         c.implementations
                     ));
@@ -134,30 +119,29 @@ fn override_box(
     actions: &mut Vec<Action>,
 ) {
     let id = format!("shader-override-{}", o.key.pass);
-    let Some(_node) = crate::theme::tree_node(ui, &id, "Override (WGSL)", dear_imgui_rs::TreeNodeFlags::empty()) else {
+    let Some(_node) = crate::ui::kit::disclosure::tree_node(ui, &id, "Override (WGSL)", dear_imgui_rs::TreeNodeFlags::empty()) else {
         return;
     };
-    controls::note(ui, "Push writes a renderer override for the paired game. The map stays unchanged.", None);
+    crate::ui::kit::words::note(ui, "Push writes a renderer override for the paired game. The map stays unchanged.", None);
     let draft = app.shader_overrides.draft(&o.key);
     let Some(start) = draft.or(o.linked.as_deref().ok()) else {
         if let Err(why) = o.linked {
-            ui.text_colored(theme::WARN, format!("{} {why}", icon::ALERT));
+            words::warning(ui, format!("{} {why}", icon::ALERT));
         }
         return;
     };
     let mut text = start.to_owned();
     let lines = text.lines().count().clamp(4, 24) as f32;
-    tips::told(ui, ui.input_text_multiline(format!("##{id}-text"), &mut text, [-1.0, lines * ui.text_line_height_with_spacing()]).flags(InputTextMultilineFlags::ALLOW_TAB_INPUT).build(), "Shader: the program the paired game draws this with, to change here");
+    crate::ui::kit::field::area_flags(ui, &format!("{id}-text"), crate::ui::kit::tips::Tip::new("Shader", "The program the paired game draws this with, to change here"), &mut text, [-1.0, lines * ui.text_line_height_with_spacing()], InputTextMultilineFlags::ALLOW_TAB_INPUT);
     if text != start {
         actions.push(Action::ShaderOverride(ovr::OverrideAction::Edit(o.key, text.clone())));
     }
     let checked = ovr::check(&text);
     if let Err(e) = &checked {
-        controls::note(ui, &ovr::describe(e), Some(theme::WARN));
+        crate::ui::kit::words::note(ui, &ovr::describe(e), Some(theme::WARN));
     }
-    ui.text("Game program");
-    ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
-    tips::told(ui, ui.input_text(format!("##{id}-program"), program).hint("16 hex digits from render.programs").build(), "Game program: which of the game's own programs this one replaces, as 16 hex digits");
+    words::body(ui, "Game program");
+    crate::ui::kit::field::TextField::new(&format!("{id}-program"), crate::ui::kit::tips::Tip::new("Game program", "Which of the game's own programs this one replaces, as 16 hex digits"), "16 hex digits from render.programs", ui.content_region_avail()[0].max(1.0)).show(ui, program);
     let parsed = ovr::parse_program(program.trim());
     let edited = draft.is_some() || text != start;
     let paired = app.pairing.link.as_ref().is_some_and(|link| link.paired);
@@ -172,10 +156,11 @@ fn override_box(
         (!paired).then_some("Connect to the game to remove the override")
     };
     if let Some(why) = push_off && checked.is_ok() {
-        controls::note(ui, why, None);
+        crate::ui::kit::words::note(ui, why, None);
     }
     let confirm = format!("Discard shader edits?###discard-{}-{}", o.key.tag.0, o.key.pass);
-    controls::action_group(ui, |row| {
+    let mut want = ui.is_popup_open(&confirm);
+    crate::ui::kit::bar::action_group(ui, |row| {
         let push_id = format!("{id}-push");
         let push = Button::new(&push_id, "Push", "Sends this WGSL to the connected game, in place of the pass's own").tone(Tone::Primary).off(push_off);
         if row.item(push.natural(ui), |ui| push.show(ui))
@@ -191,33 +176,34 @@ fn override_box(
         let discard_id = format!("{id}-discard");
         let discard = Button::new(&discard_id, "Discard edits…", "Throws the draft away, once you say so").off((!edited).then_some("No draft to discard"));
         if row.item(discard.natural(ui), |ui| discard.show(ui)) {
-            ui.open_popup(&confirm);
+            want = true;
         }
     });
-    if let Some(_modal) = controls::auto_dialog(ui, &confirm, None) {
-        let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 360.0));
-        ui.text(format!("Discard the WGSL draft for pass {}?", o.key.pass));
-        ui.text_disabled("This cannot be undone. Any override already pushed stays in the game.");
-        drop(wrap);
-        let (cancel, discard) = controls::action_group(ui, |row| {
-            let cancel = Button::new("shader-discard-cancel", "Cancel", "Keeps the draft").key(Bound::Own("Escape"));
-            let discard = Button::new("shader-discard-ok", "Discard draft", "Throws away what was typed for this pass").tone(Tone::Danger);
-            (row.item(cancel.natural(ui), |ui| cancel.show(ui)), row.item(discard.natural(ui), |ui| discard.show(ui)))
-        });
-        if cancel || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-            ui.close_current_popup();
-        } else if discard {
-            actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(o.key)));
-            ui.close_current_popup();
-        }
-    }
+    discard_draft(ui, &confirm, &mut want, o.key, actions);
     for (p, pushed) in pushed {
         let line = format!("{}: {}", ovr::program_text(p), pushed.state.id());
         match pushed.state.why() {
-            Some(why) => ui.text_colored(theme::WARN, format!("{} {line} ({why})", icon::ALERT)),
-            None => ui.text_disabled(line),
+            Some(why) => words::warning(ui, format!("{} {line} ({why})", icon::ALERT)),
+            None => words::muted(ui, line),
         }
     }
+}
+
+/// Only an explicit press of Discard removes a draft. The game keeps
+/// the last program it received until Revert is used.
+#[cfg(feature = "native")]
+fn discard_draft(ui: &Ui, id: &str, want: &mut bool, key: ovr::Key, actions: &mut Vec<Action>) {
+    Dialog::new(id).show(ui, want, |d| {
+        d.body(|| d.ask(
+            &format!("Discard the WGSL draft for pass {}?", key.pass),
+            "This cannot be undone. Any override already sent to the game will stay there.",
+        ));
+        let answer = d.action("shader-discard", "Discard draft", true, None);
+        if answer == Some(true) {
+            actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(key)));
+        }
+        answer.is_some()
+    });
 }
 
 #[cfg(feature = "native")]
@@ -238,30 +224,67 @@ fn push_reason(edited: bool, valid: bool, program: bool, conflict: bool, paired:
 /// One program: its warnings, then its listing and its WGSL, each in
 /// a read-only box.
 fn program(ui: &Ui, id: &str, title: &str, p: &ProgramCode) {
-    let Some(_node) = crate::theme::tree_node(ui, &format!("shader-program-{id}"), title, dear_imgui_rs::TreeNodeFlags::empty())
+    let Some(_node) = crate::ui::kit::disclosure::tree_node(ui, &format!("shader-program-{id}"), title, dear_imgui_rs::TreeNodeFlags::empty())
     else {
         return;
     };
     for w in &p.warnings {
-        ui.text_colored(theme::WARN, format!("{} {w}", icon::ALERT));
+        words::warning(ui, format!("{} {w}", icon::ALERT));
     }
     for (what, text) in [("Listing", &p.listing), ("WGSL", &p.wgsl)] {
         let Some(text) = text else {
-            ui.text_disabled(format!("{what}: none"));
+            words::muted(ui, format!("{what}: none"));
             continue;
         };
-        ui.text(what);
+        words::body(ui, what);
         let lines = text.lines().count().clamp(2, 16) as f32;
         // A copy each frame: the box is for reading and selecting, and
         // what is typed into it is dropped.
         let mut shown = text.clone();
-        tips::told(ui, ui.input_text_multiline(format!("##shader-{id}-{what}"), &mut shown, [-1.0, lines * ui.text_line_height_with_spacing()]).read_only(true).build(), format!("{what}: the program as text, to read and copy"));
+        crate::ui::kit::field::area_flags(ui, &format!("shader-{id}-{what}"), crate::ui::kit::tips::Tip::new(what, "The program as text, to read and copy"), &mut shown, [-1.0, lines * ui.text_line_height_with_spacing()], InputTextMultilineFlags::READ_ONLY);
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_discard_removes_the_draft_and_closes_the_question() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 420.0], 1.0) else { return };
+        let key = ovr::Key { tag: TagId(42), pass: 2, implementation: 0 };
+        let mut app = App::new();
+        app.run_shader_override(ovr::OverrideAction::Edit(key, "draft".into()));
+        let mut draw = |h: &mut Headless, ask: bool| {
+            let mut actions = Vec::new();
+            h.draw(|ui| {
+                ui.window("Material").build(|| {
+                    let id = "Discard shader edits?###test-discard";
+                    let mut want = ask || ui.is_popup_open(id);
+                    discard_draft(ui, id, &mut want, key, &mut actions);
+                });
+            }).unwrap();
+            for action in actions {
+                app.dispatch(action);
+            }
+            app.shader_overrides.draft(&key).is_some()
+        };
+        for (button, kept) in [("###shader-discard-cancel", true), ("###shader-discard-ok", false)] {
+            assert!(draw(&mut h, true));
+            assert!(draw(&mut h, false));
+            assert!(draw(&mut h, false));
+            let at = h.scene.find(button).unwrap().1;
+            for down in [false, true, false] {
+                h.mouse(at, down);
+                draw(&mut h, false);
+            }
+            assert_eq!(draw(&mut h, false), kept);
+            assert!(h.scene.find(button).is_err());
+        }
+    }
 
     #[test]
     fn shader_push_needs_a_valid_draft_program_and_link() {

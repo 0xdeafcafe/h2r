@@ -9,9 +9,10 @@ use dear_imgui_rs::{PopupQueryFlags, StyleVar, Ui, WindowFlags};
 use super::focus::{self, Holder, Part};
 use super::places::{self, Placed};
 use super::window_panes::{self, WindowPane};
-use super::{Cx, FLAGS, Pane, Place, Rect, Shell, doc_tabs};
+use super::{Cx, FLAGS, Pane, Place, Rect, Shell, doc_tabs, empty};
 use crate::app::App;
-use crate::app::panes::{LIBRARY, Layout, PAGES, Seen, WINDOW};
+use crate::app::frame::Drawer;
+use crate::app::panes::{ASSISTANT, LEVEL, LIBRARY, Layout, PAGES, Seen, WINDOW};
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command as K;
 use crate::theme;
@@ -128,6 +129,9 @@ impl Go {
 /// starts there asks for.
 fn usual(items: &[Item], groups: &[Group], place: Place) -> f32 {
     let group = groups.iter().find(|g| g.place == place);
+    if let Some(front) = group.map(|g| &items[g.front()]).filter(|i| i.fixed()) {
+        return front.pane.size;
+    }
     let first = group.and_then(|g| g.here.iter().map(|&i| &items[i].pane).find(|p| p.place == place));
     first.map_or_else(|| Pane::usual(place), |p| p.size)
 }
@@ -162,7 +166,7 @@ pub(super) fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, has: bool, over: Op
     }
     window.build(|| {
         // What opens from the part has its own inset.
-        let _popups = theme::popup_padding(ui);
+        let _popups = crate::ui::kit::popup_anchor::padding(ui);
         cx.room = r.size;
         cx.focused = has;
         body(cx);
@@ -170,14 +174,51 @@ pub(super) fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, has: bool, over: Op
 }
 
 impl Shell {
+    fn chat_at_foot(&self, app: &App) -> bool {
+        app.frame.drawer == Some(Drawer::Chat) || self.out == Some(Drawer::Chat.id())
+    }
+
+    /// The Assistant shortcut follows the conversation into the foot.
+    #[cfg(feature = "native")]
+    pub(in crate::ui) fn toggle_chat(&mut self, app: &mut App) -> bool {
+        if !self.chat_at_foot(app) {
+            return false;
+        }
+        let docked = app.frame.drawer == Some(Drawer::Chat);
+        if app.frame.assistant.keys {
+            if docked {
+                app.frame.drawer = None;
+            }
+            self.out.take_if(|id| *id == Drawer::Chat.id());
+            self.filled.take_if(|id| *id == Drawer::Chat.id());
+            self.want = Some((Part::Document, TRIES));
+        } else {
+            app.frame.assistant.front = true;
+            let part = if docked { Part::Pane(Place::Foot) } else { Part::Out };
+            self.want = Some((part, TRIES));
+        }
+        true
+    }
+
     /// Every pane page `n` can have, closed ones included, in the order of
     /// their tabs.
-    fn items(&self, n: Option<usize>, app: &App, page: Page) -> Vec<Item> {
-        let beside = self.shared.iter().enumerate().filter(|(_, p)| p.beside(app, page));
+    fn items(&self, n: Option<usize>, app: &App, page: Page, empty: bool) -> Vec<Item> {
+        let chat = self.chat_at_foot(app);
+        let beside = self.shared.iter().enumerate().filter(|(_, p)| {
+            let id = p.pane().id;
+            !(chat && id == ASSISTANT) && (p.beside(app, page) || (empty && id == LIBRARY))
+        });
         let mut items: Vec<Item> = beside.map(|(i, p)| Item { pane: p.pane(), kind: Kind::Shared(i) }).collect();
         if let Some(n) = n {
             items.extend(self.screens[n].panes(app).into_iter().map(|pane| Item { pane, kind: Kind::Own }));
         }
+        if empty {
+            items.push(Item { pane: empty::PROPERTIES, kind: Kind::Own });
+        }
+        // At the left what is in the document in front is the first tab:
+        // the Level, or the page's own. The others keep their order.
+        let follows = |i: &Item| i.pane.place == Place::Left && matches!(i.kind, Kind::Shared(_)) && i.pane.id != LEVEL;
+        items.sort_by_key(follows);
         items.extend(WindowPane::ALL.map(|p| Item { pane: p.pane(), kind: Kind::Window(p) }));
         items
     }
@@ -239,10 +280,9 @@ impl Shell {
             self.page = Some(now);
             (self.filled, self.out) = (None, None);
             self.parts.clear();
-            if !matches!(self.has, Part::Pane(_)) {
+            if !matches!(self.has, Part::Pane(_)) && !matches!(self.want, Some((Part::Pane(_), _))) {
                 self.has = Part::Document;
-                // An old page's windows take the keyboard themselves.
-                self.want = (id != PAGES).then_some((Part::Document, TRIES));
+                self.want = Some((Part::Document, TRIES));
             }
         }
         if popup || std::mem::take(&mut self.stepped) {
@@ -264,6 +304,35 @@ impl Shell {
         }
         if self.has != Part::Out && self.want.is_none() {
             self.out = None;
+        }
+    }
+
+    /// Follow a selection into its pane without taking the keyboard from
+    /// the picture. Honour the user's dock, including a move to the foot.
+    pub(in crate::ui) fn reveal(&mut self, app: &mut App, pane: &'static str) {
+        self.bring(app, pane, false);
+    }
+
+    pub(in crate::ui) fn focus_pane(&mut self, app: &mut App, pane: &'static str) {
+        self.bring(app, pane, true);
+    }
+
+    fn bring(&mut self, app: &mut App, pane: &'static str, focus: bool) {
+        let page = app.front_page();
+        let n = self.screen_of(app, page);
+        let id = n.map_or(PAGES, |n| self.screens[n].kept_as(app));
+        let Some(item) = self.items(n, app, page, empty::shows(app, page)).into_iter().find(|i| i.pane.id == pane) else { return };
+        let layout = app.frame.panes.edit(id);
+        let place = place_of(layout, &item);
+        layout.show(pane, place);
+        if place == Place::Foot {
+            app.frame.drawer = None;
+        }
+        self.folded = false;
+        self.filled = None;
+        self.out = None;
+        if focus {
+            self.want = Some((Part::Pane(place), TRIES));
         }
     }
 
@@ -299,7 +368,23 @@ impl Shell {
             self.screens[n].pressed(cell, cx);
         }
         let comes: Vec<&str> = self.shared.iter_mut().filter(|_| n.is_some()).filter_map(|p| p.follow(ui).then(|| p.pane().id)).collect();
-        let items = self.items(n, cx.app, cx.page);
+        let chat = self.chat_at_foot(cx.app);
+        cx.app.frame.assistant.out |= cx.app.frame.assistant.front && !chat;
+        cx.app.frame.assistant.keys = false;
+        let empty = empty::shows(cx.app, cx.page);
+        let items = self.items(n, cx.app, cx.page, empty);
+        if cx.app.frame.assistant.front && !chat {
+            match items.iter().find(|i| i.pane.id == ASSISTANT) {
+                Some(item) => {
+                    // Its box takes the keyboard itself.
+                    self.show(cx, id, item);
+                    self.filled = self.filled.filter(|id| *id == ASSISTANT);
+                    self.want = None;
+                }
+                // A page with no panes: it is there on the next with some.
+                None => cx.app.frame.assistant.front = false,
+            }
+        }
         for item in items.iter().filter(|i| comes.contains(&i.pane.id)) {
             self.show(cx, id, item);
             self.filled = None;
@@ -339,6 +424,11 @@ impl Shell {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let (r, foot) = all.cut_top(all.size[1] - size::STATUS - if away.is_empty() { 0.0 } else { EDGE });
+        let gap = size::PANE_GAP;
+        let r = Rect {
+            pos: [r.pos[0] + gap, r.pos[1] + gap],
+            size: [(r.size[0] - 2.0 * gap).max(1.0), (r.size[1] - gap).max(1.0)],
+        };
         let locked = cx.app.frame.panel.locked;
         let mut asks = Vec::new();
         self.halves.clear();
@@ -364,8 +454,18 @@ impl Shell {
             let (strip, document) = placed.document.cut_top(doc_tabs::HEIGHT);
             // Answered once the frame is drawn: a tab picked changes the page
             // the rest is drawing.
-            self.tab = doc_tabs::draw(ui, self, cx.app, strip, self.has == Part::Document, cx.actions);
+            let focused = self.has == Part::Document;
+            self.tab = if empty {
+                empty::tab_strip(ui, cx.app, strip, cx.actions);
+                None
+            } else {
+                doc_tabs::draw(ui, self, cx.app, strip, focused, cx.actions)
+            };
             match (n, self.halves.rests()) {
+                _ if empty => part(cx, "###screen-home", document, focused, None, |cx| {
+                    pane::ground(cx.ui, cx.room, true);
+                    empty::draw(cx);
+                }),
                 (Some(n), Some(m)) => self.both(cx, n, m, document),
                 _ => self.document(cx, n, document),
             }
@@ -384,13 +484,7 @@ impl Shell {
         }
 
         // What slid out from the edge, over all of it.
-        let out = self.out.and_then(|id| {
-            let wanted = match items.iter().find(|i| i.pane.id == id)?.kind {
-                Kind::Window(p) => cx.studio.window_pane_now(p).pane().id,
-                _ => id,
-            };
-            away.iter().find_map(|g| Some((g.place, *g.here.iter().find(|&&i| items[i].pane.id == wanted)?)))
-        });
+        let out = self.out.and_then(|id| away.iter().find_map(|g| Some((g.place, *g.here.iter().find(|&&i| items[i].pane.id == id)?))));
         self.out = out.map(|(_, i)| items[i].pane.id);
         if let Some((place, i)) = out {
             let column = if place == Place::Below { Place::Right } else { place };
@@ -416,30 +510,41 @@ impl Shell {
             part(cx, "##edge-row", row, false, None, |cx| {
                 let [x, y] = row.pos;
                 touch::fill(&theme::paint(), row.pos, [x + row.size[0], y + row.size[1]], t::WINDOW);
-                cx.ui.set_cursor_screen_pos([x + space::EDGE, y]);
+                cx.ui.set_cursor_screen_pos([x + space::edge(), y]);
                 picked = tabs::edge_tabs(cx.ui, "edge", &words, on);
             });
         }
-        cx.studio.chrome.said = n.map(|n| self.screens[n].status(cx.app)).unwrap_or_default();
+        let mut said = if empty { Default::default() } else { n.map(|n| self.screens[n].status(cx.app)).unwrap_or_default() };
+        let drawer = seen.iter().find_map(|&(i, _)| match items[i].kind {
+            Kind::Window(pane) => Some(pane),
+            _ => None,
+        });
+        let drawer_has_keys = self.has == Part::Pane(Place::Foot)
+            || self.has == Part::Out && drawer.is_some_and(|p| self.out == Some(p.pane().id));
+        if let Some(hint) = window_panes::status_hint(cx, drawer, drawer_has_keys) {
+            said.hint = hint.to_owned();
+        }
+        cx.studio.chrome.said = said;
         cx.studio.status_row(ui, cx.app, if words.is_empty() { foot } else { status });
         if let Some(pick) = picked {
             if on == Some(pick) {
                 self.out = None;
                 self.want = Some((Part::Document, TRIES));
             } else {
-                let item = &items[edge[pick]];
-                if let Kind::Window(p) = item.kind {
-                    cx.studio.turn_console(p);
-                    self.foot = cx.studio.window_pane(cx.app);
-                }
-                self.out = Some(item.pane.id);
+                self.out = Some(items[edge[pick]].pane.id);
                 self.want = Some((Part::Out, TRIES));
             }
         }
 
-        for asked in std::mem::take(cx.asked) {
-            if let Some(item) = items.iter().find(|i| i.pane.id == asked) {
-                self.show(cx, id, item);
+        let asked = std::mem::take(cx.asked);
+        if !asked.is_empty() {
+            // A pane can change the active tool while this frame is drawn.
+            // Its requests refer to the panes of the tool now in hand.
+            let current = self.items(n, cx.app, cx.page, empty);
+            for pane in asked {
+                if let Some(item) = current.iter().find(|i| i.pane.id == pane) {
+                    self.show(cx, id, item);
+                }
             }
         }
         for ask in asks {
@@ -479,7 +584,8 @@ impl Shell {
         let half = self.halves.windows(true);
         let has = self.has == Part::Document;
         let Some(n) = n else {
-            cx.studio.old_page(cx.ui, cx.app, cx.gpu, cx.page, r, cx.actions);
+            // A restored page can be unavailable in this build.
+            let _ = cx.app.open_page("home");
             return;
         };
         let screen = self.screens[n].as_mut();
@@ -494,7 +600,7 @@ impl Shell {
             });
         }
         if bars.tools {
-            let (tools, rest) = document.cut_top(size::TOOLBAR);
+            let (tools, rest) = document.cut_top(size::toolbar());
             document = rest;
             part(cx, &format!("###tools-{id}{half}"), tools, has, None, |cx| {
                 bar::ground(cx.ui, cx.room[0], cx.room[1]);
@@ -547,13 +653,23 @@ impl Shell {
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
             let [w, h] = cx.room;
-            pane::ground(ui, [w, h], false);
             title(cx, item, said.as_deref().unwrap_or(p.words), i, g.place, me, look, asks);
             cx.room = [w, (h - size::PANE_TITLE - foot).max(1.0)];
+            pane::ground(ui, cx.room, false);
+            if over.is_some() {
+                // It lies over the others: a line says where it ends.
+                touch::line(&theme::paint(), r.pos, [r.pos[0] + r.size[0], r.pos[1] + r.size[1]], t::LINE);
+            }
             touch::scroll(ui, &format!("##pane-{}", p.id), cx.room, || {
                 let mut body = || match (item.kind, n) {
+                    (Kind::Window(_), _) if p.id == Drawer::Chat.id() => {
+                        if let Some(assistant) = shared.iter_mut().find(|p| p.pane().id == ASSISTANT) {
+                            assistant.draw(cx);
+                        }
+                    }
                     (Kind::Window(p), _) => window_panes::draw_window_pane(cx, p),
                     (Kind::Shared(i), _) => shared[i].draw(cx),
+                    (Kind::Own, _) if p.id == empty::PROPERTIES.id => empty::properties(cx),
                     (_, Some(n)) => screens[n].pane(p.id, cx),
                     _ => {}
                 };
@@ -585,14 +701,14 @@ impl Shell {
                     let at = WindowPane::ALL.iter().position(|q| *q == p).unwrap_or(0);
                     let left = WindowPane::ALL[at..].iter().chain(WindowPane::ALL[..at].iter().rev());
                     let next = left.copied().find(|q| !cx.app.frame.panes.window_shut(q.pane().id));
-                    cx.studio.leave_window_pane(p);
                     cx.studio.show_window_pane(cx.app, next);
                     self.foot = next;
                 }
             }
             Kind::Shared(n) if self.shared[n].leaves(true) => {}
             // Beside a page that has it only when it is asked for, it goes.
-            _ if pane == LIBRARY && cx.app.frame.library.asked => cx.app.frame.library.asked = false,
+            _ if pane == LIBRARY && cx.app.frame.library.asked && !empty::shows(cx.app, cx.page) => cx.app.frame.library.asked = false,
+            _ if pane == ASSISTANT => cx.app.frame.assistant.out = false,
             _ => {
                 cx.app.frame.panes.edit(id).shut.insert(pane.to_owned());
             }
@@ -739,6 +855,7 @@ impl Shell {
     }
 }
 
+
 /// Where a pane is.
 fn place_of(layout: &Layout, item: &Item) -> Place {
     if item.fixed() { item.pane.place } else { layout.moved.get(item.pane.id).copied().unwrap_or(item.pane.place) }
@@ -767,8 +884,8 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Rec
         let gap_id = format!("splitter-{}", place.id());
         let mut to = now;
         part(cx, &format!("###{gap_id}"), *gap, false, None, |cx| {
+            touch::fill(&theme::paint(), gap.pos, [gap.pos[0] + gap.size[0], gap.pos[1] + gap.size[1]], t::WINDOW);
             if locked {
-                touch::fill(&theme::paint(), gap.pos, [gap.pos[0] + gap.size[0], gap.pos[1] + gap.size[1]], t::LINE);
                 return;
             }
             let splitter = Splitter {

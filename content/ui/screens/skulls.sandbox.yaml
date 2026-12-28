@@ -9,6 +9,8 @@ states:
     focus: 4
   focus-7:
     focus: 7
+links:
+  review: { text: "Review Mission", open: skulls.start }
 widgets:
   title:
     component: title

@@ -13,7 +13,6 @@ pub(super) mod transfer;
 pub(super) mod rig;
 #[path = "clip.rs"]
 pub(super) mod clip;
-#[cfg(not(feature = "native"))]
 #[path = "kept.rs"]
 pub(super) mod kept;
 #[path = "mouth.rs"]

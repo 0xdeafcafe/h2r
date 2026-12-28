@@ -31,16 +31,17 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use ::workspace::patches::{self, Patch, RawOp};
+use ::workspace::patches::{Patch, RawOp};
 use map::TagId;
 use sound_edit::lipsync::{self, AutoOptions};
 use sound_edit::{Edit, Permutation, SoundDoc, Wave};
 
 use super::App;
 pub(super) use super::into_package::package_dir_in;
-use super::into_package::write_file;
+use super::into_package::Puts;
 use super::audition::wave_of;
 use super::package_doc::Moved;
+use super::patch_store::patches_replace;
 
 /// What [`App::sound_replace`] wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -198,6 +199,27 @@ impl App {
         self.audition.replaced.get(&(map, id, range, permutation)).cloned()
     }
 
+    /// `files` of package `pkg` were put back as they were. The game has them
+    /// once its map is loaded again, and what was made here of a sound is not
+    /// what the package has any more.
+    pub(super) fn sound_files_back(&mut self, pkg: &str, files: &[String]) -> Result<(), String> {
+        self.note_sound_files_back(pkg, files)?;
+        if files.iter().any(|file| file.ends_with(".wav") || file.ends_with(".sound.yaml")) {
+            self.audition.replaced.clear();
+        }
+        Ok(())
+    }
+
+    /// Marks restored files for a game reload. A mix's own undo also
+    /// restores the audition takes it changed.
+    pub(super) fn note_sound_files_back(&mut self, pkg: &str, files: &[String]) -> Result<(), String> {
+        if !files.is_empty() {
+            let list = self.patches_read(pkg)?;
+            self.note_files(pkg, &list, files);
+        }
+        Ok(())
+    }
+
     /// Replace permutation `permutation` of pitch range `range` of sound
     /// `id` with `file` (WAV or FLAC) from `start_ms` to `end_ms` (its end
     /// with none), in package `package` (the write target, else
@@ -272,18 +294,25 @@ impl App {
         Ok((stem, moves))
     }
 
-    /// Take `permutation` of pitch range `range` of `id` is taken out: those
-    /// after it that were made here are heard as one less.
-    pub(super) fn replaced_out(&mut self, id: TagId, range: usize, permutation: usize) {
-        let (map, id) = self.sound_key(id);
+    /// Take `permutation` of pitch range `range` of sound `id` of map `map` is
+    /// taken out: those after it that were made here are heard as one less.
+    /// It and those, as they were ([`Self::replaced_back`]).
+    pub(super) fn replaced_out(&mut self, (map, id): &(String, TagId), range: usize, permutation: usize) -> Vec<(usize, Arc<Wave>)> {
         let replaced = &mut self.audition.replaced;
-        let all: Vec<_> = replaced.keys().filter(|k| (&k.0, k.1, k.2) == (&map, id, range) && k.3 >= permutation).cloned().collect();
-        let after: Vec<_> = all.into_iter().filter_map(|k| Some((k.3, replaced.remove(&k)?))).collect();
-        for (at, wave) in after {
-            if at > permutation {
-                replaced.insert((map.clone(), id, range, at - 1), wave);
-            }
+        let all: Vec<_> = replaced.keys().filter(|k| (&k.0, k.1, k.2) == (map, *id, range) && k.3 >= permutation).cloned().collect();
+        let were: Vec<_> = all.into_iter().filter_map(|k| Some((k.3, replaced.remove(&k)?))).collect();
+        for (at, wave) in were.iter().filter(|(at, _)| *at > permutation) {
+            replaced.insert((map.clone(), *id, range, at - 1), wave.clone());
         }
+        were
+    }
+
+    /// Take `permutation` is back in, and it and those after it are heard as
+    /// they `were`.
+    pub(super) fn replaced_back(&mut self, (map, id): &(String, TagId), range: usize, permutation: usize, were: &[(usize, Arc<Wave>)]) {
+        let replaced = &mut self.audition.replaced;
+        replaced.retain(|k, _| (&k.0, k.1, k.2) != (map, *id, range) || k.3 < permutation);
+        replaced.extend(were.iter().map(|(at, wave)| ((map.clone(), *id, range, *at), wave.clone())));
     }
 
     /// [`Self::sound_replace`] with audio that is in no file yet: a mix.
@@ -393,42 +422,40 @@ impl App {
         if let Some(class) = &doc.class {
             ::workspace::import::class_of(class)?;
         }
+        let mut puts = Puts::new(&dir);
         let mut files = Vec::new();
         for (name, (wave, _)) in names.iter().zip(&takes) {
-            write_file(&dir, name, &wave.to_wav())?;
+            puts.file(name, &wave.to_wav())?;
             files.push(name.clone());
         }
-        write_file(&dir, &sidecar, doc.to_yaml().as_bytes())?;
+        puts.file(&sidecar, doc.to_yaml().as_bytes())?;
         files.push(sidecar.clone());
         let items: Vec<_> = std::iter::once(sidecar)
             .chain(names[1..].iter().cloned())
             .map(|s| (content::package::Kind::Data, s, None))
             .collect();
         let data = self.data_root();
-        super::package_doc::ensure_items(&data, &pkg, &items).map_err(|e| e.to_string())?;
-        let label = replace_label(&tag);
-        let maps = self.default_maps(&tag);
+        puts.items(&data, &pkg, &items)?;
+        let patch = Patch {
+            id: String::new(),
+            label: Some(replace_label(&tag)),
+            tag: tag.clone(),
+            maps: self.default_maps(&tag),
+            on: true,
+            block: Vec::new(),
+            set: Vec::new(),
+            raw: Some(RawOp {
+                image: None,
+                source: names[0].clone(),
+                inputs: Vec::new(),
+                was: None,
+            }),
+            new: None,
+            take: None,
+        };
         let mut made = String::new();
-        self.patches_edit(&pkg, |list| {
-            list.retain(|p| !(p.tag == tag && p.raw.is_some()));
-            made = patches::next_id(list);
-            list.push(Patch {
-                id: made.clone(),
-                label: Some(label.clone()),
-                tag: tag.clone(),
-                maps: maps.clone(),
-                on: true,
-                block: Vec::new(),
-                set: Vec::new(),
-                raw: Some(RawOp {
-                    image: None,
-                    source: names[0].clone(),
-                    inputs: Vec::new(),
-                    was: None,
-                }),
-                new: None,
-                take: None,
-            });
+        self.patches_edit_with(&pkg, puts, |list| {
+            made = patches_replace(list, |p| p.tag == tag && p.raw.is_some(), vec![patch]).remove(0);
             Ok(())
         })?;
         // What is given to the sound's own audio is in these files now.

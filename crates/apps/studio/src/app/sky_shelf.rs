@@ -45,6 +45,8 @@ pub struct Place {
 pub struct Looked {
     pub map: String,
     pub path: String,
+    /// The hour requested by the picker. None uses the sky's own clock.
+    pub hour: Option<u8>,
     pub opened: Opened,
     /// What of it does not come across, a line each.
     pub notes: Vec<String>,
@@ -67,10 +69,12 @@ pub struct State {
     /// The map whose sky was asked for by name: the window opens on it.
     pub open: Option<String>,
     shelving: bool,
-    looking: Option<String>,
+    looking: Option<(String, Option<u8>)>,
+    /// The hour shown in the Open sky window. Hover and drag use it too.
+    pub hour: Option<u8>,
     /// The skies that were opened to be looked at, by their map, the last one
     /// at the end.
-    looked: Vec<(String, Result<Arc<Looked>, String>)>,
+    looked: Vec<((String, Option<u8>), Result<Arc<Looked>, String>)>,
 }
 
 impl State {
@@ -171,7 +175,8 @@ impl App {
     /// The sky of `map`, opened to be looked at, or why it did not open. `None`
     /// until it is read.
     pub fn sky_looked(&self, map: &str) -> Option<&Result<Arc<Looked>, String>> {
-        self.sky_shelf.looked.iter().find(|(of, _)| of == map).map(|(_, looked)| looked)
+        let hour = self.sky_shelf.hour;
+        self.sky_shelf.looked.iter().find(|((of, at), _)| of == map && *at == hour).map(|(_, looked)| looked)
     }
 
     /// The meshes of the package that a piece can be, by name.

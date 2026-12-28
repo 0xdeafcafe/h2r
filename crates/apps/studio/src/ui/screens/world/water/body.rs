@@ -4,13 +4,12 @@
 use water_edit::{Body, Level as Everywhere, Note, Op, Shape, Under, Waters};
 
 use super::Target;
-use crate::app::pools;
-use crate::app::shortcuts::Command;
-use crate::ui::kit::button::{Button, Tone};
+use crate::app::{App, pools};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::rename::Draft;
+use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::properties::shown;
 use crate::ui::screens::world::{land, parts, swatch};
 use crate::ui::shell::Cx;
@@ -31,7 +30,7 @@ struct Found {
 #[derive(Default)]
 pub(super) struct Picked {
     /// A name being typed, and whose it is.
-    typed: Option<(String, String)>,
+    typed: Option<Draft<String>>,
     /// The height of the low ground's water, on its way to the ground.
     level: land::Draft<Option<f32>>,
     /// The way still water would go.
@@ -47,9 +46,10 @@ fn number(cx: &Cx<'_, '_>, id: &'static str, tip: Tip<'_>, usual: Option<f32>, v
 
 impl Picked {
     /// Where `body` lies and how large it is, over its buttons.
-    pub(super) fn place(&mut self, cx: &mut Cx<'_, '_>, body: &Body) {
-        let ui = cx.ui;
-        self.name(cx, &body.id);
+    pub(super) fn place(&mut self, cx: &mut Cx<'_, '_>, body: &Body) -> bool {
+        if self.name(cx, &body.id) {
+            return true;
+        }
         let mut next = body.clone();
         let mut changed = false;
         if let Some(mut z) = body.shape.z() {
@@ -59,6 +59,18 @@ impl Picked {
                 changed = true;
             }
         }
+        if changed {
+            let done = cx.app.pool_put(next);
+            super::told(cx.app, done);
+        }
+        self.found(cx, &body.id);
+        false
+    }
+
+    pub(super) fn shape(&mut self, cx: &mut Cx<'_, '_>, body: &Body) {
+        let ui = cx.ui;
+        let mut next = body.clone();
+        let mut changed = false;
         match &mut next.shape {
             Shape::Rectangle { at, size, turn, .. } => {
                 let tip = Tip::new("Size", "How far it goes along X and along Y. A corner in the picture drags it").note("World units");
@@ -66,7 +78,12 @@ impl Picked {
                     *size = size.map(|side| side.max(pools::LEAST));
                     changed = true;
                 }
-                changed |= land::pair(cx.ui, "water-middle", Tip::new("Middle", "Where its middle is. Drag the water in the picture to move it").note("World units"), at);
+                changed |= land::pair(
+                    cx.ui,
+                    "water-middle",
+                    Tip::new("Middle", "Where its middle is. Drag the water in the picture to move it").note("World units"),
+                    at,
+                );
                 let tip = Tip::new("Turned", "How far it is turned, seen from above");
                 changed |= number(cx, "water-turn", tip, Some(0.0), turn, [-360.0, 360.0], 0.5, "\u{b0}");
             }
@@ -102,48 +119,40 @@ impl Picked {
             let done = cx.app.pool_put(next);
             super::told(cx.app, done);
         }
-        self.found(cx, &body.id);
-        let at = {
-            let [x, y] = pools::middle(&body.shape);
-            [x, y, body.shape.z().or_else(|| cx.app.terrain.on_ground([x, y]).map(|p| p[2])).unwrap_or(0.0)]
-        };
+        let [x, y] = pools::middle(&body.shape);
+        let z = body.shape.z().or_else(|| cx.app.terrain.on_ground([x, y]).map(|p| p[2])).unwrap_or(0.0);
         land::acts(ui, |w| {
-            let half = land::half(w);
-            if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(half).show(ui) {
-                parts::go_to(cx.app, at, pools::across(&body.shape));
-            }
-            ui.same_line_with_spacing(0.0, space::WORD);
-            let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete)).tone(Tone::Danger);
-            if remove.width(half).show(ui) {
-                let done = cx.app.pool_remove_whole(&body.id);
-                super::told(cx.app, done);
+            if Button::new("water-go", "Go to it", "Brings it to the middle of the picture").width(w).show(ui) {
+                parts::go_to(cx.app, [x, y, z], pools::across(&body.shape));
             }
         });
     }
 
-    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str) {
+    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str) -> bool {
         let ui = cx.ui;
-        let mut text = self.typed.take().filter(|(of, _)| of == id).map_or_else(|| pools::words(id), |(_, text)| text);
+        if self.typed.as_ref().is_none_or(|draft| draft.of != id) {
+            self.typed = Some(Draft::new(id.to_owned(), &pools::words(id)).unfocused());
+        }
         let tip = Tip::new("Name", "What it is called here and in the level's list");
-        let mut asked = None;
+        let mut finished = None;
         land::property(ui, "water-name", tip, None, |w| {
-            TextField::new("water-name", tip, "", w).show(ui, &mut text);
-            if ui.is_item_active() {
-                self.typed = Some((id.to_owned(), text.clone()));
-            } else if ui.is_item_deactivated_after_edit() {
-                asked = Some(text);
+            if let Some(draft) = &mut self.typed {
+                let field = TextField::new("water-name", tip, "", w);
+                finished = draft.show_checked(ui, field, |name| cx.app.pool_rename(name));
             }
         });
-        if let Some(words) = asked {
-            let done = cx.app.pool_rename(&words);
-            super::told(cx.app, done);
+        if finished.is_some() {
+            self.typed = None;
         }
+        matches!(finished, Some(Some(_)))
     }
 
     /// The water all low ground is under. Its height is the ground's.
     pub(super) fn everywhere(&mut self, cx: &mut Cx<'_, '_>, waters: &Waters) {
         let ui = cx.ui;
-        let Some(sheet) = cx.app.terrain.sheet() else { return };
+        let Some(sheet) = cx.app.terrain.sheet() else {
+            return;
+        };
         let (now, start) = (sheet.ground().water(), sheet.recipe().z);
         let tip = Tip::new("Height", "All ground lower than this is under water").note("It is the Ground tool's Fills below");
         // The ground takes a step of its own for each height: it is asked
@@ -185,12 +194,9 @@ impl Picked {
             });
             self.found = Some((waters, rev, id.to_owned(), found.unwrap_or_default()));
         }
-        let Some((_, _, _, found)) = self.found.as_ref().filter(|(_, _, of, _)| of == id) else { return };
-        if found.size != [0.0; 2] {
-            let [w, d] = found.size;
-            let words = format!("{w:.1} \u{d7} {d:.1} units, {:.2} deep", found.depth);
-            shown(ui, "water-extent", Tip::new("Covers", "How far it reaches, and how deep it is at its deepest"), &words);
-        }
+        let Some((_, _, _, found)) = self.found.as_ref().filter(|(_, _, of, _)| of == id) else {
+            return;
+        };
         let mut dig = false;
         for note in &found.notes {
             land::say(ui, Level::Warning, says(note));
@@ -205,6 +211,16 @@ impl Picked {
                 }
             });
         }
+    }
+
+    /// Dimensions from the current water and ground, never from a previous pick.
+    pub(super) fn extent(&self, app: &App, id: &str) -> Option<String> {
+        let (waters, rev, of, found) = self.found.as_ref()?;
+        let current = app.terrain.sheet().map(crate::app::terrain::sheet::Sheet::rev);
+        if of != id || *rev != current || app.level_water() != Some(waters) {
+            return None;
+        }
+        extent_words(found.size, found.depth)
     }
 
     /// The way it goes, for water that does not run by itself.
@@ -229,7 +245,9 @@ impl Picked {
 /// One width for the whole stream, or the picked bend's.
 fn widths(cx: &Cx<'_, '_>, path: &mut [water_edit::Bend]) -> bool {
     let picked = cx.app.water.pools.corner.filter(|n| *n < path.len());
-    let Some(first) = path.get(picked.unwrap_or(0)) else { return false };
+    let Some(first) = path.get(picked.unwrap_or(0)) else {
+        return false;
+    };
     let mut width = first.width;
     let (name, does) = match picked {
         Some(_) => ("Width here", "How wide it is at the picked bend"),
@@ -259,13 +277,34 @@ pub(super) fn under(cx: &mut Cx<'_, '_>, on: &Target, was: &Under, floats: bool)
     let usual = Under::default();
     let mut next = was.clone();
     let mut floats = floats;
-    land::say(cx.ui, Level::Info, NOT_YET);
-    let mut changed = land::tick(cx.ui, "water-floats", "Things", "Float on it", "Whether what can float does", &mut floats);
-    let tip = Tip::new("See for", "How far one sees with one's head under it");
+    let mut changed = false;
+    let tip = Tip::new("Fog", "How far one sees with one's head under it");
     changed |= number(cx, "water-fog", tip, Some(usual.fog), &mut next.fog, [0.1, 100.0], 0.05, "units");
     changed |= swatch::colour(cx.ui, "water-under", Tip::new("Colour", "What it fades to under water"), &mut next.colour, 1.0);
-    changed |= land::tick(cx.ui, "water-drown", "A player", "Drowns in it", "Whether one who stays under dies. Otherwise they swim", &mut next.drown);
+    let sound = next.sound.as_deref().map_or("None", |path| crate::app::tag_api::path_leaf(path).unwrap_or(path));
+    shown(cx.ui, "water-sound", Tip::new("Sound", NOT_YET), sound);
+    let tip = Tip::new("Swim or drown", NOT_YET);
+    if let Some(n) = land::choice(cx.ui, "water-drown", tip, &["Swim", "Drown"], usize::from(next.drown)) {
+        next.drown = n == 1;
+        changed |= next.drown != was.drown;
+    }
+    changed |= land::tick(cx.ui, "water-floats", "Things", "Float on it", NOT_YET, &mut floats);
     if changed {
         on.under(cx, next, floats);
+    }
+}
+
+fn extent_words([width, length]: [f32; 2], depth: f32) -> Option<String> {
+    ([width, length] != [0.0; 2]).then(|| format!("{width:.1} × {length:.1} units, up to {depth:.1} deep"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn water_extent_omits_dry_geometry() {
+        assert_eq!(extent_words([0.0; 2], 0.0), None);
+        assert_eq!(extent_words([118.0, 96.0], 9.2).as_deref(), Some("118.0 × 96.0 units, up to 9.2 deep"));
     }
 }

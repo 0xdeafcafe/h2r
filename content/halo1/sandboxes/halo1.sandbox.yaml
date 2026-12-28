@@ -7,6 +7,7 @@ name: Halo 1
 prefix: 'halo1\'
 health: halo1
 hud: halo1
+weapon_icon: { widgets: h1_weapon_picture }
 movement: halo1             # Halo 1 bipeds and vehicles move by Halo 1's step (docs/games/h1/physics.md, "Which objects")
 player:
   multiplayer: { group: bipd, path: 'halo1\characters\cyborg_mp\cyborg_mp' }

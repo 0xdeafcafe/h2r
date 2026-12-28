@@ -116,11 +116,26 @@ fn the_page_is_read_and_set_as_a_person_has_it() {
     assert_eq!((row["sets"][0]["game"].as_str(), row["sets"][0]["package"].as_str()), (Some("8.0"), Some("10.0")), "{page}");
     assert_eq!(row["skipped"][0]["level"], "05a", "the campaign holds another value: {page}");
     assert_eq!(app.changes_package(), SCRATCH);
+    let one = &page["things"][0];
+    assert_eq!((page["things"].as_array().map(Vec::len), page["thing"].as_str()), (Some(1), one["thing"].as_str()), "{page}");
+    assert_eq!((one["rows"][0].as_str(), one["values"][0]["value"].as_str()), (Some("p-0001"), Some("p-0001/0")), "{page}");
+    let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"thing": "", "list": true, "view": "files"}));
+    assert_eq!((page["picked"].clone(), page["thing"].clone(), page["list"].clone(), page["view"].clone()), (json!([]), Value::Null, json!(true), json!("files")));
+    let id = page["things"][0]["thing"].as_str().unwrap().to_owned();
+    let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"thing": id, "list": false, "comparison": "beside"}));
+    assert_eq!(page["comparison"], "beside");
+    assert_eq!(app.past.page.way, crate::app::past::Way::Beside);
+    assert_eq!((page["picked"].clone(), page["thing"].as_str()), (json!(["p-0001"]), Some(id.as_str())));
+    let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"view": "sharing"}));
+    assert_eq!(page["view"], "sharing");
+    assert_eq!(page["comparison"], "beside");
     let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"entry": "c-0001"}));
     assert_eq!((page["view"].as_str(), page["entries"][0]["id"].as_str()), (Some("history"), Some("c-0001")), "{page}");
+    assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::History));
+    assert!(app.past.page.saves_open);
     let page = call(&mut api, &mut app, m::CHANGE_PAGE, json!({"view": "changes", "find": "no such field"}));
     assert_eq!((page["tags"].clone(), page["count"].as_u64()), (json!([]), Some(1)));
-    for bad in [json!({"view": "stack"}), json!({"by": "me"}), json!({"package": "none"}), json!({"pick": ["p-0009"]}), json!({"entry": "c-0009"})] {
+    for bad in [json!({"comparison":"split"}), json!({"view": "stack"}), json!({"by": "me"}), json!({"package": "none"}), json!({"pick": ["p-0009"]}), json!({"thing": "nothing"}), json!({"entry": "c-0009"})] {
         assert_eq!(code_of(api.call(&mut app, m::CHANGE_PAGE, bad)), code::INVALID_PARAMS);
     }
 
@@ -130,6 +145,28 @@ fn the_page_is_read_and_set_as_a_person_has_it() {
     let one = call(&mut api, &mut app, m::CHANGE_DISC, json!({"package": SCRATCH, "level": "lockout"}));
     let field = &one["levels"][0]["fields"][0];
     assert_eq!((field["disc"].as_f64(), field["package"].as_f64(), field["row"].as_str()), (Some(8.0), Some(10.0), Some("p-0001")), "{one}");
+}
+
+#[test]
+fn one_value_of_a_package_goes_back_to_the_games() {
+    use crate::app::patch_store::{SCRATCH, tests::guarded};
+    let t = Temp::new("changes-value-out");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    crate::app::patch_store::tests::tree(&app.tags_root());
+    app.start_index();
+    app.wait_index();
+    app.patches_write(SCRATCH, &[guarded("p-0001", Default::default()), guarded("p-0002", crate::app::patch_store::tests::names(&["lockout"]))]).unwrap();
+    let mut api = Api::new();
+    let out = |value: &str| json!({"package": SCRATCH, "value": value});
+    assert_eq!(code_of(api.call(&mut app, m::CHANGE_REVERT, out("p-0009/0"))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::CHANGE_REVERT, json!({"value": "p-0001/0", "id": "c-0001"}))), code::INVALID_PARAMS);
+    let r = call(&mut api, &mut app, m::CHANGE_REVERT, out("p-0001/0"));
+    assert_eq!((r["reverted"].as_str(), r["change"]["id"].as_str()), (Some("p-0001/0"), Some("c-0002")), "{r}");
+    let left = app.patches_read(SCRATCH).unwrap();
+    assert_eq!(left.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["p-0002"]);
+    call(&mut api, &mut app, m::CHANGE_REVERT, json!({"package": SCRATCH, "id": "c-0002"}));
+    assert_eq!(app.patches_read(SCRATCH).unwrap().len(), 2, "taking it out is a change like any other");
 }
 
 #[test]
@@ -237,4 +274,18 @@ fn a_geometry_save_is_one_change_and_its_revert_takes_the_item_and_files_out() {
     app.change_revert("mine", "c-0002").unwrap();
     assert!(dir.join(&file).is_file() && dir.join(&base_file).is_file());
     assert_eq!(package_doc::read(&data, "mine").unwrap()["items"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn picking_a_waiting_entry_for_comparison_does_not_decide_it() {
+    let mut app = App::new();
+    app.past = crate::ui::past_sample::waiting();
+    app.past.page.saves_open = true;
+    let mut api = Api::new();
+    let page = call(&mut api, &mut app, m::CHANGE_TIMELINE, json!({"pick":"outpost","comparison":"line"}));
+    assert_eq!(page["picked"], "outpost");
+    assert!(!app.past.page.saves_open);
+    assert_eq!(page["comparison"], "line");
+    assert!(page["entries"].as_array().unwrap().iter().any(|e| e["key"] == "outpost" && e["waiting"] == true));
+    assert_eq!(app.past.front().unwrap().0.stands, crate::app::past::Stands::Waiting);
 }

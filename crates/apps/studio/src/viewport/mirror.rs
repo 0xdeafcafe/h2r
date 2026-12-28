@@ -826,14 +826,20 @@ pub(crate) fn draw_labels(
     rect: [f32; 4],
     labels: &[Label],
     labelled_selection: bool,
+    avoid: &[[f32; 4]],
 ) -> Vec<[f32; 4]> {
     let m = ui.io().mouse_pos();
     let pointer = [m[0] - rect[0], m[1] - rect[1]];
     let inside = (0.0..=rect[2]).contains(&pointer[0]) && (0.0..=rect[3]).contains(&pointer[1]);
     let mut captions = projected_labels(cam, [rect[2], rect[3]], labels, inside.then_some(pointer));
-    if labelled_selection {
-        captions.retain(|c| !c.selected_placement);
-    }
+    captions.retain(|c| {
+        if labelled_selection && c.selected_placement {
+            return false;
+        }
+        let [w, h] = ui.calc_text_size(&c.text);
+        let [x, y] = [rect[0] + c.at[0], rect[1] + c.at[1]];
+        !avoid.iter().any(|&[l, t, r, b]| l < x + w + 1.0 && x < r && t < y + h + 1.0 && y < b)
+    });
     draw_marks(
         ui,
         rect,

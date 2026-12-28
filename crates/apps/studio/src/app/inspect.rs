@@ -315,7 +315,7 @@ pub fn explain(level: &LevelSoup, f: &FaceAddr, hit: Option<&Value>) -> Result<E
     });
     let t = level
         .find(f, vertices)
-        .ok_or_else(|| format!("{}: the level has no such triangle (the open scenario is not the game's?)", f.rest()))?;
+        .ok_or_else(|| format!("{}: the level has no such triangle (check that the same level is open in the game)", f.rest()))?;
     let soup = level.soup();
     let tol = Tolerances::default();
     let face = seams::face(&soup, t);
@@ -394,10 +394,23 @@ impl App {
         let landed = landing(answer, at, shift);
         let state = &mut self.pairing.inspect;
         state.rail = landed.rail;
-        state.hits.extend(landed.hits);
+        // A second click on the same triangle can have different barycentrics.
+        // Expire the pick-dependent cache, including old pixel addresses.
+        for key in state.hits.keys().chain(landed.hits.keys()) {
+            self.inspect_cache.faces.remove(key);
+        }
+        state.hits = landed.hits;
+        state.sample = Some(answer.clone());
+        state.point = Some(at);
+        state.focus_face = None;
+        state.lens = usize::from(shift || !matches!(&landed.hop, Address::Other { rest, .. } if rest.starts_with("face/")));
         state.landed = Some(landed.hop.clone());
         state.note = None;
-        self.hop_to(landed.hop, "primary");
+        // A tool pick stays beside the running picture. Direct address
+        // navigation and picks outside World keep their chain behaviour.
+        if self.world_tool() != crate::app::world_tool::WorldTool::Inspect {
+            self.hop_to(landed.hop, "primary");
+        }
     }
 
     /// The soup of BSP `bsp`'s clusters, or of the definition a placement
@@ -408,8 +421,8 @@ impl App {
             return Ok(s.clone());
         }
         let groups = self.bsp_groups();
-        let group = groups.get(usize::from(bsp)).ok_or_else(|| format!("the open scenario has no BSP {bsp}"))?;
-        let source = self.session.source().cloned().ok_or("no scenario is open")?;
+        let group = groups.get(usize::from(bsp)).ok_or_else(|| format!("the open level has no BSP {bsp}"))?;
+        let source = self.session.source().cloned().ok_or("no level is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
         let mut session = GeometrySession::new();
@@ -472,6 +485,26 @@ impl App {
         done
     }
 
+    /// Keep the rest of the Problems drawer intact, even when the read fails.
+    pub(crate) fn check_face_seams(&mut self) -> Result<usize, String> {
+        use crate::api::checks::Severity;
+        let findings = self.level_seams(None, None)?;
+        let count = findings.len();
+        let rows = findings.into_iter().map(|(f, at)| super::problems::Problem {
+            source: "check",
+            area: "geometry.seams".into(),
+            code: format!("geometry.seams.{}", f.kind.name()),
+            severity: if severity(f.kind) == "warning" { Severity::Warning } else { Severity::Note },
+            message: crate::plain::told(&f.why),
+            target: at.unwrap_or_default(),
+            asset: None, path: None, field: None, at: None, tool: None,
+        }).collect();
+        self.problems.replace_rows("geometry.seams", rows);
+        self.problems.checked = true;
+        self.frame.drawer = Some(super::frame::Drawer::Problems);
+        Ok(count)
+    }
+
     /// Every seam finding of the open level's BSPs (one by `bsp`), as rows:
     /// the finding, and the address of the face it is on.
     pub fn level_seams(&mut self, bsp: Option<u16>, area: Option<Area>) -> Result<Vec<(Finding, Option<String>)>, String> {
@@ -481,7 +514,7 @@ impl App {
         let count = self.bsp_groups().len() as u16;
         let bsps: Vec<u16> = match bsp {
             Some(b) if b < count => vec![b],
-            Some(b) => return Err(format!("the open scenario has {count} BSPs, not a BSP {b}")),
+            Some(b) => return Err(format!("BSP {b} is missing from this level ({count} BSPs)")),
             None => (0..count).collect(),
         };
         let tol = Tolerances::default();

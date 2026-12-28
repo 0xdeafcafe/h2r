@@ -34,8 +34,6 @@ pub enum Kind {
     Menu,
     /// Every control, from the bindings table.
     Controls,
-    /// The live object pool and scenario block counts.
-    MapLimits,
     /// The game types of an item spawner, ticked a row each.
     Games,
     /// The map variants of the open map, a row each.
@@ -85,7 +83,7 @@ pub enum Look {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 22] = [
+    pub const ALL: [Kind; 21] = [
         Kind::Objects,
         Kind::Properties,
         Kind::Coordinates,
@@ -98,7 +96,6 @@ impl Kind {
         Kind::Games,
         Kind::Variants,
         Kind::Variant,
-        Kind::MapLimits,
         Kind::Waves,
         Kind::Rounds,
         Kind::Round,
@@ -125,7 +122,6 @@ impl Kind {
             Kind::Games => "forge.games",
             Kind::Variants => "forge.variants",
             Kind::Variant => "forge.variant",
-            Kind::MapLimits => "forge.map-limits",
             Kind::Waves => "forge.waves",
             Kind::Rounds => "forge.rounds",
             Kind::Round => "forge.round",
@@ -153,7 +149,6 @@ impl Kind {
             Kind::Games => "forge-games",
             Kind::Variants => "forge-variants",
             Kind::Variant => "forge-variant",
-            Kind::MapLimits => "forge-map-limits",
             Kind::Waves => "forge-waves",
             Kind::Rounds => "forge-rounds",
             Kind::Round => "forge-round",
@@ -180,7 +175,6 @@ impl Kind {
             Kind::Games => const { ids::family("forge games") },
             Kind::Variants => const { ids::family("forge variants") },
             Kind::Variant => const { ids::family("forge variant") },
-            Kind::MapLimits => const { ids::family("forge map limits") },
             Kind::Waves => const { ids::family("forge waves") },
             Kind::Rounds => const { ids::family("forge rounds") },
             Kind::Round => const { ids::family("forge round") },
@@ -207,7 +201,6 @@ impl Kind {
             | Kind::Coordinates
             | Kind::Settings
             | Kind::Menu
-            | Kind::MapLimits
             | Kind::Controls
             | Kind::Waves
             | Kind::Round

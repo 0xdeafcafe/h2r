@@ -5,7 +5,8 @@
 use dear_imgui_rs::Ui;
 
 use super::row;
-use crate::app::App;
+use crate::app::{Action, App};
+use crate::update::Restart;
 use crate::app::activity::Task;
 use crate::app::frame::Drawer;
 use crate::plain;
@@ -35,6 +36,11 @@ enum Does {
     /// It says there is no document, and is not pressed.
     Nothing,
     Game,
+    Profiler,
+    RecoverDraft,
+    Restart(Restart),
+    /// The Devices page, at the device this names.
+    Device,
 }
 
 /// One cell, before it borrows for the kit.
@@ -55,7 +61,7 @@ impl Cell {
 }
 
 /// The cells of the work under way: its bar, its name, how much is done
-/// and how many more run; and **Cancel** while a level opens.
+/// and how many more run, with **Cancel** when the first can stop.
 fn work_cells(tasks: &[Task]) -> Vec<Cell> {
     let Some(lead) = tasks.first() else { return Vec::new() };
     let mut words = lead.name.clone();
@@ -74,10 +80,19 @@ fn work_cells(tasks: &[Task]) -> Vec<Cell> {
         })
         .collect();
     let mut cells = vec![Cell { work: Some(lead.amount.share()), ..Cell::new(Does::Work, "status-work", words, tip.join("\n")) }];
-    if lead.key == "open" {
-        cells.push(Cell { icon: Some(Icon::Close), ..Cell::new(Does::Cancel, "world-load-cancel", "Cancel", format!("Stops {}", lead.line())) });
+    if let Some(tip) = lead.cancel {
+        let id = if lead.key == "open" { "world-load-cancel" } else { "status-work-cancel" };
+        cells.push(Cell { icon: Some(Icon::Close), ..Cell::new(Does::Cancel, id, "Cancel", tip) });
     }
     cells
+}
+
+/// The device whose game shows what is changed here, by its id and its name:
+/// where Play goes, else the first there is.
+fn edited_device(app: &App) -> Option<(String, String)> {
+    let hub = &app.devices;
+    let live = hub.target_live().into_iter().chain(&hub.board.live).find(|l| l.edits)?;
+    hub.board.device(&live.device).map(|d| (d.id.clone(), d.name.clone()))
 }
 
 fn error_cells(error: Option<&str>) -> Vec<Cell> {
@@ -109,35 +124,82 @@ impl Studio {
         let mut cells = work_cells(&tasks);
         cells.extend(error_cells(app.unseen_error()));
         for cell in &mut cells {
-            cell.words = theme::fit(ui, &cell.words, WORDS_MAX);
+            cell.words = crate::ui::kit::words::fit(ui, &cell.words, WORDS_MAX);
         }
         let said = std::mem::take(&mut self.chrome.said);
         cells.extend(said.cells.iter().enumerate().map(|(n, c)| Cell { acts: c.acts, ..Cell::new(Does::Screen(n), c.id, plain::shown(&c.words).into_owned(), c.does) }));
+        let edited = edited_device(app);
+        if let Some((_, name)) = &edited {
+            let words = format!("Editing the game on {name}");
+            cells.push(Cell { icon: Some(Icon::Device), ..Cell::new(Does::Device, "status-device", crate::ui::kit::words::fit(ui, &words, WORDS_MAX), "What you change shows in the game that runs there. A press opens the Devices page") });
+        }
         let nothing = app.front_tab_name().is_none();
         if nothing {
             cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-nothing", "Nothing open", "Open a level, a tag or a package") });
         }
+        // The kit fits cells from the right, so a restart stays beside the game
+        // even when document facts have to give way.
+        let compact = r.size[0] < 960.0;
+        for item in app.update.bar_items() {
+            let (id, short) = match item.kind {
+                Restart::Studio => ("update-Studio", "Restart ick"),
+                Restart::Game => ("update-Game", "Restart game"),
+            };
+            let (words, tip) = if compact { (short, format!("{}\n{}", item.label, item.tip)) } else { (item.label, item.tip) };
+            cells.push(Cell { icon: Some(Icon::Repeat), ..Cell::new(Does::Restart(item.kind), id, words, tip) });
+        }
+        if app.recovered_draft().is_some() && app.browsing().is_none() {
+            cells.push(Cell {
+                icon: Some(Icon::Warning),
+                ..Cell::new(Does::RecoverDraft, "tag-recovery", "Recovered draft", "Restore or discard unsaved tag edits for this level")
+            });
+        }
+        let playing = app.pairing.input.captured();
+        if playing {
+            let player = agent_proto::pad::PadParams::default().player + 1;
+            cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-controller", format!("Controller {player}"), "The game's controller port for Studio's captured input") });
+            if let Some(fps) = app.picture_fps().filter(|fps| fps.is_finite()) {
+                if !said.cells.iter().any(|cell| cell.id == "world-fps") {
+                    cells.push(Cell::new(Does::Profiler, "world-fps", format!("{fps:.0} fps"), "The rate the game picture arrives at. Opens the Profiler"));
+                }
+                cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-picture-interval", format!("{:.1} ms", 1000.0 / fps), "The average time between pictures at the displayed rate") });
+            }
+        }
         let view = self.play.play.displayed_link(app);
+        let mut state = view.in_short(self.play.play.rest(app), |map| app.name_of_map(map));
+        if let Some(more) = view.issue_summary() {
+            state = format!("{state}, {more}");
+        }
+        let does = "The running game: pause it, step it, follow its aim, send it your edits";
         cells.push(Cell {
             icon: match view.tone {
                 LinkTone::Warn => Some(Icon::Warning),
                 LinkTone::Error => Some(Icon::Error),
                 _ => None,
             },
-            ..Cell::new(Does::Game, "link-pill", theme::fit(ui, &one_line(&plain::shown(&view.text)), WORDS_MAX), view.why.as_deref().map(|why| plain::shown(why).into_owned()).unwrap_or_else(|| "The running game: pause it, step it, follow its aim, send it your edits".to_owned()))
+            ..Cell::new(Does::Game, "link-pill", crate::ui::kit::words::fit(ui, &one_line(&state), if compact { 132.0 } else { WORDS_MAX }), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
         });
-        let info = match app.status_bar() {
-            Some(editor_core::Status::Info(words)) if !words.is_empty() => Some(one_line(&plain::said(words))),
-            _ => None,
+        // Every information line is already in the log. Connection details
+        // belong there, with the short connection state in the game cell.
+        let hint = if let Some(step) = self.held_step() {
+            crate::ui::states::loading(ui, &crate::app::panel_state::Loading::step(step).quiet());
+            one_line(&plain::said(step))
+        } else if let Some(title) = app.restart_opening() {
+            let opening = format!("Opening {}", one_line(&plain::said(title)));
+            crate::ui::states::loading(ui, &crate::app::panel_state::Loading::step(&opening).quiet());
+            opening
+        } else if let Some(hint) = self.hint.as_deref().filter(|s| !s.is_empty()) {
+            host_shell::words::say(hint).into_owned()
+        } else if let Some(map) = app.session.map_name().filter(|_| playing) {
+            format!("Playing {}. {}.", app.name_of_map(map), self.played_as(app))
+        } else if !said.hint.is_empty() {
+            host_shell::words::say(&said.hint).into_owned()
+        } else {
+            match app.status_bar() {
+                Some(editor_core::Status::Info(words)) if !words.is_empty() && !words.starts_with("pairing with the game at ") => one_line(&plain::said(words)),
+                _ => "Ready".to_owned(),
+            }
         };
-        let playing = app.pairing.input.captured();
-        let stated = self.hint.clone();
-        let ready = || match app.session.map_name() {
-            Some(map) if playing => format!("Playing {}. {}", app.name_of_map(map), self.played_as(app)),
-            _ if said.hint.is_empty() => "Ready".to_owned(),
-            _ => said.hint.clone(),
-        };
-        let hint = info.or(stated).unwrap_or_else(ready);
         let mode = match (playing, nothing) {
             (true, _) => Mode::Playing,
             (_, true) => Mode::Nothing,
@@ -151,35 +213,36 @@ impl Studio {
         match does {
             Some(Does::Work) => {
                 if let Some(lead) = tasks.first() {
-                    show_work(app, lead);
+                    app.show_work(lead);
                 }
             }
-            Some(Does::Cancel) => app.cancel_load(),
+            Some(Does::Cancel) => {
+                if let Some(lead) = tasks.first() {
+                    app.cancel_work(lead);
+                }
+            }
             Some(Does::Error) => {
                 self.console.open_log();
                 self.show_drawer = Some(Drawer::Console);
                 app.error_seen();
             }
             Some(Does::Dismiss) => app.error_seen(),
+            Some(Does::Profiler) => app.open_tool_page(crate::app::shell::LinkPage::Profiler),
             Some(Does::Screen(n)) => self.chrome.pressed = Some(said.cells[n].id),
-            Some(Does::Game | Does::Nothing) | None => {}
+            Some(Does::Device) => {
+                app.devices.picked = edited.map(|(id, _)| id);
+                crate::ui::screens::devices::open(app);
+            }
+            Some(Does::Restart(Restart::Studio)) => app.dispatch(Action::RestartStudio),
+            Some(Does::Restart(Restart::Game)) => self.restart_game(),
+            Some(Does::Game | Does::Nothing | Does::RecoverDraft) | None => {}
         }
         let corner = [r.pos[0] + r.size[0] - space::ICON, r.pos[1] - 2.0];
+        crate::ui::tags::receipt::recovered(ui, app, &mut self.tags.bands, does == Some(Does::RecoverDraft), corner);
         self.play.session_menu(ui, app, &view, does == Some(Does::Game), corner);
     }
 }
 
-/// Go to where the work `lead` shows itself.
-pub(in crate::ui) fn show_work(app: &mut App, lead: &Task) {
-    if app.imports_task(lead) {
-        app.imports_show(true, None);
-    } else if lead.key == "extract" {
-        app.extract_show();
-    } else {
-        app.frame.drawer = Some(Drawer::Jobs);
-        app.jobs.focus = Some(lead.key.clone());
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -188,7 +251,7 @@ mod tests {
     use crate::headless::{Headless, ONE_CONTEXT};
 
     fn task(key: &str, name: &str, amount: Amount) -> Task {
-        Task { key: key.into(), name: name.into(), step: String::new(), amount, job: None }
+        Task { key: key.into(), name: name.into(), step: String::new(), amount, job: None, cancel: (key == "open").then_some("Stops opening it") }
     }
 
     #[test]
@@ -208,10 +271,11 @@ mod tests {
         assert!(work_cells(&[]).is_empty());
     }
 
-    /// An error stays through later lines until it is seen or put away, and
-    /// the Console in front is seeing it.
+    /// An error stays through later lines and the Game view, until the
+    /// Console's Log shows it.
     #[test]
     fn an_error_stays_until_it_is_seen() {
+        use crate::script::{Button, Step};
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(mut h) = Headless::new([1400.0, 700.0], 1.0) else { return };
         let mut app = App::new();
@@ -224,9 +288,28 @@ mod tests {
         assert_eq!(app.unseen_error(), Some("package did not open"), "drawing it is not seeing it");
         app.frame.drawer = Some(Drawer::Console);
         h.frame(&mut app, 1.0 / 60.0).unwrap();
+        assert_eq!(app.unseen_error(), Some("package did not open"), "the Game view leaves the error unread");
+        h.step(&mut app, &Step::Click("###console-view-2".into(), Button::Left)).unwrap();
         assert_eq!(app.unseen_error(), None);
         h.frame(&mut app, 1.0 / 60.0).unwrap();
         assert!(h.scene.find("##status-row>###status-error").is_err());
+    }
+
+    #[test]
+    fn restart_is_available_beside_the_game_at_both_widths() {
+        use crate::script::{Button, Step};
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        for width in [640.0, 1440.0] {
+            let Ok(mut h) = Headless::new([width, 640.0], 1.0) else { return };
+            let mut app = App::new();
+            app.update.require_restart("the redraw mode");
+            h.frames(&mut app, 4).unwrap();
+            let restart = "##status-row>###update-Studio";
+            h.scene.find(restart).unwrap();
+            assert!(h.scene.find("##studio-bar>###update-Studio").is_err());
+            h.step(&mut app, &Step::Click(restart.into(), Button::Left)).unwrap();
+            assert!(app.update.relaunch_requested());
+        }
     }
 
     /// The game's cell and the words of the panes put away stay in the

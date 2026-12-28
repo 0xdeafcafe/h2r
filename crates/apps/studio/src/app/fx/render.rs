@@ -72,7 +72,7 @@ pub const LOOKS: usize = 24;
 /// What the picture does not take from the game, said under it.
 pub const APPROXIMATIONS: &str = "Placed by ick's emitter model: no movement tag (gravity, drag, \
 collision), ick's random draws, every location at the origin. \
-Unlit, on an empty stage.";
+Particles are unlit.";
 
 /// A `prt3` ready to draw: all the frame graph's system holds but its
 /// births.
@@ -461,6 +461,16 @@ pub fn orbit_camera(yaw: f32, pitch: f32, distance: f32, size: [u32; 2]) -> Rend
     }
 }
 
+/// Frame the positions the current picture emits at, with space for the sprites.
+pub(crate) fn fit_camera(draws: &[Batch], [yaw, pitch]: [f32; 2], size: [u32; 2], rim: f32) -> RenderCamera {
+    use crate::app::model_view::framing;
+    let points: Vec<_> = draws.iter().flat_map(|b| b.births.iter().map(|birth| birth.position)).collect();
+    let (lo, hi) = framing::bounds(&points).unwrap_or(([0.0; 3], [0.0; 3]));
+    let bounds = (lo.map(|v| v - rim), hi.map(|v| v + rim));
+    let camera = framing::fit(bounds, &[], [yaw + std::f32::consts::PI, -pitch], size, 0.0);
+    scenario_edit::native_view::render_camera(&camera, size)
+}
+
 /// The camera a [`strip`] of `n` births `spacing` apart is seen with,
 /// side on, filling 90% of a `size` picture's width.
 pub fn strip_camera(n: usize, spacing: f32, size: [u32; 2]) -> RenderCamera {
@@ -597,6 +607,13 @@ impl Stage {
         background: [f64; 3],
         draws: &[Batch],
     ) {
+        self.draw_on(device, queue, camera, background, draws, false);
+    }
+
+    pub(crate) fn draw_on(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, camera: &RenderCamera,
+        background: [f64; 3], draws: &[Batch], grid: bool,
+    ) {
         let view = native_render::particle_set::view(camera);
         queue.write_buffer(&self.view, 0, view.as_bytes());
         let commands = || {
@@ -606,6 +623,9 @@ impl Stage {
         let extent = wgpu::Extent3d { width: self.size[0], height: self.size[1], depth_or_array_layers: 1 };
         let mut encoder = commands();
         drop(begin(&mut encoder, &self.colour_view, &self.depth_view, Some(wgpu::Color { r, g, b, a: 1.0 })));
+        if grid {
+            crate::app::pose_backdrop_gpu::paint_grid(device, &mut encoder, &self.colour_view, FORMAT, self.size, *camera, None, 1);
+        }
         for batch in draws {
             let Some(d) = self.systems.iter_mut().find(|d| d.key.0 == batch.particle) else {
                 continue;

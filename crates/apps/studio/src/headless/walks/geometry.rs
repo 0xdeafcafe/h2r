@@ -1,0 +1,359 @@
+//! A wall of Coagulation, from the level picker to a second launch.
+use anyhow::{Context, Result, anyhow, ensure};
+use dear_imgui_rs::Key;
+use geometry_edit::CollisionState;
+use geometry_edit::mesh_edit::SelectMode;
+use geometry_edit::mesh_edit::math::sub;
+use serde_json::json;
+
+use super::{Step, Walk, walk, world::point};
+use crate::app::{App, bsp_build::BuildOp, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
+
+mod wall;
+use wall::Wall;
+
+const MAP: &str = "coagulation";
+const PANE: &str = "##geometry-pane";
+const WORLD: &str = "screen-world";
+const STATUS: &str = "##status-row";
+const SAVE: &str = "###geometry-save";
+const DISTANCE: f32 = 0.35;
+
+fn geometry(w: &mut Walk<'_>) -> Result<()> {
+    ensure!(w.app.session.is_open(), "no open level");
+    // A stationary middle click opens the World menu and the next
+    // click can just dismiss it. Take focus with the look button.
+    w.input(Step::Click("win:screen-world".into(), crate::script::Button::Right))?;
+    w.key(Key::Tab)?;
+    w.until("whole BSP", |w| w.app.bsp.whole.is_some())?;
+    ensure!(w.app.world_tool() == WorldTool::Geometry, "Tab did not take Geometry");
+    w.settled()
+}
+
+fn face_mode(w: &mut Walk<'_>, keyboard: bool) -> Result<()> {
+    if keyboard {
+        w.key(Key::Key3)?;
+    } else {
+        w.click("tools-world>###geometry-pick-2")?;
+    }
+    let mode = w.app.whole_status().context("no open geometry")?.mode;
+    ensure!(
+        mode == Some(SelectMode::Face) && !w.app.bsp.build.piece,
+        "Face did not take: mode={mode:?}, piece={}, status={:?}",
+        w.app.bsp.build.piece, w.app.status()
+    );
+    Ok(())
+}
+
+fn controls(w: &mut Walk<'_>) -> Result<()> {
+    for name in ["Vertex", "Edge", "Face", "Piece"] {
+        w.words("tools-world", name);
+    }
+    let tools = ["box", "lasso", "brush", "move", "turn", "size", "soft", "reach", "falloff"];
+    let hidden: Vec<_> = tools.into_iter().map(|id| format!("##geometry-{id}"))
+        .filter(|id| w.h.scene.find(&format!("tools-world>{id}")).is_err()).collect();
+    if !hidden.is_empty() {
+        w.click("tools-world>##world-more")?;
+        for id in hidden {
+            w.check(w.h.scene.find(&id).is_ok(), format!("{id} missing from bar and overflow"));
+        }
+        w.click("win:tools-world@1,1")?;
+    }
+    for op in BuildOp::ALL {
+        let target = format!("pane-world-geometry>###{}", op.id());
+        w.check(w.h.scene.find(&target).is_ok(), target);
+    }
+    w.words(WORLD, "Sealed   Collision in step");
+    // The short-lived 'opened' message takes precedence over tool hints.
+    w.until("tool hint", |w| !matches!(w.app.status_bar(), Some(editor_core::Status::Info(_))))?;
+    w.words(STATUS, "Click the level, or drag a box");
+    Ok(())
+}
+
+fn in_step(app: &App, wall: Wall) -> Result<()> {
+    let g = &app.modeling.session;
+    let state = g.collision_state(wall.room);
+    ensure!(
+        g.keeps_collision(wall.room.tag)
+            && matches!(state, CollisionState::InStep { added, removed } if added > 0 && removed > 0),
+        "collision did not replace the old surface: {state:?}"
+    );
+    Ok(())
+}
+
+fn material(app: &App, wall: Wall) -> Result<u16> {
+    let whole = app.bsp.whole.as_ref().context("no BSP")?;
+    let shader = |slot| whole.materials.iter().find(|m| m.index == slot).and_then(|m| m.shader);
+    let mut used: Vec<_> = app.whole_material_faces().into_iter().collect();
+    used.sort_by_key(|&(index, n)| (std::cmp::Reverse(n), index));
+    used.into_iter()
+        .take(4)
+        .map(|(index, _)| index)
+        .find(|&slot| whole.materials.iter().any(|m| m.index == slot && !m.water && m.shader.is_some() && m.shader != shader(wall.old)))
+        .context("no card with a different shader")
+}
+
+fn paint(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
+    let card = format!("###geometry-material-{slot}");
+    w.reveal(PANE, &card)?;
+    w.click(&card)?;
+    w.settled()?;
+    ensure!(w.app.whole_selected_material() == Some(slot), "card did not change selection to {slot}");
+    wall.surface(&w.app, DISTANCE, slot)?;
+    in_step(&w.app, wall)
+}
+
+fn refuse(w: &mut Walk<'_>) -> Result<()> {
+    let rev = w.app.modeling.session.rev();
+    w.click("pane-world-geometry>###bridge")?;
+    w.words(STATUS, "pick the edges of two openings");
+    ensure!(
+        w.app.unseen_error().is_some_and(|s| s.contains("two openings, both in one area")),
+        "no reason for refusing Bridge: {:?}",
+        w.app.status()
+    );
+    ensure!(w.app.modeling.session.rev() == rev, "Bridge changed the mesh");
+    Ok(())
+}
+
+fn save(w: &mut Walk<'_>) {
+    w.step("write-blocked", |w| {
+        w.reveal(PANE, SAVE)?;
+        w.words(PANE, "Allow unverified geometry writes");
+        w.words(PANE, "Save the geometry");
+        w.check(
+            w.app.bsp_save_refusal().as_deref() == Some(UNVERIFIED_REFUSAL),
+            format!("save gate: {:?}", w.app.bsp_save_refusal()),
+        );
+        w.click(SAVE)?;
+        ensure!(saved(&w.app)?.is_none(), "wrote a patch while the gate was closed");
+        Ok(())
+    });
+    w.step("allow-writes", |w| {
+        w.click("##menu-row>###menus-head-1")?;
+        w.click("###menu-allow-unverified-geometry")?;
+        ensure!(
+            w.app.modeling.allow_unverified && w.app.bsp_save_refusal().is_none(),
+            "still gated: {:?}",
+            w.app.bsp_save_refusal()
+        );
+        w.reveal(PANE, SAVE)?;
+        ensure!(!crate::probe::says(PANE, "It cannot be saved"), "the pane still refuses the write");
+        Ok(())
+    });
+    w.step("save", |w| {
+        w.reveal(PANE, SAVE)?;
+        w.click(SAVE)?;
+        ensure!(saved(&w.app)?.is_some(), "no saved map patch: {:?}", w.app.status());
+        Ok(())
+    });
+}
+
+fn saved(app: &App) -> Result<Option<(content_hash::Sha256, Vec<u8>)>> {
+    package_doc::kept_map_patch(&app.data_root(), "scratch", MAP).map_err(|e| anyhow!("{e}"))
+}
+
+fn game(w: &Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
+    let (sum, patch) = saved(&w.app)?.context("no saved geometry to hand over")?;
+    // Same identity as workspace::maps::build_patch_item. The game assigns
+    // this map an alias. Loading the retail name would bypass the patch.
+    let mut map = content::Manifest::retail(MAP, sum);
+    map.patches.push(content::manifest::Layer { file: "geometry.bps".into(), sha256: content_hash::Sha256::of(&patch) });
+    let eye = wall.eye(1.);
+    let at = wall.cap(DISTANCE);
+    let [x, y, z] = sub(at, eye);
+    let id = map.map_id().to_string();
+    w.hand_over("scratch", json!({
+        "level": MAP, "package": "packages/scratch", "map_id": id,
+        "stand": eye, "look": at, "old_face": wall.centre,
+        "cluster": wall.room.index, "material": slot, "pull": DISTANCE,
+        "expect": format!("The flag base wall projects {DISTANCE} units. The centre pick hits room {} material {slot}. Collision hits the new cap near fraction 0.5, before the original wall.", wall.room.index),
+        "launch": "Start h2 play with the same disc, --offline and --data pointing to this game folder. Start at the menu with an agent socket.",
+        "verify": "Match map_id in maps.list. Check the map returned by session.wait against the basename from maps.load before inspecting the wall.",
+        "calls": [
+            ["packages.list", {}], ["maps.list", {}], ["maps.load", {"map_id": id}],
+            ["session.wait", {"until":{"phase":"gameplay","map_ticks":30},"timeout_ms":120000}],
+            ["render.view", {"eye":eye,"yaw":y.atan2(x),"pitch":z.atan2(x.hypot(y)),"fov":65}],
+            ["render.capture", {}], ["render.pick", {"x":0.5,"y":0.5}],
+            ["collision.trace", {"start":eye,"delta":[2.0 * x,2.0 * y,2.0 * z],"flags":1}],
+            ["render.view", {"reset":true}]
+        ]
+    }))
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn coagulation_base_wall() -> Result<()> {
+    walk("geometry", |run| {
+        let mut w = run.open()?;
+        w.level(MAP);
+        w.step("geometry", geometry);
+        w.step("controls", controls);
+        let mut found = None;
+        w.step("base", |w| {
+            let wall = Wall::find(&w.app)?;
+            found = Some(wall);
+            face_mode(w, false)?;
+            w.look(wall.eye(-1.), wall.centre)
+        });
+        let original = w.last.clone();
+        let wall = || found.context("no base wall");
+        w.step("face", |w| {
+            let wall = wall()?;
+            let at = w.project(wall.centre)?.map(f32::floor);
+            let [l, t, r, b] = w.view()?;
+            let lens = w.h.studio.viewport.drawn_by.context("no camera")?;
+            let ray = lens.ray((at[0] - l) / (r - l), (at[1] - t) / (b - t), (r - l) / (b - t));
+            let hit = w.app.desk().whole_hit(&ray);
+            ensure!(
+                hit.is_some_and(|h| (h.target, h.face) == (wall.room, wall.face)),
+                "pixel {at:?} missed {:?} {:?}: {hit:?}", wall.room, wall.face
+            );
+            w.click(&point(at))?;
+            w.words(WORLD, "1 face");
+            w.words(STATUS, "E pulls it out");
+            let g = &w.app.modeling.session;
+            ensure!(
+                g.mesh(wall.room).is_some_and(|m| m.selection().faces().eq([wall.face]))
+                    && w.app.desk().whole_rooms_selected() == [wall.room.index],
+                "click at {at:?} hit {hit:?}, selected {:?}, rooms {:?}",
+                g.mesh(wall.room).map(|m| m.selection()), w.app.desk().whole_rooms_selected()
+            );
+            // Compare with Keep under the same conditions, with the
+            // pointer off the gizmo and the wall.
+            w.h.aim("win:tools-world@1,1")?;
+            w.input(Step::Wait(2))
+        });
+        let selected = w.last.clone();
+        w.step("rail-pull", |w| {
+            let wall = wall()?;
+            w.click("pane-world-geometry>###pull")?;
+            ensure!(w.app.desk().whole_trying().is_some_and(|t| t.op == BuildOp::Pull), "Pull did not start");
+            wall.surface(&w.app, w.app.bsp.build.pull, wall.old)?;
+            w.click("###geometry-put-back")?;
+            ensure!(w.app.desk().whole_trying().is_none(), "Put it back left a preview");
+            wall.surface(&w.app, 0., wall.old)?;
+            let centre = point(w.project(wall.centre)?);
+            w.h.aim(&centre)?;
+            w.input(Step::Wait(2))
+        });
+        w.step("pointer-pull", |w| {
+            let wall = wall()?;
+            w.key(Key::E)?;
+            let start = w.app.bsp.build.pull;
+            // E starts the modal drag. A button press here would keep it.
+            w.input(Step::Move(point(w.project(wall.cap(0.15))?)))?;
+            let pull = w.app.bsp.build.pull;
+            ensure!(
+                w.app.desk().whole_trying().is_some_and(|t| t.op == BuildOp::Pull) && pull > start,
+                "E and pointer: {start} to {pull}"
+            );
+            wall.surface(&w.app, pull, wall.old)
+        });
+        w.step("typed-pull", |w| {
+            for k in [Key::Key0, Key::Period, Key::Key3, Key::Key5] {
+                w.key(k)?;
+            }
+            w.words(PANE, "Keep it");
+            w.words(STATUS, "Return keeps it");
+            w.words(WORLD, "Collision follows when it is kept");
+            w.check(w.h.overlay.iter().any(|o| o.text == "Pull out 0.35"), "missing Pull out 0.35 chip");
+            let wall = wall()?;
+            ensure!(w.app.modeling.session.collision_state(wall.room) == CollisionState::Pending, "no pending rebuild");
+            wall.surface(&w.app, DISTANCE, wall.old)
+        });
+        w.step("keep", |w| {
+            w.click("###geometry-keep-it")?;
+            w.settled()?;
+            w.words(WORLD, "Sealed   Collision in step");
+            let wall = wall()?;
+            ensure!(w.app.desk().whole_trying().is_none(), "still a preview");
+            wall.surface(&w.app, DISTANCE, wall.old)?;
+            in_step(&w.app, wall)
+        });
+        w.step("pull-picture", |w| {
+            let (field, edit) = wall()?.bounds(w)?;
+            w.compare(&selected, field, edit, true)
+        });
+        w.step("other-side", |w| {
+            let wall = wall()?;
+            w.look(wall.eye(1.), wall.centre)?;
+            w.project(wall.cap(DISTANCE))?;
+            Ok(())
+        });
+        w.step("undo", |w| {
+            w.check(w.app.can_undo() && !w.app.edit_steps(true, 1).is_empty(), "Geometry missing from Undo history");
+            w.shortcut(Key::Z, false)?;
+            w.settled()?;
+            let wall = wall()?;
+            ensure!(w.app.modeling.session.collision_state(wall.room) == CollisionState::File, "collision did not undo");
+            wall.surface(&w.app, 0., wall.old)
+        });
+        w.step("redo", |w| {
+            w.check(w.app.can_redo() && !w.app.edit_steps(false, 1).is_empty(), "Geometry missing from Redo history");
+            w.shortcut(Key::Z, true)?;
+            w.settled()?;
+            let wall = wall()?;
+            wall.surface(&w.app, DISTANCE, wall.old)?;
+            in_step(&w.app, wall)
+        });
+        w.step("collision", |w| {
+            w.reveal(PANE, "###geometry-collision")?;
+            w.words(PANE, "Keep it in step");
+            w.reveal(PANE, SAVE)?;
+            w.words(PANE, "Collision in step");
+            in_step(&w.app, wall()?)
+        });
+        let slot = wall().and_then(|wall| material(&w.app, wall));
+        let paint_slot = || slot.as_ref().copied().map_err(|e| anyhow!("{e}"));
+        let unpainted = w.last.clone();
+        w.step("material", |w| paint(w, wall()?, paint_slot()?));
+        w.step("material-picture", |w| {
+            let (field, edit) = wall()?.bounds(w)?;
+            w.compare(&unpainted, field, edit, true)
+        });
+        w.step("refused-bridge", refuse);
+        w.step("finished-wall", |w| {
+            if w.app.unseen_error().is_some() {
+                w.click("###status-dismiss")?;
+            }
+            let [l, t, r, b] = w.view()?;
+            w.input(Step::Move(point([(l + r) / 2., (t + b) / 2.])))?;
+            w.h.hold(Key::ModAlt, true);
+            let deselect = w.key(Key::A);
+            w.h.hold(Key::ModAlt, false);
+            deselect?;
+            w.settled()?;
+            ensure!(w.app.desk().whole_rooms_selected().is_empty(), "selection obscures the wall");
+            wall()?.surface(&w.app, DISTANCE, paint_slot()?)
+        });
+        let finished = w.last.clone();
+        save(&mut w);
+        drop(w);
+
+        let mut w = run.open()?;
+        w.level(MAP);
+        w.step("reopen", |w| {
+            geometry(w)?;
+            w.check(w.app.laid_geometry() == Some("scratch"), "the saved patch was not loaded");
+            let wall = wall()?;
+            face_mode(w, true)?;
+            w.look(wall.eye(-1.), wall.centre)?;
+            wall.surface(&w.app, DISTANCE, paint_slot()?)
+        });
+        w.step("changed", |w| {
+            let (field, edit) = wall()?.bounds(w)?;
+            w.compare(&original, field, edit, true)
+        });
+        w.step("reopened-side", |w| {
+            let wall = wall()?;
+            w.look(wall.eye(1.), wall.centre)
+        });
+        w.step("retained", |w| {
+            let (field, edit) = wall()?.bounds(w)?;
+            w.compare(&finished, field, edit, false)
+        });
+        w.step("game", |w| game(w, wall()?, paint_slot()?));
+        Ok(())
+    })
+}

@@ -23,12 +23,13 @@ use agent_proto::RpcError;
 use agent_proto_vr::{VrReplayParams, method};
 use scenario_edit::geometry::Vec3;
 use serde_json::{Value, json};
-use workspace::vr_tuning::Pacing;
+use workspace::vr_tuning::{Pacing, Tuning};
 
 use super::Play;
 use super::camera::Pose;
 use super::link::Purpose;
 use crate::app::App;
+use crate::app::vr_desk::{TuningDesk, dials};
 
 /// The mirror camera's distance from the player, metres, and the height of
 /// its eye and of what it looks at. A world unit is 10 ft.
@@ -362,6 +363,9 @@ pub enum BenchOp {
     Save,
     /// The stream's pacing, in the game with the hold in force.
     Pacing(Pacing),
+    /// Values of the tuning by section and key, laid over the game's own;
+    /// `controls` is one value, with no key.
+    Tuning(Vec<(String, String, Value)>),
     Ab(Ab),
     Verdict {
         choice: Choice,
@@ -401,6 +405,8 @@ pub struct State {
     /// The pacing to send with every hold, once one was asked for; the
     /// tuning's own before.
     pacing: Option<Pacing>,
+    /// The rest of the tuning that was changed on the VR page.
+    laid: Vec<(String, String, Value)>,
     /// What the game goes by, as far as it said.
     pub(super) pacing_in_force: Option<Pacing>,
     /// Why the game last refused the tuning, until it is told.
@@ -413,7 +419,83 @@ pub struct State {
     pub verdicts: Option<PathBuf>,
 }
 
+/// Apply the same comfort choices as the file reader. A pacing or hold
+/// edit also sends this whole document, even with no dial changes.
+fn comfort_base(mut base: Value) -> Option<Value> {
+    Hold::of(&base)?;
+    let saved: Tuning = serde_json::from_value(base.clone()).ok()?;
+    let now = dials::fixed(saved);
+    if now != saved {
+        for (section, key, value) in (TuningDesk { now, saved }).changed() {
+            base[section.as_str()][key.as_str()] = value;
+        }
+    }
+    Some(base)
+}
+
+#[cfg(test)]
+#[test]
+fn a_trial_or_pacing_edit_keeps_the_games_own_centre() {
+    let mut game = Tuning::default();
+    game.stream.inset_ppd = 27.0;
+    game.hand_aim.walk_by = workspace::vr_tuning::WalkBy::Hand;
+    game.own_body.enabled = false;
+    game.arm_ik.enabled = false;
+    let mut state = State {
+        base: comfort_base(json!(game)),
+        pacing: Some(Pacing { max_mbps: 40, ..Pacing::default() }),
+        ..Default::default()
+    };
+    assert_eq!(state.centre(), Some(dials::Centre::Inset(27.0)));
+    let sent = state.with_edits();
+    assert_eq!(sent["pacing"]["max_mbps"], 40);
+    assert_eq!(sent["stream"], json!(game.stream));
+    assert_eq!(sent["hand_aim"]["walk_by"], "head");
+    assert_eq!(sent["own_body"]["enabled"], true);
+    assert_eq!(sent["arm_ik"]["enabled"], true);
+
+    state.laid = vec![
+        ("stream".into(), "inset_ppd".into(), json!(18.0)),
+        ("stream".into(), "periphery_ppd".into(), json!(4.0)),
+    ];
+    let sent = state.with_edits();
+    assert_eq!(sent["stream"]["inset_ppd"], 27.0);
+    assert_eq!(sent["stream"]["periphery_ppd"], 4.0);
+    let warp = Tuning::parse("stream:\n  foveation: warp\n").unwrap();
+    state.base = comfort_base(json!(warp));
+    assert_eq!(state.centre(), Some(dials::Centre::Warp));
+    assert_eq!(state.with_edits()["stream"], json!(warp.stream));
+}
+
 impl State {
+    /// Retain the game's own projection for the entire session, including
+    /// a saved-vs-edited trial. Only an inset eye can edit its edges.
+    pub(super) fn centre(&self) -> Option<dials::Centre> {
+        let stream = &self.base.as_ref()?["stream"];
+        if stream["foveation"] == "warp" {
+            return Some(dials::Centre::Warp);
+        }
+        stream["inset_ppd"].as_f64().map(|ppd| dials::Centre::Inset(ppd as f32))
+    }
+
+    fn with_edits(&self) -> Value {
+        let mut tuning = self.base.clone().unwrap_or_default();
+        for (section, key, value) in &self.laid {
+            if section == "stream" && (key != "periphery_ppd" || self.centre() == Some(dials::Centre::Warp)) {
+                continue;
+            }
+            if key.is_empty() {
+                tuning[section.as_str()] = value.clone();
+            } else {
+                tuning[section.as_str()][key.as_str()] = value.clone();
+            }
+        }
+        if let Some(pacing) = self.pacing {
+            tuning["pacing"] = json!(pacing);
+        }
+        tuning
+    }
+
     fn say(&mut self, line: impl Into<String>, error: bool) {
         self.line = line.into();
         self.error = error;
@@ -547,6 +629,7 @@ impl Play {
             (b.base, b.mirror, b.mirror_sent, b.playing) = (None, false, None, false);
             (b.hold_sent, b.hold_due, b.reading, b.equipped) = (false, false, false, None);
             (b.pacing, b.pacing_in_force, b.refused, b.quiet) = (None, None, None, false);
+            b.laid.clear();
             b.sets.clear();
             return;
         }
@@ -638,6 +721,10 @@ impl Play {
                 self.bench.pacing = Some(pacing);
                 self.bench_send(app);
             }
+            BenchOp::Tuning(laid) => {
+                self.bench.laid = laid;
+                self.bench_send(app);
+            }
             BenchOp::Ab(ab) => self.bench_ab(app, ab),
             BenchOp::Verdict { choice, note } => self.bench_verdict(app, choice, note),
         }
@@ -704,11 +791,8 @@ impl Play {
         if let Err(why) = hold.check() {
             return self.bench_fail(app, why);
         }
-        let mut tuning = self.bench.base.clone().unwrap_or_default();
+        let mut tuning = self.bench.with_edits();
         hold.write(&mut tuning);
-        if let Some(pacing) = self.bench.pacing {
-            tuning["pacing"] = json!(pacing);
-        }
         self.bench.hold_sent = true;
         self.bench.hold_due = false;
         self.call(method::VR_TUNING_SET, json!({"tuning": tuning}), Purpose::Bench("hold"));
@@ -845,9 +929,8 @@ impl Play {
                 self.bench_send(app);
             }
             "tuning" => {
-                self.bench.base = reply.get("tuning").cloned();
-                if self.bench.base.as_ref().and_then(Hold::of).is_none() {
-                    self.bench.base = None;
+                self.bench.base = reply.get("tuning").cloned().and_then(comfort_base);
+                if self.bench.base.is_none() {
                     return self.bench_fail(app, "the game's tuning does not read");
                 }
                 let pacing = self.bench.base.as_ref().map(|b| b["pacing"].clone());

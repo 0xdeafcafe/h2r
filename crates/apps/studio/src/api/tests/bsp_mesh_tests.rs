@@ -443,6 +443,10 @@ fn a_tree_snipped_to_an_instance_leaves_the_structure_sealed_and_a_copy_is_a_pla
     assert_eq!(s["instance"], json!({"definition": 0, "placement": 0}));
     assert_eq!(s["sealed"], before["sealed"], "the hole is capped");
     assert_eq!(s["faces"].as_u64().unwrap(), faces - 6 + 1);
+    let cut = app.surgery.last(&app.modeling.session).expect("a retained outline");
+    assert!(cut.opening && !cut.foot.is_empty());
+    assert_eq!(cut.at, cut.origin);
+    assert_eq!(cut.placed, Some((0, 0)));
     assert_eq!(s["collision"]["state"], "in_step");
     // It can be saved, but for the switch every geometry write waits on.
     assert_eq!(s["save_refusal"], crate::app::modeling::UNVERIFIED_REFUSAL);

@@ -146,9 +146,13 @@ fn inspect_menu(
     )
     .then(|| key(s.selection.campaign()));
     let caption = |id| {
-        crate::ui_audit::pane_text_at(m, screen, crate::skulls_menu::DESCRIPTION_TEXT.rect).or_else(
-            || crate::layout_glue::string_address(id).and_then(|at| card_description(m, at)),
-        )
+        let rect = if entries.is_some() {
+            super::home::view().description().rect
+        } else {
+            crate::skulls_menu::DESCRIPTION_TEXT.rect
+        };
+        crate::ui_audit::pane_text_at(m, screen, rect)
+            .or_else(|| crate::layout_glue::string_address(id).and_then(|at| card_description(m, at)))
     };
     let card = focus.and_then(|row| {
         if let Some(entry) = entries.as_ref().and_then(|v| v.get(row)) {

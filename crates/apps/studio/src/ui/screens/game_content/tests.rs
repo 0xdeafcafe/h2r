@@ -120,3 +120,17 @@ fn the_groups_are_the_packages_then_the_games_own() {
     let names: Vec<String> = groups(&rows).into_iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["harbour", "Built in", "Examples"]);
 }
+
+#[test]
+fn switching_collections_preserves_the_picked_type() {
+    page(|h, app| {
+        press(h, app, "screen-game-content>###content-row-type:slayer", Button::Left);
+        press(h, app, "tools-game-content>###content-collection-0", Button::Left);
+        assert!(objects::showing(app));
+        assert!(h.scene.items.iter().any(|i| i.label.contains("object-search")));
+        assert!(h.scene.find("win:pane-game-content-objects").is_ok(), "the object catalogue has its own shelf");
+        press(h, app, "tools-game-content>###content-collection-1", Button::Left);
+        assert_eq!(app.game_setup.content_selected.as_deref(), Some("type:slayer"));
+        assert!(h.scene.find("pane-game-content-about>###content-about-open").is_ok());
+    });
+}

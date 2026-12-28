@@ -18,12 +18,12 @@ use crate::app::{Action, App, ScriptAction};
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Button;
-use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::search;
+use crate::ui::kit::layout::{self, Area, Dock, Pad};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{fact, opens, words_in};
 use crate::ui::shell::Cx;
 
@@ -144,29 +144,24 @@ const FROM: [(Option<&str>, &str, &str); 7] = [
 /// What named how many, how the other maps are read, and the listing: which,
 /// what it gave, and the way to another.
 fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction> {
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
     let count = |id: Option<&str>| (0..l.naming.len()).filter(|&i| l.naming.from(i).map(NameFrom::id) == id).count();
     for (id, name, does) in FROM {
         fact(ui, &format!("builtins-from-{}", id.unwrap_or("none")), name, does, &count(id).to_string());
     }
     words_in(ui, "A script listing (hs_doc.txt) of the Halo 2 editing kit can name more. It is read from your copy and never kept.");
-    let say = |level, words: &str| {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        feedback::explain(ui, level, words, w);
-        end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
-    };
+    let say = |level, words: &str| super::foot::say(ui, level, words);
     let mut act = None;
     if let Some(words) = app.scripts.names.reading() {
         say(Level::Info, &words);
     } else if let Some(why) = app.scripts.names.failed() {
         say(Level::Warning, why);
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        if Button::new("builtins-learn", "Read the maps again", "Looks for the disc and the Map Pack, and reads the names their scripts use").show(ui) {
+        let learn = Button::new("builtins-learn", "Read the maps again", "Looks for the disc and the Map Pack, and reads the names their scripts use");
+        let pressed = layout::column(ui, |col| {
+            col.inset(Pad::sides(space::EDGE, space::ICON), |col| col.put(|w| learn.width(learn.natural(ui).min(w)).show(ui)))
+        });
+        if pressed {
             act = Some(ScriptAction::LearnNames);
         }
-        end_at(ui, [x, y + size::BUTTON + space::ICON]);
     }
     match &l.doc {
         None => {}
@@ -186,26 +181,33 @@ fn listing(ui: &Ui, app: &App, l: &Loaded, dialogs: bool) -> Option<ScriptAction
             }
         }
     }
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let off = (!dialogs).then_some("This window has no file dialogs");
-    if Button::new("builtins-doc", "Choose a listing", "Names more of the functions from a script listing").off(off).show(ui) {
-        #[cfg(feature = "native")]
-        if let Some(path) = FileDialog::new().set_title("Script listing (hs_doc.txt)").add_filter("Text", &["txt"]).pick_file() {
-            act = Some(ScriptAction::SetDoc(Some(path)));
-        }
-        #[cfg(not(feature = "native"))]
-        {
-            act = Some(ScriptAction::PickDoc);
-        }
-    }
-    if app.scripts.doc_path.is_some() {
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("builtins-doc-clear", "Clear", "Goes back to the names known without it").show(ui) {
-            act = Some(ScriptAction::SetDoc(None));
-        }
-    }
-    end_at(ui, [x, y + space::ICON + size::BUTTON + space::EDGE]);
+    let buttons = [
+        Button::new("builtins-doc", "Choose a listing", "Names more of the functions from a script listing").off(off),
+        Button::new("builtins-doc-clear", "Clear", "Goes back to the names known without it"),
+    ];
+    let count = if app.scripts.doc_path.is_some() { buttons.len() } else { 1 };
+    let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
+    layout::column(ui, |col| {
+        col.inset(Pad::sides(space::EDGE, space::ICON), |col| col.put(|w| {
+            layout::flow(ui, w, [space::WORD, space::ICON], &sizes[..count], |n, cell| {
+                if buttons[n].width(cell.width()).show(ui) {
+                    if n == 0 {
+                        #[cfg(feature = "native")]
+                        if let Some(path) = FileDialog::new().set_title("Script listing (hs_doc.txt)").add_filter("Text", &["txt"]).pick_file() {
+                            act = Some(ScriptAction::SetDoc(Some(path)));
+                        }
+                        #[cfg(not(feature = "native"))]
+                        {
+                            act = Some(ScriptAction::PickDoc);
+                        }
+                    } else {
+                        act = Some(ScriptAction::SetDoc(None));
+                    }
+                }
+            });
+        }));
+    });
     act
 }
 
@@ -255,7 +257,8 @@ impl Builtins {
         let app = &*cx.app;
         let Ok(l) = app.scripts_loaded() else { return };
         let tip = Tip::new("Search the functions", "Looks at their names, what they take and what they answer").key(Bound::Own("Up, Down, Return"));
-        if search(ui, "builtins-find", tip, "Search functions", &mut self.find, room[0]) {
+        let mut dock = Dock::new(ui, Area::here(ui, room));
+        if dock.top(size::SEARCH, |area| search(ui, "builtins-find", tip, "Search functions", &mut self.find, area.width())).unwrap_or(false) {
             self.at = None;
         }
         let of = (l.map.clone(), app.scripts.compiles, app.scripts.doc_path.clone(), app.scripts.names.turn, self.find.clone());
@@ -266,11 +269,9 @@ impl Builtins {
         let editing = shown(app, |_, _, _| ()).is_some();
         let (moved, entered) = self.keyed(ui, focused);
         let mut put = self.at.filter(|_| entered);
-        let [x, y] = ui.cursor_screen_pos();
-        let h = (room[1] - size::SEARCH).max(size::ROW);
         let rows = self.rows();
         let (mut fold, mut act) = (None, None);
-        scroll(ui, "##builtins-rows", [room[0], h], || {
+        dock.rest().scroll(ui, "##builtins-rows", |col| col.put(|_| {
             let named = (0..l.naming.len()).filter(|&i| l.naming.from(i).is_some()).count();
             if opens(ui, "builtins-names", "Names", &format!("{named} of {}", l.naming.len()), &mut self.names) {
                 act = listing(ui, app, l, cx.studio.dialogs);
@@ -278,15 +279,13 @@ impl Builtins {
             if rows.is_empty() {
                 words_in(ui, "No function has that in it");
             }
-            if moved && let Some(at) = rows.iter().position(|row| matches!(row, At::Of(index) if Some(*index) == self.at)) {
-                let row = ui.cursor_pos()[1] + at as f32 * size::ROW;
-                let top = ui.scroll_y();
-                if row < top || row + size::ROW > top + h {
-                    ui.set_scroll_y((row - h * 0.5).max(0.0));
-                }
+            let reveal = moved.then(|| rows.iter().position(|row| matches!(row, At::Of(index) if Some(*index) == self.at))).flatten();
+            let mut seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
+            if let Some(at) = reveal {
+                seen.include_item_by_index(at);
             }
-            let seen = ListClipper::new(rows.len()).items_height(size::ROW).begin(ui);
-            for row in seen.iter().filter_map(|n| rows.get(n)) {
+            for n in seen.iter() {
+                let Some(row) = rows.get(n) else { continue };
                 match row {
                     At::Group(group, many, open) => {
                         let (id, words, does) = match Purpose::ALL.get(*group) {
@@ -309,9 +308,11 @@ impl Builtins {
                         }
                     }
                 }
+                if reveal == Some(n) && !ui.is_item_visible() {
+                    ui.set_scroll_here_y(0.5);
+                }
             }
-        });
-        end_at(ui, [x, y + h]);
+        }));
         if let Some((group, open)) = fold {
             self.open[group] = open;
         }

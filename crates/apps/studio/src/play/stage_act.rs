@@ -10,11 +10,11 @@
 use std::path::PathBuf;
 
 use agent_proto::method;
-use agent_proto_render::{CaptureLighting, FrameCaptureParams, ViewParams};
+use agent_proto_render::{FrameCaptureParams, ViewParams};
 use content_kit::stage::Layout;
 use serde_json::{Value, json};
 
-use super::stage::{Link, SHOT_TICK};
+use super::stage::{Link, SHOT_TICK, tick_of};
 use crate::api::stage_checks::Picture;
 
 /// An action on the subject's object.
@@ -401,8 +401,9 @@ pub struct Film {
 }
 
 /// The object's state, as `world.object` answered it: the fields a lane
-/// looks for in an animation, a shader or a physics problem. A field the
-/// game does not give is null, named in `missing`.
+/// looks for in an animation, a shader or a physics problem, and the tick
+/// they were read at. A field the game does not give is null, named in
+/// `missing`.
 pub fn state_of(answer: &Value, node: Option<u64>) -> Value {
     let o = answer.get("object").unwrap_or(answer);
     let pick = |names: &[&str]| -> Value {
@@ -419,6 +420,7 @@ pub fn state_of(answer: &Value, node: Option<u64>) -> Value {
         nodes.get(n as usize).cloned().unwrap_or(Value::Null)
     });
     let mut state = json!({
+        "tick": tick_of(answer),
         "pos": pick(&["pos", "position"]),
         "velocity": pick(&["velocity", "vel", "linear_velocity"]),
         "functions": pick(&["functions", "function_values"]),
@@ -434,61 +436,76 @@ pub fn state_of(answer: &Value, node: Option<u64>) -> Value {
     state
 }
 
-fn tick_of(v: &Value) -> Option<u64> {
-    v["at"]["tick"].as_u64().or_else(|| v["tick"].as_u64())
-}
+/// Ticks between the last tick the game answered at and the earliest it is
+/// asked for next: the request has to arrive before that tick ends.
+const LEAD: u64 = 3;
+/// The most ticks one call lets pass, so a slowed game answers it in time.
+const STRIDE: u64 = 30;
 
-/// `stage.shoot {frames}`: pause, put the camera, and for each frame
-/// capture the paused tick and read the object, then step `every` ticks.
-/// The view is released and the game resumed whatever happens. Answers the
-/// frames (path, tick, state), the contact sheet and the camera.
+/// `stage.shoot {frames}`: put the camera, and capture a frame every
+/// `every` ticks of the running game, reading the object after each. The
+/// game is never paused: a held game draws no frame to capture. The view
+/// is released whatever happens. Answers the frames (path, tick, state),
+/// the contact sheet and the camera.
 pub fn film(game: &mut dyn Link, film: &Film) -> Result<Value, String> {
     std::fs::create_dir_all(&film.out).map_err(|e| format!("{}: {e}", film.out.display()))?;
-    let done = film_paused(game, film);
+    let done = film_running(game, film);
     let _ = game.call(agent_proto_render::method::RENDER_VIEW, json!({"reset": true}));
-    let _ = game.call(method::RESUME, Value::Null);
     done
 }
 
-fn film_paused(game: &mut dyn Link, film: &Film) -> Result<Value, String> {
+fn film_running(game: &mut dyn Link, film: &Film) -> Result<Value, String> {
     // Not before the stage's own settling tick: the first frame is of a
     // scene the shots of `stage.shoot` also take.
     game.call(
         method::WAIT,
         json!({"until": {"map_ticks": SHOT_TICK}, "timeout_ms": 60_000}),
     )?;
-    let mut at = tick_of(&game.call(method::PAUSE, Value::Null)?)
-        .ok_or("the game answered no tick when paused")?;
     if let Some((_, view)) = &film.view {
         game.call(agent_proto_render::method::RENDER_VIEW, view.params())?;
     }
-    let mut frames = Vec::new();
-    let mut pictures = Vec::new();
-    for i in 0..film.frames {
-        if i > 0 {
-            let stepped = game.call(method::STEP, json!({"ticks": film.every}))?;
-            at = tick_of(&stepped).unwrap_or(at + film.every);
-        }
-        let asked = FrameCaptureParams {
-            tick: Some(at),
-            lighting: Some(CaptureLighting::Retail),
-            ..FrameCaptureParams::default()
-        };
-        let taken = game.call(
+    // Only calls between two frames: the files are read once all are taken,
+    // so a short `every` is kept.
+    let mut taken = Vec::new();
+    let mut next = None;
+    for _ in 0..film.frames {
+        let asked = FrameCaptureParams { tick: next, ..FrameCaptureParams::default() };
+        let shot = game.call(
             agent_proto_render::method::RENDER_CAPTURE,
             serde_json::to_value(&asked).map_err(|e| e.to_string())?,
         )?;
-        let from = taken["path"].as_str().ok_or("render.capture answered no path")?;
-        let to = film.out.join(format!("{}-film-{i:02}.png", film.bay));
-        std::fs::copy(from, &to).map_err(|e| format!("{from} to {}: {e}", to.display()))?;
+        let tick = shot["tick"].as_u64().ok_or("render.capture answered no tick")?;
+        let from = shot["path"].as_str().ok_or("render.capture answered no path")?.to_owned();
+        let mut seen = tick.max(tick_of(&shot).unwrap_or(0));
         let state = match &film.object {
-            Some(id) => state_of(&game.call("world.object", json!({"id": id}))?, film.node),
+            Some(id) => {
+                let answer = game.call("world.object", json!({"id": id}))?;
+                seen = seen.max(tick_of(&answer).unwrap_or(0));
+                state_of(&answer, film.node)
+            }
             None => Value::Null,
         };
+        taken.push((tick, from, state));
+        if taken.len() as u64 == film.frames {
+            break;
+        }
+        let wanted = (tick + film.every).max(seen + LEAD);
+        while wanted > seen + STRIDE {
+            let to = (seen + STRIDE).min(wanted - LEAD);
+            let waited = game.call(method::WAIT, json!({"until": {"tick": to}, "timeout_ms": 60_000}))?;
+            seen = tick_of(&waited).unwrap_or(to).max(to);
+        }
+        next = Some(wanted.max(seen + 1));
+    }
+    let mut frames = Vec::new();
+    let mut pictures = Vec::new();
+    for (i, (tick, from, state)) in taken.into_iter().enumerate() {
+        let to = film.out.join(format!("{}-film-{i:02}.png", film.bay));
+        std::fs::copy(&from, &to).map_err(|e| format!("{from} to {}: {e}", to.display()))?;
         if let Ok(p) = Picture::read(&to) {
             pictures.push(p);
         }
-        frames.push(json!({"frame": i, "tick": at, "path": to, "state": state}));
+        frames.push(json!({"frame": i, "tick": tick, "path": to, "state": state}));
     }
     let sheet_file = film.out.join(sheet_name(film));
     let sheet_written = contact_sheet(&pictures)

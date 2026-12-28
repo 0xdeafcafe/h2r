@@ -28,6 +28,7 @@ use scenario_edit::geometry::{Camera, Marker};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
 
+use crate::bodies::Bodies;
 use crate::decals::Decals;
 use crate::fog::Fog;
 use crate::ground::Ground;
@@ -37,7 +38,7 @@ use crate::plants::Plants;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
 use crate::scene::{self, Lit, Part, Sky};
 use crate::state::{DEFAULT_SIZE, Image, Pose, Shared, Wanted};
-use crate::wire::State;
+use crate::wire::{Eye, State};
 
 /// The clip planes of a pose's picture, the ones Studio unprojects a pick
 /// with (`studio::play::camera`).
@@ -49,6 +50,9 @@ static DRIFTS_SINCE: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// The height sheet, which is the client's and no part of the read.
 type SharedGround = Arc<Mutex<Ground>>;
+
+/// What a run of the simulation has in the level, the client's too.
+type SharedBodies = Arc<Mutex<Bodies>>;
 
 /// What there is of a level to draw. A copy shares every part.
 #[derive(Clone, Default)]
@@ -196,10 +200,10 @@ impl Loaded {
         (look.fog && !self.own_air && look.view == Lighting::Game).then_some(fog)
     }
 
-    /// The layers of the frame's scene in `look`, over the level's `ground`,
-    /// and whether the lit objects are among them with nothing of them
-    /// missing.
-    fn layers(&self, look: &LevelLook, ground: &SharedGround) -> (Vec<SharedScene>, bool) {
+    /// The layers of the frame's scene in `look`, over the level's `ground`
+    /// and with a run's `bodies`, and whether the lit objects are among them
+    /// with nothing of them missing.
+    fn layers(&self, look: &LevelLook, ground: &SharedGround, bodies: &SharedBodies) -> (Vec<SharedScene>, bool) {
         let mut layers: Vec<SharedScene> = Vec::new();
         let mut whole = false;
         // Part of the world: every view that draws the world draws it.
@@ -216,6 +220,9 @@ impl Loaded {
         if let Some(lit) = self.lit_in(look) {
             whole = lock(lit).is_whole();
             layers.push(Arc::clone(lit) as SharedScene);
+            if lock(bodies).any() {
+                layers.push(Arc::clone(bodies) as SharedScene);
+            }
         }
         if let Some(sky) = self.sky_in(look) {
             layers.push(Arc::clone(sky) as SharedScene);
@@ -312,26 +319,61 @@ impl Loaded {
         self.told = false;
     }
 
-    /// The camera `wanted` looks from, else the one the level opens on.
-    fn camera(&self, wanted: &Wanted, size: [u32; 2]) -> Option<frame_types::RenderCamera> {
-        match (wanted.pose, &self.camera) {
-            (Some(pose), _) => Some(pose_camera(&pose, (size[0], size[1]))),
-            (None, Some(camera)) => Some(level_picture::camera(camera, size)),
-            (None, None) => None,
+    /// What `wanted` is drawn from: each eye of a headset, or the camera,
+    /// else the one the level opens on. And the size of each of its pictures.
+    fn cameras(&self, wanted: &Wanted) -> Option<(Vec<frame_types::RenderCamera>, [u32; 2])> {
+        let across = (wanted.eyes.len() as u32).max(1);
+        let size = Viewport::target_size([wanted.size.0 / across, wanted.size.1]);
+        if !wanted.eyes.is_empty() {
+            return Some((wanted.eyes.iter().map(eye_camera).collect(), size));
         }
+        let camera = match (wanted.pose, &self.camera) {
+            (Some(pose), _) => pose_camera(&pose, (size[0], size[1])),
+            (None, Some(camera)) => level_picture::camera(camera, size),
+            (None, None) => return None,
+        };
+        Some((vec![camera], size))
     }
 
-    /// One frame as `wanted` has it.
+    /// One frame as `wanted` has it: a picture for each camera, all of the
+    /// same moment.
     fn draw(
+        &mut self,
+        ctx: &gfx::GfxContext,
+        pictures: &mut [LevelPicture; 2],
+        ground: &SharedGround,
+        bodies: &SharedBodies,
+        wanted: &Wanted,
+    ) -> Option<Vec<(HostedFrame, frame_types::RenderCamera)>> {
+        let (cameras, size) = self.cameras(wanted)?;
+        let now = Instant::now();
+        cameras
+            .into_iter()
+            .zip(pictures)
+            .map(|(camera, picture)| {
+                let frame = self.draw_from(ctx, picture, ground, bodies, wanted, camera, size, now)?;
+                Some((frame, camera))
+            })
+            .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_from(
         &mut self,
         ctx: &gfx::GfxContext,
         picture: &mut LevelPicture,
         ground: &SharedGround,
+        bodies: &SharedBodies,
         wanted: &Wanted,
-    ) -> Option<(HostedFrame, frame_types::RenderCamera)> {
-        let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
-        let camera = self.camera(wanted, size)?;
+        camera: frame_types::RenderCamera,
+        size: [u32; 2],
+        now: Instant,
+    ) -> Option<HostedFrame> {
         self.place(wanted.placements.as_ref());
+        {
+            let lit = self.lit.as_ref().and_then(|lit| lit.as_ref().ok()).map(|lit| lock(lit));
+            lock(bodies).follow(wanted.open.as_ref(), wanted.bodies.as_ref(), lit.as_deref(), now);
+        }
         if let Some(Ok(plants)) = &self.plants {
             lock(plants).lay(&wanted.plants, &wanted.built);
         }
@@ -348,11 +390,11 @@ impl Loaded {
             tag_sun: wanted.look.tag_sun.or(facts.and_then(|f| f.sun)),
             ..wanted.look.clone()
         };
-        let seconds = DRIFTS_SINCE.elapsed().as_secs_f32();
+        let seconds = now.saturating_duration_since(*DRIFTS_SINCE).as_secs_f32();
         let mist = wanted.mist.as_ref().map(|m| (self.mists.shown(m), seconds));
         // The model pass stands in for the lit objects until all of them
         // are drawn.
-        let (scene, whole) = self.layers(&look, ground);
+        let (scene, whole) = self.layers(&look, ground, bodies);
         let level = level_picture::Level {
             worlds: self.worlds.as_ref()?,
             objects: self
@@ -368,9 +410,16 @@ impl Loaded {
             mist,
             scene,
         };
-        let frame = picture.draw(ctx, level, &look, size).frame;
+        let frame = picture.draw_parts(ctx, level, &look, size, |indices| {
+            if let Some(lit) = self.lit_in(&look) {
+                lock(lit).show_bsps(indices, self.collision.as_deref());
+            }
+            if let Some(decals) = self.decals_in(&look) {
+                lock(decals).show_bsps(indices);
+            }
+        }).frame;
         self.note_laid(&look);
-        Some((frame, camera))
+        Some(frame)
     }
 }
 
@@ -407,13 +456,59 @@ impl Warming {
     }
 }
 
+/// How long the decoded levels are kept once the whole of the open one is
+/// on show: long enough to go back to the one before, or to open it again.
+const KEPT_FOR: Duration = Duration::from_secs(30);
+
+/// When the decoded levels go.
+#[derive(Debug, Default)]
+struct Spare {
+    /// Since when nothing of the level has been on its way.
+    rested: Option<Instant>,
+    /// `level.spare` waits for that.
+    asked: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Goes {
+    /// Not before something changes.
+    No,
+    At(Instant),
+    Now,
+}
+
+impl Spare {
+    fn step(&mut self, now: Instant, asked: bool, kept: usize, whole: bool) -> Goes {
+        self.asked |= asked;
+        if kept == 0 {
+            *self = Self::default();
+            return Goes::No;
+        }
+        if !whole {
+            self.rested = None;
+            return Goes::No;
+        }
+        let due = *self.rested.get_or_insert(now) + KEPT_FOR;
+        if !self.asked && now < due {
+            return Goes::At(due);
+        }
+        *self = Self::default();
+        Goes::Now
+    }
+}
+
 /// The renderer and the level it draws.
 pub struct Level {
     ctx: gfx::GfxContext,
     shared: Arc<Shared>,
     kept: Arc<Kept>,
-    picture: LevelPicture,
+    /// The camera's and the left eye's, and the right eye's.
+    pictures: [LevelPicture; 2],
+    postcard: LevelPicture,
     ground: SharedGround,
+    bodies: SharedBodies,
+    /// How many of `bodies` were drawn and which were not, as last told.
+    ran: (usize, Vec<u32>),
     /// The open last followed, and the one its level began with
     /// (`Wanted::base`).
     serial: u64,
@@ -438,6 +533,7 @@ pub struct Level {
     /// The gaps the client was last told of `loaded`.
     gaps: Vec<String>,
     drawn: u64,
+    spare: Spare,
     /// Makes each picture of what the renderer drew.
     opaque: Opaque,
 }
@@ -446,20 +542,24 @@ impl Level {
     /// The renderer is made here, so the first level does not wait for it.
     pub fn new(ctx: gfx::GfxContext, shared: Arc<Shared>) -> Self {
         let started = Instant::now();
-        let mut picture = LevelPicture::default();
-        picture.prepare(&ctx, [DEFAULT_SIZE.0, DEFAULT_SIZE.1]);
+        let mut pictures: [LevelPicture; 2] = Default::default();
+        pictures[0].prepare(&ctx, [DEFAULT_SIZE.0, DEFAULT_SIZE.1]);
         let opaque = Opaque::new(&ctx.device);
         eprintln!(
             "level-view: the renderer: {} ms",
             started.elapsed().as_millis()
         );
         let ground = Arc::new(Mutex::new(Ground::new(Arc::clone(&shared))));
+        let bodies = Arc::new(Mutex::new(Bodies::new(ctx.clone(), Arc::clone(&shared))));
         Self {
             ctx,
             shared,
             kept: Arc::default(),
-            picture,
+            pictures,
+            postcard: LevelPicture::default(),
             ground,
+            bodies,
+            ran: Default::default(),
             serial: 0,
             base: 0,
             name: String::new(),
@@ -473,6 +573,7 @@ impl Level {
             fresh: false,
             gaps: Vec::new(),
             drawn: 0,
+            spare: Spare::default(),
             opaque,
         }
     }
@@ -487,8 +588,10 @@ impl Level {
             if !self.again {
                 self.base = wanted.base;
                 self.loaded = Loaded::default();
-                self.picture.level_changed();
+                self.level_changed();
                 lock(&self.ground).another_level();
+                lock(&self.bodies).another_level();
+                self.ran = Default::default();
             }
             self.coming = Loaded::default();
             self.whole = false;
@@ -585,6 +688,11 @@ impl Level {
         }
     }
 
+    fn level_changed(&mut self) {
+        self.pictures.iter_mut().for_each(LevelPicture::level_changed);
+        self.postcard = LevelPicture::default();
+    }
+
     fn show(&mut self, loaded: Loaded) {
         // A collision not drawn yet is a new one to the picture by itself.
         if let Some(drawn) = &self.loaded.collision
@@ -593,7 +701,7 @@ impl Level {
                 .as_ref()
                 .is_some_and(|new| Arc::ptr_eq(new, drawn))
         {
-            self.picture.level_changed();
+            self.level_changed();
         }
         self.fresh |= match (&self.loaded.worlds, &loaded.worlds) {
             (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
@@ -605,16 +713,42 @@ impl Level {
             return;
         }
         self.gaps = self.gaps();
+        let took = self.shared.opening_for().as_millis() as u64;
         self.shared.say(self.serial, |s| {
             s.state = State::Ready;
             s.gaps.clone_from(&self.gaps);
+            s.first_ms.get_or_insert(took);
+            if self.loaded.whole {
+                s.whole_ms.get_or_insert(took);
+            }
         });
+    }
+
+    /// Lets go of the decoded levels [`KEPT_FOR`] after the whole of the
+    /// open one came on show, or as soon as it has when `at_once` was asked
+    /// for: the picture has its own copy of all it draws. Returns when to
+    /// look again.
+    pub fn let_go(&mut self, now: Instant, at_once: bool) -> Option<Instant> {
+        let kept = self.kept.count();
+        self.shared.say(self.serial, |s| s.kept = kept);
+        let whole = !self.is_reading() && self.loaded.worlds.is_some();
+        match self.spare.step(now, at_once, kept, whole) {
+            Goes::No => return None,
+            Goes::At(due) => return Some(due),
+            Goes::Now => {}
+        }
+        self.kept.clear();
+        mem_watch::relieve();
+        eprintln!("level-view: let go of {kept} decoded levels");
+        self.shared.say(self.serial, |s| s.kept = 0);
+        None
     }
 
     /// What the picture lacks, each with its cause.
     fn gaps(&self) -> Vec<String> {
         let mut gaps = self.loaded.gaps();
         gaps.extend(lock(&self.ground).gaps());
+        gaps.extend(lock(&self.bodies).gaps());
         gaps
     }
 
@@ -661,7 +795,7 @@ impl Level {
         let started = Instant::now();
         let first = warming.since.is_none();
         loaded.paint(&self.ctx.queue, &wanted.images);
-        let drawn = loaded.draw(&self.ctx, &mut self.picture, &self.ground, wanted);
+        let drawn = loaded.draw(&self.ctx, &mut self.pictures, &self.ground, &self.bodies, wanted);
         if drawn.is_none() {
             // The level's own view is still worked out.
             return false;
@@ -695,7 +829,20 @@ impl Level {
 
     /// How many layers of the picture on show wait for a program.
     pub fn compiling(&self, wanted: &Wanted) -> usize {
-        self.loaded.compiling(&wanted.look)
+        self.loaded.compiling(&wanted.look) + usize::from(lock(&self.bodies).is_compiling())
+    }
+
+    /// Tells the client which bodies of a run the last frame lacked, when
+    /// that changed.
+    fn tell_bodies(&mut self) {
+        let ran = {
+            let bodies = lock(&self.bodies);
+            (bodies.count(), bodies.missing().to_vec())
+        };
+        if ran != self.ran {
+            self.shared.say(self.serial, |s| (s.bodies, s.missing) = ran.clone());
+            self.ran = ran;
+        }
     }
 
     /// Whether the whole level is being drawn out of sight.
@@ -728,7 +875,8 @@ impl Level {
 
     /// Whether there is a picture to draw for `wanted`.
     pub fn is_ready(&self, wanted: &Wanted) -> bool {
-        self.loaded.worlds.is_some() && (wanted.pose.is_some() || self.loaded.camera.is_some())
+        let from = wanted.pose.is_some() || !wanted.eyes.is_empty() || self.loaded.camera.is_some();
+        self.loaded.worlds.is_some() && from
     }
 
     /// The open the picture is of, once there is one.
@@ -746,14 +894,65 @@ impl Level {
         lock(&self.ground).is_reading()
     }
 
-    /// Draws the level as `wanted` has it.
+    /// One off-screen view of a single structure. Never publish this lens
+    /// or its render targets to the viewport or the headset.
+    pub fn bsp_picture(
+        &mut self,
+        wanted: &Wanted,
+        request: &crate::wire::BspPicture,
+    ) -> Result<Vec<u8>, String> {
+        if self.shown != wanted.serial || self.name != request.name || !self.loaded.whole {
+            return Err("the requested level is not on show".into());
+        }
+        let loaded = &mut self.loaded;
+        let worlds = lock(loaded.worlds.as_ref().ok_or("no uploaded structures")?);
+        let present = match loaded.collision.as_deref().filter(|c| !c.bsps.is_empty()) {
+            Some(c) => c.bsps.get(request.bsp).is_some_and(|tag| worlds.iter().any(|w| w.bsp() == *tag)),
+            None => request.bsp < worlds.len(),
+        };
+        drop(worlds);
+        if !present {
+            return Err(format!("BSP {} is not loaded", request.bsp));
+        }
+        let (camera, size) = bsp_camera(request);
+        let mut single = wanted.clone();
+        let plan = request.overhead.is_some();
+        single.look = LevelLook {
+            bsps: Some(level_picture::BspLook { full: vec![request.bsp], ..Default::default() }),
+            dynamic: false,
+            sky: !plan,
+            fog: !plan,
+            ..Default::default()
+        };
+        let frame = loaded.draw_from(
+            &self.ctx, &mut self.postcard, &self.ground, &self.bodies,
+            &single, camera, size, Instant::now(),
+        ).ok_or("the structure is unavailable")?;
+        let mut rgba = gfx::readback::try_read_texture(
+            &self.ctx, &frame.colour, wgpu::TextureAspect::All, 4, frame.size,
+        )?;
+        for pixel in rgba.chunks_exact_mut(4) {
+            pixel[3] = 255;
+        }
+        Ok(rgba)
+    }
+
+    /// Draws the level as `wanted` has it. A headset's eyes lie side by side,
+    /// and the frame's camera is the left one's.
     pub fn draw(&mut self, wanted: &Wanted) -> Option<Frame> {
         let started = Instant::now();
-        let (ctx, ground) = (&self.ctx, &self.ground);
-        let (hosted, camera) = self.loaded.draw(ctx, &mut self.picture, ground, wanted)?;
+        if wanted.eyes.len() < 2 {
+            // The right eye's targets go with the headset.
+            self.pictures[1] = LevelPicture::default();
+        }
+        let (ctx, ground, bodies) = (&self.ctx, &self.ground, &self.bodies);
+        let drawn = self.loaded.draw(ctx, &mut self.pictures, ground, bodies, wanted)?;
+        let camera = drawn.first()?.1;
         self.tell();
+        self.tell_bodies();
         self.tell_gaps();
-        let texture = self.opaque.take(&self.ctx, &hosted.colour, hosted.size);
+        let colours: Vec<&wgpu::Texture> = drawn.iter().map(|(hosted, _)| &hosted.colour).collect();
+        let (texture, size) = self.opaque.take(&self.ctx, &colours);
         if std::mem::take(&mut self.fresh) {
             let what = if self.loaded.whole {
                 "the whole level's first frame on show"
@@ -767,7 +966,7 @@ impl Level {
             seq: self.drawn,
             serial: self.shown,
             texture,
-            size: hosted.size,
+            size,
             camera: PictureCamera {
                 position: camera.position,
                 forward: camera.forward,
@@ -778,6 +977,27 @@ impl Level {
             },
         })
     }
+}
+
+fn bsp_camera(request: &crate::wire::BspPicture) -> (frame_types::RenderCamera, [u32; 2]) {
+    if let Some([x, y, span, cut]) = request.overhead {
+        // A long lens keeps parallax below a pixel across ordinary changes
+        // in floor height. The near plane slices off this BSP's roof.
+        let height = span * 128.;
+        let scale = 2. * height / span;
+        let mut camera = level_frame::camera(
+            [x, y, cut + height], [0., 0., -1.], [0., 1., 0.], 2. * scale.recip().atan(),
+        );
+        camera.projection_xy = Some([scale, scale, 0., 0.]);
+        camera.near = height;
+        camera.far = height + FAR;
+        return (camera, [crate::atlas::SIDE as u32; 2]);
+    }
+    let [x, y, z] = request.forward;
+    let pose = Pose {
+        eye: request.eye, yaw: y.atan2(x), pitch: z.atan2(x.hypot(y)), fov: 80.,
+    };
+    (pose_camera(&pose, (192, 108)), [192, 108])
 }
 
 /// The renderer's camera for a pose in a picture of `size`: the lens is the
@@ -793,6 +1013,22 @@ pub fn pose_camera(pose: &Pose, size: (u32, u32)) -> frame_types::RenderCamera {
         near: NEAR,
         far: FAR,
         ..level_frame::camera(pose.eye, forward, up, 2.0 * half.atan())
+    }
+}
+
+/// The renderer's camera for one lens of a headset.
+fn eye_camera(eye: &Eye) -> frame_types::RenderCamera {
+    let [left, right, up, down] = eye.lens;
+    frame_types::RenderCamera {
+        near: NEAR,
+        far: FAR,
+        projection_xy: Some([
+            2.0 / (right - left),
+            2.0 / (up - down),
+            (right + left) / (right - left),
+            (up + down) / (up - down),
+        ]),
+        ..level_frame::camera(eye.at, eye.forward, eye.up, up.atan() - down.atan())
     }
 }
 
@@ -861,6 +1097,19 @@ mod tests {
         assert!(level.is_reading());
         let said = shared.status();
         assert_eq!((said.state, said.reading), (State::Ready, true));
+
+        // Through a headset the picture is the left eye's and the right's,
+        // each its own half and not the same.
+        let eye = |x: f32| Eye { at: [half + x, -2.0, 3.5], forward: [0.0, 0.73, -0.68], up: [0.0, 0.68, 0.73], lens: [-1.0, 0.8, 0.9, -1.0] };
+        shared.eyes(crate::wire::EyesParams { eyes: vec![eye(-0.3), eye(0.3)] }).unwrap();
+        let through = shared.wait(0, None).wanted;
+        let frame = level.draw(&through).expect("a picture");
+        assert_eq!((frame.size, frame.camera.position), ((64, 64), [half - 0.3, -2.0, 3.5]));
+        let pixels = crate::picture::read_rgba(&ctx, &frame).unwrap();
+        let rows = pixels.chunks_exact(64 * 4);
+        assert!(rows.clone().any(|row| row[..32 * 4] != row[32 * 4..]));
+        assert!(rows.flat_map(|row| row[32 * 4..].chunks_exact(4)).map(|p| [p[0], p[1], p[2]]).collect::<std::collections::HashSet<_>>().len() > 1);
+        assert_eq!(level.draw(&wanted).expect("a picture").camera.position, [half, -2.0, 3.5]);
 
         // What it showed stays when the reader gives up.
         steps.send(Err("fixture: no materials".into())).unwrap();
@@ -963,5 +1212,126 @@ mod tests {
         assert_eq!(vertical((640, 480)), vertical((1920, 1080)));
         let (narrow, own) = (vertical((480, 480)), vertical((640, 480)));
         assert!(((narrow * 0.5).tan() - (own * 0.5).tan() * 4.0 / 3.0).abs() < 1e-5);
+    }
+
+    /// Decoded levels stay for a while after the whole of the open one is on
+    /// show, and never while something is still to be read from them.
+    #[test]
+    fn decoded_levels_go_after_a_while_or_when_asked_for() {
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        let mut spare = Spare::default();
+        assert_eq!(spare.step(at(0), false, 0, true), Goes::No, "none is kept");
+        assert_eq!(spare.step(at(1), false, 1, false), Goes::No, "it is being read");
+        assert_eq!(spare.step(at(5), false, 1, true), Goes::At(at(5) + KEPT_FOR));
+        assert_eq!(spare.step(at(20), false, 1, true), Goes::At(at(5) + KEPT_FOR));
+        assert_eq!(spare.step(at(21), false, 2, false), Goes::No, "another level opens");
+        assert_eq!(spare.step(at(22), false, 2, true), Goes::At(at(22) + KEPT_FOR));
+        assert_eq!(spare.step(at(22) + KEPT_FOR, false, 2, true), Goes::Now);
+
+        assert_eq!(spare.step(at(100), true, 1, false), Goes::No, "asked for while it is read");
+        assert_eq!(spare.step(at(101), false, 1, true), Goes::Now, "it is remembered");
+        assert_eq!(spare.step(at(102), false, 1, true), Goes::At(at(102) + KEPT_FOR), "and once is enough");
+    }
+}
+
+#[cfg(test)]
+mod disc_bsp {
+    use super::*;
+    use crate::atlas::{Atlas, SIDE};
+    use scenario_edit::native_view::{NativeWorld, sketch::Readers};
+
+    // Independent of the renderer's depth and of the map's navigation masks.
+    // Include a half pixel along triangle edges for GPU subpixel rounding.
+    fn project(coverage: &mut [bool], camera: &frame_types::Mat4, triangle: [[f32; 3]; 3]) {
+        let p = triangle.map(|[x, y, z]| {
+            let [u, v, _, w] = frame_types::transform(camera, [x, y, z, 1.]);
+            [(1. + u / w) * SIDE as f32 * 0.5, (1. - v / w) * SIDE as f32 * 0.5]
+        });
+        let edges = [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])].map(|(a,b)| {
+            let [dx,dy] = [b[0] - a[0], b[1] - a[1]];
+            (a, dx, dy, 0.5 * dx.hypot(dy))
+        });
+        let range = |k: usize| {
+            let coords = p.map(|a| a[k]);
+            let low = coords.into_iter().fold(f32::INFINITY, f32::min);
+            let high = coords.into_iter().fold(f32::NEG_INFINITY, f32::max);
+            (low - 0.5) as usize..((high + 1.5) as usize).min(SIDE)
+        };
+        for y in range(1) {
+            for x in range(0) {
+                let mut signs = [true, true];
+                for (a, dx, dy, epsilon) in edges {
+                    let d = dx * (y as f32 + 0.5 - a[1]) - dy * (x as f32 + 0.5 - a[0]);
+                    signs[0] &= d >= -epsilon;
+                    signs[1] &= d <= epsilon;
+                }
+                coverage[y * SIDE + x] |= signs[0] || signs[1];
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "reads the Halo 2 disc and draws the structures on a GPU"]
+    fn bsp_highlight_stays_inside_each_oldmombasa_structure() {
+        let path = std::env::var_os("H2_DISC").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+        let mut session = scenario_edit::Session::new();
+        session.build_scenes = false;
+        session.open_disc(&path).unwrap();
+        let name = "03a_oldmombasa";
+        let source = session.disc_maps().iter().find(|(n, _)| n == name).unwrap().1.clone();
+        let (shapes, errors) = Readers::open(&source, 1, || {}).unwrap().shapes();
+        assert!(errors.is_empty(), "{errors:?}");
+        session.open(source).unwrap();
+        let atlas = Atlas::new(&session);
+        assert!(atlas.parts.len() > 1);
+        assert_eq!(atlas.parts.len(), shapes.len());
+        let ctx = gfx::GfxContext::headless().unwrap();
+        let worlds = Arc::new(Mutex::new(shapes.iter().map(|shape| {
+            NativeWorld::new(&ctx.device, &ctx.queue, &shape.plain_sketch(&HashMap::new()), Lighting::Flat)
+        }).collect::<Vec<_>>()));
+        let mut picture = LevelPicture::default();
+        for (i, part) in atlas.parts.iter().enumerate() {
+            let [x, y] = atlas.centre;
+            let (camera, size) = bsp_camera(&crate::wire::BspPicture {
+                name: name.into(), bsp: i, eye: part.eye, forward: part.forward,
+                overhead: Some([x, y, atlas.span, part.cut]),
+            });
+            let mut coverage = vec![false; SIDE * SIDE];
+            let matrix = camera.view_projection();
+            let tag = session.collision().unwrap().bsps[i];
+            let shape = shapes.iter().find(|s| s.bsp() == tag).unwrap();
+            let [surface, _] = shape.surface(&|_| false);
+            for (_, triangles) in surface {
+                for triangle in triangles { project(&mut coverage, &matrix, triangle.p); }
+            }
+            let mut pixels = |highlight| {
+                let level = level_picture::Level {
+                    worlds: &worlds, objects: None, collision: session.collision(),
+                    camera, fog: AtmosphereUniforms::NONE.view_fog, dressing: None,
+                    scene: Vec::new(), mist: None, air: None,
+                };
+                let look = LevelLook {
+                    view: Lighting::Flat, dynamic: false, sky: false, fog: false,
+                    bsps: Some(level_picture::BspLook {
+                        full: if highlight { vec![] } else { vec![i] },
+                        faded: vec![], highlight: highlight.then_some(i),
+                    }),
+                    ..Default::default()
+                };
+                let frame = picture.draw(&ctx, level, &look, size).frame;
+                gfx::readback::read_texture(&ctx, &frame.colour, wgpu::TextureAspect::All, 4, frame.size)
+            };
+            let plain = pixels(false);
+            let lit = pixels(true);
+            let mut count = 0;
+            for (p, (a, b)) in plain.chunks_exact(4).zip(lit.chunks_exact(4)).enumerate() {
+                if a[..3] == b[..3] { continue; }
+                assert!(coverage[p], "BSP {i} highlighted ({},{}) outside its mesh", p % SIDE, p / SIDE);
+                count += 1;
+            }
+            assert!(count > 0, "BSP {i} never lit up");
+        }
     }
 }

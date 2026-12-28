@@ -118,14 +118,14 @@ impl Curves {
                     self.held = None;
                 }
             }
-            if hit.menu {
-                menu::open_here(ui, &list);
+            if let Some(anchor) = hit.menu {
+                menu::open_at(ui, &list, Some(anchor));
             }
         });
         if hit.selected || hit.edit {
             if open { self.close() } else { self.open(of.id) }
         }
-        if let Some(_list) = menu::here(ui, &list) {
+        if let Some(_list) = menu::popup(ui, &list) {
             did = self.menu(ui, of).map(|s| Did::Shape(s, None)).or(did);
         }
         if self.open.as_deref() == Some(of.id) {
@@ -271,12 +271,12 @@ impl Curves {
                     did = Some(Did::Shape(value::removed(of.shape, &picked), None));
                     self.span = None;
                 }
-                Hit::Menu { on: Some(Item::Key(_)), .. } => menu::open_here(ui, &list),
-                Hit::Menu { .. } => menu::open_here(ui, &format!("##{}-menu", of.id)),
+                Hit::Menu { on: Some(Item::Key(_)), anchor, .. } => menu::open_at(ui, &list, anchor),
+                Hit::Menu { anchor, .. } => menu::open_at(ui, &format!("##{}-menu", of.id), anchor),
                 _ => {}
             }
         }
-        if let Some(_list) = menu::here(ui, &list) {
+        if let Some(_list) = menu::popup(ui, &list) {
             for (n, ease) in Ease::ALL.into_iter().filter(|e| *e != Ease::Free).enumerate() {
                 if MenuRow::new(&format!("ease-{n}"), ease.name()).does("How it goes on to the next key").off(of.off).show(ui) {
                     did = Some(Did::Shape(value::eased(of.shape, &picked, ease), None));

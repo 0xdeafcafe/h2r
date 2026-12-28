@@ -52,7 +52,7 @@ pub type Light = ([f32; 3], [f32; 3]);
 pub struct Tables {
     pub(crate) palettes: StagePalettes,
     pub(crate) formats: Option<StreamFormats>,
-    defaults: Option<frame_scene::Defaults>,
+    pub(crate) defaults: Option<frame_scene::Defaults>,
     constants: Result<SkyConstants, String>,
     /// The screen fog's constants.
     pub fog: Result<Arc<scene_extract::fog_screen::Image>, String>,
@@ -276,17 +276,65 @@ pub struct Lit {
     /// The sky's sun, for what stands over no lightmapped floor.
     sun: Option<Light>,
     placements: Vec<HostPlacement>,
+    bsps: native_view::PlacementBsps,
+    visible: Vec<HostPlacement>,
     device: wgpu::Device,
     defaults: Option<frame_scene::Defaults>,
     started: Instant,
-    /// Why the last frame drew no object.
-    error: Option<String>,
-    /// The parts the last frame left out, each named.
-    left_out: Vec<String>,
-    /// Every program of the last frame was compiled.
-    whole: bool,
-    /// The last frame left something out for a program still compiling.
-    compiling: bool,
+    last: Staged,
+}
+
+/// How the last frame of a layer of objects went.
+#[derive(Debug, Default)]
+pub(crate) struct Staged {
+    /// Why it drew no object.
+    pub(crate) error: Option<String>,
+    /// The parts it left out, each named.
+    pub(crate) left_out: Vec<String>,
+    /// Every program of it was compiled.
+    pub(crate) whole: bool,
+    /// It left something out for a program still compiling.
+    pub(crate) compiling: bool,
+}
+
+impl Staged {
+    /// The ops that draw `placements` of `objects` in the open view of
+    /// `scene`, at `time` of the materials' clock.
+    pub(crate) fn draw(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        (objects, placements): (&HostObjects, &[HostPlacement]),
+        defaults: Option<frame_scene::Defaults>,
+        time: f64,
+        device: &wgpu::Device,
+    ) -> Vec<(Slot, FrameOp)> {
+        match objects.stage_sorted(scene, placements, defaults, Some(time), target(device)) {
+            Ok(mut drawn) => {
+                *self = Self {
+                    error: None,
+                    left_out: drawn.placed.take_lines(),
+                    whole: !drawn.warming,
+                    compiling: drawn.warming,
+                };
+                drawn.into_ops()
+            }
+            Err(why) => {
+                self.error = Some(why);
+                (self.whole, self.compiling) = (false, false);
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// The stages among `ops`, for [`SceneLayer::build`].
+pub(crate) fn stages(ops: Vec<(Slot, FrameOp)>) -> Vec<(Slot, Box<dyn Stage>)> {
+    ops.into_iter()
+        .filter_map(|(slot, op)| match op {
+            FrameOp::Stage { stage, .. } => Some((slot, stage)),
+            _ => None,
+        })
+        .collect()
 }
 
 impl Lit {
@@ -334,13 +382,12 @@ impl Lit {
             lights,
             sun,
             placements: Vec::new(),
+            bsps: native_view::PlacementBsps::default(),
+            visible: Vec::new(),
             device: device.clone(),
             defaults: tables.defaults,
             started: Instant::now(),
-            error: None,
-            left_out: Vec::new(),
-            whole: false,
-            compiling: false,
+            last: Staged::default(),
         }
     }
 
@@ -380,6 +427,8 @@ impl Lit {
     /// Puts the objects where `markers` have them, each lit where it stands.
     /// What one carries is lit as it is.
     pub fn place(&mut self, markers: &[Marker]) {
+        self.bsps = native_view::PlacementBsps::default();
+        self.visible.clear();
         let mut placements = Vec::with_capacity(markers.len());
         for marker in markers {
             let tag = marker.object.and_then(|tag| self.definitions.get(&tag));
@@ -390,6 +439,8 @@ impl Lit {
             let light = self.light(definition, &at);
             let whole = std::iter::once((definition, at)).chain(self.carried.of(definition, &at));
             for (definition, placement) in whole {
+                // Include whatever the marker carries in its own BSP.
+                self.bsps.push(marker.position);
                 placements.push(HostPlacement {
                     key: placements.len() as u32 + 1,
                     definition,
@@ -403,18 +454,58 @@ impl Lit {
         self.placements = placements;
     }
 
+    /// Limit the next draws to these scenario BSPs, or show all for an empty slice.
+    pub fn show_bsps(
+        &mut self,
+        bsps: &[usize],
+        collision: Option<&scenario_edit::collision_view::LevelCollision>,
+    ) {
+        self.bsps.show_bsps(bsps, collision);
+        self.visible.clear();
+        if !self.bsps.all() {
+            self.visible.extend(
+                self.placements
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| self.bsps.visible(*i))
+                    .map(|(_, p)| p.clone()),
+            );
+        }
+    }
+
     /// The game's light for an object there, from the floor under it; the
     /// sky's sun with no floor.
     fn light(&self, definition: TagId, at: &frame_scene::NodeMatrix) -> Option<HostLight> {
-        let middle = self.objects.light_point(definition, at);
+        self.light_of(&self.objects, definition, at)
+    }
+
+    /// [`Self::light`] for a definition of `objects`, another layer's.
+    pub(crate) fn light_of(
+        &self,
+        objects: &HostObjects,
+        definition: TagId,
+        at: &frame_scene::NodeMatrix,
+    ) -> Option<HostLight> {
+        let middle = objects.light_point(definition, at);
         match self.lights.sample(middle.unwrap_or(at.position)) {
             Some(floor) => {
                 let (page, base, way) = (floor.page, floor.base, floor.way);
                 let floor = FloorTexels { page, base, way };
-                Some(self.objects.light_over(definition, &floor))
+                Some(objects.light_over(definition, &floor))
             }
             None => floor_light(None, self.sun).map(HostLight::from),
         }
+    }
+
+    /// The executable's defaults, for a layer beside this one.
+    pub(crate) fn defaults(&self) -> Option<frame_scene::Defaults> {
+        self.defaults
+    }
+
+    /// Gives `objects`, another layer's, the level these objects' shadows
+    /// fall on.
+    pub(crate) fn lend_ground(&self, objects: &mut HostObjects) {
+        objects.stand_with(&self.objects);
     }
 
     /// Gives the objects the level their shadows fall on.
@@ -424,12 +515,12 @@ impl Lit {
 
     /// The last frame drew every object, so nothing need stand in for them.
     pub fn is_whole(&self) -> bool {
-        self.whole
+        self.last.whole
     }
 
     /// The last frame waited for a program: a later one draws more.
     pub fn is_compiling(&self) -> bool {
-        self.compiling
+        self.last.compiling
     }
 
     /// What of the objects is not drawn, each named.
@@ -439,10 +530,10 @@ impl Lit {
             .gaps()
             .iter()
             .chain(&self.unplaced)
-            .chain(&self.error)
+            .chain(&self.last.error)
             .map(|gap| format!("objects: {gap}"))
             .collect();
-        gaps.extend(by_reason(&self.left_out));
+        gaps.extend(by_reason(&self.last.left_out));
         let unlit = self.placements.iter().filter(|p| p.light.is_none()).count();
         if unlit > 0 {
             gaps.push(format!(
@@ -463,13 +554,7 @@ impl SceneLayer for Lit {
         scene: &mut frame_scene::SceneBuilder,
         camera: &RenderCamera,
     ) -> Vec<(Slot, Box<dyn Stage>)> {
-        self.build_ops(scene, camera)
-            .into_iter()
-            .filter_map(|(slot, op)| match op {
-                FrameOp::Stage { stage, .. } => Some((slot, stage)),
-                _ => None,
-            })
-            .collect()
+        stages(self.build_ops(scene, camera))
     }
 
     fn build_ops(
@@ -477,35 +562,20 @@ impl SceneLayer for Lit {
         scene: &mut frame_scene::SceneBuilder,
         _: &RenderCamera,
     ) -> Vec<(Slot, FrameOp)> {
-        let time = Some(self.started.elapsed().as_secs_f64());
-        let drawn = self.objects.stage_sorted(
-            scene,
-            &self.placements,
-            self.defaults,
-            time,
-            target(&self.device),
-        );
-        match drawn {
-            Ok(mut drawn) => {
-                self.error = None;
-                self.whole = !drawn.warming;
-                self.compiling = drawn.warming;
-                self.left_out = drawn.placed.take_lines();
-                drawn.into_ops()
-            }
-            Err(why) => {
-                self.error = Some(why);
-                self.whole = false;
-                self.compiling = false;
-                Vec::new()
-            }
-        }
+        let time = self.started.elapsed().as_secs_f64();
+        let placements = if self.bsps.all() {
+            &self.placements
+        } else {
+            &self.visible
+        };
+        let drawn = (&self.objects, placements.as_slice());
+        self.last.draw(scene, drawn, self.defaults, time, &self.device)
     }
 }
 
 /// What was left out of the objects, a line for each reason with one part it
 /// holds for. `left_out` names the part, then `: ` and why.
-fn by_reason(left_out: &[String]) -> Vec<String> {
+pub(crate) fn by_reason(left_out: &[String]) -> Vec<String> {
     let mut reasons: Vec<(&str, &String, usize)> = Vec::new();
     for line in left_out {
         let why = line.split_once(": ").map_or(line.as_str(), |(_, why)| why);

@@ -200,40 +200,21 @@ impl App {
         }
     }
 
-    /// Open `path` as a Halo 1 source if it is one. Returns false (and
-    /// changes nothing) when it is not.
-    pub(super) fn try_open_halo1(&mut self, path: &Path) -> bool {
-        let Ok(src) = H1Source::open(path) else {
-            return false;
-        };
-        self.h1_maps = src.map_names();
-        self.h1_map_groups = src.map_groups();
-        self.info(format!(
-            "opened Halo 1 {} ({} maps, read only)",
-            path.display(),
-            self.h1_maps.len()
-        ));
-        self.h1 = Some(src);
-        self.read_halo1_cards();
+    #[cfg(test)]
+    pub(super) fn try_open_mappack(&mut self, path: &Path) -> bool {
+        let Ok(pack) = MapPack::open(path) else { return false };
+        self.install_mappack(pack);
         true
     }
 
-    /// Open `path` as the Map Pack if its contents are the map pack's.
-    /// It is added beside the open source: the Halo 2 disc stays, and the
-    /// pack's maps read their shared caches from it. Returns false (and
-    /// changes nothing) when it is not a map pack.
-    pub(super) fn try_open_mappack(&mut self, path: &Path) -> bool {
-        let Ok(pack) = MapPack::open(path) else {
-            return false;
-        };
-        // The status names what happened; the path is in the Log.
-        self.log_only(format!("Map Pack: {}", path.display()));
+    /// Keep a prepared Map Pack beside the Halo 2 source that supplies its caches.
+    pub(super) fn install_mappack(&mut self, pack: MapPack) {
+        self.log_only(format!("Map Pack: {}", pack.path().display()));
         self.info(format!("Map Pack opened \u{b7} {} maps", pack.map_names().len()));
         self.mappack = Some(pack);
         self.refresh_map_pack();
         // A tree already there takes the pack's maps in the background.
         self.start_workspace();
-        true
     }
 
     /// Where a Map Pack map finds the shared caches: the open Halo 2

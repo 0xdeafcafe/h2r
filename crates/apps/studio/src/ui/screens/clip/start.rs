@@ -45,7 +45,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing, clips: &mut Clips) {
         ("clip-start-play", From::Play, Icon::Record, "Act it out", "Take a character in the game and record", "What you do in the game becomes the clip", Some(NOT_RECORDED)),
     ];
     let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
-    let step = PICTURE_ROW + space::ICON;
+    let step = PICTURE_ROW;
     let tall = size::ROW + space::WORD + step * cards.len() as f32;
     let left = (x + (w - wide) * 0.5).round();
     let mut at = (y + ((h - tall) * 0.5).max(space::WORD)).round();

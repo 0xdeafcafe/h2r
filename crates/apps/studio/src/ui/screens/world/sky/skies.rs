@@ -5,6 +5,7 @@ use sky_edit::{Kind, Sky, angles, way};
 use super::titled;
 use crate::app::map_pack::Picture;
 use crate::ui::kit::card::Card;
+use crate::ui::kit::tile;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::swatch;
@@ -21,7 +22,6 @@ fn does(name: &str) -> &'static str {
         "clear day" => "Early afternoon, blue, with some cloud",
         "golden evening" => "A low sun and a warm haze",
         "night under the ring" => "Stars, a moon, and the ring overhead",
-        "harvest moon" => "Violet overhead, orange low down, and one huge moon",
         "storm" => "Dark cloud, rain, and lightning",
         "snowfall" => "White cloud and snow, and little to see far off",
         "a day that runs" => "A whole day and night, and then the next",
@@ -33,11 +33,12 @@ fn does(name: &str) -> &'static str {
 pub(in crate::ui::screens) struct Skies {
     all: Vec<(&'static str, Sky)>,
     made: swatch::Made<()>,
+    pub(super) more_open: bool,
 }
 
 impl Default for Skies {
     fn default() -> Self {
-        Self { all: sky_edit::presets::all(), made: swatch::Made::new("sky-preset-") }
+        Self { all: sky_edit::presets::all(), made: swatch::Made::new("sky-preset-"), more_open: false }
     }
 }
 
@@ -49,10 +50,23 @@ impl Skies {
 
     /// The one that was pressed.
     pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>) -> Option<&'static str> {
-        // A picture has every star and cloud looked at: one a frame.
+        self.cards(cx, now, &(0..self.all.len()).collect::<Vec<_>>(), false)
+    }
+
+    pub(super) fn draw_compact(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>) -> Option<&'static str> {
+        let (mut first, rest) = card_groups(&self.all, now);
+        if self.more_open {
+            first.extend(rest);
+        }
+        self.cards(cx, now, &first, true)
+    }
+
+    fn cards(&mut self, cx: &mut Cx<'_, '_>, now: Option<&Sky>, indices: &[usize], compact: bool) -> Option<&'static str> {
+        // A picture has every star and cloud looked at: one per group a frame.
         let mut drawn = false;
         let mut shown = Vec::new();
-        for (name, sky) in &self.all {
+        for &i in indices {
+            let (name, sky) = &self.all[i];
             let made = self.made.has(name, &());
             let picture = if made || !drawn { self.made.show(cx, name, &(), |()| picture(sky)) } else { None };
             drawn |= !made;
@@ -61,9 +75,18 @@ impl Skies {
         if drawn {
             crate::perf::keep_drawing("sky pictures");
         }
+        if compact {
+            let tiles: Vec<_> = shown.iter().zip(indices).map(|((words, id, _), &i)| {
+                let tip = format!("{}. In place of the sky the level has. Undo puts that back", does(self.all[i].0));
+                tile::Thumb::new(id, words, tip)
+            }).collect();
+            let selected = indices.iter().position(|&i| now == Some(&self.all[i].1));
+            let hit = swatch::presets(cx.ui, &tiles, selected, tile::LAYER, Icon::Sky, |i| shown[i].2);
+            return hit.map(|n| self.all[indices[n]].0);
+        }
         let cards: Vec<Card<'_>> = shown
             .iter()
-            .zip(&self.all)
+            .zip(indices.iter().map(|&i| &self.all[i]))
             .map(|((words, id, picture), (name, sky))| Card {
                 id,
                 tip: Tip::new(words, does(name)).note("In place of the sky the level has. Undo puts that back"),
@@ -74,8 +97,20 @@ impl Skies {
                 off: None,
             })
             .collect();
-        swatch::cards(cx.ui, &cards).map(|n| self.all[n].0)
+        swatch::cards(cx.ui, &cards).map(|n| self.all[indices[n]].0)
     }
+}
+
+fn card_groups(all: &[(&str, Sky)], now: Option<&Sky>) -> (Vec<usize>, Vec<usize>) {
+    let mut first: Vec<_> = (0..all.len().min(3)).collect();
+    if let Some(i) = all.iter().position(|(_, sky)| Some(sky) == now)
+        && !first.contains(&i)
+        && let Some(last) = first.last_mut()
+    {
+        *last = i;
+    }
+    let rest = (0..all.len()).filter(|i| !first.contains(i)).collect();
+    (first, rest)
 }
 
 /// The sky at the hour it begins at: towards its sun, or at night towards its
@@ -95,6 +130,16 @@ fn picture(sky: &Sky) -> Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sky_cards_keep_the_active_preset_in_the_first_row() {
+        let skies = Skies::default();
+        let last = skies.all.len() - 1;
+        let (first, rest) = card_groups(&skies.all, Some(&skies.all[last].1));
+        assert_eq!(first, [0, 1, last]);
+        assert_eq!(first.len() + rest.len(), skies.all.len());
+        assert!(!rest.contains(&last));
+    }
 
     #[test]
     fn every_preset_says_what_it_is_for_and_has_a_picture_of_its_own() {

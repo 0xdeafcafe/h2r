@@ -31,18 +31,18 @@ fn along<V: key_curves::Value>(keys: impl IntoIterator<Item = Key<V>>) -> Option
 
 impl Default for Colours {
     fn default() -> Self {
-        let day = [(0.0, [0.01, 0.015, 0.04]), (6.5, [0.9, 0.32, 0.12]), (12.0, [0.25, 0.5, 1.0]), (18.5, [1.4, 0.35, 0.1])];
+        let day = [0.0, 6.5, 12.0, 18.5].into_iter().zip(sample::DAY_TIMES);
         let fog = [0.0, 120.0, 400.0].into_iter().zip(sample::FOG);
         let glow = [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0].into_iter().zip(sample::GLOW);
         let white = Keyed::Fixed([1.0; 3]);
         Self {
-            armour: [0.0, 0.48, 0.8],
-            lamp: [6.0, 3.4, 1.2],
+            armour: sample::ARMOUR,
+            lamp: sample::LAMP,
             smoke: sample::SMOKE,
             day: along(day.map(|(at, v)| Key::eased(at, v, Ease::Smooth))).unwrap_or(white),
-            fog: along(fog.map(|(at, v)| Key::new(at, v))).unwrap_or(Keyed::Fixed([1.0; 4])),
-            glow: along(glow.map(|(at, v)| Key::new(at, v.map(f64::from)))).unwrap_or(Keyed::Fixed([1.0; 4])),
-            sky: vec![(90.0, [0.05, 0.12, 0.35]), (30.0, [0.2, 0.4, 0.75]), (0.0, [0.85, 0.6, 0.4])],
+            fog: along(fog.map(|(at, v)| Key::new(at, v))).unwrap_or(Keyed::Fixed(crate::theme::white(1.0))),
+            glow: along(glow.map(|(at, v)| Key::new(at, v.map(f64::from)))).unwrap_or(Keyed::Fixed(crate::theme::white(1.0).map(f64::from))),
+            sky: [90.0, 30.0, 0.0].into_iter().zip(sample::SKY_HEIGHTS).collect(),
             mark: 0,
         }
     }
@@ -80,21 +80,21 @@ fn sky(ui: &Ui, s: &mut Colours, wide: f32) {
 }
 
 pub(super) fn draw(ui: &Ui, s: &mut Colours) {
-    const W: f32 = super::COLUMN - space::EDGE;
+    let width = super::COLUMN - space::edge();
     super::heading(ui, "Colour");
     states(ui, "##kit-colours", |row| {
         row("As it shows", &mut |state| {
-            let mut other = [0.0, 0.48, 0.8];
+            let mut other = sample::ARMOUR;
             let value = if state == State::Live { &mut s.armour } else { &mut other };
             let tip = Tip::new("Armour colour", "The first colour of the armour");
-            ColourField::new("armour", tip, W, Kept::Screen).change(state.change()).off(state.off()).show(ui, value);
+            ColourField::new("armour", tip, width, Kept::Screen).change(state.change()).off(state.off()).show(ui, value);
         });
     });
     // The width a pane at the window's side gives them.
     scroll(ui, "##kit-colour-pane", [420.0, 560.0], || {
         let row = |id: &str, tip: Tip<'_>, field: &mut dyn FnMut(f32)| {
             Property { id, tip, ..Property::default() }.show(ui, |w, _| field(w));
-            ui.dummy([1.0, space::ICON]);
+            ui.dummy([1.0, space::icon()]);
         };
         let tip = Tip::new("Lamp", "A light, six times as strong as white");
         row("kit-lamp", tip, &mut |w| {
@@ -117,7 +117,7 @@ pub(super) fn draw(ui: &Ui, s: &mut Colours) {
             Gradient { fixed: true, change: Change::Everywhere, ..Gradient::new("kit-glow-bar", tip, w) }.show(ui, &mut s.glow);
         });
     });
-    ui.same_line_with_spacing(0.0, space::EDGE);
+    ui.same_line_with_spacing(0.0, space::edge());
     ui.group(|| {
         super::heading(ui, "Colours by their height");
         sky(ui, s, 300.0);

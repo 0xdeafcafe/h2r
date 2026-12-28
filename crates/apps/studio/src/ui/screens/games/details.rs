@@ -5,7 +5,7 @@ use std::path::Path;
 
 use dear_imgui_rs::{StyleVar, Ui};
 
-use super::list::{AGAIN, DELETE, OFF, REVEAL, converting};
+use super::list::{AGAIN, DELETE, OFF, converting, show_in_manager};
 use super::{Ask, Games, Keep, evolved, levels};
 use crate::app::App;
 use crate::app::films::size_line;
@@ -15,16 +15,17 @@ use crate::app::games_away::Room;
 use crate::app::imports::stamp;
 use crate::app::store_levels::label;
 use crate::ui::file_dialog::NO_WINDOW;
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::card::Shot;
 use crate::ui::kit::feedback::{self, Level as Meant};
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
+use crate::ui::kit::menu;
 use crate::ui::kit::row::Row as Line;
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::home::Pen;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::screens::parts::facts::{band, fact};
 use crate::ui::shell::Cx;
@@ -62,9 +63,13 @@ impl Told {
 }
 
 /// Why a conversion stopped, for somebody who does not know how it works.
-fn stopped(why: &str) -> String {
+fn disk_full(why: &str) -> bool {
     let lower = why.to_lowercase();
-    if lower.contains("no space") || lower.contains("disk full") || lower.contains("os error 28") || lower.contains("os error 112") {
+    lower.contains("no space") || lower.contains("disk full") || lower.contains("os error 28") || lower.contains("os error 112")
+}
+
+fn stopped(why: &str) -> String {
+    if disk_full(why) {
         return "There is no room left on the disk. The levels already done are kept. Make room, then try again: it goes on from there.".to_owned();
     }
     format!("{}. What was done is kept.", crate::plain::said(why).trim_end_matches('.'))
@@ -72,11 +77,11 @@ fn stopped(why: &str) -> String {
 
 const MAKE: &str = "It is done once, and you can keep working meanwhile. Halo 2's own files are made first, if they were not yet.";
 const COPY: &str = "Picks the folder or the disc of Halo for Windows, finds the file there, checks that it is the right one and copies it in beside the level. The levels that need it are tried again after that";
-const RUNNING: &str = "It can't stop part way, but you can keep working. If you close ick, what is done is kept, and converting it again goes on from there.";
+const RUNNING: &str = "Cancel stops after the current level or file. Finished levels are kept.";
 
 impl Games {
     /// What the row says over its details; nothing when all is well.
-    fn told(&self, app: &App, row: &Row, dialogs: bool) -> Option<Told> {
+    fn told(&self, app: &mut App, row: &Row, dialogs: bool) -> Option<Told> {
         let id = || row.id.clone();
         let count = row.levels.len();
         let no_window = (!dialogs).then_some(NO_WINDOW);
@@ -98,25 +103,32 @@ impl Games {
                     about.push('.');
                 }
                 if let Some(left) = app.games_time_left() {
-                    about = format!("{left}. {about}").trim_end().to_owned();
+                    if !about.is_empty() { about.push(' '); }
+                    about.push_str(&left);
+                    about.push('.');
                 }
-                let mut told = Told::new(Meant::Info, "Converting", about);
+                let stopping = app.content_progress().is_some_and(|p| p.source == row.id && p.cancelled);
+                let title = if stopping { "Stopping conversion" } else { "Converting" };
+                let mut told = Told::new(Meant::Info, title, about)
+                    .act(Button::new("games-convert-cancel", "Cancel", crate::app::activity::CANCEL_CONVERT)
+                        .off(stopping.then_some("The conversion is stopping")), Ask::CancelConversion(id()));
                 told.amount = share.map_or_else(String::new, |s| format!("{s}%"));
                 (told.bar, told.note) = (Some(share.map(|s| f32::from(s) / 100.0)), RUNNING.to_owned());
                 told
             }
-            State::Next(after) => Told::new(Meant::Info, format!("Next, when {after} is done"), "One game is converted at a time. You can keep working."),
+            State::Next(after) => Told::new(Meant::Info, format!("Next, when {after} is done"), "One game is converted at a time. You can keep working.")
+                .act(Button::new("games-queue-cancel", "Cancel", "Takes this game out of the conversion queue"), Ask::CancelConversion(id())),
             State::New if count == 0 => return None,
             State::New => {
-                let about = format!("{} become ones ick opens and the game plays. {MAKE}", plural(count, "level", "levels"));
-                Told::new(Meant::Info, "Not converted yet", about).act(convert("Convert", "Converts every level of it"), Ask::Convert(id(), What::rest()))
+                let about = format!("{}. {MAKE}", plural(count, "level", "levels"));
+                Told::new(Meant::Info, format!("{} can be converted", row.name), about).act(convert("Convert", "Converts every level of it"), Ask::Convert(id(), What::rest()))
             }
             State::Part => Told::new(Meant::Info, format!("{} of {count} converted", row.open()), MAKE)
                 .act(convert("Convert the rest", "Converts those that are not there yet"), Ask::Convert(id(), What::rest())),
             State::Older => {
                 let open = if row.open() == count { "Every level opens".to_owned() } else { format!("{} of {count} open", row.open()) };
                 let about = format!("{open}. Update makes them again with what this ick has learned. Your own levels stay as they are.");
-                Told::new(Meant::Warning, "An older ick converted it", about)
+                Told::new(Meant::Warning, format!("{} was read by an older ick", row.name), about)
                     .act(convert("Update", "Makes its levels again. The ones you have open until then"), Ask::Convert(id(), What::rest()))
             }
             State::Failed => {
@@ -134,7 +146,8 @@ impl Games {
                     (told, retry)
                 } else {
                     let busy = app.games_copying().map(|_| "ick is looking for it now");
-                    let copy = Button::new("games-copy-in", "Copy it in\u{2026}", COPY).tone(Tone::Primary).off(busy.or(no_window));
+                    let words = if one.lacks.as_slice() == ["bitmaps.map"] { "Find bitmaps.map…" } else { "Find missing files…" };
+                    let copy = Button::new("games-copy-in", words, COPY).tone(Tone::Primary).off(busy.or(no_window));
                     (told.act(copy, Ask::Copy(id())), retry.tone(Tone::Plain))
                 };
                 told.act(retry, Ask::Convert(id(), super::again(row)))
@@ -142,7 +155,13 @@ impl Games {
                     .act(log, Ask::Show(super::LOG))
             }
             State::Stopped(why) => {
-                Told::new(Meant::Error, "It stopped before it was done", stopped(why)).act(retry, Ask::Convert(id(), super::again(row))).act(log, Ask::Show(super::LOG))
+                let mut told = Told::new(Meant::Error, "It stopped before it was done", stopped(why)).act(retry, Ask::Convert(id(), super::again(row)));
+                if disk_full(why) {
+                    let choose = Button::new("games-keep-elsewhere", "Keep them somewhere else…", "Moves converted levels to a folder on another disk")
+                        .off(app.games_keep_off().or(no_window));
+                    told = told.act(choose, Ask::Keep(Keep::Choose));
+                }
+                told.act(log, Ask::Show(super::LOG))
             }
             State::Unchecked => {
                 let (words, does) = crate::app::games::Next::Retry.words();
@@ -156,7 +175,7 @@ impl Games {
                 };
                 Told::new(Meant::Warning, format!("{} is not where it was", row.name), format!("It was at {}.{still}", row.path.display()))
                     .act(Button::new("games-find-it", "Find it\u{2026}", "Says where it is now").tone(Tone::Primary).off(no_window), Ask::Find(id()))
-                    .act(Button::new("games-leave-it", "Take it off the list\u{2026}", OFF), Ask::TakeOff(id()))
+                    .act(Button::new("games-leave-it", "Remove from list\u{2026}", OFF), Ask::TakeOff(id()))
             }
             State::Kept => Told::new(Meant::Info, "Its disc is not here", "Its levels were converted before, and they open. Add the disc to convert them again."),
             State::Unread(why) => Told::new(Meant::Warning, "Not a game ick reads", format!("{}.", why.trim_end_matches('.'))),
@@ -222,20 +241,19 @@ impl Games {
             return None;
         };
         let mut ask = None;
-        scroll(ui, "##games-details", room, || {
+        Area::here(ui, room).scroll(ui, "##games-details", |column| column.put(|_| {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for told in [self.told(cx.app, &row, cx.studio.dialogs), Self::deleted(cx.app, &row)].into_iter().flatten() {
                 let acts: Vec<Button<'_>> = told.acts.iter().map(|a| a.0).collect();
                 let banner = Banner { level: told.level, words: &told.words, amount: &told.amount, bar: told.bar, about: &told.about, note: &told.note, acts: &acts };
                 ask = banner.show(ui, ui.content_region_avail()[0]).and_then(|n| told.acts.get(n)).map(|a| a.1.clone()).or(ask.take());
             }
-            // The level that is picked first: it was pressed last.
             let level = cx.app.imports.picked.clone().and_then(|p| row.level(&p).cloned());
+            if !row.path.as_os_str().is_empty() {
+                ask = self.place(cx, &row, level.as_ref()).or(ask.take());
+            }
             if let Some(level) = &level {
                 ask = self.level(cx, &row, level).or(ask.take());
-            }
-            if !row.path.as_os_str().is_empty() {
-                ask = self.place(cx, &row).or(ask.take());
             }
             if row.game == Some(cmd_import::Game::CampaignEvolved) && row.state != State::Missing {
                 ask = evolved::draw(cx, &mut self.shut).map(Ask::Evolved).or(ask.take());
@@ -249,27 +267,27 @@ impl Games {
             if level.is_none() && row.store.is_some() && row.levels.iter().any(|l| l.left_out > 0) {
                 ask = self.few_left_out(cx, &row, None).or(ask.take());
             }
-            if row.state != State::Missing && band(ui, &mut self.shut, "games-off-band", "Take it off", "") {
-                words_in(ui, &format!("{OFF}. Add it again to have it back."));
+            if !matches!(row.state, State::Missing | State::Gone) {
                 // With a level picked the key deletes that.
                 let key = if row.deletes() && level.is_some() { Bound::None } else { Bound::Own("Backspace") };
-                let off = Button::new("games-take-off", "Take it off the list\u{2026}", OFF).key(key).off(cx.app.games_stays(&row));
-                if buttons(ui, &[off]).is_some() {
+                let off = Button::new("games-take-off", "Remove from list…", OFF).key(key).off(cx.app.games_stays(&row));
+                if band(ui, &mut self.shut, "games-remove", "Take it away", "") && buttons(ui, &[off]).is_some() {
                     ask = Some(Ask::TakeOff(row.id.clone()));
                 }
             }
-        });
+        }));
         ask
     }
 
-    fn place(&mut self, cx: &mut Cx<'_, '_>, row: &Row) -> Option<Ask> {
+    fn place(&mut self, cx: &mut Cx<'_, '_>, row: &Row, level: Option<&Level>) -> Option<Ask> {
         let ui = cx.ui;
         if !band(ui, &mut self.shut, "games-place", "Where it is", "") {
             return None;
         }
-        fact(ui, "games-file", if row.disc { "Disc" } else { "Folder" }, "What it is called", &leaf(&row.path));
-        if let Some(parent) = row.path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fact(ui, "games-in", "In", "The folder it is in", &parent.display().to_string());
+        let name = if row.disc { leaf(&row.path) } else { row.place.clone() };
+        fact(ui, "games-file", if row.disc { "Disc" } else { "Folder" }, "What it is called", &name);
+        if let Some(parent) = row.path.parent().filter(|p| row.disc && !p.as_os_str().is_empty()) {
+            fact(ui, "games-in", "In", &parent.display().to_string(), &leaf(parent));
         }
         if row.files > 0 {
             fact(ui, "games-files", "Files", "How many files of maps it holds, the menus and the shared ones among them", &row.files.to_string());
@@ -277,8 +295,16 @@ impl Games {
         if row.bytes > 0 {
             fact(ui, "games-size", "Size", "The room it takes on the disk", &size_line(row.bytes));
         }
+        if let Some(lacks) = level.filter(|l| !l.lacks.is_empty()).or_else(|| row.failed().find(|l| !l.lacks.is_empty())) {
+            fact(ui, "games-missing", "Missing", "The files needed to convert this level", &lacks.lacks.join(", "));
+        }
         let gone = (row.state == State::Gone).then_some("It is not there");
-        buttons(ui, &[Button::new("games-reveal-it", REVEAL, "Shows it outside ick").off(gone)]).map(|_| Ask::Reveal(row.path.clone()))
+        let off = (!cx.studio.dialogs).then_some(NO_WINDOW).or(converting(&row.state));
+        let acts = [
+            Button::new("games-reveal-it", show_in_manager(), "Shows it outside ick").off(gone),
+            Button::new("games-move-source", "Move…", "Picks the disc or folder at its new location").off(off),
+        ];
+        buttons(ui, &acts).map(|n| if n == 0 { Ask::Reveal(row.path.clone()) } else { Ask::Find(row.id.clone()) })
     }
 
     /// The folder the converted levels are in, and the way to another.
@@ -299,7 +325,7 @@ impl Games {
         .off(off.or(no_window));
         let home = Button::new("games-keep-home", "Keep them with ick again", "Moves them back to ick's own folder").off(off);
         let gone = (!place.there).then_some("It is not there");
-        let reveal = Button::new("games-kept-reveal", REVEAL, "Shows it outside ick").off(gone);
+        let reveal = Button::new("games-kept-reveal", show_in_manager(), "Shows it outside ick").off(gone);
         let all = [reveal, choose, home];
         buttons(ui, if place.elsewhere { &all } else { &all[..2] }).map(|n| match n {
             0 => Ask::Reveal(place.path.clone()),
@@ -332,21 +358,28 @@ impl Games {
     fn level(&mut self, cx: &mut Cx<'_, '_>, row: &Row, level: &Level) -> Option<Ask> {
         let ui = cx.ui;
         let title = level.title.clone();
-        if !band(ui, &mut self.shut, "games-level-band", &title, "") {
-            return None;
-        }
+        let mut open = !self.shut.contains("games-level-band");
         let mut ask = None;
-        if let Some(picture) = levels::picture(cx, row, level) {
-            let mut pen = Pen::here(ui).inside(space::EDGE);
-            pen.gap(space::EDGE);
-            let shot = Shot { id: "games-level-picture", tip: Tip::new(&title, "Opens it"), note: "", picture: Some(picture), icon: Icon::Level, off: None };
-            if pen.put(ui, |w| shot.alone(ui, [w, (w * 9.0 / 16.0).round()])).clicked {
-                ask = Some(Ask::Open(row.id.clone(), Some(level.stem.clone())));
+        let menu = "games-level-details-more";
+        if form::band_with(ui, "games-level-band", &title, "", &mut open, size::TOOL, || {
+            let hit = Tool::new(menu, Icon::Down, "Level details", "Shows its map file and preview").show(ui);
+            menu::open_below(ui, menu, hit);
+            if let Some(_popup) = menu::popup(ui, menu) {
+                fact(ui, "games-level-file", "Map file", "What the game calls it", &level.file);
+                if let Some(picture) = levels::picture(cx, row, level) {
+                    let shot = Shot { id: "games-level-picture", tip: Tip::new(&title, "Opens it"), note: "", picture: Some(picture), icon: Icon::Level, off: None };
+                    if shot.alone(ui, [size::DIALOG_PREVIEW, size::LIST_SIDE_MIN]).clicked {
+                        ask = Some(Ask::Open(row.id.clone(), Some(level.stem.clone())));
+                    }
+                }
             }
-            end_at(ui, [pen.x - space::EDGE, pen.y + space::ICON]);
+        }) {
+            if open { self.shut.remove("games-level-band"); } else { self.shut.insert("games-level-band"); }
+        }
+        if !open {
+            return ask;
         }
         fact(ui, "games-level-state", "State", "Whether it opens", level.state.words());
-        fact(ui, "games-level-file", "Map file", "What the game calls it", &level.file);
         if let Some((why, fix)) = &level.why {
             words_in(ui, &format!("{why} {fix}"));
         }
@@ -412,7 +445,7 @@ impl Games {
             return None;
         }
         let mut ask = None;
-        scroll(ui, "##games-left-out", room, || {
+        Area::here(ui, room).scroll(ui, "##games-left-out", |column| column.put(|_| crate::ui::kit::row::Rows::default().within(ui, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let of = level.as_ref().map(|l| &l.title).or(row.as_ref().map(|r| &r.name)).cloned().unwrap_or_default();
             words_in(ui, &format!("{of}: what the conversion could not write, and what Halo 2 has no such thing for."));
@@ -445,7 +478,7 @@ impl Games {
                     }
                 }
             }
-        });
+        })));
         ask
     }
 }
@@ -464,18 +497,23 @@ fn left_out_of(app: &mut App, row: &Row, level: Option<&Level>) -> std::sync::Ar
 fn reason_row(ui: &Ui, id: &str, reason: &Reason, open: Option<bool>) -> bool {
     let count = thousands(reason.of.len());
     let row = Line::new(id, &reason.why).note(&count).does(if open.is_some() { "Lists what it is true of" } else { "" });
-    let row = if open.is_some() { row.tree(0, open) } else { row.list() };
+    let row = row.tree(0, open);
     let hit = row.show(ui);
     open.is_some() && (hit.clicked || hit.fold.is_some())
 }
 
 /// Buttons in the pane's edges. The one pressed.
 pub(super) fn buttons(ui: &Ui, all: &[Button<'_>]) -> Option<usize> {
-    let mut pen = Pen::here(ui).inside(space::EDGE);
-    pen.gap(space::ICON);
-    let hit = pen.buttons(ui, all);
-    end_at(ui, [pen.x - space::EDGE, pen.y + space::EDGE]);
-    hit
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([space::WORD, 0.0]));
+    form::layout::action_row(ui, size::LABEL_W + space::WORD, |group| {
+        let mut hit = None;
+        for (n, button) in all.iter().enumerate() {
+            if group.show(*button) {
+                hit = Some(n);
+            }
+        }
+        hit
+    })
 }
 
 /// `6,655`.

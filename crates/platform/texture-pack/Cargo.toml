@@ -1,0 +1,20 @@
+[package]
+name = "texture-pack"
+description = "Local, disc-marked display textures"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+content.workspace = true
+gfx = { path = "../gfx", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+zstd = { package = "zstd-any", path = "../../formats/zstd-any" }
+
+[lints]
+workspace = true

@@ -66,7 +66,7 @@ impl Transport {
             return;
         }
         // The head moves with no input: the window keeps drawing.
-        crate::perf::keep_drawing("animation");
+        crate::perf::keep_animating("animation");
         let last = frames.saturating_sub(1) as f32;
         self.frame += dt * HZ * self.speed;
         if self.frame > last {

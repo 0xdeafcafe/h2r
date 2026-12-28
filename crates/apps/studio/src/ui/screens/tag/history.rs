@@ -18,7 +18,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid, scroll};
+use crate::ui::kit::touch::{end_at, mid};
 use crate::ui::shell::Cx;
 use crate::ui::tags::{go_to, keep};
 
@@ -147,30 +147,31 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
     let differs = open.as_ref().map_or_else(Vec::new, |name| app.checkpoint_differs(t.id, name));
 
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    let off = (!own).then_some("Only a tag that can be edited here is kept");
-    if Tool::new("tag-history-keep", Icon::Pin, "Keep it as it is", "Names the tag as it is now, to come back to").off(off).show(ui) {
-        keep::ask(t.id);
-    }
-    ui.same_line_with_spacing(0.0, 0.0);
-    let off = match (&open, differs.is_empty()) {
-        (None, _) => Some("Pick a kept point first"),
-        (_, true) => Some("The tag is as it was then"),
-        _ => None,
-    };
     let mut did = None;
-    if Tool::new("tag-history-back", Icon::Undo, "Put back", "Makes the tag as it was at the point; one Undo takes it back").off(off).show(ui) {
-        did = open.clone().map(Did::PutBack);
-    }
-    let words = "The project's versions";
-    let all = Button::new("tag-history-all", words, "Opens the project's folder in Git: its commits and branches").tone(Tone::Link);
+    crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
+        let off = (!own).then_some("Only a tag that can be edited here is kept");
+        if row.item(size::TOOL, |ui| Tool::new("tag-history-keep", Icon::Pin, "Keep it as it is", "Names the tag as it is now, to come back to").off(off).show(ui)) {
+            keep::ask(t.id);
+        }
+        let off = match (&open, differs.is_empty()) {
+            (None, _) => Some("Pick a kept point first"),
+            (_, true) => Some("The tag is as it was then"),
+            _ => None,
+        };
+        if row.item(size::TOOL, |ui| Tool::new("tag-history-back", Icon::Undo, "Put back", "Makes the tag as it was at the point; one Undo takes it back").off(off).show(ui)) {
+            did = open.clone().map(Did::PutBack);
+        }
+    });
+    let words = "All of History";
+    let all = Button::new("tag-history-all", words, "Everything that was done, before and after, and the way back to it").tone(Tone::Link);
     let all_w = all.natural(ui);
     if 2.0 * size::TOOL + all_w + 2.0 * space::EDGE < w {
         ui.set_cursor_screen_pos([x + w - all_w - space::ICON, mid(y, size::PANE_TOOLS, size::BUTTON)]);
         if all.show(ui) {
             #[cfg(feature = "native")]
-            cx.actions.push(Action::HistoryWindow(true));
+            cx.actions.push(Action::Go(crate::app::shell::Dest::Key(crate::app::shell::LinkPage::History.key().into())));
             #[cfg(not(feature = "native"))]
-            app.open_tool_page(crate::app::shell::LinkPage::Packages);
+            app.open_tool_page(crate::app::shell::LinkPage::History);
         }
     }
     end_at(ui, [x, y + size::PANE_TOOLS]);
@@ -188,7 +189,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
         return;
     }
     let now = dates::now();
-    scroll(ui, "##tag-history-rows", room, || {
+    crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-history-rows", room, || {
         for i in ListClipper::new(lines.len()).items_height(size::ROW).begin(ui).iter() {
             if let Some(asked) = line(ui, app, t.id, &lines[i], open.as_deref(), now, cx.focused) {
                 did = Some(asked);

@@ -29,6 +29,12 @@ const MAX_SOURCE: usize = 4096;
 const CODE_END: u32 = 0x0040_0000;
 
 pub fn install(agent: &Agent) {
+    agent.add_game_method("hs.builtins", Access::Read, |_, ctx| {
+        ctx.with_guest(|m| {
+            let (scenario, catalog) = tables(m)?;
+            Ok(signatures(&scenario, &catalog))
+        })
+    });
     agent.add_game_method("hs.eval", Access::Read, |params, ctx| {
         let request = Request::parse(&params)?;
         ctx.with_guest(|m| eval(m, &request))
@@ -97,8 +103,28 @@ fn reader(m: &dyn GuestMemory) -> impl Fn(u32, usize) -> hs::Result<Vec<u8>> + '
     }
 }
 
-/// Read the snapshot's parts from the game and evaluate.
-fn eval(m: &dyn GuestMemory, request: &Request) -> Result<Json, RpcError> {
+/// Use the same names, parameter types and overloads as the evaluator.
+fn signatures(scenario: &Scenario, catalog: &Catalog) -> Json {
+    let names = Naming::new(catalog, None);
+    let mut rows = Vec::new();
+    for (i, f) in catalog.functions().iter().enumerate() {
+        let Some(name) = names.name(i) else { continue };
+        let Ok(call) = names.call_form(catalog, i) else { continue };
+        let ty = |t| catalog.type_name(t).unwrap_or("?");
+        rows.push(json!({
+            "name": name, "call": call, "returns": ty(f.return_type()),
+            "parameters": f.parameters().iter().map(|&p| ty(p)).collect::<Vec<_>>(),
+            "own_arguments": f.flags() & 2 != 0, "usage": f.usage()
+        }));
+    }
+    let globals = scenario.globals().iter().filter_map(|g| {
+        let name = g.name().ok()?;
+        Some(json!({"name": name, "returns": catalog.type_name(g.value_type()).ok()?}))
+    }).collect::<Vec<_>>();
+    json!({"builtins":rows, "globals":globals})
+}
+
+fn tables(m: &dyn GuestMemory) -> Result<(Scenario, Catalog), RpcError> {
     let base = m.u32(points::SCENARIO.base).map_err(fault)?;
     if base == 0 {
         return Err(unavailable("HS state has not been initialized"));
@@ -111,6 +137,11 @@ fn eval(m: &dyn GuestMemory, request: &Request) -> Result<Json, RpcError> {
     catalog
         .observe(&scenario)
         .map_err(|e| unavailable(format!("the loaded map's scripts do not check: {e}")))?;
+    Ok((scenario, catalog))
+}
+
+fn eval(m: &dyn GuestMemory, request: &Request) -> Result<Json, RpcError> {
+    let (scenario, catalog) = tables(m)?;
     let cells = global_cells(m, scenario.globals().len())?;
     let tick = (|| {
         let time = m.u32(live_telemetry::layout::GAME_TIME_PTR).ok()?;
@@ -467,6 +498,18 @@ mod tests {
             },
             &request,
         )
+    }
+
+    #[test]
+    fn completion_uses_the_loaded_maps_names_and_real_argument_types() {
+        let scenario = tables().scenario();
+        let mut catalog = exe().catalog();
+        catalog.observe(&scenario).unwrap();
+        let rows = signatures(&scenario, &catalog);
+        let add = rows["builtins"].as_array().unwrap().iter().find(|r| r["name"] == "invented_add").unwrap();
+        assert_eq!(add["parameters"], json!(["real", "real"]));
+        assert_eq!(add["call"], "(invented_add <real> <real>)");
+        assert_eq!(rows["globals"][0]["returns"], "short");
     }
 
     #[test]

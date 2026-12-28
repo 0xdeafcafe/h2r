@@ -8,30 +8,30 @@ use std::sync::Arc;
 use dear_imgui_rs::MouseButton;
 use serde_json::Value;
 
-use super::{AGAIN_KEY, GO_KEY, KEEP_KEY, OPEN_KEY, keep, open};
+use super::{AGAIN_KEY, GO_KEY, OPEN_KEY, keep, like::keep_button, open};
 use crate::app::asset_maker::{check_code_name, made_word, recipe_dir};
 use crate::app::map_pack::Picture;
 use crate::app::new_asset::{Made, keep_words};
 use crate::app::{App, picture_files};
 use crate::asset_maker::code::{Output, Param, sandbox_available};
 use crate::asset_maker::{CodeRun, CodeState};
+use crate::theme;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{Button, Tone, Tool, check, tick};
+use crate::ui::kit::button::{Button, Tool, check, tick};
 use crate::ui::kit::colour::{Colour, ColourField, Kept};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, Slider, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::screens::parts::opens;
 use crate::ui::shell::Cx;
 
 const KEY: &str = "maker-code";
-/// How large what it drew is shown at most.
-const LARGEST: f32 = 512.0;
 const MAKES: [(&str, Made); 2] = [("A picture", Made::Bitmap), ("A sound", Made::Sound)];
 
 #[derive(Default)]
@@ -86,7 +86,7 @@ fn unnamed(app: &App) -> Option<String> {
 
 fn run_off(app: &App) -> Option<String> {
     if !sandbox_available() {
-        return Some("A script runs only inside macOS's sandbox, which is not here".to_owned());
+        return Some("A script runs only inside a sandbox, and this system has none".to_owned());
     }
     unnamed(app).or_else(|| last(app).filter(|r| r.state_name() == "running").map(|_| "It is running".to_owned()))
 }
@@ -105,7 +105,7 @@ fn start(app: &mut App) {
     app.maker.ui.said = app.make_code_run(&script, &name, &values).err().map(|e| Err(e.why));
 }
 
-/// Asks Chat to write the script. A picture's is told what the game's own
+/// Asks the assistant to write the script. A picture's is told what the game's own
 /// one that was last worked on measures, never what it shows.
 fn ask(app: &mut App) -> Result<String, String> {
     let ui = &app.maker.ui;
@@ -120,11 +120,11 @@ fn ask(app: &mut App) -> Result<String, String> {
     };
     let like = like.as_ref().map(|(bitmap, image, game, brief)| (bitmap.as_str(), *image, game.as_str(), brief.clone()));
     let (words, _) = app.make_code_ask(&name, made_word(made), &script, like, None)?;
-    app.ask_chat(words);
-    Ok("Chat was asked to write it. Run it once it is saved".to_owned())
+    app.ask_assistant(words)?;
+    Ok("The assistant was asked to write it. Run it once it is saved".to_owned())
 }
 
-/// Has Chat write the script, once it has a name and a place.
+/// Has the assistant write the script, once it has a name and a place.
 pub(super) fn have_written(app: &mut App) {
     if unnamed(app).is_none() {
         let said = ask(app);
@@ -149,7 +149,7 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>) {
     }
     bar::gap(ui);
     let why = unnamed(cx.app);
-    let chat = Tool::new("maker-ask", Icon::Script, "Have Chat write it", "Asks Chat for a script by that name, saved where you said");
+    let chat = Tool::new("maker-ask", Icon::Script, "Have it written", "Asks the assistant for a script by that name, saved where you said");
     if chat.key(Bound::Panel(AGAIN_KEY)).off(why.as_deref()).show(ui) {
         have_written(cx.app);
     }
@@ -269,8 +269,14 @@ impl Code {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2]) {
         let ui = cx.ui;
+        Area::here(ui, room).paint(theme::VIEWPORT_BG).draw(ui, |area| self.preview(cx, area));
+    }
+
+    fn preview(&mut self, cx: &mut Cx<'_, '_>, area: Area) {
+        let ui = cx.ui;
+        let room = area.size();
         let Some(run) = last(cx.app) else {
-            let hint = "Say at the right what it is called and where its script is, then Run it. Chat can write the script";
+            let hint = "Say at the right what it is called and where its script is, then Run it. The assistant can write the script";
             feedback::empty(ui, "maker-code-none", Icon::Script, "A script of yours draws the picture or writes the sound", hint, None, room);
             return;
         };
@@ -293,24 +299,30 @@ impl Code {
                 }
             }
             CodeState::Done(Ok(made)) => {
-                if self.came.as_ref().is_none_or(|(of, _)| *of != id) {
-                    let read = picture_files::open(&made.output.path).ok();
-                    let picture = read.map(|(_, c)| Arc::new(Picture { width: c.width, height: c.height, rgba: c.rgba }));
-                    self.came = Some((id, picture));
-                }
-                let drew = self.came.as_ref().and_then(|(_, p)| p.as_ref());
+                let output = &made.output;
+                let drew = self.picture(id, &output.path);
                 let picture = drew.and_then(|p| cx.studio.map_list.picture(cx.gpu, KEY, p));
-                let size = [made.output.width, made.output.height];
+                let size = [output.width, output.height];
                 let does = format!("What run {id} drew, {} \u{d7} {}. Press it to open the file", size[0], size[1]);
-                let side = (room[0].min(room[1]) - 4.0 * space::EDGE).clamp(1.0, LARGEST).floor();
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + ((room[0] - side) * 0.5).floor(), y + ((room[1] - side) * 0.5).floor()]);
                 let small = Small { id: "maker-drew", tip: Tip::new("What it made", &does), picture, size, on: false };
-                if small.show(ui, side).clicked {
-                    open(&made.output.path);
-                }
+                let frame = area.pad(Pad::all(space::edge()));
+                let side = frame.width().min(frame.height()).min(size::DIALOG_WIDTH);
+                frame.stick(Stick::Centre, [side; 2]).draw(ui, |preview| {
+                    if small.show_in(ui, preview.size()).clicked {
+                        open(&output.path);
+                    }
+                });
             }
         }
+    }
+
+    fn picture(&mut self, id: u64, path: &Path) -> Option<&Arc<Picture>> {
+        if self.came.as_ref().is_none_or(|(of, _)| *of != id) {
+            let read = picture_files::open(path).ok();
+            let picture = read.map(|(_, c)| Arc::new(Picture { width: c.width, height: c.height, rgba: c.rgba }));
+            self.came = Some((id, picture));
+        }
+        self.came.as_ref().and_then(|(_, p)| p.as_ref())
     }
 
     pub(super) fn rows(&mut self, cx: &mut Cx<'_, '_>) {
@@ -327,18 +339,37 @@ impl Code {
                 cx.app.maker.ui.check.clear();
             }
         });
+        Self::script(cx);
+        self.values(cx);
+        let usual = Self::usual(cx.app);
+        keep::rows(cx, &usual);
+        self.keeping(cx, &usual);
+    }
+
+    fn script(cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
         let tip = Tip::new("Script", "Where the script is on this Mac: one Go file");
-        Property { id: "maker-script-row", tip, ..Property::default() }.show(ui, |w, _| {
+        Property { id: "maker-script-row", tip, ..Property::default() }.show(ui, |width, _| {
             let off = (!cx.studio.dialogs).then_some("File pickers open in the window only");
             let choose = Button::new("maker-script-choose", "Choose\u{2026}", "Picks the script").beside_field().off(off);
-            let side = choose.natural(ui) + space::ICON;
+            let choose_width = choose.natural(ui);
+            let field_height = size::field();
+            let gap = space::icon();
             let mut to = cx.app.maker.ui.script.clone();
-            let mut set = TextField::new("maker-script", tip, "/path/to/rust_plate.go", (w - side).max(1.0)).show(ui, &mut to);
-            ui.same_line_with_spacing(0.0, space::ICON);
-            if choose.show(ui)
-                && let Some(file) = FileDialog::new().set_title("Choose a script").add_filter("Go", &["go"]).pick_file()
-            {
-                (to, set) = (file.display().to_string(), true);
+            let mut set = false;
+            let controls = |n, cell: Area| {
+                if n == 0 {
+                    set = TextField::new("maker-script", tip, "/path/to/rust_plate.go", cell.width()).show(ui, &mut to);
+                } else if choose.width(cell.width()).show(ui)
+                    && let Some(file) = FileDialog::new().set_title("Choose a script").add_filter("Go", &["go"]).pick_file()
+                {
+                    (to, set) = (file.display().to_string(), true);
+                }
+            };
+            if width < size::VALUE_ROW_INLINE + choose_width + gap {
+                layout::flow(ui, width, [gap; 2], &[[width, field_height], [choose_width, field_height]], controls);
+            } else {
+                layout::across(ui, [width, field_height], &[Len::REST, Len::Is(choose_width)], gap, controls);
             }
             if set {
                 let ui = &mut cx.app.maker.ui;
@@ -347,10 +378,6 @@ impl Code {
                 ui.pending_run = false;
             }
         });
-        self.values(cx);
-        let usual = Self::usual(cx.app);
-        keep::rows(cx, &usual);
-        self.keeping(cx, &usual);
     }
 
     /// A control for each value the script says it takes.
@@ -383,22 +410,21 @@ impl Code {
         let to = last(cx.app).is_some().then(|| keep::target(cx.app, made, usual).ok().flatten()).flatten();
         if let Some(to) = to {
             let dir = recipe_dir(&to.dir, &to.file);
-            let at = dir.strip_prefix(&to.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+            let at = hostfs::slash_path(dir.strip_prefix(&to.dir).unwrap_or(&dir));
             keep::words(cx, Level::Info, &format!("Keep adds {} and {}, and the script, its values and its record in {at}/", to.tag, to.file));
             if dir.exists() {
                 keep::words(cx, Level::Warning, &format!("{at}/ has another tag's recipe"));
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
                 let tip = Tip::new("Replace that recipe", "This one takes the place of the recipe that made the other tag");
-                check(ui, "maker-replace", &tip, &mut cx.app.maker.ui.replace_recipe, false, None);
+                layout::column(ui, |column| {
+                    column.inset(Pad::sides(space::edge(), space::GROUP), |column| {
+                        column.put(|_| check(ui, "maker-replace", &tip, &mut cx.app.maker.ui.replace_recipe, false, None));
+                    });
+                });
             }
         }
         keep::kept(cx, last(cx.app).and_then(|r| r.kept.as_ref()));
         let off = Self::keep_off(cx.app);
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        let button = Button::new("maker-keep", "Keep it", "Puts what the script made in the package, with the script and its values beside it");
-        if button.tone(Tone::Primary).key(Bound::Panel(KEEP_KEY)).off(off.as_deref()).show(ui) {
+        if keep_button(ui, "Puts what the script made in the package, with the script and its values beside it", off.as_deref()) {
             self.keep(cx.app);
         }
     }

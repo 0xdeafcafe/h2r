@@ -229,7 +229,7 @@ impl App {
             };
             let text = d.text.trim().to_owned();
             if text.is_empty() {
-                return Err(VoiceError::Invalid("text: type the line, or write it with the Chat".into()));
+                return Err(VoiceError::Invalid("text: type the line, or write it with the assistant".into()));
             }
             if text.chars().count() > super::new_line::MAX_TEXT {
                 return Err(VoiceError::Invalid(format!("text: over {} characters", super::new_line::MAX_TEXT)));
@@ -575,7 +575,7 @@ impl Draft {
 pub(super) fn inside(dir: &Path, file: &Path) -> Result<String, String> {
     file.strip_prefix(dir)
         .map_err(|_| format!("{} is not in {}", file.display(), dir.display()))
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .map(hostfs::slash_path)
 }
 
 #[cfg(test)]

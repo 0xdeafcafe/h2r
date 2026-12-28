@@ -6,12 +6,13 @@
 
 use std::ops::Range;
 
-use dear_imgui_rs::{Key, MouseButton, Ui, WindowFlags, WindowHoveredFlags, sys};
+use dear_imgui_rs::{Key, MouseButton, Ui, WindowHoveredFlags, sys};
 
+use super::field::Search;
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, past_tab, scroll, text, tight, touch};
+use super::touch::{end_at, fill, label, line, mid, past_tab, scroll, text, tight, touch};
 use super::words;
 use crate::theme::{self, Paint};
 
@@ -125,7 +126,7 @@ pub(crate) fn fits(words: &str, typed: &str) -> Option<usize> {
 }
 
 /// Where in `words` what was typed is, in order and apart.
-fn matched(words: &str, typed: &str) -> Vec<Range<usize>> {
+pub(super) fn matched(words: &str, typed: &str) -> Vec<Range<usize>> {
     // ASCII case alone keeps the places true in the words as they are.
     let lower = words.to_ascii_lowercase();
     let mut all: Vec<Range<usize>> = typed
@@ -229,7 +230,7 @@ impl Go {
     }
 
     /// What it is called for `f`, if `f` takes it.
-    fn words(self, f: &Found) -> Option<String> {
+    pub(crate) fn words(self, f: &Found) -> Option<String> {
         match self {
             Go::Open if !f.verb.is_empty() => Some(f.verb.into()),
             Go::Open => Some(
@@ -253,7 +254,7 @@ impl Go {
 
     /// Why it is off for `f`: what stops a result being opened does not
     /// stop its path being copied.
-    fn off(self, f: &Found) -> Option<&str> {
+    pub(crate) fn off(self, f: &Found) -> Option<&str> {
         f.off.as_deref().filter(|_| matches!(self, Go::Open | Go::Beside))
     }
 
@@ -324,13 +325,10 @@ const PICTURE_H: f32 = 190.0;
 const HEAD_H: f32 = 36.0;
 const TABS_H: f32 = 24.0;
 const FOOT_H: f32 = 26.0;
-const RESULT_H: f32 = 24.0;
 /// The results of one kind while every kind shows.
 const FEW: usize = 3;
 /// The rows Page Up and Page Down move in a list of one group.
 const PAGE: i32 = 12;
-/// How far down the window it stands.
-const TOP: f32 = 80.0;
 
 /// A line of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,7 +341,7 @@ enum Line {
 
 impl Line {
     fn height(self) -> f32 {
-        if matches!(self, Line::Head(..)) { size::BAND } else { RESULT_H }
+        if matches!(self, Line::Head(..)) { size::BAND } else { size::row() }
     }
 
     fn on(self) -> Option<On> {
@@ -406,45 +404,6 @@ fn paged(lines: &[Line], at: usize, down: bool) -> usize {
     starts[next].min(last)
 }
 
-/// The window of the command pane, over the page near its top, with the
-/// page dimmed. `size` is cut to the window; a height of 0 fits what `body`
-/// draws. Whether it is open.
-pub(crate) fn window(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) -> bool {
-    let [x, y] = ui.main_viewport().work_pos();
-    let [w, h] = ui.main_viewport().work_size();
-    let top = TOP.min(h * 0.1).round();
-    let size = [size[0].min(w - 2.0 * space::WORD), size[1].min(h - top - space::WORD)];
-    // SAFETY: plain next-window requests on the UI thread, read by the
-    // modal begun next (condition 1 is Always).
-    unsafe {
-        sys::igSetNextWindowPos(sys::ImVec2 { x: (x + w * 0.5).round(), y: y + top }, 1, sys::ImVec2 { x: 0.5, y: 0.0 });
-        sys::igSetNextWindowSize(sys::ImVec2 { x: size[0], y: size[1] }, 1);
-    }
-    let still = WindowFlags::NO_TITLE_BAR | WindowFlags::NO_RESIZE | WindowFlags::NO_MOVE | WindowFlags::NO_SAVED_SETTINGS;
-    theme::push_flat_window();
-    let modal = ui.begin_modal_popup_config(id).flags(still | WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE).begin();
-    // Inside it when it is open, so what it opens has the plain style.
-    theme::pop_vars(3);
-    if modal.is_none() {
-        return false;
-    }
-    theme::accent_edge();
-    body();
-    true
-}
-
-/// The bar over a page the command pane turns to: what it is about.
-pub(crate) fn title(ui: &Ui, icon: Icon, words: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
-    let dl = theme::paint();
-    fill(&dl, [x, y], [x + w, y + HEAD_H], t::WINDOW);
-    icon::draw(ui, icon, [x + 10.0, y + 10.0]);
-    let _bold = theme::push_bold(ui);
-    text(ui, &dl, x + 34.0, y, HEAD_H, w - 44.0, t::TEXT, words);
-    end_at(ui, [x, y + HEAD_H]);
-}
-
 /// Keep `keys` from moving the keyboard's ring while the search has them.
 fn claim(keys: &[Key]) {
     // SAFETY: claims keys on the UI thread's context, inside a window, for
@@ -495,7 +454,7 @@ impl CommandPane {
         let b = [x + room[0], y + room[1]];
         let dl = theme::paint();
         fill(&dl, [x, y], b, t::PANE);
-        let live = theme::posed().is_none();
+        let live = crate::ui::kit::touch::posed().is_none();
         let before = self.typed.clone();
         let typing = self.head(ui, room[0], found);
         self.kinds(ui, [x + space::WORD, y + HEAD_H]);
@@ -519,7 +478,8 @@ impl CommandPane {
         self.on = order.get(at).copied().unwrap_or_default();
         let mut go = None;
         let top = y + HEAD_H + TABS_H;
-        let body = (room[1] - HEAD_H - TABS_H - FOOT_H).max(RESULT_H);
+        let foot = if self.shown_only { FOOT_H } else { 0.0 };
+        let body = (room[1] - HEAD_H - TABS_H - foot).max(size::row());
         let list_w = LIST_W.min((room[0] * 0.65).round());
         ui.set_cursor_screen_pos([x + 1.0, top]);
         let mut opens = None;
@@ -566,8 +526,10 @@ impl CommandPane {
             // other result's in the list to come.
             self.on = On::First;
         }
-        self.foot(ui, &dl, [x, b[1] - FOOT_H], room[0]);
-        line(&dl, [x, y], b, t::ACCENT);
+        if self.shown_only {
+            self.foot(ui, &dl, [x, b[1] - FOOT_H], room[0]);
+            line(&dl, [x, y], b, t::ACCENT);
+        }
         end_at(ui, [x, b[1]]);
         go
     }
@@ -578,36 +540,33 @@ impl CommandPane {
         let [x, y] = ui.cursor_screen_pos();
         let dl = theme::paint();
         fill(&dl, [x, y], [x + wide, y + HEAD_H], t::WINDOW);
-        icon::draw(ui, Icon::Search, [x + 10.0, y + 10.0]);
         let words = match found.iter().filter(|f| f.kind != Kind::Agent).count() {
             0 if self.none.is_some() => String::new(),
-            n if self.cut => format!("The best {}", theme::thousands(n)),
+            n if self.cut => format!("The best {}", crate::ui::kit::words::thousands(n)),
             1 => "1 match".to_owned(),
-            n => format!("{} matches", theme::thousands(n)),
+            n => format!("{} matches", crate::ui::kit::words::thousands(n)),
         };
-        let w = ui.calc_text_size(&words)[0];
-        text(ui, &dl, x + wide - w - 10.0, y, HEAD_H, w + 1.0, t::DIM, &words);
-        let mut left = x + 30.0;
+        let mut left = x;
         let mut hint = "Search everything, or ask the agent".to_owned();
         if !self.within.is_empty() {
             let name = if self.users { format!("Uses {} \u{203a}", self.within) } else { format!("{} \u{203a}", self.within) };
-            left += text(ui, &dl, left + 4.0, y, HEAD_H, wide * 0.4, t::LINK, &name) + 10.0;
+            left += text(ui, &dl, left, y, HEAD_H, wide * 0.4, t::LINK, &name) + space::edge();
             hint = if self.users { "Search the tags that use it" } else { "Search its fields" }.to_owned();
         }
-        ui.set_cursor_screen_pos([left, y]);
+        ui.set_cursor_screen_pos([left, mid(y, HEAD_H, super::dialog::field_height(size::SEARCH))]);
         let tip = Tip::new("Search everything", "Finds anything with a name and goes there or runs it").key(Bound::Own("Cmd+K"));
-        let live = theme::posed().is_none() && !self.shown_only;
+        let live = crate::ui::kit::touch::posed().is_none() && !self.shown_only;
         if live && ui.is_window_appearing() {
             self.type_on();
         }
         if live && self.wants {
             ui.set_keyboard_focus_here();
         }
-        let room = [x + wide - w - 20.0 - left, HEAD_H];
+        let search = Search { id: "command-pane-search", tip, hint: &hint, width: x + wide - left, count: &words };
         // Inside a tag it is another box: one that is being typed in keeps
         // its own words, and would put the last ones back over these.
         let inside = (!self.within.is_empty()).then(|| ui.push_id("inside"));
-        let (typed, typing) = super::field::line_edit(ui, "command-pane-search", tip, &hint, &mut self.typed, &mut self.caret, room);
+        let (typed, typing) = search.show(ui, &mut self.typed, &mut self.caret);
         drop(inside);
         // A window still finding its size drops the request: it is asked
         // for until the search has the keyboard.
@@ -695,27 +654,29 @@ impl CommandPane {
             Kind::Field if !self.inside.is_empty() => format!("Fields in {}", self.inside),
             _ => kind.title().to_owned(),
         };
-        text(ui, &dl, x + space::WORD, y, size::BAND, w, t::LABEL, &title);
+        let grid = super::row::RowGrid::new(ui, x, w, 0, 0.0);
         // The agent's row is one thing to do, not a count of results.
-        let count = if kind == Kind::Agent { String::new() } else { theme::thousands(count) };
-        let cw = ui.calc_text_size(&count)[0];
-        text(ui, &dl, x + w - cw - space::WORD, y, size::BAND, cw + 1.0, t::DIM, &count);
+        let count = if kind == Kind::Agent { String::new() } else { crate::ui::kit::words::thousands(count) };
+        super::audit::row(ui, &title, grid, y, size::BAND);
+        let fit = grid.fit(ui, &title, &count);
+        text(ui, &dl, grid.name, y, size::BAND, fit.room, t::LABEL, &title);
+        text(ui, &dl, fit.x, y, size::BAND, fit.width, t::DIM, fit.value);
     }
 
     /// The row that shows the rest of a group. One press is enough.
     fn more(&mut self, ui: &Ui, kind: Kind, count: usize, w: f32) -> bool {
         let words = match kind {
-            Kind::Method => format!("Show {} API methods", theme::thousands(count)),
-            _ => format!("{} more", theme::thousands(count)),
+            Kind::Method => format!("Show {} API methods", crate::ui::kit::words::thousands(count)),
+            _ => format!("{} more", crate::ui::kit::words::thousands(count)),
         };
         let id = format!("command-pane-more-{}", kind as usize);
         let lit = self.on == On::More(kind);
         let tip = Tip::new(&words, "Shows the rest of the group");
-        let on = stop(ui, lit, || touch(ui, &label(&words, &id), [w, RESULT_H], &tip));
+        let on = stop(ui, lit, || touch(ui, &label(&words, &id), [w, size::row()], &tip));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
-        let x = on.min[0] + space::WORD + size::ICON + space::TAB;
-        text(ui, &dl, x, on.min[1], RESULT_H, w, if lit { t::ON_SELECTED } else { t::LINK }, &words);
+        let x = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0).name;
+        text(ui, &dl, x, on.min[1], size::row(), w, if lit { t::ON_SELECTED } else { t::LINK }, &words);
         on.ring(ui, &dl, lit);
         if on.focused {
             self.on = On::More(kind);
@@ -723,13 +684,14 @@ impl CommandPane {
         on.clicked
     }
 
-    /// A result: a press picks it, and a press on the picked one, or
-    /// Return, goes to it. One that is off can be picked, and says why.
+    /// A result: a click picks it, and a double click or Return goes to
+    /// it. One that is off can be picked, and says why.
     fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32) -> bool {
-        let keys = theme::key_glyphs(&f.keys);
-        let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or(&f.note)).note(&keys);
+        let keys = host_shell::words::keys(&f.keys);
+        let detail = [&f.note[..], &keys[..]].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or("")).note(&detail);
         let lit = self.on == On::Result(n);
-        let on = stop(ui, lit, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, RESULT_H], &tip));
+        let on = stop(ui, lit, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, size::row()], &tip));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
         let (ink, dim) = match (lit, f.off.is_some()) {
@@ -738,26 +700,22 @@ impl CommandPane {
             _ => (t::TEXT, t::DIM),
         };
         let y = on.min[1];
-        icon::draw_at(ui, f.icon, [on.min[0] + space::WORD, y + 4.0], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
-        let keys = if lit && keys.is_empty() { Bound::Own("Return").chord() } else { keys };
-        let kw = ui.calc_text_size(&keys)[0];
-        let right = on.max[0] - kw - space::WORD;
-        text(ui, &dl, right, y, RESULT_H, kw + 1.0, ink, &keys);
-        let mut x = on.min[0] + space::WORD + size::ICON + space::TAB;
-        // The name keeps two thirds of the row from a long note.
-        let note_w = ui.calc_text_size(&f.note)[0].min((right - x) * 0.34);
-        let room = right - x - note_w - 2.0 * space::WORD;
-        x += marked(ui, &dl, [x, y], room, ink, &f.words, &matched(&f.words, typed)) + space::WORD;
-        text(ui, &dl, x, y, RESULT_H, right - x - space::WORD, dim, &f.note);
+        let grid = super::row::RowGrid::new(ui, on.min[0], w, 0, 0.0);
+        icon::draw_at(ui, f.icon, [grid.icon, mid(y, size::row(), size::ICON)], size::ICON, if f.off.is_some() && !lit { 0.5 } else { 1.0 });
+        let value = if keys.is_empty() { &f.note } else { &keys };
+        super::audit::row(ui, &f.words, grid, y, size::row());
+        let fit = grid.fit(ui, &f.words, value);
+        let used = marked(ui, &dl, [grid.name, y], size::row(), fit.room, ink, &f.words, &matched(&f.words, typed));
+        if !keys.is_empty() && used + space::word() + ui.calc_text_size(&f.note)[0] <= fit.room {
+            text(ui, &dl, grid.name + used + space::word(), y, size::row(), fit.room - used - space::word(), dim, &f.note);
+        }
+        text(ui, &dl, fit.x, y, size::row(), fit.width, if keys.is_empty() { dim } else { ink }, fit.value);
         on.ring(ui, &dl, lit);
-        if on.focused {
+        let double = crate::ui::kit::touch::posed().is_none() && lit && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+        if on.focused || on.clicked {
             self.on = On::Result(n);
         }
-        if on.clicked {
-            self.on = On::Result(n);
-            return lit && f.off.is_none();
-        }
-        false
+        (double || on.key(ui, Key::Enter) || on.key(ui, Key::KeypadEnter)) && f.off.is_none()
     }
 
     /// The picked result's picture, name, facts and what can be done.
@@ -779,7 +737,7 @@ impl CommandPane {
         scroll(ui, "##command-pane-facts", [w, h - (top - y)], || {
             let room = w - 2.0 * space::WORD;
             let left = ui.cursor_pos()[0] + space::WORD;
-            ui.dummy([1.0, space::EDGE]);
+            ui.dummy([1.0, space::edge()]);
             let say = |words: &str, ink| {
                 if !words.is_empty() {
                     ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
@@ -787,7 +745,7 @@ impl CommandPane {
                 }
             };
             {
-                let _bold = theme::push_bold(ui);
+                let _bold = crate::ui::kit::words::push_bold(ui);
                 say(&f.words, t::TEXT);
             }
             say(&f.note, t::DIM);
@@ -795,10 +753,10 @@ impl CommandPane {
                 say(fact, t::TEXT);
             }
             say(f.off.as_deref().unwrap_or_default(), t::WARN);
-            ui.dummy([1.0, space::EDGE]);
+            ui.dummy([1.0, space::edge()]);
             for (n, how) in Go::ALL.into_iter().enumerate() {
                 let Some(words) = how.words(f) else { continue };
-                let _off = theme::off(ui, how.off(f));
+                let _off = crate::ui::kit::touch::disabled::off(ui, how.off(f));
                 let chord = Bound::Own(how.keys()).chord();
                 let tip = Tip::new(&words, "What the keys beside it do too").note(&chord);
                 let on = tight(ui, || touch(ui, &label(&words, &format!("command-pane-go-{n}")), [w - 1.0, size::BLOCK], &tip));
@@ -846,19 +804,20 @@ fn stop<T>(ui: &Ui, picked: bool, row: impl FnOnce() -> T) -> T {
 
 /// `words` on one line with `parts` of them in semibold, underlined.
 /// Answers the width.
-fn marked(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], room: f32, ink: [f32; 4], words: &str, parts: &[Range<usize>]) -> f32 {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn marked(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], height: f32, room: f32, ink: [f32; 4], words: &str, parts: &[Range<usize>]) -> f32 {
     let mut at = 0.0;
     let mut from = 0;
     for part in parts {
-        at += text(ui, dl, x + at, y, RESULT_H, room - at, ink, &words[from..part.start]);
-        let _bold = theme::push_bold(ui);
-        let w = text(ui, dl, x + at, y, RESULT_H, room - at, ink, &words[part.clone()]);
-        let foot = theme::text_top(ui, y, RESULT_H) + ui.text_line_height();
+        at += text(ui, dl, x + at, y, height, room - at, ink, &words[from..part.start]);
+        let _bold = crate::ui::kit::words::push_bold(ui);
+        let w = text(ui, dl, x + at, y, height, room - at, ink, &words[part.clone()]);
+        let foot = crate::ui::kit::words::text_top(ui, y, height) + ui.text_line_height();
         fill(dl, [x + at, foot - 1.0], [x + at + w, foot], ink);
         at += w;
         from = part.end;
     }
-    at + text(ui, dl, x + at, y, RESULT_H, room - at, ink, &words[from..])
+    at + text(ui, dl, x + at, y, height, room - at, ink, &words[from..])
 }
 
 #[cfg(test)]

@@ -69,3 +69,10 @@ pub fn bitmap(atlas: &Rgba) -> Result<Converted> {
     picture::dxt5(atlas.width, atlas.height, &atlas.pixels, false)
         .with_context(|| format!("an atlas of {}x{}", atlas.width, atlas.height))
 }
+
+/// One picture with its alpha channel and mip levels. Transient maps use
+/// this for masks that need their own coverage, without caching the pixels.
+pub fn with_alpha(image: &crate::stage::texture::Image) -> Result<Converted> {
+    picture::dxt5(image.width, image.height, &image.pixels, true)
+        .with_context(|| format!("a picture of {}x{}", image.width, image.height))
+}

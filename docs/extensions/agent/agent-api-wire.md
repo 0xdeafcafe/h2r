@@ -88,6 +88,13 @@ no socket named, no `$H2_AGENT` and nothing at the default socket uses
 the one game in the directory. The editor pairs with these games
 ([editor-play.md, "Play and pair"](../../apps/studio/editor-play.md#play-and-pair)).
 
+### The game on a device
+
+While Studio or `cargo xtask device play` follows the game on a person's own
+device, its API is a socket here, `.../agents/device-<10 hex digits>.sock`
+([device-play.md](../../apps/device-play/device-play.md)). The device itself
+answers only the computer it was paired with.
+
 ### The browser game
 
 The game in the browser ([web-runtime.md](../../apps/web-runtime/web-runtime.md))

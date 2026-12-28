@@ -125,15 +125,15 @@ Full-screen model-scene viewports on the disc are `[240 -320 -240 320]`, a
 A widget's animation field is a 1-based index into the `wigl` animation
 collections (zero means none). `0x0022e65e` selects a track by transition kind:
 
-| Kind | Track | Direction |
-|---:|---|---|
-| 0 | `primary` | forwards |
-| 1 | `secondary` | backwards |
-| 2 | `primary` | backwards |
-| 3 | `secondary` | forwards |
-| 4 | `ambient` | looping, style from `+0x20` |
+| Kind | Track | Direction | The screen |
+|---:|---|---|---|
+| 0 | `primary` | forwards | comes in |
+| 1 | `secondary` | backwards | is there again once the one opened from it is gone |
+| 2 | `primary` | backwards | goes for good |
+| 3 | `secondary` | forwards | gives way to one opened from it |
+| 4 | `ambient` | looping, style from `+0x20` | is there, and nothing is pressed |
 
-Which UI event raises which kind is not traced. A track is a period in
+A track is a period in
 milliseconds and a list of keyframes. The keyframes are evenly spaced over
 the period. `0x0022e3cd` interpolates each keyframe's alpha and position
 offset linearly; the keyframe's first word is not read. The millisecond unit
@@ -450,7 +450,7 @@ never followed, never bounds-checked, and documented as such on the fields.
 | 04 | primary: period (ms), keyframes block | E `0x0022e65e` |
 | 10 | secondary: period, keyframes block | E |
 | 1c | ambient period | E |
-| 20 | `i16` ambient loop style (engine maps 0→0, 1→3, 2→1, 3→0) | E |
+| 20 | `i16` ambient loop style (engine maps 0→0, 1→3, 2→1, 3→0: 1 goes there and back, 2 starts over, the others stop at the last key) | E |
 | 24 | ambient keyframes block | E |
 | 00, 22 | - | raw |
 
@@ -555,8 +555,6 @@ Moved to [User-interface tags: validation](ui-validation.md#validation).
 
 ## Open questions
 
-- Which UI events raise which transition kind (0–4), and the meaning of the
-  ambient loop styles.
 - The draw modes behind bitmap `+8`, justification values 0–2 and the font
   options in text and button flags. The font work owns the last two.
 - The raw fields listed in each table, the populated `wigl +0x88`, `+0x130`

@@ -16,10 +16,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ick</title>
     <meta name="description" content="ick, the h2r editor, in the browser: open your own Halo 2 disc image or game folder, browse and edit a map's tags, and download a patched copy. Nothing is uploaded; your disc stays on your machine." />
-    <meta name="theme-color" content="#0c4406" />
+    <meta name="theme-color" content="#2d2d30" />
+    <script>
+      // Paint the loading screen before fetching the editor. Once the canvas
+      // starts, web/page.rs also handles changes from the menu and the system.
+      {
+        let choice = "dark";
+        try { choice = localStorage.getItem("h2r.studio.theme") || choice; } catch {}
+        const light = choice === "light" || (choice === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+        document.documentElement.dataset.theme = light ? "light" : "dark";
+        document.querySelector("meta[name=theme-color]").content = light ? "#efeff2" : "#2d2d30";
+      }
+    </script>
     <link rel="icon" href="/halo2/favicon.svg" type="image/svg+xml" />
     <style>
-      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0b0d10; }
+      :root { color-scheme: dark; --window: #2d2d30; --pane: #252526; --line: #555558; --text: #f1f1f1; --accent: #73b9f4; }
+      :root[data-theme="light"] { color-scheme: light; --window: #efeff2; --pane: #f8f8fa; --line: #747681; --text: #101014; --accent: #0069ad; }
+      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--window); }
       #studio-canvas { display: block; width: 100vw; height: 100vh; outline: none; view-transition-name: monitor; }
       /* From the site's room, the editor grows out of the PC's monitor, and
          shrinks back into it on Back: a cross-document view transition on
@@ -27,12 +40,25 @@
       @view-transition { navigation: auto; }
       ::view-transition-group(monitor) { animation-duration: .9s; animation-timing-function: cubic-bezier(.6, 0, .2, 1); }
       ::view-transition-old(monitor), ::view-transition-new(monitor) { width: 100%; height: 100%; object-fit: cover; }
-      #studio-status {
-        position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%);
-        max-width: 36rem; padding: 1rem 1.25rem; border: 1px solid #2f3a44; border-radius: 4px;
-        background: #14181dee; color: #d6dde4; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif;
-        white-space: pre-wrap;
+      #studio-start {
+        position: fixed; inset: 0; display: grid; place-items: center;
+        padding: 1rem; background: var(--window); color: var(--text);
+        font: 0.875rem/1.5 system-ui, sans-serif; overflow: auto;
       }
+      #studio-start[hidden] { display: none; }
+      #studio-start section {
+        box-sizing: border-box; width: min(100%, 38.75rem); min-height: min(20.625rem, 100%);
+        display: flex; flex-direction: column; align-items: flex-start;
+        padding: clamp(1.25rem, 4vw, 2.25rem);
+        background: var(--pane); border: 1px solid var(--line);
+      }
+      #studio-start h1 { margin: 0 0 auto; font-size: clamp(2.5rem, 8vw, 4rem); font-weight: 300; }
+      #studio-start p { margin: 1rem 0 0; }
+      #studio-start progress { width: 100%; margin-top: 0.75rem; accent-color: var(--accent); }
+      #studio-start a { color: var(--accent); }
+      #studio-recovery { width: 100%; }
+      #studio-recovery details { margin-top: 0.75rem; }
+      #studio-detail { overflow-wrap: anywhere; white-space: pre-wrap; }
     </style>
     <script type="importmap">
       { "imports": {
@@ -43,7 +69,20 @@
   </head>
   <body>
     <canvas id="studio-canvas" tabindex="0"></canvas>
-    <div id="studio-status">Loading Studio...</div>
+    <main id="studio-start">
+      <section aria-labelledby="studio-name">
+        <h1 id="studio-name">ick</h1>
+        <p id="studio-status" role="status">Starting the editor…</p>
+        <progress id="studio-progress" aria-label="Starting the editor"></progress>
+        <div id="studio-recovery" hidden>
+          <p><a id="studio-retry" href="">Try again</a></p>
+          <details id="studio-details">
+            <summary>Technical details</summary>
+            <pre id="studio-detail"></pre>
+          </details>
+        </div>
+      </section>
+    </main>
     <script type="module" src="/src/halo2/studio/main.ts"></script>
   </body>
 </html>

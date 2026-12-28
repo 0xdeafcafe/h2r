@@ -1,14 +1,14 @@
 # Button icons for the device in use
 
 Status: Built. Unit tested on synthetic fonts; the game's own text path is under "Not verified".
-Code: `crates/games/h1-tags/src/weapons/`, `crates/games/h1-assets/src/glyphs/`, `crates/extensions/game-core/src/icons.rs`, `crates/extensions/game-core/src/title_prompt.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`. Tests: listed under "Tests".
+Code: `crates/games/h1-tags/src/weapons/`, `crates/games/h1-assets/src/glyphs/`, `crates/extensions/game-core/src/icons.rs`, `crates/extensions/game-core/src/title_prompt.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`, `crates/platform/input/src/control_sets.rs`. Tests: listed under "Tests".
 Switch: `H2_ICONS` (`--icons`), see [switches.md](../../runtime/switches.md).
 
 Halo 2 draws button prompts ("Press X to pick up", the menu legends, the
 on-screen keyboard's shortcuts) as glyphs in its fonts. They show the original
 Xbox pad. This page says where those glyphs are, and how the runner shows
-Xbox 360, PlayStation or keyboard and mouse pictures in their place, following
-whichever device the player last touched.
+the pictures for the device the player last touched. The **Buttons** page in
+ick lets a package provide its own controller set.
 
 ```sh
 h2 play disc.iso --icons auto|xbox|xbox360|playstation|keyboard|remote|steam
@@ -18,10 +18,9 @@ H2_ICONS=playstation h2 run disc.iso ...
 `auto` is the default in `h2 play`. `h2 run` changes nothing unless `H2_ICONS`
 is set, so headless runs and benchmarks see the retail fonts.
 
-No glyph data is in the repository. The pictures are computed at run time from
-shapes in `crates/formats/font/src/icons/`, and added to the user's own font files as
-the game reads them. Nothing on disc is modified and no vendor logo or artwork
-is used: a cross, circle, square and triangle are drawn as geometry.
+The built-in sets use shapes in `crates/formats/font/src/icons/`. No disc
+glyphs or vendor artwork are stored in the repository. The game adds the
+pictures to its in-memory copy of each font as it opens it.
 
 ## The retail glyphs
 
@@ -149,6 +148,23 @@ plain geometry: no Valve artwork or logo. `auto` picks the set when a Steam
 Controller was the device last used (its pad name, `Steam Controller`, is
 `input::active::DeviceKind::Steam`).
 
+### Package button sets
+
+With `auto`, the last enabled set matching the player-one pad's full device
+name takes priority. Matching ignores surrounding spaces and ASCII case.
+Leave the device name empty to keep a set for editing. A keyboard or mouse
+action switches back to keycaps. A fixed `--icons` choice overrides the
+pictures while the package's input mapping stays in effect.
+
+Each tile belongs to an Xbox control. **Pressed by** selects the physical
+control that feeds it and swaps the displaced assignment. For example, if
+physical B feeds Xbox A, put the picture you want for Select on the A tile.
+The input layer applies the swap once. The font lookup still uses A.
+
+A tile can use an uploaded picture or copy the same control from a built-in
+set. A missing tile shows the Xbox glyph. Changes to package pictures take
+effect on the next launch.
+
 ### Which button a prompt shows
 
 The game chooses the button code point before the font lookup. The runner
@@ -229,6 +245,16 @@ own, in the unused part of the icon range:
 | Apple TV remote | U+E260 to U+E271 |
 | Steam Controller | U+E280 to U+E291 |
 | keyboard in a menu (Back) | U+E292 |
+| package pictures | U+E300 to U+E3FE |
+
+In `auto`, `game-core/src/icons/package.rs` allocates up to 255 aliases for
+uploaded pictures, in package and button order. Identical PNGs for the same
+control share an alias. Built-in copies use the source's code point.
+`font::icons::picture` averages RGBA coverage, fits the art to each font's
+button height and stores ARGB4444. Wide pictures shrink to fit the glyph
+limits. The lookup keeps U+E3FF free as a filler marker. When the enabled
+packages together exceed the available slots, the game reports the excess
+and shows Xbox pictures for it.
 
 The superbounce medals take U+E2A0 to U+E2A6, and the Incel medal
 ([teabag.md](../../extensions/game/teabag.md)) U+E2A7, in `conduit-13` and
@@ -245,10 +271,11 @@ stream length and pixel total are recomputed from the final records, including
 when a replacement shrinks. Splitting a shared record retains its placement.
 The result passes `Font::validate`, and every retail glyph decodes as before.
 
-A font that already had a glyph of its own in those ranges is left alone (none on
-the disc does). A shared record is accepted as filler only when it also
-matches the missing-character record at U+FFFF and the uniform U+E300..E3FF
-tail. Sharing an ordinary symbol between two code points is not enough.
+An occupied built-in range disables its substitutions. An occupied package
+slot disables just that picture. The check runs on the original font before
+the rewrite. A shared record counts as filler only when it also matches the
+missing-character record at U+FFFF and the uniform U+E300..E3FF tail.
+Sharing an ordinary symbol between two code points is insufficient.
 The resulting font is fully validated before it is served.
 
 If any opened font fails to patch, substitutions are disabled. If a font
@@ -273,8 +300,9 @@ original function runs.
 
 A bound stick press such as crouch expands to an animation before glyph
 lookup (`0x22dcbc`, `0x22e1ed`). On keyboard and mouse, each frame uses the
-same binding as U+E110 or U+E111. A controller keeps the animation. If a font
-lacks the replacement, the original frame stays visible.
+same binding as U+E110 or U+E111. A package can supply its own stick click
+picture for these frames. Other pads keep the animation. If a font lacks
+the replacement, the original frame stays visible.
 
 The native text path has no guest lookup to hook. Menu and HUD strings are
 laid out and drawn from the fonts' records (`MenuText`,
@@ -436,13 +464,13 @@ H3_ISO=disc/halo3.iso H3_GLYPH_OUT=/tmp/h3-glyphs \
 
 ## Limits and open questions
 
-- Automatic physical-pad discovery needs the combined player-one pad, as
-  used by `h2 play`. With the keyboard off there is no pad-kind tracking;
-  use a fixed set. Headless `h2 run` uses its default keyboard bindings,
+- The combined player-one pad in `h2 play` tracks built-in pad kinds.
+  With the keyboard off, direct physical pads still match package sets by
+  name. Headless `h2 run` uses its default keyboard bindings,
   including for forced keyboard icons. Pads on ports two to four do not
   change the icons.
-- The pad's kind comes from its name only. A pad that reports a generic name
-  gets the 360 set; pass `--icons playstation` then.
+- A pad that reports a generic name and matches no package gets the 360
+  set. Use `--icons playstation` to choose another.
 - Text that the game measured before a switch is not measured again until the
   game lays it out again. Retained layouts may keep earlier advances until
   refreshed.
@@ -461,8 +489,14 @@ H3_ISO=disc/halo3.iso H3_GLYPH_OUT=/tmp/h3-glyphs \
 
 ## Tests
 
-`cargo test -p font -p vfs -p input`, and `cargo test -p boot --lib icons`.
-All use synthetic fonts and in-memory files.
+`cargo xtask test -p font -p vfs -p input -p game-core`.
+The button tests use synthetic fonts and in-memory files.
+
+- `game-core` `icons::tests::package_*` covers two device selections,
+  shared tiles, copied and missing pictures, stick presses, fixed choices,
+  occupied slots and a second font missing a button.
+- `font::icons` tests cover transparent edges, placement in a real-sized
+  cell and preservation of the filler and Xbox glyphs.
 
 - `game` `hud_overlay::menu_text::tests::a_button_prompt_follows_the_input_in_use`:
   one string lays out the keycap on the keyboard and the pad's glyph on a

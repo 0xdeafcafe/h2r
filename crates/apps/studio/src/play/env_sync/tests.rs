@@ -132,7 +132,7 @@ fn the_clouds_row_is_put_on_a_new_game_and_follows_the_layer() {
     let t = Temp::new("env-row");
     let mut game = StageGame::new(&t.0);
     let mut s = Sync::default();
-    // A new game's row is Off: nothing to send while no layer is wanted.
+    // With no layer a new game draws the painted clouds: nothing to send.
     assert_eq!(s.step_clouds_row(&mut game, 1, false), Ok(false));
     assert!(game.calls.is_empty());
     // A layer in force turns the row on at once, held or playing.

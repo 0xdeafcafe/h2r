@@ -49,6 +49,7 @@ workspace_library(
         "config//os:windows": [
             "//build/third-party/rust:socket2",
             "//build/third-party/rust:windows-sys",
+            "//crates/platform/host-shell:host-shell",
         ],
         "DEFAULT": [],
     }),
@@ -75,6 +76,7 @@ workspace_test(
         "config//os:windows": [
             "//build/third-party/rust:socket2",
             "//build/third-party/rust:windows-sys",
+            "//crates/platform/host-shell:host-shell",
         ],
         "DEFAULT": [],
     }),

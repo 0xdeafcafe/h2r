@@ -177,6 +177,13 @@ impl Matching {
         self.open.as_ref().map_or(0, |o| o.frames())
     }
 
+    /// The clip that is open, with nothing made of it yet: another map is
+    /// open.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn another_map(self) -> Self {
+        Self { picked: None, worked: None, made: PoseClips::default(), ..self }
+    }
+
     fn take(&mut self, opened: Opened) {
         self.name = opened.usual();
         self.play = Transport { looping: self.open.is_none() || self.play.looping, ..Transport::default() };
@@ -246,7 +253,7 @@ impl App {
         if self.pose.matching.kept.is_none() {
             let path = self.data_root().join(MATCHES_FILE);
             let at = |e: String| format!("{}: {e}", path.display());
-            let read = match std::fs::read(&path) {
+            let read = match hostfs::read(&path) {
                 Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| at(e.to_string())),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Kept::new()),
                 Err(e) => Err(at(e.to_string())),
@@ -260,10 +267,10 @@ impl App {
         let path = self.data_root().join(MATCHES_FILE);
         let at = |e: std::io::Error| format!("{}: {e}", path.display());
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(at)?;
+            hostfs::create_dir_all(dir).map_err(at)?;
         }
         let text = serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?;
-        std::fs::write(&path, text).map_err(at)?;
+        hostfs::write(&path, text).map_err(at)?;
         self.pose.matching.kept = Some(Ok(kept));
         self.pose.matching.changes += 1;
         Ok(())
@@ -431,6 +438,6 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "matching_tests.rs"]
 mod tests;

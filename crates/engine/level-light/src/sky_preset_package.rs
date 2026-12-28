@@ -10,13 +10,12 @@
 //!
 //! What a preset holds besides bodies goes to the renderer's existing
 //! inputs through [`hand`] and [`apply`]: the atmosphere dials as the sky
-//! light look, the eye, the cloud layer (`sky_clouds`) and the cards of the
-//! backdrop, stars and horizon layers ([`handed`], flat ones marked).
+//! light look, the eye and the cards of the backdrop, stars and horizon
+//! layers ([`handed`], flat ones marked). The clouds stay the map's own.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use content::package::{Kind, MANIFEST_FILE, Manifest, Maps, SkyRoute};
-use sky_clouds::SkyClouds;
 use sky_light::preset::{self, Art, SkyPreset};
 
 use crate::sky_light_package::{bare, takes};
@@ -226,49 +225,30 @@ pub struct Hand {
     pub dials: Dials,
     /// `atmosphere.eye: above` (`native_render::atmosphere::set_eye_above`).
     pub eye_above: bool,
-    /// The cloud layer `layers.cloud` names (`tags/<name>.clds.yaml`).
-    pub cloud: Option<SkyClouds>,
     /// The backdrop, the stars and the horizon cards, for the renderer's
     /// sky pass ([`handed`]).
     pub cards: Vec<Card>,
     /// Whether any card is flat (`SkyPreset::is_flat`).
     pub flat: bool,
-    /// What did not read: a cloud layer the package lacks.
-    pub problems: Vec<String>,
 }
 
-/// The layers and the air of `preset`, read from the package in `dir`.
-pub fn hand(preset: &SkyPreset, dir: &Path) -> Hand {
+/// The layers and the air of `preset`.
+pub fn hand(preset: &SkyPreset) -> Hand {
     let a = &preset.atmosphere;
     let l = &preset.layers;
     let mut cards = Vec::new();
     cards.extend(l.backdrop.iter().map(|art| Card { role: Role::Backdrop, art: art.clone() }));
     cards.extend(l.stars.iter().map(|art| Card { role: Role::Stars, art: art.clone() }));
     cards.extend(l.horizon.iter().map(|art| Card { role: Role::Horizon, art: art.clone() }));
-    let mut out = Hand {
+    Hand {
         dials: Dials { rayleigh: a.rayleigh, mie: a.mie, albedo: a.albedo, scale: a.scale },
         eye_above: a.eye == preset::Eye::Above,
-        cloud: None,
         cards,
         flat: preset.is_flat(),
-        problems: Vec::new(),
-    };
-    if let Some(name) = &l.cloud {
-        // A name is a file stem (`SkyPreset::check` holds it to one), so the
-        // path stays inside the package's tags.
-        let path = dir.join("tags").join(format!("{name}.clds.yaml"));
-        // A `clds` tag source: its `fields` are the layer (`sky_clouds::tag::read_source`).
-        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| sky_clouds::tag::read_source(&t).map(|(layer, _)| layer)) {
-            Ok(layer) => out.cloud = Some(layer),
-            Err(e) => out.problems.push(format!("{}: {e}", path.display())),
-        }
     }
-    out
 }
 
 static HANDED: Mutex<Option<Hand>> = Mutex::new(None);
-/// The map's own cloud layer, kept while a preset's is over it.
-static CLOUD_BASE: Mutex<Option<Option<SkyClouds>>> = Mutex::new(None);
 
 /// What the last map load or pick handed on ([`apply`]): the renderer's sky
 /// pass reads the cards and whether they are flat from here.
@@ -280,42 +260,21 @@ pub fn handed() -> Option<Hand> {
 /// original sky, or a map's own default, whose frame stays as it was): the
 /// atmosphere dials as the renderer's one overlay over the map's look
 /// (`atmosphere::set_overlay`, so the base look comes back exactly with no
-/// reload), the eye (`atmosphere::set_eye_above`), and the cloud layer when
-/// the map is not the preset's own (`own` false; a map the preset names has
-/// its `clds` tag in force already), the map's own layer kept to come back.
-pub fn apply(hand: Option<(Hand, bool)>) {
+/// reload) and the eye (`atmosphere::set_eye_above`). The clouds stay the
+/// map's own: a preset keeps the map's dome, and the dome has its clouds.
+pub fn apply(hand: Option<Hand>) {
     #[cfg(feature = "gpu")]
     {
-        let overlay = hand.as_ref().map(|(h, _)| native_render::atmosphere::Overlay {
+        let overlay = hand.as_ref().map(|h| native_render::atmosphere::Overlay {
             rayleigh: h.dials.rayleigh,
             mie: h.dials.mie,
             albedo: h.dials.albedo,
             scale: h.dials.scale,
         });
         native_render::atmosphere::set_overlay(overlay);
-        native_render::atmosphere::set_eye_above(hand.as_ref().is_some_and(|(h, _)| h.eye_above));
+        native_render::atmosphere::set_eye_above(hand.as_ref().is_some_and(|h| h.eye_above));
     }
-    let cloud = match &hand {
-        Some((Hand { cloud: Some(layer), .. }, false)) => Some(*layer),
-        _ => None,
-    };
-    {
-        let mut base = CLOUD_BASE.lock().unwrap_or_else(|e| e.into_inner());
-        match cloud {
-            Some(layer) => {
-                if base.is_none() {
-                    *base = Some(sky_clouds::get());
-                }
-                sky_clouds::set(Some(layer));
-            }
-            None => {
-                if let Some(own) = base.take() {
-                    sky_clouds::set(own);
-                }
-            }
-        }
-    }
-    *HANDED.lock().unwrap_or_else(|e| e.into_inner()) = hand.map(|(h, _)| h);
+    *HANDED.lock().unwrap_or_else(|e| e.into_inner()) = hand;
 }
 
 #[cfg(test)]
@@ -467,10 +426,9 @@ mod tests {
         assert_eq!((listed.name.as_str(), own), ("earth_coast", false), "Halo 3's Zanzibar is not Earth coast's own");
     }
 
-    /// The names a preset points at exist in the package: the `world` as a
-    /// `wrld` source, the `layers.cloud` as a `clds` source that reads.
+    /// The `world` a preset names is a `wrld` source of the package.
     #[test]
-    fn a_presets_world_and_cloud_are_package_sources() {
+    fn a_presets_world_is_a_package_source() {
         let dir = shipped();
         let p = load_dir(&dir);
         for l in &p.items {
@@ -481,38 +439,35 @@ mod tests {
                 let text = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{}: {}: {e}", l.name, f.display()));
                 assert!(text.lines().any(|l| l.trim_end() == "fields:") && text.lines().any(|l| l.trim_start().starts_with("kind:")), "{}: {} is no wrld tag source", l.name, f.display());
             }
-            let h = hand(&l.preset, &dir);
-            assert_eq!(h.problems, Vec::<String>::new(), "{}", l.name);
-            assert_eq!(h.cloud.is_some(), l.preset.layers.cloud.is_some(), "{}", l.name);
         }
     }
 
     /// The layers and the air reach the hand the renderer takes: the
-    /// atmosphere dials over the map's own look, the eye, the cloud layer
-    /// and the cards in draw order.
+    /// atmosphere dials over the map's own look, the eye and
+    /// the cards in draw order; the clouds stay the map's.
     #[test]
     fn the_layers_and_the_air_reach_their_consumers() {
         let dir = shipped();
         let p = load_dir(&dir);
-        let swamp = hand(&listed(&p, "delta_halo_swamp").preset, &dir);
+        let swamp = hand(&listed(&p, "delta_halo_swamp").preset);
         let look = swamp.dials;
         assert_eq!((look.rayleigh, look.mie, look.albedo), (Some(1.2), Some(2.0), None), "its dials, the rest the map's");
-        assert!(!swamp.eye_above && swamp.cloud.is_some());
+        assert!(!swamp.eye_above);
         assert_eq!(swamp.cards.first().map(|c| c.role), Some(Role::Stars));
         assert_eq!(swamp.cards.iter().filter(|c| c.role == Role::Horizon).count(), 2);
         // A preset that sets no dial leaves the map's look alone.
-        assert!(hand(&listed(&p, "delta_halo").preset, &dir).dials.is_empty());
+        assert!(hand(&listed(&p, "delta_halo").preset).dials.is_empty());
         // The orbit's eye is above the air, and a body-only preset is not flat.
         for orbit in ["earth_orbit", "midship_africa", "deep_space", "threshold_orbit"] {
-            assert!(hand(&listed(&p, orbit).preset, &dir).eye_above, "{orbit}");
+            assert!(hand(&listed(&p, orbit).preset).eye_above, "{orbit}");
         }
-        assert!(!hand(&listed(&p, "alpha_halo").preset, &dir).eye_above);
-        // The hand is kept for the sky pass, and a map that is not the preset's own takes its cloud layer.
-        let valhalla = hand(&listed(&p, "h3_valhalla").preset, &dir);
-        let layer = valhalla.cloud.expect("valhalla's cloud layer");
-        apply(Some((valhalla.clone(), false)));
+        assert!(!hand(&listed(&p, "alpha_halo").preset).eye_above);
+        // The hand is kept for the sky pass, and the map keeps its own clouds.
+        let valhalla = hand(&listed(&p, "h3_valhalla").preset);
+        let before = sky_clouds::get();
+        apply(Some(valhalla.clone()));
         assert_eq!(handed(), Some(valhalla));
-        assert_eq!(sky_clouds::get().map(|c| c.to_yaml()), Some(layer.to_yaml()));
+        assert_eq!(sky_clouds::get(), before);
         apply(None);
         assert_eq!(handed(), None);
     }
@@ -533,7 +488,7 @@ mod tests {
         got.sort_unstable();
         assert_eq!(got, want);
         for l in &p.items {
-            let h = hand(&l.preset, &dir);
+            let h = hand(&l.preset);
             assert_eq!(h.flat, flat.contains(&l.name.as_str()), "{}", l.name);
         }
         // A city preset's horizon cards are all flat.

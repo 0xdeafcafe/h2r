@@ -71,10 +71,12 @@ fn the_settings_read_back_and_the_usual_ones_follow_the_picture() {
         Stored {
             format: None,
             copies: true,
+            ..Stored::WHOLE
         },
         Stored {
             format: Some(PixelFormat::Dxt5),
             copies: false,
+            ..Stored::WHOLE
         },
     ] {
         assert_eq!(Stored::parse(&stored.to_toml()).unwrap(), stored);
@@ -93,6 +95,7 @@ fn the_settings_read_back_and_the_usual_ones_follow_the_picture() {
     let made = Stored {
         format: None,
         copies: true,
+        ..Stored::WHOLE
     };
     assert_eq!(Stored::usual(WALL, [64, 32]), made);
     assert_eq!(Stored::usual(WALL, [60, 32]), Stored::WHOLE);
@@ -155,6 +158,29 @@ fn a_new_picture_is_compressed_with_its_smaller_copies() {
 }
 
 #[test]
+fn a_picture_matches_the_source_slots_format_mip_count_and_usage() {
+    let stored = Stored {
+        format: Some(PixelFormat::Dxt5),
+        copies: true,
+        mip_count: Some(2),
+        usage: Some(3),
+    };
+    assert_eq!(Stored::parse(&stored.to_toml()).unwrap(), stored);
+    let png = flat(32, 16, GREY);
+    let settings = stored.to_toml();
+    let package = picture(None, &[("a.png", &png), ("a.stored.toml", settings.as_bytes())]);
+    let mut set = base();
+    build(&mut set, &[package], &target(), None).unwrap();
+    let id = set.find(cc(b"bitm"), WALL).unwrap();
+    let TagPayload::Built(header) = &set.tag(id).unwrap().payload else {
+        panic!("it has no bitmap header");
+    };
+    assert_eq!(&header.bytes[4..6], &3u16.to_le_bytes());
+    let (image, got) = levels(&set, 0);
+    assert_eq!((image.format, image.mip_count, got.len()), (PixelFormat::Dxt5, 2, 3));
+}
+
+#[test]
 fn a_smaller_copy_painted_by_hand_is_the_one_that_is_kept() {
     let png = flat(32, 32, GREY);
     let p = picture(
@@ -183,6 +209,7 @@ fn what_is_asked_for_is_what_it_is_kept_as() {
     let ask = Stored {
         format: Some(PixelFormat::Argb8888),
         copies: true,
+        ..Stored::WHOLE
     }
     .to_toml();
     let p = picture(
@@ -203,6 +230,7 @@ fn what_is_asked_for_is_what_it_is_kept_as() {
     let ask = Stored {
         format: Some(PixelFormat::Dxt1),
         copies: false,
+        ..Stored::WHOLE
     }
     .to_toml();
     let p = picture(
@@ -348,6 +376,7 @@ fn the_small_copy_for_far_away_is_made_from_the_new_picture() {
     let ask = Stored {
         format: Some(PixelFormat::Dxt1),
         copies: true,
+        ..Stored::WHOLE
     };
     let (mut set, region) = made(0x209);
     let p = picture(
@@ -368,6 +397,7 @@ fn the_small_copy_for_far_away_is_made_from_the_new_picture() {
     let ask = Stored {
         format: Some(PixelFormat::P8Bump),
         copies: true,
+        ..Stored::WHOLE
     };
     let (mut set, region) = made(0x209);
     let p = picture(
@@ -457,6 +487,7 @@ fn bumps_are_kept_as_numbers_where_the_list_of_directions_is() {
         let ask = Stored {
             format: Some(PixelFormat::P8Bump),
             copies: true,
+            ..Stored::WHOLE
         };
         let mut set = base();
         let p = picture(
@@ -531,6 +562,7 @@ fn what_a_picture_takes_is_known_before_it_is_built() {
     let auto = Stored {
         format: None,
         copies: true,
+        ..Stored::WHOLE
     };
     let is = kept_as([8, 8], auto, &GREY.repeat(64), None).unwrap();
     assert_eq!((is.format, is.copies), (PixelFormat::Dxt1, 3));

@@ -480,7 +480,7 @@ pub fn printed(doc: &ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> Resu
 fn append(doc: &mut ForgeDoc, op: Op) -> Result<Op, String> {
     let before = doc.clone();
     doc.ops.push(op.clone());
-    doc.format = doc.format.max(doc.required_format());
+    doc.format = doc.required_format();
     doc.expect = None;
     if let Err(e) = forge_doc::validate(doc, &Limits::default()) {
         *doc = before;
@@ -892,6 +892,7 @@ impl Open {
 
 /// A variant's things as the API answers them.
 pub fn doc_json(asset: &str, map: &str, file: &str, doc: &ForgeDoc) -> Value {
+    let games = forge_doc::object_games(&doc.ops);
     let rows: Vec<Value> = things(doc)
         .iter()
         .map(|t| {
@@ -902,6 +903,9 @@ pub fn doc_json(asset: &str, map: &str, file: &str, doc: &ForgeDoc) -> Value {
                 "removed": t.removed,
                 "item": t.item().map(|tag| format!("tag:{}:{}", tag.group, tag.path)),
                 "piece": t.piece,
+                "games": forge_doc::OBJECT_BLOCKS.contains(&t.block).then(|| {
+                    games.get(&t.target.identity()).copied().unwrap_or(forge_doc::games::GameSet::ALL)
+                }),
                 "notes": t.notes,
                 "fields": t.fields.iter().map(|(name, value)| json!({
                     "field": name,
@@ -1122,8 +1126,19 @@ impl App {
         }
         match doc(self) {
             Ok(doc) => {
+                // Every preview step belongs to the old document. Clear it
+                // before installing the new variant and replay its own steps.
+                let active = self.forge_mode_on();
+                if active && let Err(why) = self.forge_mode_set(false) {
+                    return self.error(why);
+                }
+                let same_level = self.session.map_name() == Some(doc.base.map.as_str());
+                self.forge_variants.armed = None;
                 self.forge_variants.open = Some(Open::new(file, origin, doc));
                 self.open_doc(Doc::Forge);
+                if active && same_level && let Err(why) = self.forge_mode_set(true) {
+                    self.error(why);
+                }
             }
             Err(e) => self.error(e),
         }

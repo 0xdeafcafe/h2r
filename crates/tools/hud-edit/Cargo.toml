@@ -18,6 +18,11 @@ font = { path = "../../formats/font" }
 canvas-fit = { path = "../../platform/canvas-fit" }
 # The overlay stage's items the HUD walk emits (src/overlay.rs).
 frame-scene = { path = "../../engine/frame-scene" }
+# The game's HUD materials and the CPU interpreter for their pixel programs.
+native-render = { path = "../../engine/native-render" }
+tags-material.workspace = true
+shaders = { path = "../../formats/shaders" }
+gfx = { path = "../../platform/gfx", default-features = false }
 # The screen modes the HUD kit's model shares (`layout::Mode`).
 hud-kit-core.workspace = true
 png = { workspace = true }

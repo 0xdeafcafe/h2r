@@ -112,3 +112,25 @@ fn the_level_check_counts_a_left_out_flag_once_it_is_put_in_play() {
     let t = Temp::new("ready-in-play", 3);
     assert_eq!(bomb_spawns(&t.open()), 1);
 }
+
+#[test]
+fn the_problems_link_repairs_flags_and_removes_the_row() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("problem-link", 0);
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let mut app = t.open();
+    app.leave_home();
+    app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
+    let i = app.problems.rows.iter().position(|p| p.area == AREA).unwrap();
+    let link = format!("###problem-{i}-fix");
+    for _ in 0..4 { h.frame(&mut app, 1.0 / 60.0).unwrap(); }
+    h.step(&mut app, &Step::Click(link.clone(), Button::Left)).unwrap();
+    assert!(rows(&app).is_empty());
+    assert_ne!(flags(&app), Some(0));
+    h.frame(&mut app, 1.0 / 60.0).unwrap();
+    assert!(h.scene.find(&link).is_err());
+    app.dispatch(Action::Undo);
+    assert_eq!(flags(&app), Some(0));
+}

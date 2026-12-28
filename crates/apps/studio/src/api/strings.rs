@@ -12,21 +12,26 @@
 //! draft of the app (`app/string_drafts.rs`), written only by
 //! `strings.draft.save`.
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use agent_proto::RpcError;
 use content::package::{Kind, Maps};
-use map::{FourCC, TagId};
-use serde_json::{Map as Object, Value, json};
+use map::FourCC;
+use serde_json::{Value, json};
 use studio_proto::{code, method as m};
-use tags::localization::{Language, Localization, StringId, Unic};
+use tags::localization::{Language, Localization, StringId};
+#[cfg(test)]
+use tags::localization::Unic;
 use ::workspace::strings::{self as overrides, Override};
 
 use super::scenario::tag_id;
 use super::tags::{open_map, resolve};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::localized_strings::{Filter, list_map, overlay, valid_text};
+pub(crate) use crate::app::localized_strings::saved;
+#[cfg(test)]
+use crate::app::localized_strings::{Source, rows};
 use crate::app::package_doc as doc;
 use crate::app::patch_store::SCRATCH;
 use crate::app::string_drafts::{DraftFilter, DraftKey};
@@ -80,7 +85,7 @@ const DRAFT_DISCARD: MethodDef = def(
 );
 
 /// The longest text one override holds, in 16-bit units: the game's UI wrapper copies at most 255 (docs/formats/tags/localization.md).
-const MAX_TEXT: usize = 255;
+pub(super) use crate::app::localized_strings::MAX_TEXT;
 
 /// The most rows one call returns.
 const MAX_LIMIT: usize = 5000;
@@ -106,21 +111,83 @@ impl Provider for Strings {
     }
 }
 
-/// One `unic` tag to list.
-struct Source {
-    tag: String,
-    name: Option<String>,
-    unic: Unic,
-}
+impl App {
+    /// Resolve the same ID and links as the String pane before asking it
+    /// to reveal the row. Invalid names and use numbers leave it alone.
+    pub(crate) fn menus_show_string(&mut self, string: Option<&str>, query: Option<&str>, usage: Option<usize>) -> Result<(), String> {
+        let map = open_name(self).ok_or("Open a level to see its strings")?.to_owned();
+        let language = self.menus.language.code();
+        let current = &self.menus.typed.dock;
+        let query = query.unwrap_or(&current.query).to_owned();
+        let wanted = string.or_else(|| (current.map == map).then_some(current.id.as_deref()).flatten());
+        let (id, name) = if let Some(wanted) = wanted {
+            let key = overrides::parse_id(wanted).map(overrides::id_text).unwrap_or_else(|_| wanted.to_owned());
+            let params = json!({"query":key, "language":language, "limit": MAX_LIMIT});
+            let rows = list(self, &P(&params)).map_err(|why| why.message)?;
+            let row = rows["strings"].as_array().into_iter().flatten()
+                .find(|row| row["id"] == key || row["name"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(wanted)))
+                .ok_or("No such string in this level and language")?;
+            (row["id"].as_str().map(str::to_owned), row["name"].as_str().map(str::to_owned))
+        } else {
+            (None, None)
+        };
+        let uses = id.as_deref().map(|id| self.menus_string_uses(&map, id)).unwrap_or_default();
+        if usage.is_some_and(|n| n >= uses.len()) {
+            return Err("Choose a use listed for this string".into());
+        }
+        self.menus_go(crate::app::menus::View::Screens)?;
+        self.menus.typed.dock = crate::app::menus::texts::Dock {
+            map, id, name, query, language: language.to_owned(), uses, showing: None, reveal: true, rev: self.tags.rev(),
+        };
+        if let Some(n) = usage {
+            self.menus_preview_string(n)?;
+        }
+        self.menus.strings = Some(true);
+        Ok(())
+    }
 
-/// Which of the strings to show.
-struct Filter {
-    /// One language, or all nine.
-    language: Option<Language>,
-    /// Lower case; matches a name, an id or any shown text.
-    query: Option<String>,
-    limit: usize,
-    offset: usize,
+    pub(crate) fn menus_string_state(&self) -> Value {
+        use crate::app::pieces::Front;
+        let dock = &self.menus.typed.dock;
+        if Some(dock.map.as_str()) != open_name(self) {
+            return Value::Null;
+        }
+        let uses = dock.uses.iter().filter_map(|usage| {
+            let screen = match &usage.front {
+                Front::Hud(tag) => format!("hud:{tag}"),
+                Front::Menu(tag) => format!("menu:{tag}"),
+                _ => return None,
+            };
+            Some(json!({"screen":screen, "piece":usage.piece, "state":usage.state}))
+        }).collect::<Vec<_>>();
+        json!({"map":dock.map, "id":dock.id, "name":dock.name, "query":dock.query,
+               "language":dock.language, "use":dock.showing, "uses":uses})
+    }
+
+    pub(crate) fn strings_source_revision(&self) -> (u64, u64) {
+        (0, 0)
+    }
+
+    pub(crate) fn strings_reset(&mut self, key: &DraftKey) -> Result<(), String> {
+        let DraftKey { map, language, id, package } = key;
+        let params = json!({"id": id, "language": language, "package": package, "map": map});
+        super::Api::new().call(self, m::STRINGS_RESET, params).map(drop).map_err(|why| why.message)
+    }
+
+    pub(crate) fn save_string_drafts(&mut self, filter: &DraftFilter) -> Vec<String> {
+        let params = json!({"map": filter.map, "language": filter.language, "package": filter.package});
+        match super::Api::new().call(self, m::STRINGS_DRAFT_SAVE, params) {
+            Ok(done) => done["failed"].as_array().into_iter().flatten().map(|one| {
+                let word = |key: &str| one[key].as_str().unwrap_or_default();
+                format!("{} was not saved: {}", word("id"), word("error"))
+            }).collect(),
+            Err(why) => vec![why.message],
+        }
+    }
+
+    pub(crate) fn strings_draft_changed(&mut self) {
+        self.menus.words_last = true;
+    }
 }
 
 fn list(app: &App, p: &P) -> Reply {
@@ -159,49 +226,7 @@ fn list(app: &App, p: &P) -> Reply {
         }
         None => None,
     };
-    let tags: Vec<(TagId, Option<String>)> = map
-        .tags()
-        .iter()
-        .filter(|t| t.group == unic && want.is_none_or(|w| w == t.id))
-        .map(|t| (t.id, t.name.clone()))
-        .collect();
-    let loc = match Localization::read(&mut map) {
-        Ok(l) => l,
-        // A map without locale tables (a converted or invented one) has
-        // no strings: say why, with the same shape.
-        Err(e) => {
-            let mut v = rows(
-                &Localization::from_tables(std::array::from_fn(|_| {
-                    tags::localization::LocaleTable::decode(&[], Vec::new()).expect("empty table")
-                })),
-                &[],
-                &[],
-                &filter,
-            );
-            v["unavailable"] = json!(format!("the map's localization is not readable: {e}"));
-            decorate(app, &mut v);
-            return Ok(v);
-        }
-    };
-    let mut sources = Vec::new();
-    let mut problems = Vec::new();
-    for (id, name) in tags {
-        match loc.unic(&mut map, id) {
-            Ok(unic) => sources.push(Source {
-                tag: tag_id(id),
-                name,
-                unic,
-            }),
-            Err(e) => problems.push(format!("{}: {e}", tag_id(id))),
-        }
-    }
-    let mut v = rows(&loc, map.strings(), &sources, &filter);
-    if !problems.is_empty() {
-        v["problems"]
-            .as_array_mut()
-            .expect("problems")
-            .splice(0..0, problems.into_iter().map(Value::from));
-    }
+    let mut v = list_map(&mut map, want, &filter);
     decorate(app, &mut v);
     Ok(v)
 }
@@ -216,7 +241,7 @@ fn open_name(app: &App) -> Option<&str> {
 fn decorate(app: &App, v: &mut Value) {
     let package = app.patch_package(None);
     let list = open_name(app)
-        .map(|map| read_lenient(&app.data_root(), &package, map))
+        .map(|map| saved(&app.data_root(), &package, map))
         .unwrap_or_default();
     v["package"] = json!(package);
     // The map the listing read: what a draft, Save and Reset of its rows
@@ -225,46 +250,7 @@ fn decorate(app: &App, v: &mut Value) {
     overlay(v, &list);
 }
 
-/// Show each override in place of the text it replaces: the row's `texts`
-/// hold what the game will show, `overridden` names the languages that are
-/// the package's, and `originals` the map's own text of each.
-fn overlay(v: &mut Value, list: &[Override]) {
-    let Some(rows) = v["strings"].as_array_mut() else {
-        return;
-    };
-    for row in rows {
-        let id = row["id"]
-            .as_str()
-            .and_then(|s| overrides::parse_id(s).ok());
-        let mut overridden = Vec::new();
-        let mut originals = Object::new();
-        for o in list.iter().filter(|o| Some(o.id) == id) {
-            let code = o.language.code();
-            // A language this listing does not show, or the key lacks, has
-            // no text to replace.
-            let Some(own) = row["texts"].get(code).cloned() else {
-                continue;
-            };
-            originals.insert(code.to_owned(), own);
-            row["texts"][code] = json!(o.text);
-            overridden.push(json!(code));
-        }
-        row["overridden"] = Value::Array(overridden);
-        row["originals"] = Value::Object(originals);
-    }
-}
-
-/// The overrides of `package` for `map`; none when the package or its
-/// file is missing or does not read (a listing says nothing of it).
-fn read_lenient(data: &Path, package: &str, map: &str) -> Vec<Override> {
-    doc::item_file(data, package, Kind::Strings, &overrides::file_for(map))
-        .ok()
-        .flatten()
-        .and_then(|t| overrides::parse(&t).ok())
-        .unwrap_or_default()
-}
-
-/// [`read_lenient`] for a write: a file that does not read is refused, not
+/// [`saved`] for a write: a file that does not read is refused, not
 /// written over. The default `scratch` package may not exist yet.
 fn read_strict(data: &Path, package: &str, map: &str) -> Result<Vec<Override>, RpcError> {
     if package == SCRATCH && doc::read(data, package).is_err() {
@@ -374,7 +360,7 @@ fn same_map(p: &P, open: &str) -> Result<(), RpcError> {
 
 /// The text of an override: up to the game's UI buffer, no NUL.
 fn check_text(text: &str) -> Result<(), RpcError> {
-    if text.encode_utf16().count() > MAX_TEXT || text.contains('\0') {
+    if !valid_text(text) {
         return Err(err(
             code::INVALID_PARAMS,
             format!("text: up to {MAX_TEXT} UTF-16 units, with no NUL"),
@@ -498,6 +484,32 @@ fn set(app: &mut App, p: &P) -> Reply {
     }))
 }
 
+/// A text that may be drafted (`tools::change`): its draft's key, and what
+/// the string says now.
+pub(super) struct Draftable {
+    pub key: DraftKey,
+    pub was: Option<String>,
+}
+
+/// Whether string `id` may say `text` in `language`, as [`set`] checks it.
+/// Nothing is drafted.
+pub(super) fn draftable(app: &App, id: &str, language: &str, text: &str) -> Result<Draftable, RpcError> {
+    let params = json!({"id": id, "language": language});
+    let (id, language) = (id_param(&P(&params))?, language_param(&P(&params))?);
+    check_text(text)?;
+    let map = check_key(app, id, language)?;
+    let key = draft_key(&map, &app.patch_package(None), id, language);
+    let was = match app.string_drafts.get(&key) {
+        Some(draft) => Some(draft.to_owned()),
+        None => {
+            let listed = list(app, &P(&json!({"query": key.id, "language": key.language, "limit": MAX_LIMIT})))?;
+            let rows = listed["strings"].as_array().into_iter().flatten();
+            rows.filter(|row| row["id"] == key.id.as_str()).find_map(|row| row["texts"][&key.language].as_str().map(str::to_owned))
+        }
+    };
+    Ok(Draftable { key, was })
+}
+
 fn reset(app: &mut App, p: &P) -> Reply {
     let id = id_param(p)?;
     let language = language_param(p)?;
@@ -612,99 +624,6 @@ fn draft_discard(app: &mut App, p: &P) -> Reply {
     let filter = draft_filter(p, true)?;
     let discarded = app.string_drafts.discard(&filter);
     Ok(json!({ "discarded": discarded, "remaining": app.string_drafts.len() }))
-}
-
-fn id_name(id: StringId, names: &[Option<String>]) -> Option<String> {
-    id.resolve(names).ok().flatten().map(str::to_owned)
-}
-
-/// The listing: one row per string key of each tag, in the order the key
-/// first appears across the shown languages, with its text in each.
-fn rows(loc: &Localization, names: &[Option<String>], sources: &[Source], f: &Filter) -> Value {
-    let languages: Vec<Language> = match f.language {
-        Some(l) => vec![l],
-        None => Language::ALL.to_vec(),
-    };
-    let mut tag_rows = Vec::new();
-    let mut problems = Vec::new();
-    // Each tag's keys, in first-appearance order, and the languages it shows.
-    let mut held: Vec<(Vec<StringId>, Vec<Language>)> = Vec::new();
-    for s in sources {
-        let mut counts = Object::new();
-        let mut keys: Vec<StringId> = Vec::new();
-        let mut shown: Vec<Language> = Vec::new();
-        for &lang in &languages {
-            match loc.entries_for(&s.unic, lang) {
-                Ok(entries) => {
-                    counts.insert(lang.code().into(), json!(entries.len()));
-                    shown.push(lang);
-                    for e in entries {
-                        if !keys.contains(&e.id) {
-                            keys.push(e.id);
-                        }
-                    }
-                }
-                Err(e) => problems.push(format!("{} {}: {e}", s.tag, lang.code())),
-            }
-        }
-        tag_rows.push(json!({ "tag": s.tag, "name": s.name, "counts": counts }));
-        held.push((keys, shown));
-    }
-    // The tags each key is in: a write changes it in every one.
-    let mut tags_of: HashMap<u32, Vec<usize>> = HashMap::new();
-    for (n, (keys, _)) in held.iter().enumerate() {
-        for id in keys {
-            tags_of.entry(id.0).or_default().push(n);
-        }
-    }
-    let mut matched = Vec::new();
-    for (this, (s, (keys, shown))) in sources.iter().zip(&held).enumerate() {
-        for &id in keys {
-            let mut texts = Object::new();
-            for &lang in shown {
-                if let Ok(Some(text)) = loc.text_in(&s.unic, id, lang) {
-                    texts.insert(lang.code().into(), json!(text));
-                }
-            }
-            let name = id_name(id, names);
-            let hex = format!("{:#010x}", id.0);
-            if let Some(q) = &f.query {
-                let hit = name
-                    .as_deref()
-                    .is_some_and(|n| n.to_lowercase().contains(q))
-                    || hex.contains(q.as_str())
-                    || texts
-                        .values()
-                        .any(|t| t.as_str().is_some_and(|t| t.to_lowercase().contains(q)));
-                if !hit {
-                    continue;
-                }
-            }
-            let shared: Vec<Value> = tags_of
-                .get(&id.0)
-                .into_iter()
-                .flatten()
-                .filter(|&&o| o != this)
-                .map(|&o| json!({ "tag": sources[o].tag, "tag_name": sources[o].name }))
-                .collect();
-            matched.push(json!({
-                "tag": s.tag, "tag_name": s.name, "id": hex, "name": name, "texts": texts,
-                "shared": shared,
-            }));
-        }
-    }
-    let total = matched.len();
-    let page: Vec<Value> = matched.into_iter().skip(f.offset).take(f.limit).collect();
-    json!({
-        "languages": Language::ALL.iter().map(|l| l.code()).collect::<Vec<_>>(),
-        "tags": tag_rows,
-        "total": total,
-        "offset": f.offset,
-        "limit": f.limit,
-        "truncated": f.offset + page.len() < total,
-        "strings": page,
-        "problems": problems,
-    })
 }
 
 #[cfg(test)]
@@ -1025,7 +944,7 @@ mod tests {
             .join("strings")
             .join("tiny.yaml");
         // Nothing is written until the first override; scratch is made then.
-        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
+        assert!(saved(&data, SCRATCH, "tiny").is_empty());
         assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap().is_none());
         assert!(!file.exists());
         assert!(put(&data, SCRATCH, "tiny", over(Language::English, "Hi \u{e100}")).unwrap());
@@ -1035,7 +954,7 @@ mod tests {
         assert!(!put(&data, SCRATCH, "tiny", over(Language::English, "Hi \u{e100}")).unwrap());
         assert!(put(&data, SCRATCH, "tiny", over(Language::English, "Hello \u{e101}")).unwrap());
         assert!(put(&data, SCRATCH, "tiny", over(Language::German, "Hallo")).unwrap());
-        let list = read_lenient(&data, SCRATCH, "tiny");
+        let list = saved(&data, SCRATCH, "tiny");
         assert_eq!(
             list.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(),
             [(Language::English, "Hello \u{e101}"), (Language::German, "Hallo")]
@@ -1050,7 +969,7 @@ mod tests {
         // A reset takes one line, then the last takes the file and the item.
         assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap().is_some());
         assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap().is_none());
-        assert_eq!(read_lenient(&data, SCRATCH, "tiny").len(), 1);
+        assert_eq!(saved(&data, SCRATCH, "tiny").len(), 1);
         assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::German).unwrap().is_some());
         assert!(!file.exists());
         assert!(doc::loaded(&data, SCRATCH).unwrap().package.manifest.items.is_empty());
@@ -1075,7 +994,7 @@ mod tests {
         let got = put(&data, SCRATCH, "tiny", over(Language::English, "Again")).unwrap_err();
         assert_eq!(got.code, code::REFUSED);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "strings: [oops");
-        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
+        assert!(saved(&data, SCRATCH, "tiny").is_empty());
         let _ = std::fs::remove_dir_all(&data);
     }
 
@@ -1129,7 +1048,7 @@ mod tests {
         assert_eq!(de["drafts"][0]["id"], "0x08000001");
         assert_eq!(de["count"], 1);
         // Staging wrote nothing.
-        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
+        assert!(saved(&data, SCRATCH, "tiny").is_empty());
         // A change names what it changes.
         for method in [m::STRINGS_DRAFT_SAVE, m::STRINGS_DRAFT_DISCARD] {
             let got = api.call(&mut app, method, json!({})).unwrap_err();
@@ -1137,25 +1056,25 @@ mod tests {
         }
         assert_eq!(app.string_drafts.len(), 3);
         // Save one map's drafts: its lines are written, the other map's stay.
-        let saved = api
+        let done = api
             .call(&mut app, m::STRINGS_DRAFT_SAVE, json!({"map": "tiny"}))
             .unwrap();
-        assert_eq!(saved["saved"].as_array().unwrap().len(), 2);
-        assert_eq!(saved["failed"], json!([]));
-        assert_eq!(saved["remaining"], 1);
-        let list = read_lenient(&data, SCRATCH, "tiny");
+        assert_eq!(done["saved"].as_array().unwrap().len(), 2);
+        assert_eq!(done["failed"], json!([]));
+        assert_eq!(done["remaining"], 1);
+        let list = saved(&data, SCRATCH, "tiny");
         assert_eq!(
             list.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(),
             [(Language::English, "Hi"), (Language::German, "Hallo")]
         );
-        assert!(read_lenient(&data, SCRATCH, "other").is_empty());
+        assert!(saved(&data, SCRATCH, "other").is_empty());
         // Discard drops the rest without writing it.
         let gone = api
             .call(&mut app, m::STRINGS_DRAFT_DISCARD, json!({"all": true}))
             .unwrap();
         assert_eq!(gone["discarded"], 1);
         assert!(app.string_drafts.is_empty());
-        assert!(read_lenient(&data, SCRATCH, "other").is_empty());
+        assert!(saved(&data, SCRATCH, "other").is_empty());
         let _ = std::fs::remove_dir_all(&data);
     }
 
@@ -1171,8 +1090,8 @@ mod tests {
         app.string_drafts.set(draft("tiny", "en", "mine", GREETING), "Mine".into());
         assert_eq!(app.string_drafts.len(), 2);
         api.call(&mut app, m::STRINGS_DRAFT_SAVE, json!({"package": "mine"})).unwrap();
-        assert_eq!(read_lenient(&data, "mine", "tiny")[0].text, "Mine");
-        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
+        assert_eq!(saved(&data, "mine", "tiny")[0].text, "Mine");
+        assert!(saved(&data, SCRATCH, "tiny").is_empty());
         assert_eq!(app.string_drafts.len(), 1);
         let _ = std::fs::remove_dir_all(&data);
     }
@@ -1192,9 +1111,9 @@ mod tests {
         app.string_drafts.listed = Some(DraftGroup { map: "tiny".into(), language: "en".into(), package: "mine".into() });
         let before = app.string_drafts.revision();
         app.dispatch(Action::SaveStrings);
-        let mine = read_lenient(&data, "mine", "tiny");
+        let mine = saved(&data, "mine", "tiny");
         assert_eq!(mine.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(), [(Language::English, "Mine")]);
-        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty(), "another package's draft is not written");
+        assert!(saved(&data, SCRATCH, "tiny").is_empty(), "another package's draft is not written");
         assert_eq!(app.string_drafts.len(), 2, "the drafts out of view stay");
         assert!(app.string_drafts.get(&draft("tiny", "de", "mine", GREETING)).is_some());
         // The write moved the revision: the page lists again and shows it.
@@ -1202,7 +1121,7 @@ mod tests {
         // Save all writes the rest.
         app.dispatch(Action::SaveAllStrings);
         assert!(app.string_drafts.is_empty());
-        assert_eq!(read_lenient(&data, SCRATCH, "tiny")[0].text, "Scratch");
+        assert_eq!(saved(&data, SCRATCH, "tiny")[0].text, "Scratch");
         let _ = std::fs::remove_dir_all(&data);
     }
 
@@ -1253,7 +1172,7 @@ mod tests {
         // The long one stays a draft and wrote nothing.
         assert_eq!(done["remaining"], 1);
         assert!(app.string_drafts.get(&draft("tiny", "de", SCRATCH, GREETING)).is_some());
-        let list = read_lenient(&data, SCRATCH, "tiny");
+        let list = saved(&data, SCRATCH, "tiny");
         assert_eq!(list.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(), [(Language::English, full.as_str())]);
         assert!(check_text(&"x".repeat(MAX_TEXT)).is_ok());
         assert!(check_text(&"x".repeat(MAX_TEXT + 1)).is_err());

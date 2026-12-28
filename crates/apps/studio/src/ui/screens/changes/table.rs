@@ -6,15 +6,14 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::StyleVar;
 
 use super::command::Ask;
-use super::parts::{Head, Ring, Sight};
+use super::parts::{Ring, Sight};
 use crate::app::App;
 use crate::app::changes_rows::RowKey;
-use crate::ui::kit::button::Tool;
-use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::{Touch, scroll};
+use crate::ui::kit::touch::Touch;
 use crate::ui::shell::Cx;
 
 /// The column a table is sorted by, and whether from the top down.
@@ -69,6 +68,7 @@ pub(super) struct Look<'a> {
     /// Its window's id, and what its parts' ids start with.
     pub id: &'static str,
     pub size: [f32; 2],
+    pub actions: bool,
     pub columns: &'a [Column<'a>],
     /// The cells of a line its columns show.
     pub cells: &'a [usize],
@@ -86,7 +86,6 @@ pub(super) struct Hit {
 /// What a table keeps between frames.
 #[derive(Default)]
 pub(super) struct Table {
-    head: Head,
     ring: Ring,
     /// The groups that are not as they start.
     turned: BTreeSet<String>,
@@ -127,7 +126,7 @@ impl Table {
     ) -> Hit {
         let ui = cx.ui;
         let mut hit = Hit::default();
-        let [w, h] = look.size;
+        let w = look.size[0];
         // Something asked for the lead: its group opens for it.
         if self.go
             && let Some(lead) = lead
@@ -136,14 +135,17 @@ impl Table {
         {
             self.turn(&group.key);
         }
-        hit.sort = self.head.draw(ui, look.id, look.columns, look.sorted);
-        scroll(ui, &format!("##{}", look.id), [w, (h - size::BAND).max(1.0)], || {
+        let rows = row::Rows::default().table(w);
+        let rows = if look.actions { rows.actions() } else { rows };
+        let rows = if groups.iter().any(|g| !g.words.is_empty()) { rows.grouped() } else { rows };
+        let mut dock = Dock::new(ui, Area::here(ui, look.size));
+        hit.sort = dock.top(size::BAND, |_| rows.within(ui, || row::table_head(ui, look.id, look.columns, look.sorted))).flatten();
+        dock.fill(|area| rows.scroll(ui, &format!("##{}", look.id), area.size(), || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            self.head.measure(ui);
             hit.ask = first(cx);
             let sight = Sight::of(ui);
             for (n, group) in groups.iter().enumerate() {
-                if !group.words.is_empty() && sight.has(ui, size::BAND) {
+                if !group.words.is_empty() && sight.has(ui, size::row()) {
                     hit.ask = self.band(cx, look.id, n, group).or(hit.ask.take());
                 }
                 if !self.open(group) {
@@ -152,9 +154,9 @@ impl Table {
                 for line in &group.lines {
                     if self.go && lead == Some(&line.key) {
                         self.go = false;
-                        sight.bring(ui, size::ROW);
+                        sight.bring(ui, size::row());
                     }
-                    if !sight.has(ui, size::ROW) {
+                    if !sight.has(ui, size::row()) {
                         continue;
                     }
                     let cells: Vec<&str> = look.cells.iter().map(|c| line.cells.get(*c).map_or("", String::as_str)).collect();
@@ -164,7 +166,7 @@ impl Table {
                 }
             }
             self.go = false;
-        });
+        }));
         hit
     }
 
@@ -172,25 +174,24 @@ impl Table {
     fn band<K>(&mut self, cx: &mut Cx<'_, '_>, id: &str, n: usize, group: &Group<K>) -> Option<Ask> {
         let ui = cx.ui;
         let id = format!("{id}-group-{n}");
-        let mut open = self.open(group);
-        let mut ask = None;
-        let turned = match &group.switch {
-            Some((on, keys)) => form::band_with(ui, &id, &group.words, &group.note, &mut open, size::TOOL, || {
-                let (name, does) = if *on {
-                    ("Turn them off", "Keeps the changes of this, and the game does without them")
-                } else {
-                    ("Turn them on", "The game gets the changes of this again")
-                };
-                if Tool::new(&format!("{id}-on"), Icon::Show, name, does).switch(*on).show(ui) {
-                    ask = Some(Ask::Turn(keys.clone(), !on));
-                }
-            }),
-            None => form::band(ui, &id, &group.words, &group.note, &mut open),
-        };
-        if turned {
+        let open = self.open(group);
+        let mut row = row::Row::new(&id, &group.words).tree(0, Some(open))
+            .icon(Icon::Folder).note(&group.note).does("Folds and opens the group");
+        if let Some((on, _)) = &group.switch {
+            row = if *on {
+                row.eye(true, "Turn them off", "Keeps these changes and leaves them out of the game")
+            } else {
+                row.eye(false, "Turn them on", "The game uses these changes again")
+            };
+        }
+        let hit = row.show(ui);
+        if hit.clicked || hit.fold.is_some() || (!open && crate::ui::kit::drag::sprung(ui, &hit.at)) {
             self.turn(&group.key);
         }
-        ask
+        if hit.trail {
+            return group.switch.as_ref().map(|(on, keys)| Ask::Turn(keys.clone(), !on));
+        }
+        None
     }
 }
 

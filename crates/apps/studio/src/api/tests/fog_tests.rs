@@ -41,9 +41,9 @@ fn a_preset_and_its_changes_are_each_a_step() {
     assert_eq!((&came["air"]["whose"], &came["mist"]), (&json!("level"), &Value::Null));
     assert_eq!(came["mist_refused"], Value::Null);
 
-    let laid = call(&mut api, &mut app, m::FOG_PRESET, json!({"name": "graveyard"}));
+    let laid = call(&mut api, &mut app, m::FOG_PRESET, json!({"name": "marsh"}));
     assert_eq!(laid["air"]["whose"], json!("document"));
-    assert!(close(&laid["air"]["near"]["full"], 190.0) && laid["mist"]["height"].is_number(), "{laid}");
+    assert!(close(&laid["air"]["near"]["full"], 95.0) && laid["mist"]["height"].is_number(), "{laid}");
 
     let seen = call(&mut api, &mut app, m::FOG_AIR, json!({"sight": 60.0}));
     assert!(close(&seen["air"]["sight"]["far"], 60.0), "{seen}");

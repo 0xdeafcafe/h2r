@@ -5,7 +5,6 @@
 //! no page of its own starts here too ([`New`]).
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
@@ -21,10 +20,16 @@ use crate::asset_maker::code::{self, Described};
 use crate::asset_maker::{self as maker, CodeRun, CodeState, LikeSet, Source, Traits, View};
 use crate::imagegen::Alpha;
 
+mod keep_pictures;
+mod material_pictures;
+pub(super) mod picture_references;
+
 /// What a row of the New menu starts that is neither a page of its own nor
 /// a file's (`app::commands::catalogue`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum New {
+    /// Choose Sound in the shared New dialog.
+    Sound,
     /// Pictures like one of the game's, on the Make page.
     Like,
     /// A picture or a sound from a script, on the Make page.
@@ -72,9 +77,11 @@ impl App {
     /// Starts `what`. The one that has nothing to start with says so.
     pub fn make_new(&mut self, what: New) {
         match what {
+            New::Sound => self.dialogs.new_map.get_or_insert_default().route = 3,
             New::Like | New::Code => {
                 self.make_show(if what == New::Like { View::Like } else { View::Code });
                 self.maker.ui.like = None;
+                self.maker.ui.picture = None;
                 if let Err(why) = self.open_page("make") {
                     self.error(why);
                 }
@@ -101,6 +108,12 @@ impl App {
     /// tag path, verdict or word of the last one carries over to it.
     pub fn make_show(&mut self, view: View) {
         let ui = &mut self.maker.ui;
+        use crate::asset_maker::Route;
+        let route = match view { View::Like => Route::Like, View::Code => Route::Code };
+        if ui.route != route {
+            ui.route = route;
+            ui.said = None;
+        }
         if ui.view != view {
             ui.view = view;
             ui.tag.clear();
@@ -542,7 +555,7 @@ impl App {
         // Where the import and the recipe go, checked before anything is written.
         let target = check_target(&data, package, made_as, tag).map_err(refused)?;
         let dir = recipe_dir(&target.dir, &target.file);
-        let rel = dir.strip_prefix(&target.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+        let rel = hostfs::slash_path(dir.strip_prefix(&target.dir).unwrap_or(&dir));
         let ext = script.extension().and_then(|e| e.to_str()).unwrap_or("go");
         let (script_file, params_file) = (format!("{name}.{ext}"), format!("{name}.params.json"));
         let record = json!({
@@ -576,7 +589,7 @@ impl App {
         Ok(out)
     }
 
-    /// The message that asks the Chat to write a generator script for `name`.
+    /// The message that asks the assistant to write a generator script for `name`.
     /// `like` is the bitmap whose traits it should match, when there is one.
     pub fn make_code_ask(
         &mut self,
@@ -609,30 +622,6 @@ impl App {
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         std::fs::write(dir.join("request.md"), &text).map_err(|e| e.to_string())?;
         Ok((text, source))
-    }
-
-    /// Sends `text` into the Chat session (`rush session send`), on a
-    /// thread. An error when there is no Chat session yet.
-    pub fn make_code_send_to_chat(&mut self, text: &str) -> Result<(), String> {
-        let id = self.chat_session().ok_or("no Chat session yet: open the Chat first")?.to_owned();
-        let args = super::chat_session::send_args(&id);
-        let text = text.to_owned();
-        std::thread::spawn(move || {
-            let Ok(rush) = super::rush_run::find_rush() else { return };
-            let mut cmd = Command::new(rush);
-            for k in super::chat_session::inherited_agent_env() {
-                cmd.env_remove(k);
-            }
-            let child = cmd.args(&args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-            if let Ok(mut c) = child {
-                if let Some(mut stdin) = c.stdin.take() {
-                    use std::io::Write;
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-                let _ = c.wait();
-            }
-        });
-        Ok(())
     }
 }
 
@@ -869,7 +858,7 @@ struct Facts {
 }
 
 const PACKAGE: &str = "a local package to keep into";
-const SANDBOX: &str = "the macOS sandbox (sandbox-exec) and the go tool, for Make with code";
+const SANDBOX: &str = "the system's sandbox and the go tool, for Make with code";
 pub const SOURCE: &str = "the image source ready (Codex installed and signed in, by default)";
 const BLOCKOUT: &str = "a block-out map open";
 /// The text of why no AI maker makes a kind.
@@ -886,13 +875,13 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
         (K::Bitmap, R::Classic) => {
             c.maker = "Import a PNG, or Make with code";
             c.methods = &["import.bitmap", "make.code.ask", "make.code.run", "make.code.keep"];
-            c.input = "a PNG, or a generator script the Chat writes";
+            c.input = "a PNG, or a generator script the assistant writes";
             c.needs = vec![need(PACKAGE, f.package), part(SANDBOX, f.sandbox)];
         }
         (K::Bitmap, R::Ai) => {
-            c.maker = "Make one like this, or New picture";
-            c.methods = &["make.like", "make.like.result", "make.like.keep", "asset.new"];
-            c.input = "words and the measured traits of an image; never its pixels, never a retail picture";
+            c.maker = "Make with references, or New picture";
+            c.methods = &["make.picture.open", "make.picture.start", "make.picture.result", "make.picture.keep", "make.like", "make.like.result", "make.like.keep", "asset.new"];
+            c.input = "words, measured traits and picked pictures";
             c.needs = vec![
                 need(SOURCE, f.source_ready),
                 need(PACKAGE, f.package),
@@ -903,7 +892,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
         (K::Sound, R::Classic) => {
             c.maker = "Import a WAV, or Make with code";
             c.methods = &["import.sound", "make.code.ask", "make.code.run", "make.code.keep"];
-            c.input = "a 16-bit PCM WAV, or a generator script the Chat writes";
+            c.input = "a 16-bit PCM WAV, or a generator script the assistant writes";
             c.needs = vec![need(PACKAGE, f.package), part(SANDBOX, f.sandbox)];
         }
         (K::Sound, R::Ai) => {
@@ -916,7 +905,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![need(PACKAGE, f.package)];
         }
         (K::Model, R::Ai) => {
-            c.none = Some("ick has no model generator: ai.generate's model kind has no provider");
+            c.none = Some(super::model_view::blank::NO_MODEL_MAKER);
         }
         (K::Shader, R::Classic) => {
             c.maker = "New tag (shad), then the shader editor";
@@ -932,12 +921,12 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![need(BLOCKOUT, f.blockout)];
         }
         (K::Material, R::Ai) => {
-            c.maker = "Material look from the key concept";
-            c.methods = &["concept.generate", "look.measure", "look.suggest", "look.draft", "look.generate"];
-            c.input = "a concept board painted from words; the owner picks and accepts its key";
+            c.maker = "Make matching maps, or use a key concept";
+            c.methods = &["make.picture.open", "make.picture.start", "make.picture.result", "make.picture.keep", "concept.generate", "look.measure", "look.suggest", "look.draft", "look.generate"];
+            c.input = "a material with pictures, or an accepted key concept";
             c.needs = vec![
-                need(BLOCKOUT, f.blockout),
                 need(SOURCE, f.source_ready),
+                part(BLOCKOUT, f.blockout),
                 part("an accepted key concept (concepts/chosen.yaml), for the look", f.key),
             ];
             c.source = Some(source);
@@ -1008,7 +997,7 @@ impl App {
         let file = file.to_owned();
         let reply = match drop {
             DropKind::Bitmap => {
-                let reply = import_bitmap(&self.data_root(), &file, &package, &tag).map_err(words)?;
+                let reply = self.bring_bitmap(&file, &package, &tag).map_err(words)?;
                 self.refresh_package_document();
                 reply
             }
@@ -1035,7 +1024,7 @@ impl App {
         Ok("The brush's bench sets Material by face role".into())
     }
 
-    /// File > New, **Material look from a concept**: the Review panel, on the
+    /// File > New, **Material look from a concept**: the History, on the
     /// newest concept board when there is one. What it says once open.
     pub fn make_open_concepts(&mut self) -> String {
         let newest = self
@@ -1045,13 +1034,12 @@ impl App {
             .rev()
             .find(|i| matches!(i.kind, super::review::Kind::ConceptSet))
             .map(|i| i.id);
-        self.reviews.focus = true;
         match newest {
             Some(id) => {
-                self.reviews.selected = Some(id);
-                "The concept board is in the Review panel: Key a painting, then the look is made from it".into()
+                let _ = self.review_open(id);
+                "The concept board is in History: Key a painting, then the look is made from it".into()
             }
-            None => "No concept board yet: an agent makes one (concept.generate), and it shows in the Review panel".into(),
+            None => "No concept board yet: an agent makes one (concept.generate), and it shows in History".into(),
         }
     }
 }
@@ -1094,10 +1082,10 @@ mod tests {
         for k in [MakeKind::Sound, MakeKind::Model, MakeKind::Shader, MakeKind::Effect] {
             assert_eq!(state(k, MakeRoute::Ai), "none", "{k:?}");
         }
-        // An AI maker names its image source and promises words only.
+        // An AI maker names its image source and sends only pictures a person picked.
         let ai = table.iter().find(|c| c.kind == MakeKind::Bitmap && c.route == MakeRoute::Ai).unwrap();
         assert_eq!(ai.source, Some("codex"));
-        assert!(ai.input.contains("never a retail picture"));
+        assert!(ai.input.contains("picked pictures"));
         for k in MakeKind::ALL {
             assert_eq!(MakeKind::of(k.id()), Some(k));
         }
@@ -1113,7 +1101,7 @@ mod tests {
         assert_eq!(ai.state(), "needs");
         assert_eq!(ai.missing(), vec![SOURCE]);
         let material = cell(MakeKind::Material, MakeRoute::Ai, &f, "codex");
-        assert_eq!(material.missing(), vec![BLOCKOUT, SOURCE]);
+        assert_eq!(material.missing(), vec![SOURCE], "a level it is for is a help, not a must");
         let shader = cell(MakeKind::Shader, MakeRoute::Classic, &Facts { shad: false, ..facts(true) }, "codex");
         assert_eq!(shader.missing(), vec!["New tag offers shad"]);
         assert_eq!(ai.json()["missing"], json!([SOURCE]));

@@ -8,7 +8,12 @@ their tags, scenario placements, playlists and UI screens,
 through JSON methods on a local socket. The style is the game's agent API
 ([agent-api.md](../../../extensions/agent/agent-api.md), `h2 agent`): JSON-RPC 2.0, one
 object per line, short forms on the command line, scripts on stdin, and a
-`session.methods` call that lists every method with its params and result. It narrows: `prefix` (`shell.`), `match` (words of the name or summary, any case: `new map`) and `brief` (one line of help a method, to scan the list in a screenful).
+`session.methods` call that lists every method with its params and result. An AI starts with the ten tools over them ([Studio's tools for an AI](studio-tools.md), `h2studio mcp`). It narrows: `prefix` (`shell.`), `match` (words of the name or summary, any case: `new map`) and `brief` (one line of help a method, to scan the list in a screenful).
+
+The descriptions and the answers of every method are in the system's own words: "this Mac",
+"the Keychain" and `Cmd+S` on a Mac are "this PC", "Windows Credential
+Manager" and `Ctrl+S` on Windows
+([host-shell.md](../../../platform/host-shell/host-shell.md#words-wordsrs)).
 
 Status: first slice built (`crates/apps/studio/src/api`, `crates/apps/studio-proto`).
 The Tags tool (`tag.*`), the HUD tool (`hud.*`) and the models provider
@@ -16,11 +21,21 @@ The Tags tool (`tag.*`), the HUD tool (`hud.*`) and the models provider
 `custom.*` are planned: listed by `session.methods` as `planned` and
 answering `NOT_YET` until their tools register.
 
+## World inspection
+
+`world.tool {"tool":"inspect"}` keeps picks beside the World picture.
+`inspect.pick {"x":0.5,"y":0.5,"shift":true}` requests a pixel with lights
+and transparent surfaces. Coordinates are fractions of the picture.
+`inspect.face {"address":"game:face/0/c0/0/0","show":true}` opens an existing
+face from the level without needing a running game. Omit `show` to read
+without navigating. `inspect.time {"step":5}` sets the step size. See
+[Inspect](../inspect.md) for what the game and level can report.
+
 ## UV layouts
 
 Open a render section with `geometry.open` and select elements with
 `mesh.select`. Each UV method accepts an optional `target` and otherwise
-uses the active target. The Modeling inspector uses the same mesh operations.
+uses the active target. World Geometry uses the same operations in Wrap.
 
 | Method | Example params | Result |
 |---|---|---|
@@ -51,7 +66,21 @@ Two ways to have an editor to talk to:
   `--hopper`, ...), so a run can begin with a map open. Between requests
   it runs the game link as the window does between frames, so it holds
   the one game session, and answers `game.*` and
-  `mirror.*`. It runs until killed.
+  `mirror.*`. Opening a level starts that level's game, an
+  `h2 play --editor` process that waits hidden until something asks for it.
+  Studio runs until SIGTERM, SIGINT or SIGHUP. It says on stderr which it was
+  and what call that cut short, then ends the game and the level view and
+  removes its socket (`studio::stop`). A call has 3 seconds to finish, and a
+  second signal ends Studio at once. The game closes itself when Studio is
+  gone some other way.
+- **Private serve.** `--serve --isolated` takes an absolute `--socket`,
+  `--data` equal to the absolute `H2_DATA`, and absolute
+  `H2_CACHE_ROOT` and `H2_CONFIG_ROOT` directories. Give each worker its
+  own directories and socket. It uses private game discovery and an
+  offline Live account, and skips startup tidying, device discovery and
+  automatic game starts. World still draws through `level-view`. Use
+  `--with-stdin` when a parent owns the session, so closing the parent's
+  pipe lets Studio and the renderer shut down.
 
 The socket is `--socket`, else `$H2_STUDIO`, else `studio.sock` in the
 game's cache directory beside `agent.sock`. The editor accepts local AF_UNIX
@@ -78,6 +107,28 @@ A call is a method and JSON params, or a short form (`h2 studio --help`
 lists them). Results print as pretty JSON, one compact line per call in a
 `-` script. An error prints to stderr as JSON (`{"code", "message",
 "data"}`) and exits 1; a script stops at its first error.
+
+### A call that takes long
+
+One thread answers every call, in turn, and most take milliseconds. One that
+takes long says what it is doing (`api/doing.rs`), and `h2 studio` prints it on
+stderr every 5 seconds:
+
+```
+h2studio: reading the object for the game's renderer (35 s)
+```
+
+| | |
+|---|---|
+| A client asks for it | `"progress": true` beside `"id"` in the request (`agent_proto::Request::progress`, `Client::on_progress`) |
+| It gets, before the answer | `{"jsonrpc": "2.0", "method": "progress", "params": {"id", "doing", "seconds"}}`, `seconds` being how long that step has run |
+| `--timeout` (default 120 s) | starts again with each |
+| A call queued behind the slow one | is told the same |
+| A step that says nothing | the call ends at `--timeout`; Studio goes on with it and answers the next call after it |
+
+`model.render` says its steps. A tool that ends commands after a time of its
+own ends a Studio that it started too: start `h2studio --serve` apart from the
+command that calls it.
 
 ### The agent socket
 
@@ -199,13 +250,19 @@ CPU per thread name since the last call:
 
 ## studio.update and studio.restart
 
-Whether Studio's own executable, or the `h2` of the game it started, is
-newer on disk, and the restart that answers it
-([update.md](../update.md)). `h2 studio studio.update` lists what the bar
-shows; `h2 studio studio.restart '{"what":"studio"}'` closes Studio and
-starts it again on the same level and chain (`held: true` when the save
-prompt is waiting; refused in `--serve`), `{"what":"game"}` stops the game
-Studio started and starts it again.
+Studio and the game it starts report the state of their executables on
+disk through `h2 studio studio.update`. Use
+`h2 studio studio.restart '{"what":"studio"}'` to restart the window.
+The answer gives `from_pid` for the request, and `held: true` if the
+save question is open. The old socket closes with the window.
+
+On the replacement socket,
+`h2 studio studio.restart '{"what":"status"}'` reports the records and
+timings, including the first frame and the first usable frame. Wait for
+`pending: false` and `usable_frame_ms` before comparing the results.
+The status is also available on a window that has not restarted.
+`{"what":"game"}` stops and starts the game Studio owns.
+See [Updates and restart](../update.md#agent-api).
 
 ## The command layer
 
@@ -249,22 +306,23 @@ What goes through actions, from both sides:
 | Show or hide viewport layers | `SetLayers`, `SetOverlay` | World’s View menu, View > Halo 1 overlay | `view.layers` |
 | Choose what the level is drawn with | `SetLighting` (a look of the game's renderer: Game, Flat, Lightmap only, Collision; it applies to whichever picture shows) | the View menu's Shading rows | `view.lighting {lit?, mode?}` |
 | Navigate tag fields | `Navigate` | inspector links and breadcrumbs | `nav.go`, `nav.back`, `nav.forward` |
-| Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)`, `Steps { undo, count }` | Edit menu, keys, every editor's Undo and Redo button, the lists held behind the toolbar's | `doc.undo`, `doc.redo` |
+| Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)`, `StepModel { undo }`, `Steps { undo, count }` | Edit menu, keys, every editor's Undo and Redo button, the lists held behind the toolbar's | `doc.undo`, `doc.redo` |
 | Save | `Save`, `SaveMapAs`, `SaveHopper(As)` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |
 | Open as Tag data | `OpenFields {asset, map}` | a Browser tag row's menu, **Tag data** in Edit's **Open with** | `shell.open {asset, tab: "data"}` |
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, PlaceMarker, Move, Rotate, SetProperty, Delete, Export, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.rotate`, `forge.variant.delete`, `forge.export`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
 | The Live account and a variant's upload | `Live(LiveAction::{SignIn, SignOut, Menu})`, `Forge(ForgeAction::{Preview, Upload})` | **Tools > Live account** (the sign-in boxes, or your gamertag, **Sign out**, and **Playlists** for a Live admin), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
-| Command pane | Document, placement, scope and panel navigation, menu commands and registered API actions; what matches nothing goes to the agent | Cmd/Ctrl+K or Cmd/Ctrl+P, the Chat's row | `command.list`, `command.run`, `shell.command` |
+| Command pane | Document, placement, scope and panel navigation, menu commands and registered API actions; what matches nothing goes to the agent | Cmd/Ctrl+K or Cmd/Ctrl+P, the assistant's row | `command.list`, `command.run`, `shell.command` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant`, `PlaylistLive(PlaylistLiveAction)` | the Playlists page: its cards, its pickers, the kinds of an unused slot, the old playlists, and its Live pane | `playlist.set`, `playlist.entry`, `playlist.entry_variant`, `playlist.live.*` |
-| UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
-| UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the UI Screens tool's canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
+| Menus and HUD | `Menus(MenusAction)`: the view, the screen, what it is drawn at, the walk, mends, an icon or a part of the kit put on it | the page Menus and HUD | `menus.*` |
+| UI screens | `UiPick`, `UiPress`, `UiBrowse` | the page Menus and HUD | `ui.pick`, `ui.press`, `ui.select_folder` |
+| UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the page Menus and HUD: canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
 | Playtest | `play::playtest::decide` | F5, Play button, Game menu and confirmation dialog | `game.play {confirm?, prompt?}` |
-| Playtest settings | `play::pair::Bridge` | World and Playtest Setup, Game menu and spawn picker | `game.settings {sandbox?, loadout?, spawn?, pause_while_editing?, keep_game_loaded?, game_start?, live_world?, game_audio?}` |
+| Playtest settings | `play::pair::Bridge` | World and Playtest Setup, Game menu and spawn picker | `game.settings {sandbox?, loadout?, spawn?, pause_while_editing?, keep_game_loaded?, game_start?, warm_up?, live_world?, game_audio?}` |
 | Live selection | `play::select` | click a live object, Aim select in the bar or Game menu | `mirror.pick`, `mirror.aim_select` |
 | Shared camera and player moves | `play::presence` | viewport camera menu, T and Shift+T | `mirror.camera`, `mirror.player` |
-| Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.stop`, `game.control`, `game.possession`, `mirror.control`, `game.edit`, `game.grip`, `game.vr` |
+| Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.stop`, `game.need`, `game.cost`, `game.control`, `game.possession`, `mirror.control`, `game.edit`, `game.grip`, `game.vr` |
 | A tag tried in the game | `play::try_it::Op` | the tag page's Drive, Fire and Damage | `preview.try`, `preview.do`, `preview.stop`, `preview.state` |
 
 The Playlists page's text, weights and player counts are written as they are
@@ -315,16 +373,18 @@ Each tab has its own undo stack:
 - **Refusal.** An undo is `REFUSED` while a later edit of another tag writes the same bytes, or both added strings; that one is undone first.
 - **Which stack.** Undo and Redo in the window, and every editor's Undo and Redo button, take the front tab's stack while the Tags tool shows its tag, or the picture's own while one is in front; else the tool's.
 - **The map.** `{"doc": "map"}` and `{"doc": "tags"}` name one stack: the placement edits and the tag edits of the open map in the order they were made, by the same rule. While a map is browsed, `"tags"` is the browsed draft's own stack.
+- **The models.** `{"doc": "model"}` is what a model's page steps, whatever is in front (`Action::StepModel`, `App::model_step`): the edits of the meshes (`model.wrap.set`, `mesh.op`), the map's and the pictures', in the order they were made. A wrap edit and what it painted are one step. `{"doc": "bitmaps"}` and a picture's own tab take that step back too while it is the meshes' newest, and are `REFUSED` with this call named when it is not. There is nothing to save by that name.
 - **Names.** `doc.undo` and `doc.redo` without a `doc` answer the names of the steps left each way, `undo` and `redo`, the next one first and at most 15. `steps` takes that many at once and stops at one that is refused.
 - **Closing.** Closing a tag tab keeps its edits: they are the map's, saved or dropped with it.
 
 | Method | Does |
 |---|---|
-| `shell.tabs` | a pure read: it syncs and starts nothing (the window's frame keeps the tabs). The tabs in order, the `front` one (null when Home is in front, with `home` true), the `scope` shown, the [Library](agent-api-workspace.md#layout) under `library` (`open`, `width`, `scope`) and the `body` the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench`, `dock` or a page of its own, `page:session`, `page:rendering`, `page:objects`, `page:devices`, `page:games`, or a tool's `page:make`, `page:history`, `page:shortcuts`, `page:new-asset`, `page:generate-lightmaps`; null before any frame; `Frame::body_drawn`, set in `ui/frame.rs`); the frame's description under `frame` ([frame.md](../frame.md#pages-and-focus): the front page, the body it draws and the window draws, the strip with Home (`home`) always pinned first, World pinned next while a level is open and the other link pages (`session`, `rendering`, `objects`, `devices`, `imports`, `games`, `vr`, `films`, `packages`, `strings`, `fonts` and the tools' `make`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`), the focus history and the frames whose drawn body disagreed); per tab its `doc` id, its stable `key`, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `tab` (the tab it opens on: `data` when opened as Tag data, else the kind tab's id, as `tag.view` names it), `id`, `group`, `map`, `preview` (the preview tab, which the next preview takes) and `scope` (`map`, `all`, or null when the map may not write the tag) |
+| `shell.tabs` | a pure read: it syncs and starts nothing (the window's frame keeps the tabs). The tabs in order, the `front` one (null when Home is in front, with `home` true), the `scope` shown, the [Library](agent-api-workspace.md#layout) under `library` (`open`, `width`, `scope`) and the `body` the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench`, `dock` or a page of its own, `page:session`, `page:rendering`, `page:objects`, `page:devices`, `page:games`, or a tool's `page:make`, `page:history`, `page:shortcuts`, `page:new-asset`, `page:generate-lightmaps`; null before any frame; `Frame::body_drawn`, set in `ui/frame.rs`); the frame's description under `frame` ([frame.md](../frame.md#pages-and-focus): the front page, the body it draws and the window draws, the strip with Home (`home`) always pinned first, World pinned next while a level is open and the other link pages (`session`, `rendering`, `objects`, `devices`, `imports`, `games`, `vr`, `films`, `packages`, `strings`, `fonts`, `controls` and the tools' `make`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`), the focus history and the frames whose drawn body disagreed); per tab its `doc` id, its stable `key`, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `tab` (the tab it opens on: `data` when opened as Tag data, else the kind tab's id, as `tag.view` names it), `id`, `group`, `map`, `preview` (the preview tab, which the next preview takes) and `scope` (`map`, `all`, or null when the map may not write the tag) |
 | `shell.front {tab?}` | the `front` tab, `home` or a document tab's id, the `home` flag, the `tool` shown, the `scope` (the layout the front tab picks, read only: no call sets it) and every tab's id in `tabs`, `home` first. With `tab` (`doc` names the same), brings that one forward as a click on it does: `home` brings Home forward and leaves every document open; a document id is `shell.focus`. An unknown tab is `INVALID_PARAMS` and lists the open ones |
 | `shell.state` | `tool` (the tool shown) and each panel the window draws for the scope and tool shown, by its window id (`panel`) and tab `title`, with its `state` before its own content: `ready`, `loading`, `empty`, `error` or `stale`. A state that is not `ready` has its one line in `text`; `loading` adds `fraction` (null when the share done is unknown) and `cancel`, `error` adds `why`, an `empty` the window draws as nothing (a panel beside it asks for the same thing) adds `quiet: true`, and `action` is the one command the state offers, as `{id, label}`. Read from the document state alone (`App::panel_state`), so it answers the same headless ([studio-redesign.md](../studio-redesign.md), "States") |
-| `shell.capture {size?, scale?, frames?, out?, chat?, menu?, components?, items?}` | draws the shell for the open state at `size` points (default 1440 x 900) and `scale` (1, 1.5, 2) through the same offscreen frames as the UI quality gate ([ui-quality-gate.md](../ui-quality-gate.md)), waits for the renderer's picture where the World shows it ([level-view.md](../level-view.md#who-reads-the-picture)), writes the PNG (`out`, by default under `studio/shell` in the cache directory; refused inside a Git checkout) and answers `windows` (the windows drawn), `panels` (each docked panel with its `rect` and `width`), `items` (each labelled widget with its `label`, `window` and `rect`; `items: false` leaves them out), `body` (as `shell.tabs`), `widgets` and `findings`: each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `chat` (milliseconds, 100 to 20000) opens the Chat in the Console first and draws for that long in real time, so the provider chooser or conversation has painted ([studio-chat.md](../studio-chat.md)). `menu` (`file`, `edit`, `view`, `level`, `tag`, `game`, `animate`, `tools`, `window` or `help`) opens that menu in the capture only ([frame.md](../frame.md#menus)). `REFUSED` in the window (one Dear ImGui context per process): use `h2studio --serve`; `NO_GPU` with no renderer |
-| `shell.open {asset?, tab?, tag?, map?, page?, discard?, preview?}` | opens the tag and shows its editor on the next frame, or brings a map's tab forward. With `map`, that map opens first (refused over unsaved edits unless `discard`). `asset` takes a `tag:`, `voice:`, `item:` or `package:` id. A package opens in the `package` tab. A voice opens on Setup while it has no dataset. A package item opens the editor of what it builds, with `item:` tab IDs for scripts and variants. A local authored tag, WAV or model can open in a source tab before its tag is available in a map. An item with no editor of its own (a playlist fragment, a wave set) opens its package's tab and the log says why, naming its file. `forge:<map>:<file>` opens a Forge map variant. With `tab` `data`, a `tag:` asset opens as Tag data (the Browser's **Open as Tag data**): its tab shows the field panel in place of its group's editor, a bitmap's leaving the Textures canvas and a sound's the sound editor, and says `editor: tag_data_panel` and `tab: "data"` until the tag is opened without `tab` or the tab closes; a scenario and an asset that is no tag are refused. With `preview`, a `tag` opens in the preview tab as a single click in a tag list does ([frame.md](../frame.md#opening-tags)). `page` opens a page by its key as `shell.tabs` lists it under `frame.strip`, and takes nothing else. It runs the menu rows' and the strip's own open (`App::open_page`, `Action::OpenPage`), and there is one of each page, so an open page comes forward: `home`, `world`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `imports`, `games`, `vr`, `films`, `packages`, `strings`, `fonts`, `textures`, the single tabs `ui`, `hud`, `playlists` (a Live admin's, else `REFUSED` with `why: not_admin`), `rules`, `skulls`, `campaigns`, `game-variants` and `game-content` (opened empty with nothing in them), `game-content:<kind>` (Game content showing one kind of row), `game-type:<game type>` (the game type page on that game type, through Save, Discard or Cancel when the script has edits), `scripts:<map>`, `cinematics:<map>` and `sky:<map>` (the open level's only), an item's id (`tag:`, `package:`, `item:`, `voice:`, `forge:`, `film:`, `shot:`, `clip:`) that opens where any other link to it opens, an open tab's key or id, or a tool document's name (`forge`, `package`) that opens it. None needs a game, headset or screen ([frame.md](../frame.md#pages-and-focus)). An unknown key is `INVALID_PARAMS` with the strip's keys; a page that cannot open now (World with no level) is `REFUSED`. `page: "tags"` focuses the sidebar search and keeps the front page. With `page` the call answers `library`, `page` (the key in front), `front` (the tab in front, null for a link page), `home`, `tab`, `frame` (as `shell.tabs`) and `log`; otherwise the `tab`, the `front` and the `log` |
+| `shell.theme {theme?}` | Reads the saved choice or sets `dark`, `light` or `system` for this person. Returns `{theme,effective}`. The effective colour scheme is `dark` or `light`. A host with no system preference uses dark. |
+| `shell.capture {theme?, size?, scale?, frames?, settle?, settle_timeout_ms?, out?, menu?, components?, items?, paint?, pose?}` | draws the shell for the open state at `size` points (default 1440 x 900) and `scale` (1, 1.5, 2) through the same offscreen frames as the UI quality gate ([ui-quality-gate.md](../ui-quality-gate.md)), waits for the renderer's picture where the World shows it ([level-view.md](../level-view.md#who-reads-the-picture)), writes the PNG (`out`, by default under `studio/shell` in the cache directory; refused inside a Git checkout) and answers `windows` (the windows drawn), `panels` (each docked panel with its `rect` and `width`), `items` (each labelled widget with its `label`, `window` and `rect`; `items: false` leaves them out), `body` (as `shell.tabs`), `widgets` and `findings`: each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `menu` (`file`, `edit`, `view`, `level`, `tag`, `game`, `animate`, `tools`, `window` or `help`) opens that menu in the capture only ([frame.md](../frame.md#menus)). In serve mode `{"theme":"light"}` uses Light for this picture alone. The field also takes `dark` and `system`. The window refuses a capture override. Use `shell.theme` before a window capture; `NO_GPU` with no renderer |
+| `shell.open {asset?, tab?, tag?, map?, page?, discard?, preview?}` | opens the tag and shows its editor on the next frame, or brings a map's tab forward. With `map`, that map opens first (refused over unsaved edits unless `discard`). `asset` takes a `tag:`, `voice:`, `item:` or `package:` id. A package opens in the `package` tab. A voice opens on Setup while it has no dataset. A package item opens the editor of what it builds, with `item:` tab IDs for scripts and variants. A local authored tag, WAV or model can open in a source tab before its tag is available in a map. An item with no editor of its own (a playlist fragment, a wave set) opens its package's tab and the log says why, naming its file. `forge:<map>:<file>` opens a Forge map variant. With `tab` `data`, a `tag:` asset opens as Tag data (the Browser's **Open as Tag data**): its tab shows the field panel in place of its group's editor, a bitmap's leaving the Textures canvas and a sound's the sound editor, and says `editor: tag_data_panel` and `tab: "data"` until the tag is opened without `tab` or the tab closes; a scenario and an asset that is no tag are refused. With `preview`, a `tag` opens in the preview tab as a single click in a tag list does ([frame.md](../frame.md#opening-tags)). `page` opens a page by its key as `shell.tabs` lists it under `frame.strip`, and takes nothing else. It runs the menu rows' and the strip's own open (`App::open_page`, `Action::OpenPage`), and there is one of each page, so an open page comes forward: `home`, `world`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `imports`, `games`, `vr`, `films`, `packages`, `strings`, `fonts`, `controls`, `textures`, the single tabs `ui`, `hud`, `playlists` (a Live admin's, else `REFUSED` with `why: not_admin`), `rules`, `skulls`, `campaigns`, `game-variants` and `game-content` (opened empty with nothing in them), `game-content:<kind>` (Game content showing one kind of row), `game-type:<game type>` (the game type page on that game type, through Save, Discard or Cancel when the script has edits), `scripts:<map>`, `cinematics:<map>` and `sky:<map>` (the open level's only), an item's id (`tag:`, `package:`, `item:`, `voice:`, `forge:`, `film:`, `shot:`, `clip:`) that opens where any other link to it opens, an open tab's key or id, or a tool document's name (`forge`, `package`) that opens it. None needs a game, headset or screen ([frame.md](../frame.md#pages-and-focus)). An unknown key is `INVALID_PARAMS` with the strip's keys; a page that cannot open now (World with no level) is `REFUSED`. `page: "tags"` focuses the sidebar search and keeps the front page. With `page` the call answers `library`, `page` (the key in front), `front` (the tab in front, null for a link page), `home`, `tab`, `frame` (as `shell.tabs`) and `log`; otherwise the `tab`, the `front` and the `log` |
 | `shell.focus {doc, at?}` | brings a tab forward: its document shows in its editor. `at` puts the tab in that gap of the strip, as a drag of it does. `tab` names the same as `doc`, as in `shell.front` and `shell.close` |
 | `shell.split {page?, side?, end?}` | two documents at once ([frame.md](../frame.md#two-documents-at-once)): stands the page `page` (a key of `frame.strip`) at `side` (`left`, `right`, `top`, `foot`) with the page in front beside it, and `end` gives the page in front all the room. The front stays; the page in front named itself stands the document used last at the other side. Answers `front` and `split`: `page` (the one that rests), its `side` and `share`, and `why` the page in front has all the room, null while both are shown. The windows of the half that rested first end on `-2` |
 | `shell.close {doc?, tab?, page?, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits. Closing the front tab brings forward the most recently used tab left open, then World, then Home; a tab behind the front, or any tab while Home is in front, closes without moving the front. `home` and `world` return `REFUSED` because both are pinned. `scripts` and `cinematics` close those tabs of the open level. The scenario closes as `map`. `tab` names the same as `doc`. An unpinned link page's key (`session`, `devices`, `films`, ...) as `doc`, `tab` or `page` takes the page out of the strip, as its **Close page** does, and the page under it shows again; the answer is `closed`, `page` (the key in front) and `frame` |
@@ -340,14 +400,68 @@ Only one of
 `components`, `menu` and `chat` can be set. The window refuses a component
 capture because it draws the active workspace.
 
+With `settle_timeout_ms` in serve mode, `shell.capture` checks readiness on
+the frame drawn at the requested size and scale
+(`api/shell_capture.rs`). It waits for the minimum `frames` and two quiet
+frames while it checks visible loading states, work that requests another
+draw, and the renderer's current World frame and BSP picker pictures where
+shown. Continuous preview animation can continue in a ready page.
+`settled` reports whether the frame was ready. `settle_ms` measures the
+wait in milliseconds before writing the PNG. `pending` lists work still
+in progress, and `errors` lists terminal states shown on screen or reported
+by the level renderer. The wait budget is 1 to 120000 ms, checked between
+frames. A timed-out call still writes the frame and answers the layout
+findings. A component catalogue has no page work and answers
+`settled: true`, `settle_ms: 0` and empty lists.
+
+In serve mode, `paint: true` adds `paint: {size, text, boxes, structures}`
+from the frame written to the PNG, including when the call keeps a
+timeout frame. Measurements use points at every capture scale. Rectangles
+read `[left, top, right, bottom]` and colours read `[r, g, b, a]` with
+byte channels. The `group` on a sample names its Dear ImGui draw list or
+window. The field is independent of `items`.
+
+| Paint sample | Fields |
+|---|---|
+| Text | `text`, `rect`, `role`, `group`, `family`, `size`, `weight`, `ink`. `background` is available over a recorded opaque solid fill in the same list. |
+| Box | `rect`, `role`, `group`, and `fill` or `line` where painted. Two-colour fills also have `fill_end` and `gradient` (`down` or `across`). |
+| Structure | `role`, `label`, `rect`, `group`, and point values in `metrics`. List rows supply `name_inset`, `right_gap`, and `arrow_inset` or `icon_inset` for the slots they use. Form rows supply `label_width`, and `field_height`, `field_width`, `field_gap` and `right_gap` when the field has bounds. Both supply `row_pitch` between consecutive rows on the same grid. A measured form group supplies `before_gap`, `after_gap` and `left_gap`. Bands and field wells supply their bounds. |
+
+Paint reports the kit's text runs and rectangular primitives, and square
+fills from Dear ImGui draw lists. Text and box bounds are clipped to the
+viewport and their draw list. Font family and weight describe the
+selected kit face, which can use fallback glyphs. Native widget internals
+outside the kit's measurement calls, active or password input contents,
+textures and occlusion by other windows have no paint measurement.
+
+An isolated serve capture accepts `pose`. Its `focus` is a pane ID.
+Its `scroll` has a `target` (exact kit caption or ID), optional
+`window` name substring and `align` of `top`, `middle` or `bottom`.
+`folds` is a list of targets with optional `window` and an `open` boolean.
+`lights: true` draws a stand-in for the three resting window controls
+in the capture. Missing, ambiguous or unreachable pose targets appear
+in `pose.problems`. A request with `paint` or `pose` also answers
+`state` with visible tabs and their front and dirty flags, visible panes,
+the focused pane, selection, menu, popups, level, tool and lights. An
+isolated capture adds the game stand-in status to that state.
+
 In the window `shell.capture` waits for the window to draw three frames after the call (`app/window_capture.rs`, `SETTLE`) before the one it writes, so a dialog or window a call just opened, or a menu item it just ran, is in the picture.
 
 ### Dialogs
 
 | Method | Does |
 |---|---|
-| `shell.dialogs` | every dialog and picker with whether it is open: `{dialogs: [{id, label, about, open, window}]}`. The ids are `play-setup`, `command-bar`, `new-map`, `imports` (the Games page, open while it is in front), `new-tag`; the tools, each a page of the strip that its id opens and closes (`new-asset`, `make`, `history`, `clouds`, `shortcuts`, `generate-lightmaps`, open while their tab is in the strip, [frame.md](../frame.md#tool-pages)); and the window's own `scenarios` (the picker), `open-package` and `about` (ick's About window, [native-menu.md](../native-menu.md#about)); `window` marks the three only the Studio window draws |
-| `shell.dialog {id, open?, fields?}` | opens (`open` true, the default) or closes a dialog, as its menu item and its Cancel do (`app/dialogs.rs`). `new-map` takes `fields` `{name?, kind?, starter?}` (`kind` multiplayer or campaign, `starter` a `map.templates` name); press its Build with `map.new`. The window's own popups queue for its next frame and are `REFUSED` without a window. An unknown id is `INVALID_PARAMS` naming every id. Answers `{id, open, queued}` |
+| `shell.dialogs` | Every registered dialog and picker with whether it is open, as `{dialogs: [{id, label, about, open, window}]}`. The popups are `play-setup`, `command-bar`, `new-map`, `export-level`, `new-tag`, `bring`, `scenarios` (Open), `open-package` (Open on Packages) and `about`. The [tool pages](../frame.md#tool-pages) and Games (`imports`) are in the same list. About draws in the window and in a headless capture. |
+| `shell.dialog {id, open?, fields?}` | opens (`open` true, the default) or closes a dialog, as its menu item and its Cancel do (`app/dialogs.rs`). `new-map` takes `fields` `{name?, kind?, starter?, replace?}` (`kind` multiplayer or campaign, `starter` a `map.templates` name). `map.new` runs the build. `export-level` takes `fields.target` (`this` by default or `xbox`) and opens the preview without saving. With the Xbox target open, `map.check` returns the finished checklist. `scenarios` accepts `fields` with a text `query` and `tab` (`levels`, `tags`, `recent` or `browse`). `open-package` accepts only `query` and opens on Packages. Both queue the picker for the next frame, including `shell.capture`. An unknown id is `INVALID_PARAMS` naming every id. Answers `{id, open, queued}` |
+
+For **Bring into**, use `shell.dialog` with
+`{"id":"bring","fields":{"tag":"weap:objects\\weapons\\rifle\\battle_rifle\\battle_rifle","text":"coagulation","count":true}}`.
+The tag is a group and path. The optional text names the donor level.
+With `copy:true` the same dialog opens **New from this** and the text
+sets the new tag path. Without text the dialog suggests a path for a
+copy or looks for a donor on Count. The optional `count:true` runs the
+preview and shows anything that blocks writing. The call writes nothing.
+`{"id":"bring","open":false}` closes either form.
 
 The window's buttons run the same switches
 (`app::dialogs::tests`, `api::tests::shell_tests::shell_dialogs_open_and_close_each_dialog`).
@@ -365,7 +479,7 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 |---|---|
 | `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}`. A playlist whose file has map variants beside it for another version of the file is `REFUSED` with `data: {why: "map_variants_mismatch", path}`, by `doc.save_as` too, until the call has `replace_map_variants: true` |
 | `doc.save` on a base map | the tag edits are already lines in the edit target (`app::edit_target`), the level geometry goes in as its map patch, the placements as the level document ([level-document.md](../../../tools/scenario-edit/level-document.md)) and the plants and the flocks as theirs ([plants-document.md](../../../tools/scenario-edit/plants-document.md), [creatures-document.md](../../../tools/scenario-edit/creatures-document.md)); returns `{saved: true, edit_target}`. Edits a package cannot hold (encounters, areas and the rest of `App::edits_beyond_lines`) are refused by name and the map stays unsaved: `doc.save_as` writes the whole map (`App::save_to_edit_target`) |
-| `doc.save` on another map | the target `App::save_target` chooses: the open package, the file the last `doc.save_as` wrote, or the edit target. **Export map...** writes a copy and leaves it |
+| `doc.save` on another map | the target `App::save_target` chooses: the open package, the file the last `doc.save_as` wrote, or the edit target. **Export map for this game...** writes a copy and leaves it |
 
 A write with no package goes to Unsorted (`scratch`) and answers `package: "scratch"`; nothing asks for one. Field writes through `tag.set` stay in the document until packaged or discarded. The API keeps map outputs outside Git checkouts and uses a destination separate from the base source. Renders (`ui.render`, `view.snapshot`) default to `studio/` in the cache directory and refuse paths in Git checkouts.
 
@@ -399,14 +513,15 @@ Cmd/Ctrl+K or Cmd/Ctrl+P opens the command pane. Its prefixes and keys are in [c
 | Method | Input and result |
 |---|---|
 | `shell.dialog {id:"play-setup"}` | Open the current map's [Play setup](../playtest.md#play-setup) in World. `game.settings` changes the choices. |
-| `shell.dialog {id:"command-bar", fields:{query?,mode?}}` | Opens the command pane on a query. `mode` is `all`, or `agent` as the Chat opens it: the Ask row first. No result runs and nothing is sent. Use `shell.capture` to inspect it and `open:false` to close it. |
-| `shell.command {text}` | The bar's Enter on `text` ([studio-chat.md](../studio-chat.md#one-bar), `api/command.rs` `route`): lists it as the bar does (`command.list`) and runs the first row when it names the text, each word in its label or shortcut, a destination's place (a tag's path) or a field's crumbs and value, or when the text begins with `>` `#` `@` `:` `=` `/` or `?`; answers `{ran, label, kind, result}` (`ran` the row's id, `result` `command.run`'s). Anything else goes to the agent, the Chat's session in the Chat, as the bar's Ask row sends it (`App::send_to_agent`): a session is named first when there is none, the text queued and the Chat opened; answers `{sent: {session, short, new, queued, panel: "agent"}}`. The window's Chat sends it once its session runs and the reply shows in the Chat. A command's description never counts as naming, so a sentence goes to the agent. Empty text is `INVALID_PARAMS`; `REFUSED` with `data.why` `needs_you` while the agent waits on a question in Rush view, and for the Chat's own socket (`owner_bar`). |
-| `command.list` | Pass `query`, optional `in` and `limit` (default 80, max 500). The first character of the query narrows it to one kind, as in the pane. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all that is listed, every one with no text; `INVALID_PARAMS` for a tag the level has not. Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `:` lists only fields (all of them with no text), `=` only fields, by value. A `setting` row carries `on`, which way it stands. Registered API actions are `kind` `method` (`method:<name>` ids), listed with the menus' commands under `>` and in their own last group of the pane. A query of several words lists a row (other than a field or a tag) only when each word starts a word of its label, detail or shortcut; one word matches by letters. The Chat's `command.run` of a row whose method is an owner's verdict is `REFUSED` (`why: owner_only`) as the method itself would be. |
+| `shell.dialog {id:"scenarios", fields:{query?}}` | Opens the level list on a search. Use `open-package` for the Packages list. Neither opens the selection until the user acts. |
+| `shell.dialog {id:"command-bar", fields:{query?}}` | Opens the command pane on a query. No result runs and nothing is sent. Use `shell.capture` to inspect it and `open:false` to close it. |
+| `shell.command {text}` | The bar's Enter on `text` ([assistant.md](../assistant.md#the-command-pane), `api/command.rs` `route`): lists it as the bar does (`command.list`) and runs the first row when it names the text, each word in its label or shortcut, a destination's place (a tag's path) or a field's crumbs and value, or when the text begins with `>` `#` `@` `:` `=` `/` or `?`; answers `{ran, label, kind, result}` (`ran` the row's id, `result` `command.run`'s). Anything else goes to the assistant, in the conversation shown or a new one, as the pane's own row sends it (`App::ask_assistant`); answers `{sent: {conversation, new, queued, panel: "assistant"}}`. A command's description never counts as naming, so a sentence goes to the assistant. Empty text is `INVALID_PARAMS`; `REFUSED` for the assistant's own socket (`owner_bar`). |
+| `command.list` | Pass `query`, optional `in` and `limit` (default 80, max 500). The first character of the query narrows it to one kind, as in the pane. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all that is listed, every one with no text; `INVALID_PARAMS` for a tag the level has not. Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `:` lists only fields (all of them with no text), `=` only fields, by value. A `setting` row carries `on`, which way it stands. Registered API actions are `kind` `method` (`method:<name>` ids), listed with the menus' commands under `>` and in their own last group of the pane. A query of several words lists a row (other than a field or a tag) only when each word starts a word of its label, detail or shortcut; one word matches by letters. The assistant's `command.run` of a row whose method is an owner's verdict is `REFUSED` (`why: owner_only`) as the method itself would be. |
 | `command.run` | Pass the selected `id`, the `query` and `in` it was listed for, and the form's typed values in `params`. The reply wraps the target's answer in `result`; validation and unsaved-edit errors propagate. |
-| `shell.panel` | `console`, `problems`, `jobs`, `patches` and `review` (the panes Console, Problems, Output, Changes and Review) dock at the foot of the page in front; `imports` opens the [Games](../design/games.md) page. Pass another `panel` id to show its layout and focus its dock tab (`chat` opens the Console's Chat). The panels that are the open scenario's own tabs (`outliner`, `scripts`, `playtest`, `cinematics`) choose that tab, and are `REFUSED` with no scenario open. Returns `{panel, scope}`. |
+| `shell.panel` | `problems`, `jobs` (Output), `changes`, `review-drawer`, `console` and `chat` dock at the foot of the page in front. `patches` opens Edits for the game in Running game, `review` opens proposals in History, and `packages` opens the working package. `imports` opens the [Games](../design/games.md) page. Pass another `panel` id to show its layout and focus its dock tab (`assistant` opens the Assistant pane). For `assistant`, `connections:true` opens Connections, `connections:false` returns to the pane, and `conversation` selects a loaded id from `assistant.list` without sending anything. With `console`, an optional `query` (one line, at most 4096 bytes) selects Game and fills its prompt without submitting it. The panels that are the open level's own tabs (`outliner`, `scripts`, `playtest`, `cinematics`) choose that tab, and are `REFUSED` with no level open. Returns `{panel, scope}`. |
 | `shell.menus` | Lists the command catalogue ([frame.md](../frame.md#menus)) as `{items: [{id, menu, group?, label, explain, shortcut, kind, enabled, why?, current, methods?}]}`, in menu order. `kind` is `window` (queued for the window's next frame; its `why` is the one the window reported), `bar` (runs at once) or `method` (an agent-only row naming its calls in `methods`). `why` is null while an item can run and says why it is off otherwise: the same words as its tooltip in the menus and the command pane, so every off item has one. `current` marks the row whose page is in front. `menu` filters by a word of the menu's name, `match` by id or label. Cut, Copy, Paste and the system's items are not listed. |
-| `shell.menu` | Pass an `item`, its id or its label in any case. An id the menus had before resolves to its command (`game-modes` is `game-content`). A window item is queued for the next frame (`{queued}`; `REFUSED` without a window or while unavailable); a bar item runs at once (`{result}`), `REFUSED` with the editor's reason when it needs an open scenario and has none (`Open a scenario first: ...`); `maps` (the Scenarios picker) opens in the window only; `account` answers `live.status`. An unknown item is refused naming every valid id. |
-| `ai.ask` | Receives `{prompt}` and returns `NOT_YET`: the benches' model reads are planned ([benches.md](../benches.md)). Studio's conversation is the [Chat](../studio-chat.md). |
+| `shell.menu` | Pass an `item`, its id or its label in any case. An id the menus had before resolves to its command (`game-modes` is `game-content`). A window item is queued for the next frame (`{queued}`; `REFUSED` without a window or while unavailable); a bar item runs at once (`{result}`), `REFUSED` with the editor's reason when it needs a level and has none (`Open a level first`). `maps` opens the level picker for `shell.capture` or in a window; `account` answers `live.status`. An unknown item is refused naming every valid id. |
+| `ai.ask` | Receives `{prompt}` and returns `NOT_YET`: the benches' model reads are planned ([benches.md](../benches.md)). Conversations are the [assistant](../assistant.md)'s. |
 
 For example, `command.list {"query":">shell.front"}` includes `method:shell.front`. Call `command.run {"query":">shell.front","id":"method:shell.front","params":{"tab":"home"}}` to show Home.
 
@@ -636,7 +751,7 @@ is counted ([cinematics.md](../cinematics.md#halo-2s-own-cutscenes)).
 
 ### Reviews
 
-`review.add`, `review.list`, `review.get`, `review.resolve` and `review.wait`, the Review panel's list: [agent-api-media.md](agent-api-media.md#reviews).
+`review.add`, `review.list`, `review.get`, `review.resolve` and `review.wait`, History's list: [agent-api-media.md](agent-api-media.md#reviews).
 
 ### The tag workspace
 
@@ -664,8 +779,8 @@ Edit the open scenario as a map variant with `forge.mode`; turning it off brings
 Studio signs in to the h2 Live service with a gamertag and its sign-in code,
 the dashboard's flow ([accounts.md](../../../live/web/xdash/accounts.md),
 "Sign in with a code"), and uploads the open Forge map variant to the
-account's list. The code makes this Mac a device of the account: its key is
-kept in the macOS Keychain (service `h2-studio-live`) and is in no file, log,
+account's list. The code makes this computer a device of the account: its key is
+kept in the macOS Keychain or Windows Credential Manager (`h2-studio-live`) and is in no file, log,
 error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
 `ui/shell/account.rs` (Tools > Live account), `ui/forge_variant.rs`. Live's routes are
 [Map variants](../../../live/live-server/api/live-api-rules.md#map-variants).
@@ -674,7 +789,7 @@ error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
 |---|---|---|
 | `live.status` | none | `{signed_in, gamertag?, xuid?, server?, admin, busy}`; `admin` is whether Live counts the account one of its admins |
 | `live.sign_in` | `{gamertag, code, server?}` | the status; REFUSED with Live's reason (a wrong code, no such gamertag, Live unreachable) |
-| `live.sign_out` | none | `{signed_in: false, busy}`; `admin` goes false; removes the key from the Keychain, and is no error when signed out |
+| `live.sign_out` | none | `{signed_in: false, busy}`; `admin` goes false; removes the key, and is no error when signed out |
 | `forge.upload` | `{preview?}`: a PNG path, at most 512 KB | `{id, name, created, gamertag, document_url}` |
 
 `forge.upload` sends the open variant in its play form (without the
@@ -696,7 +811,7 @@ session's kit) and the picture.
 - Whether the account is one of Live's admins is Live's `admin` on its
   account read (`GET /v1/accounts/{gamertag}`,
   [live-admin.md](../../../live/live-server/admin/live-admin.md#1-the-admin-role)),
-  asked at sign-in and once a run for a sign-in kept in the Keychain
+  asked at sign-in and once a run for a sign-in the system keeps
   (`LiveAccount::is_admin`, `LiveAccount::admin_now`). A read Live cannot
   answer counts as not an admin.
 - Playlists are a Live admin's tool. For an admin the Live menu holds
@@ -752,7 +867,7 @@ level, or the map the Tags tool browses.
 | Method | Params | Result |
 |---|---|---|
 | `extract.plan` | `{tags?, query?, kinds?, out?, options?}` | `{out, options, items: [{tag, kind, files, notes}], skipped: [{tag, why}], files}`. Writes nothing |
-| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, a structure on a thread, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
+| `extract.run` | `extract.plan`'s, `wait?` (default `true`) and `show?` (default `false`, open Written with this run's selection, options and destination) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, a structure on a thread, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
 
 - **Picking.** `tags` lists names as the Tags tool writes them
   (`snd!:objects\weapons\rifle\fire`), bare paths or ids. Without
@@ -881,6 +996,78 @@ Moved to [agent-api-media.md](agent-api-media.md#announcer).
 ## Voices
 
 Moved to [agent-api-media.md](agent-api-media.md#voices).
+
+## Sandbox and HUD Design
+
+| Method and parameters | Result |
+|---|---|
+| `sandbox.mixer {sandbox?,mode?,row?,apply?}` | Opens the draft on the current map. Returns `sandbox` and `applied`. Only `apply:true` changes the Play setup. |
+| `sandbox.try {sandbox?}` | Queues a one-off trial of that ID or the draft. Returns `queued` and `sandbox`. The game can still refuse the launch. |
+| `sandbox.preview {level,sandbox,open?,out?,halo2?,discard?}` | Builds a local inspection map and opens it unless `open:false`. Each `weapon_icons` entry gives `weapon,hud,source,bitmap,size,drawn`. The source is the donor sheet. |
+| `sandbox.library.save {package?,name,id}` | Saves a canonical ID under a name. Returns `package,name,id`. |
+| `sandbox.library.list {package?}` | Returns `package` and `mixes` with name and ID. |
+| `sandbox.library.bind {asset,name?}` | Sets a mix in the same package on `package:arena` or a variant or type such as `item:arena:0`. Omit name to clear. Returns the asset and name or null. |
+| `sandbox.library.selected {package?,map_variant?,game_type?}` | Returns the applicable `id` or null. Variant precedes type, then package. Without arguments uses the current selection. |
+| `hud.weapons {}` | Returns installed `weapons` with `game,path,name,review`. Use the full path as `weapon`. |
+| `hud.design {game?,view?,weapon?,panel?,piece?,state?,size?,width?,position?,playback?,at?,out?}` | Opens the selected view and optionally writes the selected HUD to a PNG outside Git. Use a returned panel name and piece ID, a unique widget name or `shield`. |
+| `hud.design.set {piece?,field,value}` | Sets a field from the HUD editor tables. Supply its value as a string, for example `{"field":"x0","value":"-4"}`. |
+| `hud.design.picture {fit?,png?,reset?}` | Edits the held weapon. A PNG path selects a local picture. Reset restores the model fitting. |
+| `hud.design.copy {to,whole?}` | Copies the look or, with `whole:true`, the whole selected piece to the matching piece in another game. |
+| `hud.design.history {redo?}` | Undoes one step in this view or redoes one with `redo:true`. |
+| `hud.design.save {}` | Saves the local settings for subsequent store builds. |
+| `hud.design.close {}` | Leaves the sandbox document. Returns `closed`. |
+
+Use `multiplayer` or `campaign` for mode. The six row keys are
+`gameplay`, `weapons`, `vehicles`, `bipeds`, `characters` and `hud`.
+The [Play settings](agent-api-pairing.md) accept the same sandbox ID.
+The game keys are `halo1`, `halo2` and `halo3`. Views are `design`,
+`weapons` and `compare`. Design calls other than close return the view,
+game, panel and panels, piece and pieces, weapon, fit, sampled state, undo,
+redo, window size, width, position and playback.
+
+| Field | Values |
+|---|---|
+| `size` | `480p`, `720p`, `1080p`, `21:9`, `phone`, `browser`, `headset` or `own`. The shape uses 480 lines before splitting the screen. |
+| `width` | Whole pixels from 640 to 1600. Supplying a width selects `own`. The result gives the full window width. |
+| `position` | `edges` or `centred`. At 4:3 they coincide. |
+| `playback` | `hit` starts two hits over 2 seconds. `recharge` starts empty and reaches full shield at 1.6 seconds. Use `pause`, `resume` or `stop`. The result gives `clip` (null at rest), `playing`, `at` and `duration`. |
+| `at` | Seconds into the current or requested clip. Seeking holds that frame, including in the PNG. Omit when resuming or stopping. |
+
+All three previews use the same playhead. The last frame stays visible.
+Stop returns to the manual inputs. A capture can hold the shield halfway
+through its refill with `hud.design {"size":"21:9","position":"centred","playback":"recharge","at":0.95}`.
+Use `hud.design {"playback":"stop"}` to leave the example.
+
+A fit patch accepts `source` (`model`, `game` or `own`), `turn` in degrees
+from -180 to 180, `size` from 1 to 100 percent, `place:[x,y]` in pixels,
+`lines` from 0 to 100 and `same` for all three HUDs. Turn and lines apply
+to the model. The import defaults are 0, 100, [0,0] and 50.
+
+The state object also works with `hud.state`, `hud.read` and `hud.render`.
+The latter returns the state it used. Besides the usual shield, body,
+ammo and grenade fields, set `gate`, `spikes` and `firebombs` (0 to 255),
+`grenade` (frag, plasma, spike or firebomb), `sight_stage` (0 to 2),
+`charge` (0 to 1), `extra_shield` (0 to 3), `weapon_pass` (primary,
+off_hand, backpack or null) and `clock_seconds` (0 to 65535 or null).
+
+### Five views
+
+Open an unedited multiplayer level from the local imports. Each line is a
+method followed by its JSON parameters. Use `shell.capture {"size":[1440,900],"scale":2}`
+after each view. Allow the mixer's background build to produce its picture.
+The shell capture includes the controls and inset. The HUD PNG contains
+only the rendered view.
+
+```text
+sandbox.mixer {"sandbox":"mix:hud=halo1,weapons=halo3,vehicles=halo2,bipeds=halo2,gameplay=halo2,campaign=halo2","mode":"multiplayer","row":"hud"}
+hud.design {"game":"halo1","view":"design","piece":"shield","state":{"gate":true,"shield":0.45,"body":0.75,"weapon_pass":"primary"}}
+hud.design {"game":"halo3","view":"design","piece":"shield","state":{"gate":true,"shield":0.45,"spikes":2,"firebombs":1,"grenade":"spike"}}
+hud.design {"game":"halo2","view":"weapons","weapon":"halo3\\objects\\weapons\\rifle\\assault_rifle\\assault_rifle","state":{"gate":true,"weapon_pass":"primary","rounds_loaded":18,"magazine":32,"rounds_reserve":96}}
+hud.design {"game":"halo2","view":"compare","piece":"shield","state":{"shield":0.45,"body":0.75}}
+```
+
+Compare keeps the weapon from the preceding call. Check
+[the game boundary](../engine-needs.md) before treating a preview as a game frame.
 
 ## Extension points
 

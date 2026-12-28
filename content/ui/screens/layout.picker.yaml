@@ -1,6 +1,5 @@
 screen: layout.picker
-kind: picker
-layout: picker
+view: picker
 backing: over
 opener: game-setup
 states:
@@ -10,17 +9,11 @@ states:
     focus: 1
   focus-2:
     focus: 2
+  full:
+    focus: 2
 widgets:
   title:
-    component: title
     text: "TITLE"
-  description:
-    component: description
-    at: [15, 74]
-    size: [235, 154]
-  legend:
-    component: legend
-    prompts: [[A, "SELECT"], [B, "CANCEL"]]
 rows:
   row.0:
     kind: action

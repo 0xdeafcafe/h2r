@@ -50,12 +50,15 @@ use std::sync::{Arc, OnceLock};
 
 use dear_imgui_rs::{TextureId, Ui, WindowFlags};
 
-use super::{controls, interact, map_list::MapListUi};
+use super::{interact, map_list::MapListUi};
 use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::shortcuts::{self, Command};
-use crate::theme::{self, ButtonKind, Fonts};
-use crate::ui::kit::tips;
+use crate::{theme::{self, Fonts}, ui::kit::button::ButtonKind};
+use crate::ui::kit::card::captioned::Captioned;
+#[cfg(test)]
+use crate::ui::kit::card::cover_uv;
+use crate::ui::kit::tips::Tip;
 use crate::viewport::Gpu;
 
 /// The popup's title and id.
@@ -71,6 +74,7 @@ pub(crate) const CAPTION: &str = "Not this .ASS again";
 /// The caption's size in the full-size card, SemiBold.
 const CAPTION_SIZE: f32 = 18.0;
 /// The thinnest band the drawer's small card keeps.
+#[cfg(test)]
 const CAPTION_MIN_H: f32 = 16.0;
 
 /// The bundled photo. The card centre-crops it to 1:2 at display time.
@@ -83,16 +87,17 @@ const MARK_PX: u32 = 256;
 
 /// The columns: the mark, the words, the photo's card, and the gap between.
 const LEFT_W: f32 = MARK_PT;
-const MIDDLE_W: f32 = 380.0;
-const GAP: f32 = 24.0;
+const MIDDLE_W: f32 = 360.0;
+const GAP: f32 = 12.0;
 /// The columns' height: the card, photo and caption band.
 const COLUMN_H: f32 = FRAME_H + CAPTION_H;
 /// The footer's buttons.
-const OK_W: f32 = 88.0;
 /// How long "Copy version info" says it copied, in seconds.
 const COPIED_FOR: f64 = 1.5;
 /// The source's home (README.md, "Get the code").
 const SOURCE_URL: &str = "https://github.com/0xdeafcafe/h2r";
+/// Whose the pictures and models are that ship with it.
+const CREDITS_URL: &str = "https://github.com/0xdeafcafe/h2r/blob/master/THIRD_PARTIES.md";
 
 thread_local! {
     /// Keep About's personal picture separate from the Problems drawer.
@@ -158,43 +163,11 @@ pub(super) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     MARK.with(|t| t.set(pictures.held("about:ick")));
 }
 
-/// The part of a `w` x `h` picture that covers a 1:2 frame, centred:
-/// `(uv_min, uv_max)`.
-fn cover_uv(w: f32, h: f32) -> ([f32; 2], [f32; 2]) {
-    let frame = FRAME_W / FRAME_H;
-    if w <= 0.0 || h <= 0.0 {
-        return ([0.0; 2], [1.0; 2]);
-    }
-    let aspect = w / h;
-    if aspect > frame {
-        // Wider than the frame: crop the sides.
-        let keep = frame / aspect;
-        ([(1.0 - keep) * 0.5, 0.0], [(1.0 + keep) * 0.5, 1.0])
-    } else {
-        // Taller: crop the top and bottom.
-        let keep = aspect / frame;
-        ([0.0, (1.0 - keep) * 0.5], [1.0, (1.0 + keep) * 0.5])
-    }
-}
+const PHOTO_CARD: Captioned = Captioned { picture_size: [FRAME_W, FRAME_H], band: CAPTION_H, font: CAPTION_SIZE };
 
-/// The card [`photo_card`] draws `height` points tall: `(width, photo,
-/// band)`, the photo exactly twice as tall as wide in whole points, the
-/// caption band the rest.
+/// The About photograph's width, image and caption heights at `height`.
 pub(crate) fn card(height: f32) -> (f32, f32, f32) {
-    let band = (CAPTION_H * height / COLUMN_H).round().max(CAPTION_MIN_H).min(height * 0.5);
-    let width = ((height - band) * FRAME_W / FRAME_H).floor().max(1.0);
-    let photo = width * FRAME_H / FRAME_W;
-    (width, photo, height - photo)
-}
-
-/// The caption's size for a card `width` points wide with a `band`
-/// point band: [`CAPTION_SIZE`] at full size, smaller where the line
-/// would cross the card's edges or fill the band.
-fn caption_size(width: f32, band: f32, measured: f32) -> f32 {
-    let room = (width - 2.0 * (8.0 * width / FRAME_W).max(3.0)).max(1.0);
-    let scale = width / FRAME_W;
-    let fit = if measured > 0.0 { CAPTION_SIZE * room / measured } else { CAPTION_SIZE };
-    (CAPTION_SIZE * scale).max(9.0).min(fit).min(band * 0.62)
+    PHOTO_CARD.measure(height)
 }
 
 /// The Problems drawer always draws the bundled card.
@@ -207,42 +180,9 @@ pub(crate) fn ass_error(ui: &Ui, height: f32) {
 /// bordered card `height` points tall ([`card`] gives its width; the About
 /// window's is [`COLUMN_H`]).
 fn photo_card(ui: &Ui, height: f32, texture: Option<TextureId>, picture: Option<&Arc<Picture>>) {
-    let (w, photo_h, band) = card(height);
-    let [x, y] = ui.cursor_screen_pos().map(f32::round);
-    ui.dummy([w, height]);
-    let hovered = ui.is_item_hovered();
-    let (a, b) = ([x, y], [x + w, y + height]);
-    let split = y + photo_h;
-    let dl = ui.get_window_draw_list();
-    let radius = theme::CONTAINER_R;
-    let clip = dl.push_clip_rect(a, b, true);
-    match (texture, picture) {
-        (Some(tex), Some(p)) => {
-            let (uv0, uv1) = cover_uv(p.width as f32, p.height as f32);
-            dl.add_image_rounded(tex, a, [b[0], split], uv0, uv1, theme::IMAGE, radius, dear_imgui_rs::DrawFlags::ROUND_TOP);
-        }
-        // The frame before the upload, or no picture.
-        _ => dl.add_rect(a, [b[0], split], theme::CANVAS).rounding(radius).flags(dear_imgui_rs::DrawFlags::ROUND_TOP).filled(true).build(),
-    }
-    dl.add_rect([x, split], b, theme::BG).rounding(radius).flags(dear_imgui_rs::DrawFlags::ROUND_BOTTOM).filled(true).build();
-    {
-        let measured = {
-            let _font = theme::push_title_at(ui, CAPTION_SIZE);
-            ui.calc_text_size(CAPTION)[0]
-        };
-        let _font = theme::push_title_at(ui, caption_size(w, band, measured));
-        let size = ui.calc_text_size(CAPTION);
-        let at = [(x + (w - size[0]) * 0.5).round(), (split + (band - size[1]) * 0.5).round()];
-        dl.add_text(at, theme::TEXT, CAPTION);
-    }
-    // The rule between photo and band, then the card's edge, both inside it.
-    dl.add_line([x, split + 0.5], [b[0], split + 0.5], theme::CONTROL_BORDER).build();
-    dl.add_rect([x + 0.5, y + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::CONTROL_BORDER).rounding(radius).thickness(1.0).build();
-    drop(clip);
-    drop(dl);
-    if hovered {
-        ui.tooltip_text("After the Halo 2 Editing Kit's \".ASS Error!\" report: .ass was its export format");
-    }
+    let picture = texture.zip(picture).map(|(tex, pic)| (tex, [pic.width, pic.height]));
+    let tip = Tip::new("About photo", "After the Halo 2 Editing Kit's \".ASS Error!\" report: .ass was its export format");
+    PHOTO_CARD.show(ui, height, picture, CAPTION, &tip);
 }
 
 /// The mark for the title row, once it is on the GPU.
@@ -252,19 +192,7 @@ pub(super) fn title_mark() -> Option<TextureId> {
 
 /// ick's mark, `size` points square (a plain plate before the upload).
 fn mark_image(ui: &Ui, size: f32) {
-    let [x, y] = ui.cursor_screen_pos().map(f32::round);
-    ui.dummy([size, size]);
-    let dl = ui.get_window_draw_list();
-    match MARK.with(Cell::get) {
-        Some(tex) => dl.add_image(tex, [x, y], [x + size, y + size], [0.0; 2], [1.0; 2], theme::IMAGE),
-        None => {
-            let inset = size * 0.1;
-            dl.add_rect([x + inset, y + inset], [x + size - inset, y + size - inset], theme::BG)
-                .rounding(size * 0.18)
-                .filled(true)
-                .build();
-        }
-    }
+    crate::ui::kit::card::mark(ui, MARK.with(Cell::get), size);
 }
 
 /// What the build is, a row each: `(label, value)`. The commit, branch
@@ -293,55 +221,55 @@ fn version_text() -> String {
 pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let asked = app.dialogs.take_want("about");
     let mut want = asked.unwrap_or_else(|| ui.is_popup_open(POPUP));
-    let (pad, header) = (theme::WINDOW_PADDING, theme::PANE_HEAD_H);
-    let footer = theme::space().section_gap + theme::control_h();
-    let content = [LEFT_W + GAP + MIDDLE_W + GAP + FRAME_W, COLUMN_H + footer];
-    let size = [content[0] + 2.0 * pad[0] + 4.0, content[1] + 2.0 * pad[1] + header + 4.0];
     let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
-    controls::dialog(ui, POPUP, &mut want, size, size, || {
-        ABOUT_WANTED.with(|w| w.set(true));
-        crate::theme::scroll_region(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
-        ui.same_line_with_spacing(0.0, GAP);
-        // The words take a scrollbar rather than cut when they outgrow it.
-        crate::theme::scroll_region(ui, "##about-words", [MIDDLE_W, COLUMN_H], dear_imgui_rs::WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
-        ui.same_line_with_spacing(0.0, GAP);
-        crate::theme::scroll_region(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
-            photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
+    crate::ui::kit::dialog::Dialog::new(POPUP).preview().show(ui, &mut want, |d| {
+        use super::kit::dialog::Foot;
+        use super::kit::button::Button;
+        d.body(|| {
+            ABOUT_WANTED.with(|w| w.set(true));
+            crate::ui::kit::bar::action_group_spaced(ui, GAP, |row| {
+                row.item(LEFT_W, |ui| {
+                    crate::ui::kit::pane::window::scroll(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
+                });
+                // The words take a scrollbar rather than cut when they outgrow it.
+                row.item(MIDDLE_W, |ui| {
+                    crate::ui::kit::pane::window::scroll(ui, "##about-words", [MIDDLE_W, COLUMN_H], WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
+                });
+                row.item(FRAME_W, |ui| {
+                    crate::ui::kit::pane::window::scroll(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
+                        photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
+                    });
+                });
+            });
         });
-        footer_row(ui, content[0])
+        let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
+        let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
+        let copy = Button::from_label(label, ButtonKind::Secondary).does("Copies the version and commit to paste in a report");
+        let ok = Button::from_label("OK###about-ok", ButtonKind::Primary).does("Closes this window");
+        match d.buttons(&[(Foot::Does, ok), (Foot::Other, copy)]) {
+            Some(Foot::Other) => {
+                interact::set_system_text(ui, &version_text());
+                COPIED_AT.with(|t| t.set(ui.time()));
+                false
+            }
+            hit => hit.is_some(),
+        }
     });
     app.dialogs.show("about", want);
-}
-
-/// The footer: Copy version info at the left, OK, the primary, at the
-/// right. Whether OK (or Enter) closes the window.
-fn footer_row(ui: &Ui, width: f32) -> bool {
-    theme::section_gap(ui);
-    let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
-    let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
-    let copy_w = theme::action_width(ui, "Copy version info", ButtonKind::Secondary);
-    if tips::told(ui, ButtonKind::Secondary.draw_sized(ui, label, copy_w), "Copies the version, the commit and this Mac's details, to paste in a report") {
-        interact::set_system_text(ui, &version_text());
-        COPIED_AT.with(|t| t.set(ui.time()));
-    }
-    ui.same_line_with_spacing(0.0, (width - copy_w - OK_W).max(theme::space().item_spacing[0]));
-    let ok = tips::told(ui, ButtonKind::Primary.draw_sized(ui, "OK###about-ok", OK_W), "Closes this window");
-    theme::enter_ring(ui);
-    ok || controls::enter_pressed(ui)
 }
 
 /// The middle column: what ick is, the build, the H2EK homage, where
 /// things are, the credits. Every line wraps at the column's edge.
 fn words(ui: &Ui, fonts: &Fonts) {
     theme::title(ui, fonts, crate::brand::PRODUCT);
-    controls::note(ui, "The Halo 2 editing kit, again. The app is h2studio; h2 studio starts it.", Some(theme::DIM));
+    crate::ui::kit::words::note(ui, "The Halo 2 editing kit, again. The app is h2studio; h2 studio starts it.", Some(theme::DIM));
     ui.dummy([0.0, 4.0]);
     for (label, value) in build_rows() {
-        theme::kv(ui, label, &value);
+        crate::ui::kit::row::facts::kv(ui, label, &value);
     }
 
     theme::group_header(ui, "After H2EK");
-    controls::note(
+    crate::ui::kit::words::note(
         ui,
         "Someone at Bungie's ass slipped into the H2EK for the Vista public release and gave us \
          all the ick, especially Microsoft. Some traditions are more important than ass, and need \
@@ -351,13 +279,19 @@ fn words(ui: &Ui, fonts: &Fonts) {
 
     theme::group_header(ui, "Where things are");
     key_hints(ui);
-    controls::note(ui, "Panels: View > Panels. The game's switches: the Game menu.", Some(theme::FAINT));
+    crate::ui::kit::words::note(ui, "Panels: View > Panels. The game's switches: the Game menu.", Some(theme::FAINT));
 
     theme::group_header(ui, "Credits");
-    controls::note(ui, "Made by the h2recomp contributors.", Some(theme::DIM));
-    ui.text_link_open_url("github.com/0xdeafcafe/h2r", SOURCE_URL);
+    crate::ui::kit::words::note(ui, "Made by the h2recomp contributors.", Some(theme::DIM));
+    crate::ui::kit::button::web_link(ui, "github.com/0xdeafcafe/h2r", "github.com/0xdeafcafe/h2r", SOURCE_URL);
+    crate::ui::kit::words::note(
+        ui,
+        "Photographs of devices: Quest 3 by Kyu3a (CC BY-SA 4.0, cut out), Xbox Series X by Der. Bellemer (CC BY 4.0), the first Xbox by Evan-Amos.",
+        Some(theme::DIM),
+    );
+    crate::ui::kit::button::web_link(ui, "Sources, licences and what was changed", "Sources, licences and what was changed", CREDITS_URL);
     let _caption = ui.push_font(fonts.caption);
-    controls::note(
+    crate::ui::kit::words::note(
         ui,
         "Halo 2 and H2EK are Bungie's and Microsoft's; ick is not made or endorsed by either.",
         Some(theme::FAINT),
@@ -374,12 +308,12 @@ fn key_hints(ui: &Ui) {
     ];
     let hints: Vec<_> = hints.iter().filter(|(key, _)| !key.is_empty()).collect();
     let half = (ui.content_region_avail()[0] * 0.5).floor();
-    let pairs = hints.iter().all(|(key, what)| theme::key_hint_width(ui, key, what) <= half - 12.0);
+    let pairs = hints.iter().all(|(key, what)| crate::ui::kit::feedback::badge::key_hint_width(ui, key, what) <= half - 12.0);
     for (i, (key, what)) in hints.iter().enumerate() {
         if pairs && i % 2 == 1 {
             ui.same_line_with_pos(half);
         }
-        theme::key_hint(ui, key, what);
+        crate::ui::kit::feedback::badge::key_hint(ui, key, what);
     }
 }
 
@@ -392,11 +326,11 @@ mod tests {
         let p = photo().expect("assets/about/ass.jpg is a JPEG, not an LFS pointer");
         assert!(p.width > 0 && p.height > 0);
         // The expected 480 x 960 fills the frame whole.
-        assert_eq!(cover_uv(480.0, 960.0), ([0.0, 0.0], [1.0, 1.0]));
+        assert_eq!(cover_uv([480, 960], [FRAME_W, FRAME_H], [0.5; 2]), ([0.0, 0.0], [1.0, 1.0]));
         // A square crops its sides to the middle half.
-        assert_eq!(cover_uv(100.0, 100.0), ([0.25, 0.0], [0.75, 1.0]));
+        assert_eq!(cover_uv([100, 100], [FRAME_W, FRAME_H], [0.5; 2]), ([0.25, 0.0], [0.75, 1.0]));
         // A taller one crops top and bottom.
-        assert_eq!(cover_uv(100.0, 400.0), ([0.0, 0.25], [1.0, 0.75]));
+        assert_eq!(cover_uv([100, 400], [FRAME_W, FRAME_H], [0.5; 2]), ([0.0, 0.25], [1.0, 0.75]));
     }
 
     #[test]
@@ -415,13 +349,13 @@ mod tests {
     #[test]
     fn the_caption_fits_its_card() {
         // Full size it is the design size when the line fits.
-        assert_eq!(caption_size(FRAME_W, CAPTION_H, 180.0), CAPTION_SIZE);
+        assert_eq!(PHOTO_CARD.caption_size(FRAME_W, CAPTION_H, 180.0), CAPTION_SIZE);
         // A line too wide for the card shrinks until it fits.
-        let s = caption_size(FRAME_W, CAPTION_H, 300.0);
+        let s = PHOTO_CARD.caption_size(FRAME_W, CAPTION_H, 300.0);
         assert!(s < CAPTION_SIZE && 300.0 * s / CAPTION_SIZE <= FRAME_W - 16.0, "{s}");
         // A small card never lets the line cross its edges.
         let (w, _, band) = card(100.0);
-        let s = caption_size(w, band, 180.0);
+        let s = PHOTO_CARD.caption_size(w, band, 180.0);
         assert!(180.0 * s / CAPTION_SIZE <= w, "{s} in {w}");
     }
 }

@@ -152,11 +152,12 @@ fn sheet(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, read: &Reading) {
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
     let off = cx.app.mesh_refusal(tag).or_else(|| read.plan.as_ref().err().cloned());
-    let taken = Button::new("bring-take", "Bring it in", "Gives it this model, as one step of Undo").tone(Tone::Primary).off(off.as_deref()).show(ui);
-    ui.same_line_with_spacing(0.0, space::WORD);
-    let other = Button::new("bring-other", "Another file", "Looks at another file instead").show(ui);
-    ui.same_line_with_spacing(0.0, space::WORD);
-    let back = Button::new("bring-back", "Not this", "Goes back to the ways to start one").show(ui);
+    let (taken, other, back) = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+        let taken = row.show(Button::new("bring-take", "Bring it in", "Gives it this model, as one step of Undo").tone(Tone::Primary).off(off.as_deref()));
+        let other = row.show(Button::new("bring-other", "Another file", "Looks at another file instead"));
+        let back = row.show(Button::new("bring-back", "Not this", "Goes back to the ways to start one"));
+        (taken, other, back)
+    });
 
     if taken {
         match cx.app.bring_model(tag, read) {

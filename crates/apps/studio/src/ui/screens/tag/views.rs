@@ -1,61 +1,39 @@
-//! The document's other views (docs/apps/studio/design/tags.md, "The bar"):
-//! the editor of the tag's kind, the way to a weapon's grip on the VR page
-//! and what the game holds of it. The editor and the game's rows are still
-//! an older panel's drawing, in the page's document; the Form is
-//! [`super::form`] and the bytes [`super::bytes`].
-
-use dear_imgui_rs::StyleVar;
-
-use super::{View, form, front, show};
-use crate::app::Action;
+//! Specialised tag views and links into the running game.
+use super::{View, form, show};
+use crate::app::shell::{Dest, LinkPage};
 use crate::app::tag_doc::{Access, TagEntry};
-use crate::fields::{self, rich::DATA_TAB};
-use crate::theme;
-use crate::ui::interact;
+use crate::app::Action;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::shell::Cx;
-use crate::ui::tags::{self, receipt};
 
-/// `view` of the tag `t`, over the whole of the document.
+/// A live link is a destination, not a second, truncated object table.
+/// Leave the tag on its previous view so Back cannot reopen Running game.
+fn live(cx: &mut Cx<'_, '_>, t: &TagEntry) {
+    let previous = cx.studio.tags.before_live.as_ref().filter(|(address, _)| cx.app.drawn_link().is_some_and(|l| l.address == *address));
+    show(cx.app, previous.map_or("data", |(_, lens)| lens.as_str()));
+    // The Objects page keeps its picked handle across filters. It resets
+    // paging itself only when the query changes.
+    cx.app.pairing.engine_live.set_filter(&t.name);
+    let address = LinkPage::Objects.address();
+    cx.actions.push(Action::Go(Dest::Hop { address, lens: "primary".into() }));
+}
+
 pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, view: View) {
-    let ui = cx.ui;
+    cx.studio.tags.data_active = false;
     if let Access::None(why) = &t.access {
         return form::elsewhere(cx, t, why);
     }
-    if view == View::Grips {
-        return grips(cx, t);
-    }
-    let _dense = theme::density(ui, theme::Density::Compact);
-    let _round = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
-    let (room, address) = (cx.room, front(cx.app).map(|(link, _)| link.address.clone()));
-    let (app, studio, gpu, actions) = (&mut *cx.app, &mut *cx.studio, &mut *cx.gpu, &mut *cx.actions);
-    // Its keys are not the form's.
-    studio.tags.data_active = false;
-    theme::inset_pane(ui, &format!("##tag-{}", view.id()), room, || match view {
-        View::Form | View::Bytes | View::Grips => {}
+    match view {
+        View::Live => return live(cx, t),
+        View::Grips => return grips(cx, t),
+        View::Form | View::Bytes => return,
+        View::Kind if cx.app.shows_model(cx.page) => return,
         View::Kind => {
-            interact::panel(ui, interact::Panel::TagData);
-            tags::access_band(ui, app, t);
-            receipt::bands(ui, app, &mut studio.tags, t, actions);
-            let st = &mut studio.tags;
-            // A curve opens in its pane, and has the keys while it is.
-            st.panel.curve_docked = true;
-            st.panel.block_keys |= fields::curve::is_open(&st.panel);
-            tags::kind_view(ui, app, st, gpu, &mut studio.map_list, actions);
-            st.play_reference(app);
-            // The editor asked for one of the form's fields.
-            if app.tag_fields.tab == DATA_TAB {
-                show(app, View::Form.id());
-            }
+            show(cx.app, View::Form.id());
+            form::draw(cx, t);
         }
-
-        View::Live => {
-            if let Some(address) = &address {
-                crate::ui::frame::live_rows(ui, app, address);
-            }
-        }
-    });
+    }
 }
 
 /// How the weapon `t` is held is the VR page's.
@@ -68,9 +46,65 @@ fn grips(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     desk.open_here();
     match desk.choose_tag(&t.name) {
         Ok(()) => {
-            desk.view = crate::app::vr_desk::View::Hold;
-            cx.actions.push(Action::OpenPage("vr".into()));
+            desk.view = crate::app::vr_desk::View::Weapons;
+            cx.actions.push(Action::Go(crate::app::shell::Dest::Key("vr".into())));
         }
         Err(why) => cx.app.info(why),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::graph::Address;
+    use crate::app::{Doc, tag_api, tag_tests};
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    #[test]
+    fn shared_edit_waits_for_the_dialog_and_cancel_keeps_the_value() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1280.0, 800.0], 1.0).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, ..) = tag_tests::opened_with_registry(dir.path(), tag_tests::map(), tag_tests::registry());
+        h.frames(&mut app, 4).unwrap();
+        app.frame.world_beside = Some(false);
+        let tag = tag_tests::weap_id();
+        app.dispatch(Action::OpenDoc(Doc::Tag(tag)));
+        app.hop_to(app.tag_address(tag).unwrap(), "data");
+        h.frames(&mut app, 4).unwrap();
+        let action = tag_api::set_field(&app.tags, tag, "speed", &serde_json::json!(4.0)).unwrap();
+        let why = format!("{} 0x40 is in data this tag shares with objects\\test\\kit: an edit here changes it too", crate::app::tag_doc::SHARED_PREFIX);
+        for (button, speed) in [("###tag-shared-cancel", 2.5), ("###tag-shared-both", 4.0)] {
+            assert!(app.hold_shared(crate::app::edit_target::TagsOf::Open, &action, &why));
+            h.frames(&mut app, 3).unwrap();
+            assert_eq!(tag_api::read_tag(&app.tags, tag).unwrap()["fields"]["speed"], serde_json::json!(2.5));
+            h.step(&mut app, &Step::Click(button.into(), Button::Left)).unwrap();
+            h.frames(&mut app, 3).unwrap();
+            assert!(app.shared_ask(tag).is_none());
+            assert_eq!(tag_api::read_tag(&app.tags, tag).unwrap()["fields"]["speed"], serde_json::json!(speed));
+            assert!(h.scene.find("###tag-shared-both").is_err());
+        }
+    }
+
+    #[test]
+    fn following_live_preserves_the_picked_object_and_the_tag_view() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1280.0, 800.0], 1.0).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, ..) = tag_tests::opened_with_registry(dir.path(), tag_tests::map(), tag_tests::registry());
+        h.frames(&mut app, 4).unwrap();
+        let tag = tag_tests::weap_id();
+        app.dispatch(Action::OpenDoc(Doc::Tag(tag)));
+        app.hop_to(app.tag_address(tag).unwrap(), "bytes");
+        h.frames(&mut app, 4).unwrap();
+        app.pairing.engine_live.select(Some("weapon.e0000002".into()));
+        show(&mut app, "live");
+        h.frames(&mut app, 4).unwrap();
+        let objects = &app.pairing.engine_live;
+        assert_eq!(objects.filter, app.tags.tag(tag).unwrap().name);
+        assert_eq!(objects.query.selected.as_deref(), Some("weapon.e0000002"));
+        assert!(h.scene.find("##live-objects").is_err());
+        assert!(app.frame.chain.links.iter().any(|link| matches!(link.address, Address::Tag { .. }) && link.lens == "bytes"));
     }
 }

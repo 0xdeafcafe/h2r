@@ -1,6 +1,5 @@
 //! Reviews (docs/apps/studio/agent-api/agent-api-media.md, "Reviews"):
-//! the work agents leave for the owner's verdict, listed by the Review
-//! panel (`ui/review.rs`) and `review.*` (`api/review.rs`).
+//! the work agents leave for the owner's verdict, listed by the History page (`ui/review.rs`) and `review.*` (`api/review.rs`).
 //!
 //! An item names its **target**: a bitmap slot, a screen or a tag. It is
 //! `pending` until a verdict: `accepted`, `changes_asked` (with the
@@ -31,6 +30,11 @@
 //! `device_build::android_key`). Its Accept in the window copies or
 //! replaces the key, on the file as it was checked; one that changed
 //! since is refused, and the agent asks again.
+//!
+//! A `change_set` item is what an assistant made in a copy of the level
+//! (`app::change_sets`, `api::tools::copy`). Its Accept in the window makes
+//! those edits here, but for the ones the owner has changed since and did
+//! not take.
 //!
 //! The list is saved on every change as `review.json`: in the edit
 //! target's package (the project), else under `<data>/workspace/`
@@ -124,10 +128,13 @@ pub enum Kind {
     /// An export or an import of the Android debug key that
     /// `device.signing` put up: only the owner's Accept moves the key.
     DeviceKey,
+    /// What an assistant made in a copy of the level (`app::change_sets`):
+    /// only the owner's Accept makes it in theirs.
+    ChangeSet,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Image,
         Kind::Screen,
         Kind::Tag,
@@ -136,6 +143,7 @@ impl Kind {
         Kind::ConceptSet,
         Kind::LookProposal,
         Kind::DeviceKey,
+        Kind::ChangeSet,
     ];
 
     pub fn name(self) -> &'static str {
@@ -148,13 +156,14 @@ impl Kind {
             Kind::ConceptSet => "concept_set",
             Kind::LookProposal => "look_proposal",
             Kind::DeviceKey => "device_key",
+            Kind::ChangeSet => "change_set",
         }
     }
 
     /// Whether only the owner, in the window, gives this kind its verdict.
     pub fn owner_only(self) -> bool {
         match self {
-            Kind::PlanRead | Kind::ConceptSet | Kind::LookProposal | Kind::DeviceKey => true,
+            Kind::PlanRead | Kind::ConceptSet | Kind::LookProposal | Kind::DeviceKey | Kind::ChangeSet => true,
             Kind::Image | Kind::Screen | Kind::Tag | Kind::Reference => false,
         }
     }
@@ -174,6 +183,7 @@ impl Kind {
             Kind::ConceptSet => "{concept_set}",
             Kind::LookProposal => "{look_proposal}",
             Kind::DeviceKey => "{device_key, path, fingerprint}",
+            Kind::ChangeSet => "{change_set}",
         }
     }
 }
@@ -204,6 +214,8 @@ pub enum Target {
         path: String,
         fingerprint: String,
     },
+    /// The change set of an assistant's copy, by id.
+    ChangeSet(String),
 }
 
 impl Target {
@@ -217,6 +229,7 @@ impl Target {
             Target::ConceptSet(_) => Kind::ConceptSet,
             Target::LookProposal(_) => Kind::LookProposal,
             Target::DeviceKey { .. } => Kind::DeviceKey,
+            Target::ChangeSet(_) => Kind::ChangeSet,
         }
     }
 
@@ -239,6 +252,7 @@ impl Target {
             Target::DeviceKey { op, path, fingerprint } => {
                 json!({"device_key": op.name(), "path": path, "fingerprint": fingerprint})
             }
+            Target::ChangeSet(id) => json!({"change_set": id}),
         }
     }
 
@@ -314,6 +328,9 @@ impl Target {
         if let Some(id) = text("look_proposal") {
             return Ok(Target::LookProposal(id.to_owned()));
         }
+        if let Some(id) = text("change_set") {
+            return Ok(Target::ChangeSet(id.to_owned()));
+        }
         if let Some(op) = text("device_key") {
             let op = KeyOp::parse(op)
                 .ok_or_else(|| format!("target: device_key is export or import, not {op:?}"))?;
@@ -355,6 +372,8 @@ impl Target {
             Target::ConceptSet(set) => format!("concept set {set}"),
             Target::LookProposal(id) => format!("look {id}"),
             Target::DeviceKey { op, path, .. } => format!("{} debug key: {path}", op.name()),
+            // Its rows say what is in it.
+            Target::ChangeSet(_) => "made in a copy of the level".to_owned(),
         }
     }
 }
@@ -459,10 +478,6 @@ pub struct Reviews {
     seq: u64,
     /// The file the list was read from and saves to.
     file: Option<PathBuf>,
-    /// The item the panel shows.
-    pub selected: Option<u64>,
-    /// Set when an item is opened: the panel comes to the front.
-    pub focus: bool,
 }
 
 impl Reviews {
@@ -569,7 +584,7 @@ impl Reviews {
     }
 }
 
-/// One Review panel command.
+/// One History command.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReviewAction {
     /// Show an item and open its target.
@@ -583,6 +598,8 @@ pub enum ReviewAction {
     },
     /// Generate an image item's candidate again from `prompt`.
     Regenerate { id: u64, prompt: String },
+    /// Take edit `row` of change set `set` over the owner's own, or not.
+    Take { set: String, row: usize, take: bool },
 }
 
 fn now() -> u64 {
@@ -753,6 +770,9 @@ impl App {
         {
             return Err(format!("target: no look proposal {id:?} in this session (look.generate answers one)"));
         }
+        if let Some(Target::ChangeSet(id)) = &target {
+            self.change_set(id)?;
+        }
         match &target {
             Some(t) if t.kind() != kind => {
                 return Err(format!(
@@ -786,6 +806,18 @@ impl App {
         });
         self.save_reviews();
         self.info(format!("review {id}: {} waits for a verdict", title.trim()));
+        Ok(id)
+    }
+
+    /// Puts item `id` up again with its work made anew: pending, under
+    /// `title` and `note`. Its id.
+    pub(crate) fn review_again(&mut self, id: u64, title: &str, note: &str) -> Result<u64, String> {
+        let item = self.reviews.get_mut(id).ok_or_else(|| no_item(id))?;
+        item.title = title.trim().to_owned();
+        item.note = note.trim().to_owned();
+        item.state = State::Pending;
+        self.save_reviews();
+        self.info(format!("review {id}: {} waits for a verdict again", title.trim()));
         Ok(id)
     }
 
@@ -879,7 +911,7 @@ impl App {
         if let Some(Target::Card(card)) = &item.target {
             if verdict == State::Accepted && !owner {
                 return Err(
-                    "only the owner's verdict approves a card: accept it in the Review panel".to_owned()
+                    "only the owner's verdict approves a card: accept it in History".to_owned()
                 );
             }
             if let Some(to) = self.reference_verdict_plan(card, verdict)? {
@@ -893,7 +925,7 @@ impl App {
             && verdict == State::Accepted
         {
             if !owner {
-                return Err("only the owner accepts a concept set: Accept it in the Review panel".to_owned());
+                return Err("only the owner accepts a concept set: Accept it in History".to_owned());
             }
             let receipt = self.concept_accept(set)?;
             moved = Some(format!(
@@ -906,7 +938,7 @@ impl App {
         if let Some(Target::LookProposal(look)) = &item.target {
             match verdict {
                 State::Accepted if !owner => {
-                    return Err("only the owner accepts a look: Accept it in the Review panel".to_owned());
+                    return Err("only the owner accepts a look: Accept it in History".to_owned());
                 }
                 State::Accepted => {
                     let receipt = self.look_accept(look)?;
@@ -924,6 +956,17 @@ impl App {
                 _ => {}
             }
         }
+        // A change set is made in the level by the owner's Accept alone.
+        if let Some(Target::ChangeSet(set)) = &item.target {
+            match verdict {
+                State::Accepted if !owner => {
+                    return Err("only the owner accepts a change set: Accept it in History".to_owned());
+                }
+                State::Accepted => moved = Some(self.change_set_accept(set)?),
+                State::Discarded => moved = Some("your level stays as it is".to_owned()),
+                _ => {}
+            }
+        }
         // The Android debug key moves by the owner's Accept alone, on the
         // file as it was checked; Discard moves nothing.
         if let Some(Target::DeviceKey {
@@ -936,7 +979,7 @@ impl App {
                 State::Accepted => {
                     if !owner {
                         return Err(
-                            "only the owner moves the debug key: Accept it in the Review panel"
+                            "only the owner moves the debug key: Accept it in History"
                                 .to_owned(),
                         );
                     }
@@ -1006,17 +1049,16 @@ impl App {
         let file = Path::new(path);
         let changed =
             || format!("{path} changed since it was put to review: ask again with device.signing");
+        let here = host_shell::words::this_computer();
         match op {
             KeyOp::Export => {
                 let certificate = android_key::check_export(&key, file).map_err(words)?;
                 if certificate.fingerprint != fingerprint {
-                    return Err(format!(
-                        "this Mac's debug key changed since it was put to review: ask again"
-                    ));
+                    return Err(format!("{here}'s debug key changed since it was put to review: ask again"));
                 }
                 android_key::export(&key, file).map_err(words)?;
                 Ok(format!(
-                    "this Mac's debug key {} is copied to {}",
+                    "{here}'s debug key {} is copied to {}",
                     certificate.groups(),
                     file.display()
                 ))
@@ -1038,7 +1080,7 @@ impl App {
                     None => String::new(),
                 };
                 Ok(format!(
-                    "the debug key {} is this Mac's{kept}",
+                    "the debug key {} is {here}'s{kept}",
                     imported.certificate.groups()
                 ))
             }
@@ -1081,6 +1123,29 @@ impl App {
             self.image_new_slot(&bitmap, 0, None)?;
         }
         Ok(tag)
+    }
+
+    /// Has item `id`, which was discarded, wait for the owner's verdict
+    /// again. A discard only takes out what was made, which is all still
+    /// here: a set is a file, a picture goes into its slot with the verdict.
+    pub(crate) fn review_undiscard(&mut self, id: u64) -> Result<(), String> {
+        self.sync_reviews();
+        let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
+        if item.state != State::Discarded {
+            return Err(format!("review {id} is {}, not discarded", item.state.name()));
+        }
+        match &item.target {
+            Some(Target::Card(card)) => self.reference_set_state(card, reference_kit::card::State::Proposed)?,
+            Some(Target::LookProposal(look)) => self.look_again(look)?,
+            Some(Target::ChangeSet(set)) => drop(self.change_set(set)?),
+            _ => {}
+        }
+        self.reviews.seq += 1;
+        let again = self.reviews.get_mut(id).expect("read above");
+        (again.state, again.comment, again.seq) = (State::Pending, None, 0);
+        self.save_reviews();
+        self.info(format!("{} waits for you again", item.title));
+        Ok(())
     }
 
     /// Accepts a candidate whose job is gone (an earlier session's): its
@@ -1140,7 +1205,7 @@ impl App {
                     .references
                     .iter()
                     .map(|r| match &r.origin {
-                        RefOrigin::File => RefInput::File(r.path.clone()),
+                        RefOrigin::File | RefOrigin::Picked => RefInput::File(r.path.clone()),
                         RefOrigin::Map { bitmap, image } => RefInput::Map {
                             bitmap: bitmap.clone(),
                             image: *image,
@@ -1172,17 +1237,40 @@ impl App {
         Ok(job)
     }
 
-    /// Shows item `id` in the panel and opens its target: the bitmap's
+    /// Open History on the work that needs a verdict.
+    pub(crate) fn open_review_history(&mut self) {
+        self.open_tool_page(super::shell::LinkPage::History);
+        self.past.page.saves_open = false;
+        self.past.page.package_id = None;
+        self.past.page.filter = super::past::Filter { reviews_only: true, ..Default::default() };
+        self.past.pick(None);
+    }
+
+    /// Open its target tab, then show the item in History.
+    pub fn review_open(&mut self, id: u64) -> Result<(), String> {
+        self.sync_reviews();
+        if self.reviews.get(id).is_none() {
+            return Err(no_item(id));
+        }
+        let target = self.review_target(id);
+        self.open_tool_page(super::shell::LinkPage::History);
+        self.past.look(None);
+        self.past.page.choosing = false;
+        self.past.page.saves_open = false;
+        self.past.page.package_id = None;
+        self.past.page.filter = Default::default();
+        self.past.pick(Some(format!("review:{id}")));
+        target
+    }
+
+    /// Opens its target: the bitmap's
     /// image in the Textures tool, the screen in the UI Screens tool
     /// (drawn as `ui.render` draws it), the tag in its editor, a plan's
     /// read in World. Every route goes through the one resolver
     /// ([`App::go`]), so a review opens the tab a Problems row or a pick
     /// of the same asset opens.
-    pub fn review_open(&mut self, id: u64) -> Result<(), String> {
-        self.sync_reviews();
+    pub(super) fn review_target(&mut self, id: u64) -> Result<(), String> {
         let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
-        self.reviews.selected = Some(id);
-        self.reviews.focus = true;
         match &item.target {
             Some(Target::Bitmap { bitmap, image }) => {
                 let tag = self.review_bitmap(&item)?;
@@ -1200,6 +1288,8 @@ impl App {
             Some(Target::LookProposal(_)) => {}
             // The panel says what Accept does with the file.
             Some(Target::DeviceKey { .. }) => {}
+            // The panel lists its edits beside what the level says.
+            Some(Target::ChangeSet(_)) => {}
             Some(Target::Tag(text)) => {
                 self.sync_tags();
                 if tag_api::find_tag(&self.tags, text).is_none() {
@@ -1234,6 +1324,7 @@ impl App {
             ReviewAction::Regenerate { id, prompt } => {
                 self.review_regenerate(id, &prompt).map(drop)
             }
+            ReviewAction::Take { set, row, take } => self.change_set_take(&set, row, take),
         };
         if let Err(e) = r {
             self.error(format!("review: {e}"));

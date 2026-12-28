@@ -7,8 +7,9 @@ use perf_recording::Recording;
 use super::{bytes, count, ms, part, run, words_row};
 use crate::app::profiler::Reader;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::{feedback, row, touch};
+use crate::ui::kit::{feedback, row};
 use crate::ui::shell::Cx;
 
 pub(super) struct Drawing {
@@ -48,33 +49,33 @@ fn census(name: &str, v: f64) -> String {
 
 impl Drawing {
     pub(super) fn passes(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
+        let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let p = &cx.app.profiler;
         let why = p.trouble(Reader::Drawing).map(crate::plain::told);
         let Some((r, d)) = p.showing().and_then(|r| Some((r, r.drawing.as_ref()?))) else {
             let act = p.paired().then_some(("Look at one frame", "Asks the game for the next frame's passes and draws"));
             let hint = why.as_deref().unwrap_or("Every draw of a frame is listed only when it is asked for");
-            if feedback::empty(ui, "profiler-no-drawing", Icon::Mesh, "No frame has been looked at", hint, act, [w, h]) {
+            if dock.fill(|area| feedback::empty(ui, "profiler-no-drawing", Icon::Mesh, "No frame has been looked at", hint, act, area.size())).unwrap_or(false) {
                 run(cx.app, super::Does::Look);
             }
             return;
         };
-        let [x, y] = ui.cursor_screen_pos();
         let triangles = d.triangles.map_or_else(|| "triangles not known: the game did not list every draw".to_owned(), |n| format!("{} triangles", count(n)));
-        words_row(ui, &format!("Frame {}: {} draws in {} passes, {} vertices, {triangles}", d.number, count(d.draws), d.passes.len(), count(d.vertices)), t::TEXT, w);
+        let title = format!("Frame {}: {} draws in {} passes, {} vertices, {triangles}", d.number, count(d.draws), d.passes.len(), count(d.vertices));
+        dock.top(size::BAND, |bar| words_row(ui, bar, &title, t::TEXT));
         let words = why.map_or_else(
             || "Triangles are counted from the draws, those of no size too. GPU time is a mean over every frame timed, by the stages a pass names.".to_owned(),
             |why| format!("The last look found nothing: {why}"),
         );
-        words_row(ui, &words, t::LABEL, w);
-        let columns = [("Pass", 0.0), ("On", 120.0), ("Draws", 64.0), ("Triangles", 80.0), ("Vertices", 80.0), ("GPU, ms", 64.0), ("Blended", 64.0), ("Pictures", 200.0)]
+        dock.top(size::BAND, |bar| words_row(ui, bar, &words, t::LABEL));
+        let columns = [("Pass", 0.0), ("On", size::FORM_INLINE_MIN), ("Draws", size::VALUE_ROW_INLINE), ("Triangles", size::DIALOG_BUTTON[0]), ("Vertices", size::DIALOG_BUTTON[0]), ("GPU, ms", size::VALUE_ROW_INLINE), ("Blended", size::VALUE_ROW_INLINE), ("Pictures", size::LEFT.1[0])]
             .map(|(title, width)| row::Column { title, width, right: matches!(title, "Draws" | "Triangles" | "Vertices" | "GPU, ms" | "Blended") });
         // They stand in the order they are drawn, which is what they are
         // read for: a column pressed changes nothing.
-        let _ = row::table_head(ui, "profiler-passes", &columns, None);
-        let left = (y + h - ui.cursor_screen_pos()[1]).max(1.0);
+        dock.top(size::BAND, |_| row::table_head(ui, "profiler-passes", &columns, None));
         let mut picked = self.pass;
-        touch::scroll(ui, "##profiler-pass-rows", [w, left], || {
+        dock.rest().scroll(ui, "##profiler-pass-rows", |column| column.put(|_| {
             for pass in &d.passes {
                 let name = if pass.stages.is_empty() { format!("Pass {}", pass.index) } else { pass.stages.join(", ") };
                 let cells = [
@@ -93,13 +94,13 @@ impl Drawing {
                     picked = Some(pass.index);
                 }
             }
-        });
+        }));
         self.pass = picked;
-        touch::end_at(ui, [x, y + h]);
     }
 
     pub(super) fn held(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, [w, h]) = (cx.ui, cx.room);
+        let ui = cx.ui;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let Some(r) = cx.app.profiler.showing() else { return };
         let words = match (r.memory.last(), r.memory.first()) {
             (Some(now), Some(then)) => {
@@ -109,11 +110,10 @@ impl Drawing {
             }
             _ => "The game has not said how much memory it holds".to_owned(),
         };
-        words_row(ui, &words, t::TEXT, w);
-        words_row(ui, "No one says how much memory a tag's picture takes on the GPU: the game counts them together.", t::LABEL, w);
-        let room = [w, (h - 2.0 * size::BAND).max(1.0)];
-        let two = |a, b| [row::Column { title: a, width: 0.0, right: false }, row::Column { title: b, width: 160.0, right: true }];
-        touch::scroll(ui, "##profiler-held", room, || {
+        dock.top(size::BAND, |bar| words_row(ui, bar, &words, t::TEXT));
+        dock.top(size::BAND, |bar| words_row(ui, bar, "No one says how much memory a tag's picture takes on the GPU: the game counts them together.", t::LABEL));
+        let two = |a, b| [row::Column { title: a, width: 0.0, right: false }, row::Column { title: b, width: size::LIST_SIDE_MIN, right: true }];
+        dock.rest().scroll(ui, "##profiler-held", |column| column.put(|_| {
             let line = |id: &str, columns: &[row::Column<'_>], cells: &[&str]| {
                 row::table_row(ui, &format!("profiler-held-{id}"), columns, cells, false, cx.focused, None);
             };
@@ -130,12 +130,12 @@ impl Drawing {
             });
             let cpu = r.cpu.map_or_else(String::new, |c| format!("{c:.0}% of one core"));
             part(ui, "profiler-cpu", "Its threads", &cpu, &mut self.threads, || {
-                let columns = [("Name", 0.0, false), ("Threads", 72.0, true), ("Of one core", 96.0, true)].map(|(title, width, right)| row::Column { title, width, right });
+                let columns = [("Name", 0.0, false), ("Threads", size::VALUE_ROW_NUMBER, true), ("Of one core", size::COMBO_MIN, true)].map(|(title, width, right)| row::Column { title, width, right });
                 for th in &r.threads {
                     line(&format!("thread-{}", th.name), &columns, &[&th.name, &th.count.to_string(), &format!("{:.1}%", th.cpu)]);
                 }
             });
-        });
+        }));
     }
 }
 

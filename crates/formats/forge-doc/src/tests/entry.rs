@@ -58,6 +58,7 @@ fn weapon_fields(palette: Option<TagKey>) -> Vec<Value> {
         Value::Vec3([f(1.5), f(-2.0), f(0.25)]),
         Value::Vec3([f(0.0); 3]),
         Value::Float(f(0.0)),
+        Value::Int(-1),
     ]
 }
 
@@ -205,8 +206,8 @@ fn a_print_covers_every_typed_field_with_its_type() {
     assert!(print(WEAPONS, &name).is_err());
 }
 
-/// A machine's device fields and a sound scenery's reach leave the print
-/// alone; the head they share with every object does not.
+/// A machine's device fields, a sound scenery's reach and the structure of
+/// either leave the print alone; the rest of the head does not.
 #[test]
 fn a_print_of_a_machine_covers_its_head() {
     for (block, more) in [
@@ -219,6 +220,7 @@ fn a_print_of_a_machine_covers_its_head() {
         let mut fields = [weapon_fields(None), more].concat();
         let before = print(block, &fields).unwrap();
         fields[6] = Value::Int(1);
+        fields[7] = Value::Int(1);
         assert_eq!(print(block, &fields).unwrap(), before);
         fields[2] = Value::Int(1);
         assert_ne!(print(block, &fields).unwrap(), before);

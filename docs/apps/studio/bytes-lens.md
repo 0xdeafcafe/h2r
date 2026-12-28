@@ -13,7 +13,7 @@ saved, and it goes to a paired game like any field's.
 ## Layout
 
 ```
- Weapon > blaster > Parts > 1 > Value        Edits apply to [Every level] [Find bytes] [as] [Form|Bytes]
+ Weapon > blaster > Parts > 1 > Value        Edits apply to [In every map] [Find bytes] [as] [Form|Bytes]
 ┌ fields ──────────────┬─ 00 01 02 03 … 0F ─────────────────┬ Bytes  Changes  Used by  Uses  History ┐
 │ blaster         0x40 │ 000000  00 00 20 40 01 00 …  .. @.. │ Field    Value                          │
 │   Speed         0x00 │ 000010  63 6D 74 69 03 00 …  cmti.. │ At       [0x24        ]                 │

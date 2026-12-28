@@ -63,6 +63,13 @@ pub struct ObjectsPass {
     /// parts ([`native_render::stage::Stage::bodies_after`]); 0 for every
     /// other run.
     pub bodies_after: u32,
+    /// The sky's painted clouds that the clouds with depth stand in for, by
+    /// section and part (`PlannedDraw::key`): among `draws` in their order,
+    /// and left out of the view in a frame that draws those
+    /// (`sky_clouds::drawn`). A mirror and a probe, where no cloud with
+    /// depth is drawn, keep them (docs/engine/native-render/post/clouds.md,
+    /// "One kind at a time"). Empty for every other pass.
+    pub given: Vec<(u16, u8)>,
     /// The run is the 3D sky's: it keeps its look in the world debug views
     /// (`debug_mode::objects_grey`), as the structure's sky does.
     pub sky: bool,
@@ -106,6 +113,8 @@ impl native_render::stage::Stage for ObjectsPass {
     fn probe_objects(&self) -> bool { !self.sky && self.slot == ViewSlot::OpaqueBase }
 
     fn bodies_after(&self) -> u32 { self.bodies_after }
+
+    fn gives_clouds(&self) -> bool { !self.given.is_empty() }
 
     /// A far model of the 3D sky draws on the walk's far layer
     /// (`native_render::sky_far_layer`): its own depth, so the level's
@@ -167,7 +176,8 @@ impl native_render::stage::Stage for ObjectsPass {
     ) -> bool {
         let sun_unshared = lighting == native_render::lighting::Lighting::Dynamic
             && !native_render::stereo::single_pass::sun_block_stereo();
-        let draws = shown(&self.draws, self.dynamic.as_deref(), lighting);
+        let draws = self.in_view(lighting);
+        let draws = draws.as_ref();
         if sun_unshared || draws.is_empty() {
             return false;
         }
@@ -203,6 +213,16 @@ pub(crate) fn shown<'a, T>(draws: &'a [T], dynamic: Option<&'a [T]>, lighting: g
 impl ObjectsPass {
     fn all_draws(&mut self) -> impl Iterator<Item = &mut (u32, PlannedDraw)> {
         self.draws.iter_mut().chain(self.dynamic.iter_mut().flatten()).chain(&mut self.mirror_extra).chain(&mut self.mirror_bodies)
+    }
+
+    /// What the view draws under `lighting` ([`shown`]): without the painted
+    /// clouds in a frame whose clouds have depth ([`Self::given`]).
+    fn in_view(&self, lighting: gfx::external::Lighting) -> std::borrow::Cow<'_, [(u32, PlannedDraw)]> {
+        let all = shown(&self.draws, self.dynamic.as_deref(), lighting);
+        if self.given.is_empty() || !sky_clouds::drawn() {
+            return all.into();
+        }
+        all.iter().filter(|(_, d)| !self.given.contains(&d.key)).cloned().collect::<Vec<_>>().into()
     }
 
     /// Draws `more` after the pass's own, whatever the lighting.
@@ -243,7 +263,8 @@ impl ObjectsPass {
         // The sky's run before the first body's part holds none when the
         // body's part is the sky's first: it draws nothing, and stands
         // where the bodies follow it.
-        let draws = shown(&self.draws, self.dynamic.as_deref(), t.lighting);
+        let draws = self.in_view(t.lighting);
+        let draws = draws.as_ref();
         if draws.is_empty() {
             return Ok(gfx::external::ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() });
         }
@@ -333,15 +354,13 @@ impl ObjectsPass {
                 volume.may_see(&native_render::world::Aabb { min: [c[0] - r, c[1] - r, c[2] - r], max: [c[0] + r, c[1] + r, c[2] + r] })
             })
         };
-        // The clouds' paint cube (docs/engine/native-render/post/clouds.md,
-        // "The painted mask"): the sky's painted cloud layers alone (the
-        // draws with a fade band), each whole.
-        let painting = native_render::clouds::painting();
-        let turned: Vec<(u32, PlannedDraw)> = shown(&self.draws, self.dynamic.as_deref(), t.lighting).iter().chain(extra).chain(bodies).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
+        // The clouds' own two cubes take the sky without its painted clouds,
+        // or with their cover kept (docs/engine/native-render/post/clouds.md,
+        // "In the painting's place").
+        let replay = native_render::clouds::replay();
+        let turned: Vec<(u32, PlannedDraw)> = shown(&self.draws, self.dynamic.as_deref(), t.lighting).iter().chain(extra).chain(bodies).filter(|(_, draw)| seen(draw) && (replay.painted() || !self.given.contains(&draw.key))).map(|(model, draw)| {
             let mut draw = draw.clone();
-            if painting {
-                draw.sky_fade = Some(native_render::clouds::PAINT_BAND);
-            }
+            (draw.state.blend, draw.state.color_writes) = replay.state(self.given.contains(&draw.key), draw.state.blend, draw.state.color_writes);
             if turned && draw.state.primitive.cull_mode.is_some() {
                 draw.state.primitive.front_face = native_render::frame_graph::mirror::flip_winding(draw.state.primitive.front_face);
             }

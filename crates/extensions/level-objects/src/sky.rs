@@ -37,10 +37,9 @@ pub struct Section {
     pub node_map: Vec<u8>,
     /// Each sky part: its index, its shader's datum and its pass count. A
     /// part whose shader the map's `clds` tag lists as a painted cloud
-    /// layer (by tag index, the datum's low half) fades out over the tag's
-    /// blend band while the volumetric layer draws
-    /// (`sky_clouds::fade_band_now`; docs/engine/native-render/post/clouds.md,
-    /// "The painted clouds").
+    /// layer (by tag index, the datum's low half) is left out of the view
+    /// while the clouds with depth draw ([`given_parts`];
+    /// docs/engine/native-render/post/clouds.md, "One kind at a time").
     pub parts: Vec<(u8, u32, u8)>,
     /// The section's parts whose material is a stored Halo 3 shader: they
     /// draw through the family's sky stage (`h3_render::objects::
@@ -53,6 +52,9 @@ pub struct Section {
     /// docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3b. The
     /// painted art on the bodies").
     pub names: Vec<(u32, String)>,
+    /// The shaders of the parts that are painted clouds, by their template
+    /// ([`CLOUD_TEMPLATE`]).
+    pub clouds: Vec<u32>,
     /// The painted stars' pictures by day ([`stars`]).
     pub day: Vec<stars::Day>,
 }
@@ -79,6 +81,11 @@ impl Section {
     /// (`sky_bodies::names_painted_sun`).
     pub fn names_painted_sun(&self, shader: u32) -> bool {
         self.names.iter().any(|(s, n)| *s == shader && native_render::sky_bodies::names_painted_sun(n))
+    }
+
+    /// Whether part `shader` is the clouds of a sky made in Studio.
+    fn made_clouds(&self, shader: u32) -> bool {
+        self.names.iter().any(|(s, n)| *s == shader && n.to_ascii_lowercase().ends_with(MADE_CLOUDS))
     }
 
     /// The bodies (bit `i` for body `i`) whose source part `shader` is:
@@ -407,12 +414,24 @@ pub fn survey_part(p: &tags::geometry::Part, stored: bool) -> bool {
     stored || sky_part(p)
 }
 
-/// The parts of `section` that fade by elevation this frame, by their
-/// section and part (`PlannedDraw::key`), each with its band: those whose
-/// shader `band` gives one for (a painted cloud layer crossfading with
-/// the volumetric one, `sky_clouds::fade_band_now`).
-pub fn faded_parts(section: &Section, band: impl Fn(u32) -> Option<[f32; 2]>) -> Vec<((u16, u8), [f32; 2])> {
-    section.parts.iter().filter_map(|part| band(part.1).map(|b| ((section.index, part.0), b))).collect()
+/// The end of the names of the templates that draw a sky's painted clouds,
+/// a mask and a drifting tile: `two_alpha_clouds` and `sky_two_alpha_clouds`.
+pub const CLOUD_TEMPLATE: &str = "two_alpha_clouds";
+
+/// The end of the name of the shader a build paints a made sky's clouds with
+/// (`skybox::build::CLOUDS`).
+pub const MADE_CLOUDS: &str = "\\painted\\clouds";
+
+/// The keys (`PlannedDraw::key`) of `section`'s parts the clouds with depth
+/// stand in for: those drawn by a shader of `painted`, the painted clouds the
+/// map's `clds` tag lists (`sky_clouds::painted`). A layer that lists none (a
+/// level's own document, which has no tag to name them) stands in for every
+/// painted cloud of the sky ([`Section::clouds`]). The clouds of a sky made in
+/// Studio ([`MADE_CLOUDS`]) give way to any layer: on a level of the disc that
+/// wears one, the tag lists the clouds of the sky the level came with.
+pub fn given_parts(section: &Section, painted: &[u32]) -> Vec<(u16, u8)> {
+    let listed = if painted.is_empty() { section.clouds.as_slice() } else { painted };
+    section.parts.iter().filter(|p| sky_clouds::lists_painted(listed, p.1) || section.made_clouds(p.1)).map(|p| (section.index, p.0)).collect()
 }
 
 /// Uploads sky model `mode`: `read` when the object load's reader read it
@@ -448,6 +467,7 @@ pub fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, device: &
         let geometry = &loaded.geometry;
         let mut parts = Vec::new();
         let mut names = Vec::new();
+        let mut clouds = Vec::new();
         for (i, p) in geometry.parts.iter().enumerate() {
             if !sky_part(p) { continue; }
             let shader = geo.materials.get(usize::from(p.material)).ok_or("sky part material")?.shader.id;
@@ -456,9 +476,14 @@ pub fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, device: &
             if is_family(&opened.lib, shader) { continue; }
             let material = opened.lib.material(shader, None).map_err(|e| e.to_string())?;
             let Some(layer) = material.layers.iter().find(|l| l.lod == 0 && l.layer == usize::from(LAYER)) else { continue };
+            let template = material.template;
             parts.push((u8::try_from(i).map_err(|_| "sky part index")?, shader.0,
                 u8::try_from(layer.passes.len()).map_err(|_| "sky pass count")?));
-            if let Some(name) = opened.map.tags().iter().find(|t| t.id == shader).and_then(|t| t.name.clone()) {
+            let name_of = |id: TagId| opened.map.tags().iter().find(|t| t.id == id).and_then(|t| t.name.clone());
+            if name_of(template).is_some_and(|n| n.ends_with(CLOUD_TEMPLATE)) {
+                clouds.push(shader.0);
+            }
+            if let Some(name) = name_of(shader) {
                 names.push((shader.0, name));
             }
         }
@@ -470,7 +495,7 @@ pub fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, device: &
         drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
         if !parts.is_empty() || !h3_parts.is_empty() {
             let day = stars::offer(opened, &mut cpu.lit, index, &parts, &names);
-            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, h3: h3_parts, names, day });
+            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, h3: h3_parts, names, clouds, day });
         }
     }
     // The Halo 3 parts of the sections drawn, uploaded to the family's
@@ -548,9 +573,10 @@ pub fn plan(
         layer: LAYER, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs,
     }).expect("one_frame: sky material pass");
     let mut slot = 0;
-    // The painted cloud layers that crossfade with the volumetric clouds:
-    // drawn with their alpha faded by elevation.
-    let mut faded = Vec::new();
+    // The painted clouds the clouds with depth stand in for, on a map that
+    // has such a layer.
+    let painted = sky_clouds::get().map(|_| sky_clouds::painted());
+    let mut given: Vec<(u16, u8)> = Vec::new();
     // Under the 3D sky the bodies draw in place of the parts they were read
     // from. The bodies in force are those whose part this sky holds with
     // paint that read (`sky_bodies::set_bodies`), so every part named here is
@@ -581,7 +607,7 @@ pub fn plan(
     );
     for section in sections.iter().filter(|s| !s.parts.is_empty()) {
         let rows = rows(section).map_err(|why| format!("sky section {} pose: {why}", section.index))?;
-        faded.extend(faded_parts(section, sky_clouds::fade_band_now));
+        given.extend(painted.iter().flat_map(|listed| given_parts(section, listed)));
         for &(part, shader, passes) in &section.parts {
             let bodies = section.body_mask(shader, &sources);
             parts.push(((section.index, part), bodies));
@@ -610,9 +636,6 @@ pub fn plan(
             }
         }
     }
-    // The volumetric layer's cover fades in over the band only where a
-    // painted layer of this sky fades out.
-    sky_clouds::note_fading(!faded.is_empty());
     let (scene, _) = builder.open().expect("one_frame: sky view");
     let pass = &scene.layer_passes[index as usize];
     // Layer fifteen never binds the layer-one/bloom material constant.
@@ -633,7 +656,6 @@ pub fn plan(
             let planned = lit.plan_layer_item(mode.0, LAYER, scene, pass, item, &entry)
                 .map_err(|why| format!("sky {:?} pass {}: {why:?}", item.key, item.pass))?;
             for mut draw in planned {
-                draw.sky_fade = faded.iter().find(|(key, _)| *key == draw.key).map(|&(_, band)| band);
                 // A body's part draws in the reflections only, as it was
                 // planned: no night alpha, whose bodies the reflection lacks.
                 if body_keys.contains(&draw.key) {
@@ -658,7 +680,14 @@ pub fn plan(
         // them compiled when it first draws them rather than a frame or
         // more later. They never hold the view's frame, and a variant that
         // fails here costs only the reflection its painted part.
-        let extra: Vec<_> = body_draws.iter().map(|(_, d)| d.clone()).chain(far_painted.iter().cloned()).collect();
+        // So are the parts as the clouds' paint cube draws them, their cover
+        // kept in its alpha.
+        let kept = draws.iter().filter(|_| !given.is_empty()).map(|(model, d)| {
+            let mut d = d.clone();
+            (d.state.blend, d.state.color_writes) = native_render::clouds::Replay::Painted.state(given.contains(&d.key), d.state.blend, d.state.color_writes);
+            (*model, d)
+        });
+        let extra: Vec<_> = body_draws.iter().map(|(_, d)| d.clone()).chain(far_painted.iter().cloned()).chain(kept).collect();
         if !extra.is_empty() {
             let _warming = lit.frame_pipeline_states(&gpu, colour, depth, &extra);
         }
@@ -691,7 +720,8 @@ pub fn plan(
         let mirror_bodies = extras.get_mut(n).map(std::mem::take).unwrap_or_default();
         let mirror_extra = if n == 0 { far_painted.take().unwrap_or_default() } else { Vec::new() };
         let dynamic = dynamic.as_mut().and_then(Iterator::next);
-        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, dynamic, mirror_extra, mirror_bodies, texaccum: None, spheres: Default::default(), bodies_after, sky: true }
+        let given = given.iter().copied().filter(|key| draws.iter().any(|(_, d)| d.key == *key)).collect();
+        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, dynamic, mirror_extra, mirror_bodies, texaccum: None, spheres: Default::default(), bodies_after, given, sky: true }
     }).collect())))
 }
 
@@ -894,21 +924,20 @@ mod tests {
         assert!(!halo1_sky(None));
     }
 
-    /// A part whose shader is a painted cloud layer fades while the
-    /// volumetric layer draws and the toggle is on: over the band where the
-    /// layer keeps it, else all over the sky. The others
-    /// draw whole. Coagulation's sky (`h2 tags coagulation`): the cloud
+    /// A part whose shader the tag lists as a painted cloud is one the clouds
+    /// with depth stand in for; the others are not. Coagulation's sky (`h2 tags coagulation`): the cloud
     /// cover is its own `two_alpha_clouds` shader beside the stars dome,
     /// the ring, the fog band, the glow and the moons; the tag lists its
     /// datum, matched by tag index (a salt that differs still matches).
     #[test]
-    fn a_painted_cloud_part_fades_and_the_others_draw_whole() {
+    fn a_listed_painted_cloud_gives_way_and_the_others_stay() {
         let section = Section {
             index: 2,
             node_map: Vec::new(),
             parts: (0..5u8).map(|i| (i, 0xe000_0000 | u32::from(i), 1)).collect(),
             h3: Vec::new(),
             names: vec![(0xe000_0004, "scenarios\\skies\\coagulation\\shaders\\moon".into())],
+            clouds: vec![0xe000_0001, 0xe000_0003],
             day: Vec::new(),
         };
         // The 3D sky leaves out the parts its bodies were read from; nothing
@@ -917,15 +946,15 @@ mod tests {
         assert!(section.hides(0xe000_0004, &hidden));
         assert!(!section.hides(0xe000_0003, &hidden) && !section.hides(0xe000_0004, &[]));
         let painted = vec![0xe1a0_0003];
-        let layer = sky_clouds::SkyClouds { keep_painted: true, ..Default::default() };
-        let band = sky_clouds::band_sines(&layer);
-        let faded = faded_parts(&section, |n| sky_clouds::fade_band(true, true, &painted, Some(&layer), n));
-        assert_eq!(faded, [((2, 3), band)], "the cloud cover alone fades");
-        let gone = faded_parts(&section, |n| sky_clouds::fade_band(true, true, &painted, Some(&Default::default()), n));
-        let [((2, 3), nowhere)] = gone[..] else { panic!("the cloud cover alone gives way: {gone:?}") };
-        assert!([-1.0, 0.0, 0.5, 1.0].iter().all(|up| sky_clouds::painted_share(nowhere, *up) == 0.0), "none of it is left where the layer does not keep it");
-        assert!(faded_parts(&section, |n| sky_clouds::fade_band(true, false, &painted, Some(&layer), n)).is_empty(), "toggle off: both draw whole");
-        assert!(faded_parts(&section, |n| sky_clouds::fade_band(false, true, &painted, Some(&layer), n)).is_empty(), "no volumetric layer: the painted clouds draw whole");
+        assert_eq!(given_parts(&section, &painted), [(2, 3)], "the cloud cover alone gives way to the clouds with depth");
+        assert_eq!(given_parts(&section, &[]), [(2, 1), (2, 3)], "a layer that lists none stands in for every painted cloud");
+        assert!(given_parts(&section, &[0xe1a0_0009]).is_empty(), "a sky without the listed part keeps its own clouds");
+        let bare = Section { clouds: Vec::new(), ..section };
+        assert!(given_parts(&bare, &[]).is_empty(), "a sky with no painted cloud gives none");
+        let made = "scenarios\\skies\\coagulation\\skybox\\shaders\\painted\\clouds".to_owned();
+        let worn = Section { names: vec![(0xe000_0002, made)], ..bare };
+        assert_eq!(given_parts(&worn, &painted), [(2, 2), (2, 3)], "clouds made in Studio give way to any layer");
+        assert_eq!(given_parts(&worn, &[]), [(2, 2)]);
     }
 
     /// `0x0004c690` draws a sky's transparent parts alone: kinds 0, 1 and

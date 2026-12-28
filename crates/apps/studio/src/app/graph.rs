@@ -36,11 +36,18 @@ use tags::repo::store::{EXTRACT_FILE, Manifest, extraction_order};
 use tag_repo_build::catalogue::{self, CATALOGUE_FILE};
 use tags::repo::{TagKey, TagRepo, hex, sha256};
 
-#[cfg(feature = "native")]
 use super::App;
 
+pub(crate) mod objects;
+
+/// How the browser makes it.
+#[cfg(any(not(feature = "native"), test))]
+mod lists;
+#[cfg(any(not(feature = "native"), test))]
+pub use lists::Gathered;
+
 /// The Index file's first line.
-const MAGIC: &str = "h2 studio index 2";
+const MAGIC: &str = "h2 studio index 3";
 /// The file under `<data>/workspace/index/`.
 const FILE: &str = "index.txt";
 
@@ -101,7 +108,9 @@ impl Address {
                     .ok_or_else(|| format!("{text:?}: tag: wants <group>:<path>"))?;
                 let group = parse_fourcc(group)
                     .ok_or_else(|| format!("{text:?}: {group:?} is not a tag group"))?;
-                let (tail, part) = match tail.split_once('#') {
+                // An unnamed level tag uses its index as its entire path.
+                let placeholder = tail.strip_prefix('#').is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()));
+                let (tail, part) = match tail.split_once('#').filter(|_| !placeholder) {
                     Some((t, p)) if !p.is_empty() => (t, Some(p.to_owned())),
                     Some(_) => return Err(format!("{text:?}: empty part after #")),
                     None => (tail, None),
@@ -241,6 +250,7 @@ pub struct Index {
     pub maps: BTreeMap<String, MapEntry>,
     names: Names,
     files: BTreeMap<FileId, Edges>,
+    slots: BTreeMap<FileId, objects::Slots>,
     /// Derived: the files that reference a key, the files that hold a raw,
     /// and each file's maps (map ids).
     used_by: BTreeMap<u32, Box<[FileId]>>,
@@ -324,6 +334,7 @@ struct Builder {
     maps: BTreeMap<String, MapEntry>,
     /// Each file's (uses, holds), until `finish` boxes them.
     uses: BTreeMap<FileId, (Vec<u32>, Vec<u32>)>,
+    slots: BTreeMap<FileId, objects::Slots>,
     /// (map name id, key id, hash id)
     assets: Vec<(u32, u32, u32)>,
     problems: Vec<String>,
@@ -410,6 +421,9 @@ impl Builder {
                 maps: map_names,
             },
             files,
+            slots: self.slots.into_iter().map(|((k, v), slots)| {
+                ((kmap[k as usize], v.map(|v| vmap[v as usize])), slots)
+            }).collect(),
             assets: Assets {
                 list,
                 hashes,
@@ -852,6 +866,11 @@ impl Index {
         }
         for (&(k, v), e) in &self.files {
             s.push_str(&format!("f\t{}\n", key(k, v)));
+            if let Some(slots) = self.slots.get(&(k, v)) {
+                for (slot, field, position) in slots {
+                    s.push_str(&format!("s\t{slot}\t{field}\t{position}\n"));
+                }
+            }
             for &u in e.uses.iter() {
                 let u = &n.keys[u as usize];
                 s.push_str(&format!("u\t{}\t{}\n", fourcc_text(u.group), u.path));
@@ -924,6 +943,9 @@ impl Index {
                     let v = b.variant(&variant(f[3]));
                     b.file((k, v));
                     file = Some((k, v));
+                }
+                ("s", 4) => {
+                    b.slots.entry(file?).or_default().push((f[1].parse().ok()?, f[2].parse().ok()?, f[3].parse().ok()?));
                 }
                 ("u", 3) => {
                     let k = b.key(&key(f[1], f[2])?);
@@ -1080,7 +1102,10 @@ fn build_while(root: &Path, progress: &dyn Fn(usize, usize), wanted: &dyn Fn() -
                             }
                         }
                     }
-                    let uses = tag.references().iter().map(|u| b.key(u)).collect();
+                    let references = tag.references();
+                    let slots = objects::slots(&tag, &references);
+                    if !slots.is_empty() { b.slots.insert(id, slots); }
+                    let uses = references.iter().map(|u| b.key(u)).collect();
                     (uses, holds)
                 });
             match edges {
@@ -1276,18 +1301,6 @@ impl App {
         self.graph.index.clone()
     }
 
-    /// How a tag is shared, for the lines that say what an edit or a drop
-    /// touches: `This map only` when `map` alone holds it, else `shared by
-    /// N maps`. None while the Index is not ready or does not list it.
-    pub fn sharing_text(&self, key: &TagKey, map: Option<&str>) -> Option<String> {
-        let maps = self.index_now()?.reach(&Address::tag(key))?;
-        Some(match (maps.as_slice(), map) {
-            ([only], Some(map)) if only == map => "This scenario only".to_owned(),
-            ([only], _) => format!("only in {only}"),
-            (many, _) => format!("shared by {} maps", many.len()),
-        })
-    }
-
     /// `workspace.status`'s `index`: `none` (no tree), `building` with the
     /// maps read, `ready` with its counts, or `failed`.
     pub fn index_status(&self) -> Value {
@@ -1313,6 +1326,20 @@ impl App {
             return json!({"state": "failed", "error": e});
         }
         json!({"state": "none"})
+    }
+}
+
+impl App {
+    /// How a tag is shared, for the lines that say what an edit or a drop
+    /// touches: `This map only` when `map` alone holds it, else `shared by
+    /// N maps`. None while the Index is not ready or does not list it.
+    pub fn sharing_text(&self, key: &TagKey, map: Option<&str>) -> Option<String> {
+        let maps = self.index_now()?.reach(&Address::tag(key))?;
+        Some(match (maps.as_slice(), map) {
+            ([only], Some(map)) if only == map => "This level only".to_owned(),
+            ([only], _) => format!("only in {only}"),
+            (many, _) => format!("shared by {} maps", many.len()),
+        })
     }
 }
 

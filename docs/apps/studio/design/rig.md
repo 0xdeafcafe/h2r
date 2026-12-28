@@ -1,6 +1,6 @@
 # Rig
 
-Status: Partly built, in the desktop window. A character's bones: posing them,
+Status: Partly built. A character's bones: posing them,
 changing them and matching another skeleton to them. Drawn with a marine. Bones
 and Match are built, and Pose but for what [its list](#not-in-pose-yet) names.
 Code: `crates/apps/studio/src/ui/screens/rig/` (`Rig`; `bench.rs` for Bones, `matching.rs` for Match), `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/pose_hand.rs`, `crates/apps/studio/src/app/rig/bones.rs`, `crates/apps/studio/src/app/rig/matching.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
@@ -8,13 +8,13 @@ Tests: `ui::screens::rig`, `app::rig::bones`, `app::rig::matching`, `api::tests:
 Switch: none.
 
 ```text
- [Pose|Bones|Match] | Turn about [The bone] snap mirror hold | Look [default_nrl]   Show | light [Retail]
+ [Pose|Bones|Match] | Snap Mirror Hold Save picture     Show | Preview settings | Light
 +--+------------------------------------------------+  +--------------+
 |to|                                                |  | l_upperarm   |
 |ol|   the character, his bones over him,           |  |  place, hold |
 |s |   rings on the picked one                      |  |  hands, face |
 |  |                                                |  +--------------+
-|  | l_upperarm  at rest                            |  | Poses        |
+|  | l_upperarm  at rest                            |  | Light, scene |
 +--+------------------------------------------------+  +--------------+
 ```
 
@@ -25,7 +25,7 @@ clip is open. **Moved** and **Keyed** show only those.
 |---|---|
 | A joint | 12 across, 20 to hit |
 | Turn rings | 96 across, whatever the zoom |
-| Poses | 216 high |
+| Poses | 166 high |
 | Match, its table | 604 wide and sized by its edge, the picture takes the rest and at least 240 |
 
 ## Pose
@@ -33,27 +33,29 @@ clip is open. **Moved** and **Keyed** show only those.
 | Gesture | Does |
 |---|---|
 | Hover a bone | Names it and lights it in the tree |
-| Click, box, ⇧ click | Picks |
-| Drag a ring | Turns on that axis. ⌘ snaps to 5 degrees, ⇧ is finer |
+| Click | Picks |
+| Drag a ring | Turns on that axis. ⌘ snaps to 5 degrees |
 | Drag a joint | With **Hold** on, a hand or foot goes there and the limb follows |
 | ⌥ drag | The other side does the same |
-| Double click a bone | Picks it and everything below |
+| Double click a bone | Frame the bone |
 | Right click | Back to rest, copy, paste, paste to the other side, lock, look at |
-| Drop a weapon on a hand | He holds it |
-| Drop a pose on him | He takes it. ⌥ drop only for the picked bones |
+| Drop a pose on him | Apply all matching bones |
 
-**Hands** curls each hand as one. **Face** has the jaw, brows, blink and where
-he looks, for characters whose skeleton has a face.
+**Hands** uses the bones present on the open skeleton. **Face** has jaw,
+brows and gaze controls where the character supports them.
 
 | Pose | Does |
 |---|---|
 | Click | He takes it |
 | Hover | He tries it |
 | Add | Keeps this one, named |
+| Save (Cmd+S) or Add in Poses | Names the working pose and keeps it on the Poses shelf |
 | Save as a clip | One frame, ready for [Animation](animation.md) |
 
-The bones, the views and the way to the **Light and background** pane are in
-**Show**. How a pose is kept, mirrored, lit and drawn is in
+**Show** holds the bone overlay, views and a link to **Light and background**.
+The **Pose** bench puts light and background choices below the hands.
+**Preview settings** chooses whether the handles follow the bone or the scene.
+How a pose is kept, mirrored, lit and drawn is in
 [pose-studio.md](../pose-studio.md).
 
 ### Not in Pose yet
@@ -62,10 +64,9 @@ The bones, the views and the way to the **Light and background** pane are in
 |---|---|
 | **Look**, the character's variant | the pose's picture takes none |
 | **Size** | the pose has no scale of its own |
-| **Hands**, **Blinks**, **Bends to** | nothing finds the fingers or the lids, or limits a joint |
+| Whole-hand curls, blinks and joint stops | no confirmed finger axes and limits or eyelid mapping |
 | A weapon in his hand | the picture draws the character alone |
 | Several bones picked, and a box | the app keeps one |
-| A pose tried on by pointing at it, or dropped on him | |
 | A finer ring with Shift | the gizmo has one speed |
 | **Changes**, **Used by**, **History** | the document is a pose, not a tag |
 
@@ -98,7 +99,7 @@ drawn with the old one.
 
 ## Match
 
-For a clip made on another skeleton. **From** opens a `.glb` or a `.gltf` and
+For a clip made on another skeleton. In **Preview settings**, **From** opens a `.glb` or a `.gltf` and
 has the last eight opened, **Clip** picks one of the file's, and the player
 plays it on him. Only the bones the clip moves are listed.
 
@@ -135,10 +136,26 @@ How the bones are found and the clip is carried across is in
 [animation-documents.md](../../../tools/anim-edit/animation-documents.md#a-clip-from-another-skeleton).
 A file dropped on the window starts a new level from it: **From** is the way in.
 
+## In the browser
+
+**Animate > Pose a character** opens the same screen
+(`crates/apps/studio/src/app/browser/pose_page.rs`).
+
+| Part | In a page |
+|---|---|
+| Who | The open level's characters, each by its kind's glyph (`crates/apps/studio/src/app/browser/pose_catalog.rs`). The page holds the tags of one level |
+| Reading | He, a clip and a sound come from the disc a frame or two after they are asked for, and are asked for again until they are in (`crates/apps/studio/src/app/pose_ask.rs`) |
+| His picture | The game's renderer, as in every picture of an object there, in the lamps picked (`crates/apps/studio/src/ui/browser/pose_picture.rs`). He is drawn plainly until it has him |
+| Behind him | The studio, a colour or nothing. A sky and a level are read from the rest of the disc |
+| Match | **Open a file** asks the browser for a `.glb` or a `.gltf`, and one dropped on the page with **Match** in front is opened too. The files are let go of when the page closes |
+| Kept between visits | Poses, lights and the bones matched by hand |
+| Ctrl+S | Asks what to call the pose |
+
 ## States
 
 | State | Shows |
 |---|---|
+| On his way | "He is read from the disc", in a page |
 | No bones | "This model has no bones" with **Take them from another** and **Add one** |
 | Loading | The bones first, then the body |
 | No face | The Face section says the skeleton has none |

@@ -238,7 +238,7 @@ impl Body {
     /// Looks at all of it.
     pub(crate) fn fit(&mut self) {
         self.frame = self.bounds().unwrap_or(ROOM);
-        (self.orbit.on, self.orbit.zoom) = (None, 1.0);
+        self.orbit.go_to(None);
         self.rev += 1;
     }
 

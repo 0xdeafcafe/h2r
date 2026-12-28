@@ -1,7 +1,7 @@
 # Campaigns in Studio
 
 Status: Built, not yet played in the game. Studio edits and saves a campaign; the game lists one saved in a package and plays its missions on their settings.
-Code: `crates/apps/studio/src/app/game_setup/campaign.rs` (`CampaignEditor`, `App::campaign_levels`, `App::campaign_play`), `ui/screens/setup/` (`campaign.rs`: the page and its properties; `missions.rs`: the rows and the list of levels). Tests: `app/game_setup.rs` and `ui/screens/setup/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup/campaign.rs` (`CampaignEditor`), `campaign_levels.rs` beside it (`App::campaign_levels`, `App::campaign_play`; the browser's are `crates/apps/studio/src/app/browser/campaign_levels.rs`), `ui/screens/setup/` (`campaign.rs`: the page and its properties; `missions.rs`: the rows and the list of levels). Tests: `app/game_setup.rs` and `ui/screens/setup/tests.rs`.
 Switch: none.
 
 The Campaigns page of game setup ([game-setup.md](game-setup.md)) edits an
@@ -21,20 +21,17 @@ one nearest to opening decides:
 
 | State | Meaning | Marked | Action offered |
 |---|---|---|---|
-| ready | it opens | nothing | **Open its level** |
-| importing | its source is being imported (`level_catalog::IMPORTING`) | **Importing** | none: it opens when the import ends |
+| ready | it opens | nothing | **Show in editor** |
+| importing | its source is being imported (`campaign::IMPORTING`) | **Importing** | none: it opens when the import ends |
 | needs import | its source is not imported yet | **Needs import** | **Games** |
 | unsupported | its source is one Studio cannot open, for the catalogue's reason | **Can't open** | none |
 | missing | no game file Studio has holds it | **Missing** | **A disc or a map…** |
 
-**Add a mission** (or N) opens the list of levels under its button
-(`ui::screens::setup::missions::add_list`): a search over the level's name,
-map and game, then the levels by game, each with its picture and its state
-where it does not open. One that is in the campaign already is marked and
-can't be added again. The list stays open, so that several are added one
-after another; Return adds the first one found, and Escape empties the
-search, then closes the list. Under the levels are the
-ways to get more: a disc or a map, a folder of maps, and **Games**.
+**Add a mission** (or N) focuses the level search below the saved
+campaigns. Search matches level, map and game. The dock groups levels by
+game, with each picture and its availability. Return adds the first match
+that is not already in the campaign. Escape clears the search. Below
+the levels are the disc, map and folder pickers and, on desktop, **Games**.
 
 A level is in a campaign once, by its map name: the list and
 `CampaignEdit::Add` share the check (`campaign::mission_taken`). The
@@ -51,19 +48,25 @@ its tooltip.
 With no mission the page offers **Add a mission**. With no campaign level
 to add either, it has a card for each way to get some.
 
-**Properties** has three parts: the campaign (its name, its folder and
-where it saves), the mission, and where the mission starts and ends. A
-setting that is not the player's or the level's own is marked, and the
-mark puts it back. For a mission whose level does not open, a line says
-why, **Open its level** is off with the same reason, and the state's
-action is under it. The skulls are a list with a box each, which stays
-open, and their names are under the field.
-**Open its level** opens the level the mission is played in; once it is
+The numbered line shows difficulty bars and the mission's skulls.
+Pick a mission to expand its picture, start location and ending volume
+in the mission order.
+**Show start in level** frames the numbered starting location when that
+Halo 2 level is open and the location has a position.
+
+The toolbar holds the campaign name and mission count. The **Mission** pane
+holds the difficulty, player limit, level, searchable skulls and campaign
+folder. A reset mark returns a setting to the player's or level's choice.
+**Choose a set** copies the selected skull keys
+in one undo step. The saved set can change independently. For a level that
+cannot open, the play button explains why and offers the relevant source
+action below.
+**Show in editor** opens the level the mission is played in; once it is
 open the button is **Start the mission**, which starts the
 editor's own game on it with the settings above
 ([Play from Studio](#play-from-studio)).
 
-**Take out** keeps the whole mission: **Put it back** and `campaign.edit`'s
+**Take out** keeps the whole mission. **Put back** and `campaign.edit`'s
 `undo_remove` put it back in its place with its settings and the
 selection it had (`CampaignEditor::removed`). Edit > Undo and Redo while
 the page is in front take the campaign's own history
@@ -104,6 +107,12 @@ says. The game has one player, so `coop` has nothing to bound. With the
 difficulty left to the player it is Normal, the level boot's own. A
 relaunch of the same map for an edit plays the mission again on the same
 settings; Play after the game has ended is the level alone.
+
+Where Play goes to a [device](design/devices.md#from-anywhere) the mission is
+played there (`App::mission_there`). The device gets the same `[[level]]` as
+text with the start (`device_link::wire::Start::mission`), and each new start
+there plays it again until its game has ended. A level of Halo or Halo 3 is
+refused, for a device is sent Halo 2 levels only.
 
 A multiplayer map is refused, and so is a mission whose settings need a
 feature that is off (`campaigns`, `campaign-missions`, `skulls`), by name.

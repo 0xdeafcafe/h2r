@@ -1,13 +1,16 @@
-//! Package History, the tag's receipt and its aside, over an invented map.
+//! History, Saved entries and the tag's last save, over an invented map.
 //! Each state writes one PNG under `<temp>/studio-frame-shots/history-tab/`
 //! at 1440x900 and 1100x760 before the test reports missing UI.
 use super::*;
 
 use ::workspace::journal;
+use dear_imgui_rs::Key;
+
 use content::package::{Kind, Maps};
 use crate::app::changes_view::By;
 use crate::app::edit_target::TagsOf;
 use crate::app::graph::{Address, tests::Temp};
+use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, Doc, TagAction, TagWrite};
 use crate::script::{Button, Step};
 
@@ -36,10 +39,19 @@ fn open_tag(h: &mut Headless, app: &mut App) {
     let _ = h.frames(app, 4);
 }
 
-fn open_history(h: &mut Headless, app: &mut App, package: &str, change: &str) {
+fn open_saved_entry(h: &mut Headless, app: &mut App, package: &str, change: &str) {
     let address = Address::Other { kind: "pkg".into(), rest: package.into() };
     app.hop_to(address, &format!("change/{change}"));
+    app.open_package_saves(package);
     let _ = h.frames(app, 4);
+}
+
+fn picked_from_tag(app: &App, change: &str) -> bool {
+    let key = format!("change:{PACKAGE}/{change}");
+    app.front_page() == Page::Link(LinkPage::History)
+        && app.past.page.picked.as_deref() == Some(key.as_str())
+        && app.changes_page.entry.as_deref() == Some(change)
+        && !app.past.page.saves_open
 }
 
 fn click(h: &mut Headless, app: &mut App, id: &str, context: &str, missing: &mut Vec<String>) {
@@ -92,11 +104,49 @@ pub(super) fn with_changes(h: &mut Headless, dir: &Path, context: &str, missing:
 }
 
 pub(super) fn show_history(h: &mut Headless, app: &mut App) {
-    open_history(h, app, PACKAGE, "c-0002");
+    open_saved_entry(h, app, PACKAGE, "c-0002");
 }
 
 #[test]
-fn the_package_history_tab_and_tag_links_at_two_windows() {
+fn saved_entries_renames_the_focused_save_and_escape_cancels_the_draft() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer(SIZES[0], 1.0) else { return };
+    let fixture = Temp::new("rename-saved-entry");
+    let mut missing = Vec::new();
+    let mut app = with_changes(&mut h, &fixture.path("."), "rename save", &mut missing);
+    assert!(missing.is_empty(), "{missing:?}");
+    show_history(&mut h, &mut app);
+    let name = |app: &App| app.change_read(PACKAGE, "c-0002").unwrap().name;
+    let before = name(&app);
+    let mut step = |step: Step, app: &mut App| {
+        h.step(app, &step).unwrap();
+        h.frames(app, 3).unwrap();
+    };
+    let row = || Step::Click("##changes-entry-c-0002".into(), Button::Left);
+    step(row(), &mut app);
+    step(Step::Key(Key::F2, 1), &mut app);
+    step(Step::Type("Discard this name".into()), &mut app);
+    step(Step::Key(Key::Escape, 1), &mut app);
+    assert_eq!(name(&app), before);
+    assert!(app.past.page.saves_open);
+    step(row(), &mut app);
+    step(Step::Key(Key::F2, 1), &mut app);
+    step(Step::Type("Replace this draft".into()), &mut app);
+    step(Step::Key(Key::F2, 1), &mut app);
+    step(Step::Type("Reach tuning".into()), &mut app);
+    step(Step::Key(Key::Enter, 1), &mut app);
+    assert_eq!(name(&app), "Reach tuning");
+
+    step(Step::Click("##history-saves-find".into(), Button::Left), &mut app);
+    step(Step::Type("Reach".into()), &mut app);
+    assert!(!app.changes_page.find.is_empty());
+    step(Step::Key(Key::Escape, 1), &mut app);
+    assert!(app.changes_page.find.is_empty());
+    assert!(app.past.page.saves_open);
+}
+
+#[test]
+fn package_saves_and_tag_links_at_two_windows() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = super::frame_shots::out_dir().join("history-tab");
     std::fs::create_dir_all(&dir).unwrap();
@@ -107,26 +157,37 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
         let fixture = Temp::new(&format!("history-shot-{}", size[0]));
         let mut app = with_changes(&mut h, &fixture.path("."), &context, &mut missing);
 
+        h.frames(&mut app, 4).unwrap();
+        click(&mut h, &mut app, "##status-row>###tag-save-outcome", &context, &mut missing);
+        expect(&h, "win:###pane-tag-changes", &context, &mut missing);
+        click(&mut h, &mut app, "###tag-last-save", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "receipt", size, &mut missing);
-        for id in ["###tag-receipt-rename", "###tag-receipt-move", "###tag-receipt-history"] {
+        for id in ["###menu-tag-receipt-rename", "###menu-tag-receipt-move", "###menu-tag-receipt-history"] {
             expect(&h, id, &context, &mut missing);
         }
-        click(&mut h, &mut app, "###tag-receipt-move", &context, &mut missing);
+        click(&mut h, &mut app, "###menu-tag-receipt-move", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "move", size, &mut missing);
         expect(&h, "##changes-move-ok", &context, &mut missing);
         click(&mut h, &mut app, "##changes-move-cancel", &context, &mut missing);
-        click(&mut h, &mut app, "###tag-receipt-rename", &context, &mut missing);
+        click(&mut h, &mut app, "###tag-last-save", &context, &mut missing);
+        click(&mut h, &mut app, "###menu-tag-receipt-rename", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "rename", size, &mut missing);
         expect(&h, "##changes-rename-name", &context, &mut missing);
         click(&mut h, &mut app, "##changes-rename-cancel", &context, &mut missing);
-        click(&mut h, &mut app, "###tag-receipt-history", &context, &mut missing);
+        click(&mut h, &mut app, "###tag-last-save", &context, &mut missing);
+        click(&mut h, &mut app, "###menu-tag-receipt-history", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "fields", size, &mut missing);
-        if app.frame.chain.current().map(|l| l.lens.as_str()) != Some("change/c-0002") {
+        expect(&h, "win:history-values", &context, &mut missing);
+        if !picked_from_tag(&app, "c-0002") {
             missing.push(format!("{context}: receipt did not open its own change"));
         }
 
-        expect(&h, "win:pane-changes-did", &context, &mut missing);
-        expect(&h, "##changes-entry-name-field", &context, &mut missing);
+        click(&mut h, &mut app, "##status-row>###saves", &context, &mut missing);
+        shot(&mut h, &mut app, &dir, "saved-entries", size, &mut missing);
+        expect(&h, "##history-save-name", &context, &mut missing);
+        if !app.past.page.saves_open || app.past.page.picked.as_deref() != Some("change:reach-br/c-0002") {
+            missing.push(format!("{context}: opening Saved entries changed the History comparison"));
+        }
         app.changes_page.by = By::Agents;
         shot(&mut h, &mut app, &dir, "by-agents", size, &mut missing);
         expect(&h, "##changes-entry-c-0002", &context, &mut missing);
@@ -135,8 +196,9 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
         }
 
         // Open the older tag change from its own History pane.
+        click(&mut h, &mut app, "###history-saved-close", &context, &mut missing);
         open_tag(&mut h, &mut app);
-        click(&mut h, &mut app, "History###tag-below-3", &context, &mut missing);
+        click(&mut h, &mut app, "###tag-below-3", &context, &mut missing);
         let older = "##tag-history-reach-br-c-0001";
         shot(&mut h, &mut app, &dir, "tag-history", size, &mut missing);
         // The probe also reports clipped items. Check the first entry
@@ -154,24 +216,26 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
             }
         }
         click(&mut h, &mut app, older, &context, &mut missing);
-        if app.frame.chain.current().map(|l| l.lens.as_str()) != Some("change/c-0001") {
+        if !picked_from_tag(&app, "c-0001") {
             missing.push(format!("{context}: History did not open the older change"));
-            open_history(&mut h, &mut app, PACKAGE, "c-0001");
+            app.open_change(PACKAGE, "c-0001");
+            let _ = h.frames(&mut app, 4);
         }
+        click(&mut h, &mut app, "##status-row>###saves", &context, &mut missing);
         let refusal = app.change_read(PACKAGE, "c-0002").ok().and_then(|c| {
             Some(format!("c-0002 (\"{}\") changed {} after c-0001: revert c-0002 first", c.name, c.rows.first()?.what()))
         });
-        click(&mut h, &mut app, "##changes-entry-undo", &context, &mut missing);
+        click(&mut h, &mut app, "##changes-undo-it", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "refused", size, &mut missing);
-        if !refusal.as_ref().is_some_and(|why| app.change_revert(PACKAGE, "c-0001").is_err_and(|e| e == *why)) {
+        if refusal.is_none() || app.unseen_error() != refusal.as_deref() {
             missing.push(format!("{context}: undoing c-0001 did not say that c-0002 is in the way"));
         }
 
-        open_history(&mut h, &mut app, PACKAGE, "c-0004");
+        open_saved_entry(&mut h, &mut app, PACKAGE, "c-0004");
         shot(&mut h, &mut app, &dir, "text-diff", size, &mut missing);
         expect(&h, "win:##changes-text", &context, &mut missing);
-        open_history(&mut h, &mut app, PACKAGE, "c-0002");
-        click(&mut h, &mut app, "##changes-entry-undo", &context, &mut missing);
+        open_saved_entry(&mut h, &mut app, PACKAGE, "c-0002");
+        click(&mut h, &mut app, "##changes-undo-it", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "reverted", size, &mut missing);
         if !app.change_list(PACKAGE).is_ok_and(|list| list.last().is_some_and(|c| c.reverts.as_deref() == Some("c-0002"))) {
             missing.push(format!("{context}: the revert did not append its change"));
@@ -180,9 +244,9 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
             missing.push(format!("{context}: the change that undoes c-0002 did not open"));
         }
 
-        open_history(&mut h, &mut app, "empty", "c-0001");
+        app.open_package_saves("empty");
         shot(&mut h, &mut app, &dir, "empty", size, &mut missing);
-        if h.scene.find("##changes-entry-undo").is_ok() {
+        if app.changes_entry().is_some() {
             missing.push(format!("{context}: an empty package has a change to undo"));
         }
     }

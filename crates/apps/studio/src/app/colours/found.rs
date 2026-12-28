@@ -208,6 +208,19 @@ pub(crate) struct Writes {
 }
 
 impl Found {
+    /// Why the field or the function cannot be changed in the open tag document.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn write_refusal(&self, doc: &TagDoc) -> Option<String> {
+        match &self.place {
+            Place::Field { tag, at, form, .. } => doc.write_refusal(*tag, *at, form::width(*form) as u32, false),
+            Place::Stop { tag, data, .. } => match curve::function(doc, *tag, *data) {
+                Ok((len, at, _)) => doc.write_refusal(*tag, at, len, false),
+                Err(why) => Some(why),
+            },
+            _ => None,
+        }
+    }
+
     /// The light `c` is kept as here: what was there for the colour it was.
     fn light(&self, was: [f32; 3], c: Colour) -> [f32; 3] {
         let [r, g, b] = was;
@@ -299,6 +312,15 @@ mod tests {
         assert!(says_colour(["Data", "Tint colour"].into_iter()));
         assert!(says_colour(std::iter::once("color")));
         assert!(!says_colour(["Data", "Scale"].into_iter()));
+    }
+
+    #[test]
+    fn a_staged_sheet_keeps_only_changed_rows_of_its_own() {
+        let source = |name: &str| of_light(Place::Sky { dial: name.into(), key: None }, name.into(), "Sky", [0.5; 3], 1.0);
+        let items = [source("sun"), source("fog"), source("clouds")];
+        let blue = Colour::plain([0.0, 0.0, 1.0]);
+        let to = [("0".to_owned(), items[0].colour), ("1".to_owned(), blue), ("p12".to_owned(), blue), ("10".to_owned(), blue)];
+        assert_eq!(super::super::sheet::picked_changes(&items, &to), vec![(&items[1], blue)]);
     }
 
     #[test]

@@ -14,6 +14,31 @@ pub struct Picture {
     pub rgba: Vec<u8>,
 }
 
+/// What of a sky is painted: a picture all round with no cloud in it, and the
+/// clouds over its top half, which hide it by their alpha.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Paint {
+    pub sky: Picture,
+    pub clouds: Option<Picture>,
+}
+
+impl From<Picture> for Paint {
+    /// One with no clouds.
+    fn from(sky: Picture) -> Paint {
+        Paint { sky, clouds: None }
+    }
+}
+
+impl Paint {
+    /// What `now` paints, in so many rows, a power of two.
+    pub fn of(now: &sky_edit::Now<'_>, rows: usize) -> Result<Paint> {
+        let (sky, clouds) = now.layered(rows).map_err(|e| bad(e.to_string()))?;
+        let sky = Picture { width: sky.width() as u32, height: sky.height() as u32, rgba: sky.to_rgba8() };
+        let clouds = clouds.map(|c| Picture { width: c.width as u32, height: c.height as u32, rgba: c.rgba });
+        Ok(Paint { sky, clouds })
+    }
+}
+
 /// A tint and a strength, in linear light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dye {

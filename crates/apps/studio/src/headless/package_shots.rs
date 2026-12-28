@@ -1,11 +1,10 @@
-//! The package chip, its menu, the Save receipt's **Applies to**
+//! The package chip, its menu, and the scopes of new and saved edits
 //! (docs/apps/studio/frame.md, "Saves to") as pictures, at 1440x900
 //! and 1100x760, one PNG each in `<temp>/studio-package-shots/`:
 //! `chip-<w>.png`, `chip-menu-<w>.png`, `receipt-<w>.png`,
-//! `receipt-reach-<w>.png`.
+//! `tag-reach-menu-<w>.png`, `receipt-reach-<w>.png`.
 use super::*;
 use crate::app::frame::{Link, Scope};
-use crate::app::tag_changes::SaveReceipt;
 use crate::app::{Action, App, Doc, TagAction, TagWrite};
 use crate::script::{Button, Step};
 
@@ -32,7 +31,7 @@ pub(super) fn click(h: &mut Headless, app: &mut App, target: &str) {
 
 /// The fixtures' weapon page in front, with an unsaved change, and three
 /// packages besides Unsorted, `reach-br` the working one.
-fn weapon_app(dir: &std::path::Path) -> App {
+pub(super) fn weapon_app(dir: &std::path::Path) -> App {
     let (app, ..) = crate::app::tag_tests::app(dir);
     let data = app.data_root();
     for (id, name) in [("lockout-night", "Lockout night"), ("ui-tweaks", "UI tweaks"), ("reach-br", "Reach BR")] {
@@ -44,7 +43,7 @@ fn weapon_app(dir: &std::path::Path) -> App {
     app
 }
 
-fn open_weapon(h: &mut Headless, app: &mut App) {
+pub(super) fn open_weapon(h: &mut Headless, app: &mut App) {
     app.frame.world_beside = Some(false);
     let id = crate::app::tag_tests::weap_id();
     let address = app.tag_address(id).expect("the weapon");
@@ -62,7 +61,7 @@ pub(super) fn label_of(h: &Headless, id: &str) -> String {
     h.scene.items.iter().find(|i| i.label.ends_with(id)).map(|i| i.label.clone()).unwrap_or_else(|| panic!("no item {id}"))
 }
 
-fn dirty(app: &mut App) {
+pub(super) fn dirty(app: &mut App) {
     app.dispatch(Action::Tag(TagAction::Write(TagWrite {
         tag: crate::app::tag_tests::weap_id(),
         address: crate::app::tag_tests::WEAP,
@@ -103,7 +102,11 @@ fn the_package_chip_and_its_menu_at_both_sizes() {
 }
 
 #[test]
-fn the_save_receipt_says_where_the_save_applies() {
+fn the_document_bar_and_changes_set_new_and_saved_edits_separately() {
+    use crate::app::edit_target::TagsOf;
+    use crate::app::level_values::Reach;
+    use content::package::{MapScope, Maps};
+
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     for size in SIZES {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
@@ -114,19 +117,46 @@ fn the_save_receipt_says_where_the_save_applies() {
         let mut app = weapon_app(&dir);
         h.frames(&mut app, 4).unwrap();
         open_weapon(&mut h, &mut app);
-        app.set_save_receipt(SaveReceipt { package: "reach-br".into(), reach: "example only".into(), applied: 3, ..SaveReceipt::default() });
+        let tag = crate::app::tag_tests::weap_id();
+        let name = crate::app::edit_lines::tag_ref(&app.tags, tag).unwrap();
+        let level = Maps::Names(vec!["example".into()]);
+        click(&mut h, &mut app, "###tag-reach");
+        click(&mut h, &mut app, "###menu-tag-reach-map");
+        assert_eq!(app.reach_in_force(TagsOf::Open, &name), Reach::Level);
+        dirty(&mut app);
+        let saved = app.save_tags(TagsOf::Open, "reach-br", Some(tag), None).unwrap();
+        assert_eq!(saved.applied, 1);
+        assert!(saved.change.is_some());
+        assert_eq!(app.patches_read("reach-br").unwrap()[0].maps, level);
         h.frames(&mut app, 3).unwrap();
-        let reach = label_of(&h, "###tag-receipt-reach");
-        assert!(reach.starts_with("Applies to: this map (example)"), "{w}: {reach}");
-        // The receipt's lines are text, not items: it names the package as
-        // `App::package_name` does (`receipt_lines`' own test).
-        assert_eq!(app.package_name("reach-br"), "Reach BR", "{w}: the receipt names the package");
+        assert_eq!(app.package_name(&saved.package), "Reach BR");
         let words = label_of(&h, "###bar-writes");
         assert!(words.starts_with("Reach BR"), "{w}: the toolbar names the package: {words}");
+        click(&mut h, &mut app, "##status-row>###tag-save-outcome");
+        assert!(label_of(&h, "###tag-last-save").starts_with("Saved 1 change"));
+        click(&mut h, &mut app, "###tag-last-save");
+        h.scene.find("###menu-tag-receipt-history").expect("the save has a History entry");
         h.screenshot(&mut app, 4, &shots().join(format!("receipt-{w}.png"))).unwrap();
-        click(&mut h, &mut app, "###tag-receipt-reach");
-        assert!(h.scene.find("tag-reach-all").is_ok(), "{w}: every map is offered");
+        click(&mut h, &mut app, "###menu-tag-receipt-close");
+
+        click(&mut h, &mut app, "###tag-reach");
+        h.screenshot(&mut app, 4, &shots().join(format!("tag-reach-menu-{w}.png"))).unwrap();
+        click(&mut h, &mut app, "###menu-tag-reach-every");
+        assert_eq!(app.reach_in_force(TagsOf::Open, &name), Reach::Everywhere);
+        assert_eq!(app.patches_read("reach-br").unwrap()[0].maps, level);
+        click(&mut h, &mut app, "###tag-reach");
+        click(&mut h, &mut app, "###menu-tag-reach-map");
+        assert_eq!(app.reach_in_force(TagsOf::Open, &name), Reach::Level);
+
+        let row = format!("###tag-change-{:08x}-speed", tag.0);
+        h.step(&mut app, &Step::Click(row, Button::Right)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        click(&mut h, &mut app, "###menu-tag-change-levels");
+        click(&mut h, &mut app, "###tag-levels-all");
         h.screenshot(&mut app, 4, &shots().join(format!("receipt-reach-{w}.png"))).unwrap();
+        click(&mut h, &mut app, "###tag-levels-ok");
+        assert_eq!(app.patches_read("reach-br").unwrap()[0].maps, Maps::Scope(MapScope::All));
+        assert_eq!(app.reach_in_force(TagsOf::Open, &name), Reach::Level);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

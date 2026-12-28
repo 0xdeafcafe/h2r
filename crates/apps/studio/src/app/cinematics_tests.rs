@@ -161,6 +161,18 @@ pub(crate) fn cutscene_source(dir: &Path, executable: bool) -> PathBuf {
     map
 }
 
+/// The same with its first camera point called `opens`, which no cutscene
+/// goes to: it is the level's own.
+pub(crate) fn own_camera_source(dir: &Path) -> PathBuf {
+    let map = cutscene_source(dir, true);
+    let mut b = std::fs::read(&map).unwrap();
+    let name = fixture::sfile(POINTS_AT) + 4;
+    assert_eq!(&b[name..name + 6], b"cam_a\0");
+    b[name..name + 5].copy_from_slice(b"opens");
+    std::fs::write(&map, b).unwrap();
+    map
+}
+
 fn open(map: PathBuf, t: &Temp) -> App {
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));

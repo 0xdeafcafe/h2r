@@ -75,6 +75,8 @@ fn map(count: u32, address: u32) -> Vec<u8> {
 
 fn run_all(name: &str, bytes: &[u8]) -> std::process::Output {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    // A run from a test archive starts without it.
+    std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("shader-all-{name}-{}.map", std::process::id()));
     std::fs::write(&path, bytes).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_h2-tools"))

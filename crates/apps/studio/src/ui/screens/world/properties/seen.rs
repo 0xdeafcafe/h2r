@@ -20,7 +20,6 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, TagField};
 use crate::ui::kit::form;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::space;
 use crate::ui::screens::parts::leaf;
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
@@ -184,14 +183,13 @@ fn walk(app: &App, pick: NavPick) -> Option<Walk> {
 fn acts(cx: &mut Cx<'_, '_>, other: Option<(&str, &str, &str)>) -> bool {
     let ui = cx.ui;
     let mut pressed = false;
-    land::acts(ui, |w| {
+    land::action_row(ui, |w, buttons| {
         let each = halves(w, 2);
-        if Button::new("seen-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).width(each).show(ui) {
+        if buttons.show(Button::new("seen-go", "Go to it", "Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).width(each)) {
             cx.actions.push(Action::FocusSelected);
         }
         if let Some((id, words, does)) = other {
-            ui.same_line_with_spacing(0.0, space::WORD);
-            pressed = Button::new(id, words, does).tone(Tone::Primary).width(each).show(ui);
+            pressed = buttons.show(Button::new(id, words, does).tone(Tone::Primary).width(each));
         }
     });
     pressed

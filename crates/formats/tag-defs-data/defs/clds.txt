@@ -17,7 +17,7 @@ group clds 0x124 align 4 title="Clouds" applies=frame
   0x24 f32 deck default=0 unit=fraction min=0 max=1 doc="0 towers to 1 decks (wide sheets with gaps)." -- D
   0x28 f32 stretch default=1 min=1 max=16 doc="How many times longer along the wind than across, 1 to 16." -- D
   0x2c f32 curl default=0 min=0 max=2 doc="How far the detail and the shape curl, 0 to 2." -- D
-  0x30 flags32 flags bits=full_res|keep_painted doc="full_res: march every pixel, not one in four (about four times the cost). keep_painted: the sky's painted clouds stay low in it, under the blend band." -- D
+  0x30 flags32 flags bits=full_res|own_place doc="full_res: march every pixel, not one in four (about four times the cost). own_place: over painted clouds, place its own by its cover and noise, not where the painting has them." -- D
   0x34 f32 shape_size default=700 unit=world_units min=0 doc="World units a tile of the shape noise, above 0." -- D
   0x38 f32 detail_size default=70 unit=world_units min=0 doc="World units a tile of the detail noise, above 0." -- D
   0x3c f32 weather_size default=12000 unit=world_units min=0 doc="World units a tile of the weather map, above 0." -- D
@@ -52,18 +52,7 @@ group clds 0x124 align 4 title="Clouds" applies=frame
   0xc0 f32[3] shadow_tone default=0.6,0.62,0.66 view=rgb min=0 max=1 doc="The painted shadow tone, a display colour, 0 to 1." -- V display colour in 0..1
   0xcc f32[3] mid_tone default=0.76,0.78,0.8 view=rgb min=0 max=1 doc="The painted middle tone, a display colour, 0 to 1." -- V display colour in 0..1
   0xd8 f32[3] lit_tone default=0.88,0.9,0.91 view=rgb min=0 max=1 doc="The painted lit tone, a display colour, 0 to 1." -- V display colour in 0..1
-  0xe4 f32 blend_low_deg label="Painted only below" default=15 min=0 max=90 doc="The painted layer alone below this elevation, degrees, 0 to 90, below blend_high_deg." -- D degrees as stored
-  0xe8 f32 blend_high_deg label="Volume only above" default=30 min=0 max=90 doc="The volumetric layer alone above this elevation, degrees, 0 to 90." -- D degrees as stored
-  0xec f32 paint_shape default=0 unit=fraction min=0 max=1 doc="The shape from the painted cloud layers (1) or the procedural weather (0)." -- D
-  0xf0 f32 paint_mean default=0.35 min=0.02 max=0.95 doc="A typical painted cloud's opacity, 0.02 to 0.95." -- D
-  0xf4 f32 paint_spread default=1 unit=fraction min=0 max=1 doc="The opacity's spread from the mean, 0 to 1." -- D
-  0xf8 f32 paint_gain default=1 min=0.1 max=4 doc="The painted value's gain before the opacity, 0.1 to 4." -- D
-  0xfc f32 paint_detail default=0.5 min=0 max=2 doc="The painting's fine texture carving the cloud, 0 to 2." -- D
-  0x100 f32 paint_height default=0.6 unit=fraction min=0 max=1 doc="How much a painted column's top follows its opacity, 0 to 1." -- D
-  0x104 f32 paint_slant default=1 unit=fraction min=0 max=1 doc="How much the painted density follows the elevation's sine, 0 to 1." -- D
-  0x108 f32 paint_clear_share default=0.1 min=0 max=0.3 doc="The faintest share of the painted cloud that is clear, 0 to 0.3." -- D
-  0x10c f32 paint_opaque_share default=0.05 min=0 max=0.3 doc="The brightest share of the painted cloud that is opaque, 0 to 0.3." -- D
-  0x110 f32 paint_grain default=0 min=0 max=2 doc="The painting's full-resolution grain at the composite, 0 (off) to 2." -- D
-  0x114 block painted_clouds 0x8 align 4 title=shader doc="The sky model's painted cloud layers the volumetric layer crossfades with." -- D matched to the sky model's parts by datum (sky_clouds::lists_painted)
+  0xe4 pad 0x30 -- D no field
+  0x114 block painted_clouds 0x8 align 4 title=shader doc="The sky model's painted cloud layers the clouds with depth stand in for: left out of the sky while these draw, and the pattern, cover and colour they follow. None: the layer takes its shape from the fields above." -- D matched to the sky model's parts by datum (sky_clouds::lists_painted)
     0x0 tagref shader groups=shad doc="A painted cloud layer's shader." -- D
   0x11c f32[2] offset default=0,0 axes=x|y unit=world_units doc="Where the weather stands at time 0: the layer slid across the ground; the wind's drift adds to it." -- D

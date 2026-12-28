@@ -441,16 +441,10 @@ fn start_for_level(
     let start = held_over(&map, start);
     let plan = preset_at(&start, &map, package, crate::sky_preset_package::At { game: level.game.as_deref(), slot: None });
     // The preset's layers and air, for a preset picked: its atmosphere dials
-    // as the one overlay over the map's own item, the eye, the cloud layer
-    // and the cards (`sky_preset_package::hand`). A map's own default sets
+    // as the one overlay over the map's own item, the eye and the cards
+    // (`sky_preset_package::hand`). A map's own default sets
     // none: it draws the frame it drew before presets.
-    let hand = plan.as_ref().zip(package).and_then(|(plan, dir)| {
-        let (hand, own) = plan.hand(dir)?;
-        for problem in &hand.problems {
-            logging::warn!(target: "environment", "sky preset {:?}: {problem}", plan.label);
-        }
-        Some((hand, own))
-    });
+    let hand = plan.as_ref().and_then(|plan| plan.hand());
     put_start(&start, plan, hand, generation);
     doc
 }
@@ -468,7 +462,7 @@ pub fn drop_start_clouds() {
 fn put_start(
     start: &Start,
     plan: Option<crate::sky_selection::Plan>,
-    hand: Option<(crate::sky_preset_package::Hand, bool)>,
+    hand: Option<crate::sky_preset_package::Hand>,
     generation: Option<u64>,
 ) {
     #[cfg(not(feature = "gpu"))]

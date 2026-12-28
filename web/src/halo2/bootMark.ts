@@ -2,8 +2,8 @@
 // "A disc that broke"). A disc whose boot broke is not started by itself
 // again: the game's address lands in the room, whose menu says the last
 // boot failed and offers to try it anyway. Pure, so it is tested without
-// IndexedDB (web/test/halo2/bootMark.test.ts); remember.ts keeps the mark
-// on the remembered disc's record.
+// IndexedDB (web/test/halo2/bootMark.test.ts). remember.ts stores the mark
+// with the disc identity for the game to use on the next visit.
 
 /** Which disc a mark is for: its kind and name, and for a disc image its
  * size and time, where the page has read the file. */

@@ -1,4 +1,3 @@
-| `engine.live {page, filter?, offset?, select?, hold?}` | a part of the running game's screen ([frame-world.md](../frame-world.md), "Engine pages"): `page` is `session`, `rendering` or `objects`; the read shows the page, so the game is read about once a second, one read at a time, keyed by the game session. Answers `state` (`offline`, `waiting`, `failed`, `ready`), `age_ms`, `loading` (the game was too busy with a level for the last read, or for part of it), `failures` (the raw reasons, a load's too), `absent`, and the page: `view` (Session), `gpu` (Rendering), `memory`, `pools`, `table` (`total`, `offset`, `truncated`, `empty`, `no_matches`, `current`, `rows`) and `selected` (`live`, `gone`, `waiting`) (Objects). `filter`, `offset`, `select` (null clears) and `hold` work the Objects page's controls; INVALID_PARAMS on another page |
 # The editor's agent API: workspace, browser and packages
 
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
@@ -130,34 +129,56 @@ name and id, so a refresh keeps the order.
 | Disc folder (`content.sources`) | Disc images. `carried_as` names the recipe argument one fills: `iso`, `mappack`, `halo1` or `halo3`. A folder of maps has `why`. |
 | Tag store | Halo 1 and Halo 3 levels under `<data>/tags/<game>/levels`, as `origin: store`. When the disc image the store's `sources.txt` names is in the disc folder, `carried_as` is `halo1` or `halo3` and `carry_iso` is that image; otherwise `why` names the missing image. |
 | `<data>/maps` | Custom maps, as `origin: map`. A package the pack step can carry has `carried_as: custom` and `custom` {name, map, files, lightmaps, bytes, mode}: `name` is the `custom` value, `mode` the `[package] mode` it is a variant for (`firefight`) or null, `files` the manifest and every file it names, `lightmaps` the newest bundle of each BSP, each with `bytes`. A stale package (a file changed since its manifest), one missing a named file or its manifest, and a loose `.map` file have `why` instead ([Device builds](../design/devices.md#signing)). |
-| `<data>/packages` | Content packages, as `origin: package`, with `why`: they stay on the Mac. |
+| `<data>/packages` | Content packages, as `origin: package`, with `why`: they stay on this computer. |
 
-Quest headsets are not listed.
+`yours` has the person's own devices, a Quest among them, with `looks`, `runs`,
+`live` and `not_found` beside it ([A person's devices](#a-persons-devices)).
+
+### A person's devices
+
+`device.*` plays on a device and follows the game there, as the
+[Devices page](../design/devices.md) does (`api/devices.rs`). `device` is an id
+of `yours` in `devices.list`; left out, it is where Play goes.
+
+| Method | Does |
+|---|---|
+| `device.target {device?,view?}` | An id or `here` sets where Play goes. With `view` set to `game` or `performance`, a device id opens that view and leaves the Play destination unchanged. The reply always reports the Play destination. |
+| `device.play {device?, what?, tag?}` | Builds, sends, starts and connects. Answers once that has begun; `runs` has how far it is |
+| `device.stop`, `device.pause {paused?}`, `device.step` | Ends the game or a run; holds it; one tick of a held one |
+| `device.debugger` | Opens the debugger on it, on the Studio computer's screen |
+| `device.log {after?, level?, find?}` | Its log, 500 lines at most, each with a number to go on from |
+| `device.picture {path}` | One picture as large as it draws, as a PNG: `NOT_YET` while it is on its way, then given out once |
+| `device.crashes {id?}` | The times it ended by itself; with `id`, the call stack |
+| `device.files {op?, items?, sure?}` | What is on it: `list`, `send`, `remove`, `bring` |
+| `device.setup {op?, kind?}` | How a set-up stands; `open` shows it to the person, who does it |
+
+`device.files` refuses to remove a save that the Studio computer has no copy of
+as new, unless `sure`.
 
 ### device.signing
 
-`device.signing {"op":"status"}` reports the Android debug key this Mac
+`device.signing {"op":"status"}` reports the Android debug key this machine
 signs Quest APKs with, `~/.android/debug.keystore`: `path`, `state`
 (`missing`, `present` or `unusable`), and for a present key the `from` and
 `until` days and `fingerprint`, the lowercase SHA-256 of its certificate in
 hex, which is the digest `apksigner verify --print-certs` prints for an
 APK. An unusable file has `why`. A headset keeps an app's data only for
-updates signed with the key that installed it, so before a Mac updates an
-app another Mac installed, its key has to come across.
+updates signed with the key that installed it, so before a machine updates an
+app another machine installed, its key has to come across.
 
 `device.signing {"op":"import","path":"/absolute/h2-quest-debug.keystore"}`
 and `{"op":"export","path":"/absolute/file"}` ask for the key to move. The
-call checks the file, a debug keystore to make this Mac's or a
+call checks the file, a debug keystore to make this machine's or a
 destination outside Git, and puts a `device_key` item to review
 ([Reviews](agent-api-media.md#reviews)): it answers the item's `review`
 id, `state: "pending"` and the certificate's `fingerprint`, and nothing
 moves. A relative path, a control character or an unknown field is
 INVALID_PARAMS; a file that is no debug keystore and a destination inside
 Git are REFUSED; a destination folder that is not there is FAILED. A
-keystore that is this Mac's key already answers
+keystore that is this machine's key already answers
 `{"op":"import","done":true}` and puts nothing up.
 
-The verdict is the owner's, in the Review panel: `review.resolve` refuses
+The verdict is the owner's, in History: `review.resolve` refuses
 the item, and `review.wait {"id"}` reads it. Accept does the export or the
 import on the file as it was checked; one that changed since is `REFUSED`
 and the call is made again. Discard moves nothing, and
@@ -272,6 +293,12 @@ the call.
 | `games.undo_delete` | `{id, maps?}` | Has back what was deleted last, or the `maps` named. `can_come_back` of a level in `games.list` says which can |
 | `games.free_room` | `{id}` | Removes the files of the game's deleted levels for good. `making_room` of `games.list` says while it runs. `REFUSED` while a game is converted |
 | `games.start_level` | `{id, map, name?}` | Makes a level of one's own that begins as this one, and opens it. Answers `{name, package, map_id, dir}` when it is written |
+
+## Running game
+
+| Method | Does |
+|---|---|
+| `engine.live {page, filter?, offset?, select?, hold?}` | a part of the running game's screen ([frame-world.md](../frame-world.md), "Engine pages"): `page` is `session`, `rendering` or `objects`; the read shows the page, so the game is read about once a second, one read at a time, keyed by the game session. Answers `state` (`offline`, `waiting`, `failed`, `ready`), `age_ms`, `loading` (the game was too busy with a level for the last read, or for part of it), `failures` (the raw reasons, a load's too), `absent`, and the page: `view` (Session), `gpu` (Rendering), `memory`, `pools`, `table` (`total`, `offset`, `truncated`, `empty`, `no_matches`, `current`, `rows`) and `selected` (`live`, `gone`, `waiting`) (Objects). `filter`, `offset`, `select` (null clears) and `hold` work the Objects page's controls; INVALID_PARAMS on another page |
 
 ## Imports
 
@@ -389,7 +416,7 @@ opens, closes, sizes or scopes the Library, docks a pane at the foot or puts it 
 |---|---|
 | `library` | `{open?, width?, scope?}`: `open` opens or closes the pane on the page in front, `width` is a positive number of points (`null` gives its usual one), `scope` is `scenario` (`REFUSED` with no level open), `all`, `changed` (the tags edited here or supplied by a package) or `favourites`. `home` is refused: the Library is a pane |
 | `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`, `sky`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems`, `jobs`, `patches` (Changes) or `review` docks that pane at the foot of the page in front. An empty string puts them away. `imports` is refused: the conversions are on the Games page (`imports.view`) |
+| `drawer` | `problems`, `jobs` (Output), `changes`, `review`, `console` or `chat` docks that pane at the foot of the page in front. An empty string puts them away. Use `imports.view` for conversions on the Games page. |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -410,8 +437,8 @@ The same `tags` object sets how the Library arranges and narrows its tags
 |---|---|
 | `maps` | The picked maps, by name; `[]` clears the filter. A name no map has lists nothing |
 | `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
-| `group_by` | `folders` or `type`: how the Library groups its rows |
-| `results` | `list` (default) or `tree`: how a search shows its matches, flat and ranked or in the folder tree |
+| `group_by` | `folders`, `type` or `objects`. Objects groups the Library by owner and part, with remaining tags by class |
+| `results` | `list` (default) or `tree` for ordinary searches. Objects opens branches that contain matches and restores the folds when the search clears |
 
 A bad `mode`, `group_by` or `results`, or a `maps` that is not an array of names, is
 `INVALID_PARAMS` and changes nothing.
@@ -452,34 +479,31 @@ absent (another level, an index past the list, no game) answers
 Panes stand round the page in front at four places, `left`, `right`, `below`
 and `foot` ([frame.md](../frame.md#docking)). `layout.get` reads them and
 `layout.set` moves, sizes, closes and puts them away, as their titles, the
-gaps and the Window menu do. A page with no screen of its own also has fixed
-regions: the main page and the side panel (the
-Inspector or a World tool) at the left or right. Nothing floats and there are
-no presets. Both methods are `api/layout.rs`.
+gaps and the Window menu do. A page without a dedicated screen uses the
+shared document screen. Read `panes` after drawing the page to find the
+available pane ids. Both methods are in `api/layout.rs`.
 
 `layout.get {}` answers:
 
 | Field | Meaning |
 |---|---|
 | `workspace`, `locked` | The workspace in front (`map` or `repository`) and whether its layout is locked |
-| `screen` | The key the page in front keeps its panes under; `page` for the pages with no screen of their own |
+| `screen` | The saved layout key. Editable and raw levels share `world` |
 | `panes` | `[{id, label, place, moves, open, docked, shown, rect}]`, every pane the page can have, in the order of their tabs. `moves` is false for the window's own, which stay at the foot. `open` is false once closed, `docked` false while its place is put away, `shown` whether the last frame drew it, at `rect` |
 | `pane_sizes` | `{left, right, below, foot}`: the size each was given, points; null follows the window |
 | `put_away` | The places put away to the window's edge |
-| `side` | `left` or `right`: the edge the side panel sits at |
-| `side_open` | Whether the side panel shows |
-| `side_width` | The width a drag or `layout.set` pinned, points; null follows the window |
-| `drawer` | The window's own pane docked at the foot: `console`, `problems`, `jobs` (Output), `patches` (Changes) or `review`; null while none is |
+| `side`, `side_open`, `side_width` | Saved side settings. Use `panes` and `pane_sizes` to arrange the visible docks |
+| `drawer` | The window's own pane docked at the foot. The IDs are `problems`, `jobs` (Output), `changes`, `review`, `console` and `chat`. The value is null with all six put away. |
 | `drawer_height` | The foot's pinned height, points; null for the default share. `pane_sizes.foot` is the same |
 | `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`, `sky`); null with no level open |
-| `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
+| `world_beside` | The Structure document's **World beside** switch. False removes the World pane |
 | `library` | `{open, width, scope}` of the Library beside the page in front: whether it shows, the width it was given in points (null for its usual one), and `scenario`, `all`, `changed` or `favourites` |
 | `regions` | `[{id: "library", "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
 | `panels` | Every panel: `{id, label, region, open, shown, rect}`. `shown` is whether the last frame drew it, `rect` its rectangle there |
 
-The panel ids are `world`, `library` (the Library pane; `tags-home`, `repository`, `scenario-tags` and `map-tags` name it too), `inspector`, `outliner`,
-`environment`, `geometry`, `encounters`, `firefight`,
-`siege`, `playtest`, `scripts`, `cinematics`, `sky`, `console`, `problems`, `jobs`, `patches` and `review`. The conversions are on the [Games](../design/games.md) page, not in a panel.
+The `regions` and `panels` fields describe saved panel state and recorded
+rectangles. The current screen's `panes` list names the controls in Window.
+Review opens in History and Game edits is a pane of the running game.
 
 `layout.set {panes?, pane_sizes?, put_away?, library_open?, library_width?, side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
 changes the layout and answers `layout.get`:
@@ -491,13 +515,11 @@ changes the layout and answers `layout.get`:
 | `put_away: {place: true}` | Puts a place's panes away to the window's edge; `false` docks them again |
 | `library_open` | `true` opens the Library beside the page in front, `false` closes it there |
 | `library_width` | Positive width in points, the same as `pane_sizes` of the place it is at. `null` gives the usual one back |
-| `side: "left"` or `"right"` | The side panel to that edge |
-| `side_open: false` or `true` | Hides the side panel (the main region takes its width) or shows it again |
-| `side_width: points` or `null` | Pins the side panel's width, or lets it follow the window |
+| `side`, `side_open`, `side_width` | Store the side settings with the workspace |
 | `drawer: id` or `null` | Docks that pane of the window's under the current page, or puts them away |
 | `drawer_height: points` or `null` | Pins the foot's height, or gives it back to the default share |
-| `world_mode: id` | Picks the World's tool and shows the side panel. `REFUSED` with no level open |
-| `world_beside: true`, `false` or `null` | Sets the tag head's **World beside** switch |
+| `world_mode: id` | Picks a level tool. On a raw Halo 1 map, `encounters` opens Characters and `cinematics` opens Camera tracks. `REFUSED` with no level open |
+| `world_beside: true`, `false` or `null` | Sets Structure's **World beside** switch |
 
 Any other key is `INVALID_PARAMS` naming these, the old `preset`, `move`,
 `open` and `close` among them; so is a bad value. A request with a bad part
@@ -508,22 +530,44 @@ with `REFUSED`. The same lock applies to `chain.layout` when setting `library.wi
 share.
 
 ```sh
-h2 studio layout.set '{"side":"left","side_width":420}'
+h2 studio layout.set '{"pane_sizes":{"left":420}}'
 h2 studio layout.set '{"drawer":"problems","world_mode":"environment"}'
 h2 studio layout.set '{"panes":{"library":"right"},"pane_sizes":{"right":340}}'
-h2 studio layout.set '{"side_open":false}'
+h2 studio layout.set '{"put_away":{"right":true}}'
 h2 studio layout.get '{}'
 ```
 
 ## The test, read-only
 
-Reads over the nodes above, none of which writes ([frame.md](../frame.md), "The test"). Each answers a node that is not there
-with `exists: false`; the Index-backed ones answer `NOT_YET` while it builds.
+These calls read the nodes above ([frame.md](../frame.md), "The test").
+The Index-backed calls answer `NOT_YET` while it builds. Node lookups
+report an absent node as `exists: false`.
+
+Use `library.object` to read one [object](../design/tags.md#objects)
+independently of the Library's filters. Supply one tag address or one
+exact name, ignoring ASCII case. A missing or ambiguous name gives
+`INVALID_PARAMS`. Use the distinguishing suffix or an address for a
+namesake. The scope defaults to `scenario` with a level open and `all`
+otherwise. An explicit `scenario` needs an open level. With `show: true`
+the Library opens to that object, clearing filters while keeping the page
+in front. The default read leaves the Library and its recent objects alone.
+
+```sh
+h2 studio chain.layout '{"library":{"open":true},"tags":{"group_by":"objects"}}'
+h2 studio library.object '{"name":"Sniper rifle","scope":"scenario","show":true}'
+```
+
+The answer gives the object's own tag at the top. Each part lists its
+tags once. `owners` counts distinct objects using a part before filters.
+A link to another object has `link: true` and zero owners. Its address
+can be passed to another `library.object` call. `incomplete` indicates a
+truncated reference walk or problems in the Index.
 
 | Method | Answers |
 |---|---|
 | `node.column {address, limit?}` | the Links column: `groups: [{edge, type?, count, items}]`, `items` being chips. Edges: `is a`, `uses`, `holds`, `used by`, `held by`, `in maps`, `placed as`, `live`, `seen in`, `names` |
 | `library.list {text?, type?, map?, origin?, changed?, limit?, offset?}` | every tag path once (not a row per map), in key order: `address, mark, type, name, group, path, opens_in, maps, variants, copies, in_maps, origin, changed_by, here, actions, chip`; `total` counts the matches. `copies` is `[{label, variant, hash, count, maps}]`, each variant A, B, ... with the maps that share it; `type` is a mark letter or a group, `origin` is `disc` or `map pack`, `changed` is `none` or `any` |
+| `library.object {address?, name?, scope?, show?}` | `{address, name, kind, scope, incomplete, parts: [{name, count, tags: [{address, owners, link}]}]}` |
 | `bench.live {address, limit?}` | the Live lens: `paired`, `tick`, `epoch`, `stale`, `count`, `objects` |
 | `bench.timeline {address, place?}` | one cutscene by `tracks` of calls with ticks, `camera_points`, `titles`, `places` it names, and with `place` the calls that name it in `lit` |
 | `bench.stage {view, tool?, doc?, out?, preview?, draft?, compare?}` | the stage's Draft, Game and Diff switch ([benches.md](../benches.md), "One shape"). `view` is `draft`, `game` or `diff`; Game and Diff need `preview`, the `game.preview` params, and share one capture of it: the first press for a preview starts one `game.preview` job (`started`, `job`), later presses start none, other `preview` params start one again. `diff` with `draft` (a PNG) also answers `diff`, `bench.compare`'s result for `compare` (`out`, `noise`, `parts`). `tool` (`vr_grip`) draws that tool's Draft now (for the grip, `model.grip_draft` of its weapon: pass `map` and the model params it takes), from its open document (`doc`, a tab id; default the first open), edits not yet saved included, writes the PNG (`out`) and answers it as `draft` `{path, width, height, covered, tool, asset}`; with `diff` and no `draft` it is the Draft compared. NO_DOCUMENT when the tool has no open document. REFUSED with no game paired (Game and Diff only) |
@@ -534,7 +578,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | Method | Does |
 |---|---|
 | `world.get {}` | `asked` and `source` (`game` or `draft`), `why` no new game frame comes (the game is elsewhere, exited or not running), `bring`, `here`, `halo1` (the open Halo 1 map read from its source and the way to its live view, [frame-world.md](../frame-world.md#a-halo-1-map-read-from-its-source)), the game's `map` and `on_here`. Asked for the game, `source` is `game` wherever the game is |
-| `world.tool {tool?, piece?, structure?}` | the World's tool in hand, taken as the strip takes it: `tool` is an id of `tools` (`turn`, `size`, `piece` and `spline` are `rotate`, `scale`, `place` and `path`); `piece` is what Place puts down (`tag:<class>:<path>` or `kind:<block>`) and takes Place; `structure` turns picking the ground, walls and built-in pieces on or off. `{}` reads. Answers `{tool, piece, structure, tools: [{id, key, off}]}`, `off` saying why a tool cannot be taken; REFUSED with that reason when it is asked for |
+| `world.tool {tool?, piece?, structure?, inspect?, menu?, camera?, through?, frame_picture?, textures?, building_view?, floor?}` | the World's tool in hand, taken as the strip takes it: `tool` is an id of `tools` (`turn`, `size`, `piece` and `spline` are `rotate`, `scale`, `place` and `path`); `piece` is what Place puts down (`tag:<class>:<path>` or `kind:<block>`) and takes Place; `structure` turns picking the ground, walls and built-in pieces on or off. `inspect` selects a structure pack key in Place. `menu` opens `perspective` or `show`. For a building in hand, `building_view` takes `outside`, `inside` or `cutaway`. The last two take an optional zero-based `floor` from `building.parts` and default to the ground floor. The response includes the view and applicable floor. Send `textures` alone with `before`, `now` or `both` to open the texture sheet or switch the comparison. The reply includes `textures` while the sheet is open. With `tool` set to `camera`, the result lists `cameras` by level index with name and `opens`, any script `warning`, the selected `camera` and `through`. Supply `camera` to pick one, `through` to look through it or return, and `frame_picture` to open the picture frame through that camera. `view.camera` sets the preview lens. `{}` reads. Answers `{tool, piece, structure, tools: [{id, key, off}]}`, `off` saying why a tool cannot be taken; REFUSED with that reason when it is asked for |
 | `world.pick {x?, y?, select?}` | the World's pick of anything the game drew ([world-pick.md](../world-pick.md)): `{x, y}` (fractions of the picture) asks the game's `world.pick` there at the next frame as the hover does, `select: true` as a click does (the first seen record is selected with its area and tag, objects first, the structure only while `world.tool {structure: true}`; it is shown in Properties); `{}` reads `pointer`, `pending`, `hover` (`at`, `hit`, `under`), `picked` (`record`, `label`, `area`, `tag`, `definition`, `under`) and `note`. REFUSED for a point with no game paired |
 | `world.source {source}` | for tests: set `game` or `draft` for the World, which otherwise follows Play |
 | `world.lighting {mode?}` | the lighting of Studio's own game: `retail` or `dynamic` (`evolved` reads as `dynamic`) (none reads `mode`, `paired` and the `modes`). Each choice sends `settings.set graphics.lighting` to the paired game, live. Kept for the session and applied to each game Studio starts; with no game it waits for the next start ([game view](../game-view.md), "Lighting") |
@@ -543,7 +587,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `clouds.params {}` | the volumetric clouds panel ([benches.md](../benches.md), G5): the paired game's cloud parameters, the `clouds.*` its `render.param` lists and no others, each `{name, field, value, set, about}` (`value` the set one, else the layer in force's from `render.clouds`), with the `map`, the layer's `source` and the layer in force as `yaml`. Read about every two seconds while it is read; empty with no game (`paired` false) |
 | `clouds.set {name, value}` | one cloud parameter for the paired game, sent as `render.param` on `clouds.<field>` once a frame: `name` a field (`coverage`, `wind.x`) or its `clouds.` name, `value` a number or null (the map's `clds` tag's). The game holds it over the loaded layer across map loads until reset. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list ([clouds.md](../../../engine/native-render/post/clouds.md), "Tuning live") |
 | `clouds.save {write?, add?, remove?}` | saves the map's cloud layer, its `clds` tag ([light-lens.md](../light-lens.md), "Clouds and the world as tags"; [clouds.md](../../../engine/native-render/post/clouds.md), "The cloud tag"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag, only the changed `fields` lines rewritten in place, read back before it is written. `add: true` on a map no item takes plans its own `tags/<map>.clds.yaml` (from the open map's tag, else the defaults) and an item naming it alone, last in `package.toml` (a source of that name no item names, one a `remove` left, is taken back as it is). `remove: true` plans the opposite: the item that gives the map its tag names it no more (an item of the map alone leaves `package.toml`, its source stays), so the map draws no clouds from its next build; written, the viewport draws no clouds at once: the renderer's layer, every `clouds.*` override over it and the open map's tag until its next build are all out of the picture (taken back by `add`). Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`, `shared_with` the other maps the item takes); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no map, with no item (without `add`, or with `remove`), with one already (with `add`), with an item whose `maps` is a scope (with `remove`), with both `add` and `remove`, with nothing changed, or when the source would not read back |
-| `clouds.style {name?}` | puts a cloud style on the map's `clds` tag, as a ready-made sky of the clouds' pane does ([clouds-editor.md](../clouds-editor.md), "Ready-made"): `name` one of `cumulus`, `cumulonimbus` (the card Nimbus), `torn`, `stratocumulus`, `altocumulus`, `cirrus`, `stratus`, `overcast`, `clear`. It sets the layer's shape, places the clouds by it and not by the painted sky (`paint_shape` 0), and keeps its light, wind, offset and reach, as one undo step: a tag edit (live on a paired game) while the open map holds the tag, else kept over the source. `clouds.save` writes it. Answers `{style, wrote: tag|draft, layer, styles}`; without `name`, only `styles`. REFUSED with no map or no `clds` tag; INVALID_PARAMS for another name |
+| `clouds.style {name?}` | puts a cloud style on the map's `clds` tag, as a ready-made sky of the clouds' pane does ([clouds-editor.md](../clouds-editor.md), "Ready-made"): `name` one of `cumulus`, `cumulonimbus` (the card Nimbus), `torn`, `stratocumulus`, `altocumulus`, `cirrus`, `stratus`, `overcast`, `clear`. It sets the layer's shape, places the clouds by it and not by the painted sky (`own_place`), and keeps its light, wind, offset and reach, as one undo step: a tag edit (live on a paired game) while the open map holds the tag, else kept over the source. `clouds.save` writes it. Answers `{style, wrote: tag|draft, layer, styles}`; without `name`, only `styles`. REFUSED with no map or no `clds` tag; INVALID_PARAMS for another name |
 | `clouds.render {path, size?, yaw?, pitch?, zoom?, style?}` | writes a 3D picture of the map's cloud layer as a PNG at `path` ([clouds-editor.md](../clouds-editor.md), "The pictures"): the game's cloud march over a plain sky, lit by the map's sun at the hour, from a camera that goes round the middle of the layer (`yaw`, `pitch` in degrees, `zoom` a share of the framing), settled. `style` draws a style over the layer without putting it on the tag. Answers `{path, width, height, sun, camera, style, cloud_share}`, `cloud_share` the share of pixels the clouds changed. NO_GPU with no renderer; REFUSED with no map or no `clds` tag; never into a Git checkout |
 | `sky_light.save {write?}` | **Save to scenario** for the sky light: the atmosphere dials set this session (`sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale`, `fog.aerial`), at their values in force (`render.clouds`' `sky_light`), into the map's `sky-light` item of `content/sky`, by the rules of `clouds.save`; a new file is `<map>.light.yaml`. Without `write` it answers the plan; `write: true` writes it, refused when a file changed since. REFUSED with no game, before the game's item has every set in it, with no dial set or with no package ([light-lens.md](../light-lens.md)) |
 | `light.params {}` | the Sky and the Light tool's dials: every parameter the paired game's `render.param` lists and no others, in `groups` (`sun`, drawn as the Sun strip; `lightmaps`, `atmosphere`, `clouds`, `other`), each `{name, label, value, set, about, control}` with `control` `{kind: slider, min, max}`, `switch` or `choice` (`choices`). Also `sun` (as `world.sun`), `lighting`, and `clouds` `{map, source, path, save}` (`save` why Save to scenario cannot run, null when it can). Read about every two seconds while it is read; empty with no game (`paired` false) |
@@ -569,13 +613,13 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `light.new {at, toward?, preset?, kind?, tag?, name?, colour?, brightness?, reach?, falloff?, cone?, height?, near?, gel?, bake?, shadow?, flicker?, beam?}` | a light made and aimed ([level-lights.md](../level-lights.md#new-lights)): from a `preset`, or a plain one of `kind` (default a `frustum` with `toward`, else a `sphere`). `reach`, `falloff`, `near` and a beam's `length`, `start` and `end` are metres, `cone` degrees; `at` and `toward` are the level's units. `flicker` is a style's name or `{style, hertz, low, high}`, `beam` is `{length, start, end, strength, colour, like}`, and null takes a preset's off. One undo step of the level, with a light tag of its own in the level's package; with `tag` only the row, whose shape and bake may be its own. Answers `{id, tag, package, files, beam, light, notes}`. INVALID_PARAMS for a preset, kind or style there is none of, a cone's param on a sphere, and a look given with `tag`; REFUSED with no level open, a cone with no `toward`, a sphere with one, a level with no package or no room, a taken `name`, a value the game could not use, and a gel or `beam.like` the map does not hold |
 | `light.presets` | what `light.new` starts from: `{presets: [{name, label, place, kind, colour, brightness, reach, falloff, cone, height, near, bake, shadow, flicker, beam}], kinds, flickers, world_unit_m}` |
 | `lighting.at {at? \| uv?, normal?, bsp?, wait?}` | what lights one spot of a surface ([level-lights.md](../level-lights.md)): the point `at`, or the surface under `uv` in the World's picture. Answers `{state: ready, bsp, point, normal, lights, suns, elsewhere, direct: {baked, live_only}, page, warnings}`. Each of `lights` and `suns` is `{id, name, tag, state, share, adds}` with `state` `lights`, `blocked` (with `blocked_by {at, shader}` and `would_add`), `out_of_reach`, `outside_cone`, `facing_away`, `not_modelled` or `unread` (with `why`), brightest first. `page` is the lightmaps' own value there, `retail` and `ours`. `{state: reading}` while the BSP is read: ask again, or `wait`. INVALID_PARAMS with neither or both of `at` and `uv`; REFUSED with no level open, for a point on no surface (without `normal`) and a point in no BSP |
-| `env.get` | the map's time of day ([light-lens.md](../light-lens.md), "Time of day"), the viewport's time bar and the Sky tool's bands: `draft` (`cycle` static, cycle or scripted; `hour`, null for the sky's own sun; `sun`, a dragged sun's `{yaw, pitch}`; `period_minutes`; `start_hour`; `strength`; `clouds`, the cloud fields changed over the `clds` source), `saved`, `dirty` (the time of day only), `place`, the `hour` now with its `clock` and the Sun strip's `sun` pose (`yaw`, `pitch`, `light`), the map's `world` and `day_sun` (`yaw`, `pitch`, `on_path`, the `moon` when it casts, the viewport preview's `light` and `ambient` ratios; null with no sky sun), `custom_sun`, `playing`, `cloud_cover` (the `clds` tag's cover now; null with no cloud layer), `clouds` and `world_tag` (each tag's `map`, `tag` in the open map, `source`, `shared_with`, its `layer` or `world` now, the fields `changed` since the source, `problem`, `can_add`), `presets`, `speeds` (Real time the world's day), `cycle_declared`, each sub-panel's dials (`panels`) and the live `lights` count |
+| `env.get` | the map's time of day ([light-lens.md](../light-lens.md), "Time of day"), the Sky tool's bands and The day: `draft` (`cycle` static, cycle or scripted; `hour`, null for the sky's own sun; `sun`, a dragged sun's `{yaw, pitch}`; `period_minutes`; `start_hour`; `strength`; `clouds`, the cloud fields changed over the `clds` source), `saved`, `dirty` (the time of day only), `place`, the `hour` now with its `clock` and the Sun strip's `sun` pose (`yaw`, `pitch`, `light`), the map's `world` and `day_sun` (`yaw`, `pitch`, `on_path`, the `moon` when it casts, the viewport preview's `light` and `ambient` ratios; null with no sky sun), `custom_sun`, `playing`, `cloud_cover` (the `clds` tag's cover now; null with no cloud layer), `clouds` and `world_tag` (each tag's `map`, `tag` in the open map, `source`, `shared_with`, its `layer` or `world` now, the fields `changed` since the source, `problem`, `can_add`), `presets`, `speeds` (Real time the world's day), `cycle_declared`, each sub-panel's dials (`panels`) and the live `lights` count |
 | `env.get` lighting | `shadows` reports the last coverage, age and pending request. `clusters` reports the camera or indexed cluster, its light choices, saved overrides and pending edits. Reads refresh on demand. |
 | `env.set {night?, exposure?, save?}` | Edits the map’s [Environment](../light-lens.md). `night` accepts the names and ranges in `env.get` → `night.dials`. `exposure` takes `target`, `day_min`, `day_max`, `night_min`, `night_max` and `rate`. Omitted fields keep the draft. Null resets a field or section. The night range must enclose the day range. Set `save` to keep the draft for this map, for the edit target (with none, Unsorted, `scratch`). |
 | `env.set {clusters}` | Send alone. Select with `at`, edit with `set` or `clear`, and use `save`, `load` or `reapply` for the [map file](../cluster-light.md). Read back until `pending` is empty. |
 | `env.set {compare}` | `retail` or `dynamic` alone. Switches the lighting comparison, preserving the draft and clock. `env.get` reports `selected_lighting`. |
 | `env.set {time?, cycle?, period_minutes?, start_hour?, strength?, cloud_cover?, world?, world_tag?, own_sun?, revert?, save?}` | changes the time of day (on a level with a sky of its own, `time`, `cycle`, `start_hour` and `period_minutes` change that sky's clock as one step of Undo, and `strength` is refused: it is the sky's `sun.strength`); Studio's viewport previews it at once and a paired game gets it at the next frame (`sent`: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun`, Lighting Evolve when chosen; null with no game); `time` is a static sun's hour or a cycle's start, in hours, a clock (`18:30`, `6pm`) or a word (`env::TIME_WORDS`: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0), and drops a custom sun; `cloud_cover` 0 clear to 1 overcast, written into the map's `clds` tag with the light its weather moves (`sun_strength`, `sun_tint`, `ambient`; [light-lens.md](../light-lens.md), "The cover's weather"; null: the source's back); `world` `{kind?, latitude?, tilt?, day?, day_length_hours?, axis?, ring_width?, ring_shadow?}` written into its `wrld` tag, a value null clearing its `own_` bit; `world_tag` `add` gives the map its own `wrld` tag (the source a remove left taken back as it is) and `remove` takes it away (the item names the map no more: a planet whose noon sun is the sky's from its next build), not with `world` in the same call, `world_tag_said` saying what was written; `tags` says where each went (`tag`, live on a paired game at its next frame, or `draft`, kept over the source while the open map holds no such tag); `own_sun` the sky's own sun; `save` keeps the time of day through the store (`saved_to`), which the game loads the map at, for the edit target, which the file names as `package` (`saved_package`), and writes the tags' changes into their `content/sky` sources (`tags_saved`). With no edit target `save` goes to Unsorted (`scratch`). REFUSED with no map, for `time` on a scripted map, for a cycle on a game with no `sun.time.speed`, and for `cloud_cover` or `world` on a map with no such tag; INVALID_PARAMS out of range |
-| `env.sun {yaw, pitch}` | the viewport's sun drag: on the map's day path (within 3 degrees) the bar takes the hour there (`path_hour`); off it the sun stands as a custom sun, the cycle paused. Answers as `env.get` with `path_hour` and `sent` (`sun.time`, or the Sun strip's yaw and pitch). REFUSED with no map and on a scripted map; INVALID_PARAMS without both angles or a pitch outside -90 to 90 |
+| `env.sun {yaw, pitch}` | the viewport's sun drag: on the map's day path (within 3 degrees) the day takes the hour there (`path_hour`); off it the sun stands as a custom sun, the cycle paused. Answers as `env.get` with `path_hour` and `sent` (`sun.time`, or the Sun strip's yaw and pitch). REFUSED with no map and on a scripted map; INVALID_PARAMS without both angles or a pitch outside -90 to 90 |
 | `env.tab {tab?}` | a section of the World's Sky tool or its Light tool ([light-lens.md](../light-lens.md#sections)): `tab` takes the tool that has it and opens it there. `sun`, `sky`, `clouds`, `fog` and `world` are Sky's; `bounce`, `bake` (a custom map only) and `more` are Light's. Without it reads. Answers `{tab, tabs}`, `tab` the section asked for last |
 | `env.sky {choice?, preset?, seed?, body?, resurvey?, save?}` | the map's sky ([light-lens.md](../light-lens.md), "Original sky or 3D sky"). The sky is **one resolved selection**: a **pick** (a preset's name) and the **edits** the owner made over it, apart; the bodies are what the pick resolves to on this level plus the edits (`sky_light::preset::SkyPreset::resolve_with_edits`, the one resolution a map load, a pick and the game's `render.environment` end in). `choice` `original` (the level's sky as painted, untouched; the preset's air comes off with no reload) or `3d` (the first 3D choice on a map is the map's own preset when it resolves whole, else the level's sky read by the survey). `preset` picks a sky preset by name (a `sky-preset` item of `content/sky`) and clears the edits of the pick before. What the preset draws is part of the level: the art its bodies wear (the `sky ` tag its `seed` names, with its render model, shaders and bitmaps) and its far models are copied from the user's installed maps into the map's package as `3D sky:` take patches, and the play copy applies them. It is **refused**, with the reason and nothing written, when a source is missing, a part the preset requires is not in the level's sky (when the sky holds the art) or the preset cannot be drawn (`unavailable`). With the art held the bodies are resolved against the level's sky; otherwise the draft keeps none and the game places them from the copied sky at load. `body {index, yaw?, pitch?, size?, radius_km?, distance_km?, tilt?, colour?}` edits one body (a sphere's centre `yaw` and `pitch`, angular radius `size`, true radius `radius_km`, `distance_km` (setting it alone sets `radius_km` at the same `size`), bands' lean `tilt`; the ring's spin axis `yaw`, lean `tilt`, band width `size`, radius `distance_km`; degrees, km, colour linear 0 to 1); on a resolved sky it is recorded as an edit keyed by the part the body wears, so it follows the body across a reload. `resurvey` (Read again) reads the bodies from the level's sky and **clears the pick and the edits**. `seed {name, label?, write?, replace?}` writes a preset from the level's sky and answers `seeded {name, yaml, said, written, replaced}`; it is create-only (an existing file is refused unless `replace`), atomic, and checked (name, label, bodies, the YAML read back) before anything is written. `save` keeps the map's environment, as `env.set {save}`: a resolved sky saves `"sky": {"choice", "preset"}` and `"edits"` (never the bodies); a sky of bodies of its own saves `"bodies"`. **The whole request is checked before any of it is done**: a refusal (a pick that does not resolve whole, `choice` `original` with `preset` or `resurvey`, `preset` with `resurvey`, a body index or value out of range, a save the validator refuses) changes nothing in the draft, the renderer or a file. Studio's viewport draws each change at once; each distinct action is its own Cmd+Z step (a pick, a reset, a read, a choice; only one body control's drag merges). Answers `sky` (`choice`, `preset`, `edits`, `resolved` (the bodies are a view of the pick and edits, not saved), `presets` (`name`, `label`, `about`, `seed`, `family`, `own`, `bodies`, `layers`, `picked`, `unavailable`, `held`, `refused`), `bodies` each with `index`, `kind`, its fields, `source` and `ranges` (a sphere's `distance_km` range follows its pair, so a moon stops short of the planet); `dirty`; `drawn`), `survey` (`bodies` and `said`, or `error`), `seeded`, `said`, `saved_to`, `saved_package`. `env.get` carries the same `sky`. With no edit target `save` goes to Unsorted (`scratch`). REFUSED with no level open, a pick that is not whole or not drawable, `3d` on a level with nothing to draw, and a seed that would overwrite; INVALID_PARAMS for a field out of range or a body not there |
 | `sky.list {query?, family?}` | every 3D sky preset Studio can wear ([sky-library.md](../sky-library.md)): the shipped `content/sky` package's and the local `sky-*` packages' under `<data>/packages/`, each as Studio reads it (its draft when one is held). `query` is the picker's search; `family` is `halo1`, `halo2`, `halo3`, `earth`, `space` or `other`. Each row: `name`, `family`, `label`, `about`, `bodies` (`kind`, `colour`, `yaw`, `pitch`, `size` as written), `layers`, `far`, `maps`, `seed`, `worn`, `fits` (`true` or `{refused}` for the open level, as `env.sky {preset}` judges it), `live` (wearing it needs no map load), `draft`, `local`, `package`, `overrides` (a local preset standing over a shipped one of its name). Answers `{skies, worn, dir, local_root, problems}` |
@@ -584,7 +628,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `sky.revert {name}` | drops the draft; the file's preset is back in force when worn (`live`). Answers `sky.get`'s answer with `reverted` |
 | `sky.save {name}` | writes the draft and drops it. A shipped preset is never written: its first save copies it into its own local package `<data>/packages/sky-<name>/` (`_` as `-`), same name and `maps`, label gaining " (edited)"; later saves write that copy. The source's leading comment lines are kept. Answers `sky.get`'s answer with `saved_to`. REFUSED with no draft or a source changed on disk since the draft began |
 | `sky.new {from, name, label, maps?}` | a copy of `from` (its draft when held) in a new local package `sky-<name>`, `maps` the open level when left out (`[]` for none). Create-only. Answers `sky.get`'s answer with `written`. REFUSED for an unknown `from` or a taken name; INVALID_PARAMS for a bad name, label or map |
-| `view.pick {uv, select?, size?, cycle?}` | what a plain left click at `uv` (0 to 1 over the viewport's picture, x right, y down) picks ([light-lens.md](../light-lens.md), "Sky, clouds and sun in the viewport"), tested in the viewport's order: `bar` (the time bar), `sun` or `moon` (their handle within 14 points; not on a scripted map), `live`, `placement` (`block`, `index`), `volume` (a placement, volume or navigation pick behind the shown structure is not picked unless X-ray is on; `cycle: n` takes the nth thing behind the first, as Alt-click does), `nav` (`nav`, `index`), `structure` (`id`, a ready-made structure; `cycle: 1` takes what it is made of), `surface` (`index`), `none` (a shown surface with nothing on it: `point`), else open sky: `clouds` at 12 degrees up and higher while the map has a cloud layer (`has_clouds`), `sky` below. Also `ray`, `elevation`, `sun` (`[yaw, pitch]`, null with no sky sun) and `picked`. `select: true` does what the click does: sun, moon, sky and clouds set `picked` (the clouds' editor is not opened) (the inspector's Sky, Clouds and Sun panels), the sky and the clouds clearing the selection; anything else is selected as a click selects it. `size` is the picture in points (default the window's aspect, 540 high). NO_DOCUMENT with no map open; INVALID_PARAMS for a `uv` outside 0 to 1 |
+| `view.pick {uv, select?, size?, cycle?}` | what a plain left click at `uv` (0 to 1 over the viewport's picture, x right, y down) picks ([light-lens.md](../light-lens.md), "Sky, clouds and sun in the viewport"), tested in the viewport's order: `sun` or `moon` (their handle within 14 points; not on a scripted map), `live`, `placement` (`block`, `index`), `volume` (a placement, volume or navigation pick behind the shown structure is not picked unless X-ray is on; `cycle: n` takes the nth thing behind the first, as Alt-click does), `nav` (`nav`, `index`), `structure` (`id`, a ready-made structure; `cycle: 1` takes what it is made of), `surface` (`index`), `none` (a shown surface with nothing on it: `point`), else open sky: `clouds` at 12 degrees up and higher while the map has a cloud layer (`has_clouds`), `sky` below. Also `ray`, `elevation`, `sun` (`[yaw, pitch]`, null with no sky sun) and `picked`. `select: true` does what the click does: sun, moon, sky and clouds set `picked` (the clouds' editor is not opened) (the inspector's Sky, Clouds and Sun panels), the sky and the clouds clearing the selection; anything else is selected as a click selects it. `size` is the picture in points (default the window's aspect, 540 high). NO_DOCUMENT with no map open; INVALID_PARAMS for a `uv` outside 0 to 1 |
 
 ## Pixels
 
@@ -615,7 +659,7 @@ Code: `api/forge_variants.rs`.
 | Method | Kind | Does |
 |---|---|---|
 | `forge.variant.list {query?, limit?}`, `forge.variant.read {asset?}` | read | the variants of every map, and one variant's things with the fields it writes |
-| `forge.variant.set {target, field, value}` | act | a field the variant writes; one undo step |
+| `forge.variant.set {target, field, value}` | act | a field the variant writes in one undo step. For `games`, use ascending distinct engine indices, at least one of 1, 2, 3, 4, 7, 8, 9. This selects the scenery object, crate or machine and appends its game property. `forge.variant.read` returns the effective `games` array on those objects and null elsewhere |
 | `forge.variant.place {block, item, at}` or `{marker, at}` (a spawn or a goal), `forge.variant.move {target, at}`, `forge.variant.rotate {target, ypr}`, `forge.variant.delete {target}` | act | an op of the open variant; one undo step, sent to the own game in Forge |
 | `forge.variant.save {package?}` | act | the open variant as a `map-variant` item of a package |
 | `forge.mode {on?}` | act | the open scenario edited as a map variant. `on` true starts it (the open variant of that map, else a new one); false ends it with the scenario as it was and closes the Forge tab unless the variant has unsaved edits; no `on` reads `{on, variant, things}` (the open variant's name and how many things it holds). While on, a call that edits the scenario, its BSP, blocks, tags or scripts is refused `REFUSED` with `Forge mode: <reason>` |
@@ -675,11 +719,12 @@ read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 | Method | Parameters | Answer |
 | --- | --- | --- |
 | `package.picture` | `{id, file? \| view? \| clear?}` | the package's `image`: a PNG or JPEG of at most 512 KB, or what the open map's view shows |
-| `package.share.check` | `{id}` | `{ready, form, package_id, files, bytes, gamertag, said}`, sending nothing; `said` lists every reason it stays here and everything worth knowing, in words, with what puts it right |
-| `package.share` | `{id}` | `{id, package_id, name, created}` once Live has it; `REFUSED` with every reason |
-| `package.shared` | `{id}` | what Live has of it: `nothing`, the `same` as here, or only `older` ones |
+| `package.share.check` | `{id}` | `{ready, form, package_id, files, bytes, gamertag, said, file_findings}`, sending nothing. `file_findings` groups findings by source and each item finding carries its original manifest index, even if a view sorts or filters it; `said` lists every reason it stays here and everything worth knowing, in words, with what puts it right |
+| `package.share` | `{id}` | `{id, package_id, name, created}` once Live has it; `REFUSED` with every reason, and when only its title, description, picture or credit changed |
+| `package.share.words` | `{id}` | `{id, package_id, name, sent}` once Live has the title, description and picture that were newer here; `sent` names them. `REFUSED` when Live does not have the package as it is here |
+| `package.shared` | `{id}` | what Live has of it: `nothing`, the `same` as here, the same contents with other `words` (`newer` names the parts), or only `older` ones |
 
-`package.share` is the owner's: the Chat never has it. [Package](../design/package.md#sharing)
+`package.share` and `package.share.words` are the owner's: the assistant never has them. [Package](../design/package.md#sharing)
 says what is checked, and where. Code: `app/package_share.rs`,
 `app/live_account/send.rs`.
 
@@ -697,7 +742,7 @@ changes join (the edit target, else `scratch`). Code: `api/changes.rs`.
 | `change.list` | `{package?, by?, tag?}`: `by` an author, or `agents` for every author but `owner`; `tag` a `<group>:<path>` | `{package, changes: [{id, name, at, by, reverts?, moved_from?, moved_to?, keys, files, count}], total}`, newest first, no rows; none for a package with no journal |
 | `change.read` | `{id, package?}` | `{package, change}`: the list's fields and `rows` |
 | `change.rename` | `{id, name, package?}`: one line, at most 200 characters | `{package, change}` |
-| `change.revert` | `{id, package?}` | `{package, reverted, change}`: the new change, `Reverted "<name>"`, whose `reverts` is `id` |
+| `change.revert` | `{id, package?}`, or `{value, package?}` | `{package, reverted, change}`: the new change, `Reverted "<name>"`, whose `reverts` is `id`. With `value` (`p-0001/0`, from `change.page`) that one value is the game's own again, and the rest of its patch stays |
 
 A row is one of:
 
@@ -716,7 +761,8 @@ first`), or the place no longer holds what the change left. `tag.save`
 answers `change: {package, id, name}` for the change it recorded, null when
 it wrote nothing.
 
-The [Changes page](../design/changes.md) without the window
+The [package page](../design/package.md#what-it-changes) and
+[Saved entries](../design/history.md#saved-entries) have these calls
 (`api/change_rows.rs`, `api/change_page.rs`). A row there is a patch
 (`p-0001`) or an item no patch lowers to (`item:<source>`).
 
@@ -724,7 +770,8 @@ The [Changes page](../design/changes.md) without the window
 |---|---|---|
 | `change.rows` | `{package?}` | `{package, name, tags: [{tag, name, on, rows: [{row, what, reach, on}]}], items: [{row, kind, name, maps}]}`: the working package's rows, else `package`'s |
 | `change.move` | `{from, to?, new_name?, rows}` | `{from, to, rows, patches, left: [{row, why}]}`: the rows leave `from` and join `to`, or a package made from `new_name` (`App::move_rows`); a row that cannot move is left with why, and the rest move. Both packages say the move in the Log |
-| `change.page` | `{package?, view?, find?, by?, pick?, entry?}` | What the page shows, after setting what is given: `view` is `changes`, `history` or `levels`, `by` is `anyone`, `you` or `agents`, `pick` the rows picked and `entry` the save that is open (`""` for none). Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
+| `change.timeline` | `{pick?, comparison?, find?}` | History entries, newest first. Pick an entry by `key` to close Saved entries, leave look-back mode, clear filters and show its comparison where available. Then optionally search. Comparison takes `line`, `beside` or `blink`. Never keeps, discards or undoes a change. |
+| `change.page` | `{package?, view?, list?, find?, by?, pick?, thing?, entry?, comparison?}` | `comparison` takes `line`, `beside` or `blink` for the picture. What the page shows, after setting what is given: `view` is `changes`, `levels`, `history` (Saved entries in History), `files` or `sharing` (the last two on a package's own page alone), `list` rows in place of cards, `by` is `anyone`, `you` or `agents`, `pick` the rows picked, `thing` the card picked and `entry` the save that is open (`""` for none). While a package's own page is in front, that package is the one shown. `things` are the cards: `{thing, name, kind, rows, values: [{value, name, game, package, fixed}], picture}`, where `fixed` says why a value goes only with its change and `picture` is `none`, `coming`, `ready`, `same` or why there is none. Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
 | `change.disc` | `{package?, level?}` | `{package, tree, off, errors, levels: [{level, fields, others, skipped}]}`: what each level gets of the package and what it skips. Without the tag tree (`tree` false) only the levels that are known are listed |
 
 
@@ -734,7 +781,8 @@ The [Changes page](../design/changes.md) without the window
 counts, with the checks run and skipped. The footer counts errors and
 warnings. **Notes** shows informational rows in the pane. Hover over
 the skipped count to read why those checks could not run. The API always
-returns all severities.
+returns all severities. With the source `xbox` the rows are those of the
+check for the original console, while it is on ([xbox-export.md](../xbox-export.md)).
 
 Rows identify their source,
 severity and target, and may identify an asset, field or tool to open.
@@ -789,3 +837,22 @@ errors. Studio also reports `NO_DOCUMENT` (10), `REFUSED` (11), `UNSAVED`
 (12), `NOT_YET` (13), `FAILED` (14) and `NO_GPU` (15). The error message
 gives the reason; the definitions are in `studio-proto`. A write with no
 package goes to Unsorted (`scratch`) and answers `package: "scratch"`.
+
+## Isolated tour stand-ins
+
+`tour.stand_in` is available only in `h2studio --serve --isolated`.
+All fields are optional. A fixture lasts until it is replaced or cleared.
+The method reports `stand_in: true` and the selected game state.
+
+| Field | Fixture |
+| --- | --- |
+| `game: "running"\|"playing"\|"none"` | Running shows the status of an invented paired game. Playing also presents the level's play-mode controls. An eligible selected placement contributes a sample with its real transform and tag from the open level, with invented health. Neither mode pairs, runs a simulation, captures real game images or takes the keyboard. |
+| `devices: "list"\|"setup"\|"debug"\|"installing"\|"none"` | Uses the headless Devices test board. It can show six devices, an Apple TV set-up, a game and performance sample, or an installation partway through sending the level. |
+| `history: "entries"\|"none"` | Adds two journal changes to a package named Tour history in the isolated data directory. |
+| `assistant: "settings"\|"none"` | Shows Codex Signed in using the headless Assistant test fixture, with three example skills and two inactive server entries. The sign-in has no account, credentials or program behind it. |
+| `upscale: "building"\|"none"` | Presents the Larger pictures fixture partway through a 4× job. The progress is fixed at 5,220 of 8,420 and produces no images. |
+| `dirty: "world"` | Makes an ordinary unsaved nudge in the isolated level with the selected placement, or the first available placement. Undo or open the level again with discard to clear the draft. |
+| `clear: true` | Removes the stand-ins. Send this on its own. |
+
+A tour sets the state, asks `shell.capture` for the frame, then clears the
+stand-ins. The capture's `state.game` records the game fixture used for it.

@@ -22,6 +22,7 @@
 //! P11). Those surfaces are classified with the structure's.
 use std::collections::HashMap;
 use std::io::{Read, Seek};
+use std::sync::Arc;
 
 use map::{Map, TagId};
 use tags::collision::Bsp;
@@ -219,8 +220,12 @@ pub fn render_triangles(parts: &[WorldPart]) -> Vec<Tri> {
     out
 }
 
+mod opening;
+pub use opening::RenderIndex;
+
 /// A grid of render triangles by their bounds, for [`classify`].
 struct Grid {
+    bounds: geometry::Bounds,
     cell: f32,
     cells: HashMap<[i32; 3], Vec<u32>>,
     /// Triangles too large to bucket, checked against every surface.
@@ -233,26 +238,34 @@ const MAX_CELLS: i64 = 512;
 impl Grid {
     fn new(tris: &[Tri], cell: f32) -> Self {
         let mut grid = Self {
+            bounds: geometry::Bounds::EMPTY,
             cell,
             cells: HashMap::new(),
             large: Vec::new(),
         };
-        for (i, t) in tris.iter().enumerate() {
-            let (lo, hi) = grid.span(&t.p, 0.0);
+        grid.extend(0, tris);
+        grid
+    }
+
+    fn extend(&mut self, start: usize, tris: &[Tri]) {
+        for (offset, t) in tris.iter().enumerate() {
+            let i = start + offset;
+            let (lo, hi) = self.span(&t.p, 0.0);
+            self.bounds.add(lo.map(|v| v as f32 * self.cell));
+            self.bounds.add(hi.map(|v| (v + 1) as f32 * self.cell));
             let n: i64 = (0..3).map(|k| i64::from(hi[k] - lo[k] + 1)).product();
             if n > MAX_CELLS {
-                grid.large.push(i as u32);
+                self.large.push(i as u32);
                 continue;
             }
             for x in lo[0]..=hi[0] {
                 for y in lo[1]..=hi[1] {
                     for z in lo[2]..=hi[2] {
-                        grid.cells.entry([x, y, z]).or_default().push(i as u32);
+                        self.cells.entry([x, y, z]).or_default().push(i as u32);
                     }
                 }
             }
         }
-        grid
     }
 
     fn span(&self, points: &[Vec3], pad: f32) -> ([i32; 3], [i32; 3]) {
@@ -366,7 +379,10 @@ fn clip(subject: &[P2], clip: &[P2; 3]) -> Vec<P2> {
 /// docs. Sets [`CollisionSurface::class`] and [`CollisionSurface::covered`].
 pub fn classify(surfaces: &mut [CollisionSurface], render: &[Tri]) {
     let grid = Grid::new(render, 8.0);
-    let mut stamp = vec![0u32; render.len()];
+    classify_range(surfaces, render, &[], &grid, &mut vec![0u32; render.len()], 0);
+}
+
+fn classify_range(surfaces: &mut [CollisionSurface], render: &[Tri], glass: &[Tri], grid: &Grid, stamp: &mut [u32], start: usize) {
     for (k, s) in surfaces.iter_mut().enumerate() {
         let area = s.area();
         let fan3 = s.triangles();
@@ -382,9 +398,10 @@ pub fn classify(surfaces: &mut [CollisionSurface], render: &[Tri]) {
         let fan2: Vec<[P2; 3]> = fan3.iter().map(|t| t.map(flat)).collect();
         let mut overlap = 0.0f32;
         let mut covering = false;
-        let mark = k as u32 + 1;
-        for i in grid.near(&s.ring, PLANE_TOLERANCE, &mut stamp, mark) {
-            let t = &render[i as usize];
+        let mark = (start + k) as u32 + 1;
+        for i in grid.near(&s.ring, PLANE_TOLERANCE, stamp, mark) {
+            let i = i as usize;
+            let t = render.get(i).unwrap_or_else(|| &glass[i - render.len()]);
             if dot(t.n, n).abs() < NORMAL_COS
                 || t.p
                     .iter()
@@ -493,14 +510,84 @@ pub fn instance_surfaces(
     Ok(out)
 }
 
+mod location;
+pub use location::{Location, Locations};
+
 /// Every scenario BSP's collision surfaces, classified.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LevelCollision {
+    pub locations: Locations,
     /// The scenario's BSP tags, in order.
     pub bsps: Vec<TagId>,
     pub surfaces: Vec<CollisionSurface>,
     /// BSPs whose collision did not read: (scenario BSP index, why).
     pub errors: Vec<(usize, String)>,
+}
+
+/// A resumable collision read. One turn decodes one BSP or classifies
+/// a batch of rings. Only complete results are published to the editor.
+pub struct CollisionRead {
+    level: LevelCollision,
+    next: usize,
+    classified: usize,
+    render: Arc<Vec<Tri>>,
+    transparent: Vec<WorldPart>,
+    glass: Vec<Tri>,
+    index: RenderIndex,
+    stamp: Vec<u32>,
+}
+
+impl CollisionRead {
+    pub fn new(
+        index: RenderIndex, render: Arc<Vec<Tri>>, parts: Vec<WorldPart>, bsps: Vec<TagId>,
+    ) -> Self {
+        Self {
+            level: LevelCollision { bsps, ..Default::default() },
+            next: 0,
+            classified: 0,
+            stamp: Vec::new(),
+            render,
+            index,
+            transparent: parts.into_iter().filter(|part| part.transparent).collect(),
+            glass: Vec::new(),
+        }
+    }
+
+    /// The saved document is applied before the first collision step,
+    /// while only opaque triangles are in the grid.
+    pub fn accepts_camera(&mut self, camera: geometry::Camera) -> bool {
+        self.render.is_empty() || (self.glass.is_empty() && self.next == 0
+            && self.index.pick(&self.render, [camera]).is_some())
+    }
+
+    pub fn step<R: Read + Seek>(&mut self, map: &mut Map<R>) -> Option<LevelCollision> {
+        self.index.leaves.clear();
+        if !self.transparent.is_empty() {
+            let at = self.glass.len();
+            while let Some(part) = self.transparent.pop() {
+                self.glass.extend(render_triangles(&[part]));
+                if self.glass.len() - at >= 4096 { break; }
+            }
+            self.index.grid.extend(self.render.len() + at, &self.glass[at..]);
+            return None;
+        }
+        if self.next < self.level.bsps.len() {
+            self.level.read_part(map, self.next);
+            self.next += 1;
+            return None;
+        }
+        if self.classified < self.level.surfaces.len() {
+            let at = self.classified;
+            let end = (at + 512).min(self.level.surfaces.len());
+            self.stamp.resize(self.render.len() + self.glass.len(), 0);
+            classify_range(&mut self.level.surfaces[at..end], &self.render, &self.glass,
+                &self.index.grid, &mut self.stamp, at);
+            self.level.index_floor_range(at..end);
+            self.classified = end;
+            return None;
+        }
+        Some(std::mem::take(&mut self.level))
+    }
 }
 
 impl LevelCollision {
@@ -512,35 +599,45 @@ impl LevelCollision {
             bsps: geometry::scenario_bsps(map)?,
             ..Self::default()
         };
-        for (i, &id) in out.bsps.clone().iter().enumerate() {
-            type Got = (Option<Bsp>, crate::Result<Vec<CollisionSurface>>);
-            let read = (|| -> crate::Result<Got> {
-                let address = map
-                    .tag(id)?
-                    .location
-                    .ok_or(crate::Error::Invalid("BSP has no payload"))?
-                    .address;
-                let bytes = map.read_tag_bytes(id)?;
-                Ok((
-                    structure_collision(&bytes, address)?,
-                    instance_surfaces(i, &bytes, address),
-                ))
-            })();
-            match read {
-                Ok((bsp, instances)) => {
-                    if let Some(bsp) = bsp {
-                        out.surfaces.extend(surfaces_of(i, &bsp));
-                    }
-                    match instances {
-                        Ok(s) => out.surfaces.extend(s),
-                        Err(e) => out.errors.push((i, format!("instances: {e}"))),
-                    }
-                }
-                Err(e) => out.errors.push((i, e.to_string())),
-            }
+        for i in 0..out.bsps.len() {
+            out.read_part(map, i);
         }
+        out.index_floors();
         classify(&mut out.surfaces, render);
         Ok(out)
+    }
+
+    fn read_part<R: Read + Seek>(&mut self, map: &mut Map<R>, i: usize) {
+        let id = self.bsps[i];
+        type Got = (Option<Bsp>, Vec<i16>, crate::Result<Vec<CollisionSurface>>);
+        let read = (|| -> crate::Result<Got> {
+            let address = map
+                .tag(id)?
+                .location
+                .ok_or(crate::Error::Invalid("BSP has no payload"))?
+                .address;
+            let bytes = map.read_tag_bytes(id)?;
+            Ok((
+                structure_collision(&bytes, address)?,
+                TagView::new(&bytes, address).block(&bytes, 0x2c, 8)
+                    .unwrap_or_default().iter().map(|r| i16::from_le_bytes([r[0], r[1]])).collect(),
+                instance_surfaces(i, &bytes, address),
+            ))
+        })();
+        match read {
+            Ok((bsp, clusters, instances)) => {
+                if let Some(bsp) = bsp {
+                    self.surfaces.extend(surfaces_of(i, &bsp));
+                    let tree = Bsp { nodes: bsp.nodes, planes: bsp.planes, ..Default::default() };
+                    self.locations.trees.push((i, tree, clusters));
+                }
+                match instances {
+                    Ok(s) => self.surfaces.extend(s),
+                    Err(e) => self.errors.push((i, format!("instances: {e}"))),
+                }
+            }
+            Err(e) => self.errors.push((i, e.to_string())),
+        }
     }
 
     pub fn count(&self, class: SurfaceClass) -> usize {
@@ -604,7 +701,7 @@ mod tests {
 
     /// The room's drawn faces: the floor, and the wall at x 0 drawn 0.001
     /// off its plane. The wall at x 10 has none.
-    fn room_render() -> Vec<Tri> {
+    pub(super) fn room_render() -> Vec<Tri> {
         let d = 0.001;
         let mut out = quad_tris([
             [0.0, 0.0, 0.0],
@@ -688,7 +785,7 @@ mod tests {
         let mut level = LevelCollision {
             bsps: vec![TagId(1)],
             surfaces: surfaces_of(0, &room()),
-            errors: Vec::new(),
+            ..Default::default()
         };
         classify(&mut level.surfaces, &room_render());
         let ray = Ray {

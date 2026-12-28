@@ -14,6 +14,7 @@
 //! Bots and Forge are not modes: a start takes them beside one, or in
 //! place of it (`play::start`).
 
+#[cfg(feature = "native")]
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -271,6 +272,7 @@ fn keys(list: Vec<&Script>) -> String {
 }
 
 /// Each document's mode, by the open map's name.
+#[cfg(feature = "native")]
 #[derive(Debug, Default)]
 pub struct Modes {
     by_document: HashMap<String, Mode>,
@@ -279,6 +281,7 @@ pub struct Modes {
     last: Option<Mode>,
 }
 
+#[cfg(feature = "native")]
 impl Modes {
     pub fn get(&self, document: &str) -> Mode {
         self.by_document.get(document).cloned().unwrap_or_default()
@@ -306,5 +309,5 @@ impl Modes {
 /// The game type **Launch** starts in when none was chosen.
 pub const SLAYER: &str = "slayer";
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 pub(super) mod tests;

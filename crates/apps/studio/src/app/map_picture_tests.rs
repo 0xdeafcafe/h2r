@@ -242,3 +242,25 @@ fn a_picture_set_here_is_known_by_its_file() {
     assert!(set_here("picture.png") && set_here("picture.jpg"));
     assert!(!set_here("preview.png") && !set_here("art/pictures.png"));
 }
+
+#[test]
+fn the_readback_crop_matches_the_full_picture_without_gpu_row_padding() {
+    let (width, height) = (137, 96);
+    let rgba: Vec<u8> = (0..height)
+        .flat_map(|y| (0..width).flat_map(move |x| [x as u8, y as u8, ((x + y) % 147) as u8, 255]))
+        .collect();
+    let crop = Crop { at: [0.61, 0.53], tall: 0.45 };
+    let copy = CopyRegion::new(crop, width, height);
+    assert!(copy.x > 0 && copy.y > 0 && copy.stride > copy.width * 4);
+    let mut padded = vec![0xAA; (copy.stride * copy.height) as usize];
+    for y in 0..copy.height {
+        let start = ((copy.y + y) * width + copy.x) as usize * 4;
+        let bytes = copy.width as usize * 4;
+        padded[(y * copy.stride) as usize..][..bytes].copy_from_slice(&rgba[start..][..bytes]);
+    }
+    let full = part(crop, [0.0, 0.0, width.into(), height.into()]);
+    assert_eq!(
+        size::kept(width as usize, height as usize, &rgba, full),
+        size::kept(copy.width as usize, copy.height as usize, &copy.unpad_rows(&padded), copy.rect),
+    );
+}

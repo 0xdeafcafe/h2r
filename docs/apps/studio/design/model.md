@@ -11,7 +11,7 @@ Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim:
 Switch: none.
 
 ```text
- [Looks|Damage|Shape|Wrap|Bumps] | Look [patrol] [+ New from this] | Turret [None]   Show | light [Start 1]
+ [Looks|Damage|Shape|Wrap|Bumps] | [+ New from this]       Show | Preview settings | light
 +--------------------------------------------------------------+  +----------------+
 | the thing itself, the picked part outlined                   |  | the part       |
 | lf_wheel  base  31.3 of 250 health                           |  |  its versions, |
@@ -44,7 +44,7 @@ wear, or none, and what to fit.
 | To | Do |
 |---|---|
 | Make one | **New from this**, or the plus at the end of the headings. It copies what the picture shows, takes a column and waits for its name |
-| Name it | Type, Return. F2 or a double click later |
+| Name it | Press F2 on a heading or in the look’s Properties pane. Return keeps the name. Escape restores it. A blank or taken name leaves the draft open and shows the reason beside it |
 | Change a part | Click a cell and pick, or pick the part and click a version's picture |
 | Leave a part off | **None** |
 | Copy some of it | Select cells, ⌘C, ⌘V in another look |
@@ -56,11 +56,18 @@ wear, or none, and what to fit.
 |---|---|
 | Click a heading | The picture wears that look |
 | Hover a version | The picture tries it on, and goes back when the pointer leaves |
-| **Lit from** | The light it stands in: a spot of the level, or Daylight ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)) |
-| Run, the time beside it | What moves by itself in its materials, there when something does ([level-lights.md](../level-lights.md#what-moves-in-it)) |
+| **Preview settings** | Backdrop, Lit from, Brightness, Look and what the look carries. Time appears when something in its materials moves |
+| Run | Starts or stops what moves by itself in the materials ([The object's light and time](../level-lights.md#the-light-of-an-objects-picture)) |
 | Click a part in the picture | Picks its row. What is fitted is picked the same way |
 | Right click a cell | Copy, paste, same in every look, only this version |
 | Drag a version onto the picture | Puts it on |
+
+The posed outline is centred and fills about 88% of the limiting dimension
+(`model_view::framing::fit`), including what the model carries. **F** frames
+the selection, or the whole model when there is no selection. The offline
+stock energy sword frames the hilt and reports that the blade is absent.
+Brightness starts on **Auto** and stays fixed through the orbit. Drag to
+set it by hand or press **Auto** to restore metering.
 
 What the look carries is drawn on its point, with what it carries itself, and
 goes when damage breaks it off. **Fitted**, in **Show**, leaves it out.
@@ -87,7 +94,7 @@ the part is down to so much.
 
 | To | Do |
 |---|---|
-| See it | Click a part in the picture to hit it with **Hit with**. ⇧ click mends it. **Left** sets the whole thing at once |
+| See it | Click a part in the picture to hit it. **Hit with** and **Left** in **Preview settings** set the hit and the object's health. ⇧ click mends a part |
 | Change a part's health | Type in its row. The others keep theirs |
 | Change when | Drag the number in a cell |
 | Change what shows | Click the cell and pick |
@@ -138,8 +145,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 
 ```
 +------------------------------------------------------------------------------+
-| [Point|Edge|Face|Piece]  Material  Wearing [Its pictures|Squares|Stretch] .. |
-|                                     outline, every face, open, light (right) |
+| [Point|Edge|Face|Piece]  outline, every face, open, Preview settings, light  |
 +---------------------------+--------------------------------+-----------------+
 | the model, as it is worn  | the picture, solid, with the   | This piece      |
 |                           | faces that show it             | Worn in N places|
@@ -159,7 +165,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 | See how evenly it lies | Drag the line between **Stretch** and **Squares** |
 | Go through the pieces | `Tab`, or **Pieces**, a card for each |
 | Go through what is wrong | `N`, or a row of **Check**, which lights and picks its faces |
-| See another of its pictures | **Sheet**, or `V`. **Compare**, or `Shift+V`, has two with a line to drag |
+| See another of its pictures | **Sheet** in **Preview settings**, or `V`. **Compare** there, or `Shift+V`, has two with a line to drag |
 | See a dark one | **Brighter**, on screen alone |
 | Change the picture | **Open the picture**, `Cmd+Down` |
 
@@ -174,7 +180,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 | **Join**, `Shift+C` | The smaller piece comes to lie along the larger where they are one edge of the model, turned, sized and turned over as that needs. The edge it goes to is lit, dashed |
 | **From ahead**, **From six sides**, **Round it** | The picked faces as one, seen from where they look to; each from the side it looks to; or as a label goes round a tin, cut open once. As sharp as the rest, and where there is room |
 | **Pin**, `Shift+P` | What is picked stays where it lies: a move goes without it and the faces round it stretch, and **Lay flat** brings what it lays out to it. Again unpins it, and with nothing picked all of them |
-| **Pack**, `P` | Every piece beside the others with 4 pixels between, smaller only when they must be. Those that share a place still do |
+| **Pack**, `P` | Every piece beside the others, and beside what the model's other materials show on the same picture, with 4 pixels between, at the size they are. When they don't fit so, the pane says what can be done. Those that share a place still do |
 | **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness that is usual here, and packs them again. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
@@ -191,6 +197,19 @@ picked or under the pointer in one of the three views is lit in all of them.
   pinned, and a join leaves the pinned piece where it is.
 - **Lay flat** round pins fits each piece it makes to them by a move, a turn
   and a size, and with one pin by a move alone (`app/model_view/wrap_pins.rs`).
+- What finds room on the picture (**Pack**, **Even out**, **Lay flat**, **Give
+  this its own**, **From six sides**) takes none that other materials of the
+  model lie on, nor versions that are not shown
+  (`app/model_view/laid/taken.rs`): their paint stays, so a piece laid there
+  would show it. What is free is told without theirs.
+- When **Pack** has no room for the pieces at their size, nothing is moved yet:
+  **They don't fit**, at the top of the pane, says how wide each would be where
+  they are and on a picture of their own (`app/model_view/wrap_edit.rs`,
+  `Fits`). **Pack on its own picture**, or Return, does what **Give it its own
+  picture** does and packs them there, in two steps of Undo. **Pack at** and
+  the width packs them smaller where they are, so they look softer. **Leave
+  it**, or Escape, leaves them. The first is not there when a picture of its
+  own would give no more room.
 - An edge both sides of which are in one piece is joined halfway between them.
   What a piece comes to lie on is not moved out of the way: **Pack** makes
   room.
@@ -214,14 +233,16 @@ picked or under the pointer in one of the three views is lit in all of them.
   their names are in its tip (`app/model_view/wearers.rs`). **Pack**'s tip says
   it too. They show what is painted for this one. It is not said with
   **Stays**, which paints nothing.
-- **Give it its own picture**, under that, adds a copy of each picture others
-  wear to its bitmap, as it is painted, and the material shows the copy
+- **Give it its own picture**, under that, adds a copy of each picture that
+  another material shows, on this model or elsewhere, to its bitmap, as it is
+  painted, and the material shows the copy
   (`app/model_view/wrap_own.rs`). What is painted then shows on nothing else.
   It is one step of Undo, from the model, the material and the bitmap alike. A
   save writes the bitmap whole
   ([modeling.md](../../../tools/mesh-edit/modeling.md), "Adding images"). It
   is off, with why, when the material itself is on another model or on the
-  level.
+  level. The other of a weapon's two models can have it: it shows the copy too,
+  and looks the same until the pieces are moved on one of the two.
 - What other faces show is never painted over, those of versions that are not
   shown among them, and what was painted at the old place is left there. The
   status bar says how much was in the way. A picture that repeats over the
@@ -306,7 +327,8 @@ level that is open to edit. The rest of the model stands round it.
 | Where | Has |
 |---|---|
 | The strip | Select, move, turn, size. Points, edges, faces. Pull out, bevel, bridge, cut. Raise, flatten, smooth. Measure, take a material |
-| The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. **Seen from**. A brush's size and strength |
+| The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. A brush's size and strength |
+| Preview settings | **Seen from** picks which copy is in hand |
 | Properties | Place, the operation and its numbers, Material, This part, Smooth, Check |
 
 - A click on another part takes that one in hand.
@@ -411,7 +433,7 @@ In Shape:
 | Just brought in | The same list, with what came with the model ticked and a field on the rest. A copy of yours shows it until it is whole |
 | Loading | The last picture, then the plain shape, then its pictures. Not built: the model is read before the page draws |
 | A picture is missing | That part in plain grey. **Made of** in Properties takes another. Magenta is not built |
-| Shared by other levels | **Edits apply to**, first in Properties while no part is picked: every level, or this one alone. No mark stands on each value |
+| Shared by other levels | **Edits apply to**, first in Properties while no part is picked: only here, everywhere on this map, or in every map ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)). No mark stands on each value |
 | No room for another look | The plus, **New from this** and **Duplicate** are off and say why |
 
 **Start from one in the game** lists the things of its own kind on the level,
@@ -421,8 +443,13 @@ model as the other, since a map file can't name a copy: a change to it changes
 both, and ick says so. It starts with the look the other does, and it is one
 step of Undo.
 
+**From words or a picture** is disabled on desktop and in the browser.
+`make.kinds` reports no model generator. Opening the list starts no job
+and sends no picture. The right pane checks the actual model links,
+including shots, movement, clips and seats where the object needs them.
+
 **Bring in a model** asks for a `.glb`, `.gltf` or `.obj` and shows it where
-the three ways were (`ui/screens/model/bring.rs`). Nothing changes until
+the starting points were (`ui/screens/model/bring.rs`). Nothing changes until
 **Bring it in**, which is one step of Undo.
 
 | Row | Is |

@@ -26,6 +26,8 @@ debug-menu = { path = "../../extensions/debug-menu" }
 # host.pause's hub: the window pause and host.step's gate (src/lifecycle.rs).
 agent-proto = { path = "../../extensions/agent-proto" }
 wgpu = "30"
+# host.screenshot's file (src/theater_overlay.rs).
+png = { workspace = true }
 cpal = "0.18"
 pollster = "1"
 font8x8 = { version = "0.3", default-features = false, features = ["unicode"] }
@@ -35,7 +37,6 @@ anyhow.workspace = true
 # The mobile and TV hosts own their window and event loop (src/embedded.rs).
 [target.'cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))'.dependencies]
 winit = "0.30"
-png = { workspace = true }
 
 # The Steam client's command pipe (src/steam_keyboard.rs).
 [target.'cfg(target_os = "linux")'.dependencies]

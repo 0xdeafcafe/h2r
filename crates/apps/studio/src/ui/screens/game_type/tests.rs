@@ -32,10 +32,47 @@ fn a_script_opens_with_its_options_and_its_problems_beside_it() {
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
     assert!(app.rules.drawn.is_some(), "the text is drawn");
-    for part in ["tools-game-type>##rules-new", "tools-game-type>##rules-reload", "tools-game-type>###game-type-lens-1"] {
+    for part in ["tools-game-type>##rules-source", "tools-game-type>##rules-reload", "tools-game-type>###game-type-lens-0"] {
         assert!(h.scene.find(part).is_ok(), "{part}");
     }
     assert!(h.scene.items.iter().any(|i| i.label.contains("rules-option-kill_points")), "Slayer declares it");
+}
+
+#[test]
+fn script_commands_and_requirements_are_visible_without_switching_panes() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Capture the Flag");
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    let mut end = 0.0;
+    for label in ["Match###game-type-lens-0", "Script###game-type-lens-1", "Format###rules-format",
+        "Rename…###rules-rename-start", "Open in…###rules-open-in", "Reload in game###rules-reload", "Run scenarios###rules-scenarios"] {
+        let (rect, _) = h.scene.find(&format!("tools-game-type>{label}")).unwrap();
+        assert!(rect[0] >= end, "{label} overlaps its neighbour");
+        end = rect[2];
+    }
+    assert!(end <= h.scene.find("win:tools-game-type").unwrap().0[2]);
+    for id in ["rules-option-info", "rules-declaration", "rules-check-map", "rules-label-0"] {
+        assert!(h.scene.find(&format!("pane-game-type-options>##{id}")).is_ok(), "{id}");
+    }
+    click(&mut h, &mut app, "pane-game-type-options>###rules-declaration");
+    assert!(app.rules.analysis.outline.iter().any(|s| s.detail.starts_with("option:") && s.at == app.rules.cursor));
+}
+
+#[test]
+fn a_new_script_offers_to_save_then_keep_a_test_match() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new();
+    app.set_data_root(dir.path().to_owned());
+    app.rules.new_blank();
+    app.dispatch(Action::OpenDoc(Doc::Rules));
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    assert!(h.scene.find("pane-game-type-scenarios>##rules-cases-run").is_err());
+    click(&mut h, &mut app, "pane-game-type-scenarios>Save script###rules-cases-none");
+    assert!(app.rules.path.is_some());
+    assert!(h.scene.find("pane-game-type-scenarios>Keep a match…###rules-cases-none").is_ok());
 }
 
 #[test]
@@ -44,13 +81,13 @@ fn the_lenses_change_what_is_in_front_and_take_the_scripts_panes_away() {
     let mut app = opened("Slayer");
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     frames(&mut h, &mut app, 4);
-    click(&mut h, &mut app, "tools-game-type>###game-type-lens-1");
-    assert_eq!(lens(&app), Lens::Presets);
-    assert_eq!(GameType::default().panes(&app).iter().map(|p| p.id).collect::<Vec<_>>(), ["presets"]);
-    assert!(h.scene.find("tools-game-type>##rules-new").is_err());
     click(&mut h, &mut app, "tools-game-type>###game-type-lens-0");
+    assert_eq!(lens(&app), Lens::Presets);
+    assert_eq!(GameType::default().panes(&app).iter().map(|p| p.id).collect::<Vec<_>>(), ["presets", "options"]);
+    assert!(h.scene.find("tools-game-type>##rules-source").is_err());
+    click(&mut h, &mut app, "tools-game-type>###game-type-lens-1");
     assert_eq!(lens(&app), Lens::Rules);
-    assert!(h.scene.find("tools-game-type>##rules-new").is_ok());
+    assert!(h.scene.find("tools-game-type>##rules-source").is_ok());
 }
 
 #[test]
@@ -68,6 +105,25 @@ fn the_scenarios_run_from_the_bar_and_their_tab_says_how_many_failed() {
     app.rules.set_text(text);
     click(&mut h, &mut app, "pane-game-type-scenarios>##rules-cases-run");
     assert!(GameType::default().note(&app, "scenarios").is_some_and(|n| n.ends_with("failed")));
+}
+
+#[test]
+fn a_missed_capture_can_be_fixed_and_undone_from_the_script() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Capture the Flag");
+    let correct = app.rules.text.clone();
+    let bad = correct.replacen("score(p, flag_points)", "score(p, 2)", 1);
+    app.rules.set_text(bad.clone());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    click(&mut h, &mut app, "tools-game-type>##rules-scenarios");
+    assert_eq!(app.rules.cases.failed(), 1);
+    click(&mut h, &mut app, "screen-game-type>##score-use-option");
+    assert_eq!(app.rules.text, correct);
+    assert_eq!(app.rules.cases.failed(), 0);
+    assert!(h.scene.find("screen-game-type>##score-use-option").is_err());
+    assert!(app.rules.form_step(true));
+    assert_eq!(app.rules.text, bad);
 }
 
 #[test]
@@ -147,4 +203,27 @@ fn the_menus_keys_are_the_scripts_while_it_is_typed_in() {
     h.pick_menu_item(&app, "maps", true);
     frames(&mut h, &mut app, 1);
     assert!(app.dialog_open("scenarios"), "a search box is no script");
+}
+
+#[test]
+fn the_match_clock_writes_the_script_and_undo_restores_the_level_light() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = opened("Slayer");
+    let before = app.rules.text.clone();
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    click(&mut h, &mut app, "tools-game-type>###game-type-lens-0");
+    let reset = h.scene.find("screen-game-type>###match-default").unwrap().0;
+    let strip = h.scene.find("screen-game-type>##match-hour").unwrap().0;
+    assert!(reset[3] <= strip[1], "the time controls belong above the strip");
+    click(&mut h, &mut app, "screen-game-type>##match-hour");
+    assert!(app.rules.form_read().light.iter().any(|l| l.name == "time_of_day" && l.value == Some(12)));
+    assert!(h.scene.items.iter().any(|i| i.label.contains("match-default")));
+    click(&mut h, &mut app, "screen-game-type>###match-moves");
+    assert!(app.rules.text.contains("day_night = true"));
+    assert!(app.presets_step(true));
+    assert!(app.presets_step(true));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(before, app.rules.text);
+    assert!(h.scene.find("screen-game-type>##match-hour").is_ok());
 }

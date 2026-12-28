@@ -562,7 +562,7 @@ Each replaced label becomes its own text widget with the label's gates, so the t
 
 ### Weapon icons
 
-A weapon of another game under Halo 2's HUD draws its own picture on the panel, drawn from its model (`workspace::sandbox_weapon_icon`, `SandboxSource::weapon_icon_hud`). The `hud` sandbox opts in with `weapon_icon: { widgets: <text> }` (Halo 2's: `background`); a weapon row opts out with `hud_icon: donor` (none does today: the Halo 1 pistol under the magnum's panel is drawn too).
+All three stock HUDs fit every held weapon from the three games, including native combinations. The importer supplies the initial glyph. The `weapon.hud` writer uses the same local model for the panel (`workspace::sandbox_weapon_icon`, `SandboxSource::weapon_icon_hud`). A sandbox names its picture widgets with `weapon_icon.widgets`. Custom packages can explicitly retain their authored art with `hud_icon: donor`.
 
 **What retail's panel is** (read from the disc's maps with `h2 bitmap`; no widget draws the icon alone):
 
@@ -576,25 +576,19 @@ A weapon of another game under Halo 2's HUD draws its own picture on the panel, 
 | Alpha rises with blue over the panel's 191: 191 + blue / 4 in images 0 to 3; the box's background is blue 0 and the alpha of the panel beside it | measured |
 | The frame is blue 189 (top row, bottom row, left edge, a divider at x 40), with anti-aliased corner cuts at the border | measured |
 
-**The rule** (no weapon table): the donor's picture is the part of an image whose blue is above 0 and not the frame's (the frame's is the blue of the top row's middle pixel), leaving out every part within 3 pixels of the border; its box is that part's bounding box (`sandbox_weapon_icon::find`). The bitmaps are those of the donor panel's bitmap widgets whose name holds the sandbox's `weapon_icon.widgets` text. `repaint` erases the donor's pixels (blue 0, the alpha beside the box), paints the silhouette centred in the box, quantised to the donor's own blue levels, with the alpha line the donor's picture follows. Green and red are untouched. It keeps the donor's formats, sizes and sequences: only each image's pixels change.
+**The rule** (no weapon table): the donor's picture is the part of an image whose blue is above 0 and not the frame's (the frame's is the blue of the top row's middle pixel), leaving out every part within 3 pixels of the border; its box is that part's bounding box (`sandbox_weapon_icon::find`). The bitmaps are those of the donor panel's bitmap widgets whose name holds the sandbox's `weapon_icon.widgets` text. `repaint` erases the donor's pixels (blue 0, the alpha beside the box), paints the silhouette centred in the box, quantised to the donor's own blue levels, with the alpha line the donor's picture follows. Green and red are untouched. Linked layers share one measured box. A panel without baked art uses the clear compartment past the divider. Images retain their size and registration and are written as linear ARGB8888.
 
 **The silhouette** is `weapon_glyph::draw::icon`, the drawer behind the pickup glyphs ([button-icons.md](../platform/input/button-icons.md#shared-drawer)): same orientation from the muzzle and grip markers (barrel to the right), drawn to fit the box instead of the glyph size, as coverage and seam layers. Its model is the weapon's render model read loose from the store (`tags::model_loose`, sharing the geometry decoder of the Map path): the first visible permutation of each region at its best section, parts the engine draws, markers at their node. A weapon with no model, no triangles or no marker for a barrel is a build error naming it; there is no quiet fallback to the donor's picture.
 
 **Composition.** One derived HUD per weapon: the donor's HUD, with the zoom pieces ([Zoom pieces](#zoom-pieces)) and its background widgets pointed at `<weapon path>_icon_bkd` (`Applied::weapon_icons`). The derived bitmaps and their pixels are served like the health meter's strips. Raising `SANDBOX_BUILD_VERSION` rebuilds every image.
 
-**Not built here.**
-
-| Piece | What it needs |
+| HUD | Picture fitted by the writer |
 |---|---|
-| The stowed-weapon icon (`backpack` widget, `backpack_weapons`: 19 images of 31 x 15, blue `ARGB8888`, one per weapon, indexed by sequence) | the same repaint into a copy of the sheet with one image added, and the widget's `sequence_*` pointed at it: a foreign weapon shows another weapon's, or none |
-| Halo 3's HUD | the converted `<chdt>_h3_hud` (`h3_convert::hud::plan_weapon`) has the panel's icon as a bitmap widget: a `weapon_icon` for the Halo 3 sandbox naming that widget, and the fit step reading its bitmap's sequence size, then the same drawer. Which widget is the icon is not in the tags yet (no marker); `crates/games/h3-convert/src/hud.rs` names the pieces |
-| Halo 1's HUD | its panel draws no weapon picture; a converted `wphi` has only the ammunition icon. What Halo 1 shows per weapon is the pickup text's glyph (`h1_tags::weapons::SLOTS`, 14 weapons, and `h3_tags::weapons::SLOTS`, 26): a weapon outside both lists, such as Halo 2's, has no glyph and shows its name only. Covering it means a glyph slot per weapon drawn at import (`h1_assets::glyphs::add_to`, `h3_convert::glyphs::add_to`) or a build-time glyph |
+| Halo | The converted ammo panel reserves `h1_weapon_picture` for both hands. Coverage and lines go into the alpha of a 34 × 12 sprite. The shader supplies colour. |
+| Halo 2 | The `background` layers share the blue channel fit. The `backpack` widget uses a private 31 × 15 sequence, leaving the shared sheet alone. |
+| Halo 3 | Each converted `h3_weapon_picture` sprite keeps its own dimensions, tint and hand or backpack gates. |
 
-| HUD | Weapon of Halo 1 | Weapon of Halo 2 | Weapon of Halo 3 |
-|---|---|---|---|
-| Halo 2 | own silhouette on the panel | its own panel | own silhouette on the panel |
-| Halo 3 | the donor's picture (planned) | the donor's picture (planned) | its own picture |
-| Halo 1 | its glyph in the pickup text | no glyph | its glyph (26 slots) |
+Reimport converted HUDs after a change to the import format. The ignored `workspace::sandbox_picture_disc` test reads the resulting sprites, compares donor pixels and substitutes two control models to check that each weapon drives its own pictures. See the test file for prerequisites.
 
 ### 4. When the gaps are filled
 

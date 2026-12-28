@@ -232,10 +232,13 @@ slots at `+0x04` go to the same matcher (`0x0019ef8a`); the first entry
 that matches is used (E). They are not typed here.
 
 The spawn pass checks the game variant's loadout only after finding a
-matching entry. Incursion sets `multiplayer.variant_loadout` in
-`content/new-map/incursion.yaml`. After clearing the base placements,
-`starter_map::build::place` writes one all-games entry with null collection
-references. The variant supplies starting equipment to players and late
+matching entry, so on a map with no entry players spawn unarmed in every game
+type. A retail multiplayer map has one entry for every game type, whose first
+reference is the SMG's collection. The new-map templates name the same one in
+`multiplayer.starts_with`, and `starter_map::build::place` writes the entry
+after clearing the base placements. Incursion sets
+`multiplayer.variant_loadout` in `content/new-map/incursion.yaml` instead, and
+its all-games entry has null collection references. The variant supplies starting equipment to players and late
 joins independently of the pad's netgame equipment.
 
 ### Scenario tag inspection
@@ -574,8 +577,9 @@ Read in the XBE (**E**) unless marked:
   not placement indices (`0x0011c380`, `0x0029fd80`, `0x0020a130`).
 - The placement's object ID (`+0x28`) is matched by value
   (`0x000bf760`), not by index. New scenery rows each take the lowest free
-  ID (`scenario/object_ids.rs`), several in one command included; a
-  duplicate of one placement keeps its source's.
+  ID (`scenario/object_ids.rs`), several in one command included. A
+  placement copied with Duplicate or placed at the cursor also gets
+  its own ID and starts without a scenario object name.
 - Runtime objects keep their placement index (`+0x1a`) and the
   placement's object ID (type `+0xaa`, source `+0xab`); the re-create pass
   `0x000d5640` rebuilds its mask from them each time it runs (see "Object
@@ -663,7 +667,15 @@ and saved in the level document like any other:
 | map (`save_as`, `write_patched`) | refused, naming the tag |
 | play copy (`save_preview`) | in, with its tag built into the copy, when `Scenario::set_play_tags` says what builds it. Else left out with its palette entry, so the rest plays (`Scenario::playable`) |
 
-Its ID counts up from `0xffff0000` and never reaches a file.
+Its ID counts up from `0xffff0000` and never reaches a file. A netgame
+item or a starting item names its tag itself, with no palette, and the
+same holds for it.
+
+A palette keeps the entry of a tag to come that nothing places any more,
+since placements name entries by their place. The level document leaves
+such an entry out at the end of the list, and else lists another of the
+palette's tags there (`Scenario::listed_palette`), so no build is asked
+for the tag.
 
 ### Device groups
 

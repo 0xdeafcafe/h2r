@@ -7,7 +7,7 @@
 //! is a setting of its own.
 //!
 //! Every row is render-only: `Scope::View`, `Tier::User`, `Apply::Live`,
-//! default Retail (or Off). Its variable is its lock, as LOD Distance's
+//! default Retail (or Off) but for the few that say why they start on. Its variable is its lock, as LOD Distance's
 //! is. `content/ui/settings/graphics.yaml` lists the rows and the values
 //! each offers ([`page`]); Video's Graphics row opens a screen of ours with
 //! those rows ([`crate::video_screen`]). No `Def` names a `Menu`, since
@@ -143,20 +143,25 @@ pub static GLAMOUR: Def = Def {
     )
 };
 
-/// Clouds: the volumetric cloud layer (docs/engine/native-render/post/clouds.md)
-/// over the sky of a map whose content names one. Fast marches it at a third
-/// of the picture each way, and draws a level's mist with fewer cells. An
-/// experiment: Off by default and in both presets.
-pub static CLOUDS: Def = row!(
-    "graphics.clouds",
-    "Clouds",
-    "On draws a layer of volumetric clouds over the open sky of maps that have one: about 2 to 3 ms \
-     a frame at 4K, per eye in a headset (an estimate). Fast draws them and ground mist a little \
-     softer for about a third less. An experiment. Off is the game as it shipped.",
-    "H2_CLOUDS",
-    None,
-    [choice(0, "off", "Off"), choice(1, "on", "On"), choice(2, "fast", "Fast")]
-);
+/// Clouds: a sky's own clouds as a layer of air, marched in place of the
+/// painted ones (docs/engine/native-render/post/clouds.md); Off draws the
+/// painted ones whole. Fast marches the layer at a third of the picture
+/// each way, and draws a level's mist with fewer cells. On by default and
+/// in both presets; Lighting Retail draws the painted clouds whatever the
+/// row says.
+pub static CLOUDS: Def = Def {
+    default: Value::Int(1),
+    ..row!(
+        "graphics.clouds",
+        "Clouds",
+        "On gives the sky's own clouds depth under Evolve lighting, in the same places and colours: \
+         about 2 to 3 ms a frame at 4K, per eye in a headset (an estimate). Fast draws them and \
+         ground mist a little softer for about a third less. Off keeps the painted clouds.",
+        "H2_CLOUDS",
+        None,
+        [choice(0, "off", "Off"), choice(1, "on", "On"), choice(2, "fast", "Fast")]
+    )
+};
 
 /// Sun Glare: the glare around the sun that Glamour adds, as a row of its
 /// own. On by default; it has no effect with Glamour Off.
@@ -330,9 +335,11 @@ fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
 /// The rows' values under each preset, in [`ROWS`] order
 /// (`native_render::options::RenderOptions::default` and `ENHANCED`):
 /// Enhanced is Lighting Dynamic, Edge, 16x, Glamour, Sun Glare, Bicubic
-/// Sharpen and Soft Particles, with Reflections Retail and Clouds Off.
-pub const RETAIL: [i64; 10] = [0; 10];
-pub const ENHANCED: [i64; 10] = [2, 0, 1, 3, 1, 0, 1, 1, 1, 1];
+/// Sharpen and Soft Particles, with Reflections Retail. Clouds is On in
+/// both: Lighting Retail draws the painted clouds whatever it says, so
+/// raising Lighting alone gives the clouds their depth.
+pub const RETAIL: [i64; 10] = [0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+pub const ENHANCED: [i64; 10] = [2, 0, 1, 3, 1, 1, 1, 1, 1, 1];
 
 /// The preset's value for rows holding `values`.
 pub fn preset_of(values: [i64; 10]) -> i64 {
@@ -467,13 +474,13 @@ mod tests {
     fn every_row_defaults_to_its_player_value_and_is_render_only() {
         let s = store();
         for def in DEFS {
-            // Glamour and the crisp set (Anti-Aliasing Edge, Texture Filtering 16x, Sun Glare,
+            // Glamour, Clouds and the crisp set (Anti-Aliasing Edge, Texture Filtering 16x, Sun Glare,
             // Lightmap Filtering Bicubic, Sharpen, Soft Particles) default to On; VR Resolution
             // is a size, 125 percent, and a row of its own. The rest, Lighting too, are Retail
             // (or Off).
             let default = match def.key {
                 k if k == TEXTURE_FILTERING.key => 3,
-                k if [GLAMOUR.key, ANTI_ALIASING.key, SUN_GLARE.key, LIGHTMAP_FILTERING.key, SHARPEN.key, SOFT_PARTICLES.key]
+                k if [GLAMOUR.key, CLOUDS.key, ANTI_ALIASING.key, SUN_GLARE.key, LIGHTMAP_FILTERING.key, SHARPEN.key, SOFT_PARTICLES.key]
                     .contains(&k) =>
                 {
                     1
@@ -691,7 +698,7 @@ mod tests {
         // The next run reads every row back, and the renderer gets them.
         let (s, _) = load();
         let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
-        assert_eq!(values, [2, 0, 1, 3, 1, 0, 1, 1, 0, 1]);
+        assert_eq!(values, [2, 0, 1, 3, 1, 1, 1, 1, 0, 1]);
         let names = names(&s).unwrap();
         assert_eq!(names[0], ("lighting", "dynamic"));
         assert_eq!(names[8], ("sharpen", "off"));

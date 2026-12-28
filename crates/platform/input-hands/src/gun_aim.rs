@@ -53,15 +53,7 @@ impl Gun {
         if !(metres_per_unit.is_finite() && metres_per_unit > 0.0) || !tip.iter().chain(&point).all(|v| v.is_finite()) {
             return None;
         }
-        // The barrel frame `hand_pose::place` builds: forward the axis, up
-        // the root's z turned by the roll about forward.
-        let f = norm(axis)?;
-        let l0 = norm(cross([0.0, 0.0, 1.0], f)).or_else(|| norm(cross([0.0, 1.0, 0.0], f)))?;
-        let u0 = cross(f, l0);
-        let (s, c) = roll_deg.to_radians().sin_cos();
-        let up = [0, 1, 2].map(|i| c * u0[i] - s * l0[i]);
-        let l = norm(cross(up, f))?;
-        let u = cross(f, l);
+        let [f, l, u] = barrel_frame(axis, roll_deg)?;
         let offset = |p| {
             let d = sub(p, point);
             [-dot(d, l), dot(d, u), -dot(d, f)].map(|v| v * metres_per_unit)
@@ -122,6 +114,27 @@ impl Gun {
             (shoulder[i] - stock[0] * side[i] - stock[1] * up[i] + stock[2] * forward[i]) / metres);
         (grip, forward, up)
     }
+}
+
+/// The barrel's forward, left and up in the weapon's root frame, as
+/// `hand_pose::place` has them: forward the axis, up the root's z turned by
+/// the roll about forward. `None` for an axis with no direction.
+pub fn barrel_frame(axis: V, roll_deg: f32) -> Option<[V; 3]> {
+    let f = norm(axis)?;
+    let l0 = norm(cross([0.0, 0.0, 1.0], f)).or_else(|| norm(cross([0.0, 1.0, 0.0], f)))?;
+    let u0 = cross(f, l0);
+    let (s, c) = roll_deg.to_radians().sin_cos();
+    let up = [0, 1, 2].map(|i| c * u0[i] - s * l0[i]);
+    let l = norm(cross(up, f))?;
+    Some([f, l, cross(f, l)])
+}
+
+/// `to` from `from`, both in the world, as an offset in the root frame of a
+/// gun drawn with its barrel along `forward` and its top to `up`.
+pub fn in_root(from: V, to: V, forward: V, up: V, barrel: [V; 3]) -> V {
+    let d = sub(to, from);
+    let along = [dot(d, forward), dot(d, cross(up, forward)), dot(d, up)];
+    std::array::from_fn(|i| (0..3).map(|n| along[n] * barrel[n][i]).sum())
 }
 
 /// Last supported orientation. Updated by the tick, read-only on a draw.
@@ -323,6 +336,22 @@ mod tests {
         // the controller's side.
         let g = Gun::from_grip([0.0; 3], Some([0.5 / 3.048, 0.0, 0.1 / 3.048]), [1.0, 0.0, 0.0], 90.0, 3.048, true, None).unwrap();
         assert!((g.muzzle[2] + 0.5).abs() < 1e-4 && g.muzzle[1].abs() < 1e-4 && (g.muzzle[0].abs() - 0.1).abs() < 1e-4, "{:?}", g.muzzle);
+    }
+
+    #[test]
+    fn a_place_beside_the_hand_is_found_on_the_gun_however_it_is_turned() {
+        // Facing +y with the head up: left is -x.
+        let (forward, up) = ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        let plain = barrel_frame([1.0, 0.0, 0.0], 0.0).unwrap();
+        let p = in_root([1.0, 1.0, 1.0], [0.9, 1.5, 1.2], forward, up, plain);
+        assert!(close(p, [0.5, 0.1, 0.2], 1e-5), "{p:?}");
+        // A gun modelled along its root's +y points the same way.
+        let along_y = barrel_frame([0.0, 1.0, 0.0], 0.0).unwrap();
+        let p = in_root([1.0, 1.0, 1.0], [0.9, 1.5, 1.2], forward, up, along_y);
+        assert!(close(p, [-0.1, 0.5, 0.2], 1e-5), "{p:?}");
+        // What is found is put back by the frame the shots use.
+        let g = Gun::from_grip([0.0; 3], Some(p), [0.0, 1.0, 0.0], 0.0, 1.0, true, None).unwrap();
+        assert!(close(g.muzzle, [-0.1, 0.2, -0.5], 1e-5), "{:?}", g.muzzle);
     }
 
     #[test]

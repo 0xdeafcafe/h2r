@@ -13,7 +13,8 @@ use scenario_edit::{GeometryChanges, MapSource};
 use super::art_reads::is_reading;
 use super::shell::{Doc, Page};
 use super::side_reads::Want;
-use super::source_asset::{SourceView, source_asset};
+use super::assets::camera_track::TRAK;
+use super::source_asset::{SourceAsset, SourceView, source_asset};
 use super::textures::{BitmapAction, OpenBitmap, read_bitmap};
 use super::{App, picture_files, tag_api};
 use crate::web::start::Ask;
@@ -108,19 +109,20 @@ impl App {
         missed
     }
 
-    /// Opens the picture `asset` names, `item:<package>:<number>`. The other
-    /// kinds of item have no page here. Without `authored`, one that the map
-    /// has is left to its own tab.
+    /// Opens the picture or the camera track `asset` names,
+    /// `item:<package>:<number>`. The other kinds of item have no page here.
+    /// Without `authored`, one that the map has is left to its own tab.
     pub(crate) fn open_source_asset(&mut self, asset: &str, authored: bool) -> bool {
         let named = asset.strip_prefix("item:").and_then(|item| item.rsplit_once(':'));
         let Some((package, n)) = named.and_then(|(package, n)| Some((package, n.parse().ok()?))) else {
             return false;
         };
         let read = source_asset(&self.data_root(), package, n);
-        let Some(source) = read.filter(|s| matches!(s.view, SourceView::Picture(_))) else {
+        let track = |s: &SourceAsset| s.key.as_ref().is_some_and(|key| key.group == TRAK);
+        let Some(source) = read.filter(|s| matches!(s.view, SourceView::Picture(_)) || track(s)) else {
             return false;
         };
-        let tag = source.key.as_ref().map(|key| super::pixels::tag_text(&key.path));
+        let tag = source.key.as_ref().map(::workspace::edits::key_text);
         if !authored && tag.is_some_and(|tag| tag_api::find_tag(&self.tags, &tag).is_some()) {
             return false;
         }
@@ -228,6 +230,9 @@ impl App {
 
     /// A picture was dropped on the page: the picture in front takes it.
     pub(crate) fn picture_dropped(&mut self, name: &str, bytes: &[u8]) {
+        if let Some(id) = self.cover_drop_target().map(str::to_owned) {
+            return self.drop_package_cover(&id, name, bytes);
+        }
         let taken = match self.picked_file(name, bytes) {
             Ok(path) => self.picture_drop(&path),
             Err(why) => return self.error(why),
@@ -279,6 +284,13 @@ impl App {
         let name = format!("{name}.png");
         self.info(format!("Wrote {name}. Your browser downloads it"));
         self.start.ask(Ask::Download { name, bytes: png });
+    }
+
+    /// Gives the visitor `bytes` as the file `name`.
+    #[cfg(feature = "web-screens")]
+    pub(crate) fn download_file(&mut self, name: &str, bytes: Vec<u8>) {
+        self.info(format!("Wrote {name}. Your browser downloads it"));
+        self.start.ask(Ask::Download { name: name.to_owned(), bytes });
     }
 
     /// Whether the file `name` is a picture's.

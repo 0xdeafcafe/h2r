@@ -79,7 +79,7 @@ impl UiScreens {
     }
 
     /// The disc's tags retail screen `tag` is drawn from.
-    pub(super) fn disc_of(&mut self, tag: &str) -> Option<&Disc> {
+    pub(crate) fn disc_of(&mut self, tag: &str) -> Option<&Disc> {
         if self.is_ingame(tag) { self.ingame_disc() } else { self.disc() }
     }
 

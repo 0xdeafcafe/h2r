@@ -7,6 +7,7 @@ use font::{KernPair, MAX_KERN_PAIRS};
 
 use super::{Ask, kernable, named};
 use crate::app::font_edit::{self, FontEdit, OpenFont, label, parse_units};
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::{Change, Number, TextField};
@@ -27,6 +28,9 @@ const PLACED: [(&str, &str, &str); 3] = [
 const SHARED: &str = "It is drawn as every character the font lacks. Paint it first";
 /// How large an imported line may be, in pixels.
 const SIZES: [f32; 2] = [4.0, 64.0];
+#[cfg(not(feature = "native"))]
+const SAVES: &str = "Save gives you the file. The game reads the files font_table.txt names in maps/fonts: put this one there in a folder copy of the disc.";
+#[cfg(feature = "native")]
 const SAVES: &str = "Never over a disc image, and never in a Git checkout. The game reads the files font_table.txt names in maps/fonts: put this one there in a folder copy of the disc.";
 const NO_FILE: &str = "Pick a TTF or OTF first";
 
@@ -40,6 +44,9 @@ pub(super) struct Side {
     font: bool,
     /// The letter typed for a new pair.
     next: String,
+    /// The file characters are made from. The browser has its bytes instead
+    /// ([`FontEdit::face`]).
+    #[cfg(feature = "native")]
     path: String,
     size: f32,
     range: String,
@@ -53,8 +60,9 @@ impl Default for Side {
             place: true,
             pairs: true,
             others: false,
-            font: false,
+            font: true,
             next: String::new(),
+            #[cfg(feature = "native")]
             path: String::new(),
             size: 13.0,
             range: "U+0020-U+007E".to_owned(),
@@ -129,14 +137,20 @@ fn pair(ui: &Ui, n: usize, p: KernPair, was: Option<i16>) -> Option<(Kern, bool)
     let row = Property { id: &id, tip, change, was: &was_words, value: &value, ..Property::default() };
     let mut asks = None;
     let hit = row.show(ui, |w, _| {
-        let mut to = f32::from(p.amount);
-        if Number::new(&id, tip, (w - size::FIELD - space::FIELD).max(1.0)).step(0.1, 0).unit("px").change(change).show(ui, &mut to) {
-            asks = Some((Kern::Amount(n, whole(to)), true));
-        }
-        ui.same_line_with_spacing(0.0, space::FIELD);
-        if Tool::new(&format!("kern-cut-{n}"), Icon::Remove, "Remove the pair", "The two then stand as far apart as any others").side(size::FIELD).show(ui) {
-            asks = Some((Kern::Cut(n), false));
-        }
+        let field_width = (w - size::field() - space::FIELD).max(1.0);
+        crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
+            row.item(field_width, |ui| {
+                let mut to = f32::from(p.amount);
+                if Number::new(&id, tip, field_width).step(0.1, 0).unit("px").change(change).show(ui, &mut to) {
+                    asks = Some((Kern::Amount(n, whole(to)), true));
+                }
+            });
+            row.item(size::field(), |ui| {
+                if Tool::new(&format!("kern-cut-{n}"), Icon::Remove, "Remove the pair", "The two then stand as far apart as any others").side(size::field()).show(ui) {
+                    asks = Some((Kern::Cut(n), false));
+                }
+            });
+        });
     });
     if hit.reset {
         asks = Some((was.map_or(Kern::Cut(n), |was| Kern::Amount(n, was)), false));
@@ -284,48 +298,96 @@ impl Side {
 
     pub(super) fn import(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
+        #[cfg(not(feature = "native"))]
+        let mut picks = false;
         let fe = &mut cx.app.font_edit;
         scroll(ui, "##fonts-import", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+            #[cfg(feature = "native")]
+            self.face_row(ui);
+            #[cfg(not(feature = "native"))]
+            {
+                picks = face_row(ui, fe);
+            }
             self.import_form(ui, fe);
         });
+        #[cfg(not(feature = "native"))]
+        if picks {
+            cx.app.pick_face();
+        }
+    }
+
+    /// The TTF or OTF that is named.
+    #[cfg(feature = "native")]
+    fn face_row(&mut self, ui: &Ui) {
+        let tip = Tip::new("Font file", "The TTF or OTF on this Mac to make characters from");
+        Property { id: "import-file", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+            let field_width = (w - size::field() - space::FIELD).max(1.0);
+            crate::ui::kit::bar::action_group_spaced(ui, space::FIELD, |row| {
+                row.item(field_width, |ui| {
+                    TextField::new("import-file", tip, "A TTF or OTF", field_width).show(ui, &mut self.path);
+                });
+                row.item(size::field(), |ui| {
+                    if Tool::new("import-browse", Icon::Open, "Pick a font file\u{2026}", "Opens a file dialog").side(size::field()).show(ui)
+                        && let Some(file) = FileDialog::new().set_title("Pick a TTF or OTF").add_filter("Fonts", &["ttf", "otf"]).pick_file()
+                    {
+                        self.path = file.display().to_string();
+                    }
+                });
+            });
+        });
+    }
+
+    /// The file's name, while there is one.
+    #[cfg(feature = "native")]
+    fn face<'a>(&'a self, _fe: &'a FontEdit) -> Option<&'a str> {
+        Some(self.path.trim()).filter(|path| !path.is_empty())
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn face<'a>(&'a self, fe: &'a FontEdit) -> Option<&'a str> {
+        fe.face()
+    }
+
+    /// What it holds.
+    #[cfg(feature = "native")]
+    fn face_bytes(&self, _fe: &FontEdit) -> Result<Vec<u8>, String> {
+        let path = self.path.trim();
+        std::fs::read(path).map_err(|e| format!("{path}: {e}"))
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn face_bytes(&self, fe: &FontEdit) -> Result<Vec<u8>, String> {
+        fe.face_bytes().ok_or_else(|| NO_FILE.to_owned())
     }
 
     fn import_form(&mut self, ui: &Ui, fe: &mut FontEdit) {
         let rows = |id, tip| Property { id, tip, fixed: true, ..Property::default() };
-        let tip = Tip::new("Font file", "The TTF or OTF on this Mac to make characters from");
-        rows("import-file", tip).show(ui, |w, _| {
-            TextField::new("import-file", tip, "A TTF or OTF", (w - size::FIELD - space::FIELD).max(1.0)).show(ui, &mut self.path);
-            ui.same_line_with_spacing(0.0, space::FIELD);
-            if Tool::new("import-browse", Icon::Open, "Pick a font file\u{2026}", "Opens a file dialog").side(size::FIELD).show(ui)
-                && let Some(file) = FileDialog::new().set_title("Pick a TTF or OTF").add_filter("Fonts", &["ttf", "otf"]).pick_file()
-            {
-                self.path = file.display().to_string();
-            }
-        });
         let tip = Tip::new("Characters", "Which ones, as A-Z, 0-9 or U+0020-U+007E with commas between, or all that the font has");
         rows("import-range", tip).show(ui, |w, _| _ = TextField::new("import-range", tip, "A-Z, 0-9", w).show(ui, &mut self.range));
         let tip = Tip::new("Size", "How tall a line of the new characters is");
         rows("import-size", tip).show(ui, |w, _| _ = Number::new("import-size", tip, w).step(0.1, 0).ends(SIZES).unit("px").show(ui, &mut self.size));
         let tip = Tip::new("Slant", "How far they lean right for each pixel up. 0 is upright, and 0.2 leans as Halo 1's HUD digits do");
         rows("import-slant", tip).show(ui, |w, _| _ = Number::new("import-slant", tip, w).step(0.01, 2).ends([0.0, 1.0]).show(ui, &mut self.slant));
-        let Some(open) = &mut fe.open else { return };
+        let Some(open) = &fe.open else { return };
         let units = parse_units(&self.range, &open.rows);
         let wrong = units.as_ref().err().map(String::as_str);
-        let path = self.path.trim();
-        let off = path.is_empty().then_some(NO_FILE).or(wrong);
+        let off = self.face(fe).is_none().then_some(NO_FILE).or(wrong);
         let mut done = None;
         let make = Button::new("import-make", "Import", "Draws them from the file, over the ones that are here").icon(Icon::Insert).tone(Tone::Primary).off(off);
         if button(ui, make)
             && let Ok(units) = &units
         {
-            done = Some(imported(open, path, self.size.round(), units, self.slant));
+            let file = self.face_bytes(fe);
+            let open = fe.open.as_mut().ok_or_else(|| "No font is open".to_owned());
+            done = Some(file.and_then(|file| imported(open?, &file, self.size.round(), units, self.slant)));
         }
         words_in(ui, "Slanting takes the characters the font has, with no file.");
         let lean = if self.slant == 0.0 { Some("At 0 they stand upright") } else { wrong };
         let slant = Button::new("import-slant-these", "Slant them", "Leans the characters named above, as far as Slant says").icon(Icon::Text).off(lean);
         if button(ui, slant)
             && let Ok(units) = &units
+            && let Some(open) = &mut fe.open
         {
             done = Some(open.italic(units, self.slant).map(|n| format!("{n} characters slanted")));
         }
@@ -333,9 +395,20 @@ impl Side {
     }
 }
 
-fn imported(open: &mut OpenFont, path: &str, size: f32, units: &[u16], slant: f32) -> Result<String, String> {
-    let file = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let (done, left) = open.import(&file, size, units, slant)?;
+/// The TTF or OTF that is picked. Whether another is asked for.
+#[cfg(not(feature = "native"))]
+fn face_row(ui: &Ui, fe: &FontEdit) -> bool {
+    let tip = Tip::new("Font file", "The TTF or OTF to make characters from. It stays on your computer");
+    let mut picks = false;
+    Property { id: "import-file", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        let words = fe.face().unwrap_or("Pick a TTF or OTF\u{2026}");
+        picks = Button::new("import-browse", words, "Opens your browser's file picker").icon(Icon::Open).width(w).show(ui);
+    });
+    picks
+}
+
+fn imported(open: &mut OpenFont, file: &[u8], size: f32, units: &[u16], slant: f32) -> Result<String, String> {
+    let (done, left) = open.import(file, size, units, slant)?;
     Ok(if left.is_empty() { format!("{} characters imported", done.len()) } else { format!("{} characters imported, {} the file has not", done.len(), left.len()) })
 }
 
@@ -345,14 +418,15 @@ fn head(ui: &Ui, unit: u16) -> Option<Ask> {
     fact(ui, "font-character", "Character", "The one that is picked, and its code", &named(unit));
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    if Button::new("font-paint", "Paint it", "Shows it large, to paint and to place").icon(Icon::Paint).show(ui) {
-        ask = Some(Ask::Paint);
-    }
-    ui.same_line_with_spacing(0.0, space::WORD);
-    if Button::new("font-add", "Add to your line", "Puts it at the end of the line under the page").icon(Icon::Add).show(ui) {
-        ask = Some(Ask::Add);
-    }
-    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+    crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+        if row.show(Button::new("font-paint", "Paint it", "Shows it large, to paint and to place").icon(Icon::Paint)) {
+            ask = Some(Ask::Paint);
+        }
+        if row.show(Button::new("font-add", "Add to your line", "Puts it at the end of the line under the page").icon(Icon::Add)) {
+            ask = Some(Ask::Add);
+        }
+    });
+    end_at(ui, [x, (y + size::button() + 2.0 * space::icon()).max(ui.item_rect_max()[1] + space::icon())]);
     ask
 }
 
@@ -377,9 +451,12 @@ fn about_font(ui: &Ui, fe: &mut FontEdit) {
     let table = listed.map(|f| f.slots.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty());
     fact(ui, "font-fact-table", "Known as", "Its lines in font_table.txt, from 0, which the game calls it by", table.as_deref().unwrap_or("No line of the table"));
     fact(ui, "font-fact-from", "Read from", &from, &super::file_name(&from));
-    let tip = Tip::new("Saves to", "The file Save writes this font to");
-    let row = Property { id: "font-save-to", tip, fixed: true, ..Property::default() };
-    row.show(ui, |w, _| _ = TextField::new("font-save-to", tip, "No file yet", w).show(ui, &mut fe.save_path));
+    #[cfg(feature = "native")]
+    {
+        let tip = Tip::new("Saves to", "The file Save writes this font to");
+        let row = Property { id: "font-save-to", tip, fixed: true, ..Property::default() };
+        row.show(ui, |w, _| _ = TextField::new("font-save-to", tip, "No file yet", w).show(ui, &mut fe.save_path));
+    }
     words_in(ui, SAVES);
 }
 

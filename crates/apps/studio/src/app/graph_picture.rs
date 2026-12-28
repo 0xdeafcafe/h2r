@@ -687,6 +687,13 @@ impl Painter {
         object: &ObjectBlock,
         back: [f64; 3],
     ) {
+        self.draw_on(target, shape, shown, camera, object, back, false);
+    }
+
+    pub(crate) fn draw_on(
+        &mut self, target: &Target, shape: &Shape, shown: Option<Shown<'_>>, camera: &Camera,
+        object: &ObjectBlock, back: [f64; 3], grid: bool,
+    ) {
         self.draws += 1;
         let aspect = target.size[0] as f32 / target.size[1] as f32;
         let clip: Vec<u8> = camera
@@ -768,6 +775,10 @@ impl Painter {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("shader graph picture"),
             });
+        if grid {
+            let view = scenario_edit::native_view::render_camera(camera, target.size);
+            super::pose_backdrop_gpu::paint_grid(&self.device, &mut encoder, &target.many, FORMAT, target.size, view, Some(shape.bounds), SAMPLES);
+        }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shader graph picture"),
@@ -776,7 +787,7 @@ impl Painter {
                     depth_slice: None,
                     resolve_target: Some(&target.view),
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                        load: if grid { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }) },
                         store: wgpu::StoreOp::Discard,
                     },
                 })],

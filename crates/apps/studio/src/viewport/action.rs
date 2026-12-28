@@ -11,7 +11,6 @@ use scenario_edit::{BlockKind, LabelKind, geometry, volumes};
 
 use crate::app::{Action, App, CinematicAction, CreatureAction, EncounterAction, EventAction, Refused};
 use crate::app::{bsp_areas::AreaAction, bsp_edit::BspAction, modeling::ModelAction};
-#[cfg(feature = "native")]
 use crate::app::interact::{Payload, Target};
 
 /// One command the viewport makes. Each does what the [`Action`] of its
@@ -35,6 +34,7 @@ pub enum StageAction {
     GestureSlide { ray: geometry::Ray, grab: [f32; 2], offsets: SlideOffsets, opts: SlideOpts },
     GestureScale(f32),
     VolumeGesture(volumes::Frame),
+    SetVolumeFrame { index: usize, frame: volumes::Frame, merge: Option<u64> },
     EndGesture,
     SetArea { index: usize, area: Option<Area>, merge: Option<u64> },
     SealEdit,
@@ -46,7 +46,6 @@ pub enum StageAction {
     PlaceLabelAt { kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16 },
     #[cfg(feature = "native")]
     PlaceMapTextAt([f32; 3]),
-    #[cfg(feature = "native")]
     Drop { payload: Payload, target: Target },
 
     // The level's geometry.
@@ -79,6 +78,7 @@ impl From<StageAction> for Action {
             S::GestureSlide { ray, grab, offsets, opts } => Self::GestureSlide { ray, grab, offsets, opts },
             S::GestureScale(scale) => Self::GestureScale(scale),
             S::VolumeGesture(frame) => Self::VolumeGesture(frame),
+            S::SetVolumeFrame { index, frame, merge } => Self::SetVolumeFrame { index, frame, merge },
             S::EndGesture => Self::EndGesture,
             S::SetArea { index, area, merge } => Self::SetArea { index, area, merge },
             S::SealEdit => Self::SealEdit,
@@ -88,7 +88,6 @@ impl From<StageAction> for Action {
             S::PlaceLabelAt { kind, at, facing, team, phase } => Self::PlaceLabelAt { kind, at, facing, team, phase },
             #[cfg(feature = "native")]
             S::PlaceMapTextAt(at) => Self::PlaceMapTextAt(at),
-            #[cfg(feature = "native")]
             S::Drop { payload, target } => Self::Drop { payload, target },
             S::Model(action) => Self::Model(action),
             S::Bsp(action) => Self::Bsp(action),
@@ -146,6 +145,7 @@ mod tests {
             StageAction::GestureSet { position: at, ypr: [0.1, 0.2, 0.3] },
             StageAction::GestureScale(1.5),
             StageAction::VolumeGesture(frame),
+            StageAction::SetVolumeFrame { index: 5, frame, merge: None },
             StageAction::EndGesture,
             StageAction::SetArea { index: 8, area: None, merge: Some(9) },
             StageAction::SealEdit,

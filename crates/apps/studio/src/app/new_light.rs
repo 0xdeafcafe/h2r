@@ -642,13 +642,16 @@ fn place(app: &mut App, new: &New, turn: [f32; 3], tag: TagId) -> Result<String,
     Ok(format!("placed:{n}"))
 }
 
-/// The yaw, pitch and roll that point a placement at `from` to `to`
-/// (`scenario_edit::geometry::rotation`).
+/// The yaw, pitch and roll that point a light placed at `from` to `to`. A
+/// placed light shines along the up axis of its turn
+/// (`scenario_edit::geometry::rotation`), not the forward one: `0x000c0520`
+/// copies that row to the light's direction, and the cones of the disc's
+/// levels have their targets on it.
 fn facing(from: [f32; 3], to: [f32; 3]) -> Option<[f32; 3]> {
     let d: [f32; 3] = std::array::from_fn(|i| to[i] - from[i]);
     let flat = d[0].hypot(d[1]);
     let long = flat.hypot(d[2]);
-    (long.is_finite() && long > 1e-4).then(|| [d[1].atan2(d[0]), d[2].atan2(flat), 0.0])
+    (long.is_finite() && long > 1e-4).then(|| [d[1].atan2(d[0]), -flat.atan2(d[2]), 0.0])
 }
 
 // ---- the package's sources -------------------------------------------------

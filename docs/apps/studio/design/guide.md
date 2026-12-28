@@ -1,7 +1,7 @@
 # The guide
 
-Status: Built. The guide has no pictures with numbers on them yet: its pages say in words what is where.
-Code: `crates/apps/studio/src/app/guide.rs` (the pages, the ten things to make and what a try opens), `crates/apps/studio/assets/guide/` (the pages' words), `crates/apps/studio/src/app/practice.rs` (Practice), `crates/apps/studio/src/ui/screens/guide/` (`begin.rs` Getting started, `opens.rs` its right pane, `page.rs` a page, `tree.rs` the list, `first.rs` the first steps), `crates/apps/studio/src/ui/kit/prose.rs` (its parts), `crates/apps/studio/src/ui/guide.rs` (icons, the steps' words, what is new). Tests: beside each, `ui/screens/guide/tests.rs`, `app/practice_tests.rs`, `api/guide.rs`.
+Status: Built. Sound has a numbered diagram. Where a topic has no illustration the guide uses its name and icon.
+Code: `crates/apps/studio/src/app/guide.rs` (the pages, the ten things to make and what a try opens), `crates/apps/studio/assets/guide/` (the pages' words), `crates/apps/studio/src/app/practice.rs` (Practice), `crates/apps/studio/src/ui/screens/guide/` (`begin.rs` Getting started, `opens.rs` its right pane, `page.rs` a page, `tree.rs` the list, `first.rs` the first steps, `tools.rs` the document bar, `illustration.rs` examples), `crates/apps/studio/src/ui/kit/prose.rs` (its parts), `crates/apps/studio/src/ui/guide.rs` (icons, the steps' words, what is new). Tests: beside each, `ui/screens/guide/tests.rs`, `app/practice_tests.rs`, `api/guide.rs`.
 Switch: none.
 
 A page of the strip (`LinkPage::Guide`, key `guide`), opened by **Help > The
@@ -35,7 +35,23 @@ Arrows go between the cards, Escape goes to Home, Cmd+F to the search
 (`app::shortcuts`, "Guide"). Five cards stand side by side, or three, or two:
 no word is cut.
 
+**On this page** shares the right dock with **What it opens**. Pick a heading
+to scroll to it, or a topic to reveal its card and show what a try opens.
+The Sound and Voice previews show the waveforms of two example clips from
+the project. The right pane lists the Practice package alongside what the
+exercise opens on the computer. A level picture comes from the disc where
+one is available.
+
 ## A page
+
+The document bar follows the same history as Back and Forward. It shows
+the path to this page. **Copy page** (C) puts its text on the clipboard,
+including the generated list on **Every key**. **Fit page** (F) hides and
+restores the Guide panes. The Sound article centres on a picture of the
+editor with its two example waveforms. Its numbered parts correspond
+to the descriptions in **What is where**. The shortcuts under each article
+and on **Every key** come from the current shortcut table. The guide also
+lists the keys used by controls that already have focus.
 
 The words of an editor's page are a text file in
 `crates/apps/studio/assets/guide/`. They are the only guide there is: the docs
@@ -54,7 +70,7 @@ and its sections:
 | `*Save*`, `` `Cmd+S` `` | A name in bold, a key in a cap as this keyboard writes it |
 
 A test reads every file and refuses a page that leads to one that is not there.
-Another refuses a row such as `*Game > Inspect > Session*` that the menu bar does
+Another refuses a row such as `*Game > Running game > Session*` that the menu bar does
 not have. The names of buttons and tools are not checked: search `assets/guide/`
 for one when you change it.
 
@@ -94,6 +110,7 @@ Practice: the pane says how to keep a copy.
 | The pages, or the words of one | `guide.read` |
 | Try it | `guide.try` |
 | Practice, and its buttons | `guide.practice` |
+| Show the Sound card on Getting started | `shell.open {"page":"guide:start/sound"}` |
 | Show a page | `shell.open {page: "guide:sound"}` |
 
 ## What each page is to hold
@@ -118,6 +135,7 @@ window. Until then its place in the list is grey and says so.
 | **The editors** | | | |
 | Level | Everything in a level | Moving about, picking, adding, layers, Show, checks | [world.md](world.md) |
 | Geometry | Walls and floors | Points, edges and faces; cut, push, join; making it solid; what the game needs | [bsp-editing.md](../bsp-editing.md) |
+| Ground and paint | The land and what grows on it | Shaping, handles, water, weather, the other half, layers, things | [ground.md](../ground.md) |
 | Building | Rooms from pieces | Pieces, sets, doors, light | [building-tool.md](../building-tool.md) |
 | Sky, fog and light | The air over a level | Pieces of a sky, sun and moon, clouds, mist, baking light, Retail and Evolve | [water-and-sky.md](../water-and-sky.md), [lighting-editor.md](../lighting-editor.md) |
 | Model | One thing and its parts | Looks, Damage, Shape, Wrap, Bumps, bringing one in | [model.md](model.md), [wrap.md](wrap.md) |
@@ -129,6 +147,7 @@ window. Until then its place in the list is grey and says so.
 | Voice and lips | Lines and mouths | Voices, takes, the mouth by hand, what was measured | [voice.md](voice.md), [lips.md](../lips.md) |
 | Cinematic | One timeline | Shots, people, face, camera, sound, subtitles | [cinematic.md](cinematic.md) |
 | HUD and menus | What is flat over the game | Pieces, states, shapes, menus, packages | [hud-ui.md](hud-ui.md) |
+| The game in a headset | How it feels to wear it | Looking round, comfort, holding a gun, the buttons, whether it is smooth | [vr.md](vr.md) |
 | Game types | Scripts | Words of the language, options, tests, publishing | [game-types.md](game-types.md) |
 | Tags | Every field | Units, names, lists, links, changing it in 3D, Preview, a command pane | [tags.md](tags.md) |
 | **Keeping and sharing** | | | |
@@ -136,7 +155,8 @@ window. Until then its place in the list is grey and says so.
 | Games | Your discs | Adding, converting, what was left out, fixing one that failed | [games.md](games.md) |
 | Playing and trying | From ick to the game | Play, bots, changes while it runs, on another machine | [editor-play.md](../editor-play.md) |
 | Consoles, phones and headsets | Putting it on one | An Xbox, a phone, a headset, how long each takes | [vr-editor.md](../vr-editor.md) |
-| Chat and review | Having an agent do some of it | Signing in, asking, looking at what it made, deciding | [studio-chat.md](../studio-chat.md) |
+| For the original Xbox | Halo 2 from 2004, on a console | What the file leaves out, the two files, the two ways the game finds a map, what only a console can show | [xbox-export.md](../xbox-export.md) |
+| Assistant and review | Having an agent do some of it | Signing in, asking, looking at what it made, deciding | [assistant.md](../assistant.md) |
 | **At the end** | | | |
 | Every key | One list to print | By editor, with a search | The key table ick reads |
 | When something is wrong | From what you see to what to do | By symptom: won't open, looks wrong, no sound, won't play, looks different in the game | What ick says, and its checks |

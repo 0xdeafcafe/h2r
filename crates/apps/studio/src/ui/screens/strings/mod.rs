@@ -10,26 +10,29 @@
 //! changes, the Not saved pane lists what is left, and Save writes what the
 //! page lists.
 
-mod drawn;
+#[cfg(feature = "native")]
 mod labels;
 mod lines;
+#[cfg(any(feature = "native", feature = "web-screens"))]
+mod linked;
+mod pick;
 mod side;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use dear_imgui_rs::{ListClipper, MouseButton, Ui};
+#[cfg(test)]
 use serde_json::json;
-use studio_proto::method;
 use tags::localization::Language;
 
-use self::drawn::Icons;
-use self::lines::{Line, Of, language_name, many};
-use crate::api::Api;
+use self::lines::{Line, Of, many};
+use crate::app::localized_strings::language_name;
+#[cfg(feature = "native")]
 use crate::app::panel_state::Fix;
 use crate::app::patch_store::package_label;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::shortcuts::Command;
-use crate::app::string_drafts::{DraftFilter, DraftKey};
+use crate::app::string_drafts::DraftFilter;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::interact;
@@ -42,13 +45,16 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{scroll, still, text};
 use crate::ui::kit::{bar, feedback, tabs};
+use crate::ui::screens::glyphs::{self, Icons};
 use crate::ui::screens::tag;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const STRING: &str = "string";
 const UNSAVED: &str = "unsaved";
+#[cfg(feature = "native")]
 const LABEL: &str = "label";
 /// The page's lenses.
+#[cfg(feature = "native")]
 const LENSES: [(&str, &str); 2] = [
     ("Strings", "The words of the level: menus, messages, the names of things"),
     ("Map labels", "Notes of your own, each at a place in the level"),
@@ -77,13 +83,15 @@ pub(in crate::ui) struct Strings {
     /// Those the table shows.
     shown: Vec<usize>,
     /// What `shown` was worked out from, besides the lines.
-    asked: Option<(String, Option<String>, Option<(usize, bool)>)>,
+    asked: Option<(String, Option<String>, Option<(usize, bool)>, u64)>,
     /// The key of the one picked, and its table's tag.
     on: Option<(String, String)>,
     /// Bring the one picked into sight.
     go: bool,
     field: side::Field,
+    bands: side::Bands,
     icons: Icons,
+    #[cfg(feature = "native")]
     labels: labels::Labels,
     /// Why the last save or change did not write.
     wrong: Option<String>,
@@ -95,6 +103,69 @@ fn level(app: &App) -> Option<&str> {
 }
 
 impl Strings {
+    /// The table with its tools over it, for the foot of the menus' page:
+    /// `lead` draws what stands before them.
+    #[cfg(any(feature = "native", feature = "web-screens"))]
+    pub(in crate::ui::screens) fn foot(&mut self, cx: &mut Cx<'_, '_>, lead_w: f32, mut lead: impl FnMut(&Ui)) {
+        self.ready(cx);
+        cx.app.menus.typed.dock_focus |= cx.focused;
+        let (ui, room) = (cx.ui, cx.room);
+        let matches = match self.shown.len() {
+            1 => "1 match".to_owned(),
+            n => format!("{} matches", crate::ui::library::grouped(n)),
+        };
+        let count = if self.find.trim().is_empty() { "" } else { matches.as_str() };
+        let right = FIND_W + LANGUAGE_W + size::TOOL + 2.0 * bar::NEXT;
+        let right = right.min((room[0] - lead_w).max(0.0));
+        let find_w = (right - LANGUAGE_W - size::TOOL - 2.0 * bar::NEXT).max(50.0);
+        bar::pane_bar(ui, "strings-foot", room[0], right, |end, _| match end {
+            bar::End::Left => {
+                lead(ui);
+                bar::gap(ui);
+                self.verbs(cx);
+            }
+            bar::End::Right => {
+                self.languages(ui);
+                bar::next(ui);
+                bar::centred(ui, size::SEARCH, || {
+                    let tip = Tip::new(FIND, "By its name, its key or what it says");
+                    let search = crate::ui::kit::field::Search { id: "strings-find", tip, hint: FIND, count, width: find_w };
+                    search.show(ui, &mut self.find, &mut false);
+                });
+                bar::next(ui);
+                let tool = if page_lenses().is_some() {
+                    Tool::new("strings-labels", Icon::Label, "Map labels", "Goes to the notes of your own on the level")
+                } else {
+                    Tool::new("string-ids", Icon::Text, "String IDs", "Lists the level's names and makes a new one")
+                };
+                if tool.off(level(cx.app).is_none().then_some("Open a level first")).show(ui) {
+                    cx.actions.push(cx.app.open_string_labels());
+                }
+            }
+        });
+        cx.room = [room[0], (room[1] - size::PANE_TOOLS).max(size::ROW)];
+        self.table(cx);
+        cx.room = room;
+    }
+
+    /// The language the table is in.
+    fn languages(&mut self, ui: &Ui) {
+        let on = self.language.unwrap_or(Language::English);
+        let names = Language::ALL.map(language_name);
+        let at = Language::ALL.iter().position(|l| *l == on).unwrap_or(0);
+        let tip = Tip::new("Language", "The language the strings are shown and changed in");
+        if let Some(n) = Combo::new("strings-language", tip, names[at], LANGUAGE_W).bar().choose(ui, &names, at) {
+            self.language = Some(Language::ALL[n]);
+        }
+    }
+
+    /// The icons of the game's font, for words drawn elsewhere on the page.
+    #[cfg(any(feature = "native", feature = "web-screens"))]
+    pub(in crate::ui::screens) fn icons(&mut self, app: &mut App) -> &Icons {
+        sync_icons(&mut self.icons, app);
+        &self.icons
+    }
+
     /// The page brought up to what is open, once a frame by whichever part
     /// draws first.
     fn ready(&mut self, cx: &mut Cx<'_, '_>) {
@@ -102,47 +173,59 @@ impl Strings {
         if self.frame.replace(ui.frame_count()) == Some(ui.frame_count()) {
             return;
         }
-        cx.app.sync_map_text();
-        if std::mem::take(&mut cx.app.map_text.reveal) {
-            cx.app.map_text.front = true;
-            self.labels.type_next();
-            cx.show_pane(LABEL);
-        }
+        #[cfg(feature = "native")]
+        self.sync_labels(cx);
+        #[cfg(any(feature = "native", feature = "web-screens"))]
+        self.follow_request(cx);
         // Review, in the list of what is not saved.
         if let Some(group) = cx.app.string_drafts.show.take()
             && let Ok(language) = group.language.parse()
         {
             self.language = Some(language);
             self.find.clear();
-            cx.app.map_text.front = false;
+            #[cfg(feature = "native")]
+            {
+                cx.app.map_text.front = false;
+            }
             cx.show_pane(UNSAVED);
         }
         let app = &mut *cx.app;
         // A string table has strings alone.
-        app.map_text.front &= app.string_table().is_none();
+        #[cfg(feature = "native")]
+        {
+            app.map_text.front &= app.string_table().is_none();
+        }
         if !ui.is_any_item_active() {
             app.string_drafts.seal();
         }
-        self.icons.sync(app);
+        sync_icons(&mut self.icons, app);
         if level(app).is_none() {
             (self.lines, self.on) = (None, None);
             app.string_drafts.listed = None;
             return;
         }
         let of = Of::now(app, self.language.unwrap_or(Language::English));
-        if self.lines.is_none() || self.of != of {
+        if self.of.map != of.map {
+            self.on = None;
+        }
+        let reading = matches!(&self.lines, Some(Err(why)) if crate::app::art_reads::is_reading(why));
+        if self.lines.is_none() || self.of != of || reading {
             self.lines = Some(lines::read(app, &of));
             self.of = of;
             self.asked = None;
         }
         // Save writes these alone.
-        app.string_drafts.listed = (!app.map_text.front).then(|| self.of.group());
+        app.string_drafts.listed = (!labels_in_front(app)).then(|| self.of.group());
+        #[cfg(any(feature = "native", feature = "web-screens"))]
+        if app.of_menus(cx.page) {
+            self.sync_dock(app);
+        }
         let Some(Ok(all)) = &self.lines else { return };
-        let asked = (self.find.clone(), app.string_table().map(str::to_owned), self.sorted);
+        let edits = if self.find.is_empty() && self.sorted.is_none() { 0 } else { app.string_drafts.edit_revision() };
+        let asked = (self.find.clone(), app.string_table().map(str::to_owned), self.sorted, edits);
         if self.asked.as_ref() != Some(&asked) {
-            let drafts: BTreeSet<String> = app.string_drafts.matching(&self.of.group().filter()).into_iter().map(|(key, _)| key.id).collect();
-            let rank = |l: &Line| if drafts.contains(&l.id) { 0 } else { 1 + u8::from(l.own.is_none()) };
-            self.shown = lines::shown(all, &asked.0, asked.1.as_deref(), asked.2, rank);
+            let drafts: BTreeMap<_, _> = app.string_drafts.matching(&self.of.group().filter()).into_iter().map(|(key, words)| (key.id, words)).collect();
+            self.shown = lines::shown(all, &asked.0, asked.1.as_deref(), asked.2, &drafts);
             self.asked = Some(asked);
             self.go = true;
         }
@@ -168,6 +251,7 @@ impl Strings {
 
     /// To the pane that changes the one picked, typing.
     fn edit(&mut self, cx: &mut Cx<'_, '_>) {
+        self.bands.words = true;
         self.field.type_next();
         cx.show_pane(STRING);
     }
@@ -175,14 +259,19 @@ impl Strings {
     fn table(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
         if level(cx.app).is_none() {
-            let act = Some(("Open a disc or a level\u{2026}", "Opens a file dialog", Bound::Shell(Command::OpenSource)));
+            let (words, does) = OPEN_ONE;
+            let act = Some((words, does, Bound::Shell(Command::OpenSource)));
             if feedback::empty_keyed(ui, "strings-closed", Icon::Text, "No level is open", "Its words are listed here once one is", act, room) {
-                crate::ui::states::press_fix(Fix::OpenSource);
+                open_one(cx);
             }
             return;
         }
         let all = match &self.lines {
             Some(Ok(all)) => all,
+            Some(Err(why)) if crate::app::art_reads::is_reading(why) => {
+                feedback::empty(ui, "strings-reading", Icon::Text, "Reading strings", why, None, room);
+                return;
+            }
             Some(Err(why)) => {
                 if feedback::empty(ui, "strings-again", Icon::Warning, "The strings can't be read", why, Some(("Try again", "Reads them once more")), room) {
                     self.lines = None;
@@ -213,8 +302,20 @@ impl Strings {
         let sheet = self.icons.sheet(cx);
         let (mut picked, mut edit, mut does) = (None, false, None);
         scroll(ui, "##strings", [room[0], (room[1] - size::BAND).max(size::ROW)], || {
-            let on = self.on.as_ref().and_then(|(id, tag)| self.shown.iter().position(|n| all[*n].is((id, tag))));
-            let go = std::mem::take(&mut self.go);
+            let mut on = self.on.as_ref().and_then(|(id, tag)| self.shown.iter().position(|n| all[*n].is((id, tag))));
+            let mut go = std::mem::take(&mut self.go);
+            let page = ((room[1] - size::BAND) / size::ROW) as usize;
+            let owns = cx.focused && !crate::ui::kit::keys::steering() && !ui.is_any_item_active()
+                && !interact::text_active(ui) && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+            if owns
+                && let Some(n) = interact::list_step(ui, on, self.shown.len(), page)
+                    .or_else(|| crate::ui::kit::keys::jump(ui, self.shown.iter().map(|&i| all[i].name.as_str()), on))
+            {
+                let line = &all[self.shown[n]];
+                picked = Some((line.id.clone(), line.tag.clone()));
+                on = Some(n);
+                go = true;
+            }
             let mut clip = ListClipper::new(self.shown.len()).items_height(size::ROW).begin(ui);
             if let Some(on) = on.filter(|_| go) {
                 clip.include_item_by_index(on);
@@ -233,21 +334,23 @@ impl Strings {
                 let was = line.own.as_ref().map(|own| format!("The game's own words are {own:?}"));
                 let does_say = was.unwrap_or_else(|| line.table.clone());
                 let hit = row::drawn_row(ui, &id, &Tip::new(&line.name, &does_say), &columns, selected, cx.focused, |n, [x, y], w, ink| {
-                    let (x, w) = (x + space::FIELD, w - 2.0 * space::FIELD);
-                    let marked = if state.is_empty() || (selected && cx.focused) { ink } else { t::GOLD };
+                    let (x, w) = (x + space::EDGE, (w - 2.0 * space::EDGE).max(0.0));
+                    let marked = if state.is_empty() || ink != t::TEXT { ink } else { t::GOLD };
                     match n {
-                        0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &theme::fit_key(ui, &line.name, w)),
+                        0 => _ = text(ui, &theme::paint(), x, y, size::ROW, w + 1.0, ink, &crate::ui::kit::words::fit_key(ui, &line.name, w)),
                         1 => {
                             let said = draft.unwrap_or(&line.text).lines().next().unwrap_or_default();
-                            drawn::words(ui, sheet, [x, y], size::ROW, w, marked, said);
+                            glyphs::words(ui, sheet, [x, y], size::ROW, w, marked, said);
                         }
                         _ => _ = text(ui, &theme::paint(), x, y, size::ROW, w, marked, state),
                     }
                 });
+                interact::copy_cursor_row(ui, &[&line.name, draft.unwrap_or(&line.text), state], Some(selected && cx.focused));
                 if go && selected {
                     ui.set_scroll_here_y(0.5);
                 }
-                edit |= hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) || hit.clicked && selected && hit.focused;
+                edit |= hit.hovered && ui.is_mouse_double_clicked(MouseButton::Left) || hit.clicked && selected && hit.focused
+                    || selected && owns && ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Enter, false);
                 if hit.clicked || hit.asks_menu(ui) {
                     picked = Some((line.id.clone(), line.tag.clone()));
                 }
@@ -258,6 +361,7 @@ impl Strings {
         });
         if let Some((id, tag)) = picked {
             self.pick(&id, &tag);
+            cx.show_pane(STRING);
         }
         match does {
             Some(Does::Edit) => edit = true,
@@ -280,25 +384,22 @@ impl Strings {
                 interact::set_system_text(cx.ui, &said);
             }
             Does::CopyName => interact::set_system_text(cx.ui, &line.name),
-            Does::PutBack => cx.app.string_drafts.put_back(&key, Some(&line.text), &line.name),
-            Does::GamesOwn => {
-                let DraftKey { map, language, id, package } = key;
-                let params = json!({"id": id, "language": language, "package": package, "map": map});
-                self.wrong = Api::new().call(cx.app, method::STRINGS_RESET, params).err().map(|why| why.message);
+            Does::GamesOwn if line.own.is_some() => {
+                self.wrong = cx.app.strings_reset(&key).err();
+                if self.wrong.is_none() {
+                    draft_changed(cx.app);
+                }
+            }
+            Does::PutBack | Does::GamesOwn => {
+                cx.app.string_drafts.put_back(&key, Some(&line.text), &line.name);
+                draft_changed(cx.app);
             }
         }
     }
 
     /// Save the drafts of `filter`, or say why one did not.
     fn save(&mut self, app: &mut App, filter: &DraftFilter) {
-        let params = json!({"map": filter.map, "language": filter.language, "package": filter.package});
-        self.wrong = match Api::new().call(app, method::STRINGS_DRAFT_SAVE, params) {
-            Ok(done) => done["failed"].as_array().and_then(|failed| failed.first()).map(|one| {
-                let word = |key: &str| one[key].as_str().unwrap_or_default().to_owned();
-                format!("{} was not saved: {}", word("id"), word("error"))
-            }),
-            Err(why) => Some(why.message),
-        };
+        self.wrong = app.save_string_drafts(filter).into_iter().next();
     }
 
     /// What can be done to the strings, at the left of the bar.
@@ -314,7 +415,7 @@ impl Strings {
             does = Some(Does::PutBack);
         }
         bar::next(ui);
-        let game = none.or((!own).then_some("These are the game's own words"));
+        let game = none.or((!own && !drafted).then_some("These are the game's own words"));
         let tool = Tool::new("string-reset", Icon::Eraser, "Use the game's words", "Takes yours out of the package, where they are saved");
         if tool.off(game).show(ui) {
             does = Some(Does::GamesOwn);
@@ -328,6 +429,7 @@ impl Strings {
         bar::next(ui);
         if Tool::new("strings-drop-all", Icon::Delete, "Drop all", "Drops everything typed that is not saved. Undo brings it back").off(saved).show(ui) {
             cx.app.string_drafts.discard(&DraftFilter::default());
+            draft_changed(cx.app);
         }
         if let Some(does) = does {
             self.run(cx, does);
@@ -347,7 +449,7 @@ enum Does {
 
 fn menu_rows(ui: &Ui, drafted: bool, changed: bool) -> Option<Does> {
     let back = (!drafted).then_some("Nothing has been typed in it since it was saved");
-    let game = (!changed).then_some("These are the game's own words");
+    let game = (!changed && !drafted).then_some("These are the game's own words");
     let rows = [
         (Does::Edit, "edit", "Change its words", "Goes to them in the pane", None, None),
         (Does::CopyWords, "copy", "Copy its words", "Puts them on the clipboard", Some(Icon::Copy), None),
@@ -388,11 +490,16 @@ impl Screen for Strings {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         self.ready(cx);
-        if cx.app.map_text.front { self.labels.table(cx) } else { self.table(cx) }
+        #[cfg(feature = "native")]
+        if labels_in_front(cx.app) {
+            return self.labels.table(cx);
+        }
+        self.table(cx);
     }
 
-    fn panes(&self, app: &App) -> Vec<Pane> {
-        if app.map_text.front {
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        #[cfg(feature = "native")]
+        if labels_in_front(_app) {
             return vec![Pane::new(LABEL, "Label", Icon::Label, Place::Right)];
         }
         vec![Pane::new(STRING, "String", Icon::Text, Place::Right), Pane::new(UNSAVED, "Not saved", Icon::Save, Place::Right)]
@@ -409,9 +516,14 @@ impl Screen for Strings {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
+        #[cfg(any(feature = "native", feature = "web-screens"))]
+        if cx.app.of_menus(cx.page) {
+            cx.app.menus.typed.dock_focus |= cx.focused;
+        }
         match id {
             STRING => self.string(cx),
             UNSAVED => self.unsaved(cx),
+            #[cfg(feature = "native")]
             LABEL => self.labels.pane(cx),
             _ => {}
         }
@@ -423,46 +535,81 @@ impl Screen for Strings {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
+        self.page_tools(cx);
+    }
+
+    fn status(&self, app: &App) -> Status {
+        #[cfg(feature = "native")]
+        if labels_in_front(app) {
+            return self.labels.status(app);
+        }
+        self.string_status(app)
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == UNSAVED {
+            cx.show_pane(UNSAVED);
+        }
+    }
+}
+
+impl Strings {
+    fn page_tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let front = cx.app.map_text.front;
+        let front = labels_in_front(cx.app);
         let alone = cx.app.string_table().is_some();
-        let views = if alone { &TABLE_VIEWS } else { &LENSES };
-        let right = FIND_W + bar::NEXT + tabs::switch_width(ui, views) + if front { 0.0 } else { LANGUAGE_W + bar::NEXT };
+        let views = if alone { Some(&TABLE_VIEWS) } else { page_lenses() };
+        let switch = views.map_or(0.0, |views| bar::NEXT + tabs::switch_width(ui, views));
+        let right = FIND_W + switch + if front { 0.0 } else { LANGUAGE_W + bar::NEXT };
         bar::tools(ui, "strings-more", cx.room[0], right, |end, _| match end {
-            bar::End::Left if front => self.labels.tools(cx),
-            bar::End::Left => self.verbs(cx),
+            bar::End::Left => {
+                #[cfg(feature = "native")]
+                if front {
+                    return self.labels.tools(cx);
+                }
+                #[cfg(not(feature = "native"))]
+                string_ids_tool(cx);
+                self.verbs(cx);
+            }
             bar::End::Right => {
                 if !front {
-                    let on = self.language.unwrap_or(Language::English);
-                    let names = Language::ALL.map(language_name);
-                    let at = Language::ALL.iter().position(|l| *l == on).unwrap_or(0);
-                    let tip = Tip::new("Language", "The language the strings are shown and changed in");
-                    if let Some(n) = Combo::new("strings-language", tip, names[at], LANGUAGE_W).bar().choose(ui, &names, at) {
-                        self.language = Some(Language::ALL[n]);
-                    }
+                    self.languages(ui);
                     bar::next(ui);
                 }
                 bar::centred(ui, size::SEARCH, || {
+                    #[cfg(feature = "native")]
                     if front {
-                        self.labels.search(ui, FIND_W);
-                    } else {
-                        search(ui, "strings-find", Tip::new(FIND, "By its name, its key or what it says"), FIND, &mut self.find, FIND_W);
+                        return self.labels.search(ui, FIND_W);
                     }
+                    search(ui, "strings-find", Tip::new(FIND, "By its name, its key or what it says"), FIND, &mut self.find, FIND_W);
                 });
-                bar::next(ui);
-                match tabs::switch(ui, "strings-lens", views, usize::from(front)) {
-                    Some(1) if alone => tag::show(cx.app, "data"),
-                    Some(n) => cx.app.map_text.front = n == 1,
-                    None => {}
+                if let Some(views) = views {
+                    bar::next(ui);
+                    if let Some(lens) = tabs::switch(ui, "strings-lens", views, usize::from(front)) {
+                        if alone && lens == 1 {
+                            tag::show(cx.app, "data");
+                        }
+                        #[cfg(feature = "native")]
+                        if !alone {
+                            cx.app.map_text.front = lens == 1;
+                        }
+                    }
                 }
             }
         });
     }
 
-    fn status(&self, app: &App) -> Status {
-        if app.map_text.front {
-            return self.labels.status(app);
+    #[cfg(feature = "native")]
+    fn sync_labels(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.app.sync_map_text();
+        if std::mem::take(&mut cx.app.map_text.reveal) {
+            cx.app.map_text.front = true;
+            self.labels.type_next();
+            cx.show_pane(LABEL);
         }
+    }
+
+    fn string_status(&self, app: &App) -> Status {
         let Some(Ok(all)) = &self.lines else { return Status::default() };
         let count = if self.shown.len() == all.len() { many(all.len(), "string") } else { format!("{} of {}", self.shown.len(), many(all.len(), "string")) };
         let mut cells = vec![
@@ -473,16 +620,70 @@ impl Screen for Strings {
         if left > 0 {
             cells.insert(0, Cell { id: UNSAVED, words: format!("{left} not saved"), does: "Lists them", acts: true });
         }
-        let hint = if self.on.is_some() { "Return goes to its words. The game shows a change once the level is loaded again" } else { "Press a string to change its words" };
+        let hint = if self.on.is_some() { "Return edits the words. An icon counts as one character." } else { "Press a string to change its words" };
         Status { hint: hint.to_owned(), cells }
-    }
-
-    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if id == UNSAVED {
-            cx.show_pane(UNSAVED);
-        }
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "native")]
+fn labels_in_front(app: &App) -> bool {
+    app.map_text.front
+}
+
+#[cfg(not(feature = "native"))]
+fn labels_in_front(_app: &App) -> bool {
+    false
+}
+
+#[cfg(feature = "native")]
+fn page_lenses() -> Option<&'static [(&'static str, &'static str); 2]> {
+    Some(&LENSES)
+}
+
+#[cfg(not(feature = "native"))]
+fn page_lenses() -> Option<&'static [(&'static str, &'static str); 2]> {
+    None
+}
+
+#[cfg(not(feature = "native"))]
+fn string_ids_tool(cx: &mut Cx<'_, '_>) {
+    let open = level(cx.app).is_none().then_some("Open a level first");
+    let tool = Tool::new("string-ids", Icon::Text, "String IDs", "Lists the level's names and makes a new one");
+    if tool.off(open).show(cx.ui) {
+        cx.actions.push(Action::StringIds(crate::app::string_ids::Ask::Browse));
+    }
+    bar::gap(cx.ui);
+}
+
+fn sync_icons(icons: &mut Icons, app: &mut App) {
+    #[cfg(all(not(feature = "native"), feature = "web-screens"))]
+    app.sync_ui_disc();
+    icons.sync(app);
+}
+
+fn draft_changed(_app: &mut App) {
+    #[cfg(feature = "native")]
+    _app.strings_draft_changed();
+}
+
+#[cfg(feature = "native")]
+const OPEN_ONE: (&str, &str) = ("Open a disc or a level…", "Opens a file dialog");
+#[cfg(not(feature = "native"))]
+const OPEN_ONE: (&str, &str) = ("Open a disc or a level", "Opens the levels on Home or the disc picker");
+
+#[cfg(feature = "native")]
+fn open_one(_cx: &mut Cx<'_, '_>) {
+    crate::ui::states::press_fix(Fix::OpenSource);
+}
+
+#[cfg(not(feature = "native"))]
+fn open_one(cx: &mut Cx<'_, '_>) {
+    if cx.app.start.disc.is_some() {
+        cx.app.open_tool_page(LinkPage::Home);
+    } else {
+        cx.app.start.ask(crate::web::start::Ask::Disc);
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
 mod tests;

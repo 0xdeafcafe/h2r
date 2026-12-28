@@ -271,31 +271,12 @@ fn every_declared_fixture_is_the_state_the_panel_shows() {
     );
 }
 
-/// The Map home's rail (`##side-rail`, `ui::frame::docking`): every tool an
-/// icon, top down in order, inside the rail and clear of the one above.
-fn check_level_tabs(h: &Headless, at: &str) {
-    use crate::app::level_tab::LevelTab;
-    let Some(rail) = h.scene.windows.iter().find(|w| w.name == "##side-rail") else {
-        return;
-    };
-    let controls: Vec<_> = h.controls.iter().filter(|d| d.window == rail.name).collect();
-    // A map's rail has the tools its game has, in the order of
-    // `LevelTab::ALL`.
-    let places: Vec<Option<usize>> = controls
-        .iter()
-        .map(|d| LevelTab::ALL.iter().position(|t| d.label.ends_with(&format!("###level-tab-{}", t.label()))))
-        .collect();
-    let labels: Vec<_> = controls.iter().map(|d| d.label.as_str()).collect();
-    assert!(!controls.is_empty() && places.iter().all(Option::is_some), "{at}: rail tools {labels:?}");
-    assert!(places.windows(2).all(|p| p[0] < p[1]), "{at}: rail tools out of order {labels:?}");
-
-    // A rail too short for its icons scrolls: the first may start above it.
-    let mut bottom = f32::NEG_INFINITY;
-    for control in controls {
-        let (r, _) = h.scene.find(&format!("{}>{}", rail.name, control.label)).unwrap();
-        assert!(r[0] >= rail.rect[0] - 0.5 && r[2] <= rail.rect[2] + 0.5, "{at}: outside the rail {control:?}");
-        assert!(r[1] >= bottom - 0.5, "{at}: overlapping {control:?}");
-        bottom = r[3];
+/// Every workspace uses the shell's document and panes, even without a level.
+fn check_document(h: &Headless, at: &str) {
+    let windows = &h.scene.windows;
+    assert!(windows.iter().any(|w| w.name.starts_with("###screen-")), "{at}: no document");
+    for id in ["##side-rail", "##bench-head", "##bench"] {
+        assert!(!windows.iter().any(|w| w.name == id), "{at}: unexpected {id}");
     }
 }
 
@@ -397,7 +378,7 @@ fn draw_in_every_fixture(workspace: &str) {
                     h.frames(&mut app, 6).unwrap();
                     drawn += 1;
                     // The probe must have seen the frame: the frame's panes
-                    // (the bar, document strip, Here, Bench, edge row) with a
+                    // (the bar, document strip, document, edge row) with a
                     // content rectangle and widgets in them. A silent
                     // probe would pass every check.
                     let panes = h
@@ -416,8 +397,8 @@ fn draw_in_every_fixture(workspace: &str) {
                         .filter(|item| item.label.ends_with("##bar-maps"))
                         .map(|item| item.window.as_str())
                         .collect();
-                    assert_eq!(openers, ["##studio-bar"], "{at}: where Open a level is");
-                    check_level_tabs(&h, &at);
+                    assert_eq!(openers, ["##studio-bar"], "{at}: where Open is");
+                    check_document(&h, &at);
                     for f in layout_check::check(&h.scene.items, &h.scene.windows, size) {
                         found
                             .entry(key(&f))
@@ -426,7 +407,7 @@ fn draw_in_every_fixture(workspace: &str) {
                     }
                     // Every label the probe saw is in Inter or the icon font.
                     #[cfg(feature = "native")]
-                    for f in crate::ui::controls::check_glyphs(&h.scene.items, &h.controls) {
+                    for f in crate::ui::kit::audit::check_glyphs(&h.scene.items, &h.controls) {
                         found.entry(format!("glyphs|{f}")).or_default().push(at.clone());
                     }
                     for k in unreachable_fixes(&app, &h) {
@@ -661,10 +642,10 @@ fn the_item_checks_reject_a_broken_panel() {
 
 /// docs/apps/studio/frame.md, "Controls": in every fixture and workspace,
 /// every labelled widget of the global bar, document strip, Bench header
-/// and edge row is one of `ui::controls`' kinds, each control looks
+/// and edge row is one of `ui::kit::audit`'s kinds, each control looks
 /// like its kind (a ▾ only on a menu, a … only on a picker), no two
 /// controls on screen share a name, and no row shows a chip equal to its
-/// group's type. `ui::controls::tests` shows the check
+/// group's type. `ui::kit::audit::tests` shows the check
 /// finding each of these in a broken frame.
 #[test]
 fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
@@ -679,59 +660,31 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
             app.dispatch(Action::SetTool(tool));
             app.set_scope(scope);
             h.frames(&mut app, 6).unwrap();
-            // The kit draws a screen; an old page's bars are `ui::controls`.
+            // Check the command records for screens that use them.
             let screen = h.studio.has_screen(&app);
             assert!(screen || !h.controls.is_empty(), "{scenario:?} {name}: no controls recorded");
-            for f in crate::ui::controls::check(&h.scene.items, &h.controls) {
+            for f in crate::ui::kit::audit::check(&h.scene.items, &h.controls) {
                 found.entry(f).or_default().push(format!("{scenario:?} {name}"));
             }
             // The World's overlay text neither overlaps nor runs off, and
             // no empty kind is listed with Show empty kinds off.
             let world = h.scene.find("win:screen-world").ok().map(|(r, _)| r);
-            let mut more = crate::ui::controls::check_overlay(&h.overlay, world);
-            more.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
+            let mut more = crate::ui::kit::overlay::check_overlay(&h.overlay, world);
+            more.extend(crate::ui::kit::audit::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
             for f in more {
                 found.entry(f).or_default().push(format!("{scenario:?} {name}"));
             }
         }
-        // A page that is still an old one, so a recorder that keeps nothing
-        // cannot pass every check.
+        // Exercise the recorder on a known screen and its kit controls.
         app.open_page("generate-lightmaps").unwrap();
         h.frames(&mut app, 6).unwrap();
-        assert!(!h.studio.has_screen(&app), "Generate lightmaps is a screen now: show an old page here");
-        assert!(h.controls.iter().any(|d| d.label.contains("lq-generate")), "{scenario:?}: the old page's controls are recorded");
-    }
-    assert!(found.is_empty(), "{found:#?}");
-}
-
-/// Exercise the convention even for dialogs the workspace fixtures do
-/// not open. Raw primitives in the probe's deliberately broken fixtures
-/// and in the theme are outside this scan.
-#[test]
-fn studio_commands_use_the_shared_controls() {
-    use std::path::Path;
-    fn check(path: &Path, found: &mut Vec<String>) {
-        if path.is_dir() {
-            for entry in std::fs::read_dir(path).unwrap() {
-                let entry = entry.unwrap();
-                if !entry.file_type().unwrap().is_symlink() {
-                    check(&entry.path(), found);
-                }
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            for (i, line) in crate::source_scan::code(&std::fs::read_to_string(path).unwrap()).lines().enumerate() {
-                if ["ui.button(", "ui.small_button(", "ui.button_with_size(", "ui.checkbox("]
-                    .iter().any(|raw| line.contains(raw))
-                {
-                    found.push(format!("{}:{}", path.display(), i + 1));
-                }
-            }
+        assert!(h.studio.has_screen(&app));
+        for id in ["###lq-generate", "###lq-cancel"] {
+            h.scene.find(&format!("screen-generate-lightmaps>{id}")).unwrap();
+        }
+        for id in ["###lq-mode-0", "###lq-mode-1"] {
+            assert!(h.controls.iter().any(|d| d.label.ends_with(id)), "{scenario:?}: {id} is recorded");
         }
     }
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut found = Vec::new();
-    for part in ["fields.rs", "fields", "ui.rs", "ui", "web/shell.rs"] {
-        check(&src.join(part), &mut found);
-    }
-    assert!(found.is_empty(), "Use ui::kit for commands and toggles: {found:?}");
+    assert!(found.is_empty(), "{found:#?}");
 }

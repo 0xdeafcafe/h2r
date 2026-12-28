@@ -13,10 +13,14 @@
 //! teleport moves. The UI (`ui::play`) only draws it and
 //! calls its methods; tests drive it against the agent crate's server.
 
+pub mod apart;
+mod as_xbox;
+pub mod bodies;
 pub mod auto;
 mod blockout_live;
 pub mod camera;
 pub mod camera_link;
+pub mod cost;
 pub mod latest;
 pub mod level_view;
 pub mod link_watch;
@@ -33,7 +37,11 @@ pub mod issues;
 pub mod launch;
 pub mod link;
 pub mod mode;
+pub mod need;
+mod for_device;
+pub mod room;
 pub mod start;
+mod upkeep;
 pub mod setup;
 pub mod pair;
 pub mod objects;
@@ -61,6 +69,7 @@ pub(crate) use warm_copy::Pending as PlayCopy;
 pub mod world_cut;
 mod capabilities;
 mod clankers;
+pub(crate) mod roster;
 pub mod notes;
 mod edits;
 mod feedback;
@@ -81,6 +90,8 @@ pub mod local;
 pub mod look;
 pub mod sun;
 pub mod inspect;
+mod in_short;
+mod menu_open;
 pub mod light_tools;
 mod world_pick;
 pub(crate) mod live_object;
@@ -98,6 +109,7 @@ mod rendered_bsp;
 mod physics_lab;
 mod profiler;
 mod rebuild;
+pub mod running_copy;
 pub mod try_it;
 pub use edits::Apply;
 pub use effect::LinkTone;
@@ -295,6 +307,8 @@ pub struct LinkView {
     /// Stop ends the game, its start or its lost link for good, rather than
     /// keep a game that works for the next Play (`Play::stop_ends`).
     pub stop_ends: bool,
+    /// Whether a play copy can be loaded by this game or by relaunching it.
+    pub(crate) reload_off: Option<String>,
     /// No game runs and one is about to: the level's game is being prepared,
     /// or its restart is due. `game.stop` calls that off.
     pub start_due: bool,
@@ -303,6 +317,9 @@ pub struct LinkView {
     /// Play and Walk here are kept until the game at rest shows the level
     /// (`Play::play_waits`).
     pub play_waits: bool,
+    /// So is everything else that needs the game ([`need::Need`]); under
+    /// [`pair::GameStart::Play`] nothing else starts it.
+    pub need_waits: bool,
     /// No game runs and the setting starts none ([`pair::GameStart::Never`]).
     pub game_never: bool,
     pub paired: bool,
@@ -366,6 +383,8 @@ pub struct Play {
     /// Whether the renderer's picture stays after that cut
     /// (`level_view::handover`).
     handover: level_view::handover::Handover,
+    /// The game started and ended unasked (`upkeep`).
+    upkeep: upkeep::Upkeep,
     /// Next read of the binary stream's writer counters over the control link.
     next_live_status: Instant,
     /// What of the level's ground the game was sent (`play::terrain`).
@@ -479,6 +498,9 @@ pub struct Play {
     retrying: Option<(String, Instant)>,
     /// Keeps the built package override available while its child runs.
     package_preview: Option<launch::PackageMap>,
+    /// The level whose file for the original Xbox the own game plays
+    /// ([`as_xbox`]): nothing of the open level is sent to it.
+    original: Option<String>,
     script_preview: Option<ScriptPreview>,
     /// Identity of the editor's launch copy, including when it pairs again.
     launched_copy: Option<(Endpoint, u64, u32)>,
@@ -492,6 +514,8 @@ pub struct Play {
     reload_at_rest: bool,
     /// The game has the store's sandbox image and a different tag index.
     sandbox_preview: bool,
+    /// The sandbox the owned document game was launched with.
+    own_sandbox: Option<setup::Sandbox>,
     pub log_path: Option<PathBuf>,
     pending_spawn: Option<Destination>,
     places: HashMap<String, (u32, playtest::Place)>,
@@ -523,6 +547,7 @@ pub struct Play {
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
     /// --editor --bots N`, docs/apps/studio/game-view.md, "Bots"). None: no bots.
     pub bots: Option<boot::editor_bots::Request>,
+    pub(crate) roster: roster::Roster,
     /// The World picture's size in pixels, as the UI last drew it: an editor
     /// launch opens its hidden window at this size (`--editor-size`).
     pub world_size: Option<[u32; 2]>,
@@ -578,6 +603,7 @@ impl Play {
             status_activation: None,
             world_cut: world_cut::Cut::default(),
             handover: Default::default(),
+            upkeep: Default::default(),
             next_live_status: Instant::now(),
             terrain: terrain::Sent::default(),
             next_forge_pool: Instant::now(),
@@ -617,12 +643,14 @@ impl Play {
             retrying: None,
             own_forge: false,
             package_preview: None,
+            original: None,
             script_preview: None,
             launched_copy: None,
             own_copy: None,
             own_reloaded: false,
             reload_at_rest: false,
             sandbox_preview: false,
+            own_sandbox: None,
             log_path: None,
             pending_spawn: None,
             places: HashMap::new(),
@@ -654,6 +682,7 @@ impl Play {
             renderer_restart: None,
             h2_path: String::new(),
             bots: None,
+            roster: Default::default(),
             world_size: None,
             socket_text: String::new(),
             last_command: None,
@@ -708,7 +737,8 @@ impl Play {
 
     /// Every panel in a frame reads the same issues and navigation targets.
     pub(crate) fn displayed_link(&self, app: &App) -> std::sync::Arc<LinkView> {
-        app.pairing.link.clone().unwrap_or_else(|| self.link_view(app).into())
+        let shown = app.pairing.link.clone().unwrap_or_else(|| self.link_view(app).into());
+        crate::api::tour_state::displayed_link(app, shown)
     }
 
     /// The game this editor started, and whether the link is on it.
@@ -775,7 +805,7 @@ impl Play {
                     n.short,
                     Some(n.text),
                 ),
-                None => (State::NoGame, Tone::Idle, "No live view".into(), None),
+                None => (State::NoGame, Tone::Idle, in_short::NO_GAME.into(), None),
             },
             Conn::Connecting => (
                 State::Connecting,
@@ -831,6 +861,13 @@ impl Play {
                         format!("Viewing {shown_map} · {activity}"),
                         None,
                     )
+                } else if let Some(why) = self.edit_refusal(app).filter(|why| in_short::passes(why)) {
+                    (
+                        State::Blocked { why: why.clone() },
+                        Tone::Idle,
+                        in_short::STARTING.into(),
+                        Some(why),
+                    )
                 } else if let Some(why) = self.edit_refusal(app) {
                     let kind = self
                         .session
@@ -884,10 +921,12 @@ impl Play {
             playtest_busy: self.waiting != Waiting::Idle || self.builds_for_play(),
             can_stop: self.child.is_some() || self.own_game() || self.builds_for_play(),
             stop_ends: Self::stop_ends(app),
+            reload_off: paired.then(|| self.play_copy_refusal(app)).flatten(),
             start_due: self.rest_due.is_some() || self.rest_copy.is_some() || self.builds_package()
                 || app.pairing.requests.contains(&Request::StartAtRest),
             own: self.own_view(),
             play_waits: self.play_waits(app),
+            need_waits: app.pairing.starts_for(need::Need::Drive) && self.play_waits(app),
             game_never: app.pairing.game_start() == pair::GameStart::Never && self.child.is_none() && !paired,
             paired,
             over_lab: self.over_lab(),
@@ -1020,6 +1059,7 @@ impl Play {
 
     fn start(&mut self, app: &mut App, endpoint: Endpoint, options: Options) {
         self.close_presence();
+        self.roster.clear();
         self.presence = Default::default();
         self.feedback.clear_moves();
         self.pair_source = pair::Source::Finder;
@@ -1126,7 +1166,7 @@ impl Play {
 
     fn start_walkthrough(&mut self, app: &mut App) -> Result<(), String> {
         if !Self::walkthrough_available(app) {
-            return Err("Open a Halo 2 campaign scenario to start a walkthrough".into());
+            return Err("Open a Halo 2 campaign level to start a walkthrough".into());
         }
         let mut launch = self.prepare_launch(app, None, None)?;
         launch.hold = false;
@@ -1164,7 +1204,7 @@ impl Play {
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
     ) -> Result<launch::Launch, String> {
-        self.prepare_with_copy(app, variant, package, None, None)
+        self.prepare_with_copy(app, variant, package, None, None, None)
     }
 
     fn prepare_with_copy(
@@ -1174,27 +1214,39 @@ impl Play {
         package: Option<&launch::PackageMap>,
         ready: Option<warm_copy::Ready>,
         opening: Option<&warm_copy::Opening>,
+        trial: Option<setup::Setup>,
     ) -> Result<launch::Launch, String> {
         let opening_dir = opening.map(warm_copy::Opening::directory);
         self.packed.next = None;
         app.read_play_package();
         if package.is_none() && app.session.map_name().is_none() {
-            return Err("open a scenario first".into());
+            return Err("open a level first".into());
         }
         let h2 = self.next_h2(app).ok_or(launch::NO_H2)?;
         let disc = app.play_disc()
             .ok_or("h2 play needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
-        let setup = if package.is_none() { setup::current(app) } else { setup::Setup::default() };
-        if setup.loadout != Default::default() && !setup::multiplayer(app) {
+        let package_setup = package.map(|preview| preview.setup(app)).transpose()?.flatten();
+        let override_sandbox = package.is_none() || package_setup.is_some();
+        let selected = match (package, trial) {
+            (Some(_), _) => package_setup.unwrap_or_default(),
+            (None, Some(setup)) => setup,
+            (None, None) => setup::for_start(app, false)?,
+        };
+        if package.is_none() && selected.loadout != Default::default() && !setup::multiplayer(app) {
             return Err("The level no longer supports multiplayer loadouts. Reset Play setup.".into());
         }
-        let prepared = setup::loadout::apply(&setup.loadout, variant)?;
+        let prepared = setup::loadout::apply(&selected.loadout, variant)?;
         let variant = prepared.as_deref();
         let (data, map_dir, level, store_preview) = if let Some(package) = package {
             let data = app.data_root();
-            let level = package.launch_level(&disc, &data)?;
+            let level = package.launch_level(&disc, &data, |level, cache| {
+                if selected.loadout != Default::default() && cache != map::CacheType::Multiplayer {
+                    return Err("Starting loadouts require a multiplayer map".into());
+                }
+                setup::preview::check_package(app, &data, level, &selected.sandbox)
+            })?;
             (data, package.dir().to_owned(), level, false)
-        } else if setup.sandbox == setup::Sandbox::Native && variant.is_none()
+        } else if selected.sandbox == setup::Sandbox::Native && variant.is_none()
             && let Some(preview) = Self::store_preview(app)
         {
             // A private descriptor keeps the normal editable launch and
@@ -1213,16 +1265,22 @@ impl Play {
         } else {
             let data = app.session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
             let map_dir = opening_dir.map_or_else(|| launch::scratch().join("maps"), PathBuf::from);
-            let (level, from_store) = match self.take_built(app, variant, &map_dir)? {
+            let native = selected.sandbox == setup::Sandbox::Native;
+            // A ready package copy cannot stand in for the store's mixed image.
+            let built = if native { self.take_built(app, variant, &map_dir)? } else { None };
+            let (level, from_store) = match built {
                 Some(level) => (level, false),
                 None => {
-                    let (level, from_store) = Self::make_copy(app, &disc, &map_dir, variant, setup.sandbox, ready)?;
-                    if !from_store {
+                    let (level, from_store) = Self::make_copy(app, &disc, &map_dir, variant, &selected.sandbox, ready)?;
+                    if native {
                         self.package_into(app, &launch::launch_copy(&map_dir, &level))?;
                     }
                     (level, from_store)
                 }
             };
+            if !from_store {
+                app.light_play_copy(&data, &launch::launch_copy(&map_dir, &level));
+            }
             (data, map_dir, level, from_store)
         };
         // A Map Pack map plays from the editor's bytes (the map override) on
@@ -1266,7 +1324,7 @@ impl Play {
             map_dir: (!store_preview).then_some(map_dir),
             editor: true,
             variant_file,
-            sandbox: package.is_none().then_some(setup.sandbox),
+            sandbox: override_sandbox.then_some(selected.sandbox),
             bots: self.bots,
             sim_speed: 1,
             forge: false,
@@ -1278,6 +1336,8 @@ impl Play {
             mission_file: None,
             audio: app.pairing.game_audio,
             film: None,
+            original: false,
+            stock_variant: None,
         })
     }
 
@@ -1289,12 +1349,13 @@ impl Play {
         disc: &std::path::Path,
         dir: &std::path::Path,
         variant: Option<&str>,
-        sandbox: setup::Sandbox,
+        sandbox: &setup::Sandbox,
         ready: Option<warm_copy::Ready>,
     ) -> Result<(String, bool), String> {
         app.sync_play_tags();
         let session = &app.session;
         let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
+        let sandbox = (*sandbox != setup::Sandbox::Native).then_some((&*app, sandbox));
         let (level, from_store) = launch::prepare_map(session, disc, &data, dir, variant, sandbox, ready)?;
         if from_store {
             setup::check_store_edits(app)?;
@@ -1376,6 +1437,7 @@ impl Play {
                 app.rebuild.launched_from(crate::app::rebuild::Part::Game, &l.h2);
                 self.own_game = Some((l.level.clone(), l.editor));
                 self.sandbox_preview = document && l.map_dir.is_none();
+                self.own_sandbox = l.sandbox.clone().filter(|_| document);
                 if self.sandbox_preview {
                     app.info("Playing a sandbox build. Choose Map native in Setup to send live map edits.");
                 }
@@ -1602,7 +1664,7 @@ impl Play {
         if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() {
             self.retrying = None;
         }
-        if self.builds_package() {
+        if self.builds_package() || self.trying.in_range() {
             return;
         }
         if !app.pairing.wants_game(app.session.world_rev()) || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
@@ -1695,7 +1757,7 @@ impl Play {
         let mut exited = exit::Exited::of(&status, self.log_path.as_deref());
         exited.pid = Some(c.id());
         exited.since = self.spawned_at.and_then(|t| std::time::SystemTime::now().checked_sub(now.saturating_duration_since(t)));
-        self.crash_look = exited.signal.is_some().then_some((now, now));
+        self.crash_look = exited.crashed().then_some((now, now));
         self.child_exited(app, exited, now);
         true
     }
@@ -1730,10 +1792,10 @@ impl Play {
         true
     }
 
-    /// Once a frame after the own game was stopped by a signal: its macOS
-    /// crash report is looked for every [`crash_report::LOOK_EVERY`] for
-    /// [`crash_report::LOOK_FOR`] (ReportCrash writes it a moment after
-    /// the exit), and kept on the exit for the World and `game.status`.
+    /// Once a frame after the own game crashed: its crash report is looked
+    /// for every [`crash_report::LOOK_EVERY`] for [`crash_report::LOOK_FOR`]
+    /// (macOS writes it a moment after the exit), and kept on the exit for
+    /// the World and `game.status`.
     fn look_for_crash_report(&mut self, app: &mut App, now: Instant) {
         let Some((exited_at, next)) = self.crash_look else { return };
         if now < next {
@@ -1961,7 +2023,12 @@ impl Play {
     /// way, or the setting off, ends it. One that does not come up, is lost
     /// or is about to start again is ended for good ([`Play::stop_world`]):
     /// Shift+F5 and the status screen's Stop are this one request.
+    /// A game on the file for the original Xbox ends: it is no game to keep
+    /// for the next Play.
     fn stop_request(&mut self, app: &mut App) {
+        if self.original.is_some() {
+            return self.leave_original(app);
+        }
         if Self::stop_ends(app) {
             self.stop_world(app);
             return;
@@ -2048,15 +2115,21 @@ impl Play {
             return;
         }
         app.log_debug(format!("the live view's engine ended: the open document changed to {here}"));
-        // The link to the old level's game goes with it now, not after the
-        // reconnect gives up, so the next frame boots the new level's game.
+        self.let_go(app, WarmEvent::MapSwitch);
+    }
+
+    /// Ends Studio's own game with its link, as though none had been started:
+    /// the World is not stopped, and what wants a game next starts one.
+    fn let_go(&mut self, app: &mut App, event: WarmEvent) {
+        // The link goes with it now, not after the reconnect gives up, so the
+        // next frame can boot another game.
         let paired_own = self.is_paired() && self.child_endpoint.is_some() && self.endpoint() == self.child_endpoint.as_ref();
-        self.release_game(app, WarmEvent::MapSwitch);
+        self.release_game(app, event);
         if paired_own {
             self.disconnect(app);
         }
-        // `stop_game` forgets the game only once its child is reaped; the
-        // old level's game is no longer the one to follow either way.
+        // `stop_game` forgets the game only once its child is reaped; it is
+        // no longer the one to follow either way.
         self.own_game = None;
         self.own_document = None;
         self.child_endpoint = None;
@@ -2066,7 +2139,7 @@ impl Play {
         self.warm_placed = false;
         self.rest_tried = None;
         self.rest_due = None;
-        // The next level's game is a first start, not the old one's reload.
+        // The next game is a first start, not the old one's reload.
         self.reload_why = None;
     }
 
@@ -2090,7 +2163,7 @@ impl Play {
             self.release_game(app, WarmEvent::MapSwitch);
         } else if self.warm_pressure_at.is_none_or(|due| now >= due) {
             self.warm_pressure_at = Some(now + warm::PRESSURE_EVERY);
-            if warm::memory_pressure() {
+            if host_shell::machine().short_of_memory() {
                 app.log_debug("the kept engine ended: the machine is short of memory");
                 self.release_game(app, WarmEvent::Release);
             }
@@ -2149,6 +2222,7 @@ impl Play {
 
     fn child_gone(&mut self, app: &mut App) {
         self.sandbox_preview = false;
+        self.own_sandbox = None;
         self.sim_paused = false;
         self.forget_step();
         self.figure_wait = None;
@@ -2168,6 +2242,8 @@ impl Play {
         app.pairing.sim_speed = 1;
         self.own_forge = false;
         self.package_preview = None;
+        self.original = None;
+        app.xbox_ended();
         app.forge_variants.live = Default::default();
         if let Some(ep) = self.child_endpoint.take() {
             self.finder.forget(&ep);
@@ -2197,6 +2273,7 @@ impl Play {
     /// to send.
     pub fn update(&mut self, app: &mut App) {
         self.update_at(app, Instant::now());
+        app.pairing.bots = self.bots;
     }
 
     fn update_at(&mut self, app: &mut App, now: Instant) {
@@ -2236,6 +2313,7 @@ impl Play {
         self.mirror_died(app);
         self.announce_own_game(app);
         self.follow_document(app);
+        self.follow_original(app);
         self.warm_upkeep(app, now);
         self.reconnect(app, now);
         let events = self.link.as_ref().map(Link::drain).unwrap_or_default();
@@ -2280,16 +2358,24 @@ impl Play {
         self.poll_rest_copy(app);
         self.drive_package(app);
         self.poll_vr_scene(app);
-        self.send_rules_reload(app);
+        // The original's file is played as it was written.
+        let ours = self.original.is_none() && !self.trying.in_range();
+        if ours {
+            self.send_rules_reload(app);
+        }
         self.ask_rules_state(app, now);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
-        self.send_lighting_reload(app);
-        self.send_water(app);
-        self.send_terrain(app, now);
+        if ours {
+            self.send_lighting_reload(app);
+            self.send_water(app);
+            self.send_terrain(app, now);
+        }
         self.pump_rendered_bsp(app, now);
         self.send_maps_rescan(app);
-        self.send_script_preview(app, now);
-        self.send_shader_overrides(app);
+        if ours {
+            self.send_script_preview(app, now);
+            self.send_shader_overrides(app);
+        }
         // Resolve a stale Player selection before recording the displayed eye.
         // Otherwise the next frame flies out of a view the held game never showed.
         if app.pairing.held && !app.pairing.input.captured() {
@@ -2299,9 +2385,11 @@ impl Play {
         app.apply_camera_lens();
         self.drive_rest(app, now);
         self.drive_camera(app);
-        self.drive_blockout(app);
-        self.shading_pump(app);
-        self.env_pump(app);
+        if ours {
+            self.drive_blockout(app);
+            self.shading_pump(app);
+            self.env_pump(app);
+        }
         self.drive_overlays(app);
         self.drive_pane_size(app);
         self.drive_level_view(app, now);
@@ -2311,6 +2399,7 @@ impl Play {
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
         self.inspect_pump(app);
+        self.menu_open_pump(app);
         self.world_pick_pump(app, now);
         self.physics_lab_pump(app, now);
         self.profiler_pump(app, now);
@@ -2318,7 +2407,9 @@ impl Play {
         self.bench_tick(app, now);
         self.editor_tick(app, now);
         self.vr_desk_pump(app, now);
-        self.remember_place(app);
+        if !self.trying.in_range() {
+            self.remember_place(app);
+        }
         self.maybe_spawn(app);
         self.continue_playtest(app);
         if self.waiting == Waiting::Idle && std::mem::take(&mut self.pause_on_return) {
@@ -2371,8 +2462,9 @@ impl Play {
             if !app.pairing.held || !self.rests() || self.edits.world != Some(app.session.world_rev())
                 || reqs.iter().any(|r| matches!(r, Request::Stop | Request::EndGame | Request::Mode { .. }
                     | Request::Play | Request::WalkHere(_) | Request::Launch(_) | Request::SetupChanged(_)
+                    | Request::TryMix { .. }
                     | Request::Unpair | Request::Simulate | Request::PlayHere | Request::Pause
-                    | Request::Pair(_) | Request::PairSocket(_) | Request::StartOwn | Request::StartPackage(_)
+                    | Request::Pair(_) | Request::PairSocket(_) | Request::StartOwn | Request::StartPackage(_) | Request::StartXbox(_)
                     | Request::StartOwnVariant(_) | Request::StartMission(_) | Request::GameAudio(_) | Request::Edit(_)))
             {
                 self.edits.opening_walk = None;
@@ -2390,10 +2482,29 @@ impl Play {
         // A stop asked for beside the start it calls off is taken in either order.
         let start_due = reqs.contains(&Request::StartAtRest);
         for r in reqs {
+            // The range starts a private package, including when there is
+            // no game. Never warm up the document for this request.
+            if let Request::Try(op) = &r
+                && (self.trying.in_range() || app.pairing.trial_options.place == try_it::Place::Range)
+            {
+                if matches!(op, try_it::Op::Try { .. }) {
+                    app.pairing.play_due = None;
+                }
+                self.try_request(app, op.clone());
+                continue;
+            }
             let mut link = self.link_view(app);
             link.start_due |= start_due;
-            // The newest thing asked of the game replaces a Play that waits.
-            let waits = link.play_waits && matches!(r, Request::Play | Request::WalkHere(_));
+            let Some(r) = self.play_as_xbox(app, r, &link) else { continue };
+            // A game on its way for something serves a read of it too.
+            if matches!(r, Request::Need(_)) && app.pairing.play_due.is_some() {
+                continue;
+            }
+            // The newest thing asked of the game replaces what waits for it.
+            let waits = link.waits(&r);
+            if matches!(r, Request::Stop | Request::EndGame | Request::Unpair | Request::Mode { play: false, .. }) {
+                self.drop_getting_in();
+            }
             if waits || r.replaces_play() {
                 app.pairing.play_due = None;
             }
@@ -2403,12 +2514,13 @@ impl Play {
             }
             let Some(r) = self.play_after_reload(app, r) else { continue };
             if let Some(why) = r.refusal(&link) {
+                app.pairing.trying.refused(&r, why);
                 // Stop gives the World back to the map even with no game of
                 // Studio's to stop (docs/apps/studio/game-view.md, "In the viewport").
                 if matches!(r, Request::Stop) {
                     Self::back_to_map(app);
                 }
-                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnForge | Request::Launch(_) | Request::LaunchSimulation { .. }) {
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnForge | Request::StartXbox(_) | Request::Launch(_) | Request::LaunchSimulation { .. }) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 if matches!(r, Request::LaunchSimulation { .. }) {
@@ -2440,6 +2552,7 @@ impl Play {
                     }
                 }
                 Request::Stop => self.stop_request(app),
+                Request::EndGame if self.original.is_some() => self.leave_original(app),
                 Request::EndGame => {
                     // Recheck lifecycle rights after queueing: a foreign
                     // connection established meanwhile is not ours to stop.
@@ -2459,9 +2572,23 @@ impl Play {
                         app.error(format!("Package preview: {why}"));
                     }
                 }
+                Request::StartXbox(map) => {
+                    if let Err(why) = self.start_original(app, map) {
+                        app.error(format!("Original Xbox: {why}"));
+                        app.pairing.start_failure = Some(why);
+                    }
+                }
                 Request::StartAtRest => self.begin_rest_copy(app),
                 Request::GameAudio(on) => self.set_game_audio(app, on),
                 Request::SetupChanged(document) => self.setup_changed(app, &document),
+                Request::TryMix { document, world, setup } => {
+                    if app.session.map_name() == Some(document.as_str())
+                        && app.session.world_rev() == world
+                        && let Err(why) = self.try_sandbox(app, setup)
+                    {
+                        app.error(format!("Trying the sandbox: {why}"));
+                    }
+                }
                 Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnVariant(_) => {
                     app.pairing.hold_next = false;
                     let started = match &r {
@@ -2531,6 +2658,9 @@ impl Play {
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
                 Request::WalkHere(at) => self.walk_here(app, at),
+                Request::GetIn(entry) => self.get_in(app, entry, now),
+                // The game is there: it stays while it is used.
+                Request::Need(_) => self.upkeep.needed(now),
                 Request::Simulate => self.simulate_here(app),
                 Request::Mode { play, here } => self.mode_request(app, play, here),
                 Request::Launch(ref variant) | Request::LaunchSimulation { ref variant, .. } => {
@@ -2600,6 +2730,7 @@ impl Play {
     fn disconnect(&mut self, app: &mut App) {
         app.pairing.resolver.end();
         self.close_presence();
+        self.roster.clear();
         self.presence = Default::default();
         self.feedback.clear_moves();
         self.retry = None;
@@ -2741,6 +2872,9 @@ impl Play {
             "why": why,
             "socket": self.endpoint().map(ToString::to_string),
             "map": self.map(),
+            "launched_sandbox": self.own_sandbox.as_ref()
+                .filter(|_| self.own_document.as_deref() == app.session.map_name())
+                .map(|s| s.id()),
             "phase": at.map(|a| format!("{:?}", a.phase).to_lowercase()),
             "paused": at.map(|a| a.paused || self.sim_paused),
             // The game's own session pause alone (an unmounted game still
@@ -2852,6 +2986,7 @@ impl Play {
                 // the game before it is not shown after it: the cut
                 // starts over with the first level status of the new link.
                 self.world_cut.reset();
+                self.roster.clear();
                 app.pairing.possession.clear();
                 self.objects.transport_lost();
                 if matches!(self.waiting, Waiting::Spawn(_)) {
@@ -2932,6 +3067,14 @@ impl Play {
             Event::Poll(status) => {
                 let activation = status["at"]["activation"].as_u64();
                 if let Ok(s) = serde_json::from_value::<Status>(status) {
+                    if self.status_activation != activation
+                        || self.map() != s.at.map.as_deref()
+                        || (self.game_load().is_none() && s.load.is_some())
+                        || (s.at.phase == Phase::Loading
+                            && self.status.as_ref().is_some_and(|last| last.at.phase != Phase::Loading))
+                    {
+                        self.roster.clear();
+                    }
                     if self.status_activation != activation || self.map() != s.at.map.as_deref() || s.load.is_some() {
                         app.pairing.possession.clear();
                     }
@@ -3082,6 +3225,7 @@ impl Play {
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Possession(id), result) => self.possession_answer(app, id, result),
             (Purpose::Seat, result) => self.seat_answer(app, result),
+            (Purpose::Roster(ticket), result) => self.roster_answer(ticket, result),
             (Purpose::Try(ticket), result) => self.try_answer(app, ticket, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),
@@ -3090,6 +3234,7 @@ impl Play {
             (Purpose::RenderPasses, result) => self.render_passes_answer(app, method, result),
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
+            (Purpose::MenuOpen, result) => self.menu_open_answer(app, method, result),
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
             (Purpose::WorldPick(serial), result) => self.world_pick_answer(app, serial, result),
             (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),
@@ -3467,6 +3612,24 @@ impl Play {
     /// unmounts it and the editor camera flies out of his head where he
     /// stands (`play::fly_out`).
     pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
+        if self.sandbox_changed(app) {
+            let restarted = (|| {
+                let variant = Self::start_variant(app)?;
+                let then = with_package::Then::Ask(Request::WalkHere(at));
+                if !self.package_first(app, variant.as_deref(), &mut None, then)? {
+                    app.pairing.hold_next = false;
+                    self.launch_copy(app)?;
+                    if !self.sandbox_preview {
+                        self.pending_spawn = Some(with_package::walk_place(app, at));
+                    }
+                }
+                Ok::<(), String>(())
+            })();
+            if let Err(why) = restarted {
+                app.error(why);
+            }
+            return;
+        }
         if self.own_game() && self.sandbox_preview {
             if let Err(why) = self.play_store(app) {
                 app.error(why);

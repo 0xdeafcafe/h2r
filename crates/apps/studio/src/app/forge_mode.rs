@@ -31,9 +31,11 @@ use super::{Action, App, Doc};
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 
 /// Forge mode's state.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Default)]
 pub struct ForgeMode {
     pub on: bool,
+    /// The level's own history and selection, underneath the Forge preview.
+    preview: Option<Box<scenario_edit::TryOut>>,
     /// The gizmo drag in progress: the placement and where it started.
     gesture: Option<Gesture>,
     /// The variant's op counts after each finished drag that is shown in
@@ -113,6 +115,8 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::Add(_)
         | Action::DeleteEntry(..)
         | Action::DuplicateEntry(..)
+        | Action::MoveBlockedStart(_)
+        | Action::FixBsps(_)
         | Action::FixLeftOutFlags => PLACEMENTS,
         Action::VolumeGesture(_)
         | Action::SetVolumeFrame { .. }
@@ -125,7 +129,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         Action::Bsp(_) | Action::Model(_) | Action::SetAllowUnverifiedGeometry(_) | Action::SetAllowGrowth(_) => GEOMETRY,
         Action::Area(AreaAction::Mode(AreaMode::Geometry) | AreaAction::Edit(_)) => GEOMETRY,
         Action::Look(_) | Action::ShaderOverride(_) | Action::Bitmap(_) | Action::Image(_) => HIDDEN[1].1,
-        Action::Tag(_) | Action::Structure(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
+        Action::Tag(_) | Action::Structure(_) | Action::Own(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
         Action::Stand(_) => GEOMETRY,
         Action::SaveMapAs(_) | Action::ExportMap(_) => "Forge mode exports the variant, not the map",
         Action::OpenSource(_)
@@ -176,7 +180,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "script.compile" | "script.undo") {
         return Some(HIDDEN[3].1);
     }
-    if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.take" | "tag.import" | "tag.new_from")
+    if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.own.make" | "tag.own.share" | "tag.take" | "tag.import" | "tag.new_from")
         || matches!(method, "string_id.new" | "string_id.rename" | "string_id.merge")
         || method.starts_with("tag.block.")
         || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.bones" | "rig.markers" | "model.damage.set" | "model.look.own_health" | "model.start" | "model.file.take" | "model.build" | "shader.edit")
@@ -323,6 +327,24 @@ impl App {
             return None;
         }
         match &action {
+            Action::Forge(pick @ (ForgeAction::Select(_) | ForgeAction::ToggleSelection(_))) => {
+                self.run_forge(pick.clone());
+                let target = self.forge_variants.open.as_ref()
+                    .and_then(|o| o.selected.as_deref())
+                    .and_then(|key| parse_target(key).ok());
+                let entry = target.and_then(|t| self.forge_session_index(t));
+                self.pick_entry(entry);
+                return None;
+            }
+            Action::Select(entry) => {
+                let key = entry.and_then(|(block, index)| self.forge_target_at(block, index)).map(target_text);
+                self.run_forge(ForgeAction::Select(key));
+            }
+            Action::ToggleSelect((block, index)) => {
+                if let Some(target) = self.forge_target_at(*block, *index) {
+                    self.run_forge(ForgeAction::ToggleSelection(target_text(target)));
+                }
+            }
             Action::GestureSet { .. } | Action::GestureSlide { .. } => {
                 return self.forge_gesture_begin().then_some(action);
             }
@@ -457,6 +479,16 @@ impl App {
         &mut self.forge_mode.slots[at].1
     }
 
+    /// Display indices change after a deletion. Only untouched blocks still
+    /// have the level's original numbering.
+    pub(crate) fn forge_target_at(&self, block: BlockKind, index: usize) -> Option<Endpoint> {
+        if let Some((_, slots)) = self.forge_mode.slots.iter().find(|(b, _)| *b == block) {
+            return slots.get(index).copied();
+        }
+        let count = self.session.scenario()?.block(block).len();
+        (index < count).then(|| Endpoint::base(block, index as u32))
+    }
+
     /// Where the display holds `target`: its block and its index in the
     /// scenario's list. `None` for an entry the display took out, or does
     /// not hold.
@@ -491,6 +523,14 @@ impl App {
         let after = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
         if after > before {
             self.forge_show_op(after - 1);
+            if let Some(op) = self.forge_variants.open.as_ref().and_then(|o| o.doc.ops.last())
+                && matches!(&op.edit, Edit::Placement(Placement::Add { .. }))
+            {
+                let target = Endpoint::Added(op.id);
+                self.run_forge(ForgeAction::Select(Some(target_text(target))));
+                let entry = self.forge_session_index(target);
+                self.pick_entry(entry);
+            }
         }
     }
 
@@ -728,16 +768,18 @@ impl App {
     pub fn forge_mode_set(&mut self, on: bool) -> Result<(), String> {
         if !on {
             let was_front = self.tabs.front() == Some(Doc::Forge);
+            if let Some(preview) = self.forge_mode.preview.take() {
+                self.session.take_back(*preview).map_err(|why| why.to_string())?;
+            }
             self.forge_mode.on = false;
+            self.forge_variants.armed = None;
             self.forge_mode.gesture = None;
             self.forge_mode.unshown.clear();
             self.forge_mode.slots.clear();
             self.forge_mode.steps.clear();
             self.forge_mode.undone.clear();
             self.forge_mode.gone.clear();
-            while self.forge_mode.shown.pop().is_some() {
-                self.session.undo();
-            }
+            self.forge_mode.shown.clear();
             // The status line that said the mode was on goes; the Log keeps
             // both. The tab closes unless the variant has edits to keep.
             self.log.quieten("Forge mode on");
@@ -753,7 +795,7 @@ impl App {
             }
             return Ok(());
         }
-        let map = self.session.map_name().ok_or("Forge mode needs a scenario open")?.to_owned();
+        let map = self.session.map_name().ok_or("Open a level to use Forge mode")?.to_owned();
         let sha = variant_doc::base_hash(self)?;
         self.forge_mode_begin(&map, sha)
     }
@@ -782,6 +824,7 @@ impl App {
                 self.forge_variants.open = Some(Open::new(&file, Origin::Store, doc));
             }
         }
+        self.forge_mode.preview = Some(Box::new(self.session.try_out().ok_or("Forge mode needs an editable level open")?));
         self.forge_mode.on = true;
         // The variant is shown over the map as it is: every op that adds,
         // moves, turns or deletes an entry, in the order it was made.
@@ -871,6 +914,20 @@ mod tests {
             item: TagKey { group: "weap".into(), path: "objects\\invented\\crate".into() },
             at,
         })
+    }
+
+    #[test]
+    fn selection_survives_a_shift_in_the_display_slots() {
+        let t = Temp::new("forge-mode-select");
+        let mut app = on(&t);
+        let block = BlockKind::Weapons;
+        let target = Endpoint::Added(OpId(42));
+        *app.forge_slots(block) = vec![Endpoint::base(block, 3), target];
+        assert_eq!(app.forge_target_at(block, 1), Some(target));
+        app.forge_slots(block).remove(0);
+        assert_eq!(app.forge_target_at(block, 0), Some(target));
+        assert_eq!(app.forge_session_index(target), Some((block, 0)));
+        assert_eq!(app.forge_target_at(block, 1), None);
     }
 
     #[test]

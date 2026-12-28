@@ -3,7 +3,8 @@
 //! and its keys, over `ui::kit::code`. The World's Events pane shows the
 //! same text ([`text_alone`]).
 
-use dear_imgui_rs::{InputTextCallback, InputTextMultilineFlags, Key, MouseButton, StyleColor, Ui};
+use super::outline::{Outline, Projection};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use crate::app::rules_edit::{self, LensAction, MenuKind, RulesEditor};
 use crate::app::{Action, App, Doc};
@@ -17,7 +18,7 @@ use crate::ui::kit::code::{
 /// The script's text alone, `height` tall, for the World's Events pane: the
 /// same text, cursor and undo as this screen's.
 pub(in crate::ui) fn text_alone(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
-    if text(ui, app, fonts, height) == Some(LensAction::Check) {
+    if text(ui, app, fonts, height, &mut Outline::default()) == Some(LensAction::Check) {
         app.rules.ask_pane = Some("check");
         app.dispatch(Action::FocusDoc(Doc::Rules));
     }
@@ -25,10 +26,16 @@ pub(in crate::ui) fn text_alone(ui: &Ui, app: &mut App, fonts: &Fonts, height: f
 
 /// The text, `height` tall. **Run in game** on the header reloads it; the
 /// check asked for there is the caller's to show.
-pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) -> Option<LensAction> {
+pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32, outline: &mut Outline) -> Option<LensAction> {
     sync_tags(app);
     let mut said = (Vec::new(), None);
-    theme::code_pane(ui, "##rules-body", height, || said = editor(ui, &mut app.rules, fonts));
+    crate::ui::kit::pane::window::code(ui, "##rules-body", height, || {
+        if let Some(view) = outline.project(&app.rules) {
+            folded(ui, &mut app.rules, fonts, view, std::mem::take(&mut outline.changed));
+        } else {
+            said = editor(ui, &mut app.rules, fonts);
+        }
+    });
     for note in said.0 {
         app.info(note);
     }
@@ -36,6 +43,70 @@ pub(super) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) -> Option
         super::game::reload(app);
     }
     said.1
+}
+
+/// The folded view is a source navigator. Never hand a shortened buffer
+/// to the text widget: doing so would make undo and a selection crossing
+/// a fold operate on different bytes. Enter or a press resumes the one
+/// editor at the original position.
+fn folded(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, view: Projection, changed: bool) {
+    use crate::ui::kit::{code::numbered, tips::Tip, touch::touch};
+
+    r.typing = false;
+    r.menu = None;
+    r.refresh();
+    interact::document_text(false);
+    let code = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
+    let lh = ui.text_line_height();
+    let pad = ui.clone_style().frame_padding();
+    let gutter = gutter_width(ui, r.text.split('\n').count(), pad[0]);
+    let captions: Vec<_> = view.hidden.iter().map(|&(row, count)| rules_edit::LineNote {
+        line: row,
+        text: if count == 1 { "… 1 line".into() } else { format!("… {count} lines") },
+        links: Vec::new(),
+    }).collect();
+    let widths: Vec<_> = view.text.split('\n').map(|s| ui.calc_text_size(s)[0]).collect();
+    let widest = captions.iter().map(|n| widths[n.line] + note_width(ui, n)).fold(widths.iter().copied().fold(0.0, f32::max), f32::max);
+    let width = gutter + code_width(ui, gutter, widest, pad[0]);
+    let height = ((view.original.len() + 1) as f32 * lh + 2.0 * pad[1]).max(ui.content_region_avail()[1] - 1.0);
+    let tip = Tip::new("Folded source", "Click to edit at that line or press Return to resume at the caret. The outline arrows open individual bodies");
+    let hit = touch(ui, "##rules-folded", [width, height], &tip);
+    let left = [hit.min[0], hit.min[1] + pad[1]];
+    let origin = [left[0] + gutter + pad[0], left[1]];
+    r.drawn = Some([origin[0] - pad[0], hit.min[1], width - gutter, height]);
+    let cursor = view.shown_byte(&r.text, r.cursor);
+    let marked: Vec<_> = r.analysis.diagnostics.iter().map(|d| {
+        (view.row(d.range.start.line as usize), rules_edit::severity_name(d.severity))
+    }).collect();
+    let spans: Vec<_> = rules_edit::spans(&r.text, &r.analysis.tokens).into_iter().filter_map(|mut s| {
+        s.line = view.visible(s.line)?;
+        Some(s)
+    }).collect();
+    let problems: Vec<_> = r.analysis.diagnostics.iter().filter_map(|d| {
+        view.visible(d.range.start.line as usize)?;
+        let from = view.shown_byte(&r.text, rules_edit::byte_at(&r.text, d.range.start));
+        let to = view.shown_byte(&r.text, rules_edit::byte_at(&r.text, d.range.end));
+        Some((from, to, rules_edit::severity_name(d.severity)))
+    }).collect();
+    frame(ui, hit.min, hit.max);
+    current_line(ui, &view.text, cursor, left, hit.max[0], lh);
+    numbered(ui, &view.text, cursor, &marked, left, gutter, pad[0], lh, &view.original);
+    paint(ui, &view.text, &spans, origin, lh);
+    underline(ui, &view.text, &problems, origin, lh);
+    let _ = draw_notes(ui, &view.text, &captions, origin, lh, false);
+    hit.ring(ui, &theme::paint(), false);
+    if changed { follow_caret(ui, &view.text, cursor, origin, lh, true); }
+    let byte = hit.hovered.then(|| view.source_byte(byte_under(ui, &view.text, origin, lh, ui.io().mouse_pos())));
+    drop(code);
+    if hit.clicked && let Some(at) = byte {
+        if !(ui.io().key_ctrl() || ui.io().key_super()) || r.go_to_definition(at).is_err() {
+            r.jump(at);
+        }
+    } else if hit.key(ui, Key::Enter) {
+        r.jump(r.cursor);
+    } else if let Some(at) = byte {
+        hover(ui, r, fonts, at);
+    }
 }
 
 /// The tag paths a string completes with: the open map's weapons, objects,
@@ -145,7 +216,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
                 hold = Some(r.cursor);
             }
         }
-        if ui.is_key_pressed(Key::F2)
+        if crate::ui::kit::rename::pressed(ui)
             && let Err(why) = r.start_rename()
         {
             notes.push(why);
@@ -177,11 +248,6 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
     let mut accepted = false;
     let mut typed = None;
     {
-        let _text = ui.push_style_color(StyleColor::Text, theme::HIDDEN_TEXT);
-        let _frame = ui.push_style_color(StyleColor::FrameBg, theme::HIDDEN_TEXT);
-        let _frame_hovered = ui.push_style_color(StyleColor::FrameBgHovered, theme::HIDDEN_TEXT);
-        let _frame_active = ui.push_style_color(StyleColor::FrameBgActive, theme::HIDDEN_TEXT);
-        let _caret = ui.push_style_color(StyleColor::InputTextCursor, theme::TEXT);
         let caret = Caret {
             want: &mut r.want_cursor,
             edit: &mut r.edit,
@@ -192,12 +258,9 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<r
             swallow,
             typed: &mut typed,
         };
-        let [x, y] = ui.cursor_pos();
-        ui.set_cursor_pos([x + gutter, y]);
-        ui.input_text_multiline("##rules-text", &mut r.text, [width, height]) // tip: the word under the pointer has its own
-            .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
-            .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
-            .build();
+        ui.indent_by(gutter);
+        crate::ui::kit::code::editor(ui, "##rules-text", &mut r.text, [width, height], caret);
+        ui.unindent_by(gutter);
     }
     r.typing = ui.is_item_active();
     interact::document_text(r.typing);
@@ -315,14 +378,11 @@ fn hover(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts, byte: usize) {
     }
     ui.tooltip(|| {
         let width = popup_width(ui);
-        {
-            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-            for (text, colour, _) in &problems {
-                ui.text_colored(*colour, text);
-            }
-            if problems.iter().any(|p| p.2) {
-                ui.text_disabled("Cmd+. for quick fixes");
-            }
+        for (text, colour, _) in &problems {
+            crate::ui::kit::words::paragraph(ui, text, *colour, width);
+        }
+        if problems.iter().any(|p| p.2) {
+            crate::ui::kit::words::muted(ui, "Cmd+. for quick fixes");
         }
         if !problems.is_empty() && !blocks.is_empty() {
             ui.separator();

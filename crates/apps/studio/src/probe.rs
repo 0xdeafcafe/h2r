@@ -13,6 +13,22 @@ use std::ffi::{CStr, CString, c_char, c_void};
 
 use dear_imgui_rs::sys;
 
+pub(crate) mod pose;
+
+/// Popup windows drawn on the last headless frame, back to front.
+pub(crate) fn popups() -> Vec<String> {
+    // SAFETY: the capture's ImGui context owns the popup stack and windows.
+    unsafe {
+        let Some(ctx) = sys::igGetCurrentContext().as_ref() else { return Vec::new() };
+        let open = &ctx.OpenPopupStack;
+        (0..open.Size).filter_map(|i| {
+            let w = (*open.Data.add(i as usize)).Window;
+            w.as_ref().filter(|w| w.Active && !w.Hidden)?;
+            Some(name_of(w))
+        }).collect()
+    }
+}
+
 /// A labelled widget the last frame drew: its full label (with any `##`
 /// id), the name of the window it is in, and its rectangle in points
 /// (`[x0, y0, x1, y1]`).
@@ -53,6 +69,8 @@ pub struct Window {
 
 #[derive(Default)]
 struct Frame {
+    #[cfg(test)]
+    words: Vec<(String, String)>,
     added: HashMap<u32, ([f32; 4], String)>,
     items: Vec<Item>,
 }
@@ -251,6 +269,30 @@ pub fn begin() {
 /// The labelled widgets recorded since [`begin`], in submission order.
 pub fn items() -> Vec<Item> {
     FRAME.with(|f| f.borrow().items.clone())
+}
+
+/// How many are recorded so far, and those after the first `n`: what one
+/// part of a page drew.
+#[cfg(test)]
+pub(crate) fn count() -> usize {
+    FRAME.with_borrow(|f| f.items.len())
+}
+
+#[cfg(test)]
+pub(crate) fn items_from(n: usize) -> Vec<Item> {
+    FRAME.with_borrow(|f| f.items.get(n..).map(<[Item]>::to_vec).unwrap_or_default())
+}
+
+/// What the kit painted, after fitting. A widget's ID can still carry its
+/// full name even when its caption is cut short or scrolled out of view.
+#[cfg(test)]
+pub(crate) fn painted(text: &str) {
+    FRAME.with_borrow_mut(|f| f.words.push((current_window(), text.to_owned())));
+}
+
+#[cfg(test)]
+pub(crate) fn says(window: &str, words: &str) -> bool {
+    FRAME.with_borrow(|f| f.words.iter().any(|(w, t)| w.contains(window) && t.contains(words)))
 }
 
 /// The windows drawn this frame (after it is built), front-most last.

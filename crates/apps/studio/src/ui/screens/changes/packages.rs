@@ -2,21 +2,22 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::StyleVar;
+use dear_imgui_rs::{StyleVar, WindowHoveredFlags};
 
-use super::command::{Ask, EARLIER, EXPORTS, LATER};
+use super::command::{Ask, EARLIER, EXPORTS, LATER, ROW_DRAG, carried_rows};
 use super::parts::{Pack, Ring, band, beside, counted};
 use crate::app::App;
 use crate::app::patch_store::UNSORTED_OFF;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
+use crate::ui::kit::drag;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::scroll;
 use crate::ui::screens::model::parts::words_in;
 use crate::ui::shell::Cx;
 
@@ -54,11 +55,23 @@ pub(super) fn switch(pack: &Pack) -> (&'static str, &'static str) {
 impl Packages {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, packs: &[Pack], shown: &str) -> Option<Ask> {
         let ui = cx.ui;
-        let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
+        let mut ask = None;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+        dock.top(size::PANE_TOOLS, |area| ask = self.tools(cx, area.width(), packs, shown));
+        dock.top(size::SEARCH, |area| {
+            search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, area.width());
+        });
+        dock.fill(|area| {
+            ask = self.list(cx, area.size(), packs, shown).or(ask.take());
+        });
+        ask
+    }
+
+    fn tools(&self, cx: &Cx<'_, '_>, w: f32, packs: &[Pack], shown: &str) -> Option<Ask> {
+        let ui = cx.ui;
         let mut ask = None;
         bar::ground(ui, w, size::PANE_TOOLS);
-        bar::pane_tools(ui, w, 2.0 * size::TOOL + bar::NEXT, |end| match end {
+        bar::pane_tools(ui, w, 2.0 * size::TOOL, |end| match end {
             bar::End::Left => {
                 if Tool::new("changes-new", Icon::New, "New package\u{2026}", "Makes a package, and saves go to it from then on").show(ui) {
                     ask = Some(Ask::New);
@@ -86,11 +99,13 @@ impl Packages {
                 }
             }
         });
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, w);
-        let top = y + size::PANE_TOOLS + size::SEARCH;
-        ui.set_cursor_screen_pos([x, top]);
-        scroll(ui, "##changes-packs", [w, (y + h - top).max(1.0)], || {
+        ask
+    }
+
+    fn list(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], packs: &[Pack], shown: &str) -> Option<Ask> {
+        let ui = cx.ui;
+        let mut ask = None;
+        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##changes-packs", room, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let needle = self.find.trim().to_lowercase();
             let fits = |p: &&Pack| p.name.to_lowercase().contains(&needle) || p.id.contains(&needle);
@@ -103,14 +118,17 @@ impl Packages {
                     words_in(ui, "No package of yours has those words in its name.");
                 }
                 for pack in some {
-                    ask = self.one(cx, packs, pack, pack.id == shown).or(ask.take());
+                    ask = self.one(cx, packs, pack, shown).or(ask.take());
                 }
+            }
+            if drag::carries(ROW_DRAG) {
+                drag::scroll_near_edge(ui);
             }
         });
         ask
     }
 
-    fn one(&mut self, cx: &mut Cx<'_, '_>, packs: &[Pack], pack: &Pack, shown: bool) -> Option<Ask> {
+    fn one(&mut self, cx: &mut Cx<'_, '_>, packs: &[Pack], pack: &Pack, shown: &str) -> Option<Ask> {
         let ui = cx.ui;
         let id = format!("changes-pack-{}", pack.id);
         let of = if pack.working { "Saves go here" } else { "" };
@@ -125,13 +143,29 @@ impl Packages {
             (None, true) => holds.as_str(),
             (None, false) => "It comes with the game",
         };
-        let mut row = Row::new(&id, &pack.name).icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(shown, cx.focused).does(does);
+        let mut row = Row::new(&id, &pack.name).list().icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(pack.id == shown, cx.focused).does(does);
         let (words, turns) = switch(pack);
         if !pack.fixed {
-            row = row.trail_on_hover(Icon::Show, words, turns);
+            row = row.eye(pack.on, words, turns);
         }
+        let (_, [right, _]) = Area::here(ui, [ui.content_region_avail()[0], size::row()]).corners();
         let hit = row.show(ui);
-        let mut ask = self.ring.came(&hit.at, &id).then(|| Ask::Show(pack.id.clone()));
+        if drag::carries(ROW_DRAG) {
+            if !ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM) {
+                return None;
+            }
+            let mut ask = None;
+            drag::land(ui, hit.at.min, [right, hit.at.max[1]], |carried| {
+                let (from, keys) = carried_rows(carried)?;
+                if let Err(why) = move_destination(pack, &from, shown) {
+                    return Some(Err(why.into()));
+                }
+                ask = Some(Ask::MoveTo { from, keys, to: pack.id.clone() });
+                Some(Ok(format!("Pick {} in Move to", pack.name)))
+            })?;
+            return ask;
+        }
+        let mut ask = self.ring.came(&hit.at, &id).then(|| Ask::Page(pack.id.clone()));
         if hit.trail {
             ask = Some(Ask::Switch(pack.id.clone(), !pack.on));
         } else if hit.opened {
@@ -146,8 +180,19 @@ impl Packages {
     /// The package `by` places on from the one shown.
     pub(super) fn step(&self, packs: &[Pack], shown: &str, by: isize) -> Option<Ask> {
         let ids: Vec<&str> = packs.iter().filter(|p| p.local).chain(packs.iter().filter(|p| !p.local)).map(|p| p.id.as_str()).collect();
-        beside(&ids, Some(&shown), by).filter(|id| **id != shown).map(|id| Ask::Show((*id).to_owned()))
+        beside(&ids, Some(&shown), by).filter(|id| **id != shown).map(|id| Ask::Page((*id).to_owned()))
     }
+}
+
+/// A drop picks another local package, including one that is switched off.
+fn move_destination(pack: &Pack, from: &str, shown: &str) -> Result<(), &'static str> {
+    if from != shown {
+        return Err("The package you started from is no longer shown");
+    }
+    if pack.id == from {
+        return Err("The changes are already in this package");
+    }
+    pack.why_fixed().map_or(Ok(()), Err)
 }
 
 /// The right-click menu of a package.

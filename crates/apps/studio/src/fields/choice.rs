@@ -33,7 +33,8 @@ impl Cx<'_, '_> {
         let tip = rows::tip(r, &facts);
         let change = self.change(r);
         if options.is_empty() {
-            let field = Shown { change, off: r.read_only, ..Shown::new("choice", tip, &shown, width) };
+            let made = if r.read_only.is_some() { Shown::new } else { Shown::opens };
+            let field = Shown { change, off: r.read_only, ..made("choice", tip, &shown, width) };
             if field.show(ui).clicked && r.read_only.is_none() {
                 self.open_picker(r, picker::What::Number);
             }
