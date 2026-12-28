@@ -12,7 +12,7 @@ use content::disc_mark;
 use content::store::write_atomic;
 use content_hash::Hasher;
 use editor_core::MapSource;
-use hostfs::File;
+use hostfs::{File, PathExt as _};
 use map::{Map, ResourceFile, TagId};
 use scenario_core::geometry::SHARED_CACHES;
 use scenario_core::scene::{self, BitmapRole, Image};
@@ -124,7 +124,7 @@ pub fn keep(dir: &Path, picture: &Picture) -> Result<String> {
     hash.update(&picture.rgba);
     let name = format!("{TEXTURES}/{}.png", hash.finish());
     let file = dir.join(&name);
-    if !file.is_file() {
+    if !file.fs_is_file() {
         let png = structure_import::picture::encode_png(picture)?;
         let png = disc_mark::seal_png(&png).context("a picture was not written as a PNG")?;
         write_atomic(&file, &png)?;

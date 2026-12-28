@@ -64,7 +64,8 @@ pub fn bring_ui(files: &'static [(&'static str, &'static [u8])]) {
 mod tests {
     use super::gated::{GATED, find, of_page};
     use super::shell::{
-        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, Unsaved, WebStudio, cut_too_big, list_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
+        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Structures, Tone, Unsaved, WebStudio, cut_too_big, list_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes,
+        structures_too_big, too_big,
     };
     use super::start::Lay;
     use map::build::{Block, TagPayload, TagSet};
@@ -341,6 +342,26 @@ mod tests {
         );
         assert_eq!(cut_too_big("one", 64 << 20, 512 << 20), None);
         assert!(cut_too_big("one", 65 << 20, 512 << 20).unwrap().contains("the most is 64 MiB"));
+    }
+
+    #[test]
+    fn the_structures_of_a_level_come_after_word_of_how_far_they_are() {
+        let mut s = WebStudio::new();
+        let level = || "lockout".to_owned();
+        s.incoming(Incoming::StructuresCutting { level: level(), doing: "Cutting".into(), done: 1, of: 3 });
+        let files = ["structures/tower.h2s", "pictures/tower.png"].map(|path| (path.to_owned(), vec![0; 5])).into();
+        s.incoming(Incoming::StructuresCut { level: level(), got: Ok(Structures { files, kept: false, unkept: None }) });
+        s.incoming(Incoming::StructuresCut { level: level(), got: Err("the disc is not open".into()) });
+        let said: Vec<&str> = s.editor().said.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(said, ["lockout: Cutting, 1 of 3", "lockout: 2 files", "lockout: the disc is not open"]);
+    }
+
+    #[test]
+    fn the_structures_of_every_level_share_an_eighth_of_the_memory() {
+        assert_eq!(structures_too_big("one", 32 << 20, 32 << 20, 512 << 20), None);
+        let why = structures_too_big("one", 33 << 20, 32 << 20, 512 << 20).unwrap();
+        assert!(why.contains("33 MiB") && why.contains("room for 32 MiB"), "{why}");
+        assert!(structures_too_big("one", 1, 65 << 20, 512 << 20).unwrap().contains("room for 0 MiB"));
     }
 
     #[test]

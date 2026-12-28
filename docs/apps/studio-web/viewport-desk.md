@@ -137,7 +137,6 @@ What each waits for:
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | Path: a piece's own length | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it |
 | World: a block-out's plan, its cards of the visual bible, and Play here | the generator's process, the bible's files and a running game. Block-out itself is [the native mode](../studio/blockout.md#in-the-browser) |
-| World: a structure of the game stood in the level, and a building moved by hand | the pack that `h2 structures pack` cuts, and `app::standing`, which follows it. The Building tool stands a building in [a map made here](web-editor.md#a-map-made-here), and takes it out |
 | Geometry: painting a texture, "In the game", new light | the Picture editor's documents, a running game, and a bake ([Limits](web-editor.md#limits)) |
 | Event: **Try this event** | a running game |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |

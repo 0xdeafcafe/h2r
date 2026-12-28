@@ -3,6 +3,7 @@ import { Batch } from "../../src/halo2/studio/kept";
 import { pieces } from "../../src/halo2/pieces";
 import { joined, layerPath, parted } from "../../src/halo2/studio/madeMaps";
 import { builtLevel } from "../../src/halo2/studio/packageLevels";
+import { boxed, forStudio, structureFiles, unboxed } from "../../src/halo2/studio/structures";
 import { NO_ROOM, why, xboxFile } from "../../src/halo2/studio/xbox";
 import { tagLists } from "../../src/halo2/studio/tagLists";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
@@ -50,6 +51,31 @@ describe("a map made here", () => {
 
   test("its map is in its package's folder, as h2studio has it", () => {
     expect(layerPath("hill")).toBe("/data/maps/hill/hill.map");
+  });
+});
+
+describe("a level's ready-made structures", () => {
+  const files = [
+    { path: "levels/lockout.h2s", bytes: new Uint8Array([1, 2]) },
+    { path: "structures/tower.h2s", bytes: new Uint8Array([3]) },
+    { path: "textures/00ff.png", bytes: new Uint8Array([4, 5, 6]) },
+  ];
+
+  test("they are kept as one record and come out of it as they were", () => {
+    expect(unboxed(boxed(files))).toEqual(files);
+    // A record that IndexedDB hands back may be a view into a larger buffer.
+    const wide = new Uint8Array([9, 9, ...boxed(files), 9]);
+    expect(unboxed(wide.subarray(2, wide.length - 1))).toEqual(files);
+    expect(unboxed(boxed([]))).toEqual([]);
+  });
+
+  test("Studio gets no textures: they stay with the page", () => {
+    expect(forStudio(files).map((f) => f.path)).toEqual(["levels/lockout.h2s", "structures/tower.h2s"]);
+  });
+
+  test("a build whose structures were not cut from this disc says what to do", async () => {
+    expect(await structureFiles([])).toEqual([]);
+    expect(structureFiles(["lockout"])).rejects.toThrow("The structures of lockout are not cut from your disc yet");
   });
 });
 

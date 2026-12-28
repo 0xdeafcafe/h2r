@@ -175,6 +175,7 @@ pub mod lsnd;
 /// A package's own picture.
 pub mod map_cards {
     mod file_picture;
+    pub(super) use file_picture::file_picture;
     pub use file_picture::package_picture;
 }
 pub mod map_tags;
@@ -304,6 +305,12 @@ pub mod string_drafts;
 pub mod string_ids;
 #[path = "browser/strings.rs"]
 mod strings;
+/// The ready-made structures that stand in the open map, the pack they are of,
+/// and the levels it is cut from.
+pub(crate) mod standing;
+#[path = "browser/structure_cuts.rs"]
+pub(crate) mod structure_cuts;
+pub(crate) mod structure_shelf;
 /// Why a building's call came to nothing.
 pub mod structure {
     mod error;
@@ -509,6 +516,8 @@ pub enum Action {
     SelectSurface(Option<usize>),
     SelectNav(Option<NavPick>),
     SelectStructure(Option<u32>),
+    /// Moves a ready-made structure, or what else its pane does.
+    Stand(standing::StandAction),
     FocusSelected,
     FrameAll,
     GestureSet { position: [f32; 3], ypr: [f32; 3] },
@@ -731,6 +740,12 @@ pub struct App {
     /// Ground and Paint.
     pub terrain: terrain::TerrainTool,
     pub(crate) building: building::BuildingTool,
+    /// The pack of structures, as the Library lists it.
+    pub(crate) structure_shelf: structure_shelf::StructureShelf,
+    /// The levels it is cut from, and the one that is being cut.
+    pub(crate) structure_cuts: structure_cuts::StructureCuts,
+    /// The structures that stand in the open map.
+    pub(crate) standing: standing::Standing,
     /// Block-out: the plain shapes of a level made here.
     pub blockout: blockout::Blockout,
     /// Water.
@@ -948,6 +963,9 @@ impl App {
             world: Default::default(),
             terrain: Default::default(),
             building: Default::default(),
+            structure_shelf: Default::default(),
+            structure_cuts: Default::default(),
+            standing: Default::default(),
             blockout: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
@@ -1480,7 +1498,11 @@ impl App {
             }
             Action::GestureScale(scale) => self.gesture(|s| s.gesture_scale(scale)),
             Action::VolumeGesture(frame) => self.gesture(|s| s.volume_gesture(&frame)),
-            Action::EndGesture => self.session.end_gesture(),
+            Action::EndGesture => {
+                self.session.end_gesture();
+                self.take_moved_structure();
+            }
+            Action::Stand(action) => self.run_stand(action),
             Action::SetArea { index, area, merge } => self.set_area(index, area, merge),
             Action::SealEdit => self.session.seal(),
             Action::SetField { block, index, field, value, merge } => self.set_field(block, index, &field, value, merge),
@@ -1719,6 +1741,11 @@ impl App {
         Ok(said)
     }
 
+    /// The browser has no Forge mode, which hides what stands in a level.
+    pub(crate) fn forge_mode_on(&self) -> bool {
+        false
+    }
+
     pub(crate) fn desk(&self) -> Desk<'_> {
         Desk {
             session: &self.session,
@@ -1735,6 +1762,7 @@ impl App {
             surgery: &self.surgery,
             lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
+            standing: &self.standing,
             encounters: &self.encounters,
             cinematics: &self.cinematics,
             creatures: &self.creatures,
@@ -1772,6 +1800,7 @@ impl App {
             surgery: &self.surgery,
             lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
+            standing: &self.standing,
             encounters: &self.encounters,
             cinematics: &self.cinematics,
             creatures: &self.creatures,

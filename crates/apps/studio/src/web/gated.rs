@@ -64,11 +64,6 @@ pub const GATED: &[Gated] = &[
         instead: "Tools > Block-out draws the shapes themselves, and Build puts them in the level",
     },
     Gated {
-        name: "A structure of the game stood in a level, and a building moved by hand",
-        why: "the structures come from a pack that a program on the computer cuts",
-        instead: "Building makes one, stands it in a map made with File > New, stands it elsewhere and takes it out again",
-    },
-    Gated {
         name: "Other clouds for a level the game gives some",
         why: "a level has one set of clouds, and those are in the game's own package, which h2studio changes",
         instead: "the World shows them. Any other level takes clouds of its own, and Build in the Skybox makes the level with them",

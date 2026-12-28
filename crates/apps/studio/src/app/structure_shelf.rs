@@ -76,7 +76,7 @@ impl App {
         let large = map_cards::file_picture(&pack.picture_at(key));
         let small = large.and_then(|p| {
             let (rgba, w, h) = super::lipsync_face::downsample(&p.rgba, [p.width, p.height], SMALLER);
-            map_cards::picture(w, h, rgba)
+            super::flat_picture::picture(w, h, rgba)
         });
         self.structure_shelf.pictures.insert(key.to_owned(), small);
     }
@@ -180,7 +180,7 @@ pub(crate) fn facing(at: [f32; 3], eye: [f32; 3]) -> f32 {
     ((turn / STEP).round() * STEP).rem_euclid(360.0) + 0.0
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

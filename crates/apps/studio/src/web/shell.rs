@@ -108,6 +108,18 @@ pub struct Cut {
     pub unkept: Option<String>,
 }
 
+/// The ready-made structures cut out of one level of the visitor's disc
+/// (`level_read::pack_levels`): the files of the pack by their path in it, but
+/// for the textures, which the page has.
+#[derive(Debug, Default)]
+pub struct Structures {
+    pub files: Vec<(String, Vec<u8>)>,
+    /// The browser had them from an earlier cut.
+    pub kept: bool,
+    /// Why it does not have them for the next visit.
+    pub unkept: Option<String>,
+}
+
 /// What the page hands the shell.
 #[derive(Debug)]
 pub enum Incoming {
@@ -142,6 +154,12 @@ pub enum Incoming {
     /// The buildings of a level asked for by [`Request::Cut`], or why there
     /// are none. A cut that was stopped sends nothing.
     Cut { level: String, got: Result<Cut, String> },
+    /// How far the cut of a level's ready-made structures is, as `Cutting`.
+    StructuresCutting { level: String, doing: String, done: usize, of: usize },
+    /// Those of a level that a [`Request::Structures`] or a
+    /// [`Request::KeptStructures`] asked for, or why there are none. A cut that
+    /// was stopped sends nothing.
+    StructuresCut { level: String, got: Result<Structures, String> },
     /// The map `map` is next of those whose tags are listed, after `done` of
     /// `of`.
     Listing { map: String, done: usize, of: usize },
@@ -249,6 +267,14 @@ pub enum Request {
     Cut(String),
     /// End the cut that runs, which then sends nothing.
     StopCut,
+    /// Cut the ready-made structures out of this level of the disc, unless the
+    /// browser has them from before (docs/apps/studio/structure-pack.md, "In
+    /// the browser").
+    Structures(String),
+    /// Those of these levels that the browser has from before.
+    KeptStructures(Vec<String>),
+    /// End the cut of structures that runs, which then sends nothing.
+    StopStructures,
     /// The tags of every map of the disc, as the browser has them from before,
     /// or with `read` the maps it lacks read too
     /// (docs/apps/studio-web/web-editor.md, "Every map's tags at once").
@@ -256,8 +282,9 @@ pub enum Request {
     /// End that reading, which then sends nothing.
     StopLists,
     /// Build a map out of the open disc (docs/apps/studio-web/web-editor.md,
-    /// "A map made here"), or the package `own` again.
-    Build { ask: String, own: Option<Own>, mesh: Option<(String, Vec<u8>)> },
+    /// "A map made here"), or the package `own` again, with the ready-made
+    /// structures of the levels `structures`, which the page has.
+    Build { ask: String, own: Option<Own>, mesh: Option<(String, Vec<u8>)>, structures: Vec<String> },
     /// End the build that runs, which then sends nothing.
     StopBuild,
     /// Build a package on levels of the open disc
@@ -342,6 +369,20 @@ pub fn cut_too_big(level: &str, held: u64, memory: u64) -> Option<String> {
             "the buildings of {level} are too much for the browser: they take {} MiB, and the most is {} MiB",
             held.div_ceil(1 << 20),
             most >> 20
+        )
+    })
+}
+
+/// Why the structures of `level` are not taken into a module of `memory`
+/// bytes that has `held` bytes of other levels' already: all of them stay in
+/// it.
+pub fn structures_too_big(level: &str, more: u64, held: u64, memory: u64) -> Option<String> {
+    let most = memory / 8;
+    (more.saturating_add(held) > most).then(|| {
+        format!(
+            "the structures of {level} are too much for the browser beside the others: they take {} MiB, and there is room for {} MiB",
+            more.div_ceil(1 << 20),
+            most.saturating_sub(held) >> 20
         )
     })
 }
@@ -499,6 +540,8 @@ impl WebStudio {
             Incoming::Summed { file, got } => self.editor.map_summed(&file, got),
             Incoming::Cutting { level, doing, done, of } => self.editor.building_heard(&level, &doing, done, of),
             Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
+            Incoming::StructuresCutting { level, doing, done, of } => self.editor.structures_cutting(&level, doing, done, of),
+            Incoming::StructuresCut { level, got } => self.editor.structures_cut(&level, got),
             Incoming::Listing { map, done, of } => self.editor.map_listing(&map, done, of),
             Incoming::Listed { map, got } => self.editor.map_listed(&map, got),
             Incoming::Lists { missing, of, failed, unkept } => self.editor.maps_listed(missing, of, failed, unkept),
@@ -1048,9 +1091,12 @@ impl WebStudio {
                 Ask::Cut(level) => self.requests.push(Request::Cut(level)),
                 Ask::StopRead => self.requests.push(Request::StopRead),
                 Ask::StopCut => self.requests.push(Request::StopCut),
+                Ask::Structures(level) => self.requests.push(Request::Structures(level)),
+                Ask::KeptStructures(levels) => self.requests.push(Request::KeptStructures(levels)),
+                Ask::StopStructures => self.requests.push(Request::StopStructures),
                 Ask::Lists { read } => self.requests.push(Request::Lists { read }),
                 Ask::StopLists => self.requests.push(Request::StopLists),
-                Ask::Build { ask, own, mesh } => self.requests.push(Request::Build { ask, own, mesh }),
+                Ask::Build { ask, own, mesh, structures } => self.requests.push(Request::Build { ask, own, mesh, structures }),
                 Ask::StopBuild => self.requests.push(Request::StopBuild),
                 Ask::Pack { ask, files } => self.requests.push(Request::Pack { ask, files }),
                 Ask::StopPack => self.requests.push(Request::StopPack),

@@ -23,7 +23,6 @@ mod ground;
 mod hand;
 mod keyed;
 mod items;
-#[cfg(feature = "native")]
 mod joining;
 pub(super) mod land;
 #[cfg(feature = "native")]
@@ -48,6 +47,9 @@ mod path;
 mod physics;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod pieces;
+#[cfg(not(feature = "native"))]
+#[path = "browser_pieces.rs"]
+pub(in crate::ui) mod pieces;
 mod place;
 #[cfg(feature = "native")]
 mod playtest;
@@ -56,7 +58,8 @@ mod properties;
 mod round;
 pub(super) mod sky;
 mod squads;
-#[cfg(feature = "native")]
+#[cfg(not(feature = "native"))]
+mod structure_cuts;
 mod structures;
 #[cfg(feature = "native")]
 pub(super) use squads::TEAMS;
@@ -175,7 +178,6 @@ pub(super) struct World {
     /// the pointer.
     carried: Option<String>,
     /// The structure carried over it now, and the point under the pointer.
-    #[cfg(feature = "native")]
     structure: Option<(String, scenario_edit::geometry::Vec3)>,
     /// The play session supplies its drawer only during a round.
     game: Option<fn(&mut Cx<'_, '_>)>,
@@ -207,7 +209,6 @@ impl Default for World {
             beside: Vec::new(),
             framing: None,
             carried: None,
-            #[cfg(feature = "native")]
             structure: None,
             game: None,
             #[cfg(feature = "native")]
@@ -260,7 +261,6 @@ enum Load {
     Tag(Payload),
     Copy(scenario_edit::BlockKind, usize),
     /// A structure of the player's own pack, by its key.
-    #[cfg(feature = "native")]
     Structure(String),
 }
 
@@ -268,7 +268,6 @@ fn load(cargo: &Cargo) -> Option<Load> {
     match cargo {
         Cargo::Tag { path, class } => Some(Load::Tag(Payload::Tag(format!("tag:{class}:{path}")))),
         Cargo::Thing(thing) => level::entry_of(thing).map(|(kind, i)| Load::Copy(kind, i)),
-        #[cfg(feature = "native")]
         Cargo::Structure(key) => Some(Load::Structure(key.clone())),
         _ => None,
     }
@@ -435,7 +434,6 @@ impl World {
         }
         let at = cx.studio.viewport.under.as_ref().and_then(|ray| app.session.surface_hit_visible(ray, &app.layers));
         let over = &mut self.carried;
-        #[cfg(feature = "native")]
         let structure = &mut self.structure;
         let dropped = drag::land(cx.ui, a, b, |carried| {
             let load = load(&carried.what)?;
@@ -452,7 +450,6 @@ impl World {
                     Some(why) => Err(why.to_owned()),
                     None => Ok("Puts a copy here".to_owned()),
                 },
-                #[cfg(feature = "native")]
                 Load::Structure(key) => match app.structures_off() {
                     Some(why) => Err(why.to_owned()),
                     None => {
@@ -470,7 +467,6 @@ impl World {
         cx.actions.extend(match load(&carried.what) {
             Some(Load::Tag(payload)) => Some(Action::Drop { payload, target: Target::Viewport { at } }),
             Some(Load::Copy(kind, i)) => Some(Action::PlaceAt(kind, Some(i), at)),
-            #[cfg(feature = "native")]
             Some(Load::Structure(key)) => {
                 self.structure = None;
                 if let Err(why) = cx.app.stand_structure(&key, at) {
@@ -646,6 +642,9 @@ impl Screen for World {
         }
         #[cfg(not(feature = "native"))]
         {
+            if structures::follow(cx, &mut self.inspection) {
+                self.bring = None;
+            }
             let shown = self.picture(cx);
             self.drawn(cx);
             if !shown {
@@ -658,7 +657,6 @@ impl Screen for World {
         let foot = false;
         let (min, max) = area.corners();
         self.landing(cx, min, max);
-        #[cfg(feature = "native")]
         joining::follow(cx, area, self.structure.take());
         let facts = if foot || self.player_view(cx.app) { None } else { self.hand(cx.app).facts(cx.app) };
         if let Some((name, facts)) = &facts {
@@ -677,8 +675,10 @@ impl Screen for World {
             if !structures::ask(cx, corner) {
                 self.bake_ask(cx, corner);
             }
-            structures::settle(cx);
         }
+        #[cfg(not(feature = "native"))]
+        structures::ask(cx, area.pad(Pad::all(space::WORD)));
+        structures::settle(cx);
         self.go.show(cx);
         crate::ui::kit::touch::settle_cursor(ui);
     }
@@ -847,7 +847,6 @@ impl Screen for World {
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
         let hint = level_picture::hint(app).unwrap_or(hint);
         // A picture that went away under a drag has nothing to say of it.
-        #[cfg(feature = "native")]
         let hint = drag::carrying().then(|| joining::hint(app)).flatten().unwrap_or(hint);
         #[cfg(feature = "native")]
         let hint = said::hint(app).unwrap_or(hint);

@@ -47,33 +47,4 @@ impl App {
     pub(super) fn light_when_built(&mut self) {
         self.bake_when_built();
     }
-
-    /// The building in hand was moved or taken away as a structure is, with
-    /// the arrow tools or `structure.place`: the ghost goes with it, and one
-    /// that is gone is no longer the map's.
-    pub(in crate::app::building) fn follow_standing(&mut self) {
-        if self.building.is_busy() {
-            return;
-        }
-        let Some(id) = self.building.names.stands else {
-            self.building.seen = None;
-            return;
-        };
-        let now = self.standing.get(id).map(|p| p.stand());
-        let was = self.building.seen.filter(|(of, _)| *of == id).map(|(_, at)| at);
-        self.building.seen = now.map(|at| (id, at));
-        let (Some(was), true) = (was, was != now) else { return };
-        let tool = &mut self.building;
-        match now {
-            Some(at) => {
-                if tool.ghost == Some(was) {
-                    tool.ghost = Some(at);
-                }
-                if let Some((_, stood)) = &mut tool.stood {
-                    *stood = at;
-                }
-            }
-            None => (tool.names.stands, tool.stood) = (None, None),
-        }
-    }
 }

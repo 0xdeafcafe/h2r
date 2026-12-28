@@ -54,7 +54,6 @@ pub(super) enum Stack {
     /// The level's events, in the open script.
     Events,
     /// Where the ready-made structures stand ([`super::standing`]).
-    #[cfg(feature = "native")]
     Structures,
     /// The Sky tool's history ([`super::environment_undo`]): many colours of
     /// the level's sky, water and lights, or its air and its mist, changed
@@ -117,7 +116,6 @@ impl App {
             (Stack::Tags, self.tags.newest_step()),
             (Stack::Events, self.events_newest()),
             (Stack::Path, self.path_steps(true).next().map(number)),
-            #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
             (Stack::Environment, self.environment_next(true)),
             (Stack::Water, self.sheets_steps(true).next().map(number)),
@@ -149,7 +147,6 @@ impl App {
             (Stack::Tags, self.tags_undone(made).map(number).filter(over).min()),
             (Stack::Events, self.events_undone(floor)),
             (Stack::Path, self.path_steps(false).next().map(number).filter(over)),
-            #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_undone(floor)),
@@ -431,7 +428,6 @@ impl App {
                 }
                 done
             }
-            #[cfg(feature = "native")]
             Stack::Structures => {
                 let label = self.structures_step(undo);
                 if let Some(label) = &label {

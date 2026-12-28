@@ -116,13 +116,6 @@ pub struct MeshAsk {
 }
 
 impl App {
-    /// The open package when New map made it (its directory has a
-    /// `report.json`).
-    pub fn structure_package(&self) -> Option<String> {
-        let name = self.opened_package()?;
-        let dir = self.structure_package_dir(name).ok()?;
-        dir.join("report.json").is_file().then(|| name.to_owned())
-    }
 
     /// The Problems rows of the open package's import: each line of its
     /// report's `imported.problems` (a material with no shader of its name

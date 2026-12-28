@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use starter_map::disc::Folder;
 use starter_map::placed::{self, Placements};
 use starter_map::{Kind, Request, Template, progress};
+use structure_pack::pack::FOLDER as PACK;
 
 /// What is asked of a job.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,12 +63,19 @@ pub struct Made {
 
 /// Every file under `folder`.
 pub fn files_of(folder: &Path) -> io::Result<Files> {
-    fn walk(folder: &Path, named: &str, out: &mut Files) -> io::Result<()> {
+    files_but(folder, None)
+}
+
+/// Every file under `folder` but for those of its folder `skipped`.
+fn files_but(folder: &Path, skipped: Option<&str>) -> io::Result<Files> {
+    fn walk(folder: &Path, named: &str, skipped: Option<&str>, out: &mut Files) -> io::Result<()> {
         for entry in hostfs::read_dir(folder)? {
             let entry = entry?;
             let name = format!("{named}{}", entry.file_name().to_string_lossy());
             if entry.file_type()?.is_dir() {
-                walk(&entry.path(), &format!("{name}/"), out)?;
+                if skipped != Some(name.as_str()) {
+                    walk(&entry.path(), &format!("{name}/"), skipped, out)?;
+                }
             } else {
                 out.insert(name, hostfs::read(entry.path())?);
             }
@@ -76,7 +84,7 @@ pub fn files_of(folder: &Path) -> io::Result<Files> {
     }
     let mut out = Files::new();
     if folder.fs_exists() {
-        walk(folder, "", &mut out)?;
+        walk(folder, "", skipped, &mut out)?;
     }
     Ok(out)
 }
@@ -86,7 +94,12 @@ pub fn files_of(folder: &Path) -> io::Result<Files> {
 /// many.
 pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize) + 'static) -> Result<Made, String> {
     let read = |e: io::Error| format!("the files of the map do not read: {e}");
-    let before = files_of(data).map_err(read)?;
+    // The page brings the structures the map uses. No build changes them.
+    let before = files_but(data, Some(PACK)).map_err(read)?;
+    let pack = data.join(PACK);
+    if pack.fs_exists() {
+        level_read::pack_levels::gather(&pack).map_err(|e| format!("the structures cut from your disc do not read: {e:#}"))?;
+    }
     let disc = Folder(maps.to_owned());
     let written = progress::watched(says, || match ask {
         Ask::New { title, kind, template, modes, replace } => {
@@ -115,7 +128,7 @@ pub fn run(ask: &Ask, data: &Path, maps: &Path, says: impl Fn(&str, usize, usize
         }
     });
     let written = written.map_err(|e| e.to_string())?;
-    let mut files = files_of(data).map_err(read)?;
+    let mut files = files_but(data, Some(PACK)).map_err(read)?;
     let report = files.get(&format!("maps/{}/report.json", written.name));
     let notes = report.map_or_else(Vec::new, |bytes| notes_of(bytes));
     let gone = before.keys().filter(|path| !files.contains_key(*path)).cloned().collect();
@@ -208,7 +221,10 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("maps/hill")).expect("a folder");
         std::fs::write(dir.path().join("maps/hill/report.json"), "{}").expect("a file");
         std::fs::write(dir.path().join("one"), "1").expect("a file");
-        let named = files_of(dir.path()).expect("they read");
+        std::fs::create_dir_all(dir.path().join(PACK)).expect("a folder");
+        std::fs::write(dir.path().join(PACK).join("structures.h2s"), "x").expect("a file");
+        assert_eq!(files_of(dir.path()).expect("they read").len(), 3);
+        let named = files_but(dir.path(), Some(PACK)).expect("they read");
         let want = [("maps/hill/report.json".to_owned(), b"{}".to_vec()), ("one".to_owned(), b"1".to_vec())];
         assert_eq!(named, Files::from(want));
     }

@@ -5,6 +5,8 @@
 //! (`crate::web::made`). The native twin is `app/new_map.rs`, whose names these
 //! are.
 
+use std::collections::BTreeSet;
+
 use scenario_edit::BlockKind;
 use scenario_edit::geometry::Camera;
 use starter_map::placed::Placements;
@@ -32,6 +34,8 @@ pub(super) enum For {
     Ground,
     Sky,
     Buildings,
+    /// The ready-made structures, where they stand now ([`super::standing`]).
+    Structures,
     /// The shapes of its block-out.
     Brushes,
 }
@@ -43,6 +47,7 @@ impl For {
             For::Ground => "the ground is built",
             For::Sky => "the sky is built",
             For::Buildings => "its buildings stand",
+            For::Structures => "its structures stand",
             For::Brushes => "the block-out is built",
         }
     }
@@ -53,9 +58,23 @@ impl For {
             For::Ground => "with its ground as it is",
             For::Sky => "under its own sky",
             For::Buildings => "with its buildings where they stand",
+            For::Structures => "with its structures where they stand",
             For::Brushes => "with its block-out as it is",
         }
     }
+}
+
+/// The ready-made structures a map is being built with.
+pub(super) struct Stands {
+    pub placed: Placements,
+}
+
+/// The levels that the pack's structures of `placed` are cut from: the page
+/// gives the build what it has of each.
+fn cut_from(placed: &Placements) -> Vec<String> {
+    let stands = |key: &str| placed.placed.iter().any(|p| p.key == key);
+    let levels: BTreeSet<&str> = placed.recipes.iter().filter(|r| stands(&r.key)).map(|r| r.level.as_str()).collect();
+    levels.into_iter().map(str::to_owned).collect()
 }
 
 /// A map being built.
@@ -71,6 +90,8 @@ pub struct Running {
     /// The disc it is built from (`Start::discs`).
     disc: u32,
     mesh: bool,
+    /// It builds these structures into the map.
+    pub(super) structures: Option<Stands>,
 }
 
 impl Running {
@@ -159,7 +180,7 @@ impl App {
     }
 
     /// Whether the open disc has a map of this file stem.
-    fn disc_has(&self, stem: &str) -> bool {
+    pub(super) fn disc_has(&self, stem: &str) -> bool {
         let mut maps = self.start.disc.iter().flat_map(|disc| &disc.maps);
         maps.any(|m| m.file().rsplit_once('.').map_or(m.file(), |(stem, _)| stem).eq_ignore_ascii_case(stem))
     }
@@ -180,7 +201,7 @@ impl App {
         }
         let title = title.trim();
         let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "modes": modes, "replace": false } });
-        self.start_build(title, None, &ask, None)
+        self.start_build(title, None, &ask, None, Vec::new())
     }
 
     /// File > New level from mesh, with the same defaults as the desktop.
@@ -195,13 +216,14 @@ impl App {
             return Err(why);
         }
         let ask = serde_json::json!({ "mesh": { "title": title, "file": file } });
-        self.start_build(&title, None, &ask, Some((file, bytes)))
+        self.start_build(&title, None, &ask, Some((file, bytes)), Vec::new())
     }
 
     /// Build the package `name` again out of what it keeps now, with the map as
     /// it was saved.
     pub(super) fn start_build_again(&mut self, name: &str, what: For) -> Result<(), StructureError> {
-        self.start_build_of(name, what, &serde_json::json!({ "again": { "name": name } }))
+        let levels = cut_from(&self.structures_placed(name)?);
+        self.start_build_of(name, what, &serde_json::json!({ "again": { "name": name } }), levels)
     }
 
     /// Build the package `name` again with exactly the structures of `to`
@@ -209,17 +231,35 @@ impl App {
     /// kept under, and the levels its pictures are in.
     pub(in crate::app) fn start_build_with(&mut self, name: &str, to: &Placements, building: Option<(String, Vec<String>)>) -> Result<(), StructureError> {
         let building = building.map(|(key, levels)| serde_json::json!({ "key": key, "levels": levels }));
-        let ask = serde_json::json!({ "stand": { "name": name, "placed": to.to_toml(), "building": building } });
-        self.start_build_of(name, For::Buildings, &ask)
+        self.start_stand(name, For::Buildings, to, building)
     }
 
-    /// Has the page do `ask` to the package `name`.
-    fn start_build_of(&mut self, name: &str, what: For, ask: &serde_json::Value) -> Result<(), StructureError> {
+    /// Build the open package `name` again with the structures of `placed`
+    /// where they were put by hand ([`super::standing`]). What was changed
+    /// meanwhile makes the build useless ([`App::structures_wanted`]).
+    pub(super) fn start_place_structures(&mut self, name: &str, _kind: Kind, placed: Placements) -> Result<(), String> {
+        self.start_stand(name, For::Structures, &placed, None).map_err(|e| e.to_string())?;
+        // Where it is seen from is kept with the structures.
+        self.drop_view();
+        if let Some(r) = &mut self.made_maps.running {
+            r.structures = Some(Stands { placed });
+        }
+        Ok(())
+    }
+
+    fn start_stand(&mut self, name: &str, what: For, to: &Placements, building: Option<serde_json::Value>) -> Result<(), StructureError> {
+        let ask = serde_json::json!({ "stand": { "name": name, "placed": to.to_toml(), "building": building } });
+        self.start_build_of(name, what, &ask, cut_from(to))
+    }
+
+    /// Has the page do `ask` to the package `name`. The structures that it
+    /// stands are cut from `levels`.
+    fn start_build_of(&mut self, name: &str, what: For, ask: &serde_json::Value, levels: Vec<String>) -> Result<(), StructureError> {
         if self.opened_package() == Some(name) && self.structures_unsaved() {
             return Err(Refused(format!("{name} has edits that are not saved. Save it first: it opens again once {}", what.done())));
         }
         level_docs::flush(self);
-        self.start_build(name, Some(what), ask, None).map_err(Refused)?;
+        self.start_build(name, Some(what), ask, None, levels).map_err(Refused)?;
         // Whatever it is built for, its brushes go in with the rest.
         let doc = self.blockout.doc().filter(|_| self.blockout.map() == Some(name)).cloned();
         self.blockout.live.send(doc);
@@ -277,9 +317,21 @@ impl App {
         }
     }
 
+    /// The build of `r` came to nothing.
+    fn build_failed(&mut self, r: &Running, why: String) {
+        self.made_maps.went = Some(false);
+        self.build_over(r, false);
+        match &r.structures {
+            Some(_) => self.structures_failed(&r.title, why.clone()),
+            None => self.error(format!("{} was not built: {why}", r.title)),
+        }
+        self.made_maps.error = Some(why);
+    }
+
     /// Has the page do `ask`: for a new map called `title`, or for the package
-    /// of that name `again`.
-    fn start_build(&mut self, title: &str, again: Option<For>, ask: &serde_json::Value, mesh: Option<(String, Vec<u8>)>) -> Result<(), String> {
+    /// of that name `again`. The page gives the build the structures it cut
+    /// out of `levels`.
+    fn start_build(&mut self, title: &str, again: Option<For>, ask: &serde_json::Value, mesh: Option<(String, Vec<u8>)>, levels: Vec<String>) -> Result<(), String> {
         if let Some(r) = &self.made_maps.running {
             return Err(format!("{} is being built: it comes first", r.title));
         }
@@ -288,7 +340,7 @@ impl App {
         }
         let own = again.map(|_| made::own(title, true)).transpose()?;
         let from_mesh = mesh.is_some();
-        self.start.ask(Ask::Build { ask: ask.to_string(), own, mesh });
+        self.start.ask(Ask::Build { ask: ask.to_string(), own, mesh, structures: levels });
         (self.made_maps.error, self.made_maps.went) = (None, None);
         self.made_maps.running = Some(Running {
             title: title.to_owned(),
@@ -299,6 +351,7 @@ impl App {
             again: again.map(|what| (title.to_owned(), what)),
             disc: self.start.discs,
             mesh: from_mesh,
+            structures: None,
         });
         self.info(format!("building {title} out of your disc..."));
         Ok(())
@@ -319,6 +372,10 @@ impl App {
         if let Some(r) = self.made_maps.running.take() {
             self.start.ask(Ask::StopBuild);
             self.build_over(&r, false);
+            if r.structures.is_some() {
+                // It would start by itself again: the pane has it to build.
+                return self.structures_failed(&r.title, "you stopped it".into());
+            }
             self.info(format!("Stopped building {}. Nothing of it is kept", r.title));
         }
     }
@@ -333,20 +390,27 @@ impl App {
     /// The map that was built, or why there is none.
     pub(crate) fn map_built(&mut self, got: Result<Built, String>) {
         let Some(r) = self.made_maps.running.take() else { return };
+        // The map was changed meanwhile: it is built once more with that, or
+        // once its edits are saved.
+        if let (Ok(_), Some(stands)) = (&got, &r.structures)
+            && !self.structures_wanted(&r.title, &stands.placed)
+        {
+            self.made_maps.went = None;
+            return self.build_over(&r, false);
+        }
         let kept = got.and_then(|built| match made::put(&built) {
             Ok(()) => Ok(built),
             Err(e) => Err(format!("its files were not kept: {e}")),
         });
-        self.made_maps.went = Some(kept.is_ok());
-        self.build_over(&r, kept.is_ok());
         let built = match kept {
             Ok(built) => built,
-            Err(why) => {
-                self.error(format!("{} was not built: {why}", r.title));
-                self.made_maps.error = Some(why);
-                return;
-            }
+            Err(why) => return self.build_failed(&r, why),
         };
+        self.made_maps.went = Some(true);
+        self.build_over(&r, true);
+        if let Some(stands) = &r.structures {
+            self.structures_built(&built.name, &stands.placed, r.started.elapsed().as_secs_f32());
+        }
         self.made_maps.look();
         level_docs::read_again(self);
         if let Some(id) = r.saves_to {
@@ -377,11 +441,7 @@ impl App {
     /// build whose disc was closed is over.
     pub(crate) fn poll_new_map(&mut self) {
         if let Some(r) = self.made_maps.running.take_if(|r| r.disc != self.start.discs) {
-            let why = "another disc was opened".to_owned();
-            self.made_maps.went = Some(false);
-            self.build_over(&r, false);
-            self.error(format!("{} was not built: {why}", r.title));
-            self.made_maps.error = Some(why);
+            self.build_failed(&r, "another disc was opened".to_owned());
         }
         let opened = self.start.made.as_deref().filter(|_| self.session.is_open());
         if let Some(lands) = self.made_maps.lands.take_if(|lands| Some(lands.name.as_str()) == opened) {

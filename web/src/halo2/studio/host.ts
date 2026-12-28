@@ -19,10 +19,12 @@ import { browserDisc, plainFolder, placeAction, type DiscChoice } from "../brows
 import { pick } from "../files";
 import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder, type GameFolder } from "../gameFolder";
 import type { MapReport } from "../report";
+import { SideWorker } from "../side";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
+import { forgetStructures, forStudio, keptLevels, keptOf, stopStructures, structureFiles, structures } from "./structures";
 import { stopLists, tagLists } from "./tagLists";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
 import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type StructureAsk, type XboxAsk } from "./model";
@@ -148,6 +150,7 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
   stopCut();
   stopLists();
   stopBuild();
+  forgetStructures();
   forgetLevels();
   stopXbox();
   const before = opened;
@@ -307,20 +310,57 @@ async function sum() {
   }
 }
 
+/** The files of a level of the disc for a worker of its own: its map, and the
+ * shared caches. */
+function discLevel(level: string): DiscFile[] {
+  const disc = opened;
+  const m = maps.find((x) => fileName(x.path).toLowerCase() === `${level.toLowerCase()}.map`);
+  if (!disc || !m) throw new Error(`${level} is not on the open disc.`);
+  return levelFiles(maps, m).map(({ name, map }) => {
+    const { handle, inside } = disc.where(map);
+    const file = disc.file(handle);
+    if (!file) throw new Error("The disc is not open any more.");
+    return { name, file, inside };
+  });
+}
+
+/** Hand Studio the ready-made structures of a level of the disc, kept from
+ * before or cut out of it now. What stops the cut asks for nothing more. */
+async function cutStructures(level: string) {
+  try {
+    const got = await structures(level, discLevel(level), (at) => push({ kind: "structuresCutting", level, ...at }));
+    const own = joined(forStudio(got.files));
+    push({ kind: "structuresCut", level, files: own.named, bytes: own.bytes, kept: got.kept, unkept: got.unkept });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") return;
+    push({ kind: "structuresCut", level, why: (e as Error).message ?? String(e) });
+  }
+}
+
+/** Hand Studio the ready-made structures this browser kept of the open disc. */
+async function keptStructures(asked: string[]) {
+  const disc = opened;
+  const levels = await keptLevels(asked.filter((level) => maps.some((m) => fileName(m.path).toLowerCase() === `${level}.map`)));
+  if (!levels.length) return;
+  const side = new SideWorker();
+  try {
+    for (const level of levels) {
+      const files = await keptOf(side, level, discLevel(level));
+      if (opened !== disc) return;
+      if (!files) continue;
+      const own = joined(forStudio(files));
+      push({ kind: "structuresCut", level, files: own.named, bytes: own.bytes, kept: true });
+    }
+  } finally {
+    side.stop();
+  }
+}
+
 /** Hand Studio the buildings of a level of the disc, kept from before or cut
  * out of it now. What stops the cut asks for nothing more. */
 async function cut(level: string) {
   try {
-    const disc = opened;
-    const m = maps.find((x) => fileName(x.path).toLowerCase() === `${level.toLowerCase()}.map`);
-    if (!disc || !m) throw new Error(`${level} is not on the open disc.`);
-    const files = levelFiles(maps, m).map(({ name, map }) => {
-      const { handle, inside } = disc.where(map);
-      const file = disc.file(handle);
-      if (!file) throw new Error("The disc is not open any more.");
-      return { name, file, inside };
-    });
-    const got = await buildings(level, files, (at) => push({ kind: "cutting", level, ...at }));
+    const got = await buildings(level, discLevel(level), (at) => push({ kind: "cutting", level, ...at }));
     push({ kind: "cut", level, ...got });
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") return;
@@ -368,7 +408,7 @@ async function xbox({ ask: what, own, files }: XboxAsk, bytes: Uint8Array = new 
 
 /** Build a map of the visitor's own out of the open disc, and hand Studio what
  * changed of its files. What stops the build asks for nothing more. */
-async function buildMap({ ask: what, own, mesh }: BuildAsk, bytes: Uint8Array = new Uint8Array()) {
+async function buildMap({ ask: what, own, mesh, structures: levels }: BuildAsk, bytes: Uint8Array = new Uint8Array()) {
   try {
     const disc = opened;
     if (!disc) throw new Error("Open your Halo 2 disc first: a map is built out of it.");
@@ -377,6 +417,7 @@ async function buildMap({ ask: what, own, mesh }: BuildAsk, bytes: Uint8Array = 
       const after = own?.files.reduce((n, file) => n + file.len, 0) ?? 0;
       files.push(asFile(`meshes/${mesh}`, bytes.subarray(after).slice()));
     }
+    if (levels?.length) files.push(...(await structureFiles(levels)));
     const got = await build(what, files, own ? packageOf(own, bytes) : null, (at) => push({ kind: "building", ...at }));
     const all = joined(got.files);
     push({ kind: "built", name: got.name, notes: got.notes, files: all.named, bytes: all.bytes, gone: got.gone, unkept: got.unkept });
@@ -533,6 +574,15 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "stopCut":
       stopCut();
+      break;
+    case "structures":
+      await cutStructures(text);
+      break;
+    case "keptStructures":
+      await keptStructures(JSON.parse(text) as string[]);
+      break;
+    case "stopStructures":
+      stopStructures();
       break;
     case "build":
       await buildMap(JSON.parse(text) as BuildAsk, bytes);

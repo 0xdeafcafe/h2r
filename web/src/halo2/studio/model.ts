@@ -24,6 +24,9 @@ export type HostEvent =
   | { kind: "cutting"; level: string; doing: string; done: number; of: number }
   | { kind: "cut"; level: string; bytes: Uint8Array; kept: boolean; unkept?: string }
   | { kind: "cut"; level: string; why: string }
+  | { kind: "structuresCutting"; level: string; doing: string; done: number; of: number }
+  | { kind: "structuresCut"; level: string; files: OwnFile[]; bytes: Uint8Array; kept: boolean; unkept?: string }
+  | { kind: "structuresCut"; level: string; why: string }
   | { kind: "listing"; map: string; done: number; of: number }
   | { kind: "listed"; map: string; bytes: Uint8Array }
   | { kind: "lists"; missing: number; of: number; failed: string[]; unkept?: string }
@@ -84,8 +87,9 @@ export interface MadeAsk { name: string; layer: string; files: OwnFile[] }
 export interface MapAsk { path: string; sha256?: string; patch: number; made?: MadeAsk }
 
 /** What Studio asks to build: `ask` for the worker
- * (crates/apps/h2-web/src/made_maps.rs), and the package it changes. */
-export interface BuildAsk { ask: unknown; own?: MadeAsk | null; mesh?: string | null }
+ * (crates/apps/h2-web/src/made_maps.rs), the package it changes, and the levels
+ * whose ready-made structures stand in it (structures.ts). */
+export interface BuildAsk { ask: unknown; own?: MadeAsk | null; mesh?: string | null; structures?: string[] }
 
 /** What Studio asks to build of a package: `ask` for packageLevels.ts, and the
  * packages' files, in the buffer beside it. */

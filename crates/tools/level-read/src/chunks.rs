@@ -484,7 +484,7 @@ impl Clock {
 
 /// What marks the map of the level `name` as the disc has it: its name, its
 /// length and its header, which has its build and a checksum of the rest.
-fn marks(source: &MapSource, name: &str) -> Result<Vec<u8>> {
+pub(crate) fn marks(source: &MapSource, name: &str) -> Result<Vec<u8>> {
     let (path, region) = source.location(name)?;
     let (from, long) = match region {
         Some(region) => region,

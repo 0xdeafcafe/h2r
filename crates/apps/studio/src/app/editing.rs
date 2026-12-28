@@ -198,7 +198,6 @@ impl App {
 
     /// Delete what is selected: the placements, else the trigger volume.
     pub(super) fn delete_picked(&mut self) {
-        #[cfg(feature = "native")]
         if let Some(id) = self.session.selected_stood().map(|s| s.id) {
             return self.run_stand(super::standing::StandAction::Remove(id));
         }
@@ -214,7 +213,6 @@ impl App {
 
     /// Copy what is selected in place.
     pub(super) fn duplicate_picked(&mut self) {
-        #[cfg(feature = "native")]
         if let Some(id) = self.session.selected_stood().map(|s| s.id) {
             return self.run_stand(super::standing::StandAction::Duplicate(id));
         }

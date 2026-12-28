@@ -6,7 +6,7 @@
 
 import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, TagsListed, XboxMade } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, StructuresCut, TagsListed, XboxMade } from "./protocol";
 
 /** Said when the browser kept the module from before the site changed. */
 const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
@@ -42,6 +42,10 @@ interface Exports {
   // module built without the `buildings` feature.
   h2w_buildings_key?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
   h2w_buildings_cut?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
+  // A level's ready-made structures (crates/apps/h2-web/src/structures.rs);
+  // missing in a module the browser kept from before it was there.
+  h2w_structures_key?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
+  h2w_structures_cut?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
   // A map of the visitor's own (crates/apps/h2-web/src/map_exports.rs); missing
   // in a module the browser kept from before it was there.
   h2w_map_build?(filesPtr: number, filesLen: number, askPtr: number, askLen: number): number;
@@ -349,6 +353,15 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         const info = withDisc(m, m.h2w_buildings_cut, q.files, q.level, NO_BUILDINGS) as Omit<BuildingsCut, "stock">;
         const stock = takeSaved(m).buffer as ArrayBuffer;
         reply({ ok: { ...info, stock } satisfies BuildingsCut }, [stock]);
+        break;
+      }
+      case "structures.key":
+        reply({ ok: withDisc(m, m.h2w_structures_key, q.files, q.level, OLD_MODULE) });
+        break;
+      case "structures.cut": {
+        const info = withDisc(m, m.h2w_structures_cut, q.files, q.level, OLD_MODULE) as Omit<StructuresCut, "bytes">;
+        const bytes = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, bytes } satisfies StructuresCut }, [bytes]);
         break;
       }
       case "map.build": {

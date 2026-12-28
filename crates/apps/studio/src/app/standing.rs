@@ -11,21 +11,33 @@
 //! A change shows at once, and the map is built with it once no other has
 //! come for a moment and the map has no unsaved edits: the build opens the
 //! map anew. One that is made while the map is being built makes that build
-//! useless, and it is not written ([`App::structures_wanted`]).
+//! useless, and it is not written: `h2studio` asks before it writes
+//! ([`App::structures_wanted`]), and the browser lets go of what the page
+//! built ([`super::made_maps`]).
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+#[cfg(feature = "native")]
+use std::sync::mpsc;
+use std::time::Duration;
 
 use scenario_edit::Stood;
 use scenario_edit::geometry::{self, Bounds, Camera, Vec3};
 use starter_map::Kind;
+use timeline::host_clock::Instant;
 use starter_map::placed::{Add, Building, Change, Pack, Placed, Placements, Sketch, Stand, Summary, keep_waiting, load_waiting};
 
 mod over;
 
 use super::shell::Page;
-use super::{App, ToolKind};
+use super::App;
+#[cfg(not(feature = "native"))]
+use super::made_maps::Running;
+#[cfg(feature = "native")]
+use super::new_map::Running;
+#[cfg(feature = "native")]
+use super::ToolKind;
+#[cfg(feature = "native")]
 use crate::play::warm::PlayState;
 
 /// How long after the last change the map is built again.
@@ -86,6 +98,7 @@ impl From<Sketch> for Shape {
 type Read = Option<Arc<Shape>>;
 
 enum Reading {
+    #[cfg(feature = "native")]
     Coming(mpsc::Receiver<Read>),
     /// None for one that the pack does not have.
     There(Read),
@@ -160,6 +173,7 @@ impl Standing {
 
     /// Another map is called `name` now: where structures stand is read again,
     /// and no step is left.
+    #[cfg(feature = "native")]
     pub(super) fn forget(&mut self, name: &str) {
         if self.package.as_deref() == Some(name) {
             self.leave();
@@ -203,6 +217,7 @@ impl Standing {
     pub(crate) fn shape(&self, key: &str) -> Option<&Arc<Shape>> {
         match self.shapes.get(key)? {
             Reading::There(shape) => shape.as_ref(),
+            #[cfg(feature = "native")]
             Reading::Coming(_) => None,
         }
     }
@@ -276,7 +291,7 @@ impl App {
     /// Reads where the structures of the open package stand when another one
     /// opens, or the same one anew.
     fn follow_structures(&mut self) {
-        if self.loads.busy() {
+        if self.structures_loading() {
             return;
         }
         let (open, rev, forge) = (self.opened_package(), self.session.world_rev(), self.forge_mode_on());
@@ -320,6 +335,7 @@ impl App {
         self.show_structures();
         if let Some(back) = back {
             *self.session.camera_mut() = back.camera;
+            #[cfg(feature = "native")]
             self.keep_level_camera();
             if back.picked.is_some() {
                 self.pick_structure(back.picked);
@@ -335,8 +351,9 @@ impl App {
     }
 
     /// Starts reading the structures that stand in the map and takes those
-    /// that are in.
+    /// that are in. The browser has no thread for it, so it reads one a frame.
     fn read_shapes(&mut self) {
+        #[cfg(feature = "native")]
         for reading in self.standing.shapes.values_mut() {
             let Reading::Coming(rx) = reading else { continue };
             let shape = match rx.try_recv() {
@@ -363,8 +380,11 @@ impl App {
             self.standing.shapes.clear();
             self.standing.pack = pack.clone();
         }
-        let (aside, data) = (self.aside(), self.data_root());
-        for key in missing(&self.standing) {
+        #[cfg(feature = "native")]
+        let aside = self.aside();
+        let data = self.data_root();
+        let at_once = if cfg!(feature = "native") { usize::MAX } else { 1 };
+        for key in missing(&self.standing).into_iter().take(at_once) {
             let s = &self.standing;
             let own = s.now.building(&key).or_else(|| s.built.building(&key)).is_some();
             let (pack, data, of) = (pack.clone().filter(|_| !own), data.clone(), key.clone());
@@ -376,6 +396,9 @@ impl App {
                 };
                 Some(Arc::new(Sketch::of(&packed.ok()?).into()))
             };
+            #[cfg(not(feature = "native"))]
+            let reading = Reading::There(read());
+            #[cfg(feature = "native")]
             let reading = if aside {
                 let (tx, rx) = mpsc::channel();
                 std::thread::spawn(move || {
@@ -389,6 +412,9 @@ impl App {
             self.standing.shapes.insert(key, reading);
         }
         self.standing.stale = true;
+        if !missing(&self.standing).is_empty() {
+            crate::perf::keep_drawing("the structures' shapes");
+        }
     }
 
     /// Gives the session where each stands, but not under a drag: it has the
@@ -406,7 +432,7 @@ impl App {
 
     /// Why no structure can be stood, if none can.
     pub(crate) fn structures_off(&self) -> Option<&'static str> {
-        if self.source().is_none() {
+        if !self.structures_disc() {
             return Some("Open your Halo 2 disc first");
         }
         if self.forge_mode_on() {
@@ -644,7 +670,9 @@ impl App {
         Some(label)
     }
 
-    /// Whether the map has edits that building and opening it would lose.
+    /// Whether the map has edits that building and opening it would lose. The
+    /// browser's is with the maps it builds ([`super::made_maps`]).
+    #[cfg(feature = "native")]
     pub(crate) fn structures_unsaved(&self) -> bool {
         self.tool_dirty(ToolKind::Scenario) || self.tool_dirty(ToolKind::Textures)
     }
@@ -654,20 +682,59 @@ impl App {
         if self.front_page() != Page::World {
             return Some("The map is built once the World is in front again");
         }
-        if self.pairing.play_state == PlayState::Playing {
-            return Some("The map is built once you stop playing");
+        #[cfg(feature = "native")]
+        {
+            if self.pairing.play_state == PlayState::Playing {
+                return Some("The map is built once you stop playing");
+            }
+            // Opening the map anew would lose them.
+            if self.place_tools.rocks.marks().next().is_some() {
+                return Some("The map is built once the rocks that wait in it are built in, or cleared");
+            }
         }
-        // Opening the map anew would lose them.
-        let rocks = self.place_tools.rocks.marks().next().is_some();
-        rocks.then_some("The map is built once the rocks that wait in it are built in, or cleared")
+        None
     }
 
     /// A drag, or a file being read or written, is in the way for a moment.
     fn structures_held(&self) -> bool {
-        self.loads.busy() || self.saves.busy() || self.place_tools.rocks.asked_for() || self.session.in_gesture() || self.standing.dragging
+        #[cfg(feature = "native")]
+        if self.saves.busy() || self.place_tools.rocks.asked_for() {
+            return true;
+        }
+        self.structures_loading() || self.session.in_gesture() || self.standing.dragging
     }
 
-    fn structures_building(&self) -> Option<&super::new_map::Running> {
+    #[cfg(feature = "native")]
+    fn structures_loading(&self) -> bool {
+        self.loads.busy()
+    }
+
+    /// The page reads a map elsewhere, and hands it over whole.
+    #[cfg(not(feature = "native"))]
+    fn structures_loading(&self) -> bool {
+        false
+    }
+
+    /// Whether the disc is open that a map is built from.
+    #[cfg(feature = "native")]
+    fn structures_disc(&self) -> bool {
+        self.source().is_some()
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn structures_disc(&self) -> bool {
+        self.start.disc.is_some()
+    }
+
+    /// The structures the pack did not have are looked for again: more of it
+    /// is there now.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn structures_more(&mut self) {
+        self.standing.shapes.retain(|_, r| !matches!(r, Reading::There(None)));
+        self.standing.stale = true;
+    }
+
+    fn structures_building(&self) -> Option<&Running> {
         self.new_map_running().filter(|r| r.structures.is_some() && Some(r.title.as_str()) == self.standing.package.as_deref())
     }
 
@@ -687,7 +754,7 @@ impl App {
         if self.structures_unsaved() {
             return Stage::Unsaved;
         }
-        if self.source().is_none() {
+        if !self.structures_disc() {
             return Stage::Waits("The map is built once your Halo 2 disc is open");
         }
         if self.new_map_running().is_some() {
@@ -728,7 +795,7 @@ impl App {
         if !s.waits || s.failed.is_some() || self.new_map_running().is_some() || self.structures_held() {
             return;
         }
-        if self.source().is_none() || self.structures_rest().is_some() || self.structures_unsaved() {
+        if !self.structures_disc() || self.structures_rest().is_some() || self.structures_unsaved() {
             return;
         }
         if s.changed.is_some_and(|at| at.elapsed() < SETTLE) {
@@ -774,6 +841,7 @@ impl App {
 
     /// Opens the ground, when a build of the open map with `to` moves a
     /// building on it: a call has no frames to wait for that in.
+    #[cfg(feature = "native")]
     pub(super) fn open_ground_for(&mut self, to: &Placements) {
         let from = self.standing.built.clone();
         if self.buildings_wait(&from, to).is_some() {
@@ -800,6 +868,7 @@ impl App {
     /// Whether the map `name` built with `placed` is still to be written: it
     /// is opened anew then, so a map with edits would lose them. None while
     /// that cannot be said yet, unless someone `waits` for the answer.
+    #[cfg(feature = "native")]
     pub(super) fn structures_wanted(&self, name: &str, placed: &Placements, waits: bool) -> Option<bool> {
         if !waits && self.structures_held() {
             return None;
@@ -811,6 +880,14 @@ impl App {
             return Some(false);
         }
         (waits || self.structures_rest().is_none()).then_some(true)
+    }
+
+    /// Whether the open map `name` that the page built with `placed` is still
+    /// the one to open: it was changed meanwhile, or has edits that opening it
+    /// anew would lose.
+    #[cfg(not(feature = "native"))]
+    pub(super) fn structures_wanted(&self, name: &str, placed: &Placements) -> bool {
+        self.opened_package() != Some(name) || self.standing.now.stands_as(placed) && !self.structures_unsaved()
     }
 
     /// Map `name` was built with `placed` in `secs` seconds. Whether it is
@@ -851,12 +928,14 @@ impl App {
 
     /// Where the structures of package `name` are to stand, built or not, when
     /// it is the open one.
+    #[cfg(feature = "native")]
     pub(super) fn open_structures(&mut self, name: &str) -> Option<Placements> {
         self.follow_structures();
         (self.standing.package.as_deref() == Some(name)).then(|| self.standing.now.clone())
     }
 
     /// `placed` stand in the open map from here on: one undo step.
+    #[cfg(feature = "native")]
     pub(super) fn set_structures(&mut self, placed: Placements) -> Result<(), String> {
         self.change_structures("place structures".into(), |all| {
             *all = placed;
@@ -891,6 +970,6 @@ fn whole_turn(turn: f32) -> f32 {
     turn.rem_euclid(360.0) + 0.0
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "standing_tests.rs"]
 mod tests;

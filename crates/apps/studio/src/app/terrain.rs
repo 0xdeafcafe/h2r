@@ -47,9 +47,7 @@ mod tests;
 use caves::CaveWays;
 use edges::{Ends, Loses};
 use grips::Which;
-#[cfg(feature = "native")]
 pub(crate) use along::{Count, Went};
-#[cfg(feature = "native")]
 pub(in crate::app) use along::{stood, turned};
 pub(crate) use halves::Along;
 use halves::Copies;

@@ -68,7 +68,10 @@ fn facts(cx: &Cx<'_, '_>, id: u32, across: Option<Vec3>) {
         return;
     }
     let Some(is) = cx.app.standing.summary(id) else {
+        #[cfg(feature = "native")]
         let words = "Your pack of structures does not have this one. Run h2 structures pack to build it from your disc";
+        #[cfg(not(feature = "native"))]
+        let words = "The level it comes from is not cut from your disc yet. Cut it in the Library, under Structures";
         return parts::lines(ui, Icon::Warning, theme::WARN, words);
     };
     shown(ui, "structure-from", Tip::new("From", "The level of your disc it is cut from"), &is.from);
@@ -150,7 +153,7 @@ fn build(cx: &mut Cx<'_, '_>, stage: &Stage) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

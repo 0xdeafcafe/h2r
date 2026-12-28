@@ -28,6 +28,7 @@ pub mod chunks;
 pub mod cutter;
 pub mod looks;
 pub mod pack;
+pub mod pack_levels;
 pub mod palettes;
 pub mod ready;
 pub mod rooms;

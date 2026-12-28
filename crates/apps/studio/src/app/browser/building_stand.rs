@@ -41,8 +41,6 @@ impl App {
     /// The page bakes no light.
     pub(super) fn light_when_built(&mut self) {}
 
-    /// Nothing else moves a building here.
-    pub(in crate::app::building) fn follow_standing(&mut self) {}
 
     /// Takes the building in hand out of the level it stands in. It stays in
     /// hand.

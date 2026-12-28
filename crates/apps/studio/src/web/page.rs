@@ -22,7 +22,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
 use super::made::{Built, Own};
-use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
+use super::shell::{Cut, DiscMap, Incoming, Request, Structures, cut_too_big, file_too_big, level_too_big, list_too_big, memory, structures_too_big, too_big};
 
 /// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
 const THEME_KEY: &str = "h2r.studio.theme";
@@ -131,14 +131,31 @@ fn built(e: &JsValue) -> Result<Built, String> {
     if let Some(why) = file_too_big("What the build made beside the map", held, memory()) {
         return Err(why);
     }
-    let mut at = 0;
-    let mut files = Vec::new();
-    for file in &list("files") {
-        let len = count(file, "len") as u32;
-        files.push((string(file, "path"), bytes.subarray(at, at + len).to_vec()));
-        at += len;
-    }
+    let files = parted(&list("files"), &bytes);
     Ok(Built { name: string(e, "name"), notes: words("notes"), files, gone: words("gone"), unkept: field(e, "unkept").as_string() })
+}
+
+/// The files that `named` lists (`OwnFile`), which `bytes` has one after
+/// another.
+fn parted(named: &[JsValue], bytes: &Uint8Array) -> Vec<(String, Vec<u8>)> {
+    let mut at = 0;
+    let part = |file: &JsValue| {
+        let from = at;
+        at += count(file, "len") as u32;
+        (string(file, "path"), bytes.subarray(from, at).to_vec())
+    };
+    named.iter().map(part).collect()
+}
+
+/// A level's ready-made structures, which the page cut or kept.
+fn structures(e: &JsValue, level: &str) -> Result<Structures, String> {
+    let bytes = field(e, "bytes").dyn_into::<Uint8Array>().map_err(|_| string(e, "why"))?;
+    // Refused before it is copied into the shared memory.
+    if let Some(why) = structures_too_big(level, u64::from(bytes.length()), 0, memory()) {
+        return Err(why);
+    }
+    let named = field(e, "files").dyn_into::<Array>().map(|all| all.iter().collect::<Vec<_>>()).unwrap_or_default();
+    Ok(Structures { files: parted(&named, &bytes), kept: field(e, "kept").is_truthy(), unkept: field(e, "unkept").as_string() })
 }
 
 /// `files` as the host takes them (`OwnFile`), their bytes put after what
@@ -234,6 +251,12 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             };
             Incoming::Cut { level, got }
         }
+        "structuresCutting" => Incoming::StructuresCutting { level: string(e, "level"), doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
+        "structuresCut" => {
+            let level = string(e, "level");
+            let got = structures(e, &level);
+            Incoming::StructuresCut { level, got }
+        }
         "listing" => Incoming::Listing { map: string(e, "map"), done: count(e, "done"), of: count(e, "of") },
         "listed" => {
             let bytes = field(e, "bytes").dyn_into::<Uint8Array>().ok()?;
@@ -321,7 +344,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
             let ask = serde_json::json!({ "path": path, "sha256": sum, "patch": patch, "made": made });
             host_request("openMap", &ask.to_string(), bytes.map(|b| Uint8Array::from(&b[..])))
         }
-        Request::Build { ask, own, mesh } => {
+        Request::Build { ask, own, mesh, structures } => {
             let mut bytes = Vec::new();
             let own = own.map(|own| package(&own, &mut bytes));
             // It is JSON already, for the worker to read.
@@ -329,7 +352,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
                 bytes.extend(source);
                 name
             });
-            let text = format!(r#"{{"ask":{ask},"own":{},"mesh":{}}}"#, serde_json::json!(own), serde_json::json!(mesh));
+            let text = format!(r#"{{"ask":{ask},"own":{},"mesh":{},"structures":{}}}"#, serde_json::json!(own), serde_json::json!(mesh), serde_json::json!(structures));
             host_request("build", &text, Some(Uint8Array::from(&bytes[..])))
         }
         Request::StopBuild => host_request("stopBuild", "", None),
@@ -372,6 +395,9 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickPackage => host_request("pickPackage", "", None),
         Request::Cut(level) => host_request("cut", &level, None),
         Request::StopCut => host_request("stopCut", "", None),
+        Request::Structures(level) => host_request("structures", &level, None),
+        Request::KeptStructures(levels) => host_request("keptStructures", &serde_json::json!(levels).to_string(), None),
+        Request::StopStructures => host_request("stopStructures", "", None),
         Request::Lists { read } => host_request("lists", if read { "read" } else { "" }, None),
         Request::StopLists => host_request("stopLists", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),

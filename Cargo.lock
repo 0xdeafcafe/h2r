@@ -6608,6 +6608,7 @@ dependencies = [
 name = "h2-web"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "assets",
  "content",
  "editor-core",
@@ -6622,6 +6623,7 @@ dependencies = [
  "serde_json",
  "starter-map",
  "structure-import",
+ "structure-pack",
  "studio-proto",
  "tag-defs-data",
  "tags",

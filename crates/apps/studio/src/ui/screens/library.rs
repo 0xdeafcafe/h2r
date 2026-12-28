@@ -84,12 +84,14 @@ impl SharedPane for Library {
         cx.app.frame.library.inside = cx.focused;
         let find = interact::find_asked(interact::Panel::Library);
         let place = std::mem::take(&mut cx.app.world.pieces_asked);
-        #[cfg(feature = "native")]
         if place && (cx.app.world.browse_structures || cx.app.structure_shelf.picked.is_some()) {
-            self.game = None;
             self.find.clear();
             cx.app.frame.library.focus = false;
-            cx.studio.pieces.this_level = false;
+            #[cfg(feature = "native")]
+            {
+                self.game = None;
+                cx.studio.pieces.this_level = false;
+            }
         }
         let asked = cx.app.frame.library.focus;
         if find || asked || place {
@@ -245,10 +247,12 @@ impl Library {
     }
 }
 
-/// The browser can place a new entry of any kind offered by the Place tool.
-/// Its palette of disc tags lives in Objects.
+/// The browser can place a new entry of any kind offered by the Place tool,
+/// and stand the structures it cut from the disc. Its palette of disc tags
+/// lives in Objects.
 #[cfg(not(feature = "native"))]
 fn browser_pieces(cx: &mut Cx<'_, '_>, find: &mut String, focus: bool, body: Area) {
+    use super::world::pieces;
     use crate::app::world_tool::{WorldTool, block_piece};
     use crate::ui::kit::row::Row;
     let ui = cx.ui;
@@ -262,8 +266,9 @@ fn browser_pieces(cx: &mut Cx<'_, '_>, find: &mut String, focus: bool, body: Are
         return;
     }
     let text = find.trim().to_lowercase();
+    let alone = pieces::structures_alone(cx);
     dock.rest().scroll(ui, "##library-pieces-list", |list| list.put(|_| {
-        for (kind, words) in crate::viewport::tools::PLACEABLE {
+        for (kind, words) in crate::viewport::tools::PLACEABLE.into_iter().filter(|_| !alone) {
             if !words.to_lowercase().contains(&text) { continue }
             let piece = block_piece(kind);
             let take = Row::new(&format!("library-piece-{}", kind.name()), words).list().icon(Icon::Crate)
@@ -276,6 +281,7 @@ fn browser_pieces(cx: &mut Cx<'_, '_>, find: &mut String, focus: bool, body: Are
                 }
             }
         }
+        pieces::structures(cx, find);
     }));
 }
 

@@ -151,7 +151,7 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use scenario_edit::halves::HalfPlane;
 

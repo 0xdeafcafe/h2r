@@ -9,7 +9,6 @@ mod level;
 mod placed;
 #[cfg(feature = "native")]
 mod seen;
-#[cfg(feature = "native")]
 mod structure;
 mod volume;
 pub(super) use volume::volume_event_name;
@@ -88,10 +87,11 @@ pub(super) fn about(app: &App) -> About {
     if app.areas.mode == AreaMode::Geometry || app.modeling.session.active.is_some() {
         return About::Shape;
     }
-    #[cfg(feature = "native")]
     if app.structure_shelf.picked.is_some() {
         return About::Structure;
-    } else if let Some(pick) = app.pairing.environment.picked {
+    }
+    #[cfg(feature = "native")]
+    if let Some(pick) = app.pairing.environment.picked {
         return About::Sky(pick);
     }
     let session = &app.session;
@@ -295,7 +295,6 @@ pub(super) struct Properties {
     placed: placed::Placed,
     volume: volume::Volume,
     squad_links_open: bool,
-    #[cfg(feature = "native")]
     structure: structure::Structure,
     #[cfg(feature = "native")]
     seen: seen::Seen,
@@ -311,7 +310,6 @@ impl Default for Properties {
             placed: Default::default(),
             volume: Default::default(),
             squad_links_open: true,
-            #[cfg(feature = "native")]
             structure: Default::default(),
             #[cfg(feature = "native")]
             seen: Default::default(),
@@ -423,7 +421,7 @@ impl Properties {
                 feedback::empty(ui, "properties-shape", Icon::Mesh, "The level's shape is open", more, None, room);
             }
             #[cfg(not(feature = "native"))]
-            About::Piece | About::Structure | About::Surface | About::Ground(_) | About::Loose(_) | About::Tag(_) => {
+            About::Piece | About::Surface | About::Ground(_) | About::Loose(_) | About::Tag(_) => {
                 feedback::empty(ui, "properties-left-out", Icon::Info, "Not in the browser", "What is selected is worked on with a tool the page has not got", None, room);
             }
             #[cfg(feature = "native")]
@@ -445,7 +443,6 @@ impl Properties {
                     links::visit(cx, target);
                 }
             }),
-            #[cfg(feature = "native")]
             About::Structure => scroll(ui, "##world-properties-structure", room, || {
                 if super::structures::inspecting(cx) {
                     super::structures::inspect(cx);

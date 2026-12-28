@@ -34,7 +34,6 @@ impl Along {
 pub(super) struct Others {
     pub waters: Option<u64>,
     pub sheets: Option<u64>,
-    #[cfg(feature = "native")]
     pub structures: Option<u64>,
     /// The block-out has no numbers: it is taken back while it is as this
     /// left it.
@@ -45,10 +44,10 @@ pub(super) struct Others {
 impl Others {
     pub fn any(&self) -> bool {
         #[cfg(feature = "native")]
-        if self.structures.is_some() || self.brushes.is_some() {
+        if self.brushes.is_some() {
             return true;
         }
-        self.waters.is_some() || self.sheets.is_some()
+        self.waters.is_some() || self.sheets.is_some() || self.structures.is_some()
     }
 }
 
