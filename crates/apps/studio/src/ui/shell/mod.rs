@@ -47,7 +47,7 @@ mod tab_words;
 #[cfg(feature = "native")]
 mod toolbar;
 #[path = "window_panes/changes.rs"]
-mod changes;
+pub(in crate::ui) mod changes;
 #[cfg(feature = "native")]
 #[path = "window_panes/review.rs"]
 mod review;

@@ -1,65 +1,173 @@
-//! The World playtest's change summary.
+//! What the running game has said of the changes, for the Changes pane at
+//! the foot (`ui::shell::changes`), and the words for one of its rows.
 
-use dear_imgui_rs::Ui;
-use scenario_edit::layers::LayerId;
 use serde_json::Value;
 
-use crate::app::frame::plural;
-use crate::app::graph::Address;
 use crate::app::tag_api;
-use crate::app::{Action, App, NavAction, ToolKind};
-use crate::play::pair::Request;
+use crate::app::tag_changes::Record;
+use crate::app::{Action, App, Doc, NavAction, ToolKind};
 use crate::play::tag_sync::Effect;
-use crate::play::{Apply, LinkState, LinkView, Play};
-use crate::ui::kit::button::{self, Button, Tone};
-use crate::ui::kit::feedback::Level;
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::{self, Bound};
-use crate::ui::kit::{bar, live, menu, row};
+use crate::play::{LinkState, LinkView, Play};
+use crate::ui::shell::changes::{Fact, Facts, InGame};
 
-pub(super) fn draw(ui: &Ui, app: &mut App, view: &LinkView, play: &mut Play) {
-    row::group(ui, "Changes during play");
+/// What a change the game has not spoken of says.
+const SILENT: &str = "The game hasn't said it has this";
 
-    let reload_needed = app.pairing.pending.iter().any(needs_reload);
-    let loading = play.game_load().is_some();
-    let reload_off = reload_refusal(view, reload_needed, loading);
-    let unsaved = app.unsaved_count();
-    let unsaved_words = plural(unsaved, "unsaved edit", "unsaved edits");
-    let (reload, review) = bar::action_group(ui, |bar| {
-        let reload = bar.show(
-            Button::new("play-changes-reload", "Reload level", "Loads a play copy with the edits and ends any round in progress")
-                .icon(Icon::Refresh)
-                .key(Bound::Focused("Return"))
-                .off(reload_off.as_deref()),
-        );
-        let review = unsaved > 0
-            && bar.show(
-                Button::new("play-changes-unsaved", &unsaved_words, "Opens Changes to review edits that still need saving")
-                    .icon(Icon::Save)
-                    .tone(Tone::Link)
-                    .key(Bound::Focused("Return")),
-            );
-        (reload, review)
-    });
+/// A game runs that the changes can be in: this computer's, once it is
+/// played and not only held for its picture, or a device's.
+pub(in crate::ui) fn runs(play: &Play, app: &App) -> bool {
+    app.devices.target_live().is_some() || !app.pairing.held && play.displayed_link(app).paired
+}
 
-    if reload {
-        play.request(Request::Apply(Apply::Reload));
-    }
-    if review {
-        let rest = app.write_target_name();
-        crate::ui::frame::hop(app, Address::Other { kind: "pkg".into(), rest });
-    }
-    let round_warning = [(Level::Warning, "Reloading ends the current round".to_owned())];
-    let notes = if reload_off.is_none() && !app.pairing.held {
-        &round_warning[..]
-    } else {
-        &[]
+/// Every change the running game has spoken of, and those of `records`,
+/// the open level's unsaved tag changes, that it has not.
+pub(in crate::ui) fn facts(app: &App, play: &Play, records: &[Record]) -> Facts {
+    let view = play.displayed_link(app);
+    facts_of(app, &view, play.game_load().is_some(), records)
+}
+
+fn facts_of(app: &App, view: &LinkView, loading: bool, records: &[Record]) -> Facts {
+    let away = away(app, view, loading);
+    let blocked = match &view.state {
+        LinkState::Viewing { .. } => Some("Sending edits to the game is off".to_owned()),
+        LinkState::Editing { .. } => None,
+        _ => view.why.as_deref().map(crate::plain::from_game),
     };
-    live::note(ui, "play-changes-reload-note", notes);
+    let level = app.session.is_level_dirty();
+    let mut told = Vec::new();
+    let mut rows: Vec<Fact> = Vec::new();
+    let mut placed = false;
+    for (index, change) in app.pairing.pending.iter().enumerate() {
+        let target = view.issues.get(index).map(|issue| &issue.target);
+        let doc = change["doc"].as_str().unwrap_or("level");
+        let path = change["path"].as_str().unwrap_or_default();
+        let record = record_of(app, records, change);
+        told.extend(record);
+        let own = record.is_none() && level && matches!(doc, "scenario" | "object" | "geometry" | "level");
+        placed |= own;
+        rows.push(Fact {
+            id: format!("play-change-{doc}-{}-{path}", change["tag"]),
+            name: pending_name(app, change, target),
+            state: pending_state(change, away.as_deref(), blocked.as_deref()),
+            unsaved: own || record.is_some(),
+            go: target.cloned(),
+            stops: STOPS,
+        });
+    }
+    let waiting = told.clone();
+    let journal = if away.is_none() { app.pairing.journal.as_slice() } else { &[] };
+    for change in journal {
+        let waits = |p: &&Value| p["tag"] == change["tag"] && p["path"] == change["path"] && !p["path"].is_null();
+        // One that waits again is that row: what the game has is the older.
+        if app.pairing.pending.iter().any(|p| waits(&p)) {
+            continue;
+        }
+        let record = record_of(app, records, change);
+        if record.is_some_and(|n| waiting.contains(&n)) {
+            continue;
+        }
+        told.extend(record);
+        let own = record.is_none() && level && in_level(app, change);
+        placed |= own;
+        rows.push(Fact {
+            id: format!("play-journal-{}-{}", change["id"], change["addr"]),
+            name: journal_name(app, change),
+            state: if change["live"] == true { InGame::Live } else { InGame::NotSent(SILENT.into()) },
+            unsaved: own || record.is_some(),
+            go: tag_api::lookup(&app.tags, &change["tag"]).ok().map(|tag| serde_json::json!({"tag": tag.0, "path": change["path"]})),
+            stops: if view.own.is_some() { STOPS } else { "You choose when you unpair" },
+        });
+    }
+    for (_, record) in records.iter().enumerate().filter(|(n, _)| !told.contains(n)) {
+        let (tag, path) = (record.addr.tag, record.addr.path.as_str());
+        rows.push(Fact {
+            id: format!("play-untold-{}-{path}", tag.0),
+            name: format!("{} \u{b7} {}", app.doc_title(Doc::Tag(tag)), record.addr.path.words()),
+            state: InGame::NotSent(away.clone().or_else(|| blocked.clone()).unwrap_or_else(|| SILENT.to_owned())),
+            unsaved: true,
+            go: Some(serde_json::json!({"tag": tag.0, "path": path})),
+            stops: STOPS,
+        });
+    }
+    let any = rows.iter().any(|row| row.unsaved);
+    let beside = app.paths_unsaved() || app.mouths_unsaved(None) || app.own_shapes_unsaved();
+    let needed = app.pairing.pending.iter().any(needs_reload) || app.changes_waiting().next().is_some();
+    Facts {
+        rows,
+        untold: level && !placed || beside || !any,
+        silent: away.or(blocked).unwrap_or_else(|| SILENT.to_owned()),
+        reload: (needed && view.paired).then(|| reload_refusal(view, needed, loading)),
+    }
+}
 
-    draw_game_changes(ui, app, view, loading);
-    draw_view_settings(ui, app);
+/// What becomes of a change that is not in the level as the game stops.
+const STOPS: &str = "Goes with the game";
+
+/// The unsaved tag change that `change` is of: by where it is in the game,
+/// else by its tag and path.
+fn record_of(app: &App, records: &[Record], change: &Value) -> Option<usize> {
+    if let Some(at) = change["at"].as_u64() {
+        let holds = |r: &Record| (u64::from(r.addr.at)..u64::from(r.addr.at) + u64::from(r.addr.len.max(1))).contains(&at);
+        if let Some(n) = records.iter().position(holds) {
+            return Some(n);
+        }
+    }
+    let tag = tag_api::lookup(&app.tags, &change["tag"]).ok()?;
+    let path = change["path"].as_str()?;
+    records.iter().position(|r| r.addr.tag == tag && of_one(r.addr.path.as_str(), path))
+}
+
+/// What the game holds is in the open level's own tag, where everything
+/// placed is.
+fn in_level(app: &App, change: &Value) -> bool {
+    let Some(level) = app.session.scenario().map(|level| level.tag) else { return false };
+    if tag_api::lookup(&app.tags, &change["tag"]).is_ok_and(|tag| tag == level) {
+        return true;
+    }
+    let Some(at) = change["at"].as_u64() else { return false };
+    app.tags.tag(level).is_some_and(|t| (u64::from(t.address)..u64::from(t.address) + u64::from(t.size)).contains(&at))
+}
+
+/// Two field paths name one change: the same field, or a list and what is
+/// in it.
+fn of_one(a: &str, b: &str) -> bool {
+    let within = |whole: &str, part: &str| part.strip_prefix(whole).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']));
+    !a.is_empty() && !b.is_empty() && (within(a, b) || within(b, a))
+}
+
+/// Why nothing the game holds can be told now.
+fn away(app: &App, view: &LinkView, loading: bool) -> Option<String> {
+    if !view.paired {
+        let device = app.devices.target_name().unwrap_or("The device");
+        return Some(format!("{device} has the level as it was sent. Play it again to send this"));
+    }
+    if loading {
+        return Some("The game is loading the level".to_owned());
+    }
+    match &view.state {
+        LinkState::OtherMap { .. } => Some("The game is on another level".to_owned()),
+        _ => None,
+    }
+}
+
+fn pending_state(change: &Value, away: Option<&str>, blocked: Option<&str>) -> InGame {
+    if let Some(away) = away {
+        return InGame::NotSent(away.to_owned());
+    }
+    let why = |plain: &str| change["why"].as_str().filter(|why| !why.is_empty()).map_or_else(|| plain.to_owned(), crate::plain::from_game);
+    if change["unknown"] == true {
+        return InGame::NotSent(SILENT.to_owned());
+    }
+    if change["conflict"] == true {
+        return InGame::Refused(why("The game changed this too"));
+    }
+    if change["refused"] == true {
+        return InGame::Refused(why("The game gave no reason"));
+    }
+    if needs_reload(change) {
+        return InGame::NextLoad(why("The game reads this as the level loads"));
+    }
+    InGame::NotSent(blocked.unwrap_or("Waiting for the game to take it").to_owned())
 }
 
 fn needs_reload(row: &Value) -> bool {
@@ -114,55 +222,6 @@ pub(super) fn journal_label(change: &Value) -> &'static str {
     }
 }
 
-fn draw_game_changes(ui: &Ui, app: &mut App, view: &LinkView, loading: bool) {
-    let current_game = view.paired && !loading && !matches!(&view.state, LinkState::OtherMap { .. });
-    let journal = app.pairing.journal.as_slice();
-    let journal = if current_game { journal } else { &[] };
-    let pending = &app.pairing.pending;
-    let empty = if current_game {
-        "No pending edits or journal entries"
-    } else {
-        "Game edit status unavailable"
-    };
-    let mut go = None;
-    live::list(ui, "play-changes-list", 4, pending.len() + journal.len(), empty, || {
-        for (index, change) in pending.iter().enumerate() {
-            let target = view.issues.get(index).map(|issue| &issue.target);
-            let name = pending_name(app, change, target);
-            let doc = change["doc"].as_str().unwrap_or("level");
-            let path = change["path"].as_str().unwrap_or_default();
-            let id = format!("play-change-{doc}-{}-{path}", change["tag"]);
-            let note = waiting_label(change, current_game);
-            let detail = change["why"].as_str().filter(|why| !why.is_empty() && current_game);
-            let detail = detail.map_or_else(|| note.to_owned(), crate::plain::from_game);
-            let hit = Row::new(&id, &name).list().note(note).does(&detail).show(ui);
-            let Some(target) = target else { continue };
-            let (label, does) = if target["panel"] == "pending" {
-                ("Open Patches", "Shows the game's edit details")
-            } else {
-                ("Go to", "Opens the edited field or placement")
-            };
-            let opened = menu::context(ui, &id, &hit.at).is_some_and(|_menu| {
-                menu::MenuRow::new("play-changes-go", label).does(does).show(ui)
-            });
-            if hit.opened || opened {
-                go = Some(target.clone());
-            }
-        }
-
-        for change in journal {
-            let id = format!("play-journal-{}-{}", change["id"], change["addr"]);
-            let name = journal_name(app, change);
-            Row::new(&id, &name).list().note(journal_label(change))
-                .does("Value from the game's last journal report").show(ui);
-        }
-    });
-
-    if let Some(target) = go {
-        go_to(app, &target);
-    }
-}
-
 pub(super) fn journal_name(app: &App, change: &Value) -> String {
     let name = change["name"].as_str().and_then(tag_api::path_leaf).unwrap_or("Game field edit");
     if let Ok(tag) = tag_api::lookup(&app.tags, &change["tag"])
@@ -203,7 +262,7 @@ fn pending_name(app: &App, change: &Value, target: Option<&Value>) -> String {
     .into()
 }
 
-fn go_to(app: &mut App, target: &Value) {
+pub(in crate::ui) fn go_to(app: &mut App, target: &Value) {
     if target["panel"] == "pending" {
         app.pairing.open_pending = true;
     } else if let Ok(entry) = crate::api::P(target).entry(app) {
@@ -219,29 +278,19 @@ fn go_to(app: &mut App, target: &Value) {
     }
 }
 
-fn draw_view_settings(ui: &Ui, app: &mut App) {
-    row::group(ui, "View settings in ick");
-    let mut live = app.layers.marked(LayerId::Live);
-    if tips::told(
-        ui,
-        button::inline::checkbox(ui, "Show live objects in the viewport", &mut live),
-        "Draws the game's objects over the World view",
-    ) {
-        let mut layers = app.layers.clone();
-        layers.set_mark(LayerId::Live, live);
-        app.dispatch(Action::SetLayers(layers));
-    }
-    tips::told(
-        ui,
-        button::inline::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest),
-        "Shows the latest sample of the running game without smoothing",
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent_proto::Phase;
     use serde_json::json;
+
+    fn editing(app: &App) -> LinkView {
+        let mut view = Play::new().link_view(app);
+        view.paired = true;
+        view.reload_off = None;
+        view.state = LinkState::Editing { map: "Example".into(), phase: Phase::Gameplay, tick: 7 };
+        view
+    }
 
     #[test]
     fn timing_does_not_confirm_a_write() {
@@ -252,54 +301,46 @@ mod tests {
         assert_eq!(waiting_label(&json!({"effect": "reload", "refused": true}), true), "Refused by game");
         assert_eq!(journal_label(&json!({"holds": "1234", "live": false})), "Not confirmed");
         assert_eq!(journal_label(&json!({"holds": "1234", "live": true})), "Confirmed by game");
+        assert_eq!(pending_state(&pending, None, None).word(), "Not sent", "what will be live at once isn't live yet");
+        assert_eq!(pending_state(&json!({"effect": "reload"}), None, None).word(), "Next load");
+        assert_eq!(pending_state(&json!({"effect": "reload", "refused": true}), None, None).word(), "Refused");
+        assert_eq!(pending_state(&json!({"effect": "reload"}), Some("The game is on another level"), None).word(), "Not sent");
     }
 
-    #[cfg(feature = "native")]
     #[test]
-    fn reload_only_queues_when_supported_and_view_settings_stay_local() {
-        use crate::headless::{Headless, ONE_CONTEXT};
-        use dear_imgui_rs::Condition;
-
-        fn click(h: &mut Headless, app: &mut App, view: &LinkView, play: &mut Play, id: &str) {
-            let frame = |h: &mut Headless, app: &mut App, play: &mut Play| {
-                h.draw(|ui| {
-                    ui.window("Changes###test-play-changes")
-                        .size([600.0, 440.0], Condition::Always)
-                        .position([0.0, 0.0], Condition::Always)
-                        .build(|| draw(ui, app, view, play));
-                }).unwrap();
-            };
-            frame(h, app, play);
-            frame(h, app, play);
-            let (_, at) = h.scene.find(id).unwrap_or_else(|err| panic!("No {id}: {err:?}"));
-            for down in [false, false, true, false, false] {
-                h.mouse(at, down);
-                frame(h, app, play);
-            }
-        }
-
-        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else { return };
+    fn live_next_load_and_refused_come_from_what_the_game_said() {
         let mut app = App::new();
-        let mut play = Play::new();
-        let mut view = play.link_view(&app);
-        view.paired = true;
-        view.state = LinkState::Editing { map: "Example".into(), phase: agent_proto::Phase::Gameplay, tick: 7 };
         app.pairing.pending.push(json!({"doc": "scenario", "path": "PlayerStarts", "effect": "reload"}));
+        app.pairing.pending.push(json!({"doc": "scenario", "path": "Vehicles", "effect": "now", "refused": true, "why": "there is no room for it"}));
+        app.pairing.journal = vec![json!({"id": 1, "addr": "0x10", "holds": "1234", "live": true})];
+        let view = editing(&app);
+        let told = facts_of(&app, &view, false, &[]);
+        let words: Vec<_> = told.rows.iter().map(|row| row.state.word()).collect();
+        assert_eq!(words, ["Next load", "Refused", "Live"]);
+        assert_eq!(told.rows[1].state, InGame::Refused("There is no room for it".into()));
+        assert_eq!(told.reload, Some(None), "a change needs the level loaded again, and the game can");
+        assert!(told.rows.iter().all(|row| !row.unsaved), "no level is open, so none is its edit");
+    }
+
+    #[test]
+    fn reload_is_there_only_when_a_change_needs_it() {
+        let mut app = App::new();
+        let mut view = editing(&app);
+        app.pairing.pending.push(json!({"doc": "scenario", "path": "Vehicles", "effect": "now"}));
+        assert_eq!(facts_of(&app, &view, false, &[]).reload, None);
+        app.pairing.pending.push(json!({"doc": "scenario", "path": "PlayerStarts", "effect": "reload"}));
+        assert_eq!(facts_of(&app, &view, false, &[]).reload, Some(None));
         view.reload_off = Some("The host cannot reload a play copy".into());
+        let off = facts_of(&app, &view, false, &[]).reload.flatten();
+        assert!(off.is_some_and(|why| !why.is_empty()), "off, and it says why");
+        assert_eq!(app.pairing.pending.len(), 2, "looking changes nothing");
+    }
 
-        let old_latest = app.pairing.latest;
-        click(&mut h, &mut app, &view, &mut play, "Latest (no interpolation)");
-        assert_ne!(app.pairing.latest, old_latest);
-        assert_eq!(app.unsaved_count(), 0);
-        assert!(play.queued_last().is_none());
-
-        click(&mut h, &mut app, &view, &mut play, "###play-changes-reload");
-        assert!(play.queued_last().is_none());
-        view.reload_off = None;
-        click(&mut h, &mut app, &view, &mut play, "###play-changes-reload");
-        assert!(matches!(play.queued_last(), Some(Request::Apply(Apply::Reload))));
-        assert_eq!(app.pairing.pending.len(), 1, "queuing is not a game acknowledgement");
-        assert!(h.scene.find("###play-change-scenario-null-PlayerStarts").is_ok());
+    #[test]
+    fn a_field_and_its_list_are_one_change() {
+        assert!(of_one("weapons[2].rounds", "weapons[2].rounds"));
+        assert!(of_one("weapons", "weapons[2].rounds"));
+        assert!(!of_one("weapon", "weapons[2]"));
+        assert!(!of_one("", "weapons"));
     }
 }

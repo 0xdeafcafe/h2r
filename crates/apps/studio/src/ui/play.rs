@@ -1,6 +1,6 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
-mod changes;
+pub(in crate::ui) mod changes;
 mod roster;
 mod lab;
 pub(super) mod launch_options;
@@ -388,14 +388,6 @@ pub(super) fn game_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
                 });
             }
         }
-    });
-}
-
-pub(super) fn game_changes_pane(cx: &mut crate::ui::shell::Cx<'_, '_>) {
-    let play = &mut cx.studio.play.play;
-    let view = play.displayed_link(cx.app);
-    Area::here(cx.ui, cx.room).scroll(cx.ui, "##changes-during-play", |pane| {
-        pane.put(|_| changes::draw(cx.ui, cx.app, &view, play));
     });
 }
 
@@ -1147,6 +1139,11 @@ impl PlayUi {
                 tips::says(ui, cmd);
             }
         }
+        tips::told(
+            ui,
+            crate::ui::kit::button::inline::checkbox(ui, "Show each moment as it arrives", &mut app.pairing.latest),
+            "Off, movement is smoothed between two moments of the game. On, things may jerk",
+        );
         let tip = crate::ui::kit::tips::Tip::new("Step ticks", "How far Step moves the game on, 1 to 600 ticks. The game runs 60 a second");
         crate::ui::kit::form::Property { id: "play-step", tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
             crate::ui::kit::field::input_i32(ui, "##Step ticks", tip, &mut self.step_ticks, width);

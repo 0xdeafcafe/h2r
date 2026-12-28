@@ -72,6 +72,25 @@ impl PendingEdit {
             Self::Doc(_) => "Gives you its file",
         }
     }
+
+    /// Where Save puts it, as the Changes pane says it.
+    pub fn kept_in(&self, app: &App) -> String {
+        match self {
+            Self::Scripts | Self::Shots => "Save it on its own page".to_owned(),
+            Self::Font => "A file you download".to_owned(),
+            Self::Strings | Self::Controls | Self::Doc(Doc::SourceAsset(_)) => "Save to its package".to_owned(),
+            Self::Doc(Doc::Ui) => "This browser".to_owned(),
+            Self::Tags | Self::Cinematics | Self::MapMode(_) | Self::Doc(Doc::Map | Doc::Rules | Doc::Skulls | Doc::Campaigns | Doc::Playlists) => {
+                format!("Save to {}", app.working_summary().name)
+            }
+            Self::Doc(_) => "A file you download".to_owned(),
+        }
+    }
+
+    /// Whether it is the open level, with the tags it holds.
+    pub fn is_level(&self) -> bool {
+        matches!(self, Self::Tags | Self::Doc(Doc::Map))
+    }
 }
 
 impl App {

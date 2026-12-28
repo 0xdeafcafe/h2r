@@ -382,6 +382,17 @@ pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, doe
     hit
 }
 
+/// A pane with nothing in it, where nothing is wrong and nothing is to be
+/// done about it: one quiet line, in the middle.
+pub(crate) fn quiet(ui: &Ui, words: &str, [w, h]: [f32; 2]) {
+    let [x, y] = ui.cursor_screen_pos();
+    let shown = crate::ui::kit::words::fit(ui, words, (w - 2.0 * space::EDGE).max(1.0));
+    let wide = ui.calc_text_size(&shown)[0].ceil();
+    let at = [(x + (w - wide) * 0.5).max(x).round(), mid(y, h, size::row()).max(y)];
+    text(ui, &theme::paint(), at[0], at[1], size::row(), wide + 1.0, t::DIM, &shown);
+    ui.dummy([w.max(1.0), h.max(1.0)]);
+}
+
 /// A place with nothing in it: what it is for, and the button that puts
 /// something there, if there is one. Whether it was pressed.
 pub(crate) fn empty(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act: Option<(&str, &str)>, area: [f32; 2]) -> bool {

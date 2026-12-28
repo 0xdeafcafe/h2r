@@ -8,15 +8,19 @@ use dear_imgui_rs::Ui;
 use editor_core::Status;
 
 use super::{Cx, Pane, Place, changes};
-use crate::app::App;
 use crate::app::frame::Drawer;
 use crate::app::log::LogLine;
 use crate::app::panes::WINDOW;
+use crate::app::pending_edits::SAVE_ALL;
+use crate::app::shortcuts::Command as Shortcut;
+use crate::app::{Action, App};
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Pad, column_wide};
+use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::words::paragraph;
-use crate::ui::kit::{lines, row};
+use crate::ui::kit::{bar, lines, row};
 use crate::ui::{Studio, interact};
 use crate::web::gated::GATED;
 
@@ -82,10 +86,10 @@ impl Studio {
     }
 
     /// The count after its name.
-    pub(super) fn window_pane_note(&self, app: &mut App, pane: WindowPane) -> Option<String> {
+    pub(super) fn window_pane_note(&mut self, app: &mut App, pane: WindowPane) -> Option<String> {
         let count = match pane {
             WindowPane::Log => 0,
-            WindowPane::Changes => changes::count(app),
+            WindowPane::Changes => changes::count(self, app),
             WindowPane::Missing => GATED.len(),
         };
         (count > 0).then(|| count.to_string())
@@ -157,3 +161,31 @@ fn missing(ui: &Ui, width: f32) {
         }
     });
 }
+
+/// No game runs in the browser, so nothing is said of one.
+pub(super) fn facts(_: &mut Studio, _: &mut App) -> Option<changes::Facts> {
+    None
+}
+
+/// Undo, Redo and Save all, over the changes they are for.
+pub(super) fn change_tools(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let (undo, redo) = cx.app.can_step();
+    let undo = (!undo).then_some("Nothing to undo");
+    if Tool::new("changes-undo", Icon::Undo, "Undo", "Undoes the last edit").key(Bound::Shell(Shortcut::Undo)).off(undo).show(ui) {
+        cx.actions.push(Action::Undo);
+    }
+    bar::next(ui);
+    let redo = (!redo).then_some("Nothing to redo");
+    if Tool::new("changes-redo", Icon::Redo, "Redo", "Repeats the last undone edit").key(Bound::Shell(Shortcut::Redo)).off(redo).show(ui) {
+        cx.actions.push(Action::Redo);
+    }
+    bar::next(ui);
+    if Tool::new("changes-save-all", Icon::SaveAll, "Save all", SAVE_ALL).key(Bound::Shell(Shortcut::Row("save-all"))).show(ui) {
+        cx.actions.push(Action::SaveAll);
+    }
+}
+
+pub(super) fn reload_level(_: &mut Studio) {}
+
+pub(super) fn go_to_change(_: &mut App, _: &serde_json::Value) {}
