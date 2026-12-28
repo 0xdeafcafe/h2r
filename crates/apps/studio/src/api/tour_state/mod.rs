@@ -1,8 +1,13 @@
 //! External-state fixtures for isolated Studio tours. These fixtures never
 //! connect to a game, device or account. The same renderer draws their state.
 
+mod assistant;
 mod devices;
 mod game;
+mod games;
+mod jobs;
+mod pictures;
+mod vr;
 
 use devices::Devices;
 
@@ -45,7 +50,7 @@ impl Game {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum History {
     None,
@@ -63,6 +68,7 @@ enum Dirty {
 enum Assistant {
     None,
     Settings,
+    Conversation,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +87,14 @@ struct Request {
     dirty: Option<Dirty>,
     assistant: Option<Assistant>,
     upscale: Option<Upscale>,
+    profiler: Option<bool>,
+    jobs: Option<bool>,
+    training: Option<bool>,
+    extract: Option<bool>,
+    captures: Option<bool>,
+    catalogue: Option<games::Catalogue>,
+    vr: Option<vr::Vr>,
+    picture: Option<pictures::Picture>,
     clear: bool,
 }
 
@@ -94,7 +108,15 @@ impl Request {
                 || request.history.is_some()
                 || request.dirty.is_some()
                 || request.assistant.is_some()
-                || request.upscale.is_some())
+                || request.upscale.is_some()
+                || request.profiler.is_some()
+                || request.jobs.is_some()
+                || request.training.is_some()
+                || request.extract.is_some()
+                || request.captures.is_some()
+                || request.vr.is_some()
+                || request.catalogue.is_some()
+                || request.picture.is_some())
         {
             return Err(err(
                 code::INVALID_PARAMS,
@@ -109,6 +131,9 @@ impl Request {
 pub(super) struct Pose {
     game: Game,
     upscale: bool,
+    profiler: bool,
+    vr: bool,
+    making: bool,
 }
 
 /// Installed only when main has validated `--serve --isolated`.
@@ -117,7 +142,15 @@ pub(super) struct StandIns {
     /// The package made by this provider. Never take over an existing entry.
     history: Option<PathBuf>,
     assistant: Option<(crate::assistant::Settings, crate::assistant::connect::Links)>,
+    chat: Option<crate::assistant::Assistant>,
     upscale: Option<crate::upscale::Job>,
+    profiler: Option<crate::app::profiler::Profiler>,
+    activity: Option<(crate::app::jobs::Jobs, tempfile::TempDir)>,
+    training: Option<Box<crate::app::training::Training>>,
+    extract: Option<crate::app::extract::Extract>,
+    captures: Option<crate::app::films::Films>,
+    vr: Option<Box<crate::app::vr_desk::VrDesk>>,
+    picture: Option<pictures::Saved>,
 }
 
 impl StandIns {
@@ -126,7 +159,15 @@ impl StandIns {
             pose,
             history: None,
             assistant: None,
+            chat: None,
             upscale: None,
+            profiler: None,
+            activity: None,
+            training: None,
+            extract: None,
+            captures: None,
+            vr: None,
+            picture: None,
         }
     }
 
@@ -136,6 +177,17 @@ impl StandIns {
             devices::apply(app, Devices::None);
             self.restore_assistant(app);
             self.restore_upscale(app);
+            self.set_jobs(app, &Request {
+                profiler: Some(false),
+                jobs: Some(false),
+                training: Some(false),
+                extract: Some(false),
+                captures: Some(false),
+                vr: Some(vr::Vr::None),
+                picture: Some(pictures::Picture::None),
+                catalogue: Some(games::Catalogue::None),
+                ..Request::default()
+            })?;
             self.pose.set(Pose::default());
         } else {
             if let Some(history) = request.history {
@@ -153,7 +205,17 @@ impl StandIns {
             if let Some(assistant) = request.assistant {
                 match assistant {
                     Assistant::None => self.restore_assistant(app),
-                    Assistant::Settings => self.add_assistant(app)?,
+                    Assistant::Settings => {
+                        self.restore_chat(app);
+                        self.add_assistant(app)?;
+                    }
+                    Assistant::Conversation => {
+                        if self.chat.is_none() {
+                            self.restore_assistant(app);
+                            let fixture = assistant::conversation(app);
+                            self.chat = Some(std::mem::replace(&mut app.assistant, fixture));
+                        }
+                    }
                 }
             }
             if let Some(upscale) = request.upscale {
@@ -162,14 +224,70 @@ impl StandIns {
                     Upscale::Building => self.add_upscale(app)?,
                 }
             }
+            self.set_jobs(app, &request)?;
             let mut pose = self.pose.get();
             if let Some(game) = request.game {
                 pose.game = game;
             }
             pose.upscale = self.upscale.is_some();
+            pose.profiler = self.profiler.is_some();
+            pose.vr = self.vr.is_some();
+            pose.making = self.picture.is_some() && app.imagegen.busy();
             self.pose.set(pose);
         }
         Ok(json!({"stand_in": true, "game": self.pose.get().game.name()}))
+    }
+
+    fn set_jobs(&mut self, app: &mut App, request: &Request) -> Result<(), agent_proto::RpcError> {
+        if let Some(on) = request.jobs {
+            if on && self.activity.is_none() {
+                let (fixture, logs) = jobs::activity(&app.data_root()).map_err(failed)?;
+                self.activity = Some((std::mem::replace(&mut app.jobs, fixture), logs));
+            } else if !on && let Some((previous, _logs)) = self.activity.take() {
+                app.jobs = previous;
+            }
+        }
+        if let Some(on) = request.profiler {
+            set_fixture(&mut self.profiler, &mut app.profiler, on, jobs::profiler);
+        }
+        if let Some(on) = request.training {
+            let root = app.data_root();
+            set_fixture(&mut self.training, &mut app.training, on, || Box::new(jobs::training(&root)));
+        }
+        if let Some(on) = request.extract {
+            if on && self.extract.is_none() {
+                let fixture = jobs::extract(app);
+                self.extract = Some(std::mem::replace(&mut app.extract, fixture));
+            } else if !on && let Some(previous) = self.extract.take() {
+                app.extract = previous;
+            }
+        }
+        if let Some(picture) = request.picture {
+            pictures::set(app, &mut self.picture, picture).map_err(failed)?;
+        }
+        if let Some(catalogue) = request.catalogue {
+            games::set(app, catalogue);
+        }
+        if let Some(view) = request.vr {
+            if matches!(view, vr::Vr::None) {
+                if let Some(previous) = self.vr.take() {
+                    app.vr_desk = previous;
+                }
+            } else {
+                let previous = std::mem::replace(&mut app.vr_desk, Box::new(vr::desk(view)?));
+                self.vr.get_or_insert(previous);
+            }
+        }
+        if let Some(on) = request.captures {
+            if on && self.captures.is_none() {
+                let (fixture, path) = jobs::captures(&app.data_root()).map_err(failed)?;
+                self.captures = Some(std::mem::replace(&mut app.films, fixture));
+                app.show_film(&path);
+            } else if !on && let Some(previous) = self.captures.take() {
+                app.films = previous;
+            }
+        }
+        Ok(())
     }
 
     fn add_history(&mut self, app: &mut App) -> Result<(), agent_proto::RpcError> {
@@ -262,7 +380,14 @@ impl StandIns {
         Ok(())
     }
 
+    fn restore_chat(&mut self, app: &mut App) {
+        if let Some(chat) = self.chat.take() {
+            app.assistant = chat;
+        }
+    }
+
     fn restore_assistant(&mut self, app: &mut App) {
+        self.restore_chat(app);
         if let Some((settings, links)) = self.assistant.take() {
             app.assistant_settings(|present| *present = settings);
             app.assistant.links = links;
@@ -294,6 +419,9 @@ impl StandIns {
         fixture.progress.tag = "launcher_metal".into();
         let mut report = texture_upscale::Report::default();
         report.all.images = 8_420;
+        report.additional_bytes = 50_400_000_000;
+        report.seconds = [3_100, 4_100];
+        fixture.tour_queue();
         fixture.report = Some(report);
         self.upscale = Some(std::mem::replace(&mut *job, fixture));
         Ok(())
@@ -311,7 +439,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select invented external state for captures in --serve --isolated. Game supplies invented session, object and rendering readings. Drive gives an open vehicle trial a fixed reading. Devices use the headless test board. History writes an invented package's entries in the private data directory. dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","devices?":"none|list|setup|debug|installing","history?":"none|entries","dirty?":"world","assistant?":"none|settings","upscale?":"none|building","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","devices?":"none|list|setup|debug|installing","history?":"none|entries","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","training?":"boolean","extract?":"boolean","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         )]
@@ -319,6 +447,14 @@ impl Provider for StandIns {
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         (method == METHOD).then(|| self.set(app, Request::parse(params)?))
+    }
+}
+
+fn set_fixture<T>(saved: &mut Option<T>, current: &mut T, on: bool, fixture: impl FnOnce() -> T) {
+    if on && saved.is_none() {
+        *saved = Some(std::mem::replace(current, fixture()));
+    } else if !on && let Some(previous) = saved.take() {
+        *current = previous;
     }
 }
 
@@ -359,7 +495,7 @@ fn dirty_world(app: &mut App) -> Result<(), agent_proto::RpcError> {
 }
 
 thread_local! {
-    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, upscale: false }) };
+    static CAPTURE: Cell<Pose> = const { Cell::new(Pose { game: Game::None, upscale: false, profiler: false, vr: false, making: false }) };
 }
 
 struct Restore(Pose);
@@ -373,11 +509,22 @@ impl Drop for Restore {
 /// This fixed progress is deliberately mid-job, so it can already be
 /// photographed in an otherwise settled frame.
 pub(super) fn expected_activity(reason: &str) -> bool {
-    CAPTURE.get().upscale && reason == "larger-pictures"
+    let pose = CAPTURE.get();
+    (pose.upscale && reason == "larger-pictures")
+        || (pose.game == Game::Drive && reason == "tag trial picture")
+        || (pose.making && reason == "maker-picture")
 }
 
 /// Only the rendered link sees this fixture. Actual link state, capabilities
 /// and transport stay as they are for any other API call.
+pub(crate) fn vr_readings() -> bool {
+    CAPTURE.get().vr
+}
+
+pub(crate) fn profiler_readings() -> bool {
+    CAPTURE.get().profiler
+}
+
 pub(crate) fn game_readings() -> bool {
     CAPTURE.get().game != Game::None
 }
@@ -522,6 +669,7 @@ mod tests {
             Pose {
                 game: Game::Playing,
                 upscale: true,
+                ..Pose::default()
             },
             &mut app,
             |app| {

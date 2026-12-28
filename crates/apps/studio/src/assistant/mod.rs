@@ -242,6 +242,15 @@ pub struct Assistant {
 }
 
 impl Assistant {
+    /// An isolated tour question with no program to receive its answer.
+    pub(crate) fn show_tour_question(&mut self, chat: Conversation, ask: Ask) {
+        let id = chat.id.clone();
+        let talk = self.talks.entry(id.clone()).or_default();
+        talk.asks.push(Open { ask, to: To::Wire });
+        self.list.insert(0, chat);
+        self.shown = Some(id);
+    }
+
     pub fn get(&self, id: &str) -> Option<&Conversation> {
         self.list.iter().find(|c| c.id == id)
     }

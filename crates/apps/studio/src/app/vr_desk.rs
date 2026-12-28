@@ -292,6 +292,16 @@ pub struct VrDesk {
 }
 
 impl VrDesk {
+    /// A hold supplied by the isolated tour, with the same undo and dirty
+    /// state as a locally opened grip.
+    pub(crate) fn show_tour_grip(&mut self, name: &str, saved: Docs, draft: Docs) -> Result<(), String> {
+        self.opened = true;
+        self.hold.names = vec![name.to_owned()];
+        self.hold.weapon = Some(name.to_owned());
+        self.hold.open.insert(name.to_owned(), hold::Open { docs: saved.clone(), saved });
+        self.edit_docs("Raise the right hand", draft, false)
+    }
+
     /// Edit the files of `root`, a `content/vr`.
     pub fn open(&mut self, root: PathBuf) {
         self.opened = true;
