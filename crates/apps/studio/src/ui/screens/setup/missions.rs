@@ -177,7 +177,14 @@ impl Missions {
             for (n, m) in missions.iter().enumerate() {
                 let format = if selected == Some(n) { MissionSize::Expanded } else { MissionSize::Pictured };
                 column.band(format.height(), |cell| {
-                    spans.push(cell.corners());
+                    let (at, end) = cell.corners();
+                    spans.push((at, end));
+                    if selected == Some(n) && std::mem::take(&mut self.reveal) {
+                        let top = ui.window_pos()[1];
+                        if at[1] < top || end[1] > top + ui.window_size()[1] {
+                            ui.set_scroll_from_pos_y((at[1] + end[1]) * 0.5 - top, 0.5);
+                        }
+                    }
                     if let Some(form) = self.row(cx, n, m, &mission_state(levels, m), cell, format) {
                         form.scroll(ui, "##mission-preview", |_| details(cx, n, m));
                     }
@@ -252,11 +259,9 @@ impl Missions {
         } else {
             row.show_pictured(ui, cell.size(), format, shown)
         };
-        if picked && std::mem::take(&mut self.reveal) {
-            ui.set_scroll_here_y(0.5);
-        }
         let ringed = self.ringed.as_deref() == Some(m.map.as_str());
         if on.clicked || (on.focused && !ringed) {
+            self.reveal |= !picked;
             edit(cx, CampaignEdit::Select(Some(n)));
         }
         if on.focused {
@@ -320,12 +325,29 @@ pub(super) fn has(l: &Pickable, typed: &str) -> bool {
 
 /// The lower half of the campaigns dock. Keep the search in sight while
 /// scrolling the games and the ways to open more levels.
-pub(super) fn add_list(cx: &mut Cx<'_, '_>, area: Area, levels: &[Pickable], typed: &mut String, focus: bool, games: &mut [bool; GAMES.len()]) {
-    use crate::ui::kit::{form, row, things};
+pub(super) fn add_list(cx: &mut Cx<'_, '_>, area: Area, levels: &[Pickable], typed: &mut String, focus: bool, games: &mut [Option<bool>; GAMES.len()], already_added: &mut bool) {
+    use crate::ui::kit::{form, pane, row::Row};
 
     let ui = cx.ui;
     let mut dock = Dock::new(ui, area);
-    dock.top(size::BAND, |head| things::group(ui, "Add a mission", "", head.width()));
+    const SOURCE_MENU: &str = "campaign-sources";
+    let has_games = Source::ALL.contains(&Source::Games);
+    dock.top(size::PANE_TITLE, |head| {
+        let title = pane::Title {
+            id: "campaign-sources-title", words: "Add a mission", focused: false,
+            pin: pane::Pin::None, menu: has_games, closes: false, moves: false,
+            fills: false, key: Bound::None,
+        };
+        if title.show(ui, head.width()) == Some(pane::PaneHit::Menu) {
+            menu::open_below(ui, SOURCE_MENU, false);
+        }
+        if let Some(_popup) = menu::popup(ui, SOURCE_MENU) {
+            let (_, _, _, does, icon) = Source::Games.says();
+            if MenuRow::from_label("Games###campaign-more-games").icon(icon).does(does).show(ui) {
+                Source::Games.go(cx);
+            }
+        }
+    });
     if cx.app.game_setup.campaign.missions.len() >= MAX_LEVELS {
         dock.fill(|room| feedback::empty(ui, "campaign-full", Icon::Flag, FULL, "", None, room.size()));
         return;
@@ -336,60 +358,74 @@ pub(super) fn add_list(cx: &mut Cx<'_, '_>, area: Area, levels: &[Pickable], typ
         if changed {
             ui.set_scroll_y(0.0);
         }
-        let mut found = false;
-        for (game, open) in GAMES.into_iter().zip(games) {
-            let fits: Vec<_> = levels.iter().filter(|l| l.game == game && has(l, typed)).collect();
+        let (taken, available): (Vec<_>, Vec<_>) = levels.iter().filter(|l| has(l, typed))
+            .partition(|l| mission_taken(&cx.app.game_setup.campaign.missions, &l.map));
+        let first = GAMES.into_iter().rev().find(|game| available.iter().any(|l| l.game == *game));
+        let searching = !typed.trim().is_empty();
+        for (game, open) in GAMES.into_iter().zip(games).rev() {
+            let fits: Vec<_> = available.iter().copied().filter(|l| l.game == game).collect();
             if fits.is_empty() {
                 continue;
             }
-            found = true;
             // A search shows what it found, folded or not.
-            let mut shown = *open || !typed.is_empty();
+            let mut shown = searching || open.unwrap_or(first == Some(game));
             let band = format!("campaign-game-{game}");
-            let listed = form::band(ui, &band, game_name(game), &fits.len().to_string(), &mut shown);
-            if typed.is_empty() {
-                *open = shown;
+            let name = if game == "halo1" { "Halo" } else { game_name(game) };
+            if form::band(ui, &band, name, "", &mut shown) && !searching {
+                *open = Some(shown);
             }
-            if !listed {
+            if !shown {
                 continue;
             }
             for l in fits {
-                let there = mission_taken(&cx.app.game_setup.campaign.missions, &l.map);
-                let note = if there { "Already in this campaign" } else { state_word(&l.state).unwrap_or("Campaign") };
-                let why = l.state.why().unwrap_or_default();
-                let id = format!("campaign-level-{}-{}", l.game, l.map);
-                let picture = picture(cx, &l.game, &l.map);
-                let card = Card {
-                    id: &id,
-                    tip: Tip::new(&l.name, ADDS).note(&why).picture(picture.map(|p| p.0)),
-                    note,
-                    picture: picture.map(|p| p.0),
-                    icon: Icon::Level,
-                    selected: false,
-                    off: there.then_some("This level is already in the campaign"),
-                };
-                let format = PicturedChoice::CampaignSource;
-                let hit = card.pictured(ui, [ui.content_region_avail()[0], format.height()], format, picture).clicked;
-                if !there && (hit || enter) {
+                if level_card(cx, l, false) || enter {
                     picked = Some(l);
                     enter = false;
                 }
             }
         }
-        if !found {
+        if taken.is_empty() && available.is_empty() {
             let words = if levels.is_empty() { "No campaign level is here" } else { "No level by that name" };
             feedback::empty(ui, "campaign-none", Icon::Search, words, "", None, [ui.content_region_avail()[0], size::row() * 3.0]);
         }
-        row::group(ui, "More levels");
-        for from in Source::ALL {
-            let (id, words, _, does, icon) = from.says();
+        for from in [Source::Disc, Source::Folder] {
+            let (id, words, _, does, _) = from.says();
             let id = format!("campaign-more-{id}");
-            if row::Row::new(&id, words).list().icon(icon).does(does).off(from.off(cx.studio.dialogs)).show(ui).clicked {
+            if Row::new(&id, words).list().link().pitch(size::PANE_TOOLS).does(does).off(from.off(cx.studio.dialogs)).show(ui).clicked {
                 from.go(cx);
+            }
+        }
+        if !taken.is_empty() {
+            let mut shown = *already_added || searching;
+            if form::band(ui, "campaign-levels-taken", "Already in this campaign", &taken.len().to_string(), &mut shown) && !searching {
+                *already_added = shown;
+            }
+            if shown {
+                for l in taken {
+                    level_card(cx, l, true);
+                }
             }
         }
     });
     if let Some(l) = picked {
         edit(cx, CampaignEdit::Add { game: l.game.clone(), map: l.map.clone(), name: l.name.clone(), at: None });
     }
+}
+
+fn level_card(cx: &mut Cx<'_, '_>, level: &Pickable, taken: bool) -> bool {
+    let id = format!("campaign-level-{}-{}", level.game, level.map);
+    let shown = picture(cx, &level.game, &level.map);
+    let picture = shown.map(|p| p.0);
+    let why = level.state.why().unwrap_or_default();
+    let card = Card {
+        id: &id,
+        tip: Tip::new(&level.name, ADDS).note(&why).picture(picture),
+        note: state_word(&level.state).unwrap_or("Campaign"),
+        picture,
+        icon: Icon::Level,
+        selected: false,
+        off: taken.then_some("This level is already in the campaign"),
+    };
+    let format = PicturedChoice::CampaignSource;
+    card.pictured(cx.ui, [cx.ui.content_region_avail()[0], format.height()], format, shown).clicked && !taken
 }
