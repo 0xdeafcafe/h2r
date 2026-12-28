@@ -29,6 +29,7 @@ use ::workspace::cinematic::{self as cine, Change, Cinematic, Flag, Key, Point, 
 use super::{Facts, Landed, Refusal, Row, history, line};
 use crate::app::App;
 use crate::app::camera_keys::KeyHistory;
+use crate::app::patch_store::SCRATCH;
 
 /// What a new cinematic starts as. The ones with cameras place them from
 /// the World view.
@@ -201,6 +202,11 @@ pub fn look_at(from: Vec3, to: Vec3) -> Vec3 {
 fn looking(forward: Vec3) -> Vec3 {
     look_at([0.0; 3], forward)
 }
+
+/// How far over a camera point inside a hill its top is looked for, and how
+/// high over the ground the point is put then, world units.
+const HILL: f32 = 40.0;
+const STANDS: f32 = 0.7;
 
 /// Fill `doc` as `template` starts it, from a view at `eye` looking along
 /// `forward`.
@@ -498,7 +504,7 @@ impl App {
         self.loaded_map().or_else(|| self.session.map_name()).map(str::to_owned)
     }
 
-    /// Read the open map's documents from the edit target, when another
+    /// Read the open map's documents from the package a save goes to, when another
     /// map than the one read is open, or the map was opened again. A
     /// re-read of the same opening (a compile's) keeps them as edited.
     pub(crate) fn cinematic_authored_read(&mut self) {
@@ -508,8 +514,12 @@ impl App {
             return;
         }
         let mut a = Authored { map: map.clone(), rev, ..Authored::default() };
+        // With no target a save goes to Unsorted, so they are read from there.
+        let package = self.edit_target().or_else(|| {
+            crate::app::package_doc::local_dir(&self.data_root(), SCRATCH).ok().map(|_| SCRATCH.to_owned())
+        });
         if let Some(map) = &map
-            && let Some(package) = self.edit_target()
+            && let Some(package) = package
         {
             match read_package(&self.data_root(), &package, map) {
                 Ok((docs, unread)) => {
@@ -602,6 +612,16 @@ impl App {
     /// Apply `edit` to the document `name` names (else the shown one) as one
     /// undo step: the index of what it added or changed.
     pub fn cinematic_author(&mut self, name: Option<&str>, edit: Edit) -> Result<usize, Refusal> {
+        if matches!(edit, Edit::Fill { .. }) {
+            let i = self.cinematic_authored_index(name)?;
+            let mut filled = self.cinematics.authored.docs[i].clone();
+            let at = apply(&mut filled, &edit)?;
+            self.cinematic_lift(&mut filled);
+            return self.cinematic_change(name, |doc| {
+                *doc = filled;
+                Ok(at)
+            });
+        }
         self.cinematic_change(name, |doc| apply(doc, &edit))
     }
 
@@ -705,6 +725,7 @@ impl App {
         let mut doc = self.cinematic_blank(title)?;
         let camera = *self.session.camera();
         fill(&mut doc, template, camera.eye(), camera.forward());
+        self.cinematic_lift(&mut doc);
         doc.check().map_err(Refusal::Params)?;
         let name = doc.script.clone();
         let a = &mut self.cinematics.authored;
@@ -717,6 +738,25 @@ impl App {
         self.cinematic_authored_rows();
         self.cinematic_select(&name)?;
         Ok(name)
+    }
+
+    /// Bring the camera points a template put inside a hill up over it, as
+    /// high as somebody stands, still looking at what they looked at.
+    fn cinematic_lift(&self, doc: &mut Cinematic) {
+        for p in &mut doc.points {
+            let above = [p.position[0], p.position[1], p.position[2] + HILL];
+            if self.session.ground_below(p.position).is_some() {
+                continue;
+            }
+            let Some(ground) = self.session.ground_below(above) else { continue };
+            let [yaw, pitch, _] = p.orientation;
+            let far = 6.0 * std::f32::consts::SQRT_2;
+            let target: Vec3 = std::array::from_fn(|k| {
+                p.position[k] + far * [yaw.cos() * pitch.cos(), yaw.sin() * pitch.cos(), pitch.sin()][k]
+            });
+            p.position[2] = ground[2] + STANDS;
+            p.orientation = look_at(p.position, target);
+        }
     }
 
     /// An empty document for the open map, with the game's black bars, named

@@ -310,6 +310,14 @@ fn a_saved_cinematic_is_package_source_a_fresh_window_lists() {
     assert_eq!(unsorted["package"], "scratch", "{unsorted}");
     let text = std::fs::read_to_string(t.path(&format!("data/packages/scratch/{source}"))).unwrap();
     assert!(text.contains("name: later"), "{text}");
+
+    // Opened again with still no target, it is read from Unsorted.
+    let mut third = App::new();
+    third.set_data_root(t.path("data"));
+    let mut api3 = Api::new();
+    call(&mut api3, &mut third, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    let l = call(&mut api3, &mut third, m::CINEMATIC_LIST, json!({}));
+    assert_eq!((&l["authored"][0]["name"], &l["authored"][0]["package"]), (&json!("the_arrival"), &json!("scratch")), "{l}");
 }
 
 #[test]
