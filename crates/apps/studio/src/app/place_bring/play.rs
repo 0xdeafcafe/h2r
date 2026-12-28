@@ -475,6 +475,7 @@ impl App {
         let map = self.session.map_name().ok_or("no map is open")?.to_owned();
         let (mut adds, mut left) = (self.takes_to_add(&placed), Vec::new());
         let new_light = |(_, key, text): (TagId, TagKey, String)| Add { group: fourcc_text(key.group), path: key.path, what: What::Source(text) };
+        adds.extend(lights.into_iter().map(new_light));
         if !lines.is_empty() || !placed.is_disjoint(&copies) {
             let (own, not) = self.copies_to_add(&map)?;
             adds.extend(own);
