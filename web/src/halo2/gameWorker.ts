@@ -15,6 +15,7 @@
 import { agentUrl, bindAgent, bootOptions, connectAgent, type AgentRuntime } from "./agentLink";
 import { EXTRA_INFO, EXTRA_KINDS, FOLDER_HANDLES, extraCode, fileOf, folderFiles, importPlan, type ExtraFiles } from "./extraDiscs";
 import type { ImportStep } from "./installState";
+import { dataRoot } from "./dataRoot";
 import { keeps, type Kept } from "./gameKeep";
 import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, trapReason, type GameReply, type GameRequest } from "./liftedRun";
@@ -42,7 +43,7 @@ interface Runtime {
   h2rt_import?(step: number, onlyPtr: number, onlyLen: number): number;
   /** After `h2rt_init`, which converted the Halo 1 disc held and listed its levels: what it said. 0 converted (the line in the result buffer), 2 nothing to say, 1 refused (the named error in the result buffer). */
   h2rt_halo1_import?(): number;
-  /** The kept data root's two files are open (`dataFiles`): install the file system over them; the line for the visitor is in the result buffer. */
+  /** The kept data root's two files are open (./dataRoot.ts): install the file system over them; the line for the visitor is in the result buffer. */
   h2rt_data_open?(): number;
   h2rt_init(
     disc: number,
@@ -201,45 +202,11 @@ const { rtcFromPage, ...netImports } = liveNet(() => rt);
 /** The disc's reads so far: calls, bytes and ms (the `pace:` line's `disc:`). */
 const discReads = { calls: 0, bytes: 0, ms: 0 };
 
-/** The kept data root (crates/apps/web-runtime/src/data_root.rs): a pack file and its index as sync
- * access handles on origin private files, which the runtime reads and writes as `which` 0 and 1. */
-let dataFiles: [FileSystemSyncAccessHandle, FileSystemSyncAccessHandle] | null = null;
-
-/** Open the data root's two files; null when open, else why this visit keeps nothing. */
-async function openDataFiles(): Promise<string | null> {
-  const storage = (self.navigator as Navigator | undefined)?.storage;
-  if (!storage || typeof storage.getDirectory !== "function") return "this browser has no origin private file system";
-  try {
-    const dir = await storage.getDirectory();
-    const pack = await (await dir.getFileHandle("h2-data.pack", { create: true })).createSyncAccessHandle();
-    try {
-      const index = await (await dir.getFileHandle("h2-data.index", { create: true })).createSyncAccessHandle();
-      dataFiles = [pack, index];
-    } catch (e) {
-      pack.close();
-      throw e;
-    }
-    return null;
-  } catch (e) {
-    const name = (e as { name?: string })?.name;
-    return name === "NoModificationAllowedError" ? "another tab of this page holds it" : failure(e);
-  }
-}
+/** The kept data root, which Studio converts into too (./dataRoot.ts). */
+const data = dataRoot((ptr, len) => bytesAt(rt!.memory, ptr, len), failure);
 
 const h2rt = {
-  pack_read(which: number, offset: number, ptr: number, len: number): number {
-    return dataFiles![which]!.read(bytesAt(rt!.memory, ptr, len), { at: offset });
-  },
-  pack_write(which: number, offset: number, ptr: number, len: number): number {
-    return dataFiles![which]!.write(bytesAt(rt!.memory, ptr, len), { at: offset });
-  },
-  pack_size: (which: number): number => dataFiles?.[which]?.getSize() ?? 0,
-  pack_truncate(which: number, size: number) {
-    dataFiles![which]!.truncate(size);
-  },
-  pack_flush(which: number) {
-    dataFiles![which]!.flush();
-  },
+  ...data.imports,
   // Each call is a Blob slice and a synchronous read of it, which costs
   // more by the call than by the byte; the runtime's block cache
   // (crates/apps/web-runtime/src/disc.rs, `BlockCache`) asks in blocks
@@ -491,7 +458,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   // The kept data root, before the boot: it converts the Halo 1 disc and lists the levels a
   // visit kept, both from this root (src/halo1.rs, `at_boot`). Halo 2's tags and the converted levels are large.
   if (m.h2rt_data_open) {
-    const why = await openDataFiles();
+    const why = await data.open();
     if (why === null) {
       m.h2rt_data_open();
       log(decoder.decode(result(m)));

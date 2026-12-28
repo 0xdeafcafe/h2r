@@ -76,9 +76,9 @@ pub struct Inputs<'a> {
     pub halo2: Option<&'a DiscRef>,
     /// The data root.
     pub data: &'a Path,
-    /// A direct launch's map (`level=halo1/a10` gives `a10`): only it is
-    /// converted. `None` converts every map.
-    pub only: Option<&'a str>,
+    /// Only these maps are converted: a direct launch's (`level=halo1/a10`
+    /// gives `a10`), or those somebody ticked in Studio. Every map with none.
+    pub only: &'a [String],
 }
 
 /// The error of a step that reads Halo 2's disc when the page gave none.
@@ -95,6 +95,15 @@ pub fn run(
     say: &mut dyn FnMut(String),
     progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Outcome {
+    // The levels that are done are kept as the next one starts, so a page that
+    // stops part way has them. The sync after the step says what went wrong.
+    let mut progress = |done: usize, total: usize, name: &str| {
+        if done > 0 {
+            let _ = crate::data_root::sync();
+        }
+        progress(done, total, name);
+    };
+    let progress: &mut dyn FnMut(usize, usize, &str) = &mut progress;
     let outcome = match step {
         Step::Halo2Tags => match inputs.halo2 {
             None => Outcome::Nothing,
@@ -104,13 +113,12 @@ pub fn run(
             "Map Pack: installed by the boot onto the hard disk it makes (h2rt_init), not an import step".into(),
         ),
         Step::Halo1 => {
-            let only: Vec<String> = inputs.only.map(str::to_owned).into_iter().collect();
             let given = inputs.extras.has(crate::extra::Kind::Halo1) || !inputs.ce.is_empty();
             match inputs.halo2 {
                 None if given => Outcome::Failed(no_halo2("Halo 1")),
                 None => Outcome::Nothing,
                 Some(h2) => Outcome::of(
-                    crate::halo1::convert(inputs.extras, inputs.ce, h2, inputs.data, &only, say, progress)
+                    crate::halo1::convert(inputs.extras, inputs.ce, h2, inputs.data, inputs.only, say, progress)
                         .map(|c| c.map(|c| c.line())),
                 ),
             }
@@ -146,7 +154,7 @@ fn halo3(inputs: &Inputs, _: &mut dyn FnMut(String), _: &mut dyn FnMut(usize, us
 /// (`extra::given`, `sources::mount`), Halo 2's disc (handle 1), the data
 /// root; each map as it starts to the page (`host::import_progress`).
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-pub fn run_page(step: Step, only: Option<&str>) -> Outcome {
+pub fn run_page(step: Step, only: &[String]) -> Outcome {
     use std::sync::Arc;
     let extras = crate::extra::given();
     let ce = crate::sources::mount();
@@ -175,7 +183,7 @@ mod tests {
 
     fn step(step: Step, extras: &ExtraDiscs, ce: &[PathBuf], halo2: Option<&DiscRef>) -> Outcome {
         let data = Path::new("/no-such-data-root");
-        let inputs = Inputs { extras, ce, halo2, data, only: None };
+        let inputs = Inputs { extras, ce, halo2, data, only: &[] };
         run(step, &inputs, &mut |_| {}, &mut |_, _, _| {})
     }
 

@@ -21,7 +21,7 @@
 //! `h2rt_*` exports are the page's entry points. Feature `services` adds
 //! the HLE services ([`services`]: XAPI, DirectSound, the D3D entries and
 //! the frame step) and the content packages the disc is served through
-//! ([`content`]), and `draw` the canvas behind them: on wasm32 a `draw`
+//! ([`content`]), what Studio's page asks of the converted levels ([`shelf`]), and `draw` the canvas behind them: on wasm32 a `draw`
 //! build is a wasm-bindgen module whose `h2rt_gpu` takes the worker's
 //! `OffscreenCanvas` (`page_gpu`). [`net`] is the network every Live
 //! client runs over in the browser: the worker's synchronous requests and
@@ -55,6 +55,8 @@ pub mod halo2_tags;
 pub mod imports;
 #[cfg(feature = "services")]
 pub mod levels;
+#[cfg(feature = "services")]
+pub mod shelf;
 #[cfg(feature = "halo1")]
 pub mod sources;
 #[cfg(feature = "machine")]

@@ -24,6 +24,7 @@ import { keep, kept as keptFiles } from "./kept";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { stopLists, tagLists } from "./tagLists";
+import { convertedMap, convertedPath, isOther, otherGames, reportOf } from "./otherGames";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
 import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type StructureAsk, type XboxAsk } from "./model";
 
@@ -34,9 +35,14 @@ let current: MapReport | null = null;
 /** The open map with a package's patch laid over it, as a file of the
  * worker's: it is read, and saved, in the place of the disc's. */
 let laid: { map: MapReport; handle: number } | null = null;
-/** The open map when it was built here (madeMaps.ts), as a file of the
- * worker's: no disc has it. */
+/** The open map when it was built here (madeMaps.ts) or converted
+ * from another game (otherGames.ts), as a file of the worker's: no disc has it. */
 let made: { map: MapReport; handle: number } | null = null;
+/** Halo and Halo 3, whose levels are made with the open disc as one image. */
+const others = otherGames((e) => push(e), () => {
+  const first = opened && maps[0] && opened.where(maps[0]);
+  return (first?.inside && opened?.file(first.handle)) || null;
+});
 const discs = browserDisc();
 const storage = discs.storage;
 const showStorage = () => push({ kind: "discStorage", data: JSON.stringify({ ...storage.view(), ...placeAction(kept) }) });
@@ -164,6 +170,7 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
   made = null;
   queue.push(...hostEvents(name, opened.report));
   if (note) push({ kind: "discNote", text: note });
+  void others.look();
 }
 
 /** The package Studio hands over, its files out of `bytes`. */
@@ -179,6 +186,12 @@ async function holdMade(p: Package, path: string): Promise<{ map: MapReport; han
   return { map, handle: await ask<number>({ op: "hold", file }) };
 }
 
+/** A level converted from another game, held by the worker as a map. */
+async function holdConverted(path: string, map: string): Promise<{ map: MapReport; handle: number }> {
+  const { file } = await others.level(map);
+  return { map: reportOf(path, map, others.row(map)?.kind ?? "", file.size), handle: await ask<number>({ op: "hold", file }) };
+}
+
 /** Open a map, with a patch laid over it when Studio keeps one. A patch that
  * does not go on is said, and the disc's own map opens. `bytes` has the patch
  * and then the files of a map built here. */
@@ -186,7 +199,8 @@ async function openMap({ path, sha256, patch: patchLen, made: own }: MapAsk, byt
   const disc = opened;
   if (!disc) throw new Error("Open your disc first: a map's sounds and pictures are on it.");
   const file = fileName(path);
-  const built = own ? await holdMade(packageOf(own, bytes.subarray(patchLen)), path) : null;
+  const converted = convertedMap(path);
+  const built = own ? await holdMade(packageOf(own, bytes.subarray(patchLen)), path) : converted ? await holdConverted(path, converted) : null;
   const m = built?.map ?? maps.find((x) => x.path === path);
   if (!m) throw new Error(`${path} is not a map of the open disc.`);
   const bare = built ? { handle: built.handle } : disc.where(m);
@@ -386,7 +400,8 @@ async function buildMap({ ask: what, own, mesh }: BuildAsk, bytes: Uint8Array = 
   }
 }
 
-/** Hand Studio what tags every map of the disc holds. Without `go`, when this
+/** Hand Studio what tags every map of the disc holds, and every level converted
+ * from another game. Without `go`, when this
  * browser keeps all of it, and else how many maps are still to be read. */
 async function lists(go: boolean) {
   const disc = opened;
@@ -396,8 +411,12 @@ async function lists(go: boolean) {
     const at = disc.where(m);
     const file = disc.file(at.handle);
     if (!file) throw new Error("The disc is not open any more.");
-    return { file: { name: fileName(m.path), file, inside: at.inside }, key: () => ask<string>({ op: "tags.key", ...at }) };
+    return { name: fileName(m.path), file: async () => ({ name: fileName(m.path), file, inside: at.inside }), key: () => ask<string>({ op: "tags.key", ...at }) };
   });
+  for (const row of others.rows()) {
+    const name = fileName(convertedPath(row));
+    of.push({ name, file: async () => ({ name, file: (await others.level(row.map)).file, inside: undefined }), key: async () => `converted/${row.map}/${row.rev}` });
+  }
   await tagLists(of, go, push);
 }
 
@@ -487,6 +506,7 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "stopRead":
       readAbort?.abort();
+      if (others.state.job?.stops && !others.state.job.game) others.stop();
       break;
     case "openMap": {
       const map = JSON.parse(text) as MapAsk;
@@ -566,6 +586,26 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
         const why = (e as Error).message ?? String(e);
         push({ kind: "lists", missing: maps.length, of: maps.length, failed: [why] });
       });
+      break;
+    case "otherDisc":
+      if (isOther(text)) await others.disc(text, input);
+      break;
+    case "otherCollection":
+      await others.collection(await input("", true));
+      break;
+    case "forgetOther":
+      if (isOther(text)) await others.forget(text);
+      break;
+    case "lookOthers":
+      await others.look();
+      break;
+    case "convert": {
+      const { game, levels } = JSON.parse(text) as { game: string; levels: string[] };
+      if (isOther(game)) await others.convert(game, levels);
+      break;
+    }
+    case "stopConvert":
+      others.stop();
       break;
     case "stopLists":
       stopLists();
@@ -692,6 +732,7 @@ export function install(canvas: HTMLElement) {
     }
   });
   void restoreStudio(discTurn);
+  void others.start().catch(fail);
   discs.onChange(() => { void refreshStorage(); });
   void refreshStorage();
 }
