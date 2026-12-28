@@ -492,7 +492,7 @@ impl Form {
             shape(cx, some);
         }
         if self.band(ui, SURFACE, "geometry-surface", "Surface", "") {
-            self.surface(cx, now, some && s.mode == Some(geometry_edit::mesh_edit::SelectMode::Face));
+            self.surface(cx, now, now.has_faces);
         }
         let rooms_note = match now.rooms.as_slice() {
             [] => String::new(),

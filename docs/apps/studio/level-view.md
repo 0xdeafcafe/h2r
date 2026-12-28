@@ -573,6 +573,10 @@ so its first build compiles the engine crates it uses once more.
 The process takes `--socket PATH`, exits when Studio does (`H2_EDITOR_PID`),
 and answers one JSON-RPC line per request.
 
+`level.status.present` identifies the same draw as `present` in the picture
+stream. It continues across levels while `frames` starts again at each new
+level. The status can arrive before the picture it describes.
+
 | Method | Does |
 |---|---|
 | `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial`. `keep` reads the open level again from an edited copy: its picture, camera, placements, images and ground stay, for good if the copy does not read. `custom` marks a map people made, whose lighting is baked. `objects` names tags to read besides those the level places (`group:path`), for `level.place` to place |

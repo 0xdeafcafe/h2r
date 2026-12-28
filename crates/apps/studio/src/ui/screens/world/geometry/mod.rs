@@ -93,6 +93,8 @@ struct Now {
     materials: Vec<(u16, usize)>,
     /// The material every selected face has, when they share one.
     material: Option<u16>,
+    /// Selecting all corners or edges of a face also selects that face.
+    has_faces: bool,
     /// Why the level cannot be saved.
     save_off: Option<String>,
     cut_cost: Option<geometry_edit::Fill>,
@@ -130,6 +132,7 @@ impl Now {
         let edge = desk.whole_cut_edge(None);
         self.off = BuildOp::ALL.map(|op| desk.whole_build_off(op, edge));
         self.rooms = desk.whole_rooms_selected();
+        self.has_faces = desk.whole_meshes().iter().any(|(_, mesh)| mesh.selection().faces().next().is_some());
         self.material = app.whole_selected_material();
         self.materials = app.whole_material_faces().into_iter().collect();
         self.materials.sort_by_key(|(index, faces)| (std::cmp::Reverse(*faces), *index));

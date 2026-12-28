@@ -159,6 +159,7 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             s.shown = level.shown();
             s.size = [wanted.size.0, wanted.size.1];
             s.frames = drawn;
+            s.present = frame.as_ref().map_or(0, |f| f.seq);
         });
 
         let lets_go = level.let_go(now, shared.take_spare());
