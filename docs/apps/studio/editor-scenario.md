@@ -787,7 +787,7 @@ selection is edited as in Blender. Each key is a row of
 | X, Y or Z, in a run or with one of those tools in hand | Keep it to that world axis, or begin a run along it. The mouse moves it, by the keys of every [run](component-kit.md#a-run); a number is a distance, degrees (Z yaw, Y pitch, X roll) or a scale factor. Scale refuses a placement with no scale field. Grid and angle snapping apply |
 | Shift+D | Duplicate the selection and grab the copies. A cancel takes the copies away too |
 | Delete, Backspace | Delete the selection; Cmd+Z brings it back |
-| A middle click that does not drag | The pie menu on the cursor: Move, Rotate, Scale, Duplicate, Delete, To ground, Frame and Add. Each does what its key does. A middle drag still pans |
+| A middle click that does not drag | The menu on the cursor (`ui::viewport_menus`): Open its tag, Go to it and Play from here; Copy, Duplicate and Delete; Drop to the ground and Swap for ▸, the other things of its kind the level has, which changes the whole selection in one undo step; Find everything that uses it; then Move, Rotate, Scale and Add. A row that can do nothing is off and says why. A middle drag still pans |
 
 A run is the gizmo's own gesture (`Action::GestureSet`,
 `Action::GestureScale`, `Action::EndGesture`), so it is one undo step and

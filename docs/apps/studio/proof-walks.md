@@ -185,3 +185,15 @@ so their picture checks use the whole view.
 The light bake needs the matching `h2` executable. To select the landscape
 walks with the disc options above, use
 `-E 'test(headless::walks::landscape::)'`.
+
+## Drawn controls
+
+`headless/walks/drawn/` presses the drawn controls no page's own walk
+presses, a file for each group of drawings: `menus`, `start`, `package`,
+`panes` and `devices`. They need the disc and start no game. Select them
+with `-E 'test(headless::walks::drawn::)'`.
+
+| Walk | Presses |
+|---|---|
+| `drawn-game-menu` | Game: Take a picture with no game, Bots, Play set-up |
+| `drawn-object-menu` | The menu on an object: Swap for with undo and redo, Copy, Open its tag |
