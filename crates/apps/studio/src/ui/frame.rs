@@ -446,14 +446,6 @@ pub(super) fn hop(app: &mut App, a: Address) {
     app.hop_to(a, "primary");
 }
 
-/// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
-/// Go to, a Problems row).
-pub(super) fn open(app: &mut App, a: Address) {
-    app.leave_home();
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), None);
-    app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
-}
-
 impl Studio {
     /// The page in front and all that is round it, under the bar's rows
     /// (`ui::shell`).
@@ -478,7 +470,7 @@ impl Studio {
         // is closed, or a page that does comes in front.
         app.frame.library.asked &= !app.library_beside();
         if std::mem::take(&mut app.pairing.open_pending) {
-            app.frame.drawer = Some(frame::Drawer::Patches);
+            app.open_game_edits();
         }
         // The page in front and the body it draws: the one description the
         // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
@@ -809,19 +801,6 @@ impl Studio {
                 window.build(|| {
                     super::bsp_summary::draw(ui, app, key, actions);
                 });
-            }
-            (Address::Tag { key, .. }, "primary") if t == NodeType::SOUND => {
-                next(r);
-                match &key.group.0 {
-                    b"snd!" => super::sound::window(ui, app, &mut self.sound, key),
-                    b"lsnd" => super::music::window(ui, app, &mut self.music, key),
-                    // A dialogue tag is a list of its lines' sounds.
-                    _ => {
-                        pane(ui.window("Sound###sound"), WindowFlags::empty()).build(|| {
-                            feedback::empty_heading(ui, "A dialogue tag lists its lines' sounds: open one from Tag data", || {});
-                        });
-                    }
-                }
             }
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, r),
             (Address::Other { kind, rest }, "primary")

@@ -208,8 +208,8 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
             }
             let said = match a {
                 Act::None => None,
-                Act::Show if r.change.is_some() => Some(("Show skipped", "Shows in Changes what was left out")),
-                Act::Show => Some(("Show in Changes", "Shows what was saved on the Changes page")),
+                Act::Show if r.change.is_some() => Some(("Show skipped", "Shows what the save skipped in this tag's Changes")),
+                Act::Show => Some(("Show in History", "Shows what was saved in History")),
                 Act::ExportMap => Some(EXPORT),
                 Act::SaveAgain => Some(("Save again", "Tries what failed once more")),
             };
@@ -231,7 +231,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
             if r.change.is_some() {
                 rename = press("tag-receipt-rename", "Rename", "Gives this change another name");
                 moving = press("tag-receipt-move", "Move…", "Puts this change in another package");
-                show = press("tag-receipt-history", "Show in Changes", "Shows this change on the Changes page");
+                show = press("tag-receipt-history", "Show in History", "Shows this change in History");
             }
             close = press("tag-receipt-close", "Close", "Puts this message away");
         });

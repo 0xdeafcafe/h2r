@@ -219,6 +219,8 @@ pub(in crate::ui) struct Picture {
     ready: Option<(usize, Front)>,
 }
 
+/// The room the choices of a stroke want on the bar before it says "See".
+const STROKE_ROOM: f32 = 560.0;
 /// The views as [`View::ALL`] has them, the tag's fields and the local pack.
 const VIEWS: [(&str, &str); 5] = [
     ("Paint", "The picture, to paint on"),
@@ -866,22 +868,22 @@ impl Screen for Picture {
             Front::Missing => None,
         };
         let ui = cx.ui;
-        let see = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON + tools::SEE_W + bar::NEXT + size::TOOL;
+        let see_word = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON;
+        let see = tools::SEE_W + bar::NEXT + size::TOOL;
         let open = self.state == State::Open;
         let comparing = cx.app.upscale_showing().filter(|_| open && at.tag().is_some());
         let two = comparing.is_none() && open && self.view != View::Make;
         let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
         let right = tabs::switch_width(ui, views) + if comparing.is_none() { see + bar::GAP + sides } else { 0.0 };
+        // The brush's own choices come before a word its field's tooltip says too.
+        let worded = open && comparing.is_none() && cx.room[0] - right - see_word > STROKE_ROOM;
+        let right = right + if worded { see_word } else { 0.0 };
         bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
             bar::End::Left => {
                 if let Some((model, line)) = comparing {
                     return self.upscale.tools(cx, model, line);
                 }
                 let from = ui.cursor_screen_pos()[0];
-                if let Some(target) = &target {
-                    picture_actions::tool(ui, "picture-maker", size::TOOL, target, cx.actions);
-                    bar::gap(ui);
-                }
                 if two && let Some(made) = &self.made {
                     self.turn = tools::paint_on(ui, made).or(self.turn);
                 }
@@ -890,10 +892,16 @@ impl Screen for Picture {
                 let press = press.filter(|_| cx.app.pixels.copy == 0);
                 let room = room - (ui.cursor_screen_pos()[0] - from);
                 tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
+                if let Some(target) = &target {
+                    bar::gap(ui);
+                    picture_actions::tool(ui, "picture-maker", size::TOOL, target, cx.actions);
+                }
             }
             bar::End::Right => {
                 if open && comparing.is_none() {
-                    bar::word(ui, "See");
+                    if worded {
+                        bar::word(ui, "See");
+                    }
                     let over = self.over.as_ref().is_some_and(Over::is_there);
                     tools::sees(ui, cx.app, &mut self.see, over, &mut self.copy);
                     bar::next(ui);

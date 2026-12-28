@@ -139,11 +139,13 @@ several tags is `INVALID_PARAMS` with the candidates.
   backdrop in the request and no light, the backdrop supplies the light.
   Grid and Plain use Studio. Level uses its own floor spot, or Daylight
   where it has no spot. With neither parameter, Studio's saved light
-  choice applies to the picture's backdrop. `brightness` is 25 to 400
-  percent and uses the window's saved value when omitted. Null uses 100%.
+  choice applies to the picture's backdrop. `brightness` defaults to
+  `"auto"` and also accepts 25 to 400 percent. Null uses Auto.
   An unavailable light name or an out-of-range value is `INVALID_PARAMS`.
-  The reply gives the light and brightness used, both null for a plain or
-  unlit picture. A picture's settings leave the window's settings in place.
+  `brightness` echoes the requested mode or percentage. `brightness_used`
+  gives the percentage applied to this object. Both and `light` are null
+  for a plain fallback or an unlit picture. A picture's settings leave
+  the window's settings in place.
   [Preview lighting](../level-lights.md#the-light-of-an-objects-picture)
 
   The first picture can wait up to 30 s each for the level's light and the
@@ -168,15 +170,15 @@ several tags is `INVALID_PARAMS` with the candidates.
   drawn as it is on the disc.
 
   `view` is one of:
-  - `ground` (the default): the object's world model at its variant, or a standalone `mode`,
-    orbited to fit (`camera` takes `yaw`, `pitch` in degrees, `distance`,
-    `target`). `parts` (`{"turret": "gauss", "wheels": "off"}`) draws the
-    child objects too, each at its marker as its own default variant, with
-    every group of `model.attachments` set as given: a choice to one of its
-    options, a switch or one of its parts (`lf_wheel`) to `on`, `off` or a
-    boolean. A group left out is as the variant has it, so `{}` is the whole
-    variant. The answer's `groups` are what was drawn, and `notes` names an
-    object that could not be. Without `parts` the object is drawn alone.
+  - `ground` (the default): the object's world model with its chosen
+    variant's attachments, or a standalone `mode`. The automatic camera
+    centres the active projected outline. The stock energy sword shows the
+    hilt in the offline ground view, with the absent blade in `notes`.
+    `camera` takes `yaw` and `pitch` in degrees, `distance` and `target`.
+    `parts` overrides groups from `model.attachments`
+    (`{"turret": "gauss", "wheels": "off"}`). An omitted group keeps the
+    variant's choice. `pieces` lists what the picture contains and an
+    explicit `parts` request also returns `groups`.
   - `third_person`: on a player biped (the globals' player
     representation `character`, default 0, or `biped`), the weapon at the
     biped's right-hand marker (`unit right_hand_node`). `pose` is `rest`

@@ -1,5 +1,6 @@
 //! Perspective fit and navigation for Studio's offline preview stages.
 
+use native_render::model::{Model, ModelDraw};
 use scenario_edit::geometry::{Camera, Exact};
 use scenario_edit::native_view::preview::{Matrix, Piece};
 
@@ -30,11 +31,46 @@ pub(crate) fn bounds(points: &[[f32; 3]]) -> Option<Bounds> {
     }))
 }
 
-/// Skin just the vertices reached by the selected permutations' faces.
+/// Skin just the vertices reached by the selected permutations' draws.
 pub(crate) fn visible(piece: &Piece, nodes: &[Matrix], points: &mut Vec<[f32; 3]>) {
     let model = &piece.model.model;
+    drawn_vertices(model, model.draws.iter().chain(&model.transparents), nodes, points);
+}
+
+/// Skin the opaque draws when the offline picture lacks the blended part.
+pub(crate) fn visible_opaque(piece: &Piece, nodes: &[Matrix], points: &mut Vec<[f32; 3]>) {
+    let model = &piece.model.model;
+    drawn_vertices(model, &model.draws, nodes, points);
+}
+
+pub(crate) const SWORD_BLADE_MISSING: &str = "The blade needs the game. Showing the hilt";
+
+/// The stock sword's blended blade is absent in the hosted picture at
+/// rest. Keep the opaque hilt in frame. Other models can draw beyond their
+/// opaque parts, so keep their blended geometry in the fit.
+pub(crate) fn sword_at_rest(name: &str, piece: &Piece) -> bool {
+    let model = &piece.model.model;
+    let stock = ["objects", "weapons", "melee", "energy_blade", "energy_blade"];
+    let mut parts = name.split(['\\', '/']);
+    !model.draws.is_empty()
+        && !model.transparents.is_empty()
+        && stock.into_iter().all(|word| parts.next().is_some_and(|p| word.eq_ignore_ascii_case(p)))
+        && parts.next().is_none()
+}
+
+fn drawn_vertices<'a>(
+    model: &Model,
+    draws: impl IntoIterator<Item = &'a ModelDraw>,
+    nodes: &[Matrix],
+    points: &mut Vec<[f32; 3]>,
+) {
+    let indices = draws.into_iter().filter_map(|draw| {
+        let start = draw.first_index as usize;
+        let end = start.checked_add(draw.index_count as usize)?;
+        model.indices.get(start..end)
+    }).flatten();
     let mut seen = vec![false; model.vertices.len()];
-    for &index in &model.indices {
+    for &index in indices {
         let i = index as usize;
         if let Some(seen) = seen.get_mut(i)
             && !std::mem::replace(seen, true)
@@ -234,6 +270,9 @@ pub(crate) fn navigate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use map::TagId;
+    use native_render::model::ModelVertex;
+    use scenario_edit::native_view::NativeModel;
 
     #[test]
     fn fits_and_centres_at_each_size_with_room_for_an_overlay() {
@@ -267,6 +306,57 @@ mod tests {
                 assert!(near > 0.0 && hi < far);
             }
         }
+    }
+
+    #[test]
+    fn a_rifle_profile_fills_the_frame_evenly_from_both_sides() {
+        let shape = ([0.0, -0.10, -0.12], [1.32, 0.06, 0.12]);
+        let mut points = corners(([0.75, -0.10, -0.12], [1.32, 0.06, 0.12])).to_vec();
+        points.extend(corners(([0.0, -0.02, 0.01], [0.75, 0.02, 0.05])));
+        for size in [[1200, 800], [240, 160]] {
+            for yaw in [1.43, 1.43 + std::f32::consts::PI] {
+                let camera = fit(shape, &points, [yaw, 0.14], size, 0.0);
+                let aspect = size[0] as f32 / size[1] as f32;
+                let [left, top, right, bottom] = points.iter().fold([1.0_f32, 1.0, 0.0, 0.0], |[l, t, r, b], p| {
+                    let [x, y] = camera.project(*p, aspect).unwrap();
+                    [l.min(x), t.min(y), r.max(x), b.max(y)]
+                });
+                assert!((right - left - FILL).abs() < 0.002, "{left}..{right}");
+                assert!((left + right - 1.0).abs() < 0.002, "{left}..{right}");
+                assert!((top + bottom - 1.0).abs() < 0.002, "{top}..{bottom}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_blade_that_does_not_draw_cannot_centre_or_shrink_its_hilt() {
+        let hilt = [[0.0, -0.1, 0.0], [0.0, 0.1, 0.0], [0.0, 0.0, 0.3]];
+        let blade = [[0.0, -0.1, 0.1], [1.0, -0.1, 0.1], [0.0, 0.0, 0.2]];
+        let vertices = hilt.into_iter().chain(blade).map(|position| ModelVertex { position, ..Default::default() }).collect();
+        let model = Model {
+            vertices,
+            indices: vec![0, 1, 2, 3, 4, 5],
+            draws: vec![ModelDraw { material: 0, first_index: 0, index_count: 3 }],
+            transparents: vec![ModelDraw { material: 1, first_index: 3, index_count: 3 }],
+            ..Default::default()
+        };
+        let piece = Piece {
+            model: NativeModel::of_model(TagId(1), model),
+            mode: TagId(1),
+            untextured: Vec::new(),
+            picked: Vec::new(),
+            left_off: Vec::new(),
+            skeleton: Vec::new(),
+            node_names: Vec::new(),
+        };
+        assert!(sword_at_rest("objects/weapons/melee/energy_blade/energy_blade", &piece));
+        assert!(!sword_at_rest("custom/energy_blade/energy_blade", &piece));
+        let mut points = Vec::new();
+        visible_opaque(&piece, &[Matrix::IDENTITY], &mut points);
+        assert_eq!(points.as_slice(), hilt.as_slice());
+        points.clear();
+        visible(&piece, &[Matrix::IDENTITY], &mut points);
+        assert!(points.contains(&blade[1]));
     }
 
     #[test]

@@ -444,7 +444,7 @@ mod tests {
     #[test]
     fn a_page_the_browser_has_not_got_has_a_row() {
         use crate::app::shell::LinkPage::{self, *};
-        for page in [Vr, Session, Rendering, Objects, Profiler, Devices, Extract, Films, Make, Git, GenerateLightmaps, Training] {
+        for page in [Vr, Session, Rendering, Objects, Profiler, Devices, Extract, Films, Make, GenerateLightmaps, Training] {
             assert!(of_page(page).is_some(), "{page:?} says nothing of why it is not there");
         }
         for page in [Settings, Strings] {

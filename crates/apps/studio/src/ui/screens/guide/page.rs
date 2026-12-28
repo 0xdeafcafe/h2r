@@ -61,9 +61,9 @@ impl Guide {
             if let Some(topic) = topic {
                 let does = tries(topic);
                 let button = Button::new("guide-try", "Try it", &does).key(Bound::Own("Enter")).tone(Tone::Primary).off(off.as_deref());
-                let wide = button.dialog(ui).natural(ui).max(size::DIALOG_BUTTON[0]);
+                let wide = button.wide(ui).natural(ui).max(size::DIALOG_BUTTON[0]);
                 let mut at = Pen { x: top.x + top.w - wide, w: wide, ..top };
-                if at.put(ui, |_| button.dialog(ui).show(ui)) {
+                if at.put(ui, |_| button.wide(ui).show(ui)) {
                     hit = Some(Hit::Try(topic));
                 }
                 head.w -= wide + ROUND;

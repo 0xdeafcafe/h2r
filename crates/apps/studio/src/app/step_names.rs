@@ -130,7 +130,7 @@ impl App {
                 if self.blockout.takes_undo() {
                     return own(self.blockout.steps(undo), most);
                 }
-                if self.modeling.session.active.is_some() {
+                if self.geometry_takes_undo() {
                     return self.mesh_steps(undo, most);
                 }
                 self.map_steps(undo, false, most)
@@ -173,7 +173,7 @@ impl App {
             Doc::Tag(id) if self.copy_of_bitmap(id) => self.picture_doc_steps(undo, most),
             Doc::Tag(id) => self.tag_steps(id, undo, most),
             Doc::Map if self.scripts_in_front() => self.compiles(undo, most),
-            Doc::Map if self.modeling.session.active.is_some() => self.mesh_steps(undo, most),
+            Doc::Map if self.geometry_takes_undo() => self.mesh_steps(undo, most),
             Doc::Map => self.map_steps(undo, false, most),
             Doc::Rules if self.game_setup.game_type.lens == Lens::Presets => {
                 differ(self.game_setup.presets.changes(&self.rules.text, undo), most, |a, b| text_change(a, b))

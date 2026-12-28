@@ -298,17 +298,17 @@ impl Assistant {
         let Some(path) = self.large.clone() else { return };
         let shown = self.pictures.on(cx.studio, cx.gpu, &path);
         let lost = self.pictures.lost(&path);
-        let [w, h] = ui.main_viewport().work_size();
-        let most = [(w * 0.9).max(180.0), (h * 0.9).max(180.0)];
         let mut want = true;
-        crate::ui::kit::dialog::dialog(ui, LARGE, &mut want, [320.0, 200.0], most, || {
-            let room = [ui.content_region_avail()[0], (most[1] - 80.0).max(1.0)];
-            match shown {
-                Some(shown) => talk::large(ui, shown, [(shown.1[0] as f32).min(most[0] - 40.0), room[1]]),
-                None if lost => feedback::message(ui, feedback::Level::Warning, "The picture is not there any more", room[0]),
-                None => ui.dummy([320.0, 200.0]),
-            }
-            false
+        crate::ui::kit::dialog::Dialog::new(LARGE).preview().show(ui, &mut want, |d| {
+            d.body(|| {
+                let room = [d.width(), d.preview_height()];
+                match shown {
+                    Some(shown) => talk::large(ui, shown, room),
+                    None if lost => feedback::message(ui, feedback::Level::Warning, "The picture is not there any more", room[0]),
+                    None => ui.dummy(room),
+                }
+            });
+            d.dismiss()
         });
         if !want {
             self.large = None;

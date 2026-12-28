@@ -1,4 +1,4 @@
-//! A `concept_set` item in the Review panel: the board
+//! A `concept_set` item in History: the board
 //! (docs/apps/studio/concepts.md, "Flow 2", "The board"). One row a view:
 //! its clay pass, then each candidate painting with its adherence and the
 //! owner's buttons. **Key** makes a painting the set's key (mood and

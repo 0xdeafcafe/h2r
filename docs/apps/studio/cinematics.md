@@ -23,8 +23,9 @@ bound.
 **New cinematic** asks how it starts and makes a package cinematic
 ([Package cinematics](#package-cinematics)).
 
-**Go to → Cinematic drafts** opens a source draft with its timeline in a pane
-of the screen. Drafts are stored in the Studio data directory. Open a
+**Cinematic drafts** opens the draft workspace. The tree lists saved
+drafts and their timed cues. Pick a cue to inspect its source and edit
+it. Drafts are stored in the Studio data directory. Open a
 scenario and use **Compile into** to install the script in the open editor
 map. Its cues then appear in that scenario's Cinematics view. The cue being
 typed is written into the draft before **Compile into**, another cue or

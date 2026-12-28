@@ -29,7 +29,7 @@ content** (`Doc::GameContent`, key `game-content`, or
 `Doc::Skulls`) and **Campaigns** (ordered missions of any game,
 `Doc::Campaigns`).
 
-A tab that holds unsaved edits asks Cancel, Discard or Save and close in the
+A tab that holds unsaved edits asks Save and close, Discard or Cancel in the
 pending-edits list before it closes. **Firefight** and **Siege** are
 editors of the Map home, next to Encounters. Each one saves to the edit target as content.
 

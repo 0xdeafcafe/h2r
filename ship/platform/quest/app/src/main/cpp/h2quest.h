@@ -110,7 +110,7 @@ void stream_rumble(uint16_t out[2]);
 /// The menu panel the game's newest answer placed (`x-h2-panel`: centre 3,
 /// orientation x y z w, width, height, laser thickness, dot diameter, laser
 /// hand 0 left 1 right); false when the answer named none.
-bool stream_panel(float out[12]);
+bool stream_panel(float out[12], struct cursor_settings *cursor);
 /// Whether the newest pose answer was accepted (the game has the head).
 bool stream_answered(void);
 /// Whether the eye wire connection is live right now.

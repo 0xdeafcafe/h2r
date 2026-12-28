@@ -143,11 +143,13 @@ the default, with blue lines every world unit, stronger lines every ten
 units and a soft shadow at the model's foot. **Plain** uses an even dark
 background. **Level** draws the open level behind the object. **Lit from**
 offers Studio, Daylight and the open level's spots. Grid and Plain default to
-Studio. Level defaults to a light from the level. **Brightness** goes from
-25% to 400%. Double-click it to restore 100%. The bulb switches to plain
-colours. Studio remembers the backdrop, light and brightness.
+Studio. Level defaults to a light from the level. **Brightness** shows the
+metered percentage with **Auto** beside it. Drag or type a value from 25%
+to 400% to set it by hand. Press **Auto** to restore metering. The bulb
+switches to plain colours. Studio remembers the backdrop, light and
+brightness mode.
 
-The preview fits the visible model to the area left by the bars and labels.
+The preview centres the projected outline and fits it to the picture area.
 Drag to orbit around the model and scroll towards the pointer. Resizing the
 pane or changing a variant refits the view until you move the camera. Press
 **F** or **See it whole** to frame the model again.
@@ -155,7 +157,7 @@ pane or changing a variant refits the view until you move the camera. Press
 The settings above the picture use one aligned column for their names
 and one for their controls. **Parts** sits beside **Variant** when there are
 parts to choose. If the materials move, **Time** and the run button appear.
-The tag's hover card shows its framed model in Studio light at 100%.
+The tag's hover card shows its model and attachments in Studio light with Auto brightness.
 [Preview lighting](../level-lights.md#the-light-of-an-objects-picture)
 
 **Levels it is for** gives a saved change to the open level, every level with

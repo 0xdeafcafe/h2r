@@ -71,9 +71,6 @@ pub(in crate::ui) mod tag;
 mod training;
 #[cfg(any(feature = "native", feature = "web-screens"))]
 mod ui_flow;
-/// The browser build has no folder to keep in Git.
-#[cfg(feature = "native")]
-pub(in crate::ui) mod versions;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
 #[cfg(feature = "native")]
@@ -108,9 +105,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(skybox::Skybox::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
-        Box::new(changes::Changes::default()),
         Box::new(history::History::default()),
-        Box::new(versions::Versions::default()),
         Box::new(maker::Maker::default()),
         Box::new(captures::Captures::default()),
         Box::new(playlists::Playlists::default()),
@@ -153,7 +148,6 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(cinematic::Cinematic::default()),
         Box::new(camera_track::CameraTrack::default()),
         Box::new(package::Package::default()),
-        Box::new(changes::Changes::default()),
         Box::new(history::History::default()),
         #[cfg(feature = "web-screens")]
         Box::new(menus::Menus::default()),

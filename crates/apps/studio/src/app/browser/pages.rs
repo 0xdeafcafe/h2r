@@ -95,7 +95,7 @@ fn page_off(page: LinkPage) -> Option<String> {
 pub fn kind_here(group: map::FourCC) -> bool {
     let effect = matches!(&group.0, b"effe" | b"prt3" | b"deca" | b"lens" | b"ligh");
     let flat = cfg!(feature = "web-screens") && matches!(&group.0, b"nhdt" | b"hudg" | b"wgit" | b"wgtz" | b"wigl" | b"skin");
-    effect || flat || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!" | b"unic")
+    effect || flat || group == super::shader::SHAD || matches!(&group.0, b"hlmt" | b"mode" | b"bipd" | b"vehi" | b"weap" | b"bitm" | b"jmad" | b"snd!" | b"lsnd" | b"udlg" | b"unic")
 }
 
 /// The tab a link that is no tag of the open map shows in: a screen of ours,
@@ -495,6 +495,9 @@ impl App {
     /// A link reached on the chain (a reference followed, a step back) brings
     /// its tag's tab to the front. Run once a frame, before the page draws.
     pub(crate) fn sync_chain(&mut self) {
+        if self.follow_package_link() {
+            return;
+        }
         let Some(link) = self.frame.chain.current() else { return };
         if let Some(doc) = own_doc(&link.address).filter(|&doc| self.tabs.front != Some(doc) && self.screens_off().is_none()) {
             self.add_tag(doc, false);
@@ -727,6 +730,16 @@ impl App {
 
     /// Open or bring forward the page `key` names ([`Self::page_key`]).
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
+        if matches!(key, "packages" | "changes" | "patches") {
+            self.open_working_package();
+            return Ok(());
+        }
+        if key == "review" {
+            return self.open_page("history");
+        }
+        if let Some(id) = key.strip_prefix("pkg:") {
+            return self.open_page(&format!("package:{id}"));
+        }
         if key == "world" {
             return self.open_world();
         }
@@ -810,7 +823,7 @@ impl App {
         self.hold_page(page);
         // The guide comes back on the page it was left on.
         let address = if page == LinkPage::Guide { crate::app::guide::address(&format!("guide:{}", self.guide_page())) } else { None };
-        let link = Link { address: address.unwrap_or_else(|| page.address("")), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
+        let link = Link { address: address.unwrap_or_else(|| page.address()), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
         self.frame.chain.open(link);
     }
 
@@ -873,6 +886,9 @@ impl App {
             }
             Dest::Level => self.open_world(),
             Dest::Hop { address, lens } => {
+                if self.open_package_link(&address, &lens) {
+                    return Ok(());
+                }
                 if let Some(why) = LinkPage::of(&address).and_then(page_off) {
                     return Err(why);
                 }
