@@ -201,6 +201,21 @@ pub(crate) fn line(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, wor
     on
 }
 
+/// Setup log headings over the same columns as its rows. Leave room at the
+/// trailing edge for the caller's Copy tool.
+pub(crate) fn setup_head(ui: &Ui, width: f32, trailing: f32, names: [&str; 3]) {
+    let [x, y] = ui.cursor_screen_pos();
+    let [time, source, _, message, end] = DeviceColumns::Setup.edges(x, x + width);
+    let dl = theme::paint();
+    let height = size::TABLE_ROW;
+    fill(&dl, [x, y], [x + width, y + height], t::WINDOW);
+    fill(&dl, [x, y + height - 1.0], [x + width, y + height], t::ROW_LINE);
+    let end = (end - trailing).max(x);
+    for ((at, stop), words) in [(time, source), (source, message), (message, end)].into_iter().zip(names) {
+        text(ui, &dl, at, y, height, (stop.min(end) - at).max(0.0), t::LABEL, words);
+    }
+}
+
 /// A device log row with a Copy command. Game rows arrive as `source: message`
 /// and setup rows as `check · outcome`, the same strings used by their callers.
 pub(crate) fn copy_row(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &str, ink: [f32; 4], lit: bool) -> bool {
