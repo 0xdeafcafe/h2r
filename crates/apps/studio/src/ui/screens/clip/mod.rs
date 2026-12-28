@@ -606,8 +606,12 @@ impl Screen for Clip {
         }
     }
 
-    fn note(&self, _app: &App, id: &str) -> Option<String> {
-        if id == CHECK { (self.wrong > 0).then(|| self.wrong.to_string()) } else { self.beside.note(id) }
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        match id {
+            CHECK => (self.wrong > 0).then(|| self.wrong.to_string()),
+            ALSO_PLAYS => app.clip_graph_read().map(|graph| self.graph.overlay_count(&graph).to_string()),
+            _ => self.beside.note(id),
+        }
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

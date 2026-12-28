@@ -150,6 +150,38 @@ fn new_clip(w: &mut Walk<'_>) -> Result<()> {
     w.shortcut(Key::DownArrow, false)
 }
 
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn animation_filters_also_plays_without_editing_the_graph() -> Result<()> {
+    walk("motion-overlays", |run| {
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("overlays", |w| {
+            open_tag(w, *b"jmad", GRAPH)?;
+            w.until("animation ready", |w| w.app.clip_graph_read().is_some() && w.h.scene.find("###clip-display-1").is_ok())?;
+            w.click("###clip-display-1")?;
+            let filter = "###clip-only-missing";
+            w.until("Also plays filter", |w| w.h.scene.find(filter).is_ok())?;
+            let before = w.app.clip_graph_read().context("no graph shown")?;
+            let selected = w.app.anim.bench.clip;
+            w.click(filter)?;
+            ensure!(w.app.anim.bench.only_missing_overlays, "the mouse did not filter the overlay list");
+            let mode = before.modes.first();
+            let kind = mode.and_then(|m| m.classes.first()).and_then(|c| c.types.first()).context("no Warthog animation set")?;
+            for (i, overlay) in kind.overlays.iter().enumerate() {
+                if overlay.clip.local().is_some_and(|n| n < before.clips.len()) {
+                    ensure!(w.h.scene.find(&format!("###clip-graph-overlay-{i}")).is_err(), "a local clip remained in the missing rows");
+                }
+            }
+            w.click(filter)?;
+            ensure!(!w.app.anim.bench.only_missing_overlays, "the filter stayed on");
+            ensure!(w.app.anim.bench.clip == selected, "filtering selected another clip");
+            ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "filtering edited the graph");
+            Ok(())
+        })
+    })
+}
+
 /// The Warthog's own graph has its body, its wheels and what they hang on;
 /// the turret on it is another model.
 #[test]

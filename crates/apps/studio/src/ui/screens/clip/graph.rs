@@ -3,17 +3,18 @@
 
 use std::collections::BTreeMap;
 
-use anim_edit::graph::{Clip, ClipRef, Graph, Type};
+use anim_edit::graph::{Clip, ClipRef, ClipType, Graph, Type, What};
 use dear_imgui_rs::{StyleVar, Ui};
+use map::TagId;
 
 use super::Shown;
-use crate::app::App;
-use crate::ui::kit::bar;
+use crate::app::{App, anim::find::event_words};
+use crate::ui::kit::{bar, button};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::graph::{Canvas, Dot, End, Hit, Node, View, Wire};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::{self, Column, Row};
+use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::kit::layout::{Area, Dock};
@@ -245,23 +246,72 @@ impl Routes {
         }));
     }
 
+    pub(super) fn overlay_count(&self, graph: &Graph) -> usize {
+        self.scope(graph).map_or(0, |(_, kind)| kind.overlays.len())
+    }
+
     pub(super) fn overlays(&mut self, cx: &mut Cx<'_, '_>, graph: &Graph) {
         let Some((_, kind)) = self.scope(graph) else { return };
         let ui = cx.ui;
+        let columns = [
+            Column { title: "Also plays", width: 132.0, right: false },
+            Column { title: "Clip", width: 212.0, right: false },
+            Column { title: "Frames", width: 60.0, right: true },
+            Column { title: "How", width: 132.0, right: false },
+            Column { title: "Feet and moments", width: 168.0, right: false },
+            Column { title: "Sounds", width: 0.0, right: false },
+        ].map(|mut col| {
+            col.width *= (cx.room[0] / 878.0).clamp(0.0, 1.0);
+            col
+        });
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
-        Area::here(ui, cx.room).scroll(ui, "##clip-graph-overlays", |column| column.put(|_| {
-            if kind.overlays.is_empty() {
-                crate::ui::kit::words::muted(ui, "This set has no overlays");
-            }
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |_| {
+            let tip = Tip::new("Only what is missing", "Show overlays with no clip or an invalid clip reference");
+            button::check(ui, "clip-only-missing", &tip, &mut cx.app.anim.bench.only_missing_overlays, false, None);
+        });
+        pane.top(size::BAND, |_| row::table_labels(ui, &columns));
+        let only_missing = cx.app.anim.bench.only_missing_overlays;
+        pane.rest().scroll(ui, "##clip-graph-overlays", |column| column.put(|_| {
+            let mut shown = false;
             for (i, overlay) in kind.overlays.iter().enumerate() {
-                let clip = local(graph, overlay.clip);
-                let length = clip.map(|c| format!("{} frames", c.frames)).unwrap_or_default();
-                if Row::new(&format!("clip-graph-overlay-{i}"), &overlay.name)
-                    .note(&length).icon(Icon::Film).does(clip.map_or(why(overlay.clip), |c| c.name.as_str())).show(ui).clicked
-                {
-                    self.picked = None;
-                    self.select(cx.app, graph, overlay.clip);
+                let reference = overlay.clip;
+                let clip = local(graph, reference);
+                let inherited = reference.clip >= 0
+                    && usize::try_from(reference.graph).ok()
+                        .and_then(|n| graph.parents.get(n))
+                        .is_some_and(|id| cx.app.shown_tags().tag(TagId(*id)).is_some());
+                if only_missing && (clip.is_some() || inherited) {
+                    continue;
                 }
+                shown = true;
+                let clip_name = clip.map_or_else(
+                    || if inherited { "Inherited clip" } else if reference.clip < 0 { "No clip" } else { "Clip unavailable" },
+                    |clip| clip.name.as_str(),
+                );
+                let frames = clip.map(|c| c.frames.to_string()).unwrap_or_default();
+                let how = clip.map_or("", |clip| match clip.kind {
+                    ClipType::Base => "Whole body",
+                    ClipType::Replacement => "In place of",
+                    ClipType::Overlay => "On top of the rest",
+                    ClipType::Unknown(_) => "Unknown",
+                });
+                let (moments, sounds) = clip.map(|clip| overlay_events(cx.app, graph, clip)).unwrap_or_default();
+                let cells = [overlay.name.as_str(), clip_name, &frames, how, &moments, &sounds];
+                let selected = reference.local().is_some_and(|n| cx.app.anim.bench.clip == Shown::Retail(n));
+                let id = format!("clip-graph-overlay-{i}");
+                if row::table_row_with(ui, &id, Some(Icon::Film), &columns, &cells, selected, cx.focused, None).clicked {
+                    self.picked = None;
+                    if inherited || clip.is_some() {
+                        self.select(cx.app, graph, reference);
+                    } else {
+                        self.unavailable = Some(if reference.clip < 0 { "No clip" } else { "Clip unavailable" });
+                    }
+                }
+            }
+            if !shown {
+                let empty = if only_missing { "No overlays are missing a clip" } else { "This set has no overlays" };
+                crate::ui::kit::words::muted(ui, empty);
             }
         }));
     }
@@ -294,6 +344,26 @@ impl Routes {
         app.clip_pick(Shown::Retail(index));
         true
     }
+}
+
+fn overlay_events(app: &App, graph: &Graph, clip: &Clip) -> (String, String) {
+    let mut moments = Vec::new();
+    let mut sounds = Vec::new();
+    for event in &clip.events {
+        let frame = event.frame;
+        match &event.what {
+            What::Frame(event) => moments.push(format!("{} at {frame}", event_words(*event))),
+            What::Sound { sound, .. } => {
+                let sound = usize::try_from(*sound).ok().and_then(|n| graph.sounds.get(n));
+                let name = sound.and_then(|id| app.shown_tags().tag(TagId(*id)))
+                    .map(|tag| tag.name.rsplit('\\').next().unwrap_or(&tag.name)).unwrap_or("Missing sound");
+                sounds.push(format!("{name} at {frame}"));
+            }
+            What::Effect(_) => {}
+        }
+    }
+    let join = |words: Vec<String>| if words.is_empty() { "none".into() } else { words.join(", ") };
+    (join(moments), join(sounds))
 }
 
 fn local(graph: &Graph, clip: ClipRef) -> Option<&Clip> {

@@ -435,6 +435,9 @@ and with the tag's unsaved edits.
   events in each clip. They see the tag's unsaved edits, and a batch of
   edits is one undo step, all or none
   ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-graph)).
+- `clip.view {only_missing_overlays?}` reads or changes the **Only what is
+  missing** filter in the **Also plays** pane. It answers the current
+  `only_missing_overlays` setting and leaves the graph untouched.
 - `anim.clip.edit {doc, edits, model?}` changes a whole document as one
   undo step, all or none: `insert`, `cut`, `trim`, `retime`, `warp`,
   `reverse`, `loop`, `mirror`, `foot_lock`, `reach`, `follow`, `limit`
