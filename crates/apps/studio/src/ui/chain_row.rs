@@ -13,7 +13,7 @@ use crate::app::App;
 use crate::app::graph::Address;
 use crate::app::frame;
 use crate::app::level_catalog::{Entry, OpenWith, Tab, What};
-use super::kit::{self, dialog::{Dialog,PreviewPane}, icon::Icon, menu::MenuRow, row::Row, tips::Tip};
+use super::kit::{self, dialog::{Dialog, Foot, PreviewPane}, icon::Icon, menu::MenuRow, row::Row, tips::Tip};
 use super::open_parts;
 use crate::ui::kit::tips;
 use super::map_list::MapListUi;
@@ -87,30 +87,36 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
     let mut reveal = None;
     Dialog::new(id).preview().show(ui,&mut want,|d| {
         if state.page == 4 {
+            if let Some(progress) = app.opening_source() {
+                d.body(|| {
+                    d.note(format!("Opening {}", progress.label));
+                    d.progress(Some(progress.step as f32 / progress.of as f32), progress.stage);
+                });
+                let stop = Button::new("here-source-cancel", "Stop", crate::app::activity::CANCEL_SOURCE);
+                return match d.background(Some(stop)) {
+                    Some(Foot::Other) => {
+                        app.cancel_source_open();
+                        false
+                    }
+                    picked => picked.is_some(),
+                };
+            }
             let mut back = false;
             d.body(|| {
-                if let Some(progress) = app.opening_source() {
-                    d.note(format!("Opening {}",progress.label));
-                    words::muted(ui,&progress.stage);
-                    if kit::button::Button::new("here-source-cancel","Stop",crate::app::activity::CANCEL_SOURCE).show(ui) {
-                        app.cancel_source_open();
-                    }
-                } else {
-                    if d.input("Path","here-source-path",Tip::new("Path","A disc image, map or maps folder"),
-                        "Choose or drop a file",&mut state.source,None) {
-                        state.source_error = None;
-                    }
-                    if let Some(why) = &state.source_error {
-                        d.form("", |_| d.error(&crate::plain::shown(why)));
-                    }
-                    back = d.form("", |width| source_buttons(ui, state, width));
-                    if let Some(folder) = app.content_folder() {
-                        d.form("Disc folder", |width| {
-                            let path = folder.display().to_string();
-                            let tip = Tip::new("Disc folder", &path);
-                            kit::field::Shown::new("here-disc-folder", tip, &words::fit_middle(ui, &path, width), width).show(ui);
-                        });
-                    }
+                if d.input("Path","here-source-path",Tip::new("Path","A disc image, map or maps folder"),
+                    "Choose or drop a file",&mut state.source,None) {
+                    state.source_error = None;
+                }
+                if let Some(why) = &state.source_error {
+                    d.form("", |_| d.error(&crate::plain::shown(why)));
+                }
+                back = d.form("", |width| source_buttons(ui, state, width));
+                if let Some(folder) = app.content_folder() {
+                    d.form("Disc folder", |width| {
+                        let path = folder.display().to_string();
+                        let tip = Tip::new("Disc folder", &path);
+                        kit::field::Shown::new("here-disc-folder", tip, &words::fit_middle(ui, &path, width), width).show(ui);
+                    });
                 }
             });
             if back { state.page = 0; d.select(0); }
