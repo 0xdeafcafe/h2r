@@ -31,13 +31,13 @@ use crate::ui::kit::card::SMALL_PICTURE;
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::marks::{Health, Over};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pad::Does;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::end_at;
 use crate::ui::map_list::MapListUi;
 use crate::ui::screens::parts::left_out;
 use crate::ui::shell::Cx;
@@ -370,8 +370,13 @@ impl View {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lay: &mut Lay, shape: &mut Shape, bumps: &mut bumps::Bench, bench: Bench) {
         let ui = cx.ui;
-        let room = cx.room;
-        let corner = ui.cursor_screen_pos();
+        Area::here(ui, cx.room).draw(ui, |area| self.on_stage(cx, f, desk, lay, shape, bumps, bench, area));
+    }
+
+    fn on_stage(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lay: &mut Lay, shape: &mut Shape, bumps: &mut bumps::Bench, bench: Bench, area: Area) {
+        let ui = cx.ui;
+        let room = area.size();
+        let (corner, _) = area.corners();
         let shaping = bench == Bench::Shape;
         let faces = bench == Bench::Wrap;
         let size = texels(ui, room);
@@ -379,7 +384,7 @@ impl View {
         if faces && lay.split_model(ui) && matches!(&self.drawn, Some(Ok(_))) {
             self.over = None;
             self.dropped(cx, f, desk, corner);
-            return self.comparison(cx, f, desk, lay, true);
+            return self.on_comparison(cx, f, desk, lay, true, area);
         }
         // The Wrap bench says what is picked at the top.
         let facts = !faces && (self.over.is_some() || desk.part.is_some() || desk.point.is_some());
@@ -437,7 +442,7 @@ impl View {
         if hit.picked {
             self.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref());
         }
-        let Some(Ok(drawn)) = &mut self.drawn else { return end_at(ui, [corner[0], corner[1] + room[1]]) };
+        let Some(Ok(drawn)) = &mut self.drawn else { return };
 
         // A turn or a walk through the keys leaves what the pointer is over.
         let mouse = ui.io().mouse_pos();
@@ -468,7 +473,7 @@ impl View {
             if let Some((words, once)) = lay.also().filter(|_| why.is_empty()) {
                 over.said(ui, if once { Icon::Done } else { Icon::Mirror }, &words);
             }
-            return end_at(ui, [corner[0], corner[1] + room[1]]);
+            return;
         }
         if shaping {
             // What is under the pointer as it is let go of is what was.
@@ -491,7 +496,7 @@ impl View {
                 }
                 count(ui, &over, &drawn.posed);
             }
-            return end_at(ui, [corner[0], corner[1] + room[1]]);
+            return;
         }
         if bench == Bench::Bumps {
             if cx.app.model_view.state.bones {
@@ -500,7 +505,7 @@ impl View {
             }
             let eye = Eye { camera: drawn.camera, aspect: drawn.aspect, corner, room, bounds: drawn.posed.bounds };
             bumps.draw(cx, desk, &eye, &drawn.posed.nodes, &hit, &over);
-            return end_at(ui, [corner[0], corner[1] + room[1]]);
+            return;
         }
         if let Some(at) = hit.at {
             match drawn.at(cx, f.tag, at) {
@@ -552,7 +557,6 @@ impl View {
             }
             count(ui, &over, &drawn.posed);
         }
-        end_at(ui, [corner[0], corner[1] + room[1]]);
         match asked {
             Some(Asked::Fit) => self.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref()),
             Some(Asked::Hide(part)) => desk.edit(cx.app, f, SetupEdit::Show { region: part, visible: false }),
@@ -566,9 +570,14 @@ impl View {
     /// with the camera used to draw this comparison.
     pub(super) fn comparison(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lay: &mut Lay, primary: bool) {
         let ui = cx.ui;
-        let (room, corner) = (cx.room, ui.cursor_screen_pos());
-        let end = [corner[0], corner[1] + room[1]];
-        let Some(Ok(drawn)) = &mut self.drawn else { return end_at(ui, end) };
+        Area::here(ui, cx.room).draw(ui, |area| self.on_comparison(cx, f, desk, lay, primary, area));
+    }
+
+    fn on_comparison(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, lay: &mut Lay, primary: bool, area: Area) {
+        let ui = cx.ui;
+        let room = area.size();
+        let (corner, _) = area.corners();
+        let Some(Ok(drawn)) = &mut self.drawn else { return };
         let size = texels(ui, room);
         if let Some((lies_as, shown)) = lay.both(cx) {
             let key = format!("{}|{lies_as}|{}|{size:?}", self.key, self.split.at.to_bits());
@@ -587,7 +596,7 @@ impl View {
         let id = if primary { "model-picture" } else { BENEATH };
         let stage = Stage { id, tip, picture, icon: Icon::Picture, words: "", busy: false };
         let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: primary.then_some("Goes to what is picked") }));
-        let Some(beneath) = &self.beneath else { return end_at(ui, end) };
+        let Some(beneath) = &self.beneath else { return };
 
         let over = Over::new(corner, room);
         let mouse = ui.io().mouse_pos();
@@ -618,7 +627,6 @@ impl View {
         lay.on_model(&over, &beneath.faces, &camera, aspect);
         over.divide(ui, self.split.at, ["Stretch", "Squares"], on_line || self.split.held);
         over.scale(ui, ["Coarse", "Sharp"], &stretch_inks());
-        end_at(ui, end);
     }
 
     /// A version's card let go of over the picture: the look wears it.

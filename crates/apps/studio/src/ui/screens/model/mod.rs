@@ -66,8 +66,7 @@ const TABLE_H: f32 = 304.0;
 const EMPTY_TABLE_H: f32 = 184.0;
 /// What the places of the panes are kept as while the Wrap bench is on.
 const WRAP_PAGE: &str = "model-wrap";
-const SHOW_W: f32 = 68.0;
-const LIGHT_W: f32 = 68.0;
+const PREVIEW_CONTROL: f32 = size::VALUE_ROW_NUMBER;
 
 const BENCHES: [(&str, &str); 5] = [
     ("Looks", "Which version of each part it wears, and what it carries. 1"),
@@ -454,7 +453,7 @@ impl Model {
     fn look_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bench: Bench) {
         let ui = cx.ui;
         bar::word(ui, "Look");
-        let width = if bench == Bench::Damage { 84.0 } else { 120.0 };
+        let width = if bench == Bench::Damage { size::FACT_LABEL[0] } else { size::FORM_INLINE_MIN };
         self.look_field(cx, f, width);
         bar::next(ui);
         match bench {
@@ -506,7 +505,7 @@ impl Model {
         names.extend(worn.iter().map(|w| short(w)));
         let on = now.and_then(|n| worn.iter().position(|w| *w == n)).map_or(0, |n| n + 1);
         let tip = Tip::new(point, "What the look carries at this point");
-        if let Some(n) = Combo::new("model-fits", tip, names[on], 96.0).bar().off(f.off()).choose(cx.ui, &names, on) {
+        if let Some(n) = Combo::new("model-fits", tip, names[on], size::COMBO_MIN).bar().off(f.off()).choose(cx.ui, &names, on) {
             let object = n.checked_sub(1).map(|n| worn[n].to_owned());
             self.desk.edit(cx.app, f, SetupEdit::Fit { index: look.index, marker: point.to_owned(), object });
         }
@@ -523,7 +522,7 @@ impl Model {
         let tip = Tip::new("Hit with", "A tenth of its health, or one hit from a weapon");
         let shown = picture::with_words(&self.desk);
         bar::word(ui, "Hit with");
-        if let Some(n) = Combo::new("model-hit-with", tip, &shown, 124.0).bar().icon(Icon::Weapon).off(off).choose(ui, &names, on) {
+        if let Some(n) = Combo::new("model-hit-with", tip, &shown, size::FORM_INLINE_MIN).bar().icon(Icon::Weapon).off(off).choose(ui, &names, on) {
             self.desk.with = None;
             if let Some(weapon) = n.checked_sub(1).map(|n| weapons[n].clone()) {
                 let doc = cx.app.shown_tags();
@@ -538,7 +537,7 @@ impl Model {
         bar::next(ui);
         bar::word(ui, "Left");
         if bar::centred(ui, size::FIELD, || {
-            Number::new("model-left", tip, 72.0).step(0.5, 0).unit("%").ends([0.0, 100.0]).off(off).show(ui, &mut left)
+            Number::new("model-left", tip, size::VALUE_ROW_NUMBER).step(0.5, 0).unit("%").ends([0.0, 100.0]).off(off).show(ui, &mut left)
         })
             && let Err(why) = cx.app.model_blow(f.tag, Blow::Left((left / 100.0).clamp(0.0, 1.0)), 1)
         {
@@ -578,7 +577,7 @@ impl Model {
             bar::next(ui);
         } else {
             let tip = Tip::new("Show", "What stands over the model, how it is drawn and where it is seen from");
-            Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || {
+            Combo::new("model-show", tip, "Show", PREVIEW_CONTROL).bar().list(ui, || {
                 self.show_rows(cx, f);
                 menu::rule(ui);
                 if !f.setup.target.alone() && MenuRow::from_label("Wrap###model-bench-3").does(BENCHES[3].1).key(Bound::Own("4")).show(ui) {
@@ -605,7 +604,7 @@ impl Model {
             }
         } else {
             let key = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
-            lit_by::lit_from(cx, "model-lit-from", LIGHT_W, key, true);
+            lit_by::lit_from(cx, "model-lit-from", PREVIEW_CONTROL, key, true);
         }
     }
 
@@ -649,7 +648,7 @@ impl Model {
     fn blank_tools(&mut self, cx: &mut Cx<'_, '_>, tag: TagId) {
         let ui = cx.ui;
         let off = Some(blank::CELL);
-        let right = SHOW_W + bar::GAP + size::TOOL + bar::NEXT + LIGHT_W;
+        let right = PREVIEW_CONTROL + bar::GAP + size::TOOL + bar::NEXT + PREVIEW_CONTROL;
         bar::ends(ui, cx.room[0], right, |end| match end {
             bar::End::Left => {
                 let disabled = crate::ui::kit::touch::disabled::off(ui, off);
@@ -658,7 +657,7 @@ impl Model {
                 bar::gap(ui);
                 bar::word(ui, "Look");
                 let tip = Tip::new("Look", "What the picture wears");
-                Combo::new("model-look", tip, "None", 120.0).bar().off(off).choose(ui, &[], 0);
+                Combo::new("model-look", tip, "None", size::FORM_INLINE_MIN).bar().off(off).choose(ui, &[], 0);
                 bar::next(ui);
                 bar::centred(ui, size::BUTTON, || {
                     Button::new("model-new-look", "New from this", "Makes a look of what the picture shows")
@@ -667,7 +666,7 @@ impl Model {
             }
             bar::End::Right => {
                 let tip = Tip::new("Show", "What stands over the model, how it is drawn and where it is seen from");
-                Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || {
+                Combo::new("model-show", tip, "Show", PREVIEW_CONTROL).bar().list(ui, || {
                     Settings::popup(ui, "model-settings", || self.settings(cx, Bench::Looks));
                     if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
                         tag::bar::whole(cx, &link, Some(tag));
@@ -678,7 +677,7 @@ impl Model {
                     cx.actions.push(cx.app.other_light());
                 }
                 bar::next(ui);
-                lit_by::lit_from(cx, "model-lit-from", LIGHT_W, Bound::None, true);
+                lit_by::lit_from(cx, "model-lit-from", PREVIEW_CONTROL, Bound::None, true);
             }
         });
     }
@@ -820,7 +819,7 @@ impl Screen for Model {
             let tools = 3.0 + f32::from(u8::from(run));
             lay::Lay::ENDS_W + tools * size::TOOL + (tools - 1.0) * bar::NEXT
         } else {
-            SHOW_W + bar::GAP + size::TOOL + bar::NEXT + LIGHT_W
+            PREVIEW_CONTROL + bar::GAP + size::TOOL + bar::NEXT + PREVIEW_CONTROL
                 + if run { size::TOOL + bar::NEXT } else { 0.0 }
         };
         let draw = |end| match end {
