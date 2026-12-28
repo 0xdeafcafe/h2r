@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use geometry_edit::Target;
 use geometry_edit::mesh_edit::math::{self, Vec3};
 use map::TagId;
@@ -26,23 +26,22 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Change, Combo, Number, Vector};
 use crate::ui::kit::form::band;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::marks::{Arms, Edge, Over};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cell, Cx};
 
 /// This near to a line, in points, is on it.
 const NEAR: f32 = 8.0;
-const FACES_W: f32 = 56.0;
 const FACES_ENDS: [f32; 2] = [12.0, 2000.0];
 
 const COLUMNS: [Column<'static>; 5] = [
-    Column { title: "Name", width: 184.0, right: false },
-    Column { title: "Kind", width: 88.0, right: false },
-    Column { title: "Follows", width: 152.0, right: false },
-    Column { title: "Made of", width: 168.0, right: false },
+    Column { title: "Name", width: size::LEVEL_CARD, right: false },
+    Column { title: "Kind", width: size::DIALOG_MIN_BUTTON, right: false },
+    Column { title: "Follows", width: size::LIST_SIDE_MIN, right: false },
+    Column { title: "Made of", width: size::LEVEL_CARD, right: false },
     Column { title: "Size", width: 0.0, right: false },
 ];
 
@@ -215,7 +214,7 @@ impl Bench {
         bar::word(ui, "Faces");
         let mut faces = self.faces();
         let tip = Tip::new("Faces", "The most a part's skin is made of. Fewer are quicker to hit");
-        if bar::centred(ui, size::FIELD, || Number::new("bumps-faces", tip, FACES_W).step(1.0, 0).ends(FACES_ENDS).off(off).show(ui, &mut faces)) {
+        if bar::centred(ui, size::FIELD, || Number::new("bumps-faces", tip, size::VALUE_ROW_INLINE).step(1.0, 0).ends(FACES_ENDS).off(off).show(ui, &mut faces)) {
             self.faces = Some(faces);
         }
     }
@@ -367,37 +366,44 @@ impl Bench {
             feedback::empty(ui, "bumps-none", Icon::Collide, "It bumps into nothing", hint, None, room);
             return;
         }
-        row::table_head(ui, "bumps-head", &COLUMNS, None);
+        let mut table = Dock::new(ui, Area::here(ui, room));
+        table.top(size::BAND, |_| row::table_head(ui, "bumps-head", &COLUMNS, None));
         let mut picked = None;
-        scroll(ui, "##bumps-rows", [room[0], (room[1] - size::BAND).max(size::ROW)], || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            for why in &bumps.wrong {
-                words_in(ui, why);
-            }
-            row::group(ui, &format!("How it moves, {}", frame::plural(bumps.moves.len(), "shape", "shapes")));
-            for (n, b) in bumps.moves.iter().enumerate() {
-                let size = size_of(&b.size);
-                let cells = [name_of(b), kind_of(b.kind), b.node.map_or("None", |n| listed(&bumps.bones, n)), listed(&bumps.move_materials, b.material), size.as_str()];
-                let on = self.picked == Some(Picked::Body(n));
-                if row::table_row_with(ui, &format!("bumps-body-{n}"), Some(Icon::Collide), &COLUMNS, &cells, on, cx.focused, None).clicked {
-                    picked = Some(Picked::Body(n));
-                }
-            }
-            row::group(ui, &format!("What shots hit, {}", frame::plural(bumps.skins.iter().map(|s| s.faces).sum(), "face", "faces")));
-            for (n, s) in bumps.skins.iter().enumerate() {
-                let size = frame::plural(s.faces, "face", "faces");
-                let made = made_of(&bumps, s);
-                let cells = [s.part.as_str(), "Skin", s.follows.as_str(), made.as_str(), size.as_str()];
-                let on = self.picked == Some(Picked::Skin(n));
-                let icon = if s.refused.is_some() { Icon::Warning } else { Icon::Weapon };
-                if row::table_row_with(ui, &format!("bumps-skin-{n}"), Some(icon), &COLUMNS, &cells, on, cx.focused, None).clicked {
-                    picked = Some(Picked::Skin(n));
-                }
-            }
+        table.rest().scroll(ui, "##bumps-rows", |column| {
+            picked = column.put(|_| self.rows(cx, &bumps));
         });
         if picked.is_some() {
             self.pick(desk, &bumps, picked);
         }
+    }
+
+    fn rows(&self, cx: &Cx<'_, '_>, bumps: &Bumps) -> Option<Picked> {
+        let ui = cx.ui;
+        let mut picked = None;
+        for why in &bumps.wrong {
+            words_in(ui, why);
+        }
+        row::group(ui, &format!("How it moves, {}", frame::plural(bumps.moves.len(), "shape", "shapes")));
+        for (n, b) in bumps.moves.iter().enumerate() {
+            let size = size_of(&b.size);
+            let cells = [name_of(b), kind_of(b.kind), b.node.map_or("None", |n| listed(&bumps.bones, n)), listed(&bumps.move_materials, b.material), size.as_str()];
+            let on = self.picked == Some(Picked::Body(n));
+            if row::table_row_with(ui, &format!("bumps-body-{n}"), Some(Icon::Collide), &COLUMNS, &cells, on, cx.focused, None).clicked {
+                picked = Some(Picked::Body(n));
+            }
+        }
+        row::group(ui, &format!("What shots hit, {}", frame::plural(bumps.skins.iter().map(|s| s.faces).sum(), "face", "faces")));
+        for (n, s) in bumps.skins.iter().enumerate() {
+            let size = frame::plural(s.faces, "face", "faces");
+            let made = made_of(bumps, s);
+            let cells = [s.part.as_str(), "Skin", s.follows.as_str(), made.as_str(), size.as_str()];
+            let on = self.picked == Some(Picked::Skin(n));
+            let icon = if s.refused.is_some() { Icon::Warning } else { Icon::Weapon };
+            if row::table_row_with(ui, &format!("bumps-skin-{n}"), Some(icon), &COLUMNS, &cells, on, cx.focused, None).clicked {
+                picked = Some(Picked::Skin(n));
+            }
+        }
+        picked
     }
 
     /// The Properties pane.
