@@ -8962,6 +8962,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "move-teach"
+version = "0.1.0"
+
+[[package]]
 name = "movies"
 version = "0.1.0"
 dependencies = [
@@ -13697,6 +13701,7 @@ dependencies = [
  "mesh-recipe",
  "mocap",
  "mocap-desk",
+ "move-teach",
  "native-render",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",

@@ -44,7 +44,7 @@ native = [
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:guest-layout", "dep:ab_glyph", "dep:serde", "dep:studio-director",
     "dep:incursion-live", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:cmd-live", "dep:ark-install", "dep:level-sources",
-    "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array",
+    "dep:h1-store", "dep:tag-writers", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:path-array", "dep:move-teach",
     "dep:level-palettes", "dep:ground-edit", "dep:sky-edit", "dep:skybox", "dep:asset-flow", "dep:water-edit", "dep:perf-recording", "dep:level-read",
     "dep:building-chunks", "dep:building-kit", "dep:structure-pack", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu",
     "dep:frame-types", "dep:level-frame", "dep:level-objects", "dep:level-view", "level-view/process", "dep:game-render", "dep:frame-scene", "dep:film",
@@ -98,6 +98,8 @@ web = [
     "dep:anim-edit", "dep:structure-import",
     # Pieces laid along a curve.
     "dep:path-array",
+    # The solid gizmo, its numbers and its keys.
+    "dep:move-teach",
     # A camera that another tool animated.
     "dep:jma",
     # A game type's script, and the events of a level, which are lines of one.
@@ -349,6 +351,9 @@ plan-gen = { path = "../../tools/plan-gen", optional = true }
 # path.* and the Path tool: pieces repeated along a curve (app/path_tool.rs;
 # docs/tools/path-array/studio-path-tool.md).
 path-array = { path = "../../tools/path-array", optional = true }
+# The solid gizmo, its numbers and its keys (viewport/teach.rs;
+# docs/apps/studio/editor-scenario.md).
+move-teach = { path = "../../tools/move-teach", optional = true }
 # palettes.*: the disc's things by palette (app/palettes.rs;
 # docs/apps/studio/level-palettes.md).
 level-palettes = { path = "../../tools/level-palettes", optional = true }

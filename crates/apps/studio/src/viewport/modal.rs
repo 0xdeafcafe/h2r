@@ -255,6 +255,16 @@ impl Modal {
         self.run.axis().map(|k| Axis::ALL[k])
     }
 
+    /// [`Self::axis`] as its place: X, Y, Z.
+    pub(super) fn axis_index(&self) -> Option<usize> {
+        self.run.axis()
+    }
+
+    /// The number typed so far.
+    pub(super) fn typed(&self) -> &str {
+        self.run.modal.typed_text()
+    }
+
     /// What the run is doing, as the status hint says it.
     pub fn hint(&self) -> String {
         if self.kind == Kind::Steer {
@@ -412,12 +422,13 @@ impl ViewportView {
                 let (point, normal) = grab_plane(start.position, axis, &start_ray);
                 let from = start_ray.plane(point, normal);
                 let to = pointer.ray.plane(point, normal);
-                let step = self.snap.grid.then_some(self.snap.grid_step);
+                // Shift holds the steps off.
+                let step = (self.snap.grid && !io.key_shift()).then_some(self.snap.grid_step);
                 let position = grab_position(start.position, axis, typed, from, to, step);
                 actions.push(StageAction::GestureSet { position, ypr: start.ypr });
             }
             Kind::Rotate => {
-                let step = self.snap.angle.then_some(self.snap.angle_step);
+                let step = (self.snap.angle && !io.key_shift()).then_some(self.snap.angle_step);
                 let ypr = rotate_to(start.ypr, axis, typed, dx, step);
                 actions.push(StageAction::GestureSet { position: start.position, ypr });
             }

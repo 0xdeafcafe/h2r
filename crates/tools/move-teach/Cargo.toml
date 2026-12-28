@@ -1,0 +1,17 @@
+[package]
+name = "move-teach"
+description = "The maths of moving and turning in ick's level: solid arrows and rings, the turn between two poses, the distance written on the way, and the keys that work right now (docs/apps/studio/editor-scenario.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/editor-scenario.md"]
+status = "in progress"
+
+# No crate of the workspace and no dependency: pure maths and words.
+[dependencies]
+
+[lints]
+workspace = true

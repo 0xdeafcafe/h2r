@@ -1368,7 +1368,9 @@ impl Studio {
                 // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
                 C::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 C::Along(axis) => {
-                    match arrange::run_of(app.world_tool()).filter(|_| app.session.selected_transform().is_some()) {
+                    // On a handle of the gizmo they begin its run, whatever the tool.
+                    let run = arrange::run_of(app.world_tool()).or_else(|| self.viewport.handle_run());
+                    match run.filter(|_| app.session.selected_transform().is_some()) {
                         Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(ModalAxis::ALL[usize::from(axis)])),
                         None if axis == 2 => actions.push(app.other_light()),
                         None => {}

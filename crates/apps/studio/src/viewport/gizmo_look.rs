@@ -110,6 +110,8 @@ pub fn handle_name(t: MoveType) -> Option<&'static str> {
 /// `hovered` (last frame's) in its axis colour lifted toward white.
 /// ImGuizmo's own text is hidden: [`readout`] replaces it.
 pub fn begin(gizmo: &GizmoUi<'_>, size: [f32; 2], hovered: MoveType) {
+    // The handles point the way their axis goes, as teach draws them.
+    gizmo.allow_axis_flip(false);
     gizmo.set_gizmo_size_clip_space(clip_size(GIZMO_POINTS, size));
     let mut s = gizmo.style();
     s.set_translation_line_thickness(AXIS_WIDTH);
@@ -367,6 +369,8 @@ pub struct Decor<'a> {
     /// The game draws the handles: leave out the back rings and the
     /// free-move ring, keep the hover name and the readout.
     pub hidden: bool,
+    /// Studio says it all itself (`viewport::teach`): draw nothing.
+    pub taught: bool,
 }
 
 /// Draw what ImGuizmo's style cannot round the gizmo on `picture`: the
@@ -377,6 +381,9 @@ pub struct Decor<'a> {
 pub fn decorate(ui: &Ui, picture: &Picture, d: &Decor<'_>) -> Option<([f32; 2], f32)> {
     let centre = column(d.model, 3);
     let at = picture.at(centre)?;
+    if d.taught {
+        return Some((at, footprint(d.operation)));
+    }
     let list = ui.get_window_draw_list();
     let (x, y) = (picture.origin, picture.size);
     let _clip = list.push_clip_rect(x, [x[0] + y[0], x[1] + y[1]], true);

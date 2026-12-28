@@ -346,6 +346,7 @@ the workspace checks are in
 | `mesh-recipe` | tools | Editable solid recipes for Studio models, checked and painted from four views | [recipe.md](tools/mesh-recipe/recipe.md) | in progress |
 | `mocap` | tools | Portable markerless motion capture and animation retargeting |  |  |
 | `mocap-desk` | tools | What the motion capture page decides: when a recording starts and ends, its undo steps, and where the character stands over the person |  |  |
+| `move-teach` | tools | The maths of moving and turning in ick's level: solid arrows and rings, the turn between two poses, the distance written on the way, and the keys that work right now (docs/apps/studio/editor-scenario.md) | [editor-scenario.md](apps/studio/editor-scenario.md) | in progress |
 | `path-array` | tools | The curve tool's maths: cubic bezier paths, an arc-length table, rotation-minimising frames and piece fitting into placements (docs/tools/path-array/studio-path-tool.md) | [studio-path-tool.md](tools/path-array/studio-path-tool.md) | in progress |
 | `perf` | tools | Performance tooling: guest-aware sampling profiler, timeline capture, benchmark harness | [profiling.md](tools/perf/profiling.md) | done |
 | `perf-cli` | tools | Command handling and reports for h2 profile and h2 bench | [profiling.md](tools/perf/profiling.md) | done |
