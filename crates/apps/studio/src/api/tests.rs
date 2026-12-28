@@ -3936,6 +3936,14 @@ fn volume_list_and_select_read_the_invented_volumes() {
     assert_eq!(rows[1]["label"], "trigger volume 1");
     // The turned box: forward +y, so it runs 6 along y and 2 along -x.
     assert_eq!(rows[1]["center"], json!([-41.0, -37.0, -8.5]));
+    // Whether a player gets in is asked for, and always says why not.
+    assert_eq!(rows[0]["reach"], Value::Null);
+    let asked = call(&mut api, &mut app, m::VOLUME_LIST, json!({"reach": true, "wait": true}));
+    for row in asked["volumes"].as_array().unwrap() {
+        let answer = row["reach"]["answer"].as_str().unwrap();
+        assert!(["yes", "no_way_found", "cannot_tell"].contains(&answer), "{row}");
+        assert!(row["reach"]["says"].as_str().is_some_and(|says| says.contains("the trigger")), "{row}");
+    }
     let kills = call(&mut api, &mut app, m::VOLUME_LIST, json!({"kind": "kill"}));
     let kill_rows = kills["volumes"].as_array().unwrap();
     assert_eq!(kill_rows.len(), 1);

@@ -1,5 +1,6 @@
 //! The Library, the Place pane and the picture share one placement.
 use super::*;
+use crate::app::world_tool::PickFrom;
 
 fn field(w: &mut Walk<'_>, id: &str, value: &str) -> Result<()> {
     let press = format!("##place-{id}-press");
@@ -101,6 +102,76 @@ fn turn_a_library_piece() -> Result<()> {
         w.step("game", |w| hand_level(w, MP, floor, json!({
             "tag": asset, "rows": [first, first + 1], "scale": 1.25, "yaw": [45, 0],
         }), "Check the first piece turns and sinks, the second keeps its height, and both are the chosen size."));
+        Ok(())
+    })
+}
+
+/// Pick from: each piece after the one picked is it or one like it, the one
+/// picked is kept, and This piece only brings it back.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) and level-view"]
+fn pick_from_pieces_like_it() -> Result<()> {
+    walk("place-pick-from", |run| {
+        let mut w = run.open()?;
+        w.level(MP);
+        let floor = Floor::find(&w.app, |_| true)?;
+        let scenery = |app: &App| app.session.scenario().map_or(0, |s| s.block(BlockKind::Scenery).len());
+        let first = scenery(&w.app);
+        let mut asset = String::new();
+        let mut pool = Vec::new();
+        w.step("piece", |w| {
+            floor.look(w)?;
+            w.click("strip-world>##place")?;
+            w.until("Library pieces", |w| w.app.palettes.held().is_some())?;
+            let all = w.app.palettes.held().context("no pieces")?;
+            let here = |id: &str| all.get(id).is_some_and(|e| e.maps.iter().any(|m| m.eq_ignore_ascii_case(MP)));
+            let known: Vec<String> = all.entries.iter().map(level_palettes::Entry::id)
+                .filter(|id| id.starts_with("tag:scen:")).collect();
+            asset = known.into_iter().find(|id| {
+                w.app.world.piece = Some(id.clone());
+                pool = w.app.pick_pool(PickFrom::Alike);
+                pool.len() > 1 && pool.iter().all(|p| p.starts_with("tag:scen:") && here(p))
+            }).context("no scenery has any like it")?;
+            w.input(Step::Wait(3))
+        });
+        w.step("those-like-it", |w| {
+            w.reveal("##place-pane", "###place-pick-from")?;
+            w.click("##place-pane>###place-pick-from")?;
+            w.click("###menu-place-pick-from-1")?;
+            ensure!(w.app.world.pick_from == PickFrom::Alike);
+            ensure!(w.app.world.piece.as_deref() == Some(asset.as_str()), "the first is the one picked");
+            aim(w, floor.at[0])?;
+            w.settled()
+        });
+        w.step("two", |w| {
+            for (n, at) in floor.at.into_iter().enumerate() {
+                surface_click(w, at)?;
+                ensure!(scenery(&w.app) == first + n + 1, "press {n} laid no scenery");
+                let next = w.app.world.piece.clone().context("nothing is in hand")?;
+                ensure!(pool.contains(&next), "{next} is not like {asset}");
+                ensure!(w.app.piece_picked() == Some(asset.as_str()), "the piece picked was lost");
+            }
+            w.shortcut(Key::Z, false)?;
+            ensure!(scenery(&w.app) == first + 1, "Undo took more than one piece");
+            w.shortcut(Key::Z, true)?;
+            ensure!(scenery(&w.app) == first + 2, "Redo did not bring it back");
+            Ok(())
+        });
+        w.step("this-piece-only", |w| {
+            w.reveal("##place-pane", "###place-pick-from")?;
+            w.click("##place-pane>###place-pick-from")?;
+            w.click("###menu-place-pick-from-0")?;
+            ensure!(w.app.world.piece.as_deref() == Some(asset.as_str()), "the piece picked did not come back");
+            w.key(Key::Escape)?;
+            save_level(w, MP)
+        });
+        drop(w);
+        let mut w = run.open()?;
+        w.level(MP);
+        w.step("reopen", |w| {
+            ensure!(scenery(&w.app) == first + 2, "the pieces were not kept");
+            floor.look(w)
+        });
         Ok(())
     })
 }

@@ -7,6 +7,7 @@ use super::{Step, Walk, picture::Rect};
 use crate::script::Button;
 
 mod controls;
+mod event_squads;
 mod events;
 mod hud;
 mod menus;
