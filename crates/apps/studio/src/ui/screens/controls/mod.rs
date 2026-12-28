@@ -161,8 +161,22 @@ impl Screen for Controls {
         self.ready(cx);
         let ui = cx.ui;
         let app = &mut *cx.app;
-        bar::tools(ui, "controls-more", cx.room[0], 0.0, |end,_| {
-            if matches!(end,bar::End::Right) { return; }
+        let right = match app.controls.view {
+            View::Headset => button::switch_width(ui,"Both eyes"),
+            View::Buttons => button::switch_width(ui,"Compare all"),
+            View::Screen => 0.0,
+        };
+        bar::tools(ui, "controls-more", cx.room[0], right, |end,_| {
+            if matches!(end,bar::End::Right) {
+                if right > 0.0 {
+                    match app.controls.view {
+                        View::Headset => { button::check(ui,"controls-both",&Tip::new("Both eyes","Show the same aim from the two eye positions").key(Bound::Own("B")),&mut app.controls.both,false,None); }
+                        View::Buttons => { button::check(ui,"controls-compare",&Tip::new("Compare all","Show every controller in a column").key(Bound::Own("C")),&mut app.controls.compare,false,None); }
+                        _ => (),
+                    }
+                }
+                return;
+            }
             let buttons = app.controls.view == View::Buttons;
             if let Some(i) = tabs::named(ui,"controls-kind",&["controls-cursors","controls-buttons"],
                 &[("Cursors","Edit pointers for the screen and headset"),("Buttons","Edit the controller pictures and bindings (3)")],usize::from(buttons)) {
@@ -174,12 +188,6 @@ impl Screen for Controls {
                     &[("Screen","Place the click point on a menu (1)"),("Headset","Aim at a menu panel in the headset (2)")],usize::from(app.controls.view == View::Headset)) {
                     app.controls.error = app.controls_open(if i == 0 { View::Screen } else { View::Headset }).err();
                 }
-                if app.controls.view == View::Headset {
-                    bar::gap(ui);
-                    button::check(ui,"controls-both",&Tip::new("Both eyes","Show the same aim from the two eye positions").key(Bound::Own("B")),&mut app.controls.both,false,None);
-                }
-            } else {
-                button::check(ui,"controls-compare",&Tip::new("Compare all","Show every controller in a column").key(Bound::Own("C")),&mut app.controls.compare,false,None);
             }
         });
     }

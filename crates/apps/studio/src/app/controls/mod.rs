@@ -84,6 +84,7 @@ impl Desk {
     }
     pub fn button_set(&self) -> ButtonSet { self.button_at(self.button) }
     pub fn headset(&self) -> Headset { self.sets.headset.unwrap_or(self.base) }
+    pub fn headset_defaults(&self) -> Headset { self.base }
     pub fn stock(&self) -> bool {
         if self.view == View::Buttons { self.button < BUTTONS.len() } else { self.cursor < CURSORS.len() }
     }

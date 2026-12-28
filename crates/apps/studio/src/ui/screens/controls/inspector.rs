@@ -79,3 +79,45 @@ impl Inspector {
         }
     }
 }
+
+impl Inspector {
+    pub(super) fn headset(&mut self,cx:&mut Cx<'_, '_>) {
+        use crate::ui::kit::colour::{ColourField, Kept};
+        let ui = cx.ui;
+        let mut v = cx.app.controls.headset();
+        let base = cx.app.controls.headset_defaults();
+        let rows = Settings::new(ui,&["Show","Size","Hand","Colour","Thickness","Distance","Width"]);
+        form::band(ui,"controls-vr-cursor","Cursor","",&mut self.open[1]);
+        if self.open[1] {
+            if let Some(i) = rows.show(ui,"Show",|w| tabs::choice(ui,"Cursor",&["Picture","Dot"],
+                &["Draw the set's pictures at the hit","Draw a plain white dot"],"controls-vr-show",usize::from(!v.picture),w)) {
+                v.picture = i == 0;
+            }
+            v.cursor_deg = number(ui,rows,"controls-degrees","Size","Angle the cursor fills in each eye",v.cursor_deg,[0.1,10.0],"°",2,base.cursor_deg,None);
+        }
+        form::band(ui,"controls-vr-laser","Laser","",&mut self.open[2]);
+        if self.open[2] {
+            if let Some(i) = rows.show(ui,"Hand",|w| tabs::choice(ui,"Hand",&["Left","Right"],
+                &["Aim with the left hand","Aim with the right hand"],"controls-hand",usize::from(!v.dominant_left),w)) {
+                v.dominant_left = i == 0;
+            }
+            rows.show(ui,"Colour",|w| {
+                let mut rgb = v.colour.map(|n| n as f32 / 255.0);
+                if ColourField::new("controls-colour", Tip::new("Laser colour","Choose the beam colour in the headset"),w,Kept::Screen).show(ui,&mut rgb).changed {
+                    v.colour = rgb.map(|n| (n*255.0).round() as u8);
+                }
+            });
+            let mm = v.ray_width_m * 1000.0;
+            let to = number(ui,rows,"controls-thickness","Thickness","Width of the laser beam",mm,[0.5,30.0],"mm",1,base.ray_width_m*1000.0,None);
+            if to != mm { v.ray_width_m = to / 1000.0; }
+        }
+        form::band(ui,"controls-vr-panel","Panel","",&mut self.open[3]);
+        if self.open[3] {
+            v.distance_m = number(ui,rows,"controls-distance","Distance","How far ahead of your eyes the menu is",v.distance_m,[0.5,6.0],"m",2,base.distance_m,None);
+            v.width_m = number(ui,rows,"controls-width","Width","How wide the menu is at that distance",v.width_m,[0.4,6.0],"m",2,base.width_m,None);
+        }
+        if v != cx.app.controls.headset() {
+            cx.app.controls.error = cx.app.controls_tune(v,ui.is_mouse_down(MouseButton::Left)).err();
+        }
+    }
+}
