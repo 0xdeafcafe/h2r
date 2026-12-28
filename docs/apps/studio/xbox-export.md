@@ -44,9 +44,10 @@ marked as built from your disc. **Original Xbox (2004)** checks a working
 copy. **Carry on behind** leaves the check running. Reopen Export to return.
 
 The two gauges show file size and tag memory against the console limits.
-Expand **Has to change**, **Left out**, **Done another way** or **Kept as it is**
-to see individual findings. Empty groups stay hidden. A size refusal shows
-how much to remove, calculated from the excess bytes. **Choose where to save…**
+The checklist groups individual findings under **Has to change**, **Left out**,
+**Done another way** and **Kept as it is**. Empty groups stay hidden. A **File size**
+or **Tag memory** refusal shows how much to remove, calculated from the excess
+bytes. **Choose where to save…**
 is disabled while anything has to change. Return then opens **Show in Problems**,
 which turns on the check and lists the same findings with links to their targets.
 These open the relevant tag, package item, placement list, script or sky.
@@ -55,7 +56,8 @@ group and Escape to leave the window.
 
 The destination receives nothing until a file is chosen. The Xbox checklist
 sits beside the map as `<name>.map.txt`. A level using geometry from your own
-disc stays on your own Xbox. A successful file check cannot confirm play on hardware.
+disc stays on your own Xbox. The checklist filename's tooltip explains that
+a successful file check cannot confirm play on hardware.
 
 In Problems the source is `xbox`. What stops an export is an error. What is
 left out and the room that is taken (file size, tag memory, how many of each
