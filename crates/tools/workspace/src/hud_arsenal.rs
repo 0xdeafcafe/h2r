@@ -83,6 +83,47 @@ pub fn model(store: &Path, path: &str) -> Result<Weapon, String> {
     read_model(&mut repo, &render).map_err(|e| format!("{key}: {e}"))
 }
 
+/// The weapon's *own* unfitted source, never the currently selected
+/// panel's donor. The transparent import slot is not authored artwork.
+pub fn authored(store: &Path, path: &str) -> Result<(usize, usize, Vec<u8>), String> {
+    let mut repo = TagRepo::open(store).map_err(|why| why.to_string())?;
+    let gun = read_record(&mut repo, &TagKey::new(WEAPON, path))?;
+    let key =
+        reference(gun.get("hud"), FourCC(*b"nhdt")).ok_or("This weapon has no original panel")?;
+    let hud = read_record(&mut repo, key)?;
+    let Some(Val::Block(widgets)) = hud.get("bitmap_widgets") else {
+        return Err("This panel has no pictures".into());
+    };
+    for widget in widgets {
+        let Some(Val::String(tags::defs::Str::Text(name))) = widget.get("name") else {
+            continue;
+        };
+        let baked = name.contains("background");
+        if !baked && name != "h3_weapon_picture" {
+            continue;
+        }
+        let Some(sheet) = reference(widget.get("bitmap"), FourCC(*b"bitm")) else {
+            continue;
+        };
+        let rec = read_record(&mut repo, sheet)?;
+        let (w, h, rgba) =
+            assets::loose::image_rgba(&rec, 0, &mut |r| repo.raw(r).map_err(|e| e.to_string()))?;
+        if !baked {
+            return Ok((w, h, rgba));
+        }
+        if let Some(found) = sandbox_weapon_icon::find(&rgba, w, h) {
+            let rect = found.rect;
+            let mut out = vec![0; 4 * rect.width() * rect.height()];
+            for p in found.pixels {
+                let i = ((p / w - rect.y0) * rect.width() + p % w - rect.x0) * 4;
+                out[i..i + 4].copy_from_slice(&[255, 255, 255, rgba[p * 4 + 2]]);
+            }
+            return Ok((rect.width(), rect.height(), out));
+        }
+    }
+    Err("This weapon has no separate original picture. Choose From its model.".into())
+}
+
 /// Keys and whether they appear only as an optional alternate.
 fn weapon_keys(set: &Resolved) -> BTreeMap<(usize, &TagKey), bool> {
     let mut keys = BTreeMap::new();

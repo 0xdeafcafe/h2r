@@ -95,6 +95,10 @@ pub(crate) struct Weapons {
 }
 
 impl Weapons {
+    pub(super) fn invalidate(&mut self) {
+        self.inset=None;
+    }
+
     fn row(&self) -> Option<&Row> {
         self.rows.get(self.selected?)
     }
@@ -379,7 +383,7 @@ fn picture_fields(ui: &Ui, fit: &mut Fit) {
             Number::new(id, tip, width).step(1.0, 0).ends(ends).unit(unit).usual(usual).change(changed(*value != usual)).show(ui, value);
         });
     };
-    number("Turn", "sandbox-picture-turn", "Turns the model about its upright axis", &mut fit.turn, defaults.turn, [-180.0, 180.0], "°");
+    if fit.source=="model" { number("Turn", "sandbox-picture-turn", "Turns the model about its upright axis", &mut fit.turn, defaults.turn, [-180.0, 180.0], "°"); }
     number(
         "Size",
         "sandbox-picture-size",
@@ -408,7 +412,7 @@ fn picture_fields(ui: &Ui, fit: &mut Fit) {
     if changed_place {
         fit.place = place.map(|v| v.round() as i32);
     }
-    number(
+    if fit.source=="model" {number(
         "Lines",
         "sandbox-picture-lines",
         "Sets how dark the lines inside the picture are",
@@ -416,7 +420,7 @@ fn picture_fields(ui: &Ui, fit: &mut Fit) {
         defaults.lines,
         [0.0, 100.0],
         "%",
-    );
+    ); }
 
     let reset = Button::new("sandbox-picture-reset", "Reset", "Restores the default picture and fitting")
         .icon(Icon::Undo)
