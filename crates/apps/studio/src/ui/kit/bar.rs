@@ -570,7 +570,12 @@ pub(crate) fn said(ui: &Ui, words: &str) {
     ui.dummy([w, size::TOOL]);
 }
 
-/// The room a gap between two groups of a bar takes ([`gap`]).
+/// Horizontal space to reserve for a document bar's next control and divider.
+/// Window bars retain their narrower pitch.
+pub(crate) const DOCUMENT_NEXT: f32 = space::ICON;
+pub(crate) const DOCUMENT_GAP: f32 = 2.0 * (DOCUMENT_NEXT + RULE_MARGIN) + 1.0;
+
+/// The room a gap between two groups of a window bar takes ([`gap`]).
 pub(crate) const GAP: f32 = 2.0 * (NEXT + RULE_MARGIN) + 1.0;
 /// The room between two parts of a group ([`next`]).
 pub(crate) const NEXT: f32 = 2.0;
@@ -601,6 +606,7 @@ mod tests {
         assert_eq!(PANE_INSET, 2.0);
         assert_eq!(GRIP_WIDTH + 2.0 * GRIP_MARGIN, 9.0);
         assert_eq!(GAP, 13.0);
+        assert_eq!(DOCUMENT_GAP, 17.0);
         let ends = [24.0, 48.0, 72.0];
         let room = 52.0 - 2.0 * PANE_INSET;
         pane_spacing(|| {
@@ -608,9 +614,9 @@ mod tests {
             assert_eq!(whole(&ends, room, TOOL_GAP.get() + size::TOOL), Some(24.0));
         });
         document_tools(|| {
-            assert_eq!(TOOL_GAP.get(), 4.0);
+            assert_eq!(TOOL_GAP.get(), DOCUMENT_NEXT);
             pane_spacing(|| assert_eq!(TOOL_GAP.get(), 0.0));
-            assert_eq!(TOOL_GAP.get(), 4.0);
+            assert_eq!(TOOL_GAP.get(), DOCUMENT_NEXT);
         });
         assert_eq!(TOOL_GAP.get(), 2.0);
     }
