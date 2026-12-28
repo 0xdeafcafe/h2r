@@ -10,8 +10,7 @@ use crate::{
     app::{bitmap_import::import_bitmap, new_asset::NewAsset, package_doc},
     asset_maker::{
         Maker, Route,
-        references::{Origin, Output, Reference, Role, Run},
-        traits,
+        references::{Output, Run, Target},
     },
     imagegen::{Alpha, GenError, GenRequest, Generated, ImageGen, ImageSource, Outcome, Spec},
 };
@@ -76,6 +75,14 @@ pub(super) fn set(app: &mut App, saved: &mut Option<Saved>, choice: Picture) -> 
         return Ok(());
     }
 
+    if matches!(choice, Picture::Paint) {
+        let picture = app.pixels_doc()?;
+        for layer in ["Decals", "Dirt", "Green paint"] {
+            picture.add_layer(layer);
+        }
+        return Ok(());
+    }
+
     let root = app.data_root();
     std::fs::create_dir_all(&root).map_err(|why| why.to_string())?;
     let files = tempfile::Builder::new()
@@ -92,11 +99,9 @@ pub(super) fn set(app: &mut App, saved: &mut Option<Saved>, choice: Picture) -> 
         files,
     };
     let result = match choice {
-        Picture::File | Picture::Paint | Picture::Empty | Picture::Upscale => {
-            local(app, &mut before, choice)
-        }
+        Picture::File | Picture::Empty | Picture::Upscale => local(app, &mut before, choice),
         Picture::Draft | Picture::Running | Picture::Results => ai(app, &mut before, choice),
-        Picture::None => Ok(()),
+        Picture::None | Picture::Paint => Ok(()),
     };
     *saved = Some(before);
     if result.is_err() {
@@ -171,18 +176,6 @@ fn local(app: &mut App, before: &mut Saved, choice: Picture) -> Result<(), Strin
     } else if matches!(choice, Picture::Empty) {
         let rgba = vec![0; 512 * 512 * 4];
         app.own_picture_new(PACKAGE, r"textures\temple_moss_stand_in", (512, 512), &rgba)?;
-    } else if matches!(choice, Picture::Paint) {
-        let (_, rgba) = write_png(dir, "warthog_standard.png", 512, 0)?;
-        app.own_picture_new(
-            PACKAGE,
-            r"textures\warthog_standard_stand_in",
-            (512, 512),
-            &rgba,
-        )?;
-        let picture = app.pixels_doc()?;
-        for layer in ["Decals", "Dirt", "Green paint"] {
-            picture.add_layer(layer);
-        }
     } else {
         for (name, size, finish) in [("rocket_orange", 1024, 1), ("relay_reticle", 256, 2)] {
             let (path, _) = write_png(dir, &format!("{name}.png"), size, finish)?;
@@ -199,34 +192,89 @@ fn local(app: &mut App, before: &mut Saved, choice: Picture) -> Result<(), Strin
     Ok(())
 }
 
+/// Prefer the launcher's colour map over other pictures in its tag folder.
+fn launcher_colour(path: &str) -> Option<u8> {
+    let (parent, name) = path.rsplit_once('\\')?;
+    if !parent.split('\\').any(|part| part == "rocket_launcher")
+        || [
+            "bump",
+            "normal",
+            "spec",
+            "mask",
+            "detail",
+            "reflection",
+            "reticle",
+            "cube",
+        ]
+        .iter()
+        .any(|role| name.contains(role))
+    {
+        return None;
+    }
+    Some(match name {
+        "launcher_metal" | "rocket_launcher" => 0,
+        _ if name.contains("launcher") => 1,
+        _ => 2,
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn launcher_colour_ignores_maps_that_do_not_paint_the_model() {
+    assert_eq!(
+        launcher_colour(r"objects\weapons\rocket_launcher\bitmaps\launcher_metal"),
+        Some(0)
+    );
+    assert_eq!(
+        launcher_colour(r"objects\weapons\rocket_launcher\bitmaps\launcher_bump"),
+        None
+    );
+    assert_eq!(
+        launcher_colour(r"objects\vehicles\warthog\bitmaps\warthog"),
+        None
+    );
+}
+
 fn ai(app: &mut App, before: &mut Saved, choice: Picture) -> Result<(), String> {
     let dir = before.files.path();
-    let size = 128;
-    let (source, rgba) = write_png(dir, "launcher_metal_stand_in.png", size, 0)?;
-    let bytes = std::fs::read(&source).map_err(|why| why.to_string())?;
-    app.make_picture_open(None, false)?;
+    let bitmap = app
+        .tags
+        .tags()
+        .iter()
+        .filter(|tag| tag.group.0 == *b"bitm")
+        .filter_map(|tag| launcher_colour(&tag.name).map(|rank| (rank, tag.name.as_str())))
+        .min()
+        .map(|(_, name)| name.to_owned())
+        .ok_or("The open level has no rocket launcher colour bitmap for Picture AI")?;
+    app.make_picture_open(
+        Some(Target::Bitmap {
+            bitmap,
+            image: 0,
+            package: None,
+        }),
+        true,
+    )?;
     let draft = app
         .maker
         .ui
         .picture
         .as_mut()
         .ok_or("Picture AI did not open")?;
-    draft.tag = r"textures\launcher_metal_stand_in".into();
-    draft.size = Some((size, size));
-    draft.flat = true;
-    draft.original = Some(Reference {
-        name: "launcher_metal (stand-in)".into(),
-        role: Role::Shape,
-        path: source,
-        words_only: false,
-        send_pixels: false,
-        picked: false,
-        traits: traits::measure(&rgba, size, size, "A8R8G8B8", 1),
-        bytes: Arc::from(bytes),
-        origin: Origin::Own,
-        format: None,
-        target: None,
-    });
+    let original = draft
+        .original
+        .as_mut()
+        .ok_or("The launcher bitmap has no original")?;
+    original.send_pixels = false;
+    for reference in &mut draft.references {
+        reference.send_pixels = false;
+    }
+    let size = original
+        .traits
+        .width
+        .max(original.traits.height)
+        .clamp(16, 1024);
+    draft.flat = false;
+    draft.package = "canyon-night".into();
     if matches!(choice, Picture::Draft) {
         return Ok(());
     }
