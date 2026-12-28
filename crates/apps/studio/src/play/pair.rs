@@ -253,6 +253,8 @@ pub enum Request {
     EndGame,
     /// `game.start`: the own game, in editor mode, on the open map.
     StartOwn,
+    /// Retry a saved failure on the open level with its requested physics.
+    RetryCheck { world: u64, position: Option<super::Vec3>, physics: Option<play_check::Game> },
     /// The open map's game at rest: the own game in editor mode with the
     /// simulation unmounted (`--editor-hold`, `sim.mount`), drawing the
     /// Editor camera, not shown; Play mounts it in place
@@ -382,7 +384,7 @@ impl Request {
             }
             Self::Need(_) if !link.paired => Some("no game runs for it: play the level first (F5)"),
             Self::StartOwn | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
-            | Self::TryMix { .. } | Self::Launch(_) | Self::LaunchSimulation { .. } if !link.can_play => {
+            | Self::TryMix { .. } | Self::RetryCheck { .. } | Self::Launch(_) | Self::LaunchSimulation { .. } if !link.can_play => {
                 Some("open a scenario first, and wait for the game link and any playtest to finish")
             }
             Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings
@@ -425,7 +427,7 @@ impl Request {
             Self::Play | Self::PlayAnswer(..) | Self::WalkHere(_) | Self::Simulate | Self::StartOwn | Self::StartAtRest
                 | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
                 | Self::StartPackage(_) | Self::StartXbox(_) | Self::StartStage | Self::StartVrScene(_) | Self::Launch(_)
-                | Self::TryMix { .. }
+                | Self::TryMix { .. } | Self::RetryCheck { .. }
                 | Self::LaunchSimulation { .. }
                 | Self::GetIn(_) | Self::Need(_)
         )

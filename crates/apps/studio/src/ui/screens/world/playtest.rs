@@ -5,6 +5,7 @@
 //! are asked for in Bots and training.
 
 use dear_imgui_rs::Ui;
+use play_check::{ChangeStatus, Game, RunState, Status};
 use scenario_edit::layers::{LayerId, PlaytestLayer, Preset};
 
 use crate::app::bot_nav::BotNavState;
@@ -54,6 +55,9 @@ enum Ask {
     ReviewGo(usize),
     Page(View),
     Physics(bool),
+    RunPlayCheck(crate::app::play_check::Spec),
+    StopPlayCheck,
+    OpenPlayCheck { game: Game, level: String, check: String },
 }
 
 fn act(app: &mut App, ask: Ask) -> Result<(), String> {
@@ -75,6 +79,9 @@ fn act(app: &mut App, ask: Ask) -> Result<(), String> {
             app.dispatch(Action::Go(crate::app::shell::Dest::Key(LinkPage::Training.key().into())));
         }
         Ask::Physics(open) => app.physics_lab.open = open,
+        Ask::RunPlayCheck(spec) => return app.play_check_start(spec),
+        Ask::StopPlayCheck => return app.play_check.stop(),
+        Ask::OpenPlayCheck { game, level, check } => return app.play_check_open(game, &level, &check, true),
     }
     Ok(())
 }
@@ -139,6 +146,89 @@ fn explain(ui: &Ui, level: Level, words: &str) {
             body.put(|width| feedback::explain(ui, level, words, width));
         });
     });
+}
+
+fn game_title(game: Game) -> &'static str {
+    match game {
+        Game::Halo1 => "Halo 1",
+        Game::Halo2 => "Halo 2",
+        Game::Halo3 => "Halo 3",
+    }
+}
+
+fn play_checks(ui: &Ui, app: &App, ask: &mut Option<Ask>) {
+    let view = &app.play_check;
+    group(ui, "Play check");
+    let request = app.play_check_current();
+    let button = if view.running() {
+        Button::new("play-check-stop", "Stop", "Stops after the current check and keeps its results")
+            .off(view.stopping().then_some("The play check is stopping"))
+    } else {
+        Button::new("play-check-start", "Run play check", "Checks the installed copy of this level")
+            .off(request.is_none().then_some("Open a Halo 2 disc level or an imported Halo 1 or Halo 3 level"))
+    };
+    if inset_button(ui, space::EDGE, space::ICON, button) {
+        if view.running() {
+            *ask = Some(Ask::StopPlayCheck);
+        } else if let Some(spec) = request {
+            *ask = Some(Ask::RunPlayCheck(spec));
+        }
+    }
+    if let Some(why) = view.error() {
+        explain(ui, Level::Error, why);
+    }
+    if let Some(why) = view.open_error() {
+        explain(ui, Level::Error, why);
+    }
+    if view.opening() {
+        explain(ui, Level::Info, "Opening the failed check…");
+    }
+    if view.stopping() {
+        explain(ui, Level::Info, "Stopping the play check…");
+    } else if view.starting() {
+        explain(ui, Level::Info, "Starting the play check…");
+    }
+    let Some(report) = view.report().filter(|_| !view.starting()) else { return };
+    if let Some(level) = report.current_level.as_ref().filter(|_| view.running()) {
+        explain(ui, Level::Info, &format!("Checking {} {} · {} of {} levels",
+            game_title(level.game), level.name, report.levels.len(), report.total_levels));
+    } else if report.state == RunState::Stopped {
+        explain(ui, Level::Info, "Play check stopped");
+    }
+    for level in &report.levels {
+        let (game, stem) = (level.level.game, &level.level.name);
+        group(ui, &format!("{} {stem}", game_title(game)));
+        for check in &level.checks {
+            let (icon, status) = match check.status {
+                Status::Passed => (Icon::Done, "Passed"),
+                Status::Failed => (Icon::Error, "Failed"),
+                Status::NotRun => (Icon::Info, "Not run"),
+            };
+            let status = match level.changes.iter().find(|change| change.id == check.id).map(|change| change.status) {
+                Some(ChangeStatus::NewlyBroken) => "Newly broken",
+                Some(ChangeStatus::NewlyMended) => "Newly mended",
+                None => status,
+            };
+            let physics = check.requested_physics.map(|requested| {
+                let moved = check.moved_by.map_or_else(|| "movement model unmeasured".to_owned(), |g| format!("moved by {}", game_title(g)));
+                format!("{} physics requested · {moved}", game_title(requested))
+            });
+            let id = format!("play-check-{}-{stem}-{}", game.name(), check.id);
+            let mut row = Row::new(&id, &check.message).list().icon(icon).note(status);
+            if let Some(physics) = &physics {
+                row = row.subtitle(physics);
+            }
+            let failed = check.status == Status::Failed;
+            let why_off = if failed {
+                view.opening().then_some("A failure is already opening")
+            } else {
+                Some("Only a failed check can be opened for a retry")
+            };
+            if row.does("Opens this failure in World and starts the game for a manual retry").off(why_off).show(ui).clicked && failed {
+                *ask = Some(Ask::OpenPlayCheck { game, level: stem.to_owned(), check: check.id.clone() });
+            }
+        }
+    }
 }
 
 /// Whether the level is ready, and when that was found.
@@ -347,6 +437,7 @@ impl Playtest {
         let actions = &mut *cx.actions;
         let mut ask = None;
         Area::here(ui, cx.room).scroll(ui, "##world-playtest", |column| column.put(|_| {
+            play_checks(ui, app, &mut ask);
             head(ui, app);
             if let Some(Ok(report)) = &app.readiness.report {
                 let ready = report.ready.iter().filter(|r| r.verdict() == Verdict::Ready).count();

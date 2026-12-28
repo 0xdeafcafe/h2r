@@ -192,6 +192,7 @@ pub(crate) mod preview;
 mod tune;
 mod director;
 mod playlists;
+mod play_check;
 mod playtest;
 mod training;
 pub(crate) mod scenario;
