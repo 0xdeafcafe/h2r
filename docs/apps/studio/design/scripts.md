@@ -3,7 +3,7 @@
 The source uses 12-point monospace text on an 18-point line pitch. Line numbers take 48 points and diagnostic marks take 24.
 
 Status: Built, in `h2studio` and in the browser ("In the browser").
-Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/apps/studio/src/ui/screens/script/text.rs` (the text), `crates/apps/studio/src/ui/kit/code.rs` (how it is drawn), `crates/apps/studio/src/app/scripts/nav.rs` (search, links, drafts), `crates/apps/studio/src/app/scripts.rs` (`ScriptAction`), `crates/apps/studio/src/app/script_edit.rs` (the compiler), `crates/apps/studio/src/app/external/text.rs` (every script as one text), `crates/apps/studio/src/app/browser/scripts.rs` (the browser's files).
+Code: `crates/apps/studio/src/ui/screens/script/mod.rs` (`Scripts`), `crates/apps/studio/src/ui/screens/script/text.rs` (the text), `crates/apps/studio/src/ui/screens/script/extras.rs` (what only the desk has), `crates/apps/studio/src/ui/kit/code.rs` (how it is drawn), `crates/apps/studio/src/app/scripts/nav.rs` (search, links, drafts), `crates/apps/studio/src/app/scripts.rs` (`ScriptAction`), `crates/apps/studio/src/app/script_edit.rs` (the compiler), `crates/apps/studio/src/app/external/text.rs` (every script as one text), `crates/apps/studio/src/app/browser/scripts.rs` (the browser's files).
 Switch: none.
 
 ```text
@@ -284,6 +284,8 @@ tables when it opens, and says it is reading until they are here
 | Open in | **Download them** gives every script and global as one `.hsc` file. **Bring a file back**, or a `.hsc` dropped on the window, compiles what the file changes or adds as one step of **Undo**. What it left out stays in the level, and a file of another level's scripts is refused |
 | Names from the other levels, in Functions | Read when the list first shows, part of a level a frame, with how far it is under **Names** (`app/browser/script_names.rs`). Another tab or page in front holds the read. The names stay until another disc is opened, and are read anew at the next visit |
 | A listing, in Functions | Picks a `.txt` listing, or takes one dropped on the window. It is there for this visit |
-| Ask AI | Not there: the assistant is a program on the computer |
-| Put in test, In the game, Expression, **Play it** in Recordings | Live readings, playback and evaluation require desktop Studio. The browser keeps the level picture, references and call map. |
+| Ask AI | Off, and its tooltip says that the assistant is a program on the computer |
+| Text, the finder, Uses, **Split**, Rename, Help, the Level pane, Properties, Functions, Problems, Calls, Recordings | The same. The Level pane puts a name in at the cursor, and a squad has the level's picture in place of its own |
+| **Text / Events**, **Run this script**, the four steps, stops, **Update the game** with **On save** and **As I type**, **Put in test**, Running, Expression, the tick in the status bar | Not there: a page cannot reach a running game, and Events is worked at the desk (`ui/screens/script/browser.rs` stands for `extras.rs`) |
+| **Play it** in Recordings | Off, and its tooltip says that a page cannot reach a game |
 | Working copy | Not there: a page cannot follow a file on the computer |

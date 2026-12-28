@@ -477,4 +477,4 @@ mod tests {
 }
 
 mod editor;
-pub(crate) use editor::{Command, Editor, Fault, FaultAction, View, end_frame, menu_edit, text_owner};
+pub(crate) use editor::{Command, Editor, Fault, FaultAction, LineMark, View, Went, end_frame, menu_edit, text_owner};

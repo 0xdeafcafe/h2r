@@ -6,12 +6,10 @@ use std::collections::BTreeSet;
 
 use dear_imgui_rs::ListClipper;
 use script_names::{Name, Target};
-use script_steps::SlotKind;
 
-use super::{shown, thing};
+use super::{extras, shown, thing};
 use crate::app::App;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
@@ -20,9 +18,6 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::shell::Cx;
-
-/// What an entry of the list is carried as.
-const CARRIED: &str = "script-thing";
 
 /// The kinds listed: the icon, the words, and the group of the level's names
 /// and the kinds of it that are listed.
@@ -52,24 +47,6 @@ impl Default for Things {
     fn default() -> Self {
         Self { find: String::new(), scope: 2, kinds: [true, true, true, false, false], picked: None }
     }
-}
-
-/// The part of a step a thing of the level's goes in.
-pub(super) fn slot_of(kind: &str) -> SlotKind {
-    match kind {
-        "trigger_volume" => SlotKind::Volume,
-        "squad" | "squad_start" => SlotKind::Squad,
-        "script" => SlotKind::Script,
-        "global" => SlotKind::Global,
-        _ => SlotKind::Name,
-    }
-}
-
-/// The thing carried, when it is one of this list: its part and its name.
-pub(super) fn carried(c: &Carried) -> Option<(SlotKind, String)> {
-    let Cargo::Entry { of, key } = &c.what else { return None };
-    let (kind, name) = key.split_once(':').filter(|_| of == CARRIED)?;
-    Some((slot_of(kind), name.to_owned()))
 }
 
 /// Where a thing is, when it is a volume or a squad.
@@ -173,14 +150,8 @@ impl Things {
                     let about = thing::about(cx.app, name);
                     let icon = thing::icon_of(name);
                     let on = self.picked.as_ref() == Some(name);
-                    let hit = Row::new(&id, &name.name).icon(icon).note(&about).does("Drag it into a step, or press Return to put it in").selected(on, focused).show(ui);
-                    drag::carry(ui, &hit.at, || Carried {
-                        what: Cargo::Entry { of: CARRIED.to_owned(), key: format!("{}:{}", name.kind, name.name) },
-                        name: name.name.clone(),
-                        icon,
-                        picture: None,
-                        count: 1,
-                    });
+                    let hit = Row::new(&id, &name.name).icon(icon).note(&about).does(extras::PUTS).selected(on, focused).show(ui);
+                    extras::carry(ui, &hit.at, name, icon);
                     if hit.clicked {
                         self.picked = Some(name.clone());
                     }
@@ -197,20 +168,6 @@ impl Things {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_thing_carried_goes_in_the_part_of_its_kind() {
-        let what = |of: &str, key: &str| Carried {
-            what: Cargo::Entry { of: of.into(), key: key.into() },
-            name: String::new(),
-            icon: Icon::Crate,
-            picture: None,
-            count: 1,
-        };
-        assert_eq!(carried(&what(CARRIED, "squad:e1")), Some((SlotKind::Squad, "e1".to_owned())));
-        assert_eq!(carried(&what(CARRIED, "trigger_volume:tv")), Some((SlotKind::Volume, "tv".to_owned())));
-        assert_eq!(carried(&what("tabs", "squad:e1")), None);
-    }
 
     #[test]
     fn near_here_is_near_the_middle_of_what_the_script_names() {

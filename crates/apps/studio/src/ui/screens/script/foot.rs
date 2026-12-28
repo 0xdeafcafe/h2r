@@ -99,26 +99,18 @@ pub(super) fn problems(cx: &mut Cx<'_, '_>, wrong: &[Wrong]) {
 }
 
 /// An expression for the running game, and what it said.
+#[cfg(feature = "native")]
 #[derive(Default)]
 pub(super) struct Game {
-    #[cfg(feature = "native")]
     expression: String,
     /// Asked before there was a game, and when: it is asked again once the
     /// game that starts for it has the level.
-    #[cfg(feature = "native")]
     due: Option<(String, Instant)>,
 }
 
 /// How long the ask for a game takes to be seen as one that waits.
 #[cfg(feature = "native")]
 const TAKEN: Duration = Duration::from_secs(2);
-
-#[cfg(not(feature = "native"))]
-impl Game {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        feedback::empty(cx.ui, "script-game-none", Icon::Console, "Not in the browser", "The running game works out an expression here, and a page can't reach one", None, cx.room);
-    }
-}
 
 #[cfg(feature = "native")]
 impl Game {

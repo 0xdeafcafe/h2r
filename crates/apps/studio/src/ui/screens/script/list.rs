@@ -169,6 +169,7 @@ fn gone(l: &Loaded, drafts: &BTreeMap<DraftKey, Draft>) -> Vec<DraftKey> {
 
 /// What the running level's scripts are doing, by name: the icon, and the
 /// line where one is on one.
+#[cfg(feature = "native")]
 fn running(app: &App) -> BTreeMap<String, (Icon, String)> {
     let live = &app.scripts.live;
     if live.tick.is_none() || live.stale {
@@ -180,6 +181,12 @@ fn running(app: &App) -> BTreeMap<String, (Icon, String)> {
         let words = line.and_then(|at| at.line).map_or_else(|| "Running".to_owned(), |n| format!("Line {n}"));
         (t.name.clone(), (icon, words))
     }).collect()
+}
+
+/// A page has no running game to hear from.
+#[cfg(not(feature = "native"))]
+fn running(_: &App) -> BTreeMap<String, (Icon, String)> {
+    BTreeMap::new()
 }
 
 impl List {

@@ -33,14 +33,10 @@ impl Marks {
             return Vec::new();
         }
         let mut marks = BTreeMap::new();
-        #[cfg(feature = "native")]
         for line in app.scripts.debug.lines(&key, &text) {
             mark(&mut marks, line).stop = true;
         }
-        #[cfg(feature = "native")]
         let runs = app.scripts.swap.text_of(&key).unwrap_or(&base);
-        #[cfg(not(feature = "native"))]
-        let runs = base.as_str();
         if self.text != text {
             self.calls = script_steps::calls(&text);
             self.text.clone_from(&text);
@@ -69,10 +65,7 @@ pub(super) fn place(app: &App, at: &crate::app::script_live::At) -> Option<Where
     let item = l.find(&at.within)?;
     let e = l.entry(item)?;
     let key = DraftKey::of(&l.map, e);
-    #[cfg(feature = "native")]
     let runs = app.scripts.swap.text_of(&key).unwrap_or(&e.source.source);
-    #[cfg(not(feature = "native"))]
-    let runs = e.source.source.as_str();
     let (range, _) = script_steps::token_place(runs, at.token)?;
     let drafts = app.scripts.drafts.borrow();
     let text = drafts.get(&key).map_or(e.source.source.as_str(), |d| d.text.as_str());

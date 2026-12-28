@@ -281,7 +281,8 @@ go through `hostfs`.
 | Save | `rules/<name>.rules` in Unsorted, which the page keeps. A new script never takes the place of one of its name |
 | Source | a `.rules` file of the visitor's own, or one of the scripts the page keeps |
 | Export | downloads |
-| Open in, Reload, In the game | off: a page starts no program, and no game is on the line |
+| Open in | off: a page starts no program |
+| Run it in a match, **Run in game** over the text, In the game | not there: no game is on the line (`ui/screens/game_type/game_browser.rs`). The key that reloads the script says so |
 | Presets | the same forms. **Import** takes a `.h2variant` from the page's picker or a drop, **Export** downloads one, and **Play it** is off. A preset of a script based on the game's own menus shows the names Studio knows without the disc's main menu, and the pane says so (`preset_sources` in `crates/apps/studio/src/app/game_setup/presets.rs`) |
 | Map setup | the same editors of Firefight and Siege, in this lens and beside the level. Save writes the open map's variant in the package saves go to ([game-setup.md](../game-setup.md#in-a-browser)). **Test my waves** is off; **Walk phases** runs in the page |
 

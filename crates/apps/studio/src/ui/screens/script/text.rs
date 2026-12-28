@@ -8,7 +8,7 @@ use code_edit::{Completion, Language as CodeLanguage, Token};
 use dear_imgui_rs::{Key, ListClipper, Ui};
 use scenario_edit::layout;
 
-use super::{Wrong, found};
+use super::{Wrong, extras, found};
 use crate::app::scripts::nav::code::{self, Analysis, Language};
 use crate::app::scripts::nav::{self, Draft, Goes, Key as DraftKey};
 use crate::app::scripts::{Entry, Loaded, Target};
@@ -218,11 +218,6 @@ pub(super) struct Extra<'a> {
 /// The mistakes a fix is offered for in place.
 const FIXED: usize = 12;
 
-#[cfg(feature = "native")]
-const STOPS: Result<(), &str> = Ok(());
-#[cfg(not(feature = "native"))]
-const STOPS: Result<(), &str> = Err("Not in the browser: a page can't reach a running game");
-
 #[derive(Default)]
 pub(super) struct Text {
     code: Code,
@@ -369,7 +364,7 @@ impl Text {
             diagnostic_stamp: read.generation,
             lines: extra.lines,
             overview: true,
-            stops: Some(if key.global { Err("A global has no lines that run") } else { STOPS }),
+            stops: extras::STOPS.map(|can| if key.global { Err("A global has no lines that run") } else { can }),
             finder: Some(extra.finds),
             ..Default::default()
         });

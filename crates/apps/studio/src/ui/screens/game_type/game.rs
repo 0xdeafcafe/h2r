@@ -3,6 +3,7 @@
 //! and what the game says of the script it plays (`rules.state`).
 
 use agent_proto::rules::{ReloadMode, State};
+use dear_imgui_rs::Ui;
 
 use super::super::parts::words_in;
 use super::super::tag::try_it;
@@ -20,7 +21,7 @@ use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::shell::Cx;
+use crate::ui::shell::{Cx, Pane, Place};
 
 const MODES: [ReloadMode; 3] = [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart];
 /// How many of the calls the game refused are listed, the newest first.
@@ -59,13 +60,28 @@ pub(super) fn reload(app: &mut App) {
     if let Some(why) = off(app) {
         app.error(why);
     } else if !app.game_paired() {
-        // `off` refuses it in the browser, which starts no game.
         app.preview.beside = true;
-        #[cfg(feature = "native")]
         app.dispatch(crate::app::Action::PreviewInGame(Some(Doc::Rules)));
     } else if let Err(why) = app.rules.queue_reload() {
         app.error(format!("Script not reloaded: {why}"));
     }
+}
+
+/// What puts the script in the game, on the page's bar after a gap.
+pub(super) fn verb(ui: &Ui, app: &mut App) {
+    bar::gap(ui);
+    let why = off(app);
+    let (words, does) = go(app);
+    let button = Button::new("rules-reload", words, does)
+        .icon(Icon::Play).key(Bound::Panel("Reload the script into the game")).off(why.as_deref());
+    if bar::centred(ui, size::button(), || button.show(ui)) {
+        reload(app);
+    }
+}
+
+/// The page's pane of the running game.
+pub(super) fn pane() -> Option<Pane> {
+    Some(Pane::new("game", "In the game", Icon::Play, Place::Right))
 }
 
 /// Why it cannot be reloaded, when it cannot.

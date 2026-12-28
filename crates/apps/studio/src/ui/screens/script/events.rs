@@ -6,15 +6,15 @@
 use std::ops::Range;
 
 use dear_imgui_rs::{Key, ListClipper, Ui};
+use script_names::Name;
 use script_steps::{Edit, New, Piece, Row as Line, Script, Slot, SlotKind, Step, Verb};
 
-use super::level::carried;
 use crate::app::App;
 use crate::app::rules_edit;
 use crate::app::scripts::nav::{Draft, Key as DraftKey};
 use crate::app::scripts::{Entry, LinkKind, Loaded};
 use crate::ui::kit::button::Button;
-use crate::ui::kit::drag;
+use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::{bar, feedback};
 use crate::ui::kit::field::{note, search};
 use crate::ui::kit::icon::Icon;
@@ -32,6 +32,33 @@ const DO: &str = "##script-step-do";
 const WAIT: &str = "##script-step-wait";
 const PICK_ROWS: usize = 14;
 const MOST: usize = 400;
+
+/// What a thing of the Level pane is carried as.
+const CARRIED: &str = "script-thing";
+
+/// The part of a step a thing of the level's goes in.
+pub(super) fn slot_of(kind: &str) -> SlotKind {
+    match kind {
+        "trigger_volume" => SlotKind::Volume,
+        "squad" | "squad_start" => SlotKind::Squad,
+        "script" => SlotKind::Script,
+        "global" => SlotKind::Global,
+        _ => SlotKind::Name,
+    }
+}
+
+/// `name` as it is carried here from the Level pane.
+pub(super) fn cargo(name: &Name) -> Cargo {
+    Cargo::Entry { of: CARRIED.to_owned(), key: format!("{}:{}", name.kind, name.name) }
+}
+
+/// The thing carried, when it is one of the Level pane's: its part and its
+/// name.
+fn carried(c: &Carried) -> Option<(SlotKind, String)> {
+    let Cargo::Entry { of, key } = &c.what else { return None };
+    let (kind, name) = key.split_once(':').filter(|_| of == CARRIED)?;
+    Some((slot_of(kind), name.to_owned()))
+}
 
 /// The place being picked for.
 struct Pick {
@@ -432,5 +459,24 @@ fn new_step(kind: SlotKind, name: &str) -> Option<New> {
         SlotKind::Volume => Some(New::Enter(name)),
         SlotKind::Script => Some(New::Start(name)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thing_carried_goes_in_the_part_of_its_kind() {
+        let what = |of: &str, key: &str| Carried {
+            what: Cargo::Entry { of: of.into(), key: key.into() },
+            name: String::new(),
+            icon: Icon::Crate,
+            picture: None,
+            count: 1,
+        };
+        assert_eq!(carried(&what(CARRIED, "squad:e1")), Some((SlotKind::Squad, "e1".to_owned())));
+        assert_eq!(carried(&what(CARRIED, "trigger_volume:tv")), Some((SlotKind::Volume, "tv".to_owned())));
+        assert_eq!(carried(&what("tabs", "squad:e1")), None);
     }
 }
