@@ -812,6 +812,25 @@ mod tests {
     }
 
     #[test]
+    fn each_way_a_device_can_stand_is_a_stand_in() {
+        let mut app = App::new();
+        let mut api = super::super::Api::isolated();
+        let mut give = |app: &mut App, name: &str| {
+            api.call(app, METHOD, json!({"devices": name})).unwrap();
+        };
+        give(&mut app, "empty");
+        assert!(app.devices.has_machine() && app.devices.board.looked && app.devices.shown().is_none());
+        give(&mut app, "unlinked");
+        assert!(app.devices.shown().is_some_and(|d| app.devices.unlinked(&d.id)));
+        give(&mut app, "untrusted");
+        assert!(app.devices.shown().is_some_and(|d| d.reach == crate::devices::Reach::Untrusted));
+        give(&mut app, "failed");
+        assert!(app.devices.board.runs.iter().any(|r| r.failed()));
+        give(&mut app, "none");
+        assert!(!app.devices.has_machine());
+    }
+
+    #[test]
     fn tour_stand_in_methods_are_reserved_for_isolated_serve() {
         for name in [METHOD, rig::METHOD.name] {
             assert!(!super::super::Api::new().methods().iter().any(|d| d.name == name));
