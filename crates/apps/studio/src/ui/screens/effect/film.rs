@@ -492,8 +492,9 @@ impl Film {
                     picture::DISTANCE
                 }
             }
-            (None, None, Of::Decal(d)) => lines::decal_radius(d) * 3.4,
-            (None, None, Of::Light(l)) => lines::light_reach(l) * 2.6,
+            // From there on it stays, so that another size is seen as one.
+            (None, None, Of::Decal(d)) => *self.away.insert(lines::decal_radius(d) * 3.4),
+            (None, None, Of::Light(l)) => *self.away.insert(lines::light_reach(l) * 2.6),
             _ => picture::DISTANCE,
         };
         let view = View { turn: self.turn, centre: self.centre, away, aspect };
