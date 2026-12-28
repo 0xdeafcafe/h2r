@@ -33,7 +33,7 @@ choice to check before building on it.
 |---|---|
 | [Sim mode: setting up a match](sim-match-setup.md) | The playerless host and start, the match file, rules scripts, Firefight and bot parameters. |
 | [Sim mode: metrics and the spatial trace](sim-metrics.md) | The tally and report, the spatial trace, sim stores and shared guest RAM. |
-| [Sim mode: parallel runs and A/B](sim-parallel.md) | Batches, arm swaps, Uplink watching and batches on hosts. |
+| [Sim mode: parallel runs and A/B](sim-parallel.md) | Batches, arm swaps, watching on h2 live and batches on hosts. |
 | [Sim mode: bounce practice and tuning](sim-bounce.md) | The bounce drill, sweeps, site training and seam drops. |
 | [Sim mode: state hashes and bot navigation cost](sim-determinism.md) | Post-tick hashes, finding the first differing state, bot navigation performance and the host audit corpus. |
 
@@ -263,7 +263,7 @@ The retail map is never streamed in a sim or light host that uses stores. Detail
 
 See [Sim mode: parallel runs and A/B](sim-parallel.md).
 
-### Watching in Uplink
+### Watching on h2 live
 
 See [Sim mode: parallel runs and A/B](sim-parallel.md).
 

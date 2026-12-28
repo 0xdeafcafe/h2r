@@ -306,7 +306,7 @@ shows and where its numbers stop.
 
 Usage is for server admins. The Top Accounts table links each gamertag
 to its Live profile at `/dash/players/:tag`. Halo service records, games
-and ranks are on Uplink.
+and ranks are on the stats site.
 
 **The screen** is the deck (§3), with a range (7, 30 or 90 days) and a
 sort for the accounts table:

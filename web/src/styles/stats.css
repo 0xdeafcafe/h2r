@@ -56,7 +56,7 @@
    corner, away from the nav tabs, so it isn't hit by accident. */
 .stats .s-exit { position: absolute; left: 14px; top: 5px; z-index: 1; height: 15px; padding: 0 7px 0 5px; font: 10px/13px var(--font-ui); color: #9fb4cc; border: 1px solid #2f4566; border-radius: 8px; background: #08111d; }
 .stats .s-exit:hover { color: #fff; text-decoration: none; border-color: #6f93c4; background: #12233a; }
-.s-logo .wordmark, .s-strip-mark .wordmark, .s-id-mark .wordmark { display: block; }
+.wordmark { display: block; fill: var(--s-white); }
 .s-welcome { position: relative; display: flex; gap: 9px; width: 392px; height: 70px; margin: 3px 0 0 0; padding: 5px 6px; font-size: 12px; line-height: 15px; background: #0a1524; border: 1px solid #22344e; border-right: 0; border-radius: 3px 0 0 3px; }
 .s-welcome-pic { flex: none; width: 58px; height: 58px; border: 1px solid #3d5373; background: #000; }
 .s-welcome-pic .emblem { display: block; width: 56px; height: 56px; }
@@ -109,9 +109,9 @@
 .s-strip--shot .s-strip-art { opacity: 1; background-position: center; background-size: cover; -webkit-mask-image: none; mask-image: none; }
 .s-strip::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(180deg, rgba(0, 0, 0, .14) 0 1px, rgba(0, 0, 0, 0) 1px 3px); }
 .s-strip--shot::after { display: none; }
-.s-strip-mark { position: absolute; z-index: 1; right: 18px; top: 13px; display: grid; justify-items: end; gap: 3px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .8)); }
+.s-strip-mark { position: absolute; z-index: 1; right: 18px; top: 13px; display: grid; justify-items: end; gap: 3px; }
 .s-strip--home .s-strip-mark { top: 18px; right: 22px; }
-.s-strip-mark small { font: 9px/11px var(--font-nav); letter-spacing: .3em; margin-right: -.3em; text-transform: uppercase; color: #9fb4cc; }
+.s-strip-mark small { font: 9px/11px var(--font-nav); letter-spacing: .3em; margin-right: -.3em; text-transform: uppercase; color: #9fb4cc; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
 
 /* Columns */
 .s-cols { display: grid; grid-template-columns: var(--s-left) minmax(0, 1fr); gap: 0 8px; align-items: start; }

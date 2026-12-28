@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DASH_NAME, HTML_NAMES, STATS_NAME, THEME, fillNames } from "../src/brand";
-import { CARD, ICONS, ICO_PARTS, SOURCES, faviconSvg, ico, outputs, webManifest } from "../brand/plan";
+import { CARD, CARDS, ICONS, ICO_PARTS, SOURCES, faviconSvg, ico, outputs, webManifest } from "../brand/plan";
 
 const WEB = resolve(import.meta.dir, "..");
 const ROOT = resolve(WEB, "..");
@@ -53,7 +53,19 @@ describe("brand names", () => {
       expect(rest).toContain(`href="${href}"`);
       expect(existsSync(join(PUBLIC, href))).toBe(true);
     }
-    expect(block).toContain(`content="/${CARD.file}"`);
+    expect(block).toContain(`content="/${CARDS.dash}"`);
+  });
+
+  test("the editor's page has the block too, with its own card and words", () => {
+    const html = readFileSync(join(WEB, "ick.html"), "utf8");
+    const rust = readFileSync(join(ROOT, "crates/live/live-server/src/page_meta.rs"), "utf8");
+    const block = html.match(/<!-- page-meta -->([\s\S]*?)<!-- \/page-meta -->/)?.[1] ?? "";
+    for (const tag of ["<title>ick</title>", '"og:title" content="ick"', '"og:site_name" content="ick"', `content="/${CARDS.ick}"`, '"twitter:card" content="summary_large_image"']) {
+      expect(block).toContain(tag);
+      expect(html.split(tag).length).toBe(2);
+    }
+    const description = block.match(/<meta name="description" content="([^"]+)"/)?.[1];
+    expect(rust).toContain(`const EDITOR: &str = "${description}"`);
   });
 
   test("the dashboard description matches the fallback and the guide links resolve", () => {
@@ -83,7 +95,15 @@ describe("brand names", () => {
     const rust = readFileSync(join(ROOT, "crates/live/live-server/src/page_meta.rs"), "utf8");
     expect(rust).toContain(`DASH_THEME: &str = "${THEME.dash}"`);
     expect(rust).toContain(`STATS_THEME: &str = "${THEME.stats}"`);
-    expect(rust).toContain(`DEFAULT_IMAGE: &str = "/${CARD.file}"`);
+    expect(rust).toContain(`DEFAULT_STATS_NAME: &str = "${STATS_NAME}"`);
+  });
+
+  test("the server's cards are the plan's", () => {
+    const rust = readFileSync(join(ROOT, "crates/live/live-server/src/page_meta.rs"), "utf8");
+    for (const [name, file] of Object.entries(CARDS)) {
+      expect(rust).toMatch(new RegExp(`const ${name.toUpperCase()}_CARD: Card = Card \\{\\s+image: "/${file}"`));
+    }
+    expect(rust).toContain(`CARD_SIZE: (u32, u32) = (${CARD.width}, ${CARD.height})`);
   });
 });
 
@@ -104,10 +124,10 @@ describe("icons", () => {
     expect(svg).toBe(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>\n`);
   });
 
-  test("every source is the project's own committed art", () => {
+  test("every source is in the repository, where its kind is kept", () => {
     for (const path of Object.values(SOURCES)) {
       expect(existsSync(join(ROOT, path))).toBe(true);
-      expect(path).toMatch(/^(content\/app-icon|ship\/platform\/(ios|tvos)\/.*Assets\.xcassets|crates\/apps\/app-icon\/assets|web\/src\/dash\/fonts)\//);
+      expect(path).toMatch(/^(content\/app-icon|ship\/platform\/(ios|tvos)\/.*Assets\.xcassets|crates\/apps\/app-icon\/assets|crates\/apps\/studio\/assets\/(about|fonts)|web\/public\/art\/stats)\//);
     }
   });
 
@@ -125,7 +145,9 @@ describe("icons", () => {
       const png = icoFile.slice(v.getUint32(at + 12, true), v.getUint32(at + 12, true) + v.getUint32(at + 8, true));
       expect(pngSize(png)).toEqual([p.size, p.size]);
     });
-    expect(jpegSize(new Uint8Array(readFileSync(join(PUBLIC, CARD.file))))).toEqual([CARD.width, CARD.height]);
+    for (const file of Object.values(CARDS)) {
+      expect(jpegSize(new Uint8Array(readFileSync(join(PUBLIC, file)))), file).toEqual([CARD.width, CARD.height]);
+    }
     expect(JSON.parse(readFileSync(join(PUBLIC, "manifest.webmanifest"), "utf8"))).toEqual(webManifest());
   });
 

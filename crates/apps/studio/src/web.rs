@@ -1,6 +1,6 @@
 //! Studio in the browser (docs/apps/studio-web/web-editor.md): the `web` feature's
 //! build of the editor, run by `crates/apps/studio-web` on
-//! wasm32-unknown-unknown at /editor/.
+//! wasm32-unknown-unknown at /ick.
 //!
 //! It is the native window over one map at a time: open a disc image or
 //! game folder, which the page's disc worker reads where it is, pick a map

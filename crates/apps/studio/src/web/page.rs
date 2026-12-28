@@ -24,7 +24,6 @@ use wasm_bindgen::prelude::*;
 use super::made::{Built, Own};
 use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
 
-/// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
 const THEME_KEY: &str = "h2r.studio.theme";
 const BACKDROP_KEY: &str = "h2r.studio.preview-backdrop";
 const LIGHT_KEY: &str = "h2r.studio.preview-light";
@@ -437,7 +436,7 @@ fn start_view(message: Option<&str>, detail: Option<&str>) {
     }
 }
 
-/// Go to another page of the site, relative to /editor/.
+/// Go to another page of the site, relative to /ick.
 pub fn navigate(href: &str) {
     if let Some(w) = web_sys::window() {
         let _ = w.location().set_href(href);
