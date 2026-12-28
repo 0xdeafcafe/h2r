@@ -413,12 +413,12 @@ every edit is a `WholeAction` (`app/bsp_whole.rs`).
 | Input | Does |
 |---|---|
 | Click | the element under the pointer on whichever cluster it meets; Shift or Ctrl toggles it |
-| Left drag | by the bar's tool: **Box** (B), **Lasso** or **Paint** (C, a circle that follows the pointer on the surface); Shift adds, Ctrl takes away. Box and lasso take only what faces the eye |
+| Left drag | by the bar's tool: **Box** (Shift+B), **Lasso** or **Paint** (C, a circle that follows the pointer on the surface); Shift adds, Ctrl takes away. Box and lasso take only what faces the eye |
 | 1, 2, 3, 4 | vertex, edge, face, a whole piece |
 | A, Alt+A, Ctrl+I, L, Ctrl+=, Ctrl+- | all, none, invert, linked, grow, shrink (over seams) |
 | G, R, S | a live drag about the whole selection's centre: X, Y, Z keep it to an axis (Shift: the plane without it), a typed number sets it, Enter or a click keeps it, Esc or a right click takes it back |
 | O | proportional editing; during a drag the wheel (or Page Up, Page Down) grows and shrinks its radius, drawn as a circle round the pivot |
-| E, I, Ctrl+B, Ctrl+R | try Pull out, Inset, Bevel or Cut (through the edge under the pointer). The number follows the pointer or is typed (a cut's in hundredths); X, Y, Z set a pull's way or the plane; Return or a click keeps it, Esc or a right click puts it back (`viewport/bsp_build.rs`) |
+| E, I, B, K | try Pull out, Inset, Round or Cut (through the edge under the pointer). The number follows the pointer or is typed (a cut's in hundredths). X, Y and Z set the direction or plane. In Pull, the arrows do the same, and choosing the same direction again goes straight out. Return or a click away from the arrows keeps the edit. Esc or right click puts it back (`viewport/bsp_build.rs`). |
 | M, X, Ctrl+X, F, Shift+D, ... | merge (at the whole selection's centre), delete, dissolve, fill, duplicate: the keymap of [modeling.md](../../tools/mesh-edit/modeling.md#the-tools-in-the-window) on every cluster with a selection |
 | The gizmo | the same live drag as G, R and S |
 | P | paint the texture: a left drag paints the base map under the pointer |
@@ -445,6 +445,26 @@ block, after reload, a conflict;
 [modeling.md](../../tools/mesh-edit/modeling.md), "In the World").
 
 ### Retexture and paint
+
+In **Surface**, **Browse** on the Material row searches the level's
+materials. **Open** adds the shader's tab beside the World. **Clear**
+leaves the selected faces with no material. Browse and Clear each take
+one Undo step. With the field focused, use Return to browse, Cmd+Return
+to open and Delete to clear.
+
+**Sounds like** picks the physical material when the selected faces
+meet collision that uses one material slot. Every face using that
+slot shares the edit.
+**Ambience** in **Room** picks or clears the background sound index of
+the selected room. Both write the level's tag fields and take one step
+on the Geometry undo timeline. Walking uses the collision slope and
+pathfinding. Reassigning faces and changing their climb flags require a
+room or collision edit that follows the render faces through rebuilds.
+
+In **Pieces**, choose a **Pivot** before turning a cut. The World shows
+the offset along the dashed line from the cut to its placement. Pick a
+placed piece to copy it as a linked placement. See
+[Cutting and moving pieces](bsp-surgery.md) for the controls and save behaviour.
 
 The BSP's materials are read when it opens: element 0x20 bytes at
 `sbsp +0xa4`, the shader's id at `+0xc`, and each shader's base map

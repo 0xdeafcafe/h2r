@@ -1,14 +1,14 @@
 //! The whole BSP in the viewport (docs/apps/studio/bsp-editing.md, "The
 //! whole BSP"), as Blender's edit mode: a click picks across every
 //! cluster, a left drag boxes, lassoes or paints the selection (the strip
-//! chooses; B and C too), the keymap runs on the whole selection, G, R and
+//! chooses; Shift+B and C too), the keymap runs on the whole selection, G, R and
 //! S start a live drag that X, Y and Z constrain (Shift for the plane) and
 //! a typed number sets, with proportional editing (O) whose falloff circle
 //! is drawn round the pivot and whose radius the wheel changes; Enter or a
 //! click keeps it, Esc or a right click takes it back. With Paint on, a
 //! left drag paints the base map of the face under the pointer.
 //!
-//! E, I, Ctrl+B and Ctrl+R try the operation they name, which then follows
+//! E, I, B and K try the operation they name, which then follows
 //! the pointer or a typed number ([`super::bsp_build`]), as the Geometry
 //! tool's tiles do. The edges the edits opened are drawn red.
 //!
@@ -33,6 +33,7 @@ use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::{SelectTool, WholeAction, WholeSelect, WholeShape};
 use crate::app::mesh_tool::{self, KEYMAP, ToolKey};
 use crate::ui::kit::run;
+use crate::ui::kit::marks;
 
 /// A drag shorter than this on both axes, in the picture's 0..1, is a
 /// click.
@@ -151,6 +152,12 @@ impl WholeInput {
         let io = ui.io();
         let held = (io.key_ctrl() || io.key_super(), io.key_shift(), io.key_alt());
         let pressed = |k: Key| ui.is_key_pressed_with_repeat(k, false);
+        if held == (false, true, false) && pressed(Key::B) {
+            let mut tools = desk.bsp.whole_tools.clone();
+            (tools.select, tools.paint) = (SelectTool::Box, false);
+            actions.push(StageAction::Bsp(BspAction::WholeTools(tools)));
+            return true;
+        }
         if held == (false, false, false) {
             if pressed(Key::Tab) {
                 actions.push(StageAction::LeaveGeometry);
@@ -163,13 +170,16 @@ impl WholeInput {
                 actions.push(whole(WholeAction::Op { ops: vec![MeshOp::Mode { mode: SelectMode::Face }], merge: None }));
                 return true;
             }
-            // O proportional, B box, C paint selection, P paint the texture.
+            if let Some((_, op)) = [(Key::B, BuildOp::Bevel), (Key::K, BuildOp::Cut)].into_iter().find(|&(key, _)| pressed(key)) {
+                let ray = (op == BuildOp::Cut && hovered).then(|| self.ray_at(io.mouse_pos())).flatten();
+                self.hint = None;
+                actions.push(whole(WholeAction::Try { op, tools: desk.bsp.build.started(op), ray }));
+                return true;
+            }
+            // O proportional, C paint selection, P paint the texture.
             let mut t = desk.bsp.whole_tools.clone();
             let changed = if pressed(Key::O) {
                 t.soft = !t.soft;
-                true
-            } else if pressed(Key::B) {
-                (t.select, t.paint) = (SelectTool::Box, false);
                 true
             } else if pressed(Key::C) {
                 (t.select, t.paint) = (SelectTool::Paint, false);
@@ -306,7 +316,14 @@ impl WholeInput {
             self.hover_key = None;
             self.gesture = None;
             let over = Over { mouse, on: hovered && inside, view: run::seen(&camera, trying.about.0, size[1]) };
-            if let Some(end) = self.follow.run(ui, stage, &trying, &over) {
+            let picture = marks::Over::new(origin, size);
+            let arms = if trying.op == BuildOp::Pull {
+                bsp_build::pull_arrows(trying.about.0, &camera, size)
+            } else {
+                None
+            };
+            let arrow = arms.as_ref().filter(|_| over.on && !io.key_alt()).and_then(|arms| picture.arm_at(arms, mouse));
+            if let Some(end) = self.follow.run(ui, stage, &trying, &over, arrow) {
                 self.ate_right = end == End::PutBack;
                 self.follow = Follow::default();
                 stage.dispatch(whole(WholeAction::DragEnd { cancel: end == End::PutBack }));
@@ -314,10 +331,17 @@ impl WholeInput {
             self.hint = None;
             self.draw(ui, &stage.desk(), &camera, origin, size, aspect, depth, None, None);
             let desk = stage.desk();
-            if inside && let Some(now) = desk.whole_trying() {
-                let list = ui.get_window_draw_list();
+            if let Some(now) = desk.whole_trying() {
                 let says = bsp_build::label(now.op, &desk.bsp.build, &self.follow);
-                bsp_build::draw_chip(ui, &list, mouse, &says, now.error.as_deref());
+                let value = bsp_build::PULL_WAYS.iter().position(|&way| way == desk.bsp.build.way)
+                    .filter(|_| arms.is_some() && now.error.is_none()).map(|axis| (axis, says.as_str()));
+                if let Some(arms) = arms {
+                    picture.axis_arrows(ui, &arms, value, arrow);
+                }
+                if inside && value.is_none() {
+                    let list = ui.get_window_draw_list();
+                    bsp_build::draw_chip(ui, &list, mouse, &says, now.error.as_deref());
+                }
             }
             return (hovered && inside, false);
         }
@@ -482,9 +506,13 @@ impl WholeInput {
 
         if drag.is_none() && self.gesture.is_none()
             && let Some(cut) = desk.surgery.last(&desk.modeling.session)
-            && let Some(at) = px(cut.at)
         {
-            crate::ui::kit::overlay::offset_label(ui, at, origin, size, &cut.offset());
+            let active = desk.surgery.instance.filter(|&(d, _)| cut.placed.is_some_and(|(own, _)| d == own));
+            let at = active.and_then(|(d, p)| Some(desk.modeling.session.snipped().get(d)?.placements.get(p)?.position))
+                .unwrap_or(cut.at);
+            if let (Some(a), Some(b)) = (px(cut.origin), px(at)) {
+                crate::ui::kit::overlay::offset_connector(ui, a, b, origin, size, &cut.offset(at));
+            }
         }
 
         // The gesture.

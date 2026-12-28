@@ -73,6 +73,13 @@ impl Wall {
         add(self.centre, scale(self.normal, distance))
     }
 
+    pub fn cap_edge(self, distance: f32) -> Vec3 {
+        let [a, b, c] = self.corners;
+        let (a, b) = [(a, b), (b, c), (c, a)].into_iter()
+            .max_by(|&(a, b), &(c, d)| length(sub(a, b)).total_cmp(&length(sub(c, d)))).unwrap();
+        add(scale(add(a, b), 0.5), scale(self.normal, distance))
+    }
+
     /// The saved mesh may be triangulated and renumbered. Measure the
     /// surface along its original normal instead of comparing face IDs.
     pub fn surface(self, app: &App, distance: f32, material: u16) -> Result<()> {

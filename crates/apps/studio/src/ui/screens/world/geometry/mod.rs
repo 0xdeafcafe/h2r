@@ -55,7 +55,7 @@ const PIECE: usize = 3;
 const MODES: [SelectMode; 3] = [SelectMode::Vert, SelectMode::Edge, SelectMode::Face];
 
 const DRAGS: [(SelectTool, &str, Icon, &str, &str, &str); 3] = [
-    (SelectTool::Box, "geometry-box", Icon::Marquee, "Box", "A drag selects what is in a box", "B"),
+    (SelectTool::Box, "geometry-box", Icon::Marquee, "Box", "A drag selects what is in a box", "Shift+B"),
     (SelectTool::Lasso, "geometry-lasso", Icon::Lasso, "Lasso", "A drag draws round what it selects", ""),
     (SelectTool::Paint, "geometry-brush", Icon::Paint, "Paint selection", "A drag selects what it goes over", "C"),
 ];
@@ -91,13 +91,15 @@ struct Now {
     materials: Vec<(u16, usize)>,
     /// The material every selected face has, when they share one.
     material: Option<u16>,
+    /// The one collision material the selected render faces meet.
+    collision_material: Option<u16>,
     /// Selecting all corners or edges of a face also selects that face.
     has_faces: bool,
     /// Why the level cannot be saved.
     save_off: Option<String>,
     cut_cost: Option<geometry_edit::Fill>,
     cut_materials: Option<usize>,
-    pivot: Option<&'static str>,
+    has_foot: bool,
 }
 
 #[derive(Default)]
@@ -139,14 +141,15 @@ impl Now {
         self.rooms = desk.whole_rooms_selected();
         let meshes = desk.whole_meshes();
         self.has_faces = meshes.iter().any(|(_, mesh)| mesh.selection().faces().next().is_some());
-        self.pivot = match self.rooms.as_slice() {
+        self.has_foot = match self.rooms.as_slice() {
             [room] if self.has_faces && app.bsp.build.piece => meshes.iter()
                 .find(|(t, _)| t.kind == TargetKind::Cluster && t.index == *room)
                 .and_then(|(_, mesh)| mesh.snip_rim().ok())
-                .map(|(foot, _)| if foot.is_empty() { "Middle of the piece" } else { "Middle of the foot" }),
-            _ => None,
+                .is_some_and(|(foot, _)| !foot.is_empty()),
+            _ => false,
         };
         self.material = app.whole_selected_material();
+        self.collision_material = app.modeling.session.selected_collision_material(scope.0);
         self.materials = app.whole_material_faces().into_iter().collect();
         self.materials.sort_by_key(|(index, faces)| (std::cmp::Reverse(*faces), *index));
         self.save_off = app.bsp_save_refusal();
@@ -227,7 +230,10 @@ fn hint(app: &App) -> String {
         if let Some(why) = &trying.error {
             return format!("{why}. Esc puts it back.");
         }
-        let axes = if trying.op == BuildOp::Pull || trying.op.has_plane() { "X, Y, Z keep it to one axis." } else { "Move the pointer or type a number." };
+        if trying.op == BuildOp::Pull {
+            return "E pulls out, I insets, B rounds, K cuts. X, Y and Z keep to one axis. Return keeps it, Esc puts it back.".into();
+        }
+        let axes = if trying.op.has_plane() { "X, Y, Z keep it to one axis." } else { "Move the pointer or type a number." };
         return format!("{axes} Return keeps it. Esc puts it back.");
     }
     let tools = &app.bsp.whole_tools;

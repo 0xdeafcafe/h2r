@@ -36,6 +36,18 @@ fn the_sealed_line_says_sealed_or_counts_the_edges() {
 }
 
 #[test]
+fn turning_about_the_middle_keeps_the_middle_at_the_requested_offset() {
+    let foot = [1., 2., 3.];
+    let middle = [2., 4., 4.];
+    let by = [2.5, 0.5, 0.];
+    let matrix = geometry_edit::move_matrix(by, 90.);
+    let rows = turn_about(matrix, foot, middle);
+    let around = Affine { rows }.about(foot);
+    assert!(math::length(math::sub(around.apply(middle), math::add(middle, by))) < 0.0001);
+    assert_eq!(turn_about(matrix, foot, foot), matrix);
+}
+
+#[test]
 fn surgery_needs_an_open_area_and_the_floor_grows_to_its_piece() {
     let (mut app, dir) = opened("area");
     assert!(app.modeling.seal_status().is_none());

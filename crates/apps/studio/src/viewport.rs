@@ -59,6 +59,8 @@ pub(crate) mod blockout_textured;
 pub(crate) mod brush;
 pub(crate) mod bsp_area;
 mod bsp_build;
+#[cfg(all(test, feature = "native"))]
+pub(crate) use bsp_build::pull_arrows;
 pub(crate) mod bsp_whole;
 pub(crate) mod building_tool;
 pub(crate) mod camera_keys;

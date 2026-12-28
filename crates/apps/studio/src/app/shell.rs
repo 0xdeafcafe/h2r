@@ -854,10 +854,7 @@ impl App {
                     (undo > 0, redo > 0)
                 })
             }
-            Doc::Map if self.geometry_takes_undo() => {
-                let g = &self.modeling.session;
-                (g.can_undo(), g.can_redo())
-            }
+            Doc::Map if self.geometry_takes_undo() => self.geometry_can(),
             Doc::Map => self.map_can(),
             // The Presets lens has its own history (one step a form change),
             // and so have the script's options; the text widget keeps what
