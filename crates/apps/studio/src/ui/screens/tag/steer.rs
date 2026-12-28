@@ -28,12 +28,13 @@ use crate::fields::model_view::Shots;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::dialog::{Body, Dialog, Foot};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad as Inset, Stick};
 use crate::ui::kit::pad::{Has, want};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::steer::{self, Grip, Lens, Moved, Pad, Rig, Stand};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, still};
+use crate::ui::kit::touch::still;
 use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::shell::Cx;
 use crate::theme;
@@ -44,8 +45,6 @@ const UP: V3 = [0.0, 0.0, 1.0];
 /// Half the width and height of the game's picture, a unit from its camera:
 /// 70 degrees across, at 4:3.
 const GAME: [f32; 2] = [0.7, 0.525];
-/// The corner that shows the other view.
-const CORNER: [f32; 2] = [200.0, 150.0];
 /// Looking through it: how far ahead a doubling of the wheel's zoom goes,
 /// and world units a second with a key held.
 const AHEAD: f32 = 0.45;
@@ -201,18 +200,15 @@ fn body(d: &Body<'_>, cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -
     let posed = shots.posed(cx.app, open.place.of);
     let (has, pad) = controller(ui);
     let took = d.body(|| {
-        let at = ui.cursor_screen_pos();
-        let room = [d.width(), d.preview_height()];
-        let took = match &posed {
-            Ok(posed) => scene(cx, shots, posed, open, &pad, at, room),
+        let picture = Area::here(ui, [d.width(), d.preview_height()]);
+        picture.draw(ui, |picture| match &posed {
+            Ok(posed) => scene(cx, shots, posed, open, &pad, picture),
             #[cfg(not(feature = "native"))]
             Err(why) if crate::app::art_reads::is_reading(why) => {
-                feedback::empty(ui, "tag-steer-reading", Icon::Mesh, "Reading the model", why, None, room)
+                feedback::empty(ui, "tag-steer-reading", Icon::Mesh, "Reading the model", why, None, picture.size())
             }
-            Err(why) => feedback::empty(ui, "tag-steer-none", Icon::Warning, "There is no picture of it", why, None, room),
-        };
-        end_at(ui, [at[0], at[1] + room[1]]);
-        took
+            Err(why) => feedback::empty(ui, "tag-steer-none", Icon::Warning, "There is no picture of it", why, None, picture.size()),
+        }).unwrap_or(false)
     });
     d.note(hint(has, open));
     let off = open.place.off.as_deref().or(posed.is_err().then_some("There is no picture to place it in"));
@@ -314,9 +310,8 @@ fn along(stand: &Matrix, go: V3) -> Option<Moved> {
     (go != [0.0; 3]).then(|| Moved::By(std::array::from_fn(|i| (0..3).map(|a| axes[a][i] * go[a]).sum())))
 }
 
-/// The picture and what steers it, over `room` from `at`. Whether a part
-/// over the picture was pressed.
-fn scene(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut Open, pad: &Pad, at: [f32; 2], room: [f32; 2]) -> bool {
+/// The picture and what steers it. Whether an overlay was pressed.
+fn scene(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut Open, pad: &Pad, area: Area) -> bool {
     let ui = cx.ui;
     let frame = open.place.frame(&posed.nodes);
     let stand = open.held.stand(&frame);
@@ -325,12 +320,12 @@ fn scene(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut 
     let mut asked: Vec<Moved> = Vec::new();
 
     let looks = open.through;
-    let (min, size) = if looks {
-        let size = framed(room);
-        ([0, 1].map(|i| (at[i] + (room[i] - size[i]) * 0.5).floor()), size)
-    } else {
-        (at, room)
-    };
+    let screen = if looks { area.stick(Stick::Centre, framed(area.size())) } else { area };
+    let min = screen.corners().0;
+    let size = screen.size();
+    let overlay = area.pad(Inset::all(space::WORD));
+    let corner_size = framed([overlay.width().min(size::LEFT.1[0]), overlay.height()]);
+    let corner = overlay.stick(Stick::BottomRight, corner_size);
     let camera = if looks { through(&stand) } else { outside(posed, &open.orbit, size) };
     let picture = shots.shot(ui, cx.gpu, &mut cx.studio.map_list, "steer-view", posed, &camera, size, lit);
     let words = if picture.is_some() { "" } else { "The picture could not be drawn" };
@@ -338,44 +333,53 @@ fn scene(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut 
     let [turn, tilt, lean] = angles(&stand);
     let stands = format!("x {x:.2}   y {y:.2}   z {z:.2}");
     let faces = format!("turn {turn:.0}\u{b0}   tilt {tilt:.0}\u{b0}   lean {lean:.0}\u{b0}");
-    ui.set_cursor_screen_pos(min);
-    if looks {
-        let tip = Tip::new("What it sees", "A drag turns it and the wheel goes ahead; so do the arrows, + and -. W A S D, Q and E fly it. Shift is finer");
-        let hit = Stage { id: "tag-steer-through", tip, picture, icon: Icon::Camera, words, busy: false }.show_as(ui, size, &[], None);
-        let [across, down] = hit.turn.map(|v| v * finer(ui));
-        // The view follows the drag, as a look with the mouse does.
-        asked.extend(open.turned(&stand, [0.0, down, -across]));
-        asked.extend(along(&stand, [hit.nearer.ln() * AHEAD * finer(ui), 0.0, 0.0]));
-        asked.extend(along(&stand, flown(ui)));
-        bar::facts(ui, [min[0] + space::WORD, min[1] + size[1] - space::WORD], size[0] - CORNER[0] - 3.0 * space::WORD, &stands, &faces);
-    } else {
-        let (lo, hi) = posed.bounds;
-        let long = (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f32>().sqrt();
-        let name = format!("The {}", open.place.noun);
-        let rig = Rig {
-            id: "tag-steer",
-            name: &name,
-            icon: if open.place.camera { Icon::Camera } else { Icon::Steer },
-            stand: Stand { at: stand.position, axes: [stand.forward, stand.left, stand.up] },
-            up: UP,
-            lens: lens(&camera, min, size),
-            sees: open.place.camera.then_some((GAME, (long * 0.35).clamp(0.2, 4.0))),
-            turns: open.place.turns(),
-        };
-        let grips = rig.grips(ui);
-        let tip = Tip::new("Round it", "A drag looks round and the wheel goes nearer; so do the arrows, + and -");
-        let hit = Stage { id: "tag-steer-round", tip, picture, icon: Icon::Mesh, words, busy: false }.show_as(ui, size, &[], None);
-        asked.extend(rig.show(ui, grips, &hit.touch, &mut open.grip));
-        rig.readout(ui, [&stands, &faces]);
-        if !open.grip.held() {
-            open.orbit.turn(hit.turn, hit.nearer);
+    screen.draw(ui, |_| {
+        if looks {
+            let tip = Tip::new("What it sees", "A drag turns it and the wheel goes ahead; so do the arrows, + and -. W A S D, Q and E fly it. Shift is finer");
+            let hit = Stage { id: "tag-steer-through", tip, picture, icon: Icon::Camera, words, busy: false }.show_as(ui, size, &[], None);
+            let [across, down] = hit.turn.map(|v| v * finer(ui));
+            // The view follows the drag, as a look with the mouse does.
+            asked.extend(open.turned(&stand, [0.0, down, -across]));
+            asked.extend(along(&stand, [hit.nearer.ln() * AHEAD * finer(ui), 0.0, 0.0]));
+            asked.extend(along(&stand, flown(ui)));
+            let inset = screen.pad(Inset::all(space::WORD));
+            let mut readout = Dock::new(ui, inset.stick(Stick::Bottom, [inset.width(), size::TOOL]));
+            readout.gap(space::WORD);
+            readout.cut(Edge::Right, Len::Is(corner.width()));
+            readout.fill(|chip| {
+                let ([left, _], [_, bottom]) = chip.corners();
+                bar::facts(ui, [left, bottom], chip.width(), &stands, &faces);
+            });
+        } else {
+            let (lo, hi) = posed.bounds;
+            let long = (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f32>().sqrt();
+            let name = format!("The {}", open.place.noun);
+            let rig = Rig {
+                id: "tag-steer",
+                name: &name,
+                icon: if open.place.camera { Icon::Camera } else { Icon::Steer },
+                stand: Stand { at: stand.position, axes: [stand.forward, stand.left, stand.up] },
+                up: UP,
+                lens: lens(&camera, min, size),
+                sees: open.place.camera.then_some((GAME, (long * 0.35).clamp(0.2, 4.0))),
+                turns: open.place.turns(),
+            };
+            let grips = rig.grips(ui);
+            let tip = Tip::new("Round it", "A drag looks round and the wheel goes nearer; so do the arrows, + and -");
+            let hit = Stage { id: "tag-steer-round", tip, picture, icon: Icon::Mesh, words, busy: false }.show_as(ui, size, &[], None);
+            asked.extend(rig.show(ui, grips, &hit.touch, &mut open.grip));
+            rig.readout(ui, [&stands, &faces]);
+            if !open.grip.held() {
+                open.orbit.turn(hit.turn, hit.nearer);
+            }
         }
-    }
+    });
+
     asked.extend(along(&stand, pad.go));
     let [round, down, right] = pad.turn;
     asked.extend(open.turned(&stand, [right, down, round]));
 
-    let took = corners(cx, shots, posed, open, &stand, at, room, lit);
+    let took = corners(cx, shots, posed, open, &stand, overlay, corner, lit);
     for moved in asked {
         open.apply(&frame, moved);
     }
@@ -385,7 +389,7 @@ fn scene(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut 
 /// What stands over the picture: which view it is and the light at its top,
 /// the other view in its corner. Whether one was pressed.
 #[allow(clippy::too_many_arguments)]
-fn corners(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut Open, stand: &Matrix, at: [f32; 2], room: [f32; 2], lit: bool) -> bool {
+fn corners(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut Open, stand: &Matrix, area: Area, corner: Area, lit: bool) -> bool {
     let ui = cx.ui;
     let looks = open.through;
     let mut took = false;
@@ -394,40 +398,44 @@ fn corners(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mu
         ("From outside", "Shows it over the model, with the rings that turn it"),
         if open.place.camera { ("Through the camera", "Shows what it sees") } else { (from.as_str(), "Shows what is in front of it") },
     ];
-    let top = at[1] + space::WORD;
-    ui.set_cursor_screen_pos([at[0] + space::WORD, top]);
-    still(ui, "##tag-steer-views", [tabs::strip_width(ui, &views), size::TOOL], || {
-        if let Some(n) = tabs::strip_tabs(ui, "tag-steer-view", &views, usize::from(looks)) {
-            took = true;
-            open.through = n == 1;
-        }
-    });
-
-    let tools = 2.0 * size::TOOL;
-    ui.set_cursor_screen_pos([at[0] + room[0] - tools - space::WORD, top]);
-    still(ui, "##tag-steer-tools", [tools, size::TOOL], || {
-        bar::action_group_spaced(ui, 0.0, |row| {
-            if row.item(size::TOOL, |ui| Tool::new("tag-steer-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(ui)) {
+    let top = area.stick(Stick::Top, [area.width(), size::TOOL]);
+    let mut dock = Dock::new(ui, top);
+    dock.gap(space::WORD);
+    let tools = dock.cut(Edge::Right, Len::Is(2.0 * size::TOOL));
+    let left = dock.rest();
+    left.stick(Stick::TopLeft, [tabs::strip_width(ui, &views), size::TOOL]).draw(ui, |bar| {
+        still(ui, "##tag-steer-views", bar.size(), || {
+            if let Some(n) = tabs::strip_tabs(ui, "tag-steer-view", &views, usize::from(looks)) {
                 took = true;
-                cx.actions.push(App::light_action(!lit));
-            }
-            let off = looks.then_some("It is looked through");
-            if row.item(size::TOOL, |ui| Tool::new("tag-steer-fit", Icon::Fit, "See it whole", "Looks at the model and at it from where this opened").off(off).show(ui)) {
-                took = true;
-                open.orbit = Orbit { on: Some(round(posed.bounds, stand.position)), ..Orbit::default() };
+                open.through = n == 1;
             }
         });
     });
-
-    let camera = if looks { outside(posed, &open.orbit, CORNER) } else { through(stand) };
-    let picture = shots.shot(ui, cx.gpu, &mut cx.studio.map_list, "steer-corner", posed, &camera, CORNER, lit);
-    ui.set_cursor_screen_pos([0, 1].map(|i| at[i] + room[i] - CORNER[i] - space::WORD));
-    still(ui, "##tag-steer-corner", CORNER, || {
-        let (words, does) = if looks { ("From outside", "A press looks at it from there") } else { ("What it sees", "A press looks through it") };
-        if steer::sight(ui, "tag-steer-sees", Tip::new(words, does), picture, CORNER) {
-            took = true;
-            open.through = !looks;
-        }
+    tools.draw(ui, |tools| {
+        still(ui, "##tag-steer-tools", tools.size(), || {
+            bar::action_group_spaced(ui, 0.0, |row| {
+                if row.item(size::TOOL, |ui| Tool::new("tag-steer-light", Icon::Light, "Light", "Lights the picture, or shows its colours flat").switch(lit).show(ui)) {
+                    took = true;
+                    cx.actions.push(App::light_action(!lit));
+                }
+                let off = looks.then_some("It is looked through");
+                if row.item(size::TOOL, |ui| Tool::new("tag-steer-fit", Icon::Fit, "See it whole", "Looks at the model and at it from where this opened").off(off).show(ui)) {
+                    took = true;
+                    open.orbit = Orbit { on: Some(round(posed.bounds, stand.position)), ..Orbit::default() };
+                }
+            });
+        });
+    });
+    corner.draw(ui, |corner| {
+        let camera = if looks { outside(posed, &open.orbit, corner.size()) } else { through(stand) };
+        let picture = shots.shot(ui, cx.gpu, &mut cx.studio.map_list, "steer-corner", posed, &camera, corner.size(), lit);
+        still(ui, "##tag-steer-corner", corner.size(), || {
+            let (words, does) = if looks { ("From outside", "A press looks at it from there") } else { ("What it sees", "A press looks through it") };
+            if steer::sight(ui, "tag-steer-sees", Tip::new(words, does), picture, corner.size()) {
+                took = true;
+                open.through = !looks;
+            }
+        });
     });
     took
 }
