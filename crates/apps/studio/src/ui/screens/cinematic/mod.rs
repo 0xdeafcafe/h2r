@@ -390,10 +390,13 @@ impl Screen for Cinematic {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
+        let document = app.cinematics.shown_authored().and_then(|id| app.cinematics.authored.docs.get(id));
+        let empty = self.start.shows(app) || document.is_some_and(authored::empty);
+        let height = if empty { start::TIMELINE } else { tracks::HIGH };
         let mut panes = vec![
             Pane::new(TREE, "Cinematic", Icon::Film, Place::Left).size(size::LEFT.0),
             Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0),
-            Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(tracks::HIGH),
+            Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(height),
         ];
         if app.cinematic_drafts.active.is_some() {
             panes.push(Pane::new(DRAFT, "Script draft", Icon::Script, Place::Right).size(size::RIGHT.0));
