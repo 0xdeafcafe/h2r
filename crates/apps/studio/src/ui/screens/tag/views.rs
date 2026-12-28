@@ -5,7 +5,7 @@ use dear_imgui_rs::Ui;
 use super::{View, form, path, reach, show};
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
-use crate::app::shell::LinkPage;
+use crate::app::shell::{Dest, LinkPage};
 use crate::app::tag_doc::{Access, TagEntry};
 use crate::app::{Action, App};
 use crate::fields::{self, rich::DATA_TAB};
@@ -127,13 +127,11 @@ impl Studio {
 fn live(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     let previous = cx.studio.tags.before_live.as_ref().filter(|(address, _)| cx.app.drawn_link().is_some_and(|l| l.address == *address));
     show(cx.app, previous.map_or("data", |(_, lens)| lens.as_str()));
-    let objects = &mut cx.app.pairing.engine_live;
-    if objects.filter != t.name {
-        objects.select(None);
-        objects.set_filter(&t.name);
-        objects.set_offset(0);
-    }
-    cx.actions.push(Action::OpenPage(LinkPage::Objects.key().into()));
+    // The Objects page keeps its picked handle across filters. It resets
+    // paging itself only when the query changes.
+    cx.app.pairing.engine_live.set_filter(&t.name);
+    let address = LinkPage::Objects.address(&cx.app.write_target_name());
+    cx.actions.push(Action::Go(Dest::Hop { address, lens: "primary".into() }));
 }
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, view: View) {
@@ -193,14 +191,13 @@ mod tests {
     fn shared_edit_waits_for_the_dialog_and_cancel_keeps_the_value() {
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Headless::new([1280.0, 800.0], 1.0).unwrap();
-        let dir = std::env::temp_dir().join(format!("studio-shared-tag-answer-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let (mut app, ..) = tag_tests::opened_with_registry(&dir, tag_tests::map(), tag_tests::registry());
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, ..) = tag_tests::opened_with_registry(dir.path(), tag_tests::map(), tag_tests::registry());
         h.frames(&mut app, 4).unwrap();
         app.frame.world_beside = Some(false);
         let tag = tag_tests::weap_id();
         app.dispatch(Action::OpenDoc(Doc::Tag(tag)));
-        show(&mut app, "data");
+        app.hop_to(app.tag_address(tag).unwrap(), "data");
         h.frames(&mut app, 4).unwrap();
         let action = tag_api::set_field(&app.tags, tag, "speed", &serde_json::json!(4.0)).unwrap();
         let why = format!("{} 0x40 is in data this tag shares with objects\\test\\kit: an edit here changes it too", crate::app::tag_doc::SHARED_PREFIX);
@@ -214,6 +211,26 @@ mod tests {
             assert_eq!(tag_api::read_tag(&app.tags, tag).unwrap()["fields"]["speed"], serde_json::json!(speed));
             assert!(h.scene.find("###tag-shared-both").is_err());
         }
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn following_live_preserves_the_picked_object_and_the_tag_view() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1280.0, 800.0], 1.0).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, ..) = tag_tests::opened_with_registry(dir.path(), tag_tests::map(), tag_tests::registry());
+        h.frames(&mut app, 4).unwrap();
+        let tag = tag_tests::weap_id();
+        app.dispatch(Action::OpenDoc(Doc::Tag(tag)));
+        app.hop_to(app.tag_address(tag).unwrap(), "bytes");
+        h.frames(&mut app, 4).unwrap();
+        app.pairing.engine_live.select(Some("weapon.e0000002".into()));
+        show(&mut app, "live");
+        h.frames(&mut app, 4).unwrap();
+        let objects = &app.pairing.engine_live;
+        assert_eq!(objects.filter, app.tags.tag(tag).unwrap().name);
+        assert_eq!(objects.query.selected.as_deref(), Some("weapon.e0000002"));
+        assert!(h.scene.find("##live-objects").is_err());
+        assert!(app.frame.chain.links.iter().any(|link| matches!(link.address, Address::Tag { .. }) && link.lens == "bytes"));
     }
 }

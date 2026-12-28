@@ -49,7 +49,6 @@ pub(crate) fn live_mark(app: &App, id: Option<map::TagId>) -> Option<bool> {
     Some(waiting)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
