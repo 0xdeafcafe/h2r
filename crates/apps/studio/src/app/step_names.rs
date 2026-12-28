@@ -20,26 +20,11 @@ use shader_edit::graph::Graph;
 
 use super::assets::camera_track;
 use super::edit_owner::{EditOwner, capital};
-use super::map_undo::of_the_sky;
+use super::step_words::{Numbered, in_order};
 use super::{Action, App, Doc, ToolKind, playlist_edit};
 
 pub use super::step_words::LISTED;
 use super::step_words::text_change;
-
-/// A step's number on the map's counter, and its name.
-type Numbered<'a> = (u64, Cow<'a, str>);
-
-/// `steps` in the order Undo (`undo`), or Redo, takes them. A redo of a step
-/// made before `floor`, the newest one not undone, is wrong by now; 0 is none.
-fn in_order(mut steps: Vec<Numbered<'_>>, undo: bool, floor: u64, most: usize) -> Vec<String> {
-    if undo {
-        steps.sort_by_key(|(serial, _)| std::cmp::Reverse(*serial));
-    } else {
-        steps.retain(|(serial, _)| floor == 0 || *serial > floor);
-        steps.sort_by_key(|(serial, _)| *serial);
-    }
-    steps.into_iter().take(most).map(|(_, name)| name.into_owned()).collect()
-}
 
 fn own<'a>(names: impl Iterator<Item = &'a str>, most: usize) -> Vec<String> {
     names.take(most).map(str::to_owned).collect()
@@ -239,15 +224,6 @@ impl App {
         let floor = self.doc_next_serial(id, true).unwrap_or(0);
         self.together.fold(&mut steps, undo);
         in_order(steps, undo, floor, most)
-    }
-
-    /// The Sky tool's: its own list, with the steps of the tags it changes in
-    /// their place in it.
-    fn sky_steps(&self, undo: bool, most: usize) -> Vec<String> {
-        let made = self.sky_made();
-        let mut steps: Vec<Numbered<'_>> = self.environment_list(undo, made).map(|(serial, does)| (serial, does.into())).collect();
-        steps.extend(self.tags.group_steps(undo, made, of_the_sky).map(|(serial, label)| (serial, label.into())));
-        in_order(steps, undo, self.sky_newest(), most)
     }
 
     /// The steps of the map's timeline (`app::map_undo`), with the open

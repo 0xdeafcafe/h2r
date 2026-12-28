@@ -27,7 +27,7 @@ pub const ACROSS: [f32; 2] = [10.0, 110.0];
 const OFF: [f32; 2] = [1.0, 100_000.0];
 
 /// The panes of the screen by their ids: the left, the right and the foot.
-pub const PANES: [&str; 5] = ["layers", "picked", "sky", "day", "pieces"];
+pub const PANES: [&str; 6] = ["layers", "picked", "sky", "history", "day", "pieces"];
 
 /// Where the large picture is seen from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

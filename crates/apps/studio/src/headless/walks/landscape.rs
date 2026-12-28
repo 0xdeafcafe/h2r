@@ -709,7 +709,11 @@ fn hide_a_moon_in_skybox() -> Result<()> {
         let shown = sky(&w.app)?.clone();
         let baseline = w.last.clone();
         w.step("hide-by-mouse", |w| {
+            w.input(Step::Click("###skybox-face-moon".into(), Button::Right))?;
             w.click("##skybox-shown")?;
+            if w.h.scene.find("##skybox-shown").is_ok() {
+                w.key(Key::Escape)?;
+            }
             ensure!(sky(&w.app)?.layer("moon").is_some_and(|m| m.hidden), "the mouse did not hide the moon");
             Ok(())
         });
@@ -732,6 +736,14 @@ fn hide_a_moon_in_skybox() -> Result<()> {
             w.compare(&baseline, [l, t, r, b], [x - 55., y - 55., x + 55., y + 55.], true)
         });
         sky_history(&mut w, &shown, &hidden);
+        w.step("moon-history", |w| {
+            w.click("History###skybox-right-")?;
+            w.click("###skybox-history-Undo-0")?;
+            ensure!(sky(&w.app)? == &shown, "History undid more than the visibility change");
+            w.click("###skybox-history-Redo-0")?;
+            ensure!(sky(&w.app)? == &hidden, "History did not restore the hidden moon");
+            Ok(())
+        });
         w.step("save-and-build", |w| {
             wait_sky(w, &hidden)?;
             build_sky(w)

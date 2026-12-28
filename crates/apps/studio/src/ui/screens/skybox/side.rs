@@ -406,6 +406,43 @@ fn ground_light(cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
     }
 }
 
+/// The same steps as the Sky tool, including edits to the level's sky tags.
+pub(super) fn history(cx: &mut Cx<'_, '_>) {
+    use crate::app::step_words::LISTED;
+    use crate::ui::kit::row::Row;
+
+    let ui = cx.ui;
+    let mut chosen = None;
+    Area::here(ui, cx.room).scroll(ui, "##skybox-history", |body| {
+        for (undo, verb) in [(true, "Undo"), (false, "Redo")] {
+            let steps = cx.app.sky_steps(undo, LISTED + 1);
+            body.put(|_| words::section(ui, verb));
+            if steps.is_empty() {
+                body.put(|_| words::muted(ui, if undo { "Nothing to undo" } else { "Nothing to redo" }));
+            }
+            for (index, name) in steps.iter().take(LISTED).enumerate() {
+                let id = format!("skybox-history-{verb}-{index}");
+                let count = index + 1;
+                let tip = if count == 1 { format!("{verb} this change") } else { format!("{verb} {count} changes up to and including this one") };
+                if body.put(|_| Row::new(&id, name).list().does(&tip).show(ui).clicked) {
+                    chosen = Some((undo, count));
+                }
+            }
+            if steps.len() > LISTED {
+                body.put(|_| words::muted(ui, "More steps follow these"));
+            }
+        }
+    });
+    if let Some((undo, count)) = chosen {
+        for _ in 0..count {
+            if !cx.app.environment_step(undo) {
+                cx.app.info("That change is no longer available");
+                break;
+            }
+        }
+    }
+}
+
 /// Where it is seen from the level.
 fn place(cx: &mut Cx<'_, '_>, dials: &Dials<'_>, layer: &Layer) {
     let ui = cx.ui;

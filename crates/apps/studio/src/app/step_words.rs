@@ -1,5 +1,4 @@
-//! The words of a script's steps, in the window and in the browser: what
-//! each change did to its text (docs/apps/studio/design/game-types.md).
+//! Undo step names shared by the window and browser for scripts and skies.
 
 use super::App;
 use super::game_setup::game_type::Lens;
@@ -7,7 +6,31 @@ use super::game_setup::game_type::Lens;
 /// How many steps a held list shows.
 pub const LISTED: usize = 15;
 
+/// A step's number on the map's counter, and its name.
+pub(super) type Numbered<'a> = (u64, std::borrow::Cow<'a, str>);
+
+/// `steps` in the order Undo (`undo`), or Redo, takes them. A redo of a step
+/// made before `floor`, the newest one not undone, is wrong by now; 0 is none.
+pub(super) fn in_order(mut steps: Vec<Numbered<'_>>, undo: bool, floor: u64, most: usize) -> Vec<String> {
+    if undo {
+        steps.sort_by_key(|(serial, _)| std::cmp::Reverse(*serial));
+    } else {
+        steps.retain(|(serial, _)| floor == 0 || *serial > floor);
+        steps.sort_by_key(|(serial, _)| *serial);
+    }
+    steps.into_iter().take(most).map(|(_, name)| name.into_owned()).collect()
+}
+
 impl App {
+    /// The Sky tool's: its own list, with the steps of the tags it changes in
+    /// their place in it.
+    pub(crate) fn sky_steps(&self, undo: bool, most: usize) -> Vec<String> {
+        let made = self.sky_made();
+        let mut steps: Vec<Numbered<'_>> = self.environment_list(undo, made).map(|(serial, does)| (serial, does.into())).collect();
+        steps.extend(self.tags.group_steps(undo, made, super::map_undo::of_the_sky).map(|(serial, label)| (serial, label.into())));
+        in_order(steps, undo, self.sky_newest(), most)
+    }
+
     /// The form changes of the open Game type tab, even when its text
     /// widget owns the window's Undo command.
     pub(crate) fn game_type_steps(&self, undo: bool, most: usize) -> Vec<String> {

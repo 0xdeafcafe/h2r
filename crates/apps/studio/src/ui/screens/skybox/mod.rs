@@ -43,6 +43,7 @@ pub(in crate::ui) use picture::borrowed_world_camera;
 const LAYERS: &str = "layers";
 const PICKED: &str = "picked";
 const SKY: &str = "sky";
+const HISTORY: &str = "history";
 const DAY: &str = "day";
 const PIECES: &str = "pieces";
 /// What an arrow turns, and with Shift, in degrees.
@@ -323,6 +324,7 @@ impl Screen for Skybox {
             Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(left),
             Pane::new(PICKED, "Picked", Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
+            Pane::new(HISTORY, "History", Icon::Clock, Place::Right).size(size::RIGHT.0),
             Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size_when_front(size::SKYBOX_GROUND + size::SKYBOX_DAY + size::PANE_TITLE + size::FOOT_TAB + size::PANE_GAP),
             Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size_when_front(size::SKYBOX_SHELF + size::SKYBOX_DAY_COMPACT + size::FOOT_TAB + size::PANE_GAP),
         ]
@@ -357,6 +359,7 @@ impl Screen for Skybox {
             }
             PICKED => self.side.picked(cx, &mut self.library),
             SKY => self.side.sky(cx),
+            HISTORY => side::history(cx),
             DAY => {
                 let done = self.day.draw(cx, Whose::Sky);
                 told(cx.app, done);

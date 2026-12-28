@@ -453,6 +453,11 @@ A level made here is baked under its own sky and needs none of this.
 | Building | The last picture stays |
 | Changed since the build | A dot on **Build** |
 
+The **History** pane lists the Sky tool's Undo and Redo steps, including
+changes to the level's sky tags. The nearest change comes first. Press a
+row to go back or forward through that change. The list shares its order
+with the toolbar (`app/step_words.rs`, `app/map_undo.rs`).
+
 ## Calls
 
 `skybox.library`, `skybox.open`, `skybox.pieces`, `skybox.add`,
@@ -502,7 +507,6 @@ The disc's worker sends the page the parts of a level that a sky needs
 | Groups of layers, and a lock | The document has neither |
 | Painting on the sky | A painted layer is made of numbers. A picture of the maker's own is painted on the [Picture](picture.md) page |
 | A softness for the shadows, and the wind's sound | The level's sky document has no number for either |
-| A list of the steps of Undo | The World's Sky tool and this screen share one history, and it has no names to show |
 | Pictures that turn in the Library | Each is drawn once, when its sky is read |
 | A picture of a sky of the maker's own in the window that opens one | Its pieces are listed by name |
 

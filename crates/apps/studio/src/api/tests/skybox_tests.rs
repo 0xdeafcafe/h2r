@@ -441,7 +441,7 @@ fn the_screen_is_looked_at_from_where_a_call_says_with_the_hand_and_the_pane_it_
     // One that is not known is refused, and changes nothing beside it.
     for (bad, why) in [
         (json!({"from": "level", "hand": "paint"}), code::INVALID_PARAMS),
-        (json!({"from": "level", "pane": "history"}), code::INVALID_PARAMS),
+        (json!({"from": "level", "pane": "not-a-pane"}), code::INVALID_PARAMS),
         (json!({"from": "level", "across": 200}), code::INVALID_PARAMS),
         (json!({"from": "level", "stand": "nowhere"}), code::REFUSED),
         (json!({"from": "level", "window": "nowhere"}), code::REFUSED),
@@ -449,6 +449,7 @@ fn the_screen_is_looked_at_from_where_a_call_says_with_the_hand_and_the_pane_it_
         assert_eq!(code_of(api.call(&mut app, m::SKYBOX_VIEW, bad.clone())), why, "{bad}");
     }
     assert_eq!(call(&mut api, &mut app, m::SKYBOX_VIEW, json!({})), v);
-    let shut = call(&mut api, &mut app, m::SKYBOX_VIEW, json!({"window": false, "stand": ""}));
+    let shut = call(&mut api, &mut app, m::SKYBOX_VIEW, json!({"window": false, "stand": "", "pane": "history"}));
+    assert_eq!(app.sky_screen.pane, Some("history"));
     assert_eq!((&shut["window"], &shut["stand"]), (&json!(false), &Value::Null));
 }
