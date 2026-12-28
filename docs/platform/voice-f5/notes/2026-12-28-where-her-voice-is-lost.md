@@ -87,6 +87,20 @@ Whisper hears every word of the fourteen lines but one (`road` for
 likeness never hears: it is what the two networks lose. The port was not
 compared with the publisher's own output.
 
+### Converters that are open
+
+From their own pages, model lists and abstracts. Only kNN-VC was run. No
+runtime for ONNX is in the repository, so each one means a port to Burn.
+
+| Converter | Terms | Files | Rate | Teaching | What its makers report | To port |
+|---|---|---|---|---|---|---|
+| [kNN-VC](https://github.com/bshall/knn-vc) | MIT, WavLM CC-BY-SA-3.0 | `.pt`, 1.3 GB, 421 MB used | 16 kHz | none | more alike than earlier ones, words as clear | done, `voice-as` |
+| [RVC](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) v2 | MIT | `.pt`: HuBERT 189 MB, pitch 181 MB, voice 73 MB and 142 MB to teach against | up to 48 kHz | on her lines, 10 minutes or more advised | none read | three networks, and teaching against a second one |
+| [Chatterbox](https://github.com/resemble-ai/chatterbox) VC | MIT | safetensors, 1.06 GB | 24 kHz | none | none read | tokeniser, speaker print, flow, vocoder |
+| [FreeVC](https://github.com/OlaWod/FreeVC) | MIT, WavLM as above | `.pth`, on a file share | 16 or 24 kHz | none | none read | a VITS after the WavLM of `voice-as` |
+| [OpenVoice 2](https://github.com/myshell-ai/OpenVoice) | MIT | `.pth`, 131 MB | not read | none | less alike than Seed-VC, by the latter's paper | the smallest |
+| [Seed-VC](https://github.com/Plachtaa/seed-vc) | GPL-3.0, archived | `.pth`, 0.1 to 0.8 GB and more networks | up to 44.1 kHz | optional | more alike than OpenVoice and CosyVoice | its terms would reach what links it |
+
 ### What the numbers cannot tell
 
 - The likeness is a network's. It hears nothing above 7.6 kHz. It rose by 0.07 with teaching, and the owner
