@@ -202,8 +202,9 @@ fn context_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &
         return ui.close_current_popup();
     }
     let empty = app.session.selection().is_empty();
+    let forge = app.forge_mode_on();
     let row = |label, icon, tip, command| {
-        let forge_off = app.forge_mode_on().then(|| match command {
+        let forge_off = forge.then(|| match command {
             Command::AddMenu | Command::Duplicate => Some(crate::app::forge_mode::USE_PANEL),
             Command::Delete | Command::SnapToGround => Some(crate::app::forge_mode::PLACEMENTS),
             Command::Take(WorldTool::Scale) => Some("A map variant has no scale"),
