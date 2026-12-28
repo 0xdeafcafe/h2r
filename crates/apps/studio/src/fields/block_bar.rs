@@ -256,7 +256,7 @@ impl Cx<'_, '_> {
         let editor = if self.st.browsing {
             None
         } else if r.script_list.is_some() {
-            Some((Icon::Script, "Open Scripts", Action::OpenPage("scripts".into())))
+            Some((Icon::Script, "Open Scripts", Action::Go(crate::app::shell::Dest::Key("scripts".into()))))
         } else {
             doc.tag(tag).and_then(|tag| {
                 let (icon, title) = match (&tag.group.0, r.field.name.as_str()) {

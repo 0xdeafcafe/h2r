@@ -384,7 +384,7 @@ pub(super) fn resource_fact(
                 .then(|| format!("Vertex data, {}", byte_size(vertex.size as usize)))
         }
         (b"bitm", "images") => {
-            use tags::{records::BitmapImage, wire::Wire};
+            use tags::{records::BitmapImage, wire::BinaryRecord};
             let image = BitmapImage::decode(&read()?).ok()?;
             if image.signature != FourCC(*b"bitm").as_u32() {
                 return None;
