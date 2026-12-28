@@ -5441,6 +5441,22 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
 }
 
 #[test]
+fn the_hud_selection_can_include_a_read_only_companion() {
+    let t = Temp::new("hud-companion");
+    let (mut api, mut app) = hud_app(&t);
+    let s = app.hud.session.as_ref().unwrap();
+    let other = s.huds.iter().find(|h| Some(h.id) != s.current).unwrap().name.clone();
+    let pick = json!({"widget":"bitmap:0", "with":[other]});
+    let got = call(&mut api, &mut app, m::HUD_SELECT, pick.clone());
+    assert_eq!(got["with"], pick["with"]);
+    assert!(app.hud.shot().unwrap().picture.placed.iter().any(|w| w.hud == 1));
+    let bad = api.call(&mut app, m::HUD_SELECT, json!({"with":["missing"]}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    assert_eq!(call(&mut api, &mut app, m::HUD_SELECT, json!({}))["with"], pick["with"]);
+    assert_eq!(call(&mut api, &mut app, m::HUD_SELECT, json!({"with":[]}))["with"], json!([]));
+}
+
+#[test]
 fn a_hud_widget_is_picked_held_to_another_corner_and_put_back() {
     let t = Temp::new("hud-anchor");
     let (mut api, mut app) = hud_app(&t);
