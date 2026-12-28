@@ -57,7 +57,7 @@ pub(crate) struct Film {
 impl Film {
     pub(crate) fn at(&self, at: V3, out: V3, more: f32, here: f32) -> Vertex {
         let [r, g, b] = self.ink;
-        Vertex { at, out, ink: [r, g, b, self.cover], soft: [more, here, self.edge, 0.0] }
+        Vertex { at, out, ink: [r, g, b, self.cover], soft: [more, here, self.edge, self.calm] }
     }
 }
 

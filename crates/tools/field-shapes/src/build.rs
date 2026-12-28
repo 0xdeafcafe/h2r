@@ -265,15 +265,15 @@ impl Drawing {
     fn entry(&mut self, stage: &Stage, shape: &Shape, at: &Frame, mark: V3, [radius, half]: [f32; 2], inks: &Inks) {
         let u = |v| stage.u(v);
         let bright = Stuff::new(inks.accent, 0.5);
-        let soft = |cover, edge| Film { ink: inks.accent, cover, edge };
-        self.slab(shape, at, [-PI, PI], [0.0, radius], 0.0, soft(0.035, 0.0), 1.0);
+        let soft = |cover, edge, calm| Film { ink: inks.accent, cover, edge, calm };
+        self.slab(shape, at, [-PI, PI], [0.0, radius], 0.0, soft(0.035, 0.0, 1.0), 1.0);
         self.arc(shape, at, [-PI, PI], radius, u(0.011), Stuff::new(pale(inks.accent, 0.3), 0.35));
         self.arc(shape, at, [-half, half], radius, u(0.024), bright);
-        self.slab(shape, &Frame { at: out(at.at, at.axes[2], u(0.02)), ..*at }, [-half, half], [0.0, radius], u(0.02), soft(0.1, 0.35), 1.0);
+        self.slab(shape, &Frame { at: out(at.at, at.axes[2], u(0.02)), ..*at }, [-half, half], [0.0, radius], u(0.02), soft(0.1, 0.35, 1.0), 1.0);
         // The wall of it, fading upwards.
         let n = steps(-half, half);
         let up = at.axes[2];
-        let film = soft(0.34, 0.1);
+        let film = soft(0.34, 0.1, 0.0);
         let fade = |t: f32| (1.0 - t).powf(1.6);
         let rows = 6;
         for k in 0..rows {
@@ -311,7 +311,7 @@ impl Drawing {
             let ((ts, tc), (s, c)) = (turn.sin_cos(), angle.sin_cos());
             std::array::from_fn(|i| ahead[i] * c + (left[i] * tc + up[i] * ts) * s)
         };
-        let film = Film { ink: inks.accent, cover: 0.12, edge: 0.45 };
+        let film = Film { ink: inks.accent, cover: 0.12, edge: 0.45, calm: 0.0 };
         let around = 64;
         for k in 0..around {
             let [a, b] = [k, k + 1].map(|k| k as f32 * TAU / around as f32);
@@ -334,7 +334,7 @@ impl Drawing {
 
     fn sphere(&mut self, stage: &Stage, at: &Frame, radius: f32, inks: &Inks) {
         let u = |v| stage.u(v);
-        ball_film(&mut self.film, at.at, radius, Film { ink: inks.accent, cover: 0.05, edge: 0.55 });
+        ball_film(&mut self.film, at.at, radius, Film { ink: inks.accent, cover: 0.05, edge: 0.55, calm: 0.0 });
         for face in at.axes {
             ring(&mut self.solid, at.at, face, radius, u(0.011), 120, Stuff::new(pale(inks.accent, 0.4), 0.35));
         }
@@ -352,7 +352,7 @@ impl Drawing {
     fn offset(&mut self, stage: &Stage, at: &Frame, by: V3, inks: &Inks) {
         let u = |v| stage.u(v);
         // The box it is the far corner of, so its depth is seen.
-        let film = Film { ink: inks.accent, cover: 0.16, edge: 0.25 };
+        let film = Film { ink: inks.accent, cover: 0.16, edge: 0.25, calm: 0.0 };
         let side = by.map(|v| if v.abs() < u(0.02) { u(0.02) } else { v });
         for n in 0..3 {
             let [p, q] = [(n + 1) % 3, (n + 2) % 3];

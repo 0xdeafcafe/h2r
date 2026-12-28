@@ -10,6 +10,8 @@ mod solid;
 mod space;
 pub mod table;
 
+/// Corners as the bytes a buffer of them holds.
+pub use bytemuck::cast_slice as bytes;
 pub use build::{Chip, Drawing, Grab, Inks, Stage};
 pub use drag::{Drag, nudged};
 pub use solid::Vertex;

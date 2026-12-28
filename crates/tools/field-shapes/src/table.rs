@@ -22,6 +22,20 @@ pub enum Means {
     Offset,
 }
 
+impl Means {
+    /// Its name to a program.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Turn => "turn",
+            Self::Tilt => "tilt",
+            Self::Entry => "entry",
+            Self::Cone { .. } => "cone",
+            Self::Ball => "ball",
+            Self::Offset => "offset",
+        }
+    }
+}
+
 /// What a row's shape hangs from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hangs {
@@ -89,6 +103,7 @@ pub const ROWS: &[Row] = &[
         means: Means::Cone { whole: true },
         hangs: Hangs::Attached,
     },
+    Row { groups: &[*b"ligh"], list: "", fields: &["radius"], means: Means::Ball, hangs: Hangs::Attached },
 ];
 
 /// Fields that are an angle or a distance of something, but no field says of
@@ -174,6 +189,11 @@ impl Row {
         })
     }
 
+    /// What `grip` reads in the shape when the tag stores `v` for it.
+    pub fn taken(&self, grip: Grip, v: f32) -> f32 {
+        if self.means == (Means::Cone { whole: true }) && grip == Grip::Half { v * 0.5 } else { v }
+    }
+
     /// The number of `grip` in `shape`, as the tag stores it.
     pub fn stored(&self, shape: &Shape, grip: Grip) -> Option<f32> {
         let v = shape.value(grip)?;
@@ -205,6 +225,7 @@ mod tests {
                 let (field, n) = row.part(grip).unwrap_or_else(|| panic!("{row:?} {grip:?}"));
                 assert!(n < row.count(field));
                 assert_eq!(row.stored(&shape, grip), Some(fields[field][n]), "{row:?} {grip:?}");
+                assert_eq!(shape.value(grip), Some(row.taken(grip, fields[field][n])), "{row:?} {grip:?}");
             }
         }
     }

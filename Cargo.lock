@@ -13703,6 +13703,7 @@ dependencies = [
  "editor-core",
  "effect-edit",
  "face-desk",
+ "field-shapes",
  "film",
  "film-desk",
  "film-stage",
