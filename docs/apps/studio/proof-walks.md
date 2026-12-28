@@ -54,6 +54,14 @@ without starting the World renderer. Theater opens the film without
 starting playback and checks the timeline. Its game handoff holds a local
 copy of the recording and Theater's clip list.
 
+The asset walks in `headless/walks/assets.rs` open Beaver Creek for the
+map's tags and use the disc's Arial 13 font for the glyph editor. They open
+the tag or tool with the command pane, then use the controls of the editor
+under test. Field and asset readers verify the edits, and each save walk
+opens a fresh Studio on the same data folder. For Fonts, `font.read` opens
+the saved file in the second Studio because the native file chooser has no
+headless window.
+
 ## Interfaces
 
 ### Write a walk
@@ -113,6 +121,13 @@ Select the motion walks with `-E 'test(headless::walks::motion::)'`.
 Theater needs a recording of at least four seconds from a level on the
 selected disc. Each walk writes its own evidence directory. Native ImGui
 contexts share a lock within one test process.
+
+Use the assets module filter for the Tag form, Picture, Shader, Model,
+Wrap, Sound, Effects, Damage and Fonts walks. These use the asset previews.
+
+```sh
+scripts/agent-build cargo xtask test --lib --disc --no-ledger -p studio -E 'test(headless::walks::assets::)'
+```
 
 ## Rules and limits
 

@@ -11,6 +11,7 @@ use super::{Headless, ONE_CONTEXT, cine_shots};
 use crate::app::{App, package_doc};
 use crate::script::{Button, Step};
 
+mod assets;
 mod geometry;
 mod gameplay;
 mod landscape;
@@ -51,6 +52,10 @@ impl Run {
     }
 
     fn open(&mut self) -> Result<Walk<'_>> {
+        self.open_with_world(true)
+    }
+
+    fn open_with_world(&mut self, world: bool) -> Result<Walk<'_>> {
         let h = Headless::new(SIZE, 1.)?;
         // Launch settings only. Even the ISO is opened in the level picker.
         let mut app = Box::new(App::new());
@@ -59,7 +64,10 @@ impl Run {
         app.no_window = true;
         app.loads.background = true;
         app.pairing.game_never = true;
-        app.pairing.level_view.enabled = true;
+        app.pairing.level_view.enabled = world;
+        if !world {
+            app.frame.world_beside = Some(false);
+        }
         let mut w = Walk { run: self, h, app, faults: Vec::new(), last: None };
         w.step("disc", |w| {
             w.input(Step::Wait(5))?;
@@ -188,17 +196,21 @@ impl Walk<'_> {
 
     fn level(&mut self, name: &str) {
         self.step("level", |w| {
-            ensure!(!w.app.maps().is_empty(), "disc catalogue unavailable");
-            w.click(OPEN)?;
-            w.input(Step::Type(name.into()))?;
-            w.click(&format!("###here-h2-{name}"))?;
-            w.click("###open-selection-ok")?;
-            w.until("level", |w| w.app.loading().is_none() && w.app.session.map_name() == Some(name))?;
+            w.choose_level(name)?;
             if w.app.pairing.level_view.enabled {
                 w.settled()?;
             }
             Ok(())
         });
+    }
+
+    fn choose_level(&mut self, name: &str) -> Result<()> {
+        ensure!(!self.app.maps().is_empty(), "disc catalogue unavailable");
+        self.click(OPEN)?;
+        self.input(Step::Type(name.into()))?;
+        self.click(&format!("###here-h2-{name}"))?;
+        self.click("###open-selection-ok")?;
+        self.until("level", |w| w.app.loading().is_none() && w.app.session.map_name() == Some(name))
     }
 
     /// Keep a full local package, including its manifest and base file.
