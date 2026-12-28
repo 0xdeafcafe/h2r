@@ -69,6 +69,11 @@ impl<K: Clone + PartialEq, T: Send + 'static> Kept<K, T> {
         self.have.is_some()
     }
 
+    /// Whether one is being read.
+    pub(crate) fn reads(&self) -> bool {
+        self.due.is_some()
+    }
+
     /// Whether the read of `key` stopped without an answer.
     pub(crate) fn stopped(&self, key: &K) -> bool {
         self.stopped.as_ref() == Some(key)

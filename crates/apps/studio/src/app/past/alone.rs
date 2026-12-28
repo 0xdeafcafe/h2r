@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use super::act::Verdict;
 use super::kept::{Kept, Of, Reader};
 use super::read::Source;
-use super::{Art, Detail, Entry, Thing};
+use super::{Detail, Entry, Thing};
 use crate::App;
 
 #[derive(Clone, Debug, Default)]
@@ -59,7 +59,7 @@ impl App {
         Detail::default()
     }
 
-    pub(super) fn past_review_picture(&self, _: u64) -> Option<Art> {
+    pub(super) fn past_review_file(&self, _: u64) -> Option<std::path::PathBuf> {
         None
     }
 
@@ -85,9 +85,5 @@ impl App {
 
     pub(super) fn past_commit_entries(&self) -> Vec<(Entry, Source)> {
         Vec::new()
-    }
-
-    pub(super) fn past_commit_detail(&self, _: &str, _: &str) -> Detail {
-        Detail::default()
     }
 }

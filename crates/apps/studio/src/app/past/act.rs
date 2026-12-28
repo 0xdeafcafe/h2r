@@ -47,7 +47,7 @@ pub(super) enum Verdict {
 }
 
 /// The SHA-256 of a file of the package in `dir`, as it is now.
-fn sha_in(dir: &Path) -> impl Fn(&str) -> Option<String> + '_ {
+pub(super) fn sha_in(dir: &Path) -> impl Fn(&str) -> Option<String> + '_ {
     |file| fs::read(dir.join(file)).ok().map(|bytes| content_hash::Sha256::of(&bytes).to_string())
 }
 
@@ -95,9 +95,9 @@ impl App {
     /// Do what the History page, or an entry shown elsewhere, asks for.
     pub fn run_past(&mut self, ask: Ask) {
         self.past_follow();
-        // What clashes is read before `turn` looks for it.
+        // What clashes is read here and now, before `turn` looks for it.
         if let Ask::Undo { key, thing: None } | Ask::Again(key) | Ask::Keep(key) = &ask {
-            self.past_read_detail(key, key);
+            self.inline(|app| app.past_read_detail(key, key));
         }
         let Some(ask) = self.past.turn(ask) else { return };
         if self.past.fixed {
@@ -231,7 +231,7 @@ impl App {
 
     /// Thing `thing` of entry `key`, as the page shows it.
     fn past_part(&mut self, key: &str, thing: usize) -> Result<Thing, String> {
-        self.past_detail(key);
+        self.inline(|app| app.past_detail(key));
         let shown = self.past.shown_key(key);
         self.past.details.get(&shown).and_then(|d| d.things.get(thing)).cloned().ok_or_else(|| "That is not in it by now".to_owned())
     }
@@ -661,8 +661,7 @@ impl App {
     }
 
     /// What clashes with taking `changes` of `package` back.
-    pub(super) fn past_clashes(&mut self, package: &str, changes: &[Change], state: &State) -> Vec<Clash> {
-        let Ok(dir) = self.past_dir(package) else { return Vec::new() };
+    pub(super) fn past_clashes(&mut self, package: &str, changes: &[Change], state: &State, sha: &dyn Fn(&str) -> Option<String>) -> Vec<Clash> {
         let mut found: Vec<(String, Row)> = Vec::new();
         let mut trial = state.clone();
         let mut see = |id: &str, row: &Row| {
@@ -670,7 +669,7 @@ impl App {
             true
         };
         // What it would be after is not needed, only what it asks.
-        let _ = take_back(&mut trial, changes, &|_, _| true, &sha_in(&dir), &mut see);
+        let _ = take_back(&mut trial, changes, &|_, _| true, sha, &mut see);
         if found.is_empty() {
             return Vec::new();
         }

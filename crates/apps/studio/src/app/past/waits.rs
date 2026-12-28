@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use super::act::Verdict;
 use super::read::Source;
-use super::{Art, Choice, Clash, Detail, Entry, Kind, Sides, Stands, Thing, Value, Who, detail, says};
+use super::{Choice, Clash, Detail, Entry, Kind, Sides, Stands, Thing, Value, Who, detail, says};
 use crate::App;
 use crate::app::change_sets::{Fit, Stands as Fits, in_words};
 use crate::app::field_addr::FieldPath;
@@ -167,10 +167,9 @@ impl App {
         items.iter().map(entry).collect()
     }
 
-    /// The picture that waits as review `id`, where it is one.
-    pub(super) fn past_review_picture(&self, id: u64) -> Option<Art> {
-        let file = self.reviews.get(id)?.image.as_ref()?.picture.as_ref()?;
-        detail::art(&std::fs::read(file).ok()?)
+    /// The file of the picture that waits as review `id`, where it is one.
+    pub(super) fn past_review_file(&self, id: u64) -> Option<std::path::PathBuf> {
+        self.reviews.get(id)?.image.as_ref()?.picture.clone().map(Into::into)
     }
 
     pub(super) fn past_review_detail(&mut self, id: u64) -> Detail {

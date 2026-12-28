@@ -237,6 +237,20 @@ pub(super) fn read_level(dir: &Path, thing: &mut Thing) -> bool {
     true
 }
 
+/// Takes what was read of the files of `things` before, as `was` has them:
+/// what a journal kept goes by its hash, and does not change. A level's
+/// document is read again, for its values say which of them are undone.
+pub(super) fn read_before(things: &mut [Thing], was: &[Thing]) {
+    for thing in things {
+        let Some(file) = thing.file.as_mut().filter(|f| level::map_of(&f.name).is_none()) else { continue };
+        let same = |old: &&Thing| old.id == thing.id && old.package == thing.package && old.file.as_ref().is_some_and(|f| f.read && f.name == file.name && f.sides == file.sides);
+        if let Some(old) = was.iter().find(same) {
+            thing.sides = old.sides.clone();
+            file.read = true;
+        }
+    }
+}
+
 /// The file `name` before and after, by its bytes each time.
 pub(super) fn sides_in(name: &str, bytes: [Option<Vec<u8>>; 2]) -> Sides {
     let kind = says::kind_of_file(name);
@@ -388,5 +402,16 @@ mod tests {
         assert!((was - 0.2).abs() < 0.001 && (is - 0.8).abs() < 0.001);
         assert!(scale(Some(&(-2.0).into()), Some(&8.0.into())).is_none());
         assert_eq!(field_words("scnr:a\\b", "crates[3].position.x"), "Position \u{203a} X");
+    }
+
+    #[test]
+    fn a_file_that_is_the_same_is_not_read_again_after_a_save() {
+        let file = |name: &str, after: &str, read| Some(KeptFile { name: name.into(), sides: [None, Some(after.into())], read });
+        let thing = |file: Option<KeptFile>, sides| Thing { id: "a".into(), file, sides, ..Thing::default() };
+        let was = [thing(file("notes.txt", "1", true), Sides::Text(Vec::new()))];
+        let mut now = [thing(file("notes.txt", "1", false), Sides::None), thing(file("notes.txt", "2", false), Sides::None)];
+        read_before(&mut now, &was);
+        assert_eq!([&now[0], &now[1]].map(|t| t.file.as_ref().unwrap().read), [true, false]);
+        assert_eq!((&now[0].sides, &now[1].sides), (&Sides::Text(Vec::new()), &Sides::None));
     }
 }
