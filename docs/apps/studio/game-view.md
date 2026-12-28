@@ -1043,6 +1043,9 @@ matched to what the game said by where it is in the game, else by its tag and
 path. What the game has that no unsaved edit is of has a row too. The tab's
 count is the number of rows.
 
+With no game running each unsaved step of the open level has a row, up to 50
+of them, and one more row counts the edits before those.
+
 **Reload level** is over the table only when a change needs it. It checks the
 host's reload or relaunch route, the session's permissions and any operation
 in progress, and ends the round. **Things in the running game** is in the
