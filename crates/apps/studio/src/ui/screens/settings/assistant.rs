@@ -33,6 +33,7 @@ const NAMED: usize = 12;
 
 pub(super) struct Assistant {
     sample: pictures::Sample,
+    show_builtin: bool,
     open: [bool; 4],
     /// The link typed for a skill, while its dialog is up.
     link: Option<String>,
@@ -44,7 +45,7 @@ pub(super) struct Assistant {
 
 impl Default for Assistant {
     fn default() -> Self {
-        Self { sample: Default::default(), open: [true; 4], link: None, added: Vec::new(), server: None, wrong: String::new() }
+        Self { sample: Default::default(), show_builtin: false, open: [true; 4], link: None, added: Vec::new(), server: None, wrong: String::new() }
     }
 }
 
@@ -68,6 +69,18 @@ fn some(all: &[String]) -> String {
     let more = all.len().saturating_sub(NAMED);
     let first = all[..all.len().min(NAMED)].join(", ");
     if more == 0 { first } else { format!("{first} and {more} more") }
+}
+
+/// Folder and server keys stay stable for settings, actions and probes.
+fn display_name(key: &str) -> String {
+    if key.contains(' ') || key.contains(char::is_uppercase) {
+        return key.to_owned();
+    }
+    let mut name = key.replace(['-', '_'], " ");
+    if let Some(first) = name.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    name
 }
 
 /// One boxed list with a source column between the name and the controls.
@@ -222,7 +235,9 @@ impl Assistant {
         let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);
         let add = Button::new("settings-skill-add", "Add skill…", "Choose a folder or a link and review the skill").icon(Icon::Add);
         let (mut add_folder, mut add_link) = (false, false);
-        let count = (OWN.len() + cx.app.assistant.settings().skills.len()).to_string();
+        let added = cx.app.assistant.settings().skills.len();
+        let builtins = self.show_builtin || added == 0;
+        let count = (added + if builtins { OWN.len() } else { 0 }).to_string();
         form::Head {
             id: "settings-skills", words: "Skills", note: &count,
             tools_w: add.natural(ui) + space::icon(),
@@ -231,8 +246,13 @@ impl Assistant {
             if add.show(ui) {
                 menu::open_below(ui, "##settings-skill-source", false);
             }
-        }, || self.skills(cx));
+        }, || self.skills(cx, builtins));
         if let Some(_popup) = menu::popup(ui, "##settings-skill-source") {
+            if added > 0 && menu::MenuRow::new("settings-show-builtin", "Show built-in skills")
+                .does("Lists the skills that come with ick alongside the ones you added").check(self.show_builtin).show(ui)
+            {
+                self.show_builtin = !self.show_builtin;
+            }
             add_folder = menu::MenuRow::new("settings-skill-folder", "Add from a folder")
                 .does("Shows the skills in the folder before you add one").icon(Icon::Folder).off(no_dialogs).show(ui);
             add_link = menu::MenuRow::new("settings-skill-link", "Add from a link")
@@ -283,7 +303,7 @@ impl Assistant {
             let link = Button::new("settings-connections", "Connections", "Opens Connections in the Assistant pane").beside_field();
             let reserved = link.natural(ui);
             let lead = if standing.ready() { size::ICON + space::word() } else { 0.0 };
-            let status_width = (ui.calc_text_size(status)[0].ceil() + lead + space::icon()).min(w);
+            let status_width = (ui.calc_text_size(status)[0].ceil() + lead + space::edge()).min(w);
             let provider = size::SETTINGS_PROVIDER.min(w);
             let mut draw = |n, cell: Area| match n {
                 0 => {
@@ -320,26 +340,33 @@ impl Assistant {
         });
         super::in_a_copy(ui, cx.app);
         let tip = Tip::new("May touch", "Where the assistant can make changes");
-        let scope = if cx.app.agent_edits.open().is_some() {
-            "Requested edit only"
+        use crate::app::assistants::WorksIn;
+        let choices = ["Only the open draft", "A copy of the level, sent to Review"];
+        let at = usize::from(cx.app.assistants.works_in() == WorksIn::Copy);
+        let locked = if cx.app.agent_edits.open().is_some() {
+            Some("Requested edit only")
         } else if cx.app.loaded_map().is_none() {
-            "Open a level to work in a copy"
-        } else if cx.app.assistants.works_in() == crate::app::assistants::WorksIn::Copy {
-            "A copy of the level, sent to Review"
+            Some("Open a level to work in a copy")
         } else {
-            "Only the open draft"
+            None
         };
-        Property { id: "settings-scope", tip, fixed: true, ..Property::default() }.form(ui, |w, _| {
-            field::Boxed { tip, width: w, icon: Some(Icon::Lock), ..Default::default() }.says(ui, "settings-scope-value", scope);
+        Property { id: "settings-scope", tip, ..Property::default() }.form(ui, |w, _| {
+            let scope = Combo::new("settings-scope-value", tip, locked.unwrap_or(choices[at]), w)
+                .icon(Icon::Lock).off(locked);
+            if let Some(next) = scope.choose(ui, &choices, at)
+                && let Err(why) = cx.app.assistants.set_works_in(if next == 1 { WorksIn::Copy } else { WorksIn::Live })
+            {
+                cx.app.error(format!("The setting was not kept: {why}"));
+            }
         });
     }
 
-    fn skills(&mut self, cx: &mut Cx<'_, '_>) {
+    fn skills(&mut self, cx: &mut Cx<'_, '_>, builtins: bool) {
         let ui = cx.ui;
         let settings = cx.app.assistant.settings();
         let package = cx.app.assistant_package();
         entries(ui, "settings-skill-list", None, |table| {
-            for own in OWN {
+            for own in OWN.iter().filter(|_| builtins) {
                 let id = format!("settings-skill-{}", own.id);
                 let tip = Tip::new(own.name, own.about).note("Comes with ick");
                 let name_hit = entry(ui, table, &id, tip, "Comes with ick");
@@ -368,7 +395,8 @@ impl Assistant {
             for Skill { name, about, from, on } in &settings.skills {
                 let id = format!("settings-skill-{name}");
                 let source = if from.contains("://") { "Web link" } else { "Local folder" };
-                let tip = Tip::new(name, about).note(from);
+                let label = display_name(name);
+                let tip = Tip::new(&label, about).note(from);
                 match added(ui, table, &id, tip, source, &places(on, package.as_deref()), None) {
                     Some(Asked::Turn(to)) => cx.app.assistant_turn_skill(name, to),
                     Some(Asked::Remove) => {
@@ -428,7 +456,8 @@ impl Assistant {
                 } else {
                     ("Local server", "A program on this computer")
                 };
-                let tip = Tip::new(&server.name, about).note(&line);
+                let label = display_name(&server.name);
+                let tip = Tip::new(&label, about).note(&line);
                 let test = format!("{id}-test");
                 let detail = format!("Starts it, asks which tools it brings, and ends it.\n{status}");
                 let asked = added(ui, table, &id, tip, source, &places(&server.on, package.as_deref()), Some(test_button(&test, busy, &detail)));
@@ -726,6 +755,13 @@ mod tests {
         assert!(h.scene.find("##check-large").is_ok());
         assert!(h.scene.find("##make-large").is_err());
         assert!(!app.upscale.job().busy);
+    }
+
+    #[test]
+    fn added_names_read_as_words_without_changing_their_keys() {
+        assert_eq!(display_name("making-a-level"), "Making a level");
+        assert_eq!(display_name("build_log"), "Build log");
+        assert_eq!(display_name("My HUD"), "My HUD");
     }
 
     #[test]
