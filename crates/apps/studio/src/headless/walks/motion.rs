@@ -601,7 +601,10 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             pose_page(w)?;
             let bone = forearm(w.app.pose_nodes().map_err(anyhow::Error::msg)?)?;
             arm = Some(bone);
-            pick_arm(w, "rig", bone)?;
+            w.shortcut(Key::Semicolon, false)?;
+            w.input(Step::Type("forearm".to_owned()))?;
+            w.click(&format!("##rig-bones>###rig-bone-{bone}"))?;
+            ensure!(w.app.pose.selected == Some(bone), "Cmd+; did not focus the bones search");
             initial = Some(local(&w.app, bone)?);
             rest_pointer(w)
         });
@@ -630,6 +633,24 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             ensure!(Some(local(&w.app, bone()?)?) == dragged, "Undo left the typed turn");
             w.shortcut(Key::Z, true)?;
             ensure!(Some(local(&w.app, bone()?)?) == keyed, "Redo lost the typed turn");
+            Ok(())
+        });
+        w.step("bone-filters", |w| {
+            let bone = bone()?;
+            let other = w.app.pose_nodes().map_err(anyhow::Error::msg)?.iter().enumerate()
+                .find(|(i, node)| *i != bone && node.name.as_ref().is_some_and(|n| n.contains("forearm")))
+                .map(|(i, _)| i).context("no other forearm in the rig")?;
+            let row = |i| format!("##rig-bones>###rig-bone-{i}");
+            ensure!(w.h.scene.find(&row(other)).is_ok(), "All hid the other forearm");
+            let change = w.app.pose_serial();
+            for mode in [2, 1] {
+                w.click(&format!("pane-rig-bones>###bones-shown-{mode}"))?;
+                ensure!(w.h.scene.find(&row(bone)).is_ok(), "the filter hid the edited forearm");
+                ensure!(w.h.scene.find(&row(other)).is_err(), "the filter kept an untouched forearm");
+            }
+            w.click("pane-rig-bones>###bones-shown-0")?;
+            ensure!(w.h.scene.find(&row(other)).is_ok(), "All did not restore the other forearm");
+            ensure!(w.app.pose_serial() == change, "filtering edited the pose");
             Ok(())
         });
         w.step("save-pose", |w| {

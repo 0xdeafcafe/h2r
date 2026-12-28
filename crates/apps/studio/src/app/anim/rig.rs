@@ -60,6 +60,8 @@ pub struct SkeletonRow {
     pub depth: usize,
     pub label: String,
     pub children: bool,
+    /// Descendants hidden under a folded row.
+    pub hidden: usize,
     /// Keys per channel: rotation, translation, scale.
     pub keys: [usize; 3],
     /// False for an ancestor listed only so a match below it reads in
@@ -116,6 +118,22 @@ pub fn skeleton_rows(
     filter: NodeFilter,
     collapsed: &BTreeSet<usize>,
 ) -> Vec<SkeletonRow> {
+    let keeps = |node| filter.keeps(key_counts(doc, node));
+    let keeps = (filter != NodeFilter::All).then_some(keeps);
+    skeleton_rows_matching(doc, query, collapsed, keeps)
+}
+
+/// Show the chosen nodes in their tree, with their ancestors.
+pub(crate) fn skeleton_rows_for(doc: &AnimDoc, query: &str, nodes: &BTreeSet<usize>) -> Vec<SkeletonRow> {
+    skeleton_rows_matching(doc, query, &BTreeSet::new(), Some(|n| nodes.contains(&n)))
+}
+
+fn skeleton_rows_matching(
+    doc: &AnimDoc,
+    query: &str,
+    collapsed: &BTreeSet<usize>,
+    keeps: Option<impl Fn(usize) -> bool>,
+) -> Vec<SkeletonRow> {
     let nodes = doc.nodes();
     let order = tree_order(nodes);
     let mut children = vec![false; nodes.len()];
@@ -129,16 +147,20 @@ pub fn skeleton_rows(
         depth,
         label: node_label(nodes, node),
         children: children[node],
+        hidden: 0,
         keys: key_counts(doc, node),
         matched,
     };
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    if words.is_empty() && filter == NodeFilter::All {
-        let mut rows = Vec::with_capacity(order.len());
+    if words.is_empty() && keeps.is_none() {
+        let mut rows: Vec<SkeletonRow> = Vec::with_capacity(order.len());
         let mut hide_below = None;
         for (node, depth) in order {
             if let Some(d) = hide_below {
                 if depth > d {
+                    if let Some(parent) = rows.last_mut() {
+                        parent.hidden += 1;
+                    }
                     continue;
                 }
                 hide_below = None;
@@ -153,7 +175,7 @@ pub fn skeleton_rows(
     let mut keep = vec![false; nodes.len()];
     let mut matched = vec![false; nodes.len()];
     for i in 0..nodes.len() {
-        if !(filter.keeps(key_counts(doc, i)) && matches_query(&node_label(nodes, i), i, &words)) {
+        if !(keeps.as_ref().is_none_or(|keeps| keeps(i)) && matches_query(&node_label(nodes, i), i, &words)) {
             continue;
         }
         matched[i] = true;
@@ -653,6 +675,7 @@ mod tests {
             [0, 1, 2, 4, 5]
         );
         assert!(rows[1].children && !rows[3].children);
+        assert_eq!(rows.iter().map(|r| r.hidden).collect::<Vec<_>>(), [0, 1, 0, 0, 0]);
     }
 
     #[test]

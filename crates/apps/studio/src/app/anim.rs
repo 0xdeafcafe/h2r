@@ -72,6 +72,7 @@ pub use document::rig::{
     DocStatus, KeyedPose, NodeFilter, branch, RangeEdit, SavedMark, SkeletonRow, ValueFrom, channel_value,
     copy_pose, edit_range, key_values, node_label, parent_of, pose_values, skeleton_rows, tracks, tree_order,
 };
+pub(crate) use document::rig::{rest_value, skeleton_rows_for};
 
 /// The most the pictures of a graph's models take of a page, which the
 /// models past it do without.

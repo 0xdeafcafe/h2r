@@ -12,6 +12,7 @@ use crate::app::anim::bench::{Act, Showing};
 use crate::app::anim::sheet::key_frames;
 use crate::app::anim::{NodeFilter, parent_of, skeleton_rows};
 use crate::app::frame::plural;
+use crate::app::shortcuts::Command;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
@@ -62,7 +63,9 @@ impl Bones {
             }
         });
         crate::ui::kit::layout::pane_search(ui, room[0], |area| {
-            search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from"), "Search bones", &mut self.typed, area.width())
+            let key = Bound::Shell(Command::SearchLeft);
+            let hint = format!("Search bones ({})", key.chord());
+            search(ui, "bones-find", Tip::new("Search the bones", "Shows only the bones with these words, and what they hang from").key(key), &hint, &mut self.typed, area.width())
         });
 
         let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
@@ -88,6 +91,7 @@ impl Bones {
             .iter()
             .enumerate()
             .map(|(n, row)| match key_frames(doc, row.node).len() {
+                _ if row.hidden > 0 => format!("{} more", row.hidden),
                 0 if n == 0 => count.clone(),
                 0 => String::new(),
                 keys => keys.to_string(),

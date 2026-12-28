@@ -18,8 +18,9 @@ Switch: none.
 +--+------------------------------------------------+  +--------------+
 ```
 
-The left pane is **Bones**: the tree, with a number for a bone's keys while a
-clip is open. **Moved** and **Keyed** show only those.
+The left pane is **Bones**. Cmd+; focuses its search. A folded branch counts
+its hidden bones. **Moved** shows bones away from their rest pose at the
+current frame. **Keyed** shows bones with keys. Both keep ancestors in view.
 
 | Size | Points |
 |---|---|

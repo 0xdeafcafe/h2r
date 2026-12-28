@@ -91,6 +91,8 @@ what is picked** lists the picked bones, keyed or not.
 
 A menu on a bone has **Key it here**, **Mirror it**, copy and paste, paste to
 the other side, **Only every other key** and **Clear**.
+Cmd+; focuses the search in the left pane. A folded bone counts its hidden
+descendants.
 
 ## The clips
 
