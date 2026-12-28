@@ -175,6 +175,7 @@ impl Property<'_> {
     /// that nothing changes has not. `field` draws the field in the width it
     /// is given, with the name's part.
     pub(crate) fn show(&self, ui: &Ui, field: impl FnOnce(f32, &Touch)) -> RowHit {
+        group_head(ui);
         let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0];
         let mut hit = RowHit::default();
@@ -358,9 +359,12 @@ pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) 
 /// A folding heading with its count on the value edge and any tools in
 /// the action column. Lists with actions also keep this space on plain bands.
 pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool, tools_w: f32, tools: impl FnOnce()) -> bool {
+    let rows = super::row::Rows::here(ui);
+    if rows.is_none() {
+        group_foot(ui);
+    }
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
-    let rows = super::row::Rows::here(ui);
     let actions = tools_w.max(rows.unwrap_or_default().action_width());
     let grid = super::row::RowGrid::new(ui, x, w, 0, actions);
     let tip = Tip::new(words, "Folds and opens the category").note(note).key(Bound::Focused("Space"));
@@ -387,7 +391,41 @@ pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut b
         tools();
         end_at(ui, [x, y + size::BAND]);
     }
+    if rows.is_none() {
+        if *open {
+            end_at(ui, [x, y + size::BAND + space::GROUP]);
+        }
+        LAST_BAND.set((window_id(), ui.cursor_pos()[1]));
+    }
     flipped
+}
+
+thread_local! {
+    /// The window of the band drawn last, and where in it what follows starts.
+    static LAST_BAND: std::cell::Cell<(u32, f32)> = const { std::cell::Cell::new((0, 0.0)) };
+}
+
+fn window_id() -> u32 {
+    // SAFETY: the current frame owns this window. Only copy its ID.
+    unsafe { (*dear_imgui_rs::sys::igGetCurrentWindow()).ID }
+}
+
+/// A group of properties has the same room under its last row as over its
+/// first: none at the top of a pane, nor between two bands.
+fn group_foot(ui: &Ui) {
+    let y = ui.cursor_pos()[1];
+    if LAST_BAND.get() != (window_id(), y) && y > ui.cursor_start_pos()[1] {
+        let [x, y] = ui.cursor_screen_pos();
+        end_at(ui, [x, y + space::GROUP]);
+    }
+}
+
+/// The room over a pane's first property, which no band leads.
+fn group_head(ui: &Ui) {
+    if ui.cursor_pos()[1] <= ui.cursor_start_pos()[1] {
+        let [x, y] = ui.cursor_screen_pos();
+        end_at(ui, [x, y + space::GROUP]);
+    }
 }
 
 /// The arrow and the name of the head that was just touched. Answers where
@@ -784,7 +822,7 @@ mod tests {
     fn form_columns_keep_the_same_value_edge_at_each_depth() {
         assert_eq!(size::LABEL_W + space::tab(), 108.0);
         assert_eq!(PROPERTY_TRAIL, 16.0);
-        assert_eq!((size::form_row(), size::form_field(), BAR_W), (26.0, 3.0, 2.0));
+        assert_eq!((size::form_row(), size::form_field(), BAR_W), (24.0, 2.0, 2.0));
         for n in 0..4 {
             let inset = n as f32 * RAIL;
             let (label, value) = form_columns(648.0 - inset, n);

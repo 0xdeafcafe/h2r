@@ -45,7 +45,7 @@ pub(super) fn row_colours(selected: bool, focused: bool) -> [[f32; 4]; 3] {
 
 /// A list or tree row's left inset.
 pub(crate) fn row_inset() -> f32 {
-    0.0
+    space::icon()
 }
 
 /// Reserve a row for a section label in a clipped list.
@@ -365,6 +365,12 @@ impl<'a> Row<'a> {
         let shown = if self.changed { format!("{line} *") } else { line.to_owned() };
         if !natural {
             super::audit::row(ui, self.id, grid, y, height);
+        }
+        // The number stands at the row's end, and makes way for the action
+        // only while that is shown.
+        let acts = trail && (!self.trail_waits || face.hovered || on.focused);
+        if !natural && !acts {
+            grid.value = grid.end;
         }
         let fit = grid.fit(ui, &shown, self.note);
         let at = grid.name;

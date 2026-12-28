@@ -2,7 +2,7 @@
 //! and what its text is set in. The colours are the theme's
 //! (`crate::theme`), under the names the components use.
 //!
-//! Sizes stand on 4 points; a form has 6 between two of its boxes
+//! Sizes stand on 4 points; a form has 4 between two of its boxes
 //! (docs/apps/studio/component-kit.md, "Sizes").
 
 pub(crate) mod density;
@@ -286,7 +286,7 @@ pub(crate) mod size {
     pub(crate) const FLAG: f32 = 20.0;
     /// A tag form: its row, how far down it the field starts, its label
     /// column (less a rail for each level) and its one value column.
-    pub(crate) const FORM_ROW: f32 = 26.0;
+    pub(crate) const FORM_ROW: f32 = 24.0;
     pub(crate) const FORM_FIELD: f32 = (FORM_ROW - FIELD) * 0.5;
     pub(crate) const FORM_LABEL_W: f32 = 208.0;
     pub(crate) const FORM_W: f32 = 440.0;
@@ -398,6 +398,8 @@ pub(crate) mod space {
 
     /// Between an icon and its word.
     pub(crate) const ICON: f32 = 4.0;
+    /// Over and under a group of properties.
+    pub(crate) const GROUP: f32 = 4.0;
     /// Inside a field.
     pub(crate) const FIELD: f32 = 4.0;
     /// Beside a button's word, a tab's, a menu's.

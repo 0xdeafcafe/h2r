@@ -192,7 +192,7 @@ fn sizes(ui: &Ui) {
             "Parts and space",
             [
                 ("Tree, list, table, flag row", "18", size::row(), "One row height everywhere"),
-                ("Form row", "23 and 20", size::form_row(), "A 20 box and 6 between, the same in properties and tags"),
+                ("Form row", "23 and 20", size::form_row(), "A 20 box and 4 between, the same in properties and tags"),
                 ("Field, button, combo", "18, 20, 22", size::field(), "One height everywhere"),
                 ("Tool button", "22", size::TOOL, "16 icon, 4 each side"),
                 ("Tag form value", "400", size::FORM_W, "Every field, whatever its depth"),

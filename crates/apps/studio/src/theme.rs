@@ -1,7 +1,7 @@
 //! Neutral greys in flat steps, one blue accent for what is selected or
 //! in front, square corners and shadows only on floating surfaces. Colour belongs to type glyphs
 //! and states.
-//! Studio bundles Inter and Selawik for text, a Lucide subset for icons, JetBrains Mono
+//! Studio bundles Selawik for text with Inter behind it, a Lucide subset for icons, JetBrains Mono
 //! for code and the terminal, and a Symbols Nerd Font cut for the
 //! terminal's private-use glyphs (`assets/fonts`, OFL, ISC and MIT
 //! licensed).
@@ -125,8 +125,8 @@ pub const TERMINAL_SIZE: f32 = 16.0;
 /// icon button and a toast.
 pub const ICON_BUTTON_SIZE: f32 = 16.0;
 
-/// Selawik 1.01, line metrics, fallback and display face (SIL OFL 1.1,
-/// `assets/fonts/Selawik-LICENSE.txt`).
+/// Selawik 1.01, the interface's text face (SIL OFL 1.1,
+/// `assets/fonts/Selawik-LICENSE.txt`), with Inter behind it.
 static SELAWIK: &[u8] = include_bytes!("../assets/fonts/Selawik-Regular.ttf");
 static SELAWIK_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Selawik-Semibold.ttf");
 static SELAWIK_SEMILIGHT: &[u8] = include_bytes!("../assets/fonts/Selawik-Semilight.ttf");
@@ -143,19 +143,19 @@ static MONO: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf")
 /// The fonts the UI pushes.
 #[derive(Clone, Copy, Debug)]
 pub struct Fonts {
-    /// Inter with the icons merged in (the default font).
+    /// Selawik with the icons merged in (the default font).
     pub regular: FontId,
-    /// Inter SemiBold, body strong: button labels, the
+    /// Selawik Semibold, body strong: button labels, the
     /// selected tab and row, form section labels, card titles.
     pub medium: FontId,
-    /// Inter SemiBold with the icons, for headings.
+    /// Selawik Semibold with the icons, for headings.
     pub bold: FontId,
     pub caption: FontId,
-    /// Inter SemiBold at [`TITLE_SIZE`]: a page's or a document's title.
+    /// Selawik Semibold at [`TITLE_SIZE`]: a page's or a document's title.
     pub title: FontId,
-    /// Inter SemiBold at [`PANE_TITLE_SIZE`]: a pane's title.
+    /// Selawik Semibold at [`PANE_TITLE_SIZE`]: a pane's title.
     pub pane_title: FontId,
-    /// Inter at [`MICRO_SIZE`]: chip and badge text, key caps.
+    /// Selawik at [`MICRO_SIZE`]: chip and badge text, key caps.
     pub micro: FontId,
     /// Selawik Semilight at [`HERO_SIZE`]: Home's name, the Agent's setup.
     pub hero: FontId,
@@ -274,8 +274,8 @@ enum Weight {
     Display,
 }
 
-/// Inter's larger x-height and wider stems help at 11 and 12 pt without
-/// hinting. Keep Selawik's baseline, remaining characters and display cut.
+/// Selawik, as every drawing has it, with Inter behind it for the
+/// characters it has not got.
 fn text_font(weight: Weight, size: f32) -> [FontSource<'static>; 5] {
     let (inter, selawik) = match weight {
         Weight::Regular => (INTER_REGULAR, SELAWIK),
@@ -284,13 +284,10 @@ fn text_font(weight: Weight, size: f32) -> [FontSource<'static>; 5] {
     };
     let line = line_box(selawik, size);
     let inter = source(inter, size * INTER_EM).with_config(typography::text().merge_mode(true));
-    let fallback = source(selawik, size * SELAWIK_EM)
+    let selawik = source(selawik, size * SELAWIK_EM)
         .with_config(typography::text().merge_mode(true).glyph_exclude_ranges(&CUT_IN_SELAWIK));
-    let [first, second] = match weight {
-        Weight::Display => [fallback, inter],
-        _ => [inter, fallback],
-    };
-    [line, first, second, icons(size), arrows(size * MONO_EM)]
+    // The first face that has a character draws it.
+    [line, selawik, inter, icons(size), arrows(size * MONO_EM)]
 }
 
 /// The characters Selawik puts together from several marks under the box of
@@ -976,7 +973,7 @@ pub const CONTROL_H_COMPACT: f32 = CONTROL_H;
 /// A list or tree row in the comfortable density. [`row_h`] is the
 /// current density's.
 pub const ROW_H: f32 = crate::ui::kit::tokens::size::ROW;
-/// A field row has a 20 pt well and 6 of spacing.
+/// A field row has a 20 pt well and 4 of spacing.
 pub const FORM_ROW_H: f32 = crate::ui::kit::tokens::size::FORM_ROW;
 /// A row in the compact density.
 pub const ROW_H_COMPACT: f32 = ROW_H;

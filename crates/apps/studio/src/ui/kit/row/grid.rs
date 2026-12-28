@@ -97,28 +97,20 @@ pub(in crate::ui::kit) struct RowGrid {
 }
 
 impl RowGrid {
-    /// ImGui already subtracts a visible scrollbar. Clamp to the same
-    /// edge when it is absent without charging narrower subcolumns twice.
-    pub fn width(_ui: &Ui, left: f32, width: f32) -> f32 {
-        // SAFETY: read the current window and style inside its UI frame.
-        let limit = unsafe {
-            let win = &*sys::igGetCurrentWindow();
-            win.Pos.x + win.Size.x - win.WindowPadding.x - (*sys::igGetStyle()).ScrollbarSize
-        };
-        width.min(limit - left).max(1.0)
-    }
-
-    pub fn new(ui: &Ui, left: f32, width: f32, level: usize, action: f32) -> Self {
-        Self::at(left, left + Self::width(ui, left, width), level, action)
+    pub fn new(_ui: &Ui, left: f32, width: f32, level: usize, action: f32) -> Self {
+        Self::at(left, left + width.max(1.0), level, action)
     }
 
     pub fn at(left: f32, right: f32, level: usize, action: f32) -> Self {
-        let icon = left + level as f32 * size::INDENT;
-        let end = (right - space::icon()).max(left + 1.0);
+        let first = left + super::row_inset();
+        // An arrow and the space after it lead to the icon.
+        let arrow = first + (level as f32 - 1.0) * size::INDENT;
+        let icon = if level == 0 { first } else { arrow + size::ICON + space::icon() };
+        let end = (right - space::WORD).max(left + 1.0);
         let action = (end - action).max(left + 1.0);
         Self {
             level,
-            arrow: icon - size::INDENT,
+            arrow,
             icon,
             name: icon + size::ICON + space::icon(),
             value: if action < end { action - space::icon() } else { action },
@@ -127,20 +119,29 @@ impl RowGrid {
         }
     }
 
-    /// The complete value or nothing. Leave at least one short word of a
-    /// long name, or just its measured width when the name is shorter.
+    /// A short value, a count, is kept whole beside a cut name. A longer
+    /// one gives way: the name is read first, and the value is cut to what
+    /// is left, or left out.
     pub fn fit<'a>(&self, ui: &Ui, name: &str, value: &'a str) -> Fit<'a> {
         let room = (self.value - self.name).max(0.0);
         if !value.is_empty() && !value.contains(['\n', '\r']) {
             let width = ui.calc_text_size(value)[0].ceil();
-            let left = room - width - space::icon();
-            if left >= ui.calc_text_size(name)[0].min(2.0 * size::ICON) {
+            let named = ui.calc_text_size(name)[0].ceil();
+            let left = room - width - space::WORD;
+            if left >= if width <= COUNT { named.min(2.0 * size::ICON) } else { named } {
                 return Fit { room: left, value, x: self.value - width, width };
+            }
+            let width = room - named - space::WORD;
+            if width >= COUNT {
+                return Fit { room: named, value, x: self.value - width, width };
             }
         }
         Fit { room, value: "", x: self.value, width: 0.0 }
     }
 }
+
+/// As wide as a count gets.
+const COUNT: f32 = 40.0;
 
 pub(in crate::ui::kit) struct Fit<'a> {
     pub room: f32,

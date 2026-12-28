@@ -5,7 +5,7 @@ use std::cell::Cell;
 use dear_imgui_rs::{MouseCursor, StyleColor, Ui, sys};
 
 use crate::theme::{
-    Around, CONTROL_R, DIM, FAINT, FLAT_BUTTON, INPUT, TEXT, WELL_HOVER, pop_colours, pop_vars,
+    Around, CONTROL_BORDER, CONTROL_BORDER_HOVER, CONTROL_R, DIM, FAINT, FLAT_BUTTON, INPUT, TEXT, WELL_HOVER, pop_colours, pop_vars,
     push_colour,
 };
 use crate::ui::kit::tokens::density::{Density, control_h, current_density};
@@ -70,12 +70,11 @@ pub(crate) fn unset_ink() -> [f32; 4] {
     if current_density() == Density::Form { DIM } else { FAINT }
 }
 
-/// Native inputs and painted choices share the same flat face: its fill,
-/// and a line in the same colour for those that outline it.
+/// Native inputs and painted choices share the same face: its fill and
+/// the line round it.
 pub(crate) fn form_well(hot: bool) -> ([f32; 4], [f32; 4]) {
     let strong = hot || ROW_SELECTED.get();
-    let fill = if strong { WELL_HOVER } else { INPUT };
-    (fill, fill)
+    if strong { (WELL_HOVER, CONTROL_BORDER_HOVER) } else { (INPUT, CONTROL_BORDER) }
 }
 
 /// Whether the input in this ID scope owns the current edit.
