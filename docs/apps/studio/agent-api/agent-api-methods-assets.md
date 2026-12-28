@@ -288,8 +288,7 @@ Notes on some:
   head has its own geometry. A missing actor or a sound with no mouth
   ticks returns `REFUSED`. Combining `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
   or less is `INVALID_PARAMS`.
-- **Music.** `lsnd.read` gives an `lsnd` tag as the Music window draws
-  it: its `tracks`, each with its flags (and `flag_names`), gain, fades,
+- **Music.** `lsnd.read` describes the Music view of an `lsnd` tag, including its `tracks`, each with its flags (and `flag_names`), gain, fades,
   alternate crossfade, `muted` and `soloed`, and its seven `pieces` in
   the engine's segment order. Each piece has its `sound`, `length_ms`
   and `source`: `decoded`, `swap`, or `schematic` with `why` (timed by
