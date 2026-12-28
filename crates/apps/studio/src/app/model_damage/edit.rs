@@ -1040,7 +1040,7 @@ impl App {
         if edits.is_empty() {
             return Err("no edit was given".into());
         }
-        let setup = self.model_setup_saved(tag)?;
+        let setup = self.inline(|app| app.model_setup_saved(tag))?;
         let hlmt = self.writable_hlmt(&setup)?;
         let look = look.or(setup.variant);
         if let Some(v) = look.filter(|&v| v >= setup.variants.len()) {

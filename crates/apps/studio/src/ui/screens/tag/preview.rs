@@ -598,6 +598,10 @@ fn model_picture(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2], show_facts: b
     cx.app.model_view.state_for(id);
     let setup = match cx.app.model_setup(id) {
         Ok(setup) => setup,
+        Err(why) if crate::app::art_reads::is_reading(&why) => {
+            feedback::quiet(ui, "The model is being read", [w, h]);
+            return;
+        }
         Err(why) => {
             feedback::empty(ui, "tag-preview-none", Icon::Warning, "There is no picture of it", &why, None, [w, h]);
             return;
@@ -649,6 +653,10 @@ fn materials(cx: &mut Cx<'_, '_>, st: &mut Preview, id: TagId, room: [f32; 2]) {
     let ui = cx.ui;
     let mode = match cx.app.model_setup(id) {
         Ok(setup) => setup.target.mode,
+        Err(why) if crate::app::art_reads::is_reading(&why) => {
+            feedback::quiet(ui, "The model is being read", room);
+            return;
+        }
         Err(why) => {
             feedback::empty(ui, "tag-preview-none", Icon::Warning, "Its materials are not known", &why, None, room);
             return;

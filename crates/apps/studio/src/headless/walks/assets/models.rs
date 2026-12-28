@@ -96,13 +96,13 @@ fn a_damage_step_is_dragged_into_order() -> Result<()> {
             w.click("tools-model>###model-bench-1")?;
             w.until("damage table", |w| w.h.scene.find("###model-damage-head-6").is_ok())
         });
-        let plan = w.app.model_damage_plan(id).map_err(anyhow::Error::msg)?;
+        let plan = w.app.inline(|app| app.model_damage_plan(id)).map_err(anyhow::Error::msg)?;
         let (row, part, states) = plan.parts.iter().enumerate()
             .find_map(|(n, p)| Some((n + 1, p.name.clone(), plan.out_of_order(&p.name))).filter(|(_, _, s)| s.len() > 1))
             .context("the Warthog's steps are all in order")?;
         let (first, last) = (states[0], states[states.len() - 1]);
         let left = |w: &mut Walk<'_>, state: State| -> Result<f32> {
-            let plan = w.app.model_damage_plan(id).map_err(anyhow::Error::msg)?;
+            let plan = w.app.inline(|app| app.model_damage_plan(id)).map_err(anyhow::Error::msg)?;
             plan.step(Some(&part), state).map(|s| s.left).context("the step is gone")
         };
         let was = [left(&mut w, first)?, left(&mut w, last)?];
@@ -150,13 +150,13 @@ fn a_whole_look_is_pasted_on_another_as_one_step() -> Result<()> {
             allow_growth(w)
         });
         let look = |w: &mut Walk<'_>, n: usize| -> Result<String> {
-            let setup = w.app.model_setup(id).map_err(anyhow::Error::msg)?;
+            let setup = w.app.inline(|app| app.model_setup(id)).map_err(anyhow::Error::msg)?;
             let v = setup.variants.get(n).context("the look is gone")?;
             let worn: Vec<_> = setup.regions.iter().map(|r| v.wears(&r.name, &r.permutations)).collect();
             let fitted: Vec<_> = v.objects.iter().map(|o| (&o.marker, &o.object)).collect();
             Ok(format!("{worn:?} {fitted:?}"))
         };
-        let count = w.app.model_setup(id).map_err(anyhow::Error::msg)?.variants.len();
+        let count = w.app.inline(|app| app.model_setup(id)).map_err(anyhow::Error::msg)?.variants.len();
         let all = (0..count).map(|n| look(&mut w, n)).collect::<Result<Vec<_>>>()?;
         let to = all.iter().position(|v| *v != all[0]).context("every look of the Warthog is the same")?;
         let column = |w: &mut Walk<'_>, n: usize| -> Result<()> {

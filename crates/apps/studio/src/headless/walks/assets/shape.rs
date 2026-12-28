@@ -48,7 +48,7 @@ fn corners(w: &Walk<'_>) -> Result<Vec<[i64; 3]>> {
 fn seen(w: &mut Walk<'_>, id: TagId) -> Result<(Camera, Rect)> {
     let field = rect(w, PICTURE)?;
     let room = [field[2] - field[0], field[3] - field[1]];
-    let posed = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?;
+    let posed = w.app.inline(|app| app.model_view_pose(id)).map_err(anyhow::Error::msg)?;
     let bottom = size::ROW * 1.5 / room[1].max(1.0);
     let (camera, _) = stage_camera(&posed, &w.app.model_view.state.orbit, *b"mode", room.map(|n| n.round() as u32), bottom);
     Ok((camera, field))

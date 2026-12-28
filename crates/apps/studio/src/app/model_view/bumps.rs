@@ -453,7 +453,7 @@ impl App {
             blank.materials.push(skin.material.and_then(|m| u16::try_from(m).ok()).unwrap_or(0));
         }
         let worn: Vec<_> = blanks.iter().map(|b| b.worn.clone()).collect();
-        let pieces = self.model_parts(tag, &worn)?;
+        let pieces = self.inline(|app| app.model_parts(tag, &worn))?;
         let coll = bumps.coll.ok_or("no collision model")?;
         let (mut done, mut made) = (Made::default(), Vec::new());
         for (blank, piece) in blanks.iter().zip(pieces) {

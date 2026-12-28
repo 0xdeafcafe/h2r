@@ -203,7 +203,6 @@ fn body(d: &Body<'_>, cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -
         let picture = Area::here(ui, [d.width(), d.preview_height()]);
         picture.draw(ui, |picture| match &posed {
             Ok(posed) => scene(cx, shots, posed, open, &pad, picture),
-            #[cfg(not(feature = "native"))]
             Err(why) if crate::app::art_reads::is_reading(why) => {
                 feedback::empty(ui, "tag-steer-reading", Icon::Mesh, "Reading the model", why, None, picture.size())
             }

@@ -402,6 +402,9 @@ made from is another.
 | The Package pane, the packages' counts, a package's findings, its check before sharing, its changes, levels and history | a `Kept` slot (`app/kept_read.rs`), by the package and `App::packages_written` | that count is another |
 | The game's menus and their fonts (`app/screen_kit.rs`) | the disc and the map | the disc is another |
 | The map the listed HUDs are of (`app/menus/huds.rs`) | its name | another map has them |
+| The pieces of a level's sky, and the pictures Studio draws of it (`app/sky_screen.rs`, `app/sky_outside.rs`) | `Kept` slots of the Sky page, by the sky, its hour, the camera and the size | one of those is another. Another level starts with nothing |
+| What an entry of History changed, its files, its small picture, and a commit's files (`app/past/read.rs`, `small.rs`) | `Kept` slots, by the entry and the packages' count | a package is written. A file that is the same by its hash is not read again |
+| A model's tags, geometry and pictures, its parts, and what it carries (`app/model_view/reading.rs`) | `Kept` slots, by its tag, the level, the paint and the edits | one of those is another, or a thing with another model is shown |
 | The skulls' marks (`ui/kit/skull_art.rs`) | the process | never |
 
 - An action does not drop the package set. `App::packages_acted` has the
@@ -410,6 +413,13 @@ made from is another.
   `App::packages_changed`, and the next read of the set looks for itself.
 - `App::packages_written` is the key for what is made from packages alone.
   `Cache::rev` also counts actions, for what depends on more.
+- What is done to a sky with a piece of another level (`sky_scene::Deed`)
+  is done once that level is read. A thread reads it, and the page says that
+  it waits.
+- While a model is read the picture that was drawn last stands
+  (`art_reads::READING` is the answer, and the page asks again the next
+  frame). An edit of its shape is drawn in the frame it is made, and an edit
+  of its looks or damage reads the model there and then where it is not read.
 - An agent's call, a run without a window and the browser read there and
   then (`App::aside`). A call that needs what a thread is reading waits for
   it.
@@ -427,6 +437,10 @@ made from is another.
 
 ## Rules and limits
 
+- Also on the UI thread: a model's animation graph (`App::model_view_chain`),
+  the GPU's things for a picture of another size, a picture that waits for a
+  verdict, and the first receipt of a package on a tag's page
+  (`App::patches_receipt`).
 - Still on the UI thread: `MapSource::open` (a disc's directory) and the
   executable's scene palette (`App::open_source`, held a frame behind its
   notice), check runs, the preview of a hovered tag

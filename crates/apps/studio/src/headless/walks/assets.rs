@@ -1272,7 +1272,7 @@ const WARTHOG: &str = r"objects\vehicles\warthog\warthog";
 
 fn looks(w: &mut Walk<'_>, id: TagId) -> Result<Vec<String>> {
     Ok(w.app
-        .model_setup(id)
+        .inline(|app| app.model_setup(id))
         .map_err(anyhow::Error::msg)?
         .variants
         .into_iter()
@@ -1394,7 +1394,7 @@ fn model_duplicates_and_names_a_look() -> Result<()> {
 }
 
 fn model_uv(w: &mut Walk<'_>, id: TagId) -> Result<Vec<[f32; 2]>> {
-    let pose = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?;
+    let pose = w.app.inline(|app| app.model_view_pose(id)).map_err(anyhow::Error::msg)?;
     let model = &pose.piece.model.model;
     // In triangle order. A UV-only edit may split a vertex while keeping
     // the faces in order, and a writer can assign different vertex numbers.
@@ -1438,7 +1438,7 @@ fn model_wrap_picks_from_the_picture_and_frames_the_selection() -> Result<()> {
             let ([x, y, right, bottom], _) = w.h.scene.find("###model-picture")?;
             let size = [right - x, bottom - y];
             let screen = |[u, v]: [f32; 2]| [x + u * size[0], y + v * size[1]];
-            let posed = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?;
+            let posed = w.app.inline(|app| app.model_view_pose(id)).map_err(anyhow::Error::msg)?;
             let orbit = w.app.model_view.state.orbit.clone();
             let camera = camera_for(&posed, &orbit, size.map(|n| n.round() as u32));
             let model = Skinned::new(&posed.piece, &posed.nodes);
@@ -1612,8 +1612,8 @@ fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
 fn damage_looks(w: &mut Walk<'_>, id: TagId) -> Result<()> {
     use crate::app::model_damage::plan::{Choice, Plan};
 
-    let count = w.app.model_setup(id).map_err(anyhow::Error::msg)?.variants.len();
-    let shown = w.app.model_setup(id).map_err(anyhow::Error::msg)?.variant.context("no look is shown")?;
+    let count = w.app.inline(|app| app.model_setup(id)).map_err(anyhow::Error::msg)?.variants.len();
+    let shown = w.app.inline(|app| app.model_setup(id)).map_err(anyhow::Error::msg)?.variant.context("no look is shown")?;
     let read = |w: &Walk<'_>, row: usize| -> Result<Vec<Vec<Choice>>> {
         (0..count)
             .map(|look| {
@@ -1622,7 +1622,7 @@ fn damage_looks(w: &mut Walk<'_>, id: TagId) -> Result<()> {
             })
             .collect()
     };
-    let parts = w.app.model_damage_plan(id).map_err(anyhow::Error::msg)?.parts.len();
+    let parts = w.app.inline(|app| app.model_damage_plan(id)).map_err(anyhow::Error::msg)?.parts.len();
     let drawn = |look: &[Choice]| look.iter().any(|c| c.shows.is_some());
     let mut found = None;
     for row in 0..parts {
@@ -1675,7 +1675,7 @@ fn damage_variant_moves_its_threshold() -> Result<()> {
             w.click("tools-model>###model-bench-1")?;
             w.until("damage table", |w| w.h.scene.find("###model-damage-head-6").is_ok())
         });
-        let plan = w.app.model_damage_plan(id).map_err(anyhow::Error::msg)?;
+        let plan = w.app.inline(|app| app.model_damage_plan(id)).map_err(anyhow::Error::msg)?;
         let (part_name, state, cell, original) = plan
             .parts
             .iter()
@@ -1691,7 +1691,7 @@ fn damage_variant_moves_its_threshold() -> Result<()> {
             })
             .context("no visible damage cell with a threshold of its own")?;
         let threshold = |w: &mut Walk<'_>, id| {
-            let read = w.app.model_damage_plan(id).map_err(anyhow::Error::msg)?;
+            let read = w.app.inline(|app| app.model_damage_plan(id)).map_err(anyhow::Error::msg)?;
             ensure!(
                 [read.health, read.shield] == [plan.health, plan.shield],
                 "whole-model health changed"

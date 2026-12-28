@@ -13,11 +13,14 @@ use tags::object::Context;
 use super::{Framing, Setup, tag_api};
 use crate::app::anim::{player, sphere_of};
 use crate::app::art_reads::is_reading;
+use crate::app::tag_browse::ShownMap;
 use crate::app::{App, attach};
 
 /// A thing's pieces, placed from the point it hangs on, each with its
 /// points that stand out furthest.
 pub(super) type Pieces = Vec<(Arc<Piece>, Matrix, Arc<[[f32; 3]]>)>;
+/// Those with what was said of them.
+pub(super) type Hung = (Pieces, Vec<String>);
 type Bounds = ([f32; 3], [f32; 3]);
 
 /// One piece of what is carried, where it is in the picture.
@@ -107,21 +110,31 @@ impl App {
 
     fn read_hung(&mut self, object: &str, child: &str, notes: &mut Vec<String>) -> Result<Pieces, String> {
         let id: TagId = tag_api::find_tag(self.shown_tags(), object).ok_or("this level does not have it")?;
+        #[cfg(feature = "native")]
+        if self.reads_kept_aside() {
+            let (pieces, said) = self.model_hung_aside(id, child)?;
+            notes.extend(said);
+            return Ok(pieces);
+        }
         let shown = self.painted_shown_map()?;
-        let (pieces, said) = self.disc().read(("model thing", u64::from(id.0)), || {
-            let mut said = Vec::new();
-            let (mut map, mut files) = shown.open()?;
-            let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-            let pieces = attach::hung(&mut map, &ctx, &mut files, id, child, (Matrix::IDENTITY, 1), &mut said)?;
-            Ok((pieces, said))
-        })?;
+        let (pieces, said) = self.disc().read(("model thing", u64::from(id.0)), || hang(shown, id, child))?;
         notes.extend(said);
-        let kept = |(piece, at): (Piece, Matrix)| {
-            let reach = piece.reach().into();
-            (Arc::new(piece), at, reach)
-        };
-        Ok(pieces.into_iter().map(kept).collect())
+        Ok(pieces)
     }
+}
+
+/// The thing `id` as it hangs on its point `child`.
+pub(super) fn hang(shown: ShownMap, id: TagId, child: &str) -> Result<Hung, String> {
+    crate::perf::reads_files("a thing a model carries");
+    let mut said = Vec::new();
+    let (mut map, mut files) = shown.open()?;
+    let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
+    let pieces = attach::hung(&mut map, &ctx, &mut files, id, child, (Matrix::IDENTITY, 1), &mut said)?;
+    let kept = |(piece, at): (Piece, Matrix)| {
+        let reach = piece.reach().into();
+        (Arc::new(piece), at, reach)
+    };
+    Ok((pieces.into_iter().map(kept).collect(), said))
 }
 
 fn short(object: &str) -> &str {

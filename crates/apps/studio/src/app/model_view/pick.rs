@@ -12,7 +12,7 @@ use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::posed_nodes;
 use scenario_edit::native_view::preview::{Matrix, Piece};
 
-use super::{Posed, project};
+use super::{Posed, project, reading};
 use crate::app::anim::player;
 use crate::app::art_reads::is_reading;
 use crate::app::{App, tag_api};
@@ -144,32 +144,14 @@ impl App {
             .cloned()
             .collect();
         if !missing.is_empty() {
-            let disc = self.disc();
-            let (mut map, mut files) = self.painted_shown_map()?.open()?;
-            let source = self.model_view.source.as_mut().ok_or("no model read")?;
-            let (pickable, regions, key) = (&mut source.pickable, &source.regions, source.target.tag);
-            let mut one = |(region, permutation): &Worn| {
-                let picks: Vec<_> = regions
-                    .iter()
-                    .map(|r| (r.name.clone(), (r.name == *region).then(|| permutation.clone())))
-                    .collect();
-                pickable
-                    .piece(&mut map, &mut files, key, &picks)
-                    .map(Arc::new)
-            };
-            // All of them in one read: their pictures are in the same files.
-            let mut of = std::hash::DefaultHasher::new();
-            (key.0, &missing).hash(&mut of);
-            let read = disc.read(("model parts", of.finish()), || {
-                Ok(missing.iter().map(&mut one).collect::<Vec<_>>())
-            });
-            match read {
-                Ok(pieces) => source.parts.extend(missing.into_iter().zip(pieces)),
-                Err(why) => {
-                    source.pickable.forget_decoded();
-                    return Err(why);
-                }
+            #[cfg(feature = "native")]
+            if self.reads_kept_aside() {
+                self.model_parts_aside(missing)?;
+            } else {
+                self.model_parts_read(missing)?;
             }
+            #[cfg(not(feature = "native"))]
+            self.model_parts_read(missing)?;
         }
         let source = self.model_view.source.as_ref().ok_or("no model read")?;
         Ok(worn
@@ -182,6 +164,27 @@ impl App {
                     .unwrap_or_else(|| Err("not read".into()))
             })
             .collect())
+    }
+
+    /// Has the parts `missing` of the model made here and now.
+    fn model_parts_read(&mut self, missing: Vec<Worn>) -> Result<(), String> {
+        let disc = self.disc();
+        let shown = self.painted_shown_map()?;
+        let source = self.model_view.source.as_mut().ok_or("no model read")?;
+        let regions: Vec<String> = source.regions.iter().map(|r| r.name.clone()).collect();
+        let key = source.target.tag;
+        // All of them in one read: their pictures are in the same files.
+        let mut of = std::hash::DefaultHasher::new();
+        (key.0, &missing).hash(&mut of);
+        let read = disc.read(("model parts", of.finish()), || reading::parts(&source.pickable, shown, &regions, key, &missing));
+        match read {
+            Ok(pieces) => source.parts.extend(missing.into_iter().zip(pieces)),
+            Err(why) => {
+                reading::held(&source.pickable).forget_decoded();
+                return Err(why);
+            }
+        }
+        Ok(())
     }
 
     /// Every part `posed` draws, where it is. None while they are on their

@@ -32,7 +32,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use geometry_edit::mesh_edit::Mesh;
 use map::{FourCC, TagId};
@@ -43,6 +43,7 @@ use serde_json::{Value, json};
 use tags::anim_sample::NodeDefault;
 use tags::object::Context;
 
+use self::reading::{Build, ReadSource, Way};
 use super::anim::player::{self, Chain, Entry};
 use super::anim::{GraphKey, Transport};
 use super::art_reads::is_reading;
@@ -66,6 +67,7 @@ pub mod looks;
 pub mod own_health;
 pub mod pick;
 pub mod raster;
+mod reading;
 pub(crate) mod shape;
 pub mod users;
 pub(crate) mod wearers;
@@ -623,7 +625,15 @@ struct Source {
     /// was asked for.
     hands: (Option<TagId>, bool),
     target: Target,
-    pickable: Pickable,
+    /// What parts are made of, held by the thread that makes one.
+    pickable: Arc<Mutex<Pickable>>,
+    /// How many sections and bones it has.
+    sections: usize,
+    nodes: usize,
+    /// Which read of a model it is, and how often what was made of it was let
+    /// go since.
+    serial: u64,
+    turn: u64,
     regions: Vec<ModelRegion>,
     markers: Vec<ModelMarker>,
     /// The graph chain, and how many session documents it listed.
@@ -638,6 +648,14 @@ struct Source {
     /// The things a look carries, by the tag and its own point, with what
     /// was said of each.
     hung: HashMap<(String, String), (Result<fitted::Pieces, String>, Vec<String>)>,
+}
+
+impl Source {
+    /// The parts made of it one by one are others now.
+    fn let_go(&mut self) {
+        self.parts.clear();
+        self.turn += 1;
+    }
 }
 
 /// A model's box, and its points that stand out furthest.
@@ -680,6 +698,11 @@ pub struct ModelView {
     pub backdrop: super::pose_background::Backdrop,
     pub state: ViewState,
     source: Option<Source>,
+    /// Counts the models read.
+    reads: u64,
+    /// What is read of one on a thread.
+    #[cfg(feature = "native")]
+    aside: reading::Aside,
     /// [`App::edits_now`] of the tags, by the map and its document's count.
     edits: Option<((u64, Option<String>), u64)>,
     /// The render model a weapon names for the player's hands, with the tags
@@ -860,30 +883,7 @@ pub struct OwnHealth {
 /// not hold, and a thing given another model than the map file has for it,
 /// have the shape and the animations of the model they name.
 pub(crate) fn resolve_in(doc: &TagDoc, ctx: &Context, tag: TagId) -> Result<Target, String> {
-    let copied = doc.copied(tag).is_some();
-    let group = match doc.tag(tag) {
-        Some(t) => t.group,
-        None if copied => return Err("no such tag".into()),
-        None => return resolve(ctx, tag),
-    };
-    const NONE: &str = "the object names no model (obje.model is null)";
-    let hlmt = match &group.0 {
-        // The map read has a model brought in, under the id it has here.
-        b"hlmt" | b"mode" if !copied || doc.root_like(tag) == tag => return resolve(ctx, tag),
-        b"hlmt" => tag,
-        _ if copied => named(doc, tag, "model").ok_or(NONE)?,
-        _ => {
-            let of = resolve(ctx, tag);
-            match blank::reference(doc, tag, "model") {
-                None => return of,
-                Some(None) => return Err(NONE.into()),
-                Some(Some(hlmt)) if of.as_ref().is_ok_and(|of| of.hlmt == Some(hlmt)) => return of,
-                Some(Some(hlmt)) => hlmt,
-            }
-        }
-    };
-    let of = resolve(ctx, doc.root_like(hlmt))?;
-    Ok(Target { tag, group, hlmt: Some(hlmt), ..of })
+    Way::of(doc, tag)?.target(ctx)
 }
 
 fn defaults(piece: &Piece) -> Vec<NodeDefault> {
@@ -925,31 +925,42 @@ impl App {
         if self.model_view.source.as_ref().is_some_and(|s| s.level == level && s.key == key && s.hands == hands) {
             return Ok(());
         }
+        #[cfg(feature = "native")]
+        if self.reads_kept_aside() {
+            return self.model_source_aside(tag, (key, hands, level));
+        }
         (self.model_view.source, self.model_view.setup) = (None, None);
         let shown = self.painted_shown_map()?;
-        let (target, pickable, markers) = self.disc().read(("model", u64::from(tag.0)), || {
-            let (mut map, mut files) = shown.open()?;
-            let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-            let target = resolve_in(self.shown_tags(), &ctx, tag)?.with_hands(hands.0, hands.1);
-            let pickable = Pickable::read(&mut map, &mut files, target.mode)?;
-            let markers = preview::markers(&ctx, target.mode).unwrap_or_default();
-            Ok((target, pickable, markers))
-        })?;
+        let way = Way::of(self.shown_tags(), tag);
+        let read = self.disc().read(("model", u64::from(tag.0)), || ReadSource::read(shown, &way?, hands))?;
+        let painted = (self.painted_now(), self.edits_now());
+        self.model_source_put((key, hands, level), painted, read);
+        Ok(())
+    }
+
+    /// `read` is the model the picture is of from here on.
+    fn model_source_put(&mut self, (key, hands, level): (GraphKey, (Option<TagId>, bool), u64), painted: (Vec<(TagId, u64)>, u64), read: ReadSource) {
+        let ReadSource { target, pickable, markers } = read;
+        self.model_view.reads += 1;
+        self.model_view.setup = None;
         self.model_view.source = Some(Source {
             key,
             level,
             hands,
             target,
+            serial: self.model_view.reads,
+            turn: 0,
             regions: pickable.regions(),
-            pickable,
+            sections: pickable.sections(),
+            nodes: pickable.nodes(),
+            pickable: Arc::new(Mutex::new(pickable)),
             markers,
             chain: None,
-            painted: (self.painted_now(), self.edits_now()),
+            painted,
             built: None,
             parts: HashMap::new(),
             hung: HashMap::new(),
         });
-        Ok(())
     }
 
     /// The render model `tag`, which `key` is of, has in the player's hands.
@@ -996,7 +1007,7 @@ impl App {
         // The two models of a weapon can have parts of one name.
         let of = if source.target.hands { u64::from(source.target.mode.0) } else { 0 };
         let meshes = self
-            .model_section_meshes(source.target.mode, source.pickable.sections())
+            .model_section_meshes(source.target.mode, source.sections)
             .iter()
             .fold(of, |h, (i, m)| mix(h, mix(*i as u64, Arc::as_ptr(m) as u64)));
         let Some(graph) = source.target.graph else {
@@ -1149,7 +1160,7 @@ impl App {
             variants,
             variant: shown,
             regions,
-            nodes: source.pickable.nodes(),
+            nodes: source.nodes,
             hlmt_regions,
         })
     }
@@ -1170,7 +1181,7 @@ impl App {
         let drawing = self.is_painting();
         let source = self.model_view.source.as_ref().ok_or("no model read")?;
         let repainted = !drawing && source.painted != painted;
-        let meshes = self.model_section_meshes(source.target.mode, source.pickable.sections());
+        let meshes = self.model_section_meshes(source.target.mode, source.sections);
         // Until the far one is open the near one is shown.
         let far = self.model_view.state.far.filter(|(_, far)| meshes.iter().any(|(i, _)| i == far));
         if let Some(built) = &source.built
@@ -1204,52 +1215,47 @@ impl App {
             .and_then(|s| s.built.as_ref())
             .filter(|b| b.picks == picks)
             .and_then(|b| b.framing.clone());
-        let disc = self.disc();
-        let (mut map, mut files) = self.painted_shown_map()?.open()?;
-        let source = self.model_view.source.as_mut().expect("read above");
+        // An edit of its shape is drawn in the frame it is made.
+        #[cfg(feature = "native")]
+        let aside = self.reads_kept_aside() && (repainted || self.model_view.source.as_ref().and_then(|s| s.built.as_ref()).is_none_or(|b| b.picks != picks));
+        let shown = self.painted_shown_map();
+        let source = self.model_view.source.as_ref().expect("read above");
         let key = source.target.tag;
-        if repainted {
+        let build = shown.map(|shown| Build {
+            pickable: Arc::clone(&source.pickable),
+            shown,
             // It keeps the pictures it has read.
-            source.pickable = Pickable::read(&mut map, &mut files, source.target.mode)?;
+            again: repainted.then_some(source.target.mode),
+            edits: edits.clone(),
+            was: source.built.as_ref().map(|b| b.drawn.as_ref().unwrap_or(&b.edits).clone()).unwrap_or_default(),
+            tag: key,
+            picks: picks.to_vec(),
+        });
+        #[cfg(feature = "native")]
+        let made = if aside { self.model_made_aside(&painted, far, build)? } else { build?.make(|piece| piece())? };
+        #[cfg(not(feature = "native"))]
+        let made = {
+            let disc = self.disc();
+            build?.make(|piece| disc.read(("model piece", u64::from(key.0)), piece))?
+        };
+        let source = self.model_view.source.as_mut().expect("read above");
+        if repainted {
             source.painted = painted;
-            source.parts.clear();
+            source.let_go();
             source.hung.clear();
         }
-        let mut refused = source.pickable.set_edits(&edits);
-        let mut drawn = None;
-        if !refused.is_empty() {
-            // One that can't be drawn keeps its last shape that could.
-            let was = source.built.as_ref().map(|b| b.drawn.as_ref().unwrap_or(&b.edits).as_slice()).unwrap_or_default();
-            let mut kept = Vec::new();
-            for edit in &edits {
-                if source.pickable.set_edits(std::slice::from_ref(edit)).is_empty() {
-                    kept.push(edit.clone());
-                } else if let Some(was) = was.iter().find(|w| w.section == edit.section) {
-                    kept.push(was.clone());
-                }
-            }
-            if kept.len() == edits.len() {
-                refused.iter_mut().for_each(|r| *r = r.replace("shows the saved geometry", "shows the last shape that can be drawn"));
-            }
-            source.pickable.set_edits(&kept);
-            drawn = Some(kept);
-        }
         if source.built.as_ref().is_some_and(|b| b.edits != edits) {
-            source.parts.clear();
+            source.let_go();
+        }
+        let reading::Made { piece, refused, drawn } = made;
+        if piece.as_ref().is_err_and(|why| is_reading(why)) {
+            return piece;
         }
         let mut notes = Vec::new();
         if unsaved && edits.len() > refused.len() {
             notes.push(UNSAVED.to_owned());
         }
         notes.extend(refused);
-        let pickable = &mut source.pickable;
-        let piece = disc
-            .read(("model piece", u64::from(key.0)), || pickable.piece(&mut map, &mut files, key, picks))
-            .map(Arc::new);
-        if piece.as_ref().is_err_and(|why| is_reading(why)) {
-            pickable.forget_decoded();
-            return piece;
-        }
         let framing = framing.or_else(|| piece.as_ref().ok().and_then(|p| Some((p.bounds()?, p.reach().into()))));
         source.built = Some(Built {
             picks: picks.to_vec(),
@@ -1448,10 +1454,11 @@ impl App {
     /// Applies a setup change to `tag`'s model; the writes are one undo
     /// step of the Tags tool. Answers what was done, for the status line.
     pub fn model_setup_edit(&mut self, tag: TagId, edit: SetupEdit) -> Result<String, String> {
-        let setup = match &edit {
-            SetupEdit::New { .. } | SetupEdit::Keep { .. } => self.model_setup(tag)?,
-            _ => self.model_setup_saved(tag)?,
-        };
+        // An edit is of the model as it is, which is read here and now.
+        let setup = self.inline(|app| match &edit {
+            SetupEdit::New { .. } | SetupEdit::Keep { .. } => app.model_setup(tag),
+            _ => app.model_setup_saved(tag),
+        })?;
         let state = self.model_view.state_for(tag);
         let region = |name: &str| {
             setup

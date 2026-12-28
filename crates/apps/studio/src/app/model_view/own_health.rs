@@ -73,7 +73,7 @@ impl App {
     /// model, and a copy of `tag` that wears the look on it. One undo step.
     /// The one it has, when it has one.
     pub fn own_health(&mut self, tag: TagId, index: usize) -> Result<OwnHealth, String> {
-        let setup = self.model_setup(tag)?;
+        let setup = self.inline(|app| app.model_setup(tag))?;
         if let Some(why) = self.own_health_refusal(&setup, index) {
             return Err(why);
         }

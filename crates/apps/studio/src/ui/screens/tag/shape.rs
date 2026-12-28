@@ -440,6 +440,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ShapeUi, id: TagId, room: [f32;
     cx.app.model_view.state_for(id);
     let setup = match cx.app.model_setup(id) {
         Ok(setup) => setup,
+        Err(why) if crate::app::art_reads::is_reading(&why) => {
+            feedback::quiet(ui, "The model is being read", room);
+            return;
+        }
         Err(why) => {
             feedback::empty(ui, "tag-shape-none", Icon::Warning, "There is no picture of it", &why, None, room);
             return;
@@ -450,6 +454,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ShapeUi, id: TagId, room: [f32;
     let look = model_view::look(ui, cx.app, (id, &setup), cx.gpu, &mut studio.map_list, &mut studio.tags.model, room);
     let look = match look {
         Ok(look) => look,
+        Err(why) if crate::app::art_reads::is_reading(&why) => {
+            feedback::quiet(ui, "The model is being read", room);
+            return;
+        }
         Err(why) => {
             feedback::empty(ui, "tag-shape-none", Icon::Warning, "There is no picture of it", &why, None, room);
             return;
