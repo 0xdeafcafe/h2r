@@ -14,8 +14,9 @@ use crate::ui::kit::button::{Button, toggle};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number, Shown};
 use crate::ui::kit::form::Property;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::{live, touch};
+use crate::ui::kit::live;
 use crate::ui::shell::Cx;
 
 pub(super) struct Comfort {
@@ -63,7 +64,7 @@ impl Comfort {
         let off = why_not(cx, &pause);
         let waits: Vec<_> = rows.iter().filter(|r| r.pending).map(|r| (Level::Info, format!("{}: {}", name_of(r), when(r)))).collect();
         let room = live::above(ui, "vr-comfort-said", &waits, room);
-        touch::scroll(ui, "##vr-comfort", room, || {
+        Area::here(ui, room).scroll(ui, "##vr-comfort", |column| column.put(|_| {
             dials::comfort(cx, &mut self.dials);
             if cx.app.vr_desk.view == View::Speed {
                 if let Some(rate) = focus {
@@ -129,7 +130,7 @@ impl Comfort {
             if open {
                 super::ask(cx, pause);
             }
-        });
+        }));
     }
 }
 

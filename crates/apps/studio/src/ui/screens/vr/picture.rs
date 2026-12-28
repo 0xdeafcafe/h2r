@@ -7,7 +7,7 @@ use std::time::Instant;
 use agent_proto_vr::Projection;
 use dear_imgui_rs::TextureId;
 
-use super::{Num, Request, buttons, fact, look::Look, note, part, why_not};
+use super::{Num, Request, buttons, fact, in_room, look::Look, note, part, picture_label, why_not};
 use crate::app::vr_desk::{See, View};
 use crate::play::vr::{VrOp, WIDE_SIZES};
 use crate::play::vr_bench::{BenchOp, Orbit, OrbitPatch, SourceMode};
@@ -16,10 +16,11 @@ use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, feedback, touch};
+use crate::ui::kit::{bar, feedback};
 use crate::ui::shell::Cx;
 
 /// How far the body's camera goes round for a radian of the stage's.
@@ -142,18 +143,15 @@ impl Picture {
     /// The left eye the game sends, beside the same eye of the stand-in.
     /// Neither changes the camera or the number of eyes chosen under Look.
     pub(super) fn fitting(&mut self, cx: &mut Cx<'_, '_>, look: &mut Look) {
-        let (ui, room) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
-        let left = ((room[0] - size::PANE_GAP) * 0.5).floor().max(1.0);
-        let height = room[1].max(1.0);
-        cx.room = [left, height];
-        self.fitting_eye(cx);
-        let offset = left + size::PANE_GAP;
-        ui.set_cursor_screen_pos([x + offset, y]);
-        cx.room = [(room[0] - offset).max(1.0), height];
-        look.fitting(cx);
-        cx.room = room;
-        touch::end_at(ui, [x, y + room[1]]);
+        layout::across(cx.ui, cx.room, &[Len::REST; 2], size::PANE_GAP, |n, cell| {
+            in_room(cx, cell, |cx| {
+                if n == 0 {
+                    self.fitting_eye(cx);
+                } else {
+                    look.fitting(cx);
+                }
+            });
+        });
     }
 
     fn fitting_eye(&mut self, cx: &mut Cx<'_, '_>) {
@@ -167,8 +165,7 @@ impl Picture {
         let connected = play.vr.status.as_ref().is_some_and(|s| s.perf.transport.route.is_some() && s.pose_held);
         let title = if shown.is_some() { source(play.bench.source, connected) } else { "Left eye · Headset" };
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let room = cx.room;
+        let area = Area::here(ui, cx.room);
         if !play.is_paired() {
             return idle(cx);
         }
@@ -182,17 +179,14 @@ impl Picture {
             shown.words = format!("Player holds {}", crate::app::vr_desk::words(&equipped.name));
         }
         Self::stage(cx, "vr-fit-eye", See::Eye, shown, &mut self.fit_near);
-        let edge = space::edge();
-        bar::facts(ui, [x + edge, y + edge + size::TOOL], (room[0] - 2.0 * edge).max(1.0), title, "");
-        touch::end_at(ui, [x, y + room[1]]);
+        picture_label(ui, area, title, "");
     }
 
     fn stage(cx: &mut Cx<'_, '_>, id: &str, see: See, shown: Shown, near: &mut f32) {
         let (ui, room) = (cx.ui, cx.room);
-        let [x, y] = ui.cursor_screen_pos();
         let size = if room[0] / room[1].max(1.0) > shown.aspect { [room[1] * shown.aspect, room[1]] } else { [room[0], room[0] / shown.aspect] };
         let size = size.map(|v| v.floor().max(1.0));
-        ui.set_cursor_screen_pos([x + ((room[0] - size[0]) * 0.5).floor(), y + ((room[1] - size[1]) * 0.5).floor()]);
+        let picture = Area::here(ui, room).stick(Stick::Centre, size);
         let tip = match see {
             See::Here => return,
             See::Eye => Tip::new("Left eye", "The game's left eye. Scroll or use + and - to zoom"),
@@ -201,8 +195,7 @@ impl Picture {
             See::Wide => Tip::new("Wide shot", "The one taken last. The wheel looks closer"),
         };
         let stage = Stage { id, tip, picture: Some(shown.texture), icon: Icon::Headset, words: &shown.words, busy: false };
-        let hit = stage.show_part(ui, size, &[], shown.part);
-        touch::end_at(ui, [x, y + room[1]]);
+        let Some(hit) = picture.draw(ui, |area| stage.show_part(ui, area.size(), &[], shown.part)) else { return };
         if !hit.moved() {
             return;
         }
@@ -252,7 +245,7 @@ impl Picture {
         let paired = cx.studio.play.play.is_paired();
         let game = (!paired).then_some("Start a VR test first");
         let [body, wide, eyes, preview] = &mut self.open;
-        touch::scroll(ui, "##vr-view", room, || {
+        Area::here(ui, room).scroll(ui, "##vr-view", |column| column.put(|_| {
             part(ui, "vr-camera", "Body camera", "", body, || {
                 let o = cx.studio.play.play.bench.orbit;
                 let home = Orbit::default();
@@ -299,7 +292,7 @@ impl Picture {
                     cx.studio.play.play.request(Request::VrEditor(EditorOp::Stream { on: None, fps: Some(fps) }));
                 }
             });
-        });
+        }));
     }
 }
 
@@ -338,15 +331,14 @@ fn wide_shot(cx: &mut Cx<'_, '_>) {
             wide.size = WIDE_SIZES[n];
         }
     });
-    for (id, name, does, on) in [
-        ("vr-wide-level", "Level horizon", "Keeps the horizon level however the head is tilted", &mut wide.level),
-        ("vr-wide-hud", "HUD in it", "Draws the HUD into the shot", &mut wide.hud),
-    ] {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        check(ui, id, &Tip::new(name, does), on, false, None);
-        touch::end_at(ui, [x, ui.item_rect_max()[1]]);
-    }
+    layout::column(ui, |column| column.inset(Pad::sides(space::edge(), 0.0), |column| {
+        for (id, name, does, on) in [
+            ("vr-wide-level", "Level horizon", "Keeps the horizon level however the head is tilted", &mut wide.level),
+            ("vr-wide-hud", "HUD in it", "Draws the HUD into the shot", &mut wide.hud),
+        ] {
+            column.put(|_| check(ui, id, &Tip::new(name, does), on, false, None));
+        }
+    }));
     if wide != was {
         cx.studio.play.play.vr.set_wide(wide);
     }

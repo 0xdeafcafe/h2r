@@ -11,7 +11,7 @@ use agent_proto_vr::{VrFrameRow, VrHop, VrLane, VrSeenAt, VrSpan, VrStreamMeasur
 use dear_imgui_rs::{Key, TableColumnWidth, Ui};
 use workspace::vr_tuning::Pacing;
 
-use super::{Does, Num, buttons, ms, note, part, run, words_row};
+use super::{Does, Num, buttons, ms, note, part, run, words_in, words_row};
 use crate::app::App;
 use crate::app::films::date_line;
 use crate::app::vr_desk::View;
@@ -23,6 +23,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Timeline, Track};
@@ -31,8 +32,8 @@ use crate::ui::kit::tokens::{self as t, ink, size, space};
 use crate::ui::kit::{feedback, live, row, touch, words};
 use crate::ui::shell::Cx;
 
-const REFRESH_CHART: f32 = 172.0;
-const FRAME_TIMELINE: f32 = 136.0;
+const REFRESH_CHART: f32 = size::LEVEL_CARD;
+const FRAME_TIMELINE: f32 = size::RULER + VrLane::ALL.len() as f32 * size::PANE_TOOLS;
 
 struct Strip {
     of: Rc<Told>,
@@ -212,8 +213,7 @@ fn tracks<'a>(spans: &[VrSpan], labels: &'a [String], totals: &'a [String; 4]) -
             colour: colour(lane),
             ..Clip::default()
         });
-        let high = (FRAME_TIMELINE - size::RULER) / VrLane::ALL.len() as f32;
-        Track { id: lane as u32 + 1, name: lane.name(), note, does: "Time spent in this stage. Open its menu to locate a related setting", clips: clips.collect(), high, ..Track::default() }
+        Track { id: lane as u32 + 1, name: lane.name(), note, does: "Time spent in this stage. Open its menu to locate a related setting", clips: clips.collect(), high: size::PANE_TOOLS, ..Track::default() }
     };
     VrLane::ALL.into_iter().zip(totals).map(of).collect()
 }
@@ -283,10 +283,7 @@ impl Frames {
             self.strip = Some(Strip { of: Rc::clone(&told), bars: bars(&run, &told) });
             self.picked = None;
         }
-        let fixed = 5.0 * size::BAND + FRAME_TIMELINE + 2.0 * size::row() + space::edge();
-        let height = (room[1] - fixed).clamp(size::BAND * 4.0, REFRESH_CHART);
-        let mut document = || {
-            let w = ui.content_region_avail()[0];
+        Area::here(ui, room).scroll(ui, "##vr-timing", |column| {
             let verdict = told.verdict();
             let colour = match verdict.smooth {
                 Some(true) => t::OK,
@@ -294,9 +291,7 @@ impl Frames {
                 None => t::TEXT,
             };
             let tip = Tip::new(&verdict.line, SMOOTH_SAYS).note(&verdict.change);
-            let on = touch::aside(ui, || touch::touch(ui, "##vr-smooth", [w, size::BAND], &tip));
-            ui.set_cursor_screen_pos(on.min);
-            words_row(ui, &verdict.line, colour, w);
+            column.put(|w| labelled_band(ui, "##vr-smooth", tip, &verdict.line, colour, w));
             let place = match told.judged.at {
                 VrSeenAt::Panel => "At the headset",
                 VrSeenAt::Headset => "At headset arrival",
@@ -304,39 +299,33 @@ impl Frames {
             };
             let facts = format!("Time between pictures  ·  {place}  ·  {:.0} Hz{}", told.refresh_hz, if told.refresh_said { "" } else { " assumed" });
             let late = format!("On time    Late above {:.1} ms", told.refresh_ms() * 1.5);
-            crate::ui::kit::start::section_note(ui, &facts, &late, w);
-            self.strip(cx, &told, [w, height], step);
-            self.frame(cx, &run, &told, w);
+            column.put(|w| crate::ui::kit::start::section_note(ui, &facts, &late, w));
+            column.inset(Pad::sides(space::edge(), 0.0), |column| {
+                column.band(REFRESH_CHART, |area| self.strip(cx, &told, area, step));
+            });
+            column.put(|w| self.frame(cx, &run, &told, w));
             if !verdict.change.is_empty() {
-                live::note(ui, "vr-stage-advice", &[(Level::Info, verdict.change)]);
+                column.put(|_| live::note(ui, "vr-stage-advice", &[(Level::Info, verdict.change)]));
             }
-            comparison(cx, &run, &told, was.as_deref());
-        };
-        if room[1] < fixed + height {
-            touch::scroll(ui, "##vr-timing", room, document);
-        } else {
-            document();
-        }
+            column.put(|_| comparison(cx, &run, &told, was.as_deref()));
+        });
     }
 
-    fn strip(&self, cx: &mut Cx<'_, '_>, told: &Told, [w, h]: [f32; 2], step: Option<chart::Step>) {
+    fn strip(&self, cx: &mut Cx<'_, '_>, told: &Told, area: Area, step: Option<chart::Step>) {
         let ui = cx.ui;
         let Some(strip) = &self.strip else { return };
         let refresh = told.refresh_ms();
         let normal = format!("{} ms · refresh", ms(Some(refresh)));
         let late = format!("{} ms · late", ms(Some(refresh * 1.5)));
         let rules = [Rule { at: refresh * 1.5, name: &late }, Rule { at: refresh, name: &normal }];
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let does = "Drag across the gaps to inspect frames. Red marks a repeated picture. The latest is on the right";
         let chart = Chart { id: "vr-gaps", name: "Picture gaps", does, bars: &strip.bars, rules: &rules, top: refresh * 3.0, colour: ink::PICTURE, picks: true };
         let frames = &mut cx.app.vr_desk.frames;
-        let hit = chart.show(ui, [(w - 2.0 * space::EDGE).max(1.0), h], frames.picked);
+        let hit = chart.show(ui, area.size(), frames.picked);
         if let Some(n) = hit.picked.or_else(|| chart::stepped(&strip.bars, frames.picked, step?)) {
             frames.pick(Some(n));
         }
         chart.picked_time(ui, &hit, frames.picked);
-        touch::end_at(ui, [x, y + h]);
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>, run: &Run, told: &Told, w: f32) {
@@ -362,9 +351,7 @@ impl Frames {
         let gap = self.strip.as_ref().and_then(|s| s.bars.iter().find(|b| b.id == row.n && b.value.is_finite())).map(|b| b.value);
         let line = selected(row, gap, told);
         let tip = Tip::new(&line, "The gap is measured between pictures. Travel starts when the Mac receives the head pose");
-        let on = touch::aside(ui, || touch::touch(ui, "##vr-selected-frame", [w, size::BAND], &tip));
-        ui.set_cursor_screen_pos(on.min);
-        words_row(ui, &line, t::TEXT, w);
+        labelled_band(ui, "##vr-selected-frame", tip, &line, t::TEXT, w);
 
         let spans = row.spans();
         let totals = VrLane::ALL.map(|lane| row.lane_ms(lane).map_or_else(|| "No time".into(), |v| format!("{} ms", ms(Some(v)))));
@@ -384,9 +371,9 @@ impl Frames {
             takes: None,
             off: None,
         };
-        let [x, y] = ui.cursor_screen_pos();
         const MENU: &str = "##vr-frame-stage-menu";
-        for hit in timeline.show(ui, room, &mut self.span) {
+        let hits = Area::here(ui, room).draw(ui, |area| timeline.show(ui, area.size(), &mut self.span)).unwrap_or_default();
+        for hit in hits {
             if let Hit::Menu { on: Some(item), anchor, .. } = hit {
                 self.stage = Some(item);
                 menu::open_at(ui, MENU, anchor);
@@ -401,20 +388,19 @@ impl Frames {
                 self.focus = Some(rate);
             }
         }
-        touch::end_at(ui, [x, y + room[1]]);
     }
 
     // ---- the measurements kept -------------------------------------------
 
     pub(super) fn kept(&mut self, cx: &mut Cx<'_, '_>) {
-        let full = cx.room;
+        let ui = cx.ui;
         if cx.app.vr_desk.view == View::Speed {
             super::headset::brief(cx);
         }
-        let (ui, room) = (cx.ui, cx.room);
+        let area = Area::here(ui, ui.content_region_avail());
         let list: Vec<Entry> = cx.app.vr_desk.frames.runs.list().to_vec();
         let mut delete = None;
-        touch::scroll(ui, "##vr-kept", room, || {
+        area.scroll(ui, "##vr-kept", |column| column.put(|_| {
             let frames = &cx.app.vr_desk.frames;
             row::group(ui, "Watching");
             let live = match (frames.held(), frames.active, frames.paired()) {
@@ -435,8 +421,7 @@ impl Frames {
                 note(ui, "Keep the live frames to compare them with another measurement.");
             }
             part(ui, "vr-stand-in", "Measure without a headset", "", &mut self.open.stand_in, || measure_rows(cx));
-        });
-        cx.room = full;
+        }));
         if let Some(id) = delete
             && let Err(why) = cx.app.vr_desk.frames.delete(&id)
         {
@@ -487,13 +472,13 @@ impl Frames {
     fn named(&mut self, cx: &mut Cx<'_, '_>, e: &Entry) -> bool {
         let ui = cx.ui;
         let Some(draft) = self.rename.as_mut().filter(|draft| draft.of == e.id) else { return false };
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0];
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let field = TextField::new("vr-run-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE);
-        let finished = draft.show_checked(ui, field, |name| cx.app.vr_desk.frames.rename(&e.id, name).map_err(|why| crate::plain::told(&why)));
-        touch::end_at(ui, [x, y + size::ROW]);
-        if finished.is_some() {
+        let area = Area::here(ui, [ui.content_region_avail()[0], size::row()]);
+        let field = area.pad(Pad::sides(space::edge(), 0.0));
+        let changed = field.draw(ui, |area| {
+            let field = TextField::new("vr-run-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", area.width());
+            draft.show_checked(ui, field, |name| cx.app.vr_desk.frames.rename(&e.id, name).map_err(|why| crate::plain::told(&why))).is_some()
+        });
+        if changed == Some(true) {
             self.rename = None;
         }
         true
@@ -504,10 +489,10 @@ impl Frames {
     pub(super) fn stream(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
         let Open { pacing, edges, .. } = &mut self.open;
-        touch::scroll(ui, "##vr-stream", room, || {
+        Area::here(ui, room).scroll(ui, "##vr-stream", |column| column.put(|_| {
             super::dials::group(cx, Group::Edges, edges);
             part(ui, "vr-pacing", "Pacing", "", pacing, || pacing_rows(cx, true));
-        });
+        }));
     }
 
     pub(super) fn late(&mut self, cx: &mut Cx<'_, '_>) {
@@ -516,6 +501,13 @@ impl Frames {
             self.focus = Some(rate);
         }
     }
+}
+
+fn labelled_band(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, colour: [f32; 4], w: f32) {
+    Area::here(ui, [w, size::BAND]).draw(ui, |area| {
+        touch::aside(ui, || touch::touch(ui, id, area.size(), &tip));
+        words_in(ui, area, words, colour);
+    });
 }
 
 fn show(cx: &mut Cx<'_, '_>, what: Shown) {

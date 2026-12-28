@@ -43,6 +43,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words::paragraph;
@@ -50,10 +51,9 @@ use crate::ui::kit::{bar, form, live, menu, row, tabs, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const NO_HOLD: &str = "No weapon has a grip yet";
-const RIGHT_W: f32 = 300.0;
-const GRIP_H: f32 = 370.0;
-const LATE_H: f32 = 226.0;
-const AGAINST_W: f32 = 160.0;
+const GRIP_H: f32 = size::EMPTY_WIDTH;
+const LATE_H: f32 = size::SCREEN_STRIP[1];
+const AGAINST_W: f32 = size::LIST_SIDE_MIN;
 
 const VIEWS: [(&str, &str); 4] = [
     ("Look", "The open level through a headset, with comfort, the menu and the HUD (1)"),
@@ -453,9 +453,30 @@ fn ms(v: Option<f32>) -> String {
 
 /// A row of plain words.
 fn words_row(ui: &Ui, words: &str, ink: [f32; 4], w: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    touch::text(ui, &crate::theme::paint(), x + space::EDGE, y, size::BAND, w - 2.0 * space::EDGE, ink, &crate::plain::shown(words));
-    touch::end_at(ui, [x, y + size::BAND]);
+    Area::here(ui, [w, size::BAND]).draw(ui, |area| words_in(ui, area, words, ink));
+}
+
+fn words_in(ui: &Ui, area: Area, words: &str, ink: [f32; 4]) {
+    let area = area.pad(Pad::sides(space::edge(), 0.0));
+    let ([x, y], _) = area.corners();
+    touch::text(ui, &crate::theme::paint(), x, y, area.height(), area.width(), ink, &crate::plain::shown(words));
+}
+
+fn in_room(cx: &mut Cx<'_, '_>, area: Area, draw: impl FnOnce(&mut Cx<'_, '_>)) {
+    area.draw(cx.ui, |area| {
+        let room = std::mem::replace(&mut cx.room, area.size());
+        draw(cx);
+        cx.room = room;
+    });
+}
+
+fn picture_label(ui: &Ui, area: Area, name: &str, facts: &str) {
+    let inset = area.pad(Pad::all(space::edge()));
+    let chip = inset.stick(Stick::TopLeft, [inset.width(), size::CHIP]);
+    if !chip.is_empty() {
+        let ([x, _], [_, y]) = chip.corners();
+        chip.draw(ui, |_| bar::facts(ui, [x, y], chip.width(), name, facts));
+    }
 }
 
 /// Words as long as they need to be, down a pane.
@@ -897,16 +918,16 @@ impl Screen for Vr {
             Pane::new("motion", "Motion", Icon::Record, Place::Left),
             Pane::new("kept", "Measurements", Icon::Measure, Place::Left),
             Pane::new("weapons", "Weapons", Icon::Weapon, Place::Left),
-            Pane::new("comfort", "Comfort", Icon::Settings, Place::Right).size(RIGHT_W),
-            Pane::new("placed", "Menu and HUD", Icon::Layers, Place::Right).size(RIGHT_W),
-            Pane::new("controls", "Controls", Icon::Controller, Place::Right).size(RIGHT_W),
-            Pane::new("view", "Picture", Icon::Picture, Place::Right).size(RIGHT_W),
-            Pane::new("hold", "Hold", Icon::Weapon, Place::Right).size(RIGHT_W),
+            Pane::new("comfort", "Comfort", Icon::Settings, Place::Right),
+            Pane::new("placed", "Menu and HUD", Icon::Layers, Place::Right),
+            Pane::new("controls", "Controls", Icon::Controller, Place::Right),
+            Pane::new("view", "Picture", Icon::Picture, Place::Right),
+            Pane::new("hold", "Hold", Icon::Weapon, Place::Right),
         ];
         if app.vr_desk.view == View::Speed {
             panes.push(Pane::new("late", "Late pictures", Icon::Warning, Place::Foot).size(LATE_H));
         } else {
-            panes.push(Pane::new("stream", "Stream", Icon::Link, Place::Right).size(RIGHT_W));
+            panes.push(Pane::new("stream", "Stream", Icon::Link, Place::Right));
         }
         if app.vr_desk.view == View::Weapons {
             panes.push(Pane::new("grip", "Grip", Icon::Weapon, Place::Foot).size(GRIP_H));
@@ -947,12 +968,11 @@ impl Screen for Vr {
             "comfort" => self.comfort.draw(cx, self.frames.focus.take()),
             "placed" => self.placed.pane(cx),
             "weapons" => {
-                let room = cx.room;
                 if cx.app.vr_desk.view == View::Weapons {
                     headset::brief(cx);
                 }
-                self.hold.weapons(cx);
-                cx.room = room;
+                let area = Area::here(cx.ui, cx.ui.content_region_avail());
+                in_room(cx, area, |cx| self.hold.weapons(cx));
             }
             "grip" => {
                 let io = cx.ui.io();
@@ -1005,9 +1025,10 @@ impl Screen for Vr {
             View::Look if cx.app.vr_desk.see == See::Here => self.look.draw(cx),
             View::Look => self.picture.draw(cx),
             View::Weapons => {
-                cx.room[1] = (cx.room[1] - size::PANE_TOOLS).max(1.0);
-                self.picture.fitting(cx, &mut self.look);
-                desk_tools(cx, &mut self.look);
+                let mut dock = Dock::new(ui, Area::here(ui, cx.room));
+                let tools = dock.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS));
+                in_room(cx, dock.rest(), |cx| self.picture.fitting(cx, &mut self.look));
+                in_room(cx, tools, |cx| desk_tools(cx, &mut self.look));
             }
             View::Controls => self.controls.board(cx),
             View::Speed => self.frames.draw(cx),

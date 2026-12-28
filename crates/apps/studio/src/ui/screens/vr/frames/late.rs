@@ -9,11 +9,11 @@ use dear_imgui_rs::{ListClipper, Ui};
 use super::{View, ms};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Len};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch;
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -110,17 +110,23 @@ impl Table {
             feedback::empty(ui, "vr-none-late", icon, words, hint, None, [w, h]);
             return None;
         }
-        let number = |title| Column { title, width: (w * 0.115).clamp(54.0, 100.0), right: true };
-        let columns = [
-            number("Frame"),
-            Column { title: "Where", width: (w * 0.14).clamp(68.0, 124.0), right: false },
-            Column { title: "Stage", width: 0.0, right: false },
-            number("Time"),
-            number("Usual"),
-            number("Extra"),
-            number("Missed"),
+        let area = Area::here(ui, [w, h]);
+        let mut dock = Dock::new(ui, area);
+        let part = |share, most| Len::Part { share, least: size::VALUE_ROW_INLINE, most };
+        let lengths = [
+            part(0.105, size::COMBO_MIN),
+            part(0.136, size::FORM_INLINE_MIN),
+            Len::REST,
+            part(0.122, size::DIALOG_LABEL),
+            part(0.122, size::DIALOG_LABEL),
+            part(0.127, size::DIALOG_LABEL),
+            part(0.136, size::FORM_INLINE_MIN),
         ];
-        let sort = row::table_head(ui, "vr-late-by", &columns, self.sorted);
+        let titles = ["Frame", "Where", "Stage", "Time", "Usual", "Extra", "Missed"];
+        let columns: Vec<_> = titles.into_iter().zip(area.columns(&lengths, 0.0)).map(|(title, area)| {
+            Column { title, width: area.width(), right: !matches!(title, "Where" | "Stage") }
+        }).collect();
+        let sort = dock.top(size::BAND, |_| row::table_head(ui, "vr-late-by", &columns, self.sorted)).flatten();
         if let Some(by) = sort {
             row::sort_by(&mut self.sorted, by);
         }
@@ -132,7 +138,7 @@ impl Table {
         let reveal = sort.is_some() || self.revealed != picked;
         self.revealed = picked;
         let mut focus = None;
-        touch::scroll(ui, "##vr-late", [w, (h - size::BAND).max(1.0)], || {
+        dock.rest().scroll(ui, "##vr-late", |column| column.put(|_| {
             let mut clip = ListClipper::new(rows.len()).items_height(size::row()).begin(ui);
             if reveal && let Some(i) = rows.iter().position(|l| Some(l.n) == picked) {
                 clip.include_item_by_index(i);
@@ -161,7 +167,7 @@ impl Table {
                     focus = setting_menu(ui, setting(late.why, told.stand_in));
                 }
             }
-        });
+        }));
         focus
     }
 }

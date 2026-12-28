@@ -12,8 +12,9 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo};
 use crate::ui::kit::form::Property;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::{bar, live, touch};
+use crate::ui::kit::{bar, live};
 use crate::ui::shell::Cx;
 
 /// One dial. What it is set to.
@@ -170,7 +171,7 @@ impl Placed {
     /// Where the menu and the HUD stand, and the lens they are seen through.
     pub(super) fn pane(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        touch::scroll(ui, "##vr-placed", room, || {
+        Area::here(ui, room).scroll(ui, "##vr-placed", |column| column.put(|_| {
             for (one, open) in Group::PLACED.into_iter().zip(&mut self.open) {
                 group(cx, one, open);
             }
@@ -184,6 +185,6 @@ impl Placed {
             live::note(ui, "vr-placed-live", said(cx).as_slice());
             shows_where(cx);
             note(ui, "The menu waits where it opened and comes round when it is out of view. The whole HUD goes with the head: the game draws it as one sheet, so no part of it can stay behind.");
-        });
+        }));
     }
 }
