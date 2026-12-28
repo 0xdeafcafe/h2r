@@ -33,7 +33,7 @@ pub(crate) fn canvas(ui: &Ui, picture: Option<TextureId>, side: f32, hot: [u32; 
         }
     }
     if let Some(texture) = picture {
-        ui.get_window_draw_list().add_image(texture, on.min, on.max, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
+        ui.get_window_draw_list().add_image(texture, on.min, on.max, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
     }
     line(&dl, on.min, on.max, if on.hovered { t::LINK } else { t::FIELD_LINE });
     let [a, b] = [0, 1].map(|i| on.min[i] + (hot[i] as f32 + 0.5) * side / 128.0);
@@ -121,20 +121,21 @@ pub(crate) fn row(
     let [x, y] = on.min;
     let dl = theme::paint();
     if picked || on.hovered || on.held {
-        fill(&dl, on.min, on.max, if picked { t::ACCENT } else { on.ease(t::PANE, t::FIELD_HOVER, t::BUTTON_PRESS) });
+        fill(&dl, on.min, on.max, if picked || on.held { t::SELECTED } else { on.ease(t::PANE, t::ROW_HOVER, t::SELECTED) });
     }
     let gap = space::icon();
     if let Some((texture, pixels)) = image {
-        picture::fitted(ui, texture, pixels.map(|n| n as f32), [[x + gap, y + 1.0], [h - 2.0; 2]], 1.0, theme::IMAGE);
+        picture::fitted(ui, texture, pixels.map(|n| n as f32), [[x + gap, y + 1.0], [h - 2.0; 2]], 1.0, theme::value_ink(theme::IMAGE));
     }
     let left = x + h + gap * 2.0;
     let right = (ui.calc_text_size(note)[0]).min(w * 0.4);
-    let ink = if picked { t::ON_SELECTED } else { t::TEXT };
+    let lit = picked || on.held;
+    let ink = if lit { t::ON_SELECTED } else { t::TEXT };
     text(ui, &dl, left, y, h, (x + w - left - right - 2.0 * gap).max(1.0), ink, name);
     if right > 0.0 {
-        text(ui, &dl, x + w - right - gap, y, h, right + 1.0, if picked { ink } else { t::DIM }, note);
+        text(ui, &dl, x + w - right - gap, y, h, right + 1.0, if lit { ink } else { t::DIM }, note);
     }
-    on.ring(ui, &dl, picked);
+    on.ring(ui, &dl, lit);
     let asked = on.asks_menu(ui);
     let mut action = (on.clicked || asked || on.focused && !picked).then_some(SetAction::Pick);
     if rename::requested(ui, &on) {

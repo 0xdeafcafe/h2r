@@ -556,7 +556,7 @@ fn draw_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>, tip: &Tip<'
         cut |= explain != row.explain;
         // A row that is off says why in place of its explainer: the fade
         // stays on the command, the reason keeps readable ink.
-        let why = if off { on_select(sel, theme::FAINT) } else { ink(on_select(sel, t::DIM)) };
+        let why = if off { theme::look_colour(on_select(sel, theme::FAINT)) } else { ink(on_select(sel, t::DIM)) };
         caption_text(ui, &dl, [left, title_y + line + space::ICON], why, &explain);
     }
     let mut right = x + width - MENU_PAD_X;
@@ -577,7 +577,7 @@ fn draw_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>, tip: &Tip<'
         dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(edge)).build();
         let knob = a[0] + SWITCH_INSET + (MENU_SWITCH_W - MENU_SWITCH_H) * along;
         let size = MENU_SWITCH_H - 2.0 * SWITCH_INSET;
-        dl.add_rect([knob, a[1] + SWITCH_INSET], [knob + size, a[1] + SWITCH_INSET + size], ink(motion::blend(t::DIM, t::TEXT, along))).filled(true).build();
+        dl.add_rect([knob, a[1] + SWITCH_INSET], [knob + size, a[1] + SWITCH_INSET + size], ink(motion::blend(t::DIM, t::ON_SELECTED, along))).filled(true).build();
         right -= space::WORD;
     }
     if row.submenu {

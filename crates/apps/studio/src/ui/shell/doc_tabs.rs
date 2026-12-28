@@ -518,7 +518,7 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::History => "Everything that was done, before and after, and the way back to it",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
         LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",
-        LinkPage::Settings => "What ick tells you of, and when",
+        LinkPage::Settings => "Theme, notifications and assistant settings",
         LinkPage::Kit => "Every part of the window in every state",
         LinkPage::NewPicture => "Begins a picture: painted, brought in or made, and kept in a package",
         LinkPage::GenerateLightmaps => "Bakes levels' light and follows the queue",

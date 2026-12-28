@@ -1028,9 +1028,16 @@ pub const METHODS: &[MethodDef] = &[
         "null",
     ),
     def(
+        m::SHELL_THEME,
+        "Read or save this person's Studio theme. System follows the computer.",
+        r#"{"theme?":"dark|light|system"}"#,
+        r#"{"theme":"dark|light|system","effective":"dark|light"}"#,
+        r#"{}"#,
+    ),
+    def(
         m::SHELL_CAPTURE,
         "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale` and `frames` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
+        r#"{"theme?":"dark|light|system (serve only, for this picture)","size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
         r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","panes":"[{id,place,rect}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
@@ -1903,7 +1910,7 @@ impl Api {
         // Camera motion and timing reads do not write packages. Invalidating
         // here makes the footer resolve the patch list on every camera move.
         if !matches!(method, m::STUDIO_PERF | m::STUDIO_THREADS | m::RULES_VIEW
-            | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS)
+            | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS | m::SHELL_THEME)
             && !method.starts_with("session.")
             && !profiler::reads(method)
             && !vr_desk::reads(method)
@@ -1931,6 +1938,7 @@ impl Api {
             "shell" if method == m::SHELL_COMMAND => self.shell_command(app, &p),
             "shell" if method == m::SHELL_DIALOGS => shell::dialogs(app),
             "shell" if method == m::SHELL_DIALOG => shell::dialog(app, self.window, &p),
+            "shell" if method == m::SHELL_THEME => shell_capture::theme(&p),
             "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &mut self.gpu, &p),
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),

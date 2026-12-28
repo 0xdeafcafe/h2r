@@ -26,7 +26,7 @@ pub(crate) struct Event {
 
 fn mark(ui: &Ui, [x, y]: [f32; 2], (mark, team): (Mark, Option<u8>)) {
     let dl = theme::paint();
-    let ink = team.map_or(t::DIM, |id| {
+    let ink = team.map_or_else(|| theme::look_colour(t::DIM), |id| {
         let [r, g, b] = theme::team_color(i64::from(id)).map(|c| f32::from(c) / 255.0);
         [r, g, b, 1.0]
     });
@@ -36,16 +36,16 @@ fn mark(ui: &Ui, [x, y]: [f32; 2], (mark, team): (Mark, Option<u8>)) {
     };
     match mark {
         Mark::Player(player) => {
-            dl.add_circle([x, y], 11.0, ink).thickness(2.0).build();
+            dl.add_circle([x, y], 11.0, theme::value_ink(ink)).thickness(2.0).build();
             label(player.to_string());
         }
         Mark::Points(n) => label(format!("{n:+}")),
         Mark::Zone => {
-            dl.add_circle([x, y], 10.0, ink).thickness(1.5).build();
-            dl.add_circle([x, y], 4.0, ink).filled(true).build();
+            dl.add_circle([x, y], 10.0, theme::value_ink(ink)).thickness(1.5).build();
+            dl.add_circle([x, y], 4.0, theme::value_ink(ink)).filled(true).build();
         }
         Mark::Object => {
-            fill(&dl, [x - 6.0, y - 6.0], [x + 6.0, y + 6.0], ink);
+            super::touch::fill_value(&dl, [x - 6.0, y - 6.0], [x + 6.0, y + 6.0], ink);
         }
     }
 }
@@ -72,16 +72,16 @@ pub(crate) fn show(ui: &Ui, id: &str, room: [f32; 2], events: &[Event], picked: 
         }
         let dl = theme::paint();
         let active = picked == Some(n);
-        fill(&dl, hit.min, hit.max, hit.ease(if active { t::SELECTED_IDLE } else { t::BAND }, t::FIELD_HOVER, t::ACCENT_PRESS));
+        fill(&dl, hit.min, hit.max, hit.ease(if active { t::SELECTED_IDLE } else { t::BAND }, t::ROW_HOVER, t::SELECTED_CARD));
         let middle = l + (w * 0.5).floor();
         let line = y + ((h - 18.0) * 0.5).floor();
         let aside = (w * 0.28).min(35.0).floor();
         mark(ui, [middle - aside, line], event.left);
         mark(ui, [middle + aside, line], event.right);
         let point = middle + aside - 15.0;
-        dl.add_line([middle - aside + 15.0, line], [point, line], t::DIM).build();
+        dl.add_line([middle - aside + 15.0, line], [point, line], theme::ink(t::DIM)).build();
         for dy in [-3.0, 3.0] {
-            dl.add_line([point - 3.0, line + dy], [point, line], t::DIM).build();
+            dl.add_line([point - 3.0, line + dy], [point, line], theme::ink(t::DIM)).build();
         }
         let words = format!("{} · {}", event.tick, event.name);
         let start = ((w - ui.calc_text_size(&words)[0]) * 0.5).floor().max(2.0);

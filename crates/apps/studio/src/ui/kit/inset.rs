@@ -63,7 +63,7 @@ impl Inset<'_> {
         let (a, b) = ([x, y + size::row()], [x + size[0], y + size[1]]);
         fill(&dl, a, b, t::WELL);
         match self.picture {
-            Some(picture) => ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4])),
+            Some(picture) => ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE)),
             None => {
                 text(ui, &dl, a[0] + space::edge(), a[1], b[1] - a[1], size[0] - 2.0 * space::edge(), t::DIM, self.words);
             }

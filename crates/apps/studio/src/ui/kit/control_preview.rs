@@ -131,22 +131,22 @@ impl Canvas {
     pub(crate) fn show(&self, ui: &Ui, menu: TextureId, aim: [f32; 2], cursor: Option<Sprite>) {
         let dl = theme::paint();
         let on = self.on;
-        touch::fill(&dl, on.min, on.max, t::WELL);
+        touch::fill(&dl, on.min, on.max, theme::STAGE);
         let eyes = if self.panel.is_some_and(|p| p.both) { 2 } else { 1 };
         for index in 0..eyes {
             let eye = Eye::new(on, self.panel, index);
             let _clip = dl.clip(eye.min, eye.max);
             let end = eye.at([640.0, 480.0]);
-            dl.image(menu, eye.origin, end, [0.0; 2], [1.0; 2], [1.0; 4]);
+            dl.image(menu, eye.origin, end, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
             let hit = eye.at(aim);
             let angular = self.panel.map(|p| eye.beam(ui, p, hit));
             let _menu = dl.clip(eye.origin, end);
             if let Some(sprite) = &cursor {
                 let side = angular.map_or(sprite.side * eye.scale, |d| d * 2.0);
                 let a = [0, 1].map(|i| hit[i] - side * sprite.hot[i]);
-                dl.image(sprite.texture, a, a.map(|v| v + side), [0.0; 2], [1.0; 2], [1.0; 4]);
+                dl.image(sprite.texture, a, a.map(|v| v + side), [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
             } else if let Some(d) = angular {
-                dl.add_circle(hit, d * 0.5, theme::value_ink([1.0; 4])).build();
+                dl.add_circle(hit, d * 0.5, theme::ink(t::MARK)).build();
             }
             if on.hovered && eye.aim(ui.io().mouse_pos()).is_some() && self.key.is_none() {
                 ui.set_mouse_cursor(None);

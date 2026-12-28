@@ -74,6 +74,7 @@ pub(crate) fn paint_edges() {
 /// the popup since its contents are already in this window's draw list.
 /// The falloff samples a 12 point CSS blur (sigma 6) at one point steps.
 fn popup_shadow(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2], opacity: f32) {
+    let opacity = if theme::is_light() { opacity * 0.5 } else { opacity };
     for step in -4..18 {
         let d = step as f32;
         // The shifted rectangle may start inside the window at the top.

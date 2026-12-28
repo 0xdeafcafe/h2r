@@ -8,6 +8,12 @@ Studio is one crate with two builds. The `native` feature (the default) is `h2st
 
 Nothing is uploaded and nothing from the game is hosted: the visitor's disc is read in their browser, where it is, and the patched copy is written there.
 
+**View > Theme** and **Settings > Appearance** share the
+[Studio palette](../studio/component-kit.md#colour). The loading page
+reads `h2r.studio.theme` before starting WebAssembly. `web/page.rs`
+sets the background and browser tab colour with the canvas, including
+when the computer's appearance changes.
+
 ## The route
 
 | | (a) Studio itself on the web (chosen) | (b) a Solid editor over the Rust model (not taken) |

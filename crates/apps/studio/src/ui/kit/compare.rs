@@ -185,7 +185,7 @@ impl Compare<'_> {
             own.map(|own| Lies::new(own, self.pixels, corner, each, sight))
         });
 
-        fill(&theme::paint(), on.min, on.max, t::DOCUMENT);
+        fill(&theme::paint(), on.min, on.max, theme::VIEWPORT_BG);
         match self.way {
             Way::Line => self.over_one(ui, &on, lies[0], sight),
             Way::Beside => {
@@ -286,7 +286,7 @@ impl Compare<'_> {
         let _clip = dl.clip(a, b);
         match self.pictures[n] {
             Some((picture, _)) => square(ui, self.pixels && lies.scale >= PIXELS_FROM, || {
-                ui.get_window_draw_list().add_image(picture, lies.a, lies.b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
+                ui.get_window_draw_list().add_image(picture, lies.a, lies.b, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
             }),
             None => {
                 fill(&dl, lies.a, lies.b, t::WELL);
@@ -315,7 +315,7 @@ impl Compare<'_> {
         let whole = Over::new(lies.a, [lies.b[0] - lies.a[0], lies.b[1] - lies.a[1]]);
         let mouse = lies.part(ui.io().mouse_pos());
         for ghost in self.ghosts {
-            for (on, [left, top, right, foot], ink, dashed) in [(which[0], ghost.was, t::KEYFRAME, true), (which[1], ghost.is, t::LINK, false)] {
+            for (on, [left, top, right, foot], ink, dashed) in [(which[0], ghost.was, t::STAGE_GOLD, true), (which[1], ghost.is, t::STAGE_LINK, false)] {
                 if on {
                     let round = [[left, top], [right, top], [right, foot], [left, foot], [left, top]];
                     for side in round.windows(2) {
@@ -360,7 +360,8 @@ pub(crate) fn wipe(ui: &Ui, label: &str, at: &mut Option<f32>, width: f32, befor
     super::icon::part(ui, after.0, [x, y], [x + width, y + height], [0.0; 2], [1.0; 2]);
     super::icon::part(ui, before.0, [x, y], [split, y + height], [0.0; 2], [share, 1.0]);
     let dl = theme::paint();
-    dl.add_line([split, y], [split, y + height], theme::ink(t::TEXT)).build();
+    dl.add_line([split, y], [split, y + height], theme::ink(t::MARK_EDGE)).thickness(3.0).build();
+    dl.add_line([split, y], [split, y + height], theme::ink(t::MARK)).build();
     on.ring(ui, &dl, false);
     ui.text_disabled("Before");
     ui.same_line();

@@ -223,7 +223,7 @@ pub(crate) fn banner(
     ui.indent_by(INSET);
     let mut pressed = false;
     ui.group(|| {
-        ui.text_colored(colour, glyph);
+        crate::ui::kit::words::coloured(ui, colour, glyph);
         ui.same_line();
         {
             let room = ui.content_region_avail()[0].min(MESSAGE_W);
@@ -320,13 +320,13 @@ pub(crate) fn step(ui: &Ui, colour: [f32; 4], pending: bool, words: &str) {
         .filled(!pending)
         .build();
     ui.set_cursor_screen_pos([x + 3.0 * radius + 6.0, y]);
-    ui.text_colored(if pending { t::DIM } else { t::TEXT }, words);
+    crate::ui::kit::words::coloured(ui, if pending { t::DIM } else { t::TEXT }, words);
 }
 
 /// The title of a floating status card.
 pub(crate) fn status_title(ui: &Ui, colour: [f32; 4], text: &str) {
     let _font = ui.push_font_with_size(None, ui.text_line_height() + 3.0);
-    ui.text_colored(colour, text);
+    crate::ui::kit::words::coloured(ui, colour, text);
 }
 
 /// A scrollable card a little above the centre of its picture. Its

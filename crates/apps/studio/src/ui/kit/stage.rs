@@ -102,10 +102,10 @@ fn paint_over(ui: &Ui, on: &Touch, over: &[Over]) {
     let at = |p: [f32; 2]| [0, 1].map(|i| on.min[i] + p[i] * (on.max[i] - on.min[i]));
     for part in over {
         match part {
-            Over::Line { from, to, ink } => dl.add_line(at(*from), at(*to), theme::ink(*ink)).build(),
+            Over::Line { from, to, ink } => dl.add_line(at(*from), at(*to), theme::value_ink(*ink)).build(),
             Over::Face { picture, corners, ink } => {
                 let [a, b, c, d] = corners.map(at);
-                ui.get_window_draw_list().add_image_quad(*picture, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], theme::ink(*ink));
+                ui.get_window_draw_list().add_image_quad(*picture, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], theme::value_ink(*ink));
             }
         }
     }
@@ -137,9 +137,9 @@ impl Stage<'_> {
     fn paint(&self, ui: &Ui, size: [f32; 2], over: &[Over], [from, to]: [[f32; 2]; 2], does: Option<Does>) -> StageHit {
         let on = touch(ui, &label("", self.id), size, &self.tip);
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, t::WELL);
+        fill(&dl, on.min, on.max, if self.picture.is_some() { theme::STAGE } else { t::WELL });
         match self.picture {
-            Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, from, to, theme::ink([1.0; 4])),
+            Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, from, to, theme::value_ink(theme::IMAGE)),
             None => self.nothing(ui, &on),
         }
         paint_over(ui, &on, over);

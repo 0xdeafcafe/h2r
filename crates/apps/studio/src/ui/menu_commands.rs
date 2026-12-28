@@ -105,7 +105,7 @@ impl Studio {
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
             Blockout => (!app.session.is_open()).then_some("Open a level first"),
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
-            FoldPanes | LockLayout => None,
+            FoldPanes | LockLayout | ColourTheme(_) => None,
             ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
@@ -136,6 +136,7 @@ impl Studio {
             Assistant => app.frame.assistant.out,
             FoldPanes => self.shell.folded(),
             LockLayout => app.frame.panel.locked,
+            ColourTheme(theme) => crate::theme::shown_choice() == theme,
             _ => false,
         }
     }
@@ -220,6 +221,11 @@ impl Studio {
                 app.frame.panel.locked = !app.frame.panel.locked;
             }
             ResetLayout => app.reset_layout(),
+            ColourTheme(theme) => {
+                if let Err(why) = crate::theme::choose(theme) {
+                    app.error(format!("The theme was not kept: {why}"));
+                }
+            }
         }
     }
 

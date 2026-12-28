@@ -71,7 +71,7 @@ impl PieceCard<'_> {
         };
         let uv = |p: [f32; 2]| [0, 1].map(|i| p[i] / self.size[i].max(1) as f32);
         let draw = ui.get_window_draw_list();
-        let ink = theme::ink([1.0; 4]);
+        let ink = theme::value_ink(theme::IMAGE);
         if self.faces.is_empty() || self.faces.len() > FACES {
             draw.add_image(picture, place(lo), place(hi), uv(lo), uv(hi), ink);
             return;

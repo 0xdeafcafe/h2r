@@ -72,18 +72,18 @@ impl DayLine<'_> {
         let points: Vec<[f32; 2]> = self.heights.iter().enumerate().map(|(n, up)| at(n as f32 * each, *up)).collect();
         for (n, pair) in self.heights.windows(2).enumerate() {
             let [left, right] = [pair[0], pair[1]].map(air);
-            dl.add_rect_across([points[n][0], a[1]], [points[n + 1][0], b[1]], theme::ink(left), theme::ink(right));
+            dl.add_rect_across([points[n][0], a[1]], [points[n + 1][0], b[1]], theme::value_ink(left), theme::value_ink(right));
         }
         fill(&dl, [a[0], middle], b, t::DAY_GROUND);
         for hour in self.marks {
             let [x, _] = at(*hour, 0.0);
-            fill(&dl, [x - 1.0, b[1] - space::EDGE], [x + 1.0, b[1]], t::GOLD);
+            fill(&dl, [x - 1.0, b[1] - space::EDGE], [x + 1.0, b[1]], t::STAGE_GOLD);
         }
-        dl.add_polyline(points, theme::ink(t::TEXT)).thickness(1.5).build();
+        dl.add_polyline(points, theme::ink(t::MARK)).thickness(1.5).build();
         let now = at(self.hour, up_at(self.heights, self.hour));
-        fill(&dl, [now[0], a[1]], [now[0] + 1.0, b[1]], theme::faded(t::TEXT, 0.5));
-        dl.add_circle(now, SUN + 1.5, theme::ink(t::WINDOW)).filled(true).build();
-        dl.add_circle(now, SUN, theme::ink(t::GOLD)).filled(true).build();
+        fill(&dl, [now[0], a[1]], [now[0] + 1.0, b[1]], theme::faded(t::MARK, 0.5));
+        dl.add_circle(now, SUN + 1.5, theme::ink(t::MARK_EDGE)).filled(true).build();
+        dl.add_circle(now, SUN, theme::ink(t::STAGE_GOLD)).filled(true).build();
         line(&dl, a, b, t::LINE);
         for hour in WRITTEN {
             let words = format!("{hour:02}");
@@ -100,11 +100,11 @@ pub(crate) fn ground(ui: &Ui, id: &str, width: f32, tip: Tip<'_>, light: Option<
     let hit = touch(ui, &format!("##{id}"), [width, DAY], &tip);
     let dl = theme::paint();
     let [x, y] = hit.min;
-    fill(&dl, hit.min, hit.max, if selected { t::SELECTED_IDLE } else { hit.ease(t::WINDOW, t::LINE, t::ACCENT) });
+    fill(&dl, hit.min, hit.max, if selected { t::SELECTED_IDLE } else { hit.ease(t::WINDOW, t::ROW_HOVER, t::SELECTED_CARD) });
     let mut value = String::from("No light data");
     if let Some([r, g, b]) = light {
         let [red, green, blue] = [r, g, b].map(|c| c.clamp(0.0, 1.0).powf(1.0 / 2.2));
-        fill(&dl, [x + 4.0, y + 22.0], [hit.max[0] - 4.0, y + 41.0], [red, green, blue, 1.0]);
+        super::touch::fill_value(&dl, [x + 4.0, y + 22.0], [hit.max[0] - 4.0, y + 41.0], [red, green, blue, 1.0]);
         value = format!("{:.2} linear", 0.2126 * r + 0.7152 * g + 0.0722 * b);
     }
     text(ui, &dl, x + 5.0, y, 22.0, width - 10.0, t::TEXT, tip.name);
@@ -243,8 +243,8 @@ pub(crate) fn match_hour(ui: &Ui, wide: f32, hour: Option<i32>, off: Option<&str
     let at = |h: i32| x + w * h as f32 / HOURS;
     let sky = |h: i32| air(-((h as f32 / HOURS) * std::f32::consts::TAU).cos() * HIGH);
     for h in 0..24 {
-        dl.add_rect_across([at(h), y], [at(h + 1), y + DAY], theme::ink(sky(h)), theme::ink(sky(h + 1)));
-        fill(&dl, [at(h), y + DAY - if h % 6 == 0 { 14.0 } else { 6.0 }], [at(h) + 1.0, y + DAY], t::DIM);
+        dl.add_rect_across([at(h), y], [at(h + 1), y + DAY], theme::value_ink(sky(h)), theme::value_ink(sky(h + 1)));
+        fill(&dl, [at(h), y + DAY - if h % 6 == 0 { 14.0 } else { 6.0 }], [at(h) + 1.0, y + DAY], t::MARK_PART);
     }
     for h in WRITTEN {
         let label = format!("{h:02}");
@@ -254,10 +254,10 @@ pub(crate) fn match_hour(ui: &Ui, wide: f32, hour: Option<i32>, off: Option<&str
     }
     if let Some(h) = hour {
         let left = at(h);
-        fill(&dl, [left - 1.0, y], [left + 1.0, y + DAY], t::TEXT);
+        fill(&dl, [left - 1.0, y], [left + 1.0, y + DAY], t::MARK);
         let centre = [left.clamp(x + SUN, (x + w - SUN).max(x + SUN)), y + DAY * 0.5];
-        dl.add_circle(centre, SUN + 1.5, theme::ink(t::WINDOW)).filled(true).build();
-        dl.add_circle(centre, SUN, theme::ink(t::GOLD)).filled(true).build();
+        dl.add_circle(centre, SUN + 1.5, theme::ink(t::MARK_EDGE)).filled(true).build();
+        dl.add_circle(centre, SUN, theme::ink(t::STAGE_GOLD)).filled(true).build();
     }
     finish(ui, &dl, [x, y], [x + w, y + DAY], on.focused, false);
     end_at(ui, [x, y + DAY + size::ROW]);

@@ -32,7 +32,7 @@ pub(super) fn place(centre: [f32; 2], r: f32, [hue, out]: [f32; 2]) -> [f32; 2] 
 
 /// A colour, greyed with the part it is on.
 pub(super) fn whole([r, g, b]: [f32; 3]) -> [f32; 4] {
-    theme::ink([r, g, b, 1.0])
+    theme::value_ink([r, g, b, 1.0])
 }
 
 /// The wheel itself, as bright as `v`.
@@ -41,21 +41,21 @@ pub(super) fn face(dl: &Paint, centre: [f32; 2], r: f32, v: f32) {
     let hues = (0..=ROUND).map(|n| n as f32 / ROUND as f32);
     let rim: Vec<_> = hues.map(|h| (place(centre, r, [h, 1.0]), whole(from_hsv([h, 1.0, v])))).collect();
     dl.add_fan(centre, whole([v; 3]), &rim);
-    dl.add_arc(centre, r, 0.0, std::f32::consts::TAU, t::FIELD_LINE, 1.0);
+    dl.add_arc(centre, r, 0.0, std::f32::consts::TAU, theme::ink(t::FIELD_LINE), 1.0);
 }
 
 /// The mark on a square or a wheel.
 pub(super) fn spot(dl: &Paint, at: [f32; 2], c: [f32; 3]) {
     let [r, g, b] = c;
     dl.add_circle(at, 6.0, theme::HANDLE_SHADOW).build();
-    dl.add_circle(at, 5.0, [1.0; 4]).build();
+    dl.add_circle(at, 5.0, t::MARK).build();
     dl.add_circle(at, 3.5, [r, g, b, 1.0]).build();
 }
 
 /// Where the colour was: a mark with nothing in it.
 pub(super) fn ring(dl: &Paint, at: [f32; 2]) {
     dl.add_circle(at, 6.0, theme::HANDLE_SHADOW).filled(false).thickness(1.0).build();
-    dl.add_circle(at, 5.0, [1.0; 4]).filled(false).thickness(1.5).build();
+    dl.add_circle(at, 5.0, t::MARK).filled(false).thickness(1.5).build();
 }
 
 #[cfg(test)]

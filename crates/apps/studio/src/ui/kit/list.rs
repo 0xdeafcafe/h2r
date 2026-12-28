@@ -32,7 +32,7 @@ const GRIP_H: f32 = 12.0;
 const NUMBER_W: f32 = 20.0;
 const FRAME: f32 = 1.0;
 const FOOT_H: f32 = 28.0;
-const GRIP_INK: [f32; 4] = [95.0 / 255.0, 95.0 / 255.0, 100.0 / 255.0, 1.0];
+const GRIP_INK: [f32; 4] = t::GRIP_INK;
 
 /// What a list has picked and shows, kept by the page that shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -519,11 +519,11 @@ impl<'a> BlockList<'a> {
         let dl = theme::paint();
         fill(&dl, on.min, on.max, row_fill(&on, is, focused));
         if picked.side.visible && n == picked.on {
-            fill(&dl, on.min, [x + 3.0, on.max[1]], t::ACCENT);
+            fill(&dl, on.min, [x + 3.0, on.max[1]], if lit { t::ON_SELECTED } else { t::ACCENT });
         }
         let grip = x + space::icon();
         let top = mid(y, size::row(), GRIP_H);
-        let grip_ink = if self.off.is_some() { theme::faded(GRIP_INK, super::row::DISABLED_ICON) } else { GRIP_INK };
+        let grip_ink = if lit { t::ON_SELECTED } else if self.off.is_some() { theme::faded(GRIP_INK, super::row::DISABLED_ICON) } else { GRIP_INK };
         if !picked.side.visible || on.hovered || on.held {
             super::pane::grip(&dl, [grip, top], [grip + GRIP_W, top + GRIP_H], grip_ink);
         }

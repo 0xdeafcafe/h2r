@@ -24,7 +24,7 @@ use crate::ui::kit::bar;
 use crate::ui::kit::easel::{Easel, EaselHit, Lies, Mark, View};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{fill, line, mid, still, text};
+use crate::ui::kit::touch::{fill_value as fill, line, mid, still, text};
 use crate::ui::screens::parts::Run;
 use crate::ui::shell::Cx;
 
@@ -857,9 +857,9 @@ fn drag_marks(drag: &Drag, hand: &Hand, straight: bool, hit: &EaselHit, marks: &
     match drag {
         Drag::Line { from } => {
             let to = if straight && hand.hold == Hold::Line { level(*from, hit.at) } else { hit.at };
-            marks.push(Mark::Line { from: *from, to, ink: ink(hand.colour()) });
+            marks.push(Mark::Stroke { from: *from, to, ink: ink(hand.colour()) });
         }
-        Drag::Blend { from } => marks.push(Mark::Line { from: *from, to: hit.at, ink: ink(hand.colour()) }),
+        Drag::Blend { from } => marks.push(Mark::Stroke { from: *from, to: hit.at, ink: ink(hand.colour()) }),
         _ => {}
     }
 }

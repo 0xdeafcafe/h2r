@@ -549,7 +549,7 @@ fn stop(dl: &theme::Paint, [x, y]: [f32; 2], c: Colour, on: bool, going: bool) {
         dl.add_poly(&shape(2.0), theme::ink(theme::faded(t::ACCENT_HOVER, faint)));
     }
     dl.add_poly(&shape(0.5), theme::ink(theme::faded(edge, faint)));
-    dl.add_poly(&shape(-1.0), theme::ink(theme::faded(c.ink(), faint)));
+    dl.add_poly(&shape(-1.0), theme::value_ink(theme::faded(c.ink(), faint)));
     if c.strength > 1.0 {
         // A light over white has a white foot.
         fill(dl, [x - HALF + 1.0, foot - 4.0], [x + HALF - 1.0, foot - 1.0], theme::faded(t::MARK, faint));

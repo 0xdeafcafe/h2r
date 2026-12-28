@@ -131,7 +131,7 @@ impl<'a> Model<'a> {
             let fit = (room[0] / w as f32).min(room[1] / h as f32);
             let [w, h] = [w as f32 * fit, h as f32 * fit];
             let from = [(at[0] + (size[0] - w) * 0.5).round(), (at[1] + (size[1] - h) * 0.5).round()];
-            ui.get_window_draw_list().add_image(picture, from, [from[0] + w, from[1] + h], [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, bright]));
+            ui.get_window_draw_list().add_image(picture, from, [from[0] + w, from[1] + h], [0.0; 2], [1.0; 2], theme::value_ink(theme::white(bright)));
             return;
         }
         // The font has the mark at one size.

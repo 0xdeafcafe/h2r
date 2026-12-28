@@ -53,7 +53,7 @@ impl Captioned {
         };
         let _font = crate::ui::kit::words::push_title_at(ui, self.caption_size(width, band, measured));
         let [wide, tall] = ui.calc_text_size(caption);
-        dl.add_text([mid(x, width, wide), mid(foot, band, tall)], t::TEXT, caption);
+        dl.add_text([mid(x, width, wide), mid(foot, band, tall)], crate::theme::ink(t::TEXT), caption);
         fill(&dl, [x, foot], [max[0], foot + 1.0], t::FIELD_LINE);
         line(&dl, min, max, t::FIELD_LINE);
         tips::last(ui, tip);

@@ -67,7 +67,7 @@ impl Sizes {
         self.scale = (lies.b[0] - lies.a[0]) / base[0].max(1) as f32;
         let [a, b] = lies.seen(on.min, on.max);
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, t::DOCUMENT);
+        fill(&dl, on.min, on.max, theme::VIEWPORT_BG);
         let wide = b[0] - a[0];
         let tall = b[1] - a[1];
         // At least the two hit strips must remain distinct.
@@ -162,7 +162,7 @@ impl Sizes {
 fn cross([x, y]: [f32; 2]) {
     let dl = theme::paint();
     let [x, y] = [x, y].map(f32::round);
-    for (r, ink) in [(1.0, t::DOCUMENT), (0.0, t::TEXT)] {
+    for (r, ink) in [(1.0, t::MARK_EDGE), (0.0, t::MARK)] {
         fill(&dl, [x - 7.0 - r, y - r], [x + 8.0 + r, y + 1.0 + r], ink);
         fill(&dl, [x - r, y - 7.0 - r], [x + 1.0 + r, y + 8.0 + r], ink);
     }
@@ -189,7 +189,7 @@ fn tiles(
                 if left >= to[0] || right <= from[0] { continue; }
                 if let Some(id) = fetch([x, y, w, h]) {
                     ui.get_window_draw_list().add_image(
-                        id, [left, top], [right, bottom], [0.0; 2], [1.0; 2], theme::ink([1.0; 4]),
+                        id, [left, top], [right, bottom], [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE),
                     );
                 } else {
                     fill(&dl, [left, top], [right, bottom], t::WELL);

@@ -15,8 +15,8 @@ use super::tips::{self, Bound, Tip};
 use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, mid, over, text, tight, touch};
 use crate::theme;
 
-const ROW_HOVER: [f32; 4] = [47.0 / 255.0, 47.0 / 255.0, 51.0 / 255.0, 1.0];
-pub(super) const CELL_LINE: [f32; 4] = [46.0 / 255.0, 46.0 / 255.0, 49.0 / 255.0, 1.0];
+const ROW_HOVER: [f32; 4] = t::ROW_HOVER;
+pub(super) const CELL_LINE: [f32; 4] = t::CELL_LINE;
 pub(super) const DISABLED_ICON: f32 = 0.45;
 
 /// Whether the row uses the active selection colours.
@@ -306,7 +306,7 @@ impl<'a> Row<'a> {
             fill(&dl, a, b, if picking && lit { t::DIALOG_PICK } else { row_fill(&face, self.selected, self.focused) });
         }
         let [label_ink, note_ink] = if selection.is_some() {
-            [theme::on_select(lit, ink), t::DIM]
+            [theme::on_select(lit, ink), theme::on_select(lit, t::DIM)]
         } else if disabled {
             [t::DISABLED; 2]
         } else {
@@ -321,7 +321,7 @@ impl<'a> Row<'a> {
             && (lead..lead + size::ICON).contains(&ui.io().mouse_pos()[0]);
         if !self.list {
             if let Some(open) = self.open {
-                icon::draw_at(ui, if open { Icon::Opened } else { Icon::Closed }, [at, icon_y], size::ICON, icon_alpha);
+                icon::on_face(ui, if open { Icon::Opened } else { Icon::Closed }, [at, icon_y], size::ICON, icon_alpha, lit);
                 if on.clicked && on_arrow && ui.is_mouse_released(MouseButton::Left) {
                     hit.fold = Some(!open);
                     hit.clicked = false;
@@ -342,7 +342,7 @@ impl<'a> Row<'a> {
         }
         if let Some(ink) = self.swatch {
             let (a, b) = ([at, y + 5.0], [at + SWATCH_W, y + height - 5.0]);
-            fill(&dl, a, b, theme::faded(ink, icon_alpha));
+            super::touch::fill_value(&dl, a, b, theme::faded(ink, icon_alpha));
             line(&dl, a, b, t::LINE);
             at += SWATCH_W + icon_gap;
         }
@@ -354,11 +354,11 @@ impl<'a> Row<'a> {
             let faint = if !disabled && self.dim && !lit { 0.4 } else { icon_alpha };
             let a = [at, mid(y, height, PICTURE[1])];
             let b = [a[0] + PICTURE[0], a[1] + PICTURE[1]];
-            super::card::picture::part(ui, picture, [a, b], [[0.0; 2], [1.0; 2]], theme::ink([1.0, 1.0, 1.0, faint]));
+            super::card::picture::part(ui, picture, [a, b], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::white(faint)));
             line(&dl, a, b, t::FIELD_LINE);
             at = b[0] + icon_gap;
         } else if let Some(icon) = self.icon {
-            icon::draw_at(ui, icon, [at, icon_y], size::ICON, icon_alpha);
+            icon::on_face(ui, icon, [at, icon_y], size::ICON, icon_alpha, lit);
             at += size::ICON + icon_gap;
         }
         let end = b[0] - trail - if selection.is_some() { space::word() } else { space::edge() };
@@ -402,7 +402,7 @@ impl<'a> Row<'a> {
                 fill(&dl, side.min, side.max, t::SELECTED);
             }
             if trail >= size::ICON && (!self.trail_waits || face.hovered || on.focused || side.focused) {
-                icon::draw_at(ui, icon, [mid(side.min[0], trail, size::ICON), icon_y], size::ICON, icon_alpha);
+                icon::on_face(ui, icon, [mid(side.min[0], trail, size::ICON), icon_y], size::ICON, icon_alpha, lit);
             }
             side.ring(ui, &dl, lit || side.held);
             hit.trail = side.clicked;
@@ -594,11 +594,12 @@ impl<'ui> Table<'ui> {
         let posed = crate::ui::kit::touch::posed();
         let pressed = posed == Some(crate::ui::kit::touch::Pose::Pressed);
         let hovered = posed == Some(crate::ui::kit::touch::Pose::Hovered);
-        let fill = if pressed { t::SELECTED } else if hovered { t::ROW_LIT } else { t::SELECTED_IDLE };
+        let active = if theme::is_light() { t::PICKED } else { t::SELECTED };
+        let fill = if pressed { active } else if hovered { t::ROW_LIT } else { t::SELECTED_IDLE };
         let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
         let _header = ui.push_style_color(StyleColor::Header, theme::look_colour(fill));
         let _hover = ui.push_style_color(StyleColor::HeaderHovered, theme::look_colour(t::ROW_LIT));
-        let _active = ui.push_style_color(StyleColor::HeaderActive, theme::look_colour(t::SELECTED));
+        let _active = ui.push_style_color(StyleColor::HeaderActive, theme::look_colour(active));
         let flags = SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP;
         let on = selectable(ui, label, selected || hovered || pressed, [0.0, height], flags, &tip.key(Bound::Focused("Return")));
         ui.with_table_background_channel(|| on.ring(ui, &theme::paint(), false));
@@ -776,7 +777,7 @@ pub(crate) fn table_row_with(
         let lead = match icon.filter(|_| n == 0) {
             Some(icon) if w >= space::edge() + size::ICON => {
                 let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
-                icon::draw_at(ui, icon, [x + space::edge(), mid(y, size::row(), size::ICON)], size::ICON, alpha);
+                icon::on_face(ui, icon, [x + space::edge(), mid(y, size::row(), size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
                 size::ICON + space::icon()
             }
             _ => 0.0,
@@ -883,7 +884,7 @@ impl ChoiceRow<'_> {
             let mut lead = 0.0;
             if n == 0 && cw >= space::edge() + size::ICON {
                 let alpha = if disabled { DISABLED_ICON } else { 1.0 };
-                icon::draw_at(ui, self.icon, [x + space::edge(), mid(y, size::row(), size::ICON)], size::ICON, alpha);
+                icon::on_face(ui, self.icon, [x + space::edge(), mid(y, size::row(), size::ICON)], size::ICON, alpha, lit);
                 lead = size::ICON + space::icon();
             }
             cell(ui, c, [x + cx + lead, y], cw - lead, size::row(), ink, self.cells.get(n).copied().unwrap_or(""));

@@ -336,7 +336,7 @@ impl Settings {
     }
 }
 
-const SECTION_HOVER: [f32; 4] = [71.0 / 255.0, 71.0 / 255.0, 77.0 / 255.0, 1.0];
+const SECTION_HOVER: [f32; 4] = t::SECTION_HOVER;
 
 fn section_face(dl: &Paint, a: [f32; 2], b: [f32; 2], on: &Touch) {
     let (top, bottom) = t::wash(t::BAND);

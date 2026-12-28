@@ -67,7 +67,7 @@ impl<'a> Unwrapped<'a> {
             Look::Checker => {
                 let [w, h] = self.size.map(|v| v as f32);
                 let corners = [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]];
-                out.extend(self.checker.map(|picture| Mark::Face { picture, corners, ink: [1.0; 4] }));
+                out.extend(self.checker.map(|picture| Mark::Face { picture, corners, ink: theme::IMAGE }));
             }
             Look::Stretch => out.push(Mark::Tints(self.stretched)),
         }

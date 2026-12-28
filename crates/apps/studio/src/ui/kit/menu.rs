@@ -20,7 +20,7 @@ const POPUP_INSET: [f32; 2] = [1.0, 3.0];
 const ICON_COLUMN: f32 = 20.0;
 const LABEL_X: f32 = 4.0 + ICON_COLUMN + 8.0;
 const RULE_X: f32 = 28.0;
-const RULE_COLOUR: [f32; 4] = [58.0 / 255.0, 58.0 / 255.0, 62.0 / 255.0, 1.0];
+const RULE_COLOUR: [f32; 4] = t::RULE_COLOUR;
 const TRAIL_GAP: f32 = 8.0 + 24.0;
 const MORE_SIZE: f32 = 12.0;
 const HEAD_H: f32 = 20.0;
@@ -358,12 +358,12 @@ impl<'a> MenuRow<'a> {
                 edge[3] = icon_alpha;
                 line(&dl, [at[0] - 2.0, at[1] - 2.0], [at[0] + 18.0, at[1] + 18.0], edge);
             }
-            icon::draw_at(ui, icon, at, size::ICON, icon_alpha);
+            icon::on_face(ui, icon, at, size::ICON, icon_alpha, lit);
         }
         let ink = if disabled {
             t::DISABLED
         } else if lit {
-            [1.0; 4]
+            t::ON_SELECTED
         } else if self.danger {
             t::ERROR
         } else {
@@ -372,9 +372,9 @@ impl<'a> MenuRow<'a> {
         let underline = (ui.io().key_alt() || on.focused || (ui.is_window_focused() && super::keys::steering())).then(|| letter.map(|(at, _)| at)).flatten();
         words_at(ui, &dl, [on.min[0] + LABEL_X, y], size::MENU_ROW, ink, &words, underline);
         let right = on.max[0] - space::word() - more;
-        text(ui, &dl, right - chord_w, y, size::MENU_ROW, chord_w + 1.0, if lit { [1.0; 4] } else { t::DIM }, &chord);
+        text(ui, &dl, right - chord_w, y, size::MENU_ROW, chord_w + 1.0, if lit { t::ON_SELECTED } else { t::DIM }, &chord);
         if self.more {
-            icon::draw_at(ui, Icon::Closed, [right, mid(y, size::MENU_ROW, more)], more, icon_alpha);
+            icon::on_face(ui, Icon::Closed, [right, mid(y, size::MENU_ROW, more)], more, icon_alpha, lit);
         }
         on.ring(ui, &dl, lit);
         let typed = letter.is_some_and(|(_, c)| ui.is_window_focused() && super::keys::letter(ui) == Some(c));

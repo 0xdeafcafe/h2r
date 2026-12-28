@@ -7,7 +7,7 @@ use dear_imgui_rs::{Drag, MouseCursor, NumericFormat, StyleColor, Ui};
 
 use super::tips;
 use super::tokens::{ACCENT, DIM, LINE, TEXT, space};
-use crate::{theme::{AXES, AXIS_EDGE, CONTROL_R, FAINT, HIDDEN_TEXT, VALUE_FILL, VALUE_FILL_DRAG, VALUE_FILL_HOVER, faded, hidden, ink, paint, pop_colours, pop_vars, push_colour, push_padding}, ui::kit::tokens::density::control_h, ui::kit::field::state::field_input, ui::kit::words::fit, ui::kit::focus::focus_ring, ui::kit::focus::keyboard_focus, ui::kit::field::state::read_only_now, ui::kit::words::text_top, ui::kit::field::state::unset_ink};
+use crate::{theme::{AXES, AXIS_EDGE, CONTROL_R, FAINT, HIDDEN_TEXT, VALUE_FILL, VALUE_FILL_DRAG, VALUE_FILL_HOVER, hidden, ink, paint, pop_colours, pop_vars, push_colour, push_padding}, ui::kit::tokens::density::control_h, ui::kit::field::state::field_input, ui::kit::words::fit, ui::kit::focus::focus_ring, ui::kit::focus::keyboard_focus, ui::kit::field::state::read_only_now, ui::kit::words::text_top, ui::kit::field::state::unset_ink};
 
 /// How far a press on a number box moves before it is a scrub, not a
 /// click that types.
@@ -228,7 +228,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let pad_x = if sheet.is_some() { space::FIELD + 1.0 } else { space::edge() };
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [pad_x + inset, pad_y]);
     let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
-    let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, faded(TEXT, 0.0)));
+    let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, HIDDEN_TEXT));
     ui.set_next_item_width(w);
     field_input(ui, &label, || ui.input_text(&label, &mut text).auto_select_all(true).build());
     drop(hidden_text);

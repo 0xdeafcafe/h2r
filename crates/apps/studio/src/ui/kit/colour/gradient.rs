@@ -154,7 +154,7 @@ pub(super) fn paint(dl: &Paint, a: [f32; 2], b: [f32; 2], along: &Along<'_>, kep
     let ink = |place: f64| {
         let c = kept.read(at(place));
         let [r, g, bl, _] = c.ink();
-        theme::ink([r, g, bl, c.alpha])
+        theme::value_ink([r, g, bl, c.alpha])
     };
     let mut cuts: Vec<f32> = vec![0.0, 1.0];
     cuts.extend((0..stops::count(k)).filter_map(|n| stops::place(k, n)).map(|p| along.share(p)));

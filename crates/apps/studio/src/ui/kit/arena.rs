@@ -8,7 +8,7 @@ use super::icon::Icon;
 use super::stage::Stage;
 use super::tips::{self, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, glass, line, text};
+use super::touch::{end_at, fill, glass, text};
 use crate::theme;
 
 /// The camera's projection from the top left, in fractions of the frame.
@@ -102,7 +102,7 @@ impl Arena<'_> {
                 if !bounds.contains(p) {
                     continue;
                 }
-                let ink = pin.team.map_or(t::GOLD, |team| {
+                let ink = pin.team.map_or_else(|| theme::look_colour(t::STAGE_GOLD), |team| {
                     let [r, g, b] = theme::team_color(team).map(|c| f32::from(c) / 255.0);
                     [r, g, b, 1.0]
                 });
@@ -116,18 +116,18 @@ impl Arena<'_> {
                 if let Some(tag) = tag {
                     placed.push(tag);
                     let tip = [p[0].clamp(tag.min[0], tag.max[0]), p[1].clamp(tag.min[1], tag.max[1])];
-                    dl.add_line(p, tip, t::MARK_EDGE).thickness(3.0).build();
-                    dl.add_line(p, tip, ink).thickness(1.5).build();
+                    dl.add_line(p, tip, theme::ink(t::MARK_EDGE)).thickness(3.0).build();
+                    dl.add_line(p, tip, theme::value_ink(ink)).thickness(1.5).build();
                     fill(&dl, tag.min, tag.max, t::MARK_EDGE);
                     let on = hover || pin.selected;
-                    line(&dl, tag.min, tag.max, if on { t::MARK } else { ink });
-                    fill(&dl, tag.min, [tag.min[0] + 3.0, tag.max[1]], ink);
+                    dl.outline(tag.min, tag.max, if on { theme::ink(t::MARK) } else { theme::value_ink(ink) });
+                    super::touch::fill_value(&dl, tag.min, [tag.min[0] + 3.0, tag.max[1]], ink);
                     text(ui, &dl, tag.min[0] + space::EDGE, tag.min[1], size::CHIP, width - space::EDGE, t::MARK, pin.name);
                 }
-                dl.add_circle(p, 6.0, t::MARK_EDGE).filled(true).build();
-                dl.add_circle(p, 4.0, ink).filled(true).build();
+                dl.add_circle(p, 6.0, theme::ink(t::MARK_EDGE)).filled(true).build();
+                dl.add_circle(p, 4.0, theme::value_ink(ink)).filled(true).build();
                 if pin.selected || hover {
-                    dl.add_circle(p, 8.0, t::MARK).thickness(1.5).build();
+                    dl.add_circle(p, 8.0, theme::ink(t::MARK)).thickness(1.5).build();
                 }
             }
         }

@@ -17,7 +17,8 @@ const CRUMB_SEP: &str = " \u{203a} ";
 
 /// The accent behind a tag kind's tile and chip.
 pub(crate) fn kind_fill(ink: [f32; 4]) -> [f32; 4] {
-    let [r, g, b, _] = t::PANE;
+    let [r, g, b, _] = theme::look_colour(t::PANE);
+    let ink = theme::look_colour(ink);
     [r + (ink[0] - r) * 0.2, g + (ink[1] - g) * 0.2, b + (ink[2] - b) * 0.2, 1.0]
 }
 
@@ -31,7 +32,7 @@ pub(crate) fn kind_tile(ui: &Ui, id: &str, at: [f32; 2], glyph: &str, ink: [f32;
         let _icon = crate::ui::kit::icon::font_size(ui, TILE_GLYPH);
         let [w, h] = ui.calc_text_size(glyph);
         ui.set_cursor_screen_pos([mid(at[0], TILE, w).round(), mid(at[1], TILE, h).round()]);
-        ui.text_colored(ink, glyph);
+        crate::ui::kit::words::coloured(ui, ink, glyph);
     }
     ui.set_cursor_screen_pos(at);
     aside(ui, || touch(ui, id, [TILE, TILE], tip));
@@ -80,26 +81,26 @@ impl Chip<'_> {
         let dl = theme::paint();
         let [x, y] = at;
         let fill = if self.chevron && (on.hovered || on.held) { theme::CONTROL_HOVER } else { self.fill };
-        face(&dl, at, [x + width, y + CHIP_H], Some(fill), self.edge);
+        face(&dl, at, [x + width, y + CHIP_H], Some(theme::ink(fill)), self.edge.map(theme::ink));
         let centre = y + CHIP_H * 0.5;
         let mut left = x + space::WORD;
         if let Some(mark) = self.dot {
             let at = [left + DOT * 0.5, centre];
             match mark {
-                Dot::Clean => dot(&dl, at, DOT * 0.5 - 0.5, theme::FAINT, false),
-                Dot::Unsaved => dot(&dl, at, DOT * 0.5, t::WARN, true),
-                Dot::Saved => dot(&dl, at, DOT * 0.5, t::OK, true),
+                Dot::Clean => dot(&dl, at, DOT * 0.5 - 0.5, theme::ink(theme::FAINT), false),
+                Dot::Unsaved => dot(&dl, at, DOT * 0.5, theme::ink(t::WARN), true),
+                Dot::Saved => dot(&dl, at, DOT * 0.5, theme::ink(t::OK), true),
             }
             left += DOT + space::ICON;
         }
         if let Some(glyph) = self.glyph {
             let [w, h] = ui.calc_text_size(glyph);
-            dl.add_text([left, (centre - h * 0.5).round()], t::TEXT, glyph);
+            dl.add_text([left, (centre - h * 0.5).round()], crate::theme::ink(t::TEXT), glyph);
             left += w + space::ICON;
         }
         let end = x + width - space::WORD - if self.chevron { space::ICON + CHEVRON } else { 0.0 };
         let shown = crate::ui::kit::words::caption_fit_middle(ui, self.text, (end - left).max(0.0) + 0.5);
-        crate::ui::kit::words::caption_text(ui, &dl, [left, (centre - theme::CAPTION_SIZE * 0.5).round() - 1.0], t::TEXT, &shown);
+        crate::ui::kit::words::caption_text(ui, &dl, [left, (centre - theme::CAPTION_SIZE * 0.5).round() - 1.0], theme::ink(t::TEXT), &shown);
         if self.chevron {
             crate::ui::kit::icon::chevron_on(&dl, [x + width - space::WORD - CHEVRON * 0.5, centre], theme::Chevron::Down, 3.5, t::DIM);
         }
@@ -124,10 +125,10 @@ pub(crate) fn path(ui: &Ui, id: &str, [start, centre]: [f32; 2], path: &str, roo
     let mut x = start;
     for (i, crumb) in list.iter().enumerate() {
         if i > 0 {
-            dl.add_text([x, y], t::DISABLED, CRUMB_SEP);
+            dl.add_text([x, y], crate::theme::ink(t::DISABLED), CRUMB_SEP);
             x += measure(CRUMB_SEP);
         }
-        dl.add_text([x, y], theme::FAINT, crumb);
+        dl.add_text([x, y], crate::theme::ink(theme::FAINT), crumb);
         x += measure(crumb);
     }
     ui.set_cursor_screen_pos([start, y]);

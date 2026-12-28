@@ -101,6 +101,11 @@ pub(crate) const TOKENS: &[Token] = &[
     colour!(theme.OK),
     colour!(theme.WARN),
     colour!(theme.INFO),
+    colour!(kit.POSE_BG),
+    colour!(kit.POSE_BONE),
+    colour!(kit.POSE_JOINT),
+    colour!(kit.STAGE_GOLD),
+    colour!(kit.STAGE_LINK),
     colour!(kit.DIALOG_LINE),
     colour!(kit.DIALOG_HEAD),
     colour!(kit.DIALOG_FOOT),
@@ -391,9 +396,9 @@ pub(crate) fn send(change: Edit) -> Result<u64, String> {
     })
 }
 
-pub(crate) fn colour(built: [f32; 4]) -> [f32; 4] {
+pub(crate) fn override_colour(built: [f32; 4]) -> Option<[f32; 4]> {
     SERVICE.with_borrow(|service| {
-        service.as_ref().and_then(|s| s.colours.get(&built.map(f32::to_bits))).copied().unwrap_or(built)
+        service.as_ref().and_then(|s| s.colours.get(&built.map(f32::to_bits))).copied()
     })
 }
 

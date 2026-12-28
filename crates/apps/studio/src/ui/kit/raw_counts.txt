@@ -1,5 +1,5 @@
 # Raw drawing and row layout in Studio screens. Counts may only fall.
-10 fields/fx/sky.rs # sky projection and light-direction dial
+8 fields/fx/sky.rs # sky projection and light-direction dial
 8 fields/view_as_ui.rs # controller vectors and stick guides
 1 ui/about.rs # modal shortcut grid keeps its measured half-column
 1 ui/campaign_evolved_scan.rs # package and entry panes scroll independently

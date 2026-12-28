@@ -85,7 +85,7 @@ impl Moment<'_> {
             return;
         };
         let (from, to) = cover_uv(own, PICTURE, [0.5, 0.5]);
-        ui.get_window_draw_list().add_image(picture, a, b, from, to, theme::ink([1.0, 1.0, 1.0, bright]));
+        ui.get_window_draw_list().add_image(picture, a, b, from, to, theme::value_ink(theme::white(bright)));
         line(dl, a, b, t::LINE);
     }
 }
@@ -94,7 +94,7 @@ fn face(on: &Touch, selected: bool, lit: bool) -> [f32; 4] {
     match (selected, lit) {
         (true, true) => t::SELECTED,
         (true, false) => t::SELECTED_IDLE,
-        _ => on.ease(theme::FLAT_BUTTON, t::WINDOW, t::LINE),
+        _ => on.ease(theme::FLAT_BUTTON, t::ROW_HOVER, theme::PRESS),
     }
 }
 
@@ -160,7 +160,7 @@ pub(crate) fn point(ui: &Ui, id: &str, tip: &Tip<'_>, time: &str, selected: bool
     fill(&dl, on.min, on.max, face(&on, selected, lit));
     let y = on.min[1];
     let middle = (y + POINT * 0.5).floor();
-    diamond(&dl, [on.min[0] + space::EDGE + 6.0, middle], 4.0, t::GOLD);
+    diamond(&dl, [on.min[0] + space::EDGE + 6.0, middle], 4.0, theme::on_select(lit, t::GOLD));
     let x = on.min[0] + space::EDGE + 12.0 + space::WORD;
     let end = on.max[0] - space::EDGE;
     let time_w = ui.calc_text_size(time)[0].ceil();

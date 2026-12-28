@@ -1278,3 +1278,20 @@ fn shell_open_tags_shows_the_library_and_keeps_the_front() {
     let v = call(&mut api, &mut blank, m::SHELL_OPEN, json!({"page": "tags"}));
     assert_eq!(v["library"]["scope"], "all", "{v}");
 }
+
+#[test]
+fn theme_is_a_preference_and_captures_can_override_it() {
+    let (mut api, mut app) = (Api::new(), App::new());
+    let before = crate::theme::choice();
+    let got = call(&mut api, &mut app, m::SHELL_THEME, json!({"theme":"light"}));
+    assert_eq!(got, json!({"theme":"light","effective":"light"}));
+    for method in [m::SHELL_THEME, m::SHELL_CAPTURE] {
+        assert_eq!(code_of(api.call(&mut app, method, json!({"theme":"other"}))), code::INVALID_PARAMS);
+    }
+    {
+        let _shot = crate::theme::photograph(crate::theme::Theme::Dark);
+        assert!(!crate::theme::is_light());
+        assert_eq!(call(&mut api, &mut app, m::SHELL_THEME, json!({})), got);
+    }
+    crate::theme::choose(before).unwrap();
+}

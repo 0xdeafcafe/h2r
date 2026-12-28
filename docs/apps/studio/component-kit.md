@@ -75,24 +75,36 @@ Text is Selawik. Its "…" has one dot, so U+2026 comes from Inter.
 
 ## Colour
 
-| Role | Colour | Says |
-|---|---|---|
-| Window, pane, document, popup | `2d2d30` `252526` `1e1e1e` `1b1b1c` | Depth, darkest is the work |
-| Field, its line, a line | `333337` `434346` `3f3f46` | You can type here |
-| Text, label, quiet, off | `f1f1f1` `d0d0d0` `a0a0a0` `7a7a7a` | How much it matters |
-| Accent | `007acc` | One thing at a time: the tool in hand, the front tab, the pane with the keyboard, the main button |
-| Selected, selected elsewhere | `2a76c9` `3f3f46` | What a key acts on |
-| Focus, link | `55aaff` | Where the keyboard is; a click goes somewhere |
-| Value | `1f4a6b` | How far along its range a number is |
-| Changed | `4ea6ea` | Differs from the disc, in every level |
-| Gold | `e8c15a` | This level alone; a warning; a key on a timeline |
-| Good, bad | `7cc36e` `e8685c` | A check's answer |
-| Playing, nothing open | `c45000` `66206f` | The status bar only |
-| Rails | `3f7fb5` `5c9a50` `b98a3a` `8a6fc0` | Which section or list a field is in; two that touch never match |
+The person chooses **Dark**, **Light** or **As the computer is set** in
+**Settings > Appearance**, **View > Theme** or the command pane (`/theme`).
+Dark is the default. `theme/appearance.rs` holds the preference separately
+from the palette used by the current frame. The next frame takes the new
+colours before drawing any controls. The desktop keeps `h2studio.theme`
+beside the person's `h2studio.ini`. The browser keeps `h2r.studio.theme`
+in local storage. System uses dark if the host reports no preference.
 
-A switch that is on (`Tool::switch`) has a dark face and a `55aaff` edge, not a
-blue face, which is the tool in hand (`Tool::on`).
-Colour never says a thing alone: there is an icon, a word or a mark with it.
+| Role | Dark | Light |
+|---|---|---|
+| Window, pane, document, popup | `2d2d30 252526 1e1e1e 1b1b1c` | `efeff2 f8f8fa ffffff fdfdfe` |
+| Field, its outline, decorative rule | `333337 434346 3f3f46` | `ffffff 787984 c9cad1` |
+| Text, label, quiet, off | `f1f1f1 d0d0d0 a0a0a0 7a7a7a` | `101014 303038 535660 62636b` |
+| Active tool, focused pane and primary button | `007acc` | `007acc` |
+| Selected, selected elsewhere | `2a76c9 3f3f45` | `006cba cddff1` |
+| Focus and links, value fill | `55aaff 1f4a6b` | `005596 c9e5fa` |
+| Changed, warning, good, bad | `4ea6ea e8c15a 7cc36e e8685c` | `005995 795300 206329 a32920` |
+| Playing, nothing open | `c45000 66206f` | `aa4200 66206f` |
+| Form rails | `3f7fb5 5c9a50 b98a3a 8a6fc0` | `236595 397030 83580c 674398` |
+
+`theme/palette.rs` pairs each built swatch with its light colour and
+neighbour for contrast. Use `theme::ink` for the interface, `look_colour`
+for ImGui style slots and `value_ink` or `touch::fill_value` for pixels,
+team colours and user swatches. Keep an icon, word or mark beside colour.
+The World grid and model and picture surrounds stay dark. Diagrams,
+scripts and forms take the document palette. The kit stores a separate
+icon sheet per appearance, with reversed artwork on blue in Light.
+Pose thumbnails include the resolved backing, bone and joint colours in
+their cache key. Use the stage guide colours for marks over dark previews
+and the document colours for captions outside them.
 
 The frame, active tab, section, button and status ramps use the stops below.
 Floating cards and picture overlays use translucent fills and an inset light
@@ -106,7 +118,8 @@ The colour and number fields write `<data>/studio/look-values.txt`, where
 `<data>` is Studio's data root (`--data` or the default). The page shows
 the path. **Copy as code** puts the changed Rust consts and their source
 locations on the clipboard. **Reset all** removes the file. The built
-values apply when the file is absent.
+palette applies when the file is absent. An explicit colour overrides the
+same built swatch in either theme. Resetting it restores the chosen palette.
 
 The file takes one case-sensitive `name = value` per line in UTF-8, up to
 64 KiB. Colours are RGBA arrays in display sRGB with channels from 0 to 1. Sizes and gaps
@@ -1195,6 +1208,11 @@ The other 2× fixtures use the same directory and keep the 1× files.
 - `ui/kit/raw.rs` counts raw strokes, words, progress bars, same-line
   placement and next-item widths. Each line in `ui/kit/raw_counts.txt`
   gives the file's remaining count and its reason. The count may only fall.
+- `the_kit_and_screens_share_one_palette` checks the kit too. It rejects
+  literal colour arrays, constructors and direct ImGui colour calls.
+  `ui/kit/raw_colour_counts.txt` records the remaining data arrays and
+  their reasons. Each count can only fall. `every_role_has_light_paint_and_contrast`
+  checks the Light pairs and the kit's surfaces, text and ImGui slots.
 - The kit owns headings and text styles (`words`), child panes and lists
   (`pane::window`), and popup surfaces (`popup_anchor`). The legacy theme
   count records modal callers that share those implementations through

@@ -30,13 +30,13 @@ pub(crate) fn head(ui: &Ui, title: &str) {
     {
         let _medium = crate::ui::kit::words::push_medium(ui);
         ui.dummy([ui.calc_text_size(title)[0], h]);
-        theme::paint().add_text([at[0], text_y(ui, at[1], h)], t::TEXT, title);
+        theme::paint().add_text([at[0], text_y(ui, at[1], h)], crate::theme::ink(t::TEXT), title);
     }
     audit::record(Kind::Readout, title);
     let gap = grid::GAP - ui.clone_style().item_spacing()[1];
     let y = (at[1] + h + grid::head_inset(h)).round() + 0.5;
     let left = ui.window_pos()[0];
-    theme::paint().add_line([left, y], [left + ui.window_size()[0], y], theme::LINE_STRONG).build();
+    theme::paint().add_line([left, y], [left + ui.window_size()[0], y], crate::theme::ink(theme::LINE_STRONG)).build();
     ui.set_cursor_screen_pos([at[0], y + gap + 0.5]);
     ui.dummy([0.0, 0.0]);
 }
@@ -204,7 +204,7 @@ impl<'a> Row<'a> {
     pub(crate) fn pinned(self, ui: &Ui) -> RowHit {
         let row = self.draw(ui);
         let y = row.max[1] - 0.5;
-        theme::paint().add_line([row.min[0], y], [row.max[0], y], t::LINE).build();
+        theme::paint().add_line([row.min[0], y], [row.max[0], y], crate::theme::ink(t::LINE)).build();
         row
     }
 
@@ -281,7 +281,7 @@ fn mark_matches(ui: &Ui, dl: &theme::Paint, title: &str, shown: &str, ranges: &[
         }
         let x0 = left + ui.calc_text_size(&shown[..a])[0];
         let x1 = left + ui.calc_text_size(&shown[..b])[0];
-        dl.add_rect([x0 - 1.0, top + 3.0], [x1 + 1.0, top + h - 3.0], theme::FILTER_MARK)
+        dl.add_rect([x0 - 1.0, top + 3.0], [x1 + 1.0, top + h - 3.0], crate::theme::ink(theme::FILTER_MARK))
             .rounding(theme::CONTROL_R)
             .filled(true)
             .build();

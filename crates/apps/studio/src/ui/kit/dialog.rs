@@ -505,7 +505,7 @@ impl Body<'_> {
         let h = size::dialog_row() + space::edge();
         let left = space::edge() * 2.0 + size::ICON;
         fill(&theme::paint(), [x, y], [x + w, y + h], t::DIALOG_PICK);
-        icon::draw(ui, icon, [x + space::edge(), mid(y, h, size::ICON)]);
+        icon::on_face(ui, icon, [x + space::edge(), mid(y, h, size::ICON)], size::ICON, 1.0, true);
         ui.set_cursor_screen_pos([x + left, mid(y, h, size::dialog_control())]);
         if focus && FIRST.get() != Some(true) {
             ui.set_keyboard_focus_here();

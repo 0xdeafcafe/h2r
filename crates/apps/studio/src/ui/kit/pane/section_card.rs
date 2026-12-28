@@ -101,7 +101,7 @@ fn draw(
         }
         let _look = theme::Around::default()
             .pair(sys::ImGuiStyleVar_WindowPadding, theme::CARD_PAD)
-            .colour(StyleColor::ChildBg, [0.0; 4]);
+            .colour(StyleColor::ChildBg, theme::FLAT_BUTTON);
         let mut flags = ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::NAV_FLATTENED;
         let h = if fills {
             (room - band).floor().max(1.0)

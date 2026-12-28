@@ -241,7 +241,7 @@ pub(crate) fn test_modules(path: &std::path::Path, code: &str) -> Vec<std::path:
 }
 
 /// Blanks test items while keeping production code that follows them.
-fn without_test_items(mut source: String) -> String {
+pub(crate) fn without_test_items(mut source: String) -> String {
     let mut ranges = Vec::new();
     for (at, _) in source.match_indices("#[") {
         let attr = &source[at..];

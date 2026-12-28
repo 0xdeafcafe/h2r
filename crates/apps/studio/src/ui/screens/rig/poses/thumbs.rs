@@ -13,7 +13,18 @@ pub(super) struct Prepared {
     pub(super) picture: Option<Arc<Picture>>,
 }
 
-pub(super) type Cache = HashMap<String, (u64, Result<Rc<Prepared>, String>)>;
+pub(super) type Cache = HashMap<String, ((u64, Paint), Result<Rc<Prepared>, String>)>;
+
+type Paint = [[u8; 4]; 3];
+
+/// Include the resolved inks in the cache key so live-look edits also
+/// repaint a thumbnail without invalidating the model or the pose.
+pub(super) fn paint() -> Paint {
+    use crate::ui::kit::tokens as t;
+    [t::POSE_BG, t::POSE_BONE, t::POSE_JOINT].map(|c| {
+        crate::theme::look_colour(c).map(|v| (v * 255.0).round() as u8)
+    })
+}
 
 const WIDTH: u32 = 78;
 const HEIGHT: u32 = 48;
@@ -45,7 +56,8 @@ pub(super) fn project(character: &Character, start: &ShelfPose) -> Option<Pictur
     let points: Vec<[f32; 2]> = points.iter().map(|p| {
         std::array::from_fn(|i| (p[i] - lo[i] - span[i] * 0.5) * scale + size[i] * 0.5)
     }).collect();
-    let mut rgba = [31, 31, 33, 255].repeat((WIDTH * HEIGHT) as usize);
+    let [back, bone, joint] = paint();
+    let mut rgba = back.repeat((WIDTH * HEIGHT) as usize);
     let dot = |rgba: &mut [u8], [x, y]: [f32; 2], radius: i32, ink: [u8; 4]| {
         let (x, y) = (x.round() as i32, y.round() as i32);
         for y in (y - radius).max(0)..=(y + radius).min(HEIGHT as i32 - 1) {
@@ -61,11 +73,11 @@ pub(super) fn project(character: &Character, start: &ShelfPose) -> Option<Pictur
         let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as u32;
         for i in 0..=steps {
             let t = i as f32 / steps as f32;
-            dot(&mut rgba, [from[0] + t * dx, from[1] + t * dy], 1, [103, 167, 211, 255]);
+            dot(&mut rgba, [from[0] + t * dx, from[1] + t * dy], 1, bone);
         }
     }
     for at in points {
-        dot(&mut rgba, at, 1, [197, 226, 244, 255]);
+        dot(&mut rgba, at, 1, joint);
     }
     Some(Picture { width: WIDTH, height: HEIGHT, rgba })
 }

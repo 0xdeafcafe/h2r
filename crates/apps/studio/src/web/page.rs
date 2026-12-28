@@ -17,6 +17,7 @@ use js_sys::{Array, Function, Reflect, Uint8Array};
 
 use crate::app::object_light::PreviewLight;
 use crate::app::pose_background::Backdrop;
+use crate::theme::{self, Theme};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlElement;
@@ -24,8 +25,9 @@ use web_sys::HtmlElement;
 use super::made::{Built, Own};
 use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, level_too_big, list_too_big, memory, too_big};
 
-/// The page's status line over the canvas (`web/halo2/editor/index.html`).
+/// The page's status line over the canvas (`web/couch/halo2/edit/index.html`).
 const STATUS_ID: &str = "studio-status";
+const THEME_KEY: &str = "h2r.studio.theme";
 const BACKDROP_KEY: &str = "h2r.studio.preview-backdrop";
 const LIGHT_KEY: &str = "h2r.studio.preview-light";
 
@@ -34,6 +36,39 @@ fn storage_method(name: &str) -> Option<(JsValue, Function)> {
     let storage = Reflect::get(window.as_ref(), &JsValue::from_str("localStorage")).ok()?;
     let method = Reflect::get(&storage, &JsValue::from_str(name)).ok()?.dyn_into().ok()?;
     Some((storage, method))
+}
+
+/// Read the preference before making the ImGui context. The loading page
+/// reads the same key before either WASM module arrives.
+pub(super) fn init_theme(system_light: bool) {
+    let choice = storage_method("getItem")
+        .and_then(|(storage, get)| get.call1(&storage, &JsValue::from_str(THEME_KEY)).ok())
+        .and_then(|value| value.as_string())
+        .and_then(|key| Theme::parse(&key))
+        .unwrap_or(Theme::Dark);
+    theme::init_theme(choice, system_light, store_theme);
+    show_theme();
+}
+
+fn store_theme(choice: Theme) -> Result<(), String> {
+    let why = "This browser could not save the theme";
+    let (storage, set) = storage_method("setItem").ok_or(why)?;
+    set.call2(&storage, &JsValue::from_str(THEME_KEY), &JsValue::from_str(choice.key()))
+        .map_err(|_| why.to_owned())?;
+    Ok(())
+}
+
+/// Keep the tab chrome, canvas surround and any status line in step with
+/// the same frame, including a change made by the operating system.
+pub(super) fn show_theme() {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    if let Some(root) = doc.document_element() {
+        let _ = root.set_attribute("data-theme", if theme::is_light() { "light" } else { "dark" });
+    }
+    if let Ok(Some(meta)) = doc.query_selector("meta[name=theme-color]") {
+        let [r, g, b, _] = theme::clear_colour(false).map(|v| (v * 255.0).round() as u8);
+        let _ = meta.set_attribute("content", &format!("#{r:02x}{g:02x}{b:02x}"));
+    }
 }
 
 pub(super) fn stored_backdrop() -> Option<Backdrop> {

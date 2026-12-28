@@ -37,11 +37,11 @@ const KEY_MARK: f32 = 4.5;
 const LEAST: f32 = 4.0;
 /// Space above and below a clip.
 const CLIP_EDGE: f32 = 1.0;
-const CLIP_INK: [f32; 4] = [0.0, 0.0, 0.0, 119.0 / 255.0];
-const CLIP_SELECTED_INNER: [f32; 4] = [1.0, 1.0, 1.0, 128.0 / 255.0];
+const CLIP_INK: [f32; 4] = t::CLIP_INK;
+const CLIP_SELECTED_INNER: [f32; 4] = t::CLIP_SELECTED_INNER;
 const CLIP_FAINT: f32 = 0.45;
-const RULER_TICK: [f32; 4] = [85.0 / 255.0, 85.0 / 255.0, 90.0 / 255.0, 1.0];
-const LANE_RULE: [f32; 4] = [42.0 / 255.0, 42.0 / 255.0, 45.0 / 255.0, 1.0];
+const RULER_TICK: [f32; 4] = t::RULER_TICK;
+const LANE_RULE: [f32; 4] = t::LANE_RULE;
 /// The room a track's switch takes, at the right of its name.
 const SWITCH_W: f32 = 24.0;
 /// Half the height of the words beside a bar's sound.
@@ -577,7 +577,7 @@ impl Timeline<'_> {
             text(ui, &dl, at + 4.0, y, size::RULER, 120.0, t::GOLD, m.name);
         }
         let head = across.x(span.head).round();
-        dl.add_poly(&[[head - 5.0, foot - 11.0], [head + 6.0, foot - 11.0], [head + 6.0, foot - 5.0], [head + 0.5, foot], [head - 5.0, foot - 5.0]], theme::ink(t::ON_SELECTED));
+        dl.add_poly(&[[head - 5.0, foot - 11.0], [head + 6.0, foot - 11.0], [head + 6.0, foot - 5.0], [head + 0.5, foot], [head - 5.0, foot - 5.0]], theme::ink(t::TEXT));
         drop(clip);
         if names > 0.0 {
             fill(&dl, [x + names - 1.0, y], [x + names, foot], t::LINE);
@@ -719,7 +719,7 @@ impl Timeline<'_> {
         let end = across.x(self.length);
         fill(&dl, [end, sight], [x + width, sight + room[1]], t::SHADE);
         let head = across.x(span.head).round();
-        fill(&dl, [head, sight], [head + 1.0, sight + room[1]], t::ON_SELECTED);
+        fill(&dl, [head, sight], [head + 1.0, sight + room[1]], t::TEXT);
         drop(clip);
         fill(&dl, [x + names - 1.0, sight], [x + names, sight + room[1]], if lit { t::LINK } else { t::LINE });
         if let Some(takes) = self.takes
@@ -1388,7 +1388,7 @@ impl Timeline<'_> {
             let c = key_at(k, row, across);
             let picked = span.picked.contains(&Item::Key(k.id));
             let r = if on.hovered || on.held { KEY_MARK + 1.0 } else { KEY_MARK };
-            let ink = if picked { t::ON_SELECTED } else { theme::faded(t::KEYFRAME, faint) };
+            let ink = if picked { t::TEXT } else { theme::faded(t::KEYFRAME, faint) };
             dl.add_poly(&[[c[0], c[1] - r], [c[0] + r, c[1]], [c[0], c[1] + r], [c[0] - r, c[1]]], theme::ink(ink));
             if picked {
                 let r = r - 2.0;
@@ -1491,7 +1491,7 @@ impl Timeline<'_> {
             while x < b[0].min(from + 4096.0) {
                 let n = ((x - a[0]) / (b[0] - a[0]) * track.wave.len() as f32) as usize;
                 let loud = track.wave.get(n).copied().unwrap_or(0.0).clamp(0.0, 1.0) * half;
-                fill(dl, [x, mid - loud], [x + 1.0, mid + loud + 1.0], [1.0, 1.0, 1.0, 0.4 * faint]);
+                fill(dl, [x, mid - loud], [x + 1.0, mid + loud + 1.0], theme::white(0.4 * faint));
                 x += 1.0;
             }
         }
@@ -1500,7 +1500,7 @@ impl Timeline<'_> {
             let right = b[0] - 1.0 - space::FIELD;
             let _caption = crate::ui::kit::words::push_caption(ui);
             let strip = sweep::strip(c, b[1] - a[1]);
-            text(ui, dl, left, a[1], strip, right - left, theme::faded(t::TEXT, faint), c.name);
+            text(ui, dl, left, a[1], strip, right - left, theme::faded(t::ON_SELECTED, faint), c.name);
         }
         line(dl, a, b, theme::faded(if picked { t::ON_SELECTED } else { CLIP_INK }, faint));
         if picked && b[1] - a[1] > 4.0 {

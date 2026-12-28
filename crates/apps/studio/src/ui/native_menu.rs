@@ -33,6 +33,7 @@ mod appkit {
     use super::{Menu, Pick, State};
 
     pub(super) fn name_process() {}
+    pub(super) fn appearance(_: crate::theme::Theme) {}
     pub(super) fn install(_menus: &[Menu]) -> bool {
         false
     }
@@ -374,7 +375,7 @@ fn group_icon(title: &str) -> Option<Icon> {
         "Snapping" => Icon::Snap,
         "Layout" => Icon::Split,
         "Materials" => Icon::Material,
-        "Switches" | "Write rules" => Icon::Settings,
+        "Theme" | "Switches" | "Write rules" => Icon::Settings,
         "Play options" => Icon::Play,
         "Control" => Icon::Controller,
         "Live editing" => Icon::Paint,
@@ -610,11 +611,17 @@ impl Studio {
 
     /// Put the menus in the system menu bar too, where there is one.
     pub fn install_native_menu(&mut self, app: &App) {
+        self.sync_native_theme();
         let menus = menus(app);
         if appkit::install(&menus) {
             self.native_entries = flat(&menus);
             self.native_menu = true;
         }
+    }
+
+    /// Clear a forced appearance before asking the host for its system theme.
+    pub fn sync_native_theme(&self) {
+        appkit::appearance(crate::theme::choice());
     }
 
     /// The window can create the Rules child once AppKit owns its menu actions.

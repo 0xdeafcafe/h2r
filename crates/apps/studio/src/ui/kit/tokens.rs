@@ -52,8 +52,14 @@ pub(crate) const DIALOG_LABEL: [f32; 4] = rgb(180, 180, 184);
 pub(crate) const DIALOG_DANGER: [f32; 4] = rgb(194, 85, 72);
 pub(crate) const DIALOG_LOSS: [f32; 4] = rgb(255, 180, 168);
 pub(crate) const DIALOG_ERROR: [f32; 4] = rgb(255, 157, 143);
+/// Guides stand over dark picture pixels in either appearance.
+pub(crate) const STAGE_GOLD: [f32; 4] = rgb(233, 193, 90);
+pub(crate) const STAGE_LINK: [f32; 4] = rgb(86, 170, 255);
+pub(crate) const POSE_BG: [f32; 4] = rgb(31, 31, 33);
+pub(crate) const POSE_BONE: [f32; 4] = rgb(103, 167, 211);
+pub(crate) const POSE_JOINT: [f32; 4] = rgb(197, 226, 244);
 /// The selected row of a pane that has not got the keyboard.
-pub(crate) const SELECTED_IDLE: [f32; 4] = LINE;
+pub(crate) const SELECTED_IDLE: [f32; 4] = rgb(63, 63, 69);
 /// The dots of a pane's grip, and on a focused pane's title.
 pub(crate) const GRIP: [f32; 4] = [0.275, 0.275, 0.29, 1.0];
 pub(crate) const GRIP_FOCUSED: [f32; 4] = [0.35, 0.66, 0.87, 1.0];
@@ -63,9 +69,8 @@ pub(crate) const TOOL_LINE: [f32; 4] = GRIP;
 pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
 /// A selected card, under its picture.
 pub(crate) const SELECTED_CARD: [f32; 4] = [0.122, 0.231, 0.341, 1.0];
-/// Over a form's row under the pointer: darker than the page or the pane
-/// it stands on, so its boxes stand out.
-pub(crate) const ROW_LIT: [f32; 4] = [0.0, 0.0, 0.0, 0.36];
+/// A form's row under the pointer, darker than its boxes.
+pub(crate) const ROW_LIT: [f32; 4] = crate::theme::Surface::Sidebar.hover();
 /// The ground of a list inside a form.
 pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
 /// How far a number with known ends goes, behind its digits.
@@ -121,7 +126,7 @@ pub(crate) const MARK_PART: [f32; 4] = [1.0, 1.0, 1.0, 0.6];
 /// What a piece of a model that is drawn here is, until it has a material.
 pub(crate) const NO_MATERIAL: [f32; 4] = [0.6, 0.6, 0.6, 1.0];
 /// Words on a colour that is light.
-pub(crate) const ON_LIGHT: [f32; 4] = grey(0x1e);
+pub(crate) const ON_LIGHT: [f32; 4] = grey(0x1d);
 /// The squares seen through a colour that is not solid.
 pub(crate) const SQUARES: [[f32; 4]; 2] = [[0.35, 0.35, 0.35, 1.0], [0.55, 0.55, 0.55, 1.0]];
 /// The lower half of a day's line: the ground under its sky.
@@ -434,3 +439,29 @@ mod built_tests {
         assert_eq!(crate::ui::kit::tokens::density::space(), DENSITY);
     }
 }
+
+/// Shared edges, grips and fills. Keep the diagram's lines separate from
+/// the decorative seams of a table, even when their dark inks are close.
+pub(crate) const GRIP_INK: [f32; 4] = rgb(95, 95, 100);
+pub(crate) const THUMB: [f32; 4] = rgb(26, 26, 28);
+pub(crate) const HOVER_EDGE: [f32; 4] = crate::theme::CONTROL_BORDER_HOVER;
+pub(crate) const TICK_EDGE: [f32; 4] = rgb(138, 138, 143);
+pub(crate) const SECTION_HOVER: [f32; 4] = rgb(71, 71, 77);
+pub(crate) const NODE_EDGE: [f32; 4] = rgb(70, 70, 76);
+pub(crate) const TITLE_TOP: [f32; 4] = rgb(58, 58, 63);
+pub(crate) const RULE_COLOUR: [f32; 4] = BAND;
+pub(crate) const ROW_HOVER: [f32; 4] = rgb(19, 19, 21);
+pub(crate) const CELL_LINE: [f32; 4] = rgb(46, 46, 49);
+pub(crate) const TIP_TOP: [f32; 4] = rgb(66, 66, 72);
+pub(crate) const TIP_BASE: [f32; 4] = rgb(44, 44, 48);
+pub(crate) const TIP_LABEL: [f32; 4] = grey(196);
+pub(crate) const TIP_EDGE: [f32; 4] = TOOLTIP_LINE;
+pub(crate) const MODAL_EDGE: [f32; 4] = rgb(85, 85, 90);
+pub(crate) const SHEET_RULE: [f32; 4] = rgb(42, 42, 45);
+pub(crate) const SHEET_NONE: [f32; 4] = rgb(104, 33, 122);
+pub(crate) const SHEET_CLOSE: [f32; 4] = rgb(255, 90, 77);
+pub(crate) const SHEET_MARK: [f32; 4] = rgb(255, 217, 160);
+pub(crate) const CLIP_INK: [f32; 4] = crate::theme::black(119.0 / 255.0);
+pub(crate) const CLIP_SELECTED_INNER: [f32; 4] = crate::theme::white(128.0 / 255.0);
+pub(crate) const RULER_TICK: [f32; 4] = MODAL_EDGE;
+pub(crate) const LANE_RULE: [f32; 4] = SHEET_RULE;

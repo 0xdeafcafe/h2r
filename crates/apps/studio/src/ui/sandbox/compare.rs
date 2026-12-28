@@ -640,7 +640,7 @@ fn ring(rect: Rect, [w, h]: [f32; 2]) -> [Over; 4] {
     let b = [(rect.x1 + 2.0) / w, a[1]];
     let c = [b[0], (rect.y1 + 2.0) / h];
     let d = [a[0], c[1]];
-    [(a, b), (b, c), (c, d), (d, a)].map(|(from, to)| Over::Line { from, to, ink: t::GOLD })
+    [(a, b), (b, c), (c, d), (d, a)].map(|(from, to)| Over::Line { from, to, ink: t::STAGE_GOLD })
 }
 
 fn select(app: &mut App, game: usize, key: Option<WidgetKey>) {

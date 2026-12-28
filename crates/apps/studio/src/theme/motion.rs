@@ -291,6 +291,11 @@ pub fn slide(key: u32, target: f32, dur: f32) -> f32 {
 /// black.
 pub fn blend(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     let t = t.clamp(0.0, 1.0);
+    // Keep exact endpoints for the paint boundary. Interior colours have
+    // no token identity, so resolve both ends before interpolation.
+    if t == 0.0 && a[3] != 0.0 { return a; }
+    if t == 1.0 && b[3] != 0.0 { return b; }
+    let [a, b] = [a, b].map(super::look_colour);
     let a = if a[3] == 0.0 { [b[0], b[1], b[2], 0.0] } else { a };
     let b = if b[3] == 0.0 { [a[0], a[1], a[2], 0.0] } else { b };
     [0, 1, 2, 3].map(|i| a[i] + (b[i] - a[i]) * t)

@@ -197,7 +197,7 @@ fn draw_row(ui: &Ui, id: &str, n: usize, pick: &mut Pick, time: &str, words: &st
     } else if lit {
         fill(&dl, on.min, on.max, t::SELECTED_IDLE);
     } else if on.hovered {
-        fill(&dl, on.min, on.max, t::POPUP_HOVER);
+        fill(&dl, on.min, on.max, t::ROW_HOVER);
     }
     let [x, y] = on.min;
     let time_w = ui.calc_text_size(time)[0];

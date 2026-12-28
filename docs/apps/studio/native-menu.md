@@ -9,6 +9,11 @@ The window draws its menus in a row under its title on every host
 them too. Its app menu is named for ick (the binary is `h2studio`, launched
 with `h2 studio`), from `brand::PRODUCT`.
 
+**View > Theme** marks the choice shared with [Settings](notices.md#settings).
+The window requests that appearance for its title bar. The macOS application
+sets the same appearance for native menus and clears the override for
+**As the computer is set**.
+
 ## One command list
 
 `native_menu::menus` builds the menus from the command catalogue

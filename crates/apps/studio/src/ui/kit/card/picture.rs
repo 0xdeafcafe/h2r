@@ -46,7 +46,7 @@ fn fit_size([pw, ph]: [f32; 2], [w, h]: [f32; 2], zoom_limit: f32) -> [f32; 2] {
 
 /// A passive picture centred inside a fixed-height well.
 pub(crate) fn in_well(ui: &Ui, height: f32, pixels: [f32; 2], texture: TextureId) {
-    let [[x, y], [width, height]] = well(ui, height);
+    let [[x, y], [width, height]] = well(ui, height, theme::STAGE);
     let [w, h] = fit_size(pixels, [width, height], f32::INFINITY);
     ui.set_cursor_screen_pos([x + (width - w) * 0.5, y + (height - h) * 0.5]);
     media_image(ui, texture, [w, h]);
@@ -55,7 +55,7 @@ pub(crate) fn in_well(ui: &Ui, height: f32, pixels: [f32; 2], texture: TextureId
 
 /// The well while its picture is read.
 pub(crate) fn loading(ui: &Ui, height: f32) {
-    let [[x, y], [width, height]] = well(ui, height);
+    let [[x, y], [width, height]] = well(ui, height, theme::WELL);
     let words = "Loading preview\u{2026}";
     let [w, h] = ui.calc_text_size(words);
     ui.set_cursor_screen_pos([x + (width - w) * 0.5, y + (height - h) * 0.5]);
@@ -65,15 +65,15 @@ pub(crate) fn loading(ui: &Ui, height: f32) {
 
 /// The well with no picture, with its title and the reason in it.
 pub(crate) fn unavailable(ui: &Ui, height: f32, title: &str, hint: &str) {
-    let [origin, size] = well(ui, height);
+    let [origin, size] = well(ui, height, theme::WELL);
     crate::ui::kit::feedback::empty_state_in(ui, theme::icon::PACKAGE, title, hint, height);
     end_well(ui, origin, size);
 }
 
-fn well(ui: &Ui, height: f32) -> [[f32; 2]; 2] {
+fn well(ui: &Ui, height: f32, backing: [f32; 4]) -> [[f32; 2]; 2] {
     let [x, y] = ui.cursor_screen_pos();
     let width = ui.content_region_avail()[0];
-    frame(ui, [[x, y], [x + width, y + height]], theme::WELL, Some(theme::RULE));
+    frame(ui, [[x, y], [x + width, y + height]], backing, Some(theme::RULE));
     [[x, y], [width, height]]
 }
 
@@ -86,7 +86,7 @@ fn end_well(ui: &Ui, [x, y]: [f32; 2], [w, h]: [f32; 2]) {
 pub(crate) fn unavailable_at(ui: &Ui, [a, b]: [[f32; 2]; 2], alpha: f32, title: &str, hint: &str) {
     use crate::ui::kit::tokens::space;
     let draw = ui.get_window_draw_list();
-    frame_on(&draw, [a, b], theme::faded(theme::look_colour(theme::WELL), alpha), None);
+    frame_on(&draw, [a, b], theme::faded(theme::WELL, alpha), None);
     const HINT_GAP: f32 = 2.0;
     let line = ui.text_line_height();
     let mid = ((a[1] + b[1]) * 0.5 - line).round();

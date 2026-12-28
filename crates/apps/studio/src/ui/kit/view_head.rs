@@ -16,7 +16,7 @@ use crate::{theme::{self, icon, type_glyph::Glyph}, ui::kit::button::ButtonKind}
 
 /// `colour` at the style's alpha (a disabled block greys it).
 fn ink(ui: &Ui, colour: [f32; 4]) -> [f32; 4] {
-    theme::faded(colour, ui.clone_style().alpha())
+    theme::faded(theme::look_colour(colour), ui.clone_style().alpha())
 }
 
 /// One command of a [`page_header`].

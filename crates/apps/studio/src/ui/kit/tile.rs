@@ -148,7 +148,7 @@ impl Plate<'_> {
         let picture_h = Self::height(width) - caption;
         self.show_with(ui, [width, picture_h], caption, |dl, min, max| match self.picture {
             Some(picture) => {
-                picture::part(ui, picture, [min, max], [[0.0; 2], [1.0; 2]], theme::ink(theme::IMAGE));
+                picture::part(ui, picture, [min, max], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::IMAGE));
             }
             None => {
                 let words = crate::ui::kit::words::fit(ui, self.nothing, width - 2.0 * space::icon());
@@ -335,7 +335,7 @@ impl Layer<'_> {
         fill(&dl, a, b, THUMB);
         match self.picture {
             Some(picture) => {
-                picture::part(ui, picture, [a, b], [[0.0; 2], [1.0; 2]], theme::ink(theme::IMAGE));
+                picture::part(ui, picture, [a, b], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::IMAGE));
             }
             None => icon::draw(ui, self.icon, [mid(a[0], LAYER_PICTURE, size::ICON), mid(a[1], LAYER_PICTURE, size::ICON)]),
         }

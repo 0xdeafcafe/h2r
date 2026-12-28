@@ -1185,33 +1185,33 @@ impl Grid<'_> {
             1.0
         };
         if let Some(icon) = cell.icon {
-            icon::draw_at(
+            icon::on_face(
                 ui,
                 icon,
                 [left, mid(y, size::row(), size::ICON)],
                 size::ICON,
-                icon_alpha,
+                icon_alpha, lit,
             );
             left += size::ICON + space::icon();
         }
         if self.heads[col].marks {
             if let Some(icon) = cell.mark {
-                icon::draw_at(
+                icon::on_face(
                     ui,
                     icon,
                     [right - MARK, mid(y, size::row(), MARK)],
                     MARK,
-                    icon_alpha,
+                    icon_alpha, lit,
                 );
             }
             right -= MARK + space::icon();
         } else if arrow {
-            icon::draw_at(
+            icon::on_face(
                 ui,
                 Icon::Down,
                 [right - MARK, mid(y, size::row(), MARK)],
                 MARK,
-                1.0,
+                1.0, lit,
             );
             right -= MARK + space::icon();
         }

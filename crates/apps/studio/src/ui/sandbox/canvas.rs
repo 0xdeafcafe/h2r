@@ -622,10 +622,10 @@ fn passive(
         (corner[1] + (h - ph * scale) * 0.5).round(),
     ];
     let foot = [at[0] + pw * scale, at[1] + ph * scale];
-    picture::frame(ui, [corner, end], t::DOCUMENT, None);
+    picture::frame(ui, [corner, end], if texture.is_some() { crate::theme::VIEWPORT_BG } else { t::DOCUMENT }, None);
     if let Some(texture) = texture {
-        picture::part(ui, texture, [at, foot], [[0.0; 2], [1.0; 2]], [1.0; 4]);
-        picture::frame(ui, [at, foot], [0.0; 4], Some(t::LINE));
+        picture::part(ui, texture, [at, foot], [[0.0; 2], [1.0; 2]], crate::theme::value_ink(crate::theme::IMAGE));
+        picture::frame(ui, [at, foot], crate::theme::FLAT_BUTTON, Some(t::LINE));
     } else {
         feedback::picture_notice(
             ui,

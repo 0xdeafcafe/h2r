@@ -123,11 +123,11 @@ impl DocTab<'_> {
         }
         let lit = accent || (hot && !self.on);
         if let Some(icon) = self.icon.filter(|_| width >= space::tab() + CHROME_ICON) {
-            icon::draw_at(ui, icon, [x + space::tab(), mid(y, size::TAB, CHROME_ICON)], CHROME_ICON, 1.0);
+            icon::on_face(ui, icon, [x + space::tab(), mid(y, size::TAB, CHROME_ICON)], CHROME_ICON, 1.0, lit);
         }
         if room > 0.0 {
             let _clip = dl.clip([at, y], [at + room, b[1]]);
-            text(ui, &dl, at, y, size::TAB, room, if accent { t::ON_SELECTED } else { t::TEXT }, &name);
+            text(ui, &dl, at, y, size::TAB, room, if lit { t::ON_SELECTED } else { t::TEXT }, &name);
         }
         on.ring(ui, &dl, lit);
         let mut hit = on.clicked.then_some(TabHit::Show);
@@ -285,7 +285,7 @@ fn switch_with<'a>(
         let a = [at.min[0], top];
         let b = [at.max[0], top + size::field()];
         let selected = n == on;
-        let face = if selected { t::PANE } else if disabled { t::FIELD } else { at.ease(t::FIELD, t::FIELD_HOVER, t::ACCENT_PRESS) };
+        let face = if selected && theme::is_light() { t::SELECTED_CARD } else if selected { t::PANE } else if disabled { t::FIELD } else { at.ease(t::FIELD, t::FIELD_HOVER, t::ACCENT_PRESS) };
         fill(&dl, a, b, face);
         if selected {
             line(&dl, a, b, if disabled { t::FIELD_LINE } else { t::LINK });
@@ -299,7 +299,7 @@ fn switch_with<'a>(
                 fill(&dl, [b[0] - 1.0, top], b, t::FIELD_LINE);
             }
         }
-        let ink = if disabled { t::DISABLED } else if selected { t::ON_SELECTED } else { t::LABEL };
+        let ink = if disabled { t::DISABLED } else if selected { t::TEXT } else if at.held { t::ON_SELECTED } else { t::LABEL };
         text(ui, &dl, a[0] + space::word(), top, size::field(), w - 2.0 * space::word(), ink, word);
         finish(ui, &dl, a, b, at.focused, false);
         if !disabled {

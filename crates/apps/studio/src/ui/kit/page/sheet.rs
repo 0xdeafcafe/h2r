@@ -6,7 +6,7 @@ use super::*;
 
 const X: f32 = 40.0;
 const W: f32 = 1360.0;
-const RULE: [f32; 4] = theme::rgb(42, 42, 45);
+const RULE: [f32; 4] = t::SHEET_RULE;
 
 fn label(ui: &Ui, at: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) -> f32 {
     text(ui, &theme::paint(), at[0], at[1], h, w, ink, words)
@@ -93,22 +93,22 @@ fn palette(ui: &Ui, fonts: &Fonts) {
         ("Popup", t::POPUP, "Menus, pickers, the command pane"),
         ("Field", t::FIELD, "Anything you can type in or pick from"),
         ("Field line", t::FIELD_LINE, "Its edge"),
-        ("Line", t::LINE, "Pane edges, table heads, idle selection"),
+        ("Line", t::LINE, "Pane edges and table heads"),
         ("Button", t::BUTTON, "Buttons at rest"),
         ("Text", t::TEXT, "Names and values"),
         ("Label", t::LABEL, "Field names, pane titles"),
-        ("Dim", t::DIM, "Units, counts, second facts. Was #999999"),
-        ("Off", t::DISABLED, "Can’t be used now. Was #656565, too dark to read"),
+        ("Dim", t::DIM, "Units, counts and secondary facts"),
+        ("Off", t::DISABLED, "Unavailable commands and fields"),
         ("Accent", t::ACCENT, "Tool in hand, front tab, focused title, main button"),
-        ("Link", t::LINK, "Links, focus ring, an “on” edge. Was #0097fb"),
-        ("Selected", t::SELECTED, "The selected row. Was #3399ff, white on it was 2.9 to 1"),
-        ("Value", t::VALUE, "How far along its range a number is. Was #085c94"),
+        ("Link", t::LINK, "Links, focus ring, an “on” edge"),
+        ("Selected", t::SELECTED, "White text on the selected row"),
+        ("Value", t::VALUE, "How far along its range a number is"),
         ("Gold", t::GOLD, "Only this level, a warning, keyframes"),
         ("Changed", t::INFO, "Changed for every level"),
         ("Good", t::OK, "Fits, passed, add"),
         ("Bad", t::ERROR, "Error, remove, X axis"),
         ("Playing", t::STATUS_PLAY[1], "The status bar while the game has the controls"),
-        ("Nothing open", theme::rgb(104, 33, 122), "The status bar with no document"),
+        ("Nothing open", t::SHEET_NONE, "The status bar with no document"),
         ("People", t::wire::DIRECTION, "Squads, characters, AI"),
         ("Orange", t::wire::COLOUR, "Picked faces, paint, effects"),
     ];
@@ -117,11 +117,12 @@ fn palette(ui: &Ui, fonts: &Fonts) {
         let y = [221.0, 269.0, 349.0, 429.0, 509.0, 557.0][n / 4];
         let b = [x + 56.0, y + 32.0];
         fill(&theme::paint(), [x, y], b, colour);
-        line(&theme::paint(), [x, y], b, theme::rgb(85, 85, 90));
+        line(&theme::paint(), [x, y], b, t::MODAL_EDGE);
         let width = {
             let _bold = crate::ui::kit::words::push_bold(ui);
             label(ui, [x + 68.0, y], 250.0, 16.0, t::TEXT, name)
         };
+        let colour = theme::look_colour(colour);
         let [r, g, b, _] = colour.map(|v| (v * 255.0).round() as u8);
         let mut code = format!("#{r:02x}{g:02x}{b:02x}");
         if (8..12).contains(&n) || matches!(n, 14 | 20 | 21) {
@@ -130,7 +131,7 @@ fn palette(ui: &Ui, fonts: &Fonts) {
                 let [r, g, b, _] = c.map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
                 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
             };
-            let ratio = luminance(colour) / luminance(ground);
+            let ratio = luminance(colour) / luminance(theme::look_colour(ground));
             code.push_str(&format!("   {:.1} to 1", ratio.max(1.0 / ratio)));
         }
         label(ui, [x + 72.0 + width, y], 246.0 - width, 16.0, t::DIM, &code);

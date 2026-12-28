@@ -14,6 +14,12 @@
 //! the pieces over native-only types left out, so much of it goes unused
 //! there.
 #![cfg_attr(not(feature = "native"), allow(dead_code))]
+mod appearance;
+mod palette;
+pub(crate) use palette::icon_art;
+pub use appearance::{Theme, choice, choose, init_theme, is_light, refresh, system_changed};
+pub(crate) use appearance::{photograph, shown_choice};
+
 use crate::ui::kit::words;
 
 // The kit owns these parts. Modal callers share the same implementations.
@@ -71,6 +77,7 @@ pub fn poll_live_look() -> bool {
 pub fn apply_live_look(style: &mut Style) {
     look_values::poll();
     if look_values::take_style_change() {
+        crate::ui::kit::icon::invalidate();
         apply(style);
     }
 }
@@ -78,8 +85,8 @@ pub fn apply_live_look(style: &mut Style) {
 #[inline(always)]
 pub(crate) fn look_colour(built: [f32; 4]) -> [f32; 4] {
     #[cfg(all(feature = "native", debug_assertions))]
-    let built = look_values::colour(built);
-    built
+    if let Some(value) = look_values::override_colour(built) { return value; }
+    if is_light() { palette::light(built) } else { built }
 }
 
 #[inline(always)]
@@ -314,7 +321,7 @@ impl DeviceMark {
         let _font = ui.push_font(fonts.device_marks);
         let mut buf = [0; 4];
         let glyph: &str = self.glyph().encode_utf8(&mut buf);
-        ui.get_window_draw_list().add_text(at, TEXT, glyph);
+        ui.get_window_draw_list().add_text(at, ink(PRIMARY_INK), glyph);
     }
 }
 
@@ -543,7 +550,7 @@ pub const SELECT_NOTE: [f32; 4] = rgb(230, 241, 253);
 pub(crate) fn on_select(selected: bool, colour: [f32; 4]) -> [f32; 4] {
     if !selected {
         colour
-    } else if colour == TEXT {
+    } else if is_light() || colour == TEXT {
         SELECT_INK
     } else if colour == DIM {
         SELECT_NOTE
@@ -599,20 +606,20 @@ impl Surface {
     /// A row's or a bare control's fill under the pointer.
     pub const fn hover(self) -> [f32; 4] {
         match self {
-            Surface::Chrome => rgb(62, 62, 64),
-            Surface::Canvas => rgb(45, 45, 48),
-            Surface::Sidebar | Surface::Card => CARD_LIGHT,
-            Surface::Overlay => POPUP_HOVER,
+            Surface::Chrome => rgb(23, 23, 25),
+            Surface::Canvas => rgb(19, 19, 21),
+            Surface::Sidebar | Surface::Card => rgb(21, 21, 24),
+            Surface::Overlay => rgb(16, 16, 18),
         }
     }
 
-    /// That fill while held: between the surface and its hover.
+    /// The fill while held.
     pub const fn press(self) -> [f32; 4] {
         match self {
-            Surface::Chrome => rgb(54, 54, 56),
-            Surface::Canvas => rgb(37, 37, 39),
-            Surface::Sidebar | Surface::Card => rgb(44, 44, 47),
-            Surface::Overlay => rgb(40, 40, 41),
+            Surface::Chrome => rgb(24, 24, 27),
+            Surface::Canvas => rgb(17, 17, 19),
+            Surface::Sidebar | Surface::Card => rgb(22, 22, 25),
+            Surface::Overlay => rgb(14, 14, 16),
         }
     }
 
@@ -662,7 +669,7 @@ pub fn surface(ui: &Ui, s: Surface) -> SurfaceGuard {
 /// clear decodes with the same curve and reads as the panes' [`BG`]; on a
 /// linear target it is as is.
 pub fn clear_colour(srgb_target: bool) -> [f64; 4] {
-    let [r, g, b, a] = BG;
+    let [r, g, b, a] = look_colour(BG);
     let c = |v: f32| {
         let v = f64::from(v);
         if !srgb_target {
@@ -1139,6 +1146,17 @@ pub fn reload_colour(tone: crate::app::rules_edit::Tone) -> [f32; 4] {
 
 /// Apply the theme to a style.
 pub fn apply(style: &mut Style) {
+    use dear_imgui_rs::internal::RawWrapper;
+    // Reset even the slots the kit leaves to ImGui (plots, links, drag
+    // targets and navigation). These functions change only the colours.
+    // SAFETY: style is the exclusively borrowed style of this context.
+    unsafe {
+        if is_light() {
+            dear_imgui_rs::sys::igStyleColorsLight(style.raw_mut());
+        } else {
+            dear_imgui_rs::sys::igStyleColorsDark(style.raw_mut());
+        }
+    }
     // A tooltip opens 0.4 s into a hover (docs/apps/studio/design-standards.md,
     // "Motion"). The wait is shared: moving on to a neighbour with a
     // tooltip shows its tip at once, as macOS does (`fade_floating`
@@ -1188,7 +1206,7 @@ pub fn apply(style: &mut Style) {
     style.set_separator_text_border_size(1.0);
     style.set_separator_text_align([0.0, 0.5]);
     style.set_separator_text_padding([0.0, sp.section_gap]);
-    style.set_disabled_alpha(DISABLED_ALPHA);
+    style.set_disabled_alpha(if is_light() { 1.0 } else { DISABLED_ALPHA });
     style.set_docking_separator_size(1.0);
 
     for (c, v) in style_colours() {
@@ -1211,7 +1229,7 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::Border, CONTROL_BORDER),
         (C::BorderShadow, clear),
         (C::FrameBg, INPUT),
-        (C::FrameBgHovered, WELL_HOVER),
+        (C::FrameBgHovered, if is_light() { POPUP_HOVER } else { WELL_HOVER }),
         (C::FrameBgActive, INPUT),
         (C::TitleBg, CHROME),
         (C::TitleBgActive, CHROME),
@@ -1221,14 +1239,14 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::ScrollbarGrab, rgb(104, 104, 104)),
         (C::ScrollbarGrabHovered, rgb(158, 158, 158)),
         (C::ScrollbarGrabActive, rgb(239, 235, 239)),
-        (C::CheckMark, rgb(255, 255, 255)),
+        (C::CheckMark, if is_light() { ACCENT_BRIGHT } else { PRIMARY_INK }),
         // A native slider's value stays readable where it crosses the thumb.
         (C::SliderGrab, DIM),
         (C::SliderGrabActive, TEXT),
         (C::Button, RAISED),
         (C::ButtonHovered, RAISED_HOVER),
-        (C::ButtonActive, RAISED_PRESS),
-        (C::Header, SELECT),
+        (C::ButtonActive, if is_light() { ACCENT_SOFT } else { RAISED_PRESS }),
+        (C::Header, if is_light() { ACCENT_SOFT } else { SELECT }),
         (C::HeaderHovered, HOVER),
         (C::HeaderActive, PRESS),
         (C::Separator, RULE),
@@ -1240,7 +1258,7 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         // As `tab_face`: the work surface under an accent edge.
         (C::Tab, TAB),
         (C::TabHovered, POPUP_HOVER),
-        (C::TabSelected, ACCENT),
+        (C::TabSelected, if is_light() { ACCENT_SOFT } else { ACCENT }),
         (C::TabSelectedOverline, ACCENT),
         (C::TabDimmed, TAB),
         (C::TabDimmedSelected, CANVAS),
@@ -1254,7 +1272,7 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::TableRowBgAlt, clear),
         (C::TextSelectedBg, FILTER_MARK),
         (C::NavCursor, ACCENT),
-        (C::ModalWindowDimBg, MODAL_DIM),
+        (C::ModalWindowDimBg, if is_light() { black(0.32) } else { MODAL_DIM }),
     ]
 }
 
@@ -1519,6 +1537,13 @@ pub const ELLIPSIS: &str = "\u{2026}";
 
 /// `colour` at the style's current alpha (0.45 in a disabled block).
 pub(crate) fn ink(colour: [f32; 4]) -> [f32; 4] {
+    let colour = if is_light() && (colour == TEXT || colour == DIM || colour == crate::ui::kit::tokens::LABEL)
+        && crate::ui::kit::touch::disabled::active()
+    {
+        DISABLED
+    } else {
+        colour
+    };
     value_ink(look_colour(colour))
 }
 
@@ -2107,18 +2132,17 @@ mod tests {
         assert_eq!((BAR_BG, SIDEBAR, OVERLAY, CONTROL), (CHROME, PANE, POPUP, RAISED));
     }
 
-    /// On every surface a row is lighter under the pointer than at rest and
-    /// a press sits between the two; the guard sets the surface and puts it
-    /// back.
+    /// Rows darken under the pointer. The guard restores the surface.
     #[test]
     fn each_surface_has_its_hover_press_and_stripe() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
         for s in [Surface::Chrome, Surface::Sidebar, Surface::Canvas, Surface::Card, Surface::Overlay] {
-            assert!(lum(s.fill()) < lum(s.press()) && lum(s.press()) < lum(s.hover()), "{s:?}");
-            assert!(lum(s.stripe()) >= lum(s.fill()) && lum(s.stripe()) < lum(s.hover()), "{s:?}");
+            assert!(lum(s.hover()) < lum(s.fill()) && lum(s.press()) < lum(s.fill()), "{s:?}");
+            assert!(lum(s.stripe()) >= lum(s.fill()));
+            assert_ne!(s.hover(), s.press());
         }
         assert_eq!((HOVER, PRESS), (Surface::Canvas.hover(), Surface::Canvas.press()));
-        assert_eq!(bytes(Surface::Card.hover()), bytes(CARD_LIGHT));
+        assert_eq!(Surface::Card.hover(), crate::ui::kit::tokens::ROW_LIT);
         assert_eq!(current_surface(), Surface::Canvas);
         // The guard needs no frame: it only swaps the thread-local.
         let restore = SurfaceGuard { prev: SURFACE.with(|c| c.replace(Surface::Sidebar)) };
@@ -2155,7 +2179,7 @@ mod tests {
     }
 
     /// WCAG 2 contrast ratio of two opaque sRGB colours.
-    fn contrast(a: [f32; 4], b: [f32; 4]) -> f64 {
+    pub(super) fn contrast(a: [f32; 4], b: [f32; 4]) -> f64 {
         fn lum(c: [f32; 4]) -> f64 {
             let lin = |v: f32| {
                 let v = f64::from(v);
@@ -2871,8 +2895,8 @@ pub const fn premix(over: [f32; 4], under: [f32; 4], alpha: f32) -> [f32; 4] {
 
 /// A hex cell's tint for a role's ink: the ink at 32 % on [`WELL`], with
 /// [`TEXT`] digits on it.
-pub const fn bytes_cell(ink: [f32; 4]) -> [f32; 4] {
-    premix(ink, WELL, 0.32)
+pub fn bytes_cell(ink: [f32; 4]) -> [f32; 4] {
+    premix(look_colour(ink), look_colour(WELL), 0.32)
 }
 
 // ---- Canvas colours of the texture and physics editors ----

@@ -111,7 +111,7 @@ pub(in crate::ui::kit) fn plate_width(ui: &Ui, words: &str) -> f32 {
 /// The plate a distance's `words` stand on, `wide` across from `at`. Over a
 /// flat picture and over a level it is the same.
 pub(in crate::ui::kit) fn distance_plate(ui: &Ui, dl: &Paint, at: [f32; 2], wide: f32, words: &str) {
-    fill(dl, at, [at[0] + wide, at[1] + PLATE], t::KEYFRAME);
+    fill(dl, at, [at[0] + wide, at[1] + PLATE], t::STAGE_GOLD);
     text(ui, dl, at[0] + PLATE_PAD, at[1], PLATE, wide, t::ON_LIGHT, words);
 }
 
@@ -131,7 +131,7 @@ impl Flat<'_> {
         let x = x.max(place.corner[0]);
         let top = a[1].min(bottom - 2.0 * PLATE).max(place.corner[1]);
         let y = (place.to(from)[1] - PLATE * 0.5).max(top + PLATE).min(bottom - PLATE);
-        for (words, at, ink) in [(part.name, top, t::MARK), (offset.as_str(), y, t::GOLD)] {
+        for (words, at, ink) in [(part.name, top, t::MARK), (offset.as_str(), y, t::STAGE_GOLD)] {
             let w = plate_width(ui, words).min(wide);
             fill(dl, [x, at], [x + w, at + PLATE], t::MARK_EDGE);
             text(ui, dl, x + PLATE_PAD, at, PLATE, w - PLATE_PAD, ink, words);
@@ -176,7 +176,7 @@ impl Flat<'_> {
         }
         for (wrong, on) in self.wrongs.iter().zip(plates) {
             fill(dl, on.min, on.max, on.ease(t::ERROR, t::TEXT, t::LABEL));
-            text(ui, dl, on.min[0] + PLATE_PAD, on.min[1], PLATE, on.max[0] - on.min[0], t::ON_LIGHT, wrong.words);
+            text(ui, dl, on.min[0] + PLATE_PAD, on.min[1], PLATE, on.max[0] - on.min[0], if crate::theme::is_light() { t::MARK } else { t::ON_LIGHT }, wrong.words);
             on.ring(ui, dl, false);
         }
     }
@@ -184,7 +184,7 @@ impl Flat<'_> {
     /// The lines of the design, under the parts.
     pub(super) fn paint_lines(&self, ui: &Ui, dl: &Paint, place: &Place, measure: &Measure<'_>) {
         let (a, b) = place.rect(&[0.0, 0.0, self.size[0], self.size[1]]);
-        let ink = over(t::LINK, 0.55);
+        let ink = over(t::STAGE_LINK, 0.55);
         for l in measure.lines {
             let p = place.to([measure.from[0] + l.at, measure.from[1] + l.at]);
             if l.down {
@@ -193,10 +193,13 @@ impl Flat<'_> {
                 let x = p[0] + space::ICON;
                 let w = plate_width(ui, l.name);
                 fill(dl, [x, top], [x + w, top + PLATE], t::MARK_EDGE);
-                text(ui, dl, x + PLATE_PAD, top, PLATE, w, t::LINK, l.name);
+                text(ui, dl, x + PLATE_PAD, top, PLATE, w, t::STAGE_LINK, l.name);
             } else {
                 fill(dl, [a[0], p[1]], [b[0], p[1] + 1.0], ink);
-                text(ui, dl, b[0] - APART * 2.0, p[1], PLATE, APART * 2.0, t::LINK, l.name);
+                let left = b[0] - APART * 2.0;
+                let width = plate_width(ui, l.name).min(APART * 2.0);
+                fill(dl, [left, p[1]], [left + width, p[1] + PLATE], t::MARK_EDGE);
+                text(ui, dl, left + PLATE_PAD, p[1], PLATE, width - PLATE_PAD, t::STAGE_LINK, l.name);
             }
         }
     }
@@ -219,13 +222,13 @@ impl Flat<'_> {
             let (low, high) = ([0, 1].map(|i| a[i].min(b[i])), [0, 1].map(|i| a[i].max(b[i])));
             let wide = plate_width(ui, d.words);
             if across {
-                fill(dl, [low[0], a[1]], [high[0], a[1] + 1.0], t::KEYFRAME);
+                fill(dl, [low[0], a[1]], [high[0], a[1] + 1.0], t::STAGE_GOLD);
             } else {
-                fill(dl, [a[0], low[1]], [a[0] + 1.0, high[1]], t::KEYFRAME);
+                fill(dl, [a[0], low[1]], [a[0] + 1.0, high[1]], t::STAGE_GOLD);
             }
             for p in [a, b] {
                 let to = if across { [[p[0], p[1] - END], [p[0] + 1.0, p[1] + END + 1.0]] } else { [[p[0] - END, p[1]], [p[0] + END + 1.0, p[1] + 1.0]] };
-                fill(dl, to[0], to[1], t::KEYFRAME);
+                fill(dl, to[0], to[1], t::STAGE_GOLD);
             }
             let mid = [0, 1].map(|i| (low[i] + high[i]) * 0.5);
             // One with no room for its plate has it beside it.

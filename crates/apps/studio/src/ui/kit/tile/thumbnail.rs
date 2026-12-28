@@ -101,7 +101,7 @@ pub(crate) fn thumb_row_with(
         fill(&dl, a, end, t::WELL);
         match thumb {
             RowThumb::Image(tex) => crate::ui::kit::card::picture::part(
-                ui, tex, [a, end], [[0.0; 2], [1.0; 2]], theme::ink(theme::IMAGE),
+                ui, tex, [a, end], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::IMAGE),
             ),
             RowThumb::Glyph(glyph, colour) => {
                 let _icon = crate::ui::kit::icon::font_size(ui, size::ICON);

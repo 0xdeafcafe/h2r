@@ -190,18 +190,18 @@ impl Open {
         wheel::face(&dl, centre, r, 1.0);
         if wear.shift.toward.how_far > 0.0 {
             let to = at(Colour::plain(wear.shift.toward.colour));
-            dl.add_arc(to, 9.0, 0.0, std::f32::consts::TAU, t::MARK_EDGE, 2.0);
+            dl.add_arc(to, 9.0, 0.0, std::f32::consts::TAU, crate::theme::ink(t::MARK_EDGE), 2.0);
         }
         for (_, from, now) in &dots {
             let to = at(*now);
-            dl.add_line(*from, to, t::MARK_EDGE).thickness(1.5).build();
-            dl.add_circle(*from, 2.5, t::MARK_EDGE).build();
+            dl.add_line(*from, to, crate::theme::ink(t::MARK_EDGE)).thickness(1.5).build();
+            dl.add_circle(*from, 2.5, crate::theme::ink(t::MARK_EDGE)).build();
         }
         for (n, _, now) in &dots {
             let to = at(*now);
             wheel::spot(&dl, to, now.shown);
             if self.picked == Some(*n) {
-                dl.add_arc(to, 8.0, 0.0, std::f32::consts::TAU, t::ACCENT, 2.0);
+                dl.add_arc(to, 8.0, 0.0, std::f32::consts::TAU, crate::theme::ink(t::ACCENT), 2.0);
             }
         }
         on.ring(ui, &dl, false);

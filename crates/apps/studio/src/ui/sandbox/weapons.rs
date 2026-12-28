@@ -580,7 +580,7 @@ pub(crate) fn overlay(cx: &mut Cx<'_, '_>, rect: [f32; 4]) {
     let (at, room) = inset_layout(rect, window, window_size, pixels);
     let foot = [at[0] + room[0], at[1] + room[1] + size::ROW];
 
-    picture::frame(ui, [[x - 2.0, y - 2.0], [x + w + 2.0, y + h + 2.0]], [0.0; 4], Some(t::GOLD));
+    picture::frame(ui, [[x - 2.0, y - 2.0], [x + w + 2.0, y + h + 2.0]], crate::theme::FLAT_BUTTON, Some(t::STAGE_GOLD));
     let centre = x + w * 0.5;
     let tether = if at[1] >= y + h {
         Some([y + h, at[1]])
@@ -591,7 +591,7 @@ pub(crate) fn overlay(cx: &mut Cx<'_, '_>, rect: [f32; 4]) {
     };
     if let Some(ends) = tether.filter(|_| (at[0]..=foot[0]).contains(&centre)) {
         let local = |p: [f32; 2]| Some([0, 1].map(|i| (p[i] - window[i]) / window_size[i].max(1.0)));
-        marks::Over::new(window, window_size).trace(&ends.map(|y| local([centre, y])), t::GOLD, false);
+        marks::Over::new(window, window_size).trace(&ends.map(|y| local([centre, y])), t::STAGE_GOLD, false);
     }
     let image = inset_picture(cx, &target, pixels);
     picture::frame(ui, [at, foot], t::POPUP, None);
@@ -621,7 +621,7 @@ pub(crate) fn overlay(cx: &mut Cx<'_, '_>, rect: [f32; 4]) {
             picture::unavailable_at(ui, [on.min, on.max], 1.0, "Picture unavailable", "Try another picture source");
         }
     }
-    picture::frame(ui, [at, foot], [0.0; 4], Some(t::LINK));
+    picture::frame(ui, [at, foot], crate::theme::FLAT_BUTTON, Some(t::LINK));
     end_at(ui, saved);
 }
 
@@ -639,7 +639,7 @@ fn inset_canvas(
     let easel =
         Easel { id: "sandbox-picture-inset", tip: *tip, picture: Some(texture), size: pixels.map(|v| v as u32), around: false, grid: None };
     easel.show(ui, room, view, |hit| {
-        let mut marks = vec![Mark::Rim { lines: &edges, ink: t::LINK, dashed: false }];
+        let mut marks = vec![Mark::Rim { lines: &edges, ink: t::STAGE_LINK, dashed: false }];
         marks.extend(corners.into_iter().map(|at| Mark::Corner { at, held: hit.touch.held && hit.lies.on_corner(at, hit.at) }));
         marks
     })

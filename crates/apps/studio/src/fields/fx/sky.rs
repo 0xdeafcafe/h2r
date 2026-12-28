@@ -176,6 +176,13 @@ fn render_dome(app: &App, model_tag: TagId, background: [f64; 3], gpu: &mut crat
     })
 }
 
+/// Keep the words legible on the tag's own sky and fog colours.
+fn chart_label(ui: &Ui, [x, y]: [f32; 2], text: &str) {
+    use crate::ui::kit::feedback::badge;
+    let corner = [x + badge::width(ui, text), y];
+    badge::over(ui, &theme::paint(), corner, theme::PRIMARY_INK, theme::PICTURE_TIP, text);
+}
+
 /// The sky from above: the rim is the horizon, the middle straight up,
 /// each light at its yaw (east right) and pitch, in its colour, larger
 /// with more power.
@@ -185,10 +192,11 @@ fn sun_chart(ui: &Ui, s: &fx::Sky) {
     let centre = c.at([0.5, 0.5]);
     let radius = c.size[1] * 0.45;
     dl.add_circle(centre, radius, tinted(s.clear, 1.0)).filled(true).build();
-    dl.add_circle(centre, radius, theme::RULE).build();
-    dl.add_circle(centre, radius * 0.5, theme::RULE).build();
-    dl.add_text([centre[0] + radius + 4.0, centre[1] - 7.0], theme::DIM, "+x");
-    dl.add_text([c.origin[0] + 8.0, c.origin[1] + 6.0], theme::DIM, "From above: rim horizon, middle zenith");
+    let guide = theme::ink(theme::RULE_STRONG);
+    dl.add_circle(centre, radius, guide).build();
+    dl.add_circle(centre, radius * 0.5, guide).build();
+    dl.add_text([centre[0] + radius + 4.0, centre[1] - 7.0], theme::ink(theme::DIM), "+x");
+    dl.add_text([c.origin[0] + 8.0, c.origin[1] + 6.0], theme::ink(theme::DIM), "From above: rim horizon, middle zenith");
     for l in &s.lights {
         let d = preview::sun_direction(l.yaw, l.pitch);
         if !d.iter().all(|x| x.is_finite()) {
@@ -204,9 +212,9 @@ fn sun_chart(ui: &Ui, s: &fx::Sky) {
         ];
         let size = 4.0 + l.power.unwrap_or(1.0).clamp(0.0, 8.0) * 1.5;
         let colour = tinted(l.colour.unwrap_or([1.0, 1.0, 0.8]), 1.0);
-        dl.add_line(centre, p, theme::DIM).build();
+        dl.add_line(centre, p, theme::ink(theme::DIM)).build();
         dl.add_circle(p, size, colour).filled(true).build();
-        dl.add_text([p[0] + size + 3.0, p[1] - 7.0], theme::TEXT, format!("light {}", l.index));
+        chart_label(ui, [p[0] + size + 3.0, p[1] - 7.0], &format!("light {}", l.index));
     }
 }
 
@@ -229,9 +237,5 @@ fn fog_strip(ui: &Ui, clear: [f32; 3], f: &fx::Fog) {
             .filled(true)
             .build();
     }
-    dl.add_text(
-        [c.origin[0] + 6.0, c.origin[1] + 6.0],
-        theme::TEXT,
-        format!("0 to {far:.0} wu"),
-    );
+    chart_label(ui, [c.origin[0] + 6.0, c.origin[1] + 6.0], &format!("0 to {far:.0} wu"));
 }

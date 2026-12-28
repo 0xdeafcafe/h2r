@@ -69,17 +69,12 @@ fn panel(ui: &Ui, at: [f32; 2], height: f32) -> [f32; 2] {
 fn timeline(ui: &Ui, room: [f32; 2]) {
     // The drawing's ruler advances one second every 80 CSS pixels.
     let seconds = |x: f32| x / 80.0;
-    let clip = |id, name, [from, to]: [f32; 2], [r, g, b]: [u8; 3]| Clip {
+    let clip = |id, name, [from, to]: [f32; 2], colour: [f32; 4]| Clip {
         id,
         name,
         from: seconds(from),
         to: seconds(to),
-        colour: [
-            f32::from(r) / 255.0,
-            f32::from(g) / 255.0,
-            f32::from(b) / 255.0,
-            1.0,
-        ],
+        colour,
         ..Clip::default()
     };
     let track = |id, name, icon| Track {
@@ -97,8 +92,8 @@ fn timeline(ui: &Ui, room: [f32; 2]) {
     let tracks = [
         Track {
             clips: vec![
-                clip(1, "Shot 1", [0.0, 200.0], [0x2b, 0x5f, 0x86]),
-                clip(2, "Shot 2", [201.0, 381.0], [0x2b, 0x5f, 0x86]),
+                clip(1, "Shot 1", [0.0, 200.0], t::ink::PICTURE),
+                clip(2, "Shot 2", [201.0, 381.0], t::ink::PICTURE),
             ],
             ..track(1, "Camera", Icon::Camera)
         },
@@ -115,7 +110,7 @@ fn timeline(ui: &Ui, room: [f32; 2]) {
             ..track(2, "Position", Icon::Path)
         },
         Track {
-            clips: vec![clip(3, "walk_rifle", [0.0, 380.0], [0x3f, 0x6b, 0x3a])],
+            clips: vec![clip(3, "walk_rifle", [0.0, 380.0], t::ink::PERSON)],
             ..track(3, "Master Chief", Icon::Players)
         },
         Track {
@@ -123,7 +118,7 @@ fn timeline(ui: &Ui, room: [f32; 2]) {
                 4,
                 "They let me pick",
                 [90.0, 240.0],
-                [0x7a, 0x5a, 0x22],
+                t::ink::SOUND,
             )],
             ..track(4, "Dialogue", Icon::Sound)
         },

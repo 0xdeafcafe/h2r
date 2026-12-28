@@ -81,10 +81,10 @@ pub(crate) enum Tone {
 impl Tone {
     fn ink(self) -> [f32; 4] {
         match self {
-            Self::Plain => t::DIM,
-            Self::Faint => t::DISABLED,
-            Self::Wrong => t::WARN,
-            Self::Lit => t::LINK,
+            Self::Plain => t::MARK_PART,
+            Self::Faint => theme::faded(t::MARK_PART, 0.5),
+            Self::Wrong => t::STAGE_GOLD,
+            Self::Lit => t::STAGE_LINK,
         }
     }
 }
@@ -400,11 +400,12 @@ impl Flat<'_> {
 
         let dl = theme::paint();
         let _in = dl.clip(corner, [corner[0] + room[0], corner[1] + room[1]]);
-        fill(&dl, corner, [corner[0] + room[0], corner[1] + room[1]], t::DOCUMENT);
+        let surround = if self.picture.is_some() { theme::VIEWPORT_BG } else { t::DOCUMENT };
+        fill(&dl, corner, [corner[0] + room[0], corner[1] + room[1]], surround);
         let (a, b) = place.rect(&[0.0, 0.0, self.size[0], self.size[1]]);
-        fill(&dl, a, b, t::WELL);
+        fill(&dl, a, b, if self.picture.is_some() { theme::STAGE } else { t::WELL });
         match self.picture {
-            Some(picture) => ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4])),
+            Some(picture) => ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE)),
             None => self.nothing(ui, &dl, corner, room),
         }
         line(&dl, [a[0] - 1.0, a[1] - 1.0], [b[0] + 1.0, b[1] + 1.0], t::LINE);
@@ -726,7 +727,13 @@ impl Flat<'_> {
         let [left, top, right, bottom] = self.caption(place, frame);
         let wide = (right - left).min(ui.calc_text_size(frame.name)[0]);
         let x = if frame.below.is_some() { ((left + right - wide) * 0.5).floor() } else { left };
-        text(ui, dl, x, top, bottom - top, wide, t::LABEL, frame.name);
+        let caption = if self.picture.is_some() {
+            fill(dl, [x, top], [x + wide, bottom], t::MARK_EDGE);
+            t::MARK
+        } else {
+            t::LABEL
+        };
+        text(ui, dl, x, top, bottom - top, wide, caption, frame.name);
     }
 
     fn paint_parts(&self, dl: &Paint, place: &Place, hovered: Option<usize>, grips: &[(Side, Touch)]) {
@@ -740,15 +747,15 @@ impl Flat<'_> {
                 continue;
             }
             let (a, b) = place.rect(&part.at);
-            line(dl, a, b, if near { t::TEXT } else { part.tone.ink() });
+            dl.outline(a, b, theme::ink(if near { t::MARK } else { part.tone.ink() }));
             if lit {
-                line(dl, a.map(|v| v - 1.0), b.map(|v| v + 1.0), part.tone.ink());
+                dl.outline(a.map(|v| v - 1.0), b.map(|v| v + 1.0), theme::ink(part.tone.ink()));
             }
         }
         if let Some([from, to]) = self.held {
             let (from, to) = (place.to(from), place.to(to));
-            dl.add_line(from, to, theme::ink(t::GOLD)).build();
-            dl.add_circle(from, HELD, theme::ink(t::GOLD)).filled(true).build();
+            dl.add_line(from, to, theme::ink(t::STAGE_GOLD)).build();
+            dl.add_circle(from, HELD, theme::ink(t::STAGE_GOLD)).filled(true).build();
         }
         let Some((_, part)) = self.picked() else { return };
         let (a, b) = place.rect(&part.at);
@@ -757,7 +764,7 @@ impl Flat<'_> {
             let c = grip_at(a, b, *side);
             let half = GRIP * 0.5;
             let (p, q) = (c.map(|v| (v - half).round()), c.map(|v| (v + half).round()));
-            fill(dl, p, q, on.ease(t::TEXT, t::LINK, t::ACCENT));
+            fill(dl, p, q, on.ease(t::MARK, t::ACCENT, t::ACCENT_PRESS));
             line(dl, p, q, t::ACCENT);
         }
     }
@@ -765,7 +772,7 @@ impl Flat<'_> {
 
 /// The outline of a safe area, shared by flat pictures and their thumbnails.
 pub(super) fn dashed_frame(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
-    let ink = theme::ink(t::LABEL);
+    let ink = theme::ink(t::MARK);
     for (i, along) in [(0, [a, [b[0], a[1]]]), (0, [[a[0], b[1]], b]), (1, [a, [a[0], b[1]]]), (1, [[b[0], a[1]], b])] {
         let [from, to] = along;
         let mut p = from[i];
@@ -773,6 +780,7 @@ pub(super) fn dashed_frame(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
             let end = (p + DASH).min(to[i]);
             let (mut x, mut y) = (from, from);
             (x[i], y[i]) = (p, end);
+            dl.add_line(x, y, theme::ink(t::MARK_EDGE)).thickness(3.0).build();
             dl.add_line(x, y, ink).build();
             p += 2.0 * DASH;
         }

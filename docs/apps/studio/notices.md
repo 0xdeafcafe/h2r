@@ -62,7 +62,9 @@ macOS gives notifications to an app alone, by the bundle its program is in.
 `settings`. Search **Sections** on the left or use the arrow keys to reach
 a setting in the scrolling form. The selection follows the scroll. **Keyboard
 shortcuts** opens the keyboard editor. **Appearance** reports the system's
-motion preference.
+motion preference. Choose Dark, Light or As the computer is set in
+**Appearance** with the **Theme** control. [Colour](component-kit.md#colour)
+covers storage and the other ways to choose.
 
 **Notifications** has a switch per kind, all on to begin with, and says
 whether notifications can be seen here. Where the browser or system has not

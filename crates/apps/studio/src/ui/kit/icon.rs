@@ -19,7 +19,14 @@ const GUTTER: u32 = 1;
 const DISABLED_ALPHA: f32 = 0.35;
 
 thread_local! {
-    static SHEET: RefCell<Option<Sheet>> = const { RefCell::new(None) };
+    static SHEETS: RefCell<[Option<Sheet>; 2]> = const { RefCell::new([None, None]) };
+}
+
+/// The developer has changed one of the source inks.
+#[cfg(debug_assertions)]
+#[allow(dead_code)]
+pub(crate) fn invalidate() {
+    SHEETS.with_borrow_mut(|sheets| *sheets = [None, None]);
 }
 
 /// One physical size, with a transparent texel on each side of each image.
@@ -95,10 +102,10 @@ fn bands(scale: [f32; 2], limit: u32) -> Option<(Vec<Band>, [u32; 2])> {
 }
 
 /// The reference's square SVG view box, independent of the output size.
-fn svg(icon: Icon) -> String {
+fn svg(icon: Icon, reverse: bool) -> String {
     format!(
         "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'>{}</svg>",
-        icon.art()
+        theme::icon_art(icon.art(), reverse)
     )
 }
 
@@ -112,15 +119,19 @@ impl Sheet {
         let (bands, [width, height]) = bands(scale, limit)?;
         let mut rgba = vec![0; width as usize * height as usize * 4];
         let options = usvg::Options::default();
-        let trees = Icon::ALL
+        let trees = |reverse| Icon::ALL
             .iter()
-            .map(|&icon| usvg::Tree::from_str(&svg(icon), &options))
-            .collect::<Result<Vec<_>, _>>()
-            .ok()?;
+            .map(|&icon| usvg::Tree::from_str(&svg(icon, reverse), &options))
+            .collect::<Result<Vec<_>, _>>().ok();
+        // The small secondary bands carry grey tools in dark mode and
+        // reversed icons for the blue surfaces in light mode.
+        let normal = trees(false)?;
+        let reversed = if theme::is_light() { Some(trees(true)?) } else { None };
         for &band in &bands {
             let [w, h] = band.pixels;
             let mut cell = tiny_skia::Pixmap::new(w, h)?;
             let transform = tiny_skia::Transform::from_scale(w as f32 / VIEW, h as f32 / VIEW);
+            let trees = if band.grey { reversed.as_ref().unwrap_or(&normal) } else { &normal };
             for (n, tree) in trees.iter().enumerate() {
                 // Clip each drawing to its own SVG viewport.
                 cell.fill(tiny_skia::Color::TRANSPARENT);
@@ -134,7 +145,7 @@ impl Sheet {
                     {
                         let c = p.demultiply();
                         let [r, g, b] = [c.red(), c.green(), c.blue()];
-                        let rgb = if band.grey {
+                        let rgb = if band.grey && reversed.is_none() {
                             [grey(r, g, b); 3]
                         } else {
                             [r, g, b]
@@ -174,20 +185,22 @@ pub(crate) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         [scale.x, scale.y]
     };
     let scale = [x, y].map(|s| if s.is_finite() && s > 0.0 { s } else { 1.0 });
-    SHEET.with_borrow_mut(|sheet| {
+    SHEETS.with_borrow_mut(|sheets| {
+        let light = theme::is_light();
+        let sheet = &mut sheets[usize::from(light)];
         if sheet.as_ref().is_none_or(|sheet| sheet.scale != scale) {
             *sheet = Sheet::rasterise(scale, gpu.device.limits().max_texture_dimension_2d);
         }
         if let Some(sheet) = sheet {
-            sheet.texture = pictures.picture(gpu, "kit:icons", &sheet.picture);
+            sheet.texture = pictures.picture(gpu, if light { "kit:icons-light" } else { "kit:icons" }, &sheet.picture);
         }
     });
 }
 
 /// The sheet itself, as a picture.
 pub(super) fn shown() -> Option<super::card::Shown> {
-    SHEET.with_borrow(|sheet| {
-        let sheet = sheet.as_ref()?;
+    SHEETS.with_borrow(|sheets| {
+        let sheet = sheets[usize::from(theme::is_light())].as_ref()?;
         Some((sheet.texture?, [sheet.picture.width, sheet.picture.height]))
     })
 }
@@ -234,8 +247,8 @@ fn paint(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, opacity: f32,
     if !side.is_finite() || side <= 0.0 || opacity <= 0.0 {
         return;
     }
-    SHEET.with_borrow(|sheet| {
-        let Some(sheet) = sheet else { return };
+    SHEETS.with_borrow(|sheets| {
+        let Some(sheet) = &sheets[usize::from(theme::is_light())] else { return };
         let Some(texture) = sheet.texture else { return };
         let pixels = texels(side, sheet.scale);
         let band = sheet.band(pixels, grey);
@@ -245,7 +258,7 @@ fn paint(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, opacity: f32,
         let uv0 = [x as f32 / full_w, y as f32 / full_h];
         let uv1 = [(x + w) as f32 / full_w, (y + h) as f32 / full_h];
         let (a, b) = snapped(at, ui.main_viewport().pos(), sheet.scale, pixels);
-        dl.image(texture, a, b, uv0, uv1, [1.0, 1.0, 1.0, opacity]);
+        dl.image(texture, a, b, uv0, uv1, theme::white(opacity));
     });
 }
 
@@ -270,13 +283,19 @@ pub(crate) fn font_size(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_>
 /// Draw on a caller's draw list. Alpha is multiplied by the style alpha.
 /// The source SVG supplies all RGB values.
 pub(crate) fn draw_on(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, alpha: f32) {
-    let opacity = theme::ink([1.0, 1.0, 1.0, alpha])[3];
+    let opacity = theme::value_ink(theme::white(alpha))[3];
     paint(ui, dl, icon, at, side, opacity, false);
 }
 
 /// Draw the icon with its top left at the given point.
 pub(crate) fn draw_at(ui: &Ui, icon: Icon, at: [f32; 2], side: f32, alpha: f32) {
     draw_on(ui, &theme::paint(), icon, at, side, alpha);
+}
+
+/// Keep cut-outs distinct when a row, tool or tab carries white text.
+pub(super) fn on_face(ui: &Ui, icon: Icon, at: [f32; 2], side: f32, alpha: f32, blue: bool) {
+    let opacity = theme::value_ink(theme::white(alpha))[3];
+    paint(ui, &theme::paint(), icon, at, side, opacity, blue && theme::is_light());
 }
 
 /// Draw the 16 pt SVG. A disabled tool uses the CSS grayscale and 35% opacity.
@@ -286,7 +305,7 @@ pub(crate) fn draw_tool(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], disabled:
 
 pub(super) fn draw_tool_at(ui: &Ui, dl: &Paint, icon: Icon, at: [f32; 2], side: f32, disabled: bool) {
     if disabled {
-        paint(ui, dl, icon, at, side, DISABLED_ALPHA, true);
+        paint(ui, dl, icon, at, side, if theme::is_light() { 0.72 } else { DISABLED_ALPHA }, !theme::is_light());
     } else {
         draw_on(ui, dl, icon, at, side, 1.0);
     }
@@ -376,6 +395,15 @@ mod tests {
         assert!((a[1] - (origin[1] + 1.0 / 1.5)).abs() < 0.0001);
         assert!((b[0] - a[0] - 14.0).abs() < 0.0001);
         assert!((b[1] - a[1] - 14.0).abs() < 0.0001);
+    }
+
+    #[test]
+    fn light_art_uses_dark_strokes_and_white_on_selection() {
+        let _shot = theme::photograph(theme::Theme::Light);
+        let source = "<path fill='#d0d0d0'/><path fill='#2d2d30'/>";
+        assert_eq!(theme::icon_art(source, false), "<path fill='#303038'/><path fill='#efeff2'/>");
+        assert_eq!(theme::icon_art(source, true), "<path fill='#ffffff'/><path fill='#005191'/>");
+        assert!(Sheet::rasterise([1.0; 2], 4096).is_some());
     }
 
     #[test]

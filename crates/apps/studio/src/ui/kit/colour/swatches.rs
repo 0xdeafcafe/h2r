@@ -551,7 +551,7 @@ fn paint_chip(ui: &Ui, on: &Touch, colour: Colour, selected: bool) {
     fill_value(&dl, on.min, on.max, colour.ink());
     if colour.strength > 1.0 {
         // A light over white has a white corner.
-        dl.add_poly(&[[on.max[0] - 6.0, on.min[1]], [on.max[0], on.min[1]], [on.max[0], on.min[1] + 6.0]], theme::ink([1.0; 4]));
+        dl.add_poly(&[[on.max[0] - 6.0, on.min[1]], [on.max[0], on.min[1]], [on.max[0], on.min[1] + 6.0]], theme::ink(t::MARK));
     }
     line(&dl, on.min, on.max, if selected || on.hovered || on.held { t::TEXT } else { t::FIELD_LINE });
     if selected {

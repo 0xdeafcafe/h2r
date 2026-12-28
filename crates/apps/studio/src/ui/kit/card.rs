@@ -21,7 +21,7 @@ use crate::theme::{self, Paint};
 pub(crate) type Shown = (TextureId, [u32; 2]);
 
 /// The .th face shared by picture cards and tiles.
-pub(super) const THUMB: [f32; 4] = [26.0 / 255.0, 26.0 / 255.0, 28.0 / 255.0, 1.0];
+pub(super) const THUMB: [f32; 4] = t::THUMB;
 pub(super) const NAME_LINE: f32 = 16.0;
 pub(super) const CAPTION_LINE: f32 = 14.0;
 pub(super) const CAPTION_PAD: f32 = 2.0;
@@ -47,7 +47,7 @@ pub(crate) fn cover_uv(size: [u32; 2], room: [f32; 2], focus: [f32; 2]) -> ([f32
 /// Draw a picture over `a`..`b`, filled as [`cover_uv`] says.
 pub(crate) fn cover(ui: &Ui, (texture, size): Shown, a: [f32; 2], b: [f32; 2], focus: [f32; 2]) {
     let (from, to) = cover_uv(size, [b[0] - a[0], b[1] - a[1]], focus);
-    picture::part(ui, texture, [a, b], [from, to], theme::ink([1.0; 4]));
+    picture::part(ui, texture, [a, b], [from, to], theme::value_ink(theme::IMAGE));
 }
 
 /// A square application mark with a quiet inset plate while it uploads.
@@ -214,7 +214,7 @@ impl Card<'_> {
         fill(&dl, a, b, THUMB);
         match self.picture {
             Some(picture) => {
-                ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
+                ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::value_ink(theme::IMAGE));
             }
             None => {
                 let mid = [(a[0] + b[0] - 24.0) * 0.5, (a[1] + b[1] - 24.0) * 0.5];

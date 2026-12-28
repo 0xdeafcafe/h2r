@@ -55,11 +55,12 @@ fn model_view(ui: &Ui, mesh: &content_kit::mesh::Mesh) {
         [left + width * 0.5 + (x - y) * scale, top + height * 0.5 - (z + (x + y) * 0.4) * scale]
     };
     let draw = ui.get_window_draw_list();
+    let wire = theme::ink(theme::ACCENT);
     for part in &mesh.parts {
         for &triangle in &part.triangles {
             let [a, b, c] = triangle.map(|i| project(part.vertices[usize::from(i)].position));
             for (from, to) in [(a, b), (b, c), (c, a)] {
-                draw.add_line(from, to, theme::ACCENT).build();
+                draw.add_line(from, to, wire).build();
             }
         }
     }

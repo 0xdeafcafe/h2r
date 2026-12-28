@@ -7,10 +7,12 @@ use dear_imgui_rs::Ui;
 use crate::app::App;
 use crate::app::notices::{KINDS, Kind};
 use crate::app::shell::{LinkPage, Page};
+use crate::theme::{self, Theme};
 use crate::ui::kit::button::{Button, toggle};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Shown;
 use crate::ui::kit::form::{self, Property};
+use crate::ui::kit::tabs;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
@@ -45,6 +47,20 @@ impl Default for Settings {
             assistant: Default::default(),
         }
     }
+}
+
+fn appearance(ui: &Ui, app: &mut App) {
+    let tip = Tip::new("Theme", "Changes the colours of ick and keeps your choice");
+    let labels = Theme::ALL.map(Theme::label);
+    let tips = Theme::ALL.map(|theme| theme.command().2);
+    let selected = Theme::ALL.iter().position(|&t| t == theme::shown_choice()).expect("theme in the list");
+    Property { id: "settings-theme", tip, ..Property::default() }.form(ui, |width, _| {
+        if let Some(i) = tabs::choice(ui, "Theme", &labels, &tips, "settings-theme", selected, width)
+            && let Err(why) = theme::choose(Theme::ALL[i])
+        {
+            app.error(format!("The theme was not kept: {why}"));
+        }
+    });
 }
 
 /// Whether notices can be seen here, and the button that asks for them.
@@ -144,6 +160,7 @@ impl Screen for Settings {
                     cx.app.error(format!("The setting was not kept: {why}"));
                 }
                 self.sections.mark(ui, Part::Appearance);
+                appearance(ui, cx.app);
                 let tip = Tip::new("Appearance", "Change Reduce Motion in your system's accessibility settings");
                 let motion = if host_shell::look().reduced_motion { "Reduced motion" } else { "Full motion" };
                 Property { id: "settings-look", tip, fixed: true, ..Property::default() }.form(ui, |w, _| {
@@ -191,8 +208,40 @@ impl Screen for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::commands::{self, BarTarget, menu_bar};
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::script::{Button as Press, Step};
+
+    #[test]
+    fn settings_view_and_the_command_pane_share_the_theme() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1280.0, 800.0], 1.0).unwrap();
+        let mut app = App::new();
+        app.open_page("settings").unwrap();
+        h.frames(&mut app, 3).unwrap();
+        let bright = |h: &Headless| h.shot().unwrap().0.chunks_exact(4).filter(|p| p[1] > 200).count();
+        let dark = bright(&h);
+        h.step(&mut app, &Step::Click("###settings-theme-1".into(), Press::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(theme::choice(), Theme::Light);
+        assert!(bright(&h) > dark + 1280 * 800 / 2, "the page itself turns light");
+
+        let rows = commands::command_rows(&app, "/theme", None, || menu_bar::entries(&app), &[], 20, &mut Default::default());
+        for theme in Theme::ALL {
+            let id = format!("theme-{}", theme.key());
+            let row = rows.iter().find(|row| row.id == format!("menu:{id}")).expect("theme in the command pane");
+            assert_eq!(row.on, Some(theme == Theme::Light));
+            assert!(matches!(&row.target, BarTarget::Method { name, params } if *name == "shell.menu" && params["item"] == id.as_str()));
+        }
+        h.pick_menu_item(&app, "theme-system", false);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(theme::choice(), Theme::System);
+        h.pick_menu_item(&app, "theme-dark", false);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(theme::choice(), Theme::Dark);
+        assert!(bright(&h) < dark + 1280 * 800 / 4);
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Settings));
+    }
 
     #[test]
     fn a_switch_turns_one_kind_off_and_on_again() {

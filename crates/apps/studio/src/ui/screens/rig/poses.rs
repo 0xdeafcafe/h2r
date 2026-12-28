@@ -348,6 +348,7 @@ impl Poses {
     }
 
     fn prepared(&mut self, id: &str, revision: u64, c: &Character, load: impl FnOnce() -> Result<ShelfPose, String>) -> Result<Rc<Prepared>, String> {
+        let revision = (revision, thumbs::paint());
         if let Some((rev, result)) = self.thumbs.get(id)
             && *rev == revision
         {

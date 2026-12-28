@@ -136,8 +136,8 @@ pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
     // SAFETY: as above.
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
     push_colour(StyleColor::Text, if current_density() == Density::Form { TEXT } else { FAINT });
-    push_colour(StyleColor::FrameBg, [0.0; 4]);
-    push_colour(StyleColor::FrameBgHovered, [0.0; 4]);
+    push_colour(StyleColor::FrameBg, FLAT_BUTTON);
+    push_colour(StyleColor::FrameBgHovered, FLAT_BUTTON);
     READ_ONLY.with(|d| d.set(d.get() + 1));
     ReadOnly { on: Some((ui, ui.cursor_screen_pos())), _off: Some(ui.begin_disabled_with_cond(true)) }
 }

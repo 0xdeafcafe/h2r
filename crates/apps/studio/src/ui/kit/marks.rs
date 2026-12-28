@@ -153,7 +153,7 @@ impl Over {
         let _clip = dl.clip(self.min, self.max);
         let [x, y] = self.at(at);
         let r = if hot { SQUARE + 1.0 } else { SQUARE };
-        fill(&dl, [x - r, y - r], [x + r, y + r], if hot { t::LINK } else { t::MARK });
+        fill(&dl, [x - r, y - r], [x + r, y + r], if hot { t::STAGE_LINK } else { t::MARK });
         dl.add_rect([x - r, y - r], [x + r, y + r], theme::ink(t::MARK_EDGE)).build();
     }
 
@@ -180,8 +180,8 @@ impl Over {
         let _clip = dl.clip(self.min, self.max);
         let ink = |n: usize| match n {
             n if picked == Some(n) => t::ACCENT,
-            n if near == Some(n) => t::LINK,
-            _ => t::TEXT,
+            n if near == Some(n) => t::STAGE_LINK,
+            _ => t::MARK,
         };
         // What is picked lies over the rest.
         for last in [false, true] {
@@ -199,7 +199,7 @@ impl Over {
         for (n, joint) in joints.iter().enumerate() {
             let Some(at) = joint.at.map(|p| self.at(p)) else { continue };
             let knob = if picked == Some(n) { KNOB + 1.0 } else { KNOB };
-            let inside = if joint.moved || picked == Some(n) { ink(n) } else { t::WELL };
+            let inside = if joint.moved || picked == Some(n) { ink(n) } else { theme::STAGE };
             dl.add_circle(at, knob, theme::ink(inside)).filled(true).build();
             dl.add_circle(at, knob, theme::ink(ink(n))).filled(false).thickness(EDGE).build();
         }
@@ -228,7 +228,7 @@ impl Over {
         let dl = theme::paint();
         let _clip = dl.clip(self.min, self.max);
         let (from, at) = (self.at(from), self.at(at));
-        let ink = theme::ink(if hot { t::LINK } else { t::ACCENT });
+        let ink = theme::ink(if hot { t::STAGE_LINK } else { t::ACCENT });
         dl.add_line(from, at, ink).build();
         let r = if hot { HANDLE + 1.0 } else { HANDLE };
         let [x, y] = at;
@@ -257,13 +257,13 @@ impl Over {
         ] {
             fill(&dl, from, to, t::LABEL_SHADE);
         }
-        let ink = theme::ink(if near { t::LINK } else { t::ACCENT });
+        let ink = theme::ink(if near { t::STAGE_LINK } else { t::ACCENT });
         dl.add_rect(a, b, ink).thickness(EDGE).build();
         // Each corner is an angle that runs along the two edges it is on.
         let long = CORNER.min((b[0] - a[0]) * 0.3).min((b[1] - a[1]) * 0.3);
         let turns = [(a, [1.0, 1.0]), ([b[0], a[1]], [-1.0, 1.0]), (b, [-1.0, -1.0]), ([a[0], b[1]], [1.0, -1.0])];
         for (n, ([x, y], [dx, dy])) in turns.into_iter().enumerate() {
-            let ink = theme::ink(if hot == Some(n) { t::LINK } else { t::ACCENT });
+            let ink = theme::ink(if hot == Some(n) { t::STAGE_LINK } else { t::ACCENT });
             let wide = if hot == Some(n) { LINE + 2.0 } else { LINE + 1.0 };
             dl.add_polyline(vec![[x + dx * long, y], [x, y], [x, y + dy * long]], ink).thickness(wide).build();
         }
@@ -274,7 +274,7 @@ impl Over {
         let dl = theme::paint();
         let _clip = dl.clip(self.min, self.max);
         let [x, y] = self.at(at);
-        dl.add_rect([x - HANDLE, y - HANDLE], [x + HANDLE, y + HANDLE], theme::ink(t::GOLD)).thickness(EDGE).build();
+        dl.add_rect([x - HANDLE, y - HANDLE], [x + HANDLE, y + HANDLE], theme::ink(t::STAGE_GOLD)).thickness(EDGE).build();
     }
 
     /// Named points. The one by the pointer says its name, and so does the

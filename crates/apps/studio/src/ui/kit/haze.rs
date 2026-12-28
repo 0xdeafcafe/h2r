@@ -175,7 +175,7 @@ impl HazeLine<'_> {
             let p = self.place(on, far(n), (self.hides)(far(n)));
             if let Some(was) = top.last().copied() {
                 let [r, g, blue] = (self.colour)(far(n));
-                dl.add_poly(&[was, p, [p[0], b[1]], [was[0], b[1]]], theme::ink([r, g, blue, 1.0]));
+                dl.add_poly(&[was, p, [p[0], b[1]], [was[0], b[1]]], theme::value_ink([r, g, blue, 1.0]));
             }
             top.push(p);
         }
