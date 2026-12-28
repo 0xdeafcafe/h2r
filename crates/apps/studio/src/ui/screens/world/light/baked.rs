@@ -14,8 +14,6 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::{land, swatch};
 use crate::ui::shell::Cx;
 
-use super::area_words;
-
 const HOW_WELL: [&str; 3] = ["Fast, to look at", "As the level is played", "The best there is"];
 
 #[derive(Default)]
@@ -95,7 +93,7 @@ impl Baked {
         let mut ask = None;
         land::action_row(ui, |w, buttons| {
             let half = land::half(w);
-            let does = area.map_or_else(|| "Bakes the selected BSP".to_owned(), |area| format!("Bakes the light of {}", area_words(area)));
+            let does = area.map_or_else(|| "Bakes the selected BSP".to_owned(), |area| format!("Bakes the light of {}", cx.app.areas.rendered.name_of(area)));
             let none = area.is_none().then_some("Choose a BSP in the World toolbar first");
             if buttons.show(Button::new("light-bake-area", "Bake this area", &does).width(half).off(off.or(none)))
                 && let Some(area) = area
@@ -119,7 +117,7 @@ fn picture(cx: &mut Cx<'_, '_>, map: &str, bsp: u16) {
         land::say(cx.ui, Level::Info, "This BSP has no saved bake.");
         return;
     };
-    let name = area_words(bsp);
+    let name = cx.app.areas.rendered.name_of(bsp);
     let thumb = cx.app.lightmaps_view.thumb(&disk.bundle);
     let key = format!("lightmaps/{}", disk.bundle.display());
     let picture = thumb.and_then(|p| cx.studio.map_list.picture(cx.gpu, &key, &p));

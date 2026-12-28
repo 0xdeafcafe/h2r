@@ -231,17 +231,13 @@ fn show_bake_area(cx: &mut Cx<'_, '_>) -> Option<u16> {
     let bsp = bake_area(current, &structures)?;
     let faces =
         structures.iter().find(|row| row.index == bsp).and_then(|row| cx.app.bsp_groups().iter().find(|group| group.tag == row.tag).map(|group| group.faces()));
-    let area = area_words(bsp);
+    let area = cx.app.areas.rendered.name_of(bsp);
     let value = match faces {
         Some(faces) => format!("{area} · {}", geometry_edit::areas::faces_label(faces)),
         None => area,
     };
     properties::shown(cx.ui, "light-bake-bsp", Tip::new("Area", "The BSP shown in the picture and its structure faces"), &value);
     Some(bsp)
-}
-
-fn area_words(bsp: u16) -> String {
-    format!("BSP {}", u32::from(bsp) + 1)
 }
 
 /// Use the BSP in the picture. A level with a single BSP needs no picker.
@@ -351,7 +347,7 @@ impl Hand for Light {
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let row = app.light_picked()?;
-        let area = row.bsp.map_or_else(|| kind_words(row).to_owned(), |bsp| area_words);
+        let area = row.bsp.map_or_else(|| kind_words(row).to_owned(), |bsp| app.areas.rendered.name_of(bsp));
         Some((row.name.clone(), area))
     }
 

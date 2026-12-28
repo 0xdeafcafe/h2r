@@ -24,8 +24,8 @@ and the status bar says how many places that is.
  |        ' - ~ - '     the picked      |  |   Fades from  Cone  Pattern  |
  |                      one's reach     |  | v When it shines             |
  |                                      |  | v Bloom and flare            |
- | stair_lamp | Reaches 6.0 units       |  | > Used by           6 places |
- +--------------------------------------+  | v Baked light                |
+ | stair_lamp | Reaches 6.0 units       |  | v Baked light                |
+ +--------------------------------------+  | > Used by           6 places |
   stair_lamp is used in 6 places. ...      | > More light settings        |
                                            +------------------------------+
 ```
