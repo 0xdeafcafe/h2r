@@ -66,9 +66,9 @@ Save, Undo and Play are the window's own.
 ## The script
 
 The source uses 12-point monospace text on an 18-point line pitch, with 48 points for line numbers and 24 for diagnostics. **Outline** searches declarations on the left. Left folds a span into
-one row and Right expands it. This is a navigation view of the same
-source, with its original line numbers. Opening a line returns to the
-editor at the corresponding byte. Folding never rewrites the buffer.
+one row and Right expands it. The gutter arrows use the same folds.
+Visible lines keep their original numbers and remain editable. A jump to
+a hidden line reveals it.
 **Options** writes script defaults, independently of the preset picked
 in Match. **Map labels** in Options shows the current level's menu picture
 when available and counts matching flags for recognised labels. These
@@ -85,6 +85,8 @@ whether a host can grant each one.
 | After the `rules` line | **Check** shows that pane, **Run in game** reloads |
 | ⌘ and a click on a name | Goes to where it is declared |
 | Every use of the name at the cursor | Marked, while the text has the keyboard |
+| **Cmd+F**, **Cmd+H** | Find or replace within the script |
+| **Cmd+Z**, **Shift+Cmd+Z** | Undo or redo a source edit while the text has the keyboard |
 
 The language is `rules::ide`, which `h2 rules lsp` gives other editors, so
 Studio, VS Code and Zed complete, explain and correct a script alike.
@@ -166,7 +168,7 @@ simulation, not a recording of play.
 When a single wrong score is resolved by a unique points option, the
 editor marks the award's line and underlines the incorrect number. The
 strip under the editor shows the call and its exact replacement.
-**Use option** (Option+Return) checks the source, scenario, type and
+**Use option** in the diagnostic band (Option+Return) checks the source, scenario, type and
 binding again and reruns the scenario. It changes one award in one undo
 step only if the corrected replay passes. Changes to the source clear
 the suggestion.

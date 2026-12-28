@@ -196,8 +196,8 @@ pub(super) struct Scripts {
 
 impl Scripts {
     /// Brings the texts up to the level's, and the rest up to the
-    /// definition picked. One that is picked has a text to type in; one
-    /// with no changes is kept only while it is shown.
+    /// definition picked. Keep the text of the picked definition and any
+    /// drafts with edits or source undo history.
     fn keep(&mut self, app: &App, l: &Loaded) {
         let on = app.scripts.selected.and_then(|i| l.entry(i));
         let key = on.map(|e| DraftKey::of(&l.map, e));
@@ -213,7 +213,8 @@ impl Scripts {
             self.ask.clear();
         }
         let mut drafts = app.scripts.drafts.borrow_mut();
-        drafts.retain(|k, d| k.map != l.map || d.changed() || Some(k) == key.as_ref());
+        drafts.retain(|k, d| k.map != l.map || d.changed() || Some(k) == key.as_ref()
+            || d.code_editor.buffer.can_undo() || d.code_editor.buffer.can_redo());
         for (key, d) in drafts.iter_mut().filter(|(k, _)| k.map == l.map) {
             let Some(e) = l.entries.iter().find(|e| DraftKey::of(&l.map, e) == *key) else { continue };
             let saved = app.script_draft_saved(d);
@@ -405,6 +406,9 @@ impl Screen for Scripts {
             if !matches!(answer, Outcome::Done(r) if r.applied) {
                 cx.show_pane("problems");
             }
+        }
+        if let Some(words) = said.notice {
+            cx.app.info(words);
         }
     }
 

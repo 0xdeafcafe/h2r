@@ -17,9 +17,8 @@
 //!
 //! Every change the editor makes to the text (a completion, a quick fix,
 //! a rename, the formatter, an open) is an [`Edit`]: the whole new text
-//! and where the cursor goes. The text widget owns its buffer while it
-//! has the keyboard, so the window hands the edit to the widget's
-//! callback rather than writing `text` under it.
+//! and where the cursor goes. The source buffer records it as one undo
+//! step and the window brings the selection into view when it draws.
 //!
 //! Its files go through `hostfs`, so the browser's Studio opens and saves a
 //! script by the same code. The outside editors are the native build's.
@@ -70,6 +69,103 @@ impl Edit {
             select: None,
         }
     }
+}
+
+/// Record an editor action even when its source view is closed.
+pub(crate) fn record_code_edit(editor: &mut crate::ui::kit::code::Editor, text: &str, cursor: usize, edit: &Edit) {
+    if editor.buffer.sync(text) || editor.buffer.primary().head != cursor {
+        editor.buffer.jump(cursor);
+    }
+    editor.apply(edit.clone());
+}
+
+/// A language service's completed source as a replacement in the old source.
+pub(crate) fn code_completion(text: &str, range: std::ops::Range<usize>, choice: Choice) -> code_edit::Completion {
+    let end = choice.edit.text.len() - (text.len() - range.end);
+    code_edit::Completion {
+        label: choice.label,
+        detail: choice.detail,
+        documentation: choice.doc,
+        edit: (range.clone(), choice.edit.text[range.start..end].to_owned()),
+        cursor: choice.edit.cursor,
+        selection: choice.edit.select.map(|(from, to)| from..to),
+    }
+}
+
+pub(crate) fn code_folds(
+    text: &str,
+    lines: impl Iterator<Item = (u32, u32)>,
+) -> Vec<std::ops::Range<usize>> {
+    let starts = line_starts(text);
+    lines.filter_map(|(first, last)| {
+        let start = *starts.get(first as usize)?;
+        let end = starts.get(last as usize + 1).map_or(text.len(), |at| at - 1);
+        (start < end).then_some(start..end)
+    }).collect()
+}
+
+fn line_starts(text: &str) -> Vec<usize> {
+    std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect()
+}
+
+/// Convert batches of UTF-16 language positions without walking all the
+/// earlier lines for each position.
+pub(crate) struct CodeOffsets<'a> {
+    text: &'a str,
+    starts: Vec<usize>,
+}
+
+impl<'a> CodeOffsets<'a> {
+    pub(crate) fn new(text: &'a str) -> Self {
+        Self { text, starts: line_starts(text) }
+    }
+
+    pub(crate) fn byte(&self, pos: Position) -> usize {
+        let line = pos.line as usize;
+        let Some(&start) = self.starts.get(line) else {
+            return self.text.len();
+        };
+        let end = self.starts.get(line + 1).map_or(self.text.len(), |at| at - 1);
+        start + utf16_byte(&self.text[start..end], pos.character)
+    }
+
+    pub(crate) fn range(&self, range: Range) -> std::ops::Range<usize> {
+        let from = self.byte(range.start);
+        from..self.byte(range.end).max(from)
+    }
+
+    pub(crate) fn position(&self, byte: usize) -> Position {
+        let line = self.starts.partition_point(|&start| start <= byte) - 1;
+        let character = self.text[self.starts[line]..byte].encode_utf16().count() as u32;
+        Position::new(line as u32, character)
+    }
+}
+
+pub(crate) fn code_tokens(text: &str, spans: &[Span]) -> Vec<code_edit::Token> {
+    use code_edit::TokenKind as K;
+
+    let starts = line_starts(text);
+    spans.iter().filter_map(|s| {
+        let at = starts.get(s.line)?;
+        let kind = match s.kind {
+            TokenKind::Keyword => K::Keyword,
+            TokenKind::Event => K::Event,
+            TokenKind::Function => K::Function,
+            TokenKind::Api => K::Api,
+            TokenKind::Variable => K::Variable,
+            TokenKind::Parameter => K::Parameter,
+            TokenKind::Enum => K::Enum,
+            TokenKind::EnumMember => K::EnumMember,
+            TokenKind::Type => K::Type,
+            TokenKind::Number => K::Number,
+            TokenKind::String => K::String,
+            TokenKind::Comment => K::Comment,
+            TokenKind::Operator => K::Operator,
+            TokenKind::Label => K::Label,
+            TokenKind::Capability => K::Capability,
+        };
+        Some(code_edit::Token { range: at + s.start..at + s.end, kind })
+    }).collect()
 }
 
 /// What the list at the caret offers.
@@ -247,6 +343,8 @@ pub struct RulesEditor {
     pub want_cursor: Option<usize>,
     /// A change for the widget to take ([`Edit`]).
     pub edit: Option<Edit>,
+    /// Source selection and undo history shared by both script views.
+    pub(crate) code_editor: crate::ui::kit::code::Editor,
     /// The text the analysis is for.
     analysed: Option<String>,
     pub analysis: Analysis,
@@ -322,6 +420,7 @@ impl Default for RulesEditor {
             cursor: 0,
             want_cursor: None,
             edit: None,
+            code_editor: Default::default(),
             analysed: None,
             analysis: Analysis::default(),
             reload_on_save: true,
@@ -554,6 +653,47 @@ pub enum Resolve {
 }
 
 impl crate::app::App {
+    /// Include the open level's tags in source completions, for the editor
+    /// and for callers that inspect the source without drawing it first.
+    pub(crate) fn sync_rules_code_tags(&mut self) {
+        let open = self.session.is_open();
+        let key = if open { self.tags.shape_rev().wrapping_add(1) } else { 0 };
+        if self.rules.tags.as_ref().is_some_and(|(previous, _)| *previous == key) {
+            return;
+        }
+        let entries = if open { self.tags.tags() } else { &[] };
+        let mut catalog = ide::TagCatalog::stock();
+        const OBJECTS: &[&str] = &["weap", "vehi", "eqip", "scen", "bloc", "mach", "ctrl", "bipd", "crea", "proj", "ssce", "garb"];
+        for entry in entries {
+            let group = tags::defs::fourcc_text(entry.group);
+            let path = entry.name.replace('\\', "/");
+            match group.as_str() {
+                "weap" => catalog.weapons.push(path.clone()),
+                "snd!" => {
+                    catalog.sounds.push(path);
+                    continue;
+                }
+                "lsnd" => {
+                    catalog.music.push(path);
+                    continue;
+                }
+                _ => {}
+            }
+            if OBJECTS.contains(&group.as_str()) {
+                catalog.objects.push((path, group));
+            }
+        }
+        catalog.weapons.sort();
+        catalog.weapons.dedup();
+        catalog.objects.sort();
+        catalog.objects.dedup_by(|a, b| a.0 == b.0);
+        catalog.sounds.sort();
+        catalog.sounds.dedup();
+        catalog.music.sort();
+        catalog.music.dedup();
+        self.rules.tags = Some((key, Arc::new(catalog)));
+    }
+
     /// New, Open and a starter pick: the editor's one dirty check. With
     /// unsaved edits (or a disk conflict) the replacement waits on
     /// [`Self::rules_resolve`] and this answers `false`; otherwise it opens
@@ -653,23 +793,24 @@ impl RulesEditor {
         if self.watch.as_ref().is_some_and(|w| self.path.as_ref() != Some(&w.path)) {
             self.watch = None;
         }
+        self.text.clone_from(&text);
+        self.cursor = 0;
+        self.code_editor = Default::default();
         self.apply(Edit::to(text, 0));
     }
 
-    /// Takes an edit: the text and cursor change now, and the widget
-    /// takes the same edit when it next draws (it owns its buffer while
-    /// it has the keyboard). Closes the list at the caret.
+    /// Takes an edit as one undo step and asks the widget to reveal it.
     pub fn apply(&mut self, edit: Edit) {
+        record_code_edit(&mut self.code_editor, &self.text, self.cursor, &edit);
         self.text = edit.text.clone();
-        self.cursor = edit.cursor.min(self.text.len());
+        self.cursor = self.code_editor.buffer.primary().head;
         self.edit = Some(edit);
         self.menu = None;
     }
 
-    /// Replaces the whole text (`rules.set`), keeping the cursor where it
-    /// can. The widget takes it only while it has the keyboard: otherwise
-    /// it reads `text` when it next draws, and the keyboard stays where it
-    /// is.
+    /// Replaces the whole text (`rules.set`) while keeping the cursor
+    /// where it can. An unfocused source view leaves the keyboard where
+    /// it is.
     pub fn set_text(&mut self, text: String) {
         let mut cursor = self.cursor.min(text.len());
         while !text.is_char_boundary(cursor) {
@@ -834,11 +975,7 @@ impl RulesEditor {
 
     /// Completions at a byte, a string's tag paths from [`Self::tags`].
     fn completions_at(&self, cursor: usize) -> Vec<ide::CompletionItem> {
-        let pos = position_at(&self.text, cursor);
-        match &self.tags {
-            Some((_, catalog)) => ide::complete_with(&self.text, pos, catalog),
-            None => ide::complete(&self.text, pos),
-        }
+        code_completions_at(&self.text, cursor, self.tags.as_ref().map(|(_, tags)| tags.as_ref()))
     }
 
     /// The signature of the call around the cursor, as one line.
@@ -848,13 +985,7 @@ impl RulesEditor {
 
     /// The signature of the call around a byte, as one line.
     pub fn signature_at(&self, byte: usize) -> Option<String> {
-        let help = ide::signature_help(&self.text, position_at(&self.text, byte))?;
-        let sig = help.signatures.get(help.active_signature as usize)?;
-        let param = sig.parameters.get(help.active_parameter as usize);
-        Some(match param {
-            Some(p) => format!("{}  ·  {}", sig.label, p.label),
-            None => sig.label.clone(),
-        })
+        code_signature(&self.text, byte)
     }
 
     /// Hover text at a byte offset.
@@ -927,18 +1058,9 @@ impl RulesEditor {
         let manual = menu.manual;
         let selected = menu.selected;
         let cursor = self.cursor.min(self.text.len());
-        let in_string = string_start(&self.text, cursor).is_some();
-        let from = completion_start(&self.text, cursor);
-        let word = &self.text[from..cursor];
-        let after_dot = self.text[..from].ends_with('.');
-        if !manual && word.is_empty() && !after_dot && !in_string {
-            self.menu = None;
-            return;
-        }
-        let items = self.completions_at(cursor);
-        let choices = completion_choices(&self.text, cursor, &items);
-        let only_itself = choices.len() == 1 && choices[0].label == word;
-        if choices.is_empty() || (!manual && only_itself) {
+        let tags = self.tags.as_ref().map(|(_, tags)| tags.as_ref());
+        let choices = code_menu(&self.text, cursor, tags, manual);
+        if choices.is_empty() {
             self.menu = None;
             return;
         }
@@ -2011,6 +2133,38 @@ pub fn completion_choices(text: &str, cursor: usize, items: &[ide::CompletionIte
         .collect()
 }
 
+fn code_completions_at(text: &str, byte: usize, tags: Option<&ide::TagCatalog>) -> Vec<ide::CompletionItem> {
+    let pos = position_at(text, byte);
+    match tags {
+        Some(catalog) => ide::complete_with(text, pos, catalog),
+        None => ide::complete(text, pos),
+    }
+}
+
+pub(crate) fn code_menu(text: &str, byte: usize, tags: Option<&ide::TagCatalog>, manual: bool) -> Vec<Choice> {
+    let from = completion_start(text, byte);
+    let word = &text[from..byte];
+    if !manual && word.is_empty() && !text[..from].ends_with('.') && string_start(text, byte).is_none() {
+        return Vec::new();
+    }
+    let choices = completion_choices(text, byte, &code_completions_at(text, byte, tags));
+    if !manual && choices.len() == 1 && choices[0].label == word {
+        Vec::new()
+    } else {
+        choices
+    }
+}
+
+pub(crate) fn code_signature(text: &str, byte: usize) -> Option<String> {
+    let help = ide::signature_help(text, position_at(text, byte))?;
+    let sig = help.signatures.get(help.active_signature as usize)?;
+    let param = sig.parameters.get(help.active_parameter as usize);
+    Some(match param {
+        Some(p) => format!("{}  ·  {}", sig.label, p.label),
+        None => sig.label.clone(),
+    })
+}
+
 /// The quick fixes as rows of the list.
 pub fn fix_choices(text: &str, cursor: usize, actions: &[ide::CodeAction]) -> Vec<Choice> {
     actions
@@ -2230,14 +2384,18 @@ pub fn byte_at(text: &str, pos: Position) -> usize {
         }
     }
     let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+    start + utf16_byte(&text[start..end], pos.character)
+}
+
+fn utf16_byte(line: &str, column: u32) -> usize {
     let mut units = 0u32;
-    for (i, c) in text[start..end].char_indices() {
-        if units >= pos.character {
-            return start + i;
+    for (i, c) in line.char_indices() {
+        if units >= column {
+            return i;
         }
         units += c.len_utf16() as u32;
     }
-    end
+    line.len()
 }
 
 /// The LSP position of a byte offset.
@@ -2269,17 +2427,7 @@ pub fn spans(text: &str, tokens: &[Token]) -> Vec<Span> {
         let Some(line) = lines.get(t.line as usize) else {
             continue;
         };
-        let at = |units: u32| -> usize {
-            let mut n = 0u32;
-            for (i, c) in line.char_indices() {
-                if n >= units {
-                    return i;
-                }
-                n += c.len_utf16() as u32;
-            }
-            line.len()
-        };
-        let (start, end) = (at(t.start), at(t.start + t.len));
+        let (start, end) = (utf16_byte(line, t.start), utf16_byte(line, t.start + t.len));
         if start < end {
             out.push(Span {
                 line: t.line as usize,

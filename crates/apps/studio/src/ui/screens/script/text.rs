@@ -2,7 +2,10 @@
 //! "The text"): typed in where it stands, coloured and checked as it is,
 //! over `ui::kit::code`. A name is a link with Cmd held.
 
-use dear_imgui_rs::{Key, ListClipper, MouseButton, MouseCursor, Ui};
+use std::ops::Range;
+
+use code_edit::{Completion, Language as CodeLanguage, Token};
+use dear_imgui_rs::{Key, ListClipper, Ui};
 use scenario_edit::layout;
 
 use super::{Wrong, found};
@@ -10,17 +13,14 @@ use crate::app::scripts::nav::code::{self, Analysis, Language};
 use crate::app::scripts::nav::{self, Draft, Goes, Key as DraftKey};
 use crate::app::scripts::{Entry, Loaded, Target};
 use crate::app::{App, external, rules_edit};
-use crate::theme::{self, Fonts};
+use crate::theme::Fonts;
 use crate::ui::kit::button::Button;
-use crate::ui::kit::code::{
-    Caret, SCRIPT_GUTTER, byte_under, caret_menu, caret_point, code_width, current_line, doc_blocks, follow_caret, frame, line_numbers, paint, popup_width, underline,
-};
+use crate::ui::kit::code::{Fault, View};
 use crate::ui::kit::field::{note, search};
 use crate::ui::kit::layout::Area;
-use crate::ui::kit::row::Row;
+use crate::ui::kit::{menu, row::Row};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::menu;
 use crate::ui::screens::game_type::conflict_controls;
 
 const INSERT: &str = "##script-insert-list";
@@ -33,33 +33,131 @@ pub(super) struct Code {
     /// The map, compiles, undo steps and scenario revision `language` is of.
     stamp: (String, u64, (usize, usize), u64),
     language: Option<Language>,
+    generation: u64,
     /// The definition, the other definitions' headers, the text and its
     /// colours and problems.
-    read: Option<(DraftKey, String, String, Analysis)>,
+    read: Option<Read>,
+}
+
+struct Read {
+    key: DraftKey,
+    ahead: String,
+    text: String,
+    analysis: Analysis,
+    generation: u64,
 }
 
 impl Code {
     /// The language, the headers ahead of `key`'s text and what `text`
     /// reads as; worked out again only when one of them changed.
-    fn read(&mut self, app: &App, l: &Loaded, key: &DraftKey, text: &str) -> (&Language, &str, &Analysis) {
+    fn read(&mut self, app: &App, l: &Loaded, key: &DraftKey, text: &str) -> (&Language, &Read) {
         let depth = app.scripts.edit.as_ref().map_or((0, 0), |d| d.depth());
         let stamp = (l.map.clone(), app.scripts.compiles, depth, app.session.world_rev());
         if self.stamp != stamp || self.language.is_none() {
             self.stamp = stamp;
             self.language = Some(Language::new(external::context(l, app.session.scenario())));
+            self.generation = self.generation.wrapping_add(1);
             self.read = None;
         }
         let language = self.language.as_ref().expect("built above");
-        if self.read.as_ref().is_none_or(|(k, _, t, _)| k != key || t != text) {
+        if self.read.as_ref().is_none_or(|r| r.key != *key || r.text != text) {
             let ahead = match self.read.take() {
-                Some((k, ahead, ..)) if k == *key => ahead,
+                Some(r) if r.key == *key => r.ahead,
                 _ => language.declarations(l, key),
             };
             let analysis = language.source(&ahead, text).analyse();
-            self.read = Some((key.clone(), ahead, text.to_owned(), analysis));
+            self.read = Some(Read { key: key.clone(), ahead, text: text.to_owned(), analysis, generation: self.generation });
         }
-        let (_, ahead, _, analysis) = self.read.as_ref().expect("read above");
-        (language, ahead, analysis)
+        (language, self.read.as_ref().expect("read above"))
+    }
+}
+
+struct HaloScript<'a> {
+    language: &'a Language,
+    read: &'a Read,
+    app: &'a App,
+    loaded: &'a Loaded,
+    entry: &'a Entry,
+}
+
+impl HaloScript<'_> {
+    fn source<'a>(&'a self, text: &'a str) -> code::Source<'a> {
+        self.language.source(&self.read.ahead, text)
+    }
+
+    fn completions_from(text: &str, byte: usize, choices: Vec<code::Choice>) -> Vec<Completion> {
+        let from = code::word_start(text, byte);
+        choices.into_iter().map(|choice| rules_edit::code_completion(
+            text,
+            from..byte,
+            rules_edit::Choice { label: choice.label, detail: choice.detail, doc: choice.doc, edit: choice.edit },
+        )).collect()
+    }
+}
+
+impl CodeLanguage for HaloScript<'_> {
+    fn id(&self) -> &str { "haloscript" }
+
+    fn tokens(&self, text: &str) -> Vec<Token> {
+        if text == self.read.text {
+            rules_edit::code_tokens(text, &self.read.analysis.spans)
+        } else {
+            rules_edit::code_tokens(text, &self.source(text).spans())
+        }
+    }
+
+    fn completions(&self, text: &str, byte: usize) -> Vec<Completion> {
+        Self::completions_from(text, byte, self.source(text).completions(byte))
+    }
+
+    fn completion_menu(&self, text: &str, byte: usize, typed: Option<char>, manual: bool, already_open: bool) -> Vec<Completion> {
+        let source = self.source(text);
+        let menu = if manual && !already_open {
+            source.open(byte, true)
+        } else {
+            let open = code::Menu { manual, ..Default::default() };
+            source.menu(byte, typed, already_open.then_some(&open))
+        };
+        menu.map_or_else(Vec::new, |m| Self::completions_from(text, byte, m.choices))
+    }
+
+    fn hover(&self, text: &str, byte: usize) -> Option<String> {
+        let hover = self.source(text).hover(byte);
+        let link = nav::goes(self.loaded, self.entry, text, byte)
+            .and_then(|to| describe(self.app, self.loaded, self.entry, to).ok())
+            .map(|link| format!("{} {link}", host_shell::words::keys("Cmd+click")));
+        match (hover, link) {
+            (Some(hover), Some(link)) => Some(format!("{hover}\n\n{link}")),
+            (hover, link) => hover.or(link),
+        }
+    }
+
+    fn signature(&self, text: &str, byte: usize) -> Option<String> {
+        self.source(text).signature(byte)
+    }
+
+    fn is_link(&self, text: &str, byte: usize) -> bool {
+        nav::goes(self.loaded, self.entry, text, byte).is_some() || self.definition(text, byte).is_some()
+    }
+
+    fn definition(&self, text: &str, byte: usize) -> Option<usize> {
+        self.source(text).definition(byte)
+    }
+
+    fn uses(&self, text: &str, byte: usize) -> Vec<Range<usize>> {
+        self.source(text).uses(byte)
+    }
+
+    fn format(&self, text: &str) -> Option<String> { hs::ide::format(text).ok() }
+
+    fn folds(&self, text: &str) -> Vec<Range<usize>> {
+        rules_edit::code_folds(text, hs::ide::folding_ranges(text).into_iter().map(|f| (f.start_line, f.end_line)))
+    }
+
+    fn pairs(&self) -> &[(char, char)] { &[('(', ')'), ('"', '"')] }
+
+    fn line_comment(&self) -> &str {
+        ";"
     }
 }
 
@@ -87,6 +185,8 @@ pub(super) struct Said {
     pub goes: Option<Goes>,
     /// What is wrong with it as it is now.
     pub wrong: Vec<Wrong>,
+    /// Why an editor command could not run.
+    pub notice: Option<String>,
 }
 
 /// Where a name goes, in words, or why nowhere.
@@ -127,150 +227,59 @@ impl Text {
         said
     }
 
-    /// The widget and what is drawn under it, its hover and the list at the
-    /// caret (as you type, or Ctrl+Space).
     fn editor(&mut self, ui: &Ui, app: &App, fonts: &Fonts, (l, e, key): (&Loaded, &Entry, &DraftKey), d: &mut Draft) -> Said {
-        let code_font = ui.push_font(fonts.editor_code);
-        let lh = ui.text_line_height();
-        let pad = ui.clone_style().frame_padding();
-        let lines = d.text.split('\n').count().max(1);
-        let widest = d.text.split('\n').map(|x| ui.calc_text_size(x)[0]).fold(0.0f32, f32::max);
-        let gutter = SCRIPT_GUTTER;
-        let width = code_width(ui, gutter, widest, pad[0]);
-        // One line more than the text, so the widget never scrolls itself:
-        // the pane scrolls, and the colours stay where the glyphs are.
-        let height = ((lines + 1) as f32 * lh + 2.0 * pad[1]).max(ui.content_region_avail()[1] - 1.0);
-
-        let io = ui.io();
-        let cmd = io.key_ctrl() || io.key_super();
-        let was_typing = d.caret.typing;
-        let escape = was_typing && ui.is_key_pressed(Key::Escape);
-        let keep = escape.then(|| d.text.clone());
-        let menu_was_open = d.caret.menu.is_some();
-        let (mut swallow, mut hold) = (None, None);
-        if was_typing && io.key_ctrl() && ui.is_key_pressed(Key::Space) {
-            swallow = Some(' ');
-            d.caret.menu = if menu_was_open {
-                None
-            } else {
-                let (language, ahead, _) = self.code.read(app, l, key, &d.text);
-                language.source(ahead, &d.text).open(d.caret.at, true)
-            };
-        }
-        if was_typing && let Some(menu) = &mut d.caret.menu {
-            for (key, by) in [(Key::UpArrow, -1), (Key::DownArrow, 1)] {
-                if ui.is_key_pressed(key) {
-                    menu.step(by);
-                    hold = Some(d.caret.at);
-                }
-            }
-        }
-        let picked = d.caret.menu.as_ref().and_then(|m| m.choices.get(m.selected)).map(|c| c.edit.clone());
-        let accept = picked.filter(|_| was_typing);
-
-        // A change from outside the widget (an insertion, a problem) gives
-        // it the keyboard and is brought into view.
-        let pending = d.caret.edit.is_some();
-        let reveal = std::mem::take(&mut d.caret.reveal) || pending;
-        let before = (d.text.clone(), d.caret.at);
-        let mut accepted = false;
-        let (mut typed, mut want) = (None, None);
-        {
-            let caret = Caret { want: &mut want, edit: &mut d.caret.edit, cursor: &mut d.caret.at, accept, accepted: &mut accepted, hold, swallow, typed: &mut typed };
-            let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
-            let draw = || crate::ui::kit::code::editor(ui, &id, &mut d.text, [width, height], caret);
-            if pending && !was_typing {
-                crate::ui::kit::focus::activate_text(ui.get_id(&id).raw(), draw);
-            } else {
-                draw();
-            }
-        }
-        d.caret.typing = ui.is_item_active();
-        // Cmd+Return leaves the widget in the frame it is pressed.
-        let check = (d.caret.typing || ui.is_item_deactivated()) && cmd && ui.is_key_pressed(Key::Enter);
-        let hovered = ui.is_item_hovered();
-        let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-        let origin = [min[0] + pad[0], min[1] + pad[1]];
-
-        // Escape closes the list, or leaves the text; it never throws the
-        // typing away (Dear ImGui's Escape reverts a text widget).
-        if let Some(kept) = keep {
-            d.text = kept;
-            d.caret.at = d.caret.at.min(d.text.len());
-            if menu_was_open {
-                d.caret.menu = None;
-                d.caret.edit = Some(rules_edit::Edit::to(d.text.clone(), d.caret.at));
-            }
-        }
-        d.caret.at = d.caret.at.min(d.text.len());
-        while !d.text.is_char_boundary(d.caret.at) {
-            d.caret.at -= 1;
-        }
-        let changed = d.text != before.0;
-        if changed {
+        let (language, read) = self.code.read(app, l, key, &d.text);
+        let language = HaloScript { language, read, app, loaded: l, entry: e };
+        let mut wrong = found(app, l, e, d, &read.analysis);
+        let faults: Vec<_> = wrong.iter().map(|w| Fault {
+            range: w.from..w.to,
+            severity: w.severity,
+            message: &w.words,
+            action: None,
+        }).collect();
+        let edit = d.caret.edit.take();
+        let reveal = std::mem::take(&mut d.caret.reveal);
+        let id = format!("##script-text-{}-{}-{}", key.global, key.name, d.widget);
+        let result = d.code_editor.show(ui, fonts, &id, &mut d.text, &language, View {
+            cursor: (reveal && edit.is_none()).then_some(d.caret.at),
+            edit,
+            reveal,
+            faults: &faults,
+            diagnostic_stamp: read.generation,
+            ..Default::default()
+        });
+        d.caret.at = result.cursor;
+        if result.changed {
             d.revision += 1;
         }
-
-        let (language, ahead, analysis) = self.code.read(app, l, key, &d.text);
-        let source = language.source(ahead, &d.text);
-        if accepted {
-            d.caret.menu = None;
-        } else if !escape && (changed || d.caret.at != before.1 || typed.is_some()) {
-            d.caret.menu = source.menu(d.caret.at, typed, d.caret.menu.as_ref());
-        }
-        self.signature = d.caret.typing.then(|| source.signature(d.caret.at)).flatten();
-
-        let wrong = found(app, l, e, d, analysis);
-        frame(ui, [min[0] - gutter, min[1]], max);
-        current_line(ui, &d.text, d.caret.at, [min[0] - gutter, origin[1]], max[0], lh);
-        let marked: Vec<(usize, &str)> = wrong.iter().map(|w| (w.line, w.severity)).collect();
-        line_numbers(ui, &d.text, d.caret.at, &marked, [min[0] - gutter, origin[1]], gutter, pad[0], lh);
-        paint(ui, &d.text, &analysis.spans, origin, lh);
-        let under: Vec<(usize, usize, &str)> = wrong.iter().map(|w| (w.from, w.to, w.severity)).collect();
-        underline(ui, &d.text, &under, origin, lh);
-        if reveal || (d.caret.typing && d.caret.at != before.1) {
-            follow_caret(ui, &d.text, d.caret.at, origin, lh, reveal);
-        }
-        let at = caret_point(ui, &d.text, d.caret.at, origin, lh);
-        let over = (hovered && !ui.is_mouse_down(MouseButton::Left)).then(|| byte_under(ui, &d.text, origin, lh, ui.io().mouse_pos()));
         let mut goes = None;
-        if hovered && cmd {
-            let to = nav::goes(l, e, &d.text, byte_under(ui, &d.text, origin, lh, ui.io().mouse_pos()));
-            if to.is_some() {
-                ui.set_mouse_cursor(Some(MouseCursor::Hand));
-            }
-            goes = to.filter(|_| ui.is_mouse_clicked(MouseButton::Left));
-        }
-        drop(code_font);
-
-        let mut chosen = None;
-        if let Some(menu) = &d.caret.menu {
-            let rows: Vec<(&str, &str)> = menu.choices.iter().map(|c| (c.label.as_str(), c.detail.as_str())).collect();
-            let doc = menu.choices.get(menu.selected).map_or("", |c| c.doc.as_str());
-            let follow = hold.is_some() || !menu_was_open;
-            chosen = caret_menu(ui, fonts, "##script-menu", at, None, &rows, menu.selected, follow, doc).and_then(|i| menu.choices.get(i)).map(|c| c.edit.clone());
-        } else if let Some(byte) = over {
-            let blocks = source.hover(byte).map(|h| rules_edit::hover_blocks(&h)).unwrap_or_default();
-            let says: Vec<&Wrong> = wrong.iter().filter(|w| (w.from..=w.to).contains(&byte)).collect();
-            let link = nav::goes(l, e, &d.text, byte).and_then(|to| describe(app, l, e, to).ok());
-            if !says.is_empty() || !blocks.is_empty() || link.is_some() {
-                ui.tooltip(|| {
-                    let width = popup_width(ui);
-                    for w in &says {
-                        crate::ui::kit::words::paragraph(ui, &w.words, theme::severity_colour(w.severity), width);
-                    }
-                    doc_blocks(ui, fonts, &blocks, width);
-                    if let Some(link) = &link {
-                        let words = format!("{} {link}", host_shell::words::keys("Cmd+click"));
-                        crate::ui::kit::words::paragraph(ui, &words, crate::ui::kit::tokens::DIM, width);
-                    }
-                });
+        if let Some(byte) = result.definition {
+            goes = nav::goes(l, e, &d.text, byte);
+            if goes.is_none() && let Some(at) = language.definition(&d.text, byte) {
+                d.select(at, at);
             }
         }
-        if let Some(edit) = chosen {
-            d.apply(edit);
+        let notice = if result.rename {
+            Some("Renaming a definition requires updating the level's script table and its callers".into())
+        } else if result.format {
+            match hs::ide::format(&d.text) {
+                Ok(text) if text != d.text => {
+                    let at = rules_edit::byte_at(&text, rules_edit::position_at(&d.text, d.caret.at));
+                    d.apply(rules_edit::Edit::to(text, at));
+                    None
+                }
+                Ok(_) => None,
+                Err(why) => Some(format!("Source could not be formatted. {why}")),
+            }
+        } else {
+            None
+        };
+        if result.changed || result.format {
+            let (_, read) = self.code.read(app, l, key, &d.text);
+            wrong = found(app, l, e, d, &read.analysis);
         }
-        Said { check, goes, wrong }
+        self.signature = result.signature;
+        Said { check: result.check, goes, wrong, notice }
     }
 
     /// The list of what can go in at the cursor, under the button just

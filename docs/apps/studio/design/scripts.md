@@ -47,7 +47,7 @@ the data is and how it is read, compiled and linked is in
 
 It is typed in where it stands: there is no other mode to go into. What is typed
 stays here, script by script, until it is saved to the level, and while other
-scripts are shown.
+scripts are shown. Each definition keeps its own source undo history.
 
 | In the text | Does |
 |---|---|
@@ -55,6 +55,10 @@ scripts are shown.
 | The pointer over a name | What it is, what is wrong with it, and where a press with **Cmd** held goes |
 | **Cmd** and a press | Shows the script or global, selects the object or volume in the level, or opens the tag |
 | **Cmd+Return** | Check |
+| **Cmd+F**, **Cmd+H** | Find or replace within this definition |
+| **Cmd+Z**, **Shift+Cmd+Z** | Undo or redo a source edit while the text has the keyboard |
+| **Option+Shift+F** | Format the definition |
+| A gutter arrow | Fold or expand the body while keeping the original line numbers |
 
 When the level's own text of a script changes under changes made here, a band
 over the text asks: **Keep mine** or **Take the level's**.

@@ -284,6 +284,8 @@ pub struct Draft {
     pub conflict: bool,
     pub asked: Option<Asked>,
     pub caret: Caret,
+    /// Selection and text undo for this definition.
+    pub(crate) code_editor: crate::ui::kit::code::Editor,
 }
 
 /// Where the text widget's cursor is and what it is to do next.
@@ -293,10 +295,6 @@ pub struct Caret {
     pub at: usize,
     /// A change for the widget to take.
     pub edit: Option<Edit>,
-    /// The completion list, when open.
-    pub menu: Option<code::Menu>,
-    /// The widget had the keyboard last frame.
-    pub typing: bool,
     /// Scroll to the cursor when the text is next drawn.
     pub reveal: bool,
 }
@@ -311,6 +309,7 @@ impl Draft {
             conflict: false,
             asked: None,
             caret: Caret::default(),
+            code_editor: Default::default(),
         }
     }
 
@@ -330,16 +329,18 @@ impl Draft {
         self.revision += 1;
         self.widget += 1;
         self.caret = Caret::default();
+        self.code_editor = Default::default();
     }
 
-    /// Takes an edit (a completion, an insertion): the text changes now and
-    /// the widget takes the same edit, which its own undo then holds.
+    /// Takes an edit as one undo step and asks the widget to reveal it.
     pub fn apply(&mut self, edit: Edit) {
+        crate::app::rules_edit::record_code_edit(&mut self.code_editor, &self.text, self.caret.at, &edit);
+        if self.text != edit.text {
+            self.revision += 1;
+        }
         self.text.clone_from(&edit.text);
-        self.revision += 1;
-        self.caret.at = edit.cursor;
+        self.caret.at = self.code_editor.buffer.primary().head;
         self.caret.edit = Some(edit);
-        self.caret.menu = None;
         self.caret.reveal = true;
     }
 
@@ -353,14 +354,11 @@ impl Draft {
             at
         };
         let (from, to) = (clamp(from), clamp(to));
-        self.caret.edit = Some(Edit {
+        self.apply(Edit {
             text: self.text.clone(),
             cursor: to,
             select: Some((from, to)),
         });
-        self.caret.at = to;
-        self.caret.menu = None;
-        self.caret.reveal = true;
     }
 
     /// Takes the map's version, dropping the draft's changes.

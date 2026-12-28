@@ -166,27 +166,13 @@ impl GameType {
             if let Some(fix) = &fix { Self::mend(cx, fix); }
             return;
         }
-        let repair = fix.as_ref().map(|_| dock.cut(Edge::Bottom, Len::Is(size::PANE_TOOLS)));
-        if dock.fill(|area| text::text(ui, cx.app, &fonts, area.height(), &mut self.outline, fix.as_ref())).flatten() == Some(LensAction::Check) {
-            cx.show_pane("check");
-        }
-        if let Some((fix, repair)) = fix.zip(repair) {
-            let note = format!("Line {} · Player {} scored {}, expected {}", fix.line, fix.player, fix.got, fix.expected);
-            let edit = format!("{} → {}", fix.before, fix.after);
-            let mut use_it = false;
-            let apply = Button::new("score-use-option", "Use option", "Checks the replacement, changes the award and runs the scenario again")
-                .tone(Tone::Primary).key(Bound::Panel("Use the option and rerun the scenario"));
-            repair.draw(ui, |area| bar::pane_bar(ui, "score-miss", area.width(), apply.natural(ui), |end, _| match end {
-                bar::End::Left => {
-                    if Button::new("score-call", &note, "Go to the score call which caused the miss").icon(Icon::Error).tone(Tone::Ghost).show(ui) {
-                        cx.app.rules.jump(fix.byte);
-                    }
-                    bar::gap(ui);
-                    bar::word(ui, &edit);
-                }
-                bar::End::Right => use_it = bar::centred(ui, size::button(), || apply.show(ui)),
-            }));
-            if use_it { Self::mend(cx, &fix); }
+        if let Some(said) = dock.fill(|area| text::text(ui, cx.app, &fonts, area.height(), &mut self.outline, fix.as_ref())) {
+            if said.lens == Some(LensAction::Check) {
+                cx.show_pane("check");
+            }
+            if said.apply_score && let Some(fix) = &fix {
+                Self::mend(cx, fix);
+            }
         }
     }
 

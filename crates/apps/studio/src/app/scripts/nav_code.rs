@@ -7,9 +7,10 @@
 use hs::Item;
 use hs::ide::{self, Context};
 use rules::ide::{Token, TokenKind};
+use std::ops::Range;
 
 use super::Key;
-use crate::app::rules_edit::{Edit, Span, byte_at, position_at, spans};
+use crate::app::rules_edit::{CodeOffsets, Edit, Span, byte_at, position_at, spans};
 use crate::app::scripts::Loaded;
 
 /// The most rows **Insert** lists.
@@ -26,6 +27,7 @@ pub struct Source<'a> {
     language: &'a Language,
     /// The other definitions, a line each.
     ahead: &'a str,
+    lines_ahead: u32,
     text: &'a str,
 }
 
@@ -114,6 +116,7 @@ impl Language {
         Source {
             language: self,
             ahead,
+            lines_ahead: ahead.matches('\n').count() as u32,
             text,
         }
     }
@@ -169,47 +172,27 @@ impl Source<'_> {
         format!("{}{}", self.ahead, self.text)
     }
 
-    fn lines_ahead(&self) -> u32 {
-        self.ahead.matches('\n').count() as u32
-    }
-
     fn position(&self, byte: usize) -> ide::Position {
         let p = position_at(self.text, byte);
-        ide::Position::new(p.line + self.lines_ahead(), p.character)
+        ide::Position::new(p.line + self.lines_ahead, p.character)
     }
 
     /// The byte of the draft at `p`; `None` for a place ahead of it.
-    fn byte(&self, p: ide::Position) -> Option<usize> {
-        let line = p.line.checked_sub(self.lines_ahead())?;
-        Some(byte_at(
-            self.text,
-            rules::ide::Position {
-                line,
-                character: p.character,
-            },
-        ))
+    fn draft_position(&self, p: ide::Position) -> Option<rules::ide::Position> {
+        Some(rules::ide::Position::new(p.line.checked_sub(self.lines_ahead)?, p.character))
     }
 
     /// The draft's colours and problems.
     pub fn analyse(&self) -> Analysis {
         let whole = self.whole();
-        let ahead = self.lines_ahead();
-        let tokens: Vec<Token> = ide::semantic_tokens(&whole, &self.language.context)
-            .into_iter()
-            .filter(|t| t.line >= ahead)
-            .map(|t| Token {
-                line: t.line - ahead,
-                start: t.start,
-                len: t.len,
-                kind: colour(t.kind),
-            })
-            .collect();
+        let spans = self.colours(&whole);
+        let offsets = CodeOffsets::new(self.text);
         let problems = ide::diagnostics(&whole, &self.language.context)
             .into_iter()
             .filter_map(|d| {
-                let start = self.byte(d.range.start)?;
-                let end = self.byte(d.range.end)?.max(start);
-                let at = position_at(self.text, start);
+                let start = offsets.byte(self.draft_position(d.range.start)?);
+                let end = offsets.byte(self.draft_position(d.range.end)?).max(start);
+                let at = offsets.position(start);
                 Some(Problem {
                     start,
                     end,
@@ -224,10 +207,26 @@ impl Source<'_> {
                 })
             })
             .collect();
-        Analysis {
-            spans: spans(self.text, &tokens),
-            problems,
-        }
+        Analysis { spans, problems }
+    }
+
+    pub fn spans(&self) -> Vec<Span> {
+        self.colours(&self.whole())
+    }
+
+    fn colours(&self, whole: &str) -> Vec<Span> {
+        let ahead = self.lines_ahead;
+        let tokens: Vec<Token> = ide::semantic_tokens(whole, &self.language.context)
+            .into_iter()
+            .filter(|t| t.line >= ahead)
+            .map(|t| Token {
+                line: t.line - ahead,
+                start: t.start,
+                len: t.len,
+                kind: colour(t.kind),
+            })
+            .collect();
+        spans(self.text, &tokens)
     }
 
     /// The completions at `cursor`, each replacing the word typed so far.
@@ -281,6 +280,20 @@ impl Source<'_> {
     pub fn hover(&self, byte: usize) -> Option<String> {
         ide::hover(&self.whole(), self.position(byte), &self.language.context)
             .map(|h| h.contents.value)
+    }
+
+    pub fn definition(&self, byte: usize) -> Option<usize> {
+        ide::definition(&self.whole(), self.position(byte), &self.language.context)
+            .into_iter().find_map(|r| self.draft_position(r.start).map(|pos| byte_at(self.text, pos)))
+    }
+
+    pub fn uses(&self, byte: usize) -> Vec<Range<usize>> {
+        let offsets = CodeOffsets::new(self.text);
+        ide::references(&self.whole(), self.position(byte), &self.language.context, true)
+            .into_iter().filter_map(|r| {
+                let from = offsets.byte(self.draft_position(r.start)?);
+                Some(from..offsets.byte(self.draft_position(r.end)?).max(from))
+            }).collect()
     }
 
     /// The call around `cursor` and which argument it is at.
