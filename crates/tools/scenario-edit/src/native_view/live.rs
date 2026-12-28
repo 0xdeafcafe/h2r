@@ -258,7 +258,7 @@ mod tests {
     use super::*;
 
     fn live() -> Live {
-        let mut builder = WorldBuilder::default();
+        let mut builder = WorldBuilder::new();
         let part = |material, triangle| PartInput { material, transparent: false, triangles: vec![triangle] };
         let section = SectionInput {
             positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]],

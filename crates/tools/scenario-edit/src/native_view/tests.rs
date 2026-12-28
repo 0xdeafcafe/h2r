@@ -2015,3 +2015,76 @@ fn disc_zanzibar_draws_its_ground_with_its_animated_materials() {
         assert!(picture.iter().filter(|p| p[..3] != [0, 0, 0]).count() > 200, "{at:?}: the level did not draw");
     }
 }
+
+/// The game's world of BSP 0 made in steps, `run` materials in each.
+fn stepped<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, palette: Option<&ScenePalette>, run: usize) -> NativeLoad {
+    let shape = sketch::Shape::read(map, files, 0).unwrap();
+    let mut live = live::Live::new(&shape);
+    let materials = shape.loaded.world.materials();
+    for some in materials.chunks(run) {
+        let some = some.iter().copied().collect();
+        live.take(live.programs(map, files, &some, palette, Default::default()).unwrap());
+    }
+    let parts = shape.loaded.world.draws.iter().map(|d| (d.owner, d.part)).collect();
+    let lights = live.light(map, files, palette);
+    live.finish(lights, &parts).expect("some of its materials draw")
+}
+
+/// What `live` has is what the game's own read has, but for the probe volume.
+fn as_the_game_reads_it(live: &NativeLoad, whole: &NativeLoad) {
+    let [live, whole] = [live, whole].map(|load| load.game().expect("the game's world"));
+    let sorted = |keys: &mut dyn Iterator<Item = u16>| keys.collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(live.parts, whole.parts);
+    assert_eq!(sorted(&mut live.programs.keys().copied()), sorted(&mut whole.programs.keys().copied()));
+    assert_eq!(sorted(&mut live.cutouts.keys().copied()), sorted(&mut whole.cutouts.keys().copied()));
+    assert!(whole.images.keys().all(|key| live.images.contains_key(key)));
+    assert_eq!(live.pages.len(), whole.pages.len());
+    assert_eq!(live.shader_names, whole.shader_names);
+    assert_eq!(live.clusters.clusters.len(), whole.clusters.clusters.len());
+    assert!(live.volume.is_none());
+}
+
+/// The game's world a page makes in steps is the one the game reads in one
+/// call.
+#[test]
+fn a_live_world_made_in_steps_is_the_games() {
+    let bytes = crate::fixture::fixture_with_accumulation();
+    let mut files = ResourceFiles::new();
+    files.set_bytes(map::ResourceFile::Local, bytes.clone().into());
+    let mut map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+    let whole = NativeLoad::read(&mut map, &mut files, 0).unwrap();
+    as_the_game_reads_it(&stepped(&mut map, &mut files, None, 1), &whole);
+}
+
+/// A live world draws only the Game look, and names no gap in the others,
+/// which the loads under it draw.
+#[test]
+fn a_live_world_leaves_the_other_looks() {
+    let Some((device, queue)) = device() else { return };
+    let bytes = crate::fixture::fixture_with_accumulation();
+    let mut files = ResourceFiles::new();
+    files.set_bytes(map::ResourceFile::Local, bytes.clone().into());
+    let mut map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+    let load = stepped(&mut map, &mut files, None, 1);
+    let mut world = NativeWorld::new(&device, &queue, &load, Lighting::Flat);
+    assert!(world.is_live() && world.draws_game_world());
+    assert_eq!(world.gap(), None);
+    assert!(world.lit_parts().is_empty(), "it has drawn no frame");
+    world.set_lighting(Lighting::Game);
+    let _ = frame(&device, &queue, &mut world, &Camera::default(), [64, 64]);
+    if world.undrawn().is_none() {
+        assert_eq!(world.lit_parts().len(), 1);
+        assert!(world.relit() && !world.relit(), "asked once");
+    }
+}
+
+/// A level of the disc, eight materials at a time.
+#[test]
+#[ignore = "needs the owner's disc image"]
+fn disc_ascension_live_world_made_in_steps_is_the_games() {
+    let (source, palette) = disc_map_and_palette("ascension");
+    let mut map = source.open().unwrap();
+    let mut files = crate::scene::resource_files(&source);
+    let whole = NativeLoad::read_with_palette(&mut map, &mut files, 0, Some(&palette)).unwrap();
+    as_the_game_reads_it(&stepped(&mut map, &mut files, Some(&palette), 8), &whole);
+}
