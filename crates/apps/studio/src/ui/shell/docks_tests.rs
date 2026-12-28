@@ -325,6 +325,28 @@ fn an_outside_press_leaves_running_output_open_until_it_is_closed_explicitly() {
 }
 
 #[test]
+fn the_pane_menu_sends_the_arrows_and_return_to_the_grip() {
+    let mut rig = Rig::new().expect("headless Studio");
+    let height = |rig: &Rig| {
+        let [_, y, _, bottom] = rig.rect(PROBLEMS).expect("Problems stays open");
+        bottom - y
+    };
+    rig.click("##edge-row>###edge-problems");
+    for pinned in [false, true] {
+        if pinned {
+            rig.click("##problems-Pin");
+        }
+        let usual = height(&rig);
+        rig.click("##problems-Pane menu");
+        rig.click("###menu-pane-resize");
+        rig.step(Step::Key(Key::UpArrow, 1));
+        assert_eq!(height(&rig), usual + 8.0, "pinned: {pinned}");
+        rig.step(Step::Key(Key::Enter, 1));
+        assert_eq!(height(&rig), usual, "pinned: {pinned}");
+    }
+}
+
+#[test]
 fn shell_panel_uses_the_same_pin_and_saved_sizes_as_the_drawer() {
     use serde_json::json;
     use studio_proto::method;

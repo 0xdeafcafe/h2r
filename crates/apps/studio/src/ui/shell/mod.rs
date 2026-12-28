@@ -373,6 +373,8 @@ pub(crate) struct Shell {
     seek: Option<u8>,
     /// The pane slid out from the window's edge.
     out: Option<&'static str>,
+    /// Its ImGui window last frame, even when it covers another window's middle.
+    out_window: Option<u32>,
     /// The pane menu asks for the resize grip's keyboard focus.
     resize_focus: Option<Part>,
     /// The page last drawn, by its arrangement's key.
@@ -428,6 +430,7 @@ impl Shell {
             foot: None,
             seek: None,
             out: None,
+            out_window: None,
             resize_focus: None,
             page: None,
             picked: None,

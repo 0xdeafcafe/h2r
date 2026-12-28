@@ -257,6 +257,7 @@ impl Panes {
 
     /// Save a size for this pane, including a reset of the place's default.
     pub fn size_pane(&mut self, screen: &str, pane: &str, at: Place, to: Option<f32>) {
+        self.fresh = false;
         self.edit(screen).size_by_pane.entry(pane.to_owned()).or_default().insert(at, points(to));
     }
 
@@ -294,7 +295,7 @@ impl Panes {
 
     /// Null while there is nothing to keep, so the next start is fresh too.
     pub fn snapshot(&self) -> Value {
-        if self.fresh && self.kept.values().all(|l| l.size_by_pane.is_empty()) {
+        if self.fresh {
             return Value::Null;
         }
         let kept = self.kept.iter().filter(|(_, l)| **l != Layout::default());
