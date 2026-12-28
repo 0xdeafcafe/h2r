@@ -4,7 +4,7 @@
 use scenario_edit::BlockKind;
 
 use crate::app::App;
-use crate::ui::kit::card::{Card, PICTURE_ROW};
+use crate::ui::kit::card::Card;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
@@ -63,7 +63,7 @@ impl Levels {
         let width = ui.content_region_avail()[0];
         for level in levels {
             let id = format!("rules-level-{}", level.map);
-            let picture = if ui.is_rect_visible([width, PICTURE_ROW]) {
+            let picture = if ui.is_rect_visible([width, size::row()]) {
                 level.picture.as_ref().and_then(|pic| cx.studio.map_list.picture(cx.gpu, &id, pic))
             } else {
                 None
@@ -72,14 +72,14 @@ impl Levels {
             let does = if level.current { "This is the open level" } else { "Opens this level to try the game type" };
             let card = Card {
                 id: &id,
-                tip: Tip::new(&level.name, does).picture(picture),
-                note: note.as_deref().unwrap_or("Halo 2"),
+                tip: Tip::new(&level.name, does).note(note.as_deref().unwrap_or("Halo 2")).picture(picture),
+                note: note.as_deref().unwrap_or_default(),
                 picture,
                 icon: Icon::Level,
                 selected: level.current,
                 off,
             };
-            if card.row(ui, width).clicked && !level.current && off.is_none() {
+            if card.compact(ui, width).clicked && !level.current && off.is_none() {
                 level.open(cx.app, cx.actions);
             }
         }
@@ -119,7 +119,8 @@ mod tests {
         let draft = format!("{}\npreset \"Test\" {{\n    score_limit = 10\n}}\n", app.rules.text.trim_end());
         app.rules.set_text(draft.clone());
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("###rules-level-alpha").is_ok());
+        let ([_, top, _, bottom], _) = h.scene.find("###rules-level-alpha").unwrap();
+        assert!((20.0..=22.0).contains(&(bottom - top)));
         assert!(h.scene.find("###rules-level-mission").is_err());
         let click = |id: &str| Step::Click(id.into(), Button::Left);
         h.step(&mut app, &click("##rules-level-find")).unwrap();

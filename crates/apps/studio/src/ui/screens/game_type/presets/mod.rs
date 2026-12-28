@@ -21,7 +21,7 @@ use crate::theme;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool, tick};
-use crate::ui::kit::card::{self, Card};
+use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Boxed, Change, Combo, Number, search};
 use crate::ui::kit::form::{self, Property};
@@ -184,7 +184,7 @@ impl Presets {
                 }
                 found = true;
                 if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.1 == p.name && draft.of.0 == cx.app.rules.display_name()) {
-                    if draft.row_checked(ui, "preset-row-name", card::CHOICE, |name| cx.app.rename_preset(&p.name, name)).is_some() {
+                    if draft.row_checked(ui, "preset-row-name", size::row(), |name| cx.app.rename_preset(&p.name, name)).is_some() {
                         self.naming = None;
                     }
                     continue;
@@ -195,8 +195,8 @@ impl Presets {
                 let on = selected.as_ref() == Some(&p.name);
                 let id = format!("preset-{}", p.name);
                 let tip = Tip::new(&p.name, "Shows this preset's options").note(&details).key(Bound::Focused("Return"));
-                let card = Card { id: &id, tip, note: description, picture: None, icon, selected: on, off: None };
-                let hit = card.choice(ui, ui.content_region_avail()[0]);
+                let card = Card { id: &id, tip, note: "", picture: None, icon, selected: on, off: None };
+                let hit = card.compact(ui, ui.content_region_avail()[0]);
                 let mut rename = rename::requested(ui, &hit);
                 let mut play = no_level.is_none() && hit.key(ui, Key::F7) && ui.is_key_pressed_with_repeat(Key::F7, false);
                 if let Some(_menu) = menu::context(ui, &id, &hit) {
