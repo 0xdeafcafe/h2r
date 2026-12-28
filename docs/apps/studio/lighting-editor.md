@@ -34,7 +34,7 @@ and the status bar says how many places that is.
 |---|---|
 | Name | a placed light's own name, typed (`Action::NameObject`); with none it goes by its tag. A glow, the sun and a light of a tag only show theirs |
 | Tag | the light a placement is; another takes its place as one step of Undo (`lighting::give_tag`). **Put one down**, on a light tag, makes it what the next press puts down |
-| Colour, Strength, Reaches, Fades from, Cone | the tag's `diffuse_colour_upper` (the lower colour keeps its share), `intensity_bounds` (the lower bound keeps its share), `radius` (a cone's `cutoff_distance`), `falloff_distance` and `field_of_view`. A drag is one undo step. Only a light with a cone has a distance it fades from: a point light fades from its middle, and says so. Going to a light turns the view, or brings it nearer, when a wall is between |
+| Colour, Strength, Reaches, Fades from, Cone | the tag's `diffuse_colour_upper` (the lower colour keeps its share), `intensity_bounds` (the lower bound keeps its share), `radius` (a cone's `cutoff_distance`), `falloff_distance` and `field_of_view`. A drag is one undo step, and so is an edit of several of them at once (`light.edit`). Only a light with a cone has a distance it fades from: a point light fades from its middle, and says so. Going to a light turns the view, or brings it nearer, when a wall is between |
 | Pattern, Flare | the tag's `bitmap` and `lens_flare` |
 | Lights | a placement's `lightmap_type`, else its tag's `default_lightmap_setting`: moving things and the level, moving things, or the level once it is baked |
 | Flicker | whether the tag animates its brightness or colour. **Make it steady** clears both |

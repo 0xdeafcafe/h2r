@@ -78,6 +78,27 @@ fn a_move_a_bake_a_copy_and_a_delete_are_undo_steps_of_the_level() {
     assert!(app.patches_read("mine").unwrap_or_default().is_empty());
 }
 
+/// A colour, a strength and a reach set at once are fields of the light's
+/// tag: one Undo takes all of them back, and one Redo makes them again.
+#[test]
+fn an_edit_of_several_fields_is_one_undo_step() {
+    let (_t, mut app) = level_with_a_light_tag("light-one-step");
+    add(&mut app, LAMP, [1.0, 2.0, 3.0]).unwrap();
+    let look = |app: &mut App| {
+        let row = rows(app).remove(0);
+        (row.colour, row.intensity, row.radius)
+    };
+    let was = look(&mut app);
+    let all = Edit { colour: Some([1.0, 0.25, 0.5]), intensity: Some(2.5), radius: Some(12.0), ..Edit::default() };
+    assert!(edit(&mut app, "placed:0", &all, false).unwrap().len() > 2);
+    let red = look(&mut app);
+    assert_ne!(red, was);
+    app.dispatch(Action::UndoIn(crate::app::ToolKind::Tags));
+    assert_eq!(look(&mut app), was);
+    app.dispatch(Action::RedoIn(crate::app::ToolKind::Tags));
+    assert_eq!(look(&mut app), red);
+}
+
 /// A placement's lightmap type is its own unless it takes its tag's.
 #[test]
 fn baked_or_dynamic_comes_from_the_placement_else_its_tag() {

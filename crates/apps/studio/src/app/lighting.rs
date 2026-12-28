@@ -975,6 +975,17 @@ fn placement_ops(i: usize, row: &Row, e: &Edit) -> (Vec<Op>, Wrote) {
 /// colour and strength on the sky tag. Refused, saying why, for an emitter
 /// and for what a kind does not have.
 pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, String> {
+    let since = app.step_clock_now();
+    let wrote = write(app, id, e, drag)?;
+    // A colour is two fields of its tag, and one edit may change more.
+    if !drag && wrote.len() > 1 {
+        let label = id.strip_prefix("placed:").map_or_else(|| "Edit a light".to_owned(), |i| format!("Edit light {i}"));
+        app.keep_together(since, label);
+    }
+    Ok(wrote)
+}
+
+fn write(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, String> {
     if e.is_empty() {
         return Err("nothing to change: give colour, intensity, radius, falloff, cone, gel, flare, flicker, bake or position".into());
     }
