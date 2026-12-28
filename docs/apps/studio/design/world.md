@@ -406,6 +406,14 @@ beside it: the game's own list and lobby with the level on them, and its name
 and description ([level-picture.md](level-picture.md)). Escape puts the frame
 away before it does anything else.
 
+### Playing
+
+During a game the **Game** pane opens on the right. In Select and in the
+player's view, **Spartan** and **Free cam** switch cameras above the picture.
+**Take controls** gives the game the mouse and keys. Escape gives them back
+and restores the camera. In Free cam the other tools keep their own options.
+The player sees the picture without the selected item's facts.
+
 ### Round
 
 A round of a clanker's training, played back in the picture. It is under the

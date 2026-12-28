@@ -68,7 +68,33 @@ pub(crate) fn request_show(app: &mut App) {
     app.world.view_menu = Some(WorldViewMenu::Show);
 }
 
-pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_preview: bool) {
+/// During play, give the player the keys from either camera. The document
+/// takes focus before making the request so the game keeps the keys.
+#[cfg(feature = "native")]
+pub(super) fn play_options(cx: &mut Cx<'_, '_>) -> bool {
+    use crate::play::camera::Mode;
+    use crate::ui::kit::{button::Button, tabs};
+
+    let ui = cx.ui;
+    let cameras = Mode::PLAY;
+    let at = cameras.iter().position(|m| *m == cx.app.pairing.view.mode()).unwrap_or(cameras.len());
+    let choices = cameras.map(|m| (m.label(), m.does()));
+    if let Some(n) = tabs::named(ui, "world-play-camera", &["world-play-player", "world-play-editor"], &choices, at) {
+        crate::ui::game_view::choose_play_camera(cx.app, cameras[n]);
+    }
+    bar::gap(ui);
+    let off = if !in_play(cx.app) || cx.app.pairing.link.as_deref().is_none_or(|link| !link.paired || link.lab_read_only) {
+        Some("Start a game in Studio to take the controls")
+    } else if cx.app.pairing.inspect.on {
+        Some("Leave Inspect to take the controls")
+    } else {
+        super::playing(cx.app)
+    };
+    Button::new("world-play-input", "Take controls", "Play as the Spartan. Press Escape to return to Studio")
+        .icon(Icon::Controller).off(off).show(ui)
+}
+
+pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_preview: bool, round: bool) {
     let ui = cx.ui;
     crate::ui::areas::bsp_menu(ui, cx.app, cx.actions);
     // The browser has no legacy toolbar dispatcher. Resolve the same
@@ -98,9 +124,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_prev
         }
     }
     let requested = if off.is_none() { cx.app.world.view_menu.take() } else { None };
-    let tip = Tip::new("Perspective", "Where the level is seen from, and how the camera moves")
+    let title = if round { "Game view" } else { "Perspective" };
+    let tip = Tip::new(title, "Where the level is seen from, and how the camera moves")
         .key(Bound::Shell(Command::Tool("camera")));
-    let perspective = Combo::new("world-view", tip, "Perspective", VIEW_W)
+    let perspective = Combo::new("world-view", tip, title, VIEW_W)
         .bar()
         .off(off)
         .open(requested == Some(WorldViewMenu::Perspective));
@@ -111,7 +138,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_prev
         }
         view_rows(cx, true);
         #[cfg(feature = "native")]
-        if !separate_preview {
+        if !separate_preview && !round {
             menu::rule(ui);
             menu::sub(ui, "view-preview-as", "Preview as", "Plays the level as this game has it, or the file the original Xbox gets", None, || {
                 crate::ui::play_as::rows(ui, cx.app);
@@ -120,6 +147,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, #[cfg(feature = "native")] separate_prev
     });
     bar::next(ui);
     show_control(cx, Bound::Shell(Command::Tool("view")), requested == Some(WorldViewMenu::Show));
+    if round {
+        return;
+    }
     #[cfg(feature = "native")]
     if separate_preview {
         bar::next(ui);

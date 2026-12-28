@@ -62,6 +62,12 @@ fn the_game_pane_lasts_one_round_and_changes_eyes_without_changing_the_tool() {
         assert!(h.scene.find(player).is_err());
         app.pairing.play_state = PlayState::Playing;
         frames(h, app, 5);
+        assert!(h.scene.find("tools-world>###world-play-input").is_ok());
+        assert!(h.scene.find("tools-world>##world-snap").is_err());
+        press(h, app, "tools-world>Spartan###world-play-player");
+        assert_eq!(app.pairing.view.mode(), Mode::Player);
+        press(h, app, "tools-world>Free cam###world-play-editor");
+        assert_eq!(app.pairing.view.mode(), Mode::Editor);
         press(h, app, player);
         assert_eq!(app.pairing.view.mode(), Mode::Player);
         press(h, app, "pane-world-game>###view-play-editor");
@@ -70,6 +76,8 @@ fn the_game_pane_lasts_one_round_and_changes_eyes_without_changing_the_tool() {
         app.pairing.play_state = PlayState::Warm;
         frames(h, app, 4);
         assert!(h.scene.find(player).is_err());
+        assert!(h.scene.find("tools-world>###world-play-input").is_err());
+        assert!(h.scene.find("tools-world>##world-snap").is_ok());
     });
 }
 
