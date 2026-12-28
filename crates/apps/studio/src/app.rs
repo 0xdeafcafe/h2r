@@ -156,6 +156,7 @@ pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
+pub mod level_structure;
 pub mod day_rows;
 mod fog_shore;
 pub mod level_fog;
@@ -1586,6 +1587,8 @@ pub struct App {
     pub surgery: bsp_surgery::Surgery,
     /// Inspect's soups and face explanations of the open level (`app::inspect`).
     pub inspect_cache: inspect::Cache,
+    /// The rooms and materials of the structure in hand (`app::level_structure`).
+    pub(crate) structure_cache: level_structure::Cache,
     /// The World's block-out mode: the level's brushes (`app::blockout`).
     pub blockout: Box<blockout::Blockout>,
     /// The block-out's plan and the proposals generated from it (`app::blockout_plan`).
@@ -1957,6 +1960,7 @@ impl App {
             bsp: Default::default(),
             surgery: Default::default(),
             inspect_cache: Default::default(),
+            structure_cache: Default::default(),
             blockout: Default::default(),
             plan: Default::default(),
             concepts: Default::default(),

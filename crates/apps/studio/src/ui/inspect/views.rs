@@ -5,7 +5,7 @@ use crate::ui::kit::{field::Combo, menu::MenuRow, row::Row, tips::Tip};
 const VIEWS: [(&str, &str, Option<&str>); 7] = [
     ("Face", "Compare adjacent triangles and their lightmap coordinates", None),
     ("Why", "Read the last hit and the light samples from a pixel pick", None),
-    ("Layers", "Opens Rendering for render passes and timings", None),
+    ("Layers", "Turn the game's passes off, or draw one alone", None),
     ("Values", "Read Studio's renderer settings and copy their values", None),
     ("Mind", "Follow a paused actor", Some("The game cannot report the actor’s goal and current target together")),
     ("Targets", "Examine the buffers used to draw a frame", Some("The renderer cannot list its colour, depth and floating-point buffers")),
@@ -38,10 +38,8 @@ pub(super) fn choose(ui: &Ui, app: &mut App, width: f32) {
             });
         picked
     };
-    match picked {
-        Some(2) => app.open_tool_page(crate::app::shell::LinkPage::Rendering),
-        Some(i) => *lens = i,
-        None => {}
+    if let Some(i) = picked {
+        *lens = i;
     }
 }
 
@@ -107,11 +105,9 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&
         column.put(|_| {
             if band(ui, "inspect-surface", "Surface", "", true) {
                 if let Some(at) = source.and_then(|rest| inspect::FaceAddr::parse(rest).ok()) {
-                    let place = match at.area {
-                        inspect::Area::Cluster(n) => format!("Cluster {n}"),
-                        inspect::Area::Instance(n) => format!("Placement {n}"),
-                    };
-                    let name = format!("{place}, part {}, face {}", at.part, at.triangle);
+                    let place = place_words(at.area);
+                    property(ui, "inspect-room", Tip::new(place_name(at.area), "Where in the level the face is"), &place, false);
+                    let name = format!("Part {}, face {}", at.part, at.triangle);
                     face = property(ui, "pick-face", Tip::new("Face", "Open the surface under this pixel"), &name, true);
                 }
                 surface = surface_hit(ui, hit);
@@ -126,10 +122,7 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&
             }
         });
         column.put(|_| {
-            let why = "The game does not report the colour added by each pass at this pixel";
-            Button::new("inspect-pixel-passes", "Passes at this pixel", "Shows what each pass added")
-                .off(Some(why)).show(ui);
-            inspector_note(ui, why);
+            inspector_note(ui, "The game does not report the colour each pass added here. Turn one off under Passes to see what it draws.");
         });
     });
     if face && let Some(rest) = source {

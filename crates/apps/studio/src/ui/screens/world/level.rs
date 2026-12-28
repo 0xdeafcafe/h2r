@@ -18,14 +18,16 @@ use super::water;
 use crate::app::events::{EventsNow, Reading};
 #[cfg(feature = "native")]
 use crate::app::ground::GroundState;
+use crate::app::bsp_areas::AreaAction;
 use crate::app::interact::{Payload, Target};
+use crate::app::level_structure::Parts;
 use crate::app::pools;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command;
 #[cfg(feature = "native")]
 use crate::app::standing::{Stage, StandAction};
 use crate::app::world_tool::{self, WorldTool};
-use crate::app::{Action, App, EncounterAction, tag_api};
+use crate::app::{Action, App, Doc, EncounterAction, tag_api};
 use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool, ToolHit};
@@ -46,6 +48,9 @@ use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 
 /// A long group shows this many rows until it is asked for all of them.
 const FEW: usize = 100;
+/// The rooms and the materials of the structure: enough to say what they
+/// are, with the way to the rest under them.
+const SOME: usize = 3;
 
 type Entry = (BlockKind, usize);
 
@@ -227,6 +232,8 @@ enum Did {
     BuiltIn(String),
     /// The level's pictures, to recolour.
     Textures,
+    /// A material of the structure, opened.
+    Material(map::TagId),
     Take(WorldTool),
     /// Mist in one place by its id, or the one over the whole level.
     Mist(Option<String>),
@@ -687,6 +694,90 @@ impl Tree<'_> {
         }
     }
 
+    /// What the structure in hand is made of: its rooms and the openings
+    /// between them.
+    fn rooms(&mut self, app: &App, parts: Option<&Parts>, actions: &mut Vec<Action>) {
+        if !app.session.is_open() {
+            return;
+        }
+        let Some(parts) = parts else {
+            if !self.finding() {
+                Row::new("level-rooms", "Rooms").icon(Icon::Room).tree(2, None)
+                    .off(Some("The level has several parts. Move into one to see its rooms")).show(self.ui);
+            }
+            return;
+        };
+        let found: Vec<_> = parts.rooms.iter()
+            .filter(|r| !self.finding() || outliner::matches(self.find, "Rooms", &r.name, r.target.index as usize))
+            .collect();
+        let group = Group {
+            key: "level-rooms",
+            icon: Icon::Room,
+            words: "Rooms",
+            does: "The parts the game splits the level into, and draws only the ones in sight",
+            count: parts.rooms.len(),
+            found: found.len(),
+            unread: false,
+            shown: None,
+        };
+        if let Some((true, _)) = self.group_at(&group, 2) {
+            let picked = app.areas.selected;
+            let far = found.iter().skip(SOME).any(|r| Some(r.target) == picked);
+            let whole = self.finding() || far || found.len() <= SOME || self.level.whole.contains(group.key);
+            for r in &found[..if whole { found.len() } else { SOME }] {
+                let faces = words::thousands(r.faces);
+                let (id, does) = (format!("level-room-{}", r.target.index), format!("{faces} faces. Click to go to it"));
+                let row = Row::new(&id, &r.name).icon(Icon::Room).note(&faces).tree(3, None);
+                if row.selected(picked == Some(r.target), self.focused).does(&does).show(self.ui).clicked {
+                    actions.push(Action::Area(AreaAction::Select(Some(r.target))));
+                }
+            }
+            if !whole {
+                self.show_all(group.key, found.len(), 3);
+            }
+        }
+        if !self.finding() {
+            let note = parts.openings.map_or_else(|| "not read".to_owned(), words::thousands);
+            Row::new("level-openings", "Openings").icon(Icon::Door).note(&note).tree(2, None).dim(parts.openings.unwrap_or(0) == 0)
+                .does("The gaps that join one room to the next. The game looks through them to tell what is in sight").show(self.ui);
+        }
+    }
+
+    /// The materials the structure's faces wear.
+    fn materials(&mut self, parts: Option<&Parts>) {
+        let Some(parts) = parts else { return };
+        let all = parts.materials.as_deref().unwrap_or_default();
+        let found: Vec<_> = all.iter().enumerate()
+            .filter(|(n, m)| !self.finding() || outliner::matches(self.find, "Materials", &m.name, *n))
+            .collect();
+        let group = Group {
+            key: "level-materials",
+            icon: Icon::Material,
+            words: "Materials",
+            does: "What the ground, walls and roofs are made of",
+            count: all.len(),
+            found: found.len(),
+            unread: parts.materials.is_none(),
+            shown: None,
+        };
+        let Some((true, _)) = self.group_at(&group, 2) else { return };
+        let whole = self.finding() || found.len() <= SOME || self.level.whole.contains(group.key);
+        for (n, m) in &found[..if whole { found.len() } else { SOME }] {
+            let id = format!("level-material-{n}");
+            let row = Row::new(&id, &m.name).icon(Icon::Material).tree(3, None);
+            let hit = match &m.shader {
+                Some((_, path)) => row.does(&format!("{path}. Click to open it")).show(self.ui),
+                None => row.off(Some("It names no material of this level")).show(self.ui),
+            };
+            if hit.clicked && let Some((id, _)) = &m.shader {
+                self.did.push(Did::Material(*id));
+            }
+        }
+        if !whole {
+            self.show_all(group.key, found.len(), 3);
+        }
+    }
+
     /// The ready-made structures, under the row of the level's own.
     #[cfg(feature = "native")]
     fn structures(&mut self, app: &App, actions: &mut Vec<Action>) {
@@ -695,13 +786,24 @@ impl Tree<'_> {
         let fits = |s: &&Stood| (!app.bsp_only() || app.bsp_at(s.position) == app.bsp_now())
             && (!self.finding() || outliner::matches(self.find, "Structure", &s.name, s.id as usize));
         let found: Vec<&Stood> = app.session.stood().iter().filter(fits).collect();
-        for s in found {
+        let group = Group {
+            key: "level-pieces",
+            icon: Icon::Building,
+            words: "Built pieces",
+            does: "The ready-made structures put into this level",
+            count: app.session.stood().len(),
+            found: found.len(),
+            unread: false,
+            shown: None,
+        };
+        let open = self.group_at(&group, 2).is_some_and(|(open, _)| open);
+        for s in found.into_iter().filter(|_| open) {
             self.any = true;
             let id = format!("structure-{}", s.id);
             let built = app.standing.is_built(s);
             let does = if built { "A ready-made structure" } else { "A ready-made structure. The map is not built with it where it stands now" };
             let row = Row::new(&id, &s.name).icon(Icon::Building).note(if built { "" } else { "not built" });
-            let hit = row.tree(2, None).selected(picked == Some(s.id), self.focused).does(does).show(ui);
+            let hit = row.tree(3, None).selected(picked == Some(s.id), self.focused).does(does).show(ui);
             self.land(&id);
             if hit.opened {
                 actions.push(Action::FocusSelected);
@@ -1409,7 +1511,7 @@ impl Level {
         if structure != self.seen_structure {
             self.seen_structure = structure;
             if structure.is_some() {
-                self.open.insert("level-structure".into());
+                self.open.extend(["level-structure", "level-pieces"].map(String::from));
             }
             self.to = structure.map(|id| format!("structure-{id}")).or(self.to.take());
         }
@@ -1580,7 +1682,7 @@ impl Level {
             self.named_world = world;
             self.box_select = false;
             if !cx.app.session.stood().is_empty() {
-                self.open.insert("level-structure".into());
+                self.open.extend(["level-structure", "level-pieces"].map(String::from));
             }
         }
         #[cfg(feature = "native")]
@@ -1678,6 +1780,8 @@ impl Level {
             }
             _ => None,
         };
+        let structure = !find.is_empty() || self.open.contains("level-structure");
+        let parts = if structure { cx.app.structure_parts() } else { None };
         let app = &*cx.app;
         let mut tree = Tree {
             ui,
@@ -1703,9 +1807,11 @@ impl Level {
         if tool == WorldTool::Event {
             tree.events(app, events.as_deref());
         }
-        if tree.finding() || tree.level.open.contains("level-structure") {
+        if structure {
+            tree.rooms(app, parts.as_deref(), cx.actions);
             #[cfg(feature = "native")]
             tree.structures(app, cx.actions);
+            tree.materials(parts.as_deref());
             tree.textures(app);
         }
         if app.world_tool() == WorldTool::Camera {
@@ -1989,6 +2095,7 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
                 app.info(why);
             }
         }
+        Did::Material(id) => cx.actions.push(Action::OpenDoc(Doc::Tag(id))),
         Did::Take(tool) => {
             take(app, tool);
         }

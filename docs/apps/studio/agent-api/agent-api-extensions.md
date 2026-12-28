@@ -504,7 +504,8 @@ the window and the API stay one path.
 - **Interaction.** `api/interact.rs`: `clipboard.*`, `drop.check`,
   `drop.apply`, `shortcut.list` and `shortcut.show`, with the payload and target forms, in
   [studio-redesign.md](../studio-redesign.md#interaction-over-the-api).
-- **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
+- **BSP areas.** `api/areas.rs`: `area.list` gives `structure`, the rooms,
+  openings and materials of the Level pane's Structure rows, and each BSP with its
   clusters and instanced geometry (friendly name, face count, selected,
   hovered, `geometry`), the click mode and the hovered or selected area's
   chip; `area.select {target?}` selects and frames an area (none clears;

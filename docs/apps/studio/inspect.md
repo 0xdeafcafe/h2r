@@ -172,8 +172,11 @@ Return opens the neighbour. Vertices shows the three corners. A gap
 suggests where to look for a seam. Check all faces sends geometry
 findings to Problems. Instances still use definition space.
 
-Layers opens [Running game → Rendering](design/running-game.md#rendering)
-for pass groups, overrides and timing. Values
+Layers brings the Passes pane beside the pick (`ui/inspect.rs`,
+`ui/screens/running/passes.rs`): each pass group of the last frame with
+On, Off and Solo, and Reset all over them. Why has the same pane next to
+Other hits. [Running game → Rendering](design/running-game.md#rendering)
+keeps the single operations and the timing. Values
 shows numeric settings from Studio's renderer for copying. It cannot
 infer a writable tag field from a number. The browser has no paired game
 and disables Inspect. The following designs describe the remaining probes
@@ -337,8 +340,9 @@ so the plates are there at the moment that matters.
 
 ## Layers
 
-The Rendering page owns pass overrides. Inspect opens that page from its
-Layers choice. The tree below describes the planned per-layer controls.
+The game owns pass overrides, so Inspect and the Rendering page show the
+same ones. Inspect turns whole pass groups; the Rendering page also turns
+single operations. The tree below describes the planned per-layer controls.
 
 ```text
 LAYERS                                          frame 5120  tick 9120

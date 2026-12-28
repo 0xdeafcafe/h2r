@@ -161,6 +161,7 @@ pub mod lipsync_face;
 pub mod log;
 mod kept_geometry;
 pub mod level_file;
+pub mod level_structure;
 mod level_patches;
 mod save_to_package;
 mod map_facts;
@@ -734,6 +735,7 @@ pub struct App {
     pub path_tool: path_tool::PathTool,
     /// Geometry: the areas of the level, what is open of them and its edits.
     pub areas: bsp_areas::BspAreas,
+    structure_cache: level_structure::Cache,
     pub bsp: bsp_edit::BspEdit,
     pub modeling: modeling::Modeling,
     pub surgery: bsp_surgery::Surgery,
@@ -936,6 +938,7 @@ impl App {
             my_skies: Default::default(),
             path_tool: Default::default(),
             areas: Default::default(),
+            structure_cache: Default::default(),
             bsp: Default::default(),
             modeling: Default::default(),
             surgery: Default::default(),

@@ -13,6 +13,8 @@ mod side;
 #[cfg(test)]
 mod tests;
 
+pub(in crate::ui) use passes::Passes;
+
 use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{Key, Ui};

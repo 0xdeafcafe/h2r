@@ -24,10 +24,7 @@ pub(crate) fn overlay(ui: &Ui, app: &mut App, view: Area, camera: Option<&Camera
             Some(format!("View {}", u16::from(index.parse::<u8>().ok()?) + 1))
         });
         if let Some(at) = face.as_deref().and_then(|s| inspect::FaceAddr::parse(s).ok()) {
-            let area = match at.area {
-                inspect::Area::Cluster(n) => format!("Cluster {n}"),
-                inspect::Area::Instance(n) => format!("Placement {n}"),
-            };
+            let area = place_words(at.area);
             let view = view.as_deref().map_or_else(String::new, |view| format!("{view} · "));
             marks.count(ui, &format!("{view}{area} · Face {}", at.triangle));
         } else if let Some(view) = &view {
