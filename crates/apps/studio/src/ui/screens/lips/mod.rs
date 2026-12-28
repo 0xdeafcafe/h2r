@@ -192,6 +192,8 @@ enum At {
     Picture,
     /// The kit's timeline answers its own.
     Tracks,
+    /// The inspector's sliders own Home and End while focused.
+    Properties,
     Beside,
 }
 
@@ -277,11 +279,13 @@ impl Lips {
         if pressed(ui, Key::Space) {
             toggle(app);
         }
-        if pressed(ui, Key::Home) {
-            go(app, s, 0.0);
-        }
-        if pressed(ui, Key::End) {
-            go(app, s, s.length);
+        if at != At::Properties || !ui.is_any_item_focused() {
+            if pressed(ui, Key::Home) {
+                go(app, s, 0.0);
+            }
+            if pressed(ui, Key::End) {
+                go(app, s, s.length);
+            }
         }
         for (key, by) in [(Key::Comma, -1.0), (Key::Period, 1.0)] {
             if ui.is_key_pressed(key) {
@@ -468,7 +472,12 @@ impl Screen for Lips {
         }
         let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         let s = if let Front::Here(s) = front.as_ref() { Some(&**s) } else { None };
-        self.keys(cx, s, if id == TIMELINE { At::Tracks } else { At::Beside });
+        let at = match id {
+            TIMELINE => At::Tracks,
+            PROPERTIES => At::Properties,
+            _ => At::Beside,
+        };
+        self.keys(cx, s, at);
         match (id, s) {
             (LINES, _) => self.lines.draw(cx, self.tag.as_ref().map(|t| t.id), s),
             (TIMELINE, Some(s)) => self.tracks.draw(cx, s),

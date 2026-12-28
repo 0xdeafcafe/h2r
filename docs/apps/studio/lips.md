@@ -53,6 +53,8 @@ words and their shapes are Studio's own (`Sheet`).
 
 Save from Lips keeps the mouth and its timing sheet. At the end of the
 line the preview holds the last mouth sample, which **Key it here** uses.
+Home and End change the value of a focused Properties slider at the
+current playhead tick.
 
 **Export map** writes the curves the package has, and those not saved yet, over
 the ones the map's own sounds came with (`App::mouths_exported`). A take that
