@@ -849,6 +849,13 @@ impl ViewportView {
         let pointer = Pointer::at(drawn_by, uv, aspect);
         // A middle click that does not drag opens the pie menu; a drag pans.
         self.menus.pointer = hovered.then_some(pointer);
+        if stage.forge_dragging() {
+            let end = [origin[0] + size[0], origin[1] + size[1]];
+            let hit = self.level_hit(stage, &pointer).map(|p| p.point);
+            if stage.forge_drop(ui, [origin, end], hit) {
+                return;
+            }
+        }
         if hovered && ui.is_mouse_clicked(MouseButton::Middle) {
             self.menus.middle = Some(m);
         }

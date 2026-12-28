@@ -31,6 +31,10 @@ pub(super) struct Shortcuts {
 
 // Keys handled by the focused kit control, outside the global bindings.
 const WORLD_KEYS: &[(&str, &str)] = &[
+    ("Space", "Forge · Toggle the focused game type"),
+    ("Command + click", "Forge · Place another copy or extend a selection"),
+    ("Menu", "Forge · Delete a placement or restore the original"),
+    ("Enter", "Forge · Choose a piece, turn a placement or use the focused tool"),
     ("Return on a level camera", "Pick it in Cameras"),
     ("Space on Look through it", "Fly the camera or return to the outside view"),
     ("Arrows in the picture frame", "Nudge the crop, with Shift for a larger step"),

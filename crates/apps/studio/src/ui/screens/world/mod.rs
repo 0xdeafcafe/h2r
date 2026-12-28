@@ -114,6 +114,15 @@ pub(in crate::ui) fn shows(app: &App) -> bool {
     app.front_page() == Page::World
 }
 
+/// A map variant uses the World's viewport and a separate dock layout.
+/// Only a host that can open a variant supplies this document.
+pub(in crate::ui) struct Variant {
+    pub document: fn(&mut Cx<'_, '_>),
+    pub tools: fn(&mut Cx<'_, '_>),
+    pub pane: fn(&str, &mut Cx<'_, '_>),
+    pub status: fn(&App) -> Status,
+}
+
 pub(super) struct World {
     /// Every tool, in the strip's order.
     hands: Vec<Box<dyn Hand>>,
@@ -419,7 +428,11 @@ impl Screen for World {
     }
 
     fn shows(&self, app: &App, page: Page) -> bool {
-        page == Page::World && shows(app)
+        page == Page::World && shows(app) || page == app.front_page() && Self::variant(app).is_some()
+    }
+
+    fn kept_as(&self, app: &App) -> &'static str {
+        if Self::variant(app).is_some() { "forge" } else { self.id() }
     }
 
     /// Its picture as it was last drawn: the World's camera, its keys and
@@ -455,6 +468,10 @@ impl Screen for World {
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        if let Some(variant) = Self::variant(cx.app) {
+            (variant.document)(cx);
+            return;
+        }
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
@@ -557,6 +574,12 @@ impl Screen for World {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
+        if Self::variant(app).is_some() {
+            return vec![
+                Pane::new("forge-palette", "Palette", Icon::Crate, Place::Left).size(size::RIGHT.0),
+                Pane::new("forge-variant", "Placement", Icon::Settings, Place::Right).size(size::RIGHT.0),
+            ];
+        }
         let mut panes = self.hand(app).panes(app);
         panes.push(Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0));
         if self.game.is_some() {
@@ -577,6 +600,9 @@ impl Screen for World {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if let Some(variant) = Self::variant(cx.app) {
+            return (variant.pane)(id, cx);
+        }
         match id {
             PROPERTIES => self.properties.draw(cx),
             "game" => {
@@ -593,11 +619,14 @@ impl Screen for World {
         }
     }
 
-    fn bars(&self, _app: &App) -> Bars {
-        Bars { tools: true, strip: true }
+    fn bars(&self, app: &App) -> Bars {
+        Bars { tools: true, strip: Self::variant(app).is_none() }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        if let Some(variant) = Self::variant(cx.app) {
+            return (variant.tools)(cx);
+        }
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
         let rests = playing(cx.app);
@@ -659,6 +688,9 @@ impl Screen for World {
     }
 
     fn status(&self, app: &App) -> Status {
+        if let Some(variant) = Self::variant(app) {
+            return (variant.status)(app);
+        }
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
         let hint = level_picture::hint(app).unwrap_or(hint);
@@ -755,6 +787,10 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
 
 #[cfg(not(feature = "native"))]
 impl World {
+    fn variant(_app: &App) -> Option<Variant> {
+        None
+    }
+
     /// The level drawn by the page, and the viewport over it. False when
     /// there is none.
     fn picture(&mut self, cx: &mut Cx<'_, '_>) -> bool {
@@ -795,6 +831,10 @@ pub(in crate::ui) fn page_level(cx: &mut Cx<'_, '_>) -> bool {
 
 #[cfg(feature = "native")]
 impl World {
+    fn variant(app: &App) -> Option<Variant> {
+        crate::ui::forge_variant::page(app)
+    }
+
     /// The question a change of the level's shape asks: its baked light is
     /// out of date.
     fn bake_ask(&self, cx: &mut Cx<'_, '_>, at: [f32; 2]) {
