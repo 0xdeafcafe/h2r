@@ -76,7 +76,7 @@ fn does(ui: &Ui, app: &mut App, shared: &mut Shared, person: &Person) {
     if !shared.band(ui, "film-does-band", "What does he do?", &note) {
         return;
     }
-    let moves = app.film.found.body(&person.model).map_or(0, |b| b.moves.len());
+    let moves = app.film.found.mover(person).map_or(0, |b| b.moves.len());
     let under = if moves == 0 { "The game's are being read".to_owned() } else { format!("{} from the game", thousands(moves)) };
     let playing = matches!(now.map(|a| &a.what), Some(ActionKind::Play { .. }));
     let walking = shared.mode == Mode::Walk(person.id) || matches!(now.map(|a| &a.what), Some(ActionKind::Walk { .. }));
@@ -118,7 +118,7 @@ fn animations(cx: &mut Cx<'_, '_>, shared: &mut Shared, pictures: &mut Pictures,
     if !shared.band(ui, ANIMATIONS, "Animations", "") {
         return;
     }
-    let Some(body) = cx.app.film.found.body(&person.model).cloned() else {
+    let Some(body) = cx.app.film.found.mover(person).cloned() else {
         return words_in(ui, "His animations are being read from the disc.");
     };
     let all = shared.open.get("film-all-animations").copied().unwrap_or(false);
@@ -157,8 +157,9 @@ fn animations(cx: &mut Cx<'_, '_>, shared: &mut Shared, pictures: &mut Pictures,
         .iter()
         .enumerate()
         .map(|(n, m)| {
-            let key = format!("move/{}/{}", person.model, m.name);
-            let of = picture::of((&person.model, &m.name));
+            let who = film_desk::who::of(person);
+            let key = format!("move/{who}/{}", m.name);
+            let of = picture::of((&who, &m.name));
             let at = film.range.from + (m.seconds * 0.5).min(film.range.duration());
             sight(n).then(|| pictures.small(cx.gpu, &key, of, &doing(film, person, clip(&m.name)), at, ANIMATION_PX)).flatten()
         })

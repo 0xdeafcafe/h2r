@@ -5,20 +5,25 @@
 //! Nothing read here is written anywhere: a film keeps names.
 //! A page has the files of one level, the open one, and lists that alone.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 #[cfg(feature = "native")]
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+use film_desk::who::{self, Variant};
+use level_objects::host::change_colours_in;
 use map::{FourCC, TagId};
+use scenario_edit::native_view::preview::likeliest;
+use scenario_edit::object_collision;
 use short_film::Animation;
+use tags::object::Context;
 
 use crate::app::App;
 #[cfg(not(feature = "native"))]
 use crate::app::art_reads::is_reading;
 use crate::app::edited_map::AnyMap;
-use crate::app::pose::characters_in;
+use crate::app::pose::characters_of;
 #[cfg(feature = "native")]
 use crate::app::tag_browse::Locator;
 
@@ -40,12 +45,19 @@ pub struct Move {
     pub seconds: f64,
 }
 
-/// Someone, or a thing.
+/// Someone in one of the looks he has, or a thing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Body {
     /// As a film names it: `bipd:objects/characters/marine/marine`.
     pub model: String,
+    /// His look. None is the one the game gives him when nothing says
+    /// another.
+    pub variant: Option<String>,
+    /// Every variant that looks like this, by the game's own names.
+    pub variants: Vec<String>,
     pub name: String,
+    /// What he is listed under: his body, or himself when he has a name.
+    pub group: String,
     pub map: String,
     pub object: TagId,
     /// From the floor to the eyes, in world units.
@@ -56,6 +68,18 @@ pub struct Body {
 }
 
 impl Body {
+    /// As a call, a drag and a pick name him (`film_desk::who`).
+    pub fn key(&self) -> String {
+        who::written(&self.model, self.variant.as_deref())
+    }
+
+    /// Every one of `words`, in small letters, is in his name, his path or
+    /// what the game calls his look.
+    fn has(&self, words: &[String]) -> bool {
+        let name = self.name.to_lowercase();
+        words.iter().all(|w| name.contains(w.as_str()) || self.model.to_lowercase().contains(w.as_str()) || self.variants.iter().any(|v| v.contains(w.as_str())))
+    }
+
     /// The first of its moves with every word of one of `wants`, those
     /// before better.
     fn pick(&self, wants: &[&[&str]]) -> Option<Animation> {
@@ -69,7 +93,7 @@ impl Body {
             name: self.name.clone(),
             model: self.model.clone(),
             map: Some(self.map.clone()),
-            variant: None,
+            variant: self.variant.clone(),
             head_height: self.eyes,
             idle: self.pick(&[&["unarmed", "idle"], &["pistol", "idle"], &["rifle", "idle"], &["idle"]]),
             walk: self.pick(&[&["unarmed", "move", "front"], &["pistol", "move", "front"], &["rifle", "move", "front"], &["move", "front"], &["walk"]]),
@@ -126,10 +150,18 @@ pub struct Sound {
     pub kind: Kind,
 }
 
+/// Somebody in one variant, as a level has him. Which of them make one row
+/// is known when all the variants read so far are together ([`rows`]).
+#[derive(Clone)]
+struct Seen {
+    body: Body,
+    variant: Variant,
+}
+
 /// A level read, or why it was not.
 struct Read {
     map: String,
-    people: Vec<Body>,
+    people: Vec<Seen>,
     props: Vec<Body>,
     sounds: Vec<Sound>,
     failed: Option<String>,
@@ -144,6 +176,8 @@ impl Read {
 #[derive(Default)]
 pub struct Found {
     source: Option<PathBuf>,
+    seen: Vec<Seen>,
+    /// Everybody, each body's looks together with the usual one first.
     pub people: Vec<Body>,
     pub props: Vec<Body>,
     pub sounds: Vec<Sound>,
@@ -184,11 +218,66 @@ fn moves(map: &mut AnyMap, graph: TagId) -> Arc<[Move]> {
     read.animations.iter().filter_map(one).collect()
 }
 
+/// The variants `object`'s model has on this level that `new` takes, by
+/// name. A level keeps only those it uses, so another may have more. A model
+/// with none is one without a name.
+fn variants_of(ctx: &Context, object: TagId, mut new: impl FnMut(Option<&str>) -> bool) -> Vec<Variant> {
+    let Ok((definition, Some(model))) = object_collision::resolve(ctx, object) else { return Vec::new() };
+    let usual = model.variant.index();
+    let rows = model.tag.layers.first().map(|l| l.elements("variants")).unwrap_or(&[]);
+    let named: Vec<_> = rows.iter().enumerate().filter_map(|(n, v)| v.sid("name").and_then(|(id, name)| Some((n, id, name.filter(|n| !n.is_empty())?)))).collect();
+    if named.is_empty() {
+        return if new(None) { vec![Variant { usual: true, ..Variant::default() }] } else { Vec::new() };
+    }
+    let one = |(n, id, name): (usize, tags::StringId, &str)| {
+        let look = ctx.resolve_model(model.id, id).ok()?;
+        // As it is drawn: the likeliest of what the game leaves to chance.
+        let part = |r: &tags::object::RegionChoice| {
+            let drawn = likeliest(&r.permutations).filter(|p| !p.hidden).and_then(|p| p.name.as_deref()).unwrap_or("-");
+            format!("{}={drawn}", r.region.as_deref().unwrap_or_default())
+        };
+        Some(Variant {
+            name: Some(name.to_owned()),
+            usual: usual == Some(n),
+            parts: look.regions.iter().map(part).collect::<Vec<_>>().join(" "),
+            colours: format!("{:?}", change_colours_in(ctx, definition, Some(id))),
+        })
+    };
+    named.into_iter().filter(|(_, _, name)| new(Some(*name))).filter_map(one).collect()
+}
+
+/// The rows everybody of `seen` makes: those of one body that look the same
+/// are one (`film_desk::who::looks`).
+fn rows(seen: &[Seen]) -> Vec<Body> {
+    let mut rows = Vec::new();
+    let mut done = BTreeSet::new();
+    for Seen { body, .. } in seen {
+        if !done.insert(body.model.as_str()) {
+            continue;
+        }
+        let of: Vec<&Seen> = seen.iter().filter(|s| s.body.model == body.model).collect();
+        let variants: Vec<Variant> = of.iter().map(|s| s.variant.clone()).collect();
+        for look in who::looks(&body.name, &variants) {
+            let Seen { body, variant } = of[look.of[0]];
+            let names = look.of.iter().filter_map(|n| variants[*n].name.clone()).collect();
+            rows.push(Body { variant: variant.name.clone().filter(|_| !variant.usual), variants: names, name: look.name, group: look.group, ..body.clone() });
+        }
+    }
+    // The looks of one body stay in their order.
+    rows.sort_by(|a, b| a.group.cmp(&b.group));
+    rows
+}
+
 fn read_level(map: &mut AnyMap, name: &str, have: &mut HashSet<String>) -> Result<Read, String> {
     let mut out = Read { map: name.to_owned(), people: Vec::new(), props: Vec::new(), sounds: Vec::new(), failed: None };
-    for row in characters_in(map)? {
+    let ctx = Context::read(map).map_err(|e| format!("the map's tags: {e}"))?;
+    for row in characters_of(&ctx) {
+        if !matches!(row.group.as_str(), "bipd" | "crea") {
+            continue;
+        }
         let model = named(&row.group, &row.name);
-        if !matches!(row.group.as_str(), "bipd" | "crea") || !have.insert(model.clone()) {
+        let variants = variants_of(&ctx, row.object, |variant| have.insert(who::written(&model, variant)));
+        if variants.is_empty() {
             continue;
         }
         let eyes = if row.group == "bipd" {
@@ -200,7 +289,8 @@ fn read_level(map: &mut AnyMap, name: &str, have: &mut HashSet<String>) -> Resul
         let eyes = eyes.filter(|h| (0.05..10.0).contains(h)).map_or(USUAL_EYES, f64::from);
         let graph = map.tags().iter().find(|t| t.id == row.graph).and_then(|t| t.name.clone()).unwrap_or_default();
         let moves = moves(map, row.graph);
-        out.people.push(Body { name: nice(&row.name), model, map: name.to_owned(), object: row.object, eyes, graph, moves });
+        let body = Body { name: nice(&row.name), group: nice(&row.name), model, variant: None, variants: Vec::new(), map: name.to_owned(), object: row.object, eyes, graph, moves };
+        out.people.extend(variants.into_iter().map(|variant| Seen { body: body.clone(), variant }));
     }
     let groups = PROPS.map(|g| FourCC(g.as_bytes().try_into().expect("four letters")));
     for tag in map.tags().iter() {
@@ -208,7 +298,8 @@ fn read_level(map: &mut AnyMap, name: &str, have: &mut HashSet<String>) -> Resul
         if let Some(n) = groups.iter().position(|g| *g == tag.group) {
             let model = named(PROPS[n], path);
             if have.insert(model.clone()) {
-                out.props.push(Body { name: nice(path), model, map: name.to_owned(), object: tag.id, eyes: 0.0, graph: String::new(), moves: Arc::default() });
+                let thing = Body { name: nice(path), group: nice(path), model, variant: None, variants: Vec::new(), map: name.to_owned(), object: tag.id, eyes: 0.0, graph: String::new(), moves: Arc::default() };
+                out.props.push(thing);
             }
         } else if tag.group == FourCC(*b"snd!") && have.insert(format!("snd!:{path}")) {
             out.sounds.push(Sound { path: path.clone(), name: nice(path), map: name.to_owned(), tag: tag.id, kind: Kind::of(path) });
@@ -228,12 +319,57 @@ impl Found {
         self.reading.is_some()
     }
 
-    pub fn person(&self, model: &str) -> Option<&Body> {
-        self.people.iter().find(|b| b.model == model)
+    /// Whoever `who` names, as [`Body::key`] writes him or by any variant of
+    /// his body. A body alone is its usual look, and until that is read
+    /// whichever is.
+    pub fn person(&self, who: &str) -> Option<&Body> {
+        let (model, variant) = who::read(who);
+        let mut looks = self.people.iter().filter(|b| b.model == model);
+        match variant {
+            Some(variant) => looks.find(|b| b.variants.iter().any(|v| v == variant)),
+            None => looks.clone().find(|b| b.variant.is_none()).or_else(|| looks.next()),
+        }
     }
 
-    pub fn body(&self, model: &str) -> Option<&Body> {
-        self.person(model).or_else(|| self.props.iter().find(|b| b.model == model))
+    pub fn body(&self, who: &str) -> Option<&Body> {
+        self.person(who).or_else(|| self.props.iter().find(|b| b.model == who))
+    }
+
+    /// Whoever moves as `person` does: his body in any look, for all of them
+    /// have the same animations.
+    pub fn mover(&self, person: &short_film::Person) -> Option<&Body> {
+        self.person(&who::of(person)).or_else(|| self.person(&person.model))
+    }
+
+    /// The two a new film begins with, and what to say when somebody stands
+    /// in for one of them: Johnson and a grunt, and once every level is read
+    /// whoever there is.
+    pub fn first_two(&self) -> (Vec<String>, Option<String>) {
+        let called = |b: &&Body, word: &str| b.variants.iter().any(|v| v == word) || leaf(&b.model) == word;
+        let like = |b: &&Body, word: &str| b.variants.iter().any(|v| v.contains(word)) || leaf(&b.model).contains(word);
+        let mut two: Vec<&Body> = Vec::new();
+        let mut gone = Vec::new();
+        for (word, name) in [("johnson", "Sergeant Johnson"), ("grunt", "grunt")] {
+            match self.people.iter().find(|b| called(b, word)).or_else(|| self.people.iter().find(|b| like(b, word))) {
+                Some(body) => two.push(body),
+                None => gone.push(name),
+            }
+        }
+        if gone.is_empty() || self.reading() {
+            return (two.into_iter().map(Body::key).collect(), None);
+        }
+        // Another body rather than another look, and a person before a bird.
+        let mut others: Vec<&Body> = self.people.iter().collect();
+        others.sort_by_key(|b| (!b.model.starts_with("bipd:"), b.moves.is_empty()));
+        for body in others {
+            if two.len() < 2 && two.iter().all(|t| t.model != body.model) {
+                two.push(body);
+            }
+        }
+        let names: Vec<&str> = two.iter().map(|b| b.name.as_str()).collect();
+        let place = if cfg!(feature = "native") { "This disc" } else { "The open level" };
+        let said = (!names.is_empty()).then(|| format!("{place} has no {}. The film begins with {}", gone.join(" and no "), names.join(" and ")));
+        (two.into_iter().map(Body::key).collect(), said)
     }
 
     pub fn sound(&self, path: &str) -> Option<&Sound> {
@@ -243,7 +379,14 @@ impl Found {
     /// Those with every word of `find` in their name or their path.
     pub fn matching<'a>(all: &'a [Body], find: &str) -> Vec<&'a Body> {
         let words: Vec<String> = find.split_whitespace().map(str::to_lowercase).collect();
-        all.iter().filter(|b| words.iter().all(|w| b.name.to_lowercase().contains(w) || b.model.contains(w.as_str()))).collect()
+        all.iter().filter(|b| b.has(&words)).collect()
+    }
+
+    /// `rows` with each body once, and the other looks of those that have
+    /// more: a list shows the first and folds the rest away.
+    pub fn folded<'a>(rows: &[&'a Body]) -> (Vec<&'a Body>, Vec<Vec<&'a Body>>) {
+        let looks = || rows.chunk_by(|a, b| a.model == b.model && a.group == b.group);
+        (looks().map(|of| of[0]).collect(), looks().filter(|of| of.len() > 1).map(|of| of[1..].to_vec()).collect())
     }
 
     #[cfg(feature = "native")]
@@ -269,17 +412,17 @@ impl Found {
         self.read[0] += 1;
         self.reading = self.levels.get(self.read[0]).cloned();
         self.failed.extend(read.failed.map(|why| format!("{}: {why}", read.map)));
-        for body in read.people {
-            if self.have.insert(body.model.clone()) {
-                self.people.push(body);
+        for seen in read.people {
+            if self.have.insert(who::written(&seen.body.model, seen.variant.name.as_deref())) {
+                self.seen.push(seen);
             }
         }
+        self.people = rows(&self.seen);
         self.props.extend(read.props);
         self.sounds.extend(read.sounds);
     }
 
     fn sort(&mut self) {
-        self.people.sort_by(|a, b| a.name.cmp(&b.name));
         self.props.sort_by(|a, b| a.name.cmp(&b.name));
         self.sounds.sort_by(|a, b| a.name.cmp(&b.name));
     }
@@ -364,10 +507,154 @@ mod tests {
         assert_eq!(Kind::of(r"sound\weapons\pistol\fire"), Kind::Things);
     }
 
+    /// `path` in `variants`, each with its parts, as level `map` has it.
+    fn seen(map: &str, path: &str, usual: &str, variants: &[(&str, &str)]) -> Vec<Seen> {
+        let body = body(map, path);
+        let one = |(name, parts): &(&str, &str)| Variant { name: Some((*name).to_owned()), usual: *name == usual, parts: (*parts).to_owned(), colours: String::new() };
+        variants.iter().map(|v| Seen { body: body.clone(), variant: one(v) }).collect()
+    }
+
+    fn body(map: &str, path: &str) -> Body {
+        Body {
+            model: named("bipd", path),
+            variant: None,
+            variants: Vec::new(),
+            name: nice(path),
+            group: nice(path),
+            map: map.to_owned(),
+            object: TagId(1),
+            eyes: 0.6,
+            graph: "g".to_owned(),
+            moves: Arc::default(),
+        }
+    }
+
+    fn level(map: &str, people: Vec<Seen>) -> Read {
+        Read { map: map.to_owned(), people, props: Vec::new(), sounds: Vec::new(), failed: None }
+    }
+
+    /// A disc whose second level alone has Johnson.
+    fn disc() -> Found {
+        let mut found = Found::default();
+        let mut first = seen("a", r"people\marine", "default_nrl", &[("default_nrl", "perez"), ("sarge_grf", "morgan")]);
+        first.push(Seen { body: body("a", r"people\lord_hood"), variant: Variant { usual: true, ..Variant::default() } });
+        found.put(level("a", first));
+        let mut second = seen("b", r"people\marine", "default_nrl", &[("default_nrl", "perez"), ("johnson", "johnson"), ("johnson_combat", "johnson")]);
+        second.extend(seen("b", r"people\grunt", "minor_crz", &[("minor_crz", ""), ("minor_dop", "")]));
+        found.put(level("b", second));
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn everybody_is_listed_by_body_and_look() {
+        let found = disc();
+        let rows: Vec<(&str, String, &str)> = found.people.iter().map(|b| (b.name.as_str(), b.key(), b.map.as_str())).collect();
+        let row = |name, key: &str, map| (name, key.to_owned(), map);
+        assert_eq!(
+            rows,
+            [
+                row("Grunt", "bipd:people/grunt", "b"),
+                row("Johnson", "bipd:people/marine#johnson", "b"),
+                row("Lord hood", "bipd:people/lord_hood", "a"),
+                row("Marine", "bipd:people/marine", "a"),
+                row("Marine, sergeant", "bipd:people/marine#sarge_grf", "a"),
+            ]
+        );
+        let names = |find: &str| Found::matching(&found.people, find).into_iter().map(|b| b.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(names("johnson"), ["Johnson"]);
+        assert_eq!(names("marine johnson"), ["Johnson"], "his body finds him too");
+        assert_eq!(names("marine sergeant"), ["Marine, sergeant"]);
+        assert_eq!(names("marine"), ["Johnson", "Marine", "Marine, sergeant"]);
+        let (each, more) = Found::folded(&Found::matching(&found.people, ""));
+        assert_eq!(each.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Grunt", "Johnson", "Lord hood", "Marine"], "a list is a row for each body");
+        assert_eq!(more.iter().flatten().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Marine, sergeant"]);
+    }
+
+    #[test]
+    fn two_looks_of_one_body_are_two_people() {
+        let found = disc();
+        let name = |who: &str| found.person(who).map(|b| b.name.as_str());
+        assert_eq!(name("bipd:people/marine"), Some("Marine"), "a body alone is as the game has it");
+        assert_eq!(name("bipd:people/marine#johnson"), Some("Johnson"));
+        assert_eq!(name("bipd:people/marine#johnson_combat"), Some("Johnson"), "each variant is in the row it looks like");
+        assert_eq!(name("bipd:people/marine#default_nrl"), Some("Marine"));
+        assert_eq!(name("bipd:people/marine#nobody"), None);
+        let cast = found.person("bipd:people/marine#johnson").unwrap().cast();
+        assert_eq!((cast.model.as_str(), cast.variant.as_deref(), cast.map.as_deref()), ("bipd:people/marine", Some("johnson"), Some("b")));
+        assert_eq!(found.person("bipd:people/marine").unwrap().cast().variant, None);
+    }
+
+    #[test]
+    fn a_body_whose_usual_look_is_not_read_yet_is_found_by_its_name() {
+        let mut found = Found::default();
+        found.put(level("a", seen("a", r"people\elite", "minor_scl", &[("zealot_scl", "gold")])));
+        assert_eq!(found.person("bipd:people/elite").unwrap().key(), "bipd:people/elite#zealot_scl");
+        found.put(level("b", seen("b", r"people\elite", "minor_scl", &[("minor_scl", "")])));
+        assert_eq!(found.person("bipd:people/elite").unwrap().key(), "bipd:people/elite");
+    }
+
+    #[test]
+    fn a_film_begins_with_johnson_and_a_grunt() {
+        assert_eq!(disc().first_two(), (vec!["bipd:people/marine#johnson".to_owned(), "bipd:people/grunt".to_owned()], None));
+    }
+
+    #[test]
+    fn without_johnson_somebody_stands_in_and_it_is_said() {
+        let mut found = Found::default();
+        let mut people = seen("a", r"people\grunt", "minor", &[("minor", ""), ("major", "red")]);
+        people.extend(seen("a", r"people\brute", "minor", &[("minor", "")]));
+        found.put(level("a", people));
+        let (two, said) = found.first_two();
+        assert_eq!(two, ["bipd:people/grunt", "bipd:people/brute"], "another body, not another grunt");
+        assert!(said.unwrap().contains("has no Sergeant Johnson. The film begins with Grunt and Brute"));
+        assert_eq!(Found::default().first_two(), (Vec::new(), None));
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_new_film_takes_a_body_or_one_of_its_looks() {
+        use crate::app::film::Act;
+        let temp = crate::app::shell_tests::Temp::new("film-who");
+        let mut app = crate::app::shell_tests::app(&temp.0);
+        app.film.found = disc();
+        let looks = |app: &mut App| app.film_preview().unwrap().people.iter().map(|p| (p.name.clone(), p.variant.clone())).collect::<Vec<_>>();
+        let johnson = ("Johnson".to_owned(), Some("johnson".to_owned()));
+        assert_eq!(looks(&mut app), [johnson.clone(), ("Grunt".to_owned(), None)]);
+        let draft = |who: &[&str]| Act::Draft { name: None, seconds: None, backdrop: None, who: Some(who.iter().map(|w| (*w).to_owned()).collect()), what: None };
+        // As calls named somebody before there were looks, and as they do.
+        app.film_act(&draft(&["bipd:people/marine", "bipd:people/marine#johnson"])).unwrap();
+        assert_eq!(looks(&mut app), [("Marine".to_owned(), None), johnson]);
+        assert!(app.film_act(&draft(&["bipd:people/marine#nobody"])).is_err());
+    }
+
+    /// `cargo test -- --ignored`, with a disc.
+    #[cfg(feature = "native")]
+    #[test]
+    #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+    fn the_disc_has_johnson() {
+        let disc = std::env::var_os("H2_DISC").map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../disc/halo2.iso")), PathBuf::from);
+        let source = editor_core::MapSource::open(&disc).unwrap();
+        let at = Locator::new(&source, &source.map_names());
+        let (mut found, mut have) = (Found::default(), HashSet::new());
+        for name in ["03a_oldmombasa", "07a_highcharity"] {
+            let (mut map, _files) = at.open_map(name).unwrap();
+            found.put(read_level(&mut map, name, &mut have).unwrap());
+        }
+        let row = |who: &str| found.person(who).unwrap_or_else(|| panic!("{who} is not in {:?}", found.people.iter().map(Body::key).collect::<Vec<_>>()));
+        let marine = "bipd:objects/characters/marine/marine";
+        assert_eq!((row(&format!("{marine}#johnson")).name.as_str(), row(marine).name.as_str()), ("Johnson", "Marine"));
+        let elite = "bipd:objects/characters/elite/elite";
+        assert_eq!((row(&format!("{elite}#zealot_dog")).name.as_str(), row(elite).name.as_str()), ("Elite, zealot", "Elite"));
+        // The second level has ranks the first has not.
+        assert_eq!(row(&format!("{elite}#soc")).map, "07a_highcharity");
+        assert_eq!(found.first_two().0[0], format!("{marine}#johnson"));
+    }
+
     #[test]
     fn he_stands_and_walks_with_what_he_has() {
         let moves = ["combat:rifle:idle", "combat:pistol:idle", "combat:pistol:move_front", "combat:any:cheer"].map(|name| Move { name: name.to_owned(), seconds: 1.0 });
-        let body = Body { model: "bipd:x".to_owned(), name: "X".to_owned(), map: "a".to_owned(), object: TagId(1), eyes: 0.6, graph: "g".to_owned(), moves: moves.into() };
+        let body = Body { moves: moves.into(), ..body("a", "x") };
         let name = |a: Option<Animation>| match a {
             Some(Animation::Clip { name, .. }) => name,
             _ => String::new(),

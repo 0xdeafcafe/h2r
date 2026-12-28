@@ -236,18 +236,18 @@ fn stands(level: &str, (at, facing): ([f32; 3], f32)) -> Backdrop {
     Backdrop::Level { level: level.to_owned(), place }
 }
 
-/// The disc's own small picture of a person or a thing.
+/// The disc's own small picture of a person in the look he has, or a thing.
 #[cfg(feature = "native")]
-pub(super) fn thumb(cx: &mut crate::ui::shell::Cx<'_, '_>, map: &str, object: map::TagId) -> Option<Shown> {
-    let crate::app::tags_side::Thumb::Ready(picture) = cx.app.pose_thumb(map, object) else { return None };
+pub(super) fn thumb(cx: &mut crate::ui::shell::Cx<'_, '_>, body: &crate::app::film::found::Body) -> Option<Shown> {
+    let crate::app::tags_side::Thumb::Ready(picture) = cx.app.pose_thumb_in(&body.map, body.object, body.variant.as_deref()) else { return None };
     let picture = picture.clone();
-    let id = cx.studio.map_list.picture(cx.gpu, &format!("film/{map}/{:08x}", object.0), &picture)?;
+    let id = cx.studio.map_list.picture(cx.gpu, &format!("film/{}/{}", body.map, body.key()), &picture)?;
     Some((id, [picture.width, picture.height]))
 }
 
 /// A page has room for no model of everybody there is: the icon stands for
 /// each until it is in the film.
 #[cfg(not(feature = "native"))]
-pub(super) fn thumb(_cx: &mut crate::ui::shell::Cx<'_, '_>, _map: &str, _object: map::TagId) -> Option<Shown> {
+pub(super) fn thumb(_cx: &mut crate::ui::shell::Cx<'_, '_>, _body: &crate::app::film::found::Body) -> Option<Shown> {
     None
 }

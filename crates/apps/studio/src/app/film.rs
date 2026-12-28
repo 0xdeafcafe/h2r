@@ -97,7 +97,8 @@ pub struct Draft {
     pub name: String,
     pub seconds: f64,
     pub backdrop: Backdrop,
-    /// The models of who is in it, in the order they stand.
+    /// Who is in it, in the order they stand, each as `film_desk::who`
+    /// writes him: `bipd:path`, or `bipd:path#variant`.
     pub who: Vec<String>,
     pub what: Starter,
     /// Somebody chose who is in it.
@@ -125,7 +126,8 @@ pub struct Bench {
     pub(crate) sounds: sounds::Sounds,
     pub(crate) recorder: Option<record::Recorder>,
     pub(crate) saying: Option<voice::Saying>,
-    /// The voice picked for somebody's typed lines, by their model.
+    /// The voice picked for somebody's typed lines, by who he is
+    /// (`film_desk::who`): Johnson's is not every marine's.
     pub(crate) voices: std::collections::BTreeMap<String, String>,
     pub make: Make,
     pub(crate) videos: video::Videos,
@@ -291,8 +293,8 @@ impl App {
                     return Err(why);
                 }
                 let film = self.film.open()?.film();
-                let model = film.people.iter().find(|p| p.id == *person).ok_or("That person is not in the film")?.model.clone();
-                self.film.voices.insert(model, voice.clone());
+                let who = film.people.iter().find(|p| p.id == *person).map(film_desk::who::of).ok_or("That person is not in the film")?;
+                self.film.voices.insert(who, voice.clone());
             }
             Act::Make { set } => self.film.make = self.film.make.with(set)?,
             Act::Render {} => return self.film_render(),
@@ -323,7 +325,7 @@ impl App {
         }
         if let Some(who) = who {
             let found = self.film_found();
-            if let Some(gone) = who.iter().find(|model| found.person(model).is_none()) {
+            if let Some(gone) = who.iter().find(|who| found.person(who).is_none()) {
                 return Err(if found.reading() { format!("{gone} is not in the levels read so far") } else { format!("{} {gone}", found::NOT_IN) });
             }
         }
@@ -342,23 +344,29 @@ impl App {
         Ok(String::new())
     }
 
-    /// Two people to begin with, as soon as the levels read have them.
+    /// Two people to begin with, as soon as the levels read have them. When
+    /// somebody stands in for one of them the status bar says so.
     fn film_first_two(&mut self) {
-        let found = self.film_found();
-        let named = |word: &str| found.people.iter().find(|b| b.model.rsplit('/').next().is_some_and(|leaf| leaf.contains(word))).map(|b| b.model.clone());
-        let picks: Vec<String> = ["johnson", "grunt"].into_iter().filter_map(named).collect();
-        // Until both are read whoever is stands in for nobody.
-        if !self.film.draft.chosen && self.film.draft.who != picks {
-            self.film.draft.who = picks;
+        if self.film.draft.chosen {
+            return;
+        }
+        let (picks, stands_in) = self.film_found().first_two();
+        if self.film.draft.who == picks {
+            return;
+        }
+        self.film.draft.who = picks;
+        if let Some(said) = stands_in {
+            self.film.said = Some(Ok(said));
         }
     }
 
     /// The film the picks make, or why they make none.
     pub(crate) fn film_preview(&mut self) -> Result<&Film, String> {
         self.film_first_two();
-        let known = self.film_found().people.len();
+        // Another level read may have the usual look of somebody picked.
+        let known = self.film_found().read[0];
         let draft = &self.film.draft;
-        if self.film.preview.as_ref().is_none_or(|(of, people, _)| of != draft || *people != known) {
+        if self.film.preview.as_ref().is_none_or(|(of, levels, _)| of != draft || *levels != known) {
             let made = self.film_of(draft);
             self.film.preview = Some((self.film.draft.clone(), known, made));
         }
@@ -368,7 +376,7 @@ impl App {
 
     fn film_of(&self, draft: &Draft) -> Result<Film, String> {
         let found = &self.film.found;
-        let cast: Vec<Person> = draft.who.iter().filter_map(|model| found.person(model)).map(|b| b.cast().person(0, short_film::Place::default())).collect();
+        let cast: Vec<Person> = draft.who.iter().filter_map(|who| found.person(who)).map(|b| b.cast().person(0, short_film::Place::default())).collect();
         // Whoever is missing may be in a level still to be read.
         if found.reading() && !draft.chosen && cast.len() < 2 && draft.what != Starter::Nothing {
             return Err("Reading who is on the disc".to_owned());

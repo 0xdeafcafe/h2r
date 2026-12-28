@@ -1,6 +1,8 @@
 //! New short film: where it is, who is in it and what happens, with a
 //! picture beside them of the film those make, moving.
 
+use std::collections::BTreeSet;
+
 use dear_imgui_rs::{StyleVar, Ui};
 use film_view::{How, Quality};
 use short_film::{Backdrop, Film, Starter};
@@ -8,7 +10,7 @@ use short_film::{Backdrop, Film, Starter};
 use super::picture::{self, Pictures, thumb};
 use super::{PLAIN, Shared, act, backdrop_words};
 use crate::app::film::{Act, Draft, LENGTHS};
-use crate::app::film::found::Found;
+use crate::app::film::found::{Body, Found};
 use crate::app::film::video::WHERE;
 use crate::app::shell::LinkPage;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -62,9 +64,38 @@ pub(super) struct Start {
     at: f64,
     find: String,
     caret: bool,
+    /// The people of the list whose other looks are shown.
+    looks: BTreeSet<String>,
     /// The films that are kept, read as the page comes to the front.
     kept: Vec<String>,
     frame: usize,
+}
+
+/// A row of a list to search: what a press picks, and its name.
+struct Pick {
+    key: String,
+    name: String,
+    /// How deep it is under another, and whether those under it are shown.
+    tree: Option<(usize, Option<bool>)>,
+}
+
+/// The people `find` finds. Without a search each body is one row, with its
+/// other looks under it when it is in `open`.
+fn everybody(found: &Found, find: &str, open: &BTreeSet<String>) -> Vec<Pick> {
+    let pick = |b: &Body, tree| Pick { key: b.key(), name: b.name.clone(), tree };
+    let rows = Found::matching(&found.people, find);
+    if !find.trim().is_empty() {
+        return rows.into_iter().take(LISTED).map(|b| pick(b, None)).collect();
+    }
+    let (each, more) = Found::folded(&rows);
+    let mut picks = Vec::new();
+    for body in each {
+        let looks = more.iter().find(|of| of[0].model == body.model && of[0].group == body.group);
+        let shown = open.contains(&body.key());
+        picks.push(pick(body, Some((0, looks.map(|_| shown)))));
+        picks.extend(looks.into_iter().flatten().filter(|_| shown).map(|b| pick(b, Some((1, None)))));
+    }
+    picks
 }
 
 fn draft(backdrop: Option<Backdrop>, who: Option<Vec<String>>, what: Option<Starter>) -> Act {
@@ -301,7 +332,7 @@ impl Start {
         let count = cx.app.film_found().people.len();
         let reading = cx.app.film.found.reading();
         let high = Card::height(PERSON_H);
-        let people: Vec<_> = draft.who.iter().filter_map(|model| cx.app.film.found.person(model)).cloned().collect();
+        let people: Vec<_> = draft.who.iter().filter_map(|who| cx.app.film.found.person(who)).cloned().collect();
         let (mut out, mut more) = (None, false);
         let rows = 1 + people.len() / 4;
         for row in 0..rows {
@@ -309,8 +340,8 @@ impl Start {
             let cells = area.columns(&[Len::REST; 4], space::EDGE);
             let from = row * 4;
             for (n, body) in people.iter().enumerate().skip(from).take(4) {
-                let picture = thumb(cx, &body.map, body.object);
-                let id = format!("film-who-{}", body.model);
+                let picture = thumb(cx, body);
+                let id = format!("film-who-{}", body.key());
                 let card = Card { id: &id, tip: Tip::new(&body.name, "He is in it. A press takes him out"), picture, icon: Icon::Players, selected: true, off: None };
                 if cells[n - from].draw(ui, |a| card.show(ui, a.width(), PERSON_H).clicked) == Some(true) {
                     out = Some(n);
@@ -331,7 +362,7 @@ impl Start {
             self.open(ui, PEOPLE);
         }
         if let Some(n) = out {
-            let mut who: Vec<String> = people.into_iter().map(|b| b.model).collect();
+            let mut who: Vec<String> = people.iter().map(Body::key).collect();
             who.remove(n);
             act(cx.app, &self::draft(None, Some(who), None));
         }
@@ -342,24 +373,24 @@ impl Start {
         let ui = cx.ui;
         if let Some(_popup) = menu::popup(ui, LEVELS) {
             let words = self.find.to_lowercase();
-            let rows: Vec<(String, String)> = cx.app.film.found.levels.iter().filter(|l| l.to_lowercase().contains(words.trim())).map(|l| (l.clone(), l.clone())).collect();
+            let rows: Vec<Pick> = cx.app.film.found.levels.iter().filter(|l| l.to_lowercase().contains(words.trim())).map(|l| Pick { key: l.clone(), name: l.clone(), tree: None }).collect();
             if let Some(level) = self.list(ui, "film-level", "Search the levels", &rows, "This disc has no level with that in its name") {
                 shared.level = Some(level);
                 ui.close_current_popup();
             }
         }
         if let Some(_popup) = menu::popup(ui, PEOPLE) {
-            let rows: Vec<(String, String)> = Found::matching(&cx.app.film.found.people, &self.find).into_iter().take(LISTED).map(|b| (b.model.clone(), b.name.clone())).collect();
-            if let Some(model) = self.list(ui, "film-anyone", "Search people and creatures", &rows, "Nobody read so far has that in his name") {
+            let rows = everybody(&cx.app.film.found, &self.find, &self.looks);
+            if let Some(somebody) = self.list(ui, "film-anyone", "Search people and creatures", &rows, "Nobody read so far has that in his name") {
                 let mut who = draft.who.clone();
-                who.push(model);
+                who.push(somebody);
                 act(cx.app, &self::draft(None, Some(who), None));
                 ui.close_current_popup();
             }
         }
     }
 
-    fn list(&mut self, ui: &Ui, id: &str, hint: &str, rows: &[(String, String)], none: &str) -> Option<String> {
+    fn list(&mut self, ui: &Ui, id: &str, hint: &str, rows: &[Pick], none: &str) -> Option<String> {
         let mut dock = Dock::new(ui, Area::here(ui, LIST));
         dock.top(size::PANE_SEARCH, |a| Search::new(&format!("{id}-find"), hint, a.width()).show(ui, &mut self.find, &mut self.caret));
         let mut picked = None;
@@ -368,8 +399,15 @@ impl Start {
                 if rows.is_empty() {
                     words_in(ui, &format!("{none}."));
                 }
-                for (key, name) in rows {
-                    if Row::new(&format!("{id}-{key}"), name).does(key).show(ui).clicked {
+                for Pick { key, name, tree } in rows {
+                    let row = format!("{id}-{key}");
+                    let row = Row::new(&row, name).does(key);
+                    let hit = tree.map_or(row, |(depth, open)| row.tree(depth, open)).show(ui);
+                    if hit.fold.is_some() {
+                        if !self.looks.remove(key) {
+                            self.looks.insert(key.clone());
+                        }
+                    } else if hit.clicked {
                         picked = Some(key.clone());
                     }
                 }
