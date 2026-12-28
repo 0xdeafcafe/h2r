@@ -372,7 +372,7 @@ impl App {
     fn mocap_joined_for(&mut self, rig: &Rig, solved: &Solved, class: Option<&str>) -> Result<Joining, String> {
         let joined = self.mocap.joined().clone();
         let stance = self.mocap_stance(class);
-        let mut side = |app: &mut Self, name: &Option<String>| -> Result<Side, String> {
+        let side = |app: &mut Self, name: &Option<String>| -> Result<Side, String> {
             match name {
                 None => stance.as_ref().map(|(_, side)| side.clone()).map_err(Clone::clone),
                 Some(name) => {

@@ -15,6 +15,7 @@ mod assets;
 mod geometry;
 mod gameplay;
 mod landscape;
+mod mocap;
 mod motion;
 mod picture;
 mod placement;
@@ -55,9 +56,10 @@ impl Run {
         self.open_with_world(true)
     }
 
-    fn open_with_world(&mut self, world: bool) -> Result<Walk<'_>> {
+    /// Native ick with nothing open.
+    fn start(&mut self, world: bool) -> Result<Walk<'_>> {
         let h = Headless::new(SIZE, 1.)?;
-        // Launch settings only. Even the ISO is opened in the level picker.
+        // Launch settings only.
         let mut app = Box::new(App::new());
         app.set_data_root(self.data.path().join("data"));
         app.edits_to_target();
@@ -68,7 +70,11 @@ impl Run {
         if !world {
             app.frame.world_beside = Some(false);
         }
-        let mut w = Walk { run: self, h, app, faults: Vec::new(), last: None };
+        Ok(Walk { run: self, h, app, faults: Vec::new(), last: None })
+    }
+
+    fn open_with_world(&mut self, world: bool) -> Result<Walk<'_>> {
+        let mut w = self.start(world)?;
         w.step("disc", |w| {
             w.input(Step::Wait(5))?;
             w.click(OPEN)?;
@@ -91,6 +97,15 @@ impl Run {
 /// A fatal setup error is a step too. Ordinary failures stay with their
 /// step, so an unavailable control cannot skip the rest of the walk.
 fn walk(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result<()> {
+    walk_bare(name, |run| {
+        let disc = cine_shots::disc().context("missing disc/halo2.iso or H2_DISC")?;
+        run.disc = disc.canonicalize()?.to_string_lossy().into_owned();
+        body(run)
+    })
+}
+
+/// A walk that opens no disc.
+fn walk_bare(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result<()> {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(!name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'), "bad walk name");
     let dir = std::env::temp_dir().join("studio-walks").join(name);
@@ -104,12 +119,7 @@ fn walk(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result
     fs::create_dir_all(&dir)?;
     let mut run =
         Run { name, dir, data: tempfile::tempdir()?, disc: String::new(), number: 0, lines: Vec::new(), failed: false };
-    let setup = || {
-        let disc = cine_shots::disc().context("missing disc/halo2.iso or H2_DISC")?;
-        run.disc = disc.canonicalize()?.to_string_lossy().into_owned();
-        body(&mut run)
-    };
-    if let Err(e) = setup() {
+    if let Err(e) = body(&mut run) {
         run.record("setup", vec![format!("{e:#}")])?;
     }
     ensure!(!run.failed, "\n{}", run.lines.concat());
