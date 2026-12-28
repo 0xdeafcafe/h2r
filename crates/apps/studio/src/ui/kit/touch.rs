@@ -466,8 +466,8 @@ fn child(ui: &Ui, id: &str, size: [f32; 2], flags: WindowFlags, body: impl FnOnc
 }
 
 /// The part just drawn is as thin as it should be and as near to others like
-/// it: a key at its time, the edge between two columns. The checks of the
-/// layout leave that alone.
+/// it: a key at its time, the edge between two columns, the splitter between
+/// two panes. The checks of the layout leave that alone.
 pub(crate) fn exact(on: Touch) -> Touch {
     // One that a bar left out is not the last item.
     #[cfg(feature = "native")]

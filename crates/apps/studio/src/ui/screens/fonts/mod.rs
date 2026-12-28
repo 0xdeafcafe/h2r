@@ -664,7 +664,7 @@ impl Screen for Fonts {
         let ui = cx.ui;
         let open = cx.app.font_edit.open.is_some();
         let finds = open && self.lens == Lens::Sheet;
-        let right = if open { tabs::switch_width(ui, &LENSES) + if finds { FIND_W + bar::GAP } else { 0.0 } } else { 0.0 };
+        let right = if open { tabs::switch_width(ui, &LENSES) + if finds { FIND_W + bar::gap_width() } else { 0.0 } } else { 0.0 };
         bar::tools(ui, "fonts-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => self.verbs(cx),
             bar::End::Right if !open => {}

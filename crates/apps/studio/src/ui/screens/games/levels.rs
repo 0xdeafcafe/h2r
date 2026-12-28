@@ -103,6 +103,7 @@ impl Levels {
             // Left of the first goes back to the games.
             let to = at.map_or(Some(0), |at| at.checked_add_signed(by));
             let Some(level) = to.and_then(|to| all.get(to)) else { return if key == K::LeftArrow { None } else { Some(Ask::Level(cx.app.imports.picked.clone())) } };
+            crate::ui::kit::focus::stay(ui);
             self.many.clear();
             self.go = true;
             return Some(Ask::Level(Some(level.stem.clone())));

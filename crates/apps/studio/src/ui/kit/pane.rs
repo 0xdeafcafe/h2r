@@ -12,7 +12,7 @@ use super::drag::{self, Cargo, Carried};
 use super::icon::Icon;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, mid, text, tight, touch, wash};
+use super::touch::{end_at, exact, fill, label, mid, text, tight, touch, wash};
 use crate::theme;
 
 /// What was done to a pane's title.
@@ -220,7 +220,7 @@ impl Splitter<'_> {
         let mut area = [self.length; 2];
         area[axis] = size::PANE_GAP;
         let tip = Tip::new("Splitter", "Sizes the panes beside it. Double click gives them their usual size");
-        let on = tight(ui, || touch(ui, &format!("##{}", self.id), area, &tip));
+        let on = tight(ui, || exact(touch(ui, &format!("##{}", self.id), area, &tip)));
         let was = *value;
         let sign = if self.after { -1.0 } else { 1.0 };
         if on.hovered || on.held {
@@ -264,7 +264,7 @@ impl Splitter<'_> {
 pub(crate) fn dock_divider(ui: &Ui, area: [f32; 2], locked: bool) -> super::touch::Touch {
     let _off = crate::ui::kit::touch::disabled::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
     let tip = Tip::new("Divider", "Drag to resize, double-click to follow the window");
-    let on = super::touch::aside(ui, || touch(ui, "##divider", area, &tip));
+    let on = super::touch::aside(ui, || exact(touch(ui, "##divider", area, &tip)));
     if on.hovered || on.held {
         if !locked {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));

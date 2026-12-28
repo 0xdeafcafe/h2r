@@ -873,6 +873,11 @@ fn a_string_the_map_lacks_is_added_and_saved() {
     );
     assert_eq!(app.tags.string(id), Some("brand_new"));
     assert_eq!(app.tags.string_id("brand_new"), Some(id));
+    // What reads the map with the edits laid over it finds the name too.
+    let edited = app.open_shown_map_edited().unwrap();
+    assert_eq!(::tags::StringId(id).resolve(edited.strings()).unwrap(), Some("brand_new"));
+    let (shown, _) = app.shown_map().unwrap().open().unwrap();
+    assert_eq!(shown.strings().last(), Some(&Some("brand_new".to_owned())));
     // The same text again is the same string.
     set_string(&mut app, WEAP + 0x30, "brand_new");
     assert_eq!(app.tags.new_strings(), ["brand_new"]);

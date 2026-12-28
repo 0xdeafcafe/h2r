@@ -591,7 +591,7 @@ impl Default for DepthCell {
 /// A small depth raster for views whose rendered depth is not available.
 /// The conservative subpixel margin in the silhouette itself is independent
 /// of this raster. Quarter-resolution bounds the extra work on a large mesh.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct OutlineDepth {
     size: [usize; 2],
     cells: Vec<DepthCell>,

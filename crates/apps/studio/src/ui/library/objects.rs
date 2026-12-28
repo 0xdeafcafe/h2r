@@ -417,7 +417,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32, gpu:
             Some(Step::Open(pos) | Step::Close(pos)) => fold = Some(visible[pos]),
             None if ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false) => {
                 activate = at.and_then(|pos| visible.get(pos)).copied().or_else(|| {
-                    visible.iter().copied().find(|&i| searching && out.rows[i].tag.is_some_and(|id| out.hits.contains(&id)))
+                    // The object called what was typed comes before the
+                    // others that only have a part by that name.
+                    let words = st.text.trim().to_lowercase();
+                    let found = |i: usize| searching && out.rows[i].tag.is_some_and(|id| out.hits.contains(&id));
+                    let named = |i: usize| out.rows[i].branch.is_some() && out.label(i).to_lowercase().starts_with(&words);
+                    let mut hits = visible.iter().copied().filter(|&i| found(i));
+                    visible.iter().copied().find(|&i| searching && !words.is_empty() && named(i)).or_else(|| hits.next())
                 });
             }
             None => {}

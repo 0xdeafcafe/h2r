@@ -2,7 +2,7 @@
 
 Status: Built. Geometry has a walk on Coagulation, and World placement, landscape, motion, gameplay and the workspace have theirs. Workspace walks use the retail catalogue, with Lockout where a level needs to open. Game checks run separately.
 Code: `crates/apps/studio/src/headless/walks/mod.rs` (`walk`, `Run::open`, `Walk::step`). Tests: `crates/apps/studio/src/headless/walks/geometry.rs` (`coagulation_base_wall`) and the files beside it.
-Switch: `H2_DISC` (defaults to `disc/halo2.iso`), `H2_BIN` (optional) and `H2_WALK_FILM` (Theater's recording), listed in [switches.md](../../runtime/switches.md).
+Switch: `H2_DISC` (defaults to `disc/halo2.iso`) and `H2_BIN` (optional), listed in [switches.md](../../runtime/switches.md).
 
 A walk does one editor's main job on the player's disc, from opening a level to
 opening the saved change again. Every edit goes through a control a person can
@@ -15,7 +15,8 @@ and opens the disc in the level picker. `Walk::level` searches for a level.
 `world.rs` waits for the level, the edits and the camera in the rendered frame
 to agree. The renderer's settled `present` must be at least the first frame
 from that camera and no later than the displayed frame. The frame must show
-the latest edited copy. A wait has a 60 second limit.
+the latest edited copy. A wait has a 60 second limit, and the World's
+picture 180 seconds: a campaign level's first one reads and uploads all of it.
 
 On Coagulation, Tab takes Geometry. The walk checks the bar, all twelve tiles,
 the facts chip and the status bar. `geometry/wall.rs` finds a broad vertical
@@ -43,11 +44,11 @@ The motion walks each have their own test and data root:
 
 | Walk | Input | Checks |
 |---|---|---|
-| Animation | Coagulation's Warthog graph | Key the turret with a field drag and a typed turn. Save the clip and its action, then pick the saved clip on reopening the graph |
+| Animation | Coagulation's Warthog graph | Key the front left wheel's suspension with a field drag and a typed turn. Save the clip and its action, then pick the saved clip on reopening the graph |
 | Pose | Lockout's Master Chief | Turn the forearm, apply the reopened shelf preset, then save an animation of it for the game |
 | Lip sync | A Miranda line on Delta Approach | Key the opening with the slider and its keyboard control, then reopen the same take |
 | Cinematic | Delta Control | Follow a disc scene to BSP 3 and author two title cues. Reopen the package cinematic and scrub to its second title |
-| Theater | A real recording supplied in `H2_WALK_FILM` | Mark and save two ranges using the transport and keys, then reopen Theater's saved list |
+| Theater | A ten minute stand-in for a Lockout recording, which the walk writes (`app::films::tests::write_film`) | Mark and save two ranges using the transport and keys, then reopen Theater's saved list |
 
 Animation, Pose and Lips draw their own pictures. They load their level
 without starting the World renderer. Theater opens the film without
@@ -118,8 +119,7 @@ and saves through the editor, then reopens the file from the command pane's
 `doc.open` form in a fresh Studio.
 
 Select the motion walks with `-E 'test(headless::walks::motion::)'`.
-Theater needs a recording of at least four seconds from a level on the
-selected disc. Each walk writes its own evidence directory. Native ImGui
+Each walk writes its own evidence directory. Native ImGui
 contexts share a lock within one test process.
 
 Use the assets module filter for the Tag form, Picture, Shader, Model,

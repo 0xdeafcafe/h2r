@@ -18,7 +18,7 @@ use super::button::{Mark, box_face};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, fill, label, line, mid, name_of, text, touch};
+use super::touch::{Touch, cut_to, fill, label, line, mid, name_of, text, touch};
 use crate::theme::{self, Paint};
 
 /// A picture on the GPU, and its own size in pixels.
@@ -550,6 +550,8 @@ impl Card<'_> {
         if width <= 0.0 { return Touch::default(); }
         let off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, height], &self.tip.key(Bound::Focused("Return")));
+        let inset = if matches!(caption, CardCaption::Small) { 0.0 } else { CAPTION_PAD };
+        cut_to(self.tip.name, &super::words::fit(ui, self.tip.name, (width - 2.0 * inset).max(0.0)));
         super::focus::row(ui);
         let dl = theme::paint();
         if self.selected {

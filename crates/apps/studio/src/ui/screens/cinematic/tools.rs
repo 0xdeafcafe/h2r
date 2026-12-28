@@ -25,14 +25,12 @@ const SEE: [(&str, &str); 3] = [
     ("Both", "The level, with the shot in the corner (3)"),
 ];
 
-/// The width of the right end.
-const RIGHT: f32 = view::SHOW_W + bar::NEXT + size::TOOL + bar::GAP + view::LIGHT_W;
-
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let (ui, w) = (cx.ui, cx.room[0]);
     let playing = super::game::captured(cx.app).then_some("Release the game's keyboard and mouse first");
     let _rests = crate::ui::kit::touch::disabled::off(ui, playing);
-    bar::ends(ui, w, RIGHT, |end| match end {
+    let right = view::SHOW_W + bar::next_width() + size::TOOL + bar::gap_width() + view::LIGHT_W;
+    bar::ends(ui, w, right, |end| match end {
         bar::End::Left => left(cx),
         bar::End::Right => {
             view::show(cx);

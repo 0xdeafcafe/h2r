@@ -90,6 +90,13 @@ pub(crate) fn owns(ui: &Ui, id: sys::ImGuiID) -> bool {
     }
 }
 
+/// The page took this frame's arrow for a pick of its own: the ring stays
+/// where it is, and Return is not some other pane's.
+pub(crate) fn stay(_ui: &Ui) {
+    // SAFETY: edits the current context on the UI thread.
+    unsafe { sys::igNavMoveRequestCancel() };
+}
+
 /// Record the last item as a row, in drawing order within its list window.
 pub(crate) fn row(ui: &Ui) {
     if crate::ui::kit::touch::posed().is_some() {

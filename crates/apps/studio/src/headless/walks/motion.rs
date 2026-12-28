@@ -1,6 +1,7 @@
-//! The native motion editors, over retail content and a real Theater recording.
+//! The native motion editors, over retail content and a stand-in for a
+//! Theater recording.
 
-use std::{fs, path::PathBuf, sync::Arc};
+use std::{fs, sync::Arc};
 
 use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::Key;
@@ -96,6 +97,9 @@ fn drag_number(w: &mut Walk<'_>, field: &str, dx: f32) -> Result<()> {
 fn typed_turn(w: &mut Walk<'_>, picture: &str) -> Result<()> {
     let cursor = at(w, picture, 0.78, 0.43)?;
     w.h.aim(&cursor)?;
+    // The pointer is there before the button goes down, or the picture
+    // slides by the whole way it came.
+    w.input(Step::Wait(2))?;
     w.h.button(dear_imgui_rs::MouseButton::Middle, true);
     let focused = w.input(Step::Wait(1));
     w.h.button(dear_imgui_rs::MouseButton::Middle, false);
@@ -146,9 +150,11 @@ fn new_clip(w: &mut Walk<'_>) -> Result<()> {
     w.shortcut(Key::DownArrow, false)
 }
 
+/// The Warthog's own graph has its body, its wheels and what they hang on;
+/// the turret on it is another model.
 #[test]
 #[ignore = "needs a Halo 2 disc and a graphics adapter"]
-fn animation_keys_a_turret_and_reopens_the_clip() -> Result<()> {
+fn animation_keys_a_wheel_and_reopens_the_clip() -> Result<()> {
     walk("motion-animation", |run| {
         let mut w = open_small(run)?;
         w.level(ANIM_MAP);
@@ -157,23 +163,17 @@ fn animation_keys_a_turret_and_reopens_the_clip() -> Result<()> {
             new_clip(w)?;
             let doc = clip_doc(w)?;
             let nodes = w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.nodes();
-            let (bone, query) = ["turret", "gun"]
-                .into_iter()
-                .find_map(|query| {
-                    nodes
-                        .iter()
-                        .position(|node| {
-                            node.name.as_ref().is_some_and(|name| name.to_ascii_lowercase().contains(query))
-                        })
-                        .map(|bone| (bone, query))
-                })
-                .context("no turret joint in the Warthog graph")?;
+            let query = "lf_suspension";
+            let bone = nodes
+                .iter()
+                .position(|node| node.name.as_ref().is_some_and(|name| name.eq_ignore_ascii_case(query)))
+                .context("no front left suspension in the Warthog graph")?;
             joint = Some((bone, query));
             pick_bone(w, "clip", bone, query)?;
             ensure!(w.app.anim.bench.lead == Some(bone), "the bone did not take the pick");
             rest_pointer(w)
         });
-        let bone = || joint.map(|(bone, _)| bone).context("no animation turret joint");
+        let bone = || joint.map(|(bone, _)| bone).context("no suspension joint was picked");
         let before = w.last.clone();
         let mut dragged = None;
         w.step("mouse-turn", |w| {
@@ -266,7 +266,7 @@ fn animation_keys_a_turret_and_reopens_the_clip() -> Result<()> {
                 "saved rotation {actual:?}, expected {expected:?}"
             );
             w.shortcut(Key::DownArrow, false)?;
-            let (bone, query) = joint.context("no animation turret joint")?;
+            let (bone, query) = joint.context("no suspension joint was picked")?;
             pick_bone(w, "clip", bone, query)?;
             rest_pointer(w)
         });
@@ -277,8 +277,8 @@ fn animation_keys_a_turret_and_reopens_the_clip() -> Result<()> {
         w.step("game", |w| w.hand_over(PACKAGE, json!({
             "level": ANIM_MAP, "graph": GRAPH, "action": "walkproof_final",
             "studio_call": ["game.preview", {"what": "animation", "target": format!("vehi:{GRAPH}"), "animation": "new_clip"}],
-            "expect": "The package's animation plays with the saved turn in the Warthog turret.",
-            "verify": "Build and load the package level. Run the Studio call and check game.result for the applied animation and captured turret."
+            "expect": "The package's animation plays with the saved turn in the Warthog's front left wheel.",
+            "verify": "Build and load the package level. Run the Studio call and check game.result for the applied animation and captured wheel."
         })));
         Ok(())
     })
@@ -463,7 +463,14 @@ fn lip_sync_keys_the_mouth_and_reopens_the_line() -> Result<()> {
         w.step("keyboard-key", |w| {
             let at = tick.context("no playhead tick")?;
             let was = mouse.as_ref().context("no mouse key")?[at];
-            // The Open slider has the keyboard after the click.
+            // A control takes Home and End once the keyboard is on it, and a
+            // click alone leaves them to the page: Tab on, and back.
+            w.key(Key::Tab)?;
+            w.h.hold(Key::ModShift, true);
+            let back = w.key(Key::Tab);
+            w.h.hold(Key::ModShift, false);
+            back?;
+            w.input(Step::Wait(2))?;
             ensure!(lips::tick_at(w.app.lips.head) == at, "the slider lost the playhead");
             w.key(if was < 128 { Key::End } else { Key::Home })?;
             ensure!(lips::tick_at(w.app.lips.head) == at, "the inspector key moved the playhead");
@@ -551,7 +558,7 @@ fn picture_at(w: &mut Walk<'_>, across: f32) -> Result<()> {
 
 fn title_area(w: &Walk<'_>) -> Result<(Rect, Rect)> {
     let field = w.view()?;
-    Ok((field, part(field, [0.38, 0.71, 0.62, 0.93])))
+    Ok((field, part(field, [0.44, 0.78, 0.56, 0.88])))
 }
 
 #[test]
@@ -652,6 +659,10 @@ fn cinematic_follows_the_bsp_and_reopens_two_titles() -> Result<()> {
             cine_page(w)?;
             let script = script.as_deref().context("no saved cinematic name")?;
             let picked = format!("###cine-row-scene-{script}");
+            // With a cinematic shown, the level's own are folded away.
+            if w.h.scene.find(&format!("##cine-rows>{picked}")).is_err() {
+                w.click("##cine-rows>###cine-group-level")?;
+            }
             w.reveal("##cine-rows", &picked)?;
             w.click(&picked)?;
             ensure!(Some(cine_doc(&w.app)?) == saved.as_ref(), "the saved cinematic changed when reopened");
@@ -699,17 +710,16 @@ fn film_ranges(w: &Walk<'_>, path: &std::path::Path) -> Vec<(u64, u64)> {
 }
 
 #[test]
-#[ignore = "needs a Halo 2 disc, graphics adapter and H2_WALK_FILM"]
+#[ignore = "needs a Halo 2 disc and graphics adapter"]
 fn theater_marks_two_clips_and_reopens_the_film() -> Result<()> {
     const RULER: &str = "##captures-ruler";
     walk("motion-theater", |run| {
-        let recording = std::env::var_os("H2_WALK_FILM")
-            .map(PathBuf::from)
-            .context("set H2_WALK_FILM to a short recording made by the game")?;
         let root = run.data.path().join("data");
         let path = root.join("films").join(FILM_FILE);
         fs::create_dir_all(path.parent().context("film directory")?)?;
-        fs::copy(&recording, &path).with_context(|| format!("copying {}", recording.display()))?;
+        // Ten minutes of nothing on Lockout: the editor marks times of it
+        // and does not play it.
+        films::tests::write_film(&path, LOCKOUT, 30 * 600);
         let read = films::read_film(&path, &root);
         ensure!(
             read.problem.is_none() && read.retired.is_none() && read.seconds() >= 4.,
@@ -799,7 +809,7 @@ fn theater_marks_two_clips_and_reopens_the_film() -> Result<()> {
             fs::write(game.join("check.json"), serde_json::to_vec_pretty(&json!({
                 "film": format!("films/{FILM_FILE}"), "level": read.map, "clips": saved,
                 "calls": [["theater.state", {}], ["render.capture", {}]],
-                "verify": "Use this game data folder. Play the first clip from the Theater Clips tab. Check that it starts at the saved in point and pauses at the out point."
+                "verify": "The film here is a stand-in with no play in it. Record ten minutes on this level and put that film in its place under the same name, then use this game data folder. Play the first clip from the Theater Clips tab. Check that it starts at the saved in point and pauses at the out point."
             }))?)?;
             Ok(())
         });

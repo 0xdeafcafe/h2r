@@ -29,6 +29,9 @@ pub(crate) struct ShownMap {
     painting: Painting,
     /// It with the models brought in from files.
     models: Option<Arc<BroughtMap>>,
+    /// The names the edits added, and the index of the first
+    /// ([`TagDoc::strings_from`](super::tag_doc::TagDoc::strings_from)).
+    strings: (usize, Vec<String>),
 }
 
 fn open_file(path: &Path) -> Result<hostfs::portable::File, String> {
@@ -48,15 +51,21 @@ impl ShownMap {
 
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
+        let (first, names) = self.strings.clone();
         let ((r, region, name), files) = self.reader()?;
-        Ok((open_reader(r, region, &name)?, files))
+        let mut map = open_reader(r, region, &name)?;
+        map.add_strings(first, &names);
+        Ok((map, files))
     }
 
     /// The same, for the game's own loader.
     pub(crate) fn open_native(self) -> Result<(NativeMap, assets::ResourceFiles), String> {
+        let (first, names) = self.strings.clone();
         let ((r, _, name), files) = self.reader()?;
         let r: Box<dyn MapReader> = Box::new(r);
-        Ok((Map::from_reader(r).map_err(|e| format!("{name}: {e}"))?, files))
+        let mut map = Map::from_reader(r).map_err(|e| format!("{name}: {e}"))?;
+        map.add_strings(first, &names);
+        Ok((map, files))
     }
 
     fn files(&self) -> Result<assets::ResourceFiles, String> {
@@ -86,7 +95,8 @@ impl App {
             let shared = SHARED_CACHES.iter().map(|(which, name)| (*which, format!("{name}.map")));
             files.extend(shared.filter(|(_, name)| disc.has(name)).map(|(which, name)| (which, maps_path(&name))));
         }
-        Ok(ShownMap { path, files, patches: self.tags.patches(), painting: Painting::default(), models: self.tags.brought().cloned() })
+        let strings = self.tags.strings_from();
+        Ok(ShownMap { path, files, patches: self.tags.patches(), painting: Painting::default(), models: self.tags.brought().cloned(), strings })
     }
 
     /// The reader of the open map's file, the only one there is.
@@ -100,7 +110,7 @@ impl App {
 
     /// The same as it is in its file, without the edits.
     pub fn open_shown_map(&self) -> Result<AnyMap, String> {
-        let map = ShownMap { patches: Vec::new(), models: None, ..self.shown_map()? };
+        let map = ShownMap { patches: Vec::new(), models: None, strings: Default::default(), ..self.shown_map()? };
         Ok(map.open()?.0)
     }
 

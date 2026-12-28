@@ -18,7 +18,7 @@ use super::row::{CELL_LINE, DISABLED_ICON, row_fill, row_lit, table_rule};
 use super::selection::{self, Bounds, Drag, Follow, Mode};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, aside, end_at, fill, label, line, mid, scroll, text, tight, touch};
+use super::touch::{Touch, aside, end_at, exact, fill, label, line, mid, scroll, text, tight, touch};
 use crate::theme;
 use crate::ui::kit::popup_anchor::{self, Rect};
 
@@ -818,12 +818,12 @@ impl Grid<'_> {
             ui.set_cursor_screen_pos([x + w - EDGE_W, y]);
             let id = format!("##{}-wide-{n}", self.id);
             let edge = aside(ui, || {
-                touch(
+                exact(touch(
                     ui,
                     &id,
                     [EDGE_W, size::BAND],
                     &Tip::new("Width", "Drag it to make the column wider or narrower"),
-                )
+                ))
             });
             if edge.hovered || edge.held {
                 ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));

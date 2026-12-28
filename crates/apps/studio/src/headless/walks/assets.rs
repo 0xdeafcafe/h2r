@@ -33,6 +33,16 @@ fn open_level(run: &mut Run) -> Result<Walk<'_>> {
     Ok(w)
 }
 
+/// Lists and names can grow. It is on unless the settings say otherwise,
+/// and the command turns it over.
+fn allow_growth(w: &mut Walk<'_>) -> Result<()> {
+    if !w.app.session.allow_growth() {
+        command(w, ">Allow growing full blocks")?;
+    }
+    ensure!(w.app.session.allow_growth(), "full blocks still cannot grow");
+    Ok(())
+}
+
 fn command(w: &mut Walk<'_>, query: &str) -> Result<()> {
     w.shortcut(Key::K, false)?;
     w.input(Step::Type(query.into()))?;
@@ -57,7 +67,7 @@ fn tag(w: &mut Walk<'_>, group: [u8; 4], path: &str) -> Result<TagId> {
     let doc = Doc::Tag(id);
     if w.app.front_doc() != Some(doc) {
         w.click("##tag-head-more")?;
-        w.click("###tag-act-new-tab")?;
+        w.click("###menu-tag-act-new-tab")?;
         w.click(&format!("##document-tabs>###document-{doc:?}"))?;
     }
     ensure!(w.app.visible_doc() == Some(doc), "{path} has no document in front");
@@ -69,7 +79,7 @@ fn form(w: &mut Walk<'_>) -> Result<()> {
         return Ok(());
     }
     w.click("##tag-head-more")?;
-    w.click("###tag-act-as-data")?;
+    w.click("###menu-tag-act-as-data")?;
     w.h.scene.find("##field-search")?;
     Ok(())
 }
@@ -179,7 +189,7 @@ impl Values {
 }
 
 /// Pick a short top-level list by its second row, then the previous entry
-/// with the form's left-arrow key. The entry is displayed to the right.
+/// with Up, as the list has the keys. The entry is displayed to the right.
 fn short_list(w: &mut Walk<'_>, id: TagId) -> Result<()> {
     let path = "first_person";
     let list = tag_structure::list(&w.app.tags, id, path).map_err(anyhow::Error::msg)?;
@@ -190,21 +200,26 @@ fn short_list(w: &mut Walk<'_>, id: TagId) -> Result<()> {
         w.click(&format!("###{list_id}"))?;
     }
     let row = format!("###{list_id}-1");
+    w.reveal("##tag-form", &row)?;
     w.click(&row)?;
     ensure!(
         w.app.tag_fields.form.element(id, path) == 1,
         "mouse did not pick the second entry"
     );
     let [_, _, list_right, _] = rect(w, &row)?;
-    let [field_left, _, _, _] = rect(w, &format!("###entry-{:x}-1", list.pair))?;
+    let fields = format!("###{path}[1].");
+    let [field_left, _, _, _] = w.h.scene.items.iter()
+        .find(|item| item.label.contains(&fields) && item.label.ends_with("-name"))
+        .context("the second entry shows no field")?
+        .rect;
     ensure!(
         list_right <= field_left,
         "the fields do not stand to the right of the list"
     );
-    w.key(Key::LeftArrow)?;
+    w.key(Key::UpArrow)?;
     ensure!(
         w.app.tag_fields.form.element(id, path) == 0,
-        "Left did not pick the first entry"
+        "Up did not pick the first entry"
     );
     Ok(())
 }
@@ -323,7 +338,7 @@ fn tag_form_searches_a_long_list() -> Result<()> {
             Ok(())
         });
         w.step("append-material", |w| {
-            command(w, ">Allow growing full blocks")?;
+            allow_growth(w)?;
             w.click(&format!("##{block}-tool-0"))?;
             ensure!(count(w, id)? == original + 1, "Add did not append one material");
             Ok(())
@@ -526,7 +541,9 @@ fn picture_paints_a_patch_and_keeps_its_layers() -> Result<()> {
             id = tag(w, *b"bitm", BITMAP)?;
             w.until("paintable picture", |w| {
                 w.app.pixels.doc.is_some() && w.h.scene.find(SHEET).is_ok()
-            })
+            })?;
+            // Over the picture the pointer shows the brush in its colour.
+            w.input(Step::Move("##studio-bar>##bar-maps".into()))
         });
         let field = rect(&w, SHEET)?;
         let [x, y] = center(field);
@@ -582,7 +599,7 @@ fn picture_paints_a_patch_and_keeps_its_layers() -> Result<()> {
                 bitmap_pixels(w)? == painted,
                 "reopened picture lost one or both strokes"
             );
-            Ok(())
+            w.input(Step::Move("##studio-bar>##bar-maps".into()))
         });
         w.step("retained-picture", |w| {
             ensure!(rect(w, SHEET)? == field, "the canvas moved on reopen");
@@ -604,6 +621,12 @@ fn sound_mix<'a>(w: &'a Walk<'_>) -> Result<&'a crate::app::mixes::Mix> {
         return Err(anyhow!("no sound mix in front"));
     };
     w.app.mixes.get(id).map_err(anyhow::Error::msg)
+}
+
+/// The first clip of the mix, as the timeline has it: its id is the mix's.
+fn mix_clip(w: &Walk<'_>) -> Result<String> {
+    let clip = sound_mix(w)?.project().tracks.first().and_then(|track| track.clips.first()).context("no clip")?;
+    Ok(format!("###sound-clip-{}", clip.id))
 }
 
 fn fades(w: &Walk<'_>) -> Result<[u64; 2]> {
@@ -635,7 +658,7 @@ fn sound_fades_a_retail_take() -> Result<()> {
         });
         let first = fades(&w)?;
         w.step("select-clip", |w| {
-            let track = rect(w, "###sound-clip-1")?;
+            let track = rect(w, &mix_clip(w)?)?;
             w.click(&point(center(track)))
         });
         let reference = w.last.clone();
@@ -651,7 +674,7 @@ fn sound_fades_a_retail_take() -> Result<()> {
         let both = fades(&w)?;
         w.step("fade-picture", |w| {
             let field = rect(w, "win:screen-sound")?;
-            let clip = rect(w, "###sound-clip-1")?;
+            let clip = rect(w, &mix_clip(w)?)?;
             w.compare(&reference, field, clip, true)
         });
         w.step("undo", |w| {
@@ -719,6 +742,14 @@ fn number_type(w: &mut Walk<'_>, id: &str, words: &str) -> Result<()> {
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn shader_edits_texture_softness() -> Result<()> {
+    /// The preview is the game's own picture, not the one that stands in
+    /// for it while that is made.
+    fn drawn(w: &mut Walk<'_>) -> Result<()> {
+        const NOT_YET: [&str; 3] = ["Finding what has it", "A first look", "Reading it"];
+        w.until("the game's own picture of the material", |w| {
+            w.h.scene.find("###material-stage").is_ok() && !NOT_YET.iter().any(|words| crate::probe::says("", words))
+        })
+    }
     const FIELD: &str = "postprocess[0].bitmaps[0].lod_offset";
     const CONTROL: &str = "postprocess[0].bitmaps[0].bitmap";
     let widget = format!("##{FIELD}");
@@ -727,7 +758,7 @@ fn shader_edits_texture_softness() -> Result<()> {
         let mut id = TagId::NULL;
         w.step("open-shader", |w| {
             id = tag(w, *b"shad", MATERIAL)?;
-            w.until("material preview", |w| w.h.scene.find("###material-stage").is_ok())
+            drawn(w)
         });
         let before = Values::read(&w, id, FIELD, CONTROL)?;
         let reference = w.last.clone();
@@ -738,8 +769,9 @@ fn shader_edits_texture_softness() -> Result<()> {
         });
         let dragged = Values::read(&w, id, FIELD, CONTROL)?;
         w.step("type-softness", |w| {
-            number_type(w, &widget, "2.75")?;
-            check_bytes(w, id, FIELD, &2.75f32.to_le_bytes())
+            number_type(w, &widget, "0.5")?;
+            check_bytes(w, id, FIELD, &0.5f32.to_le_bytes())?;
+            drawn(w)
         });
         let saved = Values::read(&w, id, FIELD, CONTROL)?;
         w.step("shader-picture", |w| stage_change(w, &reference, "###material-stage"));
@@ -763,7 +795,7 @@ fn shader_edits_texture_softness() -> Result<()> {
             game(
                 w,
                 MATERIAL,
-                "The frag grenade's metal material samples a softer mip from the same texture.",
+                "The frag grenade's metal material shows its bumps sharper, from the same texture.",
             )
         });
         Ok(())
@@ -944,10 +976,12 @@ fn font_paints_and_reopens_a_glyph() -> Result<()> {
         let other = glyph(&w, b'B')?;
         let field = rect(&w, CANVAS)?;
         let [x, y] = center(field);
-        let edit = [x - 134., y - 116., x + 134., y + 116.];
+        // A clear pixel between A's legs. The paint fills that one alone.
+        let clear = [x - 24., y + 60.];
+        let edit = [clear[0] - 40., clear[1] - 40., clear[0] + 40., clear[1] + 40.];
         let reference = w.last.clone();
         w.step("mouse-paint", |w| {
-            w.click(&point([x - 28., y + 10.]))?;
+            w.click(&point(clear))?;
             w.input(Step::Move("##studio-bar>##bar-maps".into()))?;
             ensure!(
                 glyph(w, b'A')? != before && glyph(w, b'B')? == other,
@@ -959,8 +993,11 @@ fn font_paints_and_reopens_a_glyph() -> Result<()> {
         w.step("mouse-picture", |w| w.compare(&reference, field, edit, true));
         w.step("keys-paint", |w| {
             w.key(Key::B)?;
+            // The first arrow marks the middle. The next ones go below the bar.
             w.key(Key::RightArrow)?;
             w.key(Key::RightArrow)?;
+            w.key(Key::DownArrow)?;
+            w.key(Key::DownArrow)?;
             w.key(Key::Enter)?;
             ensure!(
                 glyph(w, b'A')? != painted && glyph(w, b'B')? == other,
@@ -1045,7 +1082,7 @@ fn model_duplicates_and_names_a_look() -> Result<()> {
             w.until("Looks", |w| {
                 w.h.scene.find("###model-picture").is_ok() && w.h.scene.find("##looks-duplicate").is_ok()
             })?;
-            command(w, ">Allow growing full blocks")
+            allow_growth(w)
         });
         let before = looks(&mut w, id)?;
         w.step("duplicate-look", |w| {
@@ -1133,7 +1170,7 @@ fn model_uv_moves_one_piece_and_keeps_it() -> Result<()> {
                     .find(|item| item.label.contains("###lay-piece-"))
                     .map(|item| item.label.clone())
                     .context("no UV piece cards")?;
-            w.reveal("pane-model-properties", &card)?;
+            w.reveal("lay-piece-cards", &card)?;
             w.click(&card)?;
             number_drag(w, "##lay-across", 16.)?;
             ensure!(model_uv(w, id)? != before, "the mouse did not move the piece");
@@ -1244,8 +1281,15 @@ fn damage_variant_moves_its_threshold() -> Result<()> {
             r - 0.15 * (r - l),
             b - 0.12 * (b - t),
         ];
+        // The floor goes to where the lowest part left is, so all round the
+        // vehicle its lines move too. The vehicle itself has to change, and
+        // the part above the floor, clear of the gun, to stay.
+        let above = |x: f32| [l, t, l + x * (r - l), t + 0.11 * (b - t)];
         w.step("preview-destroyed", |w| w.click("###model-damage-head-6"));
-        w.step("damage-picture", |w| w.compare(&reference, field, edit, true));
+        w.step("damage-picture", |w| {
+            w.compare_global(&reference, edit, true)?;
+            w.compare(&reference, above(0.4), above(0.2), false)
+        });
         w.step("scrub-threshold", |w| {
             let [x, y] = part(rect(w, &cell)?, 0.8, 0.5);
             drag(w, [x, y], [x - 6., y])?;
@@ -1257,6 +1301,9 @@ fn damage_variant_moves_its_threshold() -> Result<()> {
         let target = percent as f32 / 100.0;
         w.step("type-threshold", |w| {
             w.input(Step::Type(percent.to_string()))?;
+            // The first digit opens the cell's box, which has the keys a
+            // frame later.
+            w.input(Step::Wait(2))?;
             w.key(Key::Enter)?;
             ensure!(
                 (threshold(w, id)? - target).abs() < 0.0001,

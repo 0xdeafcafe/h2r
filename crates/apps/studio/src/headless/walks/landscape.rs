@@ -56,7 +56,7 @@ fn new_ground(w: &mut Walk<'_>) {
         w.shortcut(Key::A, false)?;
         w.input(Step::Type(MAP.into()))?;
         w.click("###new-map-build")?;
-        w.until_for("starter map build", Duration::from_secs(120), |w| {
+        w.until_for(Duration::from_secs(120), "starter map build", |w| {
             w.app.new_map_error().is_some() || w.app.new_map_written().is_some()
         })?;
         ensure!(w.app.new_map_error().is_none(), "{:?}", w.app.new_map_error());

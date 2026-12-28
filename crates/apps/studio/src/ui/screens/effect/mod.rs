@@ -17,6 +17,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use dear_imgui_rs::MouseButton;
 use effect_edit::{CurveId, CurveName, EFFE, Edit, EffectTag, EmitterView, ItemId, Kind, List, Note, Place as When, Reference, TICK, Timeline};
 use map::{FourCC, TagId};
 
@@ -30,7 +31,7 @@ use crate::app::art_reads::MapKey;
 use crate::app::effect_edit::EffectAction;
 use crate::app::fx::{self, Effect};
 use crate::app::shell::Page;
-use crate::app::{Action, App, Doc, frame};
+use crate::app::{Action, App, Doc, TagAction, frame};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::drag::{self, Cargo};
@@ -196,9 +197,27 @@ pub(in crate::ui) struct EffectScreen {
     /// Its changes, its links and its history, as every tag has them.
     beside: tag::side::Panes,
     ready: Option<(usize, Front)>,
+    /// Frames until the edit under way is a step of Undo of its own.
+    settles: u8,
 }
 
+/// The frames after the button or the box is let go: what it writes as it
+/// goes is of the same step.
+const SETTLES: u8 = 2;
+
 impl EffectScreen {
+    /// One drag, or one number typed, is one step of Undo.
+    fn settle(&mut self, cx: &mut Cx<'_, '_>) {
+        if cx.ui.is_any_item_active() || cx.ui.is_mouse_down(MouseButton::Left) {
+            self.settles = SETTLES;
+        } else if self.settles > 0 {
+            self.settles -= 1;
+            if self.settles == 0 {
+                cx.actions.push(Action::Tag(TagAction::Seal));
+            }
+        }
+    }
+
     /// What is in front, made ready once a frame before any part draws.
     fn ready(&mut self, cx: &mut Cx<'_, '_>) -> Option<Front> {
         let at = front(cx.app, cx.page)?;
@@ -513,6 +532,7 @@ impl Screen for EffectScreen {
         // The keys of a tag's form are for its own fields, not for these.
         interact::panel(cx.ui, interact::Panel::Page);
         let Some(at) = self.ready(cx) else { return };
+        self.settle(cx);
         if at == Front::Missing {
             return tag::missing(cx);
         }

@@ -518,7 +518,7 @@ impl Screen for Lips {
         let ui = cx.ui;
         let shown = if let Front::Here(s) = front.as_ref() { Some(s) } else { None };
         let right = match shown {
-            Some(_) => SHOW_W + bar::GAP + 2.0 * size::TOOL + bar::NEXT,
+            Some(_) => SHOW_W + bar::gap_width() + 2.0 * size::TOOL + bar::next_width(),
             None => size::TOOL,
         };
         bar::tools(ui, "lips-more", cx.room[0], right, |end, _| match (end, shown) {

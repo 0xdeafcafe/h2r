@@ -12,8 +12,8 @@
 //! font at a time and saves one as a download (`app/browser/fonts.rs`).
 //!
 //! - Pixels: a glyph is edited on an [`EditBox`] (the line's height, the
-//!   pen's width) as RGBA, painted with `bitmap_edit`'s brush, then trimmed
-//!   to its ink and quantised to the ARGB4444 alphas a glyph stream holds.
+//!   pen's width) as RGBA, painted with `bitmap_edit`'s brush, then cut to
+//!   its own box and any ink outside it, and quantised to the ARGB4444 alphas a glyph stream holds.
 //! - Metrics and kerning: [`font::edit::set_metrics`], [`font::edit::set_kerning`].
 //! - Import: a TTF or OTF rasterised by `ab_glyph` at a pixel size, white
 //!   with coverage as alpha, optionally sheared ([`font::edit::shear`]).
@@ -382,6 +382,9 @@ pub struct EditBox {
     /// `x_offset + advance`: where the pen goes, kept by the edit.
     pub pen: i32,
     pub rgba: Vec<u8>,
+    /// The glyph's own bitmap in this box: its first and last column and
+    /// row (`[x0, y0, x1, y1]`). None for one with no pixels here.
+    own: Option<[i32; 4]>,
 }
 
 impl EditBox {
@@ -425,12 +428,17 @@ impl EditBox {
                 rgba[o..o + 4].copy_from_slice(&p);
             }
         }
-        Ok(EditBox { unit, left, top, width: width as u32, height: height as u32, pen, rgba })
+        let (ox, oy) = (x - left, -y - top);
+        let own = [ox.max(0), oy.max(0), (ox + w).min(width) - 1, (oy + h).min(height) - 1];
+        let own = (own[0] <= own[2] && own[1] <= own[3]).then_some(own);
+        Ok(EditBox { unit, left, top, width: width as u32, height: height as u32, pen, rgba, own })
     }
 
-    /// The glyph `rgba` (this box's size) draws: trimmed to its ink, with
-    /// the offsets that keep it where it was painted and an advance that
-    /// keeps the pen step. No ink is a 1 by 1 clear glyph.
+    /// The glyph `rgba` (this box's size) draws: its own bitmap, grown to
+    /// hold ink painted outside it, with the offsets that keep it where it
+    /// was painted and an advance that keeps the pen step. Paint inside the
+    /// bitmap leaves its size and offsets alone, clear edges included. No
+    /// ink is a 1 by 1 clear glyph.
     pub fn replacement(&self, rgba: &[u8]) -> Replacement {
         let (w, h) = (self.width as i32, self.height as i32);
         let px: Vec<u16> = rgba.chunks_exact(4).map(|c| argb4444([c[0], c[1], c[2], c[3]])).collect();
@@ -456,6 +464,9 @@ impl EditBox {
                 y_offset: Some(0),
                 pixels: vec![0x0fff],
             };
+        }
+        if let Some([ox0, oy0, ox1, oy1]) = self.own {
+            (x0, y0, x1, y1) = (x0.min(ox0), y0.min(oy0), x1.max(ox1), y1.max(oy1));
         }
         let (gw, gh) = (x1 - x0 + 1, y1 - y0 + 1);
         let mut pixels = Vec::with_capacity((gw * gh) as usize);

@@ -318,6 +318,7 @@ impl Games {
             }
             if ui.is_key_pressed(K::RightArrow) {
                 let first = self.levels.shown(&row, &cx.app.imports.query).next()?.stem.clone();
+                crate::ui::kit::focus::stay(ui);
                 (self.in_levels, self.levels.go) = (true, true);
                 return Some(Ask::Level(Some(first)));
             }

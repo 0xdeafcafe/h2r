@@ -683,7 +683,7 @@ impl Screen for Clip {
             return;
         };
         let tools = 3.0 + f32::from(u8::from(self.view.swing().is_some()));
-        let right = SHOW_W + bar::GAP + tools * size::TOOL + (tools - 1.0) * bar::NEXT;
+        let right = SHOW_W + bar::gap_width() + tools * size::TOOL + (tools - 1.0) * bar::next_width();
         bar::ends(cx.ui, cx.room[0], right, |end| match end {
             bar::End::Left => {
                 if graph.is_some() {

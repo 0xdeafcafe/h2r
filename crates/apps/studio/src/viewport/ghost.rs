@@ -286,7 +286,7 @@ impl ViewportView {
         let highlighted = hovered.filter(|&i| !people[i].selected && people[i].track.is_some());
         if has_pick || highlighted.is_some() {
             let paint = &mut self.tools.ghost;
-            let clip = |[x, y, z]| geometry::transform(&matrix, [x, y, z, 1.0]);
+            let clip = |[x, y, z]: [f32; 3]| geometry::transform(&matrix, [x, y, z, 1.0]);
             let depth_key = (key.finish(), size);
             if paint.people_depth_key != Some(depth_key) {
                 paint.people_depth.reset(size);

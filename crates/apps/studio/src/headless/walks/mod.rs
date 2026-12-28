@@ -178,24 +178,27 @@ impl Walk<'_> {
         self.input(Step::Key(key, 1))
     }
 
+    /// `key` with Command on a Mac and with Ctrl elsewhere, as the window
+    /// hands them on: a text box there takes Command+A and not Ctrl+A.
     fn shortcut(&mut self, key: Key, shift: bool) -> Result<()> {
-        self.h.hold(Key::ModCtrl, true);
+        let command = if cfg!(target_os = "macos") { Key::ModSuper } else { Key::ModCtrl };
+        self.h.hold(command, true);
         self.h.hold(Key::ModShift, shift);
         let sent = self.key(key);
         self.h.hold(Key::ModShift, false);
-        self.h.hold(Key::ModCtrl, false);
+        self.h.hold(command, false);
         sent?;
         self.input(Step::Wait(3))
     }
 
     fn until(&mut self, what: &str, ready: impl Fn(&Self) -> bool) -> Result<()> {
-        self.until_for(what, Duration::from_secs(60), ready)
+        self.until_for(Duration::from_secs(60), what, ready)
     }
 
-    fn until_for(&mut self, what: &str, timeout: Duration, ready: impl Fn(&Self) -> bool) -> Result<()> {
+    fn until_for(&mut self, limit: Duration, what: &str, ready: impl Fn(&Self) -> bool) -> Result<()> {
         let start = Instant::now();
         while !ready(self) {
-            ensure!(start.elapsed() < timeout, "timed out waiting for {what}: {:?}", self.app.status());
+            ensure!(start.elapsed() < limit, "timed out waiting for {what}: {:?}", self.app.status());
             self.input(Step::Sleep(15))?;
         }
         self.input(Step::Wait(2))

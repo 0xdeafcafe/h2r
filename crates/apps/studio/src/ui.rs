@@ -741,6 +741,9 @@ impl Studio {
         if let Some(address) = self.palette.take_reveal().or_else(shell::tab_menu::take_reveal) {
             frame::open_in_tags(app, &mut self.library, &address);
         }
+        if let Some(by_keys) = self.palette.take_field() {
+            self.tags.arrive(by_keys);
+        }
         toast::draw(ui);
         // The status bar has shown the step for one frame.
         if let Some(held) = &mut self.held {

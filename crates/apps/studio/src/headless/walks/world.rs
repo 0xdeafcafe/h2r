@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::{cell::Cell, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use dear_imgui_rs::MouseButton;
@@ -11,14 +11,16 @@ pub(super) fn point([x, y]: [f32; 2]) -> String {
     format!("{x},{y}")
 }
 
+/// A campaign level's first picture has all of it to read and upload.
+const SETTLES: Duration = Duration::from_secs(180);
+
 impl Walk<'_> {
     /// A frame of the right revision can still be from the previous eye.
     pub(super) fn settled(&mut self) -> Result<()> {
         ensure!(self.app.session.is_open(), "no open level");
         self.input(Step::Wait(3))?;
         let first = Cell::new(None);
-        // A campaign level uploads for over a minute in a debug build.
-        let wait = self.until_for("World picture and camera", Duration::from_secs(240), |w| {
+        let wait = self.until_for(SETTLES, "World picture and camera", |w| {
             let view = &w.app.pairing.level_view;
             let vp = &w.h.studio.viewport;
             let want = w.app.session.camera();

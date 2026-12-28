@@ -29,9 +29,6 @@ use crate::ui::shell::Cx;
 const BUILD_W: f32 = if cfg!(feature = "native") { size::VALUE_ROW_INLINE } else { size::DIALOG_MIN_BUTTON };
 const FROM: [&str; 2] = ["From the level", "From outside"];
 
-/// The width of the right end.
-const RIGHT: f32 = view::SHOW_W + bar::GAP + view::LIGHT_W + bar::GAP + BUILD_W;
-
 /// The hands: the icon of each, its name, what it does and its key's row.
 const HANDS: [(Hand, Icon, &str, &str, &str); 4] = [
     (Hand::Pick, Icon::Select, "Pick", "A click picks what is there, and a drag on it takes it round the eye", "Pick"),
@@ -42,7 +39,8 @@ const HANDS: [(Hand, Icon, &str, &str, &str); 4] = [
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let (ui, w) = (cx.ui, cx.room[0]);
-    bar::tools(ui, "skybox-more", w, RIGHT, |end, _| match end {
+    let right = view::SHOW_W + bar::gap_width() + view::LIGHT_W + bar::gap_width() + BUILD_W;
+    bar::tools(ui, "skybox-more", w, right, |end, _| match end {
         bar::End::Left => left(cx),
         bar::End::Right => {
             view::show(cx);
