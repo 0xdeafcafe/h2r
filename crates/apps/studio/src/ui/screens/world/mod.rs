@@ -531,7 +531,11 @@ impl Screen for World {
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
             let shown = cx.studio.take_world_picture(cx.app);
             level_picture::lend(cx, self.framing.take());
+            // Cinematics draws every shot as a square and a direction line.
+            // World has its own camera handles. Leave the director's choice intact.
+            let hidden = std::mem::replace(&mut cx.app.cinematics.hide_points, true);
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+            cx.app.cinematics.hide_points = hidden;
             level_picture::take_back(cx, &mut self.framing);
             if self.framing.is_some()
                 && let Some(drawn) = cx.app.frame.world.drawn

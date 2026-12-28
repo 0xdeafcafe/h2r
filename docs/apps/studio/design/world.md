@@ -155,6 +155,7 @@ The view keeps the way it looks.
 | Part | Does |
 |---|---|
 | A placement's row | Its whole name, then what it is in the room left |
+| Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count when they share a tag. Expand it to pick one by its script name |
 | A group's row | Its count. A group with none is grey, and one with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover | Hides it here. The game still has it |
@@ -172,8 +173,11 @@ The view keeps the way it looks.
 
 Name and kind, then what it is, where it is, when it comes back, which game
 types have it, and its state in the running game with **Put it back**. Many
-picked at once show the values they share; the rest say "differ" and a typed
-value goes to all. A trigger volume has its box and what uses it.
+picked at once show the values they share. The rest say "differ" and a typed
+value goes to all. **Search properties** finds a placement field by label or
+file name, including fields in the closed **Every field** group. The Camera
+tool draws the level's camera handles. The Cinematics overlay of shot points
+and direction lines stays off the World picture. A trigger volume has its box and what uses it.
 
 **Faces** puts a square at each face centre. Drag one or choose a side,
 enter a signed distance and press **Move face**. Positive goes outwards.
@@ -205,10 +209,10 @@ With nothing selected the pane is about the level
 |---|---|
 | At the top | Its name, to type, and what kind of level it is |
 | Shown to players | What the game's lists say of it, to type, and its picture. A press on the picture [frames another](level-picture.md) |
-| Plays as | The game types, a tick on each that what is placed makes playable. The tooltip says what the others need |
-| Limits | Faces, rooms, and the weapons and vehicles that come back, each a bar up to [the most there can be](#limits) |
-| Parts | Of a level of several: which one the running game draws |
-| What is in it, File | How far it reaches, what is counted in it, its map file. Closed at first |
+| Mission | Campaign difficulty, player starts and any chosen starting location, then the level's English objective text. Long lines show in full on hover |
+| Plays as | Multiplayer only. A tick marks each game type supported by the level's placements. The tooltip says what the others need |
+| Limits | Solid faces and rooms of the selected structure, each a bar up to [the most there can be](#limits). Multiplayer also shows the level's weapons and vehicles that come back |
+| What is in it, File | Size and drawn faces of the selected structure, scripts and cinematics of the level, and the map file. Closed at first |
 
 ### Sound and Decal
 
@@ -430,9 +434,10 @@ Each tool's parts and presses: [squads](../encounters.md#the-tool),
 | Scenery | 32,767; 2,000 on an Xbox | the same |
 | Crates | 8,192; 1,024 on an Xbox | the same |
 
-Properties shows ours with nothing selected, and under it as many weapons and
-vehicles as an Xbox holds. Faces are the solid ones, of the part of the level
-that has the most.
+With nothing selected, Properties names the current BSP beside **Limits** on
+levels with several structures. Picking another BSP changes its face and room
+counts even when the Level tree lists all placements. The two equipment bars
+compare the same multiplayer level total with the engine and Xbox limits.
 
 ## States
 

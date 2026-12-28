@@ -393,12 +393,39 @@ fn drawn(kind: &str, more: serde_json::Value) -> agent_proto_render::PickRecord 
 }
 
 #[test]
+fn campaign_properties_show_mission_facts_and_leave_camera_marks_to_their_tool() {
+    world("world-mission", |h, app| {
+        let dir = Temp::new("world-campaign-facts");
+        let path = dir.map("mission");
+        let mut bytes = std::fs::read(&path).unwrap();
+        // The invented cache has player starts. Change only the header's type.
+        bytes[0x140..0x144].copy_from_slice(&0u32.to_le_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        app.dispatch(Action::OpenSource(path));
+        app.dispatch(Action::Select(None));
+        for hidden in [false, true] {
+            app.cinematics.hide_points = hidden;
+            frames(h, app, 4);
+            assert_eq!(app.cinematics.hide_points, hidden);
+        }
+        let has = |part: &str| h.scene.find(&format!("pane-world-properties>##{part}")).is_ok();
+        for part in ["level-mission", "level-difficulty", "level-starts", "level-objectives"] {
+            assert!(has(part), "{part}");
+        }
+        for part in ["level-plays-0", "level-items-of", "level-xbox-of"] {
+            assert!(!has(part), "{part}");
+        }
+    });
+}
+
+#[test]
 fn properties_is_the_level_until_something_is_picked() {
     world("world-properties-level", |h, app| {
         let has = |h: &Headless, part: &str| h.scene.find(&format!("pane-world-properties>##{part}")).is_ok();
-        for part in ["level-name", "level-kind", "level-shown", "level-picture", "level-plays-0", "level-faces-of", "level-items-of", "level-xbox-of", "level-more", "level-file"] {
+        for part in ["level-name", "level-kind", "level-shown", "level-picture", "level-plays-0", "level-faces", "level-items-of", "level-xbox-of", "level-more", "level-file"] {
             assert!(has(h, part), "{part}");
         }
+        assert!(!has(h, "level-mission"));
         // What nothing changes has no mark beside it.
         for part in ["level-kind", "level-faces", "level-xbox"] {
             assert!(!has(h, &format!("{part}-mark")), "{part}");
@@ -869,6 +896,17 @@ fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), [was[0], was[1], 7.5]);
         press(h, app, &format!("{PROPERTIES}>##placed-position-mark"));
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), was);
+    });
+}
+
+#[test]
+fn placement_search_finds_a_field_without_its_neighbours() {
+    world("world-placed-search", |h, app| {
+        app.dispatch(Action::Select(Some((BlockKind::NetgameFlags, 0))));
+        frames(h, app, 3);
+        type_in(h, app, "##placed-search", "position");
+        assert!(h.scene.find(&format!("{PROPERTIES}>###placed-position")).is_ok());
+        assert!(h.scene.find(&format!("{PROPERTIES}>###placed-facing")).is_err());
     });
 }
 

@@ -71,8 +71,10 @@ fn name(kind: BlockKind, f: &FieldDef, flag: Option<i64>) -> String {
         (Role::Rotation, _) => "Turn",
         (Role::Facing, _) => "Faces",
         (Role::Scale, _) => "Size",
-        (_, "respawn time") => "Comes back in",
-        (_, "abandon limit") => "Left alone for",
+        (_, "respawn time") => "After",
+        (_, "respawn mode") => "Counting from",
+        (_, "abandon limit") => "Left alone",
+        (_, "item") if kind == BlockKind::NetgameEquipment => "Gives",
         (_, "power group") => "Power",
         (_, "position group") => "Opens with",
         (_, "volume type") => "Heard in",
@@ -530,7 +532,7 @@ impl Sheet<'_> {
 
     /// The game types it is in a match of, as a tick each. False when its
     /// slots say something that is not one: they are then numbers.
-    fn games(&mut self) -> bool {
+    fn games(&mut self, open: &mut bool) -> bool {
         let ui = self.ui;
         let slots = |(k, i): (BlockKind, usize)| -> Option<GameSet> {
             let slots: Option<Vec<i16>> = SLOTS.iter().map(|name| self.scenario.get(k, i, name).ok()?.as_int()?.try_into().ok()).collect();
@@ -539,12 +541,13 @@ impl Sheet<'_> {
         let Some(sets) = self.all.iter().map(|e| slots(*e)).collect::<Option<Vec<_>>>() else { return false };
         let Some(&first) = sets.first() else { return false };
         let differ = sets.iter().any(|s| *s != first);
-        let list: Vec<Flag<'_>> = games::ENGINES.iter().map(|(bit, name)| flag(*bit as u32, *name, "It is there in this game type")).collect();
-        let tip = Tip::new("Game types", "The game types it is there in. Capture the Flag and Assault go together");
-        let note = if differ { DIFFER } else { "" };
+        let list: Vec<Flag<'_>> = games::ENGINES.iter().map(|(bit, name)| flag(*bit as u32, *name, if matches!(*bit, 1 | 9) { "Capture the Flag and Assault go together" } else { "Includes this placement in the game type" })).collect();
+        let before = first.engines().into_iter().fold(0u32, |bits, e| bits | 1 << e);
+        let note = if differ { DIFFER.to_owned() } else { format!("{} of {}", before.count_ones(), list.len()) };
+        form::band(ui, "placed-games-band", "Game types", &note, open);
         let mut to = None;
-        Property { id: "placed-games", tip, note, ..Property::default() }.show(ui, |w, _| {
-            let before = first.engines().into_iter().fold(0u32, |bits, e| bits | 1 << e);
+        if *open {
+            let w = ui.content_region_avail()[0];
             let mut now = before;
             if flags::flags(ui, "placed-games", &mut now, None, &list, w, None, None) {
                 // One of the pair takes the other with it.
@@ -555,7 +558,7 @@ impl Sheet<'_> {
                 let on: Vec<i32> = games::ENGINES.iter().map(|(e, _)| *e).filter(|e| now & 1 << e != 0).collect();
                 to = Some(games::encode(GameSet::of(&on)));
             }
-        });
+        }
         match to {
             Some(Ok(slots)) => {
                 let edits = SLOTS.into_iter().zip(slots).map(|(name, slot)| (name, FieldEdit::Set(Value::Int(slot.into())), "game types"));
@@ -699,13 +702,16 @@ fn head(scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, String) {
 }
 
 pub(super) struct Placed {
-    open: [bool; 7],
+    open: [bool; 8],
+    find: String,
     steps: Steps,
 }
 
 impl Default for Placed {
     fn default() -> Self {
-        Self { open: [true; 7], steps: Steps::default() }
+        let mut open = [true; 8];
+        open[3] = false;
+        Self { open, find: String::new(), steps: Steps::default() }
     }
 }
 
@@ -722,7 +728,7 @@ impl Placed {
             sheet.asked
         };
         let mut edited = !asked.edits.is_empty() || !asked.actions.is_empty();
-        if let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
+        if self.find.trim().is_empty() && let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
             edited |= area::draw(cx, *index, &mut self.open[4]);
         }
         // One vehicle of another game, or several of it.
@@ -733,14 +739,16 @@ impl Placed {
             first.filter(|_| all.iter().all(|one| of(one) == first)).and_then(|tag| cx.app.brought_piece(tag))
         };
         #[cfg(feature = "native")]
-        if let Some(id) = brought.filter(|id| cx.app.physics_of(id).is_some()) {
+        if let Some(id) = brought.filter(|id| self.find.trim().is_empty() && cx.app.physics_of(id).is_some()) {
             form::band(ui, "placed-physics", "How it moves", "", &mut self.open[6]);
             if self.open[6] {
                 other_games::physics(cx, &id);
             }
         }
         #[cfg(feature = "native")]
-        self.in_the_game(cx);
+        if self.find.trim().is_empty() {
+            self.in_the_game(cx);
+        }
         if let Some(why) = asked.say {
             cx.app.info(why);
         }
@@ -763,16 +771,47 @@ impl Placed {
         let ui = sheet.ui;
         let fields = sheet.app.session.shared_fields();
         let kind = sheet.kind;
+        let tip = Tip::new("Search properties", "Finds a field by its label or its name in the level");
+        crate::ui::kit::field::search(ui, "placed-search", tip, "Search properties", &mut self.find, ui.content_region_avail()[0]);
+        let query = self.find.trim().to_lowercase();
+        let multiplayer = sheet.app.session.cache_type() == Some(map::CacheType::Multiplayer);
+        if !query.is_empty() {
+            let mut found = false;
+            for &f in &fields {
+                if SLOTS.contains(&f.name) {
+                    continue;
+                }
+                if f.name.contains(query.as_str()) || name(kind, f, None).to_lowercase().contains(query.as_str()) {
+                    sheet.row(f);
+                    found = true;
+                }
+            }
+            if multiplayer && "game types".contains(query.as_str()) && fields.iter().any(|f| f.name == SLOTS[0]) {
+                found |= sheet.games(&mut self.open[7]);
+            }
+            if !found {
+                land::say(ui, crate::ui::kit::feedback::Level::Info, "No matching field. Clear the search to see all properties.");
+            }
+            return;
+        }
         let of = |which: Part| fields.iter().copied().filter(move |f| part(kind, f) == which).collect::<Vec<_>>();
         let (what, place, back, more) = (of(Part::What), of(Part::Place), of(Part::Back), of(Part::More));
         let (name, note) = head(sheet.scenario, sheet.all);
+        if sheet.all.len() == 1 {
+            shown(ui, "placed-name", Tip::new("Name", "The placement's name in Level"), &name);
+            shown(ui, "placed-kind", Tip::new("Kind", "The kind of placement and its number in the level"), &note);
+        }
         if let &[(kind, index)] = sheet.all {
-            form::band_with(ui, "placed", &name, &note, &mut self.open[0], 2.0 * size::TOOL + space::ICON, || sheet.beside(kind, index));
+            form::band_with(ui, "placed", sheet.scenario.block(kind).def.label, "", &mut self.open[0], 2.0 * size::TOOL + space::ICON, || sheet.beside(kind, index));
         } else {
             form::band(ui, "placed", &name, &note, &mut self.open[0]);
         }
         if self.open[0] {
-            what.into_iter().for_each(|f| sheet.row(f));
+            for field in what {
+                if sheet.all.len() != 1 || field.name != "name index" {
+                    sheet.row(field);
+                }
+            }
             if sheet.kind == BlockKind::NetgameFlags && sheet.all.len() == 1 {
                 sheet.flag_group();
             }
@@ -794,19 +833,17 @@ impl Placed {
                 }
             }
         }
-        let slots = more.iter().any(|f| f.name == SLOTS[0]);
-        if !back.is_empty() || slots {
-            form::band(ui, "placed-back", "In a match", "", &mut self.open[2]);
+        if !back.is_empty() {
+            form::band(ui, "placed-back", "Comes back", "", &mut self.open[2]);
             if self.open[2] {
                 back.into_iter().for_each(|f| sheet.row(f));
-                if slots && !sheet.games() {
-                    more.iter().filter(|f| SLOTS.contains(&f.name)).for_each(|f| sheet.row(f));
-                }
             }
         }
-        let rest: Vec<_> = more.into_iter().filter(|f| !SLOTS.contains(&f.name)).collect();
+        let slots = more.iter().any(|f| f.name == SLOTS[0]);
+        let raw_slots = multiplayer && slots && !sheet.games(&mut self.open[7]);
+        let rest: Vec<_> = more.into_iter().filter(|f| raw_slots || !SLOTS.contains(&f.name)).collect();
         if !rest.is_empty() {
-            form::band(ui, "placed-more", "Settings", "", &mut self.open[3]);
+            form::band(ui, "placed-more", "Every field", &rest.len().to_string(), &mut self.open[3]);
             if self.open[3] {
                 rest.into_iter().for_each(|f| sheet.row(f));
             }
@@ -865,6 +902,13 @@ mod tests {
         assert_eq!(part(BlockKind::NetgameEquipment, f(BlockKind::NetgameEquipment, "type")), Part::More);
         assert_eq!(part(BlockKind::NetgameEquipment, f(BlockKind::NetgameEquipment, "respawn time")), Part::Back);
         assert_eq!(part(BlockKind::Scenery, f(BlockKind::Scenery, "rotation")), Part::Place);
+    }
+
+    #[test]
+    fn advanced_fields_start_folded_and_game_types_are_open() {
+        let placed = Placed::default();
+        assert!(!placed.open[3]);
+        assert!(placed.open[7]);
     }
 
     #[test]

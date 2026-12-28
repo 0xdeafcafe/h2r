@@ -46,6 +46,28 @@ const FEW: usize = 100;
 
 type Entry = (BlockKind, usize);
 
+/// A numbered series keeps its script names on the individual rows.
+fn series(name: &str) -> Option<&str> {
+    let (base, number) = name.rsplit_once('_')?;
+    (!base.is_empty() && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then_some(base)
+}
+
+fn placement_fold(scenario: &Scenario, kind: BlockKind, i: usize) -> Option<(map::TagId, Option<&str>)> {
+    let tag = scenario.object_tag(kind, i).filter(|r| !r.is_none())?.id;
+    let base = match tag_api::placement_name(scenario, kind, i) {
+        Some(name) => Some(series(name)?),
+        None => None,
+    };
+    Some((tag, base))
+}
+
+fn fold_id(key: &str, (tag, base): (map::TagId, Option<&str>)) -> String {
+    match base {
+        Some(name) => format!("{key}-{}-series-{name}", tag.0),
+        None => format!("{key}-{}", tag.0),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Named {
     Object(Entry),
@@ -385,10 +407,9 @@ impl Tree<'_> {
             return;
         }
         let found = if filter { found } else { (0..count).collect() };
-        let tag_of = |i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none()).map(|r| r.id);
-        // One of many with a name of its own keeps its row.
-        let same = |i: usize| tag_of(i).filter(|_| self.level.folds && tag_api::placement_name(scenario, kind, i).is_none());
-        let mut folds = outliner::folds(&found, same);
+        let mut folds = outliner::folds(&found, |i| {
+            if self.level.folds { placement_fold(scenario, kind, i) } else { None }
+        });
         let icon_of = |i: usize| match holds(scenario, i).filter(|_| kind == BlockKind::NetgameEquipment) {
             Some(BlockKind::Vehicles) => Icon::Vehicle,
             Some(BlockKind::Equipment) => Icon::Crate,
@@ -400,16 +421,16 @@ impl Tree<'_> {
         }
         let row_count = folds.len();
         for (tag, rows) in self.few(key, &folds) {
-            let (Some(tag), [_, _, ..]) = (tag, rows.as_slice()) else {
+            let (Some(&(tag, base)), [_, _, ..]) = (tag.as_ref(), rows.as_slice()) else {
                 for &i in rows {
                     self.placement(app, actions, (kind, i), icon_of(i), 2);
                 }
                 continue;
             };
-            let fold = format!("{key}-{}", tag.0);
+            let fold = fold_id(key, (tag, base));
             let all: Vec<Entry> = rows.iter().map(|&i| (kind, i)).collect();
-            let path = scenario.tag_name(*tag).unwrap_or("?");
-            let name = tag_api::path_leaf(path).unwrap_or(path);
+            let path = scenario.tag_name(tag).unwrap_or("?");
+            let name = base.or_else(|| tag_api::path_leaf(path)).unwrap_or(path);
             let selected = all.iter().all(|e| app.session.is_selected(*e));
             let open = self.level.open.contains(&fold);
             let note = crate::ui::kit::words::thousands(rows.len());
@@ -1118,8 +1139,8 @@ impl Level {
                 if i >= FEW {
                     self.whole.insert(kind.name().to_owned());
                 }
-                if let Some(tag) = scenario.object_tag(kind, i).filter(|r| !r.is_none()) {
-                    let fold = format!("{}-{}", kind.name(), tag.id.0);
+                if let Some(group) = placement_fold(scenario, kind, i) {
+                    let fold = fold_id(kind.name(), group);
                     if scenario.block(kind).len() > FEW {
                         self.whole.insert(fold.clone());
                     }
@@ -1191,9 +1212,8 @@ impl Level {
 
     /// The level itself, and what it has one of.
     fn heads(ui: &Ui, app: &App, did: &mut Vec<Did>) {
-        let map = app.loaded_map().or_else(|| app.session.map_name()).unwrap_or("Level").to_owned();
-        let words = app.name_of_map(&map);
-        Row::new("level-root", &words).icon(Icon::Level).note(if words == map { "" } else { &map }).tree(0, None).does("The level that is open").show(ui);
+        let words = super::land::level(app);
+        Row::new("level-root", &words).icon(Icon::Level).tree(0, None).does("The level that is open").show(ui);
         let sky = app.world_tool() == WorldTool::Sky;
         if Row::new("level-sky", "Sky and air")
             .icon(Icon::Sky)
@@ -1614,6 +1634,17 @@ impl SharedPane for Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbered_placements_fold_without_hiding_single_names() {
+        let names = ["offending_palm_01", "offending_palm_19", "gate_1", "gate", "gate_", "_01", "gate_1a"];
+        let rows = outliner::folds(&[0, 1, 2, 3, 4, 5, 6], |i| series(names[i]));
+        assert_eq!(rows[0], (Some("offending_palm"), vec![0, 1]));
+        assert_eq!(rows[1], (Some("gate"), vec![2]));
+        assert!(rows[2..].iter().all(|(key, group)| key.is_none() && group.len() == 1));
+        let tag = map::TagId(7);
+        assert_ne!(fold_id("scenery", (tag, None)), fold_id("scenery", (tag, Some("gate"))));
+    }
 
     #[test]
     fn every_kind_that_is_placed_has_its_group() {
