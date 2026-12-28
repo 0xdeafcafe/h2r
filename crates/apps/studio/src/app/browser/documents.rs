@@ -235,7 +235,6 @@ impl App {
         // The new session has none of the documents laid over it, even when
         // it is the same level again.
         level_docs::read_again(self);
-        self.problems.set_weapon_picture_gaps(&[]);
         self.session = session;
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -262,7 +261,6 @@ impl App {
         self.map_picture = Default::default();
         self.put_tool_away();
         level_docs::read_again(self);
-        self.problems.set_weapon_picture_gaps(&[]);
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -317,7 +315,6 @@ impl App {
         self.map_picture = Default::default();
         self.put_tool_away();
         level_docs::read_again(self);
-        self.problems.set_weapon_picture_gaps(&[]);
         self.tags.close();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();

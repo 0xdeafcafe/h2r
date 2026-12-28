@@ -26,6 +26,8 @@ mod areas {
     mod cells;
     pub(super) use cells::{BSP_WIDTH, bsp_menu, bsp_tip, picker};
 }
+/// The kinds of game a placed thing is there for.
+mod appears_in;
 pub mod kit;
 /// New from this.
 pub(crate) mod bring;

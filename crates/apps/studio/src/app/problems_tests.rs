@@ -95,7 +95,7 @@ fn findings_from_two_sources_list_together_worst_first() {
 
 #[test]
 fn hud_picture_warning_names_its_weapon_and_survives_refresh() {
-    use workspace::sandbox_source::WeaponPictureGap;
+    use ::workspace::sandbox_source::WeaponPictureGap;
 
     let t = Temp::new("problems-weapon-picture");
     let mut app = app(&t.0);
