@@ -160,6 +160,7 @@ fn fitting(app: &App) -> (&'static str, &'static [&'static str]) {
         Page::Tag | Page::Doc(Doc::SourceAsset(_)) => ("tags", CONTENT),
         Page::Doc(Doc::Material(_)) => ("material", MATERIAL),
         Page::Doc(Doc::Sound(_)) => ("sound", CONTENT),
+        Page::Doc(Doc::Asset(_)) => ("asset", CONTENT),
         Page::Doc(Doc::Voice) => ("voice", CONTENT),
         Page::Doc(Doc::Rules | Doc::GameContent) => ("game-types", RULES),
         Page::Doc(Doc::Hud | Doc::Ui) => ("hud", CONTENT),

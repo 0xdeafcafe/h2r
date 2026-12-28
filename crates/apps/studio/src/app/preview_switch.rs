@@ -155,6 +155,7 @@ impl App {
                 "a map variant plays in ick's own game in Forge: Start in Forge in its window (game.start {forge: true})".into(),
             ),
             Doc::Material(_) => Err("the game does not draw a material of our own yet: it shows in the Material screen's Preview".into()),
+            Doc::Asset(_) => Err("a new asset plays from its Try it step".into()),
             Doc::Sound(id) => {
                 let mix = self.mixes.get(id)?;
                 let target = mix.project().target.as_ref().ok_or("choose the game's sound it goes into first")?;

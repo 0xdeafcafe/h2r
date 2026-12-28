@@ -32,7 +32,7 @@ const TIMELINE: &str = "timeline";
 const DIALOGUE: FourCC = FourCC(*b"udlg");
 
 pub(super) fn front(app: &App, page: Page) -> Option<&TagKey> {
-    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky | Page::Doc(Doc::Sound(_))) {
+    if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky | Page::Doc(Doc::Sound(_) | Doc::Asset(_))) {
         return None;
     }
     let (link, key) = tag::front(app)?;

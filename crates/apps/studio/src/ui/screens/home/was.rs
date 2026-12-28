@@ -89,7 +89,7 @@ fn icon_of(item: &Item) -> Icon {
         Kind::Hud | Kind::Menu => Icon::Headset,
         Kind::Playlists => Icon::Playlist,
         Kind::Voice => Icon::Mic,
-        Kind::Variant => Icon::Crate,
+        Kind::Variant | Kind::Made => Icon::Crate,
         Kind::Screenshot => Icon::Picture,
     }
 }

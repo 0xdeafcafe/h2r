@@ -188,7 +188,7 @@ impl PendingEdit {
                 Item::Font(_)
                     | Item::Controls
                     | Item::Rules { .. }
-                    | Item::Tab(Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_))
+                    | Item::Tab(Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_))
                     | Item::Pixels { .. }
                     | Item::Authored { .. }
                     | Item::UiScreen { .. }
@@ -514,6 +514,10 @@ impl App {
             let doc = Doc::Sound(m.id);
             out.push(row(format!("Sound · {}", m.title()), Some(self.doc_key(doc)), Item::Tab(doc)));
         }
+        for a in self.asset_docs.all().iter().filter(|a| a.history.dirty()) {
+            let doc = Doc::Asset(a.id);
+            out.push(row(format!("Asset · {}", a.title()), Some(self.doc_key(doc)), Item::Tab(doc)));
+        }
         if self.doc_dirty(Doc::Forge) {
             out.push(row("Forge variant".into(), Some(self.doc_key(Doc::Forge)), Item::Tab(Doc::Forge)));
         }
@@ -788,7 +792,7 @@ impl App {
             Item::Font(_) => self.save_font_draft(),
             Item::Controls => self.controls_save(),
             Item::Rules { .. } => self.game_type_save(Lens::Rules).map(|_| ()),
-            Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_))) => self.save_doc_edits(*doc),
+            Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_))) => self.save_doc_edits(*doc),
             Item::Pixels { tag } => self.pixels_save_draft(tag),
             Item::Shader { .. } => Err(SHADER_SAVE.into()),
             Item::Cinematic { .. } => Err(CINEMATIC_SAVE.into()),

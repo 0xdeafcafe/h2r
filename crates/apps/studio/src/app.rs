@@ -262,6 +262,7 @@ pub(crate) mod object_clock;
 pub(crate) mod object_lights;
 pub(crate) mod art_reads;
 pub mod material;
+pub mod asset_docs;
 pub mod mixes;
 pub mod shader_edit;
 pub(crate) mod shader_users;
@@ -1087,6 +1088,8 @@ pub enum Action {
     Material(material::MaterialAction),
     /// A command of the Sound screen (`app::mixes`).
     Mix(mixes::MixAction),
+    /// A command of a new asset's pages (`app::asset_docs`).
+    Asset(asset_docs::AssetAction),
     /// A command of the Effect screen (`app::effect_edit`).
     Effect(effect_edit::EffectAction),
 
@@ -1173,7 +1176,7 @@ impl Action {
             // A variant with unsaved edits refuses to close (`App::close_doc`).
             Action::CloseDoc(
                 Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_)
-                | Doc::Material(_) | Doc::Sound(_),
+                | Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_),
             ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
@@ -1441,6 +1444,8 @@ pub struct App {
     picture_maker_row: picture_actions::RowPick,
     /// The sounds open on the Sound screen.
     pub(crate) mixes: mixes::Mixes,
+    /// The new assets that are open, each a tab with its steps.
+    pub(crate) asset_docs: asset_docs::AssetDocs,
     /// The Lips screen's line and what is in hand on it.
     pub(crate) lips: lips::Bench,
     /// Pictures and models the art screens are waiting for.
@@ -1870,6 +1875,7 @@ impl App {
             shader_graphs: shader_edit::ShaderGraphs::default(),
             picture_maker_row: Default::default(),
             mixes: mixes::Mixes::default(),
+            asset_docs: asset_docs::AssetDocs::default(),
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
@@ -2981,6 +2987,7 @@ impl App {
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
             Action::Mix(a) => self.run_mix(a),
+            Action::Asset(a) => self.run_asset(a),
             Action::Effect(a) => self.run_effect(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();

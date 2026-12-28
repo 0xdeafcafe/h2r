@@ -303,7 +303,7 @@ impl Doc {
             Doc::Hud => ToolKind::Hud,
             // The script editor draws over the Engine scope's surface.
             Doc::Rules => ToolKind::Playlists,
-            Doc::SourceAsset(_) | Doc::Material(_) | Doc::Sound(_) => ToolKind::Tags,
+            Doc::SourceAsset(_) | Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_) => ToolKind::Tags,
             // The Voice screen (`ui::screens::voice`) stands on the field
             // panel's surface.
             Doc::Voice => ToolKind::Tags,
@@ -332,6 +332,7 @@ impl Doc {
             Doc::SourceAsset(_) => "item",
             Doc::Material(_) => "material",
             Doc::Sound(_) => "mix",
+            Doc::Asset(_) => "asset",
             Doc::Package => "package",
             Doc::Tag(_) => return None,
         })
@@ -652,6 +653,7 @@ impl App {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Doc::Material(id) => format!("material:{id}"),
             Doc::Sound(id) => format!("mix:{id}"),
+            Doc::Asset(id) => self.asset_docs.get(id).map(|a| a.key()).unwrap_or_default(),
             Doc::Voice => format!("voice:{}", self.voices.doc.as_deref().unwrap_or_default()),
             Doc::Forge => self
                 .forge_variants
@@ -681,6 +683,7 @@ impl App {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
+            Doc::Asset(id) => self.asset_docs.get(id).map(|a| a.title()).unwrap_or_default(),
             Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).map_or_else(|| "map".to_owned(), |map| self.name_of_map(map)),
             // The page's name until a file is open: no document yet.
             Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
@@ -752,6 +755,7 @@ impl App {
             },
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
+            Doc::Asset(id) => self.asset_docs.get(id).is_ok_and(|a| a.history.dirty()),
             // Lines that are said and not kept are the batch's, not a
             // document's edits: nothing to ask about on close.
             Doc::Voice => false,
@@ -777,7 +781,7 @@ impl App {
     pub fn doc_edits(&self, doc: Doc) -> Vec<super::game_setup::game_type::Lens> {
         use super::game_setup::game_type::Lens;
         let own = match doc {
-            Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_) => self.doc_dirty(doc),
+            Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_) => self.doc_dirty(doc),
             Doc::Rules => self.game_type_dirty(Lens::Presets),
             _ => return Vec::new(),
         };
@@ -820,6 +824,7 @@ impl App {
                     mix.discard();
                 }
             }
+            Doc::Asset(id) => self.asset_discard(id),
             Doc::SourceAsset(_) => {
                 if let Some(own) = self.own_picture(doc) {
                     self.pixels.forget(&own.tag);
@@ -877,6 +882,10 @@ impl App {
                 .get(id)
                 .map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo())),
             Doc::Sound(id) => self.mixes.get(id).map_or((false, false), |m| m.can()),
+            Doc::Asset(id) => self.asset_docs.get(id).map_or((false, false), |a| {
+                let (undo, redo) = a.history.can();
+                (undo.is_some(), redo.is_some())
+            }),
             // The skull set's and the campaign's own histories.
             Doc::Skulls => self.open_one_can(Saved::Skulls),
             Doc::Campaigns => self.open_one_can(Saved::Campaign),
@@ -911,7 +920,7 @@ impl App {
             Doc::Forge => self.forge_variants.open.is_some(),
             Doc::Package => self.package_document.id().is_some(),
             Doc::Tag(_) => false,
-            Doc::SourceAsset(_) | Doc::Material(_) | Doc::Sound(_) => false,
+            Doc::SourceAsset(_) | Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_) => false,
         }
     }
 
@@ -957,9 +966,10 @@ impl App {
                 self.tabs.remove(doc);
             }
         }
-        // Each open material and sound has its tab, wherever it was opened from.
+        // Each open material, sound and new asset has its tab, wherever it was opened from.
         let materials = self.shader_graphs.all().iter().map(|g| Doc::Material(g.id));
-        let own: Vec<Doc> = materials.chain(self.mixes.all().iter().map(|m| Doc::Sound(m.id))).collect();
+        let assets = self.asset_docs.all().iter().map(|a| Doc::Asset(a.id));
+        let own: Vec<Doc> = materials.chain(self.mixes.all().iter().map(|m| Doc::Sound(m.id))).chain(assets).collect();
         for &doc in &own {
             self.tabs.add(Tab { doc, map: None, item: None, item_path: None, bench: None, preview: false });
         }
@@ -990,7 +1000,7 @@ impl App {
             .iter()
             .filter(|t| match t.doc {
                 Doc::Tag(_) => t.map != loaded,
-                Doc::Material(_) | Doc::Sound(_) => !own.contains(&t.doc),
+                Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_) => !own.contains(&t.doc),
                 _ => false,
             })
             .map(|t| t.doc)
@@ -1539,6 +1549,7 @@ impl App {
                 }
                 self.mixes.close(id);
             }
+            Doc::Asset(id) => self.asset_close(id),
             Doc::Map => {
                 self.close_tool(ToolKind::Scenario);
                 self.close_tool(ToolKind::Textures);
@@ -1751,6 +1762,14 @@ impl App {
             match self.mix_undo_redo(id, undo) {
                 Ok(Some(_)) => {}
                 Ok(None) => self.edit_nothing(undo),
+                Err(why) => self.error(why),
+            }
+            return;
+        }
+        if let Doc::Asset(id) = doc {
+            match self.asset_undo_redo(id, undo) {
+                Ok(true) => {}
+                Ok(false) => self.edit_nothing(undo),
                 Err(why) => self.error(why),
             }
             return;

@@ -189,6 +189,7 @@ impl App {
                 graph.map_or_else(|_| Vec::new(), |g| differ(g.doc.changes(undo), most, graph_change))
             }
             Doc::Sound(id) => self.mixes.get(id).map_or_else(|_| Vec::new(), |mix| own(mix.step_names(undo), most)),
+            Doc::Asset(id) => self.asset_docs.get(id).map_or_else(|_| Vec::new(), |a| own(a.history.names(undo), most)),
             Doc::Skulls => {
                 let skulls = &self.game_setup.skulls;
                 let original = skulls.duplicate_before();

@@ -936,6 +936,31 @@ page_records! {
     @key Self::Sound { input: Some(MixInput::Package { id, path }), .. } => format!("mix-package:{id}:{path}");
     @key Self::Sound { empty: true, .. } => "mix:untitled".to_owned();
 
+    Asset {
+        package: String,
+        name: String,
+        step: String,
+        only: bool,
+    } version 1
+    save(app, Page::Doc(Doc::Asset(id))) {
+        let open = app.asset_docs.get(id).ok()?;
+        Self::Asset {
+            package: open.package.clone(),
+            name: open.asset().name.clone(),
+            step: crate::app::asset_docs::step_word(open.step).to_owned(),
+            only: open.missing_only,
+        }
+    }
+    open(app, key, Self::Asset { package, name, step, only }) {
+        let id = app.asset_open(&package, &name)?;
+        if let Some(step) = crate::app::asset_docs::step_of(&step) {
+            app.asset_step(id, step)?;
+        }
+        app.asset_docs.get_mut(id)?.missing_only = only;
+        Doc::Asset(id)
+    }
+    @key Self::Asset { package, name, .. } => format!("asset:{package}/{name}");
+
 }
 
 fn is_false(value: &bool) -> bool {

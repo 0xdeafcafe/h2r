@@ -203,6 +203,15 @@ impl Default for Body {
 }
 
 impl Body {
+    /// A piece to each part of `scene`, where it is.
+    pub(crate) fn of_scene(scene: &Scene, of_the_disc: bool) -> Self {
+        let materials = Arc::new(scene.materials.clone());
+        let piece = |m: &Mesh| Piece { name: m.name.clone(), mesh: Arc::new(m.clone()), materials: materials.clone(), of_the_disc, drawn: None, at: [0.0; 3], turn: 0.0, size: 1.0 };
+        let mut body = Self { pieces: scene.meshes.iter().map(piece).collect(), ..Self::default() };
+        body.fit();
+        body
+    }
+
     pub(crate) fn pieces(&self) -> &[Piece] {
         &self.pieces
     }
@@ -322,7 +331,7 @@ impl Body {
 
     /// The pieces as one file's scene, in world units with Z up. Two pieces
     /// of one model have its materials once.
-    fn scene(&self) -> Scene {
+    pub(crate) fn scene(&self) -> Scene {
         let mut scene = Scene { up: Up::Z, metres: Some(file::metres(1.0)), materials: Vec::new(), meshes: Vec::new(), notes: Vec::new() };
         let mut taken: Vec<(*const Vec<Material>, u32, u32)> = Vec::new();
         for piece in &self.pieces {

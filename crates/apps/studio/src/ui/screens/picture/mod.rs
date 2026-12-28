@@ -115,7 +115,7 @@ fn front(app: &App, page: Page) -> Option<Front> {
     if let Page::Doc(doc @ Doc::SourceAsset(n)) = page {
         return app.own_picture(doc).map(|_| Front::Own(n));
     }
-    if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky) {
+    if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_) | Doc::Asset(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics | Page::Sky) {
         return None;
     }
     let (link, key) = tag::front(app)?;
