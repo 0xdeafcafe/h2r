@@ -348,9 +348,13 @@ impl WebStudio {
     pub(super) fn play_asks(&mut self, ui: &Ui) {
         self.take_heard(ui);
         let now = ui.time();
+        if std::mem::take(&mut self.editor.app().pairing.restart_due) {
+            self.restart_game(ui);
+        }
         self.start_trial(now);
         let app = self.editor.app();
         app.pairing.game_in_view = false;
+        app.follow_play();
         page_sync::follow(app, now);
         let hour = hour_of(app);
         let game = &mut app.pairing.game;

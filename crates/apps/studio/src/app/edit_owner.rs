@@ -27,6 +27,7 @@
 //! dirty editor that has no step still shows in [`App::dirty_names`], and
 //! Undo's message names it.
 
+use super::step_words::capital;
 use super::pose::RigBench;
 use super::{App, Doc, ToolKind};
 
@@ -630,9 +631,4 @@ impl App {
         }
         names
     }
-}
-
-pub(super) fn capital(word: &str) -> String {
-    let mut chars = word.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }

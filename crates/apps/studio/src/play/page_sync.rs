@@ -5,7 +5,7 @@
 //! ([`super::sync`], [`super::tag_diff`]).
 
 use page_play::Phase;
-use scenario_edit::BlockKind;
+use scenario_edit::{BlockKind, Scenario, layout};
 use serde_json::{Value, json};
 
 use super::effect::Effect;
@@ -35,6 +35,67 @@ enum Sent {
     Object,
 }
 
+/// One change the game was asked to take, for the Changes pane.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    /// Where it is, as `app::play_changes::Reached::holds` reads it.
+    pub change: Value,
+    pub name: String,
+    /// What the game was started with there. Empty for a list.
+    was: Vec<u8>,
+}
+
+impl Told {
+    fn of_tag(write: &tag_diff::Write) -> Self {
+        let name = write.path.rsplit_once(" (").map_or(write.path.as_str(), |(name, _)| name).to_owned();
+        let change = json!({"tag": write.tag.0, "at": write.at, "path": write.nav_path, "target": {"tag": write.tag.0, "path": write.nav_path}});
+        Self { change, name, was: write.was.clone() }
+    }
+
+    fn of_placed(level: Option<&Scenario>, write: &sync::Write) -> Self {
+        let target = json!({"block": tag_api::block_name(write.block), "index": write.index});
+        let thing = level.map(|level| tag_api::placement_label(level, write.block, write.index)).unwrap_or_default();
+        let name = format!("{thing} \u{b7} {}", write.field.replace('_', " "));
+        Self { change: json!({"path": write.path, "field": write.field, "target": target}), name, was: write.was.as_bytes().to_vec() }
+    }
+
+    fn of_move(of: &BlockMove) -> Self {
+        Self { change: json!({"tag": of.tag.0, "path": of.path, "target": {"tag": of.tag.0, "path": of.path}}), name: of.row_path.clone(), was: Vec::new() }
+    }
+
+    /// Things of a kind were added or taken away.
+    fn of_list(kind: BlockKind) -> Self {
+        Self { change: json!({"path": format!("{kind:?}")}), name: layout::block(kind).label.to_owned(), was: Vec::new() }
+    }
+
+    fn of_row(row: &Value) -> Self {
+        let name = row["label"].as_str().or_else(|| row["path"].as_str()).unwrap_or("A change").to_owned();
+        Self { change: row.clone(), name, was: Vec::new() }
+    }
+}
+
+impl Sent {
+    fn told(&self, level: Option<&Scenario>) -> Vec<Told> {
+        match self {
+            Self::Map => Vec::new(),
+            Self::Fields { tags, placed } => tags.iter().map(Told::of_tag).chain(placed.iter().map(|write| Told::of_placed(level, write))).collect(),
+            Self::Moves(moves) => moves.iter().map(Told::of_move).collect(),
+            Self::Block(block) => vec![Told::of_list(block.block)],
+            Self::Object => Vec::new(),
+        }
+    }
+}
+
+/// Writes `told` down, whose value is `value` since. What is back as the game
+/// was started is no change.
+fn took(all: &mut Vec<Told>, told: Told, value: &[u8]) {
+    let same = |old: &Told| ["tag", "at", "path"].iter().all(|key| old.change[*key] == told.change[*key]);
+    let Some(at) = all.iter().position(same) else { return all.push(told) };
+    if !value.is_empty() && all[at].was == value {
+        all.remove(at);
+    }
+}
+
 /// The document as it was last compared.
 type Seen = (u64, u64, u64);
 
@@ -48,13 +109,17 @@ pub struct PageSync {
     again: Vec<(BlockKind, usize)>,
     seen: Option<Seen>,
     after: f64,
-    /// How many changes wait for the next start.
-    pub waits: usize,
+    /// What the game took since it started.
+    pub took: Vec<Told>,
+    /// What it turned down last, and why.
+    pub refused: Option<(Vec<Told>, String)>,
+    /// What waits for the next start.
+    pub waits: Vec<Told>,
 }
 
 impl std::fmt::Debug for PageSync {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PageSync").field("epoch", &self.epoch).field("waits", &self.waits).finish_non_exhaustive()
+        f.debug_struct("PageSync").field("epoch", &self.epoch).field("waits", &self.waits.len()).finish_non_exhaustive()
     }
 }
 
@@ -114,9 +179,10 @@ fn send(app: &mut App, epoch: u64) {
     let (tags, rows) = tag_diff::diff(&held.tags, &app.tags);
     let (moves, stuck) = tag_diff::block_moves(&held.tags, &app.tags);
     let block = placed.reload.iter().find_map(|&kind| held.level.transaction(level?, kind, placed::live(kind)?));
-    let restart = placed.reload.iter().filter(|kind| placed::live(**kind).is_none()).count();
-    let waits = restart + rows.iter().chain(&stuck).filter(|row| Effect::is_reload(row)).count();
+    let restart = placed.reload.iter().filter(|kind| placed::live(**kind).is_none()).map(|&kind| Told::of_list(kind));
+    let waits = restart.chain(rows.iter().chain(&stuck).filter(|row| Effect::is_reload(row)).map(Told::of_row)).collect();
     app.pairing.sync.waits = waits;
+    app.pairing.sync.refused = None;
 
     if let Some(block) = block {
         let params = json!(block.params(Some(epoch), None));
@@ -137,6 +203,7 @@ fn send(app: &mut App, epoch: u64) {
 }
 
 fn heard(app: &mut App, id: u32, got: Result<Value, String>, now: f64) {
+    let scenario = app.session.scenario();
     let sync = &mut app.pairing.sync;
     let Some((_, sent)) = sync.flight.take_if(|(asked, _)| *asked == id) else { return };
     let reply = match (got, &sent) {
@@ -146,7 +213,7 @@ fn heard(app: &mut App, id: u32, got: Result<Value, String>, now: f64) {
             return;
         }
         (Err(why), _) => {
-            sync.waits = sync.waits.max(1);
+            sync.refused = Some((sent.told(scenario), why.clone()));
             return app.error(format!("The game did not take the change. Restart it to see it there: {why}"));
         }
     };
@@ -161,17 +228,27 @@ fn heard(app: &mut App, id: u32, got: Result<Value, String>, now: f64) {
         Sent::Fields { tags, placed } => {
             for write in &tags {
                 held.tags.wrote(write.at, &write.value);
+                took(&mut sync.took, Told::of_tag(write), &write.value);
             }
             for write in &placed {
                 held.level.wrote(write);
+                took(&mut sync.took, Told::of_placed(scenario, write), write.value.as_bytes());
                 let slot = (write.block, write.index);
                 if placed::live(write.block) == Some(true) && !sync.again.contains(&slot) {
                     sync.again.push(slot);
                 }
             }
         }
-        Sent::Moves(moves) => held.tags.moved(&moves, &reply),
-        Sent::Block(block) => held.level.placed(&block),
+        Sent::Moves(moves) => {
+            held.tags.moved(&moves, &reply);
+            for of in &moves {
+                took(&mut sync.took, Told::of_move(of), &[]);
+            }
+        }
+        Sent::Block(block) => {
+            held.level.placed(&block);
+            took(&mut sync.took, Told::of_list(block.block), &[]);
+        }
         Sent::Object => return,
     }
     // Another part of it, or what was changed meanwhile, goes next.

@@ -72,6 +72,8 @@ pub struct Bridge {
     pub trial_due: Option<page_play::Trying>,
     /// What the game has of the level's edits.
     pub sync: page_sync::PageSync,
+    /// The Changes pane asked for the game to start again.
+    pub restart_due: bool,
 }
 
 impl Bridge {

@@ -20,9 +20,10 @@ use serde_json::{Value, json};
 
 use super::map_undo::Stack;
 use super::modeling::ModelAction;
-use super::step_names::spoken;
+use super::step_words::{capital, spoken};
 use super::{App, Doc, tag_api};
 use crate::play::sync;
+#[cfg(feature = "native")]
 use crate::play::warm::PlayState;
 
 /// The document a step is of.
@@ -112,10 +113,18 @@ impl App {
     /// The level is being played: by the game Studio started, one it is
     /// paired with, or a device's. One that only stands still behind the
     /// World is not.
+    #[cfg(feature = "native")]
     pub(crate) fn plays_now(&self) -> bool {
         let pairing = &self.pairing;
         let guest = || pairing.link.as_ref().is_some_and(|link| link.paired && link.own.is_none());
         self.devices.target_live().is_some() || !pairing.held && (pairing.play_state == PlayState::Playing || guest())
+    }
+
+    /// The level is being played, by the page's game. A tag that is tried in
+    /// the range is not the level.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn plays_now(&self) -> bool {
+        self.pairing.game.running() && self.pairing.game.trial().is_none()
     }
 
     /// Marks where a round starts and ends. Called every frame, and as an
@@ -176,10 +185,12 @@ impl App {
         of(Stack::Placements, &mut self.session.steps(true, 0).map(|(serial, label)| (serial, spoken(label))));
         of(Stack::Tags, &mut self.tags.steps_in_turn(true, 0).map(|(serial, label)| (serial, label.into())));
         of(Stack::Events, &mut self.events_steps(true).map(|(serial, label)| (serial, label.into())));
+        #[cfg(feature = "native")]
         of(Stack::Structures, &mut self.structures_steps(true).map(|(serial, label)| (serial, label.into())));
         of(Stack::Environment, &mut self.environment_list(true, 0).map(|(serial, label)| (serial, label.into())));
         of(Stack::Water, &mut self.water.in_turn(true, 0).map(|(serial, label)| (serial, label.into())));
         of(Stack::Ground, &mut self.terrain.sheet().into_iter().flat_map(|sheet| sheet.in_turn(true, 0)).map(|(serial, label)| (serial, label.into())));
+        #[cfg(feature = "native")]
         of(Stack::Pictures, &mut self.pictures_steps(true).map(|(serial, count, _)| {
             (serial, if count == 1 { "recolour a picture".into() } else { format!("recolour {count} pictures").into() })
         }));
@@ -207,7 +218,10 @@ impl App {
         let mut steps = Vec::new();
         self.each_step(&mut |doc, serial, label| steps.push(Step { serial, doc, label: label.into_owned() }));
         let all: Vec<(Of, u64)> = steps.iter().map(|step| (step.doc, step.serial)).collect();
+        #[cfg(feature = "native")]
         let pictures: Vec<(u64, u64)> = self.pictures_steps(true).filter_map(|(serial, _, with)| Some((serial, with?))).collect();
+        #[cfg(not(feature = "native"))]
+        let pictures: Vec<(u64, u64)> = Vec::new();
         let goes_with = |serial| {
             if let Some(group) = self.together.of(serial) {
                 return Some((group.steps.clone(), group.label.clone()));
@@ -262,7 +276,7 @@ impl App {
     /// What a row says: the thing that was changed, where it is one, and
     /// what was done.
     fn play_name(&self, label: &str, reached: &Reached) -> String {
-        let label = super::edit_owner::capital(label);
+        let label = capital(label);
         let thing = match (&reached.level[..], &reached.tags[..]) {
             ([level], []) => match level.rows[..] {
                 [(kind, index, Some(_))] => self.session.scenario().map(|level| tag_api::placement_label(level, kind, index)),
@@ -446,7 +460,7 @@ impl Reached {
             return self.mesh;
         }
         if change["target"]["block"].is_string()
-            && let Ok((kind, index)) = crate::api::P(&change["target"]).entry(app)
+            && let Some((kind, index)) = tag_api::placement_at(app, &change["target"])
         {
             let field = change["field"].as_str();
             return self.level.iter().any(|level| {

@@ -18,12 +18,12 @@ use jma::camera_track::Point;
 use map::TagId;
 
 use super::assets::camera_track;
-use super::edit_owner::{EditOwner, capital};
+use super::edit_owner::EditOwner;
 use super::step_words::{Numbered, in_order};
 use super::{Action, App, Doc, ToolKind, playlist_edit};
 
 pub use super::step_words::LISTED;
-use super::step_words::{graph_change, some, text_change};
+use super::step_words::{capital, graph_change, some, spoken, text_change};
 
 fn own<'a>(names: impl Iterator<Item = &'a str>, most: usize) -> Vec<String> {
     names.take(most).map(str::to_owned).collect()
@@ -40,12 +40,6 @@ impl App {
     pub fn edit_steps(&self, undo: bool, most: usize) -> Vec<String> {
         let Some(owner) = self.edit_owner(undo) else { return Vec::new() };
         self.owner_steps(owner, undo, most).iter().map(|name| capital(name)).collect()
-    }
-
-    /// The steps the open level has had since it was saved, the newest first,
-    /// each with its number.
-    pub fn unsaved_level_steps(&self) -> impl Iterator<Item = (u64, String)> {
-        self.session.unsaved_steps().map(|(serial, name)| (serial, capital(name)))
     }
 
     /// The name of the next step of `owner`, if it has one.
@@ -277,31 +271,6 @@ impl App {
         self.together.fold(&mut steps, undo);
         in_order(steps, undo, floor.unwrap_or(0), most)
     }
-}
-
-/// A placement edit's label as it is said: the second word is a field's or
-/// a block's own name (`set starting_profile`, `add NetgameFlags`).
-pub(super) fn spoken(label: &str) -> Cow<'_, str> {
-    let mut words = label.splitn(3, ' ');
-    let (Some(verb), Some(name)) = (words.next(), words.next()) else { return label.into() };
-    if !name.contains(|c: char| c == '_' || c.is_uppercase()) {
-        return label.into();
-    }
-    let mut out = verb.to_owned();
-    let mut last = ' ';
-    out.push(' ');
-    for c in name.chars() {
-        if c.is_uppercase() && last.is_lowercase() {
-            out.push(' ');
-        }
-        out.push(if c == '_' { ' ' } else { c.to_ascii_lowercase() });
-        last = c;
-    }
-    if let Some(rest) = words.next() {
-        out.push(' ');
-        out.push_str(rest);
-    }
-    out.into()
 }
 
 fn points_change(before: &[Point], after: &[Point]) -> String {

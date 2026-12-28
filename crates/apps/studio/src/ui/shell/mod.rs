@@ -46,6 +46,9 @@ pub(super) mod tab_menu;
 mod tab_words;
 #[cfg(feature = "native")]
 mod toolbar;
+#[cfg(not(feature = "native"))]
+mod page_facts;
+mod played;
 #[path = "window_panes/changes.rs"]
 pub(in crate::ui) mod changes;
 #[cfg(feature = "native")]

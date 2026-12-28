@@ -7,7 +7,8 @@
 use dear_imgui_rs::Ui;
 use editor_core::Status;
 
-use super::{Cx, Pane, Place, changes};
+use super::{Cx, Pane, Place, changes, page_facts};
+pub(super) use super::played::{during_play, keep_played, level_steps, put_back_played};
 use crate::app::frame::Drawer;
 use crate::app::log::LogLine;
 use crate::app::panes::WINDOW;
@@ -162,23 +163,9 @@ fn missing(ui: &Ui, width: f32) {
     });
 }
 
-/// The browser edits no level.
-pub(super) fn level_steps(_app: &mut App) -> impl Iterator<Item = (u64, String)> + use<> {
-    std::iter::empty()
-}
-
-/// No round is played in the browser.
-pub(super) fn during_play(_: &mut App) -> changes::DuringPlay {
-    changes::DuringPlay::default()
-}
-
-pub(super) fn keep_played(_: &mut App, _: Option<u64>) {}
-
-pub(super) fn put_back_played(_: &mut App, _: Option<u64>) {}
-
-/// No game runs in the browser, so nothing is said of one.
-pub(super) fn facts(_: &mut Studio, _: &mut App) -> Option<changes::Facts> {
-    None
+/// What the page's game says of the changes; nothing while none plays.
+pub(super) fn facts(_: &mut Studio, app: &mut App) -> Option<changes::Facts> {
+    page_facts::facts(app)
 }
 
 /// Undo, Redo and Save all, over the changes they are for.
@@ -200,6 +187,11 @@ pub(super) fn change_tools(cx: &mut Cx<'_, '_>) {
     }
 }
 
-pub(super) fn reload_level(_: &mut Studio) {}
+/// The game starts again, with the level as it is edited.
+pub(super) fn reload_level(_: &mut Studio, app: &mut App) {
+    app.pairing.restart_due = true;
+}
 
-pub(super) fn go_to_change(_: &mut App, _: &serde_json::Value) {}
+pub(super) fn go_to_change(app: &mut App, target: &serde_json::Value) {
+    page_facts::go_to(app, target);
+}
