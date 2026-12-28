@@ -179,11 +179,21 @@ impl Moving {
         let ui = cx.ui;
         let off = motion.and_then(|m| m.still.as_deref());
         let length = motion.map_or(1.0, |m| m.length);
-        let lock_w = fixed.map_or(0.0, |(words, _)| ui.calc_text_size(words)[0].ceil() + size::TOOL + space::icon() + bar::GAP);
-        let right = lock_w + size::TOOL + bar::NEXT + SPEED_W;
         let ticks = ticks(cx.app, front).unwrap_or_default();
         let play = &mut cx.app.menus.play;
-        bar::pane_tools(ui, width, right, |end| match end {
+        let time = if play.shows {
+            format!("{:.0} of {:.0} ms", play.at * 1000.0, length * 1000.0)
+        } else {
+            format!("{:.0} ms", length * 1000.0)
+        };
+        let words_w = |words: &str| ui.calc_text_size(words)[0].ceil();
+        let tools = 2.0 * (size::TOOL + bar::GAP) + bar::NEXT + MOMENT_W + words_w(&time) + 2.0 * space::icon();
+        let ends = size::TOOL + bar::NEXT + SPEED_W;
+        let lock = size::TOOL + space::icon() + bar::GAP;
+        // In a narrow pane the lock alone says it is fixed, and its tooltip why.
+        let fixed = fixed.map(|(words, why)| (if tools + lock + words_w(words) + ends + 2.0 * space::EDGE <= width { words } else { "" }, why));
+        let right = fixed.map_or(0.0, |(words, _)| lock + words_w(words)) + ends;
+        bar::pane_bar(ui, "menus-timeline-more", width, right, |end, _| match end {
             bar::End::Left => {
                 let (icon, name, does) =
                     if play.on { (Icon::Pause, "Pause", "Holds it where it is") } else { (Icon::Play, "Play", "Shows it move as it does in the game") };
@@ -204,11 +214,6 @@ impl Moving {
                     play.pick(all[n]);
                 }
                 bar::gap(ui);
-                let time = if play.shows {
-                    format!("{:.0} of {:.0} ms", play.at * 1000.0, length * 1000.0)
-                } else {
-                    format!("{:.0} ms", length * 1000.0)
-                };
                 let tip = Tip::new("Time", "The playhead and the length of this animation").note(&ticks);
                 let _skip = crate::ui::kit::touch::passed_by(ui);
                 bar::stated(ui, "menus-time", &tip, &time);

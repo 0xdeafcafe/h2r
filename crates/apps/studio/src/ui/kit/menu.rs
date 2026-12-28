@@ -408,6 +408,12 @@ impl<'a> MenuRow<'a> {
         self
     }
 
+    /// What it does shows in this menu, which stays open when it is pressed.
+    pub(crate) fn stays(mut self) -> Self {
+        self.stay = true;
+        self
+    }
+
     /// A command that is on: the menu closes when it is picked.
     pub(crate) fn mark(mut self, on: bool) -> Self {
         self.checked = on;

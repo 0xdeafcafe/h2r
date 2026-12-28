@@ -1305,6 +1305,11 @@ mod tests {
         }
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &click("tools-world>###pull")).unwrap();
+        // It is shown first, and the level has it once it is kept.
+        assert!(app.desk().whole_trying().is_some_and(|t| t.error.is_none()), "{:?}", app.desk().whole_trying().map(|t| &t.error));
+        h.frames(&mut app, 3).unwrap();
+        h.step(&mut app, &click("pane-world-geometry>###geometry-keep-it")).unwrap();
+        assert!(app.desk().whole_trying().is_none());
         assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
     }
 
@@ -1630,6 +1635,8 @@ mod tests {
             "##command-pane-fields",
             "##empty-card",
             "##browser-rows",
+            // What starts a trial, over the picture of the Try tab: it never scrolls.
+            "##tag-trial-foot",
             // The World's Playtest pane.
             "##world-playtest",
             // The foot panes' lists, each its own scroll, and the panes
