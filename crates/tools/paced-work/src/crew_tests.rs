@@ -7,6 +7,7 @@ use crate::queue::{Row, State};
 struct Three {
     says: Mutex<Sender<String>>,
     broken: Option<usize>,
+    left: Arc<AtomicUsize>,
 }
 
 impl Units for Three {
@@ -24,6 +25,10 @@ impl Units for Three {
     fn end(&self) {
         self.says.lock().unwrap().send("end".into()).unwrap();
     }
+
+    fn leave(&self) {
+        self.left.fetch_add(1, Ordering::AcqRel);
+    }
 }
 
 fn crew() -> Crew {
@@ -33,7 +38,7 @@ fn crew() -> Crew {
 fn put(crew: &Crew, broken: Option<usize>) -> Receiver<String> {
     let (says, heard) = channel();
     let work = Work { key: "three".into(), name: "Three".into(), ..Work::default() };
-    crew.put(work, Arc::new(Three { says: Mutex::new(says), broken }));
+    crew.put(work, Arc::new(Three { says: Mutex::new(says), broken, left: Arc::default() }));
     heard
 }
 
@@ -90,4 +95,23 @@ fn work_that_is_taken_out_ends_its_threads() {
         std::thread::yield_now();
     }
     assert!(crew.shared.open().is_empty());
+}
+
+/// A worker closes what it held open once, when it has no more of it.
+#[test]
+fn a_worker_lets_go_of_what_it_did_last() {
+    let (says, heard) = channel();
+    let left = Arc::new(AtomicUsize::new(0));
+    let units: Arc<dyn Units> = Arc::new(Three { says: Mutex::new(says), broken: None, left: left.clone() });
+    drop(heard);
+    let mut desk = crate::Queue::default();
+    let [one, two] = ["one", "two"].map(|key| desk.put(Work { key: key.into(), ..Work::default() }));
+    let mut held = Held::default();
+    held.turn_to(one, &units);
+    held.turn_to(one, &units);
+    assert_eq!(left.load(Ordering::Acquire), 0);
+    held.turn_to(two, &units);
+    assert_eq!(left.load(Ordering::Acquire), 1);
+    drop(held);
+    assert_eq!(left.load(Ordering::Acquire), 2);
 }

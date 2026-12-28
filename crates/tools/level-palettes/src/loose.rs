@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use building_kit::{Face, Part, Structure};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use structure_pack::{Matter, Words, is_street, matter};
 
 use crate::footing::{Floors, Footing, footing};
@@ -30,7 +30,7 @@ const FLAT: f32 = 0.15;
 /// sunk in the ground has no underside.
 const OPEN: f32 = 0.6;
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Subject {
     Rock,
@@ -38,7 +38,7 @@ pub enum Subject {
 }
 
 /// One object of a level's own geometry, however often it stands there.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Loose {
     pub level: String,
     pub bsp: u32,

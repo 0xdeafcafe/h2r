@@ -6,13 +6,17 @@
 //! geometry.
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use content::store::write_atomic;
 use editor_core::MapSource;
 use level_palettes::loose::Stands;
 use level_palettes::{Catalogue, Evidence, Kind, Loose, Need, Team, loose};
 use map::{FourCC, Map, TagId};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use structure_pack::Recipes;
 use structure_pack::recipe::LevelRow;
 use tags::object::{Context, Metadata, ResolvedModel};
@@ -48,6 +52,39 @@ pub struct Ask<'a> {
     pub geometry: bool,
     /// Maps read together, each a whole level in memory.
     pub at_once: usize,
+    /// Runs each read when its turn has come, on the thread that calls it.
+    pub turn: Option<Turn<'a>>,
+    /// Where each read is kept until all are done, so that one that was cut
+    /// short goes on. The caller names it by the disc.
+    pub parts: Option<&'a Path>,
+}
+
+/// Runs what it is handed, once.
+pub type Turn<'a> = &'a (dyn Fn(&mut dyn FnMut()) + Sync);
+
+/// Goes up when a map is read another way, so that kept parts are not used.
+const PARTS: u32 = 1;
+
+impl Ask<'_> {
+    /// `read` as it was kept, or done when its turn comes and kept.
+    fn part<T: Serialize + DeserializeOwned>(&self, name: &str, read: impl Fn() -> Result<T>) -> Result<T> {
+        let file = self.parts.map(|dir| dir.join(format!("{name}.{PARTS}.json")));
+        let had = file.as_ref().and_then(|file| serde_json::from_slice(&std::fs::read(file).ok()?).ok());
+        if let Some(had) = had {
+            return Ok(had);
+        }
+        let mut done = None;
+        let mut go = || done = Some(read());
+        match self.turn {
+            Some(turn) => turn(&mut go),
+            None => go(),
+        }
+        let found = done.context("it was not read")??;
+        if let Some(file) = file {
+            write_atomic(&file, &serde_json::to_vec(&found)?).with_context(|| file.display().to_string())?;
+        }
+        Ok(found)
+    }
 }
 
 /// What was read.
@@ -80,7 +117,7 @@ pub fn read(
 
     let (mut evidence, mut problems) = (Vec::new(), Vec::new());
     let found = side_by_side(ask.at_once, maps.len(), |i| {
-        let found = tags(source, &maps[i]);
+        let found = ask.part(&format!("{}.tags", maps[i]), || tags(source, &maps[i]));
         finished(&maps[i]);
         found
     });
@@ -96,7 +133,7 @@ pub fn read(
 
     let mut loose = Vec::new();
     let found = side_by_side(ask.at_once, rows.len(), |i| {
-        let found = level(source, rows[i]);
+        let found = ask.part(&format!("{}.loose", rows[i].name), || level(source, rows[i]));
         finished(&rows[i].name);
         found
     });
@@ -143,6 +180,7 @@ fn in_order(on_disc: Vec<String>, recipes: &Recipes, wanted: &[String]) -> Resul
 }
 
 /// A map's placeable tags, and those that did not decode with why.
+#[derive(Serialize, Deserialize)]
 struct Tags {
     evidence: Vec<Evidence>,
     failed: Vec<String>,
@@ -465,5 +503,33 @@ mod tests {
             .map(|(done, of, name)| (*done, *of, name.as_str()))
             .collect();
         assert_eq!(of, [(0, 2, ""), (1, 2, "one"), (2, 2, "two")]);
+    }
+}
+
+#[cfg(test)]
+mod part_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn a_read_that_was_kept_is_not_done_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let turns = AtomicUsize::new(0);
+        let turn = |go: &mut dyn FnMut()| {
+            turns.fetch_add(1, Ordering::Relaxed);
+            go();
+        };
+        let ask = Ask { maps: &[], geometry: false, at_once: 1, turn: Some(&turn), parts: Some(dir.path()) };
+        let read = Cell::new(0);
+        let one = || {
+            read.set(read.get() + 1);
+            Ok(vec![1.5f32, 2.25])
+        };
+        for _ in 0..3 {
+            assert_eq!(ask.part("lockout.tags", one).unwrap(), [1.5, 2.25]);
+        }
+        assert_eq!((read.get(), turns.load(Ordering::Relaxed)), (1, 1), "what is kept waits for no turn");
+        assert!(ask.part::<u32>("broken", || bail!("it does not read")).is_err());
+        assert_eq!(ask.part("broken", || Ok(3)).unwrap(), 3, "a failure is not kept");
     }
 }

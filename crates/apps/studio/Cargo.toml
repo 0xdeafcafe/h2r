@@ -175,6 +175,8 @@ device-play = { path = "../device-play" }
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
 script-names = { path = "../../tools/script-names" }
 script-steps = { path = "../../tools/script-steps" }
+# What is got ready in the background, and how fast (src/app/ready_work.rs).
+paced-work = { path = "../../tools/paced-work" }
 game-errors = { path = "../../tools/game-errors" }
 pathfind = { path = "../../formats/pathfind", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }

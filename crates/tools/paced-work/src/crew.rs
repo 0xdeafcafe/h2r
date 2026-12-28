@@ -26,6 +26,9 @@ pub trait Units: Send + Sync {
     fn make(&self, at: usize) -> Result<(), String>;
     /// Every unit is done, or did not work out.
     fn end(&self) {}
+    /// A worker that did units of this turns to something else: what its thread
+    /// holds open for them can go.
+    fn leave(&self) {}
 }
 
 struct Job {
@@ -121,7 +124,9 @@ impl Crew {
             self.shared.alive.fetch_add(1, Ordering::AcqRel);
             let (desk, shared) = (self.desk.clone(), self.shared.clone());
             let begun = std::thread::Builder::new().name("getting ready".into()).spawn(move || {
-                while work_one(&desk, &shared) {}
+                let mut held = Held::default();
+                while work_one(&desk, &shared, &mut held) {}
+                drop(held);
                 shared.alive.fetch_sub(1, Ordering::AcqRel);
             });
             if let Err(e) = begun {
@@ -133,9 +138,32 @@ impl Crew {
     }
 }
 
+/// The work a worker did last, let go of when it turns to another or goes.
+#[derive(Default)]
+struct Held(Option<(Ticket, Arc<dyn Units>)>);
+
+impl Held {
+    fn turn_to(&mut self, ticket: Ticket, units: &Arc<dyn Units>) {
+        if self.0.as_ref().is_some_and(|(had, _)| *had == ticket) {
+            return;
+        }
+        if let Some((_, had)) = self.0.replace((ticket, units.clone())) {
+            had.leave();
+        }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some((_, had)) = self.0.take() {
+            had.leave();
+        }
+    }
+}
+
 /// Does one unit of the foremost work. False when there is none left for
 /// another worker.
-fn work_one(desk: &Desk, shared: &Shared) -> bool {
+fn work_one(desk: &Desk, shared: &Shared, held: &mut Held) -> bool {
     let closed = || shared.closed.load(Ordering::Acquire);
     let open = shared.open();
     if open.is_empty() || closed() {
@@ -172,6 +200,7 @@ fn work_one(desk: &Desk, shared: &Shared) -> bool {
             }
         }
         Task::Make(units, at, name) => {
+            held.turn_to(ticket, &units);
             desk.with(|queue| queue.now_at(ticket, &name));
             let made = sound(|| units.make(at));
             let (over, of) = {

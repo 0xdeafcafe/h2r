@@ -65,7 +65,7 @@ impl Kind {
 }
 
 /// The side a creature is on, from its own tag.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Team {
     Flood,
     Sentinel,
@@ -109,7 +109,7 @@ pub struct Need {
 }
 
 /// One tag of one map.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Evidence {
     pub kind: Kind,
     /// The tag's group, four letters.

@@ -8,7 +8,7 @@ or `can(offer)` for a service, and one of the platform files answers.
 
 | Ask | macOS (`mac.rs`) | Windows (`windows.rs`) | Linux (`linux.rs`) | Browser (`web.rs`) |
 |---|---|---|---|---|
-| `machine()`: cores, load, memory, power | `getloadavg`, `kern.memorystatus_level`, IOKit power sources, Low Power Mode | `GlobalMemoryStatusEx`, `GetSystemPowerStatus` | `/proc/loadavg`, `/proc/meminfo`, `/sys/class/power_supply` | cores only |
+| `machine()`: cores, load, memory, power, heat | `getloadavg`, `kern.memorystatus_level`, IOKit power sources, Low Power Mode, the thermal state | `GlobalMemoryStatusEx`, `GetSystemPowerStatus` | `/proc/loadavg`, `/proc/meminfo`, `/sys/class/power_supply` | cores only |
 | `notice`: a notification, and its press | UserNotifications | toast, by an AppUserModelID | `org.freedesktop.Notifications` on the session bus (`dbus.rs`) | Notification API |
 | `notice::nudge()` | the Dock icon jumps | the taskbar button flashes | none | none |
 | `progress` | a badge on the Dock icon | the taskbar button | the launcher entry | the tab's title (`titled`) |
@@ -21,6 +21,8 @@ or `can(offer)` for a service, and one of the platform files answers.
 | `clipboard`: a PNG | the pasteboard | the clipboard's `PNG` | none | none |
 | `vault`: this app's secret, or a key the user put there | the login Keychain | Credential Manager, a generic credential named for the service | none | none |
 | `process`: a child and all it started, a command that runs after everything else | process group, `nice` | job object, idle priority | process group, `nice` | none |
+| `thread::stand()`: a worker behind the window, or behind everything | a quality of service, utility or background | thread priority, lowest or idle | `nice` 15 for both: a thread may not go back | none |
+| `files::room()`: bytes free on a folder's disk | `statvfs` | `GetDiskFreeSpaceExW` | `statvfs` | none |
 | `program`: a program by name | `NAME` | `NAME.exe`, then `NAME.cmd` | `NAME` | none |
 | `random` | `/dev/urandom` | `BCryptGenRandom` | `/dev/urandom` | none |
 | `clock`: the local date, time and zone | `localtime_r` | `localtime_s` | `localtime_r` | `Date` |
@@ -66,7 +68,7 @@ keeps a secret by hand.
 ## The machine (`machine.rs`)
 
 `Machine` is plain values, read on the calling thread once a second at most,
-with no process and no thread. `None` and `Pressure::Unknown` mean the
+with no process and no thread. `None`, `Pressure::Unknown` and `Heat::Unknown` mean the
 platform doesn't say, which is never a reason to wait. Memory pressure and
 the memory's size come from `mem_watch`; on Windows the pressure is high with
 nine tenths of the memory in use. Deciding what to do about a busy

@@ -122,6 +122,8 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         maps: &o.maps,
         geometry: o.geometry,
         at_once: AT_ONCE,
+        turn: None,
+        parts: None,
     };
     let found = palettes::read(&source, &ask, &forge::palette::names, &|_, _, _| {})?;
     print!("{}", found.catalogue.text(&o.show));

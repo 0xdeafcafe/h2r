@@ -26,6 +26,41 @@ pub fn reveal(path: &Path) -> Result<(), String> {
     crate::sys::reveal(path)
 }
 
+/// Bytes this user can still write to the disk that holds `path`, or the
+/// nearest folder above it that is there. `None` where the system does not say.
+pub fn room(path: &Path) -> Option<u64> {
+    path.ancestors().find(|at| at.exists()).and_then(room_at)
+}
+
+#[cfg(unix)]
+fn room_at(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: all zeroes is a `statvfs`, which the call fills in.
+    let mut disk: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a path that ends in 0, and a structure of the type it writes.
+    if unsafe { libc::statvfs(path.as_ptr(), &mut disk) } != 0 {
+        return None;
+    }
+    #[allow(clippy::unnecessary_cast)] // the two are of other sizes elsewhere
+    Some((disk.f_bavail as u64).saturating_mul(disk.f_frsize as u64))
+}
+
+#[cfg(windows)]
+fn room_at(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0u64;
+    // SAFETY: a path that ends in 0, a number to write, and two not asked for.
+    let done = unsafe { windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(path.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (done != 0).then_some(free)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn room_at(_: &Path) -> Option<u64> {
+    None
+}
+
 /// Runs a program of the system's that opens something, and reads its answer.
 #[allow(dead_code)] // Windows and the browser have calls for it
 pub(crate) fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
@@ -55,6 +90,13 @@ mod tests {
         for not in ["file:///etc/passwd", "/bin/sh", "javascript:alert(1)", ""] {
             assert!(open_link(not).is_err(), "{not}");
         }
+    }
+
+    #[test]
+    fn the_disk_says_what_is_free_of_a_folder_still_to_be_made() {
+        let here = room(&std::env::temp_dir()).expect("a disk");
+        assert!(here > 0);
+        assert!(room(&std::env::temp_dir().join("not/made/yet")).is_some());
     }
 
     #[test]
