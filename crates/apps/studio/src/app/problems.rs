@@ -657,6 +657,10 @@ impl App {
                     Some(field) => self.go(Dest::Field { asset: asset.clone(), field: field.clone() }),
                     None => self.go(Dest::Key(asset.clone())),
                 }
+            } else if let Some((package, _)) = asset.strip_prefix("item:").and_then(|r| r.rsplit_once(':')) {
+                // The package's page lists the item: one that does not build
+                // has no editor of its own to open.
+                self.go(Dest::Key(format!("package:{package}")))
             } else if asset.starts_with("package:") {
                 self.go(Dest::Key(asset.clone()))
             } else {

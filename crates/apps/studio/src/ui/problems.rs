@@ -151,6 +151,7 @@ fn fix(p: &Problem) -> (String, &'static str) {
         Some("tag") if p.field.is_some() => return goes("Show the field", "Opens the tag at the field"),
         Some("tag") => return goes("Open the tag", "Opens the tag"),
         Some("package") => return goes("Open the package", "Opens the package"),
+        Some("item") => return goes("Open the package", "Opens the package that lists the item"),
         Some(_) => return goes("Show it", "Shows what it is about"),
         None => {}
     }
