@@ -460,6 +460,11 @@ on the Geometry undo timeline. Walking uses the collision slope and
 pathfinding. Reassigning faces and changing their climb flags require a
 room or collision edit that follows the render faces through rebuilds.
 
+In **Pieces**, choose a **Pivot** before turning a cut. The World shows
+the offset along the dashed line from the cut to its placement. Pick a
+placed piece to copy it as a linked placement. See
+[Cutting and moving pieces](bsp-surgery.md) for the controls and save behaviour.
+
 The BSP's materials are read when it opens: element 0x20 bytes at
 `sbsp +0xa4`, the shader's id at `+0xc`, and each shader's base map
 (`native_render::load::base_map`). Retexturing is `MeshOp::SetMaterial`

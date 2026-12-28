@@ -15,7 +15,7 @@ use super::{FALLOFFS, Now, count, whole};
 use crate::app::bsp_build::{BuildOp, BuildTools, Way};
 use crate::app::bsp_edit::{BspAction, NOTHING_TO_SAVE};
 use crate::app::bsp_edit::properties::{self, Palette};
-use crate::app::bsp_surgery::SurgeryAction;
+use crate::app::bsp_surgery::{CutPivot, SurgeryAction};
 use crate::app::bsp_whole::{WholeAction, WholeMaterial, WholeSelect, WholeShape, WholeStatus, WholeTools};
 use crate::app::flat_picture::shrink;
 use crate::app::geometry_kind::CollisionView;
@@ -1153,9 +1153,9 @@ pub(super) fn make_placed(cx: &mut Cx<'_, '_>, now: &Now) {
     } else {
         None
     };
-    if Button::new("geometry-piece-own", "Make a placed piece", does).off(off).show(cx.ui) {
+    if Button::new("geometry-piece-own", "Make a placed piece", does).key(Bound::Focused("Return")).off(off).show(cx.ui) {
         let matrix = move_matrix([0.0; 3], 0.0);
-        let snip = SurgeryAction::Snip { to: SnipKind::Instance, matrix, role: None, landmark: false };
+        let snip = SurgeryAction::Snip { to: SnipKind::Instance, matrix, role: None, landmark: false, use_form_pivot: true };
         cx.actions.push(Action::Bsp(BspAction::Surgery(snip)));
     }
 }
@@ -1173,7 +1173,7 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     } else {
         None
     };
-    let tip = Tip::new("Moved by", "How far from where it is the piece goes");
+    let tip = Tip::new("Moved by", "How far from where it is the piece goes").key(Bound::Focused("Return"));
     let by = &mut cx.app.surgery.translate;
     let was = (*by != [0.0; 3]).then_some("0.00, 0.00, 0.00");
     if land::property(ui, "geometry-piece-by", tip, was, |width| {
@@ -1181,24 +1181,36 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool, join: &mut Caps) {
     }) {
         *by = [0.0; 3];
     }
-    let tip = Tip::new("Turned by", "How far the piece turns where it stands");
+    let tip = Tip::new("Turned by", "How far the piece turns about the pivot").key(Bound::Focused("Return"));
     land::number(ui, "geometry-piece-turn", tip, 0.0, &mut cx.app.surgery.rotate, |n| n.ends([-180.0, 180.0]).step(0.5, 0).unit("\u{b0}"));
-    if picked.is_none() {
-        let tip = Tip::new("Pivot", "The centre of the rim corners, or all corners if there is no rim");
-        if let Some(pivot) = now.pivot {
-            super::super::properties::shown(ui, "geometry-pivot", tip, pivot);
+    let has_foot = picked.and_then(|(d, _)| cx.app.modeling.session.snipped().get(d)).map_or(now.has_foot, |piece| !piece.caps.is_empty());
+    let id = "geometry-pivot";
+    let tip = Tip::new("Pivot", "The point the piece turns around").key(Bound::Focused("Return"));
+    let names = CutPivot::ALL.map(CutPivot::name);
+    let pivot = &mut cx.app.surgery.pivot;
+    let on = usize::from(*pivot == CutPivot::Piece || !has_foot);
+    land::property(ui, id, tip, None, |width| {
+        if let Some(n) = Combo::new(id, tip, names[on], width)
+            .off((!has_foot).then_some("This piece has no foot")).choose(ui, &names, on)
+        {
+            *pivot = CutPivot::ALL[n];
         }
-    }
+    });
     let matrix = move_matrix(cx.app.surgery.translate, cx.app.surgery.rotate);
     let off = off.filter(|_| picked.is_none());
+    let copy_does = if picked.is_some() {
+        "Puts a linked copy there. It shares the picked piece until saved"
+    } else {
+        "Leaves it where it is and puts another there"
+    };
     if let Some(action) = piece_actions(ui, &[
-        Button::new("geometry-piece-move", "Move the piece", "Cuts it out, closes the hole and puts it there").off(off),
-        Button::new("geometry-piece-copy", "Copy the piece", "Leaves it where it is and puts another there").off(off),
+        Button::new("geometry-piece-move", "Move the piece", "Cuts it out, closes the hole and puts it there").key(Bound::Focused("Return")).off(off),
+        Button::new("geometry-piece-copy", "Copy the piece", copy_does).key(Bound::Focused("Return")).off(off),
     ]) {
         let copy = action == 1;
         cx.actions.push(act(match picked {
-            Some((definition, placement)) => SurgeryAction::Place { definition, placement, matrix, copy },
-            None => SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false },
+            Some((definition, placement)) => SurgeryAction::Place { definition, placement, matrix, copy, use_form_pivot: true },
+            None => SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false, use_form_pivot: true },
         }));
     }
     if !cx.app.bsp.build.piece {
@@ -1461,9 +1473,23 @@ fn cut_checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus, form: &mut Form, 
                 {
                     go = Some((cut.at, true));
                 }
-                let why = "Saving puts each copy into its room. The game cannot load new shared copies yet";
-                Row::new("geometry-shared", "Shared copies").icon(Icon::Lock).pitch(size::MESSAGE_ROW)
-                    .note("Unavailable").does(why).off(Some(why)).show(ui);
+                let linked = cut.placed.and_then(|(d, p)| {
+                    let copies = session.snipped().get(d)?.placements.len();
+                    (copies > 1).then_some((d, p, copies))
+                });
+                if let Some((definition, placement, copies)) = linked {
+                    let note = format!("{copies} linked");
+                    if Row::new("geometry-shared", "Shared copies").icon(Icon::Link).pitch(size::MESSAGE_ROW)
+                        .note(&note).does("Picks the next linked placement. Save puts each copy into its room").show(ui).clicked
+                    {
+                        let on = cx.app.surgery.instance.filter(|&(d, _)| d == definition).map_or(placement, |(_, p)| p);
+                        cx.actions.push(Action::Bsp(BspAction::Surgery(SurgeryAction::PickInstance(Some((definition, (on + 1) % copies))))));
+                    }
+                } else {
+                    let why = "Saving puts each copy into its room. The game cannot load new shared copies yet";
+                    Row::new("geometry-shared", "Shared copies").icon(Icon::Lock).pitch(size::MESSAGE_ROW)
+                        .note("Unavailable").does(why).off(Some(why)).show(ui);
+                }
             }
         });
         if cx.app.bsp.build.piece {

@@ -505,9 +505,13 @@ impl WholeInput {
 
         if drag.is_none() && self.gesture.is_none()
             && let Some(cut) = desk.surgery.last(&desk.modeling.session)
-            && let Some(at) = px(cut.at)
         {
-            crate::ui::kit::overlay::offset_label(ui, at, origin, size, &cut.offset());
+            let active = desk.surgery.instance.filter(|&(d, _)| cut.placed.is_some_and(|(own, _)| d == own));
+            let at = active.and_then(|(d, p)| Some(desk.modeling.session.snipped().get(d)?.placements.get(p)?.position))
+                .unwrap_or(cut.at);
+            if let (Some(a), Some(b)) = (px(cut.origin), px(at)) {
+                crate::ui::kit::overlay::offset_connector(ui, a, b, origin, size, &cut.offset(at));
+            }
         }
 
         // The gesture.

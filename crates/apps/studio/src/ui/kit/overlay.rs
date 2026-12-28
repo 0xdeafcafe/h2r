@@ -13,20 +13,61 @@ thread_local! {
     static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
-/// A read-only position label beside a projected handle. Hide it when
-/// off the picture or under another recorded label.
-pub(crate) fn offset_label(ui: &Ui, at: [f32; 2], origin: [f32; 2], size: [f32; 2], words: &str) {
+/// A dashed displacement guide with a glass callout halfway along it.
+pub(crate) fn offset_connector(ui: &Ui, from: [f32; 2], to: [f32; 2], origin: [f32; 2], size: [f32; 2], words: &str) {
+    use super::{bar, tokens as t, touch};
+
+    const DASH: f32 = 6.0;
+    const GAP: f32 = 4.0;
+    let delta = [to[0] - from[0], to[1] - from[1]];
+    let length = delta[0].hypot(delta[1]);
+    if !length.is_finite() || length < 1.0 {
+        return;
+    }
+    let right = [0, 1].map(|i| origin[i] + size[i]);
+    let dl = theme::paint();
+    let _clip = dl.clip(origin, right);
+    let along = |d: f32| [0, 1].map(|i| from[i] + delta[i] * (d / length).min(1.0));
+    // Clip the span before stepping through its dashes, including when a
+    // perspective projection takes one end well outside the picture.
+    let mut visible = [0.0, length];
+    for i in 0..2 {
+        if delta[i] == 0.0 {
+            if !(origin[i]..=right[i]).contains(&from[i]) {
+                return;
+            }
+        } else {
+            let a = (origin[i] - from[i]) / delta[i] * length;
+            let b = (right[i] - from[i]) / delta[i] * length;
+            visible[0] = visible[0].max(a.min(b));
+            visible[1] = visible[1].min(a.max(b));
+        }
+    }
+    if visible[0] >= visible[1] {
+        return;
+    }
+    let pitch = DASH + GAP;
+    let mut at = (visible[0] / pitch).floor() * pitch;
+    // Bound the loop in screen points, including very distant projections.
+    let dashes = (((visible[1] - at) / pitch).ceil() as usize).min(1000);
+    for _ in 0..dashes {
+        dl.add_line(along(at), along(at + DASH), theme::ink(t::POSE_JOINT)).thickness(1.5).build();
+        at += pitch;
+    }
     let [w, h] = ui.calc_text_size(words);
-    let [x, y] = [at[0] + 14.0, at[1] + 14.0];
-    if x < origin[0] || y < origin[1] || x + w > origin[0] + size[0] || y + h > origin[1] + size[1] { return; }
+    let pad = t::space::WORD;
+    let height = t::size::TOOL;
+    let width = w.ceil() + 2.0 * pad;
+    let mid = along(length * 0.5);
+    let [x, y] = [(mid[0] - width * 0.5).round(), (mid[1] - height * 0.5).round()];
+    if x < origin[0] || y < origin[1] || x + width > right[0] || y + height > right[1] { return; }
     if overlay_texts().iter().any(|note| {
         let [l, t, r, b] = note.rect;
-        x < r && x + w > l && y < b && y + h > t
+        x < r && x + width > l && y < b && y + height > t
     }) { return; }
-    let ink = theme::paint();
-    ink.add_text([x + 1.0, y + 1.0], theme::ink(super::tokens::OVERLAY_TEXT_SHADOW), words);
-    ink.add_text([x, y], theme::ink(super::tokens::MARK), words);
-    record_overlay(words, [x, y], [w, h]);
+    bar::glass_face(&dl, [x, y], [x + width, y + height]);
+    touch::text(ui, &dl, x + pad, y, height, width - 2.0 * pad + 1.0, t::TEXT, words);
+    record_overlay(words, [x + pad, touch::mid(y, height, h)], [w, h]);
 }
 
 /// Starts recording this frame's text.

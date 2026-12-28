@@ -97,7 +97,7 @@ struct Now {
     save_off: Option<String>,
     cut_cost: Option<geometry_edit::Fill>,
     cut_materials: Option<usize>,
-    pivot: Option<&'static str>,
+    has_foot: bool,
 }
 
 #[derive(Default)]
@@ -139,12 +139,12 @@ impl Now {
         self.rooms = desk.whole_rooms_selected();
         let meshes = desk.whole_meshes();
         self.has_faces = meshes.iter().any(|(_, mesh)| mesh.selection().faces().next().is_some());
-        self.pivot = match self.rooms.as_slice() {
+        self.has_foot = match self.rooms.as_slice() {
             [room] if self.has_faces && app.bsp.build.piece => meshes.iter()
                 .find(|(t, _)| t.kind == TargetKind::Cluster && t.index == *room)
                 .and_then(|(_, mesh)| mesh.snip_rim().ok())
-                .map(|(foot, _)| if foot.is_empty() { "Middle of the piece" } else { "Middle of the foot" }),
-            _ => None,
+                .is_some_and(|(foot, _)| !foot.is_empty()),
+            _ => false,
         };
         self.material = app.whole_selected_material();
         self.materials = app.whole_material_faces().into_iter().collect();

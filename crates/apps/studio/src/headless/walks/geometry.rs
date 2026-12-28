@@ -3,7 +3,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use dear_imgui_rs::Key;
 use geometry_edit::CollisionState;
 use geometry_edit::mesh_edit::SelectMode;
-use geometry_edit::mesh_edit::math::sub;
+use geometry_edit::mesh_edit::math::{add, centroid, length, sub};
 use serde_json::json;
 
 use super::{Button, Step, Walk, walk, world::point};
@@ -207,6 +207,80 @@ fn room_properties(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
         palette_choice(w, "geometry-sounds-like", "###geometry-sounds-like", sound)?;
     }
     Ok(())
+}
+
+fn place_from_cut(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
+    w.look(wall.eye(-1.), wall.centre)?;
+    w.key(Key::Key4)?;
+    ensure!(w.app.bsp.build.piece, "4 did not take Pieces");
+    w.click(&point(w.project(wall.cap(DISTANCE))?))?;
+    let mesh = w.app.modeling.session.mesh(wall.room).context("no wall mesh")?;
+    ensure!(mesh.selection().faces().count() > 1, "Pieces did not take the cap and sides");
+    bar_tool(w, "###geometry-piece-own")?;
+    let session = &w.app.modeling.session;
+    ensure!(session.snipped().len() == 1 && session.placed_pieces() == 1,
+        "Make a placed piece did not cut one definition: {:?}", w.app.unseen_error());
+    ensure!(w.app.surgery.last(session).is_some_and(|c| c.opening), "the cut has no old opening");
+    wall.surface(&w.app, 0., wall.old)
+}
+
+fn cut_number(w: &mut Walk<'_>, id: &str, words: &str) -> Result<()> {
+    w.reveal(PANE, id)?;
+    w.click(id)?;
+    w.input(Step::Type(words.into()))?;
+    w.key(Key::Enter)
+}
+
+fn linked_copy(w: &mut Walk<'_>) -> Result<()> {
+    let (at, middle, mesh) = {
+        let piece = w.app.modeling.session.snipped().first().context("no piece to copy")?;
+        let points: Vec<_> = piece.mesh.vert_ids().map(|v| piece.mesh.position(v)).collect();
+        (piece.placements[0], centroid(&points), piece.mesh.clone())
+    };
+    ensure!(length(middle) > 0.02, "the foot and middle must differ to test the pivot");
+    w.reveal(PANE, "###geometry-pivot")?;
+    w.click("###geometry-pivot")?;
+    w.click("###menu-geometry-pivot-1")?;
+    ensure!(w.app.surgery.pivot == crate::app::bsp_surgery::CutPivot::Piece, "Pivot did not take the middle");
+    cut_number(w, "##geometry-piece-by-0", "0.75")?;
+    cut_number(w, "##geometry-piece-turn", "90")?;
+    ensure!(w.app.surgery.translate == [0.75, 0., 0.] && w.app.surgery.rotate == 90., "the move fields did not take their numbers");
+    w.reveal(PANE, "###geometry-piece-copy")?;
+    w.click("###geometry-piece-copy")?;
+    let session = &w.app.modeling.session;
+    let piece = session.snipped().first().context("the definition went away")?;
+    ensure!(session.snipped().len() == 1 && piece.placements.len() == 2 && std::sync::Arc::ptr_eq(&mesh, &piece.mesh),
+        "Copy did not share the original definition: {:?}", w.app.unseen_error());
+    let copy = piece.placements[1];
+    ensure!(length(sub(copy.apply(middle), add(at.apply(middle), [0.75, 0., 0.]))) < 0.001,
+        "the linked copy turned about the wrong pivot");
+    w.reveal(PANE, "###geometry-shared")?;
+    w.click("###geometry-shared")?;
+    ensure!(w.app.surgery.instance == Some((0, 0)), "Shared copies did not pick the original");
+    w.click("###geometry-shared")?;
+    ensure!(w.app.surgery.instance == Some((0, 1)), "Shared copies did not pick the copy");
+
+    let cut = w.app.surgery.last(&w.app.modeling.session).context("no cut marks")?;
+    let [a, b] = [w.project(cut.origin)?, w.project(copy.position)?];
+    let offset = cut.offset(copy.position);
+    let chip = w.h.overlay.iter().find(|line| line.text == offset).context("no cut offset callout")?;
+    let [l, t, r, btm] = chip.rect;
+    ensure!(((l + r - a[0] - b[0]) * 0.5).abs() < 2. && ((t + btm - a[1] - b[1]) * 0.5).abs() < 2.,
+        "the offset callout is not halfway along its connector");
+    Ok(())
+}
+
+fn undo_cut(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
+    w.shortcut(Key::Z, false)?;
+    ensure!(w.app.modeling.session.placed_pieces() == 1, "one Undo did not take out the linked copy");
+    ensure!(w.app.surgery.last(&w.app.modeling.session).is_some_and(|c| c.placed == Some((0, 0))),
+        "Undo did not restore the original cut marks");
+    w.shortcut(Key::Z, false)?;
+    ensure!(w.app.modeling.session.placed_pieces() == 0, "one Undo did not take back the cut");
+    wall.surface(&w.app, DISTANCE, wall.old)?;
+    w.look(wall.eye(-1.), wall.centre)?;
+    face_mode(w, true)?;
+    w.click(&point(w.project(wall.cap(DISTANCE))?))
 }
 
 fn pull_arrows(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
@@ -426,6 +500,9 @@ fn coagulation_base_wall() -> Result<()> {
             wall.surface(&w.app, DISTANCE, wall.old)?;
             in_step(&w.app, wall)
         });
+        w.step("cut-place", |w| place_from_cut(w, wall()?));
+        w.step("cut-shared-copy", linked_copy);
+        w.step("cut-undo", |w| undo_cut(w, wall()?));
         w.step("collision", |w| {
             if w.h.scene.find(&format!("{PANE}>###geometry-collision")).is_err() {
                 w.reveal(PANE, "###geometry-options")?;
