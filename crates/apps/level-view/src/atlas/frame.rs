@@ -39,6 +39,11 @@ impl Frame {
         std::array::from_fn(|k| self.min[k] + uv[k] * self.span)
     }
 
+    /// Keep a label-height strip available even beside a solid square room.
+    pub fn with_margin(self) -> Self {
+        Self { min: self.min.map(|v| v - self.span * 0.035), span: self.span * 1.07 }
+    }
+
     pub fn zoom(&mut self, at: [f32; 2], wheel: f32) {
         let anchor = self.point(at);
         self.span = (self.span * 1.22f32.powf(-wheel)).clamp(0.1, SIDE as f32 * 2.);
@@ -65,11 +70,13 @@ impl Atlas {
     /// Direct neighbours only. A road touching a neighbour must not pull
     /// the rest of the level back into the frame.
     pub fn focus(&self, current: Option<u16>) -> Frame {
-        let Some(here) = current.and_then(|i| self.parts.get(usize::from(i))) else {
-            return Frame::default();
-        };
+        current.and_then(|i| self.parts.get(usize::from(i))).map(|p| p.neighbours).unwrap_or_default()
+    }
+
+    pub(super) fn neighbour_frame(&self, index: usize) -> Frame {
+        let here = &self.parts[index];
         let group = self.parts.iter().filter(|p| std::ptr::eq(*p, here) || touches(here, p));
-        Frame::fit(group.flat_map(|p| p.rings.iter().flatten().map(|&v| self.project(v))))
+        Frame::fit(group.flat_map(|p| p.rings.iter().flatten().map(|&v| self.project(v)))).with_margin()
     }
 }
 

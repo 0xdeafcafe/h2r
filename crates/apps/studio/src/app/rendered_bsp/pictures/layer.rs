@@ -68,7 +68,7 @@ fn exterior(bytes: &[u8], side: usize) -> Vec<Edge> {
     outside[0] = true;
     while let Some(i) = todo.pop() {
         let (x,y) = (i%side, i/side);
-        let mut offer = |j| {
+        let mut offer = |j: usize| {
             if !outside[j] && bytes[4*j+3] == 0 {
                 outside[j] = true;
                 todo.push(j);
@@ -107,16 +107,25 @@ fn crop(bytes: &[u8], side: usize, lo: [usize;2], hi: [usize;2], w: usize, h: us
     let mut rgba = BACK.repeat(w*h);
     if hi[0] > lo[0] && hi[1] > lo[1] {
         let extent = [hi[0]-lo[0], hi[1]-lo[1]];
-        let step = (extent[0] as f32 / w as f32).max(extent[1] as f32 / h as f32)
-            .min(extent[0].min(extent[1]) as f32 / h as f32 * 1.6).max(0.1);
+        // Preserve the short dimension and crop the long one. A portrait
+        // BSP gets a readable cross-section instead of a hairline.
+        let step = (extent[0] as f32 / w as f32).min(extent[1] as f32 / h as f32).max(0.1);
         let centre = [0,1].map(|k| (lo[k]+hi[k]) as f32 / 2.);
         let mut best = f32::INFINITY;
         let mut focus = centre;
-        for (i,p) in bytes.chunks_exact(4).enumerate() {
-            if p[3] == 0 { continue; }
-            let xy = [(i%side) as f32 + 0.5, (i/side) as f32 + 0.5];
-            let d = (xy[0]-centre[0]).powi(2) + (xy[1]-centre[1]).powi(2);
-            if d < best { focus = xy; best = d; }
+        // Prefer a broad stretch of the road nearest the middle. Looking
+        // at the bounding centre alone can land in a courtyard or a gap.
+        for (y,line) in bytes.chunks_exact(4*side).enumerate() {
+            let mut start = None;
+            for x in 0..=side {
+                if x < side && line[4*x+3] != 0 {
+                    start.get_or_insert(x);
+                } else if let Some(first) = start.take() {
+                    let xy = [(first+x) as f32 * 0.5, y as f32 + 0.5];
+                    let d = (xy[0]-centre[0]).hypot(xy[1]-centre[1]) - (x-first) as f32;
+                    if d < best { focus = xy; best = d; }
+                }
+            }
         }
         for (i,p) in rgba.chunks_exact_mut(4).enumerate() {
             let mut sum = [0u32;3];

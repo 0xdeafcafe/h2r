@@ -7,7 +7,7 @@ use super::{App, RenderedBsp};
 use crate::app::map_pack::Picture;
 
 mod layer;
-pub(crate) use layer::{Edge, Prepared};
+pub(crate) use layer::Prepared;
 
 #[derive(Default)]
 pub(crate) struct Pictures {
@@ -16,6 +16,9 @@ pub(crate) struct Pictures {
     warning: Option<String>,
     pub open: bool,
     pub pending: bool,
+    /// A pick made before the first wall plan. Only complete its camera
+    /// move if the user hasn't flown elsewhere meanwhile.
+    pub entry: Option<(u16, [f32; 3])>,
     pub requested: std::cell::Cell<bool>,
     view: Option<(Option<u16>, Frame)>,
 }
@@ -52,14 +55,11 @@ impl App {
         let pictures = &self.areas.rendered.pictures;
         let Some(atlas) = &pictures.atlas else { return Vec::new() };
         let at = pictures.frame(self.bsp_now()).point(xy);
-        let mut hits = atlas.hits(at);
-        for (i, layer) in pictures.layers.iter().enumerate() {
-            if layer.data.textured && layer.data.contains(at) && !hits.contains(&(i as u16)) {
-                hits.push(i as u16);
-            }
-        }
-        hits.sort_unstable();
-        hits
+        let floors = atlas.hits(at);
+        pictures.layers.iter().enumerate().filter_map(|(i, layer)| {
+            let on = if layer.data.textured { layer.data.contains(at) } else { floors.contains(&(i as u16)) };
+            on.then_some(i as u16)
+        }).collect()
     }
 
     pub(crate) fn bsp_cycle(&self, xy: [f32; 2]) -> Option<u16> {
@@ -104,7 +104,9 @@ impl RenderedBsp {
 impl Pictures {
     pub(crate) fn install(&mut self, atlas: Arc<Atlas>, layers: Vec<Prepared>) {
         self.pending = false;
-        if self.atlas.is_some() { return; }
+        // A cold PNG export may have made a temporary plan while the
+        // worker owned the exact mesh runs. Keep its layers and atlas paired.
+        self.reset();
         self.layers = layers.into_iter().map(Layer::new).collect();
         self.atlas = Some(atlas);
     }

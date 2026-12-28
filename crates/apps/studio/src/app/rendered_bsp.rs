@@ -218,6 +218,10 @@ impl App {
     pub fn frame_bsp(&mut self, index: u16) -> bool {
         let list = self.scenario_bsps();
         if list.len() > 1 {
+            if self.areas.rendered.pictures.pending {
+                self.areas.rendered.pictures.entry = Some((index, self.session.camera().eye()));
+                return false;
+            }
             self.prepare_bsp_map();
             if let Some(part) = self.bsp_atlas().and_then(|a| a.parts.get(usize::from(index)))
                 && part.mask.iter().any(|&v| v != 0)

@@ -1493,7 +1493,15 @@ impl App {
         for event in events {
             use bsp_cache::Event;
             match event {
-                Event::Plan(atlas, layers) => self.areas.rendered.pictures.install(atlas, layers),
+                Event::Plan(atlas, layers) => {
+                    let pictures = &mut self.areas.rendered.pictures;
+                    pictures.install(atlas, layers);
+                    if let Some((index, eye)) = pictures.entry.take()
+                        && self.bsp_now() == Some(index) && self.session.camera().eye() == eye
+                    {
+                        self.frame_bsp(index);
+                    }
+                }
                 Event::Ready(i, data) => self.areas.rendered.pictures.receive(i, data),
                 Event::Failed(index, reason) => {
                     let reason = match index.and_then(|i| self.scenario_bsps().get(i).map(|b| b.plain())) {

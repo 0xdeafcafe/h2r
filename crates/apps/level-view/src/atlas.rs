@@ -21,6 +21,8 @@ pub struct Part {
     /// One byte per pixel, 255 on a floor. Row zero is north (+Y).
     pub mask: Vec<u8>,
     pub frame: Frame,
+    /// View including floors in direct contact, computed once on the worker.
+    pub neighbours: Frame,
     /// Preserve the source polygons for the worker's independent, finer cut.
     pub rings: Vec<Vec<Vec3>>,
     pub deck: f32,
@@ -162,6 +164,9 @@ impl Survey {
             atlas.parts.push(part);
         }
         for (part, rings) in atlas.parts.iter_mut().zip(self.floors) { part.rings = rings; }
+        for i in 0..atlas.parts.len() {
+            atlas.parts[i].neighbours = atlas.neighbour_frame(i);
+        }
         atlas
     }
 }
@@ -249,7 +254,7 @@ impl Atlas {
         let eye = add(start.unwrap_or(feet), [0., 0., EYE_HEIGHT]);
         let forward = self.long_view(eye, surfaces, &mask);
         let frame = Frame::fit(floors.iter().flat_map(|r| r.iter().map(|&p| self.project(p))));
-        Part { mask, floor, walls, eye, forward, cut: cut + EYE_HEIGHT * 1.5, frame, deck, rings: Vec::new() }
+        Part { mask, floor, walls, eye, forward, cut: cut + EYE_HEIGHT * 1.5, frame, neighbours: Frame::default(), deck, rings: Vec::new() }
     }
 
     // Test pixel centres against the original ring, including any concavity.

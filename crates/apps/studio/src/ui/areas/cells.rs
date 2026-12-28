@@ -67,7 +67,7 @@ pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>)
         let following = picker.follow;
         let next = choice.view.or_else(|| {
             let i = usize::from(choice.frame?);
-            Some(atlas?.parts.get(i)?.frame)
+            Some(atlas?.parts.get(i)?.frame.with_margin())
         }).unwrap_or(view);
         if atlas.is_some() {
             if next != view { crate::perf::keep_drawing("BSP framing"); }
