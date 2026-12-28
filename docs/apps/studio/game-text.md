@@ -21,7 +21,8 @@ session is paused, and tries again five seconds after a failure.
 | The game | What ick keeps |
 |---|---|
 | begins the same level again | what the log said, as the game says most things once; not the scripts that stopped |
-| opens another level, or is another game | nothing |
+| opens another level | what was said since its load began |
+| is another game | nothing |
 | stops | everything, until the next run |
 
 Nothing shows unless the game's level is the one that is open.

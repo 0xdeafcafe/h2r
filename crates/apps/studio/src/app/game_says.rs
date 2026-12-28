@@ -81,6 +81,8 @@ enum Turn {
     Again,
     /// Another level, or another game.
     Other,
+    /// The load that was seen to begin was of another level.
+    Landed,
 }
 
 /// The run of a level a reading is of.
@@ -107,8 +109,11 @@ impl Run {
     fn after(&self, last: Option<&Run>) -> Turn {
         let Some(last) = last else { return Turn::Other };
         // The game's own count never goes back while it runs.
-        if self.ticks < last.ticks || self.map != last.map && self.map.is_some() && last.map.is_some() {
+        if self.ticks < last.ticks {
             return Turn::Other;
+        }
+        if self.map != last.map && self.map.is_some() && last.map.is_some() {
+            return if last.loading { Turn::Landed } else { Turn::Other };
         }
         let began = self.loading && !last.loading;
         // A load was seen to begin, so what follows it is the same run.
@@ -179,8 +184,13 @@ fn stops(reply: &Value, since: u64) -> Result<(Vec<Said>, u64), String> {
 fn read(client: &mut Client, mark: &Mark) -> Result<Reading, String> {
     let why = |e: agent_proto::CallError| e.to_string();
     let status: Status = serde_json::from_value(client.call(method::STATUS, Value::Null).map_err(why)?).map_err(|e| e.to_string())?;
-    let run = Run::of(&status.at);
+    let mut run = Run::of(&status.at);
     let turn = run.after(mark.run.as_ref());
+    if run.map.is_none() && turn != Turn::Other {
+        // A load may not name its level: the one before is what the next
+        // name is told apart from.
+        run.map = mark.run.as_ref().and_then(|last| last.map.clone());
+    }
     let mut next = mark.clone();
     if turn == Turn::Other && mark.run.as_ref().is_some_and(|last| run.ticks < last.ticks) {
         // Another game has a log of its own.
@@ -300,7 +310,7 @@ impl Known {
     /// What a press does, for a tooltip and the status bar.
     pub(crate) fn does(&self) -> String {
         match (self.goes(), self.placed.len()) {
-            (Goes::Script, _) => "Goes to where it stopped in the script".to_owned(),
+            (Goes::Script, _) => "Goes to its line in the scripts".to_owned(),
             (Goes::Placed, 1) => format!("Goes to {}", self.name),
             (Goes::Placed, n) => format!("Selects every {} in the level, {n} of them", self.name),
             (Goes::Tag, _) => format!("Opens {}, which stands nowhere in the level itself", self.name),
@@ -326,6 +336,8 @@ pub(crate) struct GameSays {
     mark: Mark,
     /// The endpoint [`Self::mark`] is of.
     of: Option<Endpoint>,
+    /// The last report from before the level was begun again.
+    before: u64,
     /// The level the reports are of.
     map: Option<String>,
     began: Instant,
@@ -347,6 +359,7 @@ impl Default for GameSays {
             reader: None,
             mark: Mark::default(),
             of: None,
+            before: 0,
             map: None,
             began: Instant::now(),
             again: None,
@@ -372,8 +385,13 @@ impl GameSays {
             // The game says most things once however often a level is begun,
             // so what its log said of this level still stands. A script that
             // stopped has not stopped in this run.
-            Turn::Again => self.reports.keep(|r| r.kind != Kind::Script || matches!(r.subject, Subject::Name(_))),
+            Turn::Again => {
+                self.before = self.reports.rows().last().map_or(0, |r| r.id);
+                self.reports.keep(|r| r.kind != Kind::Script || matches!(r.subject, Subject::Name(_)));
+            }
             Turn::Other => self.reports.clear(),
+            // What was said during the load is of the level it was of.
+            Turn::Landed => self.reports.keep(|r| r.id > self.before),
         }
         if reading.map.is_some() {
             self.map = reading.map;
@@ -735,6 +753,21 @@ mod tests {
         assert_eq!(says.reports.rows().iter().map(|r| r.kind).collect::<Vec<_>>(), [Kind::Model]);
         says.take(reading(Turn::Other, Vec::new()), None);
         assert!(says.reports.rows().is_empty());
+    }
+
+    #[test]
+    fn what_is_said_during_a_load_is_of_the_level_that_comes() {
+        let old = run(100, 1, Some("lockout"), 50, false);
+        // The load names no level, so `read` keeps the one before.
+        let load = run(130, 1, Some("lockout"), 0, true);
+        assert_eq!(run(130, 1, None, 0, true).after(Some(&old)), Turn::Again);
+        assert_eq!(run(190, 2, Some("ascension"), 30, false).after(Some(&load)), Turn::Landed);
+        let mut says = GameSays::default();
+        says.take(reading(Turn::Other, vec![said(Subject::Tag(0xe174_0001), Kind::Model)]), None);
+        says.take(reading(Turn::Again, vec![said(Subject::Tag(0xe175_0002), Kind::Model)]), None);
+        assert_eq!(says.reports.rows().len(), 2);
+        says.take(reading(Turn::Landed, Vec::new()), None);
+        assert_eq!(says.reports.rows().iter().map(|r| r.subject.clone()).collect::<Vec<_>>(), [Subject::Tag(0xe175_0002)]);
     }
 
     #[test]
