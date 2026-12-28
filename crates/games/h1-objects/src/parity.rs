@@ -1,4 +1,5 @@
 //! Independent behaviour references from the owner's Halo 1 Xbox cache and executable.
+pub use h1_contract::physics::curve;
 use crate::{Error, Result, h1};
 use h1_map::{H1Map, Tag};
 use std::collections::BTreeSet;

@@ -1,5 +1,6 @@
 //! Behavioural parity uses the controller connection for the entire case.
 mod biped;
+mod curve;
 mod weapon;
 use agent_proto::Client;
 use anyhow::{Context, Result, bail, ensure};
@@ -16,7 +17,9 @@ use std::{
 
 static HELP: Help = Help {
     name: "h2 parity",
-    usage: &["h2 parity <ISO> <DATA> <CASE> <SOCKET> [--round-only | --objects-only]"],
+    usage: &["h2 parity <ISO> <DATA> <CASE> <SOCKET> [--round-only | --objects-only]",
+        "h2 parity curve capture SUBJECT CASE SOCKET PATH [VEHICLE]",
+        "h2 parity curve check EXPECTED PROBE"],
     summary: "Check a running Halo 1 level against the original disc: round timing, weapons and bipeds.",
     commands: &[],
     options: &[
@@ -218,6 +221,9 @@ fn open_level(data: &Path, stem: &str, sandbox: &str) -> Result<map::Map<Cursor<
 pub fn run(args: Vec<String>) -> Result<()> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         HELP.exit();
+    }
+    if args.first().is_some_and(|s| s == "curve") {
+        return curve::run(&args[1..]);
     }
     if let Some(flag) = args
         .iter()
