@@ -15,6 +15,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use surface_materials::Kind;
+use surface_materials::lay::{self, Lay, MOST_TIMES};
+
 use crate::area::Area;
 use crate::rules::{MAX_RULES, Rule};
 use crate::sheet::{Draft, Ground};
@@ -49,11 +52,35 @@ pub struct Material {
     /// Its rules and hand paint are kept.
     #[serde(default = "yes")]
     pub shown: bool,
+    /// How often its picture repeats along a square of ground
+    /// ([`surface_materials::ground::TILE`]). `None` is as it comes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub times: Option<u8>,
+    /// Quarter turns of its picture, 0 to 3.
+    #[serde(default, skip_serializing_if = "no_turn")]
+    pub turns: u8,
+    /// What it sounds like underfoot in a built map. `None` is what it is a
+    /// picture of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sounds: Option<Kind>,
+}
+
+fn no_turn(turns: &u8) -> bool {
+    *turns == 0
 }
 
 impl Material {
     pub fn new(name: impl Into<String>) -> Material {
-        Material { name: name.into(), shown: true }
+        Material { name: name.into(), shown: true, times: None, turns: 0, sounds: None }
+    }
+
+    /// Its name for what draws it, which says how its picture lies.
+    pub fn drawn(&self) -> String {
+        // The plain material is drawn with no picture.
+        if self.name == "dev" {
+            return self.name.clone();
+        }
+        lay::write(&self.name, Lay { times: self.times, turns: self.turns })
     }
 }
 
@@ -92,8 +119,14 @@ impl Paint {
             return Err(bad("materials", format!("{n}; the game's ground holds 1 to {MAX_MATERIALS}")));
         }
         for (k, m) in self.materials.iter().enumerate() {
-            if m.name.is_empty() || m.name.len() > MAX_NAME {
+            if m.name.is_empty() || m.drawn().len() > MAX_NAME {
                 return Err(bad("materials", format!("a name takes 1 to {MAX_NAME} characters")));
+            }
+            if m.times.is_some_and(|n| !(1..=MOST_TIMES).contains(&n)) {
+                return Err(bad("texture size", format!("it repeats 1 to {MOST_TIMES} times in a square of ground")));
+            }
+            if m.turns > 3 {
+                return Err(bad("texture turn", "it takes 0 to 3 quarter turns"));
             }
             if self.find(&m.name) != Some(k) {
                 return Err(bad("materials", format!("\"{}\" is there twice", m.name)));

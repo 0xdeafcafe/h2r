@@ -351,11 +351,24 @@ Paint, the paint eraser, Blend or Stamp. In Paint > Things, Return lays one dab 
 picked rocks or plants.
 
 In Paint, each row shows a thumbnail, visibility and measured coverage.
-The selected material's rows show the shared tile size, orientation and
-footstep rule. The ground mesh uses world X and negative Y divided by the
-set's repeat (`level_objects::ground::mesh_with_edges`). The dominant
-material at a point supplies its surface. A layer stores a name and a
-visibility flag. There are no independent size, rotation or sound fields.
+Under them are the picked layer's own fields:
+
+| Field | What it does | Where it shows |
+|---|---|---|
+| Material | Browse finds another, Open opens its shader where the level has it, Clear leaves the layer plain (`dev`) | everywhere |
+| Texture size | how far one repeat reaches, 1 to 16 units. It goes to the nearest size that fits a square of ground (16 units) a whole number of times, so its edges meet | everywhere |
+| Turn | quarter turns, for the same reason | everywhere |
+| Sounds like | the global material of the built ground: grass, dirt, sand, snow or rock. Until it is set, what the layer is a picture of | the built level |
+
+A layer holds them as `times`, `turns` and `sounds`
+(`ground_edit::Material`), left out of the file until they are set. A live
+patch and Studio's picture know a material by its name alone, so there the
+size and turn are the end of it, `ground/coagulation_grass?times=4&turns=1`
+(`surface_materials::lay`, `Material::drawn`), and the picture is repeated and
+turned to match (`level_objects::ground::picture::laid`). The build gives each
+grain its own repeat (`starter_map::ground`, **Test**
+`a_layer_is_built_in_its_own_size_turn_and_sound`).
+
 **Paint plants** opens the desktop Things brush on Plants. Its placements
 remain separate from the paint weights. See
 `ui/screens/world/paint.rs` and `ui/screens/world/paint/things.rs`.

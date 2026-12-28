@@ -302,6 +302,26 @@ fn paint_ops_read_back_from_json() {
     }
 }
 
+#[test]
+fn a_layers_size_and_turn_are_in_the_name_that_draws_it_and_nothing_is_painted_again() {
+    let mut g = level(2);
+    painted(&mut g, &["grass", "dirt"], vec![]);
+    let plain = serde_json::to_string(g.paint()).expect("writes");
+    assert!(!["times", "turns", "sounds"].iter().any(|k| plain.contains(k)), "{plain}");
+    let mut paint = g.paint().clone();
+    (paint.materials[1].times, paint.materials[1].turns) = (Some(4), 1);
+    let change = checked(&mut g, &Op::Paint(Repaint { paint: paint.clone(), swap: vec![] }));
+    assert_eq!(change.blocks.len(), 4, "every patch is told");
+    assert_eq!(g.patch([0, 0]).expect("a patch").materials, ["grass", "dirt?times=4&turns=1"]);
+    paint.materials[1].sounds = Some(crate::Kind::Snow);
+    let change = checked(&mut g, &Op::Paint(Repaint { paint: paint.clone(), swap: vec![] }));
+    assert!(change.blocks.is_empty(), "a sound is not seen");
+    for (times, turns) in [(Some(0), 0), (Some(17), 0), (None, 4)] {
+        (paint.materials[1].times, paint.materials[1].turns) = (times, turns);
+        assert!(g.clone().apply(&Op::Paint(Repaint { paint: paint.clone(), swap: vec![] })).is_err());
+    }
+}
+
 fn stroke(brush: Brush, path: Vec<[f32; 2]>, radius: f32) -> Op {
     Op::Stroke(Stroke { soft: 0.0, ..Stroke::new(brush, path, radius) })
 }

@@ -28,6 +28,14 @@ fn action(w: &mut Walk<'_>, pane: &str, id: &str) -> Result<()> {
     w.click(&format!("{pane}>{id}"))
 }
 
+/// Types `words` in the number `id` of a pane.
+fn type_number(w: &mut Walk<'_>, pane: &str, id: &str, words: &str) -> Result<()> {
+    action(w, pane, &format!("{id}-press"))?;
+    w.input(Step::Type(words.into()))?;
+    w.key(Key::Enter)?;
+    w.input(Step::Wait(3))
+}
+
 fn take(w: &mut Walk<'_>, tool: WorldTool) -> Result<()> {
     let target = format!("strip-world>##{}", tool.id());
     if w.app.world_tool() != tool {
@@ -305,6 +313,30 @@ fn paint_a_ground_layer() -> Result<()> {
             ensure!(recipe(&w.app)? == stamped, "Blend was not one Undo step");
             w.shortcut(Key::Z, false)?;
             ensure!(recipe(&w.app)? == painted, "Stamp was not one Undo step");
+            clear_pointer(w)
+        });
+        w.step("layer-size-turn-and-sound", |w| {
+            let layer = |w: &Walk<'_>| w.app.coat().map(|c| c.materials[1].clone()).context("no layers");
+            type_number(w, PAINT, "##paint-repeat", "4")?;
+            ensure!(layer(w)?.times == Some(4), "the texture size did not take");
+            type_number(w, PAINT, "##paint-turn", "90")?;
+            ensure!(layer(w)?.turns == 1, "the turn did not take");
+            action(w, PAINT, "###paint-sound")?;
+            w.click("###menu-paint-sound-3")?;
+            ensure!(layer(w)?.sounds == Some(ground_edit::Kind::Snow), "Sounds like did not take");
+            let name = layer(w)?.name;
+            action(w, PAINT, "##paint-material-clear")?;
+            ensure!(layer(w)?.name == "dev", "Clear left the material");
+            for _ in 0..4 {
+                w.shortcut(Key::Z, false)?;
+            }
+            ensure!(layer(w)?.name == name && recipe(&w.app)? == painted, "each change was not one Undo step");
+            action(w, PAINT, "##paint-material-pick")?;
+            w.input(Step::Type("snow".into()))?;
+            w.key(Key::Enter)?;
+            ensure!(layer(w)?.name != name, "Browse did not pick a material");
+            w.shortcut(Key::Z, false)?;
+            ensure!(recipe(&w.app)? == painted, "Browse was not one Undo step");
             clear_pointer(w)
         });
         w.step("paint-picture", |w| w.compare(&base, w.view()?, patch(w, BRUSH, 12., 1.)?, true));

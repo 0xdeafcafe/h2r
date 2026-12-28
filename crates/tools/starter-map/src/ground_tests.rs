@@ -151,6 +151,35 @@ fn a_ground_that_is_gone_leaves_a_scrap_of_each_material_in_the_same_order() {
 }
 
 #[test]
+fn a_layer_is_built_in_its_own_size_turn_and_sound() {
+    let plain = || {
+        let pixels = (0..64).flat_map(|n: u8| [n * 3, 90, 60, 255]).collect();
+        woven("plain".into(), Image { width: 8, height: 8, pixels }, 16.0, "hard_terrain_stone").expect("a cloth")
+    };
+    let layer = ground_edit::Material::new("ground/coagulation_grass");
+    assert_eq!(plain().laid_as(&layer), plain(), "as it comes");
+    let mine = ground_edit::Material { times: Some(4), turns: 1, sounds: Some(Kind::Snow), ..layer };
+    let laid = plain().laid_as(&mine);
+    assert_eq!((laid.across, laid.made_of), (4.0, "soft_terrain_snow"));
+    assert_ne!(laid.picture.image, plain().picture.image);
+    let mut back = laid.clone();
+    for _ in 0..3 {
+        back = back.laid_as(&mine);
+    }
+    assert_eq!((&back.picture.image, &back.tile), (&plain().picture.image, &plain().tile), "four quarters are a whole turn");
+
+    // The build repeats each of a pair's pictures by its own size.
+    let mut ready = plainly(&hill().dressed(Look::GrassAndRock).expect("the look"));
+    let first = ready.cloths[0].take().expect("the first layer shows");
+    ready.cloths[0] = Some(first.laid_as(&mine));
+    let (scene, options) = ready.under(None).expect("a scene");
+    let mut built = structure_import::build(&scene, &options, &|_| None).expect("it builds");
+    ready.dress(&mut built.brushed, [0.6, 0.0, 0.8]).expect("dressed");
+    let times: Vec<_> = built.brushed.materials.iter().filter_map(|m| if let Material::Blend(b) = m { Some(b.times) } else { None }).collect();
+    assert!(times.iter().flatten().any(|t| *t == [8, 8]) && times.iter().flatten().any(|t| *t == [2, 2]), "{times:?}");
+}
+
+#[test]
 fn only_the_shaders_a_build_makes_for_ground_are_ground() {
     let made = format!("scenarios\\multi\\yard\\shaders\\import\\{}", over_name([0, 1]));
     assert!(disc_ground::draws_built(&made));

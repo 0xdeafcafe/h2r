@@ -395,7 +395,9 @@ shows where Stamp copies from.
 a name, the rule and the share of the whole ground sheet. The eye hides
 a layer. Option-click a visible eye to hide the other layers. The base
 always fills the unpainted ground. The selected
-layer's material comes next. **Lies on its own** sets the slope and height
+layer's material comes next, with Open, Browse and Clear in its field, then
+**Texture size**, **Turn** by quarters, and **Sounds like** for feet, wheels and
+shots in the built level. **Lies on its own** sets the slope and height
 a layer takes without painting. A stroke stays over it. **More rules** shows how much
 the rule covers. **Plants** opens the plant brush. With no sheet, **Open Ground** leads to the tool that makes one.
 

@@ -146,7 +146,8 @@ impl Starter {
     /// The world units one repeat of `name`'s texture spans: a
     /// `starter/<pick>` its `repeats` entry, anything else [`REPEAT`].
     pub fn repeat(&self, name: &str) -> f64 {
-        name.trim()
+        crate::lay::read(name.trim())
+            .0
             .strip_prefix("starter/")
             .and_then(|pick| self.repeats.get(pick))
             .copied()
@@ -203,7 +204,7 @@ impl Starter {
 
     /// What `name` comes to, or why it comes to nothing.
     pub fn resolve(&self, name: &str) -> Result<Resolved> {
-        let name = name.trim();
+        let name = crate::lay::read(name.trim()).0;
         if name == "dev" {
             return Ok(Resolved::Dev);
         }
