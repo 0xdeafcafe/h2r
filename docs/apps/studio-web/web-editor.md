@@ -23,7 +23,7 @@ when the computer's appearance changes.
 | What has to build for wasm32 | `studio` with `--features web`: Dear ImGui, wgpu, winit, `h2-web`, `map`, `tags` | `map` and `tags` |
 | Shared with Studio | the shell, the theme, the fonts, the docking layout and the command set | the format crates and the command set |
 
-Route (a) is the design: one editor, one look, and each native part moves to the browser as its crates build for wasm32. Studio's own tag document (`crates/apps/studio/src/app/tag_doc.rs`) is a module of the native build, so the web build uses `WebDoc`, the subset it needs, until the model moves into a crate both builds use (slice 2).
+Route (a) is the design: one editor, one look, and each native part moves to the browser as its crates build for wasm32. Studio's tag document is a crate, `crates/tools/tag-document`, which the native build, the page and the page's workers all use.
 
 ## What blocks wasm32
 

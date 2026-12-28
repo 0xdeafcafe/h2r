@@ -121,7 +121,7 @@ the part is down to so much.
 | Change every look at once | **Every look** on the bar. With it off, what a part shows changes in the look shown alone |
 
 Looks that are alike share their versions on the disc. The first edit of one
-gives it its own, in the same undo step (`app/tag_doc/own_lists.rs`), so the
+gives it its own, in the same undo step (`crates/tools/tag-document/src/tag_doc/own_lists.rs`), so the
 others stay as they are. That needs **Edit > Allow growing full blocks**, and
 ick says so when it is off. When a step comes, and the health, are the
 model's: they are the same in every look.

@@ -265,7 +265,7 @@ the links, editor choices and read problems over the socket.
 | **Preview** | The strip's **In game** button and the **Preview** menu share one action. `game.preview {doc?}` runs the document's route. Supported tags use the session's game, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
 | **Check** | Edit's **Check** counts the front asset's findings and refreshes Problems; the command pane runs it too. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
 | **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save goes to Unsorted (`scratch`, `App::save_package`) and nothing asks; the agent API answers `package: "scratch"`. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
-| **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits, and the map's placement edits with its tag edits: in the Scenario and Tags tools both undo in the order made. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs`, `app/map_undo.rs` |
+| **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits, and the map's placement edits with its tag edits: in the Scenario and Tags tools both undo in the order made. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `crates/tools/tag-document/src/tag_doc.rs`, `app/map_undo.rs` |
 
 **Revert** is disabled. **Copy into package…** writes a tag recipe and
 keeps the source tab in front. To open the copy, load a map containing it.
@@ -495,7 +495,7 @@ studio crate only draws them and turns input into actions.
     holds the World's panes and `ui/outliner.rs` the
     filter and click rules of a list of placements; `ui/tags.rs` draws the
     tag forms.
-  - `app/tag_doc.rs`, `app/tag_api.rs`, `fields.rs`: the Tags tool's
+  - `crates/tools/tag-document/src/tag_doc.rs`, `app/tag_api.rs`, `fields.rs`: the Tags tool's
     document, its plain-function API and the reusable field panel;
     `app/tag_browse.rs` (browsing other maps, previews),
     `app/tag_tree.rs` (search and the tree), `app/tag_bundle.rs` (export

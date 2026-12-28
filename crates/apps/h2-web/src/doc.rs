@@ -4,7 +4,7 @@
 //! host tests cover it.
 //!
 //! It is the subset of Studio's tag document
-//! (`crates/apps/studio/src/app/tag_doc.rs`, `TagDoc`) the browser needs
+//! (`crates/tools/tag-document/src/tag_doc.rs`, `TagDoc`) the browser needs
 //! first: fixed-length writes in the ordinary metadata, saved through the
 //! lossless `MapEditor` (`MapEditor::patch_metadata`). Blocks do not grow,
 //! strings are not added, and BSP regions are read only.

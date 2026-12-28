@@ -1,7 +1,7 @@
 # A tag's bytes
 
 Status: Built. Not yet seen in a window: no build or run checked it.
-Code: `crates/apps/studio/src/app/byte_map.rs` (the model, `ByteMap::build`, `bytes_json`), `crates/apps/studio/src/app/field_addr.rs` (`FieldAddr`), `crates/apps/studio/src/ui/screens/tag/bytes/` (the page: `Bytes`, `tree`, `find`, and `meaning`, its pane), `crates/apps/studio/src/ui/kit/hex.rs` (the grid). Tests: `crates/apps/studio/src/app/byte_map_tests.rs`, `crates/apps/studio/src/ui/screens/tag/bytes/tests.rs`, `crates/apps/studio/src/headless/tag_page.rs`, `crates/apps/studio/src/api/tests.rs` (`tag_bytes_*`).
+Code: `crates/apps/studio/src/app/byte_map.rs` (the model, `ByteMap::build`, `bytes_json`), `crates/tools/tag-document/src/field_addr.rs` (`FieldAddr`), `crates/apps/studio/src/ui/screens/tag/bytes/` (the page: `Bytes`, `tree`, `find`, and `meaning`, its pane), `crates/apps/studio/src/ui/kit/hex.rs` (the grid). Tests: `crates/apps/studio/src/app/byte_map_tests.rs`, `crates/apps/studio/src/ui/screens/tag/bytes/tests.rs`, `crates/apps/studio/src/headless/tag_page.rs`, `crates/apps/studio/src/api/tests.rs` (`tag_bytes_*`).
 Switch: none.
 
 **Bytes** in the Tag screen's switch ([design/tags.md](design/tags.md)) shows

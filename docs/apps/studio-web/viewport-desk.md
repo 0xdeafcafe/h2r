@@ -223,7 +223,7 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `game_setup` (`siege`, `firefight`) | `game_setup` | no | nothing: what starts the game is refused by `firefight_playtest` in the browser |
 | `playtest`, `readiness` | `placements`, `playtest`, `readiness` | no | host calls in `app/playtest_static.rs` |
 | `map_text` | `picture_marks`, `placements` | by `sync_map_text` | reads its file through `hostfs` |
-| `tags` (`rev`, `map_palette`, `fx::level_decals`) | `decals`, `picture_marks`, `placements` | no | `app/tag_doc.rs` has host calls; the browser build gates them, and its `App` has the same `TagDoc` |
+| `tags` (`rev`, `map_palette`, `fx::level_decals`) | `decals`, `picture_marks`, `placements` | no | `crates/tools/tag-document/src/tag_doc.rs` has host calls; the browser build gates them, and its `App` has the same `TagDoc` |
 | `physics_lab` | `world_marks` | no | `app/physics_lab.rs` names `crate::play` |
 | `filter`, `highlighted` | `gameplay`, `placements`, `viewport.rs` | no | nothing: std types |
 | `level_tab`, `browsing`, `forge_mode`, `loaded_map` (on `DeskMut`), `nav` (read through `location()`) | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | plain values filled when the desk is made, `level_tab` by the tool in hand in the browser; `NavHistory` is std types |

@@ -228,7 +228,7 @@ fn find<'a>(l: &'a Layout, name: &str) -> Result<&'a Field, String> {
 /// inherited section rather than a field: no field of `l` is called that,
 /// and a field sits in a section of that name (`object` of
 /// `item.object.flags`). The address of a field is its sections and name
-/// (`app/field_addr.rs`), so two **Flags** rows never share a path.
+/// (`crates/tools/tag-document/src/field_addr.rs`), so two **Flags** rows never share a path.
 fn is_qualifier(l: &Layout, qual: &[&str], name: &str) -> bool {
     if name.starts_with("+0x") || l.fields.iter().any(|f| f.name == name) {
         return false;

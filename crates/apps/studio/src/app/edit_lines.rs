@@ -11,7 +11,7 @@
 //! list's elements are matched to Saved's by their origins
 //! (`TagDoc::origins_at`): what was removed, added and moved is the tag's
 //! `block` lines, in that order, then each field that differs is a `set`
-//! line by its address (`app/field_addr.rs`): a named field by its value,
+//! line by its address (`crates/tools/tag-document/src/field_addr.rs`): a named field by its value,
 //! a field with no name as `+0x<offset>` hex bytes, a data reference's
 //! payload as `#data` hex. A line's `from` is the disc's value, given only
 //! where the path reaches the same element on the disc.

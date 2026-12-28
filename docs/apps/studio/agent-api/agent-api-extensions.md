@@ -34,7 +34,7 @@ the window and the API stay one path.
   `tag.browse`, `tag.resources`, `tag.export` and `tag.import` through
   `Action::BrowseTags`, `Action::TagExport` and `Action::TagImport`.
   `api/tags.rs` registers `TagGraph` for `tag.tree`, `tag.refs` and
-  `tag.kinds` (over `app/kinds.rs`), `tag.open` and `tag.subject` (over
+  `tag.kinds` (over `crates/tools/tag-document/src/kinds.rs`), `tag.open` and `tag.subject` (over
   `app/subject.rs` and `play/subject.rs`).
   The tree and `tag.follow` share the reference reader with `tag.refs`.
 - **Strings (rich editors N1).** `api/strings.rs` registers `Strings` for
