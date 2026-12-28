@@ -17,7 +17,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Row, Table};
 use crate::ui::kit::tokens::{density, size, space};
 use crate::ui::kit::{menu, tips, words};
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Dock, Pad};
 use crate::ui::states;
 
 /// The conflict of a waiting edit the game changed too, by its place in
@@ -30,27 +30,29 @@ fn conflict(app: &App, row: &Value) -> Option<u32> {
 impl PlayUi {
     /// Draw the pane over `room`. `focused`: it has the keyboard.
     pub(in crate::ui) fn waiting(&mut self, ui: &Ui, app: &mut App, [w, h]: [f32; 2], focused: bool) {
-        let mut action = self.waiting_tools(ui, app, w);
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
-        scroll(ui, "##waiting", room, || {
-            let top = ui.cursor_screen_pos()[1];
-            if let Some(agreed) = self.said(ui, app, w) {
+        let mut page = Dock::new(ui, Area::here(ui, [w, h]));
+        let mut action = page.top(size::PANE_TOOLS, |bar| self.waiting_tools(ui, app, bar.width())).flatten();
+        let body = page.rest();
+        body.scroll(ui, "##waiting", |column| {
+            if let Some(agreed) = column.put(|width| self.said(ui, app, width)) {
                 action = Some(agreed);
             }
-            if app.pairing.pending.is_empty() && app.pairing.journal.is_empty() {
-                let left = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(6.0 * size::row());
-                let state = match app.panel_state(Panel::Patches) {
-                    State::Ready => State::empty("Nothing waits for the game"),
-                    state => state,
-                };
-                states::pane(ui, &state, "waiting-none", Icon::Undo, [w, left]);
-                return;
-            }
-            // Both are drawn, whichever is answered.
-            let answers = [held(ui, app), waits(ui, app, focused)];
-            if let Some(answer) = answers.into_iter().flatten().next() {
-                action = Some(answer);
-            }
+            column.put(|width| {
+                if app.pairing.pending.is_empty() && app.pairing.journal.is_empty() {
+                    let state = match app.panel_state(Panel::Patches) {
+                        State::Ready => State::empty("Nothing waits for the game"),
+                        state => state,
+                    };
+                    let height = ui.content_region_avail()[1].max(6.0 * size::row());
+                    states::pane(ui, &state, "waiting-none", Icon::Undo, [width, height]);
+                    return;
+                }
+                // Both are drawn, whichever is answered.
+                let answers = [held(ui, app), waits(ui, app, focused)];
+                if let Some(answer) = answers.into_iter().flatten().next() {
+                    action = Some(answer);
+                }
+            });
         });
         if let Some(action) = leaving(ui, app).or(action) {
             self.play.request(Request::Apply(action));
@@ -120,19 +122,18 @@ impl PlayUi {
         if said.is_empty() {
             return None;
         }
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::edge(), y + space::icon()]);
-        ui.group(|| {
-            for (level, words) in &said {
-                feedback::explain(ui, *level, words, w - 2.0 * space::edge());
-            }
-            if let Some(scope) = peers
-                && Button::new("patches-host-only", "Send to this host only", "The other machines keep what they have").show(ui)
-            {
-                action = Some(Apply::Confirm(scope));
-            }
+        layout::column_wide(ui, w, |column| {
+            column.inset(Pad::sides(space::edge(), space::icon()), |notes| {
+                for (level, words) in &said {
+                    notes.put(|w| feedback::explain(ui, *level, words, w));
+                }
+                if let Some(scope) = peers
+                    && notes.put(|_| Button::new("patches-host-only", "Send to this host only", "The other machines keep what they have").show(ui))
+                {
+                    action = Some(Apply::Confirm(scope));
+                }
+            });
         });
-        end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
         action
     }
 
@@ -221,20 +222,16 @@ fn waits(ui: &Ui, app: &App, focused: bool) -> Option<Apply> {
 
 /// Two answers under the rows they are for.
 fn pair(ui: &Ui, answers: [(Button<'_>, Apply); 2]) -> Option<Apply> {
-    let [x, y] = ui.cursor_screen_pos();
-    let inset = space::edge() + size::ICON + space::icon();
-    ui.set_cursor_screen_pos([x + inset, y + space::icon()]);
-    let hit = bar::action_group_spaced(ui, space::icon(), |row| {
-        let mut hit = None;
-        for (button, does) in answers {
-            if row.show(button) {
-                hit = Some(does);
+    let inset = Pad { left: space::edge() + size::ICON + space::icon(), ..Pad::sides(0.0, space::icon()) };
+    layout::column(ui, |column| {
+        column.inset(inset, |buttons| buttons.put(|_| bar::action_group_spaced(ui, space::icon(), |row| {
+            let mut hit = None;
+            for (button, does) in answers {
+                if row.show(button) { hit = Some(does); }
             }
-        }
-        hit
-    });
-    end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
-    hit
+            hit
+        })))
+    })
 }
 
 /// The question a pairing's end asks while the game holds edits.

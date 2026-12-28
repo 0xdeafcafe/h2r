@@ -228,7 +228,6 @@ impl PlayUi {
         let kept = action_width + if button.is_some() { gap } else { 0.0 }
             + if line.details { detail_width + gap } else { 0.0 }
             + line.share.map_or(0.0, |_| BAR[0] + gap);
-        let top = ui.cursor_screen_pos()[1];
         let text = crate::ui::kit::words::fit(ui, &line.text, (width - kept).max(1.0));
         crate::ui::kit::bar::action_group(ui, |row| {
             row.item(ui.calc_text_size(&text)[0], |ui| {
@@ -242,11 +241,13 @@ impl PlayUi {
             });
             if let Some(share) = line.share {
                 row.item(BAR[0], |ui| {
-                    let x = ui.cursor_screen_pos()[0];
+                    use crate::ui::kit::layout::{Area, Stick};
                     let height = if button.is_some() { ui.frame_height() } else { ui.text_line_height() };
-                    let y = top + ((height - BAR[1]) * 0.5).round();
-                    crate::ui::kit::feedback::progress_at(ui, [x, y], [x + BAR[0], y + BAR[1]], Some(share));
-                    ui.dummy([BAR[0], ui.text_line_height()]);
+                    let area = Area::here(ui, [BAR[0], height]);
+                    area.draw(ui, |area| {
+                        let (a, b) = area.stick(Stick::Centre, BAR).corners();
+                        crate::ui::kit::feedback::progress_at(ui, a, b, Some(share));
+                    });
                 });
             }
             if let (Some(way), Some((label, id))) = (line.way, button) {

@@ -200,13 +200,18 @@ impl Wells {
                 return true;
             }
             PeekKind::Sound { looping } => {
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-                if self.sound.is_cold(app, tag) && cold(&mut self.loading) {
-                    paragraph(ui, "Reading the sound", t::DIM, w - 2.0 * space::EDGE);
-                } else {
-                    ui.group(|| self.sound.draw(ui, app, tag, looping));
-                }
+                use crate::ui::kit::layout::{Pad, column_wide};
+                column_wide(ui, w, |column| {
+                    column.inset(Pad::all(space::EDGE), |preview| {
+                        preview.put(|w| {
+                            if self.sound.is_cold(app, tag) && cold(&mut self.loading) {
+                                paragraph(ui, "Reading the sound", t::DIM, w);
+                            } else {
+                                ui.group(|| self.sound.draw(ui, app, tag, looping));
+                            }
+                        });
+                    });
+                });
                 return true;
             }
             _ => None,

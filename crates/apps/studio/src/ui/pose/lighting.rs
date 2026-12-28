@@ -15,10 +15,10 @@ use crate::ui::kit::tips;
 use crate::ui::kit::tile::Thumb;
 
 /// A preset tile's picture, square, in points.
-const TILE: f32 = 48.0;
+const TILE: f32 = crate::ui::kit::tokens::size::SURFACE_PICTURE[1];
 /// The key's direction ball, and the fill's and rim's.
-const BALL: f32 = 72.0;
-const SMALL_BALL: f32 = 64.0;
+const BALL: f32 = crate::ui::kit::tokens::size::VALUE_ROW_NUMBER;
+const SMALL_BALL: f32 = crate::ui::kit::tokens::size::NUMBER_WELL;
 /// The sphere's radius in a tile, a share of its side.
 const SPHERE: f32 = 0.42;
 

@@ -15,7 +15,7 @@ use crate::ui::kit::lines::{self, Pick};
 use crate::ui::kit::menu;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{Area, Dock, Pad};
 
 /// Put `text` on the clipboard.
 pub(crate) fn copy_text(ui: &Ui, text: &str) {
@@ -163,23 +163,24 @@ impl Stream {
 
     /// The lines over `room`, under why the job failed.
     pub(super) fn lines(&mut self, ui: &Ui, job: &Value, [w, h]: [f32; 2], focused: bool) {
-        let [x, y] = ui.cursor_screen_pos();
+        let mut dock = Dock::new(ui, Area::here(ui, [w, h]));
         let failed = job["reason"].as_str().filter(|_| job["state"] == "failed");
         let whys: Vec<&str> = failed.into_iter().chain(self.error.as_deref()).collect();
         if !whys.is_empty() {
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-            ui.group(|| whys.iter().for_each(|why| feedback::explain(ui, Level::Error, why, w - 2.0 * space::EDGE)));
-            end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+            dock.top_column(|head| {
+                head.inset(Pad::sides(space::EDGE, space::ICON), |notes| {
+                    for why in whys { notes.put(|w| feedback::explain(ui, Level::Error, why, w)); }
+                });
+            });
         }
         if self.pick.keys(ui, focused) {
             self.copy(ui);
         }
-        let from = ui.cursor_screen_pos()[1];
         let started = job["started_at"].as_u64().unwrap_or_default();
         let rows = self.saved.as_deref().unwrap_or(&self.lines);
         let (highlight, pick) = (self.highlight, &mut self.pick);
         let reveal = pick.navigate(ui, focused, rows.len()).or(self.show.take());
-        lines::list(ui, "##job-lines", [w, (y + h - from).max(1.0)], rows.len(), self.grown && self.saved.is_none(), reveal, |n| {
+        dock.fill(|body| lines::list(ui, "##job-lines", body.size(), rows.len(), self.grown && self.saved.is_none(), reveal, |n| {
             let line = &rows[n];
             let ink = match line["stream"].as_str() {
                 Some("stderr") => t::WARN,
@@ -196,6 +197,6 @@ impl Stream {
                 && MenuRow::new("copy-line", "Copy line").does("Copies this line with its full paths").show(ui) {
                 copy_text(ui, words);
             }
-        });
+        }));
     }
 }
