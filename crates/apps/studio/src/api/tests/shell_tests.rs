@@ -1298,8 +1298,8 @@ fn studio_tour_covers_the_page_and_dialog_registries() {
 
 /// `shell.command` is the bar's Enter (docs/apps/studio/assistant.md,
 /// "The command pane"): a row that names the text runs and says which;
-/// anything else is asked of the assistant, in a new conversation when none
-/// is shown, and its panel opens. The assistant's own tools may not use it.
+/// anything else is refused, or with `ask` asked of the assistant, in a new
+/// conversation when none is shown, and its panel opens. The assistant's own tools may not use it.
 #[test]
 fn shell_command_runs_a_match_and_asks_the_assistant_anything_else() {
     let dir = Temp::new("shell-command");
@@ -1316,10 +1316,13 @@ fn shell_command_runs_a_match_and_asks_the_assistant_anything_else() {
     // Anything else is the assistant's: a new conversation, named in the answer.
     let text = "Make the grunts in this level more aggressive";
     let e = api.call(&mut app, m::SHELL_COMMAND, json!({"text": text})).unwrap_err();
+    assert_eq!((e.code, e.data.unwrap()["why"].clone()), (code::REFUSED, json!("no_match")));
+    assert!(app.assistant.shown.is_none(), "a miss alone sends nothing");
+    let e = api.call(&mut app, m::SHELL_COMMAND, json!({"text": text, "ask": true})).unwrap_err();
     assert!(e.message.contains("no claude"), "with nobody to answer it says so: {}", e.message);
     let asked = crate::assistant::tests::Fakes::install(&mut app);
     app.assistant.shown = None;
-    let sent = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": text}));
+    let sent = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": text, "ask": true}));
     let id = sent["sent"]["conversation"].as_str().unwrap().to_owned();
     assert_eq!((sent["sent"]["new"].clone(), sent["sent"]["queued"].clone()), (json!(true), json!(0)));
     assert!(sent.get("ran").is_none());
@@ -1327,14 +1330,14 @@ fn shell_command_runs_a_match_and_asks_the_assistant_anything_else() {
     assert!(app.frame.assistant.front, "its panel opens");
     assert!(asked.sent()[0].starts_with(text));
     // The next goes to the same one, after the first.
-    let again = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": "and give them plasma pistols"}));
+    let again = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": "and give them plasma pistols", "ask": true}));
     assert_eq!((again["sent"]["conversation"].as_str(), again["sent"]["new"].clone()), (Some(id.as_str()), json!(false)));
     assert_eq!(again["sent"]["queued"], 1);
 
     // Nothing to route, or a question that waits for the owner, is refused.
     assert_eq!(code_of(api.call(&mut app, m::SHELL_COMMAND, json!({"text": "  "}))), code::INVALID_PARAMS);
     app.assistant_ask(&id, "Bash", json!({"command": "ls"}), None).unwrap();
-    let e = api.call(&mut app, m::SHELL_COMMAND, json!({"text": "carry on"})).unwrap_err();
+    let e = api.call(&mut app, m::SHELL_COMMAND, json!({"text": "carry on", "ask": true})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
     assert_eq!(e.data.unwrap()["why"], "needs_you");
 

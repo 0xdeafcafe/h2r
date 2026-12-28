@@ -232,7 +232,8 @@ or starts one (`ui/palette/ask.rs`). If no program answers, the text
 stays in the Assistant's draft.
 
 [`shell.command`](agent-api/agent-api.md#command-pane) runs the first
-match or sends a miss (`api/command.rs`, `route`). It refuses empty text
+match (`api/command.rs`, `route`). A miss is refused unless the call has
+`ask: true`, which sends the words to the assistant. It refuses empty text
 and calls on the assistant's own socket (`owner_bar`).
 
 ## Ask Agent
