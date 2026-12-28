@@ -1092,7 +1092,7 @@ mod tests {
         assert_eq!(ai.state(), "needs");
         assert_eq!(ai.missing(), vec![SOURCE]);
         let material = cell(MakeKind::Material, MakeRoute::Ai, &f, "codex");
-        assert_eq!(material.missing(), vec![BLOCKOUT, SOURCE]);
+        assert_eq!(material.missing(), vec![SOURCE], "a level it is for is a help, not a must");
         let shader = cell(MakeKind::Shader, MakeRoute::Classic, &Facts { shad: false, ..facts(true) }, "codex");
         assert_eq!(shader.missing(), vec!["New tag offers shad"]);
         assert_eq!(ai.json()["missing"], json!([SOURCE]));

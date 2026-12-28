@@ -49,21 +49,23 @@ pub(crate) struct Draft<T> {
     before: String,
     typed: String,
     focus: bool,
+    /// The whole name is picked as the field opens, so typing replaces it.
+    all: bool,
     problem: Option<String>,
 }
 
 impl<T> Draft<T> {
     pub(crate) fn new(of: T, name: &str) -> Self {
-        Self { of, before: name.to_owned(), typed: name.to_owned(), focus: true, problem: None }
+        Self { of, before: name.to_owned(), typed: name.to_owned(), focus: true, all: true, problem: None }
     }
 
     pub(crate) fn unfocused(mut self) -> Self {
-        self.focus = false;
+        (self.focus, self.all) = (false, false);
         self
     }
 
     pub(crate) fn focus(&mut self) {
-        self.focus = true;
+        (self.focus, self.all) = (true, true);
     }
 
     pub(crate) fn text(&self) -> &str {
@@ -72,7 +74,8 @@ impl<T> Draft<T> {
 
     pub(crate) fn refuse(&mut self, why: String) {
         self.problem = Some(why);
-        self.focus();
+        // What was typed is there to be put right.
+        (self.focus, self.all) = (true, false);
         crate::perf::keep_drawing("rename refusal");
     }
 
@@ -99,6 +102,7 @@ impl<T> Draft<T> {
         check: impl FnOnce(&str) -> Result<(), String>,
     ) -> Option<Option<String>> {
         let width = field.width();
+        let field = if self.all { field.select_all() } else { field };
         self.edit(ui, width, keeps_on_leave, |w, text| {
             field.with_width(w).show(ui, text);
             false
