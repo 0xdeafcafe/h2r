@@ -916,7 +916,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_OPEN,
-        "Open `address` on a fresh chain (one link) and show its bench; with `follow` it is one hop instead: a link added after the bench in front (an address already on the chain up to the cursor only updates its `tab` and `selection`). `tab` is `primary` or, on a tag, data, bytes, live, changes. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
+        "Open `address` on a fresh chain (one link) and show its bench; with `follow` it is one hop instead: a link added after the bench in front (an address already on the chain up to the cursor only updates its `tab` and `selection`). `tab` is `primary` or, on a tag, data, bytes, live, changes. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is). A tag of the open level opens at once; any other needs the Index (NOT_YET while it builds)",
         r#"{"address":"string","follow?":"boolean","tab?":"string","selection?":"string","scope?":"level|repository"}"#,
         r#"{"hopped":"boolean","cursor":"integer","link":"{index,address,chip,tab,selection,scope}"}"#,
         r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
@@ -1759,6 +1759,9 @@ pub struct Api {
     /// were still being read: they run once those are in
     /// ([`Self::settle_waits`]).
     tag_waits: Vec<server::Incoming>,
+    /// The parked `mix.save` calls and their sounds: each is answered once
+    /// the game's tags are read and the sound is saved.
+    saves: Vec<(server::Incoming, u64)>,
     /// The assistant's questions the owner has yet to answer.
     asks: Vec<assistant::Held>,
     /// `shell.capture` calls the window has yet to draw: the connection and
@@ -1806,6 +1809,7 @@ impl Api {
             waits: Vec::new(),
             frame_waits: Vec::new(),
             tag_waits: Vec::new(),
+            saves: Vec::new(),
             asks: Vec::new(),
             captures: Vec::new(),
             held: Default::default(),
@@ -2226,11 +2230,21 @@ impl Api {
         match rx.recv_timeout(wait) {
             Ok(inc) => {
                 self.lend(play);
-                self.take(app, inc);
+                if self.held.is_empty() {
+                    self.take(app, inc);
+                } else {
+                    self.held.push_back((inc, false));
+                }
                 self.pump(app, rx);
                 self.give_back(play);
             }
-            Err(RecvTimeoutError::Timeout) => self.settle_waits(app),
+            Err(RecvTimeoutError::Timeout) if self.held.is_empty() => self.settle_waits(app),
+            // What a held call waits for may be in.
+            Err(RecvTimeoutError::Timeout) => {
+                self.lend(play);
+                self.pump(app, rx);
+                self.give_back(play);
+            }
             Err(RecvTimeoutError::Disconnected) => return false,
         }
         app.pairing.level_view.unwatched = true;
@@ -2413,6 +2427,9 @@ impl Api {
             let Some(inc) = self.park_capture(inc, r.as_ref().ok()) else {
                 return;
             };
+            let Some(inc) = self.park_save(inc, r.as_ref().ok()) else {
+                return;
+            };
             return inc.answer(id.map(|id| match r {
                 Ok(v) => Response::ok(id, v),
                 Err(e) => Response::err(id, e),
@@ -2484,6 +2501,9 @@ impl Api {
             let Some(inc) = self.park_capture(inc, said) else {
                 return;
             };
+            let Some(inc) = self.park_save(inc, said) else {
+                return;
+            };
             return inc.answer(r);
         }
         // A frame wait: the frame there now answers it, else it is parked.
@@ -2527,6 +2547,32 @@ impl Api {
         None
     }
 
+    /// Parks a `mix.save` that waits for the game's tags.
+    fn park_save(&mut self, inc: server::Incoming, reply: Option<&Value>) -> Option<server::Incoming> {
+        let waits = reply.filter(|v| inc.request.method == m::MIX_SAVE && v["waits"] == true).and_then(|v| v["mix"].as_u64());
+        let Some(mix) = waits.filter(|_| inc.request.id.is_some()) else {
+            return Some(inc);
+        };
+        self.saves.push((inc, mix));
+        None
+    }
+
+    /// Answers the parked `mix.save` calls whose sound is saved.
+    fn settle_saves(&mut self, app: &mut App) {
+        for (inc, mix) in std::mem::take(&mut self.saves) {
+            let Some(saved) = app.mix_saved_later(mix) else {
+                self.saves.push((inc, mix));
+                continue;
+            };
+            let id = inc.request.id.clone();
+            let reply = mix::saved_answer(saved);
+            inc.answer(id.map(|id| match reply {
+                Ok(v) => Response::ok(id, v),
+                Err(e) => Response::err(id, e),
+            }));
+        }
+    }
+
     /// Answers the parked `review.wait` calls whose verdict is in, and the
     /// `game.wait_frame` calls whose frame is in, or whose time is up,
     /// then steps the sweeps. The window runs this between frames and
@@ -2541,6 +2587,7 @@ impl Api {
                 self.take(app, inc);
             }
         }
+        self.settle_saves(app);
         // The owner pressed the button of a step the assistant was refused.
         for errand in std::mem::take(&mut app.assistant.errands) {
             let went = self.call(app, &errand.method, errand.params.clone());

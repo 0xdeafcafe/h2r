@@ -1130,6 +1130,8 @@ impl App {
         let actor = match who {
             None => None,
             Some(who) => {
+                // A tag as every other call writes one is taken too.
+                let who = who.strip_prefix("bipd:").unwrap_or(who);
                 let actors = self.lips_actors();
                 let is = |a: &&Actor| a.character.is_none() && (a.name.eq_ignore_ascii_case(who) || leaf(&a.name).eq_ignore_ascii_case(who));
                 Some(actors.iter().find(is).map(|a| a.tag).ok_or_else(|| format!("{who} is nobody in this level"))?)

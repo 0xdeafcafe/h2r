@@ -23,7 +23,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, PlaySpeed, SoundPage, TrackSet, Whose, heard_at};
+use crate::app::mixes::{Saved, ClipSet, Edit, EffectOp, LineOp, Lines, PlaySpeed, SoundPage, TrackSet, Whose, heard_at};
 
 use recording::{RECORD, record};
 
@@ -48,7 +48,7 @@ const READ: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::MIX_SAVE,
-    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. One that goes into a looping sound is cut at its loop, and the start, the loop and the end are each saved over the sound that has it, or as a new sound of the package that the looping sound is then told of (<path>_start, <path>_loop and <path>_end). A looping sound that no level has is made new. Any is given more by a save into what it does not have: the next track up to three, a track's alternate, the way out of that, the next detail, or a take. clipped counts the samples that were too loud for the file. The package is in front from then on: the next game.play or game.start builds it into the open level, so the game has the sound",
+    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. One that goes into a looping sound is cut at its loop, and the start, the loop and the end are each saved over the sound that has it, or as a new sound of the package that the looping sound is then told of (<path>_start, <path>_loop and <path>_end). A looping sound that no level has is made new. Any is given more by a save into what it does not have: the next track up to three, a track's alternate, the way out of that, the next detail, or a take. clipped counts the samples that were too loud for the file. The package is in front from then on: the next game.play or game.start builds it into the open level, so the game has the sound. While the game's tags are still being read, a sound that goes into sound\\ is saved, and the call answered, once they are",
     r#"{"mix?":"integer","package?":"string"}"#,
     r#"{"package":"string","tag":"string","file":"string (the document)","duration_ms":"integer","clipped":"integer"}"#,
     r#"{"package":"mine"}"#,
@@ -416,7 +416,17 @@ fn read(app: &mut App, p: &P) -> Reply {
 fn save(app: &mut App, p: &P) -> Reply {
     let package = p.opt_str("package")?;
     let id = named(app, p)?;
-    let saved = app.mix_save(id, package).map_err(refused)?;
+    match app.mix_save_when_read(id, package, true) {
+        // Its answer is held until it is saved ([`super::Api::settle_waits`]).
+        Ok(None) => Ok(json!({"waits": true, "mix": id})),
+        Ok(Some(saved)) => saved_answer(Ok(saved)),
+        Err(why) => saved_answer(Err(why)),
+    }
+}
+
+/// How a save went, now or later.
+pub(super) fn saved_answer(saved: Result<Saved, String>) -> Reply {
+    let saved = saved.map_err(refused)?;
     Ok(json!({"package": saved.package, "tag": saved.tag, "file": saved.path, "duration_ms": saved.duration_ms, "clipped": saved.clipped}))
 }
 

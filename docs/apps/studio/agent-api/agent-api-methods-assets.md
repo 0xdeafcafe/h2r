@@ -291,7 +291,8 @@ Notes on some:
   `blend {to}`, `mirror {on}`, `points {on}`, `text {on}`. What would turn the
   camera or the microphone on is `REFUSED`: `look {on: true}`, and `record`
   while they are off. Stretches and guesses are in ticks of the take, 30 a
-  second. `go` is in seconds.
+  second. `go` is in seconds. `tour.face {step?}` puts an invented take on the
+  line in front in an isolated serve.
 - **Short films.** `film.state {find?}` answers what the short film pages show
   ([short-film.md](../short-film.md)): the `film` with a number for every
   person, prop, shot, line and sound, the `shots` with when each starts and

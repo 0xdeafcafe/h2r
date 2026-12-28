@@ -1018,3 +1018,31 @@ fn saving_label_takes_writes_consecutive_permutations() {
     let project = sound_edit::Project::from_yaml(&std::fs::read_to_string(first.path).unwrap()).unwrap();
     assert_eq!(project.target.unwrap().labels, labels);
 }
+
+#[test]
+fn a_save_asked_for_while_the_tags_are_read_is_done_when_they_are() {
+    let t = Temp::new("save-later");
+    let mut app = app_with(&t);
+    let path = file(&t, "tone.wav", 1000, 2205);
+    let id = open(&mut app, &path);
+    edit(&mut app, id, Edit::Target(Some(Target::new(r"sound\run\my_tone"))));
+    app.hold_index_building();
+    assert_eq!(app.mix_save_when_read(id, None, true), Ok(None));
+    app.dispatch(Action::Mix(MixAction::Save(id)));
+    app.poll_mix_saves();
+    assert!(app.mix_is_saving(id) && app.mix_saved_later(id).is_none(), "it waits, and is not refused");
+    assert!(mix(&app, id).is_changed());
+
+    // Where no name of the game's can be, so it needs none of its tags.
+    edit(&mut app, id, Edit::Target(Some(Target::new(r"sounds\run\my_tone"))));
+    app.invalidate_index();
+    app.poll_mix_saves();
+    let saved = app.mix_saved_later(id).unwrap().unwrap();
+    assert_eq!(saved.tag, r"sounds\run\my_tone");
+    assert!(saved.path.is_file() && !mix(&app, id).is_changed() && !app.mix_is_saving(id));
+
+    // With nothing read and nothing being read, it says what to do.
+    edit(&mut app, id, Edit::Target(Some(Target::new(r"sound\run\my_tone"))));
+    let why = app.mix_save_when_read(id, None, false).unwrap_err();
+    assert!(why.contains("Read them on Home") && why.contains(r"sounds\run\my_tone"), "{why}");
+}

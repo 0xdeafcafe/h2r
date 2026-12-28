@@ -39,6 +39,10 @@ pub(in crate::headless::walks) fn tag_view(root: &Path) -> Result<()> {
 fn open(w: &mut Walk<'_>, game: usize) -> Result<()> {
     w.gameplay_command("HUD")?;
     w.click(&format!("###hud-source-{game}"))?;
+    w.until("the HUD's level", |w| {
+        let desk = &w.app.sandbox_design;
+        desk.failure.is_some() || (desk.game == game && desk.sessions[game].is_some())
+    })?;
     let desk = &w.app.sandbox_design;
     ensure!(
         desk.game == game && desk.sessions[game].is_some(),

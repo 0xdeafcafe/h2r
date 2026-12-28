@@ -720,6 +720,10 @@ pub(super) fn before(cx: &Cx<'_, '_>) -> bool {
 pub(crate) fn document(cx: &mut Cx<'_, '_>, weapons: bool) {
     let ui = cx.ui;
     let area = Area::here(ui, cx.room);
+    if let Some(words) = super::opening::building(cx.app) {
+        passive(ui, area, None, SCREEN, words, space::edge());
+        return;
+    }
     let game = cx.app.sandbox_design.game;
     if game >= GAMES.len() || cx.app.sandbox_design.sessions[game].is_none() {
         DOCUMENTS.with(|docs| {

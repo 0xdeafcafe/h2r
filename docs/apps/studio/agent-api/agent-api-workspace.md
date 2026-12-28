@@ -416,7 +416,8 @@ With no level open, `level_tab` is null.
 Each link has its `chip`, `tab`, `selection` and `scope`; chips
 have no reach while the Index builds. `chain.open {address, follow?, tab?,
 selection?, scope?}` opens the address on a fresh chain, and with `follow`
-is one hop from the bench in front (`REFUSED` for an address not in the tree,
+is one hop from the bench in front. A tag of the open level opens at once; any
+other address waits for the Index (`REFUSED` for an address not in the tree,
 `INVALID_PARAMS` for a tab the node lacks); `chain.back {to?}` moves back
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
 Here; `chain.forward` returns along the links a hop has not dropped;

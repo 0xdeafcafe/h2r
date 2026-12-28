@@ -90,14 +90,24 @@ fn get(app: &mut App) -> Value {
     })
 }
 
+/// A tag the open level has.
+fn in_level(app: &App, address: &Address) -> bool {
+    let Address::Tag { key, .. } = address else { return false };
+    app.shown_tags().tags().iter().any(|t| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path))
+}
+
 fn open(app: &mut App, p: &P) -> Reply {
     let address = Address::parse(p.str("address")?).map_err(|e| err(code::INVALID_PARAMS, e))?;
-    let ix = index_of(app)?;
-    // A placement, a cutscene and a live object are the open level's and the
-    // game's; a kind nothing holds yet is taken as it is.
+    // What the open level has can be shown before the disc has been read: only
+    // an address of another level waits for the Index.
+    let ix = ready(app);
     let there = match places::exists(app, &address) {
-        Some(e) => e,
-        None => matches!(address, Address::Other { .. }) || ix.exists(&address),
+        Some(there) => there,
+        None if in_level(app, &address) => true,
+        None => {
+            let ix = index_of(app)?;
+            matches!(address, Address::Other { .. }) || ix.exists(&address)
+        }
     };
     if !there {
         return Err(err(
@@ -153,7 +163,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     }
     let i = app.frame.chain.cursor.unwrap_or(0);
     let l = &app.frame.chain.links[i];
-    Ok(json!({"hopped": hopped, "cursor": i, "link": link_json(i, l, Some(&*ix))}))
+    Ok(json!({"hopped": hopped, "cursor": i, "link": link_json(i, l, ix.as_deref())}))
 }
 
 fn back(app: &mut App, p: &P) -> Reply {

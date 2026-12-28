@@ -18,17 +18,19 @@ use std::time::{Duration, Instant};
 
 use geometry_edit::{GeometrySession, Target, TargetRead};
 use map::TagId;
+use workspace::{hud_arsenal, weapon_draw};
 
 use super::bsp_whole::{StructureRead, read_structure};
 use super::tag_browse::{self, SharedCacheFiles};
 use super::tag_doc::{TagDoc, TagRead};
 use super::textures::{OpenBitmap, read_bitmap};
 use super::{Action, App, ToolKind};
+use crate::ui::sandbox::load;
 
 /// What a read is of. A `rev` is the open level's
 /// ([`scenario_edit::Session::world_rev`]).
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum Want {
+pub(crate) enum Want {
     /// The tags of map `map` of the source at `library`.
     Tags { library: PathBuf, map: String },
     /// A bitmap of the open level, every image decoded.
@@ -37,6 +39,12 @@ pub(super) enum Want {
     Model { rev: u64, target: Target },
     /// Every area of a structure BSP.
     Structure { rev: u64, tag: TagId, instances: bool },
+    /// The level one of the three HUDs is previewed in (`ui::sandbox`).
+    Hud(Box<load::Request>),
+    /// Every weapon the HUD pages can hold.
+    HudWeapons { data: PathBuf, store: PathBuf },
+    /// The model a weapon's picture is drawn from.
+    HudModel { store: PathBuf, path: String },
 }
 
 /// Which reads stand in for one another: the newest ask of a kind is the
@@ -46,6 +54,7 @@ pub(super) enum Kind {
     Tags,
     Bitmap,
     Model,
+    Hud,
 }
 
 impl Want {
@@ -54,6 +63,7 @@ impl Want {
             Want::Tags { .. } => Kind::Tags,
             Want::Bitmap { .. } => Kind::Bitmap,
             Want::Model { .. } | Want::Structure { .. } => Kind::Model,
+            Want::Hud(_) | Want::HudWeapons { .. } | Want::HudModel { .. } => Kind::Hud,
         }
     }
 }
@@ -63,6 +73,9 @@ enum Got {
     Bitmap(OpenBitmap),
     Model(TargetRead),
     Structure(StructureRead),
+    Hud(Box<load::Opened>),
+    HudWeapons(Vec<hud_arsenal::Entry>),
+    HudModel(weapon_draw::Weapon),
 }
 
 type Job = Box<dyn FnOnce() -> Result<Got, String> + Send>;
@@ -121,10 +134,17 @@ pub struct SideReads {
     calling: Calling,
     /// The call running came over the socket: it can be held.
     pub(crate) socket: bool,
+    /// The call running is one that opens a HUD page: it is held while the
+    /// HUDs are built, with or without a window.
+    pub(crate) hud_call: bool,
 }
 
 /// How many reads are kept for whoever asked without a [`Then`].
 const READY_KEPT: usize = 4;
+
+/// How many reads of the HUD pages run at once: the three HUDs of Compare.
+/// Each holds a level, so weapons clicked one after the other wait their turn.
+const HUDS_AT_ONCE: usize = 3;
 
 /// A read (or a save, [`super::saves`]) shorter than this never shows in
 /// the footer (it would flash).
@@ -185,6 +205,12 @@ impl App {
         if then.is_some() {
             self.reads.forget(want.kind());
         }
+        self.start_read(want, then)
+    }
+
+    /// Read `want` on a worker, or wait on the read of it that runs. `false`
+    /// when it cannot start.
+    fn start_read(&mut self, want: &Want, then: Option<Then>) -> bool {
         let keep = then.is_none();
         if let Some(p) = self.reads.pending.iter_mut().find(|p| p.want == *want) {
             p.keep |= keep;
@@ -252,6 +278,19 @@ impl App {
                     read_structure(&source, tag, instances).map(Got::Structure)
                 })
             }
+            Want::Hud(request) => {
+                let open = request.job(self).ok()?;
+                job(request.words().to_owned(), move || open().map(|opened| Got::Hud(Box::new(opened))))
+            }
+            Want::HudWeapons { data, store } => {
+                let (data, store) = (data.clone(), store.clone());
+                job("Reading the weapons".into(), move || load::weapons(&data, &store).map(Got::HudWeapons))
+            }
+            Want::HudModel { store, path } => {
+                let (store, path) = (store.clone(), path.clone());
+                let name = path.rsplit('\\').next().unwrap_or(&path).replace('_', " ");
+                job(format!("Reading the {name}"), move || hud_arsenal::model(&store, &path).map(Got::HudModel))
+            }
         })
     }
 
@@ -262,6 +301,8 @@ impl App {
             Want::Bitmap { rev, .. } | Want::Model { rev, .. } | Want::Structure { rev, .. } => {
                 *rev == self.session.world_rev()
             }
+            Want::Hud(request) => request.fits(self),
+            Want::HudWeapons { store, .. } | Want::HudModel { store, .. } => *store == self.tags_root(),
         }
     }
 
@@ -303,7 +344,33 @@ impl App {
         let over = ready.len().saturating_sub(READY_KEPT);
         ready.drain(..over);
         self.reads.ready = ready;
+        crate::ui::sandbox::carry_on(self);
         true
+    }
+
+    /// Whether what a HUD page needs is still to be read. The page goes on
+    /// ([`crate::ui::sandbox::carry_on`]) once it is in, and an agent's
+    /// call that opens the page runs again. `false` when it is in, and
+    /// where it is read there and then.
+    pub(crate) fn hud_waits(&mut self, want: &Want) -> bool {
+        let aside = self.reads.hud_call || (self.loads.background && self.reads.calling == Calling::No);
+        if !aside || self.reads.ready.iter().any(|(w, _)| w == want) {
+            return false;
+        }
+        let huds = || self.reads.pending.iter().filter(|p| p.want.kind() == Kind::Hud);
+        if huds().count() >= HUDS_AT_ONCE && huds().all(|p| p.want != *want) {
+            self.reads.asked += 1;
+            return true;
+        }
+        self.start_read(want, None)
+    }
+
+    /// Drop what the HUD pages asked for: the page is open, or left.
+    pub(crate) fn hud_reads_done(&mut self) {
+        self.reads.ready.retain(|(want, _)| want.kind() != Kind::Hud);
+        for p in self.reads.pending.iter_mut().filter(|p| p.want.kind() == Kind::Hud) {
+            p.keep = false;
+        }
     }
 
     fn run_then(&mut self, then: Then) {
@@ -348,6 +415,27 @@ impl App {
     pub(super) fn take_structure(&mut self, want: &Want) -> Option<Result<StructureRead, String>> {
         self.take_read(want).map(|r| r.and_then(|got| match got {
             Got::Structure(read) => Ok(read),
+            _ => Err(MIXED.into()),
+        }))
+    }
+
+    pub(crate) fn take_hud(&mut self, want: &Want) -> Option<Result<load::Opened, String>> {
+        self.take_read(want).map(|r| r.and_then(|got| match got {
+            Got::Hud(opened) => Ok(*opened),
+            _ => Err(MIXED.into()),
+        }))
+    }
+
+    pub(crate) fn take_hud_weapons(&mut self, want: &Want) -> Option<Result<Vec<hud_arsenal::Entry>, String>> {
+        self.take_read(want).map(|r| r.and_then(|got| match got {
+            Got::HudWeapons(weapons) => Ok(weapons),
+            _ => Err(MIXED.into()),
+        }))
+    }
+
+    pub(crate) fn take_hud_model(&mut self, want: &Want) -> Option<Result<weapon_draw::Weapon, String>> {
+        self.take_read(want).map(|r| r.and_then(|got| match got {
+            Got::HudModel(weapon) => Ok(weapon),
             _ => Err(MIXED.into()),
         }))
     }
