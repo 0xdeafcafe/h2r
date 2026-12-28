@@ -469,7 +469,7 @@ fn finish(capture: Capture, thumbnail: Option<Picture>) -> Result<Ready, String>
     let calibration = capture.calibration.ok_or("Record the two seconds of calibration before speaking.")?;
     let take = capture.take;
     let start = first + Calibration::SECONDS;
-    let end = take.observations.last().ok_or("The source had no video frames.")?.time + STEP;
+    let end = take.end_time().ok_or("The source had no video frames.")?;
     let voice = take.voice(start, end)?.map(|(rate, pcm)| Wave { rate, channels: 1, pcm });
     let count = ((end - start) / STEP - 1e-6).ceil() as usize;
     let (sound, cues) = if let Some(voice) = &voice {

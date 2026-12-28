@@ -30,6 +30,7 @@ fn oval(x: f32, y: f32, width: f32, height: f32) -> Region {
 fn face(time: f64, open: f32, blink: bool) -> Observation {
     Observation {
         time,
+        duration: None,
         face: Some(FaceFrame {
             time,
             bounds: [0.2, 0.2, 0.6, 0.66],
@@ -96,7 +97,11 @@ fn five_hertz_speech_keeps_height_and_timing() {
 fn closure_and_one_frame_blink_are_kept_and_half_a_second_is_marked() {
     let (take, calibration) = take(|i, time| {
         if (35..50).contains(&i) {
-            return Observation { time, face: None };
+            return Observation {
+                time,
+                duration: None,
+                face: None,
+            };
         }
         face(time, if i == 20 { 0.0 } else { 0.9 }, i == 25)
     });
@@ -251,4 +256,13 @@ fn voice_uses_presentation_time_and_keeps_gaps_silent() {
         Some((10, vec![8, 9, 0, 0, 4, 5]))
     );
     assert_eq!(take.voice(10.0, 11.0).unwrap(), None);
+}
+
+#[test]
+fn a_slow_video_keeps_the_duration_of_its_last_picture() {
+    let (mut take, _) = take(|_, time| face(time, 0.4, false));
+    let last = take.observations.last_mut().unwrap();
+    last.duration = Some(0.1);
+    let end = last.time + 0.1;
+    assert_eq!(take.end_time(), Some(end));
 }

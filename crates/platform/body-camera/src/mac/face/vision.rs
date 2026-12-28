@@ -73,6 +73,8 @@ impl Tracker {
         // handler live until Vision has returned its observations.
         unsafe {
             let time = sample.presentation_time_stamp().seconds();
+            let duration = sample.duration().seconds();
+            let duration = (duration.is_finite() && duration > 0.0).then_some(duration);
             if !time.is_finite() {
                 return Err("The face picture has no timestamp.".into());
             }
@@ -102,7 +104,11 @@ impl Tracker {
             };
             self.past = face.as_ref().map(|face| face.bounds).or(self.past);
             Ok(Event::Frame {
-                observation: Observation { time, face },
+                observation: Observation {
+                    time,
+                    duration,
+                    face,
+                },
                 picture,
             })
         }
