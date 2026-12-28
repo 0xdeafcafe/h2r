@@ -7,10 +7,11 @@
 use std::collections::HashMap;
 
 use map::TagId;
+use tags::registry::Field;
 
-use super::{PanelState, row, titles};
+use super::{PanelState, row};
 use crate::app::level_values::{FieldValues, Reach};
-use crate::app::{App, tag_api};
+use crate::app::{App, field_says, tag_api};
 
 /// A value of the level's own.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,9 +24,11 @@ pub(super) struct Own {
 }
 
 impl Own {
-    fn of(v: &FieldValues, angle: bool) -> Self {
-        let everywhere = v.everywhere.as_ref().map_or_else(String::new, |v| {
-            if angle { titles::value_words(&row::degrees_json(v)) } else { titles::value_words(v) }
+    fn of(v: &FieldValues, field: Option<&Field>) -> Self {
+        let everywhere = v.everywhere.as_ref().map_or_else(String::new, |v| match field {
+            Some(f) if row::is_angle(f) => field_says::plain(&row::degrees_json(v)),
+            Some(f) => field_says::named(f, v).unwrap_or_else(|| field_says::plain(v)),
+            None => field_says::plain(v),
         });
         Self { everywhere, why: v.why.clone() }
     }
@@ -91,8 +94,8 @@ impl PanelState {
         self.level.of = values
             .iter()
             .map(|v| {
-                let angle = tag_api::resolve(app.shown_tags(), tag, &v.path).is_ok_and(|(_, _, f)| row::is_angle(&f));
-                (v.path.clone(), Own::of(v, angle))
+                let field = tag_api::resolve(app.shown_tags(), tag, &v.path).ok().map(|(_, _, f)| f);
+                (v.path.clone(), Own::of(v, field.as_ref()))
             })
             .collect();
         self.level.name = app

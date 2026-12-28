@@ -202,7 +202,7 @@ pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
                     merge: None,
                 });
             }
-            let action = tag_api::set_field(doc, tag, &l.path, &v)?;
+            let action = tag_api::set_kept(doc, tag, &l.path, &v)?;
             run_on(doc, action)
         })();
         if let Err(why) = r {
@@ -211,6 +211,29 @@ pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
     }
     doc.seal();
     failed
+}
+
+/// The lists `lines` change, in the order they first do, each with what
+/// was done to its entries: `2 added, 1 removed`.
+fn list_words(lines: &[::workspace::BlockLine]) -> Vec<(&str, String)> {
+    let mut lists: Vec<(&str, [usize; 3])> = Vec::new();
+    for l in lines {
+        let i = lists.iter().position(|(path, _)| *path == l.path).unwrap_or_else(|| {
+            lists.push((&l.path, [0; 3]));
+            lists.len() - 1
+        });
+        let of = match l.op {
+            Op::Add => 0,
+            Op::Remove => 1,
+            Op::Move => 2,
+        };
+        lists[i].1[of] += 1;
+    }
+    let said = |n: [usize; 3]| {
+        let parts = n.into_iter().zip(["added", "removed", "moved"]).filter(|(n, _)| *n > 0);
+        parts.map(|(n, did)| format!("{n} {did}")).collect::<Vec<_>>().join(", ")
+    };
+    lists.into_iter().map(|(path, n)| (path, said(n))).collect()
 }
 
 /// What [`file_copies`] put in a package's list.
@@ -1142,14 +1165,30 @@ impl App {
                     Some(_) if !p.on => State::Off,
                     Some(why) => State::Skipped(why),
                 };
+                let reach = Some(match p.maps {
+                    Maps::Names(_) => Reach::Level,
+                    Maps::Scope(_) => Reach::Everywhere,
+                });
+                for (list, did) in list_words(&p.block) {
+                    let Ok(addr) = tag_api::addr(doc, tag, list) else {
+                        continue;
+                    };
+                    out.push(Record {
+                        reach,
+                        owners: doc.owners(tag, addr.at, addr.len).tags,
+                        addr,
+                        disc: serde_json::Value::Null,
+                        saved: serde_json::json!({ "list": did }),
+                        draft: serde_json::json!({ "list": did }),
+                        state: state.clone(),
+                        package: Some(pkg.clone()),
+                        patch: Some(p.id.clone()),
+                    });
+                }
                 for l in &p.set {
                     let Ok(addr) = tag_api::addr(doc, tag, &l.path) else {
                         continue;
                     };
-                    let reach = Some(match p.maps {
-                        Maps::Names(_) => Reach::Level,
-                        Maps::Scope(_) => Reach::Everywhere,
-                    });
                     // A field the draft changes again is its unsaved record.
                     // A saved value for the level and one for everywhere are
                     // two: both stand.

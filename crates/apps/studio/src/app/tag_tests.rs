@@ -1572,6 +1572,52 @@ fn the_drafts_lines_rebuild_its_bytes() {
     assert_eq!((n, fresh.tags.read(weap_id(), first, n * child.size).unwrap()), want_parts);
 }
 
+/// Cache storage nobody may write is in a new entry's lines only when it is
+/// not blank, and a package that says it is read back.
+#[test]
+fn a_new_entrys_reserved_storage_is_read_back() {
+    use crate::app::edit_lines;
+    let registry = || {
+        static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+        R.get_or_init(|| {
+            let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0xc align 4\n").unwrap();
+            let mut defs = tags::defs::Defs::default();
+            defs.parse_into("test", "group weap 0x10\n  0x8 block parts 0xc align 4\n    0x0 u32[2] cache reserved=1\n    0x8 u32 value\n").unwrap();
+            Registry::build(&schema, &defs)
+        })
+    };
+    let t = Temp::new("reserved-lines");
+    let (mut app, _, src) = app_with_registry(&t.0, map_at_end(), registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    let (at, _, f) = crate::app::tag_api::resolve(&app.tags, weap_id(), "parts").unwrap();
+    let tags::registry::Kind::Block(child) = &f.kind else { panic!("parts is a list") };
+    let pair = at + f.offset;
+    // One blank, and one that is a copy with what its source has there.
+    app.run_map_tag(TagAction::Block { tag: weap_id(), pair, layout: child.clone(), op: crate::app::BlockOp::Add });
+    app.run_map_tag(TagAction::Block { tag: weap_id(), pair, layout: child.clone(), op: crate::app::BlockOp::Duplicate(0) });
+    let read = |doc: &crate::app::tag_doc::TagDoc| {
+        let (n, first) = doc.block(weap_id(), pair, child).unwrap();
+        (n, doc.read(weap_id(), first, n * child.size).unwrap())
+    };
+    let want = read(&app.tags);
+
+    let lines = edit_lines::of_doc(&app.tags);
+    assert!(lines.skipped.is_empty(), "{:?}", lines.skipped);
+    let e = &lines.edits[0];
+    let kept: Vec<&str> = e.set.iter().map(|l| l.path.as_str()).filter(|p| p.ends_with("cache")).collect();
+    assert_eq!(kept, ["parts[1].cache"], "the copy's alone");
+    let t2 = Temp::new("reserved-lines-2");
+    let (mut fresh, _, _) = app_with_registry(&t2.0, src, registry());
+    fresh.dispatch(Action::SetAllowGrowth(true));
+    fresh.sync_tags();
+    let failed = crate::app::edit_target::apply_edit(&mut fresh.tags, e);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(read(&fresh.tags), want);
+    // A hand still may not.
+    let own = crate::app::tag_api::set_field(&fresh.tags, weap_id(), "parts[0].cache", &json!([1, 2]));
+    assert!(own.is_err_and(|why| why.contains("Reserved")));
+}
+
 /// A curve's payload is a `#data` line guarded by the disc payload's hash.
 #[test]
 fn a_payload_edit_is_a_data_line() {

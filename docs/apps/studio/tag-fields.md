@@ -587,7 +587,10 @@ A refused edit shows one warning with the reason on hover.
 The Changes pane beside the form (`ui/screens/tag/changes.rs`) is one account
 of the tag (`ui/tags/changes.rs`): the change records of `App::tag_records`,
 never a walk of the form. The API's `changes` tab opens Form with
-this pane in front. A row is a field, a list element or a data payload.
+this pane in front. A row is a field, a list element or a data payload. An entry the draft adds
+is one row, without a row for each of its fields, and one that moved says
+where it was (`was 2`). A saved list whose entries changed is one row for the
+patch (`2 added, 1 removed`).
 
 ```text
  [<-] [copy v] [filter v]
