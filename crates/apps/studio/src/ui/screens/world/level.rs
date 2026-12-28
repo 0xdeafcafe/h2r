@@ -58,9 +58,13 @@ fn series(name: &str) -> Option<&str> {
 enum Fold<'a> {
     Series(&'a str),
     Tag(map::TagId),
+    Teleporters,
 }
 
 fn placement_fold(scenario: &Scenario, kind: BlockKind, i: usize) -> Option<Fold<'_>> {
+    if teleporter_kind(scenario, (kind, i)).is_some() {
+        return Some(Fold::Teleporters);
+    }
     if let Some(name) = tag_api::placement_name(scenario, kind, i) {
         // Script names can number several variations of the same model.
         return series(name).map(Fold::Series);
@@ -72,6 +76,7 @@ fn fold_id(key: &str, group: Fold<'_>) -> String {
     match group {
         Fold::Series(name) => format!("{key}-series-{name}"),
         Fold::Tag(tag) => format!("{key}-{}", tag.0),
+        Fold::Teleporters => format!("{key}-teleporters"),
     }
 }
 
@@ -137,13 +142,40 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::StartingEquipment, Icon::Players, "Starting equipment", "What players come in with"),
     (BlockKind::NetgameFlags, Icon::Flag, "Flags and goals", "Flags, hills and the other places a game type uses"),
     (BlockKind::Machines, Icon::Door, "Machines", "Doors, lifts and other things that move"),
-    (BlockKind::Controls, Icon::Door, "Controls", "Switches that work a machine"),
+    (BlockKind::Controls, Icon::Device, "Controls", "Switches that work a machine"),
     (BlockKind::DeviceGroups, Icon::Group, "Machine groups", "Machines and switches that work together"),
     (BlockKind::Creatures, Icon::Creature, "Creatures", "Animals and other small life"),
     (BlockKind::LightFixtures, Icon::Light, "Lights", "Lamps and other lights placed by hand"),
     (BlockKind::SoundScenery, Icon::Sound, "Sounds", "Sounds with a place of their own"),
     (BlockKind::Decals, Icon::Decal, "Decals", "Marks on the ground and the walls"),
 ];
+
+pub(super) fn teleporter_kind(scenario: &Scenario, (kind, i): Entry) -> Option<i64> {
+    if kind != BlockKind::NetgameFlags {
+        return None;
+    }
+    scenario.get(kind, i, "type").ok().and_then(scenario_edit::Value::as_int)
+        .filter(|ty| matches!(ty, 7 | 8))
+}
+
+fn placement_icon(scenario: &Scenario, (kind, i): Entry, default: Icon) -> Icon {
+    match kind {
+        BlockKind::NetgameEquipment => items::Kind::of(scenario, i).icon(),
+        BlockKind::NetgameFlags if teleporter_kind(scenario, (kind, i)).is_some() => Icon::Teleporter,
+        BlockKind::Scenery => {
+            let leaf = scenario.object_tag(kind, i).and_then(|tag| scenario.tag_name(tag.id))
+                .and_then(tag_api::path_leaf).unwrap_or_default();
+            if leaf.contains("teleport") {
+                Icon::Teleporter
+            } else if leaf.starts_with("flag_base") {
+                Icon::Flag
+            } else {
+                default
+            }
+        }
+        _ => default,
+    }
+}
 
 /// How a placement is carried: `place:<kind>:<index>`.
 fn address((kind, index): Entry) -> String {
@@ -244,6 +276,10 @@ struct Group<'a> {
 }
 
 impl Group<'_> {
+    fn unused(&self) -> bool {
+        !self.unread && self.count == 0 && self.found == 0
+    }
+
     fn visible(&self, finding: bool, short: bool) -> bool {
         if finding {
             self.found > 0
@@ -260,6 +296,7 @@ struct Tree<'a> {
     level: &'a mut Level,
     find: &'a str,
     focused: bool,
+    unused: Vec<(String, Icon, String, String)>,
     /// Something was drawn for the search.
     any: bool,
     did: Vec<Did>,
@@ -299,6 +336,10 @@ impl Tree<'_> {
     }
 
     fn group_at(&mut self, g: &Group<'_>, depth: usize) -> Option<(bool, RowHit)> {
+        if depth == 1 && g.unused() && !self.finding() && !self.level.short {
+            self.unused.push((g.key.to_owned(), g.icon, g.words.to_owned(), g.does.to_owned()));
+            return None;
+        }
         if !g.visible(self.finding(), self.level.short) {
             return None;
         }
@@ -339,10 +380,9 @@ impl Tree<'_> {
 
     fn show_all(&mut self, key: &str, count: usize, depth: usize) {
         let words = format!("Show all {}", crate::ui::kit::words::thousands(count));
-        let pad = Pad { left: size::INDENT * depth as f32 + size::ARROW + space::EDGE, ..Pad::default() };
-        if crate::ui::screens::parts::inset(self.ui, pad, |_| {
-            Button::new(&format!("{key}-all"), &words, "Shows the rest of them here").tone(Tone::Link).show(self.ui)
-        }) {
+        let hit = Row::new(&format!("{key}-all"), &words).tree(depth, None).link()
+            .does("Shows the rest of them here").show(self.ui);
+        if hit.clicked || hit.opened {
             self.level.whole.insert(key.to_owned());
         }
     }
@@ -378,11 +418,6 @@ impl Tree<'_> {
         let shown = app.layers.placement(kind);
         // Direct placements have their own groups. A respawning item is
         // listed only at its source, even when it puts down a vehicle.
-        if count == 0 && !matches!(kind, BlockKind::Scenery | BlockKind::Crates | BlockKind::NetgameEquipment
-            | BlockKind::StartingLocations | BlockKind::NetgameFlags | BlockKind::LightFixtures | BlockKind::SoundScenery)
-        {
-            return;
-        }
         let Some((open, hit)) = self.group(&Group { key, icon, words, does, count, found: found_n, unread: false, shown: Some(shown) }) else { return };
         if hit.trail {
             self.did.push(Did::Kind(kind, !shown));
@@ -397,7 +432,7 @@ impl Tree<'_> {
         let mut folds = outliner::folds(&found, |i| {
             if self.level.folds { placement_fold(scenario, kind, i) } else { None }
         });
-        let icon_of = |i| if items { items::Kind::of(scenario, i).icon() } else { icon };
+        let icon_of = |i| placement_icon(scenario, (kind, i), icon);
         if items {
             folds.sort_by_key(|(_, rows)| items::Kind::of(scenario, rows[0]));
         }
@@ -419,6 +454,7 @@ impl Tree<'_> {
             let all: Vec<Entry> = rows.iter().map(|&i| (kind, i)).collect();
             let (path, name) = match group {
                 Fold::Series(name) => (name, name),
+                Fold::Teleporters => ("Entrances and exits linked by channel", "Teleporters"),
                 Fold::Tag(tag) => {
                     let path = scenario.tag_name(tag).unwrap_or("?");
                     (path, tag_api::path_leaf(path).unwrap_or(path))
@@ -469,8 +505,19 @@ impl Tree<'_> {
             Some(own) => (own.to_owned(), String::new()),
             None => parts::called(app, kind, i),
         };
-        let words = if item.is_none() && depth > 2 && own().is_empty() { format!("#{i}") } else { name.clone() };
-        let note = if depth > 2 { String::new() } else { what };
+        let channel = app.session.scenario().and_then(|scenario| {
+            teleporter_kind(scenario, entry)?;
+            scenario.get(kind, i, "identifier").ok()?.as_int()
+        });
+        let words = if channel.is_some() {
+            format!("{name} #{i}")
+        } else if item.is_none() && depth > 2 && own().is_empty() {
+            format!("#{i}")
+        } else {
+            name.clone()
+        };
+        let note = if let Some(channel) = channel { format!("Channel {channel}") }
+            else if depth > 2 { String::new() } else { what };
         let path = app.session.scenario().and_then(|s| s.tag_name(s.object_tag(kind, i)?.id)).unwrap_or_default();
         let selected = app.session.is_selected(entry);
         let hit = Row::new(&id, &words).icon(icon).note(&note).tree(depth, None).selected(selected, self.focused).does(path).dim(!app.layers.placement(kind)).show(ui);
@@ -519,7 +566,7 @@ impl Tree<'_> {
 
     fn name_row(&mut self, named: Named, id: &str) -> bool {
         let Some(draft) = self.level.naming.as_mut().filter(|draft| draft.of == named) else { return false };
-        match draft.row(self.ui, &format!("{id}-rename"), size::ROW) {
+        match draft.row(self.ui, &format!("{id}-rename"), size::TREE_ROW) {
             Some(Some(name)) => self.renamed = Some((named, name)),
             Some(None) => self.level.naming = None,
             None => {}
@@ -562,6 +609,40 @@ impl Tree<'_> {
     }
 
     /// The ways to a new entry of `kind`.
+    fn unused_rows(&mut self, app: &App, actions: &mut Vec<Action>) {
+        if self.unused.is_empty() {
+            return;
+        }
+        let ui = self.ui;
+        let key = "level-unused";
+        let count = self.unused.len();
+        let note = format!("{count} {}", if count == 1 { "kind" } else { "kinds" });
+        let open = self.level.open.contains(key);
+        let hit = Row::new(key, "Not used here").icon(Icon::Add).tree(1, Some(open))
+            .note(&note).dim(true).does("Shows the kinds with no entries in this level").show(ui);
+        let next = hit.fold.unwrap_or(if hit.clicked { !open } else { open });
+        self.level.fold(key, next);
+        if !next {
+            return;
+        }
+        for (key, icon, words, does) in std::mem::take(&mut self.unused) {
+            let kind = KINDS.iter().find(|k| k.0.name() == key).map(|k| k.0);
+            let add = kind.is_some() || key == "volumes";
+            let row = Row::new(&key, &words).icon(icon).tree(2, None).does(&does).dim(true);
+            let row = if add { row.trail_on_hover(Icon::Add, "Add", "Shows the ways to add one") } else { row };
+            let hit = row.show(ui);
+            if add && let Some(_menu) = menu::context_at(ui, &format!("level-{key}"), hit.at.rect(),
+                hit.trail || hit.clicked || hit.opened || hit.at.asks_menu(ui))
+            {
+                if let Some(kind) = kind {
+                    self.new_rows(app, actions, kind);
+                } else {
+                    volume_rows(ui, app, actions, &mut self.did);
+                }
+            }
+        }
+    }
+
     fn new_rows(&mut self, app: &App, actions: &mut Vec<Action>, kind: BlockKind) {
         let add = app.session.add_refusal(kind);
         if MenuRow::new("new-place", "Place a new one").icon(Icon::Crate).does("Puts a new one where you click in the picture").off(add).show(self.ui) {
@@ -798,16 +879,13 @@ impl Tree<'_> {
     }
 
     fn cameras(&mut self, app: &App, cameras: &crate::app::world_cameras::LevelCameras) {
-        if cameras.own.is_empty() {
-            return;
-        }
         let rows: Vec<_> = cameras.own.iter().filter(|c| {
             !self.finding() || outliner::matches(self.find, "Cameras", &c.name, c.index)
         }).collect();
         let group = Group {
             key: "level-cameras", icon: Icon::Camera, words: "Cameras",
             does: cameras.unsure.unwrap_or("The level's cameras. Shot cameras are in Cinematics"),
-            count: cameras.own.len(), found: rows.len(), unread: false, shown: None,
+            count: cameras.own.len(), found: rows.len(), unread: cameras.unsure.is_some(), shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
         for camera in rows {
@@ -832,9 +910,6 @@ impl Tree<'_> {
     fn paths(&mut self, app: &App) {
         let t = &app.path_tool;
         let draft = t.unplaced();
-        if t.placed().is_empty() && draft.is_none() && !t.on {
-            return;
-        }
         let show_new = draft.is_some() && (!self.finding() || outliner::matches(self.find, "Paths", "Unplaced preview", 0));
         let paths: Vec<_> = t.placed().iter().enumerate()
             .filter(|(i, p)| !self.finding() || outliner::matches(self.find, "Paths", &p.id, *i))
@@ -948,9 +1023,6 @@ impl Tree<'_> {
 
     fn flocks(&mut self, app: &App) {
         let flocks = app.session.flocks();
-        if flocks.is_empty() {
-            return;
-        }
         let names: Vec<_> = flocks.iter().enumerate().map(|(i, f)| super::creatures::title(f, i)).collect();
         let found: Vec<_> = (0..names.len()).filter(|&i| !self.finding()
             || outliner::matches(self.find, "Flocks", &names[i], i)).collect();
@@ -1445,6 +1517,7 @@ impl Level {
             level: &mut *self,
             find: &find,
             focused: cx.focused,
+            unused: Vec::new(),
             any: false,
             did: Vec::new(),
             origin,
@@ -1508,6 +1581,7 @@ impl Level {
         tree.cinematics(app);
         tree.brushes(app);
         tree.goals(app, cx.actions);
+        tree.unused_rows(app, cx.actions);
         let any = tree.any;
         did.append(&mut tree.did);
         let inside = std::mem::take(&mut tree.inside);
@@ -1594,7 +1668,7 @@ impl Level {
                 return;
             }
             let at = self.visible.iter().position(|&e| Some(e) == current);
-            let Some(to) = interact::list_step(ui, at, self.visible.len(), (height / size::ROW) as usize) else { return };
+            let Some(to) = interact::list_step(ui, at, self.visible.len(), (height / size::TREE_ROW) as usize) else { return };
             self.visible[to]
         };
         let extend = io.key_shift() && !command;
