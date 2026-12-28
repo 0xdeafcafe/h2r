@@ -60,7 +60,7 @@ All three views keep the preview settings when the selection changes. The bar
 shows Size, Split screen, Language and Words or String IDs as space permits.
 **Preview settings** holds the remaining fields. Play appears on menus.
 Safe area and All sizes stay on the bar.
-Design's **Preview settings**, beside Fit, picks the picture to compare.
+The Design bar picks the picture to compare. When the bar is narrow, the choices are in **Preview settings** beside Fit.
 
 | Part | Does |
 |---|---|
