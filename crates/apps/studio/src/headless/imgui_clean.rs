@@ -97,7 +97,10 @@ fn close_all(h: &mut Headless, app: &mut App, page: &str, what: &str) {
 fn named(h: &mut Headless, app: &mut App, page: &str) {
     crate::ui::kit::tips::nameless();
     crate::ui::kit::tips::untold();
+    crate::ui::kit::layout::checks::outside();
     frames(h, app, page, 1);
+    let outside = crate::ui::kit::layout::checks::outside();
+    assert!(outside.is_empty(), "{page}: drawn past the edge of its container: {outside:#?}");
     let untold = crate::ui::kit::tips::untold();
     if !UNTOLD.iter().any(|word| page.contains(word)) {
         LEFT.with(|l| {
