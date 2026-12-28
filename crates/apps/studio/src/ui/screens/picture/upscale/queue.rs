@@ -259,7 +259,7 @@ fn recheck(app: &mut App) {
 
 fn entry(cx: &mut Cx<'_, '_>, n: usize, item: Item, busy: bool) {
     let ui = cx.ui;
-    let title = leaf(&item.tag).replace('_', " ");
+    let title = leaf(&item.tag);
     let current = cx.app.shown_map_name().is_some_and(|map| {
         map.trim_end_matches(".map").eq_ignore_ascii_case(item.map.trim_end_matches(".map"))
     });

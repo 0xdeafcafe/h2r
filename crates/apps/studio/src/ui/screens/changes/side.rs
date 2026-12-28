@@ -15,7 +15,7 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::shell::Cx;
 
@@ -80,7 +80,7 @@ impl Side {
 
 /// Something to do, as a row of the pane.
 fn does(ui: &Ui, id: &str, icon: Icon, words: &str, does: &str, key: &str, off: Option<&str>) -> bool {
-    Row::new(id, words).icon(icon).does(does).note(key).off(off).show(ui).clicked
+    Row::new(id, words).pitch(size::TABLE_ROW).icon(icon).does(does).note(key).off(off).show(ui).clicked
 }
 
 /// Words that stand out, in the pane's edges.

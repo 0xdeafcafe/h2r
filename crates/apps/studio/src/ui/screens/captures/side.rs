@@ -16,8 +16,8 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::form::Property;
-use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Pad};
+use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::{self as rows, Row, Table};
 use crate::ui::kit::rename::{self, Draft as NameDraft};
@@ -331,17 +331,24 @@ fn scores(ui: &Ui, film: &FilmRow) {
 
     let Some(table) = Table::data(ui, "##captures-scores", 3, [0.0; 2]) else { return };
     table.column("Player", Some(Stretch(1.0)));
-    table.column("Team", Some(Fixed(size::VALUE_ROW_NUMBER)));
-    table.column("Score", Some(Fixed(size::VALUE_ROW_BAR)));
+    table.column("Team", Some(Fixed(size::FILM_TEAM)));
+    table.column("Score", Some(Fixed(size::FILM_SCORE)));
     table.head(&[2]);
 
     let mut players: Vec<_> = film.players.iter().collect();
     players.sort_by(|a, b| b.score.cmp(&a.score).then(a.name.cmp(&b.name)));
     for player in players {
-        table.row(size::row());
+        table.row(size::TABLE_ROW);
         table.cell(0);
-        words::body(ui, &player.name);
-        crate::ui::kit::tips::last(ui, &Tip::new(&player.name, "Played in this film"));
+        let room = [ui.content_region_avail()[0], size::ICON];
+        layout::across(ui, room, &[Len::Is(size::ICON), Len::REST], space::ICON, |n, cell| {
+            if n == 0 {
+                icon::draw(ui, Icon::Players, cell.corners().0);
+            } else {
+                words::body(ui, words::fit(ui, &player.name, cell.width()));
+                crate::ui::kit::tips::last(ui, &Tip::new(&player.name, "Played in this film"));
+            }
+        });
         table.cell(1);
         words::body(ui, team(player.team));
         table.cell(2);

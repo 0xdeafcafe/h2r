@@ -52,7 +52,6 @@ use browser::{send, share};
 
 const EXPORT: &str = "##package-export-list";
 const MORE: &str = "##package-more-list";
-const FIND_W: f32 = size::LEVEL_CARD;
 /// How many of its problems the page lists.
 const PROBLEMS: usize = 6;
 /// Why the browser has no folder of it to give.
@@ -71,6 +70,17 @@ pub(in crate::ui) fn has_keys(app: &App) -> bool {
 /// The package open in `app`.
 fn read(app: &App) -> Option<Value> {
     app.package_document.read.clone()
+}
+
+fn name(package: &Value) -> &str {
+    package["package"]["name"].as_str().filter(|name| !name.is_empty())
+        .or_else(|| package["id"].as_str()).unwrap_or_default()
+}
+
+fn selected(app: &App) -> bool {
+    app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true)
+        && !matches!(app.changes_page.view, View::Files | View::Sharing)
+        && app.changes_page.lead().is_some()
 }
 
 #[derive(Default)]
@@ -274,12 +284,12 @@ impl Screen for Package {
         let mut panes = self.changes.own_panes(app);
         let editable = app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true);
         let sharing = editable && app.changes_page.view == View::Sharing;
-        let picked = editable && app.changes_page.view != View::Files && app.changes_page.lead().is_some();
+        let picked = selected(app);
         if sharing {
-            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot));
+            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot).size(size::PACKAGE_SHELF));
             panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
         } else {
-            panes.push(Pane::new("about", if picked { "Selected change" } else { "About" }, Icon::Info, Place::Right));
+            panes.push(Pane::new("about", if picked { "Change" } else { "About" }, Icon::Info, Place::Right));
         }
         if sharing || picked {
             panes.push(Pane::new("package-details", "About", Icon::Info, Place::Right));
@@ -289,6 +299,17 @@ impl Screen for Package {
             panes.push(Pane::new("ai-notes", "AI notes", Icon::Chat, Place::Right));
         }
         panes
+    }
+
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        match id {
+            "share-items" | super::changes::COMPARE => {
+                let package = app.package_document.read.as_ref()?;
+                Some(format!("Changes in {}", name(package)))
+            }
+            "about" if selected(app) => Some("Selected change".to_owned()),
+            _ => None,
+        }
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
@@ -338,7 +359,7 @@ impl Screen for Package {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(read) = read(cx.app) else { return };
         let ui = cx.ui;
-        bar::tools(ui, "package-bar", cx.room[0], FIND_W, |end, _| match end {
+        bar::tools(ui, "package-bar", cx.room[0], size::SHELF_SEARCH, |end, _| match end {
             bar::End::Left => {
                 let editable = read["editable"] == true;
                 if editable {
@@ -355,7 +376,7 @@ impl Screen for Package {
                 bar::centred(ui, size::SEARCH, || {
                     let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");
                     // One search for its changes, its levels and its items.
-                    search(ui, "package-find", tip, "Find in the package", &mut cx.app.changes_page.find, FIND_W);
+                    search(ui, "package-find", tip, "Find in the package", &mut cx.app.changes_page.find, size::SHELF_SEARCH);
                 });
             }
         });
@@ -363,8 +384,7 @@ impl Screen for Package {
 
     fn status(&self, app: &App) -> Status {
         let Some(read) = &app.package_document.read else { return Status::default() };
-        let id = read["id"].as_str().unwrap_or_default();
-        let place = if read["editable"] == true { read["name"].as_str().unwrap_or(id) } else { "Comes with the game" };
+        let place = if read["editable"] == true { name(read) } else { "Comes with the game" };
         let mut cells = vec![Cell { id: "place", words: place.to_owned(), does: "The package in this document", acts: false }];
         if app.changes_page.view != View::Sharing && let Some(goes) = self.check.as_ref().map(share::goes).filter(|words| !words.is_empty()) {
             cells.insert(0, Cell { id: "size", words: goes, does: "What goes when it is shared", acts: true });

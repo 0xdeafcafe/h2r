@@ -126,7 +126,7 @@ impl Compare {
         self.model_active = drawn.is_some();
         self.model_available = is_texture && off.is_none();
         if is_texture && let Some(note) = off {
-            dock.top(size::row(), |area| feedback::message(ui, feedback::Level::Info, note, area.width()));
+            dock.top(size::MESSAGE_ROW, |area| feedback::message(ui, feedback::Level::Info, note, area.width()));
         }
         if drawn.is_none() && !has_picture(&thing) {
             dock.fill(|area| {

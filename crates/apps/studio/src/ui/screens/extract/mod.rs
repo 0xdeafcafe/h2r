@@ -196,16 +196,14 @@ impl Screen for Extract {
     fn panes(&self, _app: &App) -> Vec<Pane> {
         vec![
             // Leave room for a tick and a type icon beside each name.
-            Pane::new(TAGS, "Tags", Icon::Crate, Place::Left).size(size::DIALOG_PREVIEW),
+            Pane::new(TAGS, "Tags", Icon::Crate, Place::Left).size(size::EXTRACT_TAGS),
             Pane::new(OPTIONS, "Properties", Icon::Settings, Place::Right),
         ]
     }
 
-    fn note(&self, app: &App, id: &str) -> Option<String> {
-        if id == TAGS {
-            return Some(format!("in {}", app.name_of_map(app.shown_map_name()?)));
-        }
-        None
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        (id == TAGS).then_some(())?;
+        Some(format!("Tags in {}", app.name_of_map(app.shown_map_name()?)))
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {

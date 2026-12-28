@@ -208,7 +208,7 @@ impl Screen for Captures {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let films = &app.films;
         let properties = Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(size::RIGHT.0);
-        let list = Pane::new(LIST, "Captures", Icon::Film, Place::Left);
+        let list = Pane::new(LIST, "Captures", Icon::Film, Place::Left).size(size::CAPTURES_PANE);
         match At::of(app) {
             At::Library => {
                 let mut panes = vec![Pane::new(SHOW, "Show", Icon::Filter, Place::Left).size(size::LEFT.0)];
@@ -218,7 +218,7 @@ impl Screen for Captures {
                 }
                 panes
             }
-            At::Film(_) => vec![list, Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(size::SCREEN_STRIP[0]), properties],
+            At::Film(_) => vec![list, Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(size::FILM_TIMELINE), properties],
             At::Shot(_) => vec![list, properties],
         }
     }

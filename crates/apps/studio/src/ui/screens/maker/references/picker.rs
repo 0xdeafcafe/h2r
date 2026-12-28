@@ -377,7 +377,7 @@ impl Library {
             Tip::new("Find a picture", "Searches Library pictures by name"),
             "Find a picture in the Library",
             &mut self.words,
-            w,
+            size::SHELF_SEARCH.min(w),
         );
         if changed {
             let query = self.words.to_ascii_lowercase();

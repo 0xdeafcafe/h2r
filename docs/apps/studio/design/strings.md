@@ -9,7 +9,9 @@ Switch: none.
 **Tag > Strings** opens the words of the level beneath the fitted preview in
 [Menus and HUD](hud-ui.md). Choose a row and press Return or double-click it
 to edit the words in **String**. The language and the search stay in the
-table's toolbar when the preview changes.
+table’s toolbar when the preview changes. The drawer starts at 408 points
+with a 116-point language picker and 20-point rows. The Words field is 54
+points high.
 
 | Table | Contents |
 |---|---|

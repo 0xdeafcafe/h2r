@@ -48,9 +48,6 @@ const LENSES: [(&str, &str); 3] = [
 ];
 const FIND: &str = "Find A-Z, U+0041";
 const FIND_W: f32 = size::SCREEN_STRIP[1];
-const ZOOM_W: f32 = size::VALUE_ROW_INLINE;
-const SHEET_W: f32 = size::EMPTY_WIDTH;
-const BRUSH_W: f32 = size::VALUE_ROW_NUMBER;
 /// The brush, across.
 const BRUSH: [f32; 2] = [0.5, 32.0];
 /// The strip over the page that says why something did not go through.
@@ -393,7 +390,7 @@ impl Fonts {
         }
         let mut dock = Dock::new(ui, Area::here(ui, room));
         dock.gap(size::PANE_GAP);
-        let width = Len::Part { share: 0.4, least: size::LIST_SIDE_MIN, most: SHEET_W };
+        let width = Len::Part { share: 0.4, least: size::LIST_SIDE_MIN, most: size::FONT_SHEET };
         let picked = dock.left(width, |slot| {
             let mut ask = None;
             touch::still(ui, "fonts-sheet-pane", slot.size(), || ask = self.sheet_pane(cx, slot.size()));
@@ -430,13 +427,13 @@ impl Fonts {
         let zoom = self.inset_zoom.unwrap_or(1);
         let mut inset = None;
         dock.top(size::PANE_TOOLS, |area| {
-            let cells = [Len::Rest { weight: 1.0, least: 0.0 }, Len::Is(ZOOM_W)];
+            let cells = [Len::Rest { weight: 1.0, least: 0.0 }, Len::Is(size::FONT_ZOOM)];
             let placements = area.pad(Pad::sides(space::ICON, 0.0)).columns(&cells, space::ICON);
             placements[0].stick(Stick::Left, [FIND_W, size::SEARCH]).draw(ui, |area| {
                 let tip = Tip::new("Find a character", "Type a letter, a code such as U+0041 or a range such as A-Z");
                 search(ui, "fonts-find", tip, FIND, &mut self.find, area.width());
             });
-            placements[1].stick(Stick::Right, [ZOOM_W, size::FIELD]).draw(ui, |area| {
+            placements[1].stick(Stick::Right, [size::FONT_ZOOM, size::FIELD]).draw(ui, |area| {
                 let tip = Tip::new("Sheet zoom", "Changes only the sheet beside the character").key(Bound::Focused("+ -"));
                 inset = Combo::new("fonts-inset-zoom", tip, sheet::ZOOMS[zoom], area.width()).choose(ui, &sheet::ZOOMS, zoom);
             });
@@ -520,7 +517,7 @@ impl Fonts {
                 bar::centred(ui, size::FIELD, || {
                     let tip = Tip::new("Zoom", "How large a pixel of the font is").key(Bound::Own("+ -"));
                     let at = self.sheet.zoom;
-                    if let Some(n) = Combo::new("fonts-zoom", tip, sheet::ZOOMS[at], ZOOM_W).bar().choose(ui, &sheet::ZOOMS, at) {
+                    if let Some(n) = Combo::new("fonts-zoom", tip, sheet::ZOOMS[at], size::FONT_ZOOM).bar().choose(ui, &sheet::ZOOMS, at) {
                         self.sheet.zoom_to(n);
                     }
                 });
@@ -557,7 +554,7 @@ impl Fonts {
         bar::centred(ui, size::FIELD, || {
             let across = &mut cx.app.font_edit.brush.size;
             let tip = Tip::new("Brush size", "How wide it paints, in pixels of the character").key(Bound::Own("[ ]"));
-            Number::new("fonts-brush-size", tip, BRUSH_W).step(0.05, 1).ends(BRUSH).unit("px").show(ui, across);
+            Number::new("fonts-brush-size", tip, size::FONT_BRUSH).step(0.05, 1).ends(BRUSH).unit("px").show(ui, across);
         });
         bar::gap(ui);
         let mut ask = None;
@@ -622,7 +619,7 @@ impl Screen for Fonts {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![Pane::new(FONTS, "Fonts", Icon::List, Place::Left)];
         if app.font_edit.open.is_some() {
-            panes.push(Pane::new(LINE, "Your line", Icon::Text, Place::Foot).size(size::LIST_SIDE_MIN));
+            panes.push(Pane::new(LINE, "Your line", Icon::Text, Place::Foot).size(size::FONT_LINE));
             panes.push(Pane::new(ABOUT, "Properties", Icon::Info, Place::Right));
             panes.push(Pane::new(IMPORT, "Import", Icon::Insert, Place::Right));
         }

@@ -113,7 +113,6 @@ impl When<'_> {
         let tip = Tip::new(&name, "Drag to see everything as it was then").note(&note).key(Bound::Focused("← →"));
         let dl = theme::paint();
         fill(&dl, [x, y], [x + width, y + WHEN], t::PANE);
-        fill(&dl, [x, y], [x + width, y + 1.0], t::LINE);
         ui.set_cursor_screen_pos([x, y + space::FIELD]);
         let on = tight(ui, || touch(ui, &label("", self.id), [ruler_width, RULER], &tip));
         self.draw(ui, &on, &scale, over);

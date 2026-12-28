@@ -129,12 +129,13 @@ impl Packages {
             (None, true) => holds.as_str(),
             (None, false) => "It comes with the game",
         };
-        let mut row = Row::new(&id, &pack.name).list().icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(pack.id == shown, cx.focused).does(does);
+        let pitch = if pack.local { size::TABLE_ROW } else { size::row() };
+        let mut row = Row::new(&id, &pack.name).list().pitch(pitch).icon(Icon::Package).of(of).note(&note).dim(!pack.on).selected(pack.id == shown, cx.focused).does(does);
         let (words, turns) = switch(pack);
         if !pack.fixed {
             row = row.eye(pack.on, words, turns);
         }
-        let (_, [right, _]) = Area::here(ui, [ui.content_region_avail()[0], size::row()]).corners();
+        let (_, [right, _]) = Area::here(ui, [ui.content_region_avail()[0], pitch]).corners();
         let hit = row.show(ui);
         if drag::carries(ROW_DRAG) {
             if !ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM) {
