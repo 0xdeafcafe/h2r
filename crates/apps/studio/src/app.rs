@@ -19,6 +19,7 @@ pub mod pose_clip;
 pub mod pose_hand;
 pub mod pose_fingers;
 pub mod pose_lid;
+pub mod pose_worn;
 pub use anim_edit::ik as pose_ik;
 pub mod pose_backdrop_gpu;
 pub(crate) mod pose_ask;

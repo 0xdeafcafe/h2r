@@ -49,7 +49,7 @@ impl Bones {
             }
             bar::next(ui);
             let does = "Gives the other side what the bones picked have here, or swaps the sides of the whole clip with none picked";
-            if Tool::new("bones-mirror", Icon::Mirror, "Mirror it", does).key(Bound::Panel("Mirror what is picked, or the whole clip")).off(s.why.as_deref()).show(ui) {
+            if Tool::new("bones-mirror", Icon::Mirror, "Mirror it", does).key(Bound::Panel("Mirror what is picked, or the whole clip")).off(super::no_mirror(app, s)).show(ui) {
                 act(app, &Act::Mirror {});
             }
             bar::next(ui);

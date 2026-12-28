@@ -51,6 +51,7 @@ use scenario_edit::render::lock;
 
 use super::App;
 use super::anim::PoseModel;
+use super::object_picture::{Picks, Stood};
 use super::picture_lacks::{Lack, What};
 use super::pose::{Character, RigBench};
 use super::pose_backdrop_gpu::{self as backdrop, Behind, Scene, stage_view};
@@ -106,8 +107,30 @@ pub(crate) struct CharacterLayer {
     light: ObjectLight,
     /// The draws the last frame's opaque and sorted stages carried.
     issued: [usize; 2],
+    /// The look picked for him that he is drawn in; none is his own.
+    look: Option<Picks>,
     /// Draw at rest, not in [`Self::nodes`]: the probe's second frame.
     at_rest: bool,
+}
+
+impl CharacterLayer {
+    /// Draws him in the look `model` was read in. A look that cannot be made
+    /// leaves the one he is in, and says why.
+    fn put_on(&mut self, model: &PoseModel) -> Result<(), String> {
+        let look = model.dressed.then(|| Stood::of(&model.piece).wears).flatten().map(|worn| worn.picks);
+        if look == self.look {
+            return Ok(());
+        }
+        match &look {
+            None => self.objects.undress(self.definition),
+            Some(picks) => {
+                let dress = self.objects.dress(self.definition, |geometry| scenario_edit::native_view::preview::picked_model(geometry, picks))?;
+                self.objects.wear(self.definition, &dress);
+            }
+        }
+        self.look = look;
+        Ok(())
+    }
 }
 
 impl SceneLayer for CharacterLayer {
@@ -586,6 +609,7 @@ impl GameStage {
         };
         {
             let mut l = lock(layer);
+            l.put_on(model)?;
             l.nodes = model.nodes.clone();
             l.light = light.object_light(camera);
         }
@@ -982,7 +1006,7 @@ fn character_load(
     let emblem = app.pose.host_emblem;
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     Ok(move || {
-        let mut objects = HostObjects::load(map, files, palettes, formats, &[object], &device, &queue, SEAMS)?;
+        let mut objects = HostObjects::load_to_dress(map, files, palettes, formats, &[object], &device, &queue, SEAMS)?;
         objects.set_emblem(emblem);
         if let Some(gap) = objects.gaps().first() {
             return Err(format!("the game's loader: {gap}"));
@@ -1005,6 +1029,7 @@ fn character_load(
             overlay: 0,
             light: Rig::default().object_light(&Camera::default()),
             issued: [0, 0],
+            look: None,
             at_rest: false,
         })
     })

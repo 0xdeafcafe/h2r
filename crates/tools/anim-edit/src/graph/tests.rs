@@ -6,6 +6,30 @@ use serde_json::json;
 
 use super::*;
 
+#[test]
+fn a_graph_lists_each_name_it_plays_by_once() {
+    let play = |name: &str| Play { name: name.into(), clip: ClipRef { graph: -1, clip: 0 } };
+    let kind = |name: &str, actions: &[&str], overlays: &[&str]| Type {
+        name: name.into(),
+        actions: actions.iter().map(|name| play(name)).collect(),
+        overlays: overlays.iter().map(|name| play(name)).collect(),
+        ..Type::default()
+    };
+    let class = |name: &str, types| Class { name: name.into(), types, ik: Vec::new() };
+    let mode = |name: &str, classes| Mode { name: name.into(), classes, ik: Vec::new() };
+    let graph = Graph {
+        modes: vec![
+            mode("crouch", vec![class("rifle", vec![kind("any", &["idle", "melee"], &[])])]),
+            mode("combat", vec![class("rifle", vec![kind("any", &["idle"], &["aim_still"]), kind("br", &["idle", ""], &[])])]),
+        ],
+        ..Graph::default()
+    };
+    let names = graph.names(false);
+    assert_eq!((names.modes, names.classes), (vec!["combat".into(), "crouch".into()], vec!["rifle".to_owned()]));
+    assert_eq!((names.types, names.plays), (vec!["any".into(), "br".into()], vec!["idle".into(), "melee".to_owned()]));
+    assert_eq!(graph.names(true).plays, ["aim_still"]);
+}
+
 const BASE: u32 = 0x8000_1000;
 const ROOT: u32 = BASE + 0x10;
 

@@ -650,7 +650,35 @@ impl<S: Source + ?Sized> Reader<'_, S> {
     }
 }
 
+/// The names a graph plays its clips by, each list in order and once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Names {
+    pub modes: Vec<String>,
+    pub classes: Vec<String>,
+    pub types: Vec<String>,
+    pub plays: Vec<String>,
+}
+
 impl Graph {
+    /// The names it plays its actions by, or its `overlay`s.
+    pub fn names(&self, overlay: bool) -> Names {
+        let in_order = |mut all: Vec<&str>| -> Vec<String> {
+            all.retain(|name| !name.is_empty());
+            all.sort_unstable();
+            all.dedup();
+            all.into_iter().map(str::to_owned).collect()
+        };
+        let classes = || self.modes.iter().flat_map(|mode| &mode.classes);
+        let types = || classes().flat_map(|class| &class.types);
+        let plays = types().flat_map(|kind| kind.plays(overlay));
+        Names {
+            modes: in_order(self.modes.iter().map(|mode| mode.name.as_str()).collect()),
+            classes: in_order(classes().map(|class| class.name.as_str()).collect()),
+            types: in_order(types().map(|kind| kind.name.as_str()).collect()),
+            plays: in_order(plays.map(|play| play.name.as_str()).collect()),
+        }
+    }
+
     pub fn read<S: Source + ?Sized>(source: &S) -> Result<Self, String> {
         let r = Reader(source);
         let root = &schema::GRAPH;

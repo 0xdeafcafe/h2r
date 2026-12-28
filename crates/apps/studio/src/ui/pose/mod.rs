@@ -66,6 +66,8 @@ struct PictureKey {
     revision: u64,
     /// Which draft of his bones ([`App::bones_mark`]).
     bones: u64,
+    /// Which of the looks picked his model was read in.
+    look: Option<usize>,
     bench: pose::RigBench,
     /// Which frame of which clip (`Matching::mark`).
     clip: (u64, u32),

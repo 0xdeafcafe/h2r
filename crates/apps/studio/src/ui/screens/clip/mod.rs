@@ -86,6 +86,13 @@ fn nothing_keyed(app: &App, s: &Showing) -> bool {
     doc_of(app, s).is_some_and(|d| d.channels().next().is_none())
 }
 
+/// Why there is nothing to mirror: with no bone picked, a clip with no key
+/// has no sides to swap.
+fn no_mirror<'a>(app: &App, s: &'a Showing) -> Option<&'a str> {
+    let bare = app.anim.bench.bones.is_empty() && nothing_keyed(app, s);
+    s.why.as_deref().or(bare.then_some("Nothing is keyed yet. Pick a bone, or key the body first"))
+}
+
 /// The frames with a key on the bones picked, or on any with none picked.
 fn stops(app: &App, s: &Showing) -> BTreeSet<usize> {
     let bones = &app.anim.bench.bones;
@@ -779,7 +786,7 @@ impl Screen for Clip {
         if Tool::new("clip-bones", Icon::Bone, "Bones", "Shows his bones over him").key(Bound::Panel("Show his bones, or not")).switch(*shown).show(ui) {
             *shown = !*shown;
         }
-        if Tool::new("clip-mirror", Icon::Mirror, "Mirror it", "Gives the other side what the bones picked have here, or swaps the sides of the whole clip with none picked").key(Bound::Panel("Mirror what is picked, or the whole clip")).off(off).show(ui) {
+        if Tool::new("clip-mirror", Icon::Mirror, "Mirror it", "Gives the other side what the bones picked have here, or swaps the sides of the whole clip with none picked").key(Bound::Panel("Mirror what is picked, or the whole clip")).off(no_mirror(app, s)).show(ui) {
             act(app, &Act::Mirror {});
         }
         bar::strip_gap(ui);

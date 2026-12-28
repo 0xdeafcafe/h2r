@@ -337,6 +337,22 @@ fn clip_playback_choice_undoes_and_reopens() -> Result<()> {
             ensure!(playback(w) == Some("overlay"), "Redo did not restore On top of the rest");
             Ok(())
         });
+        w.step("names-in-use", |w| {
+            let doc = clip_doc(w)?;
+            let names = w.app.clip_graph_read().context("no graph")?.names(true);
+            for (field, all) in [("###clip-doing-field-names", &names.modes), ("###clip-with-field-names", &names.classes)] {
+                let (n, named) = all.iter().enumerate().find(|(_, name)| *name != "any").context("the graph has no names to pick")?;
+                w.reveal("##clip-side", field)?;
+                w.click(field)?;
+                w.click(&format!("{field}-{n}"))?;
+                let place = w.app.clip_placement(doc);
+                ensure!([&place.mode, &place.class].contains(&named), "{named:?} was picked and is not where the clip plays");
+                w.shortcut(Key::Z, false)?;
+            }
+            let place = w.app.clip_placement(doc);
+            ensure!([place.mode.as_str(), place.class.as_str()] == ["any"; 2], "Undo left {place:?}");
+            Ok(())
+        });
         w.step("save-playback", |w| {
             let when = "##clip-when-field";
             w.reveal("##clip-side", when)?;
@@ -749,6 +765,20 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             w.click("tools-rig>###rig-lit-by")?;
             w.click(&format!("###rig-lit-by-{noon}"))?;
             ensure!(w.app.pose.light.name() == "Noon", "the toolbar did not change the stage light");
+            Ok(())
+        });
+        w.step("look", |w| {
+            let (looks, on) = w.app.pose_looks().map_err(anyhow::Error::msg)?;
+            let step = w.app.pose_serial();
+            // A model with the one look says so, and its field is off.
+            let Some(other) = (0..looks.names.len()).find(|&n| n != on) else { return Ok(()) };
+            for to in [other, on] {
+                w.click("tools-rig>###rig-wears")?;
+                w.click(&format!("###rig-wears-{to}"))?;
+                ensure!(w.app.pose_looks().is_ok_and(|(_, on)| on == to), "Look did not put him in {}", looks.names[to]);
+                w.until("him in the look", |w| w.h.scene.find(POSE_PICTURE).is_ok())?;
+            }
+            ensure!(w.app.pose_serial() == step, "a look edited the pose");
             Ok(())
         });
         w.step("beside-the-tag", |w| {

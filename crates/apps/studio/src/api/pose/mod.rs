@@ -30,9 +30,9 @@ mod thumbnail;
 
 const OPEN: MethodDef = def(
     m::POSE_OPEN,
-    "Put a character on the Pose page and bring the page forward: `character` an object tag of the map the Tags tool shows whose model names an animation graph (a biped, a vehicle...). Its pose is a one-frame document on the graph's skeleton, kept while Studio runs: opening it again finds the pose as it was left. Without `character` only the characters answer (as the page's picker lists them). REFUSED for an object whose model names no graph or does not use it",
-    r#"{"character?":"string (a tag, bipd:<path>)"}"#,
-    r#"{"characters":"[{tag,name,group,graph}]","character":"{tag,name,group,graph,bones}|null"}"#,
+    "Put a character on the Pose page and bring the page forward: `character` an object tag of the map the Tags tool shows whose model names an animation graph (a biped, a vehicle...). Its pose is a one-frame document on the graph's skeleton, kept while Studio runs: opening it again finds the pose as it was left. `wears` puts the character on the page in one of its model's `looks`, as the bar's Look does; its tag keeps its own. Without either only the characters answer (as the page's picker lists them). REFUSED for an object whose model names no graph or does not use it",
+    r#"{"character?":"string (a tag, bipd:<path>)","wears?":"string (one of its looks)"}"#,
+    r#"{"characters":"[{tag,name,group,graph}]","character":"{tag,name,group,graph,bones,looks,wears}|null"}"#,
     r#"{"character":"bipd:invented\\stickman"}"#,
 );
 const GET: MethodDef = def(
@@ -275,6 +275,8 @@ fn character_json(app: &App) -> Value {
             "group": c.group,
             "graph": tag_text(app, c.graph),
             "bones": c.rest.len(),
+            "looks": app.pose_looks().map_or_else(|_| Vec::new(), |(looks, _)| looks.names),
+            "wears": app.pose_looks().ok().and_then(|(looks, on)| looks.names.get(on).cloned()),
         }),
         Err(_) => Value::Null,
     }
@@ -312,6 +314,9 @@ fn open(app: &mut App, p: &P) -> Reply {
         let object = super::tag_fields::resolve(app, &P(&json!({ "tag": want })))?;
         app.pose_open(object).map_err(failed)?;
         app.dispatch(crate::app::Action::OpenPage(crate::app::shell::LinkPage::Pose.key().into()));
+    }
+    if let Some(look) = p.opt_str("wears")? {
+        app.pose_wear(look).map_err(refused)?;
     }
     Ok(json!({"characters": characters, "character": character_json(app)}))
 }

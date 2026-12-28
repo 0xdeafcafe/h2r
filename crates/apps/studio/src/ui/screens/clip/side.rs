@@ -34,6 +34,7 @@ const FEW: usize = 3;
 
 const THEIRS: &str = "A clip of the game keeps its name. Make a copy to give it another";
 const GOES: &str = "The package builder cannot write changes to a clip's travel track";
+const ENDS: &str = "The game picks what he does next, and a clip has no place to say it. The Graph page has the ways out of a state";
 const LATER: &str = "A new clip goes round to a frame once it is saved and built into the graph";
 const NO_KEY: &str = "The bone has no key at this frame";
 
@@ -194,6 +195,12 @@ impl Side {
         property(ui, "clip-moves", tip, "", Some(GOES), |w| {
             Combo::new("clip-moves-field", tip, shown, w).off(Some(GOES)).list(ui, || {});
         });
+        let tip = Tip::new("Ends in", ENDS);
+        property(ui, "clip-ends", tip, "", Some(ENDS), |w| {
+            let mut field = Shown::new("clip-ends-field", tip, "The game picks", w);
+            field.off = Some(ENDS);
+            field.show(ui);
+        });
     }
 
     fn named(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
@@ -313,17 +320,18 @@ fn show_use(app: &mut App, tag: TagId, path: &str) {
 fn placement(ui: &Ui, app: &mut App, s: &Showing) {
     let Some(doc) = s.doc else { return };
     let place = app.clip_placement(doc);
+    let names = app.clip_graph_read().map(|graph| graph.names(s.overlay())).unwrap_or_default();
     let rows = [
-        ("clip-doing", "Doing", "How he moves when it plays: combat, crouch, or any", "any", place.mode),
-        ("clip-with", "Holding", "The kind of weapon he holds: rifle, pistol, or any", "any", place.class),
-        ("clip-type", "Of the type", "The weapon itself, by the name its clips have, or any", "any", place.weapon_type),
-        ("clip-when", "When", "What the game or a script plays it by: idle, melee, wave", "Set an action", place.action),
+        ("clip-doing", "Doing", "How he moves when it plays: combat, crouch, or any", "any", place.mode, &names.modes),
+        ("clip-with", "Holding", "The kind of weapon he holds: rifle, pistol, or any", "any", place.class, &names.classes),
+        ("clip-type", "Of the type", "The weapon itself, by the name its clips have, or any", "any", place.weapon_type, &names.types),
+        ("clip-when", "When", "What the game or a script plays it by: idle, melee, wave", "Set an action", place.action, &names.plays),
     ];
-    for (n, (id, name, does, hint, mut value)) in rows.into_iter().enumerate() {
+    for (n, (id, name, does, hint, mut value, used)) in rows.into_iter().enumerate() {
         let tip = Tip::new(name, does);
         let mut changed = false;
         property(ui, id, tip, "", None, |w| {
-            changed = TextField::new(&format!("{id}-field"), tip, hint, w).show(ui, &mut value);
+            changed = TextField::new(&format!("{id}-field"), tip, hint, w).show_with_names(ui, &mut value, used);
         });
         if changed {
             let mut said = [None, None, None, None];

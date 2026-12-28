@@ -30,7 +30,9 @@
 //! The window and the API read the map the Tags tool shows
 //! ([`App::open_shown_map`]), never writing it.
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use map::TagId;
@@ -120,6 +122,8 @@ pub struct PoseModel {
     pub object: TagId,
     pub name: String,
     pub piece: Arc<Piece>,
+    /// It is in a look picked for it, which `piece` has, and not in its own.
+    pub dressed: bool,
     /// One node matrix per model node, in place of the rest pose.
     pub nodes: Vec<Matrix>,
     /// The sphere the posed vertices lie in, for culling.
@@ -302,6 +306,7 @@ impl Loaded {
             model: Some(PoseModel {
                 object: user.object,
                 name: user.name.clone(),
+                dressed: self.worn.contains_key(&user.object),
                 piece,
                 nodes,
                 bounds,
@@ -528,6 +533,7 @@ impl App {
             filed: old.filed,
             bones: old.bones,
             rebuilt: old.rebuilt,
+            worn: old.worn,
             ..fresh
         });
         Ok(true)
@@ -858,19 +864,27 @@ impl App {
     /// Reads the graph `id` unless it is the one loaded: whether it did.
     fn read_anim(&mut self, id: TagId, portrait: Option<TagId>) -> Result<bool, AnimError> {
         let key = self.anim_graph_key(id);
-        if self.anim.loaded.as_ref().is_some_and(|l| l.key == key && l.portrait == portrait) {
+        let worn = self.pose_worn();
+        let same = self.anim.loaded.as_ref().is_some_and(|l| l.worn == worn);
+        if same && self.anim.loaded.as_ref().is_some_and(|l| l.key == key && l.portrait == portrait) {
             return Ok(false);
         }
-        if portrait.is_none() && self.anim_reread(&key)? {
+        if same && portrait.is_none() && self.anim_reread(&key)? {
             return Ok(true);
         }
-        let what = u64::from(id.0) | (u64::from(portrait.is_some()) << 32);
-        let read = self.disc().read(("graph", what), || Ok(self.read_loaded(id, &key, portrait)));
+        // One read in other looks is another read.
+        let looks = if worn.is_empty() { 0 } else {
+            let mut hash = DefaultHasher::new();
+            worn.hash(&mut hash);
+            hash.finish() >> 33 << 33
+        };
+        let what = u64::from(id.0) | (u64::from(portrait.is_some()) << 32) | looks;
+        let read = self.disc().read(("graph", what), || Ok(self.read_loaded(id, &key, portrait, worn.clone())));
         self.anim.loaded = Some(read.map_err(AnimError::Failed)??);
         Ok(true)
     }
 
-    fn read_loaded(&self, id: TagId, key: &GraphKey, portrait: Option<TagId>) -> Result<Loaded, AnimError> {
+    fn read_loaded(&self, id: TagId, key: &GraphKey, portrait: Option<TagId>, worn: crate::app::pose_worn::Worn) -> Result<Loaded, AnimError> {
         let mut map = self
             .open_shown_map()
             .map_err(|e| AnimError::Failed(format!("the map: {e}")))?;
@@ -911,13 +925,14 @@ impl App {
                 } else if portrait.is_some() {
                     preview::portrait(&mut map, &ctx, &mut files, u.object)
                 } else {
-                    preview::object(&mut map, &ctx, &mut files, u.object, None)
+                    preview::object(&mut map, &ctx, &mut files, u.object, worn.get(&u.object).map(String::as_str))
                 }.map(Arc::new);
                 held += piece.as_ref().map_or(0, |p| pictures_of(p));
                 (u.clone(), piece)
             })
             .collect();
         loaded.portrait = portrait;
+        loaded.worn = worn;
         loaded.filed.clone_from(&models);
         loaded.models = models;
         Ok(loaded)

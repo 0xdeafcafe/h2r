@@ -168,6 +168,17 @@ impl<'a> Look<'a> {
 }
 
 impl App {
+    /// The looks of `object`'s model, and which of them its own tag gives
+    /// it: the first when it names none.
+    pub(crate) fn object_looks(&self, object: TagId) -> Option<crate::app::pose_worn::Looks> {
+        let doc = self.shown_tags();
+        let thing = Row::of(doc, object)?;
+        let names: Vec<String> = Row::of(doc, thing.named("model")?)?.list("variants").iter()
+            .filter_map(|look| look.text("name")).map(str::to_owned).collect();
+        let own = thing.text("default_variant").and_then(|own| names.iter().position(|name| name == own)).unwrap_or(0);
+        Some(crate::app::pose_worn::Looks { names, own })
+    }
+
     /// What of the open level is in `look`: its list, its place in it, and
     /// the thing.
     fn placed_in(&self, look: &Look<'_>) -> Vec<(BlockKind, usize, TagId)> {

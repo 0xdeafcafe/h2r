@@ -472,6 +472,24 @@ impl Rig {
         }
     }
 
+    /// Which of his model's looks he is in.
+    fn look(cx: &mut Cx<'_, '_>, width: f32) {
+        let looks = cx.app.pose_looks();
+        let off = match &looks {
+            Err(why) => Some(why.as_str()),
+            Ok((looks, _)) => (looks.names.len() < 2).then_some("His model has the one look"),
+        };
+        let none = Default::default();
+        let (all, on) = looks.as_ref().map_or((&none, 0), |(all, on)| (all, *on));
+        let names: Vec<&str> = all.names.iter().map(String::as_str).collect();
+        let tip = Tip::new("Look", "Which of his model's looks he is drawn in. His tag keeps its own");
+        let field = Combo::new("rig-wears", tip, names.get(on).copied().unwrap_or("Its own"), width).bar().off(off);
+        if let Some(n) = field.choose(cx.ui, &names, on) {
+            let done = cx.app.pose_wear(names[n]);
+            tell(cx.app, done);
+        }
+    }
+
     fn view_tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if cx.app.pose.bench != RigBench::Match {
@@ -479,6 +497,9 @@ impl Rig {
             Self::turn_about(cx, size::COMBO_MIN);
             bar::gap(ui);
         }
+        bar::word(ui, "Look");
+        Self::look(cx, size::COMBO_MIN);
+        bar::gap(ui);
         rig_light(cx, size::COMBO_MIN);
         bar::gap(ui);
         let tip = Tip::new("Show", "What stands over him, where he is seen from, and what he stands against");
@@ -632,12 +653,9 @@ impl Screen for Rig {
         if !matches!(self.ready(cx).as_ref(), Who::Here(_)) {
             return;
         }
-        let about = if cx.app.pose.bench == RigBench::Match {
-            0.0
-        } else {
-            cx.ui.calc_text_size("Turn about")[0].ceil() + 2.0 * crate::ui::kit::tokens::space::icon() + size::COMBO_MIN + bar::gap_width()
-        };
-        let right = about + size::COMBO_MIN + SHOW_W + 2.0 * bar::gap_width() + size::TOOL;
+        let named = |words: &str| cx.ui.calc_text_size(words)[0].ceil() + 2.0 * crate::ui::kit::tokens::space::icon() + size::COMBO_MIN + bar::gap_width();
+        let about = if cx.app.pose.bench == RigBench::Match { 0.0 } else { named("Turn about") };
+        let right = about + named("Look") + size::COMBO_MIN + SHOW_W + 2.0 * bar::gap_width() + size::TOOL;
         bar::tools(cx.ui, "rig-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => self.hand_tools(cx),
             bar::End::Right => self.view_tools(cx),

@@ -398,6 +398,17 @@ fn pose_brow_is_refused_for_a_skeleton_without_brow_bones() {
     assert_eq!(got["can_undo"], false, "no step was made: {got}");
 }
 
+/// He is put in no look his model lacks, and stays on the page.
+#[test]
+fn pose_open_refuses_a_look_the_model_lacks() {
+    let (_t, mut app, mut api) = open("pose-wears");
+    let e = api.call(&mut app, m::POSE_OPEN, json!({"character": BIPED, "wears": "no such look"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    let got = call(&mut api, &mut app, m::POSE_OPEN, json!({}));
+    assert!(got["character"]["looks"].is_array(), "{got}");
+    assert!(app.pose_worn().is_empty());
+}
+
 /// The same of its hands, which have no fingers, and of its eyes.
 #[test]
 fn pose_curl_and_blink_say_why_not() {
