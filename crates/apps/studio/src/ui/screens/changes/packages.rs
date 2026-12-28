@@ -13,6 +13,7 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::drag;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -54,11 +55,11 @@ pub(super) fn switch(pack: &Pack) -> (&'static str, &'static str) {
 impl Packages {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, packs: &[Pack], shown: &str) -> Option<Ask> {
         let ui = cx.ui;
-        let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let mut ask = None;
-        bar::ground(ui, w, size::PANE_TOOLS);
-        bar::pane_tools(ui, w, 2.0 * size::TOOL, |end| match end {
+        pane.top(size::PANE_TOOLS, |area| {
+            area.paint(crate::ui::kit::tokens::WINDOW);
+            bar::pane_tools(ui, area.width(), 2.0 * size::TOOL, |end| match end {
             bar::End::Left => {
                 if Tool::new("changes-new", Icon::New, "New package\u{2026}", "Makes a package, and saves go to it from then on").show(ui) {
                     ask = Some(Ask::New);
@@ -85,12 +86,12 @@ impl Packages {
                     }
                 }
             }
+            });
         });
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, w);
-        let top = y + size::PANE_TOOLS + size::SEARCH;
-        ui.set_cursor_screen_pos([x, top]);
-        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##changes-packs", [w, (y + h - top).max(1.0)], || {
+        pane.top(size::SEARCH, |area| {
+            search(ui, "changes-pack-find", Tip::new(FIND, "Lists only the packages with these words in their name"), FIND, &mut self.find, area.width());
+        });
+        pane.fill(|area| crate::ui::kit::row::Rows::default().actions().scroll(ui, "##changes-packs", area.size(), || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             let needle = self.find.trim().to_lowercase();
             let fits = |p: &&Pack| p.name.to_lowercase().contains(&needle) || p.id.contains(&needle);
@@ -109,7 +110,7 @@ impl Packages {
             if drag::carries(ROW_DRAG) {
                 drag::scroll_near_edge(ui);
             }
-        });
+        }));
         ask
     }
 
@@ -133,7 +134,7 @@ impl Packages {
         if !pack.fixed {
             row = row.eye(pack.on, words, turns);
         }
-        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+        let (_, [right, _]) = Area::here(ui, [ui.content_region_avail()[0], size::row()]).corners();
         let hit = row.show(ui);
         if drag::carries(ROW_DRAG) {
             if !ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM) {

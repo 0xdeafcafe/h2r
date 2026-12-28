@@ -41,10 +41,10 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::bar;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 #[cfg(not(feature = "native"))]
@@ -52,7 +52,7 @@ use browser::{send, share};
 
 const EXPORT: &str = "##package-export-list";
 const MORE: &str = "##package-more-list";
-const FIND_W: f32 = 180.0;
+const FIND_W: f32 = size::LEVEL_CARD;
 /// How many of its problems the page lists.
 const PROBLEMS: usize = 6;
 /// Why the browser has no folder of it to give.
@@ -203,17 +203,14 @@ fn problems(cx: &Cx<'_, '_>, read: &Value) {
     if all.is_empty() {
         return;
     }
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-    let mut at = y + space::EDGE;
     let more = all.len().saturating_sub(PROBLEMS);
     let rest = format!("and {more} more. Check it lists every one");
-    for words in all.iter().take(PROBLEMS).copied().chain((more > 0).then_some(rest.as_str())) {
-        ui.set_cursor_screen_pos([x + space::EDGE, at]);
-        feedback::explain(ui, Level::Warning, words, w);
-        at = ui.cursor_screen_pos()[1] + space::ICON;
-    }
-    end_at(ui, [x, at + space::ICON]);
+    layout::column(ui, |column| column.inset(Pad::all(space::edge()), |column| {
+        column.gap(space::icon());
+        for words in all.iter().take(PROBLEMS).copied().chain((more > 0).then_some(rest.as_str())) {
+            column.put(|width| feedback::explain(ui, Level::Warning, words, width));
+        }
+    }));
 }
 
 impl Screen for Package {
@@ -262,9 +259,9 @@ impl Screen for Package {
             room = left;
         }
         self.cards.find.clone_from(&cx.app.changes_page.find);
-        scroll(ui, "##package-items", room, || {
-            problems(cx, &read);
-            self.cards.draw(cx, &read);
+        Area::here(ui, room).scroll(ui, "##package-items", |column| {
+            column.put(|_| problems(cx, &read));
+            column.put(|_| self.cards.draw(cx, &read));
             // One in a folded group, or gone by now, holds the view no longer.
             cx.app.package_document.reveal_item = false;
         });
@@ -279,7 +276,7 @@ impl Screen for Package {
         let sharing = editable && app.changes_page.view == View::Sharing;
         let picked = editable && app.changes_page.view != View::Files && app.changes_page.lead().is_some();
         if sharing {
-            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot).size(super::changes::SHELF_H));
+            panes.push(Pane::new("share-items", "Changes", Icon::List, Place::Foot));
             panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
         } else {
             panes.push(Pane::new("about", if picked { "Selected change" } else { "About" }, Icon::Info, Place::Right));

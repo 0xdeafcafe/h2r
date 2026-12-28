@@ -17,6 +17,7 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
@@ -119,28 +120,28 @@ impl SharedPane for Beside {
         let working = cx.app.working_summary();
         let read = self.read(cx.app, &working.id);
         let empty = read.as_ref().is_none_or(|r| r["items"].as_array().is_none_or(Vec::is_empty));
-        let [w, h] = cx.room;
-        let [x, y] = ui.cursor_screen_pos();
-        bar::ground(ui, w, size::PANE_TOOLS);
-        let none = read.is_none().then_some("Nothing is saved in it yet");
-        if Tool::new("package-beside-page", Icon::Open, "Open its page", "What it changes, before and after, its words and the ways it goes to others").off(none).show(ui) {
-            open_page(cx, &working.id);
-        }
-        bar::next(ui);
-        if Tool::new("package-beside-past", Icon::Clock, "Its history", "Everything that was done to it, and the way to undo each").off(none).show(ui) {
-            cx.app.changes_past(&working.id);
-        }
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");
-        search(ui, "package-beside-find", tip, "Find in the package", &mut self.find, w);
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + size::SEARCH]);
-        let room = [w, (h - size::PANE_TOOLS - size::SEARCH).max(1.0)];
-        match read.filter(|_| !empty) {
-            Some(read) => crate::ui::kit::row::Rows::default().rooted().scroll(ui, "##package-beside-rows", room, || self.tree(cx, &working.name, &read)),
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
+        pane.top(size::PANE_TOOLS, |area| {
+            bar::ground(ui, area.width(), area.height());
+            let none = read.is_none().then_some("Nothing is saved in it yet");
+            if Tool::new("package-beside-page", Icon::Open, "Open its page", "What it changes, before and after, its words and the ways it goes to others").off(none).show(ui) {
+                open_page(cx, &working.id);
+            }
+            bar::next(ui);
+            if Tool::new("package-beside-past", Icon::Clock, "Its history", "Everything that was done to it, and the way to undo each").off(none).show(ui) {
+                cx.app.changes_past(&working.id);
+            }
+        });
+        pane.top(size::SEARCH, |area| {
+            let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");
+            search(ui, "package-beside-find", tip, "Find in the package", &mut self.find, area.width());
+        });
+        pane.fill(|area| match read.filter(|_| !empty) {
+            Some(read) => crate::ui::kit::row::Rows::default().rooted().scroll(ui, "##package-beside-rows", area.size(), || self.tree(cx, &working.name, &read)),
             None => {
                 let words = format!("Nothing is in {} yet", working.name);
-                feedback::empty(ui, "package-beside-nothing", Icon::Package, &words, "What you save goes in it", None, room);
+                feedback::empty(ui, "package-beside-nothing", Icon::Package, &words, "What you save goes in it", None, area.size());
             }
-        }
+        });
     }
 }

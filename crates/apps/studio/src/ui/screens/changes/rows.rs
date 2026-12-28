@@ -16,19 +16,20 @@ use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{Column, Row};
 use crate::ui::kit::tips::{self, Tip};
+use crate::ui::kit::tokens::size;
 use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 
 const COLUMNS: [Column<'static>; 5] = [
     Column { title: "Change", width: 0.0, right: false },
-    Column { title: "Game", width: 110.0, right: false },
-    Column { title: "Package", width: 110.0, right: false },
-    Column { title: "Levels", width: 130.0, right: false },
-    Column { title: "State", width: 120.0, right: false },
+    Column { title: "Game", width: size::DIALOG_LABEL, right: false },
+    Column { title: "Package", width: size::DIALOG_LABEL, right: false },
+    Column { title: "Levels", width: size::SCREEN_THUMB[1], right: false },
+    Column { title: "State", width: size::FORM_INLINE_MIN, right: false },
 ];
 /// The columns there is room for, the widest set first.
-const FITS: [(f32, &[usize]); 3] = [(720.0, &[0, 1, 2, 3, 4]), (520.0, &[0, 1, 2, 4]), (0.0, &[0, 2, 4])];
+const FITS: [(f32, &[usize]); 3] = [(size::DIALOG_WIDE, &[0, 1, 2, 3, 4]), (size::DIALOG_REPORT, &[0, 1, 2, 4]), (0.0, &[0, 2, 4])];
 
 pub(super) const OFF: &str = "Off";
 pub(super) const ON: &str = "On";

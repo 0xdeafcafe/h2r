@@ -6,7 +6,7 @@ mod tests;
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 
 use super::command::{Ask, MOVE, OUT, Picked, TAKE_OUT, TURN};
 use super::parts::{Pack, band, counted, fact};
@@ -16,7 +16,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -30,15 +30,14 @@ impl Side {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pack: &Pack) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);
         let mut ask = None;
-        scroll(ui, "##changes-side", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        Area::here(ui, room).scroll(ui, "##changes-side", |column| column.put(|_| {
             let picked = Picked::of(cx);
             ask = match picked.keys.as_slice() {
                 [] => None,
                 [one] => self.one(cx, pack, one, &picked),
                 _ => self.many(cx, &picked),
             };
-        });
+        }));
         ask
     }
 
@@ -90,11 +89,12 @@ fn said(ui: &Ui, level: Level, words: &str) {
 }
 
 fn said_with_detail(ui: &Ui, level: Level, words: &str, detail: Option<&str>) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::edge(), y + space::icon()]);
-    feedback::explain(ui, level, words, ui.content_region_avail()[0] - space::edge());
-    if let Some(detail) = detail {
-        crate::ui::kit::tips::last(ui, &Tip::new("Level coverage", words).note(detail));
-    }
-    end_at(ui, [x, ui.cursor_screen_pos()[1] + space::icon()]);
+    layout::column(ui, |column| column.inset(Pad::sides(space::edge(), space::icon()), |column| {
+        column.put(|width| {
+            feedback::explain(ui, level, words, width);
+            if let Some(detail) = detail {
+                crate::ui::kit::tips::last(ui, &Tip::new("Level coverage", words).note(detail));
+            }
+        });
+    }));
 }

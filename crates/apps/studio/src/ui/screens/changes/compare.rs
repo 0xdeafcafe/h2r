@@ -8,8 +8,8 @@ use crate::app::shell::{Doc, Page};
 use crate::ui::kit::bar;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::touch::end_at;
 use crate::ui::kit::words;
 use crate::ui::map_list::MapListUi;
 use crate::ui::screens::history::icon;
@@ -52,13 +52,13 @@ impl Compare {
         }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut MapListUi, pack: &Pack) {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pictures: &mut MapListUi, pack: &Pack, area: Area) {
         let ui = cx.ui;
         let Some(mut thing) = front(cx.app) else {
             self.model.reset(cx.gpu);
             self.model_active = false;
             self.model_available = false;
-            feedback::empty(ui, "changes-none-picked", Icon::Picture, "Pick a card", "It is shown here as Halo 2 has it, and as the package makes it", None, cx.room);
+            feedback::empty(ui, "changes-none-picked", Icon::Picture, "Pick a card", "It is shown here as Halo 2 has it, and as the package makes it", None, area.size());
             return;
         };
         let of = format!("{}/{}", pack.id, thing.id);
@@ -85,29 +85,30 @@ impl Compare {
         } else {
             Some("Reading the texture comparison…")
         };
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
-        bar::ground(ui, w, size::toolbar());
         let page = &mut cx.app.past.page;
         let switch = if is_texture { model::View::width(ui) } else { 0.0 };
-        bar::tools(ui, "changes-ways", w, switch, |end, available| match end {
-            bar::End::Left => {
-                if has_picture(&thing) || is_texture {
-                    let _bold = words::push_bold(ui);
-                    bar::said(ui, &words::fit(ui, &thing.name, available * 0.35));
-                    drop(_bold);
-                    bar::gap(ui);
+        let mut dock = Dock::new(ui, area);
+        dock.top(size::toolbar(), |bar_here| {
+            bar::ground(ui, bar_here.width(), bar_here.height());
+            bar::tools(ui, "changes-ways", bar_here.width(), switch, |end, available| match end {
+                bar::End::Left => {
+                    if has_picture(&thing) || is_texture {
+                        {
+                            let _bold = words::push_bold(ui);
+                            bar::said(ui, &words::fit(ui, &thing.name, available * 0.35));
+                        }
+                        bar::gap(ui);
+                    }
+                    if is_texture && self.view.model(off) {
+                        self.model.tools(ui, page);
+                    } else {
+                        self.seen.ways(ui, page, &thing);
+                    }
                 }
-                if is_texture && self.view.model(off) {
-                    self.model.tools(ui, page);
-                } else {
-                    self.seen.ways(ui, page, &thing);
-                }
-            }
-            bar::End::Right if is_texture => self.view.switch(ui, off),
-            bar::End::Right => {}
+                bar::End::Right if is_texture => self.view.switch(ui, off),
+                bar::End::Right => {}
+            });
         });
-        end_at(ui, [x, y + size::toolbar()]);
         let mut off = off;
         let mut drawn = None;
         if self.view.model(off)
@@ -125,39 +126,40 @@ impl Compare {
         self.model_active = drawn.is_some();
         self.model_available = is_texture && off.is_none();
         if is_texture && let Some(note) = off {
-            feedback::message(ui, feedback::Level::Info, note, w);
+            dock.top(size::row(), |area| feedback::message(ui, feedback::Level::Info, note, area.width()));
         }
-        let at = ui.cursor_screen_pos();
-        let room = [w, (y + h - at[1]).max(1.0)];
         if drawn.is_none() && !has_picture(&thing) {
-            if is_texture && thing.values.is_empty() {
-                ui.set_cursor_screen_pos(at);
-                feedback::empty(ui, "changes-texture-empty", Icon::Picture, "No texture picture", "The texture is shown here when its image is available", None, room);
-                return;
+            dock.fill(|area| {
+                if is_texture && thing.values.is_empty() {
+                    feedback::empty(ui, "changes-texture-empty", Icon::Picture, "No texture picture", "The texture is shown here when its image is available", None, area.size());
+                } else {
+                    self.values(cx, &thing, area);
+                }
+            });
+            return;
+        }
+        let area = dock.rest();
+        let under = self.seen.values_height(&thing, area.width(), area.height());
+        let mut preview = Dock::new(ui, area);
+        let values = preview.cut(Edge::Bottom, Len::Is(under));
+        preview.fill(|picture| {
+            if let Some((name, images)) = drawn {
+                self.model.draw(ui, cx.app.past.page.way, name, names.sides, images, picture.size());
+            } else if thing.sides == Sides::None && thing.drawing == Drawing::Coming {
+                feedback::empty(ui, "changes-drawing", icon(thing.kind), "Drawing it before and after\u{2026}", "The first one takes longest", None, picture.size());
+            } else if let Some(play) = self.seen.compare(cx, pictures, &format!("changes-front/{}", thing.id), &thing, names, picture.size())
+                && let Err(why) = cx.app.holds_play(play)
+            {
+                cx.app.error(why);
             }
-            return self.values(cx, &thing, at, room);
-        }
-        let under = self.seen.values_height(&thing, w, room[1]);
-        let picture = [w, (room[1] - under).max(1.0)];
-        if let Some((name, images)) = drawn {
-            self.model.draw(ui, cx.app.past.page.way, name, names.sides, images, picture);
-        } else if thing.sides == Sides::None && thing.drawing == Drawing::Coming {
-            feedback::empty(ui, "changes-drawing", icon(thing.kind), "Drawing it before and after\u{2026}", "The first one takes longest", None, picture);
-        } else if let Some(play) = self.seen.compare(cx, pictures, &format!("changes-front/{}", thing.id), &thing, names, picture)
-            && let Err(why) = cx.app.holds_play(play)
-        {
-            cx.app.error(why);
-        }
-        if under > 0.0 {
-            self.values(cx, &thing, [at[0], at[1] + picture[1]], [w, under]);
-        }
+        });
+        values.draw(ui, |area| self.values(cx, &thing, area));
     }
 
     /// The values over `room` from `at`. One that is pressed is the game's
     /// own again.
-    fn values(&mut self, cx: &mut Cx<'_, '_>, thing: &Thing, at: [f32; 2], room: [f32; 2]) {
-        cx.ui.set_cursor_screen_pos(at);
-        let back = self.seen.values(cx.ui, thing, room, Some(usize::MAX));
+    fn values(&mut self, cx: &mut Cx<'_, '_>, thing: &Thing, area: Area) {
+        let back = self.seen.values(cx.ui, thing, area.size(), Some(usize::MAX));
         if let Some(value) = back.and_then(|n| thing.values.get(n))
             && let Err(why) = cx.app.holds_undo(&value.id)
         {

@@ -8,7 +8,11 @@ use super::command::{self, Ask};
 use crate::app::App;
 use crate::app::changes_rows::RowKey;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at};
+use crate::ui::kit::touch::Touch;
+use crate::ui::kit::layout::{Area, Len, Pad, Stick};
+use crate::ui::kit::{icon, words};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::tips::{self, Tip};
 use crate::ui::shell::Cx;
 
 pub(super) use crate::ui::screens::parts::facts::{band, counted, fact};
@@ -89,18 +93,19 @@ impl Sight {
     /// takes its room; the next one each way is drawn, for the keyboard to
     /// go on to.
     pub(in crate::ui::screens) fn has(&self, ui: &Ui, high: f32) -> bool {
-        let [x, y] = ui.cursor_screen_pos();
+        let area = Area::here(ui, [ui.content_region_avail()[0], high]);
+        let ([_, y], _) = area.corners();
         let [top, foot] = self.0;
         let near = y + 2.0 * high >= top && y - high <= foot;
         if !near {
-            end_at(ui, [x, y + high]);
+            area.draw(ui, |_| ());
         }
         near
     }
 
     /// Scroll until the part `high` at the cursor is in sight.
     pub(in crate::ui::screens) fn bring(&self, ui: &Ui, high: f32) {
-        let y = ui.cursor_screen_pos()[1];
+        let ([_, y], _) = Area::here(ui, [0.0, high]).corners();
         let [top, foot] = self.0;
         if y - size::BAND < top {
             ui.set_scroll_y((ui.scroll_y() + y - size::BAND - top).max(0.0));
@@ -108,6 +113,46 @@ impl Sight {
             ui.set_scroll_y(ui.scroll_y() + y + high - foot);
         }
     }
+}
+
+/// One level's thumbnail, name and coverage in a package inspector.
+pub(in crate::ui::screens) fn level(
+    cx: &mut Cx<'_, '_>, width: f32, atlas_key: &str, map: &str,
+    status: &str, detail: &str, mark: Option<Level>,
+) {
+    let ui = cx.ui;
+    let art = cx.app.campaign_level_picture("halo2", map);
+    let picture = art.as_ref().and_then(|art| {
+        cx.studio.map_list.picture(cx.gpu, atlas_key, art)
+            .map(|texture| (texture, [art.width as f32, art.height as f32]))
+    });
+    let name = cx.app.name_of_map(map);
+    let tip = Tip::new(&name, status).note(detail).picture(picture.map(|(texture, _)| texture));
+    let columns = [Len::Is(size::VALUE_ROW_NUMBER), Len::REST, Len::Is(size::ICON)];
+    Area::here(ui, [width, size::DIALOG_FOOT]).draw(ui, |row| {
+        let cells = row.pad(Pad::sides(space::edge(), 0.0)).columns(&columns, space::edge());
+        let [shot, words_here, badge] = cells.as_slice() else { return };
+        shot.stick(Stick::Centre, [shot.width(), size::WAVE_TRACK]).draw(ui, |photo| {
+            if let Some((texture, pixels)) = picture {
+                let (a, b) = photo.corners();
+                crate::ui::kit::card::picture::fitted(ui, texture, pixels, [a, photo.size()], f32::INFINITY, crate::theme::IMAGE);
+                crate::ui::kit::touch::line(&crate::theme::paint(), a, b, crate::ui::kit::tokens::LINE);
+            } else {
+                let (at, _) = photo.stick(Stick::Centre, [size::ICON; 2]).corners();
+                icon::draw(ui, icon::Icon::Level, at);
+            }
+        });
+        words_here.stick(Stick::Left, [words_here.width(), size::WAVE_TRACK]).draw(ui, |words_here| {
+            words::body(ui, words::fit(ui, &name, words_here.width()));
+            tips::last(ui, &tip);
+            words::caption_label(ui, &words::fit(ui, status, words_here.width()));
+            tips::last(ui, &tip);
+        });
+        if let Some(mark) = mark {
+            let (at, _) = badge.stick(Stick::Centre, [size::ICON; 2]).corners();
+            icon::draw(ui, mark.icon(), at);
+        }
+    });
 }
 
 /// The one `by` places from `from` in `all`, the ends kept; the first when
@@ -163,12 +208,6 @@ pub(super) fn act(cx: &mut Cx<'_, '_>, on: &Touch, id: &str, key: &RowKey, all: 
         ask = Some(Ask::TakeOut(command::Picked::of(cx).keys));
     }
     ask
-}
-
-/// Room before the next thing in a pane.
-pub(super) fn below(ui: &Ui) {
-    let [x, y] = ui.cursor_screen_pos();
-    end_at(ui, [x, y + space::edge()]);
 }
 
 #[cfg(test)]

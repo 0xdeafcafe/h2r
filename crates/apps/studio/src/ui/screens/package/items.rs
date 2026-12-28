@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, TextureId};
+use dear_imgui_rs::{Key, MouseButton, TextureId};
 use serde_json::{Value, json};
 
 use super::command;
@@ -20,11 +20,11 @@ use crate::ui::kit::card::{CARD, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::selection::{self, Drag, Follow, Mode};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 
 const GAP: f32 = space::WORD;
@@ -213,7 +213,7 @@ impl Cards {
             feedback::empty(ui, "package-none", Icon::Search, "Nothing in it by that name", "Try its kind, or the tag it changes", None, area);
             return;
         }
-        let origin = ui.cursor_screen_pos();
+        let (origin, _) = Area::here(ui, [w, 0.0]).corners();
         let view = selection::window(ui);
         let mut sweep = self.sweep.take().map(|mut drag| {
             let state = drag.follow(ui);
@@ -238,24 +238,25 @@ impl Cards {
             }
             if open {
                 self.shut.remove(group);
-                let [x, y] = ui.cursor_screen_pos();
-                let across = (((ui.content_region_avail()[0] - GAP) / (CARD[0] + GAP)) as usize).max(1);
-                let foot = y + GAP + rows.len().div_ceil(across) as f32 * (CARD[1] + GAP);
-                if sweep.is_none() && selection::pressed(ui, [[x, y], [x + w, foot]]) {
+                let (start, _) = Area::here(ui, [w, 0.0]).corners();
+                let before = (sweep.is_none() && ui.is_mouse_clicked(MouseButton::Left)).then(|| self.picked.clone());
+                let sizes = vec![CARD; rows.len()];
+                layout::column_wide(ui, w, |column| column.inset(Pad::all(GAP), |column| {
+                    column.put(|width| layout::flow(ui, width, [GAP; 2], &sizes, |n, tile| {
+                        let (a, b) = tile.corners();
+                        let (index, item) = rows[n];
+                        if marked.is_some_and(|rect| selection::overlaps(rect, [a, b])) {
+                            hits.push(index);
+                        }
+                        self.card(cx, read, index, item, swept);
+                    }));
+                }));
+                let (_, foot) = Area::here(ui, [w, 0.0]).corners();
+                if let Some(before) = before.filter(|_| selection::pressed(ui, [start, foot])) {
                     let [mx, my] = ui.io().mouse_pos();
-                    let drag = Drag::new(ui, [mx - origin[0], my - origin[1]], self.picked.clone());
+                    let drag = Drag::new(ui, [mx - origin[0], my - origin[1]], before);
                     sweep = Some((drag, Follow::Waiting));
                 }
-                if let Some(rect) = marked {
-                    let touched = selection::tiles(rect, [x + GAP, y + GAP], CARD, GAP, across, rows.len());
-                    hits.extend(touched.map(|n| rows[n].0));
-                }
-                for (n, &(index, item)) in rows.iter().enumerate() {
-                    let a = [x + GAP + (n % across) as f32 * (CARD[0] + GAP), y + GAP + (n / across) as f32 * (CARD[1] + GAP)];
-                    ui.set_cursor_screen_pos(a);
-                    self.card(cx, read, index, item, swept);
-                }
-                end_at(ui, [x, foot]);
             } else {
                 self.shut.insert(group);
             }

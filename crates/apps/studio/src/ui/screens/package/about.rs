@@ -18,11 +18,12 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Boxed, TextField};
 use crate::ui::kit::form::{self, Property, band};
+use crate::ui::kit::layout::{self, Area, Len, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{Touch, end_at, scroll};
+use crate::ui::kit::touch::{Touch, scroll};
 use crate::ui::screens::parts::{thumbnail, words_in};
 use crate::ui::shell::Cx;
 
@@ -44,7 +45,7 @@ const NAME: Line = Line { path: "name", name: "Name", does: "What players see it
 
 const WORDS: [Line; 1] =
     [Line { path: "description", name: "Description", does: "What it does, for whoever is choosing what to install", hint: "", rows: 5 }];
-const LISTING_DESCRIPTION: f32 = 52.0;
+const LISTING_DESCRIPTION: f32 = size::DIALOG_FOOT;
 
 const CREDIT: [Line; 5] = [
     Line { path: "credit.authors", name: "Made by", does: "Everyone who made it, with a comma between them", hint: "Names", rows: 1 },
@@ -126,7 +127,6 @@ impl Default for About {
 }
 
 const PICTURE: &str = "##package-picture-list";
-const PICTURE_H: f32 = 160.0;
 
 /// Asks for a PNG or a JPEG, which becomes the picture of package `id`.
 #[cfg(feature = "native")]
@@ -180,8 +180,9 @@ impl About {
             }
             let fields_height = 3.0 * size::form_row() + LISTING_DESCRIPTION + 2.0 * size::form_field();
             let sections_height = 2.0 * size::BAND + 2.0 * space::GROUP;
-            let height = (cx.room[1] - fields_height - sections_height).max(size::LEVEL_PICTURE);
-            self.listing_picture = listing::picture(cx, pictures, read, height);
+            let room = Area::here(ui, [ui.content_region_avail()[0], cx.room[1]]);
+            let cover = room.rows(&[Len::at_least(size::LEVEL_PICTURE), Len::Is(fields_height + sections_height)], 0.0)[0];
+            self.listing_picture = cover.draw(ui, |area| listing::picture(cx, pictures, read, area)).flatten();
             let fields = &mut self.listing_fields;
             let name_off = off.or((id == SCRATCH).then_some("Unsorted keeps its name"));
             fields.name(cx, read, id, true, name_off, focus_title);
@@ -353,20 +354,20 @@ impl About {
         let (dir, image) = (read["dir"].as_str(), read["package"]["image"].as_str());
         let picture = dir.zip(image).and_then(|(dir, image)| pictures.file(cx, dir, image));
         let local = read["editable"] == true;
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::edge();
-        ui.set_cursor_screen_pos([x + space::edge(), y + space::edge()]);
         let tip = Tip::new("Picture", "What players see it by. A press picks another").note(image.unwrap_or_default());
         let (id, sides) = picture.map_or((None, [1, 1]), |(p, s)| (Some(p), s));
-        if thumbnail(ui, "package-picture", &tip, id, sides, [w, PICTURE_H]) {
-            if local {
-                menu::open_below(ui, PICTURE, false);
-            } else {
-                cx.app.info("It comes with the game, so its picture stays as it is");
-            }
-        }
-        picture_menu(cx, read);
-        end_at(ui, [x, y + PICTURE_H + 2.0 * space::edge()]);
+        layout::column(ui, |column| column.inset(Pad::all(space::edge()), |column| {
+            column.band(size::SCREEN_STRIP[0], |area| {
+                if thumbnail(ui, "package-picture", &tip, id, sides, area.size()) {
+                    if local {
+                        menu::open_below(ui, PICTURE, false);
+                    } else {
+                        cx.app.info("It comes with the game, so its picture stays as it is");
+                    }
+                }
+                picture_menu(cx, read);
+            });
+        }));
     }
 }
 
@@ -413,13 +414,12 @@ fn marks(ui: &Ui, read: &Value) {
     if read["on"] != true {
         said.push((Level::Warning, read["why"].as_str().map_or_else(|| "It is off: the game leaves it out".to_owned(), str::to_owned)));
     }
-    for (level, words) in said {
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0] - 2.0 * space::edge();
-        ui.set_cursor_screen_pos([x + space::edge(), y]);
-        feedback::explain(ui, level, &words, w);
-        end_at(ui, [x, ui.cursor_screen_pos()[1] + space::icon()]);
-    }
+    layout::column(ui, |column| column.inset(Pad::sides(space::edge(), 0.0), |column| {
+        column.gap(space::icon());
+        for (level, words) in said {
+            column.put(|width| feedback::explain(ui, level, &words, width));
+        }
+    }));
 }
 
 /// How much it changes, and the way to what was done to it.
@@ -438,9 +438,10 @@ fn changes(cx: &mut Cx<'_, '_>, read: &Value, open: &mut bool) {
         n => format!("{}, and {n} not saved yet", summary.line()),
     };
     words_in(ui, &words);
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::edge(), y]);
-    if Button::new("package-changes-open", "Its history", "Everything that was done to it, in History, and the way to undo each").show(ui) {
+    let history = layout::column(ui, |column| column.inset(Pad::sides(space::edge(), 0.0), |column| {
+        column.put(|_| Button::new("package-changes-open", "Its history", "Everything that was done to it, in History, and the way to undo each").show(ui))
+    }));
+    if history {
         cx.app.changes_past(id);
     }
 }

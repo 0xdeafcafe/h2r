@@ -16,8 +16,8 @@ use crate::app::{Action, App};
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::Area;
 use crate::ui::kit::pane;
-use crate::ui::kit::touch::scroll;
 use crate::ui::kit::words;
 use crate::ui::screens::parts::facts::{band, fact};
 use crate::ui::shell::Cx;
@@ -140,8 +140,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check, shut: &mut BTreeSet<&'sta
     };
     let going: Vec<Part> = newer.iter().copied().filter(|p| p.goes()).collect();
     let mut mend = None;
-    scroll(ui, "##package-sharing", cx.room, || {
-        let w = ui.content_region_avail()[0];
+    Area::here(ui, cx.room).scroll(ui, "##package-sharing", |column| column.put(|w| {
         let stops = count(check);
         if stops == 0 && band(ui, shut, "package-sharing-ready", "Ready to share", "") {
             pane::inset(ui, w, |width| {
@@ -270,7 +269,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check, shut: &mut BTreeSet<&'sta
                 crate::perf::keep_drawing("sharing a package");
             }
         }
-    });
+    }));
     match mend {
         Some(Fix::SignIn) => cx.actions.push(Action::Live(LiveAction::Menu)),
         Some(Fix::Save) => cx.actions.push(Action::SaveAll),
