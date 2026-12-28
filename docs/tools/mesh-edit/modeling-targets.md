@@ -91,6 +91,8 @@ source block `encode(decode(block))` is the block.
   When there is no unique receiver, repainted opaque faces get a separate
   part with their source part's draw settings and the new material from
   the structure's material block. Other faces require a unique receiver.
+  When the room did not use the new material, collision rebuilds use the
+  source part's material to recover the face's original collision attributes.
   Built in `geometry_edit::grow`: a part left with no face is dropped,
   a new vertex starts from the bytes of a source vertex at the same mesh
   vertex (so the incident light stream carries over), the code and table
