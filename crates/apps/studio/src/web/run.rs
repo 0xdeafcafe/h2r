@@ -117,11 +117,11 @@ impl Win {
         }
     }
 
-    fn interface(&mut self, clipboard: Option<Key>) -> Result<(), String> {
+    fn interface(&mut self, clipboard: Option<Key>, pixels: [u32; 2]) -> Result<(), String> {
         if crate::theme::refresh(self.ctx.style_mut()) {
             page::show_theme();
         }
-        let ui = self.ctx.frame();
+        let ui = crate::theme::typography::frame(&mut self.ctx, pixels, self.config.format);
         if let Some(key) = clipboard {
             events::give_field_ownership(ui, key);
         }
@@ -164,7 +164,7 @@ impl Win {
         };
         self.platform.prepare_frame(&mut self.ctx, &self.window).map_err(|e| err("prepare frame", e))?;
         crate::perf::begin_frame();
-        self.interface(None)?;
+        self.interface(None, [frame.texture.width(), frame.texture.height()])?;
 
         let view = frame.texture.create_view(&Default::default());
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
@@ -189,7 +189,7 @@ impl Win {
                 multiview_mask: None,
             });
             let consumer = self.renderer.renderer_consumer().map_err(|e| err("renderer", e))?;
-            let pending = self.ctx.try_render(consumer).map_err(|e| err("render", e))?;
+            let pending = crate::theme::typography::finish(&mut self.ctx, consumer).map_err(|e| err("render", e))?;
             self.renderer
                 .render(pending, &mut pass, FramebufferExtent::from_texture(&frame.texture))
                 .map_err(|e| err("render", e))?;

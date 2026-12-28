@@ -138,7 +138,7 @@ fn palette(ui: &Ui, fonts: &Fonts) {
         label(ui, [x + 68.0, y + 16.0], 254.0, 16.0, t::DIM, why);
     }
     section(ui, X, 613.0, W, "Type");
-    words(ui, X, 658.0, 760.0, "Selawik, which has Segoe UI’s shapes and widths. Six styles, no others.");
+    words(ui, X, 658.0, 760.0, "Inter for labels and headings, Selawik for the large title and JetBrains Mono for code.");
     let mut y = 682.0;
     for (font, height, example, size, purpose) in [
         (fonts.hero, 36.0, "Coagulation", "Light 28 / 36", "The start page and the splash, once each"),

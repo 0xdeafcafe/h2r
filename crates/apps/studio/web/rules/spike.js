@@ -99,8 +99,8 @@ require(["vs/editor-CG9c2pE-", "vs/toggleHighContrast-CmI6H2gJ"], (monaco) => {
   function attach(text, light) {
     monaco.editor.defineTheme("studio-rules-light", {
       base: "vs", inherit: true, rules: [],
-      colors: { "editor.background": "#ffffff", "editor.foreground": "#101014",
-        "editor.selectionBackground": "#bddffc", "editorLineNumber.foreground": "#535660" },
+      colors: { "editor.background": "#ffffff", "editor.foreground": "#0b0c0e",
+        "editor.selectionBackground": "#bddffc", "editorLineNumber.foreground": "#41444a" },
     });
     monaco.editor.defineTheme("studio-rules", {
       base: "vs-dark", inherit: true, rules: [],

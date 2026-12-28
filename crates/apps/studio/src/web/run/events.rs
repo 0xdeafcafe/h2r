@@ -134,7 +134,7 @@ impl Win {
     fn input_frame(&mut self, clipboard: Option<Key>) {
         // The animation frame still accounts for elapsed time.
         self.ctx.io_mut().set_delta_time(f32::EPSILON);
-        if let Err(e) = self.interface(clipboard) {
+        if let Err(e) = self.interface(clipboard, [self.config.width, self.config.height]) {
             web_sys::console::error_1(&e.into());
         }
         self.ctx.end_frame();

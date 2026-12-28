@@ -1,7 +1,7 @@
 //! Neutral greys in flat steps, one blue accent for what is selected or
 //! in front, square corners and shadows only on floating surfaces. Colour belongs to type glyphs
 //! and states.
-//! Studio bundles Selawik for text, a Lucide subset for icons, JetBrains Mono
+//! Studio bundles Inter and Selawik for text, a Lucide subset for icons, JetBrains Mono
 //! for code and the terminal, and a Symbols Nerd Font cut for the
 //! terminal's private-use glyphs (`assets/fonts`, OFL, ISC and MIT
 //! licensed).
@@ -16,6 +16,7 @@
 #![cfg_attr(not(feature = "native"), allow(dead_code))]
 mod appearance;
 mod palette;
+pub mod typography;
 pub(crate) use palette::icon_art;
 pub use appearance::{Theme, choice, choose, init_theme, is_light, refresh, system_changed};
 pub(crate) use appearance::{photograph, shown_choice};
@@ -99,14 +100,14 @@ pub(crate) fn look_number(_name: &str, built: f32) -> f32 {
 /// Text size in logical points. Dear ImGui 1.92 rasterises at the
 /// framebuffer scale, so this stays crisp on HiDPI displays.
 /// docs/apps/studio/frame.md, "Surfaces and controls": caption, body (and
-/// body strong, Medium), micro, pane title, title and hero.
+/// body strong, SemiBold), micro, pane title, title and hero.
 pub const CAPTION_SIZE: f32 = 11.0;
 pub const FONT_SIZE: f32 = 12.0;
 /// A page's or a document's title: one per region.
 pub const TITLE_SIZE: f32 = 16.0;
 /// A pane's, a section's and a dialog's title, SemiBold.
 pub const PANE_TITLE_SIZE: f32 = 12.0;
-/// Chip and badge text and key caps, Medium.
+/// Chip and badge text and key caps, Regular.
 pub const MICRO_SIZE: f32 = 11.0;
 /// Home's name and the Agent's setup only: one per screen.
 pub const HERO_SIZE: f32 = 28.0;
@@ -120,19 +121,19 @@ pub const EDITOR_CODE_SIZE: f32 = 12.0;
 /// and the Agent's conversation. The line's whole height, so box drawing
 /// meets from row to row: the letters are 12.
 pub const TERMINAL_SIZE: f32 = 16.0;
-/// The icon size other than 13 (in text), drawn in [`Fonts::icons`]: an
+/// The icon size other than 12 (in text), drawn in [`Fonts::icons`]: an
 /// icon button and a toast.
 pub const ICON_BUTTON_SIZE: f32 = 16.0;
 
-/// Selawik 1.01, the interface's text face (SIL OFL 1.1,
-/// `assets/fonts/Selawik-LICENSE.txt`), with Inter behind it for the
-/// characters it has not got.
+/// Selawik 1.01, line metrics, fallback and display face (SIL OFL 1.1,
+/// `assets/fonts/Selawik-LICENSE.txt`).
 static SELAWIK: &[u8] = include_bytes!("../assets/fonts/Selawik-Regular.ttf");
 static SELAWIK_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Selawik-Semibold.ttf");
 static SELAWIK_SEMILIGHT: &[u8] = include_bytes!("../assets/fonts/Selawik-Semilight.ttf");
 /// Inter 4.001, the Latin cut (SIL OFL 1.1, `assets/fonts/Inter-LICENSE.txt`;
 /// `assets/fonts/README-symbols.txt` has where each file comes from).
 pub(crate) static INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+static INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 static LUCIDE: &[u8] = include_bytes!("../assets/fonts/lucide-subset.ttf");
 static DEVICE_MARKS: &[u8] = include_bytes!("../assets/fonts/device-marks.ttf");
 /// JetBrains Mono Regular 2.304, unmodified (SIL OFL 1.1,
@@ -142,24 +143,24 @@ static MONO: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf")
 /// The fonts the UI pushes.
 #[derive(Clone, Copy, Debug)]
 pub struct Fonts {
-    /// Selawik with the icons merged in (the default font).
+    /// Inter with the icons merged in (the default font).
     pub regular: FontId,
-    /// Selawik again, body strong: button labels, the
+    /// Inter SemiBold, body strong: button labels, the
     /// selected tab and row, form section labels, card titles.
     pub medium: FontId,
-    /// Selawik Semibold with the icons, for headings.
+    /// Inter SemiBold with the icons, for headings.
     pub bold: FontId,
     pub caption: FontId,
-    /// Selawik Semibold at [`TITLE_SIZE`]: a page's or a document's title.
+    /// Inter SemiBold at [`TITLE_SIZE`]: a page's or a document's title.
     pub title: FontId,
-    /// Selawik Semibold at [`PANE_TITLE_SIZE`]: a pane's title.
+    /// Inter SemiBold at [`PANE_TITLE_SIZE`]: a pane's title.
     pub pane_title: FontId,
-    /// Selawik at [`MICRO_SIZE`]: chip and badge text, key caps.
+    /// Inter at [`MICRO_SIZE`]: chip and badge text, key caps.
     pub micro: FontId,
     /// Selawik Semilight at [`HERO_SIZE`]: Home's name, the Agent's setup.
     pub hero: FontId,
     /// The Lucide icons on their own (Inter merged in after them), for
-    /// glyphs at sizes other than 13 through `push_font_with_size`; its
+    /// glyphs at sizes other than 12 through `push_font_with_size`; its
     /// line is the glyph's em box, so a glyph centres in its row.
     pub icons: FontId,
     /// Three platform marks, kept out of the general UI icon range.
@@ -250,7 +251,8 @@ fn terminal_symbols(size: f32) -> Option<FontSource<'static>> {
 /// takes it as the height from the font's tallest point to its lowest, so a
 /// face asked for at 12 comes out at 10. These are those heights over the em,
 /// from each file's `hhea` table.
-const TEXT_EM: f32 = (2027.0 + 431.0) / 2048.0;
+const INTER_EM: f32 = (1984.0 + 494.0) / 2048.0;
+const SELAWIK_EM: f32 = (2027.0 + 431.0) / 2048.0;
 const MONO_EM: f32 = (1020.0 + 300.0) / 1000.0;
 
 /// A font entry's first source: it gives the line its height and its baseline
@@ -265,14 +267,30 @@ fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
     FontSource::stb_truetype_with_size(data, size)
 }
 
-/// `face` at `size` with everything a label may hold merged in behind it:
-/// Inter, the icons and the arrows.
-fn text_font(face: &[u8], size: f32) -> [FontSource<'static>; 5] {
-    let em = size * TEXT_EM;
-    let line = line_box(face, size);
-    let inter = source(INTER_REGULAR, em).with_config(FontConfig::new().merge_mode(true));
-    let face = source(face, em).with_config(FontConfig::new().merge_mode(true).glyph_exclude_ranges(&CUT_IN_SELAWIK));
-    [line, face, inter, icons(size), arrows(em)]
+#[derive(Clone, Copy)]
+enum Weight {
+    Regular,
+    Strong,
+    Display,
+}
+
+/// Inter's larger x-height and wider stems help at 11 and 12 pt without
+/// hinting. Keep Selawik's baseline, remaining characters and display cut.
+fn text_font(weight: Weight, size: f32) -> [FontSource<'static>; 5] {
+    let (inter, selawik) = match weight {
+        Weight::Regular => (INTER_REGULAR, SELAWIK),
+        Weight::Strong => (INTER_SEMIBOLD, SELAWIK_SEMIBOLD),
+        Weight::Display => (INTER_REGULAR, SELAWIK_SEMILIGHT),
+    };
+    let line = line_box(selawik, size);
+    let inter = source(inter, size * INTER_EM).with_config(typography::text().merge_mode(true));
+    let fallback = source(selawik, size * SELAWIK_EM)
+        .with_config(typography::text().merge_mode(true).glyph_exclude_ranges(&CUT_IN_SELAWIK));
+    let [first, second] = match weight {
+        Weight::Display => [fallback, inter],
+        _ => [inter, fallback],
+    };
+    [line, first, second, icons(size), arrows(size * MONO_EM)]
 }
 
 /// The characters Selawik puts together from several marks under the box of
@@ -282,13 +300,13 @@ const CUT_IN_SELAWIK: [(u32, u32); 2] = [(0x201e, 0x201e), (0x2026, 0x2026)];
 
 /// The icons as a font entry of their own, with the text face merged in after them.
 fn icon_font(size: f32) -> [FontSource<'static>; 2] {
-    let text = source(SELAWIK, size * TEXT_EM).with_config(FontConfig::new().merge_mode(true));
+    let text = source(INTER_REGULAR, size * INTER_EM).with_config(typography::text().merge_mode(true));
     [source(LUCIDE, size), text]
 }
 
 /// JetBrains Mono merged into a text font for [`TEXT_SYMBOLS`] alone.
 fn arrows(size: f32) -> FontSource<'static> {
-    source(MONO, size).with_config(FontConfig::new().merge_mode(true).glyph_exclude_ranges(&excludes_outside(TEXT_SYMBOLS)))
+    source(MONO, size).with_config(typography::text().merge_mode(true).glyph_exclude_ranges(&excludes_outside(TEXT_SYMBOLS)))
 }
 
 fn icons(size: f32) -> FontSource<'static> {
@@ -325,18 +343,19 @@ impl DeviceMark {
     }
 }
 
-/// The characters of `text` that neither Inter nor the icon font has, so
+/// The characters of `text` that none of the text or icon faces have, so
 /// Dear ImGui would draw its "?" for them. Control characters do not count.
 #[cfg(feature = "native")]
 pub fn missing_glyphs(text: &str) -> Vec<char> {
     use ab_glyph::{Font, FontRef};
     let inter = FontRef::try_from_slice(INTER_REGULAR).expect("bundled Inter font");
+    let fallback = FontRef::try_from_slice(SELAWIK).expect("bundled Selawik");
     let icons = FontRef::try_from_slice(LUCIDE).expect("bundled icon font");
     let mono = FontRef::try_from_slice(MONO).expect("bundled JetBrains Mono");
     let arrow = |c: char| TEXT_SYMBOLS.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32))) && mono.glyph_id(c).0 != 0;
     let mut out: Vec<char> = text
         .chars()
-        .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0 && !arrow(*c))
+        .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && fallback.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0 && !arrow(*c))
         .collect();
     out.dedup();
     out
@@ -346,34 +365,34 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
 /// [`load_fonts`] also sets this thread's bold and caption fonts, which
 /// must stay the main context's.
 pub fn load_body_font(ctx: &mut Context) -> FontId {
-    ctx.font_atlas().add_font(&text_font(SELAWIK, FONT_SIZE))
+    ctx.font_atlas().add_font(&text_font(Weight::Regular, FONT_SIZE))
 }
 
 /// The light face alone, for the name on the splash, whose context is its
 /// own as well.
 pub fn load_light_font(ctx: &mut Context) -> FontId {
-    ctx.font_atlas().add_font(&text_font(SELAWIK_SEMILIGHT, HERO_SIZE))
+    ctx.font_atlas().add_font(&text_font(Weight::Display, HERO_SIZE))
 }
 
 /// Add the fonts to the context's atlas. The first is the default.
 pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let atlas = ctx.font_atlas();
-    let regular = atlas.add_font(&text_font(SELAWIK, FONT_SIZE));
-    let medium = atlas.add_font(&text_font(SELAWIK, FONT_SIZE));
-    let bold = atlas.add_font(&text_font(SELAWIK_SEMIBOLD, FONT_SIZE));
-    let caption = atlas.add_font(&text_font(SELAWIK, CAPTION_SIZE));
-    let title = atlas.add_font(&text_font(SELAWIK_SEMIBOLD, TITLE_SIZE));
+    let regular = atlas.add_font(&text_font(Weight::Regular, FONT_SIZE));
+    let bold = atlas.add_font(&text_font(Weight::Strong, FONT_SIZE));
+    let medium = bold;
+    let caption = atlas.add_font(&text_font(Weight::Regular, CAPTION_SIZE));
+    let title = atlas.add_font(&text_font(Weight::Strong, TITLE_SIZE));
     let pane_title =
-        atlas.add_font(&text_font(SELAWIK_SEMIBOLD, PANE_TITLE_SIZE));
-    let micro = atlas.add_font(&text_font(SELAWIK, MICRO_SIZE));
-    let hero = atlas.add_font(&text_font(SELAWIK_SEMILIGHT, HERO_SIZE));
+        atlas.add_font(&text_font(Weight::Strong, PANE_TITLE_SIZE));
+    let micro = atlas.add_font(&text_font(Weight::Regular, MICRO_SIZE));
+    let hero = atlas.add_font(&text_font(Weight::Display, HERO_SIZE));
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
     let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0)]);
     let code = atlas.add_font(&[
         line_box(MONO, CODE_SIZE),
-        source(MONO, CODE_SIZE * MONO_EM).with_config(FontConfig::new().merge_mode(true)),
+        source(MONO, CODE_SIZE * MONO_EM).with_config(typography::text().merge_mode(true)),
     ]);
-    let mut terminal = vec![source(MONO, TERMINAL_SIZE)];
+    let mut terminal = vec![source(MONO, TERMINAL_SIZE).with_config(typography::text())];
     terminal.extend(terminal_symbols(TERMINAL_SIZE));
     let terminal = atlas.add_font(&terminal);
     MEDIUM_FONT.with(|f| f.set(Some(medium)));
@@ -410,7 +429,7 @@ pub(crate) fn fonts() -> Option<Fonts> {
 thread_local! {
     #[cfg(not(feature = "native"))]
     static FONTS: Cell<Option<Fonts>> = const { Cell::new(None) };
-    /// The Medium font button labels, the selected tab and row and form
+    /// The strong font button labels, the selected tab and row and form
     /// section labels draw in, set by [`load_fonts`].
     pub(crate) static MEDIUM_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The icons-only font, for glyphs at other sizes ([`Fonts::icons`]).
@@ -1537,7 +1556,7 @@ pub const ELLIPSIS: &str = "\u{2026}";
 
 /// `colour` at the style's current alpha (0.45 in a disabled block).
 pub(crate) fn ink(colour: [f32; 4]) -> [f32; 4] {
-    let colour = if is_light() && (colour == TEXT || colour == DIM || colour == crate::ui::kit::tokens::LABEL)
+    let colour = if is_light() && (colour == TEXT || colour == DIM || colour == ACCENT_BRIGHT || colour == crate::ui::kit::tokens::LABEL)
         && crate::ui::kit::touch::disabled::active()
     {
         DISABLED

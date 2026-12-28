@@ -208,9 +208,8 @@ impl Headless {
         &mut self,
         build: impl FnOnce(&dear_imgui_rs::Ui, &mut Studio, &mut crate::api::Api, &mut Gpu<'_>),
     ) -> Result<()> {
-        self.ctx.io_mut().set_display_size(self.size);
         crate::theme::refresh(self.ctx.style_mut());
-        let ui = self.ctx.frame();
+        let ui = crate::theme::typography::frame(&mut self.ctx, [self.target.width(), self.target.height()], FORMAT);
         probe::begin();
         crate::ui::kit::audit::begin();
         let mut gpu = Gpu {
@@ -255,13 +254,8 @@ impl Headless {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            let pending = self
-                .ctx
-                .try_render(
-                    self.renderer
-                        .renderer_consumer()
-                        .map_err(|e| anyhow!("imgui renderer: {e}"))?,
-                )
+            let consumer = self.renderer.renderer_consumer().map_err(|e| anyhow!("imgui renderer: {e}"))?;
+            let pending = crate::theme::typography::finish(&mut self.ctx, consumer)
                 .map_err(|e| anyhow!("imgui render: {e}"))?;
             self.renderer
                 .render(
