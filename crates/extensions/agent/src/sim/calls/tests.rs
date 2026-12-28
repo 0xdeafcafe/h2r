@@ -1991,6 +1991,33 @@ fn a_sound_at_a_point_is_started_as_a_breaking_panes_is_and_one_nobody_hears_is_
     }
 }
 
+#[test]
+fn an_effect_at_a_point_is_started_from_a_descriptor_as_a_burst_is() {
+    use super::effect_at::{CHAIN_POINT, EFFECT_SPAWN};
+    let mut w = world();
+    // The descriptor is below the stack pointer, which is 0 here.
+    w.g.map(0xffff_f000, 0x1000);
+    let effect = Call::Effect { effect: 0xe500_0050, at: [1.5, -2.0, 0.5], forward: [0.0, 0.0, 1.0] };
+    let (out, calls, _) = one(w, effect, |c, m| {
+        let floats = |from: u32| [0, 4, 8].map(|k| f32::from_bits(m.u32(from + k).unwrap()));
+        if c.target == CHAIN_POINT {
+            assert_eq!(floats(c.ecx.unwrap()), [1.5, -2.0, 0.5]);
+            assert_eq!(floats(c.edx.unwrap()), [0.0, 0.0, 1.0]);
+            assert_eq!(floats(c.args[0]), [0.0, 0.0, -1.0]);
+        } else {
+            let d = c.args[0];
+            assert_eq!(m.u32(d).unwrap(), 0);
+            assert_eq!(m.u32(d + 4).unwrap(), 0xe500_0050);
+            assert_eq!(m.u32(d + 8).unwrap(), u32::MAX);
+            assert_eq!(m.u32(d + 0x20).unwrap(), 6);
+        }
+        al(0)
+    });
+    let made: Vec<u32> = calls.iter().map(|c| c.target).collect();
+    assert_eq!(made, [CHAIN_POINT, EFFECT_SPAWN]);
+    assert_eq!(out.unwrap()["at"][0], 1.5);
+}
+
 /// A vehicle body in the world's objects array.
 fn push_vehicle(w: &mut World) -> DatumHandle {
     const VEHICLE_BODY: u32 = 0x8030_0000;

@@ -196,6 +196,8 @@ pub const GUEST_CALLS: &[u32] = &[
     guest_layout::points::VEHICLE_UNLOAD.base,
     addr::PLAYER_PLACE_NEAR,
     addr::SOUND_START_AT_MARKER,
+    effect_at::CHAIN_POINT,
+    effect_at::EFFECT_SPAWN,
     placed::PACK_DIRECTION,
     guest_layout::points::COLLISION_LOCATION.base,
     guest_layout::points::SOUND_START_AT_POINT.base,
@@ -466,6 +468,9 @@ pub enum Call {
     /// Start the `snd!` tag `sound` at a point of the world (`audio.play`
     /// with a `pos`).
     SoundAt { sound: u32, at: [f32; 3] },
+    /// Start the `effe` tag `effect` at a point, along `forward`
+    /// (`effect.play`).
+    Effect { effect: u32, at: [f32; 3], forward: [f32; 3] },
     /// Play recording `index` on `unit` with the player's `flags`
     /// (`recording.play`).
     Recording { unit: u32, index: u16, flags: u32 },
@@ -2037,6 +2042,10 @@ async fn run_call(
             }
             Ok(Ok(json!({ "instance": hex(instance) })))
         }
+        Call::Effect { effect, at, forward } => {
+            effect_at::start(cx, effect, at, forward).await?;
+            Ok(Ok(json!({ "at": at, "forward": forward })))
+        }
         Call::Recording { unit, index, flags } => {
             if cx.read(|m| body_of(m, unit)).is_none() {
                 return Ok(Err(unavailable("the unit is gone (it died?)")));
@@ -2569,6 +2578,7 @@ pub(crate) fn variant_name_lookup_faults(m: &dyn GuestMemory) -> bool {
 }
 
 mod activation;
+mod effect_at;
 pub mod placed;
 pub mod wake;
 pub use activation::reload_hook_points;

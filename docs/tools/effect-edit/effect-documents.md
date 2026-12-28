@@ -1,6 +1,6 @@
 # Effect documents
 
-Status: Partly built. The document, its timeline, its templates and Studio's calls over them are built. Studio's page over them is the [Effect screen](../../apps/studio/design/effect.md). The game has no method that plays an effect ([What the game needs](#what-the-game-needs)).
+Status: Partly built. The document, its timeline, its templates and Studio's calls over them are built. Studio's page over them is the [Effect screen](../../apps/studio/design/effect.md). The game plays one on request (`effect.play`); Studio's `effect.fire` does not call it ([What the game needs](#what-the-game-needs)).
 Code: `crates/tools/effect-edit/src/tag.rs` (`EffectTag`), `view.rs` (`Timeline`, `Item`, `EmitterView`), `edit.rs` (`Edit`), `place.rs` (`Place`), `clip.rs` (`Clip`), `curve.rs` (`Shape`), `drive.rs` (`Drive`, `CurveName`), `fields.rs` (`Field`, `Plain`), `templates.rs` (`Template`); `crates/apps/studio/src/app/effect_edit.rs`, `app/tag_record.rs`, `api/effect.rs` (`effect.*`).
 Tests: `crates/tools/effect-edit/tests/effect.rs`; `api/effect/tests.rs` and `app/tag_record_tests.rs` in Studio.
 Switch: none.
@@ -128,17 +128,13 @@ the tag. The length of a decal is read from its tag; a sound's is not, so
 
 ## What the game needs
 
-Nothing in the game starts an effect on request, so a change is seen when
-the level next fires it. These are the pieces, in the order they build on
-each other. The bench they serve is [benches.md](../../apps/studio/benches.md#6-effect).
+The game starts an effect at a point on request. Studio does not ask it to,
+so in Studio a change is seen when the level next fires it. These are the
+pieces, in the order they build on each other. The bench they serve is [benches.md](../../apps/studio/benches.md#6-effect).
 
-1. **`effect.play`** `{effect, at, loop?, scales?}`, act, a method of the
-   sim provider beside `audio.play`. `at` is a point and a direction, or an
-   object with a marker: the retail script call `effect_new` (`0x2a1120`)
-   only plays at a cutscene flag, so the call under it that takes a point
-   has to be traced. It is made at the start of the next tick and answers
-   the effect's datum. It is refused in a synchronous session where the
-   effect makes an object or does damage, and otherwise it is presentation.
+1. **[`effect.play`](../../extensions/agent/agent-api-input.md#effectplay)**
+   `{effect, at, forward?}` is built: once, at a point. A marker of an
+   object, `loop?` and `scales?` are not.
 2. **`effect.stop`** `{id?}` ends one it started, or all of them: the end
    `0x177610`, for a loop.
 3. **Looping.** A looping effect goes back to `loop_start_event` when the

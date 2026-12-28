@@ -256,6 +256,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::BSPS, Access::Read, Sim::bsps);
     add(method::MAP_CACHE, Access::Read, Sim::map_cache);
     add(method::AUDIO_PLAY, Access::Act, Sim::audio_play);
+    add(method::EFFECT_PLAY, Access::Act, Sim::effect_play);
     add(method::OBJECT_ANIMATE, Access::Act, Sim::object_animate);
     add(method::UNIT_ENTER, Access::Act, Sim::unit_enter);
     add(method::VEHICLE_SEATS, Access::Read, Sim::vehicle_seats);
@@ -809,6 +810,39 @@ impl Sim {
                         None => played["player"] = json!(format!("player.{index}")),
                     }
                     played
+                }))
+            }),
+        );
+        Ok(Value::Null)
+    }
+
+    /// `effect.play`: queue the game's own start of an effect tag at a point.
+    /// An effect may make an object or do damage, so it is a host write.
+    fn effect_play(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
+        let p: wire::EffectParams = params(v)?;
+        let at = p.at.map(|v| v as f32);
+        let forward = p.forward.unwrap_or([0.0, 0.0, 1.0]).map(|v| v as f32);
+        let length = forward.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if at.iter().any(|v| !v.is_finite()) {
+            return Err(invalid("at must be three finite numbers"));
+        }
+        if !length.is_finite() || length < 1e-6 {
+            return Err(invalid("forward must be three finite numbers, not all nought"));
+        }
+        let forward = forward.map(|v| v / length);
+        self.host_write(ctx)?;
+        let q = self.calls()?;
+        let tag = self.find_tag(&p.effect, &["effe"])?;
+        if tag.group != "effe" {
+            return Err(invalid(format!("{}: a {} tag, not an effect (effe)", p.effect, tag.group)));
+        }
+        let ticket = calls::submit(&q, Call::Effect { effect: tag.datum, at, forward }).map_err(unavailable)?;
+        ctx.defer(
+            CALL_TICKS,
+            Box::new(move |_: &mut GameCtx<'_>| {
+                Some(ticket.outcome()?.map(|mut made| {
+                    made["effect"] = tag.json();
+                    made
                 }))
             }),
         );

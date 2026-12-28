@@ -77,6 +77,8 @@ pub mod method {
     /// start ([`super::PlayParams`]): presentation only, nothing is
     /// filed or sent.
     pub const AUDIO_PLAY: &str = "audio.play";
+    /// Start an effect tag at a point of the world.
+    pub const EFFECT_PLAY: &str = "effect.play";
     /// Play one of the scenario's recorded animations on a player's unit
     /// through the engine's own recording player
     /// ([`super::RecordingPlayParams`]).
@@ -175,6 +177,7 @@ pub mod method {
         BSPS,
         MAP_CACHE,
         AUDIO_PLAY,
+        EFFECT_PLAY,
         RECORDING_PLAY,
         OBJECTS,
         EVENTS,
@@ -696,6 +699,19 @@ pub struct PlayParams {
     /// for one (`SOUND_START_AT_POINT`). Not with `player`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pos: Option<[f64; 3]>,
+}
+
+/// `effect.play`: an effect tag started at a point of the world, as a
+/// projectile's burst starts its own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectParams {
+    /// The `effe` tag: a datum or a name, as `edit.tags` lists them.
+    pub effect: String,
+    pub at: [f64; 3],
+    /// Where it points, of any length but none. Default straight up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward: Option<[f64; 3]>,
 }
 
 /// `world.object.animate`: an animation of an object's own graph, started
