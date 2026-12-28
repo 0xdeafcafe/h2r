@@ -5,6 +5,8 @@ use super::sheet::{Sheet, edit};
 use super::words::{Fix, Wrong};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::findings::{self, Finding, FindingHit};
+use crate::ui::kit::layout::column;
+use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
 /// What the last column says.
@@ -24,24 +26,28 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
         super::node::words_in(ui, "Nothing is wrong with it");
         return;
     }
-    findings::head(ui, "material-problems", None);
     let mut asked = None;
-    for (n, w) in sheet.wrong.iter().enumerate() {
-        let place = w.node.and_then(|node| sheet.graph.node(node)).map_or("The whole material", |node| node.title());
-        let where_ = format!("{}, {place}", sheet.graph.name);
-        let level = if w.error { Level::Error } else { Level::Warning };
-        let id = format!("material-problem-{n}");
-        let selected = w.node.is_some_and(|node| sheet.view.picked.len() == 1 && sheet.view.picked.contains(&node.0));
-        let does = match &w.fix {
-            Some(Fix::Edit(..)) => "Puts it right, as one step to undo",
-            Some(Fix::Picture) => "Choose a picture for this node",
-            None => "Show this node on the graph",
-        };
-        let row = Finding::new(&id, level, &w.why, &where_).fix(fix_words(w), does).selected(selected, cx.focused);
-        if let Some(hit) = row.show(ui).0 {
-            asked = Some((w.clone(), hit == FindingHit::Fix));
-        }
-    }
+    column(ui, |column| {
+        column.band(size::BAND, |_| findings::head(ui, "material-problems", None));
+        column.put(|_| {
+            for (n, w) in sheet.wrong.iter().enumerate() {
+                let place = w.node.and_then(|node| sheet.graph.node(node)).map_or("The whole material", |node| node.title());
+                let where_ = format!("{}, {place}", sheet.graph.name);
+                let level = if w.error { Level::Error } else { Level::Warning };
+                let id = format!("material-problem-{n}");
+                let selected = w.node.is_some_and(|node| sheet.view.picked.len() == 1 && sheet.view.picked.contains(&node.0));
+                let does = match &w.fix {
+                    Some(Fix::Edit(..)) => "Puts it right, as one step to undo",
+                    Some(Fix::Picture) => "Choose a picture for this node",
+                    None => "Show this node on the graph",
+                };
+                let row = Finding::new(&id, level, &w.why, &where_).fix(fix_words(w), does).selected(selected, cx.focused);
+                if let Some(hit) = row.show(ui).0 {
+                    asked = Some((w.clone(), hit == FindingHit::Fix));
+                }
+            }
+        });
+    });
     let Some((wrong, fixes)) = asked else { return };
     if let Some(node) = wrong.node {
         sheet.go(node);

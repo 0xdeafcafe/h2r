@@ -45,7 +45,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 const SIDE_PROPERTIES_H: f32 = size::FORM_W;
 /// The upper picture strip in the authored material drawing.
 const AUTHOR_PREVIEW_H: f32 = size::DIALOG_PREVIEW;
-const PROBLEMS_H: f32 = 156.0;
+const PROBLEMS_H: f32 = size::LIST_SIDE_MIN;
 const STARTS_W: f32 = size::FORM_INLINE_MIN;
 const REACH_W: f32 = size::COMBO_MIN;
 

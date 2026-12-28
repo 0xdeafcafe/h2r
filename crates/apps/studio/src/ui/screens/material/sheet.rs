@@ -30,12 +30,6 @@ const ADD: &str = "##material-add";
 /// The list of nodes to add.
 const ADD_W: f32 = size::DIALOG_CAP;
 const ADD_ROWS: usize = 14;
-/// How far a copy lies from what it is of.
-const BESIDE: f32 = 24.0;
-/// A point of drag on a number.
-const STEP: f32 = 0.01;
-/// What stands beside a node that is wrong.
-const CALL_W: f32 = 232.0;
 
 /// The program that worked last, what it was given and since when it has
 /// not been the graph's.
@@ -339,7 +333,7 @@ impl Sheet {
         }
         self.facts(ui, area, above);
         self.banner(ui, area);
-        self.call(cx, id, area.corners().0, area.size());
+        self.call(cx, id, area);
         area.draw(ui, |area| {
             // Asked for from the bar, a node goes in the middle of what is seen.
             if std::mem::take(&mut self.wants_add) {
@@ -405,7 +399,7 @@ impl Sheet {
                     colour: words::ink(p.ty),
                     joined: graph.source(n.id, p.id).is_some(),
                     now: match n.value(p.id).filter(|_| graph.source(n.id, p.id).is_none()) {
-                        Some(Value::Number(value)) => Now::Number { value, step: STEP },
+                        Some(Value::Number(value)) => Now::Number { value, step: 0.01 },
                         Some(Value::Colour(c)) => Now::Colour(c),
                         Some(Value::Uv(_)) => Now::Words(now),
                         None => Now::Nothing,
@@ -547,7 +541,7 @@ impl Sheet {
 
     pub(super) fn duplicate(&mut self, app: &App, id: u64, actions: &mut Vec<Action>) {
         if let Some(clip) = self.copy(app, id) {
-            let action = self.make(id, vec![Op::Paste { clip, by: [BESIDE; 2] }]);
+            let action = self.make(id, vec![Op::Paste { clip, by: [canvas::TITLE; 2] }]);
             actions.push(action);
         }
     }
@@ -607,7 +601,7 @@ impl Sheet {
     }
 
     /// Beside the one node that is picked, what puts it right.
-    fn call(&mut self, cx: &mut Cx<'_, '_>, id: u64, corner: [f32; 2], room: [f32; 2]) {
+    fn call(&mut self, cx: &mut Cx<'_, '_>, id: u64, area: Area) {
         let ui = cx.ui;
         let picked = self.picked();
         let &[picked] = picked.as_slice() else { return };
@@ -615,57 +609,77 @@ impl Sheet {
         let Some(path) = wrong.missing_picture.as_deref() else { return };
         let Some(n) = self.graph.node(picked) else { return };
 
-        let pad = space::EDGE;
-        let width = CALL_W.min(room[0] - 2.0 * pad);
-        if width <= 2.0 * pad {
+        let pad = Pad::all(space::EDGE);
+        let safe = area.pad(pad);
+        let width = size::LEFT.0.min(safe.width());
+        let inner = safe.stick(Stick::TopLeft, [width, safe.height()]).pad(pad).width();
+        if inner < 1.0 {
             return;
         }
-        let inner = width - 2.0 * pad;
         let path = path.replace('\\', " / ");
         let lines = say::wrap_lines(ui, &path, inner);
-        let pick_button = Button::new("material-call-pick", "Pick…", "Shows every picture of the level")
+        let pick = Button::new("material-call-pick", "Pick…", "Shows every picture of the level")
             .tone(if matches!(wrong.fix, Some(Fix::Picture)) { Tone::Primary } else { Tone::Plain });
         let fix = if let Some(Fix::Edit(words, ops)) = &wrong.fix {
             Some((Button::new("material-call-fix", words, "Puts the nearest one there is in its place").tone(Tone::Primary), ops))
         } else {
             None
         };
-        let actions = if fix.as_ref().is_some_and(|(button, _)| button.natural(ui) + space::WORD + pick_button.natural(ui) > inner) { 2.0 } else { 1.0 };
-        let high = 2.0 * pad + size::ROW + (lines.len() as f32 * ui.text_line_height_with_spacing()) + actions * size::PROPERTY;
-        if high > room[1] || room[0] <= width {
+        let buttons: Vec<_> = fix.iter().map(|(button, _)| *button).chain([pick]).collect();
+        let sizes: Vec<_> = buttons.iter().map(|button| [button.natural(ui).min(inner), size::button()]).collect();
+        let wraps = matches!(sizes.as_slice(), [fix, pick] if fix[0] + space::WORD + pick[0] > inner);
+        let action_height = size::button() + if wraps { size::button() + space::GROUP } else { 0.0 };
+        let high = pad.top + pad.bottom + size::row() + lines.len() as f32 * ui.text_line_height()
+            + action_height + 2.0 * space::GROUP;
+        if high > safe.height() {
             return;
         }
-        let left = self.view.point([n.at[0], n.at[1] + canvas::PICTURE + pad]);
-        let right = self.view.point([n.at[0] + canvas::WIDTH, n.at[1]])[0] + pad + space::ICON;
-        if right <= 0.0 || left[0] >= room[0] || left[1] < 0.0 || left[1] >= room[1] {
+
+        // This card follows a point in the graph's pan and zoom, which the
+        // area containers cannot anchor to. Its contents use the same flow as a pane.
+        let (origin, _) = area.corners();
+        let (min, max) = safe.corners();
+        let left = self.view.point([n.at[0], n.at[1] + canvas::PICTURE + space::EDGE]);
+        let right = self.view.point([n.at[0] + canvas::WIDTH, n.at[1]])[0] + space::EDGE + space::ICON;
+        if right <= 0.0 || left[0] >= area.width() || left[1] < 0.0 || left[1] >= area.height() {
             return;
         }
-        let x = if right + width <= room[0] - pad { right } else { left[0] - pad - width };
-        ui.set_cursor_screen_pos([corner[0] + x.clamp(pad, room[0] - pad - width), corner[1] + left[1].clamp(0.0, room[1] - high)]);
-        let mut pick = false;
+        let right = origin[0] + right;
+        let x = if right + width <= max[0] { right } else { origin[0] + left[0] - space::EDGE - width };
+        ui.set_cursor_screen_pos([
+            x.clamp(min[0], (max[0] - width).max(min[0])),
+            (origin[1] + left[1]).clamp(min[1], (max[1] - high).max(min[1])),
+        ]);
+        let mut pick_picture = false;
         still(ui, "##material-call", [width, high], || {
             bar::glass(ui, [width, high]);
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + pad, y + pad]);
-            {
-                let _bold = say::push_bold(ui);
-                feedback::message(ui, if wrong.error { Level::Error } else { Level::Warning }, &wrong.short, inner);
-            }
-            ui.indent_by(pad);
-            for line in &lines {
-                say::muted(ui, line);
-            }
-            bar::action_group(ui, |row| {
-                if let Some((button, ops)) = fix
-                    && row.show(button)
-                {
-                    cx.actions.push(edit(id, ops.clone()));
-                }
-                pick = row.show(pick_button);
+            layout::column_wide(ui, width, |column| {
+                column.inset(pad, |column| {
+                    column.gap(space::GROUP);
+                    column.put(|width| {
+                        let _bold = say::push_bold(ui);
+                        feedback::message(ui, if wrong.error { Level::Error } else { Level::Warning }, &wrong.short, width);
+                    });
+                    column.put(|_| {
+                        for line in &lines {
+                            say::muted(ui, line);
+                        }
+                    });
+                    column.put(|width| {
+                        layout::flow(ui, width, [space::WORD, space::GROUP], &sizes, |i, cell| {
+                            if buttons[i].width(cell.width()).show(ui) {
+                                if let Some((_, ops)) = fix.filter(|_| i == 0) {
+                                    cx.actions.push(edit(id, ops.clone()));
+                                } else {
+                                    pick_picture = true;
+                                }
+                            }
+                        });
+                    });
+                });
             });
-            ui.unindent_by(pad);
         });
-        if pick {
+        if pick_picture {
             self.pick_picture = Some(picked);
             cx.show_pane("properties");
         }
