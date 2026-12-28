@@ -85,6 +85,9 @@ pub enum Ask {
     Palettes(&'static str),
     /// End that reading. The maps that are read stay kept.
     StopPalettes,
+    /// Draw these of the disc's pictures: a list of `tag_pictures::ask::Ask`
+    /// as JSON.
+    Pictures(String),
     /// Look through the levels' values, as `app::disc::Asked` in JSON says.
     Values(String),
     /// End that search.

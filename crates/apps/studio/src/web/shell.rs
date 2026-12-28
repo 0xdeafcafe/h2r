@@ -188,6 +188,8 @@ pub enum Incoming {
     /// the maps did not decode, or why there is none. `unkept` is why the browser
     /// does not have it for the next visit.
     Palettes { got: Result<(Vec<u8>, Vec<String>), String>, unkept: Option<String> },
+    /// The picture asked for as `id`, or why there is none.
+    Picture { id: String, got: Result<tag_pictures::Picture, String> },
     /// The step the build of a map is at: `done` of `of` are behind it.
     Building { doing: String, done: usize, of: usize },
     /// The map asked for by [`Request::Build`], or why there is none. A build
@@ -331,6 +333,8 @@ pub enum Request {
     Palettes(&'static str),
     /// End that reading, which then sends nothing.
     StopPalettes,
+    /// Draw pictures of the disc's things: [`super::start::Ask::Pictures`].
+    Pictures(String),
     /// Look through the levels' values: [`super::start::Ask::Values`].
     Values(String),
     /// End that search.
@@ -627,6 +631,7 @@ impl WebStudio {
             Incoming::ValuesDone(why) => self.editor.values_done(why),
             Incoming::PalettesReading { map, done, of } => self.editor.palettes_reading(map, done, of),
             Incoming::Palettes { got, unkept } => self.editor.palettes_came(got, unkept),
+            Incoming::Picture { id, got } => self.editor.picture_came(id, got),
             Incoming::Building { doing, done, of } => self.editor.map_building(doing, done, of),
             Incoming::Built(got) => self.editor.map_built(got),
             Incoming::Packing { doing, done, of } => self.editor.package_building(doing, done, of),
@@ -1196,6 +1201,7 @@ impl WebStudio {
                 Ask::StopLists => self.requests.push(Request::StopLists),
                 Ask::Palettes(how) => self.requests.push(Request::Palettes(how)),
                 Ask::StopPalettes => self.requests.push(Request::StopPalettes),
+                Ask::Pictures(asks) => self.requests.push(Request::Pictures(asks)),
                 Ask::Values(asked) => self.requests.push(Request::Values(asked)),
                 Ask::StopValues => self.requests.push(Request::StopValues),
                 Ask::Build { ask, own, mesh, structures } => self.requests.push(Request::Build { ask, own, mesh, structures }),

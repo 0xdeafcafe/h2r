@@ -185,6 +185,8 @@ impl Studio {
         // The system's Reduce Motion snaps every transition.
         crate::theme::motion::set_reduced(host_shell::look().reduced_motion);
         kit::icon::upload(gpu, &mut self.map_list);
+        kit::game_art::upload(gpu, &mut self.map_list, app);
+        app.send_picture_asks();
         self.map_list.bsp_pictures(gpu, app);
         app.pixels.begin_frame();
         app.sync_chain();

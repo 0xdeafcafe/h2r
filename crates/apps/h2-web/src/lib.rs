@@ -63,6 +63,8 @@ mod map_exports;
 pub mod package_build;
 #[cfg(all(target_arch = "wasm32", feature = "module", feature = "maps"))]
 mod palettes;
+#[cfg(feature = "maps")]
+pub mod pictures;
 #[cfg(feature = "movie")]
 pub mod movie;
 #[cfg(feature = "module")]

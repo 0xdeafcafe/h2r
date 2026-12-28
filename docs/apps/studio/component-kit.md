@@ -731,8 +731,11 @@ and shows while Option is held. An empty state's button takes one through
 A card for a kind of thing, not for one thing, has the game's own picture
 (`game_art::GameArt`). It is read off the person's disc on a worker the first
 time a card asks (`App::game_art`, `app/object_pictures/kinds.rs`) and kept with
-the pictures of the Library in the cache folder. None is in the repository, a
-package or the build.
+the pictures of the Library in the cache folder. In the browser the page's
+worker reads it and the browser keeps it
+([web-editor.md](../studio-web/web-editor.md#the-games-pictures)). Where the game
+has each, and how it is cut and framed, is `crates/tools/tag-pictures`
+(`art.rs`). None is in the repository, a package or the build.
 
 | Kind | Picture | From |
 |---|---|---|
@@ -745,8 +748,8 @@ package or the build.
 | Colours | The Warthog's paint | `warthog\bitmaps\chassis` |
 | Level, building, sky | Coagulation, Zanzibar, a dark sky | the pictures of levels in the menus |
 
-With no disc, while one is read, and in the browser, the card has its kind's
-small icon in the middle of the plain face. A card of one vehicle, weapon or
+With no disc, and while one is read, the card has its kind's small icon in the
+middle of the plain face. A card of one vehicle, weapon or
 picture has that until its own picture is there, never another's
 (`GameArt::of`).
 

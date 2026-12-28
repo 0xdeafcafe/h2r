@@ -65,6 +65,8 @@ export type HostEvent =
   | { kind: "palettesReading"; map: string; done: number; of: number }
   | { kind: "palettes"; catalogue: Uint8Array; problems: string[]; unkept?: string }
   | { kind: "palettes"; why: string }
+  | { kind: "picture"; id: string; width: number; height: number; pixels: Uint8Array }
+  | { kind: "picture"; id: string; why: string }
   | { kind: "building"; doing: string; done: number; of: number }
   | { kind: "built"; name: string; notes: string[]; files: OwnFile[]; bytes: Uint8Array; gone: string[]; unkept?: string }
   | { kind: "built"; why: string }

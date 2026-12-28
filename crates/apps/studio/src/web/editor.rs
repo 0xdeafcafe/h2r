@@ -368,6 +368,11 @@ impl Editor {
         self.app.palettes_came(got, unkept);
     }
 
+    /// The picture `id` of the disc, or why there is none.
+    pub fn picture_came(&mut self, id: String, got: Result<tag_pictures::Picture, String>) {
+        self.app.picture_came(id, got);
+    }
+
     pub fn structure_export_off(&self) -> Option<&'static str> {
         if self.app.start.reading.is_some() {
             return Some("Wait until the open level is ready");

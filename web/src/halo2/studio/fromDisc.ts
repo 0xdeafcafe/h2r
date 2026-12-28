@@ -2,9 +2,10 @@
 // is made once (docs/apps/studio-web/web-editor.md, "What is kept"): the
 // buildings cut out of a level (buildings.ts), its ready-made structures
 // (structures.ts), the tags each map holds (tagLists.ts), what each can place
-// (palettes.ts) and the maps the visitor builds (madeMaps.ts). Each record is marked as built from the
-// visitor's disc. It is never sent anywhere, and Studio does not put it in what
-// it downloads.
+// (palettes.ts), the game's pictures (pictures.ts) and the maps the visitor
+// builds (madeMaps.ts). Each record is marked as built from the visitor's
+// disc. It is never sent anywhere, and Studio does not put it in what it
+// downloads.
 
 const STORES = ["levels", "tags", "maps", "structures", "palettes", "pictures"] as const;
 export type Store = (typeof STORES)[number];

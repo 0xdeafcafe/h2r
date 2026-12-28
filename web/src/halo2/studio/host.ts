@@ -28,6 +28,7 @@ import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLe
 import { StudioPlay } from "./play";
 import { forgetStructures, forStudio, keptLevels, keptOf, stopStructures, structureFiles, structures } from "./structures";
 import { palettes, stopPalettes } from "./palettes";
+import { pictures, stopPictures, type PictureAsk } from "./pictures";
 import { stopLists, tagLists } from "./tagLists";
 import { findValues, stopValues } from "./values";
 import { convertedMap, convertedPath, donorsIn, isOther, otherGames, reportOf } from "./otherGames";
@@ -165,6 +166,7 @@ async function readDiscFiles(files: File[], name: string, prepared: GameFolder |
   stopLists();
   stopValues();
   stopPalettes();
+  stopPictures();
   stopBuild();
   forgetStructures();
   forgetLevels();
@@ -550,6 +552,20 @@ async function readPalettes(how: string) {
   await palettes(of, { go: how !== "kept", again: how === "again" }, push);
 }
 
+/** Draw Studio the pictures it asks for, a JSON list, from the open disc
+ * (pictures.ts). */
+async function drawPictures(text: string) {
+  const disc = opened;
+  if (!disc) throw new Error("No disc is open.");
+  await pictures(JSON.parse(text) as PictureAsk[], {
+    files: discLevel,
+    key: (level) => {
+      const m = maps.find((x) => fileName(x.path).toLowerCase() === `${level.toLowerCase()}.map`);
+      return m ? ask<string>({ op: "pictures.key", ...disc.where(m) }) : Promise.reject(new Error(`${level} is not on the open disc.`));
+    },
+  }, push);
+}
+
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -736,6 +752,11 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
       break;
     case "palettes":
       await readPalettes(text).catch((e) => push({ kind: "palettes", why: (e as Error).message ?? String(e) }));
+      break;
+    case "pictures":
+      await drawPictures(text).catch((e) => {
+        for (const { id } of JSON.parse(text) as PictureAsk[]) push({ kind: "picture", id, why: (e as Error).message ?? String(e) });
+      });
       break;
     case "stopPalettes":
       stopPalettes();

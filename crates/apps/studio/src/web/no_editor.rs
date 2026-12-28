@@ -215,6 +215,13 @@ impl Editor {
         });
     }
 
+    pub fn picture_came(&mut self, id: String, got: Result<tag_pictures::Picture, String>) {
+        self.said.push(match got {
+            Ok(picture) => (Tone::Info, format!("{id}: {} by {}", picture.width, picture.height)),
+            Err(why) => (Tone::Bad, format!("{id}: {why}")),
+        });
+    }
+
     pub fn structure_export_off(&self) -> Option<&'static str> {
         None
     }

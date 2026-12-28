@@ -98,6 +98,11 @@ export type Request = Base &
     /** The palettes' catalogue of `parts`, named in the order the disc has
      * their maps (`PalettesJoined`). */
     | { op: "palettes.join"; parts: DiscFile[] }
+    /** What a picture of a map is kept under, a string (crates/apps/h2-web/src/pictures.rs). */
+    | { op: "pictures.key"; handle: number; inside?: string }
+    /** Pictures of what the first of `files` holds (`PicturesDrawn`), each as
+     * Studio asked for it (crates/tools/tag-pictures/src/ask.rs). */
+    | { op: "pictures.draw"; files: DiscFile[]; asks: { level: string; asks: unknown[] } }
     /** The values of a map that match `ask` (crates/apps/h2-web/src/values.rs,
      * `Ask`), `ValuesFound`, for a worker of its own (side.ts). */
     | { op: "values.find"; file: DiscFile; ask: string }
@@ -194,6 +199,10 @@ export interface ValuesFound { hits: unknown[]; truncated: boolean; problems: st
 /** What `palettes.join` answers: how many maps it is of, what did not decode,
  * and the catalogue (crates/tools/level-palettes) as JSON, transferred. */
 export interface PalettesJoined { maps: number; problems: string[]; catalogue: ArrayBuffer }
+
+/** What `pictures.draw` answers: each asked for, or why there is none, and the
+ * pixels of those there are, one after the other, transferred. */
+export interface PicturesDrawn { drawn: { id: string; width: number; height: number; why?: string }[]; pixels: ArrayBuffer }
 
 /** What `scenario.open` answers: how much the level holds, the bytes sent,
  * and the files buffer (crates/apps/h2-web/src/scenario.rs, `encode`), transferred. */

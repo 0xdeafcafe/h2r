@@ -6,7 +6,7 @@
 
 import { pieces, type Run } from "./pieces";
 import { TWO_VERSIONS } from "./protocol";
-import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, PalettesJoined, StructuresCut, TagsListed, ValuesFound, VariantBuilt, XboxMade } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, DocSummed, FilesRead, Heard, LevelBuilt, LevelRow, MapBuilt, MovieFrame, Request, Reply, ScenarioOpened, StructureExported, PalettesJoined, PicturesDrawn, StructuresCut, TagsListed, ValuesFound, VariantBuilt, XboxMade } from "./protocol";
 
 /** Said when the browser kept the module from before the site changed. */
 const OLD_MODULE = "this page is part old and part new. Reload the page, then try again.";
@@ -63,6 +63,9 @@ interface Exports {
   h2w_palettes_key?(handle: number, pathPtr: number, pathLen: number): number;
   h2w_palettes_part?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
   h2w_palettes_join?(filesPtr: number, filesLen: number, nonePtr: number, noneLen: number): number;
+  // The game's pictures (crates/apps/h2-web/src/pictures.rs); as above.
+  h2w_pictures_key?(handle: number, pathPtr: number, pathLen: number): number;
+  h2w_pictures_draw?(filesPtr: number, filesLen: number, asksPtr: number, asksLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -390,6 +393,18 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         const info = withDisc(m, m.h2w_palettes_join, q.parts, "", OLD_MODULE) as Omit<PalettesJoined, "catalogue">;
         const catalogue = takeSaved(m).buffer as ArrayBuffer;
         reply({ ok: { ...info, catalogue } satisfies PalettesJoined }, [catalogue]);
+        break;
+      }
+      case "pictures.key": {
+        const read = m.h2w_pictures_key;
+        if (!read) throw new Error(OLD_MODULE);
+        reply({ ok: call(m, (p, n) => read(q.handle, p, n), q.inside ?? "") });
+        break;
+      }
+      case "pictures.draw": {
+        const drawn = withDisc(m, m.h2w_pictures_draw, q.files, JSON.stringify(q.asks), OLD_MODULE) as PicturesDrawn["drawn"];
+        const pixels = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { drawn, pixels } satisfies PicturesDrawn }, [pixels]);
         break;
       }
       case "buildings.key":

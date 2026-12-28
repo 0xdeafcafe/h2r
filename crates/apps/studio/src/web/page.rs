@@ -301,6 +301,16 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             };
             Incoming::Palettes { got, unkept: field(e, "unkept").as_string() }
         }
+        "picture" => {
+            let got = match field(e, "pixels").dyn_into::<Uint8Array>() {
+                Ok(pixels) => {
+                    let [width, height] = ["width", "height"].map(|side| count(e, side) as u32);
+                    Ok(tag_pictures::Picture { width, height, rgba: pixels.to_vec() })
+                }
+                Err(_) => Err(string(e, "why")),
+            };
+            Incoming::Picture { id: string(e, "id"), got }
+        }
         "building" => Incoming::Building { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
         "built" => Incoming::Built(built(e)),
         "packing" => Incoming::Packing { doing: string(e, "doing"), done: count(e, "done"), of: count(e, "of") },
@@ -445,6 +455,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopLists => host_request("stopLists", "", None),
         Request::Palettes(how) => host_request("palettes", how, None),
         Request::StopPalettes => host_request("stopPalettes", "", None),
+        Request::Pictures(asks) => host_request("pictures", &asks, None),
         Request::Values(asked) => host_request("values", &asked, None),
         Request::StopValues => host_request("stopValues", "", None),
         Request::PickOther(game) => host_request("otherDisc", game.id(), None),

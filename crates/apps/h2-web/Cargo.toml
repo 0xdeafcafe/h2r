@@ -36,7 +36,7 @@ buildings = ["scenario", "dep:level-read", "dep:editor-core"]
 # A map of the visitor's own, built over their disc for Studio
 # (src/made_maps.rs, docs/apps/studio-web/web-editor.md, "A map made here"),
 # and a package built on a level (src/package_build.rs, "A package built").
-maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace", "dep:forge", "dep:forge-build", "dep:tag-document"]
+maps = ["buildings", "dep:anyhow", "dep:starter-map", "dep:structure-pack", "dep:structure-import", "dep:content", "dep:workspace", "dep:forge", "dep:forge-build", "dep:tag-document", "dep:tag-pictures"]
 
 [dependencies]
 xiso = { path = "../../formats/xiso" }
@@ -82,6 +82,8 @@ workspace = { path = "../../tools/workspace", optional = true }
 content = { workspace = true, optional = true }
 # A level's tags, searched by their values (src/values.rs).
 tag-document = { path = "../../tools/tag-document", optional = true }
+# The game's pictures and those of the palettes' things (src/pictures.rs).
+tag-pictures = { path = "../../tools/tag-pictures", optional = true }
 
 [dev-dependencies]
 # The web editor's method names are Studio's: a test checks them against

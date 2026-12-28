@@ -257,9 +257,33 @@ Paint's other side, **Paint things**, lays the things of the palettes: rocks, pl
 - A map's part is kept in `h2studio-from-your-disc` under the reader's version and the map's own bytes, so it is read once. A read that is stopped goes on from the maps that are kept.
 - **On a level of the disc** the brush lays what the level has, plants of any map, and any other map's objects. Save writes the plants document and a `take` for each thing the level lacks into the package saves go to, then the level that names them ([editor-scenario.md](../studio/editor-scenario.md#from-another-map)). [Building the package](#a-package-built) reads them off the disc, and says there what cannot be carried over. The takes are not counted as they are picked, since the page has no tag tree.
 - **On a map made here** it lays what the map's own tags have, and the rocks of every level. Rocks wait as rings until **Build them in**: that saves, and a worker cuts them from the disc and stands them in the ground, with the ones built in before. Plants are saved in `maps/<map>/sources/<map>/`, beside the ground, and **Build them in** puts them in the map the game plays. No other map's object is laid there: packages are built on the disc's own levels.
-- A thing of another map has no model until its level is opened, so the picture has a mark in its place. The list shows each thing's palette icon.
+- A thing of another map has no model until its level is opened, so the picture has a mark in its place. The list shows [its picture](#the-games-pictures).
 - A patched copy, and Play, refuse a level that places another map's things, and name them: a copy written on the page cannot hold a tag the map does not have.
 - The ground of a level that was not made here is drawn and kept with the level, and no build of ick puts it in, on the page or on a computer ([ground.md](../studio/ground.md)).
+
+## The game's pictures
+
+A card for a kind of thing has [the game's own picture](../studio/component-kit.md#the-games-own-pictures), and a thing of the palettes one of itself: in Paint, the World page's pieces, the Forge palette and the Library. All are read off the open disc.
+
+```text
+ a card or a row shows ─> id, the maps that have it, what to draw
+    kept? ─ yes ─> IndexedDB, store "pictures" ──────────┐
+          └ no ──> h2w_pictures_draw ─> RGBA ─> kept ────┴─> the card
+                   (a worker of its own, up to six of one map together)
+```
+
+| Part | Where |
+|---|---|
+| A bitmap, a model at rest in Studio light, and the game's one for each kind of thing: one code with `h2studio`'s, on the CPU | `crates/tools/tag-pictures` |
+| The worker's side | `crates/apps/h2-web/src/pictures.rs` |
+| The maps in turn, and keeping each | `web/src/halo2/studio/pictures.ts` |
+| What is asked for, and what came | `crates/apps/studio/src/app/object_pictures/browser.rs` |
+
+- A picture is kept in `h2studio-from-your-disc` under the map's own bytes and the number of the code that draws them, so it is drawn once. It is the visitor's game's: nothing sends it, and no download has it.
+- Twelve wait at most, and only what is on screen is asked for. The worker ends when nothing waits.
+- A model is drawn from its meshes and base textures without the preview renderer, which a worker has no graphics card for. The base maps, the light and the size are those of the native build.
+- The open level's own objects in the Library are drawn on the page, from the bytes it has.
+- What has no picture, or does not read, has its kind's icon. A card's that does not read is told in the Log. The materials of the ground have their words alone.
 
 ## Every level's values
 
@@ -513,7 +537,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction. File names in both directions use `/`, including the leading `/data/`.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc and its maps are not kept. What is made of them, the [buildings](#buildings), the [ready-made structures](../studio/structure-pack.md#in-the-browser) and the [lists of tags](#every-maps-tags-at-once) and [what every map can place](#what-every-map-has), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
+- The disc and its maps are not kept. What is made of them, the [buildings](#buildings), the [ready-made structures](../studio/structure-pack.md#in-the-browser) the [lists of tags](#every-maps-tags-at-once), [what every map can place](#what-every-map-has) and [the game's pictures](#the-games-pictures), is in a database of its own, marked "built from your disc", and so is the map of each package [made here](#a-map-made-here). What is placed on a level is, once it is saved. The ground, the sky and its clouds, the mist and the flocks are no part of a patched copy.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 

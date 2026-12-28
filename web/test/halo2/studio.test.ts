@@ -6,6 +6,7 @@ import { builtLevel } from "../../src/halo2/studio/packageLevels";
 import { boxed, forStudio, structureFiles, unboxed } from "../../src/halo2/studio/structures";
 import { NO_ROOM, why, xboxFile } from "../../src/halo2/studio/xbox";
 import { palettes } from "../../src/halo2/studio/palettes";
+import { packed, pictures, unpacked } from "../../src/halo2/studio/pictures";
 import { tagLists } from "../../src/halo2/studio/tagLists";
 import { findValues, stopValues } from "../../src/halo2/studio/values";
 import { askedFiles, discFiles, droppedOwn, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
@@ -245,6 +246,26 @@ describe("findValues", () => {
     const events: HostEvent[] = [];
     await findValues([map("lockout"), map("turf")], ask, (e) => { events.push(e); stopValues(); }, reader({ lockout: 1, turf: 1 }));
     expect(names(events)).toEqual(["valuesReading"]);
+  });
+});
+
+describe("the game's pictures", () => {
+  test("what is kept comes back whole, or not at all", () => {
+    const all = packed(2, 1, Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8));
+    expect(unpacked(all)).toEqual({ width: 2, height: 1, pixels: Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8) });
+    expect(unpacked(all.slice(0, 12))).toBeNull();
+    expect(unpacked(new Uint8Array(3))).toBeNull();
+  });
+
+  test("one whose map does not read, or that no map has, says why and holds up none", async () => {
+    const events: HostEvent[] = [];
+    const ask = (id: string, maps: string[]) => ({ id, maps, what: { is: "art" } });
+    const disc = { files: () => [], key: (map: string) => Promise.reject(new Error(`${map} is cut short`)) };
+    await pictures([ask("game:sound", ["mainmenu"]), ask("game:sky", [])], disc, (e) => events.push(e));
+    expect(events).toEqual([
+      { kind: "picture", id: "game:sound", why: "mainmenu is cut short" },
+      { kind: "picture", id: "game:sky", why: "no map has it" },
+    ]);
   });
 });
 

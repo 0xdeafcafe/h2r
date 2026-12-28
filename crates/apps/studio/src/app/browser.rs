@@ -496,13 +496,7 @@ mod ui_page;
 
 /// What a picture for the GPU is made of.
 pub mod map_pack {
-    /// A picture as RGBA, top row first.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Picture {
-        pub width: u32,
-        pub height: u32,
-        pub rgba: Vec<u8>,
-    }
+    pub use tag_pictures::Picture;
 }
 
 pub use cinematics::{CinematicAction, CinematicsTool};

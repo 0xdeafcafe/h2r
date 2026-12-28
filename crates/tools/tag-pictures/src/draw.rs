@@ -1,40 +1,40 @@
 //! Drawing a thumbnail in Studio light, from the front and a little above.
-//! All on the CPU: a worker draws
-//! them while the level is played with.
+//! All on the CPU: a worker draws them while the level is played with.
 
-use scenario_edit::geometry::{cross, dot, normalize, sub};
-use scenario_edit::scene::Image;
+use scenario_core::geometry::{cross, dot, normalize, sub};
+use scenario_core::scene::Image;
 
-use crate::app::map_pack::Picture;
-use crate::app::model_view::{framing, project};
-use crate::app::model_view::raster::Canvas;
-use crate::app::object_light::{brighten, diffuse_at, studio_light};
-use crate::app::pose::Angle;
+use crate::light::{brighten, studio};
+use crate::raster::Canvas;
+use crate::{Picture, framing};
 
 /// A picture's size: a pane's card at a scale of 2.
-pub(super) const SIZE: [u32; 2] = [176, 104];
+pub const SIZE: [u32; 2] = [176, 104];
 /// The size of one that is looked at alone: the command pane's.
-pub(super) const LARGE: [u32; 2] = [336, 199];
+pub const LARGE: [u32; 2] = [336, 199];
 /// A ground material's side.
-pub(super) const SQUARE: u32 = 64;
+pub const SQUARE: u32 = 64;
 /// Drawn this many times larger each way, and averaged down.
 const FINER: u32 = 2;
+/// Where one with no kind of its own is seen from: three quarters, a little
+/// above.
+const FROM: [f32; 2] = [std::f32::consts::FRAC_PI_4, 0.3];
 /// Alpha under this is a hole.
 const CUT: u8 = 128;
 /// What has no picture of its own.
 const PLAIN: [f32; 3] = [0.55, 0.55, 0.55];
 
 /// A picture to lay on triangles, at every smaller size.
-pub(super) struct Skin {
+pub struct Skin {
     sizes: Vec<Image>,
     /// Its alpha is what is cut out of it.
-    pub(super) holes: bool,
+    pub holes: bool,
 }
 
 impl Skin {
     /// `may_cut`: whether its alpha may mean holes. The same alpha is how
     /// much a crate shines.
-    pub(super) fn new(width: u32, height: u32, rgba: Vec<u8>, may_cut: bool) -> Option<Skin> {
+    pub fn new(width: u32, height: u32, rgba: Vec<u8>, may_cut: bool) -> Option<Skin> {
         if width == 0 || height == 0 || rgba.len() != (width * height * 4) as usize {
             return None;
         }
@@ -84,33 +84,33 @@ fn lift(image: &mut Image) {
 }
 
 /// A triangle to draw.
-pub(super) struct Tri {
-    pub(super) at: [[f32; 3]; 3],
-    pub(super) uv: [[f32; 2]; 3],
+pub struct Tri {
+    pub at: [[f32; 3]; 3],
+    pub uv: [[f32; 2]; 3],
     /// Into the skins; plain when there is none there.
-    pub(super) skin: usize,
+    pub skin: usize,
 }
 
 /// The things' picture of `tris`, `out` large.
-pub(super) fn object(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2], gain: f32, group: Option<map::FourCC>) -> Result<Picture, String> {
+pub fn object(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2], gain: f32, group: Option<map::FourCC>) -> Result<Picture, String> {
     let points: Vec<_> = tris.iter().flat_map(|t| t.at).filter(|p| p.iter().all(|v| v.is_finite())).collect();
     let bounds = framing::bounds(&points).ok_or("it has no triangles")?;
     let size = out.map(|s| s * FINER);
     let [w, h] = size.map(|s| s as f32);
-    let (yaw, pitch) = Angle::ThreeQuarter.yaw_pitch();
-    let angle = group.map_or([yaw, pitch], |g| framing::angles(g.0, bounds));
+    let angle = group.map_or(FROM, |g| framing::angles(g.0, bounds));
     let camera = framing::fit(bounds, &points, angle, size, 0.0);
-    let light = studio_light(&camera);
+    let light = studio(&camera);
     let mut canvas = Canvas::over(size, vec![0; (size[0] * size[1] * 4) as usize]);
+    let project = |p: [f32; 3]| Some((camera.project(p, w / h)?, dot(sub(p, camera.eye()), camera.forward())));
     for tri in tris {
-        let seen = tri.at.map(|p| project(&camera, w / h, p).map(|([u, v], d)| [u * w, v * h, d]));
+        let seen = tri.at.map(|p| project(p).map(|([u, v], d)| [u * w, v * h, d]));
         let [Some(a), Some(b), Some(c)] = seen else { continue };
         let mut n = normalize(cross(sub(tri.at[1], tri.at[0]), sub(tri.at[2], tri.at[0])));
         // Either side is drawn, lit as the one that is seen.
         if dot(n, sub(tri.at[0], camera.eye())) > 0.0 {
             n = n.map(|v| -v);
         }
-        let light = diffuse_at(&light, n);
+        let light = light.diffuse(n);
         let paint = |colour: [f32; 3]| {
             let shaded = std::array::from_fn(|c| colour[c] * light[c]);
             brighten(shaded, gain).map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)
@@ -146,7 +146,7 @@ fn texel(image: &Image, uv: [f32; 2]) -> [u8; 4] {
 
 /// What has no model but a picture of its own, whole: a decal, or the sheet
 /// a ground cover's sprites are cut from. `room` large.
-pub(super) fn sheet(width: u32, height: u32, rgba: Vec<u8>, room: [u32; 2]) -> Result<Picture, String> {
+pub fn sheet(width: u32, height: u32, rgba: Vec<u8>, room: [u32; 2]) -> Result<Picture, String> {
     let skin = Skin::new(width, height, rgba, true).ok_or("its picture does not read")?;
     let holes = skin.holes;
     let Some(Image { width, height, mut rgba }) = skin.sizes.into_iter().next() else { return Err("its picture is empty".into()) };
@@ -166,7 +166,7 @@ pub(super) fn sheet(width: u32, height: u32, rgba: Vec<u8>, room: [u32; 2]) -> R
 }
 
 /// A square of ground from near: a quarter of what repeats.
-pub(super) fn ground(width: u32, height: u32, rgba: &[u8]) -> Result<Picture, String> {
+pub fn ground(width: u32, height: u32, rgba: &[u8]) -> Result<Picture, String> {
     let side = width.min(height) / 2;
     if side == 0 || rgba.len() != (width * height * 4) as usize {
         return Err("its picture does not read".into());
@@ -186,7 +186,7 @@ fn opaque(rgba: &mut [u8]) {
 
 /// `from` at another size: each pixel the mean of what it covers, what is
 /// clear left out of its colour.
-pub(super) fn resized(from: &Picture, [w, h]: [u32; 2]) -> Picture {
+pub fn resized(from: &Picture, [w, h]: [u32; 2]) -> Picture {
     let span = |i: u32, to: u32, of: u32| {
         let a = (u64::from(i) * u64::from(of) / u64::from(to)) as u32;
         let b = (u64::from(i + 1) * u64::from(of)).div_ceil(u64::from(to)) as u32;
@@ -211,6 +211,33 @@ pub(super) fn resized(from: &Picture, [w, h]: [u32; 2]) -> Picture {
         }
     }
     Picture { width: w, height: h, rgba }
+}
+
+/// What of `picture` is not clear, without its margins. None when nothing is.
+pub fn cropped(picture: &Picture) -> Option<Picture> {
+    let (width, height) = (picture.width as usize, picture.height as usize);
+    let stride = width.checked_mul(4)?;
+    if stride == 0 || picture.rgba.len() != stride.checked_mul(height)? {
+        return None;
+    }
+    let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
+    for (y, row) in picture.rgba.chunks_exact(stride).enumerate() {
+        let pixels = row.as_chunks::<4>().0;
+        if let Some(x) = pixels.iter().position(|p| p[3] != 0) {
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(pixels.iter().rposition(|p| p[3] != 0)? + 1);
+            bottom = y + 1;
+        }
+    }
+    if bottom == 0 {
+        return None;
+    }
+    let mut rgba = Vec::with_capacity((right - left) * (bottom - top) * 4);
+    for row in picture.rgba[top * stride..bottom * stride].chunks_exact(stride) {
+        rgba.extend_from_slice(&row[left * 4..right * 4]);
+    }
+    Some(Picture { width: (right - left) as u32, height: (bottom - top) as u32, rgba })
 }
 
 #[cfg(test)]
@@ -279,5 +306,22 @@ mod tests {
         assert_eq!(resized(&from, [1, 1]).rgba, [200, 100, 50, 127]);
         let wide = resized(&from, [4, 1]);
         assert_eq!((pixel(&wide, 0, 0), pixel(&wide, 3, 0)), ([200, 100, 50, 255], [0; 4]));
+    }
+
+    #[test]
+    fn only_empty_margins_go_and_soft_edges_keep_their_colour() {
+        let mut src = Picture { width: 7, height: 6, rgba: vec![0; 7 * 6 * 4] };
+        assert!(cropped(&src).is_none());
+        let dot = [210, 135, 32, 63];
+        for (x, y) in [(1, 2), (3, 3), (4, 2)] {
+            let at = (y * 7 + x) * 4;
+            src.rgba[at..at + 4].copy_from_slice(&dot);
+        }
+        let crop = cropped(&src).unwrap();
+        assert_eq!([crop.width, crop.height], [4, 2]);
+        let clear = [0; 4];
+        assert_eq!(crop.rgba, [dot, clear, clear, dot, clear, clear, dot, clear].concat());
+        src.rgba.truncate(3);
+        assert!(cropped(&src).is_none());
     }
 }

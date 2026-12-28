@@ -288,6 +288,8 @@ tag-repo-build.workspace = true
 tag-links.workspace = true
 # The tag editor's document, with no program around it (src/app/tag_doc.rs re-exports it).
 tag-document = { path = "../../tools/tag-document" }
+# Small pictures of a map's things, which the page's worker draws too.
+tag-pictures = { path = "../../tools/tag-pictures" }
 # Which picture a field of numbers has, and its handles (src/fields/picture.rs;
 # docs/apps/studio/field-pictures.md).
 field-pictures = { path = "../../tools/field-pictures" }

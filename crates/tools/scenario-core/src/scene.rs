@@ -659,6 +659,19 @@ impl Image {
     }
 }
 
+/// Base texels are encoded for display. Give saturated colours some credit
+/// for their strongest channel. An opaque shader can use alpha for gloss.
+pub fn base_value(rgba: &[u8]) -> f32 {
+    let count = (rgba.len() / 4).max(1);
+    let stride = (count / 2048).max(1);
+    let (sum, samples) = rgba.as_chunks::<4>().0.iter().step_by(stride).fold((0.0, 0), |(sum, n), &[r, g, b, _]| {
+        let peak = f32::from(r.max(g).max(b));
+        let luma = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
+        (sum + (0.55 * peak + 0.45 * luma) / 255.0, n + 1)
+    });
+    sum / samples.max(1) as f32
+}
+
 /// The most detail maps a [`Look`] multiplies in (the `two_detail`
 /// templates use two).
 pub const MAX_DETAILS: usize = 2;

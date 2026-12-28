@@ -6630,6 +6630,7 @@ dependencies = [
  "studio-proto",
  "tag-defs-data",
  "tag-document",
+ "tag-pictures",
  "tags",
  "tempfile",
  "workspace",
@@ -13915,6 +13916,7 @@ dependencies = [
  "tag-defs-data",
  "tag-document",
  "tag-links",
+ "tag-pictures",
  "tag-repo-build",
  "tag-writers",
  "tags",
@@ -14139,6 +14141,18 @@ dependencies = [
 [[package]]
 name = "tag-links"
 version = "0.1.0"
+
+[[package]]
+name = "tag-pictures"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "map",
+ "scenario-core",
+ "serde",
+ "serde_json",
+ "tags",
+]
 
 [[package]]
 name = "tag-names"
