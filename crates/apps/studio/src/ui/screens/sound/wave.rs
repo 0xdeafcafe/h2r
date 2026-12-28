@@ -246,7 +246,12 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st: &mu
             if heard { play(cx.app, bank, id, st, false); }
         }
         bar::next(ui);
-        if Tool::new("sound-fit", Icon::Fit, "Fit", "Shows the whole take").off(off).show(ui) || key(Key::F) { st.span.fit(); }
+        let fit = Tool::new("sound-fit", Icon::Fit, "Fit", "Shows the whole take")
+            .key(Bound::Panel("Fit what is picked, or all of it"))
+            .off(off).show(ui);
+        if fit || (off.is_none() && key(Key::F)) {
+            st.span.fit();
+        }
         bar::gap(ui);
         let none = edit_off.or(st.span.stretch.is_none().then_some("Pick a stretch of the wave first"));
         let cut = Tool::new("sound-cut", Icon::Split, "Cut", "Takes out the selection and closes the gap").off(none).key(Bound::Panel("Cut what is picked")).show(ui);
@@ -262,7 +267,7 @@ pub(super) fn tools(cx: &mut Cx<'_, '_>, bank: &Bank, id: Option<TagId>, st: &mu
         }
         if let (None, Some(id), Some(one)) = (edit_off, id, change) { edit(cx, id, st, Some(one)); }
         bar::next(ui);
-        if Tool::new("sound-sel-clear", Icon::Close, "Clear selection", "Leaves the playhead in place").off(st.span.stretch.is_none().then_some("No stretch is selected")).show(ui)
+        if Tool::new("sound-sel-clear", Icon::Close, "Clear selection", "Leaves the playhead in place").key(Bound::Panel("Stop, or pick nothing")).off(st.span.stretch.is_none().then_some("No stretch is selected")).show(ui)
             || (key(Key::Escape) && !st.span.held())
         {
             if heard { cx.app.sound_stop(); }

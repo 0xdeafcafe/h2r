@@ -80,9 +80,21 @@ impl Origin {
         if path.is_dir() {
             return Origin::Folder(path.to_path_buf());
         }
-        let is_font = std::fs::read(path)
-            .ok()
-            .is_some_and(|b| font::Font::parse(&b).is_ok());
+        use std::io::{Read, Seek, SeekFrom};
+
+        let is_font = (|| -> std::io::Result<bool> {
+            let mut file = std::fs::File::open(path)?;
+            file.seek(SeekFrom::Start(font::HEADER_OFFSET as u64))?;
+            let mut magic = [0; 4];
+            file.read_exact(&mut magic)?;
+            if u32::from_le_bytes(magic) != font::MAGIC {
+                return Ok(false);
+            }
+            file.rewind()?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            Ok(font::Font::parse(&bytes).is_ok())
+        })().unwrap_or(false);
         if is_font { Origin::File(path.to_path_buf()) } else { Origin::Disc(path.to_path_buf()) }
     }
 }
