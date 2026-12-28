@@ -291,15 +291,26 @@ pub(super) fn edit(cx: &mut Cx<'_, '_>, id: TagId, st: &mut SoundUi, change: Opt
         }
     };
     if st.playing_from.take().is_some() { cx.app.sound_stop(); }
+    let whole = cx.app.sound_clip(id, range, permutation).map_or(0, |c| c.frames() as u64);
     let m = cx.app.mixes.get_mut(mix).ok()?;
-    // Never cut an unrelated part of a previously edited document.
-    if m.revision != 0 || m.path.is_some() || m.is_changed() {
-        if change.is_some() {
-            cx.app.info("This take already has edits. Pick the part on its tracks before changing it.");
+    // A part of the take is that part of its tracks only while the take lies
+    // there whole. Never cut another part of a document that was edited.
+    let clips: Vec<&Part> = m.project().tracks.iter().flat_map(|t| &t.clips).collect();
+    let same = matches!(clips[..], [c] if c.at == 0 && c.from == 0 && c.len == whole && c.frames() == c.len);
+    if !same {
+        let placed = st.span.stretch.is_some() || matches!(change, Some(Edit::Split { .. } | Edit::Paste { .. } | Edit::Repeat(_)));
+        if change.is_some() && placed {
+            cx.app.info("This take was cut already. Pick the part on its tracks before changing it.");
             return None;
+        }
+        m.stretch = None;
+        m.picked.clear();
+        if let Some(change) = change {
+            ask(cx, mix, change);
         }
         return Some(mix);
     }
+    m.picked.clear();
     let track = m.project().tracks.first().map(|t| t.id)?;
     let part = selection(&st.span, m.rate(), m.end());
     m.stretch = part.map(|(from, to)| Selection { from, to, tracks: vec![track] });
