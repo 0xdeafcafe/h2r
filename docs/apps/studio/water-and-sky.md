@@ -77,7 +77,9 @@ down all the way with both banks above the water (**Test**
 
 `Look` has a colour, clarity (how deep the bed is seen), waves (height,
 length, speed), ripples, foam (width at the shore, how much, how much on
-crests), shine and optionally one of the game's own water materials by name.
+crests), shine, where its shore comes from (`shore`: `measured`, `made` or
+`none`, [water.md](water.md#the-shore)) and optionally one of the game's own
+water materials by name.
 The presets are `sea`, `lake`, `river`, `marsh`, `ice melt`, `shallows`, `plain` and
 `halo 3 water`. A map has up to 32 of its own, and one with a preset's name
 takes its place.

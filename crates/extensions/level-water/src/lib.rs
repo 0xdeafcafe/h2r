@@ -4,7 +4,8 @@
 //!
 //! ```text
 //!  the BSP's water shaders ─> h2::discover ─> h2::build ─┐
-//!  the package's document: styles, rectangles, sheets ───┴─> surfaces::apply ─> h2::new, h2::encode
+//!  the package's document: styles, rectangles, sheets ───┼─> surfaces::apply ─> h2::new, h2::encode
+//!  the level's faces ─> shore::ground_of ─────────────────┘
 //! ```
 //!
 //! [`surfaces::BuiltIn`] is a water of the level's own as it is listed,
@@ -14,5 +15,6 @@ pub mod h2;
 #[cfg(test)]
 mod reflection_tests;
 mod sheets;
+pub mod shore;
 pub mod styles;
 pub mod surfaces;

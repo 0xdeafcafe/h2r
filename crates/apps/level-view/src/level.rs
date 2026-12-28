@@ -265,7 +265,7 @@ impl Loaded {
         (look.world && look.view == Lighting::Game).then_some(water)
     }
 
-    /// Lays the water in the styles `wanted` has, and has the worlds leave it
+    /// Lays the water in the styles and with the shores `wanted` has, and has the worlds leave it
     /// to its layer.
     fn lay_water(&mut self, wanted: &Wanted) {
         let (Some(Ok(water)), Some(worlds)) = (&self.water, &self.worlds) else {
@@ -273,7 +273,7 @@ impl Loaded {
         };
         let mut water = lock(water);
         let unchosen = if wanted.look.dynamic { Unchosen::Usual } else { Unchosen::AsMade };
-        water.lay(&wanted.water, unchosen);
+        water.lay(&wanted.water, unchosen, wanted.ground.as_ref(), wanted.rock.as_ref());
         if !self.parted {
             water.take_from(&mut lock(worlds));
             self.parted = true;
@@ -341,12 +341,14 @@ impl Loaded {
     }
 
     /// How many of the layers left something out of the last frame for a
-    /// program still compiling: they draw it in a later one.
+    /// program still compiling, or a shore still measured: they draw it in a
+    /// later one.
     fn compiling(&self, look: &LevelLook) -> usize {
         let lit = self.lit_in(look).is_some_and(|l| lock(l).is_compiling());
         let sky = self.sky_in(look).is_some_and(|s| lock(s).is_compiling());
         let plants = self.plants_in(look).is_some_and(|p| lock(p).is_compiling());
-        usize::from(lit) + usize::from(sky) + usize::from(plants)
+        let water = self.water_in(look).is_some_and(|w| lock(w).is_measuring());
+        usize::from(lit) + usize::from(sky) + usize::from(plants) + usize::from(water)
     }
 
     /// Draws each new image into the textures of the worlds made from its

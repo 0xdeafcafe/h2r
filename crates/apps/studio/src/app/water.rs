@@ -25,6 +25,9 @@ use scenario_edit::Session;
 use scenario_edit::geometry::{Ray, Vec3};
 
 mod own;
+mod shore;
+
+pub use shore::Bank;
 
 use super::App;
 use super::step_order::{Steps, next_on};

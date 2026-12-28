@@ -309,7 +309,13 @@ the lit world and under the screen fog. It lifts them from the structure's
 see-through parts by the code the game uses
 ([water.md](../../engine/native-render/water.md), the crate `level-water`), and
 the world's transparent layer leaves those parts out. `level.water` gives each
-its style by its ID, so Halo 1, 2 and 3 water shows here with no game.
+its style and its shore by its ID, so Halo 1, 2 and 3 water shows here with no game.
+
+Halo 3's gets its shore from the ground the level draws, or from the blocks and
+the rock of `level.ground` while a sheet lies there
+([The shore](../../engine/native-render/water.md#the-shore)). It is measured on
+a thread and the water is drawn as it was until that ends; a picture has not
+settled before it does.
 
 | Left out | What it needs |
 |---|---|
@@ -323,7 +329,8 @@ not draw this layer: it is behind `process`.
 
 **Tests:** `a_picture_of_some_structures_has_their_water_alone`,
 `a_level_has_the_water_styles_it_is_given_until_another_opens`,
-`the_levels_own_water_is_told_its_styles`.
+`the_levels_own_water_is_told_its_styles`,
+`ground_dug_under_water_moves_its_shore`.
 
 ### The screen fog
 
@@ -662,7 +669,7 @@ level. The status can arrive before the picture it describes.
 | `level.bsp_picture` | `{"name":"03a_oldmombasa","bsp":0,"eye":[0,0,1],"forward":[1,0,0]}` draws a 192 × 108 single-structure view. Add `"overhead":[centreX,centreY,span,cutZ]` for a 360 × 360 plan. Returns `rgba` in lowercase hex, row-major from the top left. Requires the named level fully loaded. Uses separate render targets and leaves the published camera and frame alone. |
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
 | `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear. `mist`, a `level_mist::Shown`, is the level's mists and the hour they are drawn at, as volumes. Retail's lighting draws none of them |
-| `level.water` | the styles of the level's own water, for the open its `serial` names: `styles`, `original`, `halo1`, `halo2`, `halo3` or `freshwater` by the water's ID. A water with none is drawn as the game draws it ([Water nobody chose for](../../engine/native-render/water.md#water-nobody-chose-for)), by the lighting the view has |
+| `level.water` | the styles and the shores of the level's own water, for the open its `serial` names: `styles`, `original`, `halo1`, `halo2`, `halo3` or `freshwater` by the water's ID, and `shores` by the same IDs. A water with none is drawn as the game draws it ([Water nobody chose for](../../engine/native-render/water.md#water-nobody-chose-for)), by the lighting the view has |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. `rock` names a file of 32 bytes a corner (`wire::ROCK_BYTES`), three to a triangle, and its `material`: the caves the map was not built with. A call without it has none. Answers how many `blocks` it holds |
 | `level.plants` | plants laid on the level, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`), `held` for the stroke in hand and `built` for those the level may have been built with, which it does not draw of its own. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid, without the `built` |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |

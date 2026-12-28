@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//build/third-party/rust:serde",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/water-shore:water-shore",
         "//crates/tools/ground-edit:ground-edit",
     ],
 )
@@ -59,6 +60,7 @@ workspace_test(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:thiserror",
+        "//crates/formats/water-shore:water-shore",
         "//crates/tools/ground-edit:ground-edit",
     ],
 )

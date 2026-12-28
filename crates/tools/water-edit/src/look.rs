@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Result, bad, within};
+use crate::{Result, ShoreKind, bad, within};
 
 /// Waves on open water. They calm down towards the shore.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -41,6 +41,10 @@ pub struct Look {
     /// How strong the small ripples on it are, 0 to 1.
     pub ripples: f32,
     pub foam: Foam,
+    /// Where the shore of Halo 3's water comes from: its foam at the edges, its
+    /// calm shallows and where it fades to clear.
+    #[serde(default, skip_serializing_if = "ShoreKind::is_usual")]
+    pub shore: ShoreKind,
     /// How much of the sky it mirrors when looked straight down on, 0 to 1.
     pub shine: f32,
     /// One of the game's own water materials, by name, drawn instead of the
@@ -64,6 +68,7 @@ impl Look {
             waves: Waves { height, length, speed },
             ripples,
             foam: Foam { width, amount, crests },
+            shore: ShoreKind::Measured,
             shine: 0.03,
             material: None,
         };
@@ -77,8 +82,8 @@ impl Look {
             look("plain", [0.02, 0.06, 0.07], 3.0, [0.0, 4.0, 0.0], 0.0, [0.0, 0.0, 0.0]),
             // The game's `halo3` water style in these numbers
             // (`h3_render::water::style`): its waves, its foam on crests and
-            // how it hides the bed.
-            Look { shine: 0.02, ..look("halo 3 water", [0.012, 0.055, 0.065], 6.657, [0.24, 8.0, 2.0], 0.5, [0.0, 0.0, 0.6]) },
+            // how it hides the bed, with the foam of its shore.
+            Look { shine: 0.02, ..look("halo 3 water", [0.012, 0.055, 0.065], 6.657, [0.24, 8.0, 2.0], 0.5, [1.5, 0.8, 0.6]) },
         ]
     }
 

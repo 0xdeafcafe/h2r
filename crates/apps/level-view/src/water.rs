@@ -6,17 +6,25 @@
 //!
 //! ```text
 //!  a BSP's see-through parts ─> the water shaders among them ─> Built ─┐
-//!  level.water's styles ───────────────────────────────────────────────┴─> Water ─> SceneLayer
+//!  level.water's styles and shores ────────────────────────────────────┼─> Water ─> SceneLayer
+//!  the BSP's faces, or level.ground's in their place ──────────────────┘
 //! ```
+//!
+//! A shore is measured from the ground on a thread, and the water is drawn as
+//! it was until it comes: once for the level, and again when somebody chooses
+//! or digs. While one is measured the asks that come after it wait, and the
+//! last of them is the next.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, mpsc};
 
 use frame_types::{RenderCamera, Slot};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use level_frame::SceneLayer;
+use level_objects::ground::{CELLS, Rock, Sheet, draws_built};
 use level_packs::water_authored::Doc;
 use level_water::h2;
+use level_water::shore::{self, Ground};
 use level_water::surfaces::{self, Unchosen};
 use map::TagId;
 use native_render::Stage;
@@ -39,25 +47,63 @@ const HALO3: &str = "halo3\\";
 const HALO3_GAP: &str =
     "water: a Halo 3 level's own is in its imported pack, which the game's data folder has";
 
-/// A BSP's water as the tags have it, and as it is drawn.
+/// How far from a water the ground still counts for its shore, world units.
+const NEAR: f32 = 8.0;
+
+/// A BSP's water as the tags have it, and the ground it lies on.
+struct Source {
+    built: h2::Built,
+    ground: Ground,
+    /// `ground` without what a build made for the map's own, for when the sheet
+    /// it was built from lies there; none when it has no such part.
+    bare: Option<Ground>,
+}
+
+/// A BSP's water, and as it is drawn.
 struct Bsp {
     tag: TagId,
     index: usize,
-    built: h2::Built,
+    source: Arc<Source>,
     /// The lightmap pages it is lit by.
     pages: HashMap<LightmapKey, Image>,
     /// None until its styles are laid, or when none of it draws.
     drawn: Option<native_render::water::gpu::Water>,
 }
 
+/// What the water is laid by.
+#[derive(Clone)]
+struct Asked {
+    doc: Arc<Doc>,
+    unchosen: Unchosen,
+    sheet: Option<Arc<Sheet>>,
+    rock: Option<Arc<Rock>>,
+}
+
+impl PartialEq for Asked {
+    fn eq(&self, other: &Self) -> bool {
+        fn same<T>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
+            match (a, b) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        self.unchosen == other.unchosen && self.doc == other.doc && same(&self.sheet, &other.sheet) && same(&self.rock, &other.rock)
+    }
+}
+
+/// A BSP's water in its styles and with its shores, and what was left out.
+type Styled = (h2::Built, Vec<String>);
+
 /// The water of the open level.
 pub struct Water {
     device: wgpu::Device,
     queue: wgpu::Queue,
     bsps: Arc<Mutex<Vec<Bsp>>>,
-    /// The styles the water was last laid with, and for which lighting, once
-    /// it was.
-    laid: Option<(BTreeMap<String, String>, Unchosen)>,
+    /// What the water was last laid by, once it was, or is being measured for.
+    laid: Option<Asked>,
+    /// Each BSP's, from the thread that measures them.
+    coming: Option<mpsc::Receiver<Vec<Styled>>>,
     /// The scenario BSPs the next draws show; all of them when empty.
     shown: Vec<usize>,
     gaps: Vec<String>,
@@ -95,10 +141,21 @@ impl Water {
             let shaders = h2::discover(&mut map, &mut raw, &mut decoder, &part.shaders, &part.world, &foreign);
             let built = h2::build(&part.world, &shaders, part.checksum);
             if !built.pack.surfaces.is_empty() {
+                let ours: Vec<bool> = part
+                    .shaders
+                    .iter()
+                    .map(|shader| map.tag(*shader).ok().and_then(|t| t.name.as_deref()).is_some_and(draws_built))
+                    .collect();
+                let ground = |without: bool| {
+                    let kept = part.solid.iter().filter(|s| !without || !ours.get(usize::from(s.material)).is_some_and(|b| *b));
+                    shore::faces_of(&part.world.vertices, &part.world.indices, kept.map(|s| (s.first_index, s.index_count)))
+                };
+                let bare = ours.contains(&true).then(|| ground(true));
+                let source = Arc::new(Source { built, ground: ground(false), bare });
                 bsps.push(Bsp {
                     tag: part.bsp,
                     index: part.index,
-                    built,
+                    source,
                     pages: part.pages,
                     drawn: None,
                 });
@@ -109,6 +166,7 @@ impl Water {
             queue: ctx.queue.clone(),
             bsps: Arc::new(Mutex::new(bsps)),
             laid: None,
+            coming: None,
             shown: Vec::new(),
             gaps: imported.then(|| HALO3_GAP.to_owned()).into_iter().collect(),
             skipped: Vec::new(),
@@ -116,30 +174,61 @@ impl Water {
             clock: None,
         };
         // For the lighting a look begins with; another lays it again.
-        water.lay(&BTreeMap::new(), Unchosen::Usual);
+        water.lay(&Arc::default(), Unchosen::Usual, None, None);
         Ok(water)
     }
 
-    /// Draws each water in the style `styles` has for its ID, and as
-    /// `unchosen` has it where they have none.
-    pub fn lay(&mut self, styles: &BTreeMap<String, String>, unchosen: Unchosen) {
-        if self.laid.as_ref().is_some_and(|(was, by)| was == styles && *by == unchosen) {
+    /// Draws each water in the style `doc` has for its ID, and as `unchosen`
+    /// has it where it has none, with its shore measured from the BSP's
+    /// ground, or from `sheet` and `rock` where the map has a ground of its
+    /// own. All but the first time that is measured on a thread
+    /// ([`Self::is_measuring`]).
+    pub fn lay(&mut self, doc: &Arc<Doc>, unchosen: Unchosen, sheet: Option<&Arc<Sheet>>, rock: Option<&Arc<Rock>>) {
+        match self.coming.as_ref().map(mpsc::Receiver::try_recv) {
+            Some(Err(mpsc::TryRecvError::Empty)) => return,
+            Some(Ok(styled)) => self.wear(styled),
+            // The thread ended with nothing to give.
+            Some(Err(mpsc::TryRecvError::Disconnected)) => self.skipped.push("its shore could not be measured".into()),
+            None => {}
+        }
+        self.coming = None;
+        let asked = Asked { doc: Arc::clone(doc), unchosen, sheet: sheet.cloned(), rock: rock.cloned() };
+        if self.laid.as_ref() == Some(&asked) {
             return;
         }
-        let doc = Doc { styles: styles.clone(), ..Doc::default() };
-        self.skipped.clear();
-        for bsp in lock(&self.bsps).iter_mut() {
-            let mut pack = bsp.built.pack.clone();
-            let (done, _, extra) = surfaces::apply(&mut pack, &doc, &h2::plain_look, unchosen);
-            self.skipped.extend(done.skipped);
-            let mut textures = bsp.built.textures.clone();
-            textures.textures.extend(extra);
-            let styled = h2::Built { pack, textures, parts: HashSet::new(), dropped: 0 };
-            let pages = &bsp.pages;
-            bsp.drawn = h2::new(&self.device, &self.queue, &styled, &|key| pages.get(&key).cloned());
+        let sources: Vec<_> = lock(&self.bsps).iter().map(|b| Arc::clone(&b.source)).collect();
+        let first = self.laid.replace(asked.clone()).is_none();
+        let styled = move || sources.iter().map(|source| styled(source, &asked)).collect::<Vec<_>>();
+        if first {
+            self.wear(styled());
+            return;
         }
-        self.laid = Some((styles.clone(), unchosen));
+        let (send, coming) = mpsc::channel();
+        let thread = std::thread::Builder::new().name("level-view shore".into());
+        let started = thread.spawn(move || {
+            background::load_current();
+            let _ = send.send(styled());
+        });
+        match started {
+            Ok(_) => self.coming = Some(coming),
+            Err(e) => self.skipped.push(format!("its shore could not be measured: {e}")),
+        }
     }
+
+    /// Whether the last [`Self::lay`] is still being measured.
+    pub fn is_measuring(&self) -> bool {
+        self.coming.is_some()
+    }
+
+    fn wear(&mut self, styled: Vec<Styled>) {
+        self.skipped.clear();
+        for (bsp, (built, skipped)) in lock(&self.bsps).iter_mut().zip(styled) {
+            self.skipped.extend(skipped);
+            let pages = &bsp.pages;
+            bsp.drawn = h2::new(&self.device, &self.queue, &built, &|key| pages.get(&key).cloned());
+        }
+    }
+
 
     /// Limit the next draws to these scenario BSPs, or show all for an empty slice.
     pub fn show_bsps(&mut self, bsps: &[usize]) {
@@ -151,7 +240,7 @@ impl Water {
         let bsps = lock(&self.bsps);
         for world in worlds {
             let own = bsps.iter().filter(|b| b.tag == world.bsp() && b.drawn.is_some());
-            let parts: HashSet<(Owner, u32)> = own.flat_map(|b| b.built.parts.iter().copied()).collect();
+            let parts: HashSet<(Owner, u32)> = own.flat_map(|b| b.source.built.parts.iter().copied()).collect();
             if !parts.is_empty() {
                 world.leave_see_through(&parts);
             }
@@ -168,6 +257,50 @@ impl Water {
     pub fn gaps(&self) -> Vec<String> {
         let skipped = self.skipped.iter().map(|why| format!("water: {why}"));
         self.gaps.iter().cloned().chain(skipped).collect()
+    }
+}
+
+/// The water of `source` as `asked`.
+fn styled(source: &Source, asked: &Asked) -> Styled {
+    let sheet = asked.sheet.as_deref().filter(|sheet| !sheet.is_empty());
+    let ground = match (sheet, &source.bare) {
+        (Some(_), Some(bare)) => bare,
+        _ => &source.ground,
+    };
+    let mut pack = source.built.pack.clone();
+    let dug = (sheet.is_some() || asked.rock.is_some()).then(|| {
+        let mut ground = ground.clone();
+        let near = near(&pack);
+        for block in sheet.into_iter().flat_map(Sheet::values) {
+            let (lo, hi) = block.grid.bounds();
+            if near.iter().any(|(a, b)| (0..3).all(|k| lo[k] <= b[k] && hi[k] >= a[k])) {
+                lies(&mut ground, &block.grid);
+            }
+        }
+        for t in asked.rock.iter().flat_map(|rock| rock.corners.chunks_exact(3)) {
+            let at = |n: usize| [t[n][0], t[n][1], t[n][2]];
+            ground.face([at(0), at(1), at(2)], std::array::from_fn(|k| t[0][3 + k] + t[1][3 + k] + t[2][3 + k]));
+        }
+        ground
+    });
+    let (done, _, extra) = surfaces::apply(&mut pack, &asked.doc, &h2::plain_look, asked.unchosen, Some(dug.as_ref().unwrap_or(ground)));
+    let mut textures = source.built.textures.clone();
+    textures.textures.extend(extra);
+    (h2::Built { pack, textures, parts: HashSet::new(), dropped: 0 }, done.skipped)
+}
+
+/// The boxes the ground matters in: about each water, and any way down.
+fn near(pack: &level_packs::water_pack::Pack) -> Vec<([f32; 3], [f32; 3])> {
+    let boxes = pack.surfaces.iter().filter_map(|s| s.bounds());
+    boxes.map(|(lo, hi)| ([lo[0] - NEAR, lo[1] - NEAR, f32::MIN], hi.map(|v| v + NEAR))).collect()
+}
+
+/// Adds a block of the sheet to `ground`.
+fn lies(ground: &mut Ground, grid: &level_objects::ground::Grid) {
+    for (c, r) in (0..CELLS * CELLS).map(|i| (i % CELLS, i / CELLS)).filter(|&(c, r)| !grid.hole(c, r)) {
+        for face in grid.triangles(c, r) {
+            ground.face(face, [0.0, 0.0, 1.0]);
+        }
     }
 }
 
@@ -245,5 +378,53 @@ mod tests {
         assert!(shows(&[], 3), "every structure is shown");
         assert!(shows(&[1, 3], 3));
         assert!(!shows(&[1], 3));
+    }
+
+    /// A pond at height 2 in a hollow: what somebody digs under it is what its
+    /// shore is measured from, and the ground the map was built with is not.
+    #[test]
+    fn ground_dug_under_water_moves_its_shore() {
+        use level_objects::ground::{Block, Grid};
+        use level_packs::water_authored::surface_of;
+        use level_packs::water_pack::{Pack, map};
+
+        let (rect, _) = Doc::default().add(None, [4.0, 4.0, 28.0, 28.0], 2.0, "plain").unwrap();
+        let pack = Pack {
+            structure_checksum: 0xaf,
+            looks: vec![h2::plain_look()],
+            surfaces: vec![surface_of(&rect.surfaces[0], 0)],
+            ..Pack::default()
+        };
+        let mut floor = Ground::default();
+        floor.face([[0.0, 0.0, 1.9], [32.0, 0.0, 1.9], [32.0, 32.0, 1.9]], [0.0, 0.0, 1.0]);
+        floor.face([[0.0, 0.0, 1.9], [32.0, 32.0, 1.9], [0.0, 32.0, 1.9]], [0.0, 0.0, 1.0]);
+        let source = Source {
+            built: h2::Built { pack, textures: Default::default(), parts: HashSet::new(), dropped: 0 },
+            ground: floor,
+            bare: Some(Ground::default()),
+        };
+        // Half a unit down for each unit along x, from 6 at 0, in 1/512ths.
+        let slope = |up: i32| {
+            let heights = (0..65 * 65).map(|i| (64 - i % 65) as u16 * 128).collect();
+            let grid = Arc::new(Grid::new([0, 0], up - 5_120, heights, [0; 64]).unwrap());
+            Arc::new(Sheet::from([([0, 0], Arc::new(Block { grid, materials: vec!["dev".into()], weights: None }))]))
+        };
+        let shape = |sheet: Option<Arc<Sheet>>| {
+            let asked = Asked { doc: Arc::default(), unchosen: Unchosen::Usual, sheet, rock: None };
+            let (built, skipped) = styled(&source, &asked);
+            assert!(skipped.is_empty(), "{skipped:?}");
+            let look = &built.pack.looks[usize::from(built.pack.surfaces[0].look)];
+            assert_eq!(look.options.bank_alpha, 2);
+            built.textures.textures.iter().find(|t| t.key == look.maps[map::SHAPE].key).unwrap().levels[0].clone()
+        };
+        let whole = |map: &[u8]| map.chunks_exact(4).filter(|t| t[3] == 255).count();
+        let (built, dug, deeper) = (shape(None), shape(Some(slope(0))), shape(Some(slope(1_024))));
+        assert_eq!(whole(&built), 0, "a tenth of a unit deep all over");
+        assert!(whole(&dug) > 0, "deep where it was dug");
+        assert_ne!(dug, deeper);
+        assert_eq!(dug, shape(Some(slope(0))));
+        let asked = |sheet: &Arc<Sheet>| Asked { doc: Arc::default(), unchosen: Unchosen::Usual, sheet: Some(Arc::clone(sheet)), rock: None };
+        let sheet = slope(0);
+        assert!(asked(&sheet) == asked(&sheet) && asked(&sheet) != asked(&slope(0)), "measured once for a sheet");
     }
 }

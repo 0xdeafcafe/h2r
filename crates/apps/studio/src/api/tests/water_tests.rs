@@ -508,3 +508,34 @@ fn new_water_is_the_remembered_halo_s_and_the_level_s_own_has_a_default() {
     call(&mut api, &mut app, m::WATER_TOOL, json!({"select":BUILTIN,"style":"original"}));
     assert_eq!(own(&mut app, &mut api), (json!("original"), json!("original")));
 }
+
+#[test]
+fn a_shore_is_set_read_undone_and_refused_where_the_water_has_none() {
+    let t = Temp::new("water-shore");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.session.set_water_for_tests(Ok(own_water()));
+    call(&mut api, &mut app, m::WATER_ADD, json!({"rect":[0,0,4,4],"height":1,"look":"plain","id":"pond","style":"halo3"}));
+    let set = call(&mut api, &mut app, m::WATER_TOOL, json!({"select":"pond","shore":{"foam":0.25,"clear":3.0}}));
+    assert_eq!(set["shore"], json!({"kind":"measured","foam":0.25,"reach":1.5,"clear":3.0,"off":null}));
+    assert_eq!(set["surfaces"][0]["shore"], set["shore"]);
+    let set = call(&mut api, &mut app, m::WATER_TOOL, json!({"shore":{"kind":"none","clear":null}}));
+    assert_eq!((set["shore"]["kind"].clone(), set["shore"]["foam"].clone(), set["shore"]["clear"].clone()), (json!("none"), json!(0.25), Value::Null));
+    assert_eq!(on_disk(&water_file(&t, &set)).shores["placed:pond"].foam, 0.25);
+
+    // One step for all of it, the level's own too.
+    call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"halo3"}));
+    let all = call(&mut api, &mut app, m::WATER_TOOL, json!({"level_shore":{"kind":"made"}}));
+    assert_eq!(app.water.doc().shores.len(), 3);
+    assert_eq!(all["built_in"][1]["shore"]["kind"], "made");
+    assert!(app.desk_mut().water_undo_redo(true));
+    assert_eq!(app.water.doc().shores.len(), 1);
+
+    // Another Halo's water has none, and says so.
+    call(&mut api, &mut app, m::WATER_TOOL, json!({"select":"pond","style":"halo2"}));
+    let why = api.call(&mut app, m::WATER_TOOL, json!({"shore":{"kind":"made"}})).unwrap_err();
+    assert_eq!((why.code, why.message.as_str()), (code::INVALID_PARAMS, "Only water drawn as Halo 3's has a shore"));
+    for wrong in [json!({"shore":{"kind":"painted"}}), json!({"shore":{"foam":2.0}}), json!({"shore":"measured"}), json!({"shore":{},"level_shore":{}})] {
+        assert_eq!(api.call(&mut app, m::WATER_TOOL, wrong).unwrap_err().code, code::INVALID_PARAMS);
+    }
+}

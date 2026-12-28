@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 
 use content::package::{Kind, MANIFEST_FILE, Manifest, bare_map};
 use serde::{Deserialize, Serialize};
+pub use water_shore::ShoreKind;
 
 use crate::water_pack::{Look, Pack, Surface, Vertex};
 use crate::water_sheets::{MAX_SHEETS, Mirror, Sheet};
@@ -118,6 +119,39 @@ impl Placed {
     }
 }
 
+/// How water meets its bank (docs/engine/native-render/water.md, "The shore").
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Shore {
+    pub kind: ShoreKind,
+    /// How much foam lies along it, 0 to 1.
+    pub foam: f32,
+    /// How far out that lies, world units.
+    pub reach: f32,
+    /// The depth at which hardly any of the bed shows, world units; as the
+    /// water's look has it when not given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clear: Option<f32>,
+}
+
+impl Default for Shore {
+    fn default() -> Self {
+        Self { kind: ShoreKind::Measured, foam: 0.8, reach: 1.5, clear: None }
+    }
+}
+
+impl Shore {
+    /// Why it cannot be used.
+    pub fn check(&self) -> Result<(), String> {
+        let within = |what: &str, v: f32, lo: f32, hi: f32| {
+            if v.is_finite() && v >= lo && v <= hi { Ok(()) } else { Err(format!("{what} {v} is not between {lo} and {hi}")) }
+        };
+        within("foam at edges", self.foam, 0.0, 1.0)?;
+        within("how far foam reaches", self.reach, 0.0, 64.0)?;
+        self.clear.map_or(Ok(()), |clear| within("clear to", clear, 0.01, 1_000.0))
+    }
+}
+
 /// A map's placed water: the document a `water` item holds.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -129,6 +163,10 @@ pub struct Doc {
     /// pick up a different surface's override by index.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub styles: BTreeMap<String, String>,
+    /// The shore of each water somebody chose one for, by the same keys. The
+    /// rest have the usual one ([`Shore::default`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shores: BTreeMap<String, Shore>,
     /// Water with a mesh of its own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sheets: Vec<Sheet>,
@@ -160,14 +198,24 @@ impl Doc {
         if self.surfaces.len() > MAX_SURFACES {
             return Err(format!("{} surfaces: a document holds at most {MAX_SURFACES}", self.surfaces.len()));
         }
-        for (id, style) in &self.styles {
-            let valid = if let Some(s) = id.strip_prefix("placed:") {
-                self.get(s).is_some()
-            } else if let Some((sum, index)) = id.strip_prefix("bsp:").and_then(|s| s.split_once(':')) {
-                sum.len() == 8 && sum.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        let known = |id: &str| {
+            if let Some(s) = id.strip_prefix("placed:") {
+                return self.get(s).is_some();
+            }
+            id.strip_prefix("bsp:").and_then(|s| s.split_once(':')).is_some_and(|(sum, index)| {
+                sum.len() == 8
+                    && sum.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
                     && index.parse::<u32>().is_ok_and(|i| i.to_string() == index)
-            } else { false };
-            if !valid || style.is_empty() || !style.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            })
+        };
+        for (id, shore) in &self.shores {
+            if !known(id) {
+                return Err(format!("invalid water shore for surface {id:?}"));
+            }
+            shore.check().map_err(|why| format!("{id}: {why}"))?;
+        }
+        for (id, style) in &self.styles {
+            if !known(id) || style.is_empty() || !style.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
                 return Err(format!("invalid water style {style:?} for surface {id:?}"));
             }
         }
@@ -238,6 +286,7 @@ impl Doc {
         let mut next = self.clone();
         next.surfaces.remove(at);
         next.styles.remove(&format!("placed:{id}"));
+        next.shores.remove(&format!("placed:{id}"));
         Ok(next)
     }
 
@@ -290,10 +339,12 @@ pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
                     for s in doc.surfaces {
                         // A new rectangle with a reused id owns its own appearance.
                         out.doc.styles.remove(&format!("placed:{}", s.id));
+                        out.doc.shores.remove(&format!("placed:{}", s.id));
                         out.doc.surfaces.retain(|o| o.id != s.id);
                         out.doc.surfaces.push(s);
                     }
                     out.doc.styles.extend(doc.styles);
+                    out.doc.shores.extend(doc.shores);
                     for s in doc.sheets {
                         out.doc.sheets.retain(|o| o.id != s.id);
                         out.doc.sheets.push(s);
@@ -407,6 +458,21 @@ mod tests {
         assert_eq!(removed.styles["bsp:abcdef12:0"], "river");
         assert!(Doc::parse("styles: {'placed:missing': pool}").is_err());
         assert!(Doc::parse("styles: {'bsp:123:0': pool}").is_err());
+    }
+
+    #[test]
+    fn a_shore_goes_through_its_document_and_away_with_its_water() {
+        let (mut doc, id) = Doc::default().add(None, [0., 0., 2., 2.], 1., "lake").unwrap();
+        let key = format!("placed:{id}");
+        assert!(!doc.to_yaml().unwrap().contains("shores"), "one nobody chose is not written");
+        doc.shores.insert(key.clone(), Shore { kind: ShoreKind::None, clear: Some(2.0), ..Shore::default() });
+        doc.shores.insert("bsp:abcdef12:0".into(), Shore { foam: 0.25, ..Shore::default() });
+        assert_eq!(Doc::parse(&doc.to_yaml().unwrap()).unwrap(), doc);
+        assert_eq!(doc.remove(&id).unwrap().shores.len(), 1);
+        assert_eq!(Doc::parse("shores: {'bsp:abcdef12:0': {kind: made}}").unwrap().shores["bsp:abcdef12:0"].kind, ShoreKind::Made);
+        for bad in ["{'placed:missing': {}}", "{'bsp:abcdef12:0': {foam: 2}}", "{'bsp:abcdef12:0': {clear: 0}}", "{'bsp:abcdef12:0': {kind: sandy}}"] {
+            assert!(Doc::parse(&format!("shores: {bad}")).is_err(), "{bad}");
+        }
     }
 
     #[test]

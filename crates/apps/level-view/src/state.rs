@@ -11,6 +11,7 @@ use agent_proto::{RpcError, code};
 use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
 use level_objects::ground::{ROCK_CORNER, Rock, Sheet};
 use level_objects::plants::{Built, Given};
+use level_packs::water_authored::Doc;
 use level_picture::dress::{Dome, Dressing};
 use scenario_edit::BlockKind;
 use scenario_edit::geometry::Marker;
@@ -201,8 +202,9 @@ pub struct Wanted {
     pub air: Option<Arc<Veils>>,
     /// Its mists as volumes.
     pub mist: Option<Arc<Shown>>,
-    /// The styles of the level's own water, by its ID.
-    pub water: Arc<BTreeMap<String, String>>,
+    /// The styles and the shores of the level's own water, by its ID, and
+    /// nothing else of a document.
+    pub water: Arc<Doc>,
     /// The height sheet under the level, for a level that has one.
     pub ground: Option<Arc<Sheet>>,
     /// The rock beside it.
@@ -531,7 +533,9 @@ impl Shared {
                 params.serial, inner.wanted.serial
             )));
         }
-        inner.wanted.water = Arc::new(params.styles);
+        let doc = Doc { styles: params.styles, shores: params.shores, ..Doc::default() };
+        doc.check().map_err(invalid)?;
+        inner.wanted.water = Arc::new(doc);
         inner.wanted.rev += 1;
         drop(inner);
         self.changed.notify_all();
@@ -919,6 +923,7 @@ impl Shared {
 mod tests {
     use super::*;
     use crate::wire::GroundBlock;
+    use level_packs::water_authored::Shore;
 
     fn open(name: &str) -> OpenParams {
         OpenParams {
@@ -1273,15 +1278,20 @@ mod tests {
         let params = |serial, style: &str| WaterParams {
             serial,
             styles: BTreeMap::from([("bsp:0000002a:0".to_owned(), style.to_owned())]),
+            shores: BTreeMap::from([("bsp:0000002a:0".to_owned(), Shore { foam: 0.25, ..Shore::default() })]),
         };
         assert!(s.water(params(2, "halo1")).is_err(), "another open");
         s.water(params(1, "halo1")).unwrap();
         s.water(params(1, "halo3")).unwrap();
         s.open(OpenParams { keep: true, ..open("first") }).unwrap();
         let wanted = s.wait(0, None).wanted;
-        assert_eq!(wanted.water["bsp:0000002a:0"], "halo3", "its edited copy has them too");
+        assert_eq!(wanted.water.styles["bsp:0000002a:0"], "halo3", "its edited copy has them too");
+        assert_eq!(wanted.water.shores["bsp:0000002a:0"].foam, 0.25);
+        let mut wrong = params(1, "halo3");
+        wrong.shores.values_mut().for_each(|shore| shore.foam = 7.0);
+        assert!(s.water(wrong).is_err(), "more foam than there is");
         s.open(open("second")).unwrap();
-        assert!(s.wait(0, None).wanted.water.is_empty());
+        assert!(s.wait(0, None).wanted.water.styles.is_empty());
     }
 
     /// A stroke sends the blocks it changed, and a block that is gone goes by

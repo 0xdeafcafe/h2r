@@ -44,7 +44,7 @@ pub const ROWS: [Row; 11] = [
         "colour, clarity, waves, ripples and shine; or a water material of the level's own by name",
         "",
     ),
-    row("foam", Shows::Yes, "at the shore and on the crests", ""),
+    row("foam", Shows::Yes, "along the shore, measured from the ground, and on the crests", ""),
     row("flow", Shows::Yes, "the pattern goes with the water", ""),
     row(
         "floating",

@@ -87,7 +87,7 @@ the file as it is.
 | One that cannot be made smaller | its `bitm` tag | as it is, and the check says it may not show | kept |
 | A script's calls of ours | Scripts | the script goes on without them; `time_of_day_get` answers -1 | left out |
 | Time of day | the sky screen | the hour the level's light was baked for | left out |
-| Water, materials and primitives of ours | the package | nothing: a level has the water of its own surfaces and the materials of its own tags | left out |
+| Water of ours with its styles and shores, materials and primitives | the package | nothing: a level has the water of its own surfaces and the materials of its own tags | left out |
 | Rules scripts, game type variants, playlists, Forge variants | the package | the game types on the disc | left out |
 | The areas drawn for the game types' flags | the World | the round area Halo 2 gives each | left out |
 | HUDs, settings pages, sandboxes, VR grips, map pictures, files | the package | nothing | left out |

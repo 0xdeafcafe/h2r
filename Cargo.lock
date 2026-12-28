@@ -8081,6 +8081,7 @@ dependencies = [
  "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
+ "water-shore",
  "zstd-any",
 ]
 
@@ -8216,6 +8217,7 @@ dependencies = [
  "serde_json",
  "shaders",
  "tags-material",
+ "water-shore",
  "wgpu 30.0.2",
 ]
 
@@ -15789,6 +15791,14 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "water-shore",
+]
+
+[[package]]
+name = "water-shore"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

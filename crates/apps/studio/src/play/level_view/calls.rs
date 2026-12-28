@@ -1,7 +1,6 @@
 //! The renderer's calls as Studio makes them: to its state in this process,
 //! or over the socket of a renderer in a process of its own.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ::level_view::state::Shared;
@@ -10,6 +9,7 @@ use ::level_view::wire::{
     PlaceParams, PlantsParams, Status, WaterParams,
 };
 use agent_proto::{CallError, Client, RpcError};
+use level_packs::water_authored::Doc;
 use serde_json::{Value, json};
 
 use super::CALL;
@@ -27,7 +27,7 @@ pub(super) trait Calls {
     fn bodies(&mut self, params: BodiesParams) -> Answer<()>;
     fn dress(&mut self, params: DressParams) -> Answer<()>;
     fn air(&mut self, params: AirParams) -> Answer<()>;
-    fn water(&mut self, serial: u64, styles: BTreeMap<String, String>) -> Answer<()>;
+    fn water(&mut self, serial: u64, own: Doc) -> Answer<()>;
     fn ground(&mut self, params: GroundParams) -> Answer<()>;
     fn plants(&mut self, params: PlantsParams) -> Answer<()>;
     fn image(&mut self, params: ImageParams) -> Answer<()>;
@@ -80,8 +80,8 @@ impl Calls for Here {
         Ok(said(wire::method::AIR, self.0.air(params)))
     }
 
-    fn water(&mut self, serial: u64, styles: BTreeMap<String, String>) -> Answer<()> {
-        Ok(said(wire::method::WATER, self.0.water(WaterParams { serial, styles })))
+    fn water(&mut self, serial: u64, own: Doc) -> Answer<()> {
+        Ok(said(wire::method::WATER, self.0.water(WaterParams { serial, styles: own.styles, shores: own.shores })))
     }
 
     fn ground(&mut self, params: GroundParams) -> Answer<()> {
@@ -169,8 +169,8 @@ impl Calls for Socket {
         self.tell(wire::method::AIR, json!(params))
     }
 
-    fn water(&mut self, serial: u64, styles: BTreeMap<String, String>) -> Answer<()> {
-        self.tell(wire::method::WATER, json!(WaterParams { serial, styles }))
+    fn water(&mut self, serial: u64, own: Doc) -> Answer<()> {
+        self.tell(wire::method::WATER, json!(WaterParams { serial, styles: own.styles, shores: own.shores }))
     }
 
     fn ground(&mut self, params: GroundParams) -> Answer<()> {

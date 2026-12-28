@@ -5,6 +5,7 @@
 mod body;
 mod look;
 mod placed;
+mod shore;
 mod whose;
 
 pub(super) use body::looping_sound;
@@ -209,6 +210,7 @@ pub(super) struct Water {
     picked: body::Picked,
     looks: look::Looks,
     sheet: placed::Sheet,
+    edge: shore::Edge,
 }
 
 impl Default for Water {
@@ -223,6 +225,7 @@ impl Default for Water {
             picked: Default::default(),
             looks: Default::default(),
             sheet: Default::default(),
+            edge: Default::default(),
         }
     }
 }
@@ -321,9 +324,9 @@ impl Water {
         let sheet = water.selected.as_deref().and_then(|id| water.doc().get(id)).cloned();
         let own = water.builtin_selected.as_deref().and_then(|id| water.built_in.iter().position(|b| b.id == id)).map(|n| (n, water.built_in[n].clone()));
         match (&sheet, &own) {
-            (Some(s), _) => self.sheet.draw(cx, s),
+            (Some(s), _) => self.sheet.draw(cx, s, &mut self.edge, self.whole),
             (None, Some((n, b))) => {
-                placed::own(cx, b, &own_words(*n));
+                placed::own(cx, b, &own_words(*n), &mut self.edge, self.whole);
                 form::band(ui, "water-level-styles", "All built-in water", "", &mut self.built_in_open);
                 if self.built_in_open {
                     own_style(cx);

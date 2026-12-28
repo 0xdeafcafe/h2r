@@ -17,8 +17,8 @@ use serde::Serialize;
 use crate::Result;
 use crate::lay::{FAR, Laid, Note, Region, Vec2, off_sheet};
 use crate::look::Look;
-use crate::river::{Course, across, beside, calm};
-use crate::{smooth, within};
+use crate::river::{Course, across, beside};
+use crate::{calm, smooth, within};
 
 /// The most triangles a body may be asked for.
 pub const MOST_TRIANGLES: usize = 262_144;

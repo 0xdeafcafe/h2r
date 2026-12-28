@@ -7,10 +7,12 @@
 use std::collections::{BTreeMap, HashSet};
 
 use level_packs::texture_pack::{Pack as Textures, Texture};
-use level_packs::water_authored::{self as authored, Appended};
+use level_packs::water_authored::{self as authored, Appended, ShoreKind};
 use level_packs::water_pack::{Layout, Look, Pack, Surface};
 use serde_json::{Value, json};
+use water_shore::Ground;
 
+use crate::shore::Wanted;
 use crate::styles::KEYS;
 
 type Point = [f32; 3];
@@ -138,13 +140,17 @@ pub fn freshwater(source: &Look) -> Look {
 
 /// Bind each requested material just once. Keep original look indices stable,
 /// including when a package references a look on another surface.
+///
+/// `ground` is what the level has under its water: Halo 3's gets its shore from
+/// it ([`crate::shore`]), and with none stays as it was made.
 pub fn apply(
     pack: &mut Pack,
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
     unchosen: Unchosen,
+    ground: Option<&Ground>,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
-    apply_with(pack, doc, plain, unchosen, crate::styles::make)
+    apply_with(pack, doc, plain, unchosen, ground, crate::styles::make)
 }
 
 pub fn apply_with(
@@ -152,6 +158,7 @@ pub fn apply_with(
     doc: &authored::Doc,
     plain: &dyn Fn() -> Look,
     unchosen: Unchosen,
+    ground: Option<&Ground>,
     mut make: impl FnMut(&str, u64) -> Option<(Look, Vec<Texture>, [f32; 9])>,
 ) -> (Appended, Vec<BuiltIn>, Vec<Texture>) {
     let mut done = Appended::default();
@@ -185,6 +192,8 @@ pub fn apply_with(
         Some((index, wave))
     };
     let mut fresh = BTreeMap::new();
+    let mut wanted = Vec::new();
+    let shore_of = |id: &str| doc.shores.get(id).copied().unwrap_or_default();
     for (i, s) in pack.surfaces.iter_mut().enumerate() {
         let id = format!("bsp:{:08x}:{i}", pack.structure_checksum);
         let Some(original) = pack.looks.get(usize::from(s.look)) else {
@@ -211,6 +220,16 @@ pub fn apply_with(
             paint(s, look, wave);
             row.style = style.to_owned();
         }
+        if row.style == "halo3" {
+            wanted.push(Wanted { surface: i, shore: shore_of(&row.id), waves: crate::sheets::PRESET_HEIGHT });
+        } else if row.style == authored::ORIGINAL && made_by_halo3(&row.look) {
+            // Its own map is Bungie's, and nothing measured is as good.
+            let mut shore = shore_of(&row.id);
+            if shore.kind == ShoreKind::Measured {
+                shore.kind = ShoreKind::Made;
+            }
+            wanted.push(Wanted { surface: i, shore, waves: crate::sheets::PRESET_HEIGHT });
+        }
         built.push(row);
     }
     // Append in document order, including when the original look is absent
@@ -221,6 +240,9 @@ pub fn apply_with(
         if let Some((look, wave)) = preset(&id, style, &mut pack.looks, &mut done.skipped) {
             let mut surface = authored::surface_of(s, look);
             paint(&mut surface, look, wave);
+            if style == "halo3" {
+                wanted.push(Wanted { surface: pack.surfaces.len(), shore: shore_of(&id), waves: crate::sheets::PRESET_HEIGHT });
+            }
             pack.surfaces.push(surface);
             done.added += 1;
         } else {
@@ -233,8 +255,15 @@ pub fn apply_with(
             done.skipped.extend(result.skipped);
         }
     }
-    crate::sheets::lay(pack, doc, &mut done, &mut extra);
+    wanted.extend(crate::sheets::lay(pack, doc, &mut done, &mut extra));
+    crate::shore::lay(pack, &wanted, ground, &mut extra, &mut done);
     (done, built, extra)
+}
+
+/// Whether the look `name` is one a Halo 3 level came with.
+fn made_by_halo3(name: &str) -> bool {
+    const FROM: &str = "halo3\\";
+    name.get(..FROM.len()).is_some_and(|start| start.eq_ignore_ascii_case(FROM))
 }
 
 fn paint(s: &mut Surface, look: u16, wave: [f32; 9]) {
@@ -318,7 +347,7 @@ mod tests {
         }
         let mut pack = original.clone();
         let plain = crate::h2::plain_look;
-        let (done, _, extra) = apply(&mut pack, &doc, &plain, Unchosen::AsMade);
+        let (done, _, extra) = apply(&mut pack, &doc, &plain, Unchosen::AsMade, None);
         assert!(done.skipped.is_empty());
         let look = &pack.looks[2];
         assert_eq!(look.options.reflection, 1);
@@ -338,7 +367,7 @@ mod tests {
             }
         }
         let mut restored = original.clone();
-        apply(&mut restored, &authored::Doc::default(), &plain, Unchosen::AsMade);
+        apply(&mut restored, &authored::Doc::default(), &plain, Unchosen::AsMade, None);
         assert_eq!(restored, original);
     }
 
@@ -385,7 +414,7 @@ mod tests {
         let doc = authored::Doc::parse(&doc.to_yaml().unwrap()).unwrap();
         let laid = |lighting| {
             let mut pack = original.clone();
-            let (done, rows, _) = apply(&mut pack, &doc, &crate::h2::plain_look, Unchosen::under(lighting));
+            let (done, rows, _) = apply(&mut pack, &doc, &crate::h2::plain_look, Unchosen::under(lighting), None);
             assert!(done.skipped.is_empty(), "{:?}", done.skipped);
             (pack, rows)
         };
@@ -422,7 +451,7 @@ mod tests {
         pack.surfaces = vec![lower.clone(), upper.clone()];
         doc.styles.insert("bsp:000000af:1".into(), "halo3".into());
         doc.styles.insert("placed:water-1".into(), "halo3".into());
-        let (done, rows, extra) = apply(&mut pack, &doc, &crate::h2::plain_look, Unchosen::AsMade);
+        let (done, rows, extra) = apply(&mut pack, &doc, &crate::h2::plain_look, Unchosen::AsMade, None);
         assert_eq!(done.added, 1);
         assert_eq!(pack.surfaces[0], lower);
         assert_eq!(pack.surfaces[1].look, 1);
