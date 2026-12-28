@@ -342,6 +342,8 @@ pub struct BspLit {
 /// The scenario's BSPs as the viewport draws them ([`world_parts_lit`]).
 #[derive(Clone, Debug, Default)]
 pub struct LitWorld {
+    /// Largest room count of any one structure, for the editor's Limits.
+    pub max_clusters: Option<usize>,
     pub parts: Vec<WorldPart>,
     /// The lightmap groups the parts' [`LightmapRef::pages`] index.
     pub lightmaps: Vec<LightmapPages>,
@@ -416,6 +418,7 @@ pub fn world_parts_lit<R: Read + Seek>(
                 continue;
             }
         };
+        out.max_clusters = Some(out.max_clusters.unwrap_or(0).max(bsp.clusters.len()));
         let (lit, lighting) = Lit::read(map, raw, lightmap, bsp.checksum, out.lightmaps.len());
         out.bsps.push(BspLit { bsp: id, lighting });
         out.lightmaps.extend(lit.pages());

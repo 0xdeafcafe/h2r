@@ -26,7 +26,6 @@ pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>)
     use crate::ui::kit::{bar, bsp_map::{Picker, Region}, field::Combo, tips::Tip};
     let list = app.scenario_bsps();
     if list.len() < 2 { return; }
-    app.prepare_bsp_map();
     let r = &mut app.areas.rendered;
     let shown = r.label();
     let note = if r.follow { "Following the game, shot, selection or camera" } else { "Held here until Follow me is on again" };
@@ -39,6 +38,7 @@ pub(in crate::ui) fn bsp_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>)
             return;
         }
         app.areas.rendered.pictures.open = true;
+        app.prepare_bsp_map();
         let atlas = app.bsp_atlas();
         let regions: Vec<_> = list.iter().map(|b| Region {
             index: b.index,
@@ -217,7 +217,7 @@ fn switch_volume(ui: &Ui, app: &mut App) {
 
 /// The same standing view the picker uses, beside a row naming the part.
 pub(in crate::ui) fn bsp_tip(app: &crate::app::App, on: &crate::ui::kit::touch::Touch, index: u16, detail: &str) {
-    if let Some(texture) = app.bsp_thumbnail(index) {
+    if on.hovered && let Some(texture) = app.bsp_thumbnail(index) {
         let name = app.areas.rendered.name_of(index);
         crate::ui::kit::tips::cutout(on, &name, detail, Some((texture, [192., 108.])));
     }

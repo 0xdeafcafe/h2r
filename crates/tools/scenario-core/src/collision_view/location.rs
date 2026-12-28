@@ -6,6 +6,8 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Locations {
     pub(super) trees: Vec<(usize, Bsp, Vec<i16>)>,
+    bounds: Vec<crate::geometry::Bounds>,
+    solid: Vec<usize>,
     floors: HashMap<[i32; 2], Vec<usize>>,
     large: Vec<usize>,
 }
@@ -28,9 +30,27 @@ impl LevelCollision {
         self.index_floor_range(0..self.surfaces.len());
     }
 
+    /// Bounds of every ring, including walls and placed instances. Fold
+    /// these into the collision read so the UI only visits the BSP list.
+    pub fn structure_bounds(&self, bsp: usize) -> Option<(Vec3, Vec3)> {
+        let bounds = self.locations.bounds.get(bsp)?;
+        (!bounds.is_empty()).then_some((bounds.min, bounds.max))
+    }
+
+    /// Most solid faces in any one structure, excluding instanced pieces.
+    pub fn most_solid_faces(&self) -> usize {
+        self.locations.solid.iter().copied().max().unwrap_or(0)
+    }
+
     pub(super) fn index_floor_range(&mut self, range: std::ops::Range<usize>) {
+        self.locations.bounds.resize(self.bsps.len(), crate::geometry::Bounds::EMPTY);
+        self.locations.solid.resize(self.bsps.len(), 0);
         for i in range {
             let face = &self.surfaces[i];
+            if let Some(bounds) = self.locations.bounds.get_mut(face.bsp) {
+                for &p in &face.ring { bounds.add(p); }
+                if face.instance.is_none() { self.locations.solid[face.bsp] += 1; }
+            }
             if face.plane[2] <= 0.0 || face.ring.len() < 3 {
                 continue;
             }

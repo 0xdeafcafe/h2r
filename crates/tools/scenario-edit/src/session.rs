@@ -91,6 +91,7 @@ struct Doc {
     /// The newest step at the last save ([`Session::unsaved_steps`]).
     saved_step: Option<u64>,
     world: Arc<Vec<Tri>>,
+    max_clusters: Option<usize>,
     /// How many BSP sections failed to load.
     world_failed: usize,
     /// The water the map came with, or why it did not read
@@ -811,6 +812,12 @@ impl Session {
     pub fn source_identity(&self) -> Option<(&str, &str)> {
         let doc = self.doc.as_ref()?;
         Some((&doc.cache_name, &doc.scenario_path))
+    }
+
+    /// Largest room count, read with the structure without a second
+    /// pass over the level's geometry targets.
+    pub fn max_clusters(&self) -> Option<usize> {
+        self.doc.as_ref()?.max_clusters
     }
 
     /// The open map's source.

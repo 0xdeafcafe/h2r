@@ -1279,7 +1279,11 @@ impl Play {
         // had them.
         app.place_tools.plants_drawn = if by_game { BTreeSet::new() } else { view.plants_drawn(app.session.world_rev()) };
         app.pairing.level_view = view;
-        app.refresh_bsp_pictures();
+        if app.bsp_atlas().is_some() {
+            app.refresh_bsp_pictures();
+        } else {
+            app.bsp_cache = Default::default();
+        }
         compare::drive(app, now);
         self.drive_handover(app, now);
         self.drive_upkeep(app, now);

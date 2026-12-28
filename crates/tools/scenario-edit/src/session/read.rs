@@ -239,6 +239,7 @@ pub fn read_map_offering(
         saved_fog: Default::default(),
         opened_plants: Default::default(),
         world: Arc::new(world),
+        max_clusters: lit.max_clusters,
         world_failed,
         water,
         collision: None,
