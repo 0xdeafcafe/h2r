@@ -195,7 +195,7 @@ pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
         b"hlmt" | b"mode" => rich("model", "Model", "model"),
         b"shad" => rich("shader", "Shader", "shader"),
         b"jmad" => kind("animation", "Animation"),
-        b"scnr" | b"sbsp" => kind("scenario", "Scenario"),
+        b"scnr" | b"sbsp" => kind("scenario", "Level"),
         b"weap" => KindTab { views: &[("model", "Overview"), ("vr", "VR poses")], ..thing("weapon", "Weapon") },
         b"vehi" => thing("vehicle", "Vehicle"),
         b"bipd" => thing("biped", "Biped"),
@@ -373,8 +373,8 @@ impl Scope {
     /// (docs/apps/studio/tag-editing.md, "The tag sheet").
     pub fn label(&self) -> &'static str {
         match self {
-            Scope::Level(_) => "This scenario",
-            Scope::Everywhere => "All scenarios",
+            Scope::Level(_) => "This level",
+            Scope::Everywhere => "All levels",
         }
     }
 

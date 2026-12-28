@@ -601,7 +601,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     h.scene.find("pane-world-level>###level-root").expect("the open level heads its list");
 
     let opener = "##studio-bar>##bar-maps";
-    assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
+    assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the level is on the strip");
     let (button, _) = h.scene.find(opener).unwrap();
 
     // Open shows the level list and the selected preview side by side.
@@ -625,7 +625,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     // ImGui names a popup's window by hash: it is the window the rows sit in.
     let rows_window = h.scene.items.iter().find(|i| i.label.contains("###here-h")).expect("a row").window.clone();
     let picker = h.scene.windows.iter().find(|w| w.name == rows_window).expect("the picker").clone();
-    assert!(picker.rect[1] >= button[3], "the list opens under the control");
+    assert!(picker.rect[1] >= button[3], "the dialog leaves the toolbar clear");
     assert!(picker.rect[3] <= 900.0 && picker.rect[2] - picker.rect[0] >= 300.0, "{:?}", picker.rect);
     for i in h.scene.items.iter().filter(|i| i.label.contains("###here-h")) {
         assert!(i.rect[3] - i.rect[1] >= 20.0, "{}: row height {:?}", i.label, i.rect);

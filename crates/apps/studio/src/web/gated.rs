@@ -51,7 +51,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "A structure of the game stood in a level, and a building moved by hand",
         why: "the structures come from a pack that a program on the computer cuts",
-        instead: "Building makes one, stands it in a map made with File > New scenario, stands it elsewhere and takes it out again",
+        instead: "Building makes one, stands it in a map made with File > New, stands it elsewhere and takes it out again",
     },
     Gated {
         name: "Other clouds for a level the game gives some",
@@ -66,7 +66,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "Painting with things, and new ground in a level of the disc",
         why: "the things come from a list of what every map of the disc has, and only a map made here is built again",
-        instead: "Place puts down what is in the level. Ground is built into a map made with File > New scenario, and saves its land as a file for any other level",
+        instead: "Place puts down what is in the level. Ground is built into a map made with File > New, and saves its land as a file for any other level",
     },
     Gated {
         name: "A Forge map made or changed",
@@ -121,7 +121,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "A new map in the place of another of its name",
         why: "h2studio keeps the one that made way, and a page has room for one of each name",
-        instead: "New scenario takes another name, or the name of one that was deleted on Home",
+        instead: "New level takes another name, or the name of one that was deleted on Home",
     },
     Gated {
         name: "Saving over the source",
@@ -242,7 +242,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Make => "Make pictures, materials and sounds",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

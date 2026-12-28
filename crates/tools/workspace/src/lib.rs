@@ -105,6 +105,7 @@ mod builders;
 pub mod bumps;
 pub mod card;
 pub mod cache;
+pub mod controls;
 mod convert;
 pub mod converted;
 pub mod delta;

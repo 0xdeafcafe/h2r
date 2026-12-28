@@ -40,12 +40,9 @@ fn controls(w: &mut Walk<'_>) -> Result<()> {
         let target = format!("tools-world>##geometry-{id}");
         w.check(w.h.scene.find(&target).is_ok(), target);
     }
-    let names =
-        ["Pull out", "Inset", "Bevel", "Cut", "Divide", "Slice", "Bridge", "Fill", "Mirror", "Copy half", "Weld", "Delete"];
-    for (op, name) in BuildOp::ALL.into_iter().zip(names) {
-        let target = format!("{PANE}>{name}###{}", op.id());
+    for op in BuildOp::ALL {
+        let target = format!("pane-world-geometry>###{}", op.id());
         w.check(w.h.scene.find(&target).is_ok(), target);
-        w.words(PANE, name);
     }
     w.words(WORLD, "Sealed   Collision in step");
     // The short-lived 'opened' message takes precedence over tool hints.
@@ -88,7 +85,6 @@ fn paint(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
 }
 
 fn refuse(w: &mut Walk<'_>) -> Result<()> {
-    w.reveal(PANE, "###bridge")?;
     let rev = w.app.modeling.session.rev();
     w.click("pane-world-geometry>###bridge")?;
     w.words(STATUS, "pick the edges of two openings");

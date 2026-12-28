@@ -91,6 +91,8 @@ struct Facts {
     off: Option<String>,
     /// It is of a map this page has open for itself: it has no tag to go to.
     own: bool,
+    /// The selected widget is the settings dialog's optional caption.
+    caption: bool,
 }
 
 impl Facts {
@@ -108,13 +110,14 @@ impl Facts {
     }
 
     /// Why the piece picked can't be copied or deleted.
-    fn fixed(&self) -> Option<&str> {
+    fn fixed(&self, delete: bool) -> Option<&str> {
         let Some(piece) = self.piece() else { return Some("Pick a piece first") };
         match &self.front {
             _ if self.off.is_some() => self.off(),
             _ if self.own => Some(KEEPS),
             Front::Ours(_) if piece.part.is_some() => None,
-            Front::Ours(_) => Some("Only a part or an icon of the kit is added or taken off. The screen's code makes the rest"),
+            Front::Ours(_) if self.caption => (!delete).then_some("A settings dialog has room for one caption"),
+            Front::Ours(_) => Some("The screen's code supplies this piece"),
             Front::Menu(_) if piece.stays.is_some() => piece.stays,
             Front::Menu(_) if piece.sort == Sort::List => Some("A menu keeps its lists"),
             _ => None,
@@ -131,6 +134,7 @@ pub(in crate::ui::screens) fn splits(front: &Front) -> bool {
 }
 
 /// What the parts of the screen have in hand together.
+#[derive(Default)]
 struct Desk {
     run: Run,
     /// A thin line round every piece.
@@ -145,18 +149,14 @@ struct Desk {
     hot: Vec<String>,
     /// The check that was last pressed on the picture.
     wrong: Option<Check>,
-}
-
-impl Default for Desk {
-    fn default() -> Self {
-        Self { run: Run::default(), outlines: true, peek: false, type_it: false, type_over: None, hot: Vec::new(), wrong: None }
-    }
+    /// The red mark's menu asked to reveal this row.
+    reveal: Option<Check>,
 }
 
 /// Goes to the HUD of the level that is open, in place of the page's own tab.
 fn to_level(cx: &mut Cx<'_, '_>) {
     #[cfg(feature = "native")]
-    let go = Action::OpenPage("hud".into());
+    let go = Action::Go(crate::app::shell::Dest::Key("hud".into()));
     #[cfg(not(feature = "native"))]
     let go = Action::Go(Dest::Key("hud".into()));
     cx.actions.extend([Action::CloseDoc(Doc::Hud), go]);
@@ -184,7 +184,7 @@ impl Desk {
     /// Copy the piece picked, or take it away. Of a package's, all that are
     /// picked.
     fn copy(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, delete: bool) {
-        let Some(piece) = f.piece().filter(|_| f.fixed().is_none()) else { return };
+        let Some(piece) = f.piece().filter(|_| f.fixed(delete).is_none()) else { return };
         if let Front::Package(name) = &f.front {
             let all = cx.app.package_huds.all();
             let act = if delete { PackageHudAction::Delete(all) } else { PackageHudAction::Duplicate(all) };
@@ -229,6 +229,7 @@ pub(in crate::ui) struct Hud {
     list: list::List,
     values: values::Values,
     state: state::State,
+    placement: placement::Placement,
     /// Its changes, its links and its history, as every tag has them.
     beside: tag::side::Panes,
     facts: Option<(usize, Read)>,
@@ -291,7 +292,6 @@ impl Hud {
             cx.app.hud_show_tag(name);
         }
         self.follow_menu(cx.app, &front);
-        #[cfg(feature = "native")]
         self.state.follow(cx, &front);
         let facts = Rc::new(self.read(cx.app, front));
         self.facts = Some((frame, facts.clone()));
@@ -312,7 +312,10 @@ impl Hud {
         let Some(pieces) = app.pieces(&front) else { return Err(unread(app, &front)) };
         let picked = app.piece_picked(&front).and_then(|id| pieces.iter().position(|p| p.id == id));
         let own = matches!(front, Front::Hud(_)) && app.hud.own().is_some();
-        Ok(Facts { off: app.flat_refusal(&front), checks: app.piece_checks(&front), picked, pieces, front, own })
+        let caption = matches!(&front, Front::Ours(screen)
+            if picked.is_some_and(|n| pieces[n].id == "caption")
+                && app.ui_screens.edit.ours.kept().get(screen).is_some_and(|doc| doc.settings.is_some() && doc.widgets.contains_key("caption")));
+        Ok(Facts { off: app.flat_refusal(&front), checks: app.piece_checks(&front), picked, pieces, front, own, caption })
     }
 
     fn last(&self) -> Option<&Facts> {
@@ -354,8 +357,32 @@ impl Hud {
         if ui.is_key_pressed_with_repeat(Key::L, false) {
             cx.actions.push(Action::Menus(MenusAction::Apart(!cx.app.menus.apart)));
         }
+        if matches!(f.front, Front::Hud(_)) && ui.is_key_pressed_with_repeat(Key::H, false) {
+            Self::backdrop(cx.app);
+        }
         if !list && (ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false)) {
             self.desk.copy(cx, f, true);
+        }
+    }
+
+    fn backdrop(app: &mut App) {
+        if let Err(why) = app.hud_backdrop(!app.board.backdrop_on()) {
+            app.info(why);
+        }
+    }
+
+    fn backdrop_tool(ui: &dear_imgui_rs::Ui, app: &mut App) {
+        let on = app.board.backdrop_on();
+        let tip = if on {
+            "Use the plain background again"
+        } else {
+            "Briefly hide the game's HUD to take a still for Now. The picture is cropped to fit"
+        };
+        let detail = app.board.backdrop_detail().map(|why| format!("{tip}\n{why}"));
+        if Tool::new("hud-backdrop", Icon::Camera, "Game backdrop", detail.as_deref().unwrap_or(tip))
+            .key(Bound::Own("H")).switch(on).off(app.backdrop_off()).show(ui)
+        {
+            Self::backdrop(app);
         }
     }
 
@@ -380,12 +407,16 @@ impl Hud {
         if Tool::new("hud-apart", Icon::Layers, "Layers apart", does).key(Bound::Own("L")).switch(apart).show(ui) {
             cx.actions.push(Action::Menus(MenusAction::Apart(!apart)));
         }
+        if matches!(f.front, Front::Hud(_)) {
+            bar::next(ui);
+            Self::backdrop_tool(ui, cx.app);
+        }
         bar::gap(ui);
-        if Tool::new("hud-copy", Icon::Duplicate, "Copy", COPIES).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
+        if Tool::new("hud-copy", Icon::Duplicate, "Copy", COPIES).key(Bound::Own("Cmd+D")).off(f.fixed(false)).show(ui) {
             self.desk.copy(cx, f, false);
         }
         bar::next(ui);
-        if Tool::new("hud-delete", Icon::Delete, "Delete", DELETES).key(Bound::Own("Delete")).off(f.fixed()).show(ui) {
+        if Tool::new("hud-delete", Icon::Delete, "Delete", DELETES).key(Bound::Own("Delete")).off(f.fixed(true)).show(ui) {
             self.desk.copy(cx, f, true);
         }
         if let Some(piece) = f.piece() {
@@ -463,6 +494,7 @@ impl Hud {
     fn checks(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
         self.desk.hot.clear();
+        let reveal = self.desk.reveal.take();
         let others: Vec<(Where, Check)> = cx.app.menus.elsewhere.others(&f.checks).map(|(at, check)| (at, check.clone())).collect();
         if f.checks.is_empty() && others.is_empty() {
             let words = if cx.app.menus.elsewhere.done() { "Nothing was found at this state" } else { "Nothing was found here. The other sizes and languages are being looked at" };
@@ -474,7 +506,11 @@ impl Hud {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             for (n, check) in f.checks.iter().enumerate() {
                 let at: Vec<&Piece> = check.pieces.iter().filter_map(|id| f.pieces.iter().find(|p| p.id == *id)).collect();
-                let place = at.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+                let mut place = at.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+                if f.front.is_menu() && at.iter().any(|p| p.text.is_some()) {
+                    place.push_str(", ");
+                    place.push_str(crate::app::menus::texts::say_name(cx.app.menus.said()));
+                }
                 let on = f.piece().is_some_and(|p| check.pieces.contains(&p.id));
                 let level = match check.warning {
                     true if check.marked() => Level::Error,
@@ -482,10 +518,14 @@ impl Hud {
                     false => Level::Info,
                 };
                 let id = format!("hud-check-{n}");
-                let mend = check.mends.first().filter(|_| f.off().is_none());
-                let row = Finding::new(&id, level, &check.text, &place).does("A press picks the piece it is about").selected(on, cx.focused);
-                let row = row.fix(mend.map_or("", |m| &m.words), "Puts it right, as one step of Undo. The mark on the picture has the other ways");
+                let mend = over::first(f, check);
+                let words = over::problem(check);
+                let row = Finding::new(&id, level, &words, &place).does(&check.text).selected(on, cx.focused);
+                let row = row.fix(mend.map_or("", over::label), mend.map_or("", over::does));
                 let (hit, touch) = row.show(ui);
+                if reveal.as_ref().is_some_and(|wanted| wanted == check) {
+                    ui.set_scroll_here_y(0.5);
+                }
                 if touch.hovered || touch.focused {
                     self.desk.hot.clone_from(&check.pieces);
                 }
@@ -502,9 +542,10 @@ impl Hud {
             }
             for (n, (there, check)) in others.iter().enumerate() {
                 let id = format!("hud-check-there-{n}");
-                let words = format!("{}: {}", there.words(), check.text);
-                let place = there.words();
-                let row = Finding::new(&id, Level::Warning, &words, &place).does("It is not so at the size and in the words shown now").fix("Show it there", "Goes to that size or language, with the piece picked");
+                let words = over::problem(check);
+                let piece = check.pieces.first().and_then(|id| f.pieces.iter().find(|p| &p.id == id));
+                let place = piece.map_or_else(|| there.words(), |p| format!("{}, {}", p.name, there.words()));
+                let row = Finding::new(&id, Level::Warning, &words, &place).does(&check.text).fix("Show it there", "Goes to that size or language, with the piece picked");
                 if row.show(ui).0.is_some() {
                     cx.actions.push(Action::Menus(MenusAction::GoTo(*there)));
                     if let Some(piece) = check.pieces.first() {
@@ -606,7 +647,7 @@ impl Hud {
     pub(in crate::ui::screens) fn pane_with(&mut self, id: &str, cx: &mut Cx<'_, '_>, words: &mut Said<'_>) {
         let facts = self.ready(cx);
         if id == "placement" {
-            return placement::draw(cx);
+            return self.placement.draw(cx, facts.as_ref().and_then(|read| read.as_ref().as_ref().ok()));
         }
         let Some(facts) = facts else { return super::parts::words_in(cx.ui, "Pick a HUD first") };
         if matches!(id, "changes" | "used-by" | "uses" | "history") {
@@ -807,6 +848,42 @@ fn where_is(front: &Front, app: &App, p: &Piece) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_camera_switch_only_asks_for_a_picture_of_this_level() {
+        use dear_imgui_rs::Condition;
+        use serde_json::json;
+
+        placement::with_panel(|h, app| {
+            h.scene.find("##hud-backdrop").unwrap();
+            // Draw the same tool on its own so the window cannot replace
+            // our test pairing or start the job.
+            let frame = |h: &mut crate::headless::Headless, app: &mut App| {
+                h.draw(|ui| {
+                    crate::ui::kit::begin_frame(ui);
+                    ui.window("Backdrop").position([0.0, 0.0], Condition::Always)
+                        .size([200.0, 100.0], Condition::Always).build(|| Hud::backdrop_tool(ui, app));
+                    crate::ui::kit::end_frame(ui);
+                }).unwrap();
+            };
+            let click = |h: &mut crate::headless::Headless, app: &mut App| {
+                frame(h, app);
+                let at = h.scene.find("##hud-backdrop").unwrap().1;
+                for down in [false, true, false] {
+                    h.mouse(at, down);
+                    frame(h, app);
+                }
+            };
+            app.pairing.published = Some(json!({"state":"connected","map":"elsewhere","session":{"instance":1}}));
+            click(h, app);
+            assert!(!app.board.backdrop_on());
+            app.pairing.published.as_mut().unwrap()["map"] = json!("hudtest");
+            click(h, app);
+            assert!(app.board.backdrop_pending());
+            click(h, app);
+            assert!(!app.board.backdrop_on());
+        });
+    }
 
     #[test]
     fn a_step_joins_the_last_one_only_when_it_says_so() {

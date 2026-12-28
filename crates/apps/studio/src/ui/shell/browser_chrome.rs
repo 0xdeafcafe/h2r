@@ -7,8 +7,7 @@ use dear_imgui_rs::Ui;
 
 use super::window_panes::{Panes, WindowPane};
 use super::{Status, row};
-use crate::app::shell::Page;
-use crate::app::{Action, App};
+use crate::app::App;
 use crate::plain;
 use crate::theme;
 use crate::ui::Studio;
@@ -16,7 +15,6 @@ use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Mode};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines;
-use crate::viewport::Gpu;
 
 /// The widest an error's words are drawn.
 const WORDS_MAX: f32 = 320.0;
@@ -90,10 +88,5 @@ impl Studio {
             Some(Does::Screen(n)) => self.chrome.pressed = Some(said.cells[n].id),
             Some(Does::Nothing) | None => {}
         }
-    }
-
-    /// Every page the browser opens has a screen: go back to one.
-    pub(super) fn old_page(&mut self, _ui: &Ui, app: &mut App, _gpu: &mut Gpu<'_>, _page: Page, _r: Rect, _actions: &mut Vec<Action>) {
-        app.open_tool_page(crate::app::shell::LinkPage::Home);
     }
 }

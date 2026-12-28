@@ -56,6 +56,20 @@ fn hidden(app: &App, id: &str) -> bool {
 }
 
 #[test]
+fn ground_samples_leave_the_clock_alone_until_pressed() {
+    page("ground-clock", Some(SKY_WITH_MOON), |h, app| {
+        env::set_playing(app, false).unwrap();
+        env::set_hour(app, 9.0).unwrap();
+        frames(h, app, 4);
+        assert!((app.sky_hour() - 9.0).abs() < 0.01);
+        press(h, app, "pane-skybox-day>##ground-3");
+        assert!((app.sky_hour() - 18.0).abs() < 0.01);
+        assert!(h.scene.find("pane-skybox-day>##ground-0").is_ok());
+        assert!(h.scene.find("pane-skybox-day>##day-wind").is_ok());
+    });
+}
+
+#[test]
 fn the_page_has_its_picture_its_list_its_numbers_and_its_day() {
     page("sky-parts", Some(SKY_WITH_MOON), |h, app| {
         for part in ["win:screen-skybox", "win:pane-skybox-layers", "win:pane-skybox-picked", "win:pane-skybox-day"] {

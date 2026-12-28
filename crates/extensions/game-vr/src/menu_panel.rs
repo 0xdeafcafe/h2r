@@ -532,15 +532,18 @@ pub fn reset() {
 /// the game shows a menu or a cutscene right now and the panel in force is
 /// for it; the headset then shows its own screen.
 pub fn header() -> String {
-    header_for(screen_now())
+    header_and_species().0
 }
 
-fn header_for(screen: Option<Screen>) -> String {
+/// The artwork and x-h2-cursor must use the same profile sample. Release
+/// the panel lock before the sender asks for any package pictures.
+pub(crate) fn header_and_species() -> (String, Option<bool>) {
+    let screen = screen_now();
     let guard = state();
-    let Some(m) = guard.as_ref() else { return String::new() };
-    let (Some(p), Some(shown)) = (m.panel(), m.screen()) else { return String::new() };
+    let Some(m) = guard.as_ref() else { return (String::new(), None) };
+    let (Some(p), Some(shown)) = (m.panel(), m.screen()) else { return (String::new(), None) };
     if screen != Some(shown) {
-        return String::new();
+        return (String::new(), None);
     }
     let menu = vr_tuning::get().menu;
     let (ray, dot) = if shown == Screen::Menu { (menu.ray_width_m, menu.dot_m) } else { (0.0, 0.0) };
@@ -553,14 +556,16 @@ fn header_for(screen: Option<Screen>) -> String {
     if shown == Screen::Menu && m.generation != 0 && m.dominant_hand == MenuPanel::dominant(&menu)
         && m.receiver == crate::pointer_cursor::receiver_generation() && input::pointer::menu_up()
     {
+        let covenant = crate::pointer_cursor::covenant();
         answer.push_str(&format!(
             "x-h2-cursor: {},{},{},{},{},{},{},{},{},{}\r\n",
-            m.generation, u8::from(crate::pointer_cursor::covenant()), menu.cursor_deg,
+            m.generation, u8::from(covenant), menu.cursor_deg,
             menu.smooth_ms, menu.fast_dps, menu.press_hold_ms, menu.trigger_press,
             menu.trigger_release, menu.resume_deg, menu.stick_threshold,
         ));
+        return (answer, Some(covenant));
     }
-    answer
+    (answer, None)
 }
 
 #[cfg(test)]

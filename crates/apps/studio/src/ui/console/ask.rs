@@ -250,7 +250,7 @@ mod tests {
             context: EditContext {
                 map: "a10".into(),
                 package: None,
-                scope: "this scenario only (a10)".into(),
+                scope: "this level only (a10)".into(),
             },
         }
     }
@@ -259,7 +259,7 @@ mod tests {
     fn the_box_names_its_subject_and_scope() {
         let lines = lines(&squad(2));
         assert_eq!(lines[0], "Squad grunts (#2)");
-        assert_eq!(lines[1], "Map a10 · package none · this scenario only (a10)");
+        assert_eq!(lines[1], "Map a10 · package none · this level only (a10)");
     }
 
     #[test]

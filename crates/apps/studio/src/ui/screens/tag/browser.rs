@@ -2,7 +2,7 @@
 //! disc's pictures and sounds, or a file: each part says that it is not
 //! here, and why, in the place it would be.
 
-use dear_imgui_rs::{ChildFlags, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::Ui;
 
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
@@ -15,25 +15,13 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::shell::Cx;
-use crate::ui::tags::{facts, grid, keep, keys};
+use crate::ui::tags::{facts, keep, keys};
 
 /// Over the fields of a tag whose kind has an editor of its own.
 pub(super) fn no_editor(ui: &Ui, t: &TagEntry) {
     let Some(kind) = frame::kind_tab(t.group).filter(|_| !kind_here(t.group)) else { return };
     let words = format!("Not in the browser: the {} editor. These are the fields it changes", kind.label.to_lowercase());
     feedback::message(ui, Level::Info, &words, ui.content_region_avail()[0]);
-}
-
-/// A sound: its takes, how loud each is, and the one picked as a wave.
-pub(super) fn wave(cx: &mut Cx<'_, '_>, t: &TagEntry) {
-    let (ui, room) = (cx.ui, cx.room);
-    // Its keys are not the form's.
-    cx.studio.tags.data_active = false;
-    let _edge = ui.push_style_var(StyleVar::WindowPadding([grid::EDGE; 2]));
-    let flags = ChildFlags::NAV_FLATTENED | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-    crate::ui::kit::pane::window::scroll(ui, "##sound-wave-page", room, WindowFlags::empty(), flags, "the sound's page, which scrolls", || {
-        crate::ui::sound::page(ui, cx.app, &mut cx.studio.sound, t.id);
-    });
 }
 
 /// The rows of the whole tag's menu that the page can do, and the ones that
@@ -83,7 +71,19 @@ pub(super) fn whole(ui: &Ui, app: &mut App, l: &Link, t: Option<&TagEntry>, unsa
 }
 
 /// The Preview pane's tabs that try the tag in the running game.
-pub(super) mod try_it {
+pub(in crate::ui::screens) mod try_it {
+    pub(in crate::ui::screens) fn targets(_: &crate::app::App, _: Option<TagId>) -> Option<(u64, Vec<u32>)> { None }
+
+    pub(in crate::ui::screens) fn level_point(_: &mut Cx<'_, '_>, _: [f32; 2], _: bool)
+        -> Result<Option<[[f32; 3]; 2]>, &'static str> {
+        Err("The browser cannot show the running game")
+    }
+
+    pub(in crate::ui::screens) fn offer_play(cx: &mut Cx<'_, '_>) {
+        let why = "Open this level in desktop Studio to build and reload it";
+        Button::new("effect-reload", "Play level", why).off(Some(why)).show(cx.ui);
+    }
+
     use map::TagId;
 
     use super::{Cx, feedback, Level};
@@ -92,6 +92,10 @@ pub(super) mod try_it {
 
     #[derive(Default)]
     pub(in super::super) struct TrialUi;
+
+    impl TrialUi {
+        pub(in super::super) fn switch(&mut self, _: &mut crate::app::App, _: TagId, _: Option<Kind>, _: Option<Kind>) {}
+    }
 
     pub(in super::super) fn draw(
         cx: &mut Cx<'_, '_>, kind: Kind, _: TagId, room: [f32; 2],

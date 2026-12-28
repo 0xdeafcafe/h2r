@@ -1,11 +1,11 @@
-//! The New scenario dialog's fields and what it says of a starter, the same
+//! The New dialog's fields and what it says of a starter, the same
 //! wherever the map is built.
 
 use std::path::Path;
 
 use starter_map::{Kind, Template, replaced};
 
-/// The New scenario dialog's fields.
+/// The New dialog's fields.
 #[derive(Clone, Debug)]
 pub struct NewMapForm {
     pub route: usize,

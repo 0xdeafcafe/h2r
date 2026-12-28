@@ -426,7 +426,7 @@ impl Dialog {
         if maps.is_empty() {
             return Err(match self.scope {
                 Scope::Maps => "tick at least one map".into(),
-                _ => "no custom maps: make one with File > New scenario".into(),
+                _ => "no custom maps: make one with File > New".into(),
             });
         }
         Ok(Plan {

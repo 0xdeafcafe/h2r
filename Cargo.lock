@@ -6998,14 +6998,18 @@ dependencies = [
  "canvas-fit",
  "font",
  "frame-scene",
+ "gfx",
  "hostfs",
  "hud-edit",
  "hud-kit-core",
  "map",
+ "native-render",
  "png 0.18.1",
  "scenario-core",
+ "shaders",
  "tag-defs-data",
  "tags",
+ "tags-material",
  "xiso",
 ]
 

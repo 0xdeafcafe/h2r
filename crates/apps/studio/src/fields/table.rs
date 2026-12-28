@@ -28,15 +28,16 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::{Key, ListClipper, TableColumnWidth};
 use map::TagId;
 use serde_json::{Value, json};
-use tags::registry::{Field, Kind, Layout};
+use tags::registry::{Field, Hint, Kind, Layout};
 
 use super::block_bar::Bar;
 use super::{Cx, row, titles};
 use crate::app::interact::{Payload, Target, doc_drop_check};
 use crate::app::tag_structure::thousands;
-use crate::app::{Action, TagDoc, tag_api};
+use crate::app::{Action, TagDoc, field_range, field_units, tag_api};
 use crate::theme;
 use crate::ui::kit::form::sheet;
+use crate::ui::kit::{field::Boxed, number};
 use crate::ui::interact::{self as pick, Pick};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
@@ -402,6 +403,53 @@ fn typed_value(text: &str) -> Value {
 }
 
 impl Cx<'_, '_> {
+    /// Use the same drag, units, range checks and undo boundary as a
+    /// number in the entry below. Angles on disk are in radians.
+    fn table_number(&mut self, field: &Field, at: u32, path: &str, value: f64, id: &str, width: f32) {
+        let ui = self.ui;
+        let guide = self.doc.tag(self.tag)
+            .and_then(|t| field_units::guide(t.group, &format!("{path}.{}", field.name), field));
+        let unit = guide.and_then(|g| g.unit).and_then(|(unit, _)| row::suffix(unit));
+        let _sheet = number::sheet_numbers(unit, None);
+        let name = row::label(field);
+        let tip = Tip::new(&name, "Drag to change the value or click to type it");
+        let well = Boxed { tip, width, ..Default::default() };
+        let bytes = match field.kind {
+            Kind::Int { bytes, .. } => {
+                let (lo, hi) = row::int_bounds(field).unwrap_or((i64::MIN, i64::MAX));
+                let result = well.show(ui, |w| sheet::integer(ui, id, value as i64, w, 0.2, lo, hi, None));
+                if let Some(why) = result.refused {
+                    tips::says(ui, why);
+                }
+                result.taken.map(|v| v.to_le_bytes()[..bytes as usize].to_vec())
+            }
+            Kind::Float { hint, .. } => {
+                let angle = hint == Hint::Angle;
+                let mut shown = if angle { (value as f32).to_degrees() } else { value as f32 };
+                let speed = guide.map_or(0.01, |g| g.step as f32);
+                let was = shown;
+                let changed = well.show(ui, |w| {
+                    number::number_f32(ui, id, &mut shown, w, speed, if angle { 2 } else { 4 }) // tip: Boxed
+                }) && !(angle && format!("{was:.2}") == format!("{shown:.2}"));
+                let stored = if angle { shown.to_radians() } else { shown };
+                let verdict = changed.then(|| match field_range::outside(field, &[f64::from(stored)]) {
+                    Some(_) => Err(format!("Use a value in the range {}", field_range::words(field).unwrap_or_default())),
+                    None => Ok(()),
+                });
+                let accepted = verdict == Some(Ok(()));
+                if let Some(why) = sheet::checked(ui, verdict) {
+                    tips::says(ui, why);
+                }
+                accepted.then(|| stored.to_le_bytes().to_vec())
+            }
+            _ => return,
+        };
+        if let Some(bytes) = bytes {
+            self.write(at + field.offset, bytes, &field.name);
+        }
+        self.after();
+    }
+
     /// The element table of the open list `bar`: its tools line, then the
     /// rows. The element picked, if one was.
     pub(super) fn element_table(&mut self, bar: &Bar<'_>) -> Option<u32> {
@@ -575,6 +623,12 @@ impl Cx<'_, '_> {
                 table.row(row_h);
                 table.next_cell();
                 let [x, y] = ui.cursor_screen_pos();
+                let row_id = ui.get_id(&format!("table-row-{i}")).raw();
+                let start = [a[0], y - cell[1]];
+                ui.with_table_background_channel(|| {
+                    touch::row_light(ui, row_id, start, b[0]);
+                    touch::row_drawn(ui, row_id, start, [b[0], start[1] + row_h]);
+                });
                 let top = y - k as f32 * row_h - cell[1];
                 if std::mem::take(&mut first) && let Some(mut drag) = sweep.take() {
                     match drag.follow(ui) {
@@ -664,16 +718,37 @@ impl Cx<'_, '_> {
                             self.st.cursor.column = None;
                             enter = false;
                         }
-                        let commit = tips::told(ui, sheet::entry(ui, &id, &mut text, hint, width), format!("{}: type a value. Enter goes to the next row", f.name));
+                        // Up and Down belong to the table. Submit the active
+                        // text without also stepping the number on that key.
+                        let moving = vertical && i == shown && crate::ui::kit::field::state::editing_input(ui, &id);
+                        let numeric = value.as_f64().filter(|_| matches!(f.kind, Kind::Int { .. } | Kind::Float { .. }));
+                        let degrees = moving && matches!(f.kind, Kind::Float { hint: Hint::Angle, .. });
+                        let commit = if let Some(number) = numeric.filter(|_| !moving) {
+                            self.table_number(f, at, &path, number, &id, width);
+                            selected |= ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
+                                && crate::ui::kit::field::state::editing_input(ui, &format!("{id}-press"));
+                            false
+                        } else {
+                            if degrees && let Some(number) = numeric {
+                                text = (number as f32).to_degrees().to_string();
+                            }
+                            tips::told(ui, sheet::entry(ui, &id, &mut text, hint, width), format!("{}: type a value. Enter goes to the next row", row::label(f)))
+                        };
                         let active = ui.is_item_active();
                         if vertical && active && i == shown {
                             from_cell = Some(f.offset);
                         }
-                        if commit || (active && (vertical || ui.is_key_pressed(Key::Tab))) {
+                        if moving || (numeric.is_none() && (commit || (active && (vertical || ui.is_key_pressed(Key::Tab))))) {
                             let name = tag_api::step_name(child, f);
                             // Fixed text is written as the string it is: the set
                             // path keeps it to the slot's printable characters.
-                            let value = if fixed { json!(text) } else { typed_value(&text) };
+                            let value = if fixed {
+                                json!(text)
+                            } else if degrees {
+                                text.trim().parse::<f32>().map_or_else(|_| json!(text), |x| json!(x.to_radians()))
+                            } else {
+                                typed_value(&text)
+                            };
                             write = Some((format!("{path}.{name}"), Ok(value)));
                         }
                         selected |= ui.is_item_activated();
@@ -682,7 +757,18 @@ impl Cx<'_, '_> {
                         let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::look_colour(ink));
                         // Level with the row's wells: a selectable alone would sit under them.
                         crate::ui::kit::row::level_with_cell(ui);
-                        selected |= crate::ui::kit::row::list_row(ui, &format!("{text}##read{i}-{}", f.offset), on);
+                        let target = if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
+                            doc.read(tag, at + f.offset, f.kind.width())
+                                .and_then(|bytes| super::reference::datum(&f.kind, &bytes))
+                                .and_then(|id| doc.tag(TagId(id)))
+                        } else {
+                            None
+                        };
+                        let label = target.map_or(text.as_str(), |t| crate::app::tag_tree::leaf(&t.name));
+                        selected |= crate::ui::kit::row::list_row(ui, &format!("{label}##read{i}-{}", f.offset), on);
+                        if let Some(t) = target {
+                            crate::ui::tags::preview::offer(ui, &tags::repo::TagKey::new(t.group, &t.name), "Select this entry to edit the reference below");
+                        }
                     }
                 }
                 if selected && !swept {
@@ -714,8 +800,11 @@ impl Cx<'_, '_> {
                 }
                 if let Some(_menu) = menu::popup(ui, &menu) {
                     self.element_menu(bar, i);
-                    // The popup writes the comparison into the stored view.
-                    view.compare = self.st.settings.form.table(tag, &r.path).compare;
+                    // The popup writes its mode and comparison directly.
+                    // Keep them when saving this frame's sort and filter.
+                    let stored = self.st.settings.form.table(tag, &r.path);
+                    view.compare = stored.compare;
+                    view.table = stored.table;
                 }
             }
             if let Some(paint) = paint {

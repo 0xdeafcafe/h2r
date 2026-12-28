@@ -116,7 +116,10 @@ pub fn plain(name: &str) -> String {
 /// What `front` is called where its place is said already.
 pub fn name_of(front: &Front) -> String {
     match front {
-        Front::Menu(tag) => plain(tag.rsplit(['\\', '/']).next().unwrap_or(tag).trim_end_matches("_screen")),
+        Front::Menu(tag) => crate::app::ui_flow::game_title(tag)
+            .map(str::to_owned)
+            .unwrap_or_else(|| plain(tag.rsplit(['\\', '/']).next().unwrap_or(tag).trim_end_matches("_screen"))),
+        Front::Ours(name) if name == "variant-quick" => "Quick options".into(),
         Front::Ours(name) => match name.split_once('.') {
             Some((head, rest)) if matches!(head, "forge" | "design" | "layout" | "kit") => plain(rest),
             _ => plain(name),

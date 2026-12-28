@@ -523,6 +523,8 @@ impl FileDrop {
 /// The clipboard's state.
 #[derive(Clone, Debug, Default)]
 pub struct Interact {
+    /// Open the shortcut editor on a row, optionally showing a clash.
+    pub(crate) show_shortcut: Option<(usize, Option<super::shortcuts::Chord>)>,
     clip: Option<Clip>,
     /// Text the window has yet to put on the system clipboard.
     outgoing: Option<String>,

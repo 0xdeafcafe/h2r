@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use dear_imgui_rs::StyleVar;
-#[cfg(feature = "native")]
 use dear_imgui_rs::Ui;
 use tags::localization::Language;
 
@@ -29,8 +28,6 @@ use crate::ui::screens::glyphs::{self, Icons};
 use crate::ui::screens::parts::{fact, opens, words_in};
 use crate::ui::shell::Cx;
 
-/// Why the browser build changes none.
-const WEB: &str = "A string is written to a package on the computer, which h2studio does";
 /// How many of the places a string is drawn in are listed before the rest is
 /// a count.
 const USES: usize = 12;
@@ -96,9 +93,6 @@ impl Words {
             for language in Language::ALL {
                 self.language(cx, icons, &text, language);
             }
-            if !cfg!(feature = "native") {
-                words_in(ui, WEB);
-            }
         }
         if self.uses.as_ref().is_none_or(|(map, id, _)| (map, *id) != (&text.map, text.id)) {
             let uses = cx.app.menus_text_uses(front, &text);
@@ -143,25 +137,19 @@ impl Words {
         let was = text.saved[n].clone().unwrap_or_default();
         let id = format!("menus-says-{}", language.code());
         let tip = Tip::new(name, does);
-        let off = (!cfg!(feature = "native")).then_some(WEB);
         let change = if changed { Change::Everywhere } else { Change::None };
         let mut moved = false;
-        let hit = Property { id: &id, tip, change, was: &was, value: &shown, selected: shows, off, ..Property::default() }.show(ui, |w, _| {
-            moved = TextField::new(&id, tip, "No words", w).change(change).off(off).show(ui, typed);
+        let hit = Property { id: &id, tip, change, was: &was, value: &shown, selected: shows, ..Property::default() }.show(ui, |w, _| {
+            moved = TextField::new(&id, tip, "No words", w).change(change).show(ui, typed);
         });
-        #[cfg(feature = "native")]
-        {
-            if moved {
-                let words = glyph_set::from_tokens(typed);
-                cx.app.menus_type(text, language, &words);
-            }
-            if hit.reset {
-                cx.app.menus_type_back(text, language);
-                self.typed.remove(&(n as u8));
-            }
+        if moved {
+            let words = glyph_set::from_tokens(typed);
+            cx.app.menus_type(text, language, &words);
         }
-        #[cfg(not(feature = "native"))]
-        let _ = (moved, hit);
+        if hit.reset {
+            cx.app.menus_type_back(text, language);
+            self.typed.remove(&(n as u8));
+        }
         if now.chars().any(glyph_set::is_icon) {
             let [x, y] = ui.cursor_screen_pos();
             let room = ui.content_region_avail()[0];
@@ -256,11 +244,9 @@ impl Words {
 }
 
 /// What the table lists.
-#[cfg(feature = "native")]
 pub(super) const TABLES: [(&str, &str); 2] = [("This screen", "The texts of the screen or the HUD that is picked"), ("Every string", "Every string of the level that is open")];
 
 /// The switch of the table, at the start of its bar. The one pressed.
-#[cfg(feature = "native")]
 pub(super) fn which(ui: &Ui, all: bool) -> Option<bool> {
     crate::ui::kit::tabs::switch(ui, "menus-table", &TABLES, usize::from(all)).map(|n| n == 1)
 }

@@ -420,7 +420,7 @@ fn more_rows(app: &mut App, viewport: &ViewportView, narrow: bool, hidden: &[Too
             .row());
     }
     if app.loaded_halo1().is_none() && crate::app::places::here_map(app).is_some() {
-        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New scenario tag\u{2026}", "Make a tag that lives in this scenario only")
+        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New level tag\u{2026}", "Make a tag that lives in this level only")
             .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Tool("new-tag")))
             .row());
     }
@@ -1114,7 +1114,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     let rows: Vec<MenuRow<Frame>> = vec![
         MenuRow::group("Frame"),
-        MenuItem::new(Frame::Map, "camera-frame-map", icon::MAP, "Frame scenario", "Fit the whole level in the view").shortcut(shortcuts::text(Command::FrameAll)).row(),
+        MenuItem::new(Frame::Map, "camera-frame-map", icon::MAP, "Frame level", "Fit the whole level in the view").shortcut(shortcuts::text(Command::FrameAll)).row(),
         MenuItem::new(Frame::Selection, "camera-frame-selection", icon::FOCUS, "Frame selection", "Fit the selection in the view")
             .shortcut(shortcuts::text(Command::Frame))
             .row(),

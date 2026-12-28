@@ -24,8 +24,7 @@ fn picker_width() -> f32 {
 }
 
 
-/// The Maps picker's own state: the search and the tab shown (a
-/// game's key or Content; the open level's game when none is chosen).
+/// The Open dialog keeps the selected game and list between frames.
 #[derive(Default)]
 pub struct LevelPicker {
     /// The path typed in the empty state's source setup: kept until the
@@ -57,7 +56,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
         state.package = page == 2;
         state.query = app.dialogs.open_query.take().unwrap_or_default();
     }
-    let id = super::OPEN_PACKAGE;
+    let id = super::OPEN_DIALOG;
     let mut want = ask.is_some() || (ui.is_popup_open(id) && levels != Some(false) && packages != Some(false));
     let mut picked = None;
     if let Some(path) = app.dialogs.open_path.take() {
@@ -147,7 +146,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
             let kinds = ["Levels","Tags","Packages","Recent"];
             bar::action_group(ui,|row| {
                 if let Some(i) = row.item(320.0,|ui| kit::tabs::segmented_tips(ui,&kinds,
-                    &["Levels in a game","Tags in the open level","Local and scenario packages","Recently opened levels"],"open-kinds",state.page)) {
+                    &["Levels in a game","Tags in the open level","Local and level packages","Recently opened levels"],"open-kinds",state.page)) {
                     state.page = i; d.select(0);
                 }
                 if state.page == 0 && !games.is_empty() {
@@ -285,7 +284,7 @@ pub(super) fn maps_popup(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictur
         }
         Some(Pick::Level(open)) => {
             app.frame.chain.restore(None);
-            app.dispatch(open_action(open));
+            app.dispatch(open.action());
         }
         Some(Pick::Import(id)) => app.dispatch(crate::app::Action::InstallContent(id)),
         // The level opens when its source's import ends (`App::poll_content`).
@@ -319,7 +318,7 @@ impl Choice {
     fn package(id:&str,title:&str,local:bool) -> Self {
         let prefix = if local { "open-local-package" } else { "open-package" };
         Self { id:format!("{prefix}-{id}"),title:if title.is_empty() { id } else { title }.to_owned(),
-            note:if local { "Local" } else { "Scenario" }.into(),detail:id.to_owned(),icon:Icon::Package,
+            note:if local { "Local" } else { "Level" }.into(),detail:id.to_owned(),icon:Icon::Package,
             action:Some(if local { Pick::Local(id.into()) } else { Pick::Scenario(id.into()) }),
             picture:None,off:None,location:None }
     }
@@ -349,8 +348,8 @@ fn popup_at(ui: &Ui, id: &str, at: [f32; 2], body: impl FnOnce() -> Option<Pick>
 /// The popup the VR page's scene picker opens (`ui::screens::vr`).
 pub(super) const SCENE_POPUP: &str = "##vr-scene-picker";
 
-/// The VR scene picker, the Maps picker's own component in its scene use:
-/// `Some(Some(stem))` when a level is picked, `Some(None)` for the content
+/// The VR scene picker is restricted to playable levels in the host game.
+/// Returns `Some(Some(stem))` when a level is picked, `Some(None)` for the content
 /// stage. It opens at `at`, under the scene button.
 pub(super) fn scene_popup(
     ui: &Ui,
@@ -367,11 +366,6 @@ pub(super) fn scene_popup(
         Some(Pick::Content) => Some(None),
         _ => None,
     }
-}
-
-/// The action that opens a level.
-pub(super) fn open_action(open: OpenWith) -> crate::app::Action {
-    open.action()
 }
 
 /// What the picker asks for.
@@ -431,46 +425,25 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     let mut pick = None;
     let full = ui.content_region_avail()[0];
     if ui.is_window_appearing() { ui.set_keyboard_focus_here(); }
-    let right = Some(("Content stage","vr-scene-stage","Shows a flat stage with just the content"));
     let mut list = None;
-    let mut header = |end| match end {
+    let width = bar::action_width(ui, "Content stage", ButtonKind::Ghost);
+    bar::ends(ui, full, width, |end| match end {
         End::Left => bar::action_group(ui, |row| {
             row.item(220.0, |ui| crate::ui::kit::field::Search::new("here-search", "Search levels", 220.0).show(ui, &mut state.query, &mut false));
             let entered = ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Enter);
             let query = state.query.trim().to_lowercase();
-            let mut catalog = app.level_catalog(&query);
-            catalog.tabs.retain(|t| t.key == level_sources::host::GAME);
-            let at = 0;
-            if catalog.tabs.len() > 1 {
-                let names: Vec<_> = catalog.tabs.iter().map(|t| (t.label.as_str(), "Lists the levels from this game or folder only")).collect();
-                let width = crate::ui::kit::tabs::switch_width(ui, &names);
-                if let Some(i) = row.item(width, |ui| {
-                    let labels: Vec<_> = names.iter().map(|(name, _)| *name).collect();
-                    crate::ui::kit::tabs::segmented_tips(ui, &labels, &["Lists the levels from this game or folder only"], "here-tabs", at)
-                }) {
-                    state.tab = Some(catalog.tabs[i].key.clone());
-                }
-            }
-            list = Some((query, catalog, at, entered));
+            list = Some((query.is_empty(), app.level_catalog(&query), entered));
         }),
         End::Right => {
-            if let Some((label, id, does)) = right {
-                if tips::told(ui, crate::ui::kit::button::ghost(ui, label, id), does) {
-                    pick = Some(Pick::Content);
-                }
+            if tips::told(ui, crate::ui::kit::button::ghost(ui, "Content stage", "vr-scene-stage"), "Shows a flat stage with just the content") {
+                pick = Some(Pick::Content);
             }
         }
-    };
-    if let Some((label, _, _)) = right {
-        let width = bar::action_width(ui, label, ButtonKind::Ghost);
-        bar::ends(ui, full, width, header);
-    } else {
-        header(End::Left);
-    }
-    let (query, catalog, at, entered) = list?;
-    let Some(tab) = catalog.tabs.get(at) else {
+    });
+    let (empty, catalog, entered) = list?;
+    let Some(tab) = catalog.tabs.iter().find(|t| t.key == level_sources::host::GAME) else {
         ui.dummy([0.0, 8.0]);
-        if query.is_empty() {
+        if empty {
             crate::ui::kit::feedback::empty_state(ui, theme::icon::DISC, "No levels yet", "Open a disc image, a map or a folder of maps, or put them in the disc folder");
         } else {
             crate::ui::kit::feedback::empty_state(ui, theme::icon::SEARCH, "No level matches", "Try another name or file name");
@@ -496,7 +469,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
             for e in entries {
                 let current = chosen.is_some_and(|c| c.eq_ignore_ascii_case(&e.stem));
                 let width = crate::ui::kit::tokens::size::LEVEL_CARD;
-                if let Some(p) = row.item(width, |ui| card(ui, &tab.key, e, current, true, pictures, gpu)) {
+                if let Some(p) = row.item(width, |ui| card(ui, &tab.key, e, current, pictures, gpu)) {
                     pick = Some(p);
                 }
                 if first.is_none() {
@@ -546,7 +519,7 @@ fn entry_pick(e: &Entry<'_>, scene: bool) -> Option<Pick> {
 /// One card of the grid, in tab `game` (its game key); what a click on it
 /// asks for. A level with no picture draws its poster, the placeholder
 /// every surface shares (`crate::ui::kit::card::poster::poster_of`).
-fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
+fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
     let picture = e.picture.and_then(|pic| {
         let texture = pictures.picture(gpu, &format!("level-picker-{}", e.id), pic)?;
         Some((texture, crop(pic.width, pic.height)))
@@ -572,7 +545,7 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
     if let Some(tip) = e.tooltip() {
         tips::says(ui, crate::ui::kit::tips::tooltip(&tip));
     }
-    if clicked { entry_pick(e, scene) } else { None }
+    if clicked { entry_pick(e, true) } else { None }
 }
 
 /// The UVs that crop a `w` by `h` picture to the card's thumbnail,

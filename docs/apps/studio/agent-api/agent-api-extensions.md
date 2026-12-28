@@ -491,7 +491,7 @@ the window and the API stay one path.
   both live as the `collision` row; the save writes the boxes;
   docs/tools/mesh-edit/modeling.md, "Interfaces".
 - **Interaction.** `api/interact.rs`: `clipboard.*`, `drop.check`,
-  `drop.apply` and `shortcut.list`, with the payload and target forms, in
+  `drop.apply`, `shortcut.list` and `shortcut.show`, with the payload and target forms, in
   [studio-redesign.md](../studio-redesign.md#interaction-over-the-api).
 - **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
   clusters and instanced geometry (friendly name, face count, selected,
@@ -785,8 +785,9 @@ nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?`, `replace?` | writes `skulls/<slug>.skulls.toml`, or the set's own path when it was opened from or saved to that package; when the file holds a different set, `REFUSED` naming it, unless `replace` chooses as the page does: `true` overwrites it, `false` saves a copy under a free name (`Winter-Storm 2`) |
-| `game_content.list` | `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, else what its type is), `type`, `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
-| `game_content.open` | `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content; else runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
+| `game_content.list` | `objects?` (boolean), `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, else what its type is), `type`, `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
+| `game_content.list` with `objects: true` | `search?` | The displayed map's objects, each with a decimal tag ID string, name, path, group and placements (name, position and facing in degrees). Search matches name, group and path. |
+| `game_content.open` | `objects?` (boolean), `object?` (unique name, path or decimal tag ID), `angle?` (degrees), `placement?` (zero-based), `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content. `objects` selects Objects when true or Game types when false. `object` picks a model with optional yaw `angle` or opens its `placement` in the level preview. With `id` runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
 | `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `offered`: every lens on every view, Map setup saying so where `map_mode` is null, `dirty`, `save_refused`), its `presets` (`name`, `values`) and `pending_replace` |
 | `game_type.lens` | `lens` (`rules`, `presets`, `map-setup`) | shows that lens; answers as `game_type.status` |
 | `game_type.save` | `lens`, `package?` | `rules` and `presets` save the one file, rules and presets together, to `package` or the edit target; `map-setup` the open map's map variant; `REFUSED` with the lens's `save_refused`; answers `{lens, package, path}` |

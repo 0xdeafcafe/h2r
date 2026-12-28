@@ -83,6 +83,11 @@ fn a_copy_in_the_air_is_a_closed_shell() {
     assert_eq!(seal(&[&m]), before);
     // The copy is selected, its foot cap with it.
     assert_eq!(m.selection().faces().count(), tree.len() + 1);
+    let shell: Vec<_> = m.selection().faces().collect();
+    let cap = *shell.iter().max().unwrap();
+    assert!(m.kept_foot_reason(cap).contains("plane"));
+    let at = m.flat_landing(cap, &shell).expect("a free cell of the grid");
+    assert!(at[2].abs() < 0.001);
 }
 
 #[test]

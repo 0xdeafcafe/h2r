@@ -311,11 +311,11 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     let viewport = panel(&got, "viewport");
     assert_eq!(viewport["state"], "empty");
     assert_eq!(viewport["title"], "Viewport");
-    assert_eq!(viewport["text"], "Open a scenario to get started");
+    assert_eq!(viewport["text"], "Open a level to get started");
     assert_eq!(viewport["action"]["id"], "open_source");
     assert_eq!(panel(&got, "outliner")["state"], "empty");
     assert_eq!(panel(&got, "game")["state"], "stale");
-    assert_eq!(panel(&got, "game")["text"], "No game paired: open a scenario, then start or pair a game");
+    assert_eq!(panel(&got, "game")["text"], "No game paired: open a level, then start or pair a game");
     assert_eq!(panel(&got, "pane-window-problems")["action"]["id"], "check_problems");
     // No panel is ready and blank: every one that is not ready has a line.
     for p in got["panels"].as_array().unwrap() {
@@ -745,7 +745,7 @@ fn skulls_stay_dirty_across_a_campaign_save() {
     assert_eq!(list["name"], "Changed", "{list}");
 }
 
-/// `shell.panel {panel: "outliner"}` chooses the open scenario's Outliner
+/// `shell.panel {panel: "outliner"}` chooses the open level's Outliner
 /// tab, and is refused in editor words with none open.
 #[test]
 fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
@@ -759,7 +759,7 @@ fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
     let mut blank = App::new();
     let why = api.call(&mut blank, m::SHELL_PANEL, json!({"panel": "outliner"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);
-    assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
+    assert!(why.message.starts_with("Open a level first"), "{}", why.message);
 }
 
 /// Every Modes page row is a tab from `shell.menu`: Game types (and the
@@ -925,9 +925,16 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     let mut blank = App::new();
     let why = api.call(&mut blank, m::SHELL_MENU, json!({"item": "engine-patches"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);
-    assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
-    let maps = api.call(&mut app, m::SHELL_MENU, json!({"item": "maps"})).unwrap_err();
-    assert_eq!(maps.code, code::REFUSED);
+    assert!(why.message.starts_with("Open a level first"), "{}", why.message);
+    let front = app.front_page();
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "maps"}));
+    assert!(app.dialog_open("scenarios"));
+    assert_eq!(app.front_page(), front);
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"scenarios","open":false}));
+    assert!(!app.dialog_open("scenarios"));
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item":"new-sound"}));
+    assert_eq!(app.dialogs.new_map.as_ref().unwrap().route, 3);
+    assert_eq!(app.front_page(), front);
 }
 
 #[test]
@@ -1086,7 +1093,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let links = [
-        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "films",
+        "games", "session", "rendering", "objects", "devices", "pose", "extract", "vr", "strings", "fonts", "controls", "films",
         "guide",
     ];
     let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];

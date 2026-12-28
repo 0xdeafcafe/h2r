@@ -6,18 +6,21 @@ use dear_imgui_rs::Ui;
 
 use crate::app::menus::moments::{Line, Moment, Motion, SPEEDS};
 use crate::app::pieces::Front;
+use crate::app::screen_kit::ui_kit::animation::TICKS_PER_SECOND;
+use crate::app::screen_kit::ui_kit::preview::MENU_MAP;
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::ui_screens::edit::tracks::Part;
+use crate::app::ui_screens::ingame::SHARED_MAP;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Key, Span, Switch, Timeline, Track, ink};
-use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::bar;
 use crate::ui::shell::Cx;
 
 const MOMENT_W: f32 = 110.0;
@@ -66,6 +69,36 @@ fn period(line: &Line, to: f32) -> f32 {
     (line.period_ms * (to - line.from) / was).max(1.0)
 }
 
+/// Keep the action whole even when the explanation only fits in its tooltip.
+fn map_prompt(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, tag: &str, map: &str, why: &str, width: f32) {
+    let (label, does) = match map {
+        SHARED_MAP => ("Open a level", "Choose a level on Home to edit its copy of this animation"),
+        MENU_MAP => ("Open main menu map", "Opens this screen in the main menu map so you can edit its animation"),
+        _ => ("Open map", "Opens this screen in its map so you can edit its animation"),
+    };
+    let button = Button::new("ui-animation-open-map", label, does).key(Bound::Focused("Return"));
+    let room = width - button.natural(ui) - bar::GAP - size::TOOL;
+    bar::pane_tools(ui, width, 0.0, |end| {
+        if end == bar::End::Right {
+            return;
+        }
+        if bar::centred(ui, size::button(), || button.show(ui)) {
+            if map == SHARED_MAP {
+                if let Err(why) = app.open_page("home") {
+                    app.error(why);
+                }
+            } else {
+                app.menus_open_map(tag, map, actions);
+            }
+        }
+        if ui.calc_text_size(why)[0] <= room {
+            bar::gap(ui);
+            bar::said(ui, why);
+            tips::last(ui, &Tip::new("Preview only", does).note(&format!("{map}.map\n{tag}")));
+        }
+    });
+}
+
 impl Moving {
     /// Once a frame: the moment goes on whether the pane is up or not.
     pub(super) fn follow(&mut self, cx: &mut Cx<'_, '_>) {
@@ -85,6 +118,9 @@ impl Moving {
             feedback::empty(ui, "menus-still", Icon::Clip, title, hint, None, room);
         };
         let Some(front) = front else { return nothing("Nothing is picked", "Pick a screen or a HUD to see how it moves") };
+        if cx.app.menus_needs_level(front) {
+            return nothing("No level is open", "Choose a level to preview the HUD in motion");
+        }
         let Some(moment) = cx.app.menus.play.moment(front) else {
             return nothing("Its package moves it", "A HUD of a package names its own moments. They are in State, in Design");
         };
@@ -99,7 +135,7 @@ impl Moving {
             crate::perf::keep_drawing("menus-motion");
             return;
         };
-        self.about(cx, &motion);
+        self.about(cx, front, &motion);
         let left = [room[0], (room[1] - 2.0 * size::PANE_TOOLS).max(size::ROW)];
         if let Some(why) = &motion.still {
             feedback::empty(ui, "menus-still", Icon::Clip, "Nothing moves", why, None, left);
@@ -135,7 +171,23 @@ impl Moving {
                     play.pick(all[n]);
                 }
                 bar::gap(ui);
-                bar::said(ui, &if play.shows { format!("{:.0} of {:.0} ms", play.at * 1000.0, length * 1000.0) } else { format!("{:.0} ms", length * 1000.0) });
+                let time = if matches!(front, Front::Ours(_)) && matches!(moment, Moment::Open | Moment::Close) && motion.is_some() {
+                    let rate = TICKS_PER_SECOND as f32;
+                    let ticks = (length * rate).round();
+                    if play.shows {
+                        let at = (play.at * rate + 0.001).floor().min(ticks);
+                        format!("Tick {at} of {ticks}")
+                    } else {
+                        format!("{ticks} ticks")
+                    }
+                } else if play.shows {
+                    format!("{:.0} of {:.0} ms", play.at * 1000.0, length * 1000.0)
+                } else {
+                    format!("{:.0} ms", length * 1000.0)
+                };
+                let tip = Tip::new("Time", "The playhead and the length of this animation");
+                let _skip = crate::ui::kit::touch::passed_by(ui);
+                bar::stated(ui, "menus-time", &tip, &time);
             }
             bar::End::Right => {
                 if Tool::new("ui-round", Icon::Loop, "Again and again", "Starts it over each time it ends").switch(play.round).show(ui) {
@@ -152,8 +204,11 @@ impl Moving {
     }
 
     /// The numbers of what is picked, or why there are none.
-    fn about(&mut self, cx: &mut Cx<'_, '_>, motion: &Motion) {
+    fn about(&mut self, cx: &mut Cx<'_, '_>, front: &Front, motion: &Motion) {
         let ui = cx.ui;
+        if let (Front::Menu(tag), Some(map), Some(why)) = (front, &motion.open_map, &motion.fixed) {
+            return map_prompt(ui, cx.app, cx.actions, tag, map, why, cx.room[0]);
+        }
         let mut acts = Vec::new();
         let mut one = self.span.picked.iter();
         let picked = one.next().copied().filter(|_| one.next().is_none());
@@ -167,7 +222,14 @@ impl Moving {
                 bar::said(ui, &shown);
             };
             if let Some(why) = &motion.fixed {
-                return words(why);
+                let reason = match front {
+                    Front::Ours(_) if matches!(self.of.as_ref(), Some((_, Moment::Open | Moment::Close))) => "The kit sets the timing",
+                    Front::Ours(_) => "The list sets the timing",
+                    Front::Menu(_) => "Preview only",
+                    _ => "The game sets the timing",
+                };
+                let tip = Tip::new("Fixed timing", why);
+                return bar::locked(ui, "menus-fixed", &tip, reason);
             }
             let of = match picked {
                 Some(Item::Key(id)) => Some(((id / KEYS) as usize, Some((id % KEYS) as usize))),
@@ -314,6 +376,72 @@ pub(super) fn keys(ui: &Ui, cx: &mut Cx<'_, '_>, front: Option<&Front>) {
 mod tests {
     use super::*;
     use crate::app::menus::moments::Key as At;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use dear_imgui_rs::{Condition, Key as Input};
+    use scenario_edit::fixture;
+
+    #[test]
+    fn open_map_unlocks_the_screen_from_the_animation_bar() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([560.0, 130.0], 1.0).unwrap();
+        let dir = crate::app::map_cards_tests::Temp::new("animation-map");
+        std::fs::write(dir.0.join("mainmenu.map"), fixture::fixture_with_screen()).unwrap();
+
+        // The fixture has a screen tag but no disc artwork. Draw just the
+        // animation bar, using the same tag document and opener as the page.
+        let frame = |h: &mut Headless, app: &mut App, focus: bool| {
+            let mut motion = Motion::default();
+            app.menus_track_access(fixture::SCREEN_TAG, &mut motion);
+            let mut actions = Vec::new();
+            h.draw(|ui| {
+                crate::ui::kit::begin_frame(ui);
+                ui.window("Animation").position([0.0; 2], Condition::Always).size([550.0, 120.0], Condition::Always).build(|| {
+                    if let (Some(map), Some(why)) = (&motion.open_map, &motion.fixed) {
+                        assert_eq!(why, "Open the map to edit this animation.");
+                        if focus {
+                            crate::ui::kit::keys::take();
+                            ui.set_keyboard_focus_here();
+                            ui.set_nav_cursor_visible(true);
+                        }
+                        map_prompt(ui, app, &mut actions, fixture::SCREEN_TAG, map, why, 510.0);
+                    }
+                });
+                crate::ui::kit::end_frame(ui);
+            }).unwrap();
+            for action in actions {
+                app.dispatch(action);
+            }
+        };
+        let button = "Open main menu map###ui-animation-open-map";
+        for keyboard in [false, true] {
+            let mut app = App::new();
+            app.set_data_root(dir.0.join("data"));
+            app.dispatch(Action::OpenSource(dir.0.clone()));
+            app.dispatch(Action::UiPick(crate::app::Pick::retail(fixture::SCREEN_TAG)));
+            assert_eq!(app.loaded_map(), None);
+            frame(&mut h, &mut app, keyboard);
+            frame(&mut h, &mut app, false);
+            let (_, at) = h.scene.find(button).unwrap();
+            if !keyboard {
+                h.mouse(at, false);
+                frame(&mut h, &mut app, false);
+            }
+            for down in [true, false] {
+                if keyboard {
+                    h.hold(Input::Enter, down);
+                } else {
+                    h.mouse(at, down);
+                }
+                frame(&mut h, &mut app, false);
+            }
+            assert_eq!(app.loaded_map(), Some(MENU_MAP));
+            assert_eq!(app.ui_retail_tag(fixture::SCREEN_TAG), Ok(fixture::id(4)));
+            assert_eq!(app.ui_tracks_off(), None);
+            assert_eq!(app.front_doc(), Some(crate::app::shell::Doc::Tag(fixture::id(4))));
+            frame(&mut h, &mut app, false);
+            assert!(h.scene.find(button).is_err());
+        }
+    }
 
     fn line() -> Line {
         let key = |n, alpha, shift| At { n, at: n as f32 * 0.1, alpha, shift };

@@ -29,7 +29,7 @@ pub struct DialogInfo {
 pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command pane", about: "Search commands and destinations without running a result", window: false },
-    DialogInfo { id: "new-map", label: "New scenario", about: "New with Level selected. Choose a starter, name and game types", window: false },
+    DialogInfo { id: "new-map", label: "New", about: "New with Level selected. Choose a starter, name and game types", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: paint one, bring one in or have one made, and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Games", about: "The Games page: every disc and folder of maps, its conversion, what failed and what was left out", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
@@ -41,7 +41,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "settings", label: "Settings", about: "The Settings page: which kinds of long job a notification tells of", window: false },
     DialogInfo { id: "kit", label: "Component kit", about: "The component kit page: every part of the window in every state", window: false },
     DialogInfo { id: "generate-lightmaps", label: "Generate lightmaps", about: "The Generate lightmaps page: bake maps one after another and follow the queue", window: false },
-    DialogInfo { id: "scenarios", label: "Scenarios", about: "Open levels, tags, packages and recent levels", window: false },
+    DialogInfo { id: "scenarios", label: "Open", about: "Open levels, tags, packages and recent levels", window: false },
     DialogInfo { id: "open-package", label: "Open package", about: "Open with Packages selected", window: false },
     DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
 ];
@@ -59,7 +59,7 @@ pub struct Dialogs {
     pub new_map: Option<NewMapForm>,
     pub(crate) level_draft: Option<NewMapForm>,
     pub(crate) tag_draft: Option<super::assets::NewTagDraft>,
-    /// The build running was asked for by the dialog (or File > New scenario):
+    /// The build running was asked for by the dialog (or File > New):
     /// the new map opens in block-out ([`App::land_new_map`]).
     pub land: bool,
     /// Popups the window draws: `(id, open)`, in the order asked.
@@ -153,7 +153,7 @@ impl App {
             }
             return Ok("git");
         }
-        let info = DIALOGS.iter().find(|d| d.id == id || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
+        let info = DIALOGS.iter().find(|d| d.id.eq_ignore_ascii_case(id) || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();
             DialogError::Unknown(format!("no dialog {id:?}: the dialogs are {}", ids.join(", ")))
         })?;
@@ -268,7 +268,7 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
                     .find(|name| *name == text)
                     .ok_or_else(|| DialogError::Invalid(format!("no starter {text:?} (map.templates lists them)")))?;
             }
-            other => return Err(DialogError::Invalid(format!("the New scenario dialog takes name, kind, starter and replace, not {other}"))),
+            other => return Err(DialogError::Invalid(format!("the New dialog takes name, kind, starter and replace, not {other}"))),
         }
     }
     Ok(())
@@ -286,7 +286,7 @@ mod tests {
         let form = app.dialogs.new_map.clone().unwrap();
         assert_eq!((form.title.as_str(), form.template, form.kind), ("Hill", "empty", Kind::Campaign));
         assert!(app.dialog_open("new-map"));
-        app.dialog_set("New scenario", false, &Value::Null, false).ok().unwrap();
+        app.dialog_set("New", false, &Value::Null, false).ok().unwrap();
         assert!(!app.dialog_open("new-map"));
     }
 

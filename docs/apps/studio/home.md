@@ -28,8 +28,8 @@ work. How it looks is in [design/start.md](design/start.md).
 
 | Part | Does |
 |---|---|
-| **New** | A row for each thing that can be made. Cmd+N opens the toolbar's New list there. What needs a level or a model is off until there is a disc, and says so |
-| **Open: A level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`, Cmd+O). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
+| **New** | A row for each thing that can be made. Cmd+N opens the New dialog with Level selected. What needs a level or a model is off until there is a disc, and says so |
+| **Open: A level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`, Cmd+O). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). **Browse** takes a path or offers **Choose disc or map** and **Choose folder**. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
 | **Open: Anything, by name** | The command bar. It is on without a disc: it runs commands too |
 | **Open: A file from this computer** | A file for the package edits are saved to (`App::take_file`), as a file dropped on the window |
 | **Open: A console, phone or headset** | [Devices](design/devices.md) |

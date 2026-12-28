@@ -1334,7 +1334,7 @@ impl Lay {
         // Every point there is, to see what can be picked.
         let points = (mode == Mode::Point).then(|| Mark::Dots { at: &laid.points().at, ink: t::MESH_EDGE, picked: false });
         let lit_dots = |picked| [Mark::Dots { at: picked, ink: t::MARK, picked: true }, Mark::Dots { at: dots[1], ink: t::KEYFRAME, picked: true }];
-        let hit = easel.show(ui, room, &mut self.view, |hit| {
+        let hit = crate::ui::uv::sheet(ui, room, &mut self.view, easel, &pinned, |hit| {
             let mut marks: Vec<Mark<'_>> = below.into_iter().collect();
             if let Some(held) = held {
                 let map = match &mut grab {
@@ -1354,7 +1354,6 @@ impl Lay {
             } else {
                 marks.extend(lies.marks(&ways).into_iter().chain(points).chain(lit_dots(dots[0])));
             }
-            marks.extend(pinned.iter().map(|at| Mark::Corner { at: *at, held: true }));
             if let Some((lines, _)) = &self.plan {
                 marks.push(Mark::Rim { lines, ink: t::KEYFRAME, dashed: true });
             }

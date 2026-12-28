@@ -13,6 +13,22 @@ thread_local! {
     static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
+/// A read-only position label beside a projected handle. Hide it when
+/// off the picture or under another recorded label.
+pub(crate) fn offset_label(ui: &Ui, at: [f32; 2], origin: [f32; 2], size: [f32; 2], words: &str) {
+    let [w, h] = ui.calc_text_size(words);
+    let [x, y] = [at[0] + 14.0, at[1] + 14.0];
+    if x < origin[0] || y < origin[1] || x + w > origin[0] + size[0] || y + h > origin[1] + size[1] { return; }
+    if overlay_texts().iter().any(|note| {
+        let [l, t, r, b] = note.rect;
+        x < r && x + w > l && y < b && y + h > t
+    }) { return; }
+    let ink = theme::paint();
+    ink.add_text([x + 1.0, y + 1.0], [0.0, 0.0, 0.0, 0.9], words);
+    ink.add_text([x, y], super::tokens::TEXT, words);
+    record_overlay(words, [x, y], [w, h]);
+}
+
 /// Starts recording this frame's text.
 pub(super) fn begin() {
     OVERLAY.with(|d| *d.borrow_mut() = Some(Vec::new()));

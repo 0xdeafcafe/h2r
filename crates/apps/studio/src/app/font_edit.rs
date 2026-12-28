@@ -902,6 +902,8 @@ pub struct FontEdit {
     pub list: Result<Vec<Listed>, String>,
     pub open: Option<OpenFont>,
     pub unit: Option<u16>,
+    /// Open the painting desk on this unit, sample line and magnification.
+    pub(crate) show_glyph: Option<(u16, Option<String>, usize)>,
     pub brush: Brush,
     pub painting: Option<Painting>,
     /// Where Save writes it.
@@ -924,6 +926,7 @@ impl Default for FontEdit {
             list: Err(NO_SOURCE.into()),
             open: None,
             unit: None,
+            show_glyph: None,
             brush: Brush { size: 1.0, hardness: 1.0, ..Brush::default() },
             painting: None,
             save_path: String::new(),
@@ -980,6 +983,7 @@ impl FontEdit {
         self.open = Some(OpenFont::new(name, origin, bytes)?);
         self.save_path.clear();
         self.unit = None;
+        self.show_glyph = None;
         self.painting = None;
         Ok(())
     }

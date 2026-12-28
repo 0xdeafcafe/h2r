@@ -5,7 +5,8 @@
 use dear_imgui_rs::Ui;
 
 use super::row;
-use crate::app::App;
+use crate::app::{Action, App};
+use crate::update::Restart;
 use crate::app::activity::Task;
 use crate::app::frame::Drawer;
 use crate::plain;
@@ -35,6 +36,7 @@ enum Does {
     /// It says there is no document, and is not pressed.
     Nothing,
     Game,
+    Restart(Restart),
     /// The Devices page, at the device this names.
     Device,
 }
@@ -133,6 +135,17 @@ impl Studio {
         if nothing {
             cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-nothing", "Nothing open", "Open a level, a tag or a package") });
         }
+        // The kit fits cells from the right, so a restart stays beside the game
+        // even when document facts have to give way.
+        let compact = r.size[0] < 960.0;
+        for item in app.update.bar_items() {
+            let (id, short) = match item.kind {
+                Restart::Studio => ("update-Studio", "Restart ick"),
+                Restart::Game => ("update-Game", "Restart game"),
+            };
+            let (words, tip) = if compact { (short, format!("{}\n{}", item.label, item.tip)) } else { (item.label, item.tip) };
+            cells.push(Cell { icon: Some(Icon::Repeat), ..Cell::new(Does::Restart(item.kind), id, words, tip) });
+        }
         let view = self.play.play.displayed_link(app);
         let mut state = view.in_short(self.play.play.rest(app), |map| app.name_of_map(map));
         if let Some(more) = view.issue_summary() {
@@ -145,20 +158,30 @@ impl Studio {
                 LinkTone::Error => Some(Icon::Error),
                 _ => None,
             },
-            ..Cell::new(Does::Game, "link-pill", crate::ui::kit::words::fit(ui, &one_line(&state), WORDS_MAX), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
+            ..Cell::new(Does::Game, "link-pill", crate::ui::kit::words::fit(ui, &one_line(&state), if compact { 132.0 } else { WORDS_MAX }), view.why.as_deref().map_or_else(|| does.to_owned(), |why| plain::shown(why).into_owned()))
         });
-        let info = match app.status_bar() {
-            Some(editor_core::Status::Info(words)) if !words.is_empty() => Some(one_line(&plain::said(words))),
-            _ => None,
-        };
         let playing = app.pairing.input.captured();
-        let stated = self.hint.clone();
-        let ready = || match app.session.map_name() {
-            Some(map) if playing => format!("Playing {}. {}", app.name_of_map(map), self.played_as(app)),
-            _ if said.hint.is_empty() => "Ready".to_owned(),
-            _ => host_shell::words::say(&said.hint).into_owned(),
+        // Every information line is already in the log. Connection details
+        // belong there, with the short connection state in the game cell.
+        let hint = if let Some(step) = self.held_step() {
+            crate::ui::states::loading(ui, &crate::app::panel_state::Loading::step(step).quiet());
+            one_line(&plain::said(step))
+        } else if let Some(title) = app.restart_opening() {
+            let opening = format!("Opening {}", one_line(&plain::said(title)));
+            crate::ui::states::loading(ui, &crate::app::panel_state::Loading::step(&opening).quiet());
+            opening
+        } else if let Some(hint) = self.hint.as_deref().filter(|s| !s.is_empty()) {
+            host_shell::words::say(hint).into_owned()
+        } else if let Some(map) = app.session.map_name().filter(|_| playing) {
+            format!("Playing {}. {}", app.name_of_map(map), self.played_as(app))
+        } else if !said.hint.is_empty() {
+            host_shell::words::say(&said.hint).into_owned()
+        } else {
+            match app.status_bar() {
+                Some(editor_core::Status::Info(words)) if !words.is_empty() && !words.starts_with("pairing with the game at ") => one_line(&plain::said(words)),
+                _ => "Ready".to_owned(),
+            }
         };
-        let hint = info.or(stated).unwrap_or_else(ready);
         let mode = match (playing, nothing) {
             (true, _) => Mode::Playing,
             (_, true) => Mode::Nothing,
@@ -191,6 +214,8 @@ impl Studio {
                 app.devices.picked = edited.map(|(id, _)| id);
                 crate::ui::screens::devices::open(app);
             }
+            Some(Does::Restart(Restart::Studio)) => app.dispatch(Action::RestartStudio),
+            Some(Does::Restart(Restart::Game)) => self.restart_game(),
             Some(Does::Game | Does::Nothing) | None => {}
         }
         let corner = [r.pos[0] + r.size[0] - space::ICON, r.pos[1] - 2.0];
@@ -245,6 +270,23 @@ mod tests {
         assert_eq!(app.unseen_error(), None);
         h.frame(&mut app, 1.0 / 60.0).unwrap();
         assert!(h.scene.find("##status-row>###status-error").is_err());
+    }
+
+    #[test]
+    fn restart_is_available_beside_the_game_at_both_widths() {
+        use crate::script::{Button, Step};
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        for width in [640.0, 1440.0] {
+            let Ok(mut h) = Headless::new([width, 640.0], 1.0) else { return };
+            let mut app = App::new();
+            app.update.require_restart("the redraw mode");
+            h.frames(&mut app, 4).unwrap();
+            let restart = "##status-row>###update-Studio";
+            h.scene.find(restart).unwrap();
+            assert!(h.scene.find("##studio-bar>###update-Studio").is_err());
+            h.step(&mut app, &Step::Click(restart.into(), Button::Left)).unwrap();
+            assert!(app.update.relaunch_requested());
+        }
     }
 
     /// The game's cell and the words of the panes put away stay in the

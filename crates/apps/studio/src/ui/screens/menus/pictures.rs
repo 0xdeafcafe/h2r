@@ -63,6 +63,7 @@ impl Pictures {
         };
         match got {
             None => {
+                crate::perf::keep_drawing("menus");
                 self.wanted.push(front.clone());
                 Small::Coming
             }
@@ -98,7 +99,8 @@ impl Pictures {
     /// Before anything of a frame is drawn with them: those that are no
     /// longer shown leave the graphics card.
     pub(in crate::ui::screens) fn begin(&mut self, cx: &mut Cx<'_, '_>) {
-        self.wanted.clear();
+        // Properties can ask for a destination after the document was
+        // painted. Only end() drains the queue, including those requests.
         if self.sent.len() > KEEP {
             cx.studio.map_list.forget(cx.gpu, KEY);
             self.sent.clear();

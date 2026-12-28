@@ -1408,7 +1408,7 @@ fn go_to_anything_finds_a_tag_a_package_an_item_and_a_command_with_no_map_open()
     let scenario = palette_entry(&found, Kind::Tag, "fixture");
     let package = palette_entry(&found, Kind::Package, "Map kit");
     let item = palette_entry(&found, Kind::Item, "tags/map_kit.weap.yaml");
-    let command = palette_entry(&found, Kind::Command, "Open editor: Scenario");
+    let command = palette_entry(&found, Kind::Command, "Open editor: Level");
 
     // Running the command opens its editor.
     app.dispatch(command.action);

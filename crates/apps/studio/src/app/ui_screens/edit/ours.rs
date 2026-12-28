@@ -390,7 +390,7 @@ pub fn whole(doc: &ScreenDoc, w: &Widget) -> Option<String> {
 /// (docs/extensions/game/ui-builder.md "The settings dialog"): the header's icon
 /// and lines and the help block. Their words are the doc's; their places
 /// are `design.yaml`'s.
-fn settings_part(id: &str) -> bool {
+pub(crate) fn settings_part(id: &str) -> bool {
     matches!(id, "header.name" | "header.about" | "description") || id.starts_with("art.")
 }
 
@@ -572,6 +572,10 @@ impl Slot<'_> {
 /// dialog's header line is its `settings:` block; its help block is the
 /// rows' helps.
 fn revert_widget(doc: &mut ScreenDoc, base: &ScreenDoc, id: &str) -> Result<(), String> {
+    if doc.settings.is_some() && id == "caption" && !base.widgets.contains_key(id) {
+        doc.widgets.shift_remove(id);
+        return Ok(());
+    }
     if doc.settings.is_some() && settings_part(id) {
         match id {
             "header.name" | "header.about" => doc.settings = base.settings.clone(),
@@ -805,6 +809,9 @@ impl Ours {
         let before = self.doc(screen)?.clone();
         let mut after = before.clone();
         apply(screen, &mut after, w, &change)?;
+        if w.id == "caption" && after.settings.is_some() {
+            parse(screen, &to_yaml(&after))?;
+        }
         let what = match &change {
             Change::Rect(r) => format!("{} to {r:?}", w.id),
             Change::Text(t) => format!("{} text to {t:?}", w.id),

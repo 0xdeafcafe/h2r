@@ -29,6 +29,62 @@ pub struct Surgery {
     /// The snipped instance placement the move fields act on, when one is
     /// picked: (definition, placement).
     pub instance: Option<(usize, usize)>,
+    pub(crate) cut: Option<std::sync::Arc<Cut>>,
+}
+
+/// A transaction receipt, never written into the level. The serial follows
+/// the undo stack, including a save which sets a placement into its room.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Cut {
+    pub room: Target,
+    pub step: u64,
+    pub origin: [f32; 3],
+    pub at: [f32; 3],
+    pub rim: Vec<[[f32; 3]; 2]>,
+    pub foot: Vec<[[f32; 3]; 2]>,
+    pub faces: Vec<geometry_edit::mesh_edit::FaceId>,
+    pub caps: Vec<geometry_edit::mesh_edit::FaceId>,
+    pub reason: Option<&'static str>,
+    pub copy: bool,
+    pub opening: bool,
+    pub placed: Option<(usize, usize)>,
+}
+
+impl Surgery {
+    pub(crate) fn last(&self, session: &geometry_edit::GeometrySession) -> Option<&Cut> {
+        let cut = self.cut.as_deref()?;
+        session.mesh(cut.room)?;
+        if let Some((definition, _)) = cut.placed
+            && session.snipped().get(definition).is_some_and(|p| p.placements.is_empty())
+        {
+            return None;
+        }
+        session.steps(true).any(|(step, _)| step == cut.step).then_some(cut)
+    }
+}
+
+impl Cut {
+    fn before(mesh: &geometry_edit::mesh_edit::Mesh, room: Target, matrix: [[f32; 4]; 3], kind: SnipKind) -> Option<Self> {
+        let (foot, hole) = mesh.snip_rim().ok()?;
+        let origin = mesh.snip_pivot().ok()?;
+        let xf = geometry_edit::mesh_edit::Affine { rows: matrix }.about(origin);
+        let faces: Vec<_> = mesh.selection().faces().collect();
+        let rim = if foot.is_empty() {
+            faces.iter().flat_map(|&f| mesh.face_edges(f)).map(|e| mesh.edge_verts(e).map(|v| mesh.position(v))).collect()
+        } else { foot.clone() };
+        Some(Self {
+            step: 0, room, origin, at: xf.apply(origin), rim, faces, caps: Vec::new(), reason: None,
+            foot: foot.iter().map(|edge| edge.map(|v| xf.apply(v))).collect(),
+            copy: matches!(kind, SnipKind::Structure { copy: true } | SnipKind::InstanceCopy),
+            opening: !hole.is_empty(),
+            placed: None,
+        })
+    }
+
+    pub(crate) fn offset(&self) -> String {
+        let [x, y, z] = geometry_edit::mesh_edit::math::sub(self.at, self.origin);
+        format!("Moved by   {x:+.2}   {y:+.2}   {z:+.2}")
+    }
 }
 
 /// One surgery command.
@@ -103,7 +159,30 @@ impl App {
             }
             SurgeryAction::Snip { to, matrix, role, landmark } => {
                 let t = self.surgery_area()?;
+                let mesh = self.modeling.session.mesh(t).ok_or(OPEN_FIRST)?;
+                let before = Cut::before(mesh, t, matrix, to);
+                let first_new = mesh.id_marks().2;
                 let got = self.modeling.session.snip_with_source(t, to, matrix, role, landmark).map_err(|e| e.to_string())?;
+                if let Some(mut cut) = before
+                    && let Some(step) = self.modeling.session.step_serial()
+                {
+                    cut.step = step;
+                    match got {
+                        Snip::Instance { definition, placement } => {
+                            cut.placed = Some((definition, placement));
+                            cut.reason = (!cut.foot.is_empty()).then_some("The foot stays closed until it is set into the room");
+                        }
+                        Snip::Structure => {
+                            let after = self.modeling.session.mesh(t).ok_or(OPEN_FIRST)?;
+                            // Copied faces are appended first. Hole caps are never selected.
+                            let start = first_new + if cut.copy { cut.faces.len() as u32 } else { 0 };
+                            cut.faces = after.selection().faces().collect();
+                            cut.caps = cut.faces.iter().copied().filter(|f| f.0 >= start).collect();
+                            cut.reason = cut.caps.first().map(|&cap| after.kept_foot_reason(cap));
+                        }
+                    }
+                    self.surgery.cut = Some(std::sync::Arc::new(cut));
+                }
                 match got {
                     Snip::Instance { definition, placement } => {
                         self.surgery.instance = Some((definition, placement));
@@ -121,7 +200,8 @@ impl App {
                 Ok(())
             }
             SurgeryAction::Join { first, second } => {
-                self.surgery_area()?;
+                // The two cap handles identify the inputs even with no room
+                // faces selected. The kernel checks structure and ownership.
                 let joined = self.modeling.session.join_snipped(first, second).map_err(|e| e.to_string())?;
                 self.surgery.instance = Some((joined, 0));
                 Ok(())
@@ -132,6 +212,16 @@ impl App {
                     .session
                     .place(definition, placement, matrix, copy)
                     .map_err(|e| e.to_string())?;
+                if let Some(cut) = self.surgery.cut.as_mut().filter(|c| c.placed == Some((definition, placement)))
+                    && let Some(step) = self.modeling.session.step_serial()
+                {
+                    let cut = std::sync::Arc::make_mut(cut);
+                    let xf = geometry_edit::mesh_edit::Affine { rows: matrix }.about(cut.at);
+                    cut.foot = cut.foot.iter().map(|edge| edge.map(|v| xf.apply(v))).collect();
+                    cut.at = xf.apply(cut.at);
+                    cut.placed = Some((definition, at));
+                    cut.step = step;
+                }
                 self.surgery.instance = Some((definition, at));
                 Ok(())
             }

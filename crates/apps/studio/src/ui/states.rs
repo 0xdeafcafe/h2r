@@ -431,7 +431,7 @@ mod tests {
                     error(ui, &Failure::new("The disc did not open", "Error: not an Xbox image").fix(Fix::ShowLog));
                     stale_line(ui, "No game paired");
                     crate::ui::kit::words::help(ui, "states-test", "Long help lives here, not in a tooltip.");
-                    draw(ui, &State::empty_with("Open a scenario to get started", Fix::OpenSource), true);
+                    draw(ui, &State::empty_with("Open a level to get started", Fix::OpenSource), true);
                 });
             })
             .unwrap();

@@ -1279,6 +1279,7 @@ pub mod method {
     pub const DROP_CHECK: &str = "drop.check";
     pub const DROP_APPLY: &str = "drop.apply";
     pub const SHORTCUT_LIST: &str = "shortcut.list";
+    pub const SHORTCUT_SHOW: &str = "shortcut.show";
     pub const GEOMETRY_LIST: &str = "geometry.list";
     pub const GEOMETRY_OPEN: &str = "geometry.open";
     pub const GEOMETRY_CLOSE: &str = "geometry.close";
@@ -1519,6 +1520,18 @@ pub mod method {
     pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
     // The Captures page (docs/apps/studio/design/captures.md).
     pub const FILMS_PAGE: &str = "films.page";
+    // Cursors and buttons, the selected package's pointer and controller sets.
+    pub const CONTROLS_LIST: &str = "controls.list";
+    pub const CONTROLS_OPEN: &str = "controls.open";
+    pub const CONTROLS_READ: &str = "controls.read";
+    pub const CONTROLS_NEW: &str = "controls.new";
+    pub const CONTROLS_SET: &str = "controls.set";
+    pub const CONTROLS_DELETE: &str = "controls.delete";
+    pub const CONTROLS_UNDO: &str = "controls.undo";
+    pub const CONTROLS_DISCARD: &str = "controls.discard";
+    pub const CONTROLS_PREVIEW: &str = "controls.preview";
+    pub const CONTROLS_SAVE: &str = "controls.save";
+
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";

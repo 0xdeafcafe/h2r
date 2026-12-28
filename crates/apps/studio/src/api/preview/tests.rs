@@ -30,6 +30,8 @@ struct World {
     held: Option<String>,
     spawned: Option<[f64; 3]>,
     hide_hud: bool,
+    map: Option<String>,
+    capture_hidden: Vec<bool>,
     /// The frame `render.capture` writes is black.
     black: bool,
 }
@@ -40,7 +42,7 @@ impl Reader for Level {
     fn status(&mut self) -> GameStatus {
         GameStatus {
             tick: Some(self.1),
-            map: Some("example".into()),
+            map: Some(self.0.lock().unwrap().map.clone().unwrap_or_else(|| "example".into())),
             mode: Some("multiplayer".into()),
             bsp: Some(0),
         }
@@ -128,6 +130,7 @@ impl Game {
             });
         }
         host("render.capture", Access::Read, |w, _, dir| {
+            w.capture_hidden.push(w.hide_hud);
             let path = dir.join(format!("frame-{}.png", w.calls.len()));
             write_png(&path, if w.black { 0 } else { 128 });
             Ok(json!({"path": path.display().to_string(), "tick": 200, "present": 190, "scene_hash": null}))
@@ -423,6 +426,108 @@ fn a_hud_preview_shows_the_hud_and_puts_the_cheat_back() {
     let sets: Vec<Value> = game.calls("cheat.set").iter().map(|c| c["value"].clone()).collect();
     assert_eq!(sets, [json!(false), json!(true)]);
     assert!(game.world.lock().unwrap().hide_hud);
+}
+
+#[test]
+fn a_backdrop_is_a_separate_clean_still_for_one_game_and_its_hud() {
+    use crate::app::Action;
+    use crate::app::menus::{MenusAction, Size};
+    use crate::app::pieces::Show;
+
+    let game = Game::start("back");
+    game.world.lock().unwrap().map = Some("hudtest".into());
+    let map = game.dir.join("hudtest.map");
+    std::fs::write(&map, hud_edit::fixture::build().0).unwrap();
+    let mut app = App::new();
+    app.set_data_root(game.dir.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    app.inline(|app| app.dispatch(Action::BrowseTags(Some("hudtest".into()))));
+    let tag = crate::app::tag_api::find_tag(app.shown_tags(), r"nhdt:invented\hud\player").unwrap();
+    let address = app.tag_address(tag).unwrap();
+    app.hop_to(address, "primary");
+    assert!(app.hud_show_tag(r"invented\hud\player"));
+    let front = app.flat_front().unwrap();
+    let draft = app.hud.shot().unwrap().picture.canvas.rgba.clone();
+    let mut api = Api::new();
+    app.pairing.published = Some(json!({
+        "state":"connected", "socket":game.path.display().to_string(),
+        "session":{"instance":1}, "map":"hudtest", "paused":false
+    }));
+    app.board_service(&mut api);
+    assert!(game.calls("cheat.list").is_empty());
+    assert!(app.hud_on_game(&front, [640, 480]).is_none());
+    app.hud_backdrop(true).unwrap();
+    app.board_service(&mut api);
+    let id = api.call(&mut app, m::GAME_RESULT, json!({})).unwrap()["id"].as_u64().unwrap();
+    let result = finish(&mut api, &mut app, id);
+    assert_eq!(result["state"], "done", "{result}");
+    app.board_service(&mut api);
+    assert!(!app.board.backdrop_pending());
+    let picture = app.hud_on_game(&front, [640, 480]).unwrap();
+    assert_eq!(&picture.rgba[..4], &[128, 128, 128, 255]);
+    let panel = (404 * 640 + 48) * 4;
+    assert_eq!(&picture.rgba[panel..panel + 4], &draft[panel..panel + 4]);
+    assert_ne!(&picture.rgba[panel..panel + 4], &picture.rgba[..4]);
+    assert!(Arc::ptr_eq(&picture, &app.hud_on_game(&front, [640, 480]).unwrap()));
+    assert_eq!(app.hud.shot().unwrap().picture.canvas.rgba, draft);
+    assert!(app.board.taken().is_none() && app.bench_stage.capture.is_none());
+    // The meter's empty end blends once into the photograph, never the
+    // checker. A new drawing keeps the same clean frame.
+    let mut state = app.hud.state.clone();
+    state.body = 0.25;
+    app.dispatch(Action::HudState(Box::new(state)));
+    let faded = app.hud_on_game(&front, [640, 480]).unwrap();
+    let green = (392 * 640 + 78) * 4 + 1;
+    assert_ne!(faded.rgba[green], picture.rgba[green]);
+    assert_ne!(faded.rgba[green], app.hud.shot().unwrap().picture.canvas.rgba[green]);
+    app.board.show = Show::Before;
+    assert!(app.hud_on_game(&front, [640, 480]).is_none());
+    app.board.show = Show::Now;
+    app.dispatch(Action::Menus(MenusAction::Size(Size::Wide)));
+    app.shapes.centred = true;
+    app.board_service(&mut api);
+    let wide = app.hud_on_game(&front, [1120, 480]).unwrap();
+    let moved = (404 * 1120 + 48 + 240) * 4;
+    assert_eq!(&wide.rgba[moved..moved + 4], &draft[panel..panel + 4]);
+    assert_eq!(game.world.lock().unwrap().capture_hidden, [true]);
+    assert!(!game.world.lock().unwrap().hide_hud);
+    app.pairing.published.as_mut().unwrap()["session"]["instance"] = json!(2);
+    app.board_service(&mut api);
+    assert!(app.hud_on_game(&front, [1120, 480]).is_none());
+    assert!(!app.board.backdrop_on());
+}
+
+#[test]
+fn a_failed_backdrop_restores_the_hud_and_never_uses_a_window_frame() {
+    let game = Game::start("back-fail");
+    let mut app = game.app();
+    let mut api = Api::new();
+    let take = |api: &mut Api, app: &mut App, level: &str| {
+        let started = api.call(app, m::GAME_PREVIEW, json!({"what":"backdrop", "target":level})).unwrap();
+        finish(api, app, started["id"].as_u64().unwrap())
+    };
+    assert_eq!(take(&mut api, &mut app, "another")["state"], "failed");
+    assert!(game.calls("cheat.set").is_empty());
+    game.world.lock().unwrap().hide_hud = true;
+    assert_eq!(take(&mut api, &mut app, "example")["state"], "done");
+    assert!(game.calls("cheat.set").is_empty());
+    game.world.lock().unwrap().black = true;
+    assert_eq!(take(&mut api, &mut app, "example")["state"], "failed");
+    assert!(game.world.lock().unwrap().hide_hud);
+    game.world.lock().unwrap().hide_hud = false;
+    game.agent.add_method("render.capture", Access::Read, |_| Err(RpcError::new(game_code::UNAVAILABLE, "no frame")));
+    game.agent.add_method("host.screenshot", Access::Read, |_| panic!("a window frame may still contain the HUD"));
+    let result = take(&mut api, &mut app, "example");
+    assert_eq!(result["state"], "failed", "{result}");
+    assert!(result["capture"].is_null());
+    assert!(!game.world.lock().unwrap().hide_hud);
+    let set: Vec<_> = game.calls("cheat.set").into_iter().map(|c| c["value"].clone()).collect();
+    assert_eq!(set, [json!(true), json!(false)]);
+    game.agent.add_method("cheat.list", Access::Read, |_| Ok(json!({"cheats":[]})));
+    let result = take(&mut api, &mut app, "example");
+    assert_eq!(result["state"], "failed");
+    assert!(!result["steps"].as_array().unwrap().contains(&json!("render.capture")));
+    assert_eq!(game.calls("cheat.set").len(), 2);
 }
 
 #[test]

@@ -251,15 +251,16 @@ fn other(ui: &Ui, d: &Body<'_>, app: &App, form: &mut NewMapForm) -> Option<Stri
 fn start(app: &mut App, form: &NewMapForm, actions: &mut Vec<Action>) {
     match form.route {
         1 => app.new_tag_from_form(form.clone()),
-        2 => app.open_tool_page(crate::app::shell::LinkPage::NewPicture),
+        2 => actions.push(Action::Go(crate::app::shell::Dest::Key(crate::app::shell::LinkPage::NewPicture.key().into()))),
         3 => actions.push(Action::Mix(crate::app::mixes::MixAction::New)),
         4 => if let Some(id) = &form.voice { app.new_voice_edit(id); },
         5 => {
             use rules_edit::Replacement;
             let next = form.rules.clone().map_or(Replacement::Blank, Replacement::Starter);
-            let made = app.rules_replace(next);
-            if let Err(why) = if made == Ok(true) { app.open_page("rules") } else { made.map(|_| ()) } {
-                app.error(why);
+            match app.rules_replace(next) {
+                Ok(true) => actions.push(Action::Go(crate::app::shell::Dest::Key("rules".into()))),
+                Ok(false) => {}
+                Err(why) => app.error(why),
             }
         }
         6 => app.new_shots(),

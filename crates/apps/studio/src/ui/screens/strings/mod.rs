@@ -13,10 +13,12 @@
 #[cfg(feature = "native")]
 mod labels;
 mod lines;
+#[cfg(any(feature = "native", feature = "web-screens"))]
+mod linked;
 mod pick;
 mod side;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use dear_imgui_rs::{ListClipper, MouseButton, Ui};
 #[cfg(test)]
@@ -81,12 +83,13 @@ pub(in crate::ui) struct Strings {
     /// Those the table shows.
     shown: Vec<usize>,
     /// What `shown` was worked out from, besides the lines.
-    asked: Option<(String, Option<String>, Option<(usize, bool)>)>,
+    asked: Option<(String, Option<String>, Option<(usize, bool)>, u64)>,
     /// The key of the one picked, and its table's tag.
     on: Option<(String, String)>,
     /// Bring the one picked into sight.
     go: bool,
     field: side::Field,
+    bands: side::Bands,
     icons: Icons,
     #[cfg(feature = "native")]
     labels: labels::Labels,
@@ -102,12 +105,20 @@ fn level(app: &App) -> Option<&str> {
 impl Strings {
     /// The table with its tools over it, for the foot of the menus' page:
     /// `lead` draws what stands before them.
-    #[cfg(feature = "native")]
+    #[cfg(any(feature = "native", feature = "web-screens"))]
     pub(in crate::ui::screens) fn foot(&mut self, cx: &mut Cx<'_, '_>, lead_w: f32, mut lead: impl FnMut(&Ui)) {
         self.ready(cx);
+        cx.app.menus.typed.dock_focus |= cx.focused;
         let (ui, room) = (cx.ui, cx.room);
-        let right = FIND_W + LANGUAGE_W + size::TOOL;
-        bar::pane_bar(ui, "strings-foot", room[0], right.min((room[0] - lead_w).max(0.0)), |end, _| match end {
+        let matches = match self.shown.len() {
+            1 => "1 match".to_owned(),
+            n => format!("{} matches", crate::ui::library::grouped(n)),
+        };
+        let count = if self.find.trim().is_empty() { "" } else { matches.as_str() };
+        let right = FIND_W + LANGUAGE_W + size::TOOL + 2.0 * bar::NEXT;
+        let right = right.min((room[0] - lead_w).max(0.0));
+        let find_w = (right - LANGUAGE_W - size::TOOL - 2.0 * bar::NEXT).max(50.0);
+        bar::pane_bar(ui, "strings-foot", room[0], right, |end, _| match end {
             bar::End::Left => {
                 lead(ui);
                 bar::gap(ui);
@@ -117,12 +128,18 @@ impl Strings {
                 self.languages(ui);
                 bar::next(ui);
                 bar::centred(ui, size::SEARCH, || {
-                    search(ui, "strings-find", Tip::new(FIND, "By its name, its key or what it says"), FIND, &mut self.find, FIND_W);
+                    let tip = Tip::new(FIND, "By its name, its key or what it says");
+                    let search = crate::ui::kit::field::Search { id: "strings-find", tip, hint: FIND, count, width: find_w };
+                    search.show(ui, &mut self.find, &mut false);
                 });
                 bar::next(ui);
-                if Tool::new("strings-labels", Icon::Label, "Map labels", "Goes to the notes of your own on the level").show(ui) {
-                    cx.app.map_text.front = true;
-                    cx.actions.push(Action::OpenPage("strings".into()));
+                let tool = if page_lenses().is_some() {
+                    Tool::new("strings-labels", Icon::Label, "Map labels", "Goes to the notes of your own on the level")
+                } else {
+                    Tool::new("string-ids", Icon::Text, "String IDs", "Lists the level's names and makes a new one")
+                };
+                if tool.off(level(cx.app).is_none().then_some("Open a level first")).show(ui) {
+                    cx.actions.push(cx.app.open_string_labels());
                 }
             }
         });
@@ -143,9 +160,9 @@ impl Strings {
     }
 
     /// The icons of the game's font, for words drawn elsewhere on the page.
-    #[cfg(feature = "native")]
-    pub(in crate::ui::screens) fn icons(&mut self, app: &App) -> &Icons {
-        self.icons.sync(app);
+    #[cfg(any(feature = "native", feature = "web-screens"))]
+    pub(in crate::ui::screens) fn icons(&mut self, app: &mut App) -> &Icons {
+        sync_icons(&mut self.icons, app);
         &self.icons
     }
 
@@ -158,6 +175,8 @@ impl Strings {
         }
         #[cfg(feature = "native")]
         self.sync_labels(cx);
+        #[cfg(any(feature = "native", feature = "web-screens"))]
+        self.follow_request(cx);
         // Review, in the list of what is not saved.
         if let Some(group) = cx.app.string_drafts.show.take()
             && let Ok(language) = group.language.parse()
@@ -186,6 +205,9 @@ impl Strings {
             return;
         }
         let of = Of::now(app, self.language.unwrap_or(Language::English));
+        if self.of.map != of.map {
+            self.on = None;
+        }
         let reading = matches!(&self.lines, Some(Err(why)) if crate::app::art_reads::is_reading(why));
         if self.lines.is_none() || self.of != of || reading {
             self.lines = Some(lines::read(app, &of));
@@ -194,12 +216,16 @@ impl Strings {
         }
         // Save writes these alone.
         app.string_drafts.listed = (!labels_in_front(app)).then(|| self.of.group());
+        #[cfg(any(feature = "native", feature = "web-screens"))]
+        if app.of_menus(cx.page) {
+            self.sync_dock(app);
+        }
         let Some(Ok(all)) = &self.lines else { return };
-        let asked = (self.find.clone(), app.string_table().map(str::to_owned), self.sorted);
+        let edits = if self.find.is_empty() && self.sorted.is_none() { 0 } else { app.string_drafts.edit_revision() };
+        let asked = (self.find.clone(), app.string_table().map(str::to_owned), self.sorted, edits);
         if self.asked.as_ref() != Some(&asked) {
-            let drafts: BTreeSet<String> = app.string_drafts.matching(&self.of.group().filter()).into_iter().map(|(key, _)| key.id).collect();
-            let rank = |l: &Line| if drafts.contains(&l.id) { 0 } else { 1 + u8::from(l.own.is_none()) };
-            self.shown = lines::shown(all, &asked.0, asked.1.as_deref(), asked.2, rank);
+            let drafts: BTreeMap<_, _> = app.string_drafts.matching(&self.of.group().filter()).into_iter().map(|(key, words)| (key.id, words)).collect();
+            self.shown = lines::shown(all, &asked.0, asked.1.as_deref(), asked.2, &drafts);
             self.asked = Some(asked);
             self.go = true;
         }
@@ -225,6 +251,7 @@ impl Strings {
 
     /// To the pane that changes the one picked, typing.
     fn edit(&mut self, cx: &mut Cx<'_, '_>) {
+        self.bands.words = true;
         self.field.type_next();
         cx.show_pane(STRING);
     }
@@ -357,11 +384,16 @@ impl Strings {
                 interact::set_system_text(cx.ui, &said);
             }
             Does::CopyName => interact::set_system_text(cx.ui, &line.name),
-            Does::PutBack => {
+            Does::GamesOwn if line.own.is_some() => {
+                self.wrong = cx.app.strings_reset(&key).err();
+                if self.wrong.is_none() {
+                    draft_changed(cx.app);
+                }
+            }
+            Does::PutBack | Does::GamesOwn => {
                 cx.app.string_drafts.put_back(&key, Some(&line.text), &line.name);
                 draft_changed(cx.app);
             }
-            Does::GamesOwn => self.wrong = cx.app.strings_reset(&key).err(),
         }
     }
 
@@ -383,7 +415,7 @@ impl Strings {
             does = Some(Does::PutBack);
         }
         bar::next(ui);
-        let game = none.or((!own).then_some("These are the game's own words"));
+        let game = none.or((!own && !drafted).then_some("These are the game's own words"));
         let tool = Tool::new("string-reset", Icon::Eraser, "Use the game's words", "Takes yours out of the package, where they are saved");
         if tool.off(game).show(ui) {
             does = Some(Does::GamesOwn);
@@ -417,7 +449,7 @@ enum Does {
 
 fn menu_rows(ui: &Ui, drafted: bool, changed: bool) -> Option<Does> {
     let back = (!drafted).then_some("Nothing has been typed in it since it was saved");
-    let game = (!changed).then_some("These are the game's own words");
+    let game = (!changed && !drafted).then_some("These are the game's own words");
     let rows = [
         (Does::Edit, "edit", "Change its words", "Goes to them in the pane", None, None),
         (Does::CopyWords, "copy", "Copy its words", "Puts them on the clipboard", Some(Icon::Copy), None),
@@ -484,6 +516,10 @@ impl Screen for Strings {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
+        #[cfg(any(feature = "native", feature = "web-screens"))]
+        if cx.app.of_menus(cx.page) {
+            cx.app.menus.typed.dock_focus |= cx.focused;
+        }
         match id {
             STRING => self.string(cx),
             UNSAVED => self.unsaved(cx),
@@ -584,7 +620,7 @@ impl Strings {
         if left > 0 {
             cells.insert(0, Cell { id: UNSAVED, words: format!("{left} not saved"), does: "Lists them", acts: true });
         }
-        let hint = if self.on.is_some() { "Return goes to its words. The game shows a change once the level is loaded again" } else { "Press a string to change its words" };
+        let hint = if self.on.is_some() { "Return edits the words. An icon counts as one character." } else { "Press a string to change its words" };
         Status { hint: hint.to_owned(), cells }
     }
 }

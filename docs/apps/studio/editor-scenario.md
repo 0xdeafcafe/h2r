@@ -442,7 +442,10 @@ and saves one edit.
 Cinematic or Package on the left. Tab moves to the form. Return runs its
 primary action and Escape cancels. Switching kinds keeps the fields of the
 level and tag. Picture, Voice and Cinematic continue in their own editors.
-The browser offers a camera track for Tag and leaves voice recording to the desktop.
+File > New > New picture... and New sound... select Picture and Sound
+in this dialog. New tag... and New effect... open the Tag form with the
+current context or the effect type. The browser offers a camera track for
+Tag and leaves voice recording to the desktop.
 
 | Level field | What it does |
 |---|---|

@@ -13,6 +13,8 @@
 //! an outer one. It must say so ([`Shortcut::over`]): the check in this
 //! file's tests fails on a chord bound twice in one context, and on one
 //! that hides an outer row without saying so.
+pub(crate) mod bindings;
+
 use super::mesh_tool;
 use super::world_tool::WorldTool as T;
 use super::world_tool::WorldTool;
@@ -44,6 +46,8 @@ pub enum Context {
     Guide,
     /// Games: the discs and folders of maps, and the levels of one.
     Games,
+    Settings,
+    Shortcuts,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
     /// The Skybox screen: the sky's pieces, its paint and its day.
@@ -66,6 +70,9 @@ pub enum Context {
     Playlists,
     /// The Campaigns page: the missions of the open campaign.
     Campaigns,
+    Skulls,
+    GameContent,
+    LevelScripts,
     /// The Voice screen: its lines and its steps.
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
@@ -76,6 +83,8 @@ pub enum Context {
     Picture,
     /// The Fonts page: a font's sheet, a character of it and a line in it.
     Fonts,
+    /// The cursor, headset pointer and button pictures of a package.
+    Controls,
     /// The UI Screens canvas.
     UiScreens,
     /// The game type script's text.
@@ -94,11 +103,13 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 34] = [
+    pub const ALL: [Context; 40] = [
         Context::Global,
         Context::Home,
         Context::Guide,
         Context::Games,
+        Context::Settings,
+        Context::Shortcuts,
         Context::Scene,
         Context::Viewport,
         Context::Fog,
@@ -118,11 +129,15 @@ impl Context {
         Context::Film,
         Context::Playlists,
         Context::Campaigns,
+        Context::Skulls,
+        Context::GameContent,
+        Context::LevelScripts,
         Context::Voice,
         Context::Clip,
         Context::Lips,
         Context::Picture,
         Context::Fonts,
+        Context::Controls,
         Context::UiScreens,
         Context::Script,
         Context::Feedback,
@@ -143,6 +158,8 @@ impl Context {
             | Context::Home
             | Context::Guide
             | Context::Games
+            | Context::Settings
+            | Context::Shortcuts
             | Context::Cinematic
             | Context::Skybox
             | Context::Sound
@@ -154,11 +171,15 @@ impl Context {
             | Context::Film
             | Context::Playlists
             | Context::Campaigns
+            | Context::Skulls
+            | Context::GameContent
+            | Context::LevelScripts
             | Context::Voice
             | Context::Clip
             | Context::Lips
             | Context::Picture
             | Context::Fonts
+            | Context::Controls
             | Context::UiScreens
             | Context::Script
             | Context::Feedback
@@ -203,6 +224,8 @@ impl Context {
             Context::Home => "home",
             Context::Guide => "guide",
             Context::Games => "games",
+            Context::Settings => "settings",
+            Context::Shortcuts => "shortcuts",
             Context::Cinematic => "cinematic",
             Context::Skybox => "skybox",
             Context::Sound => "sound",
@@ -214,11 +237,15 @@ impl Context {
             Context::Film => "film",
             Context::Playlists => "playlists",
             Context::Campaigns => "campaigns",
+            Context::Skulls => "skulls",
+            Context::GameContent => "game-content",
+            Context::LevelScripts => "scripts",
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
             Context::Picture => "picture",
             Context::Fonts => "fonts",
+            Context::Controls => "controls",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
             Context::Feedback => "feedback",
@@ -243,6 +270,8 @@ impl Context {
             Context::Home => "Home",
             Context::Guide => "Guide",
             Context::Games => "Games",
+            Context::Settings => "Settings",
+            Context::Shortcuts => "Keyboard shortcuts",
             Context::Cinematic => "Cinematic",
             Context::Skybox => "Skybox",
             Context::Sound => "Sound",
@@ -254,12 +283,16 @@ impl Context {
             Context::Film => "Film",
             Context::Playlists => "Playlists",
             Context::Campaigns => "Campaigns",
+            Context::Skulls => "Skulls",
+            Context::GameContent => "Game content",
+            Context::LevelScripts => "Level scripts",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
             Context::Picture => "Picture",
             Context::Fonts => "Fonts",
-            Context::UiScreens => "UI Screens",
+            Context::Controls => "Cursors and buttons",
+            Context::UiScreens => "Menus and HUD",
             Context::Script => "Script editor",
             Context::Feedback => "Problems, Output and Lightmaps",
             Context::Console => "Console",
@@ -311,6 +344,7 @@ impl Chord {
 const fn key(key: &'static str) -> Chord {
     Chord { key, cmd: false, ctrl: false, shift: false, alt: false }
 }
+const COMMAND_MODIFIER: &str = "Cmd";
 const fn cmd(key: &'static str) -> Chord {
     Chord { key, cmd: true, ctrl: false, shift: false, alt: false }
 }
@@ -488,7 +522,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("F1"), X::Global, C::Row("guide"), "The guide"),
     shell(cmd(","), X::Global, C::Row("settings"), "Settings"),
     shell(cmd("O"), X::Global, C::OpenSource, "Open a level, tag, package or recent level"),
-    shell(cmd("N"), X::Global, C::Row("new-map"), "Make a level, tag, picture, sound, voice line, game type, cinematic or package"),
+    shell(cmd("N"), X::Global, C::Row("new-map"), "Choose what to create"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
     shell(shift_cmd("S"), X::Global, C::Row("save-all"), "Save every document with unsaved work"),
     shell(shift_cmd("J"), X::Global, C::Row("assistant"), "The assistant, with the keyboard in its box"),
@@ -516,7 +550,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift_alt("F6"), X::Global, C::PreviousPart, "The pane before"),
     shell(key("F11"), X::Global, C::FoldPanes, "Fold every pane away, or bring them back"),
     panel(shift("I"), X::Global, crate::ui::kit::colour::dropper::KEYS),
-    shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a scenario, or close the open one"),
+    shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a level"),
     shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
     shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
     shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
@@ -603,7 +637,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt("L"), X::Scene, C::Tool("path"), "Path tool: repeat pieces along a curve"),
     shell(shift("L"), X::Scene, C::Tool("bsps"), "BSPs list (narrow strip)"),
     shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
-    shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New scenario tag"),
+    shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New level tag"),
     shell(shift_cmd("E"), X::Scene, C::ExportMap, "Export the map"),
     shell(shift_cmd("L"), X::Scene, C::LightLens, "The Sky tool"),
     // Under the mouse in the viewport (`ui::tool_options::nudge_keys`,
@@ -819,6 +853,22 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("4"), X::Home, "Open the fourth"),
     panel(key("5"), X::Home, "Open the fifth"),
     // The guide (`ui::screens::guide`).
+    panel(shift("F10"), X::Settings, "Open the menu for the selected skill or server"),
+    panel(key("Up"), X::Settings, "Previous section"),
+    panel(key("Down"), X::Settings, "Next section"),
+    panel(key("Left"), X::Settings, "Fold a section or move the picture divider left"),
+    panel(key("Right"), X::Settings, "Expand a section or move the picture divider right"),
+    panel(key("Enter"), X::Settings, "Open the section"),
+    over(panel(key("Space"), X::Settings, "Toggle the selected option")),
+    panel(key("Tab"), X::Shortcuts, "Reach Copy list, Reset all and the actions beside a key. Return uses the focused action"),
+    panel(key("Enter"), X::Shortcuts, "Change the selected key, or take it from another command"),
+    panel(key("Escape"), X::Shortcuts, "Cancel recording, or close the page"),
+    panel(shift("F10"), X::Shortcuts, "Change, reset or copy shortcuts"),
+    over(panel(cmd("Z"), X::Shortcuts, "Undo a shortcut change")),
+    over(panel(shift_cmd("Z"), X::Shortcuts, "Redo a shortcut change")),
+    over(panel(cmd("Y"), X::Shortcuts, "Redo a shortcut change")),
+    panel(key("C"), X::Guide, "Copy the page"),
+    panel(key("F"), X::Guide, "Fit the page"),
     panel(key("Left"), X::Guide, "The card before"),
     panel(key("Right"), X::Guide, "The card after"),
     panel(key("Up"), X::Guide, "The card over it"),
@@ -934,7 +984,23 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("3"), X::Film, "See what a player sees"),
     panel(key("F"), X::Film, "Show the clip picked, or the whole film"),
     panel(key("Delete"), X::Film, "Delete the clip picked"),
+    panel(key("F"), X::GameContent, "Fit the preview"),
+    panel(key("Left"), X::GameContent, "Turn the preview left"),
+    panel(key("Right"), X::GameContent, "Turn the preview right"),
+    panel(key("Up"), X::GameContent, "Tilt the preview up or pick the previous object"),
+    panel(key("Down"), X::GameContent, "Tilt the preview down or pick the next object"),
+    panel(key("="), X::GameContent, "Zoom in"),
+    panel(key("-"), X::GameContent, "Zoom out"),
+    panel(key("Enter"), X::GameContent, "Open the focused item or cycle placements in the preview"),
+    panel(key("L"), X::GameContent, "Toggle model lighting"),
+    panel(shift("L"), X::GameContent, "Cycle model lights"),
     // The Playlists screen (`ui::screens::playlists`).
+    panel(key("Enter"), X::Playlists, "Open the selected change or use the focused command"),
+    panel(key("Left"), X::Playlists, "Reduce the weight by one"),
+    panel(key("Right"), X::Playlists, "Increase the weight by one"),
+    panel(shift("Left"), X::Playlists, "Reduce the weight by ten"),
+    panel(shift("Right"), X::Playlists, "Increase the weight by ten"),
+    panel(key("F2"), X::Playlists, "Rename the playlist"),
     panel(key("N"), X::Playlists, "Add a map"),
     panel(key("L"), X::Playlists, "Another level for the map picked"),
     panel(key("G"), X::Playlists, "Another game type for the map picked"),
@@ -943,11 +1009,22 @@ pub const TABLE: &[Shortcut] = &[
     panel(alt("Down"), X::Playlists, "Move the map down"),
     panel(key("Delete"), X::Playlists, "Take the map out"),
     // The assistant (`ui::screens::assistant`).
+    panel(key("Tab"), X::Assistant, "Reach attachments, scope, changes, pictures, connections and settings. Return opens the focused control"),
     typed(panel(key("Enter"), X::Assistant, "Send what is written")),
     typed(panel(shift("Enter"), X::Assistant, "A new line in the box")),
     typed(panel(cmd("."), X::Assistant, "Stop the answer")),
+    over(panel(key("Space"), X::Skulls, "Add or remove the picked skull")),
+    panel(key("Enter"), X::Skulls, "Pick a skull or open a saved set"),
+    panel(cmd("D"), X::Skulls, "Duplicate the skull set"),
+    panel(key("N"), X::Skulls, "Start an empty skull set"),
+    panel(key("Left"), X::Skulls, "Previous skull"),
+    panel(key("Right"), X::Skulls, "Next skull"),
+    panel(key("Up"), X::Skulls, "Skull above"),
+    panel(key("Down"), X::Skulls, "Skull below"),
     // The Campaigns page (`ui::screens::setup::campaign`).
     panel(key("N"), X::Campaigns, "Add a mission"),
+    panel(key("Enter"), X::Campaigns, "Add the first available level in the search"),
+    panel(key("Escape"), X::Campaigns, "Clear the level search"),
     panel(alt("Up"), X::Campaigns, "Move the mission up"),
     panel(alt("Down"), X::Campaigns, "Move the mission down"),
     panel(key("Delete"), X::Campaigns, "Take the mission out"),
@@ -1028,6 +1105,15 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Delete"), X::Lips, "Take away the keys picked"),
     panel(key("Escape"), X::Lips, "Let go of the keys, the shape, then the word"),
     // A picture (`ui::screens::picture`).
+    panel(key("Tab"), X::Picture, "Upscale: focus a divider, queue item or pack control"),
+    panel(key("Left"), X::Picture, "Upscale: move the sample or divider left"),
+    panel(key("Right"), X::Picture, "Upscale: move the sample or divider right"),
+    panel(key("Up"), X::Picture, "Upscale: move the sample up"),
+    panel(key("Down"), X::Picture, "Upscale: move the sample down"),
+    panel(key("="), X::Picture, "Upscale: zoom in"),
+    panel(key("-"), X::Picture, "Upscale: zoom out"),
+    panel(key("0"), X::Picture, "Upscale: fit the picture"),
+    panel(shift("F10"), X::Picture, "Upscale: open the queue row menu"),
     panel(key("V"), X::Picture, "Move the layer, or what is selected"),
     panel(key("M"), X::Picture, "Select a box"),
     panel(key("L"), X::Picture, "Select what you draw round"),
@@ -1049,14 +1135,34 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("C"), X::Picture, "Copy what is selected of the layer"),
     panel(cmd("X"), X::Picture, "Cut what is selected of the layer"),
     panel(cmd("V"), X::Picture, "Put what was copied on as a layer"),
-    panel(key("Enter"), X::Picture, "Put down what was put on"),
+    panel(key("Enter"), X::Picture, "Put down what was put on, or open the selected Upscale job"),
     panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
     panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
+    // The cursor canvas, headset and button grid share one page.
+    panel(key("1"), X::Controls, "Edit the cursor"),
+    panel(key("2"), X::Controls, "Try it in the headset"),
+    panel(key("3"), X::Controls, "Edit the button pictures"),
+    panel(key("N"), X::Controls, "Copy the picked set and name it"),
+    panel(key("F2"), X::Controls, "Rename your set"),
+    panel(key("Delete"), X::Controls, "Delete your set"),
+    panel(key("Tab"), X::Controls, "Move to the next control"),
+    panel(key("Left"), X::Controls, "Move the hot spot or selection left, or adjust the menu"),
+    panel(key("Right"), X::Controls, "Move the hot spot or selection right, or adjust the menu"),
+    panel(key("Up"), X::Controls, "Move the hot spot up, or pick the set, button or menu row above"),
+    panel(key("Down"), X::Controls, "Move the hot spot down, or pick the set, button or menu row below"),
+    panel(key("Enter"), X::Controls, "Replace the picture, keep a name or choose a menu item"),
+    over(panel(key("Space"), X::Controls, "Hold the cursor down on the menu")),
+    panel(key("B"), X::Controls, "Show both eyes or one"),
+    panel(key("C"), X::Controls, "Compare all button sets or see one"),
+    panel(key("P"), X::Controls, "Listen for the button that presses the picked control"),
+    panel(key("Escape"), X::Controls, "Stop listening, cancel a name or close menu choices"),
+    panel(shift("F10"), X::Controls, "Open the actions for a set, cursor or button"),
     // The Fonts page (`ui::screens::fonts`): the sheet, a character and the
     // game's screen each answer the ones that are theirs.
     panel(key("1"), X::Fonts, "The sheet of characters"),
     panel(key("2"), X::Fonts, "The character picked, large"),
     panel(key("3"), X::Fonts, "Your line on the game's screen"),
+    panel(key("S"), X::Fonts, "Show or hide the sheet"),
     panel(key("Left"), X::Fonts, "The character on the left, or the mark a pixel left"),
     panel(key("Right"), X::Fonts, "The character on the right, or the mark a pixel right"),
     panel(key("Up"), X::Fonts, "The character or the font above, or the mark a pixel up"),
@@ -1079,11 +1185,44 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("="), X::Fonts, "Nearer"),
     panel(key("-"), X::Fonts, "Farther"),
     // The HUD and menu screen, on a menu (`ui::screens::hud`).
-    panel(key("Left"), X::UiScreens, "Move the widget left"),
-    panel(key("Right"), X::UiScreens, "Move the widget right"),
-    panel(key("Up"), X::UiScreens, "Move the widget up"),
-    panel(key("Down"), X::UiScreens, "Move the widget down"),
-    panel(key("Escape"), X::UiScreens, "Select no widget"),
+    panel(key("Enter"), X::UiScreens, "Open a screen, try a view, use a Kit item, choose a placement or edit words"),
+    panel(key("Left"), X::UiScreens, "Follow a link back, choose the previous placement or move left"),
+    panel(key("Right"), X::UiScreens, "Follow a link, choose the next placement or move right"),
+    panel(key("Up"), X::UiScreens, "Previous button, Kit item or string, or move a piece up"),
+    panel(key("Down"), X::UiScreens, "Next button, Kit item or string, or move a piece down"),
+    panel(key("Escape"), X::UiScreens, "Cancel a drag or icon preview, clear the selection or finish playing"),
+    panel(key("G"), X::UiScreens, "Show or hide the safe area"),
+    panel(key("A"), X::UiScreens, "Compare all sizes"),
+    panel(key("I"), X::UiScreens, "Switch between words and string IDs"),
+    panel(key("1"), X::UiScreens, "Show the HUD for one player"),
+    panel(key("2"), X::UiScreens, "Show the HUD for two players"),
+    panel(key("3"), X::UiScreens, "Show the HUD for three players"),
+    panel(key("4"), X::UiScreens, "Show the HUD for four players"),
+    panel(key("F"), X::UiScreens, "Fit the picture or map"),
+    panel(key("0"), X::UiScreens, "Show the picture at its own size"),
+    panel(key("P"), X::UiScreens, "Play the menu locally"),
+    panel(key("Backspace"), X::UiScreens, "Go back while playing"),
+    over(panel(key("Space"), X::UiScreens, "Play or pause the animation")),
+    panel(key("PageUp"), X::UiScreens, "Preview the previous screen"),
+    panel(key("PageDown"), X::UiScreens, "Preview the next screen"),
+    panel(key("S"), X::UiScreens, "Snap pieces into line"),
+    panel(key("O"), X::UiScreens, "Show piece outlines"),
+    panel(key("M"), X::UiScreens, "Measure gaps and distances"),
+    panel(key("L"), X::UiScreens, "Show layers apart"),
+    panel(key("B"), X::UiScreens, "Hold to see the picture before edits"),
+    panel(key("H"), X::UiScreens, "Take a clean game picture for the HUD or return to the plain background"),
+    panel(key("Tab"), X::UiScreens, "Next piece or field. In Strings choose a language, a use or a button to insert"),
+    panel(shift("F10"), X::UiScreens, "Open the focused row's menu"),
+    typed(over(panel(cmd("Enter"), X::LevelScripts, "Check the selected script"))),
+    typed(panel(ctrl("Space"), X::LevelScripts, "Complete a name")),
+    panel(key("Left"), X::LevelScripts, "Fold a group or move left in Calls"),
+    panel(key("Right"), X::LevelScripts, "Unfold a group or move right in Calls"),
+    panel(key("Up"), X::LevelScripts, "Previous result or call"),
+    panel(key("Down"), X::LevelScripts, "Next result or call"),
+    panel(key("PageUp"), X::LevelScripts, "Previous page of results"),
+    panel(key("PageDown"), X::LevelScripts, "Next page of results"),
+    panel(key("Enter"), X::LevelScripts, "Open a definition or follow the selected call"),
+    panel(key("H"), X::LevelScripts, "Hold or resume the sampled values"),
     // The game type script (`ui::screens::game_type`).
     typed(over(panel(cmd("S"), X::Script, "Save the script"))),
     typed(panel(ctrl("Space"), X::Script, "Completions")),
@@ -1095,13 +1234,25 @@ pub const TABLE: &[Shortcut] = &[
     typed(over(panel(cmd("Enter"), X::Script, "Reload the script into the game"))),
     typed(panel(key("F8"), X::Script, "The next problem")),
     typed(panel(shift("F8"), X::Script, "The problem before")),
+    panel(key("F"), X::Script, "Show the whole level in the match preview"),
+    panel(key("Enter"), X::Script, "Open a declaration, run a scenario, follow an event or frame an objective"),
+    panel(key("Up"), X::Script, "Turn up in the match preview"),
+    panel(key("Down"), X::Script, "Turn down in the match preview"),
+    panel(key("="), X::Script, "Zoom in on the level"),
+    panel(key("-"), X::Script, "Zoom out from the level"),
+    panel(key("F7"), X::Script, "Play this preset"),
+    panel(key("Delete"), X::Script, "Remove the focused preset"),
+    panel(key("Left"), X::Script, "Fold a declaration, turn left or move the clock back an hour"),
+    panel(key("Right"), X::Script, "Unfold a declaration, turn right or move the clock on an hour"),
+    typed(panel(alt("Enter"), X::Script, "Use the option and rerun the scenario")),
+    panel(cmd("C"), X::Script, "Copy selected trace text or the whole run"),
     typed(panel(key("F9"), X::Script, "Run the script's scenarios")),
     typed(panel(key("Escape"), X::Script, "Close the menu")),
     // The terminal (`ui::console::terminal`).
     panel(key("Left"), X::Feedback, "Previous room in Lightmaps"),
     panel(key("Right"), X::Feedback, "Next room in Lightmaps"),
     panel(key("Escape"), X::Feedback, "Close Lightmaps and leave the bake running"),
-    panel(key("Space"), X::Feedback, "Enlarge the selected bake picture"),
+    over(panel(key("Space"), X::Feedback, "Enlarge the selected bake picture")),
     panel(key("Up"), X::Feedback, "The previous finding or job"),
     panel(key("Down"), X::Feedback, "The next finding or job"),
     panel(key("Enter"), X::Feedback, "Show the source or open the step in its log"),
@@ -1155,7 +1306,15 @@ fn mesh_chord(c: mesh_tool::Chord) -> Chord {
 /// keys while a mesh is open (docs/tools/mesh-edit/modeling.md, "Keys"), so its
 /// rows hide the level's on purpose.
 pub fn all() -> Vec<Row> {
-    let table = TABLE.iter().map(|s| Row {
+    bindings::rows()
+}
+
+pub(crate) fn defaults() -> Vec<Row> {
+    rows(TABLE.iter().copied())
+}
+
+fn rows(table: impl Iterator<Item = Shortcut>) -> Vec<Row> {
+    let table = table.map(|s| Row {
         chord: s.chord,
         context: s.context,
         run: s.run,
@@ -1181,8 +1340,8 @@ pub fn text(command: Command) -> String {
 }
 
 /// The row [`text`] writes the chord of.
-pub fn shell_row(command: Command) -> Option<&'static Shortcut> {
-    TABLE.iter().find(|s| s.run == Run::Shell(command))
+pub fn shell_row(command: Command) -> Option<Shortcut> {
+    bindings::find(|s| s.run == Run::Shell(command))
 }
 
 /// The chord of the row a panel runs itself, found by its label (`Play`,
@@ -1194,8 +1353,8 @@ pub fn panel_text(label: &str) -> String {
 }
 
 /// The row [`panel_text`] writes the chord of.
-pub fn panel_row(label: &str) -> Option<&'static Shortcut> {
-    TABLE.iter().find(|s| s.run == Run::Panel && s.label == label)
+pub fn panel_row(label: &str) -> Option<Shortcut> {
+    bindings::find(|s| s.run == Run::Panel && s.label == label)
 }
 
 /// What `command` does with `leaf` focused, as the nearest row that runs
@@ -1231,25 +1390,25 @@ pub fn flies(chord: Chord) -> bool {
 /// the nearest one is a panel's own.
 pub fn resolve(leaf: Context, chord: Chord) -> Option<Command> {
     match nearest(leaf, chord)? {
-        Nearest::Row(Shortcut { run: Run::Shell(command), .. }) => Some(*command),
+        Nearest::Row(Shortcut { run: Run::Shell(command), .. }) => Some(command),
         Nearest::Row(_) | Nearest::Mesh => None,
     }
 }
 
 /// A flag list may start a search on an unbound letter.
 pub(crate) fn tag_letter_bound(letter: char, shift: bool) -> bool {
-    TABLE.iter().any(|row| {
+    bindings::find(|row| {
         Context::TagData.within(row.context)
             && !row.chord.cmd && !row.chord.ctrl && !row.chord.alt
             && row.chord.shift == shift
             && row.chord.key.len() == 1
             && row.chord.key.starts_with(letter.to_ascii_uppercase())
-    })
+    }).is_some()
 }
 
 /// What answers a chord.
 enum Nearest {
-    Row(&'static Shortcut),
+    Row(Shortcut),
     /// Edit mode's keymap.
     Mesh,
 }
@@ -1265,7 +1424,7 @@ fn nearest(leaf: Context, chord: Chord) -> Option<Nearest> {
         if context == Context::MeshEdit && mesh_tool::KEYMAP.iter().any(|(c, _)| mesh_chord(*c) == chord) {
             return Some(Nearest::Mesh);
         }
-        TABLE.iter().find(|s| s.context == context && s.chord == chord).map(Nearest::Row)
+        bindings::find(|s| s.context == context && s.chord == chord).map(Nearest::Row)
     })
 }
 
@@ -1346,6 +1505,38 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
                 if !lines.contains(&line) {
                     lines.push(line);
                 }
+            }
+            // Focused kit controls share Return. These describe their local action
+            // without binding another command over the viewport.
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Structures: filter style, inspect a cut, follow matching ends or place at view centre".into()));
+            }
+            if context == Context::Skybox {
+                lines.push(("Arrows".into(), "Adjust the focused sun, wind or hour on the arc".into()));
+                lines.push(("Enter".into(), "Visit a ground sample".into()));
+                lines.push(("Shift+F10".into(), "Pin or reset a ground sample".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Material: frame a node or picture, choose a model, part or light".into()));
+                lines.push(("F".into(), "Fit the focused material preview".into()));
+                lines.push(("Shift+F10".into(), "Material preview: fit, show all parts or change model".into()));
+                lines.push(("Arrows".into(), "Inspect a Pulse sample and stop the previews at its time".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Vehicle: expand the trial, switch Drive, Damage or Fire, choose a weapon or course and start".into()));
+                lines.push(("Enter".into(), "Take control of the focused trial picture".into()));
+                lines.push(("Arrows".into(), "Inspect a speed sample. Tab to Freeze, Resume or Clear".into()));
+                lines.push(("Escape".into(), "End the trial and release the controls".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Effect: switch Preview or In the game, inspect missing tags, play the level or choose a marker".into()));
+                lines.push(("Enter".into(), "Pick the centre of the focused game picture on the level".into()));
+            }
+            if context == Context::Scene {
+                lines.push(("Tab, Enter".into(), "Geometry: choose Piece, move or copy, choose caps to join, frame a check or find a flat face".into()));
+            }
+            if context == Context::TagData {
+                lines.push(("Tab, Enter".into(), "Model: choose a starting point or fill a missing part".into()));
             }
             (!lines.is_empty()).then_some((context, lines))
         })
@@ -1536,7 +1727,7 @@ mod tests {
     fn a_page_claims_the_menu_keys_it_has_its_own_rows_for() {
         let new = shell_row(C::Row("new-map")).unwrap();
         let open = shell_row(C::OpenSource).unwrap();
-        let on = |leaf, item| claims(leaf, Typing::No, item);
+        let on = |leaf, item| claims(leaf, Typing::No, &item);
         assert!(on(X::Home, new) && on(X::Home, open));
         assert!(on(X::Games, open) && !on(X::Games, new));
         for leaf in [X::Global, X::Viewport, X::Browser, X::Guide] {
@@ -1553,11 +1744,11 @@ mod tests {
     fn the_pages_own_text_keeps_the_rows_that_say_so() {
         for item in [shell_row(C::Save).unwrap(), shell_row(C::Row("maps")).unwrap()] {
             for (typing, want) in [(Typing::No, true), (Typing::Document, true), (Typing::Field, false)] {
-                assert_eq!(claims(X::Script, typing, item), want, "{} {typing:?}", item.label);
+                assert_eq!(claims(X::Script, typing, &item), want, "{} {typing:?}", item.label);
             }
         }
         // Home has no text of its own: its rows stand down.
-        assert!(!claims(X::Home, Typing::Document, shell_row(C::Row("new-map")).unwrap()));
+        assert!(!claims(X::Home, Typing::Document, &shell_row(C::Row("new-map")).unwrap()));
         // What editing text needs stays the text's.
         let edits = [cmd("C"), cmd("X"), cmd("V"), cmd("A"), cmd("Z"), shift_cmd("Z")];
         for row in TABLE.iter().filter(|r| r.typed) {

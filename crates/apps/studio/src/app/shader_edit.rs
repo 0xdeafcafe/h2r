@@ -69,6 +69,8 @@ impl OpenGraph {
 #[derive(Default)]
 pub(crate) struct ShaderGraphs {
     open: Vec<OpenGraph>,
+    /// Optional initial comparison requested by shader.graph.new.
+    pub(crate) compare: Option<(u64, super::art_reads::MapKey, TagId)>,
     next: u64,
 }
 

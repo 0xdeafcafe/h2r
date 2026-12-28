@@ -12,12 +12,12 @@ use map::{Map, TagId};
 use crate::layout::{self, Mode, SPECIAL_SHIELD};
 use crate::model::{Hud, Widget, WidgetKey, WidgetKind};
 use crate::place::{self, Frame, Rect, SCREEN};
-use crate::state::{self, HudState};
+use crate::state::HudState;
 
 pub const W: u32 = SCREEN[0] as u32;
 pub const H: u32 = SCREEN[1] as u32;
 
-/// RGBA, 640 by 480, top-left origin.
+/// RGBA, top-left origin. A plain HUD uses 640 by 480.
 #[derive(Clone)]
 pub struct Canvas {
     pub width: u32,
@@ -172,6 +172,7 @@ pub fn sprite_at(b: &tags::Bitmap, seq: i8) -> Result<SpriteAt, String> {
 /// The map's bitmaps, decoded once each.
 pub struct Art {
     files: ResourceFiles,
+    materials: crate::material::Materials,
     bitmaps: HashMap<TagId, Option<tags::Bitmap>>,
     images: HashMap<(TagId, usize), Result<(u32, u32, Vec<u8>), String>>,
 }
@@ -180,6 +181,7 @@ impl Art {
     pub fn new(files: ResourceFiles) -> Self {
         Art {
             files,
+            materials: Default::default(),
             bitmaps: HashMap::new(),
             images: HashMap::new(),
         }
@@ -187,6 +189,7 @@ impl Art {
 
     /// Lets go of what was read. It is read again when it is next drawn.
     pub fn forget(&mut self) {
+        self.materials = Default::default();
         self.bitmaps.clear();
         self.images.clear();
     }
@@ -429,9 +432,11 @@ pub(crate) fn shown_and_point(
     w: &Widget,
     notes: &mut Vec<String>,
 ) -> (bool, Option<[f32; 2]>) {
-    let shown = answers
-        .shown(h, w)
-        .unwrap_or_else(|| !st.gate || state::shown(w.state(), masks));
+    let shown = answers.shown(h, w).unwrap_or_else(|| {
+        st.visible(w.state(), masks, answers.weapon(h))
+            && (!st.gate || w.key.kind != WidgetKind::Bitmap
+                || hud_kit_core::walk::target_shown(&w.bytes, &w.inputs().map(|n| st.input(n).0)))
+    });
     let point = place::widget_point(frame, w.anchor(), w.offset(mode));
     let point = point.or_else(|| {
         notes.push(format!(
@@ -466,8 +471,7 @@ pub(crate) fn meter_fill<R: Read + Seek>(
     shader.contains("meter").then(|| st.input(w.inputs()[0]).0)
 }
 
-/// The colour the preview draws text widgets in: a stand-in (the engine's
-/// is its shader's, [`Answers::shader_colour`]).
+/// Text colour for an unavailable material or an unshaded overlay list.
 pub const TEXT_COLOUR: [u8; 4] = [140, 200, 255, 255];
 
 /// Fallback text metrics without the disc's fonts: per character and line.
@@ -490,6 +494,11 @@ pub fn text_size(fonts: Option<&Fonts>, font: i16, text: &str) -> [f32; 2] {
 /// widget's HUD's index in the list drawn. `None` keeps what the bytes
 /// and the [`HudState`] say.
 pub trait Answers {
+    /// Whether the HUD has the held weapon's state record.
+    fn weapon(&self, _hud: usize) -> bool {
+        false
+    }
+
     /// Shown or hidden, in place of the state gate.
     fn shown(&self, _hud: usize, _w: &Widget) -> Option<bool> {
         None
@@ -755,9 +764,31 @@ pub fn draw_answered<R: Read + Seek>(
     st: &HudState,
     answers: &dyn Answers,
 ) -> Picture {
+    draw_on(map, art, fonts, huds, st, answers, None)
+}
+
+/// A single view. Blend the actual shader passes over the photograph at
+/// their final positions. The plain preview is already opaque, so copying
+/// its pixels here would leave the checker showing through glass.
+pub(crate) struct Backdrop {
+    pub canvas: Canvas,
+    pub window: crate::shapes::Window,
+    pub pinned: bool,
+}
+
+pub(crate) fn draw_on<R: Read + Seek>(
+    map: &mut Map<R>,
+    art: &mut Art,
+    fonts: Option<&Fonts>,
+    huds: &[&Hud],
+    st: &HudState,
+    answers: &dyn Answers,
+    backdrop: Option<Backdrop>,
+) -> Picture {
     let mode: Mode = st.mode;
     let frame = Frame::for_mode(mode);
-    let mut canvas = Canvas::backdrop();
+    let view = backdrop.as_ref().map(|b| (b.window, b.pinned));
+    let mut canvas = backdrop.map_or_else(Canvas::backdrop, |b| b.canvas);
     let mut placed = Vec::new();
     let masks = st.masks();
     for (h, hud) in huds.iter().enumerate() {
@@ -778,12 +809,15 @@ pub fn draw_answered<R: Read + Seek>(
                 cover: None,
                 notes,
             };
+            if let Some((window, pinned)) = view && let Some(point) = &mut p.point {
+                point[0] += crate::shapes::shift(window, mode, p.held, pinned) as f32;
+            }
             match w.key.kind {
                 WidgetKind::Bitmap => {
                     draw_bitmap(map, art, &mut canvas, w, st, (h, answers), &mut p)
                 }
                 WidgetKind::Text => {
-                    draw_text(map, fonts, &mut canvas, w, st, (h, answers), &mut p)
+                    draw_text(map, art, fonts, &mut canvas, w, st, (h, answers), &mut p)
                 }
             }
             placed.push(p);
@@ -832,7 +866,19 @@ fn draw_bitmap<R: Read + Seek>(
     if !p.shown {
         return;
     }
-    let fill = meter_fill(map, w, st, (h, answers));
+    if w.shader().is_none() {
+        p.notes.push("This picture has no material".into());
+        return;
+    }
+    let mut passes = match art.materials.bitmap(map, w, st, answers.fill(h, w)) {
+        Ok(passes) if passes.is_empty() => return,
+        Ok(passes) => passes,
+        Err(why) => {
+            p.notes.push(format!("Showing the image without its material ({why})"));
+            Vec::new()
+        }
+    };
+    let fill = if passes.is_empty() { meter_fill(map, w, st, (h, answers)) } else { None };
     let flags = w.flags();
     let [x0, y0] = [rect.x0.round() as i32, rect.y0.round() as i32];
     let [sw, sh] = sprite.px;
@@ -854,8 +900,8 @@ fn draw_bitmap<R: Read + Seek>(
         let edge = |v: u32| (i64::from(v) - i64::from(origin)).clamp(0, i64::from(len)) as u32;
         edge(0)..edge(limit)
     };
-    for y in visible(y0, ph, H) {
-        for x in visible(x0, pw, W) {
+    for y in visible(y0, ph, canvas.height) {
+        for x in visible(x0, pw, canvas.width) {
             // The texel this pixel shows, before mirroring.
             let (tx, ty) = match turn {
                 None => (x, y),
@@ -877,10 +923,24 @@ fn draw_bitmap<R: Read + Seek>(
             let (sx, sy) = (sample(tx, pw, sw), sample(ty, ph, sh));
             let sx = if flags & 1 != 0 { sw - 1 - sx } else { sx };
             let sy = if flags & 2 != 0 { sh - 1 - sy } else { sy };
+            let cx = (i64::from(x0) + i64::from(x)) as i32;
+            let cy = (i64::from(y0) + i64::from(y)) as i32;
             let c = match &sprite.rgba {
                 Some(rgba) => {
                     let i = ((sy * sw + sx) * 4) as usize;
                     let t = [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]];
+                    if !passes.is_empty() {
+                        let at = (cy as usize * canvas.width as usize + cx as usize) * 4;
+                        for pass in &mut passes {
+                            let Some(c) = pass.shade(t) else { continue };
+                            let c = look.map_or(c, |l| l.apply(c));
+                            if c[3] > 64 {
+                                cover.set(cx, cy);
+                            }
+                            pass.blend(&mut canvas.rgba[at..at + 4], c);
+                        }
+                        continue;
+                    }
                     let t = match fill {
                         Some(f) => meter(t, f),
                         None => t,
@@ -896,8 +956,6 @@ fn draw_bitmap<R: Read + Seek>(
                     }
                 }
             };
-            let cx = (i64::from(x0) + i64::from(x)) as i32;
-            let cy = (i64::from(y0) + i64::from(y)) as i32;
             if c[3] > 64 {
                 cover.set(cx, cy);
             }
@@ -908,8 +966,10 @@ fn draw_bitmap<R: Read + Seek>(
     p.cover = Some(cover);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_text<R: Read + Seek>(
     map: &mut Map<R>,
+    art: &mut Art,
     fonts: Option<&Fonts>,
     canvas: &mut Canvas,
     w: &Widget,
@@ -934,7 +994,15 @@ fn draw_text<R: Read + Seek>(
         let string = crate::model::string(map, w.string());
         widget_text(w, string.as_deref(), st)
     });
-    let colour = answers.colour(h, w).unwrap_or(TEXT_COLOUR);
+    let colour = answers.colour(h, w).or_else(|| answers.shader_colour(h, w)).unwrap_or_else(|| {
+        if !p.shown {
+            return TEXT_COLOUR;
+        }
+        art.materials.text(map, w, st).unwrap_or_else(|why| {
+            p.notes.push(format!("Showing the text without its material ({why})"));
+            TEXT_COLOUR
+        })
+    });
     let rendered = fonts.and_then(|f| f.render(font, &text, colour));
     let size = match &rendered {
         Some((b, line)) => [b.width as f32, (*line).max(b.height as i32) as f32],

@@ -51,12 +51,14 @@ pub(crate) struct Draft<T> {
     focus: bool,
     /// The whole name is picked as the field opens, so typing replaces it.
     all: bool,
+    /// The caret goes to the end as the field opens again after a refusal.
+    end: bool,
     problem: Option<String>,
 }
 
 impl<T> Draft<T> {
     pub(crate) fn new(of: T, name: &str) -> Self {
-        Self { of, before: name.to_owned(), typed: name.to_owned(), focus: true, all: true, problem: None }
+        Self { of, before: name.to_owned(), typed: name.to_owned(), focus: true, all: true, end: false, problem: None }
     }
 
     pub(crate) fn unfocused(mut self) -> Self {
@@ -65,7 +67,7 @@ impl<T> Draft<T> {
     }
 
     pub(crate) fn focus(&mut self) {
-        (self.focus, self.all) = (true, true);
+        (self.focus, self.all, self.end) = (true, true, false);
     }
 
     pub(crate) fn text(&self) -> &str {
@@ -75,7 +77,7 @@ impl<T> Draft<T> {
     pub(crate) fn refuse(&mut self, why: String) {
         self.problem = Some(why);
         // What was typed is there to be put right.
-        (self.focus, self.all) = (true, false);
+        (self.focus, self.all, self.end) = (true, false, true);
         crate::perf::keep_drawing("rename refusal");
     }
 
@@ -103,10 +105,13 @@ impl<T> Draft<T> {
     ) -> Option<Option<String>> {
         let width = field.width();
         let field = if self.all { field.select_all() } else { field };
-        self.edit(ui, width, keeps_on_leave, |w, text| {
-            field.with_width(w).show(ui, text);
+        let mut end = std::mem::take(&mut self.end);
+        let done = self.edit(ui, width, keeps_on_leave, |w, text| {
+            field.with_width(w).show_at_end(ui, text, &mut end);
             false
-        }, check)
+        }, check);
+        self.end |= end;
+        done
     }
 
     /// Keep a Properties row's boxed field, including its type-to-replace

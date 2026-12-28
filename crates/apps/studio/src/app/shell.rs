@@ -121,7 +121,7 @@ impl Surface {
     /// are opened from a link: `screen:` and `hud:` addresses, `wgit`,
     /// `nhdt`; docs/apps/studio/benches.md).
     pub const EDITORS: [(Surface, &'static str); 2] = [
-        (Surface::Scene, "Scenario"),
+        (Surface::Scene, "Level"),
         (Surface::Playlists, "Playlists"),
     ];
 

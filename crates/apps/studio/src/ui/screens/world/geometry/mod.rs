@@ -9,12 +9,13 @@ mod looks;
 use std::sync::Arc;
 
 use geometry_edit::mesh_edit::{MeshOp, SelectMode};
-use geometry_edit::{CollisionState, Health};
+use geometry_edit::{CollisionState, Health, Target, TargetKind};
 
 use super::hand::Hand;
 use crate::app::bsp_build::{BuildOp, BuildTools};
 use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::{SelectTool, WholeAction, WholeStatus, WholeTools};
+use crate::app::mesh_tool::ToolKey;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
 use crate::ui::kit::words::thousands;
@@ -24,11 +25,22 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{bar, tabs};
+use crate::ui::modeling::tools;
 use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 use crate::viewport::GizmoOp;
 
 /// The pane's id.
 const PANE: &str = "geometry";
+const WRAP: &str = "geometry-wrap";
+const STRUCTURE: &str = "geometry-structure";
+
+fn focused(app: &App) -> Option<Target> {
+    if app.bsp.whole.is_some() {
+        return None;
+    }
+    crate::viewport::mesh_tool::mesh_target(&app.modeling)
+        .filter(|t| matches!(t.kind, TargetKind::Cluster | TargetKind::InstanceDef))
+}
 
 /// What a click takes, in the order of the bar and of the keys 1 to 4.
 const PICKS: [(&str, &str); 4] = [
@@ -83,12 +95,14 @@ struct Now {
     material: Option<u16>,
     /// Why the level cannot be saved.
     save_off: Option<String>,
+    cut_cost: Option<geometry_edit::Fill>,
 }
 
 #[derive(Default)]
 pub(super) struct Geometry {
     now: Now,
     form: form::Form,
+    transform: Option<String>,
 }
 
 impl Now {
@@ -120,6 +134,8 @@ impl Now {
         self.materials = app.whole_material_faces().into_iter().collect();
         self.materials.sort_by_key(|(index, faces)| (std::cmp::Reverse(*faces), *index));
         self.save_off = app.bsp_save_refusal();
+        let session = &app.modeling.session;
+        self.cut_cost = app.surgery.last(session).and_then(|cut| session.saved_room_corners(cut.room));
     }
 
     /// Why `op` cannot be done.
@@ -166,6 +182,9 @@ fn sealed(health: &Health) -> String {
 
 /// What the next press would do.
 fn hint(app: &App, now: &Now) -> String {
+    if focused(app).is_some() {
+        return "Pick a point, edge or face. G moves it, R turns it, S sizes it. Tab closes this part.".into();
+    }
     if app.bsp.whole.is_none() {
         return if app.reads.opening() { "Opening the level's geometry.".into() } else { "Open the level's geometry in the pane.".into() };
     }
@@ -198,6 +217,14 @@ impl Geometry {
     }
 
     fn picks(&self, cx: &mut Cx<'_, '_>) {
+        if let Some(t) = focused(cx.app) {
+            let mode = cx.app.modeling.session.mesh(t).map(|m| m.selection().mode());
+            let on = MODES.iter().position(|m| Some(*m) == mode).unwrap_or(2);
+            if let Some(n) = tabs::switch(cx.ui, "geometry-pick", &PICKS[..3], on) {
+                tools::key(cx, Some(t), [ToolKey::Vert, ToolKey::Edge, ToolKey::Face][n]);
+            }
+            return;
+        }
         let build = cx.app.bsp.build;
         let mode = self.now.status.as_ref().and_then(|s| s.mode).unwrap_or(SelectMode::Face);
         let on = if build.piece { PIECE } else { MODES.iter().position(|m| *m == mode).unwrap_or(2) };
@@ -253,7 +280,8 @@ impl Hand for Geometry {
     }
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
-        if self.now.status.is_none() {
+        let part = focused(cx.app);
+        if self.now.status.is_none() && part.is_none() {
             return;
         }
         let ui = cx.ui;
@@ -263,12 +291,12 @@ impl Hand for Geometry {
         let mut tools = was.clone();
         let group = 3.0 * size::TOOL;
         bar::gap(ui);
-        if Self::fits(cx, start, group) {
-            for (n, (tool, id, icon, name, does, keys)) in DRAGS.into_iter().enumerate() {
+        if Self::fits(cx, start, group) && part.is_none_or(|t| t.kind == TargetKind::Cluster) {
+            for (n, (tool, id, icon, name, does, keys)) in DRAGS.into_iter().take(if part.is_some() { 2 } else { 3 }).enumerate() {
                 if n > 0 {
                     bar::next(ui);
                 }
-                if Tool::new(id, icon, name, does).key(key(keys)).on(tools.select == tool && !tools.paint).show(ui) {
+                if Tool::new(id, icon, name, does).key(key(keys)).on(if part.is_some() { (tools.select == SelectTool::Lasso) == (tool == SelectTool::Lasso) } else { tools.select == tool && !tools.paint }).show(ui) {
                     (tools.select, tools.paint) = (tool, false);
                 }
             }
@@ -286,7 +314,7 @@ impl Hand for Geometry {
             }
             bar::gap(ui);
         }
-        if Self::fits(cx, start, size::TOOL) {
+        if part.is_none() && Self::fits(cx, start, size::TOOL) {
             Self::soft(cx, &mut tools, start);
         }
         if tools != was {
@@ -295,17 +323,30 @@ impl Hand for Geometry {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new(PANE, "Geometry", Icon::Mesh, Place::Right).size(size::RIGHT.0)]
+        vec![
+            Pane::new(PANE, "Geometry", Icon::Mesh, Place::Right).size(size::RIGHT.0 + size::STRIP),
+            Pane::new(STRUCTURE, "Level structure", Icon::Level, Place::Left),
+            Pane::new(WRAP, "Wrap", Icon::Picture, Place::Foot).size(420.0),
+        ]
     }
 
-    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
-        self.form.show(cx, &self.now);
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            STRUCTURE => crate::ui::kit::touch::scroll(cx.ui, "##level-structure", cx.room, || crate::ui::Studio::geometry_structure(cx)),
+            WRAP => {
+                let part = focused(cx.app);
+                let mut wrap = std::mem::take(&mut cx.studio.modeling.uv);
+                wrap.draw(cx, part);
+                cx.studio.modeling.uv = wrap;
+            }
+            _ => self.form.show(cx, &self.now),
+        }
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
         let Some(s) = &self.now.status else {
             // One room or piece that a call opened on its own.
-            let picked = app.areas.selected?;
+            let picked = focused(app).or(app.areas.selected)?;
             let kind = app.desk().geometry_kind(picked);
             return Some((app.areas.chip(picked)?, kind.label().to_owned()));
         };
@@ -329,7 +370,7 @@ impl Hand for Geometry {
             let does = "Shows why the game would not take the level as it is";
             cells.push(Cell { id: "geometry-checks", words: "The game would refuse this".into(), does, acts: true });
         }
-        Status { hint: hint(app, &self.now), cells }
+        Status { hint: self.transform.clone().unwrap_or_else(|| hint(app, &self.now)), cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
@@ -342,6 +383,13 @@ impl Hand for Geometry {
     fn taken(&mut self, cx: &mut Cx<'_, '_>) {
         cx.studio.viewport.disarm();
         cx.studio.viewport.op = GizmoOp::Translate;
+        // A first visit leaves the full stage clear. A sheet previously
+        // opened or moved keeps its dock, just like the other World panes.
+        let layout = cx.app.frame.panes.edit("world");
+        if !layout.front.values().any(|id| id == WRAP) && !layout.moved.contains_key(WRAP) {
+            layout.shut.insert(WRAP.into());
+        }
+        cx.show_pane(STRUCTURE);
         // Whoever turned the World to its geometry without opening it (the
         // old toolbar, `area.mode`) gets the whole level. An area a call
         // opened on its own stays as it is.
@@ -352,14 +400,87 @@ impl Hand for Geometry {
 
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
         cx.studio.viewport.op = GizmoOp::Translate;
+        cx.studio.modeling.cancel(cx.app);
+        self.transform = None;
         self.now = Now::default();
         self.form.forget(cx.gpu);
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        let part = focused(cx.app);
+        crate::ui::Studio::part_transform(cx, part);
+        self.transform = cx.studio.modeling.hint();
         self.now.read(cx.app);
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+    use dear_imgui_rs::Key;
+    use crate::app::bsp_areas::AreaAction;
+    use crate::app::modeling::ModelAction;
+    use crate::app::shell_tests::Temp;
+    use crate::headless::ONE_CONTEXT;
+    use crate::script::{Button, Step};
+    use crate::ui::screens::world::tests::window;
+
+    #[test]
+    fn a_focused_room_uses_the_stage_and_wrap_and_keeps_its_undo() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let t = Temp::new("geometry-part-wrap");
+        let file = t.0.join("textured.map");
+        std::fs::write(&file, scenario_edit::fixture::fixture_with_textured_level()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.session.build_scenes = false;
+        app.dispatch(Action::OpenSource(file));
+        let target = app.bsp_groups()[0].clusters[0].target;
+        app.reads_for_call(false, |app| app.perform(Action::Area(AreaAction::Edit(target)), false)).unwrap();
+        let mut h = window(&mut app, WorldTool::Geometry);
+        let mut click = |app: &mut App, id: &str| {
+            h.step(app, &Step::Click(id.into(), Button::Left)).unwrap_or_else(|why| panic!("{id}: {why}"));
+            h.step(app, &Step::Wait(3)).unwrap();
+        };
+        click(&mut app, "tools-world>###geometry-pick-2");
+        assert_eq!(app.modeling.session.mesh(target).unwrap().selection().mode(), SelectMode::Face);
+        click(&mut app, "###geometry-select");
+        click(&mut app, "###geometry-all");
+        let pins = |app: &App| {
+            let m = app.modeling.session.mesh(target).unwrap();
+            m.loop_ids().filter(|&l| m.uv_pinned(l)).count()
+        };
+        assert_eq!(pins(&app), 0);
+        click(&mut app, "pane-world-geometry>##geometry-wrap");
+        click(&mut app, "##uv-pin");
+        assert!(pins(&app) > 0);
+        assert!(h.scene.find("##uv-unpin").is_ok());
+        assert!(h.scene.find("##uv-layout").is_err());
+        app.perform(Action::Model(ModelAction::Undo), false).unwrap();
+        assert_eq!(pins(&app), 0);
+        assert_eq!(focused(&app), Some(target));
+
+        // Take the keys back from Wrap. A typed move must not run X as Delete
+        // or 2 as edge mode. Escape discards the preview, Return keeps one step.
+        h.step(&mut app, &Step::Hover("tools-world>###geometry-pick-2".into())).unwrap();
+        h.step(&mut app, &Step::Wait(3)).unwrap();
+        let centre = |app: &App| crate::app::mesh_tool::selection_centre(app.modeling.session.mesh(target).unwrap()).unwrap();
+        let [x, y, z] = centre(&app);
+        for finish in [Key::Escape, Key::Enter] {
+            for key in [Key::G, Key::X, Key::Key2] {
+                h.step(&mut app, &Step::Key(key, 1)).unwrap();
+            }
+            assert_eq!(centre(&app), [x + 2.0, y, z]);
+            h.step(&mut app, &Step::Key(finish, 1)).unwrap();
+            if finish == Key::Enter {
+                assert_eq!(centre(&app), [x + 2.0, y, z]);
+                app.perform(Action::Model(ModelAction::Undo), false).unwrap();
+            }
+            assert_eq!(centre(&app), [x, y, z]);
+            assert_eq!(focused(&app), Some(target));
+        }
+    }
+}

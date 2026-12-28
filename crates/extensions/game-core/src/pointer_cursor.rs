@@ -3,10 +3,13 @@
 //! where the pointer is (`input::pointer`), whether the primary button is
 //! held, and which species' art the active player's profile takes.
 //!
-//! The art is `content/ui/art/cursor-{human,covenant}[-pressed].png`. A file
-//! that is missing or unreadable is one `logging::gap!` and the cursor draws
-//! nothing; the OS cursor is hidden while a menu is up, so the art is how the
-//! pointer is seen.
+//! Enabled packages can assign a set to either profile. Unassigned profiles
+//! take `content/ui/art/cursor-{human,covenant}[-pressed].png`. The renderer
+//! reads each variant once, so install the sets before the first menu.
+
+mod package;
+
+pub use package::{HeadsetCursor, buttons, headset, headset_settings, install, revision};
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 
@@ -113,10 +116,14 @@ impl native_render::cursor::CursorSource for GameCursor {
     }
 
     fn image(&mut self, covenant: bool, pressed: bool) -> Option<native_render::overlay::MovieImage> {
-        let path = file(covenant, pressed);
-        let (width, height, rgba) = match crate::campaign_cards::read_png(std::path::Path::new(&path)) {
-            Ok(p) => p,
-            Err(e) => return logging::gap!(None, "menu cursor: {path}: {e}; the cursor draws nothing"),
+        let (width, height, rgba) = if let Some(pixels) = package::desktop(covenant, pressed) {
+            (128, 128, pixels)
+        } else {
+            let path = file(covenant, pressed);
+            match crate::campaign_cards::read_png(std::path::Path::new(&path)) {
+                Ok(p) => p,
+                Err(e) => return logging::gap!(None, "menu cursor: {path}: {e}; the cursor draws nothing"),
+            }
         };
         let bgra: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
         Some(native_render::overlay::MovieImage { movie: 0, frame: 0, width, height, bgra: bgra.into() })

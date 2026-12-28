@@ -993,7 +993,7 @@ impl App {
 
 /// The status line when Block-out has no sketch to work on.
 #[cfg(not(feature = "native"))]
-pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map you made here: File > New scenario makes one";
+pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map you made here: File > New makes one";
 #[cfg(feature = "native")]
 pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map made with New map: open or make one first";
 
