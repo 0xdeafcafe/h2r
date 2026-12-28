@@ -1511,7 +1511,7 @@ pub struct App {
     /// The new assets that are open, each a tab with its steps.
     pub(crate) asset_docs: asset_docs::AssetDocs,
     /// The takes of a person's face on a line (docs/apps/studio/face-page.md).
-    pub(crate) faces: faces::Bench,
+    pub faces: faces::Bench,
     /// The Lips screen's line and what is in hand on it.
     pub(crate) lips: lips::Bench,
     /// Motion capture: the camera, the takes and what is made of them.
