@@ -22,7 +22,7 @@ every number is one the game's own flock step reads.
 ## The tool
 
 ```text
- [flock][comes from][goes to][area] | [move][turn][size] | snap | [pause][restart][show flight]
+ [New flock | Comes from | Goes to | Area]  [Move][Turn][Size]  [Going about]
  +--------------------------------------+  +-- Flock ------------------+
  | the World                            |  | Name, Creature [picture]  |
  |        +- - - - - - - - +            |  | How many                  |
@@ -31,6 +31,7 @@ every number is one the game's own flock step reads.
  |        +- - - - - - - - +            |  | What they do              |
  +--------------------------------------+  | In the game               |
  | What they do                         |  +---------------------------+
+ | + delete | fit   Show flight | > reset|
  +--------------------------------------+
 ```
 
@@ -39,7 +40,7 @@ every number is one the game's own flock step reads.
 | New flock | a drag draws the area of a new one. A press gives it a small one. On a flock, picks it |
 | Comes from | adds a place the picked flock comes in |
 | Goes to | adds a place it goes to, and turns its **Go to an end** on |
-| Where they stay | a drag draws its area again |
+| Area | a drag draws its area again |
 | none (pressed again) | only picks |
 
 A new flock comes in at the middle of its area. One that passes through comes in
@@ -61,7 +62,10 @@ at one side and has an end at the other.
 | F, Delete, Cmd+D | goes to it, takes it out, puts one like it beside it |
 | Escape | drops what is picked, then puts the tool away |
 
-**Show flight** draws up to eight seconds of one animal's actual preview
+Hold or right-click **Move** for snap settings. **Going about** runs or
+pauses the preview, as does the play or pause button in **What they do**.
+
+In **What they do**, **Show flight** draws up to eight seconds of one animal's actual preview
 positions in the selected flock. Edit the entry, exit or rules to change
 its route. The dots have no handles. **Pause** holds the preview and its
 history. **Restart** clears the path and repeats the seed. With another

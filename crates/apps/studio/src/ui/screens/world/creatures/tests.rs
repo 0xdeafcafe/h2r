@@ -64,8 +64,11 @@ fn a_picked_flock_has_its_rows_and_its_graph() {
     assert!(app.creatures.life.flies(0), "the fixture has a flying body");
     click(&mut h, &mut app, "pane-world-behaviour>###creature-flight");
     assert!(app.creatures.show_flight);
+    assert_eq!(Creatures::default().facts(&app).unwrap().1, "Flight over the last 8 s");
     press_tool(&mut h, &mut app, "###creature-moving");
     assert!(!app.creatures.moving);
+    click(&mut h, &mut app, "pane-world-behaviour>##creature-pause");
+    assert!(app.creatures.moving);
     click(&mut h, &mut app, "pane-world-behaviour>##creature-restart");
     assert!(app.creatures.show_flight);
     assert_eq!(app.session.flocks().len(), 1);

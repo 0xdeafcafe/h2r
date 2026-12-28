@@ -24,7 +24,7 @@ use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, feedback, menu};
+use crate::ui::kit::{bar, feedback, menu, tabs};
 use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 use crate::viewport::GizmoOp;
 use behaviour::{Ask, Itself, Sheet};
@@ -118,17 +118,12 @@ impl Hand for Creatures {
         let ui = cx.ui;
         let none = cx.app.creatures_off();
         let now = cx.app.creatures.placing;
-        for (n, (put, id, name)) in PUTS.into_iter().enumerate() {
-            if n > 0 {
-                bar::next(ui);
-            }
-            let off = none.as_deref().or(put_off(cx.app, put));
-            let on = now == Some(put);
-            // Pressed again, a press only picks.
-            let _off = crate::ui::kit::touch::disabled::off(ui, off);
-            if crate::ui::kit::tips::told(ui, button::named_tool(ui, name, id, on), "Choose what a click in the level places") {
-                cx.actions.push(Action::Creature(CreatureAction::Arm((!on).then_some(put))));
-            }
+        let ids = PUTS.map(|(_, id, _)| id);
+        let labels = PUTS.map(|(_, _, name)| (name, "Choose what a click in the level places"));
+        let off = PUTS.map(|(put, ..)| none.as_deref().or(put_off(cx.app, put)));
+        let selected = PUTS.iter().position(|&(put, ..)| now == Some(put)).unwrap_or(PUTS.len());
+        if let Some(n) = tabs::named_choices(ui, "creature-placement", &ids, &labels, &off, selected, None) {
+            cx.actions.push(Action::Creature(CreatureAction::Arm((n != selected).then_some(PUTS[n].0))));
         }
         bar::gap(ui);
         let picked = cx.app.desk().creature_selected();
@@ -144,7 +139,7 @@ impl Hand for Creatures {
             if kind != GizmoOp::Translate {
                 bar::next(ui);
             }
-            let tool = Tool::new(id, icon, name, does).on(*op == kind).off(off);
+            let tool = Tool::new(id, icon, name, does).switch(*op == kind).off(off);
             let tool = if kind == GizmoOp::Translate { tool.behind() } else { tool };
             match tool.answer(ui) {
                 Some(ToolHit::Run) => *op = kind,
@@ -193,6 +188,10 @@ impl Hand for Creatures {
         let (f, flock) = flock(app)?;
         let of = species::called(&flock.creature);
         let what = match app.desk().creature_selected()? {
+            Pick::Flock(_) if app.creatures.show_flight && app.creatures.life.flies(f) => {
+                let animals = if flock.creature.is_empty() { "creature".to_owned() } else { of.to_lowercase() };
+                return Some((count(app.creatures.life.count(f), &animals), "Flight over the last 8 s".into()));
+            }
             Pick::Flock(_) => format!("{} of {of}", app.creatures.life.count(f)),
             Pick::Source(..) => "where they come from".into(),
             Pick::Sink(..) => "where they go".into(),
@@ -261,7 +260,7 @@ impl Creatures {
         let flight_tip = Tip::new("Show flight", "Traces the last eight seconds of one animal’s movement");
         let flight_off = (!cx.app.creatures.life.flies(f)).then_some("This creature stays on the ground");
         let flight_width = (size::CHECK + space::tab() + ui.calc_text_size(flight_tip.name)[0]).ceil();
-        let preview_width = flight_width + bar::NEXT + size::TOOL;
+        let preview_width = flight_width + bar::strip_rule_width() + 2.0 * size::TOOL;
         pane.top(size::PANE_TOOLS, |bar| bar::pane_bar(ui, "flock-graph-tools", bar.width(), preview_width, |end, _| match end {
             bar::End::Left => {
                 if Tool::new("behaviour-add", Icon::Add, "Add a rule", "One more thing they do").show(ui) {
@@ -277,7 +276,7 @@ impl Creatures {
                 {
                     acts.extend(self.sheet.delete(&flock, f));
                 }
-                bar::next(ui);
+                bar::gap(ui);
                 if Tool::new("behaviour-fit", Icon::Fit, "Fit the whole graph", "Brings every node into sight").show(ui) {
                     self.sheet.view.fit(false);
                 }
@@ -286,6 +285,12 @@ impl Creatures {
             }
             bar::End::Right => {
                 button::check(ui, "creature-flight", &flight_tip, &mut flight, false, flight_off);
+                bar::gap(ui);
+                let moving = cx.app.creatures.moving;
+                let (icon, name) = if moving { (Icon::Pause, "Pause") } else { (Icon::Play, "Play") };
+                if Tool::new("creature-pause", icon, name, "Pauses or resumes the flock preview").show(ui) {
+                    acts.push(CreatureAction::Moving(!moving));
+                }
                 bar::next(ui);
                 if Tool::new("creature-restart", Icon::Refresh, "Restart", "Starts the preview again and clears the path").show(ui) {
                     cx.app.creatures.restart();
