@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::disc::Disc;
-use super::parts::{BORDER, GAP, LINE, Pen, good_to_know};
+use super::parts::{BORDER, GAP, LINE};
 use crate::api::checks::Severity;
 use crate::app::activity::Task;
 use crate::app::content_sources::source_id;
@@ -21,6 +21,7 @@ use crate::ui::guide::{self, NEWS, Seen};
 use crate::ui::kit::button::{Button, Tone, open_web};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad};
 use crate::ui::kit::start::{self, Answer, INSET, Running, RunningHit, Want};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -91,7 +92,11 @@ impl Row {
     fn show(&self, ui: &dear_imgui_rs::Ui, width: f32) -> Option<Answer> {
         let act = Button::new(&self.id, self.act.0, &self.act.1).tone(Tone::Link);
         let taken = if self.other.is_none() { act.natural(ui) + space::WORD } else { 0.0 };
-        let room = width - 2.0 * INSET - size::ICON - space::WORD - taken;
+        let room = Area::here(ui, [width, LINE]).pad(Pad {
+            left: INSET + size::ICON + space::WORD,
+            right: INSET + taken,
+            ..Pad::default()
+        }).width();
         let fit = |s: &str| words::fit(ui, s.lines().next().unwrap_or_default(), room);
         let words = fit(&self.words);
         let note = fit(&self.note);
@@ -188,23 +193,23 @@ impl Waits {
     }
 
     /// The column. `all` is every row of the first section.
-    pub(super) fn draw(self, cx: &mut Cx<'_, '_>, pen: &mut Pen, disc: &mut Disc, all: &mut bool) {
+    pub(super) fn draw(self, cx: &mut Cx<'_, '_>, column: &mut Column<'_>, disc: &mut Disc, all: &mut bool) {
         let ui = cx.ui;
         let Self { rows, running, first } = self;
         if !rows.is_empty() {
             let count = if first && rows.len() == 1 { String::new() } else { rows.len().to_string() };
-            pen.put(ui, |w| start::section_note(ui, "Needs you", &count, w));
+            column.put(|w| start::section_note(ui, "Needs you", &count, w));
             let shown = if *all { rows.len() } else { rows.len().min(ROWS) };
             let mut hit = None;
             for (n, r) in rows.iter().take(shown).enumerate() {
-                if let Some(answer) = pen.put(ui, |w| r.show(ui, w)) {
+                if let Some(answer) = column.put(|w| r.show(ui, w)) {
                     hit = Some((n, answer));
                 }
             }
             if rows.len() > ROWS {
                 let words = if *all { "Fewer".to_owned() } else { format!("{} more", rows.len() - shown) };
                 let does = if *all { "Shows only the first of them" } else { "Shows all that needs you" };
-                *all ^= more(cx, pen, "home-needs-more", &words, does);
+                *all ^= more(cx, column, "home-needs-more", &words, does);
             }
             if let Some((n, answer)) = hit
                 && let Some(row) = rows.into_iter().nth(n)
@@ -213,12 +218,12 @@ impl Waits {
             }
         }
         if !running.is_empty() {
-            pen.put(ui, |w| start::section_note(ui, "Running now", &running.len().to_string(), w));
+            column.put(|w| start::section_note(ui, "Running now", &running.len().to_string(), w));
             for task in &running {
                 let stops = task.cancel;
                 let id = if task.key == "open" { "home-opening".to_owned() } else { format!("home-task-{}", task.key) };
                 let part = Running { id: &id, words: &task.name, step: &task.step, amount: &task.amount.text(), done: task.amount.share(), stops };
-                match running_row(ui, pen, &part) {
+                match running_row(ui, column, &part) {
                     Some(RunningHit::Show) => cx.app.show_work(task),
                     Some(RunningHit::Stop) => cx.app.cancel_work(task),
                     None => {}
@@ -226,47 +231,76 @@ impl Waits {
             }
         }
         if first {
-            good_to_know(ui, pen, &FACTS);
+            good_to_know(ui, column, &FACTS);
         }
-        news(cx, pen, first);
+        news(cx, column, first);
     }
 }
 
 /// A single status line has six points clear above its progress bar.
-fn running_row(ui: &dear_imgui_rs::Ui, pen: &mut Pen, part: &Running<'_>) -> Option<RunningHit> {
+fn running_row(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, part: &Running<'_>) -> Option<RunningHit> {
     if part.stops.is_some() || !part.step.is_empty() {
-        return pen.put(ui, |w| part.show(ui, w));
+        return column.put(|w| part.show(ui, w));
     }
-    let mut inner = pen.inside(INSET);
-    let tip = Tip::new(part.words, "Opens Output at what it has said").note(part.amount);
-    let on = pen.put(ui, |w| touch(ui, &label(part.words, part.id), [w, LINE + space::EDGE + space::ICON + GAP], &tip));
-    inner.gap(space::EDGE);
-    let dl = theme::paint();
-    let amount = ui.calc_text_size(part.amount)[0].ceil();
-    let ink = on.ease(t::TEXT, t::LINK, t::ACCENT_PRESS);
-    text(ui, &dl, inner.x, inner.y, LINE, inner.w - amount - space::WORD, ink, part.words);
-    text(ui, &dl, inner.x + inner.w - amount, inner.y, LINE, amount, t::DIM, part.amount);
-    on.ring(ui, &dl, false);
-    inner.y = pen.y;
-    inner.put(ui, |w| feedback::progress_labelled(ui, [w, space::ICON], part.done, t::ACCENT, ""));
-    pen.y = inner.y + space::EDGE;
-    on.clicked.then_some(RunningHit::Show)
+    let status = space::EDGE + LINE + space::ICON + GAP;
+    column.band(status + space::ICON + space::EDGE, |area| {
+        let mut row = Dock::new(ui, area);
+        let hit = row.top(status, |area| running_status(ui, area, part)).unwrap_or(false);
+        let bar = row.cut(Edge::Top, Len::Is(space::ICON)).pad(Pad::sides(INSET, 0.0));
+        let (min, max) = bar.corners();
+        feedback::progress_at(ui, min, max, part.done, t::ACCENT);
+        hit.then_some(RunningHit::Show)
+    }).flatten()
 }
 
-fn more(cx: &Cx<'_, '_>, pen: &mut Pen, id: &str, words: &str, does: &str) -> bool {
+fn running_status(ui: &dear_imgui_rs::Ui, area: Area, part: &Running<'_>) -> bool {
+    let tip = Tip::new(part.words, "Opens Output at what it has said").note(part.amount);
+    let on = touch(ui, &label(part.words, part.id), area.size(), &tip);
+    let mut row = Dock::new(ui, area.pad(Pad { top: space::EDGE, ..Pad::sides(INSET, 0.0) }));
+    let line = row.cut(Edge::Top, Len::Is(LINE));
+    let mut line = Dock::new(ui, line);
+    line.gap(space::WORD);
+    let amount = line.cut(Edge::Right, Len::Is(ui.calc_text_size(part.amount)[0].ceil()));
+    let words = line.rest();
+
+    let dl = theme::paint();
+    let ink = on.ease(t::TEXT, t::LINK, t::ACCENT_PRESS);
+    let ([x, y], _) = words.corners();
+    text(ui, &dl, x, y, words.height(), words.width(), ink, part.words);
+    let ([x, y], _) = amount.corners();
+    text(ui, &dl, x, y, amount.height(), amount.width(), t::DIM, part.amount);
+    on.ring(ui, &dl, false);
+    on.clicked
+}
+
+fn more(cx: &Cx<'_, '_>, column: &mut Column<'_>, id: &str, words: &str, does: &str) -> bool {
     let ui = cx.ui;
-    let mut at = pen.inside(INSET);
-    at.gap(space::ICON);
-    let hit = at.put(ui, |_| Button::new(id, words, does).tone(Tone::Link).show(ui));
-    pen.y = at.y + space::ICON;
-    hit
+    column.inset(Pad::sides(INSET, space::ICON), |inner| {
+        inner.put(|_| Button::new(id, words, does).tone(Tone::Link).show(ui))
+    })
+}
+
+/// The things worth knowing before there is a disc.
+fn good_to_know(ui: &dear_imgui_rs::Ui, column: &mut Column<'_>, facts: &[&str]) {
+    column.put(|w| start::section_note(ui, "Good to know", "", w));
+    column.inset(Pad { top: space::EDGE, ..Pad::sides(INSET, 0.0) }, |inner| {
+        for fact in facts {
+            for line in words::wrap_lines(ui, fact, inner.width()) {
+                inner.band(LINE, |area| {
+                    let ([x, y], _) = area.corners();
+                    text(ui, &theme::paint(), x, y, LINE, area.width(), t::LABEL, &line);
+                });
+            }
+            inner.space(space::WORD);
+        }
+    });
 }
 
 /// What this version has that the last had not.
-fn news(cx: &mut Cx<'_, '_>, pen: &mut Pen, first: bool) {
+fn news(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, first: bool) {
     let ui = cx.ui;
     let every = Button::new("home-news-all", "All of it", "Opens every change made to ick, in your browser");
-    if pen.put(ui, |w| start::section_link(ui, "What's new", &every, w)) {
+    if column.put(|w| start::section_link(ui, "What's new", &every, w)) {
         open_web(ui, guide::CHANGES);
     }
     let count = NEWS.len().min(if first { 4 } else { 5 });
@@ -276,8 +310,8 @@ fn news(cx: &mut Cx<'_, '_>, pen: &mut Pen, first: bool) {
             Seen::Shown(_) => ("Show me", "Opens it here"),
             Seen::Read(_) => ("Read", "Opens its page of the guide"),
         };
-        let hit = pen.put(ui, |w| start::news(ui, &id, new.name, new.about, act, false, w));
-        pen.gap(BORDER);
+        let hit = column.put(|w| start::news(ui, &id, new.name, new.about, act, false, w));
+        column.space(BORDER);
         if hit {
             cx.app.see_news(new.id);
             match new.at {
