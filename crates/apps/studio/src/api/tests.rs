@@ -744,6 +744,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::TAG_REFERENCE
         | m::TAG_FORM
         | m::TAG_TABLE
+        | m::TAG_STEER_READ
+        | m::TAG_STEER_SET
         | m::TAG_OUTLINE => {
             // The invented weapon with two parts in a full block
             // (app/tag_tests.rs); an insert needs room made first. The
@@ -2996,6 +2998,9 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                     && e.code == code::INVALID_PARAMS
                     && e.message == "no run 1"
                     && app.make_code_report(None).is_err() => {}
+            // The invented weapon has neither a model nor a bounding radius
+            // (the walk assets-seat-shapes reads and drags the Warthog's).
+            (None, Err(e)) if matches!(d.name, m::TAG_STEER_READ | m::TAG_STEER_SET) && e.code == code::REFUSED => {}
             // The invented map has no locale table to name a string of
             // (api/strings.rs tests the write over a package).
             (None, Err(e)) if d.name == m::STRINGS_SET && e.code == code::REFUSED => {}
