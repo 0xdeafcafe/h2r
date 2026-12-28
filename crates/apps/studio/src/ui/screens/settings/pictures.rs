@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, TableColumnWidth};
+use dear_imgui_rs::ListClipper;
 use map::{FourCC, TagId};
 use tags::{DecodedTag, TagData};
 
@@ -14,10 +14,10 @@ use crate::app::tag_browse::AnyMap;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::compare::{Compare, Sight, Way};
 use crate::ui::kit::dialog::Dialog;
-use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Len, Pad, Stick};
-use crate::ui::kit::row::{Row, Table};
+use crate::ui::kit::pane::window::RightRoom;
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::words;
@@ -151,25 +151,16 @@ impl Sample {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, sections: &mut Sections) {
         let ui = cx.ui;
         layout::column(ui, |column| {
-            let width = column.width();
-            let left = form::PAGE_FIELD + size::FORM_W + space::edge() + space::FIELD;
             let gap = 3.0 * space::edge();
-            if width >= left + gap + size::LEFT.0 {
-                column.put(|width| {
-                    let _padding = crate::theme::push_cell_padding([0.0, 0.0]);
-                    if let Some(cols) = Table::plain(ui, "settings-picture-columns", 3, [width, 0.0]) {
-                        cols.column("Pack", Some(TableColumnWidth::Fixed(left)));
-                        cols.column("Gap", Some(TableColumnWidth::Fixed(gap)));
-                        cols.column("Preview", Some(TableColumnWidth::Stretch(1.0)));
-                        cols.row(0.0);
-                        cols.cell(0);
-                        Self::choices(cx, sections, left);
-                        cols.cell(2);
-                        self.show(cx, ui.content_region_avail()[0]);
+            if column.width() >= size::SETTINGS_FORM + gap + size::LEFT.0 {
+                column.beside(&[Len::Is(size::SETTINGS_FORM), Len::REST], gap, |part, column| {
+                    if part == 0 {
+                        column.put(|width| Self::choices(cx, sections, width));
+                    } else {
+                        column.put(|width| self.show(cx, width));
                     }
                 });
             } else {
-                column.gap(space::edge());
                 column.put(|width| Self::choices(cx, sections, width));
                 column.put(|width| self.show(cx, width));
             }
@@ -178,6 +169,8 @@ impl Sample {
 
     fn choices(cx: &mut Cx<'_, '_>, sections: &mut Sections, width: f32) {
         let ui = cx.ui;
+        // The form's hover rows and notes stop at the edge of its column.
+        let _right = RightRoom::new(ui, (ui.content_region_avail()[0] - width).max(0.0));
         sections.mark(ui, Part::Larger);
         controls::choices(ui, cx.app, width);
         sections.mark(ui, Part::Cost);
@@ -197,6 +190,7 @@ impl Sample {
         let map = (app.picture_world(), app.shown_map_name().map(str::to_owned));
         if self.map.as_ref() != Some(&map) {
             *self = Self { map: Some(map), catalogue: read(app, Catalogue::read).ok(), ..Self::default() };
+            self.sight.line = 0.5;
         }
         if let Some(done) = self.catalogue.as_mut().and_then(Loading::poll) {
             if let Ok(ready) = done {
@@ -226,6 +220,7 @@ impl Sample {
         self.original = None;
         self.crop = None;
         self.sight = Sight::default();
+        self.sight.line = 0.5;
         self.reading = read(app, move |mut map, mut files| read_crop(&mut map, &mut files, tag)).ok();
     }
 
@@ -320,10 +315,15 @@ impl Sample {
         let ui = cx.ui;
         self.refresh(cx.app);
         layout::column_wide(ui, width, |column| {
-            column.inset(Pad::sides(space::edge(), 0.0), |header| {
-                header.put(|width| self.preview_actions(cx, width));
+            column.inset(Pad { top: space::GROUP, right: space::edge(), ..Pad::default() }, |body| {
+                if !self.choices.is_empty() {
+                    body.inset(Pad::sides(space::edge(), 0.0), |header| {
+                        header.put(|width| self.preview_actions(cx, width));
+                    });
+                    body.gap(space::GROUP);
+                }
+                body.put(|width| self.preview(cx, width));
             });
-            column.put(|width| self.preview(cx, width));
         });
     }
 
@@ -351,11 +351,10 @@ impl Sample {
             words::paragraph(ui, "This texture has no colour sample.", t::DIM, width);
             return;
         };
-        let size = [crop.pair[1].width, crop.pair[1].height];
         let pictures = [BEFORE, AFTER].into_iter().zip(&crop.pair);
         let mut images = [None; 2];
         for (i, (key, picture)) in pictures.enumerate() {
-            images[i] = cx.studio.map_list.picture(cx.gpu, key, picture).map(|id| (id, size));
+            images[i] = cx.studio.map_list.picture(cx.gpu, key, picture).map(|id| (id, [picture.width, picture.height]));
         }
         let label = format!("{scale}× Sharpen");
         let preview = Compare {
@@ -369,7 +368,7 @@ impl Sample {
             way: Way::Line,
         };
         layout::column_wide(ui, width, |column| {
-            column.band(size::LEFT.1[0], |area| preview.show(ui, area.size(), &mut self.sight));
+            column.band(size::SETTINGS_COMPARISON, |area| preview.show_labeled(ui, area.size(), &mut self.sight, true));
         });
         if cx.app.upscale.settings.network {
             words::paragraph(ui, "This sample uses Sharpen. Compare the model result after the build.", t::DIM, width);
