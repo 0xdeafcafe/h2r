@@ -33,8 +33,9 @@ use crate::ui::shell::Cx;
 
 const PART_W: f32 = size::DIALOG_LABEL;
 const HEALTH_W: f32 = size::COMBO_MIN;
-const STATE_W: [f32; 5] = [96.0, 144.0, 144.0, 144.0, 142.0];
-const STATE_ENDS: [f32; 2] = [80.0, 240.0];
+const STATE_CHOICE: f32 = size::FORM_INLINE_MIN + size::TOOL;
+const STATE_W: [f32; 5] = [size::COMBO_MIN, STATE_CHOICE, STATE_CHOICE, STATE_CHOICE, size::FORM_INLINE_MIN + size::PROPERTY];
+const STATE_ENDS: [f32; 2] = [size::DIALOG_BUTTON[0], size::LEFT.0];
 const WHOLE_W: f32 = size::FACT_LABEL[0];
 /// The columns before the states.
 const HELD: usize = 2;

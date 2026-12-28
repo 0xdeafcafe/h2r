@@ -62,8 +62,8 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 /// The lens of the page, and the tab of a tag it is.
 const ID: &str = crate::fields::model_view::ID;
 /// How tall the tables start.
-const TABLE_H: f32 = 304.0;
-const EMPTY_TABLE_H: f32 = 184.0;
+const TABLE_H: f32 = size::RIGHT.0;
+const EMPTY_TABLE_H: f32 = size::BAND + 8.0 * size::ROW;
 /// What the places of the panes are kept as while the Wrap bench is on.
 const WRAP_PAGE: &str = "model-wrap";
 const PREVIEW_CONTROL: f32 = size::VALUE_ROW_NUMBER;
