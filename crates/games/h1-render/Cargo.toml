@@ -15,7 +15,7 @@ doc = ["engine/native-render/h1-live-reflections.md", "engine/native-render/h1-s
 native-render = { path = "../../engine/native-render" }
 # The live-cube seam (engine::render::live_cubes) and the converter's
 # lightmap marker (engine::render::object_lighting::light::halo1_level).
-engine = { path = "../../engine/engine" }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 guest-layout = { path = "../../hooking/guest-layout" }
 # `spla`'s numbers (plasma.rs): the tag layouts the converter and the renderer share.
 h1-contract.workspace = true
