@@ -19,8 +19,8 @@ work. How it looks is in [design/start.md](design/start.md).
 | Open        ⌘O |                changed      Carry on       |               |
 |  A level ...   |  row  row  row  row      34 more           | Running now 1 |
 | Read           +--------------------------------------------+               |
-|  The guide ... | Getting started           steps, All of it |               |
-|                |  what do you want to make? ten cards       | What's new    |
+|  The guide ... | Getting started           steps, Open      |               |
+|                |  ten cards, five across                    | What's new    |
 | disc    Games  |                                            |               |
 | [x] Show Home  |                                            |               |
 +----------------+--------------------------------------------+---------------+
@@ -30,25 +30,27 @@ work. How it looks is in [design/start.md](design/start.md).
 |---|---|
 | **New** | A row for each thing that can be made. Cmd+N opens the New dialog with Level selected. What needs a level or a model is off until there is a disc, and says so |
 | **Open: A level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`, Cmd+O). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). **Browse** takes a path or offers **Choose disc or map** and **Choose folder**. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
-| **Open: Anything, by name** | The command bar. It is on without a disc: it runs commands too |
+| **Open: Anything, by name** | Opens the command bar. The Home link waits for a disc. Cmd+K still runs commands |
 | **Open: A file from this computer** | A file for the package edits are saved to (`App::take_file`), as a file dropped on the window |
 | **Open: A console, phone or headset** | [Devices](design/devices.md) |
 | **Read** | [The guide](design/guide.md), and every key |
 | The foot | What the levels are read from, and **Games** |
 | **Show Home when ick opens** | An ordinary launch shows Home with the workspace held for **Carry on**. The option is off with fresh settings. Kept in the layout file (`Frame::ini`, `StartHidden`) |
-| **Where you were** | [What was open](#where-you-were), in a list with small pictures. With several items, the latest is large |
-| **Getting started** | The four steps and ten things to make. The cards use larger pictures when there is little or no recent work. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
+| **Where you were** | [What was open](#where-you-were). The last level has a large picture even on its own |
+| **Getting started** | Four steps in the heading and ten cards below it. Each has a picture on the left and a name and short description on the right. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
 | **Needs you** | [What needs an answer](#needs-attention), each row with its button |
 | **Running now** | Each job with how far it is, and a level on its way with a cross that stops it. A press shows it where it runs (`shell::show_work`) |
-| **What's new** | What this version has that the last had not (`ui::guide::NEWS`). What was not looked at yet has a dot |
+| **What's new** | Five entries from `ui::guide::NEWS`, four before the first disc. **Show me** opens an editor, **Read** opens the guide and **All of it** opens the change list |
 
 With no disc, no levels and no session held, the page asks for the disc in
-the place of **Where you were** (`ui/screens/home/disc.rs`): a path,
-**Choose…** (Return), **Folder…**, a disc or a folder dropped on the window,
-or one of the games found in the disc folder. The answer is opened and its
-levels are read (`App::workspace_extract`), with how far that is in the
-place of the question, and the first level opens at the end. **Later** puts
-the question away; the reading goes on. **The tags are not read yet**,
+the place of **Where you were** (`ui/screens/home/disc.rs`). **Choose…**
+offers a disc image or map file and a folder of maps. Return outside the
+field opens the file picker. A typed path, a disc or folder dropped on
+the window and **Use this** beside a discovered game also work.
+If the path is invalid, Home keeps it in the field and explains the problem.
+When reading begins (`App::workspace_extract`), the count, percentage and
+progress bar replace the question. The first level opens when reading
+finishes. **Later** closes the question while reading continues. **The tags are not read yet**,
 **Find it** and the Library's **Set up tag library** bring the same question
 back, with **Back**.
 
@@ -68,20 +70,25 @@ while it was open. Levels opened before there was a list come from
 
 | Action | Result |
 |---|---|
-| Press a row | Picks it. With several items, what is known of it shows at the top with its button. Another press, or Escape, lets it go |
+| Press a row | Picks it and shows its details and button at the top. Another press, or Escape, lets it go |
 | Press it twice, or Return | Opens its level if another one is open, then its page, with the camera and what was picked as they were (`Action::OpenWork`) |
 | `1` to `5` | Opens that row |
 | Delete | Takes it off the list (`App::work_forget`). The status bar has **Put it back** until another goes |
 | Right click | Open, **Show changes** (its package), show its files, take it off the list |
 | **All**, **Levels**, **Tags**, **Packages**, and the search (Cmd+F) | Narrow the list. The search looks in the name, the kind, the level (its name and its map file) and the package |
 
-The top is, in this order: the session held, with **Carry on**
-([Continue](#continue)); what is open, and **Carry on** goes back to it; the
-newest of the list, and **Carry on** opens it where it was left. A single
-recent item fits in one row with **Carry on** above it. With nothing opened
-yet, **Getting started** comes first, with up to three
-levels to start with beneath it. The cards use pictures from the disc
-where available and illustrations from the kit for the other topics.
+**Carry on** resumes the [held session](#continue), returns to an open
+workspace or opens the most recent level where it was left. If the history
+has no level, the newest item takes its place. The picture does the same.
+**Only the level** opens a known level on its own. The name stands above
+the last visit and up to three changes from the package journal. A level
+with no recorded changes still has its picture and a line about the visit.
+
+The seven rows below show a thumbnail, name and kind, changes, package
+or game, and time. **N more** expands the list and **Fewer** folds it.
+Filtering includes the top item in the results. With no history, up to
+three starter levels appear above **Getting started**. Pictures come from
+the level catalogue or package. A kit icon fills an empty picture frame.
 
 ### Needs attention
 
