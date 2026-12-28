@@ -269,6 +269,9 @@ pub mod rendered_bsp {
 }
 pub mod rules_edit;
 pub mod script_edit;
+pub(crate) mod script_live;
+#[path = "browser/script_sample.rs"]
+pub(crate) mod script_sample;
 pub mod scripts;
 pub mod shader;
 pub mod shader_edit;

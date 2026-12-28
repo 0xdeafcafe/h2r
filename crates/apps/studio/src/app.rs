@@ -236,6 +236,8 @@ pub mod encounters_live;
 pub mod recording_check;
 pub mod recordings;
 pub mod script_edit;
+pub(crate) mod script_live;
+pub(crate) mod script_sample;
 pub mod scripts;
 pub mod shared_refs;
 pub mod effect_edit;

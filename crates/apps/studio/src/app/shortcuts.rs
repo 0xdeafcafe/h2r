@@ -70,6 +70,7 @@ pub enum Context {
     Campaigns,
     Skulls,
     GameContent,
+    LevelScripts,
     /// The Voice screen: its lines and its steps.
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
@@ -96,7 +97,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 36] = [
+    pub const ALL: [Context; 37] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -123,6 +124,7 @@ impl Context {
         Context::Campaigns,
         Context::Skulls,
         Context::GameContent,
+        Context::LevelScripts,
         Context::Voice,
         Context::Clip,
         Context::Lips,
@@ -162,6 +164,7 @@ impl Context {
             | Context::Campaigns
             | Context::Skulls
             | Context::GameContent
+            | Context::LevelScripts
             | Context::Voice
             | Context::Clip
             | Context::Lips
@@ -224,6 +227,7 @@ impl Context {
             Context::Campaigns => "campaigns",
             Context::Skulls => "skulls",
             Context::GameContent => "game-content",
+            Context::LevelScripts => "scripts",
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
@@ -266,6 +270,7 @@ impl Context {
             Context::Campaigns => "Campaigns",
             Context::Skulls => "Skulls",
             Context::GameContent => "Game content",
+            Context::LevelScripts => "Level scripts",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
@@ -975,7 +980,7 @@ pub const TABLE: &[Shortcut] = &[
     typed(panel(key("Enter"), X::Assistant, "Send what is written")),
     typed(panel(shift("Enter"), X::Assistant, "A new line in the box")),
     typed(panel(cmd("."), X::Assistant, "Stop the answer")),
-    panel(key("Space"), X::Skulls, "Add or remove the picked skull"),
+    over(panel(key("Space"), X::Skulls, "Add or remove the picked skull")),
     panel(key("Enter"), X::Skulls, "Pick a skull or open a saved set"),
     panel(cmd("D"), X::Skulls, "Duplicate the skull set"),
     panel(key("N"), X::Skulls, "Start an empty skull set"),
@@ -1123,6 +1128,16 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Up"), X::UiScreens, "Move the widget up"),
     panel(key("Down"), X::UiScreens, "Move the widget down"),
     panel(key("Escape"), X::UiScreens, "Select no widget"),
+    typed(over(panel(cmd("Enter"), X::LevelScripts, "Check the selected script"))),
+    typed(panel(ctrl("Space"), X::LevelScripts, "Complete a name")),
+    panel(key("Left"), X::LevelScripts, "Fold a group or move left in Calls"),
+    panel(key("Right"), X::LevelScripts, "Unfold a group or move right in Calls"),
+    panel(key("Up"), X::LevelScripts, "Previous result or call"),
+    panel(key("Down"), X::LevelScripts, "Next result or call"),
+    panel(key("PageUp"), X::LevelScripts, "Previous page of results"),
+    panel(key("PageDown"), X::LevelScripts, "Next page of results"),
+    panel(key("Enter"), X::LevelScripts, "Open a definition or follow the selected call"),
+    panel(key("H"), X::LevelScripts, "Hold or resume the sampled values"),
     // The game type script (`ui::screens::game_type`).
     typed(over(panel(cmd("S"), X::Script, "Save the script"))),
     typed(panel(ctrl("Space"), X::Script, "Completions")),

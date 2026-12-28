@@ -296,6 +296,21 @@ pub struct Studio {
 }
 
 impl Studio {
+    /// Share the running test's picture. The scripts pane never takes
+    /// control of the game or changes the size of its viewport.
+    fn script_picture(&mut self, app: &mut App, gpu: &mut Gpu<'_>) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
+        let now = std::time::Instant::now();
+        let picture = app.pairing.picture.as_mut()?;
+        picture.show(now);
+        picture.poll(now);
+        if !matches!(picture.state(now), crate::play::picture::State::Open) {
+            return None;
+        }
+        let frame = picture.frame()?;
+        let size = [frame.width, frame.height];
+        Some((self.play.game_view.upload(picture, gpu)?, size))
+    }
+
     /// Whether Game is the content of Here's World.
     #[cfg(test)]
     pub(crate) fn level_shows_game(&self) -> bool {
@@ -906,6 +921,12 @@ impl Studio {
         }
         if screens::playlists::has_keys(app) {
             return Context::Playlists;
+        }
+        match app.front_page() {
+            Page::Scripts => return Context::LevelScripts,
+            Page::Doc(crate::app::Doc::Skulls) => return Context::Skulls,
+            Page::Doc(crate::app::Doc::GameContent) => return Context::GameContent,
+            _ => {}
         }
         if screens::setup::has_campaign_keys(app) {
             return Context::Campaigns;
