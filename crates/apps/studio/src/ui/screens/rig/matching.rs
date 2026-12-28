@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{StyleVar, Ui};
 
-use super::super::model::parts::{property, tools, words_in};
+use super::super::model::parts::{property, words_in};
 use super::side::Bands;
 use super::tell;
 use crate::app::App;
@@ -15,7 +15,6 @@ use crate::app::anim::HZ;
 use crate::app::assets::CopyRefusal;
 use crate::app::pose::Character;
 use crate::app::rig::matching::{Opened, Worked, because, name_of};
-use crate::theme;
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone, Tool, check};
@@ -27,18 +26,18 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::row::{self, ChoiceRow, Column};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, scroll, still, text};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{Touch, still};
 use crate::ui::kit::{bar, feedback};
 use crate::ui::pose::short_name;
 use crate::ui::shell::{Cell, Cx};
 
 /// How wide the table starts, and the least it and the picture take.
-const TABLE_W: f32 = 604.0;
-const TABLE_LEAST: f32 = 320.0;
-const PICTURE_LEAST: f32 = 240.0;
-const FROM_W: f32 = 196.0;
-const TO_W: f32 = 204.0;
+const TABLE_W: f32 = size::DIALOG_REPORT;
+const TABLE_LEAST: f32 = size::RIGHT.0;
+const PICTURE_LEAST: f32 = size::LEFT.0;
+const FROM_W: f32 = size::LEFT.1[0];
+const TO_W: f32 = size::FORM_LABEL_W;
 
 /// His bones, as the tree lets them be carried.
 const HIS: &str = "rig-his-bones";
@@ -226,6 +225,7 @@ impl Table {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character) {
+        use crate::ui::kit::layout::{Area, Dock};
         let (ui, room) = (cx.ui, cx.room);
         self.said = None;
         if cx.app.pose.matching.open().is_none() {
@@ -247,22 +247,28 @@ impl Table {
         let count = matched(&now.worked);
         self.said = Some((left_words(&left), count.clone()));
         still(ui, "##rig-match", room, || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            self.top(ui, cx.app, &count, room[0]);
+            let mut pane = Dock::new(ui, Area::here(ui, room));
+            pane.top(size::PANE_TOOLS, |head| self.top(ui, cx.app, &count, head.width()));
             let to = format!("To the {}", short_name(&c.name));
             let from = format!("From {}", now.open.file());
             let width = room[0].min(TABLE_W) / TABLE_W;
             let columns = [(from.as_str(), FROM_W * width), (to.as_str(), TO_W * width), ("Because", 0.0)].map(|(title, width)| Column { title, width, right: false });
-            row::table_head(ui, "rig-match-head", &columns, None);
-            let h = (room[1] - size::PANE_TOOLS - size::BAND).max(size::ROW);
-            scroll(ui, "##rig-match-rows", [room[0], h], || self.rows(ui, cx.app, &now, &columns, cx.focused, moved));
+            pane.top(size::BAND, |_| row::table_head(ui, "rig-match-head", &columns, None));
+            pane.rest().scroll(ui, "##rig-match-rows", |column| {
+                column.put(|_| self.rows(ui, cx.app, &now, &columns, cx.focused, moved));
+            });
         });
     }
 
     /// What stands over the table.
     fn top(&mut self, ui: &Ui, app: &mut App, count: &str, w: f32) {
-        let [x, y] = ui.cursor_screen_pos();
-        tools(ui, || {
+        let wide = ui.calc_text_size(count)[0].ceil() + space::EDGE;
+        bar::pane_bar(ui, "rig-match-commands", w, wide, |end, room| {
+            if end == bar::End::Right {
+                let count = crate::ui::kit::words::fit(ui, count, room);
+                bar::said(ui, &count);
+                return;
+            }
             let does = "Finds every bone again, whatever was picked by hand";
             if Button::new("rig-match-again", "Match by name and place", does).icon(Icon::Refresh).beside_field().show(ui) {
                 let done = app.match_again();
@@ -271,9 +277,6 @@ impl Table {
             bar::gap(ui);
             check(ui, "rig-match-only", &Tip::new("Only what is left", "Shows only the bones that nothing was found for"), &mut self.only, false, None);
         });
-        let wide = ui.calc_text_size(count)[0].ceil();
-        text(ui, &theme::paint(), x + w - wide - space::EDGE, y, size::PANE_TOOLS, wide + 1.0, t::DIM, count);
-        end_at(ui, [x, y + size::PANE_TOOLS]);
     }
 
     fn rows(&mut self, ui: &Ui, app: &mut App, now: &Now, columns: &[Column<'_>], focused: bool, moved: bool) {
@@ -424,19 +427,16 @@ impl Table {
             TextField::new("rig-match-name-field", tip, "Name the clip", w).show(ui, &mut app.pose.matching.name);
         });
         let words = length(now.open.frames());
-        property(ui, "rig-match-length", Tip::new("Length", "As long as it was: 30 frames are a second"), "", None, |w| {
-            let [x, y] = ui.cursor_screen_pos();
-            text(ui, &theme::paint(), x, y, size::FIELD, w, t::TEXT, &words);
-        });
+        super::super::parts::fact(ui, "rig-match-length", "Length", "As long as it was: 30 frames are a second", &words);
         let refused = now.worked.made.as_ref().err();
         let named = !app.pose.matching.name.trim().is_empty();
         let off = refused.map(String::as_str).or_else(|| (!named).then_some("Name the clip first"));
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        let wide = ui.content_region_avail()[0] - space::EDGE;
         let does = "Adds it to the clips he has, in the package you save to";
-        let make = Button::new("rig-match-make", "Make the clip", does).tone(Tone::Primary).width(wide).beside_field().off(off).show(ui);
-        end_at(ui, [x, y + size::FIELD + 2.0 * space::ICON]);
+        let make = crate::ui::kit::layout::column(ui, |column| {
+            column.inset(crate::ui::kit::layout::Pad::all(space::ICON), |inner| {
+                inner.put(|w| Button::new("rig-match-make", "Make the clip", does).tone(Tone::Primary).width(w).beside_field().off(off).show(ui))
+            })
+        });
         let to = format!("Saves to {}.", app.write_target_name());
         words_in(ui, refused.unwrap_or(&to));
         for note in now.worked.made.iter().flat_map(|made| &made.notes) {
