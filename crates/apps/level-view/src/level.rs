@@ -410,7 +410,14 @@ impl Loaded {
             mist,
             scene,
         };
-        let frame = picture.draw(ctx, level, &look, size).frame;
+        let frame = picture.draw_parts(ctx, level, &look, size, |indices| {
+            if let Some(lit) = self.lit_in(&look) {
+                lock(lit).show_bsps(indices, self.collision.as_deref());
+            }
+            if let Some(decals) = self.decals_in(&look) {
+                lock(decals).show_bsps(indices);
+            }
+        }).frame;
         self.note_laid(&look);
         Some(frame)
     }
@@ -497,6 +504,7 @@ pub struct Level {
     kept: Arc<Kept>,
     /// The camera's and the left eye's, and the right eye's.
     pictures: [LevelPicture; 2],
+    postcard: LevelPicture,
     ground: SharedGround,
     bodies: SharedBodies,
     /// How many of `bodies` were drawn and which were not, as last told.
@@ -548,6 +556,7 @@ impl Level {
             shared,
             kept: Arc::default(),
             pictures,
+            postcard: LevelPicture::default(),
             ground,
             bodies,
             ran: Default::default(),
@@ -681,6 +690,7 @@ impl Level {
 
     fn level_changed(&mut self) {
         self.pictures.iter_mut().for_each(LevelPicture::level_changed);
+        self.postcard = LevelPicture::default();
     }
 
     fn show(&mut self, loaded: Loaded) {
@@ -884,6 +894,49 @@ impl Level {
         lock(&self.ground).is_reading()
     }
 
+    /// One off-screen view of a single structure. Never publish this lens
+    /// or its render targets to the viewport or the headset.
+    pub fn bsp_picture(
+        &mut self,
+        wanted: &Wanted,
+        request: &crate::wire::BspPicture,
+    ) -> Result<Vec<u8>, String> {
+        if self.shown != wanted.serial || self.name != request.name || !self.loaded.whole {
+            return Err("the requested level is not on show".into());
+        }
+        let loaded = &mut self.loaded;
+        let worlds = lock(loaded.worlds.as_ref().ok_or("no uploaded structures")?);
+        let present = match loaded.collision.as_deref().filter(|c| !c.bsps.is_empty()) {
+            Some(c) => c.bsps.get(request.bsp).is_some_and(|tag| worlds.iter().any(|w| w.bsp() == *tag)),
+            None => request.bsp < worlds.len(),
+        };
+        drop(worlds);
+        if !present {
+            return Err(format!("BSP {} is not loaded", request.bsp));
+        }
+        let (camera, size) = bsp_camera(request);
+        let mut single = wanted.clone();
+        let plan = request.overhead.is_some();
+        single.look = LevelLook {
+            bsps: Some(level_picture::BspLook { full: vec![request.bsp], ..Default::default() }),
+            dynamic: false,
+            sky: !plan,
+            fog: !plan,
+            ..Default::default()
+        };
+        let frame = loaded.draw_from(
+            &self.ctx, &mut self.postcard, &self.ground, &self.bodies,
+            &single, camera, size, Instant::now(),
+        ).ok_or("the structure is unavailable")?;
+        let mut rgba = gfx::readback::try_read_texture(
+            &self.ctx, &frame.colour, wgpu::TextureAspect::All, 4, frame.size,
+        )?;
+        for pixel in rgba.chunks_exact_mut(4) {
+            pixel[3] = 255;
+        }
+        Ok(rgba)
+    }
+
     /// Draws the level as `wanted` has it. A headset's eyes lie side by side,
     /// and the frame's camera is the left one's.
     pub fn draw(&mut self, wanted: &Wanted) -> Option<Frame> {
@@ -924,6 +977,27 @@ impl Level {
             },
         })
     }
+}
+
+fn bsp_camera(request: &crate::wire::BspPicture) -> (frame_types::RenderCamera, [u32; 2]) {
+    if let Some([x, y, span, cut]) = request.overhead {
+        // A long lens keeps parallax below a pixel across ordinary changes
+        // in floor height. The near plane slices off this BSP's roof.
+        let height = span * 128.;
+        let scale = 2. * height / span;
+        let mut camera = level_frame::camera(
+            [x, y, cut + height], [0., 0., -1.], [0., 1., 0.], 2. * scale.recip().atan(),
+        );
+        camera.projection_xy = Some([scale, scale, 0., 0.]);
+        camera.near = height;
+        camera.far = height + FAR;
+        return (camera, [crate::atlas::SIDE as u32; 2]);
+    }
+    let [x, y, z] = request.forward;
+    let pose = Pose {
+        eye: request.eye, yaw: y.atan2(x), pitch: z.atan2(x.hypot(y)), fov: 80.,
+    };
+    (pose_camera(&pose, (192, 108)), [192, 108])
 }
 
 /// The renderer's camera for a pose in a picture of `size`: the lens is the

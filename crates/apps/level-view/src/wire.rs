@@ -15,6 +15,8 @@ pub mod method {
     /// one still reading.
     pub const OPEN: &str = "level.open";
     pub const STATUS: &str = "level.status";
+    /// One offscreen view of a single structure, returned as lowercase RGBA hex.
+    pub const BSP_PICTURE: &str = "level.bsp_picture";
     /// How the level looks: a whole [`level_picture::LevelLook`] each call.
     pub const LOOK: &str = "level.look";
     /// The placements to draw, all of them.
@@ -48,6 +50,7 @@ pub mod method {
     pub const ALL: &[&str] = &[
         OPEN,
         STATUS,
+        BSP_PICTURE,
         LOOK,
         PLACE,
         LIFE,
@@ -68,6 +71,39 @@ pub mod method {
         agent_proto_render::method::RENDER_CAPTURE,
         agent_proto::host_window::method::RESIZE,
     ];
+}
+
+/// A 192 × 108 view from inside one BSP, or its 360 × 360 plan.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BspPicture {
+    /// The open map's name, as in `level.open`.
+    pub name: String,
+    pub bsp: usize,
+    pub eye: [f32; 3],
+    pub forward: [f32; 3],
+    /// Centre X, centre Y, world span and roof cut Z, in place of the camera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overhead: Option<[f32; 4]>,
+}
+
+impl BspPicture {
+    pub fn check(&self) -> Result<(), &'static str> {
+        if self.name.is_empty() {
+            return Err("name is empty");
+        }
+        if !self.eye.iter().chain(&self.forward).all(|v| v.is_finite()) {
+            return Err("the BSP camera must be finite");
+        }
+        if let Some(plan) = self.overhead {
+            if !plan.iter().all(|v| v.is_finite()) || plan[2] <= 0.0 {
+                return Err("the BSP plan must be finite with a positive span");
+            }
+        } else if self.forward == [0.0; 3] {
+            return Err("the BSP camera has no direction");
+        }
+        Ok(())
+    }
 }
 
 /// Where a level's bytes are.
@@ -480,6 +516,29 @@ impl Placement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bsp_picture_checks_camera_and_plan() {
+        assert!(method::ALL.contains(&"level.bsp_picture"));
+        let mut picture: BspPicture = serde_json::from_str(
+            r#"{"name":"first","bsp":0,"eye":[1,2,3],"forward":[1,0,0]}"#,
+        ).unwrap();
+        assert_eq!(picture.overhead, None);
+        picture.check().unwrap();
+        picture.forward = [0.0; 3];
+        assert!(picture.check().is_err());
+        picture.overhead = Some([1.0, 2.0, 25.0, -3.0]);
+        picture.check().unwrap();
+        let sent = serde_json::to_value(&picture).unwrap();
+        assert_eq!(serde_json::from_value::<BspPicture>(sent).unwrap(), picture);
+        for bad in [[0.0; 4], [1.0, 2.0, -1.0, 3.0], [1.0, 2.0, 3.0, f32::NAN]] {
+            picture.overhead = Some(bad);
+            assert!(picture.check().is_err());
+        }
+        picture.overhead = None;
+        picture.forward = [f32::INFINITY, 0.0, 0.0];
+        assert!(picture.check().is_err());
+    }
 
     #[test]
     fn a_body_crosses_the_wire_with_no_more_than_it_has() {

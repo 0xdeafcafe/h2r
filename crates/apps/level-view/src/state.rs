@@ -2,7 +2,7 @@
 //! state the socket's threads and the draw loop share. A newer value takes
 //! the place of an older one that was not drawn yet.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
@@ -21,8 +21,9 @@ use tags::decorators::Plant;
 
 use crate::bodies::Moment;
 use crate::wire::{
-    AirParams, BODIES_OVER, BodiesParams, DressParams, Eye, EyesParams, GROUND_AT_ONCE, GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES,
-    Pixels, PlaceParams, PlantsParams, State, Status,
+    AirParams, BODIES_OVER, BodiesParams, BspPicture, DressParams, Eye, EyesParams, GROUND_AT_ONCE,
+    GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES, Pixels, PlaceParams, PlantsParams,
+    State, Status,
 };
 
 /// The picture's size before a client gives one.
@@ -185,6 +186,30 @@ pub struct Wanted {
 /// A `render.capture` waiting for its picture.
 pub type Capture = mpsc::Sender<Result<CaptureReply, RpcError>>;
 
+/// A separate camera and reply for each offscreen picture. A level can
+/// reopen under the same name while the picture is queued or being drawn.
+pub struct BspRequest {
+    serial: u64,
+    picture: BspPicture,
+    reply: mpsc::Sender<Result<Vec<u8>, RpcError>>,
+}
+
+impl BspRequest {
+    pub fn answer(self, shared: &Shared, draw: impl FnOnce(&BspPicture) -> Result<Vec<u8>, String>) {
+        let current = || {
+            shared.is_current(self.serial).then_some(()).ok_or_else(|| {
+                RpcError::new(code::UNAVAILABLE, "a newer level took its place")
+            })
+        };
+        let result = current().and_then(|()| {
+            let pixels = draw(&self.picture);
+            current()?;
+            pixels.map_err(|why| RpcError::new(code::UNAVAILABLE, why))
+        });
+        let _ = self.reply.send(result);
+    }
+}
+
 struct Inner {
     wanted: Wanted,
     /// What `level.place` and `level.life` last gave, which
@@ -196,6 +221,7 @@ struct Inner {
     /// drawn beside it.
     hides: BTreeSet<BlockKind>,
     captures: Vec<Capture>,
+    bsp_requests: VecDeque<BspRequest>,
     status: Status,
     /// When the open level was asked for.
     opened: Instant,
@@ -239,6 +265,7 @@ impl Default for Shared {
                 life: Vec::new(),
                 hides: BTreeSet::new(),
                 captures: Vec::new(),
+                bsp_requests: VecDeque::new(),
                 status: Status {
                     size: [DEFAULT_SIZE.0, DEFAULT_SIZE.1],
                     ..Status::default()
@@ -288,6 +315,7 @@ fn markers(params: &PlaceParams) -> Result<Vec<Marker>, RpcError> {
 pub struct Woken {
     pub wanted: Wanted,
     pub captures: Vec<Capture>,
+    pub bsp_request: Option<BspRequest>,
     pub end: bool,
 }
 
@@ -648,6 +676,41 @@ impl Shared {
         Ok(rx)
     }
 
+    /// Ask for one offscreen picture without changing the live view or
+    /// scheduling a new live frame. Never cache a sketch or a failed reload.
+    pub fn bsp_picture(
+        &self,
+        picture: BspPicture,
+    ) -> Result<mpsc::Receiver<Result<Vec<u8>, RpcError>>, RpcError> {
+        picture.check().map_err(invalid)?;
+        let (reply, rx) = mpsc::channel();
+        let mut inner = self.lock();
+        if inner.end {
+            return Err(RpcError::new(code::SHUTDOWN, "level-view is closing"));
+        }
+        let status = &inner.status;
+        if status.name.as_deref() != Some(picture.name.as_str())
+            || status.state != State::Ready
+            || status.reading
+            || status.shown != Some(status.serial)
+            || status.whole_ms.is_none()
+        {
+            return Err(RpcError::new(
+                code::UNAVAILABLE,
+                "the requested level is not ready",
+            ));
+        }
+        let serial = status.serial;
+        inner.bsp_requests.push_back(BspRequest {
+            serial,
+            picture,
+            reply,
+        });
+        drop(inner);
+        self.changed.notify_all();
+        Ok(rx)
+    }
+
     pub fn status(&self) -> Status {
         self.lock().status.clone()
     }
@@ -700,7 +763,10 @@ impl Shared {
 
     /// Ends the draw loop.
     pub fn end(&self) {
-        self.lock().end = true;
+        let mut inner = self.lock();
+        inner.end = true;
+        inner.bsp_requests.clear();
+        drop(inner);
         self.changed.notify_all();
     }
 
@@ -714,12 +780,14 @@ impl Shared {
                 || inner.poked
                 || inner.wanted.rev != rev
                 || !inner.captures.is_empty()
+                || !inner.bsp_requests.is_empty()
                 || left == Some(Duration::ZERO)
             {
                 inner.poked = false;
                 return Woken {
                     wanted: inner.wanted.clone(),
                     captures: std::mem::take(&mut inner.captures),
+                    bsp_request: inner.bsp_requests.pop_front(),
                     end: inner.end,
                 };
             }
@@ -753,6 +821,84 @@ mod tests {
             custom: false,
             objects: Vec::new(),
             keep: false,
+        }
+    }
+
+    fn picture(bsp: usize) -> BspPicture {
+        BspPicture {
+            name: "first".into(),
+            bsp,
+            eye: [1.0, 2.0, 3.0],
+            forward: [1.0, 0.0, 0.0],
+            overhead: None,
+        }
+    }
+
+    fn ready(shared: &Shared) {
+        let serial = shared.open(open("first")).unwrap();
+        shared.say(serial, |s| {
+            s.state = State::Ready;
+            s.shown = Some(serial);
+            s.reading = false;
+            s.whole_ms = Some(25);
+        });
+    }
+
+    #[test]
+    fn bsp_picture_needs_the_whole_named_level() {
+        let s = Shared::default();
+        let serial = s.open(open("first")).unwrap();
+        assert_eq!(s.bsp_picture(picture(0)).unwrap_err().code, code::UNAVAILABLE);
+        s.say(serial, |status| {
+            status.state = State::Ready;
+            status.shown = Some(serial);
+            status.reading = false;
+        });
+        assert!(s.bsp_picture(picture(0)).is_err(), "only a sketch");
+        s.say(serial, |status| status.whole_ms = Some(20));
+        let mut wrong = picture(0);
+        wrong.name = "other".into();
+        assert!(s.bsp_picture(wrong).is_err());
+        let mut bad = picture(0);
+        bad.eye[0] = f32::NAN;
+        assert_eq!(s.bsp_picture(bad).unwrap_err().code, code::INVALID_PARAMS);
+    }
+
+    #[test]
+    fn bsp_picture_takes_one_per_wake_and_leaves_the_live_view_alone() {
+        let s = Shared::default();
+        ready(&s);
+        let before = s.wait(0, None).wanted;
+        let first = s.bsp_picture(picture(2)).unwrap();
+        let second = s.bsp_picture(picture(3)).unwrap();
+        for (index, rx) in [(2, first), (3, second)] {
+            let wake = s.wait(before.rev, Some(Instant::now()));
+            assert_eq!(wake.wanted.rev, before.rev);
+            assert_eq!(wake.wanted.pose, before.pose);
+            assert_eq!(wake.wanted.size, before.size);
+            assert!(wake.captures.is_empty());
+            wake.bsp_request.unwrap().answer(&s, |request| {
+                assert_eq!(*request, picture(index));
+                Ok(vec![index as u8])
+            });
+            assert_eq!(rx.try_recv().unwrap().unwrap(), [index as u8]);
+        }
+        assert!(s.wait(before.rev, Some(Instant::now())).bsp_request.is_none());
+    }
+
+    #[test]
+    fn bsp_picture_rejects_reopens_during_or_before_draw() {
+        let s = Shared::default();
+        ready(&s);
+        let drawing = s.bsp_picture(picture(0)).unwrap();
+        let queued = s.bsp_picture(picture(1)).unwrap();
+        s.wait(0, None).bsp_request.unwrap().answer(&s, |_| {
+            ready(&s);
+            Ok(vec![255])
+        });
+        s.wait(0, None).bsp_request.unwrap().answer(&s, |_| panic!("stale"));
+        for rx in [drawing, queued] {
+            assert_eq!(rx.try_recv().unwrap().unwrap_err().code, code::UNAVAILABLE);
         }
     }
 

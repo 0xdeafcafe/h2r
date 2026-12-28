@@ -7,6 +7,15 @@ use scenario_edit::native_view::Lighting as View;
 use serde::{Deserialize, Serialize};
 use sky_clouds::SkyClouds;
 
+/// Scenario structure indices. Omitted structures are hidden.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BspLook {
+    pub full: Vec<usize>,
+    pub faded: Vec<usize>,
+    pub highlight: Option<usize>,
+}
+
 /// A field left out is its default: the game's picture with every layer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -33,6 +42,8 @@ pub struct LevelLook {
     #[serde(with = "view_id")]
     pub view: View,
     /// The layers drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bsps: Option<BspLook>,
     pub world: bool,
     pub transparent: bool,
     pub objects: bool,
@@ -54,6 +65,7 @@ impl Default for LevelLook {
             painted: Vec::new(),
             dynamic: true,
             view: View::Game,
+            bsps: None,
             world: true,
             transparent: true,
             objects: true,
@@ -66,6 +78,17 @@ impl Default for LevelLook {
 impl LevelLook {
     /// Whether a frame can be drawn by it, or why not.
     pub fn check(&self) -> Result<(), String> {
+        if let Some(b) = &self.bsps {
+            let mut seen = std::collections::BTreeSet::new();
+            for id in b.full.iter().chain(&b.faded).chain(&b.highlight) {
+                if !seen.insert(*id) {
+                    return Err(format!("BSP {id} is in more than one group"));
+                }
+            }
+            if seen.is_empty() {
+                return Err("give at least one visible BSP".into());
+            }
+        }
         let sun = match self.sun {
             Sun::Own => [0.0, 0.0],
             Sun::Hour(h) => [h, 0.0],
@@ -160,6 +183,7 @@ mod tests {
     fn a_look_crosses_the_wire_whole() {
         for sun in [Sun::Own, Sun::Hour(6.5), Sun::Angles([30.0, 10.0])] {
             let look = LevelLook {
+                bsps: Some(BspLook { full: vec![1], faded: vec![0], highlight: Some(2) }),
                 sun,
                 tag_sun: Some([0.0, 0.0, 1.0]),
                 own_light: Some(DUSK),
@@ -184,6 +208,10 @@ mod tests {
         }
         assert!(LevelLook::default().check().is_ok());
         for bad in [
+            LevelLook {
+                bsps: Some(BspLook { full: vec![1], faded: vec![], highlight: Some(1) }),
+                ..Default::default()
+            },
             LevelLook { sun_scale: f32::NAN, ..Default::default() },
             LevelLook { sun: Sun::Hour(f32::INFINITY), ..Default::default() },
             LevelLook { tag_sun: Some([f32::NAN; 3]), ..Default::default() },
