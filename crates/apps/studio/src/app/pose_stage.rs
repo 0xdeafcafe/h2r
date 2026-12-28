@@ -1042,7 +1042,7 @@ impl App {
         if let Some(b) = &self.tag_browse {
             return self.source_native_map(&b.map);
         }
-        let s = self.session.source().ok_or("no scenario is open")?;
+        let s = self.session.source().ok_or("no level is open")?;
         s.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())
     }
 }

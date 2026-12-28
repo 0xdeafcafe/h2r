@@ -82,7 +82,7 @@ impl Lay<'_> {
             self.strings.push(text.to_owned());
             self.strings.len() - 1
         });
-        let l = self.doc.loaded.as_ref().ok_or("no scenario is open")?;
+        let l = self.doc.loaded.as_ref().ok_or("no level is open")?;
         string_id(l.strings.len() + l.new_strings.len() + k, text).map_err(|e| e.to_string())
     }
 
@@ -222,7 +222,7 @@ impl TagDoc {
                 return Err(format!("there is a tag {name} already"));
             }
         }
-        let l = self.loaded.as_ref().ok_or("no scenario is open")?;
+        let l = self.loaded.as_ref().ok_or("no level is open")?;
         let base = (u64::from(l.ext_base) + l.ext.len() as u64).next_multiple_of(16);
         let base = u32::try_from(base).map_err(|_| "no address room left")?;
         let mut lay = Lay { doc: self, set, raw, base, bytes: Vec::new(), strings: Vec::new(), roots: HashMap::new(), later: Vec::new() };

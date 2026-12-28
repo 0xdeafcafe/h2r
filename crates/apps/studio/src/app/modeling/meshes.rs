@@ -19,7 +19,7 @@ impl App {
     /// The open map, to read its meshes from.
     pub(crate) fn level_meshes(&self) -> Result<LevelMeshes, String> {
         Ok(LevelMeshes {
-            source: self.session.source().cloned().ok_or("no scenario is open")?,
+            source: self.session.source().cloned().ok_or("no level is open")?,
             models: self.tags.brought().cloned(),
         })
     }

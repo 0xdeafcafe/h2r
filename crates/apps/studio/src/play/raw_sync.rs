@@ -591,7 +591,7 @@ impl PixelCache {
         self.images
             .entry(tag.0)
             .or_insert_with(|| {
-                let source = app.session.source().cloned().ok_or("no scenario is open")?;
+                let source = app.session.source().cloned().ok_or("no level is open")?;
                 let mut map = source.open().map_err(|e| e.to_string())?;
                 let decoded = tags::DecodedTag::read(&mut map, tag).map_err(|e| e.to_string())?;
                 match decoded.data {
