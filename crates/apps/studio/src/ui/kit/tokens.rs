@@ -284,6 +284,10 @@ pub(crate) mod size {
     pub(crate) const SKY_PICTURE: [f32; 2] = [88.0, 44.0];
     pub(crate) const WATER_PICTURE: [f32; 2] = [88.0, 52.0];
     pub(crate) const PLACE_PICTURE: f32 = 68.0;
+    pub(crate) const PLACE_PREVIEW: [f32; 2] = [96.0, PLACE_PICTURE];
+    pub(crate) const PLACE_SUGGESTION: [f32; 2] = [64.0, 44.0];
+    pub(crate) const PATH_PICTURE: [f32; 2] = [88.0, 56.0];
+    pub(crate) const BUILDING_FOOT: f32 = 184.0;
 
     // Settings, package files and history.
     pub(crate) const SETTINGS_PROVIDER: f32 = 196.0;

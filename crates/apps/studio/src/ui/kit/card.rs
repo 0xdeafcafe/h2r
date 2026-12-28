@@ -232,7 +232,8 @@ pub(crate) const CARD: [f32; 2] = [132.0, CARD_PICTURE_H + PICK_WORDS];
 pub(crate) const SMALL: [f32; 2] = [SMALL_PICTURE[0], SMALL_PICTURE[1] + PICK_WORDS];
 pub(crate) const SMALL_PICTURE: [f32; 2] = [88.0, 52.0];
 const BUILDING_PICTURE: [f32; 2] = [92.0, 84.0];
-#[allow(dead_code)] // Building's wrapping grid uses this pitch when it adopts the variant.
+/// A piece in the Place library keeps its source under the name.
+pub(crate) const PLACE: [f32; 2] = [104.0, size::PLACE_PICTURE + PICK_WORDS];
 pub(crate) const BUILDING: [f32; 2] = [BUILDING_PICTURE[0], BUILDING_PICTURE[1] + PICK_WORDS];
 /// A list uses a square preview. The full picture is in the tooltip.
 pub(crate) const PICTURE_ROW: f32 = size::ROW;
@@ -453,7 +454,10 @@ impl Card<'_> {
         self.small_with(ui, width, SMALL_PICTURE[1], nothing, true)
     }
 
-    #[allow(dead_code)] // The Building grid measures with BUILDING.
+    pub(crate) fn place(&self, ui: &Ui, width: f32) -> Touch {
+        self.small_with(ui, width.min(PLACE[0]), size::PLACE_PICTURE, "", true)
+    }
+
     pub(crate) fn building(&self, ui: &Ui, width: f32) -> Touch {
         self.small_with(ui, width.min(BUILDING_PICTURE[0]), BUILDING_PICTURE[1], "", true)
     }
