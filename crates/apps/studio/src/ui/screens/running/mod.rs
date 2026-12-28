@@ -39,8 +39,8 @@ const MEMORY: &str = "memory";
 const TIMING: &str = "timing";
 const EDITS: &str = "game-edits";
 const PASSES: &str = "passes";
-const BELOW_H: f32 = size::PANE_TITLE + size::FOOT_TAB + size::PANE_TOOLS + size::BAND + 6.0 * size::PROPERTY;
-const PASS_H: f32 = size::PANE_TITLE + size::FOOT_TAB + 2.0 * size::BAND + 18.0 * size::ROW;
+const BELOW_H: f32 = 206.0;
+const PASS_H: f32 = 480.0;
 const FIND: &str = "Find objects";
 const FIND_W: f32 = 220.0;
 /// How long a game may take to answer before the page says it does not.
@@ -428,10 +428,10 @@ impl Screen for Running {
         let below = if rendering(app.front_page()) { [timing, memory] } else { [memory, timing] };
         let mut panes = vec![
             Pane::new(SESSION, "Session", Icon::Info, Place::Left).key(Bound::Own("3")),
-            Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right),
+            Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Right).size(300.0),
         ];
         if !rendering(app.front_page()) {
-            panes.push(Pane::new(PASSES, "Render passes", Icon::Layers, Place::Below).size(PASS_H));
+            panes.push(Pane::new(PASSES, "Rendering", Icon::Layers, Place::Below).size(PASS_H));
         }
         panes.extend(below);
         panes.push(Pane::new(EDITS, "Edits for the game", Icon::Undo, Place::Below).size(PASS_H));
@@ -617,11 +617,27 @@ impl Screen for Running {
                 acts: false,
             });
         }
+        if !passes {
+            if let Some(table) = live.objects.table.as_ref().map(|read| &read.value) {
+                let shown = table.rows.len();
+                if table.truncated() || table.offset > 0 {
+                    cells.push(Cell {
+                        id: "objects",
+                        words: format!("{shown} of {} objects", table.total),
+                        does: "Objects on this page out of those that match the search",
+                        acts: false,
+                    });
+                }
+            }
+            if let Some(rate) = live.session.as_ref().and_then(|session| session.fps) {
+                cells.push(Cell { id: "rate", words: format!("{rate:.0} fps"), does: "Frames shown a second", acts: false });
+            }
+        }
         let hint = match (passes, live.query.selected.is_some(), self.passes.picked.is_some()) {
             (false, false, _) => {
                 "Press an object to see what the game holds of it. F finds, comma and full stop turn the page."
             }
-            (false, true, _) => "J goes to it in the World, T opens its tag, Esc lets it go.",
+            (false, true, _) => "H holds the readings. Enter goes to the object in the World. T opens its tag.",
             (true, _, false) => "Press a pass to leave it out or draw it alone. R draws them all again.",
             (true, _, true) => "O leaves it out, S draws it alone, Esc lets it go.",
         };

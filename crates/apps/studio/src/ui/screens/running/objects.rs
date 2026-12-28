@@ -21,13 +21,13 @@ use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
-/// The columns, the first two sharing what the others leave.
+/// The object name has what the details leave.
 const COLUMNS: [Column<'static>; 5] = [
     Column { title: "Object", width: 0.0, right: false },
-    Column { title: "Kind", width: 96.0, right: false },
-    Column { title: "ID", width: size::LEVEL_CARD, right: false },
-    Column { title: "Position", width: 176.0, right: true },
-    Column { title: "Team", width: 56.0, right: true },
+    Column { title: "Kind", width: 132.0, right: false },
+    Column { title: "ID", width: 160.0, right: false },
+    Column { title: "Position", width: 228.0, right: true },
+    Column { title: "Team", width: 88.0, right: true },
 ];
 
 pub(super) fn icon(kind: &str) -> Icon {
@@ -54,6 +54,9 @@ pub(super) fn shown(live: &Live) -> Option<String> {
     let last = t.offset + t.rows.len() as u64;
     Some(if t.truncated() || t.offset > 0 {
         format!("{} to {last} of {}", (t.offset + 1).min(last), t.total)
+    } else if let [kind] = t.query.kinds.as_slice() {
+        let many = if kind == "body" { "bodies".to_owned() } else { format!("{kind}s") };
+        crate::app::frame::plural(t.rows.len(), kind, &many)
     } else {
         crate::app::frame::plural(t.rows.len(), "object", "objects")
     })
@@ -96,11 +99,11 @@ pub(super) fn copy(cx: &mut Cx<'_, '_>) {
 }
 
 fn team(r: &ObjectRow) -> String {
-    r.team.map_or_else(|| "-".to_owned(), |t| t.to_string())
+    r.team.map_or_else(String::new, |t| t.to_string())
 }
 
 pub(super) fn position(at: Option<[f64; 3]>) -> String {
-    at.map_or_else(|| "-".to_owned(), |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"))
+    at.map_or_else(String::new, |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"))
 }
 
 /// The rows by column `by` of [`COLUMNS`], from the top `down` or from the

@@ -30,6 +30,12 @@ fn given<T: ToString>(ui: &Ui, id: &str, name: &str, does: &str, value: Option<T
 }
 
 const UNSAID: &str = "The game has not said yet";
+const OBJECT_FIELDS: [&str; 5] = ["kind", "team", "pos", "velocity", "health"];
+
+fn clock_time(ms: u64) -> String {
+    let seconds = ms / 1000;
+    format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
 
 /// A count or a size the game names, by its name.
 fn census(name: &str, v: f64) -> String {
@@ -58,8 +64,6 @@ fn along(ui: &Ui, part: f32) {
     end_at(ui, [x, y + 3.0 * space::ICON]);
 }
 
-/// What [`along`] takes, in points.
-const ALONG: f32 = 3.0 * space::ICON;
 /// Players shown before their list scrolls.
 const PLAYERS: usize = 4;
 
@@ -205,7 +209,15 @@ impl Reading {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         icon::fitted(ui, texture, [image.width as f32, image.height as f32], [width, height]);
-        bar::facts(ui, [x + space::EDGE, y + height - space::EDGE], width - 2.0 * space::EDGE, "Tag preview from the disc", "");
+        let caption = "Tag preview from the disc";
+        let inset = space::EDGE;
+        let foot = y + height - inset;
+        bar::facts(ui, [x + inset, foot], width - 2.0 * inset, caption, "");
+        let age = format!("Read {} s ago", self.at.elapsed().as_secs());
+        let age_w = ui.calc_text_size(&age)[0].ceil() + 2.0 * space::WORD;
+        if width >= age_w + ui.calc_text_size(caption)[0] + 5.0 * inset {
+            bar::facts(ui, [x + width - inset - age_w, foot], age_w, &age, "");
+        }
         end_at(ui, [x, y + height]);
         true
     }
@@ -261,6 +273,8 @@ fn object_field(ui: &Ui, name: &str, value: &Value) {
         Value::Bool(true) => "Yes".to_owned(),
         Value::Bool(false) => "No".to_owned(),
         Value::String(s) if name == "kind" => title(s),
+        Value::Array(values) if matches!(name, "pos" | "velocity") && values.len() == 3 && values.iter().all(Value::is_number) =>
+            super::objects::position(Some([values[0].as_f64().unwrap(), values[1].as_f64().unwrap(), values[2].as_f64().unwrap()])),
         _ => field(value),
     };
     let shown = if name == "tag_name" { leaf(&whole) } else { &whole };
@@ -307,6 +321,8 @@ pub(super) struct Side {
     memory_view: usize,
     filters: bool,
     fields: bool,
+    tag: bool,
+    details: bool,
     last: Option<Reading>,
 }
 
@@ -327,6 +343,8 @@ impl Default for Side {
             memory_view: 1,
             filters: true,
             fields: true,
+            tag: true,
+            details: false,
             last: None,
         }
     }
@@ -364,13 +382,13 @@ impl Side {
     /// and a look at it in the World.
     fn apart(&mut self, ui: &Ui, app: &mut App) {
         use crate::play::apart::{Op, PACES, off};
-        if !opens(ui, "running-apart", "Mission with no picture", "", &mut self.apart) {
-            return;
+        let open = opens(ui, "running-apart", "Mission without a picture", "", &mut self.apart);
+        if open || self.setup {
+            app.apart.poll();
         }
-        app.apart.poll();
         let (said, runs) = (app.apart.said(), app.apart.runs());
         let mut op = None;
-        if runs {
+        if open && runs {
             let state = if said.answers { "Running" } else { "Starting" };
             given(ui, "apart-state", app.apart.level().unwrap_or("Level"), "It has no window, no drawing and no sound", Some(state));
             given(ui, "apart-tick", "Tick", "How far the game is, 30 to a second of its clock", said.tick);
@@ -397,23 +415,25 @@ impl Side {
             if button(ui, Button::new("apart-follow", words, does).icon(Icon::Repeat)) {
                 op = Some(Op::Follow(!app.apart.follows));
             }
-            op = self.set_up(ui, app, &said).or(op);
             if button(ui, Button::new("apart-stop", "Stop it", "Ends the mission. The last look stays").icon(Icon::Stop)) {
                 op = Some(Op::Stop);
             }
-        } else {
+        } else if open {
             let does = "Runs the open campaign level out of sight, beside any game in the World";
             if button(ui, Button::new("apart-start", "Run it", does).icon(Icon::Play).off(off(app))) {
                 op = Some(Op::Start(None));
             }
         }
-        if app.apart.look.is_some() && button(ui, Button::new("apart-forget", "Put the look away", "The World shows the level as it is placed again")) {
+        if open && app.apart.look.is_some() && button(ui, Button::new("apart-forget", "Put the look away", "The World shows the level as it is placed again")) {
             op = Some(Op::Forget);
         }
-        let [x, y] = ui.cursor_screen_pos();
-        end_at(ui, [x, y + space::ICON]);
-        if let Some(why) = said.refused.as_deref().or(app.apart.over().filter(|_| !runs)) {
+        if open && let Some(why) = said.refused.as_deref().or(app.apart.over().filter(|_| !runs)) {
             words_in(ui, why);
+        }
+        if runs {
+            op = self.set_up(ui, app, &said).or(op);
+        } else if opens(ui, "running-apart-setup", "Put something in it", "", &mut self.setup) {
+            words_in(ui, "Run the mission to put something in it.");
         }
         if let Some(op) = op
             && let Err(why) = app.apart_act(op)
@@ -523,16 +543,9 @@ impl Side {
                     if s.paused == Some(true) { format!("{name}, paused") } else { name }
                 });
                 given(ui, "phase", "Phase", "What the game is doing", phase);
-                given(ui, "tick", "Tick", "Ticks simulated since it started, 30 a second", s.tick);
-                given(ui, "since", "On this level", "How long the level has run", s.map_ticks.map(|t| span(t * 1000 / 30)));
+                given(ui, "tick", "Tick", "Ticks simulated since it started, 30 a second", s.tick.map(|n| words::thousands(n as usize)));
+                given(ui, "since", "On this level", "How long the level has run", s.map_ticks.map(|t| clock_time(t.saturating_mul(1000) / 30)));
                 given(ui, "loads", "Loads ended", "Levels loaded since it started", s.loads);
-                live::room(ui, "##running-loading", size::PROPERTY + ALONG, || {
-                    if let Some((stage, part)) = &s.load {
-                        let value = format!("{}, {:.0}%", title(stage), part * 100.0);
-                        given(ui, "load", "Loading", "The level that is on its way", Some(value));
-                        along(ui, *part as f32);
-                    }
-                });
             }
             if opens(ui, "running-process", "Process", "", &mut self.process) {
                 if let Some((origin, endpoint)) = &at {
@@ -542,11 +555,10 @@ impl Side {
                 given(ui, "pid", "Process ID", "The number this Mac knows it by", s.pid);
                 let window = s.windowed.map(|w| if w { "Yes" } else { "None: it draws no picture here" });
                 given(ui, "window", "Window", "Whether it has one of its own", window);
-                given(ui, "uptime", "Up for", "How long it has run", s.uptime_ms.map(span));
+                given(ui, "uptime", "Up for", "How long it has run", s.uptime_ms.map(clock_time));
                 given(ui, "footprint", "Memory", "What the whole process holds", s.footprint.map(bytes));
                 given(ui, "fps", "Frame rate", "Frames shown a second", s.fps.map(|f| format!("{f:.1} fps")));
-                given(ui, "present", "Frames shown", "Since it started", s.present);
-                given(ui, "protocol", "Protocol", "The version of the agent API it speaks", s.protocol);
+                given(ui, "present", "Frames shown", "Since it started", s.present.map(|n| words::thousands(n as usize)));
             }
             if opens(ui, "running-code", "Game code", "", &mut self.code) {
                 if s.code_read {
@@ -557,6 +569,7 @@ impl Side {
                 } else {
                     words_in(ui, UNSAID);
                 }
+                given(ui, "protocol", "Protocol", "The version of the agent API it speaks", s.protocol);
             }
             let count = s.players.as_ref().map_or_else(String::new, |p| p.len().to_string());
             if opens(ui, "running-players", "Players", &count, &mut self.players) {
@@ -572,8 +585,13 @@ impl Side {
                     }
                 });
             }
-            self.cost(ui, cx.app, now);
             self.apart(ui, cx.app);
+            self.cost(ui, cx.app, now);
+            if self.level && let Some((stage, part)) = &s.load {
+                let value = format!("{}, {:.0}%", title(stage), part * 100.0);
+                given(ui, "load", "Loading", "The level that is on its way", Some(value));
+                feedback::progress(ui, ui.content_region_avail()[0], Some(*part as f32));
+            }
         });
         None
     }
@@ -590,7 +608,7 @@ impl Side {
         let view = &mut self.memory_view;
         let [w, h] = cx.room;
         let summary = live.objects.memory.as_ref().filter(|_| *view != 0).map(|p| {
-            format!("In use  {}     Peak  {}", bytes(p.value.footprint), bytes(p.value.peak))
+            format!("In use · {}    Peak · {}", bytes(p.value.footprint), bytes(p.value.peak))
         });
         let width = tabs::switch_width(ui, &MEMORY);
         let right = summary.as_deref().filter(|s| width + ui.calc_text_size(s)[0] + 4.0 * space::EDGE <= w);
@@ -685,23 +703,31 @@ impl Side {
             (Button::new("object-leave", "Let it go", "Stops reading this object").key(Bound::Own("Esc")), Does::Leave),
         ];
         let last = self.remember(live, id);
-        let name = last.and_then(|r| r.fields["tag_name"].as_str()).map(leaf)
-            .or_else(|| live.objects.table.as_ref()?.value.rows.iter().find(|r| r.id == id).map(|r| leaf(&r.definition)))
-            .filter(|s| !s.is_empty()).unwrap_or(id);
+        let name = object_name(live, id, last);
         let [w, h] = cx.room;
+        let [x, y] = ui.cursor_screen_pos();
         let width = acts.iter().map(|(button, _)| button.natural(ui)).sum::<f32>() + 2.0 * space::ICON;
         let mut asked = None;
-        bar::pane_tools(ui, w, width, |end| match end {
-            bar::End::Left => bar::said(ui, name),
-            bar::End::Right => bar::action_group_spaced(ui, space::ICON, |row| {
-                for (button, action) in acts {
-                    if row.show(button) {
-                        asked = Some(action);
-                    }
+        bar::ground(ui, w, size::BAND);
+        bar::ends(ui, w, width, |end| match end {
+            bar::End::Left => {
+                bar::word(ui, &name);
+                if name != id {
+                    bar::said(ui, id);
                 }
+            }
+            bar::End::Right => bar::centred(ui, size::button(), || {
+                bar::action_group_spaced(ui, space::ICON, |row| {
+                    for (button, action) in acts {
+                        if row.show(button) {
+                            asked = Some(action);
+                        }
+                    }
+                });
             }),
         });
-        let room = (h - size::PANE_TOOLS).max(1.0);
+        end_at(ui, [x, y + size::BAND]);
+        let room = (h - size::BAND).max(1.0);
         let height = (room * 0.6).floor();
         let shown = room - height >= size::BAND + 3.0 * size::ROW
             && last.is_some_and(|r| r.picture(cx, [w, height]));
@@ -740,7 +766,10 @@ impl Side {
         let read = live.objects.selected.as_ref();
         let gone = read.is_some_and(|p| matches!(p.value, Selected::Gone));
         let mut expanded = self.fields;
+        let mut tag = self.tag;
+        let mut details = self.details;
         let last = self.remember(live, &id);
+        let name = object_name(live, &id, last);
         let mut said = Vec::new();
         if gone {
             let when = last.map(|r| format!(" Last read {} s ago.", r.at.elapsed().as_secs())).unwrap_or_default();
@@ -752,7 +781,8 @@ impl Side {
         }
         let room = live::above(ui, "running-object-said", &said, cx.room);
         scroll(ui, "##running-object", room, || {
-            form::band_with(ui, "object-id", &id, "", &mut expanded, size::TOOL, || {
+            let note = if name == id { "" } else { id.as_str() };
+            form::band_with(ui, "object-id", &name, note, &mut expanded, size::TOOL, || {
                 if crate::ui::kit::button::Tool::new("object-copy", Icon::Copy, "Copy ID", "Copies the object ID")
                     .key(Bound::Own("C")).show(ui)
                 {
@@ -760,14 +790,44 @@ impl Side {
                 }
             });
             if expanded && let Some(fields) = last.and_then(|r| r.fields.as_object()) {
-                for (name, value) in fields.iter().filter(|(k, _)| k.as_str() != "id") {
-                    object_field(ui, name, value);
+                for name in OBJECT_FIELDS {
+                    if let Some(value) = fields.get(name) {
+                        object_field(ui, name, value);
+                    }
+                }
+                if let Some(path) = fields.get("tag_name").and_then(Value::as_str)
+                    && opens(ui, "object-tag-band", "Tag", "", &mut tag)
+                {
+                    let kind = fields.get("kind").and_then(Value::as_str).unwrap_or_default();
+                    let row = row::Row::new("object-tag_name", leaf(path)).list().icon(super::objects::icon(kind))
+                        .does(path).trail_on_hover(Icon::FolderOpen, "Open its tag", TAG);
+                    let hit = row.off(gone.then_some("This object has left the level")).show(ui);
+                    if hit.trail {
+                        asked = Some(Does::Go { tag: true });
+                    }
+                    words_in(ui, path);
+                }
+                let extra = fields.iter().filter(|(name, value)| {
+                    !matches!(name.as_str(), "id" | "tag_name") && !OBJECT_FIELDS.contains(&name.as_str()) && !value.is_null()
+                });
+                if extra.clone().next().is_some() && opens(ui, "object-more", "More properties", "", &mut details) {
+                    for (name, value) in extra {
+                        object_field(ui, name, value);
+                    }
                 }
             }
         });
         self.fields = expanded;
+        self.tag = tag;
+        self.details = details;
         asked
     }
+}
+
+fn object_name(live: &Live, id: &str, last: Option<&Reading>) -> String {
+    let path = last.and_then(|r| r.fields["tag_name"].as_str())
+        .or_else(|| live.objects.table.as_ref()?.value.rows.iter().find(|r| r.id == id).map(|r| r.definition.as_str()));
+    path.map(leaf).filter(|s| !s.is_empty()).map(title).unwrap_or_else(|| id.to_owned())
 }
 
 #[cfg(test)]

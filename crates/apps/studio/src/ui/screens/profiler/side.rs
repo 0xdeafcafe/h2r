@@ -118,15 +118,26 @@ fn strip_hitches(ui: &Ui, app: &mut App, open: &mut bool, focused: bool) {
     let label = if app.profiler.shown == Shown::Live { "in this strip" } else { "in this recording" };
     let note = format!("{} {label}", told.hitches.len());
     part(ui, "frame-hitches", "Hitches", &note, open, || {
+        let columns = [
+            row::Column { title: "Frame", width: 84.0, right: false },
+            row::Column { title: "Time", width: 88.0, right: false },
+            row::Column { title: "Tick", width: 0.0, right: false },
+        ];
+        let _ = row::table_head(ui, "profiler-hitches-head", &columns, None);
         for h in &told.hitches {
             let frame = &h.frame;
-            let name = format!("Frame {}", frame.number);
+            let name = frame.number.to_string();
             let id = format!("frame-hitch-{}", frame.number);
-            let tick = frame.sim.as_ref().map(|s| format!(" · tick {} ms", ms(s.ms))).unwrap_or_default();
-            let time = format!("{} ms{tick}", ms(frame.ms));
+            let tick = frame.sim.as_ref().map(|s| format!("{} ms", ms(s.ms))).unwrap_or_default();
+            let time = format!("{} ms", ms(frame.ms));
+            let cells = [name.as_str(), &time, &tick];
             let does = format!("Shows this frame in the strip. A usual frame took {} ms", ms(h.usual_ms));
             let picked = app.profiler.picked == Some(frame.number);
-            if row::Row::new(&id, &name).list().note(&time).does(&does).selected(picked, focused).show(ui).clicked {
+            let tip = Tip::new(&name, &does);
+            let hit = row::drawn_row(ui, &id, &tip, &columns, picked, focused, |n, at, width, colour| {
+                row::cell(ui, &columns[n], at, width, size::row(), colour, cells[n]);
+            });
+            if hit.clicked {
                 app.profiler.pick(Some(frame.number));
             }
         }
@@ -205,8 +216,8 @@ impl Side {
         if cx.app.profiler.beside.is_empty() || h < top + size::PANE_GAP + size::BAND {
             return self.recordings(cx, h);
         }
-        let usual = size::BAND * 3.0 + size::row() * 6.0;
         let limit = h - top - size::PANE_GAP;
+        let usual = (h - 488.0 - size::PANE_GAP).max(size::BAND + size::row()).min(limit);
         let mut height = self.beside_height.unwrap_or(usual).min(limit);
         let below = if self.beside { height } else { size::BAND };
         let above = h - below - size::PANE_GAP;
@@ -215,7 +226,7 @@ impl Side {
         if self.beside {
             let split = pane::Splitter {
                 id: "profiler-process-size", upright: false, length: w, after: true,
-                usual: &[usual], ends: [size::BAND + size::row(), limit],
+                usual: &[usual], ends: [(size::BAND + size::row()).min(limit), limit],
             };
             if split.show(ui, &mut height) {
                 self.beside_height = Some(height);
@@ -272,9 +283,13 @@ impl Side {
             part(ui, "recording-source", "Live", "", &mut self.live, || {
                 let p = &mut cx.app.profiler;
                 let label = if p.paired() { "The running game" } else if p.live().frames.is_empty() { "Game" } else { "Last game" };
-                let note = if p.held() { "Held" } else if p.paired() { "Last 30 seconds" } else { "" };
+                let note = match (p.held(), p.live().spread()) {
+                    (true, _) => "Held".to_owned(),
+                    (false, Some(spread)) => format!("{:.0} fps", spread.fps()),
+                    _ => String::new(),
+                };
                 let row = row::Row::new("recording-live", label).list().icon(Icon::Link).selected(shown.is_none(), cx.focused);
-                if row.note(note).does("Show the last 30 seconds of gameplay").show(ui).clicked {
+                if row.note(&note).does("Show the last 30 seconds of gameplay").show(ui).clicked {
                     p.show(Shown::Live);
                 }
             });
@@ -298,9 +313,16 @@ impl Side {
                 }
             }
             if let Some(e) = list.iter().find(|e| matches!(&cx.app.profiler.shown, Shown::Kept(id) if *id == e.id)) {
+                let level = e.head.map.as_deref().map(|map| cx.app.name_of_map(map));
                 let p = &mut cx.app.profiler;
                 let told = p.told();
+                let for_level = p.against_id().and_then(|id| p.files.entry(&id)).map(|against| against.head.name.clone());
+                let good = p.files.is_good(&e.id);
+                let can_mark_good = p.showing().and_then(|r| r.map()).is_some();
                 part(ui, "recording-summary", &e.head.name, if e.elsewhere() { "Opened" } else { "Kept" }, &mut self.summary, || {
+                    if let Some(level) = level {
+                        fact(ui, "recording-level", "Level", &level, "The level this recording was taken on");
+                    }
                     if let Some(spread) = e.head.spread {
                         fact(ui, "length", "Length", &format!("{:.2} s", e.head.length_ms / 1000.0), "Sum of the recorded frame times");
                         fact(ui, "frames", "Frames", &count(spread.frames as u64), "Game frames in the recording");
@@ -308,7 +330,23 @@ impl Side {
                     if p.showing().is_some() {
                         fact(ui, "hitches", "Hitches", &count(told.hitches.len() as u64), "Slow frames in this recording. Pick one in Frame");
                     }
+                    if let Some(reference) = for_level {
+                        fact(ui, "recording-against", "Against", &reference, "The recording the costs are compared with");
+                    }
                 });
+                if self.summary && !good && can_mark_good {
+                    let mut mark = false;
+                    bar::pane_tools(ui, ui.content_region_avail()[0], 0.0, |end| {
+                        if matches!(end, bar::End::Left) {
+                            let make_good = Button::new("recording-make-good", "Make last good", "Use this recording as the reference for this level")
+                                .icon(Icon::Star).key(Bound::Own("G"));
+                            mark = bar::centred(ui, size::button(), || make_good.show(ui));
+                        }
+                    });
+                    if mark {
+                        run(cx.app, Does::Good);
+                    }
+                }
             }
         });
         if let Some(id) = delete
@@ -385,18 +423,21 @@ impl Side {
         let [time, tick, calls, counts] = &mut self.open;
         touch::scroll(ui, "##profiler-frame", room, || {
             part(ui, "frame-time", &format!("Frame {}", f.number), &format!("{} ms", ms(f.ms)), time, || {
-                if let Some(busy) = f.busy_ms {
-                    fact(ui, "busy", "Worked", &format!("{} ms", ms(busy)), "The frame less the time it was held back to keep its rate");
-                }
                 if let Some(map) = &f.map {
                     fact(ui, "map", "Level", &app.name_of_map(map), "The level it was drawn in");
                 }
-                if let Some(number) = f.tick {
-                    fact(ui, "tick", "Tick", &count(number), "The game's tick counter");
+                if let Some(busy) = f.busy_ms {
+                    fact(ui, "busy", "Worked", &format!("{} ms", ms(busy)), "The frame less the time it was held back to keep its rate");
                 }
-                for (phase, duration) in &f.phases {
+                let phases = ["cpu", "render", "render-wait"];
+                let ordered = phases.into_iter().filter_map(|phase| f.phases.get(phase).map(|duration| (phase, duration)));
+                let other = f.phases.iter().filter(|(phase, _)| !phases.contains(&phase.as_str())).map(|(phase, duration)| (phase.as_str(), duration));
+                for (phase, duration) in ordered.chain(other) {
                     let (_, name, does, _) = perf_recording::costs::part(phase);
                     fact(ui, &format!("phase-{phase}"), &legible(name), &format!("{} ms", ms(*duration)), does);
+                }
+                if let Some(number) = f.tick {
+                    fact(ui, "tick", "Tick", &count(number), "The game's tick counter");
                 }
                 for cause in &f.causes {
                     fact(ui, &format!("cause-{cause}"), &legible(cause), "Reported", "What the game marked as a cause of this long frame");
@@ -430,7 +471,7 @@ impl Side {
             if !f.counts.is_empty() {
                 part(ui, "frame-counts", "Counts", "", counts, || {
                     for (name, n) in &f.counts {
-                        fact(ui, name, &name.replace('_', " "), &count(*n), "The game's own count for this frame");
+                        fact(ui, name, &legible(name), &count(*n), "The game's own count for this frame");
                     }
                 });
             }
@@ -500,7 +541,7 @@ impl Side {
             if let Some(table) = row::Table::data(ui, "##profiler-processes", 3, [0.0; 2]) {
                 table.column(label, Some(dear_imgui_rs::TableColumnWidth::Stretch(1.0)));
                 table.column("Core", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_INLINE)));
-                table.column("Memory", Some(dear_imgui_rs::TableColumnWidth::Fixed(size::VALUE_ROW_NUMBER)));
+                table.column("Memory", Some(dear_imgui_rs::TableColumnWidth::Fixed(76.0)));
                 table.head(&[1, 2]);
                 for p in processes {
                     table.row(size::row());
@@ -522,10 +563,19 @@ impl Side {
                 }
             }
             if let Some(p) = processes.iter().find(|p| Some(p.name) == self.selected_process) {
-                let not = || "Not measured".to_owned();
                 row::group(ui, p.name);
-                fact(ui, "beside-frame", "Frame time", &p.frame_ms.map_or_else(not, |v| format!("{} ms", ms(v))), p.does);
-                fact(ui, "beside-fps", "Rate", &p.fps.map_or_else(not, |v| format!("{v:.0} fps")), "Frames drawn per second");
+                if let Some(fps) = p.fps {
+                    fact(ui, "beside-fps", "Rate", &format!("{fps:.0} fps"), "Frames drawn per second");
+                }
+                if p.name == "Game" && let Some(map) = cx.app.profiler.live().map() {
+                    fact(ui, "beside-level", "Level", &cx.app.name_of_map(map), "The level measured by the live strip");
+                }
+                if let Some(ram) = p.bytes {
+                    fact(ui, "beside-memory", "Memory", &bytes(ram), p.does);
+                }
+                if let Some(frame) = p.frame_ms {
+                    fact(ui, "beside-frame", "Frame time", &format!("{} ms", ms(frame)), p.does);
+                }
             }
         });
     }

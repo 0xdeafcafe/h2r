@@ -377,11 +377,11 @@ impl Screen for Profiler {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![
             Pane::new("recordings", "Recordings", Icon::Record, Place::Left),
-            Pane::new("frame", "Frame", Icon::Clock, Place::Right),
-            Pane::new("hitches", "Live hitches", Icon::Warning, Place::Right),
+            Pane::new("frame", "Frame", Icon::Clock, Place::Right).size(300.0),
+            Pane::new("hitches", "Hitches", Icon::Warning, Place::Right).size(300.0),
         ];
         if app.profiler.view == View::Frames && app.profiler.showing().is_some_and(|r| !r.frames.is_empty()) {
-            panes.push(Pane::new("costs", "What took the time", Icon::Profile, Place::Foot).size(236.0));
+            panes.push(Pane::new("costs", "What took the time", Icon::Profile, Place::Foot).size(264.0));
         }
         panes
     }
@@ -468,11 +468,11 @@ impl Screen for Profiler {
         let p = &app.profiler;
         let mut cells = Vec::new();
         if let Some(r) = p.showing().filter(|r| !r.frames.is_empty()) {
-            cells.push(Cell { id: "frames", words: frame::plural(r.frames.len(), "frame", "frames"), does: "How many frames are here", acts: false });
-            if r.missed() > 0 {
-                let does = "Frames between two reads of the game. Their times are not known, and none is made up";
-                cells.push(Cell { id: "missed", words: format!("{} missed", r.missed()), does, acts: false });
-            }
+            let kept = frame::plural(r.frames.len(), "frame", "frames");
+            cells.push(Cell { id: "frames", words: format!("{kept} kept"), does: "How many frames are here", acts: false });
+            let missed = if r.missed() == 0 { "No frames missed".to_owned() } else { format!("{} missed", frame::plural(r.missed() as usize, "frame", "frames")) };
+            let does = "Frames between two reads of the game. Their times are not known, and none is made up";
+            cells.push(Cell { id: "missed", words: missed, does, acts: false });
         }
         if p.held() && p.shown == Shown::Live {
             cells.push(Cell { id: "held", words: "Held".into(), does: "The strip stands still. Press to let it go on", acts: true });

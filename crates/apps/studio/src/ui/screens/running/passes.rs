@@ -22,6 +22,7 @@ use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::bar;
 use crate::ui::screens::changes::parts::{Ring, Sight, beside};
 use crate::ui::screens::parts::{button, fact, words_in};
 use crate::ui::shell::Cx;
@@ -282,11 +283,28 @@ impl Passes {
         }
         let said = self.refresh(cx);
         let hint = reset_hint(cx);
-        let reset = (!self.held.is_empty()).then_some(("Draw all", hint.as_str()));
-        if live::note_with(ui, "running-compact-status", &said, reset) {
+        let reset = Button::new("running-compact-status-act", "Draw all", &hint)
+            .off(self.held.is_empty().then_some("Every pass is drawn"));
+        let mut pressed = false;
+        let [w, h] = cx.room;
+        let status_h = if said.iter().any(|(level, _)| *level == Level::Warning) {
+            pressed = live::note_with(ui, "running-compact-status", &said, (!self.held.is_empty()).then_some(("Draw all", hint.as_str())));
+            live::NOTE
+        } else {
+            bar::pane_tools(ui, w, reset.natural(ui), |end| match end {
+                bar::End::Left => {
+                    if let Some((_, words)) = said.first() {
+                        bar::word(ui, words);
+                    }
+                }
+                bar::End::Right => pressed = bar::centred(ui, size::button(), || reset.show(ui)),
+            });
+            size::PANE_TOOLS
+        };
+        if pressed {
             self.reset(cx);
         }
-        let room = live::under(cx.room);
+        let room = [w, (h - status_h).max(1.0)];
         if !self.rows.iter().any(|r| r.kind == RowKind::Group) {
             let what = if cx.studio.play.play.render_passes_offered() {
                 "Waiting for a frame"
@@ -297,10 +315,16 @@ impl Passes {
             return;
         }
         let mut asked = None;
-        scroll(ui, "##running-compact", room, || {
+        let columns = [Column { title: "Pass", width: 0.0, right: false }, Column { title: "State", width: 96.0, right: false }];
+        let _ = row::table_head(ui, "running-compact-passes", &columns, None);
+        scroll(ui, "##running-compact", [w, (room[1] - size::BAND - size::PANE_TOOLS).max(1.0)], || {
             for r in self.rows.iter().filter(|r| r.kind == RowKind::Group) {
                 let id = format!("running-compact-{}", r.id);
-                let note = if r.requested == "solo" { format!("Alone · {}", result(r)) } else { result(r).to_owned() };
+                let note = match (r.requested.as_str(), r.effective.as_str()) {
+                    ("solo", _) => format!("Alone · {}", result(r)),
+                    ("off", "skipped") => "Left out".to_owned(),
+                    _ => result(r).to_owned(),
+                };
                 let tip = format!("{} · {}. {}", r.id, stands(r), super::OFF);
                 let hit = row::Row::new(&id, &r.label)
                     .list()
@@ -319,6 +343,21 @@ impl Passes {
                     asked = Some(Does::Set("off"));
                 }
                 asked = Self::menu(cx, r, &id, &hit.at, self.can_undo()).or(asked.take());
+            }
+        });
+        bar::pane_tools(ui, w, 0.0, |end| {
+            if matches!(end, bar::End::Left) {
+                let off = self.row().map_or(Some("Pick a pass first"), fixed);
+                bar::centred(ui, size::button(), || bar::action_group(ui, |row| {
+                    let omit = Button::new("running-compact-off", "Leave out", super::OFF).key(Bound::Own("O")).off(off);
+                    let solo = Button::new("running-compact-solo", "Draw alone", super::SOLO).key(Bound::Own("S")).off(off);
+                    if row.show(omit) {
+                        asked = Some(Does::Set("off"));
+                    }
+                    if row.show(solo) {
+                        asked = Some(Does::Set("solo"));
+                    }
+                }));
             }
         });
         match asked {

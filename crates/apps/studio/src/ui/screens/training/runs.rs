@@ -10,8 +10,8 @@ use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::{self, Tip};
-use crate::ui::kit::{pane, tile, touch};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::{card, pane, touch};
 use crate::ui::screens::parts::facts::fact;
 use crate::ui::screens::parts::{opens, words_in};
 use crate::ui::shell::Cx;
@@ -76,9 +76,11 @@ impl Runs {
                     && let Some(texture) = cx.studio.map_list.picture(cx.gpu, "training-level", picture)
                 {
                     pane::inset(ui, ui.content_region_avail()[0], |width| {
-                        let height = width * picture.height as f32 / picture.width as f32;
-                        tile::media_image(ui, texture, [width, height]);
-                        tips::last(ui, &Tip::new(&card.name, &card.description));
+                        let width = width.min(220.0);
+                        let height = width * 116.0 / 220.0;
+                        let tip = Tip::new(&card.name, &card.description);
+                        let on = touch::aside(ui, || touch::touch(ui, "##training-map-picture", [width, height], &tip));
+                        card::cover(ui, (texture, [picture.width, picture.height]), on.min, on.max, [0.5; 2]);
                     });
                 }
                 original(ui, cx.app, setup);

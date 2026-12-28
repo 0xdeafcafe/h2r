@@ -4,7 +4,7 @@
 use dear_imgui_rs::Ui;
 use sim_bench::clanker::{Scored, Setup};
 
-use super::{SKILLS, drop_player, game_name, measure, paid, players, two_play};
+use super::{SKILLS, drop_player, game_name, measure, paid, percent, players, two_play};
 use crate::app::App;
 use crate::app::frame::plural;
 use crate::app::training::{State, Training, TrainingAction, VERSUS_ROUNDS, Versus, act};
@@ -15,7 +15,7 @@ use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::{bar, dialog, find, row, touch};
+use crate::ui::kit::{bar, dialog, find, row, touch, words};
 use crate::ui::shell::Cx;
 
 const SLOTS: [&str; 2] = ["training-first-player-value", "training-second-player-value"];
@@ -164,7 +164,7 @@ impl Pair {
             bar::End::Left => {
                 for (n, label) in ["Play", "against"].into_iter().enumerate() {
                     bar::word(ui, label);
-                    self.slot(ui, draft, n, width);
+                    self.slot(ui, draft, n, width.min([176.0, 152.0][n]));
                     bar::next(ui);
                 }
                 if !narrow {
@@ -265,19 +265,26 @@ impl Pair {
         let names = [v.a.name.as_str(), v.b.name.as_str()];
         if let Some(score) = &v.scored {
             let uncertainty = score.within.map_or_else(|| " (uncertainty unknown)".to_owned(), |d| format!(" ±{d:.2}"));
-            let reward = format!("{} · Reward {}{uncertainty} · {}", v.a.name, paid(score.reward), plural(score.played.len(), "round", "rounds"));
+            let result = format!("{} scored {} over {}.", v.a.name, percent(score.win), plural(score.played.len(), "round", "rounds"));
+            let reward = format!("Reward {}{uncertainty}", paid(score.reward));
+            let result_w = ui.calc_text_size(&result)[0].ceil() + size::ICON + space::ICON;
             let lead = leader(score);
             let verdict = lead.map_or_else(|| "Too close to call".to_owned(), |i| format!("{} leads", names[i]));
             let level = if lead.is_some() { Level::Done } else { Level::Info };
             let right = (ui.calc_text_size(&verdict)[0].ceil() + space::EDGE).min(w * 0.4);
             bar::pane_tools(ui, w, right, |end| match end {
                 bar::End::Left => {
-                    feedback::message(ui, level, &reward, (w - right - space::EDGE).max(1.0));
+                    let room = (w - right - space::EDGE).max(1.0);
+                    bar::centred(ui, size::row(), || feedback::message(ui, level, &result, result_w.min(room)));
+                    if room >= result_w + ui.calc_text_size(&reward)[0] + space::ICON {
+                        bar::next(ui);
+                        bar::said(ui, &reward);
+                    }
                     tips::last(ui, &Tip::new(&reward, "The range estimates the uncertainty in the first bot's reward"));
                 }
                 bar::End::Right => {
-                    let short = crate::ui::kit::words::fit(ui, &verdict, right - space::EDGE);
-                    bar::said(ui, &short);
+                    let short = words::fit(ui, &verdict, right - space::EDGE);
+                    bar::centred(ui, ui.text_line_height(), || words::coloured(ui, level.colour(), &short));
                     tips::last(ui, &Tip::new(&verdict, "A bot leads only when its advantage exceeds the uncertainty"));
                 }
             });
@@ -301,7 +308,7 @@ impl Pair {
         }
         let setup = &v.setup;
         let map = if include_map { format!("{} · ", maps(app, setup)) } else { String::new() };
-        let details = format!("{map}{} · {} · {} per side", game_name(&setup.game_type),
+        let details = format!("{map}{} · {} per side",
             plural(v.seeds.len(), "seed", "seeds"), plural(setup.bots as usize, "bot", "bots"));
         let facts = if let Some(run) = &v.run && app.training.open.as_ref().is_none_or(|o| o.id != *run) {
             let source = app.training.runs().iter().find(|r| r.id == *run).map_or("Another run", |r| r.name.as_str());
@@ -314,7 +321,8 @@ impl Pair {
             bar::End::Left if v.scored.is_some() && w - right >= 200.0 => bar::word(ui, "Averages per bot per round"),
             bar::End::Right => {
                 bar::said(ui, &crate::ui::kit::words::fit(ui, &facts, right - space::EDGE));
-                tips::last(ui, &Tip::new(&facts, "The settings used for this match, with every seed played from both sides"));
+                let rules = format!("{}. The settings used for this match, with every seed played from both sides", game_name(&setup.game_type));
+                tips::last(ui, &Tip::new(&facts, &rules));
             }
             _ => {}
         });
@@ -322,10 +330,10 @@ impl Pair {
 
     fn scores(&mut self, ui: &Ui, names: [&str; 2], score: &Scored, focused: bool, w: f32) {
         let keys = ["win", "kills", "deaths", "damage_dealt", "accuracy", "stuck_s"];
-        let cols = ["Bot", "Won", "Kills", "Deaths", "Damage", "Accuracy", "Stuck"];
-        let width = (w / 8.0).clamp(54.0, 120.0);
-        let count = (((w - 100.0) / width) as usize + 1).clamp(2, cols.len());
-        let columns = cols.map(|title| row::Column { title, width: if title == "Bot" { 0.0 } else { width }, right: title != "Bot" });
+        let cols: [(&str, f32); 7] = [("Bot", 0.0), ("Won", 108.0), ("Kills", 104.0), ("Deaths", 104.0), ("Damage", 112.0), ("Accuracy", 104.0), ("Stuck", 116.0)];
+        let available = (w / 7.0).clamp(54.0, 116.0);
+        let count = (((w - 100.0) / available) as usize + 1).clamp(2, cols.len());
+        let columns = cols.map(|(title, width)| row::Column { title, width: width.min(available), right: width > 0.0 });
         let columns = &columns[..count];
         if let Some(by) = row::table_head(ui, "training-versus-head", columns, self.sorted) {
             row::sort_by(&mut self.sorted, by);
@@ -345,10 +353,7 @@ impl Pair {
             }
         }
         for i in order {
-            let values = keys.map(|key| value(i, key).map_or_else(String::new, |v| match key {
-                "stuck_s" => format!("{v:.1} s"),
-                _ => measure(key, v),
-            }));
+            let values = keys.map(|key| value(i, key).map_or_else(String::new, |v| measure(key, v)));
             let mut cells = vec![names[i]];
             cells.extend(values.iter().map(String::as_str));
             let id = format!("training-versus-{i}");
