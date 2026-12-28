@@ -1,5 +1,6 @@
 //! Square badges, their frames and small status marks.
 
+use crate::ui::kit::keys::cap;
 use dear_imgui_rs::Ui;
 
 use crate::theme::{self, Paint};
@@ -70,19 +71,17 @@ fn line_text_offset() -> f32 {
 
 /// Width of a key cap and its action's words, without any following gap.
 pub(crate) fn key_hint_width(ui: &Ui, key: &str, what: &str) -> f32 {
-    crate::ui::kit::words::caption_width(ui, key) + 2.0 * space::FIELD + space::icon() + ui.calc_text_size(what)[0]
+    cap::width(ui, key) + if what.is_empty() { 0.0 } else { space::icon() + ui.calc_text_size(what)[0] }
 }
 
 /// A passive key cap followed by the name of its action.
 pub(crate) fn key_hint(ui: &Ui, key: &str, what: &str) {
-    let kw = crate::ui::kit::words::caption_width(ui, key) + 2.0 * space::FIELD;
+    let kw = cap::width(ui, key);
     let [x, y] = ui.cursor_screen_pos();
     let h = crate::ui::kit::tokens::density::control_h();
     ui.dummy([key_hint_width(ui, key, what), h]);
-    let top = y + (h - size::BADGE) * 0.5;
+    let top = y + (h - cap::HEIGHT) * 0.5;
     let dl = theme::paint();
-    face(&dl, [x, top], [x + kw, top + size::BADGE], Some(theme::ink(theme::RAISED)), Some(theme::ink(theme::CONTROL_BORDER)));
-    let ty = top + (size::BADGE - theme::CAPTION_SIZE) * 0.5;
-    crate::ui::kit::words::caption_text(ui, &dl, [x + space::FIELD, ty], theme::ink(theme::TEXT), key);
+    cap::draw(ui, &dl, [[x, top], [x + kw, top + cap::HEIGHT]], key);
     dl.add_text([x + kw + space::icon(), crate::ui::kit::words::text_top(ui, y, h)], theme::ink(theme::FAINT), what);
 }

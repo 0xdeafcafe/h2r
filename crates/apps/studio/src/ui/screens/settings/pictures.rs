@@ -186,13 +186,9 @@ impl Sample {
 
     pub(super) fn progress(&self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let same_map = self.map.as_ref().is_some_and(|(key, name)| {
-            *key == cx.app.picture_world() && name.as_deref() == cx.app.shown_map_name()
-        });
-        let tag = self.chosen.filter(|_| same_map).and_then(|n| self.choices.get(n)).map(|choice| choice.tag);
         layout::column(ui, |column| {
             column.inset(crate::ui::screens::settings::field_inset(column.width()), |body| {
-                body.put(|width| controls::progress(ui, cx.app, width, tag));
+                body.put(|width| controls::progress(ui, cx.app, width));
             });
         });
     }

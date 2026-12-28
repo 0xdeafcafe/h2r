@@ -15,11 +15,16 @@ use crate::theme::{self, Paint};
 
 mod thumbnail;
 pub(crate) use thumbnail::{RowThumb, THUMB_PICTURE, THUMB_ROW_H, ThumbHit, ThumbRow, media_image, thumb_row, thumb_row_with};
+#[allow(unused_imports)] // The Upscale queue opts in when it can pass a separate status.
+pub(crate) use thumbnail::upscale_row;
 
 /// How tall a tile is.
 pub(crate) const TILE: f32 = 52.0;
 const TILE_ICON: f32 = 20.0;
 const TILE_GAP: f32 = 4.0;
+#[allow(dead_code)] // Add-picture flows use this pitch with Tile::add.
+pub(crate) const ADD_TILE: f32 = 44.0;
+const ADD_DASH: f32 = 4.0;
 
 /// A tool of a pane's grid.
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +40,7 @@ pub(crate) struct Tile<'a> {
 impl Tile<'_> {
     /// Draw it `width` wide. Whether it was pressed.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> bool {
+        if width <= 0.0 { return false; }
         let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, TILE], &self.tip);
         let dl = theme::paint();
@@ -45,11 +51,56 @@ impl Tile<'_> {
             line(&dl, on.min, on.max, t::LINK);
         }
         let top = mid(on.min[1], TILE, TILE_ICON + TILE_GAP + CAPTION_LINE);
-        icon::draw_at(ui, self.icon, [mid(on.min[0], width, TILE_ICON), top], TILE_ICON, 1.0);
+        let icon = TILE_ICON.min(width);
+        icon::draw_at(ui, self.icon, [mid(on.min[0], width, icon), top], icon, 1.0);
         let _caption = crate::ui::kit::words::push_caption(ui);
         let words = crate::ui::kit::words::fit(ui, self.tip.name, width - space::icon());
         let x = mid(on.min[0], width, ui.calc_text_size(&words)[0]);
-        text(ui, &dl, x, top + TILE_ICON + TILE_GAP, CAPTION_LINE, width, t::TEXT, &words);
+        text(ui, &dl, x, top + TILE_ICON + TILE_GAP, CAPTION_LINE, on.max[0] - x, t::TEXT, &words);
+        on.ring(ui, &dl, false);
+        on.clicked
+    }
+
+    /// The dashed picture-add target, with an inline icon and label.
+    #[allow(dead_code)] // The reference strip opts in at ADD_TILE.
+    pub(crate) fn add(&self, ui: &Ui, [width, height]: [f32; 2]) -> bool {
+        let height = height.min(ADD_TILE);
+        if width <= 0.0 || height <= 0.0 { return false; }
+        let _off = crate::ui::kit::touch::disabled::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, height], &self.tip);
+        let dl = theme::paint();
+        if on.hovered || on.held {
+            fill(&dl, on.min, on.max, on.ease(t::PANE, t::FIELD_HOVER, t::BUTTON_PRESS));
+        }
+        let [x, y] = on.min;
+        let [right, bottom] = on.max;
+        let edge = on.ease(t::BUTTON_LINE, t::LINK, t::ACCENT);
+        let mut u = x;
+        while u < right {
+            let end = (u + ADD_DASH).min(right);
+            fill(&dl, [u, y], [end, (y + 1.0).min(bottom)], edge);
+            fill(&dl, [u, (bottom - 1.0).max(y)], [end, bottom], edge);
+            u += 2.0 * ADD_DASH;
+        }
+        let mut v = y + 1.0;
+        while v < bottom - 1.0 {
+            let end = (v + ADD_DASH).min(bottom - 1.0);
+            fill(&dl, [x, v], [(x + 1.0).min(right), end], edge);
+            fill(&dl, [(right - 1.0).max(x), v], [right, end], edge);
+            v += 2.0 * ADD_DASH;
+        }
+        let side = size::ICON.min(height).min(width);
+        let gap = space::icon();
+        let room = (width - side - 3.0 * gap).max(0.0);
+        let mut words = super::words::fit(ui, self.tip.name, room);
+        if ui.calc_text_size(&words)[0] > room { words.clear(); }
+        let words_width = ui.calc_text_size(&words)[0].ceil();
+        let gap = if words.is_empty() { 0.0 } else { gap };
+        let left = mid(x, width, side + gap + words_width).max(x);
+        let clip = dl.clip(on.min, on.max);
+        icon::draw_at(ui, self.icon, [left, mid(y, height, side)], side, 1.0);
+        text(ui, &dl, left + side + gap, y, height, right - left - side - gap, t::TEXT, &words);
+        drop(clip);
         on.ring(ui, &dl, false);
         on.clicked
     }
@@ -58,12 +109,17 @@ impl Tile<'_> {
 /// `tiles` in rows of `columns` across the pane. The one that was pressed.
 pub(crate) fn grid(ui: &Ui, columns: usize, tiles: &[Tile<'_>]) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
-    let across = ui.content_region_avail()[0] - 2.0 * space::edge();
-    let w = ((across - (columns - 1) as f32 * space::icon()) / columns as f32).floor().max(1.0);
+    let width = ui.content_region_avail()[0];
+    if columns == 0 || tiles.is_empty() || width < 1.0 { return None; }
+    let columns = columns.min(width.floor() as usize);
+    let spare = width - columns as f32;
+    let inset = space::edge().min(spare * 0.25);
+    let gap = space::icon().min((spare - 2.0 * inset) / columns as f32);
+    let w = ((width - 2.0 * inset - (columns - 1) as f32 * gap) / columns as f32).floor();
     let mut hit = None;
     for (n, tile) in tiles.iter().enumerate() {
         let (column, row) = ((n % columns) as f32, (n / columns) as f32);
-        ui.set_cursor_screen_pos([x + space::edge() + column * (w + space::icon()), y + space::icon() + row * (TILE + space::icon())]);
+        ui.set_cursor_screen_pos([x + inset + column * (w + gap), y + space::icon() + row * (TILE + space::icon())]);
         if tile.show(ui, w) {
             hit = Some(n);
         }
@@ -92,6 +148,7 @@ impl Small<'_> {
 
     /// A landscape thumbnail keeps the same framing as its model preview.
     pub(crate) fn show_in(&self, ui: &Ui, room: [f32; 2]) -> Touch {
+        if room.into_iter().any(|side| side <= 0.0) { return Touch::default(); }
         let at = ui.cursor_screen_pos();
         let on = touch(ui, &format!("##{}", self.id), room, &self.tip);
         let dl = theme::paint();
@@ -99,7 +156,8 @@ impl Small<'_> {
             Some(texture) => {
                 fill(&dl, on.min, on.max, THUMB);
                 ui.set_cursor_screen_pos(at.map(|p| p + 1.0));
-                icon::fitted(ui, texture, self.size.map(|s| s as f32), room.map(|v| (v - 2.0).max(1.0)));
+                let _clip = dl.clip(on.min, on.max);
+                icon::fitted(ui, texture, self.size.map(|s| s as f32), room.map(|v| (v - 2.0).max(0.0)));
             }
             None => picture::preview(ui, &dl, on.min, on.max, None, Icon::Picture),
         }
@@ -156,19 +214,24 @@ impl Plate<'_> {
     /// The same picture with its name beside it, in a vertical strip.
     pub(crate) fn beside(&self, ui: &Ui, width: f32, image_w: f32, pixels: [u32; 2]) -> Touch {
         let edge = space::edge();
+        if width <= 0.0 { return Touch::default(); }
         let tall = Self::beside_height(image_w);
+        let image_w = image_w.min((width - 2.0 * edge).max(0.0));
         let on = touch(ui, &label(self.tip.name, self.id), [width, tall], &self.tip);
         let dl = theme::paint();
         let rest = if self.selected { t::SELECTED_CARD } else { t::PANE };
         fill(&dl, on.min, on.max, on.ease(rest, t::FIELD_HOVER, t::FIELD_HOVER));
+        let clip = dl.clip(on.min, on.max);
         let a = on.min.map(|v| v + edge);
         let b = [a[0] + image_w, on.max[1] - edge];
-        fill(&dl, a, b, THUMB);
-        self.preview(ui, &dl, a, b, pixels);
-        thumb_edge(&dl, a, b, self.selected);
+        if image_w > 0.0 {
+            fill(&dl, a, b, THUMB);
+            self.preview(ui, &dl, a, b, pixels);
+            thumb_edge(&dl, a, b, self.selected);
+        }
         let left = b[0] + space::word();
         let mut right = on.max[0] - edge;
-        if let Some((icon, _)) = self.mark {
+        if let Some((icon, _)) = self.mark.filter(|_| right - left >= size::ICON) {
             right -= size::ICON;
             icon::draw_at(ui, icon, [right, mid(on.min[1], tall, size::ICON)], size::ICON, 1.0);
             right -= space::word();
@@ -177,6 +240,7 @@ impl Plate<'_> {
         let name = crate::ui::kit::words::fit_key(ui, self.tip.name, room.max(0.0));
         text(ui, &dl, left, on.min[1], tall, room, t::TEXT, &name);
         cut_to(self.tip.name, &name);
+        drop(clip);
         on.ring(ui, &dl, false);
         on
     }
@@ -245,9 +309,10 @@ impl Plate<'_> {
         if on.hovered && !self.selected {
             line(&dl, on.min, foot, t::BUTTON_LINE);
         }
+        let clip = dl.clip(on.min, on.max);
         let mut end = on.max[0] - space::icon();
-        if let Some((icon, words)) = self.mark {
-            let w = ui.calc_text_size(words)[0].ceil();
+        if let Some((icon, words)) = self.mark.filter(|_| width > 2.0 * size::ICON) {
+            let w = ui.calc_text_size(words)[0].ceil().min((width - size::ICON) * 0.5);
             end -= w;
             text(ui, &dl, end, foot[1], caption_h, w + 1.0, t::DIM, words);
             end -= size::ICON + 2.0;
@@ -258,16 +323,17 @@ impl Plate<'_> {
         let shown = crate::ui::kit::words::fit(ui, self.tip.name, end - x);
         text(ui, &dl, x, foot[1] + CAPTION_PAD, NAME_LINE, end - x, t::TEXT, &shown);
         cut_to(self.tip.name, &shown);
+        drop(clip);
         on.ring(ui, &dl, false);
         on
     }
 }
 
-/// A one-line row with a short specimen to the right of its name.
+/// A font list entry with the specimen under its name and slot labels.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Strip<'a> {
     pub id: &'a str,
-    /// Its name stands beside the picture.
+    /// Its name stands above the specimen.
     pub tip: Tip<'a>,
     /// At the right of its name.
     pub note: &'a str,
@@ -279,34 +345,43 @@ pub(crate) struct Strip<'a> {
     pub selected: [bool; 2],
 }
 
+const SPECIMEN_ROW: f32 = 56.0;
+const SPECIMEN_NAME: f32 = 20.0;
+const SPECIMEN_IMAGE: f32 = 28.0;
+const SPECIMEN_PAD: f32 = 4.0;
+
 impl Strip<'_> {
     /// Draw it across the pane.
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let w = ui.content_region_avail()[0];
-        let tall = size::row();
+        if w <= 0.0 { return Touch::default(); }
         let tip = self.tip.note(if self.picture.is_none() { self.nothing } else { self.note });
-        let on = tight(ui, || touch(ui, &label(tip.name, self.id), [w, tall], &tip));
+        let on = tight(ui, || touch(ui, &label(tip.name, self.id), [w, SPECIMEN_ROW], &tip));
         let [selected, focused] = self.selected;
-        let lit = selected && focused;
+        let lit = super::row::row_lit(&on, selected, focused);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
-        let (x, end) = (on.min[0] + space::edge(), on.max[0] - space::edge());
-        let note_w = ui.calc_text_size(self.note)[0].ceil();
-        let name_w = text(ui, &dl, x, on.min[1], size::row(), end - x, if lit { t::ON_SELECTED } else { t::TEXT }, self.tip.name);
-        let start = x + name_w + space::word();
-        let mut stop = end;
-        if start + 54.0 + note_w <= end {
-            text(ui, &dl, end - note_w, on.min[1], tall, note_w + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.note);
-            stop -= note_w + space::word();
-        }
-        if let Some((picture, [wide, high])) = self.picture
-            && wide > 0 && high > 0 && stop > start
-        {
-            let h = (high as f32).min(tall - 2.0);
-            let full = wide as f32 * h / high as f32;
-            let w = full.min(stop - start);
-            let top = mid(on.min[1], tall, h);
-            super::easel::square(ui, true, || icon::part(ui, picture, [start, top], [start + w, top + h], [0.0; 2], [w / full, 1.0]));
+        fill(&dl, on.min, [on.max[0], on.min[1] + 1.0], t::ROW_LINE);
+        let x = on.min[0] + space::edge();
+        let end = on.max[0] - space::edge();
+        let y = on.min[1] + SPECIMEN_PAD;
+        let room = (end - x).max(0.0);
+        let note_w = ui.calc_text_size(self.note)[0].ceil().min(room * 0.45);
+        let name_w = room - if note_w > 0.0 { note_w + space::word() } else { 0.0 };
+        let (ink, dim) = if lit { (t::ON_SELECTED, t::ON_SELECTED_NOTE) } else { (t::TEXT, t::DIM) };
+        text(ui, &dl, x, y, SPECIMEN_NAME, name_w, ink, self.tip.name);
+        text(ui, &dl, end - note_w, y, SPECIMEN_NAME, note_w, dim, self.note);
+
+        let top = y + SPECIMEN_NAME;
+        match self.picture {
+            Some((picture, [wide, high])) if wide > 0 && high > 0 && room > 0.0 => {
+                let h = (high as f32).min(SPECIMEN_IMAGE);
+                let full = wide as f32 * h / high as f32;
+                let w = full.min(room);
+                let at = mid(top, SPECIMEN_IMAGE, h);
+                super::easel::square(ui, true, || icon::part(ui, picture, [x, at], [x + w, at + h], [0.0; 2], [w / full, 1.0]));
+            }
+            _ => { text(ui, &dl, x, top, SPECIMEN_IMAGE, room, dim, self.nothing); }
         }
         on.ring(ui, &dl, lit);
         on
@@ -316,6 +391,8 @@ impl Strip<'_> {
 /// How tall a layer is, and its picture.
 pub(crate) const LAYER: f32 = 44.0;
 const LAYER_PICTURE: f32 = 32.0;
+const BAKE_QUEUE_ROW: f32 = 56.0;
+const BAKE_QUEUE_PICTURE: [f32; 2] = [76.0, 44.0];
 
 /// What was done to a [`Layer`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -349,54 +426,75 @@ pub(crate) struct Layer<'a> {
 impl Layer<'_> {
     /// Draw it across `ui`'s width.
     pub(crate) fn show(&self, ui: &Ui) -> LayerHit {
+        self.show_with(ui, LAYER, [LAYER_PICTURE; 2], self.shown)
+    }
+
+    /// A bake queue entry with a landscape preview and a trailing state.
+    #[allow(dead_code)] // The bake queue opts in without changing Paint layers.
+    pub(crate) fn bake_queue(&self, ui: &Ui) -> LayerHit {
+        self.show_with(ui, BAKE_QUEUE_ROW, BAKE_QUEUE_PICTURE, None)
+    }
+
+    fn show_with(&self, ui: &Ui, height: f32, photo: [f32; 2], shown: Option<bool>) -> LayerHit {
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0].max(LAYER);
-        let eye_w = space::edge() + size::ICON + space::word();
+        let w = ui.content_region_avail()[0];
+        if w <= 0.0 { return LayerHit::default(); }
+        let edge = space::edge();
+        let eye_width = edge + size::ICON + space::word();
+        let shown = shown.filter(|_| w >= eye_width + size::ICON);
+        let leading = if shown.is_some() { eye_width } else { 0.0 };
         let dl = theme::paint();
         let ground = if self.selected {
             if self.focused { t::SELECTED_CARD } else { t::SELECTED_IDLE }
         } else {
             theme::FLAT_BUTTON
         };
-        fill(&dl, [x, y], [x + w, y + LAYER], ground);
         let mut hit = LayerHit::default();
-        if let Some(shown) = self.shown {
+        fill(&dl, [x, y], [x + w, y + height], ground);
+        if let Some(shown) = shown {
             let (name, does) = if shown { ("Hide", "Hides the layer. Option hides the others") } else { ("Show", "Shows the layer") };
-            let eye = tight(ui, || touch(ui, &format!("##{}-eye", self.id), [eye_w, LAYER], &Tip::new(name, does)));
-            icon::draw_at(ui, Icon::Show, [eye.min[0] + space::edge(), mid(y, LAYER, size::ICON)], size::ICON, if shown { 1.0 } else { 0.3 });
+            let eye = tight(ui, || touch(ui, &format!("##{}-eye", self.id), [eye_width, height], &Tip::new(name, does)));
+            icon::draw_at(ui, Icon::Show, [x + edge, mid(y, height, size::ICON)], size::ICON, if shown { 1.0 } else { 0.3 });
             eye.ring(ui, &dl, false);
             hit.eye = eye.clicked;
+            ui.set_cursor_screen_pos([x + leading, y]);
         }
-        ui.set_cursor_screen_pos([x + eye_w, y]);
-        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [w - eye_w, LAYER], &self.tip));
+        let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [w - leading, height], &self.tip));
         if !self.selected {
             fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::FIELD_HOVER, t::FIELD_HOVER));
         }
-        let a = [on.min[0], mid(y, LAYER - 1.0, LAYER_PICTURE)];
-        let b = [a[0] + LAYER_PICTURE, a[1] + LAYER_PICTURE];
-        fill(&dl, a, b, THUMB);
-        match self.picture {
-            Some(picture) => {
-                dl.image(picture, a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
+        let start = x + if leading > 0.0 { leading } else { edge };
+        let mut at = start;
+        let right = (x + w - edge).max(start);
+        let clip = dl.clip([x, y], [x + w, y + height]);
+        let photo_width = photo[0].min((right - start) * 0.5);
+        if photo_width >= size::ICON {
+            let photo_height = photo[1] * photo_width / photo[0];
+            let a = [start, mid(y, height - 1.0, photo_height)];
+            let b = [start + photo_width, a[1] + photo_height];
+            fill(&dl, a, b, THUMB);
+            match self.picture {
+                Some(picture) => dl.image(picture, a, b, [0.0; 2], [1.0; 2], theme::IMAGE),
+                None => icon::draw(ui, self.icon, [mid(a[0], photo_width, size::ICON), mid(a[1], photo_height, size::ICON)]),
             }
-            None => icon::draw(ui, self.icon, [mid(a[0], LAYER_PICTURE, size::ICON), mid(a[1], LAYER_PICTURE, size::ICON)]),
+            thumb_edge(&dl, a, b, false);
+            at = b[0] + space::word();
         }
-        thumb_edge(&dl, a, b, false);
-        fill(&dl, [x, y + LAYER - 1.0], [x + w, y + LAYER], t::ROW_LINE);
-        let share_w = ui.calc_text_size(self.share)[0].ceil();
-        let end = on.max[0] - share_w - space::edge();
+        fill(&dl, [x, y + height - 1.0], [x + w, y + height], t::ROW_LINE);
+        let share_w = ui.calc_text_size(self.share)[0].ceil().min((right - at).max(0.0) * 0.5);
+        let end = right - share_w;
         let hidden = self.shown == Some(false);
-        let at = b[0] + space::word();
-        let room = end - at - if self.share.is_empty() { 0.0 } else { space::word() };
-        let top = mid(y, LAYER - 1.0, NAME_LINE + CAPTION_LINE);
+        let room = end - at - if share_w > 0.0 { space::word() } else { 0.0 };
+        let top = mid(y, height - 1.0, NAME_LINE + CAPTION_LINE);
         text(ui, &dl, at, top, NAME_LINE, room, if hidden { t::DIM } else { t::TEXT }, self.tip.name);
-        text(ui, &dl, end, y, LAYER - 1.0, share_w + 1.0, t::DIM, self.share);
+        text(ui, &dl, end, y, height - 1.0, share_w, t::DIM, self.share);
         {
             let _caption = crate::ui::kit::words::push_caption(ui);
             text(ui, &dl, at, top + NAME_LINE, CAPTION_LINE, room, t::DIM, self.note);
         }
+        drop(clip);
         on.ring(ui, &dl, false);
-        end_at(ui, [x, y + LAYER]);
+        end_at(ui, [x, y + height]);
         hit.clicked = on.clicked;
         hit.touch = on;
         hit
@@ -429,7 +527,10 @@ pub(crate) fn thumbnail_grid(
     mut picture: impl FnMut(&Paint, usize, [f32; 2], [f32; 2]),
 ) -> Option<usize> {
     let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([space::edge(); 2]));
-    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    let width = ui.content_region_avail()[0];
+    if width <= 0.0 { return None; }
+    let size = [size[0].min(width), size[1]];
+    let right = ui.cursor_screen_pos()[0] + width;
     let mut picked = None;
     for (i, tile) in tiles.iter().enumerate() {
         if i > 0 && ui.item_rect_max()[0] + space::edge() + size[0] <= right {

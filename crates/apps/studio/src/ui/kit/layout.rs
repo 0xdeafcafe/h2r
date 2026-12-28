@@ -16,6 +16,7 @@
 use dear_imgui_rs::Ui;
 
 use super::touch::{end_at, fill, tight};
+use super::tokens::size;
 use crate::theme;
 
 /// How long a part is along its container.
@@ -104,36 +105,8 @@ impl Pad {
     }
 }
 
-/// Where in an area a part stays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Stick {
-    TopLeft,
-    Top,
-    TopRight,
-    Left,
-    Centre,
-    Right,
-    BottomLeft,
-    Bottom,
-    BottomRight,
-}
-
-impl Stick {
-    /// Shares of the free room before the part.
-    const fn shares(self) -> [f32; 2] {
-        match self {
-            Self::TopLeft => [0.0, 0.0],
-            Self::Top => [0.5, 0.0],
-            Self::TopRight => [1.0, 0.0],
-            Self::Left => [0.0, 0.5],
-            Self::Centre => [0.5, 0.5],
-            Self::Right => [1.0, 0.5],
-            Self::BottomLeft => [0.0, 1.0],
-            Self::Bottom => [0.5, 1.0],
-            Self::BottomRight => [1.0, 1.0],
-        }
-    }
-}
+/// Windows and parts use the same nine anchors.
+pub(crate) use super::anchored::Anchor as Stick;
 
 /// A rectangle of the window to draw in.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -182,10 +155,28 @@ impl Area {
 
     /// A part of `size` that stays at `stick`, never larger than this.
     pub(crate) fn stick(self, stick: Stick, size: [f32; 2]) -> Self {
-        let size = [size[0].min(self.size[0]), size[1].min(self.size[1])];
-        let shares = stick.shares();
-        let at = [0, 1].map(|n| (self.at[n] + (self.size[n] - size[n]) * shares[n]).round());
+        let size = [0, 1].map(|n| size[n].clamp(0.0, self.size[n]));
+        let shares = stick.frac();
+        let at = [0, 1].map(|n| {
+            let free = self.size[n] - size[n];
+            self.at[n] + (free * shares[n]).round().min(free)
+        });
         Self::new(at, size)
+    }
+
+    /// An overlay kept inside the padded edges, including at narrow widths.
+    pub(crate) fn inset(self, anchor: Stick, size: [f32; 2], pad: Pad) -> Self {
+        self.pad(pad).stick(anchor, size)
+    }
+
+    /// One body line and one caption, centred as a pair within the row.
+    pub(crate) fn two_lines(self) -> [Self; 2] {
+        let pair = self.stick(Stick::Centre, [self.width(), size::BODY_LINE + size::CAPTION_LINE]);
+        let first = pair.height().min(size::BODY_LINE);
+        [
+            pair.stick(Stick::Top, [pair.width(), first]),
+            pair.stick(Stick::Bottom, [pair.width(), pair.height() - first]),
+        ]
     }
 
     /// Side by side, each as tall as this.
@@ -223,11 +214,31 @@ impl Area {
         Some(out)
     }
 
+    /// Draw over existing content, leaving the cursor and popup anchor
+    /// on the host. A child gives interactive overlays their own hit area.
+    pub(crate) fn overlay(self, ui: &Ui, body: impl FnOnce(Self)) {
+        let resume = ui.cursor_screen_pos();
+        super::popup_anchor::keep_last_item(|| {
+            self.draw(ui, body);
+            ui.set_cursor_screen_pos(resume);
+        });
+    }
+
+    /// Keep a toolbar or other interactive inset above a picture.
+    pub(crate) fn overlay_controls(self, ui: &Ui, id: &str, body: impl FnOnce(Self)) {
+        self.overlay(ui, |area| super::touch::still(ui, id, area.size(), || body(area)));
+    }
+
     /// [`Area::draw`] for what may be taller than this: it scrolls.
     pub(crate) fn scroll(self, ui: &Ui, id: &str, body: impl FnOnce(&mut Column<'_>)) {
         self.draw(ui, |area| {
             super::touch::scroll(ui, id, area.size, || column(ui, body));
         });
+    }
+
+    /// A shelf that scrolls along the row, with the same focus order as a column.
+    pub(crate) fn scroll_across(self, ui: &Ui, id: &str, body: impl FnOnce()) {
+        self.draw(ui, |area| super::touch::across(ui, id, area.size, body));
     }
 }
 
@@ -289,6 +300,16 @@ impl<'ui> Dock<'ui> {
 
     pub(crate) fn top<T>(&mut self, tall: f32, body: impl FnOnce(Area) -> T) -> Option<T> {
         self.cut(Edge::Top, Len::Is(tall)).draw(self.ui, body)
+    }
+
+    /// Place a wrapping heading or notice before a fixed bar and a scrolling body.
+    pub(crate) fn top_column(&mut self, body: impl FnOnce(&mut Column<'_>)) {
+        if self.left.is_empty() {
+            return;
+        }
+        self.ui.set_cursor_screen_pos(self.left.at);
+        column_wide(self.ui, self.left.width(), body);
+        self.cut(Edge::Top, Len::Is(self.ui.cursor_screen_pos()[1] - self.left.at[1]));
     }
 
     pub(crate) fn bottom<T>(&mut self, tall: f32, body: impl FnOnce(Area) -> T) -> Option<T> {
@@ -385,6 +406,23 @@ impl Column<'_> {
         out
     }
 
+    /// Adjacent columns of natural height. The next item follows the tallest.
+    pub(crate) fn beside(&mut self, parts: &[Len], gap: f32, mut body: impl FnMut(usize, &mut Column<'_>)) {
+        if parts.is_empty() {
+            return;
+        }
+        self.next();
+        let [left, top] = self.at;
+        for (i, (x, width)) in solve(parts, self.width, gap).into_iter().enumerate() {
+            if width < 1.0 {
+                continue;
+            }
+            let mut child = Column { ui: self.ui, at: [left + x, top], width, gap: self.gap, any: false };
+            body(i, &mut child);
+            self.at[1] = self.at[1].max(child.at[1]);
+        }
+    }
+
     /// The gap goes before each thing but the first.
     fn next(&mut self) {
         if std::mem::replace(&mut self.any, true) {
@@ -431,6 +469,11 @@ fn wrapped(width: f32, [beside, over]: [f32; 2], sizes: &[[f32; 2]]) -> (Vec<[f3
     (out, top)
 }
 
+/// Height to reserve before drawing a [`flow`], including gaps only between lines.
+pub(crate) fn flow_height(width: f32, gap: [f32; 2], sizes: &[[f32; 2]]) -> f32 {
+    wrapped(width, gap, sizes).1
+}
+
 /// Things of `sizes` side by side at the cursor, on to the next line where
 /// `width` ends. `gap` is beside and between lines.
 pub(crate) fn flow(ui: &Ui, width: f32, gap: [f32; 2], sizes: &[[f32; 2]], mut body: impl FnMut(usize, Area)) {
@@ -445,7 +488,7 @@ pub(crate) fn flow(ui: &Ui, width: f32, gap: [f32; 2], sizes: &[[f32; 2]], mut b
 }
 
 /// How many tiles fit beside each other in `width`, none under `least`.
-fn beside(width: f32, least: f32, gap: f32, count: usize) -> usize {
+pub(crate) fn tile_columns(width: f32, least: f32, gap: f32, count: usize) -> usize {
     (((width + gap) / (least + gap).max(1.0)).floor() as usize).clamp(1, count.max(1))
 }
 
@@ -455,7 +498,7 @@ pub(crate) fn tiles(ui: &Ui, width: f32, [least, tall]: [f32; 2], gap: f32, coun
     if count == 0 {
         return;
     }
-    let across = beside(width, least, gap, count);
+    let across = tile_columns(width, least, gap, count);
     let lines = count.div_ceil(across);
     let whole = Area::here(ui, [width, lines as f32 * (tall + gap) - gap]);
     whole.draw(ui, |whole| {
@@ -538,6 +581,37 @@ mod tests {
     }
 
     #[test]
+    fn inset_stays_anchored_when_shrunk() {
+        let pad = Pad::sides(12.0, 8.0);
+        let badge = ROOM.inset(Stick::BottomRight, [80.0, 24.0], pad);
+        assert_eq!(badge.corners(), ([318.0, 288.0], [398.0, 312.0]));
+        assert_eq!(ROOM.inset(Stick::Right, [500.0; 2], pad), ROOM.pad(pad));
+        let small = Area::new([2.5, 0.5], [12.5, 3.5]);
+        assert_eq!(small.stick(Stick::BottomRight, [4.0, 1.0]).corners().1, small.corners().1);
+    }
+
+    #[test]
+    fn two_lines_share_a_centre_and_clip_at_the_bottom() {
+        let row = Area::new([10.0, 20.0], [180.0, 44.0]);
+        let [title, caption] = row.two_lines();
+        assert_eq!(title.corners(), ([10.0, 27.0], [190.0, 43.0]));
+        assert_eq!(caption.corners(), ([10.0, 43.0], [190.0, 57.0]));
+        let [short, rest] = Area::new([0.0; 2], [20.0, 10.0]).two_lines();
+        assert_eq!(short.height(), 10.0);
+        assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn flow_reserves_only_the_lines_it_needs() {
+        let items = [[40.0, 20.0], [52.0, 24.0]];
+        let gap = [8.0, 4.0];
+        assert_eq!(flow_height(100.0, gap, &[]), 0.0);
+        assert_eq!(flow_height(100.0, gap, &items), 24.0);
+        assert_eq!(flow_height(99.0, gap, &items), 48.0);
+        assert_eq!(flow_height(0.0, gap, &items), 48.0);
+    }
+
+    #[test]
     fn wrapped_things_go_on_to_the_next_line_centred_on_it() {
         let (at, tall) = wrapped(100.0, [10.0, 5.0], &[[40.0, 20.0], [40.0, 10.0], [40.0, 20.0]]);
         assert_eq!(at, [[0.0, 0.0], [50.0, 5.0], [0.0, 25.0]]);
@@ -548,10 +622,10 @@ mod tests {
 
     #[test]
     fn as_many_tiles_as_fit_go_beside_each_other() {
-        assert_eq!(beside(400.0, 100.0, 10.0, 9), 3);
-        assert_eq!(beside(430.0, 100.0, 10.0, 9), 4);
-        assert_eq!(beside(430.0, 100.0, 10.0, 2), 2);
-        assert_eq!(beside(20.0, 100.0, 10.0, 9), 1);
+        assert_eq!(tile_columns(400.0, 100.0, 10.0, 9), 3);
+        assert_eq!(tile_columns(430.0, 100.0, 10.0, 9), 4);
+        assert_eq!(tile_columns(430.0, 100.0, 10.0, 2), 2);
+        assert_eq!(tile_columns(20.0, 100.0, 10.0, 9), 1);
     }
 
     /// What a page draws past the edge of its container is named, with the

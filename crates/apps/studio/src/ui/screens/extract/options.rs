@@ -72,7 +72,7 @@ fn destination(ui: &Ui, output: &mut String, default: &str, dialogs: bool) -> Op
     layout::column(ui, |form| form.inset(Pad::all(space::EDGE), |form| {
         form.gap(space::WORD);
         form.put(|width| {
-            let path = if output.trim().is_empty() { default } else { output };
+            let path = if output.trim().is_empty() { default } else { output.as_str() };
             let full = path.to_owned();
             let tip = Tip::new("Destination", "Clear the field to use the default folder").note(&full);
             TextField::new("extract-out", tip, default, width).show(ui, output);

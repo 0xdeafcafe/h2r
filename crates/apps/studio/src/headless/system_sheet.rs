@@ -100,6 +100,8 @@ fn studio_kit_layout_matches_drawing_at_both_scales() {
                     Tool::new("snap", Icon::Snap, "Snap", "Snap to grid").show(ui);
                     assert_eq!(ui.item_rect_min(), [x + 26.0, y]);
                     let width = ui.content_region_avail()[0];
+                    kit::tabs::switch(ui, "segments", &[("A", "Show A"), ("B", "Show B")], 0);
+                    assert_eq!(extent()[1], 20.0);
                     let row = Row::new("stone", "Stone").show(ui).at;
                     let next = Row::new("water", "Water").show(ui).at;
                     assert_eq!(row.max[0] - row.min[0], width);
@@ -124,23 +126,28 @@ fn studio_kit_layout_matches_drawing_at_both_scales() {
                     assert_eq!(cells.min, [x, y + 24.0]);
                     assert_eq!(cells.max, [x + width, y + 44.0]);
 
+                    let binding = kit::row::TableRow::Binding.show(ui, "keys", &columns, &["Find", "⌘K"], false, false, None);
+                    assert_eq!(binding.min, [x, y + 44.0]);
+                    assert_eq!(binding.max, [x + width, y + 68.0]);
+
                     let [x, y] = ui.cursor_screen_pos();
                     kit::form::band(ui, "vehicle-section", "Vehicle", "", &mut true);
-                    assert_eq!(extent(), [width, 24.0]);
+                    // Foot of the preceding content, head, then the open group's inset.
+                    assert_eq!(ui.cursor_screen_pos()[1], y + 8.0 + 24.0 + 4.0);
                     let prop = kit::form::Property { id: "speed", tip: Tip::new("Speed", "Top speed"), ..Default::default() };
                     prop.show(ui, |w, _| {
-                        assert_eq!(ui.cursor_screen_pos(), [x + 108.0, y + 25.0]);
+                        assert_eq!(ui.cursor_screen_pos(), [x + 108.0, y + 37.0]);
                         Button::new("property-value", "Reset", "Reset speed").width(w).show(ui);
                     });
-                    assert_eq!(ui.cursor_screen_pos()[1], y + 46.0);
+                    assert_eq!(ui.cursor_screen_pos()[1], y + 58.0);
                     let prop = kit::form::Property { id: "seats", tip: Tip::new("Seats", "Seat count"), ..Default::default() };
                     prop.form(ui, |w, _| {
-                        assert_eq!(ui.cursor_screen_pos(), [x + 208.0, y + 49.0]);
+                        assert_eq!(ui.cursor_screen_pos(), [x + 208.0, y + 59.0]);
                         assert_eq!(w, 440.0);
                         kit::field::TextField::new("tag-value", Tip::new("Name", "Name of the seat"), "Name", w).show(ui, &mut String::new());
                         assert_eq!(extent(), [440.0, 20.0]);
                     });
-                    assert_eq!(ui.cursor_screen_pos()[1], y + 72.0);
+                    assert_eq!(ui.cursor_screen_pos()[1], y + 80.0);
                 });
             kit::end_frame(ui);
             let _ = crate::ui::states::end();

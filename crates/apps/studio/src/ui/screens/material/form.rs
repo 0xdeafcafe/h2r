@@ -123,7 +123,7 @@ impl Line<'_> {
         let (mut moved, mut opened) = (false, false);
         let mut draw = |lane: &Lane, width: f32| {
             let id = format!("{}-{}", self.at, lane.at);
-            let field = |width| {
+            let mut field = |width| {
                 let number = Number::new(&id, Tip::new(lane.name, self.does), width).change(self.change).off(self.off);
                 let number = if self.amount { number.ends([0.0, 1.0]).step(0.01, 2) } else { number.step(0.01, 3) };
                 moved |= number.show(ui, &mut v[lane.at]);
@@ -502,7 +502,7 @@ impl Form {
         let most = [Change::Level, Change::Everywhere].into_iter().find_map(|c| stands.iter().find(|s| s.change == c));
         let (change, was) = most.map_or((Change::None, ""), |s| (s.change, s.was.as_str()));
         let has = if now.is_empty() { 1 } else { cx.app.image_count(now) };
-        let (mut asked, mut picked) = (None, None);
+        let (mut asked, mut picked, mut made) = (None, None, None);
         let (mut n, mut levels) = (image as f32, softness);
         let (mut other, mut softer) = (false, false);
         let hit = row(ui, of.wide, &Property { id: at, tip, change, was, value: now, off: of.off, ..Property::default() }, |w| {
@@ -518,7 +518,7 @@ impl Form {
                     maker.draw(ui, |_| {
                         let target = picture_actions::bitmap_for(cx.app, now, image as usize);
                         let focused = picture_actions::tool(ui, &format!("{at}-maker"), size::TOOL, &target, cx.actions);
-                        picture_actions::remember(cx.app, target, focused);
+                        made = Some((target, focused));
                     });
                 }
                 pressed
@@ -568,6 +568,9 @@ impl Form {
                 });
             }
         });
+        if let Some((target, focused)) = made {
+            picture_actions::remember(cx.app, target, focused);
+        }
         let to = match asked {
             Some(TagHit::Open) => {
                 super::open_tag(cx.app, words::BITM, now, cx.actions);

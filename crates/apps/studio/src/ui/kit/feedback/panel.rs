@@ -8,14 +8,103 @@ use crate::app::panel_state::action_does;
 use crate::theme;
 
 use super::super::button::{Button, ButtonKind};
+use super::super::icon;
 use super::super::tips::Bound;
 use super::super::tokens::{self as t, size, space};
 use super::super::touch::{fill, text};
+use super::super::words;
 use super::progress_of;
 #[cfg(feature = "native")]
 use super::{MESSAGE_W, copy_line};
 
 const EMPTY_WRAP: f32 = 280.0;
+pub(super) const EMPTY_GLYPH: f32 = size::TOOL;
+
+pub(super) fn empty_glyph(ui: &Ui, dl: &theme::Paint, at: [f32; 2], glyph: &str, ink: [f32; 4]) {
+    let _font = icon::font_size(ui, EMPTY_GLYPH);
+    let width = ui.calc_text_size(glyph)[0];
+    dl.add_text([(at[0] - width * 0.5).round(), at[1]], theme::ink(ink), glyph);
+}
+
+/// The measured title and hint shared by panes, previews and input overlays.
+pub(super) struct EmptyCopy {
+    title: Vec<String>,
+    hint: Vec<String>,
+    line: f32,
+    pub(super) width: f32,
+    pub(super) clipped: bool,
+}
+
+impl EmptyCopy {
+    pub(super) fn new(ui: &Ui, title: &str, hint: &str, width: f32, limits: [usize; 2]) -> Self {
+        let line = ui.text_line_height();
+        let mut widest = 0.0_f32;
+        let mut clipped = false;
+        let mut rows = |source: &str, limit: usize| {
+            if source.is_empty() {
+                return Vec::new();
+            }
+            if limit == 0 {
+                clipped = true;
+                return Vec::new();
+            }
+            let mut rows = match limit {
+                1 => vec![source.split_whitespace().collect::<Vec<_>>().join(" ")],
+                _ => words::wrap_lines(ui, source, width),
+            };
+            let more = rows.len() > limit;
+            rows.truncate(limit);
+            if more && let Some(last) = rows.last_mut() {
+                last.push('…');
+            }
+            clipped |= more;
+            for row in &mut rows {
+                let fitted = words::fit(ui, row, width);
+                clipped |= fitted != *row || row.ends_with('…');
+                widest = widest.max(ui.calc_text_size(&fitted)[0]);
+                *row = fitted;
+            }
+            rows
+        };
+        let title = {
+            let _bold = words::push_bold(ui);
+            rows(title, limits[0])
+        };
+        let hint = rows(hint, limits[1]);
+        Self { title, hint, line, width: widest, clipped }
+    }
+
+    fn gap(&self) -> f32 {
+        if self.title.is_empty() || self.hint.is_empty() { 0.0 } else { space::FIELD }
+    }
+
+    pub(super) fn height(&self) -> f32 {
+        (self.title.len() + self.hint.len()) as f32 * self.line + self.gap()
+    }
+
+    pub(super) fn paint(&self, ui: &Ui, dl: &theme::Paint, centre: f32, mut y: f32, audit: bool) {
+        let paint = |line: &str, y, ink| {
+            let size = ui.calc_text_size(line);
+            let at = [(centre - size[0] * 0.5).round(), words::text_top(ui, y, self.line)];
+            dl.add_text(at, theme::ink(ink), line);
+            if audit {
+                super::super::overlay::record_overlay(line, at, size);
+            }
+        };
+        {
+            let _bold = words::push_bold(ui);
+            for line in &self.title {
+                paint(line, y, t::TEXT);
+                y += self.line;
+            }
+        }
+        y += self.gap();
+        for line in &self.hint {
+            paint(line, y, t::DIM);
+            y += self.line;
+        }
+    }
+}
 
 /// Nothing to show, centred in the panel.
 pub(crate) fn empty_state(ui: &Ui, icon: &str, title: &str, hint: &str) {
@@ -121,76 +210,36 @@ fn empty_block(
 ) -> Option<usize> {
     let width = ui.content_region_avail()[0];
     let [x, y] = ui.cursor_screen_pos();
-    let wrap = (width - 2.0 * space::dialog_inset()[0]).clamp(40.0, EMPTY_WRAP);
-    let line = ui.text_line_height();
-    let title_lines = {
-        let _bold = crate::ui::kit::words::push_bold(ui);
-        if title.is_empty() {
-            Vec::new()
-        } else {
-            crate::ui::kit::words::wrap_lines(ui, title, wrap)
-        }
-    };
-    let hint_lines = if hint.is_empty() {
-        Vec::new()
-    } else {
-        crate::ui::kit::words::wrap_lines(ui, hint, wrap)
-    };
-    let glyph_h = if icon.is_empty() {
-        0.0
-    } else {
-        size::TOOL + space::word()
-    };
-    let title_h = title_lines.len() as f32 * line;
-    let hint_h = if hint_lines.is_empty() {
-        0.0
-    } else {
-        space::FIELD + hint_lines.len() as f32 * line
-    };
+    let wrap = (width - 2.0 * space::dialog_inset()[0]).clamp(1.0, EMPTY_WRAP);
+    let copy = EmptyCopy::new(ui, title, hint, wrap, [usize::MAX; 2]);
+    let glyph_h = if icon.is_empty() { 0.0 } else { EMPTY_GLYPH + space::WORD };
     let action_gap = space::dialog_inset()[0];
     let below_h = if buttons.is_empty() && contents.is_none() {
         0.0
     } else {
         action_gap + crate::ui::kit::tokens::density::control_h()
     };
-    let total = glyph_h + title_h + hint_h + below_h;
-    let mut at = y + centre_height.map_or(space::edge(), |h| ((h - total) * 0.5).max(0.0).round());
+    let total = glyph_h + copy.height() + below_h;
+    let mut at = y + centre_height.map_or(space::EDGE, |h| ((h - total) * 0.5).max(0.0).round());
     let centre = x + width * 0.5;
     let dl = theme::paint();
-    let paint = |words: &str, at: f32, ink| {
-        let w = ui.calc_text_size(words)[0];
-        dl.add_text([(centre - w * 0.5).round(), at], theme::ink(ink), words);
-    };
-    if !icon.is_empty() {
-        let _big = ui.push_font_with_size(None, size::TOOL);
-        paint(icon, at, theme::FAINT);
+    if glyph_h > 0.0 {
+        empty_glyph(ui, &dl, [centre, at], icon, t::DIM);
         at += glyph_h;
     }
-    {
-        let _bold = crate::ui::kit::words::push_bold(ui);
-        for words in &title_lines {
-            paint(words, at, t::TEXT);
-            at += line;
-        }
-    }
-    if !hint_lines.is_empty() {
-        at += space::FIELD;
-        for words in &hint_lines {
-            paint(words, at, t::DIM);
-            at += line;
-        }
-    }
+    copy.paint(ui, &dl, centre, at, false);
+    at += copy.height();
 
     let mut pressed = None;
     if !buttons.is_empty() {
         at += action_gap;
-        let gap = ui.clone_style().item_spacing()[0];
-        let row = buttons.iter().map(|b| b.natural(ui)).sum::<f32>()
+        let gap = space::WORD;
+        let row = buttons.iter().map(|b| b.natural(ui).min(width)).sum::<f32>()
             + gap * buttons.len().saturating_sub(1) as f32;
-        ui.set_cursor_screen_pos([(centre - row.min(wrap) * 0.5).round(), at]);
-        super::super::bar::action_group(ui, |group| {
+        ui.set_cursor_screen_pos([(centre - row.min(width) * 0.5).round(), at]);
+        super::super::bar::action_group_spaced(ui, gap, |group| {
             for (i, button) in buttons.iter().enumerate() {
-                if group.item(button.natural(ui), |ui| button.show(ui)) {
+                if group.show(button.width(button.natural(ui).min(width))) {
                     pressed = Some(i);
                 }
             }

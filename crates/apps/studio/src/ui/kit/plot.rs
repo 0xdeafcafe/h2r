@@ -26,6 +26,48 @@ const DOT: f32 = 4.0;
 const SMALL: f32 = 2.0;
 /// Points nearer to each other than this have no dot of their own.
 const APART: f32 = 14.0;
+const TRACE_INSET: f32 = 8.0;
+const TRACE_WEIGHT: f32 = 1.5;
+const TRACE_FILL: f32 = 0.18;
+
+/// Compact filled traces with the scale described in the surrounding UI.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Trace {
+    Pulse,
+    Speed,
+}
+
+impl Trace {
+    fn body(self) -> f32 {
+        match self {
+            Self::Pulse => 96.0,
+            Self::Speed => 48.0,
+        }
+    }
+
+    fn footer(self) -> f32 {
+        match self {
+            Self::Pulse => size::TOOL,
+            Self::Speed => size::ROW,
+        }
+    }
+
+    fn ink(self) -> [f32; 4] {
+        match self {
+            Self::Pulse => t::GOLD,
+            Self::Speed => t::LINK,
+        }
+    }
+
+    pub(crate) fn height(self) -> f32 {
+        self.body() + self.footer()
+    }
+
+    fn bounds(self, [x, y]: [f32; 2], width: f32) -> [[f32; 2]; 2] {
+        let inset = TRACE_INSET.min(width * 0.25);
+        [[x + inset, y + TRACE_INSET], [x + width - inset, y + self.body() - TRACE_INSET]]
+    }
+}
 
 /// Key for the plot's line, band and secondary dots, sized for a tools bar.
 pub(crate) struct Legend<'a> {
@@ -225,19 +267,32 @@ pub(super) fn stepped(count: usize, picked: Option<usize>, step: Step) -> Option
 impl Plot<'_> {
     /// Draw it `size` big. `picked` is the point picked.
     pub(crate) fn show(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>) -> PlotHit {
-        self.draw(ui, size, picked, false)
+        self.draw(ui, size, picked, false, None)
     }
 
     /// Number each step below its dot and label the selection. Dense plots
     /// retain just the two end labels and the selected value.
     pub(crate) fn show_steps(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>) -> PlotHit {
-        self.draw(ui, size, picked, true)
+        self.draw(ui, size, picked, true, None)
     }
 
-    fn draw(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>, steps: bool) -> PlotHit {
+    /// Shows the primary samples as a filled trace, with a separate footer.
+    /// The plot retains its tooltip, selection and keyboard handling.
+    pub(crate) fn show_trace(&self, ui: &Ui, width: f32, picked: Option<usize>, trace: Trace) -> PlotHit {
+        if !width.is_finite() || width <= 0.0 {
+            return PlotHit::default();
+        }
+        self.draw(ui, [width, trace.height()], picked, false, Some(trace))
+    }
+
+    fn draw(&self, ui: &Ui, size: [f32; 2], picked: Option<usize>, steps: bool, trace: Option<Trace>) -> PlotHit {
         let [x, y] = ui.cursor_screen_pos();
         let (a, b) = ([x, y], [x + size[0], y + size[1]]);
-        let scale = Scale::new(self, [x + VALUES, y + AIR], [b[0] - AIR, (b[1] - FOOT).max(y + AIR + 1.0)]);
+        let [lo, hi] = trace.map_or(
+            [[x + VALUES, y + AIR], [b[0] - AIR, (b[1] - FOOT).max(y + AIR + 1.0)]],
+            |trace| trace.bounds(a, size[0]),
+        );
+        let scale = Scale::new(self, lo, hi);
         let under = scale.nearest(self.points, ui.io().mouse_pos()[0]);
         let said = under.map(|i| (self.said)(i)).unwrap_or_default();
         let on = touch(ui, &format!("##{}", self.id), size, &Tip::new(self.name, self.does).note(&said).key(Bound::Focused("Left, Right")));
@@ -254,9 +309,58 @@ impl Plot<'_> {
         }
         let selected = if steps { hit.picked.or(picked) } else { picked };
         let label = selected.filter(|_| steps).map(self.said);
-        self.paint(ui, &scale, a, b, selected, under.filter(|_| on.hovered), label.as_deref());
+        let under = under.filter(|_| on.hovered);
+        if let Some(trace) = trace {
+            self.paint_trace(ui, &scale, a, b[0], trace, [under, selected]);
+        } else {
+            self.paint(ui, &scale, a, b, selected, under, label.as_deref());
+        }
         on.ring(ui, &theme::paint(), false);
         hit
+    }
+
+    fn paint_trace(&self, ui: &Ui, scale: &Scale, a: [f32; 2], right: f32, trace: Trace, [under, picked]: [Option<usize>; 2]) {
+        let dl = theme::paint();
+        let width = right - a[0];
+        let base = a[1] + trace.body();
+        let b = [right, base];
+        let grid = theme::faded(t::LINE, 0.6);
+        fill(&dl, a, b, t::WELL);
+        {
+            let _clip = dl.clip(a, b);
+            for step in 1..4 {
+                let y = (a[1] + trace.body() * step as f32 / 4.0).round();
+                fill(&dl, [a[0], y], [right, y + 1.0], grid);
+            }
+            for step in 1..8 {
+                let x = (a[0] + width * step as f32 / 8.0).round();
+                fill(&dl, [x, a[1]], [x + 1.0, base], grid);
+            }
+            let pts: Vec<_> = self.points.iter().map(|p| scale.at(p.x, p.y)).collect();
+            let ink = trace.ink();
+            let area = theme::faded(theme::look_colour(ink), TRACE_FILL);
+            for pair in pts.windows(2) {
+                let [p, q] = [pair[0], pair[1]];
+                if p.into_iter().chain(q).all(f32::is_finite) && p[0] < q[0] {
+                    dl.add_poly(&[p, q, [q[0], base], [p[0], base]], area);
+                }
+            }
+            Stroke::Joined.draw(&dl, &pts, ink, TRACE_WEIGHT);
+            for (index, ink) in [(under.filter(|_| under != picked), theme::faded(t::TEXT, 0.35)), (picked, t::TEXT)] {
+                if let Some(point) = index.and_then(|i| pts.get(i)).filter(|p| p[0].is_finite()) {
+                    let x = point[0].round();
+                    fill(&dl, [x, a[1]], [x + 1.0, base], ink);
+                }
+            }
+        }
+        line(&dl, a, b, t::LINE);
+        let inset = TRACE_INSET.min(width * 0.25);
+        let half = (width * 0.5 - inset).max(0.0);
+        let [left, last] = self.feet;
+        text(ui, &dl, a[0] + inset, base, trace.footer(), half, t::DIM, left);
+        let last = super::words::fit(ui, last, half);
+        let last_w = ui.calc_text_size(&last)[0].ceil();
+        text(ui, &dl, right - inset - last_w, base, trace.footer(), last_w, t::DIM, &last);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -377,6 +481,14 @@ mod tests {
         assert_eq!(of(0.0, 100.0), [0.0, 20.0, 40.0, 60.0, 80.0, 100.0]);
         assert!(of(0.013, 0.014).len() >= 2);
         assert!(of(-1.0, 1.0).iter().all(|v| v.to_string() != "-0"));
+    }
+
+    #[test]
+    fn filled_traces_keep_their_full_bodies_and_separate_footers() {
+        assert_eq!(Trace::Pulse.height(), 120.0);
+        assert_eq!(Trace::Pulse.bounds([0.0, 0.0], 284.0), [[8.0, 8.0], [276.0, 88.0]]);
+        assert_eq!(Trace::Speed.height(), 68.0);
+        assert_eq!(Trace::Speed.bounds([10.0, 10.0], 12.0), [[13.0, 18.0], [19.0, 50.0]]);
     }
 
     #[test]

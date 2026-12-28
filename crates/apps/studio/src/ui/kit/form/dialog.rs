@@ -7,7 +7,7 @@ use super::super::{card, words, touch::{end_at, fill, line, mid, text, touch}};
 pub(crate) fn dialog_row<T>(ui: &Ui, label: &str, draw: impl FnOnce(f32) -> T) -> T {
     let [x, y] = ui.cursor_screen_pos();
     let room = ui.content_region_avail()[0].max(1.0);
-    let gap = size::dialog_column().min(room);
+    let gap = space::edge().min(room);
     let col = size::dialog_label().min(((room - gap) * 0.4).floor());
     let right = x + col;
     let width = (room - col - gap).max(1.0);
@@ -15,7 +15,7 @@ pub(crate) fn dialog_row<T>(ui: &Ui, label: &str, draw: impl FnOnce(f32) -> T) -
     let label_w = ui.calc_text_size(label)[0].ceil().min(col);
     {
         let _paint = crate::paint_probe::role("form-label");
-        text(ui, &theme::paint(), right - label_w, y, h, label_w, t::DIALOG_LABEL, label);
+        text(ui, &theme::paint(), right - label_w, y, h, label_w, t::LABEL, label);
     }
     ui.set_cursor_screen_pos([right + gap, y]);
     // A group also keeps a second line or a validation message in the
@@ -25,7 +25,7 @@ pub(crate) fn dialog_row<T>(ui: &Ui, label: &str, draw: impl FnOnce(f32) -> T) -
     super::audit_form_row(ui, label, [x, y, x + room, bottom], col);
     #[cfg(test)]
     super::super::audit::form_row(label, right, [right + gap, x + room], ui.item_rect_min(), ui.item_rect_max());
-    end_at(ui, [x, bottom + space::icon()]);
+    end_at(ui, [x, bottom + space::edge()]);
     result
 }
 
@@ -40,7 +40,7 @@ pub(crate) fn picker(ui: &Ui, id: &str, tip: Tip<'_>, shown: &str, width: f32, i
 }
 
 pub(in crate::ui::kit) fn source_height() -> f32 {
-    size::dialog_line_h() * 4.0
+    size::STARTER_PICTURE[1]
 }
 
 /// A starter's source image and two facts share a single selectable face.
@@ -51,7 +51,7 @@ pub(crate) fn source_card(ui: &Ui, id: &str, width: f32, picture: Option<card::S
     let dl = theme::paint();
     fill(&dl, on.min, on.max, on.ease(t::DIALOG_WELL, t::FIELD_HOVER, t::BUTTON_PRESS));
     let [x, y] = on.min;
-    let image_w = (h * 16.0 / 9.0).round().min(width * 0.42);
+    let image_w = size::STARTER_PICTURE[0].min(width * 0.42);
     if let Some(pic) = picture {
         card::cover(ui, pic, on.min, [x + image_w, y + h], [0.5; 2]);
     } else {

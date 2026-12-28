@@ -17,9 +17,17 @@ use crate::theme;
 /// The least and the most lines the box shows at once.
 const LINES: (f32, f32) = (3.0, 10.0);
 /// Inside a message's box and a card.
-const PAD: f32 = 8.0;
+const PAD: f32 = space::EDGE;
+const COMPOSER_MIN: f32 = 56.0;
+const MESSAGE_EDGE: f32 = 2.0;
+const STATUS_EDGE: f32 = 3.0;
+const COMPARISON_CAPTION: f32 = size::BAND;
 /// The tallest a picture is among the words.
 const PICTURE: f32 = 180.0;
+
+fn composer_height(line: f32, text: f32) -> f32 {
+    (text.clamp(LINES.0 * line, LINES.1 * line).ceil() + 2.0 * PAD).max(COMPOSER_MIN)
+}
 
 /// The box a message is typed in. Return sends it and Shift and Return
 /// begins a line; it grows with what is in it.
@@ -44,11 +52,11 @@ impl Say<'_> {
     /// How tall it is with `value` in it.
     pub(crate) fn height(&self, ui: &Ui, value: &str) -> f32 {
         let line = ui.text_line_height();
-        let room = (self.width - 2.0 * space::FIELD - size::MARKER).max(1.0);
+        let room = (self.width - 2.0 * PAD - size::MARKER).max(1.0);
         // A line begun with nothing on it yet is one too.
         let value = format!("{value}.");
         let tall = ui.calc_text_size_with_opts(&value, false, room)[1];
-        tall.clamp(LINES.0 * line, LINES.1 * line).ceil() + 2.0 * space::FIELD
+        composer_height(line, tall)
     }
 
     /// `end` puts the caret at the end, once, when it is next typed in.
@@ -62,7 +70,7 @@ impl Say<'_> {
             ui.set_keyboard_focus_here();
         }
         let was = value.clone();
-        theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [space::FIELD, space::FIELD]);
+        theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [PAD, PAD]);
         // Dear ImGui normally accepts a multiline box on Ctrl+Return.
         // Invert it for plain Return, leaving Shift+Return at the caret.
         let mut flags = InputTextMultilineFlags::WORD_WRAP | InputTextMultilineFlags::ENTER_RETURNS_TRUE;
@@ -81,7 +89,7 @@ impl Say<'_> {
         }
         tips::offer(ui, &self.tip, [x, y], max);
         if value.is_empty() {
-            text(ui, &dl, x + space::FIELD, y + space::FIELD, ui.text_line_height(), self.width - 2.0 * space::FIELD, t::DIM, self.hint);
+            text(ui, &dl, x + PAD, y + PAD, ui.text_line_height(), self.width - 2.0 * PAD, t::DIM, self.hint);
         }
         line(&dl, [x, y], max, t::FIELD_LINE);
         finish(ui, &dl, [x, y], max, focused, false);
@@ -133,29 +141,36 @@ pub(crate) fn labels(ui: &Ui, all: &[Label<'_>], width: f32) -> Option<usize> {
 /// What the owner said, in a box of its own.
 pub(crate) fn yours(ui: &Ui, id: &str, said: &str, width: f32) -> Touch {
     let [x, y] = ui.cursor_screen_pos();
-    let room = width - 2.0 * PAD;
+    let room = (width - 2.0 * PAD - MESSAGE_EDGE).max(1.0);
     let tall = markdown::typed(ui, id, None, said, room, t::TEXT) + 2.0 * PAD;
     let tip = Tip::new("Your message", "Return, or a right click, has what can be done with it").beside();
     let on = touch(ui, &label("Your message", id), [width, tall], &tip);
     let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + tall], on.ease(t::BAND, t::POPUP_HOVER, t::BUTTON_PRESS));
-    fill(&dl, [x, y], [x + 2.0, y + tall], t::ACCENT);
-    markdown::typed(ui, id, Some([x + PAD, y + PAD]), said, room, t::TEXT);
+    fill(&dl, [x, y], [x + width, y + tall], on.ease(t::FIELD, t::FIELD_HOVER, t::BUTTON_PRESS));
+    fill(&dl, [x, y], [x + MESSAGE_EDGE, y + tall], t::INFO);
+    markdown::typed(ui, id, Some([x + MESSAGE_EDGE + PAD, y + PAD]), said, room, t::TEXT);
     on.ring(ui, &dl, false);
     end_at(ui, [x, y + tall]);
     on
 }
 
-/// Parts in a frame of their own, with `edge` down its left side: a change,
-/// a question. `body` has the width inside it. The cursor is left under it.
+/// A change or question on its own surface. Status colours add a rule.
+/// `body` has the width inside the card. The cursor is left under it.
 pub(crate) fn card(ui: &Ui, width: f32, edge: [f32; 4], body: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + PAD + space::ICON, y + PAD]);
-    ui.group(|| body(width - 2.0 * PAD - space::ICON));
+    let layers = theme::Layers::split();
+    ui.set_cursor_screen_pos([x + PAD, y + PAD]);
+    ui.group(|| body((width - 2.0 * PAD).max(1.0)));
     let foot = ui.item_rect_max()[1] + PAD;
+    layers.fills();
     let dl = theme::paint();
-    line(&dl, [x, y], [x + width, foot], t::LINE);
-    fill(&dl, [x, y], [x + 3.0, foot], edge);
+    let end = [x + width, foot];
+    fill(&dl, [x, y], end, t::DOCUMENT);
+    line(&dl, [x, y], end, t::LINE);
+    if edge != t::ACCENT && edge != t::LINE {
+        fill(&dl, [x, y], [x + STATUS_EDGE, foot], edge);
+    }
+    drop(layers);
     end_at(ui, [x, foot]);
 }
 
@@ -213,9 +228,9 @@ pub(crate) fn comparison(ui: &Ui, id: &str, images: [Shown; 2], width: f32) -> O
     let mut picked = None;
     for (n, name) in ["Before", "After"].iter().enumerate() {
         let left = x + n as f32 * (w + space::WORD);
-        ui.set_cursor_screen_pos([left, y]);
-        super::words::readout(ui, name, Some(t::LABEL));
-        ui.set_cursor_screen_pos([left, y + ui.text_line_height() + space::ICON]);
+        text(ui, &theme::paint(), left, y, COMPARISON_CAPTION, w, t::TEXT, name);
+        super::audit::record(super::audit::Kind::Readout, name);
+        ui.set_cursor_screen_pos([left, y + COMPARISON_CAPTION]);
         if picture(ui, &format!("assistant-pair-{id}-{n}"), Some(images[n]), w) {
             picked = Some(n);
         }
@@ -237,6 +252,13 @@ pub(crate) fn large(ui: &Ui, shown: Shown, room: [f32; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn composer_grows_from_the_drawn_minimum_to_ten_lines() {
+        assert_eq!(composer_height(12.0, 12.0), 56.0);
+        assert_eq!(composer_height(12.0, 60.0), 76.0);
+        assert_eq!(composer_height(12.0, 180.0), 136.0);
+    }
 
     #[test]
     fn a_picture_is_never_stretched_or_made_larger() {

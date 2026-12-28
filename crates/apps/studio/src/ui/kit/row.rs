@@ -115,6 +115,12 @@ pub(crate) struct Row<'a> {
     changed: bool,
     change: Change,
     dim: bool,
+    link: bool,
+    pitch: Option<f32>,
+    subtitle: Option<&'a str>,
+    role_width: Option<f32>,
+    picker: bool,
+    landscape: bool,
     trail: Option<(Icon, &'a str, &'a str)>,
     trail_waits: bool,
     hidden_eye: bool,
@@ -136,6 +142,30 @@ impl<'a> Row<'a> {
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
+    }
+
+    /// Keep a link's usual ink until the row is selected or disabled.
+    pub(crate) fn link(mut self) -> Self {
+        self.link = true;
+        self
+    }
+
+    /// A named slot, fact or file row. Trees and ordinary lists stay dense.
+    pub(crate) fn pitch(mut self, pitch: f32) -> Self {
+        self.pitch = Some(pitch);
+        self
+    }
+
+    /// A second line under the name, independent of the trailing action.
+    pub(crate) fn subtitle(mut self, words: &'a str) -> Self {
+        self.subtitle = Some(words);
+        self.pitch(size::TWO_LINE_ROW)
+    }
+
+    /// A trailing note that starts in the same column on every row.
+    pub(crate) fn role(mut self, words: &'a str, width: f32) -> Self {
+        self.role_width = Some(width);
+        self.note(words)
     }
 
     /// A small picture of it in the place of its icon, when there is one.
@@ -258,11 +288,19 @@ impl<'a> Row<'a> {
 
     /// Draw a row in the part of the window's width kept for its list.
     pub(crate) fn show_width(&self, ui: &Ui, width: f32) -> RowHit {
-        self.show_sized(ui, width, size::row(), None)
+        self.show_sized(ui, width, self.pitch.unwrap_or_else(size::row), None)
     }
 
     pub(super) fn pick(&self, ui: &Ui) -> RowHit {
-        self.show_sized(ui, ui.content_region_avail()[0], size::dialog_row(), None)
+        Self { picker: true, ..*self }.show_sized(ui, ui.content_region_avail()[0], size::dialog_row(), None)
+    }
+
+    pub(super) fn pick_kind(&self, ui: &Ui) -> RowHit {
+        Self { picker: true, ..*self }.show_sized(ui, ui.content_region_avail()[0], size::DIALOG_KIND_ROW, None)
+    }
+
+    pub(super) fn pick_picture(&self, ui: &Ui) -> RowHit {
+        Self { landscape: true, ..*self }.pick_kind(ui)
     }
 
     fn show_sized(&self, ui: &Ui, width: f32, height: f32, selection: Option<SelectableFlags>) -> RowHit {
@@ -271,7 +309,7 @@ impl<'a> Row<'a> {
         let disabled = self.off.is_some() || crate::ui::kit::touch::disabled::off_now().is_some() || (selection.is_none() && crate::ui::kit::field::state::read_only_now());
         let [x, y] = ui.cursor_screen_pos();
         let w = width.min(ui.content_region_avail()[0]).max(1.0);
-        let picking = selection.is_none() && height != size::row();
+        let picking = self.picker;
         let rows = Rows::here(ui).unwrap_or_else(|| {
             // A standalone editable row can gain an action on selection.
             if picking || selection.is_some() { Rows::default() } else { Rows::default().actions() }
@@ -282,6 +320,10 @@ impl<'a> Row<'a> {
         let level = rows.level(self.depth, self.list) + usize::from(leading_tick);
         let action = if self.trail.is_some() { size::row() } else { rows.action_width() };
         let mut grid = RowGrid::new(ui, x, w, level, action);
+        let photo = self.landscape && grid.value - grid.icon >= size::OPEN_PICTURE[0] + space::WORD + size::ICON;
+        if photo {
+            grid.name = grid.icon + size::OPEN_PICTURE[0] + space::WORD;
+        }
         let trail = self.trail.is_some() && grid.end > grid.action;
         let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
         let tip = Tip::new(if self.words.is_empty() { "Choice" } else { self.words }, self.does).note(self.note);
@@ -320,6 +362,8 @@ impl<'a> Row<'a> {
             [theme::on_select(lit, ink), theme::on_select(lit, t::DIM)]
         } else if disabled {
             [t::DISABLED; 2]
+        } else if self.link && !lit {
+            [t::LINK, t::DIM]
         } else {
             inks(lit, self.dim, self.change)
         };
@@ -348,8 +392,10 @@ impl<'a> Row<'a> {
             let tick_x = if leading_tick { grid.arrow } else { grid.icon };
             super::button::tick_face(&dl, [mid(tick_x, size::ICON, size::CHECK), mid(y, height, size::CHECK)], ticked, tick_ink);
         }
-        let a = [grid.icon, icon_y];
-        let b_icon = [grid.icon + size::ICON, icon_y + size::ICON];
+        let art = if photo && self.picture.is_some() { size::OPEN_PICTURE } else { [size::ICON; 2] };
+        let slot = if photo { size::OPEN_PICTURE[0] } else { size::ICON };
+        let a = [mid(grid.icon, slot, art[0]), mid(y, height, art[1])];
+        let b_icon = [a[0] + art[0], a[1] + art[1]];
         if let Some(ink) = self.swatch {
             super::touch::fill_value(&dl, a, b_icon, theme::faded(ink, icon_alpha));
             line(&dl, a, b_icon, t::LINE);
@@ -377,10 +423,23 @@ impl<'a> Row<'a> {
         if !natural && !acts {
             grid.value = grid.end;
         }
-        let fit = grid.fit(ui, &shown, self.note);
+        let mut fit = grid.fit(ui, &shown, self.note);
+        if let Some(width) = self.role_width {
+            let room = (grid.value - grid.name).max(0.0);
+            fit.width = width.min(room * 0.5);
+            fit.x = grid.value - fit.width;
+            fit.room = (room - fit.width - space::WORD).max(0.0);
+            fit.value = self.note;
+        }
         let at = grid.name;
         let room = fit.room;
-        let name_w = if selection.is_some() {
+        let name_w = if let Some(subtitle) = self.subtitle {
+            let [title, caption] = super::layout::Area::new([at, y], [room, height]).two_lines();
+            let width = text(ui, &dl, at, title.corners().0[1], title.height(), room, label_ink, &shown);
+            let _small = super::words::push_caption(ui);
+            text(ui, &dl, at, caption.corners().0[1], caption.height(), room, note_ink, subtitle);
+            width
+        } else if selection.is_some() {
             // Callers that supply their own face still keep the exact row label.
             if room > 0.0 && !self.words.is_empty() && label_ink[3] > 0.0 && ui.is_item_visible() {
                 let name = crate::ui::kit::words::fit_key(ui, &shown, room);
@@ -405,7 +464,7 @@ impl<'a> Row<'a> {
         if let Some((icon, name, does)) = self.trail.filter(|_| trail) {
             let trail = grid.end - grid.action;
             ui.same_line_with_spacing(0.0, 0.0);
-            let side = row_touch(ui, &format!("##{}-trail", self.id), trail, &Tip::new(name, does), disabled);
+            let side = row_target(ui, &format!("##{}-trail", self.id), trail, height, &Tip::new(name, does), disabled);
             if side.held {
                 fill(&dl, side.min, side.max, t::SELECTED);
             }
@@ -631,9 +690,9 @@ pub(crate) fn found(ui: &Ui, id: &str, count: &str, asked: &str) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
     let dl = theme::paint();
-    let end = x + w - size::TOOL - space::icon();
+    let end = x + w - size::TOOL;
     let at = x + space::edge();
-    let count_w = text(ui, &dl, at, y, size::PANE_TOOLS, end - at, t::TEXT, count);
+    let count_w = text(ui, &dl, at, y, size::PANE_TOOLS, end - at, t::LABEL, count);
     {
         let _bold = crate::ui::kit::words::push_bold(ui);
         let at = at + count_w + space::FIELD;
@@ -791,26 +850,7 @@ pub(crate) fn table_row_with(
     focused: bool,
     off: Option<&str>,
 ) -> Touch {
-    let _alpha = off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
-    let _off = crate::ui::kit::touch::disabled::off(ui, off);
-    let words = cells.first().copied().unwrap_or("");
-    let values = cells.get(1..).unwrap_or_default().join(" · ");
-    let tip = Tip::new(words, &values);
-    let grid = Rows::here(ui).unwrap_or_default().table_grid(ui);
-    let hit = drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
-        let words = cells.get(n).copied().unwrap_or("");
-        if let Some(icon) = icon.filter(|_| n == 0) {
-            let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
-            if grid.icon + size::ICON <= x + w {
-                icon::on_face(ui, icon, [grid.icon, mid(y, size::row(), size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
-            }
-            text(ui, &theme::paint(), grid.name, y, size::row(), x + w - space::icon() - grid.name, ink, words);
-        } else {
-            cell(ui, &columns[n], [x, y], w, size::row(), ink, words);
-        }
-    });
-    crate::ui::interact::copy_row(ui, cells);
-    hit
+    TableRow::Dense.show_with(ui, id, icon, columns, cells, selected, focused, off)
 }
 
 /// A table's row whose cells the page draws, for one that holds more than
@@ -823,34 +863,102 @@ pub(crate) fn drawn_row(
     columns: &[Column<'_>],
     selected: bool,
     focused: bool,
-    mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
+    draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
 ) -> Touch {
-    let rows = Rows::here(ui).unwrap_or_default();
-    let [x, y] = ui.cursor_screen_pos();
-    let grid = rows.table_grid(ui);
-    let w = grid.action + space::icon() - x;
-    super::audit::row(ui, id, grid, y, size::row());
-    let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
-    let on = row_touch(ui, &label(tip.name, id), w, &tip.key(Bound::Focused("Return")), disabled);
-    super::focus::row(ui);
-    let dl = theme::paint();
-    let lit = !disabled && row_lit(&on, selected, focused);
-    let _paint = crate::paint_probe::role("list-row");
-    super::audit::list_row(tip.name, [x, y, on.max[0], on.max[1]], grid, false, false);
-    if !disabled {
-        fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
-    }
-    let ink = if disabled { t::DISABLED } else if lit { t::ON_SELECTED } else { t::TEXT };
-    let places = if Rows::here(ui).is_some() { table_cells(columns, w, grid.name - x) } else { columns_at(columns, w) };
-    for (n, (cx, cw)) in places.into_iter().enumerate().filter(|(_, (_, cw))| *cw > 0.0) {
-        let at = [on.min[0] + cx, on.min[1]];
-        draw(n, at, cw, ink);
-        if n + 1 < columns.len() && cx + cw < w {
-            table_rule(&dl, at, cw, size::row(), CELL_LINE);
+    TableRow::Dense.drawn(ui, id, tip, columns, selected, focused, draw)
+}
+
+/// Dense data shares the list pitch. File and binding tables have taller
+/// cells. A binding's second column holds the current shortcut.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TableRow {
+    Dense,
+    Standard,
+    Binding,
+}
+
+impl TableRow {
+    pub(crate) fn height(self) -> f32 {
+        match self {
+            Self::Dense => size::row(),
+            Self::Standard | Self::Binding => size::TABLE_ROW,
         }
     }
-    on.ring(ui, &dl, lit);
-    on
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn show(
+        self, ui: &Ui, id: &str, columns: &[Column<'_>], cells: &[&str], selected: bool, focused: bool, off: Option<&str>,
+    ) -> Touch {
+        self.show_with(ui, id, None, columns, cells, selected, focused, off)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn show_with(
+        self, ui: &Ui, id: &str, icon: Option<Icon>, columns: &[Column<'_>], cells: &[&str],
+        selected: bool, focused: bool, off: Option<&str>,
+    ) -> Touch {
+        let _alpha = off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
+        let _off = crate::ui::kit::touch::disabled::off(ui, off);
+        let words = cells.first().copied().unwrap_or("");
+        let values = cells.get(1..).unwrap_or_default().join(" · ");
+        let tip = Tip::new(words, &values);
+        let grid = Rows::here(ui).unwrap_or_default().table_grid(ui);
+        let height = self.height();
+        let hit = self.drawn(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
+            let words = cells.get(n).copied().unwrap_or("");
+            if let Some(icon) = icon.filter(|_| n == 0) {
+                let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
+                if grid.icon + size::ICON <= x + w {
+                    icon::on_face(ui, icon, [grid.icon, mid(y, height, size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
+                }
+                text(ui, &theme::paint(), grid.name, y, height, x + w - space::icon() - grid.name, ink, words);
+            } else if self == Self::Binding && n == 1 && !words.is_empty() {
+                use super::keys::cap;
+                let left = x + space::edge();
+                let top = mid(y, height, cap::COMPACT_HEIGHT);
+                let width = cap::width(ui, words).max(32.0).min((w - 2.0 * space::edge()).max(0.0));
+                cap::draw(ui, &theme::paint(), [[left, top], [left + width, top + cap::COMPACT_HEIGHT]], words);
+            } else {
+                cell(ui, &columns[n], [x, y], w, height, ink, words);
+            }
+        });
+        crate::ui::interact::copy_row(ui, cells);
+        hit
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn drawn(
+        self, ui: &Ui, id: &str, tip: &Tip<'_>, columns: &[Column<'_>], selected: bool, focused: bool,
+        mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
+    ) -> Touch {
+        let height = self.height();
+        let rows = Rows::here(ui).unwrap_or_default();
+        let [x, y] = ui.cursor_screen_pos();
+        let grid = rows.table_grid(ui);
+        let w = grid.action + space::icon() - x;
+        super::audit::row(ui, id, grid, y, height);
+        let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
+        let on = row_target(ui, &label(tip.name, id), w, height, &tip.key(Bound::Focused("Return")), disabled);
+        super::focus::row(ui);
+        let dl = theme::paint();
+        let lit = !disabled && row_lit(&on, selected, focused);
+        let _paint = crate::paint_probe::role("list-row");
+        super::audit::list_row(tip.name, [x, y, on.max[0], on.max[1]], grid, false, false);
+        if !disabled {
+            fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
+        }
+        let ink = if disabled { t::DISABLED } else if lit { t::ON_SELECTED } else { t::TEXT };
+        let places = if Rows::here(ui).is_some() { table_cells(columns, w, grid.name - x) } else { columns_at(columns, w) };
+        for (n, (cx, cw)) in places.into_iter().enumerate().filter(|(_, (_, cw))| *cw > 0.0) {
+            let at = [on.min[0] + cx, on.min[1]];
+            draw(n, at, cw, ink);
+            if n + 1 < columns.len() && cx + cw < w {
+                table_rule(&dl, at, cw, height, CELL_LINE);
+            }
+        }
+        on.ring(ui, &dl, lit);
+        on
+    }
 }
 
 /// A table's row with a choice in one of its cells.

@@ -18,6 +18,8 @@
 
 use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags, StyleColor, MouseButton, TextCallbackData, Ui, WindowFlags, sys};
 
+use super::icon::{self, Icon};
+use super::tokens::space;
 use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, Span};
 use crate::theme::{self, Fonts};
 
@@ -27,6 +29,11 @@ const MENU_ROWS: usize = 10;
 /// A hover's and a list's documentation wrap at about this many
 /// characters.
 const POPUP_COLUMNS: f32 = 60.0;
+
+const NUMBER_LANE: f32 = 48.0;
+const MARK_LANE: f32 = 24.0;
+const MARK_SIZE: f32 = 14.0;
+const NUMBER_INK: [f32; 4] = theme::rgb(146, 146, 154);
 
 /// The text widget's callback: hands it the editor's pending edit or
 /// cursor move, takes the list's selected row on Enter or Tab, keeps the
@@ -126,11 +133,15 @@ fn take(data: &mut TextCallbackData<'_>, edit: &Edit) {
     }
 }
 
-/// The width of the line numbers' column: the last line's digits (two at
-/// least), padded.
-pub(crate) fn gutter_width(ui: &Ui, lines: usize, pad: f32) -> f32 {
-    let digits = lines.to_string().len().max(2);
-    ui.calc_text_size("0")[0] * digits as f32 + 3.0 * pad + 4.0
+/// The line number and diagnostic lanes together. Large line numbers can
+/// grow their lane without taking room from the diagnostic mark.
+pub(crate) fn gutter_width(ui: &Ui, lines: usize, _pad: f32) -> f32 {
+    let digits = lines.to_string().len();
+    number_lane(digits as f32 * ui.calc_text_size("0")[0]) + MARK_LANE
+}
+
+fn number_lane(digits_width: f32) -> f32 {
+    NUMBER_LANE.max(digits_width + space::EDGE)
 }
 
 /// How wide the text widget is in a body that scrolls sideways: the body,
@@ -175,7 +186,7 @@ pub(crate) fn current_line(ui: &Ui, text: &str, cursor: usize, left: [f32; 2], r
 }
 
 /// The line numbers, right-aligned in the column left of the text, the
-/// cursor's line brighter and a dot in its severity's colour beside a
+/// cursor's line brighter and an icon in the next lane beside a
 /// line with a problem (`marked`: the 0-based line and the severity).
 /// Only the lines in view are drawn.
 #[allow(clippy::too_many_arguments)]
@@ -203,15 +214,15 @@ pub(crate) fn numbered(
     marked: &[(usize, &str)],
     left: [f32; 2],
     gutter: f32,
-    pad: f32,
+    _pad: f32,
     lh: f32,
     original: &[usize],
 ) {
     let lines = source.split('\n').count().max(1);
-    let list = ui.get_window_draw_list();
-    let edge = left[0] + gutter - pad;
-    list.add_line([left[0] + gutter - 1.0, left[1] - pad], [left[0] + gutter - 1.0, left[1] + lines as f32 * lh + pad], theme::ink(theme::RULE))
-        .build();
+    let list = theme::paint();
+    let mark_x = left[0] + gutter - MARK_LANE;
+    let mark_size = MARK_SIZE.min(lh);
+    let number_edge = mark_x - space::EDGE;
     let top = ui.window_pos()[1];
     let bottom = top + ui.window_size()[1];
     let first = ((top - left[1]) / lh).floor().max(0.0) as usize;
@@ -228,13 +239,22 @@ pub(crate) fn numbered(
     for n in first..last {
         let text = (original.get(n).copied().unwrap_or(n) + 1).to_string();
         let y = left[1] + n as f32 * lh;
-        let x = edge - ui.calc_text_size(&text)[0];
-        let colour = if n == current { theme::TEXT } else { theme::FAINT };
+        let x = number_edge - ui.calc_text_size(&text)[0];
+        let colour = if n == current {
+            theme::TEXT
+        } else if theme::is_light() {
+            theme::FAINT
+        } else {
+            NUMBER_INK
+        };
         list.add_text([x, y], theme::ink(colour), &text);
-        if let Some(s) = worst[n] {
-            list.add_circle([left[0] + pad, y + lh * 0.5], 2.5, theme::ink(theme::severity_colour(s)))
-                .filled(true)
-                .build();
+        if let Some(severity) = worst[n] {
+            let icon = match severity {
+                "error" => Icon::Error,
+                "warning" => Icon::Warning,
+                _ => Icon::Info,
+            };
+            icon::draw_on(ui, &list, icon, [mark_x, y + (lh - mark_size) * 0.5], mark_size, 1.0);
         }
     }
 }
@@ -511,5 +531,17 @@ pub(crate) fn doc_blocks(ui: &Ui, fonts: &Fonts, blocks: &[HoverBlock], width: f
         } else {
             ui.text(&b.text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_numbers_only_widen_their_own_lane() {
+        assert_eq!(number_lane(7.0) + MARK_LANE, 72.0);
+        assert_eq!(number_lane(35.0) + MARK_LANE, 72.0);
+        assert_eq!(number_lane(42.0) + MARK_LANE, 74.0);
     }
 }

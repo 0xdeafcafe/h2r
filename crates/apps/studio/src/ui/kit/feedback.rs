@@ -5,6 +5,8 @@ pub(crate) mod badge;
 
 mod panel;
 
+use panel::{EMPTY_GLYPH, EmptyCopy, empty_glyph};
+
 pub(crate) use panel::{
     empty_heading, empty_inline, empty_state, empty_state_action, empty_state_actions,
     empty_state_in, empty_state_keyed, loading_line, status_card, status_title, step,
@@ -23,6 +25,7 @@ pub(crate) use copy::{MESSAGE_W, copy_line};
 
 use super::button::{Button, Tone, Tool};
 use super::icon::{self, Icon};
+use super::layout::{Area, Pad, Stick};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{aside, end_at, fill, label, line, mid, text, touch};
@@ -64,29 +67,41 @@ pub(crate) fn progress_at(ui: &Ui, min: [f32; 2], max: [f32; 2], done: Option<f3
     progress_in(ui, min, max, done, t::ACCENT);
 }
 
+const JOB_PAD: f32 = 12.0;
+const JOB_EDGE: f32 = 1.0;
+const JOB_HEIGHT: f32 = 2.0 * (JOB_PAD + JOB_EDGE) + size::BODY_LINE + space::WORD + PROGRESS_HEIGHT;
+
+fn job_bounds(host: Area) -> Area {
+    let bottom = 24.0_f32.min((host.height() - JOB_HEIGHT).max(0.0));
+    host.inset(Stick::Bottom, [420.0, JOB_HEIGHT], Pad { bottom, ..Pad::sides(JOB_PAD, 0.0) })
+}
+
+#[test]
+fn picture_job_is_centred_clear_of_the_foot() {
+    let job = job_bounds(Area::new([12.0, 4.0], [600.0, 300.0]));
+    assert_eq!(job.corners(), ([102.0, 226.0], [522.0, 280.0]));
+    assert_eq!(job_bounds(Area::new([0.0; 2], [320.0, 60.0])).size(), [296.0, JOB_HEIGHT]);
+}
+
 /// A cancellable job over a live picture. Its own child takes the press
 /// before the model behind it can pick a surface or begin a drag.
 pub(crate) fn picture_job(ui: &Ui, [x, y, w, h]: [f32; 4], words: &str, stop: Button<'_>) -> bool {
-    let pad = space::edge();
-    let width = (w - 2.0 * pad).clamp(1.0, 420.0);
-    let height = size::field() + pad * 2.0;
-    let left = x + (w - width) * 0.5;
-    let top = y + (h - height - 2.0 * pad).max(0.0);
     let mut pressed = false;
-    ui.set_cursor_screen_pos([left, top]);
-    super::touch::still(ui, "##picture-job", [width, height], || {
+    let job = job_bounds(Area::new([x, y], [w, h]));
+    job.overlay_controls(ui, "##picture-job", |area| {
         let dl = theme::paint();
-        super::touch::glass(&dl, [left, top], [left + width, top + height]);
-        let right = left + width - pad - stop.natural(ui);
-        let text_w = ui.calc_text_size(words)[0].min(width * 0.45);
-        text(ui, &dl, left + pad, top, height, text_w, t::TEXT, words);
-        let start = left + 2.0 * pad + text_w;
-        if right > start + pad {
-            let bar = top + (height - PROGRESS_HEIGHT) * 0.5;
-            progress_at(ui, [start, bar], [right - pad, bar + PROGRESS_HEIGHT], None);
+        let (a, b) = area.paint(t::JOB_FACE).corners();
+        line(&dl, a, b, t::LINE);
+        let pad = (JOB_PAD + JOB_EDGE).min(((area.height() - size::field()) * 0.5).max(0.0));
+        let content = area.pad(Pad::sides(JOB_PAD + JOB_EDGE, pad));
+        let button = content.stick(Stick::Right, [stop.measured_width(ui), size::field()]);
+        let width = content.width() - button.width() - JOB_PAD;
+        if width > 0.0 {
+            let ([left, top], [_, bottom]) = content.corners();
+            text(ui, &dl, left, top, size::BODY_LINE, width, t::TEXT, words);
+            progress_at(ui, [left, bottom - PROGRESS_HEIGHT], [left + width, bottom], None);
         }
-        ui.set_cursor_screen_pos([right, top + pad]);
-        pressed = stop.beside_field().show(ui);
+        button.draw(ui, |slot| pressed = stop.beside_field().width(slot.width()).show(ui));
     });
     end_at(ui, [x, y + h]);
     pressed
@@ -143,25 +158,60 @@ impl Level {
     }
 }
 
+const MESSAGE_GAP: f32 = space::WORD;
+
 /// A message in the page: its icon and one line.
 pub(crate) fn message(ui: &Ui, level: Level, words: &str, width: f32) {
-    let shown = plain::shown(words);
-    let words = &*shown;
-    let [x, y] = ui.cursor_screen_pos();
-    icon::draw(ui, level.icon(), [x, y + 1.0]);
-    let at = x + size::ICON + space::icon();
-    text(ui, &theme::paint(), at, y, size::row(), x + width - at, t::TEXT, words);
-    ui.dummy([width, size::row()]);
+    message_lines(ui, level, words, width, false);
 }
 
 /// A message as long as it needs to be: its icon, and its words wrapped to
 /// `width`.
 pub(crate) fn explain(ui: &Ui, level: Level, words: &str, width: f32) {
+    message_lines(ui, level, words, width, true);
+}
+
+fn message_lines(ui: &Ui, level: Level, words: &str, width: f32, wrap: bool) {
+    let words = plain::shown(words);
+    let flat;
+    let words = if !wrap && words.contains(['\n', '\r']) {
+        flat = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        &flat
+    } else {
+        words.as_ref()
+    };
     let [x, y] = ui.cursor_screen_pos();
-    icon::draw(ui, level.icon(), [x, y]);
-    let lead = size::ICON + space::icon();
-    ui.set_cursor_screen_pos([x + lead, y]);
-    super::words::paragraph(ui, words, t::TEXT, (width - lead).max(1.0));
+    let width = width.max(1.0);
+    let row = size::TABLE_ROW;
+    let dl = theme::paint();
+    let _clip = dl.clip([x, y], [x + width, ui.window_pos()[1] + ui.window_size()[1]]);
+    icon::draw_on(ui, &dl, level.icon(), [x, mid(y, row, size::ICON)], size::ICON, 1.0);
+    let words_w = ui.calc_text_size(words)[0];
+    let gap = if !wrap && words_w + size::ICON + MESSAGE_GAP > width
+        && words_w + size::ICON + space::ICON <= width
+    {
+        space::ICON
+    } else {
+        MESSAGE_GAP
+    };
+    let lead = size::ICON + gap;
+    let mut height = row;
+    if wrap && width > lead {
+        let room = width - lead;
+        let line_h = ui.text_line_height();
+        let top = mid(y, row, line_h);
+        ui.set_cursor_screen_pos([x + lead, top]);
+        super::words::paragraph(ui, words, t::TEXT, room);
+        height = row.max(ui.item_rect_size()[1] + 2.0 * (top - y));
+        ui.set_cursor_screen_pos([x, y]);
+    } else {
+        text(ui, &dl, x + lead, y, row, width - lead, t::TEXT, words);
+    }
+    if wrap {
+        ui.dummy([width, height]);
+    } else {
+        super::touch::tight(ui, || ui.dummy([width, height]));
+    }
 }
 
 /// How wide a [`state`] that says `words` is.
@@ -328,19 +378,19 @@ pub(crate) struct EmptyAction<'a> {
 /// waiting for its first output. Its original hit areas stay in place.
 pub(crate) fn empty_overlay(ui: &Ui, glyph: &str, title: &str, hint: &str) {
     let ([x, y], [w, h]) = (ui.window_pos(), ui.window_size());
-    let line = ui.text_line_height();
-    let centre = |words| mid(x, w, ui.calc_text_size(words)[0]);
+    let inset = space::dialog_inset()[0];
+    let room = (w - 2.0 * inset).clamp(1.0, size::EMPTY_WIDTH);
+    let glyph_h = if glyph.is_empty() { 0.0 } else { EMPTY_GLYPH + space::WORD };
+    let copy = EmptyCopy::new(ui, title, hint, room, [1, 1]);
+    let centre = x + w * 0.5;
+    let total = glyph_h + copy.height();
+    let top = mid(y, h, total).max(y);
     let dl = theme::paint();
-    let mut at = (y + h * 0.5 - line * 2.0).round();
-    dl.add_text([centre(glyph), at], theme::look_colour(t::DIM), glyph);
-    at += line + 6.0;
-    {
-        let _bold = crate::ui::kit::words::push_bold(ui);
-        dl.add_text([centre(title), at], theme::look_colour(t::TEXT), title);
+    let _clip = dl.clip([x, y], [x + w, y + h]);
+    if glyph_h > 0.0 {
+        empty_glyph(ui, &dl, [centre, top], glyph, t::DIM);
     }
-    at += line + 2.0;
-    let hint = crate::ui::kit::words::fit(ui, hint, (w - 2.0 * space::dialog_inset()[0]).max(0.0));
-    dl.add_text([centre(hint.as_str()), at], theme::look_colour(t::DIM), &hint);
+    copy.paint(ui, &dl, centre, top + glyph_h, false);
 }
 
 /// An empty preview over a picture or its marks, on an opaque card.
@@ -357,10 +407,7 @@ pub(crate) fn empty_card(
         (button, Some(label(cmd.label, cmd.id)))
     });
     let draw_icon = |dl: &theme::Paint, [x, y]: [f32; 2], side: f32| {
-        let _icon = crate::ui::kit::icon::font_size(ui, side);
-        let width = ui.calc_text_size(glyph)[0];
-        let left = (x + (side - width) * 0.5).round();
-        dl.add_text([left, y], theme::ink(t::LINK), glyph);
+        empty_glyph(ui, dl, [x + side * 0.5, y], glyph, t::LINK);
     };
     empty_contents(ui, area, title, hint, button, (!glyph.is_empty()).then_some(draw_icon), true)
 }
@@ -376,60 +423,55 @@ fn empty_contents(
 ) -> bool {
     let (words, hint) = (plain::shown(words), plain::shown(hint));
     let [x, y] = ui.cursor_screen_pos();
-    let pad = if card { space::dialog_margin() } else { space::edge() };
+    let pad = if card { space::dialog_margin() } else { space::EDGE };
     let width = (w - 2.0 * pad).clamp(1.0, size::EMPTY_WIDTH);
-    let mid_x = |line_width: f32| (x + (w - line_width) * 0.5).round();
+    let centre = x + w * 0.5;
+    let left = |width: f32| (centre - width * 0.5).round();
     let room = (h - 2.0 * pad).max(0.0);
-    let button_w = button.as_ref().map_or(0.0, |(button, _)| button.natural(ui));
+    let button = button.and_then(|(button, audit_label)| {
+        let wide = button.measured_width(ui);
+        (room >= size::button() && wide <= width).then_some((button, audit_label, wide))
+    });
     let button_h = button.as_ref().map_or(0.0, |_| size::button());
-    let text_room = (room - button_h - space::word()).max(0.0);
-    let caption_h = ui.text_line_height();
-    let max_lines = ((text_room - size::row() - space::icon()) / caption_h).floor() as usize;
-    let (lines, cut) = empty_lines(ui, &hint, width, max_lines.min(3));
-    let title = crate::ui::kit::words::fit(ui, &words, width);
-    let cut = cut || title != words.as_ref();
-    let title_h = if text_room >= size::row() { size::row() } else { 0.0 };
-    let rows_h = if lines.is_empty() { 0.0 } else { space::icon() + lines.len() as f32 * caption_h };
-    let gap = if button.is_some() && title_h > 0.0 { space::word() } else { 0.0 };
-    let without_icon = title_h + rows_h + gap + button_h;
-    let icon_h = if draw_icon.is_some() && room >= without_icon + size::CHIP + space::word() { size::CHIP + space::word() } else { 0.0 };
-    let total = without_icon + icon_h;
-    let mut at = y + ((h - total) * 0.5).max(0.0).round();
+    let text_room = (room - button_h - space::WORD).max(0.0);
+    let [title_rows, hint_rows] = preview_lines(text_room, size::row(), ui.text_line_height());
+    let copy = EmptyCopy::new(ui, &words, &hint, width, [title_rows, hint_rows]);
+    let gap = if button.is_some() && copy.height() > 0.0 { space::WORD } else { 0.0 };
+    let without_icon = copy.height() + gap + button_h;
+    let glyph_h = EMPTY_GLYPH + space::WORD;
+    let draw_icon = draw_icon.filter(|_| width >= EMPTY_GLYPH && room >= without_icon + glyph_h);
+    let total = without_icon + if draw_icon.is_some() { glyph_h } else { 0.0 };
+    let mut at = mid(y, h, total).max(y);
     let dl = theme::paint();
     if card && total > 0.0 {
-        let used = lines.iter().map(|line| ui.calc_text_size(line)[0])
-            .fold(ui.calc_text_size(&title)[0].max(button_w).max(icon_h), f32::max);
-        let a = [(mid_x(used) - pad).max(x), (at - pad).max(y)];
-        let b = [(mid_x(used) + used + pad).min(x + w), (at + total + pad).min(y + h)];
+        let used = copy.width
+            .max(button.as_ref().map_or(0.0, |(_, _, width)| *width))
+            .max(draw_icon.as_ref().map_or(0.0, |_| EMPTY_GLYPH));
+        let a = [(left(used) - pad).max(x), (at - pad).max(y)];
+        let b = [(left(used) + used + pad).min(x + w), (at + total + pad).min(y + h)];
         fill(&dl, a, b, t::DOCUMENT);
         line(&dl, a, b, t::LINE);
         super::overlay::keep_out(ui, [a[0], a[1], b[0], b[1]]);
     }
-    if let Some(draw) = draw_icon.filter(|_| icon_h > 0.0) {
-        draw(&dl, [mid_x(size::CHIP), at], size::CHIP);
-        at += icon_h;
+    if let Some(draw) = draw_icon {
+        draw(&dl, [left(EMPTY_GLYPH), at], EMPTY_GLYPH);
+        at += glyph_h;
     }
-    let draw_words = |words: &str, y: f32, height: f32, ink| {
-        let size = ui.calc_text_size(words);
-        let left = mid_x(size[0]);
-        text(ui, &dl, left, y, height, size[0], ink, words);
-        if card {
-            super::overlay::record_overlay(words, [left, crate::ui::kit::words::text_top(ui, y, height)], size);
-        }
-    };
-    if title_h > 0.0 {
-        draw_words(&title, at, title_h, t::TEXT);
-        for (i, row) in lines.iter().enumerate() {
-            draw_words(row, at + title_h + space::icon() + i as f32 * caption_h, caption_h, t::DIM);
-        }
-        at += title_h + rows_h + gap;
+    {
+        let _clip = dl.clip([x, y], [x + w, y + h]);
+        copy.paint(ui, &dl, centre, at, card);
     }
-    if cut && ui.is_mouse_hovering_rect([x, y], [x + w, at]) {
-        ui.tooltip_text(format!("{words} · {hint}"));
+    at += copy.height() + gap;
+    if copy.clipped && ui.is_mouse_hovering_rect([x, y], [x + w, at]) {
+        if hint.is_empty() {
+            ui.tooltip_text(words.as_ref());
+        } else {
+            ui.tooltip_text(format!("{words} · {hint}"));
+        }
     }
     let mut hit = false;
-    if let Some((button, audit_label)) = button.filter(|_| room >= button_h && button_w <= width) {
-        ui.set_cursor_screen_pos([mid_x(button_w), at]);
+    if let Some((button, audit_label, wide)) = button {
+        ui.set_cursor_screen_pos([left(wide), at]);
         hit = button.show(ui);
         if let Some(audit_label) = audit_label {
             super::audit::record(super::audit::Kind::Action, &audit_label);
@@ -440,28 +482,18 @@ fn empty_contents(
     hit
 }
 
-fn empty_lines(ui: &Ui, hint: &str, width: f32, max: usize) -> (Vec<String>, bool) {
-    let mut rows = Vec::<String>::new();
-    let mut cut = false;
-    for word in hint.split_whitespace() {
-        if let Some(row) = rows.last_mut() {
-            let extended = format!("{row} {word}");
-            if ui.calc_text_size(&extended)[0] <= width {
-                *row = extended;
-                continue;
-            }
-        }
-        if rows.len() == max {
-            if let Some(last) = rows.last_mut() {
-                *last = crate::ui::kit::words::fit(ui, &format!("{last}…"), width);
-            }
-            return (rows, true);
-        }
-        let fitted = crate::ui::kit::words::fit(ui, word, width);
-        cut |= fitted != word;
-        rows.push(fitted);
-    }
-    (rows, cut)
+fn preview_lines(room: f32, title: f32, line: f32) -> [usize; 2] {
+    let hint = ((room - title - space::FIELD) / line).floor() as usize;
+    [usize::from(room >= title), hint.min(3)]
+}
+
+#[cfg(test)]
+#[test]
+fn preview_copy_keeps_hints_under_a_visible_title() {
+    assert_eq!(preview_lines(12.0, 20.0, 12.0), [0, 0]);
+    assert_eq!(preview_lines(24.0, 20.0, 12.0), [1, 0]);
+    assert_eq!(preview_lines(36.0, 20.0, 12.0), [1, 1]);
+    assert_eq!(preview_lines(200.0, 20.0, 12.0), [1, 3]);
 }
 
 #[cfg(all(test, feature = "native"))]

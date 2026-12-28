@@ -138,14 +138,14 @@ fn palette(ui: &Ui, fonts: &Fonts) {
         label(ui, [x + 68.0, y + 16.0], 254.0, 16.0, t::DIM, why);
     }
     section(ui, X, 613.0, W, "Type");
-    words(ui, X, 658.0, 760.0, "Inter for labels and headings, Selawik for the large title and JetBrains Mono for code.");
+    words(ui, X, 658.0, 760.0, "Selawik for labels, headings and titles, with Inter for missing glyphs. JetBrains Mono for code.");
     let mut y = 682.0;
     for (font, height, example, size, purpose) in [
         (fonts.hero, 36.0, "Coagulation", "Light 28 / 36", "The start page and the splash, once each"),
         (fonts.title, 20.0, "warthog", "Semibold 16 / 20", "A page’s own title: packages, settings, devices"),
-        (fonts.bold, 16.0, "Vehicle", "Semibold 12 / 16", "Section bars, table totals, a tooltip’s name"),
-        (fonts.regular, 16.0, "Maximum forward speed", "Regular 12 / 16", "Everything else"),
-        (fonts.caption, 16.0, "Coagulation", "Regular 11 / 14", "Second line under a picture or a layer, axis numbers, key labels"),
+        (fonts.bold, size::BODY_LINE, "Vehicle", "Semibold 12 / 16", "Section bars, table totals, a tooltip’s name"),
+        (fonts.regular, size::BODY_LINE, "Maximum forward speed", "Regular 12 / 16", "Everything else"),
+        (fonts.caption, size::CAPTION_LINE, "Coagulation", "Regular 11 / 14", "Second line under a picture or a layer, axis numbers, key labels"),
         (fonts.code, 18.0, "on enter(great_hall_floor, player)", "JetBrains Mono 12 / 18", "Script, bytes, output"),
     ] {
         {
@@ -191,8 +191,8 @@ fn sizes(ui: &Ui) {
             X + 700.0,
             "Parts and space",
             [
-                ("Tree, list, table, flag row", "18", size::row(), "One row height everywhere"),
-                ("Form row", "23 and 20", size::form_row(), "A 20 box and 4 between, the same in properties and tags"),
+                ("Tree, list, table, flag row", "18", size::row(), "Dense rows. Binding and sharing tables use 24"),
+                ("Form row", "23 and 20", size::form_row(), "A 20 box and 2 between, the same in properties and tags"),
                 ("Field, button, combo", "18, 20, 22", size::field(), "One height everywhere"),
                 ("Tool button", "22", size::TOOL, "16 icon, 4 each side"),
                 ("Tag form value", "400", size::FORM_W, "Every field, whatever its depth"),
