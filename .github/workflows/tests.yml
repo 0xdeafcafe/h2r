@@ -49,7 +49,7 @@ env:
 jobs:
   plan:
     name: Plan
-    runs-on: &runner ${{ inputs.suite == 'windows' && 'windows-latest' || (inputs.suite == 'mac' || inputs.suite == 'apple') && 'macos-latest' || 'ubuntu-latest' }}
+    runs-on: &runner ${{ (inputs.suite == 'windows' || inputs.suite == 'upscale-windows') && 'windows-latest' || (inputs.suite == 'mac' || inputs.suite == 'apple' || inputs.suite == 'upscale-apple') && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 20
     outputs:
       packages: ${{ steps.plan.outputs.packages }}

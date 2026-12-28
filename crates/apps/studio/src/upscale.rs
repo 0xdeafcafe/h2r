@@ -1,5 +1,5 @@
 //! Local pack jobs. The window and the socket share one worker and state.
-//! Closing Studio stops at an image or inference tile boundary.
+//! The model helper exits when Studio closes its input pipe.
 use crate::App;
 use std::{
     path::PathBuf,
@@ -8,7 +8,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
-use texture_upscale::{Progress, Report, Selection, Settings, tag_key};
+use texture_upscale::{Inference, ModelControl, Progress, Report, Selection, Settings, tag_key};
 
 #[path = "ui/screens/library/upscale.rs"]
 pub(crate) mod controls;
@@ -60,6 +60,8 @@ impl Job {
     }
 }
 
+const MISSING_RUNNER: &str =
+    "Model needs texture-upscale-run beside Studio or h2. Run h2 update or choose Sharpen.";
 const SPACE: &str = "Free more space on this computer or check a smaller pack";
 
 pub(crate) struct Upscale {
@@ -71,11 +73,13 @@ pub(crate) struct Upscale {
     state: Arc<Mutex<Job>>,
     revision: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
+    model: Arc<ModelControl>,
 }
 
 impl Drop for Upscale {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release)
+        self.stop.store(true, Ordering::Release);
+        self.model.cancel();
     }
 }
 
@@ -98,6 +102,7 @@ impl Upscale {
             state: Arc::new(Mutex::new(job)),
             revision: Default::default(),
             stop: Default::default(),
+            model: Default::default(),
         }
     }
     pub fn desktop(&self) -> bool {
@@ -204,6 +209,8 @@ impl Upscale {
         }
         s.queued = false;
         self.stop.store(true, Ordering::Release);
+        drop(s);
+        self.model.cancel();
         Ok(())
     }
     pub fn running(&self) -> bool {
@@ -256,14 +263,16 @@ impl Upscale {
         }
         drop(active);
         let (data, stop, revision) = (self.root.clone(), self.stop.clone(), self.revision.clone());
+        let model = self.model.clone();
         std::thread::Builder::new()
             .name("larger-pictures".into())
             .spawn(move || {
                 let mut settings = settings;
                 loop {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let inference = Inference { program: &open_model_program, control: &model };
                         texture_upscale::run_watching(
-                            &disc, &data, &settings, build,
+                            &disc, &data, &settings, build, &inference,
                             || stop.load(Ordering::Acquire),
                             |progress| {
                                 state.lock().unwrap_or_else(|e| e.into_inner()).target(proposal).progress = progress;
@@ -320,6 +329,18 @@ impl Upscale {
             })?;
         Ok(())
     }
+}
+
+fn model_program() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok();
+    let h2 = crate::play::launch::find_h2_from(None, exe.as_deref());
+    crate::play::level_view::find_program_beside(texture_upscale::RUNNER_BIN, exe.as_deref(), h2.as_deref())
+}
+
+fn open_model_program() -> anyhow::Result<PathBuf> {
+    use anyhow::Context;
+    let program = model_program().context(MISSING_RUNNER)?;
+    Ok(crate::play::running_copy::of(&program)?)
 }
 
 impl App {

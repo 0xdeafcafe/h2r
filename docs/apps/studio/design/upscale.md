@@ -1,8 +1,8 @@
 # Larger pictures from your disc
 
 Status: Built in desktop Studio. Some game passes need the [renderer patch](#patch-for-the-remaining-draws). Disc and device checks are open.
-Code: `crates/apps/studio/src/upscale.rs`, `crates/apps/studio/src/upscale_work.rs`, `crates/apps/studio/src/ui/screens/picture/upscale.rs`, `crates/apps/studio/src/ui/kit/compare/sizes.rs`, `crates/apps/studio/src/api/upscale.rs`, `crates/tools/texture-upscale`, `crates/platform/texture-pack`, `crates/extensions/game-render/src/upscale.rs`.
-Tests: `studio::upscale::tests`, `studio::upscale::work::tests`, `studio::ui::screens::picture::tests`, `texture_upscale::disc::tests`, `texture_upscale::filter::tests`, `texture_upscale::model::tests`, `texture_upscale::work::tests`, `texture_pack::tests`, `studio::api::upscale::tests`, `studio::app::bitmap_preview::upscale::tests`.
+Code: `crates/apps/studio/src/upscale.rs`, `crates/apps/studio/src/upscale_work.rs`, `crates/apps/studio/src/ui/screens/picture/upscale.rs`, `crates/apps/studio/src/ui/kit/compare/sizes.rs`, `crates/apps/studio/src/api/upscale.rs`, `crates/tools/texture-upscale`, `crates/tools/texture-upscale-run`, `crates/tools/texture-upscale-wire`, `crates/platform/texture-pack`, `crates/extensions/game-render/src/upscale.rs`.
+Tests: `studio::upscale::tests`, `studio::upscale::work::tests`, `studio::ui::screens::picture::tests`, `texture_upscale::disc::tests`, `texture_upscale::filter::tests`, `texture_upscale::model::tests`, `texture_upscale_run::model::tests`, `crates/tools/texture-upscale-run/tests/process.rs`, `texture_upscale_wire::tests`, `texture_upscale::work::tests`, `texture_pack::tests`, `studio::api::upscale::tests`, `studio::app::bitmap_preview::upscale::tests`.
 Switch: none.
 
 ```text
@@ -74,8 +74,16 @@ public URL over HTTPS. Only the model request leaves the computer. Studio
 checks length and digest before saving and on each load. A bad copy stops
 the job. Remove that copy to fetch again or choose Sharpen to work offline.
 
-Rust reads the 101 float tensor records directly, without running pickle.
-Burn runs the [compact network](https://github.com/xinntao/Real-ESRGAN/blob/master/realesrgan/archs/srvgg_arch.py)
+Studio starts `texture-upscale-run` beside Studio or the selected h2 when
+a picture first needs inference. Run `h2 update` to install the helper, or
+choose Sharpen. Estimates and cached results remain available without
+the helper. Studio passes the checked weights and padded RGBA through
+private pipes. It keeps the disc paths, source checks and pack writes in
+Studio. The helper reports completed tiles and returns output RGBA or an
+error. Stop sends a cancellation request, and the process exits if
+Studio's input pipe closes.
+
+The helper reads the 101 float tensor records directly. Burn runs the [compact network](https://github.com/xinntao/Real-ESRGAN/blob/master/realesrgan/archs/srvgg_arch.py)
 with [the general model's parameters](https://github.com/xinntao/Real-ESRGAN/blob/master/inference_realesrgan.py)
 on Metal on macOS and wgpu elsewhere. A 192 pixel tile has 34 pixels of
 context per side for 34 convolutions. Pixel shuffle and the nearest input

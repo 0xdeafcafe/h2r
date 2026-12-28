@@ -1,4 +1,4 @@
-use crate::{Kind, Settings, Source, disc, filter, model};
+use crate::{Inference, Kind, Settings, Source, disc, filter, model};
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -102,7 +102,7 @@ fn make(
     src: &Source,
     mut faces: Vec<Vec<u8>>,
     scale: u32,
-    model: Option<&model::Model>,
+    network: Option<&mut filter::Network<'_>>,
     stop: &dyn Fn() -> bool,
 ) -> Result<Texture> {
     if src.kind == Kind::Normal {
@@ -110,16 +110,7 @@ fn make(
             src.normal.unpack(f)
         }
     }
-    let mut output = if let Some(model) = model {
-        filter::process(
-            src,
-            &faces,
-            scale,
-            Some(&mut |p, w, h, s| model.run(p, w, h, s, stop)),
-        )?
-    } else {
-        filter::process(src, &faces, scale, None)?
-    };
+    let mut output = filter::process(src, &faces, scale, network)?;
     let (width, height) = (src.width * scale, src.height * scale);
     for chain in &mut output {
         for (mip, level) in chain.iter_mut().enumerate() {
@@ -167,10 +158,11 @@ pub fn run(
     data: &Path,
     settings: &Settings,
     build: bool,
+    inference: &Inference<'_>,
     stop: impl Fn() -> bool,
     progress: impl FnMut(Progress),
 ) -> Result<Report> {
-    run_watching(disc, data, settings, build, stop, progress, |_, _| {})
+    run_watching(disc, data, settings, build, inference, stop, progress, |_, _| {})
 }
 
 /// Local events, never part of a socket reply. Borrow the first face for
@@ -189,6 +181,7 @@ pub fn run_watching(
     data: &Path,
     settings: &Settings,
     build: bool,
+    inference: &Inference<'_>,
     stop: impl Fn() -> bool,
     mut progress: impl FnMut(Progress),
     mut observe: impl FnMut(&Source, Frame<'_>),
@@ -275,16 +268,25 @@ pub fn run_watching(
             }
             if build {
                 if network && model.is_none() {
-                    model = Some(model::Model::load(data)?)
+                    model = Some(inference.load(data, &stop)?);
                 }
-                let output = make(
-                    src,
-                    faces,
-                    scale,
-                    if network { model.as_ref() } else { None },
-                    &stop,
-                );
+                let mut failed = None;
+                let mut run = |p: &[u8], w, h, s| {
+                    let model = model.as_mut().expect("model loaded");
+                    match model.run(p, w, h, s, &stop) {
+                        Ok(result) => result,
+                        Err(error) => {
+                            failed = Some(error);
+                            anyhow::bail!("The model process failed");
+                        }
+                    }
+                };
+                let filter = network.then_some(&mut run as &mut filter::Network<'_>);
+                let output = make(src, faces, scale, filter, &stop);
                 ensure!(!stop(), "Stopped");
+                if let Some(error) = failed {
+                    return Err(error);
+                }
                 match output {
                     Ok(t) => {
                         t.write(data, &blob)?;

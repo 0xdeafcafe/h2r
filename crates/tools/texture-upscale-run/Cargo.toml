@@ -1,0 +1,25 @@
+[package]
+name = "texture-upscale-run"
+description = "Local Real-ESRGAN texture inference program"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "texture-upscale-run"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+texture-upscale-wire = { path = "../texture-upscale-wire" }
+zip = { version = "7", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+burn = { version = "=0.20.1", default-features = false, features = ["std", "metal"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+burn = { version = "=0.20.1", default-features = false, features = ["std", "wgpu"] }
+
+[lints]
+workspace = true

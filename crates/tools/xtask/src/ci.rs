@@ -12,8 +12,10 @@ use serde::{Deserialize, Serialize};
 use crate::{git, ledger, report, workspace::{self, OutsideInputs, Workspace}, xml};
 
 const MAC: &str = "app,app-icon,audio,emit,game-vr,gfx,h1-render,h3-render,hostfault,input,level-frame,level-light,light-bake,perf,reference-kit,render-bridge,runtime,shaders,simd,sse-oracle";
-const STUDIO: &str = "studio,studio-director,studio-proto,incursion-live,hud-kit,hud-kit-core,scenario-core,scenario-edit,geometry-edit,level-picture";
+const STUDIO: &str = "studio,studio-director,studio-proto,incursion-live,hud-kit,hud-kit-core,scenario-core,scenario-edit,geometry-edit,level-picture,texture-upscale";
 const APPLE: &str = "studio,level-view,native-render,game-render,level-mist,level-objects,tags-material,background,timeline";
+// Test the model runner separately so its feature set stays out of Studio.
+const UPSCALE: &str = "texture-upscale-run,texture-upscale-wire";
 type Names = BTreeSet<String>;
 type Map = BTreeMap<String, String>;
 
@@ -21,7 +23,7 @@ fn packages(ws: &Workspace, suite: &str, requested: &str) -> Result<Names> {
     let list = match suite {
         "workspace" => {
             let mut names: Names = ws.packages.keys().cloned().collect();
-            for name in [MAC, STUDIO, APPLE].into_iter().flat_map(|s| s.split(',')) {
+            for name in [MAC, STUDIO, APPLE, UPSCALE].into_iter().flat_map(|s| s.split(',')) {
                 ensure!(ws.packages.contains_key(name), "unknown suite package {name}");
                 names.remove(name);
             }
@@ -38,6 +40,7 @@ fn packages(ws: &Workspace, suite: &str, requested: &str) -> Result<Names> {
         "studio" => STUDIO,
         "apple" => APPLE,
         "windows" => "studio,studio-proto,level-view",
+        "upscale-linux" | "upscale-apple" | "upscale-windows" => UPSCALE,
         "branch" => requested,
         _ => bail!("unknown test suite {suite}"),
     };
@@ -309,7 +312,7 @@ mod tests {
     use super::*;
     #[test]
     fn full_suites_include_every_package_and_the_standalone_apple_checks() {
-        let names: Names = [MAC, STUDIO, APPLE, "another"].into_iter()
+        let names: Names = [MAC, STUDIO, APPLE, UPSCALE, "another"].into_iter()
             .flat_map(|group| group.split(',')).map(str::to_owned).collect();
         let members: Vec<_> = names.iter().map(|name| serde_json::json!({
             "name": name, "manifest_path": format!("/repo/{name}/Cargo.toml")
@@ -324,7 +327,10 @@ mod tests {
         assert!(suite("apple").is_subset(&mac));
         assert_eq!(mac.intersection(&linux).cloned().collect::<Names>(), Names::from(["studio".into()]));
         assert_eq!(other, Names::from(["another".into()]));
-        assert_eq!(mac.into_iter().chain(linux).chain(other).collect::<Names>(), names);
+        let upscale = suite("upscale-linux");
+        assert_eq!(upscale, suite("upscale-apple"));
+        assert_eq!(upscale, suite("upscale-windows"));
+        assert_eq!(mac.into_iter().chain(linux).chain(upscale).chain(other).collect::<Names>(), names);
         assert!(packages(&ws, "branch", "studio,missing").is_err());
     }
 

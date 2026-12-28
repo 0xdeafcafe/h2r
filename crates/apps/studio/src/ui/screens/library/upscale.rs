@@ -101,7 +101,12 @@ pub(crate) fn choices(ui: &Ui, app: &mut App, w: f32) {
             s.network = i == 1;
         }
         if s.network {
-            words::paragraph(ui, "The first build downloads the model. Your pictures stay here.", t::DIM, room);
+            let note = if super::model_program().is_some() {
+                "The first build downloads the model. Your pictures stay here."
+            } else {
+                super::MISSING_RUNNER
+            };
+            words::paragraph(ui, note, t::DIM, room);
         }
     });
     field(ui, w, "large-kinds", Tip::new("Include", "Which kinds of picture go into the pack"), |room| kinds(ui, room, s));
@@ -265,6 +270,13 @@ pub(crate) fn progress(ui: &Ui, app: &mut App, w: f32) {
                 fact(ui, w, "large-done", Tip::new("On this computer", "Only completed packs replace the previous one"), &words);
             }
             ("stopped", _) => words::paragraph(ui, "Stopped. Check again to carry on.", t::DIM, w),
+            ("failed", _) if error.as_deref() == Some(super::MISSING_RUNNER) => {
+                if super::model_program().is_some() {
+                    words::paragraph(ui, "Check space and time again to carry on.", t::DIM, w);
+                } else if !app.upscale.settings.network {
+                    words::paragraph(ui, super::MISSING_RUNNER, t::DIM, w);
+                }
+            }
             ("failed", _) => {
                 let tip = Tip::new("Pack stopped", "Check the disc and free space, then try again").note(error.as_deref().unwrap_or_default());
                 fact(ui, w, "large-error", tip, "Check the disc and free space, then try again.");

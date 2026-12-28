@@ -160,6 +160,8 @@ jobs:
           - {suite: workspace, parts: 10}
           - {suite: studio, parts: 4}
           - {suite: mac, parts: 2}
+          - {suite: upscale-linux, parts: 1}
+          - {suite: upscale-apple, parts: 1}
     uses: ./.github/workflows/tests.yml
     with:
       suite: ${{ matrix.suite }}

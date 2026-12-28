@@ -23,6 +23,9 @@ on:
       - 'crates/apps/studio-proto/**'
       - 'crates/apps/studio-director/**'
       - 'crates/apps/level-view/**'
+      - 'crates/tools/texture-upscale/**'
+      - 'crates/tools/texture-upscale-run/**'
+      - 'crates/tools/texture-upscale-wire/**'
       - 'crates/apps/incursion-live/**'
       - 'crates/tools/starter-templates/**'
       - 'content/new-map/**'
@@ -77,6 +80,8 @@ jobs:
         include:
           - {suite: studio, parts: 4}
           - {suite: apple, parts: 1}
+          - {suite: upscale-linux, parts: 1}
+          - {suite: upscale-apple, parts: 1}
     uses: ./.github/workflows/tests.yml
     with:
       suite: ${{ matrix.suite }}

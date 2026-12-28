@@ -54,7 +54,8 @@ jobs:
       # on the runner's 16 GB, even with 16 GB of swap and one rustc at a
       # time, the kernel kills the runner ("received a shutdown signal").
       # Studio and studio-web are not linted here: the Clippy job in ci.yml
-      # lints them. The swap file takes the rest of the workspace's peaks.
+      # lints them. The model runner compiles in its own test suite.
+      # The swap file takes the rest of the workspace's peaks.
       - id: compile
         name: Clippy workspace and tests, and build h2
         run: |
@@ -63,7 +64,7 @@ jobs:
             -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
             -A clippy::large_enum_variant -A clippy::collapsible_if
             -W clippy::correctness -W clippy::suspicious)
-          cargo clippy --locked --workspace --exclude studio --exclude studio-web --all-targets --keep-going -- "${lints[@]}"
+          cargo clippy --locked --workspace --exclude studio --exclude studio-web --exclude texture-upscale-run --all-targets --keep-going -- "${lints[@]}"
           cargo build --locked -p cli --bin h2
       # The steps below are independent: each runs after a failure above,
       # so one push reports every break.

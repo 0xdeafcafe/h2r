@@ -19,6 +19,7 @@ h2 studio launch --no-disc
 h2 studio extract MAP --kind sound   # tags as files, no window (extract.md)
 cargo h2 studio
 cargo h2-all --release
+cargo build --locked --release -p texture-upscale-run
 ```
 
 Use `h2 studio launch` to pass any editor flags, including a leading
@@ -29,13 +30,13 @@ without an explicit disc skips game preparation. The standalone
 | Started as | Editor it runs |
 |---|---|
 | installed `h2 studio` | the `h2studio` beside `h2` (or beside the file `h2` links to) |
-| `cargo h2 studio` | `cargo build -p cli -p studio --bin h2studio` in h2's profile, then the `h2studio` it puts beside h2 (`tools::studio::editor_build`) |
-| `cargo h2-all --release` | builds both, nothing runs; copy `h2` and `h2studio` into one directory to install them |
+| `cargo h2 studio` | builds `h2studio` and `level-view` in h2's profile, then builds `texture-upscale-run` separately and launches Studio (`tools::studio::editor_build`) |
+| `cargo h2-all --release` | builds release versions of `h2`, `h2studio` and `level-view`; build `texture-upscale-run` separately and install all four in one directory |
 
-Cargo unifies features over the packages one invocation selects, so `cli`
-and `studio` built apart give their shared crates different feature sets
-and compile them twice. Selecting both packages gives one set: the
-checkout launcher and the `h2-all` alias (`.cargo/config.toml`) do that.
+Cargo unifies features over the packages one invocation selects. The
+checkout launcher and the `h2-all` alias (`.cargo/config.toml`) select the
+same shared feature set as `cli` alone. The local texture model runner
+builds with its own feature set.
 
 ## Play and pair
 

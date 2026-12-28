@@ -53,7 +53,7 @@ jobs:
       - id: check
         if: matrix.target == 'desktop'
         name: Check workspace and tests
-        run: cargo check --locked --workspace --tests
+        run: cargo check --locked --workspace --exclude texture-upscale-run --tests
       # Report every independent test failure after a successful check.
       - name: Run synthetic unit tests
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
@@ -142,6 +142,9 @@ jobs:
       - name: Build the release executables
         if: matrix.target == 'package'
         run: cargo build --locked --release -p cli -p studio -p level-view --bin h2 --bin h2studio --bin level-view
+      - name: Build the texture model runner
+        if: matrix.target == 'package'
+        run: cargo build --locked --release -p texture-upscale-run --bin texture-upscale-run
       - name: Release compiler cache statistics
         if: always() && matrix.target == 'package'
         run: sccache --show-stats
@@ -151,7 +154,7 @@ jobs:
         run: |
           $dir = 'h2recomp-windows-x64'
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item target\release\h2.exe, target\release\h2studio.exe, target\release\level-view.exe $dir
+          Copy-Item target\release\h2.exe, target\release\h2studio.exe, target\release\level-view.exe, target\release\texture-upscale-run.exe $dir
           Copy-Item "$env:ProgramFiles\LLVM\bin\lld-link.exe" $dir
           Copy-Item LICENSE, THIRD_PARTIES.md $dir
           Copy-Item ship\platform\windows\README.txt $dir
@@ -172,6 +175,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # What Studio draws a level with, from its own folder.
           & (Join-Path $out 'h2recomp-windows-x64\level-view.exe') --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & (Join-Path $out 'h2recomp-windows-x64\texture-upscale-run.exe') --help
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: matrix.target == 'package'
@@ -189,4 +194,14 @@ jobs:
       suite: windows
       parts: 3
       docs: false
+      all: ${{ !inputs.preflight || inputs.all }}
+
+  upscale:
+    name: Texture model runner
+    needs: repo
+    if: "!cancelled() && (inputs.preflight || needs.repo.result == 'success')"
+    uses: ./.github/workflows/tests.yml
+    with:
+      suite: upscale-windows
+      preflight: true
       all: ${{ !inputs.preflight || inputs.all }}
