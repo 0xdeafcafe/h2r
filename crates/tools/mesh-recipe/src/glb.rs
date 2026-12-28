@@ -310,6 +310,11 @@ mod tests {
         usize::try_from(value.as_u64().unwrap()).unwrap()
     }
 
+    // Compare at the FLOAT accessor's precision after the JSON round trip.
+    fn xyz(value: &Value) -> [f32; 3] {
+        serde_json::from_value(value.clone()).unwrap()
+    }
+
     fn element<'a>(
         root: &Value,
         bin: &'a [u8],
@@ -340,8 +345,8 @@ mod tests {
         let p = &root["meshes"][0]["primitives"][0];
         let a = &p["attributes"];
         let pos = &root["accessors"][index(&a["POSITION"])];
-        assert_eq!(pos["min"], json!([-bounds, -bounds, -bounds]));
-        assert_eq!(pos["max"], json!([bounds, bounds, bounds]));
+        assert_eq!(xyz(&pos["min"]), [-bounds; 3]);
+        assert_eq!(xyz(&pos["max"]), [bounds; 3]);
         assert_eq!(pos["count"], 36);
         assert_eq!(root["materials"][0]["name"], "paint");
 
@@ -393,7 +398,7 @@ mod tests {
         assert_eq!(nodes[4]["skin"], 0);
         assert_eq!(nodes[2]["name"], "cap");
         let pivot = [0.25_f32, -0.5, 0.75].map(|c| c * 3.048);
-        assert_eq!(nodes[2]["translation"], json!(pivot));
+        assert_eq!(xyz(&nodes[2]["translation"]), pivot);
         let skin = &root["skins"][0];
         assert_eq!(skin["joints"], json!([0, 1, 2]));
         let bind = floats::<16>(&root, bin, &skin["inverseBindMatrices"], 2);
