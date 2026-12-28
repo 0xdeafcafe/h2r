@@ -247,7 +247,8 @@ fn check(path: &Path, settings: Settings, seconds: u32) -> Result<()> {
                     (width as usize, height as usize)
                 );
                 if count == 0 || count == frame_count - 1 {
-                    let x = if count == 0 { width / 5 } else { width * 4 / 5 };
+                    let step = settings.width / 8;
+                    let x = if count == 0 { step } else { step * 6 } + step / 2;
                     let at =
                         height as usize / 2 * CVPixelBufferGetBytesPerRow(&pixel) + x as usize * 4;
                     assert_eq!(

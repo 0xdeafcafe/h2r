@@ -143,7 +143,7 @@ pub fn mix(sample_count: usize, clips: &[AudioClip], stop: &Stop) -> Result<Vec<
     }
 
     // Leave room for the AAC encode/decode round trip.
-    let mut peak = 1.0;
+    let mut peak = 1.0_f64;
     for block in sums.chunks(BLOCK) {
         stop.check()?;
         peak = block
