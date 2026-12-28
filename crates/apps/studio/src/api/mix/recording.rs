@@ -1,5 +1,5 @@
-//! Arming is local to the Sound window. Calls can only capture from the
-//! device the person has already chosen and switched on.
+//! Arming is local to the Sound window. A call can choose a device or
+//! capture only while that sound is armed.
 use sound_edit::take::CompPart;
 
 use crate::app::mixes::{OFF, TakeOptions};
@@ -8,8 +8,8 @@ use super::{App, MethodDef, P, Reply, def, invalid, json, m, mine, named, number
 
 pub(super) const RECORD: MethodDef = def(
     m::MIX_RECORD,
-    "Read, start or stop recording, or edit recorded takes. Only a person can turn the microphone on and choose the input in the Sound window. Start begins at at (default the playhead); punch uses at and to or the picked stretch, and captures only up to the end of that stretch. Track defaults to the picked one. Count_in is 0 to 10 seconds before keeping the input. Along overrides Play the rest for this take. Stop ends the take or cancels an unfinished count-in. State reads the input choices, meter and capture delay. Comp chooses ranges from takes on the same track, by clip id and project frames. Clean measures a take and adds the suggested effects, or measures alone with apply false. Comp and Clean are one undo step each",
-    r#"{"mix?":"integer","revision?":"integer","op?":"state|start|punch|stop|comp|clean","at?":"integer","to?":"integer","track?":"integer","count_in?":"number","along?":"boolean","parts?":"[{clip,from,to}]","clip?":"integer","apply?":"boolean (default true)"}"#,
+    "Read, start or stop recording, or edit recorded takes. Only a person can turn the microphone on in the Sound window. While it is armed and idle, input chooses an input index or null for the system input. Start begins at at (default the playhead); punch uses at and to or the picked stretch, and captures only up to the end of that stretch. Track defaults to the picked one. Count_in is 0 to 10 seconds before keeping the input. Along overrides Play the rest for this take. Stop ends the take or cancels an unfinished count-in. State reads the input choices, meter and capture delay. Comp chooses ranges from takes on the same track, by clip id and project frames. Clean measures a take and adds the suggested effects, or measures alone with apply false. Comp and Clean are one undo step each",
+    r#"{"mix?":"integer","revision?":"integer","op?":"state|input|start|punch|stop|comp|clean","input?":"integer|null","at?":"integer","to?":"integer","track?":"integer","count_in?":"number","along?":"boolean","parts?":"[{clip,from,to}]","clip?":"integer","apply?":"boolean (default true)"}"#,
     r#"{"mix":"integer","revision":"integer","on":"boolean","recording":"boolean","seconds":"number","count_in":"number","level_db":"number|null","peak_db":"number|null","too_loud":"boolean","input_late_ms":"number|null","alignment_ms":"number|null","inputs":"[string]","input":"integer|null","along":"boolean","clip":"integer|null","last_clip":"integer|null","comp":"[integer]|null","cleanup":"object|null","changed":"boolean"}"#,
     r#"{"op":"state"}"#,
 );
@@ -21,6 +21,14 @@ pub(super) fn record(app: &mut App, p: &P) -> Reply {
     let (mut clip, mut comp, mut cleanup) = (None, None, None);
     match op {
         "state" => {}
+        "input" => {
+            if app.mix_recorder(id).is_none() {
+                return Err(refused(OFF));
+            }
+            let input = p.get("input").ok_or_else(|| invalid("Choose an input or give null for the system input"))?;
+            let input = if input.is_null() { None } else { Some(of::<usize>("input", input)?) };
+            app.mix_armed_input(id, input).map_err(refused)?;
+        }
         "start" | "punch" => {
             if app.mix_recorder(id).is_none() {
                 return Err(refused(OFF));
@@ -66,7 +74,7 @@ pub(super) fn record(app: &mut App, p: &P) -> Reply {
             let apply = !p.has("apply") || p.bool("apply")?;
             cleanup = Some(app.mix_take_clean(id, clip, apply).map_err(refused)?);
         }
-        other => return Err(invalid(format!("op: {other:?} is not state, start, punch, stop, comp or clean"))),
+        other => return Err(invalid(format!("op: {other:?} is not state, input, start, punch, stop, comp or clean"))),
     }
     let mix = app.mixes.get(id).map_err(refused)?;
     let r = app.mix_recorder(id);

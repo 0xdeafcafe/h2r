@@ -371,17 +371,32 @@ impl App {
     }
 
     /// Turns to microphone `to` of those there are, or the system's choice.
-    /// It is on already: which one hears is still the person's.
-    pub fn mix_choose_input(&mut self, to: Option<usize>, by: ByHand) -> Result<(), String> {
-        let recorder = self.mixes.recorder.as_ref().ok_or(OFF)?;
-        let id = recorder.mix;
+    pub fn mix_choose_input(&mut self, to: Option<usize>, _by: ByHand) -> Result<(), String> {
+        let id = self.mixes.recorder.as_ref().ok_or(OFF)?.mix;
+        self.mix_armed_input(id, to)
+    }
+
+    /// Changes the device within a local arm. Open it before replacing the
+    /// active ear so a refused device choice preserves the current arm.
+    pub fn mix_armed_input(&mut self, id: u64, to: Option<usize>) -> Result<(), String> {
+        let recorder = self.mix_recorder(id).ok_or(OFF)?;
+        if self.front_mix() != Some(id) {
+            return Err("bring its Sound screen to the front to choose an input".into());
+        }
         if recorder.is_taking() {
             return Err("end the take before changing the microphone".into());
         }
-        self.mixes.kept.chosen = to.map(|n| {
+        let chosen = to.map(|n| {
             self.mixes.kept.inputs.get(n).map(|i| i.id.clone()).ok_or("that microphone is not in the list")
         }).transpose()?;
-        self.mix_listen(id, by)
+        if self.mixes.kept.chosen == chosen && recorder.ear.lost().is_none() {
+            return Ok(());
+        }
+        let ear = ears::open(chosen.as_deref())?;
+        self.mixes.kept.chosen = chosen;
+        self.mixes.kept.listing = Some(ears::list());
+        self.mix_hears(id, ear);
+        Ok(())
     }
 
     /// Whether the rest of the sound plays along with a take.

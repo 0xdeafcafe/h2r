@@ -313,7 +313,7 @@ fn a_call_records_only_while_a_person_has_the_microphone_on() {
     let t = Temp::new("mix-api-record");
     let (mut api, mut app) = open(&t);
     let (api, app) = (&mut api, &mut app);
-    for op in ["start", "stop"] {
+    for op in ["input", "start", "punch", "stop"] {
         let e = api.call(app, m::MIX_RECORD, json!({"op": op})).unwrap_err();
         assert_eq!(e.code, code::REFUSED);
         assert!(e.message.contains("Only a person can turn it on, by pressing Record"), "{e}");
