@@ -95,7 +95,7 @@ pub(crate) struct Frame<'a> {
     pub name: &'a str,
     pub at: [f32; 4],
     /// Caption below this whole picture, even when the frame is inset.
-    /// Layers and highlights have their name on the frame itself.
+    /// Otherwise the name sits above the frame.
     pub below: Option<[f32; 4]>,
 }
 
@@ -425,13 +425,13 @@ impl Flat<'_> {
         }
         let hovered = parts.iter().find(|(_, on)| on.hovered).map(|(i, _)| *i);
         view.over = hovered;
-        self.paint_parts(&dl, &place, hovered, &grips);
-        self.paint_held(ui, &dl, &place);
-        self.paint_wrongs(ui, &dl, &place, &wrongs);
         if let Some(measure) = &self.measure {
             self.paint_distances(ui, &dl, &place, measure);
             self.paint_rulers(ui, &dl, &place, measure);
         }
+        self.paint_wrongs(ui, &dl, &place, &wrongs);
+        self.paint_parts(&dl, &place, hovered, &grips);
+        self.paint_held(ui, &dl, &place);
         for (i, to) in lines.into_iter().enumerate() {
             let Some(to) = to else { continue };
             let p = place.to([to, to]);
@@ -706,7 +706,9 @@ impl Flat<'_> {
     fn caption(&self, place: &Place, frame: &Frame<'_>) -> [f32; 4] {
         let Some(cell) = frame.below else {
             let (a, b) = place.rect(&frame.at);
-            return [a[0] + space::ICON, a[1], b[0] - space::ICON, a[1] + size::ROW];
+            let top = a[1] - size::CAPTION_LINE - space::EDGE;
+            let top = if top >= place.corner[1] { top } else { a[1] };
+            return [a[0], top, b[0], top + size::CAPTION_LINE];
         };
         let centre = |c: [f32; 4]| place.to([(c[0] + c[2]) * 0.5, c[3]]);
         let [x, y] = centre(cell);
@@ -725,15 +727,16 @@ impl Flat<'_> {
         let (a, b) = place.rect(&frame.at);
         dashed_frame(dl, a, b);
         let [left, top, right, bottom] = self.caption(place, frame);
-        let wide = (right - left).min(ui.calc_text_size(frame.name)[0]);
+        let _small = super::words::push_caption(ui);
+        let wide = (right - left).min(plate_width(ui, frame.name));
         let x = if frame.below.is_some() { ((left + right - wide) * 0.5).floor() } else { left };
         let caption = if self.picture.is_some() {
-            fill(dl, [x, top], [x + wide, bottom], t::MARK_EDGE);
+            fill(dl, [x, top], [x + wide, bottom], measure::BACK);
             t::MARK
         } else {
             t::LABEL
         };
-        text(ui, dl, x, top, bottom - top, wide, caption, frame.name);
+        text(ui, dl, x + space::ICON, top, bottom - top, wide - 2.0 * space::ICON, caption, frame.name);
     }
 
     fn paint_parts(&self, dl: &Paint, place: &Place, hovered: Option<usize>, grips: &[(Side, Touch)]) {
@@ -754,25 +757,34 @@ impl Flat<'_> {
         }
         if let Some([from, to]) = self.held {
             let (from, to) = (place.to(from), place.to(to));
-            dl.add_line(from, to, theme::ink(t::STAGE_GOLD)).build();
+            let bend = [to[0], from[1]];
+            for (p, q) in [(from, bend), (bend, to)] {
+                if p != q {
+                    dl.add_line(p, q, theme::ink(t::STAGE_GOLD)).thickness(2.0).build();
+                }
+            }
             dl.add_circle(from, HELD, theme::ink(t::STAGE_GOLD)).filled(true).build();
         }
         let Some((_, part)) = self.picked() else { return };
         let (a, b) = place.rect(&part.at);
-        dl.add_rect(a, b, theme::ink(t::ACCENT)).thickness(2.0).build();
+        dl.add_rect(a, b, theme::ink(t::STAGE_LINK)).thickness(2.0).build();
         for (side, on) in grips {
             let c = grip_at(a, b, *side);
             let half = GRIP * 0.5;
             let (p, q) = (c.map(|v| (v - half).round()), c.map(|v| (v + half).round()));
             fill(dl, p, q, on.ease(t::MARK, t::ACCENT, t::ACCENT_PRESS));
-            line(dl, p, q, t::ACCENT);
+            line(dl, p, q, t::ACCENT_PRESS);
         }
     }
 }
 
 /// The outline of a safe area, shared by flat pictures and their thumbnails.
 pub(super) fn dashed_frame(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
-    let ink = theme::ink(t::MARK);
+    dashed(dl, a, b, theme::faded(theme::motion::blend(t::STAGE_LINK, t::MARK, 0.72), 0.76));
+}
+
+fn dashed(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
+    let ink = theme::ink(colour);
     for (i, along) in [(0, [a, [b[0], a[1]]]), (0, [[a[0], b[1]], b]), (1, [a, [a[0], b[1]]]), (1, [[b[0], a[1]], b])] {
         let [from, to] = along;
         let mut p = from[i];
@@ -780,7 +792,6 @@ pub(super) fn dashed_frame(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
             let end = (p + DASH).min(to[i]);
             let (mut x, mut y) = (from, from);
             (x[i], y[i]) = (p, end);
-            dl.add_line(x, y, theme::ink(t::MARK_EDGE)).thickness(3.0).build();
             dl.add_line(x, y, ink).build();
             p += 2.0 * DASH;
         }
