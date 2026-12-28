@@ -18,7 +18,7 @@ use super::params::vec3;
 use super::tag_fields::resolve;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
-use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target};
+use crate::app::interact::{ClipAction, LinkField, PasteTo, Payload, Source, Target};
 use crate::app::shortcuts::{self, Context, Run};
 use crate::app::{Action, Refused};
 
@@ -29,7 +29,7 @@ pub struct Interact;
 const CLIP: &str = r#"{"kind":"placements|element|block|field|tag|text|null","summary":"string|null","text":"string|null (what the system clipboard holds)","clip":"object|null (the clip as JSON: placements carry their entries' bytes as hex)"}"#;
 const DID: &str = r#"{"did":"[string] (the status lines)","index?":"integer (the first element a paste or a copy made)","renumbered?":"integer (index fields into the list that followed their elements)","unchecked?":"integer (index numbers in pasted elements left as copied: they counted another tag's or list's entries)","copied?":"{lists,elements,data}","clipboard":"the clipboard.get reply"}"#;
 const SOURCE: &str = r#"{"what":"selection|placements|field|fields|element|elements|tag|text","placements?":"[{block,index}]","tag?":"string (a tag of the open map; for what=tag, tag:<group>:<path>)","path?":"string (a field's path, or an element's: parts[1]; for what=fields the element's, empty for the root; for what=elements the list's: parts)","names?":"[string] (what=fields: the field names to copy)","indices?":"[integer] (what=elements: the elements of the list, in any order)","from?":"integer (what=elements: the first of a range)","to?":"integer (what=elements: the last of the range)","text?":"string"}"#;
-const DROP: &str = r#"{"payload":"{tag: \"tag:<group>:<path>\"} | {files: [path]} | {element: {tag,path}} | {placements: [{block,index}]}","target":"{field: {tag,path}} | {viewport: [x,y,z]} | {surface: {origin: [x,y,z], dir: [x,y,z], narrow?: boolean}} | {list: {tag,path}} | {element: {tag,path}} | {placement: {block,index}} | {layer: id} | {window: {package?}}","discard?":"boolean (a dropped map or variant may replace unsaved edits)"}"#;
+const DROP: &str = r#"{"payload":"{tag: \"tag:<group>:<path>\"} | {field: {tag,path}} | {files: [path]} | {element: {tag,path}} | {placements: [{block,index}]}","target":"{tag: \"tag:<group>:<path>\"} | {field: {tag,path}} | {viewport: [x,y,z]} | {surface: {origin: [x,y,z], dir: [x,y,z], narrow?: boolean}} | {list: {tag,path}} | {element: {tag,path}} | {placement: {block,index}} | {layer: id} | {window: {package?}}","discard?":"boolean (a dropped map or variant may replace unsaved edits)"}"#;
 
 impl Provider for Interact {
     fn methods(&self) -> Vec<MethodDef> {
@@ -98,7 +98,7 @@ impl Provider for Interact {
             ),
             def(
                 m::DROP_APPLY,
-                "Let the drag go: what drop.check said, as one undo step. REFUSED with drop.check's reason; UNSAVED when a dropped map or variant would replace unsaved edits (`discard`)",
+                "Let the drag go as one undo step. A field payload links the tag named by a tag address, another field, or a placement. REFUSED gives drop.check's reason. UNSAVED when a dropped map or variant would replace unsaved edits (`discard`).",
                 DROP,
                 r#"{"did":"[string]"}"#,
                 r#"{"payload":{"placements":[{"block":"weapons","index":0}]},"target":{"layer":"weapons"}}"#,
@@ -313,8 +313,8 @@ fn one_key<'a>(v: &'a Value, what: &str, keys: &str) -> Result<(&'a str, &'a Val
 }
 
 fn drop_parts(app: &mut App, p: &P) -> Result<(Payload, Target), RpcError> {
-    const PAYLOADS: &str = "{tag}, {files}, {element}, {placements}";
-    const TARGETS: &str = "{field}, {viewport}, {surface}, {list}, {element}, {placement}, {layer}, {window}";
+    const PAYLOADS: &str = "{tag}, {field}, {files}, {element}, {placements}";
+    const TARGETS: &str = "{tag}, {field}, {viewport}, {surface}, {list}, {element}, {placement}, {layer}, {window}";
     // The tag document is the open map's before anything is looked up.
     app.sync_tags();
     let payload = p.get("payload").ok_or_else(|| bad("payload is required"))?;
@@ -326,6 +326,12 @@ fn drop_parts(app: &mut App, p: &P) -> Result<(Payload, Target), RpcError> {
             } else {
                 format!("tag:{tag}")
             })
+        }
+        ("field", v) => {
+            let (tag, path) = tag_path(app, v, "payload.field")?;
+            let from = LinkField::new(app.shown_tags(), app.link_map(), tag, &path)
+                .ok_or_else(|| bad("The field's tag is not open"))?;
+            Payload::Link(from)
         }
         ("files", v) => {
             let files: Option<Vec<PathBuf>> = v
@@ -343,6 +349,7 @@ fn drop_parts(app: &mut App, p: &P) -> Result<(Payload, Target), RpcError> {
     };
     let target = p.get("target").ok_or_else(|| bad("target is required"))?;
     let target = match one_key(target, "target", TARGETS)? {
+        ("tag", v) => Target::Tag(v.as_str().ok_or_else(|| bad("target.tag: expected a tag address"))?.to_owned()),
         ("field", v) => {
             let (tag, path) = tag_path(app, v, "target.field")?;
             Target::Field { tag, path }

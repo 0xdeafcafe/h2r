@@ -583,6 +583,8 @@ pub struct LibraryState {
     pub asked: bool,
     /// Its search takes the keys at the next draw (Cmd+L, `shell.open {page: "tags"}`).
     pub focus: bool,
+    /// Words handed over from a field's picker.
+    pub(crate) search: Option<String>,
     /// It held the keyboard on the last frame.
     pub inside: bool,
 }
@@ -612,6 +614,8 @@ pub struct AssistantPane {
 /// The frame's state in the App.
 #[derive(Default)]
 pub struct Frame {
+    /// Targets used by the link picker and linker during this session.
+    pub(crate) recent_links: Vec<tags::repo::TagKey>,
     /// The page whose tab was unpinned: it closes when another takes the front.
     pub loose_page: Option<super::shell::Page>,
     /// Last evaluated gameplay overlay, shared by the Level view and snapshots.
