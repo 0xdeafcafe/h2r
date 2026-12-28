@@ -156,7 +156,7 @@ fn what_is_wrong_is_marked_with_its_remedy() {
     );
     assert_eq!(hull[1].words, "hull has no version for minor damage");
     let lamp = of("lamp");
-    assert_eq!(lamp[0].words, "lamp has lamp_destroyed that no step shows");
+    assert_eq!(lamp[0].words, "lamp has a version no step shows: lamp_destroyed");
     assert_eq!(lamp[0].offer.as_ref().unwrap().0, "Show them");
 }
 
