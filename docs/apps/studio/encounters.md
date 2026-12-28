@@ -32,12 +32,11 @@ its primary and secondary areas. Editing a shared order affects every squad
 that uses it. Secondary areas alone do not cause a retreat.
 
 **Called by** lists spawn actions found in the open events script. **When
-they come** shows each trigger, delay and repeat setting. Select a row to
-open that action in Event. An empty cell says nothing about calls from other
+they come** shows each trigger, delay and repeat setting. Select a row or choose **Open event** to open that action in Event. An empty cell says nothing about calls from other
 scripts or calls the event reader cannot understand.
 
 ```text
- [new squad][member][point] | [move][turn][drop] | snap | [in the game]
+ [new squad][member][point] | [move][turn][drop] | snap
  +---------------------------------------+  +-- Squad -----------------+
  | the picture                           |  | Name                     |
  |                                       |  | Who     character, team  |
@@ -55,7 +54,7 @@ scripts or calls the event reader cannot understand.
 | **New squad**, **Member**, **Firing point** | what a press on the picture puts there, below. One that has nothing to go into is grey and says what to pick. Pressed again, a press only picks |
 | **Move**, **Turn** | the handles on the picked member or firing point. Only a member turns |
 | **Drop to the ground** | lowers it onto the ground under it. End does the same |
-| **In the game** | reads the running game's AI ([Live AI](#live-ai)). Grey with no paired game |
+| **In the game** in the list below the picture | reads the running game's AI ([Live AI](#live-ai)). Grey with no paired game |
 | The Squad pane | what is picked. A member keeps its squad over it and a firing point its area, and has its own rows in a band under theirs. Pick its squad or area in the list to return to the parent |
 | The square at the right of a value | filled when the value is not the map's own. A press puts it back. Members and firing points have none: their place in the map moves as others come and go |
 | **Fill the area** | adds firing points round an area, by count, room and ground ([below](#on-the-picture)) |

@@ -22,8 +22,13 @@ use crate::app::{Action, App, EncounterAction};
 use crate::ui::console::{AskSubject, ask_about_squad};
 use crate::ui::kit::button::{Tool, named_tool};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
+#[cfg(feature = "native")]
+use crate::ui::kit::layout::Pad;
 use crate::ui::kit::tips::Bound;
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::size;
+#[cfg(feature = "native")]
+use crate::ui::kit::tokens::space;
 use crate::ui::kit::{bar, feedback};
 use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
 use crate::viewport::GizmoOp;
@@ -36,10 +41,10 @@ use names::Names;
 pub(in crate::ui::screens) use names::TEAMS;
 
 /// What a press on the level puts there, as the bar has them.
-const PUTS: [(Placing, &str, &str); 3] = [
-    (Placing::Squad, "squad-put-squad", "New squad"),
-    (Placing::Start, "squad-put-member", "Member"),
-    (Placing::Position, "squad-put-point", "Firing point"),
+const PUTS: [(Placing, &str, &str, &str); 3] = [
+    (Placing::Squad, "squad-put-squad", "New squad", "Places a squad with its first member"),
+    (Placing::Start, "squad-put-member", "Member", "Places a member of the picked squad"),
+    (Placing::Position, "squad-put-point", "Firing point", "Places a firing point in the picked area"),
 ];
 
 #[derive(Default)]
@@ -80,10 +85,6 @@ fn put_off(app: &App, put: Placing) -> Option<&'static str> {
     }
 }
 
-/// The line under the pane that asks an agent about the squad.
-#[cfg(feature = "native")]
-const ASK_H: f32 = size::BUTTON + 2.0 * space::ICON;
-
 impl Hand for Squads {
     fn tool(&self) -> WorldTool {
         WorldTool::Squad
@@ -105,7 +106,7 @@ impl Hand for Squads {
         let ui = cx.ui;
         let full = cx.app.squad_growth_off();
         let now = cx.app.encounters.placing;
-        for (n, (put, id, name)) in PUTS.into_iter().enumerate() {
+        for (n, (put, id, name, does)) in PUTS.into_iter().enumerate() {
             if n > 0 {
                 bar::next(ui);
             }
@@ -113,7 +114,7 @@ impl Hand for Squads {
             let on = now == Some(put);
             // Pressed again, a press only picks.
             let _off = crate::ui::kit::touch::disabled::off(ui, off);
-            if named_tool(ui, name, id, on) {
+            if crate::ui::kit::tips::told(ui, named_tool(ui, name, id, on), does) {
                 cx.actions.push(Action::Encounter(EncounterAction::Arm((!on).then_some(put))));
             }
         }
@@ -141,13 +142,6 @@ impl Hand for Squads {
         }
         bar::gap(ui);
         parts::snap(cx);
-        bar::gap(ui);
-        let live = cx.app.encounters.live.is_on();
-        let no_game = paired_endpoint(cx.app.pairing.published.as_ref()).err().filter(|_| !live);
-        let does = "Shows who is alive in the running game, where they are and what they do";
-        if Tool::new("squad-live", Icon::Show, "In the game", does).switch(live).off(no_game.as_deref()).show(ui) {
-            cx.actions.push(Action::Encounter(EncounterAction::Live(!live)));
-        }
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
@@ -271,7 +265,7 @@ impl Hand for Squads {
 impl Squads {
     fn right(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [w, h] = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let full = cx.app.squad_growth_off();
         let mut fill = cx.app.encounters.fill;
         let events = cx.app.events_now();
@@ -280,9 +274,16 @@ impl Squads {
         let picked = cx.app.desk().encounter_selected();
         // No agent runs beside the browser's.
         #[cfg(feature = "native")]
-        let ask = if squad_of(picked).is_some() { ASK_H } else { 0.0 };
-        #[cfg(not(feature = "native"))]
-        let ask = 0.0;
+        if squad_of(picked).is_some() {
+            pane.bottom(size::PANE_TOOLS, |foot| {
+                foot.pad(Pad::sides(space::EDGE, space::ICON)).draw(ui, |_| {
+                    let subject = subject(cx.app);
+                    let view = subject.as_ref().and_then(|s| cx.app.agent_view(&s.subject));
+                    ask_about_squad(ui, subject, view, cx.actions);
+                });
+            });
+        }
+        let body = pane.rest();
         if let Some(state) = readable(cx.app) {
             match picked {
                 None => {
@@ -296,7 +297,7 @@ impl Squads {
                     let ready = cx.app.encounters.placing == Some(Placing::Squad);
                     let act = (!ready && full.is_none()).then_some(("New squad", "Choose where its first member stands"));
                     let detail = full.as_deref().unwrap_or(if words == "Pick a squad" { "Use the Squads list below." } else { "" });
-                    if feedback::empty(ui, "squad-first", Icon::Squad, words, detail, act, [w, h]) {
+                    if body.draw(ui, |area| feedback::empty(ui, "squad-first", Icon::Squad, words, detail, act, area.size())) == Some(true) {
                         acts.push(EncounterAction::Arm(Some(Placing::Squad)));
                     }
                 }
@@ -315,7 +316,7 @@ impl Squads {
                         focused: cx.focused,
                         acts: &mut acts,
                     };
-                    self.form.show(&mut about, target, [w, (h - ask).max(1.0)]);
+                    self.form.show(&mut about, target, body);
                 }
             }
         }
@@ -324,14 +325,6 @@ impl Squads {
         }
         cx.app.encounters.fill = fill;
         cx.actions.extend(acts.into_iter().map(Action::Encounter));
-        #[cfg(feature = "native")]
-        if ask > 0.0 {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-            let subject = subject(cx.app);
-            let view = subject.as_ref().and_then(|s| cx.app.agent_view(&s.subject));
-            ask_about_squad(ui, subject, view, cx.actions);
-        }
     }
 
     fn foot(&mut self, cx: &mut Cx<'_, '_>) {

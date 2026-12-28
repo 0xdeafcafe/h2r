@@ -115,6 +115,35 @@ pub struct Jobs {
 pub(crate) use log::BakePage;
 
 impl Jobs {
+    /// Put a recorded row in the job list without creating a job task.
+    pub(crate) fn tour_entry(
+        &mut self,
+        dir: &Path,
+        key: &str,
+        state: &'static str,
+        line: &str,
+    ) -> Result<(), String> {
+        let spec = CATALOG.iter().find(|spec| spec.key == key).ok_or("Unknown stand-in job")?;
+        let started = now_ms();
+        let (path, file) = self.open_log(dir, started)?;
+        let mut log = Log::new(file);
+        log.line("stdout", line.to_owned());
+        log.flush();
+        self.entries.push_back(Entry {
+            id: self.last_id,
+            spec,
+            params: json!({"stand_in": true}),
+            started,
+            ended: if state == "running" { 0 } else { started + 1 },
+            path,
+            log,
+            state,
+            task: None,
+            stopping: false,
+        });
+        Ok(())
+    }
+
     pub(crate) fn bake_pages(&self, id: u64) -> impl DoubleEndedIterator<Item = &BakePage> {
         self.entries.iter().find(|e| e.id == id).into_iter()
             .flat_map(|e| &e.log.ring.lines).filter_map(|line| line.page.as_ref())

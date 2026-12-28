@@ -20,6 +20,7 @@ use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Stick, across, flow, solve};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -248,34 +249,40 @@ pub(super) fn rows(ui: &Ui, wide: f32, tall: f32, now: Colour) -> Option<Colour>
 
 /// The row of one's own, before there are any.
 fn yours(ui: &Ui, wide: f32, now: Colour) {
-    let [x, y] = ui.cursor_screen_pos();
-    let dl = theme::paint();
-    text(ui, &dl, x, y, ROW, NAME_W, t::LABEL, "Yours");
-    text(ui, &dl, x + NAME_W + space::edge(), y, ROW, wide - NAME_W - space::edge() - size::TOOL, t::DIM, "The star keeps a colour here");
-    ui.set_cursor_screen_pos([x + wide - size::TOOL, y]);
-    more(ui, now);
+    let area = Area::here(ui, [wide, ROW]);
+    across(ui, area.size(), &[Len::Is(NAME_W), Len::REST, Len::Is(size::TOOL)], space::WORD, |n, cell| match n {
+        0 => words(ui, cell, t::LABEL, "Yours"),
+        1 => words(ui, cell, t::DIM, "The star keeps a colour here"),
+        _ => more(ui, now),
+    });
     let takes = |c: &Carried| matches!(c.what, Cargo::Colour(_)).then(|| Ok("Keep it in Yours".to_owned()));
-    if let Some(Carried { what: Cargo::Colour(c), .. }) = drag::land(ui, [x, y], [x + wide, y + ROW], takes) {
+    let (a, b) = area.corners();
+    if let Some(Carried { what: Cargo::Colour(c), .. }) = drag::land(ui, a, b, takes) {
         ask(Ask::Keep(c));
     }
-    end_at(ui, [x, y + ROW]);
+}
+
+fn words(ui: &Ui, area: Area, ink: [f32; 4], words: &str) {
+    let ([x, y], _) = area.corners();
+    text(ui, &theme::paint(), x, y, area.height(), area.width(), ink, words);
 }
 
 /// The game's sets are not read yet.
 fn unread(ui: &Ui, wide: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    text(ui, &theme::paint(), x, y, ROW, NAME_W, t::LABEL, "The game's");
-    let left = x + NAME_W + space::edge();
-    if let Some(busy) = BUSY.with(|b| b.borrow().clone()) {
-        text(ui, &theme::paint(), left, y, ROW, wide - NAME_W - space::edge(), t::DIM, &busy);
-    } else {
-        ui.set_cursor_screen_pos([left, mid(y, ROW, size::button())]);
-        let does = "Reads the colours of the Covenant, the Forerunners, the humans and each level's sky from your disc";
-        if Button::new("colour-sets-read", "Read them from the disc", does).tone(Tone::Link).show(ui) {
-            ask(Ask::Read);
+    across(ui, [wide, ROW], &[Len::Is(NAME_W), Len::REST], space::WORD, |n, cell| {
+        if n == 0 {
+            words(ui, cell, t::LABEL, "The game's");
+        } else if let Some(busy) = BUSY.with(|b| b.borrow().clone()) {
+            words(ui, cell, t::DIM, &busy);
+        } else {
+            cell.stick(Stick::Left, [cell.width(), size::button()]).draw(ui, |_| {
+                let does = "Reads the colours of the Covenant, the Forerunners, the humans and each level's sky from your disc";
+                if Button::new("colour-sets-read", "Read them from the disc", does).tone(Tone::Link).show(ui) {
+                    ask(Ask::Read);
+                }
+            });
         }
-    }
-    end_at(ui, [x, y + ROW]);
+    });
 }
 
 /// The menu of the sets.
@@ -306,46 +313,68 @@ fn fit(room: f32) -> usize {
 }
 
 fn row(ui: &Ui, set: &Set, wide: f32, now: Colour, adds: bool) -> Option<Colour> {
-    let [x, y] = ui.cursor_screen_pos();
-    let own = set.source == Source::Own;
-    head(ui, set, now);
-    let left = x + NAME_W + space::edge();
-    let room = wide - NAME_W - space::edge() - if adds { size::TOOL } else { 0.0 };
+    let mut parts = vec![Len::Is(NAME_W), Len::REST];
+    if adds {
+        parts.push(Len::Is(size::TOOL));
+    }
+    let room = solve(&parts, wide, space::WORD)[1].1;
     let all = set.swatches.len();
     let too_many = all > fit(room);
     let open = too_many && OPENED.with(|o| o.borrow().contains(&set.key));
     let cols = if too_many { fit(room - CHIP - APART) } else { fit(room) };
+    let rows = if open { all.div_ceil(cols) } else { 1 };
+    let area = Area::here(ui, [wide, rows as f32 * ROW]);
     let mut picked = None;
-    for (n, s) in set.swatches.iter().enumerate().take(if open { all } else { cols }) {
-        let at = [left + (n % cols) as f32 * (CHIP + APART), y + (n / cols) as f32 * ROW + (ROW - CHIP) * 0.5];
-        ui.set_cursor_screen_pos(at);
-        if chip(ui, set, n, s, now) {
-            picked = Some(s.colour);
+    across(ui, area.size(), &parts, space::WORD, |n, column| match n {
+        0 => {
+            column.stick(Stick::TopLeft, [column.width(), ROW]).draw(ui, |area| head(ui, set, now, area.width()));
         }
-    }
-    if too_many {
-        ui.set_cursor_screen_pos([left + room - CHIP, y + (ROW - CHIP) * 0.5]);
-        let (icon, name) = if open { (Icon::Remove, "Fewer") } else { (Icon::More, "All of them") };
-        let does = format!("{} has {all} colours", set.name);
-        if Tool::new(&format!("colour-set-all-{}", set.key), icon, name, &does).side(CHIP).show(ui) {
-            OPENED.with(|o| {
-                let mut o = o.borrow_mut();
-                if open { o.retain(|k| *k != set.key) } else { o.push(set.key.clone()) }
-            });
+        1 => {
+            picked = chips(ui, column, set, now, cols, open, too_many);
         }
-    }
-    if adds {
-        ui.set_cursor_screen_pos([x + wide - size::TOOL, y]);
-        more(ui, now);
-    }
-    let foot = y + (if open { all.div_ceil(cols) } else { 1 }) as f32 * ROW;
-    if own {
+        _ => {
+            column.stick(Stick::Top, [size::TOOL; 2]).draw(ui, |_| more(ui, now));
+        }
+    });
+    if set.source == Source::Own {
         let takes = |c: &Carried| matches!(c.what, Cargo::Colour(_)).then(|| Ok(format!("Put it in {}", set.name)));
-        if let Some(Carried { what: Cargo::Colour(colour), .. }) = drag::land(ui, [x, y], [x + wide, foot], takes) {
+        let (a, b) = area.corners();
+        if let Some(Carried { what: Cargo::Colour(colour), .. }) = drag::land(ui, a, b, takes) {
             ask(Ask::Put { set: set.key.clone(), colour });
         }
     }
-    end_at(ui, [x, foot]);
+    picked
+}
+
+fn chips(ui: &Ui, area: Area, set: &Set, now: Colour, cols: usize, open: bool, too_many: bool) -> Option<Colour> {
+    let mut dock = Dock::new(ui, area);
+    let more = too_many.then(|| dock.gap(APART).cut(Edge::Right, Len::Is(CHIP)));
+    let count = set.swatches.len();
+    let shown = if open { count } else { cols.min(count) };
+    let mut picked = None;
+    dock.rest().draw(ui, |area| {
+        flow(ui, area.width(), [APART, 0.0], &vec![[CHIP, ROW]; shown], |n, cell| {
+            cell.stick(Stick::Centre, [CHIP; 2]).draw(ui, |_| {
+                if chip(ui, set, n, &set.swatches[n], now) {
+                    picked = Some(set.swatches[n].colour);
+                }
+            });
+        });
+    });
+    if let Some(more) = more {
+        let (icon, name) = if open { (Icon::Remove, "Fewer") } else { (Icon::More, "All of them") };
+        let does = format!("{} has {count} colours", set.name);
+        more.stick(Stick::TopRight, [CHIP, ROW]).draw(ui, |cell| {
+            cell.stick(Stick::Centre, [CHIP; 2]).draw(ui, |_| {
+                if Tool::new(&format!("colour-set-all-{}", set.key), icon, name, &does).side(CHIP).show(ui) {
+                    OPENED.with(|o| {
+                        let mut o = o.borrow_mut();
+                        if open { o.retain(|k| *k != set.key) } else { o.push(set.key.clone()) }
+                    });
+                }
+            });
+        });
+    }
     picked
 }
 
@@ -386,9 +415,8 @@ fn rename(key: &str, name: &str) {
 }
 
 /// A set's name, and what is done with all of it.
-fn head(ui: &Ui, set: &Set, now: Colour) {
-    let [x, y] = ui.cursor_screen_pos();
-    if naming(ui, &set.key, NAME_W, |name| ask(Ask::Rename { set: set.key.clone(), name })) {
+fn head(ui: &Ui, set: &Set, now: Colour, width: f32) {
+    if naming(ui, &set.key, width, |name| ask(Ask::Rename { set: set.key.clone(), name })) {
         return;
     }
     let count = match set.swatches.len() {
@@ -396,8 +424,9 @@ fn head(ui: &Ui, set: &Set, now: Colour) {
         n => format!("{n} colours"),
     };
     let tip = Tip::new(&set.name, set.source.does()).note(&count).beside();
-    let on = tight(ui, || touch(ui, &format!("##colour-set-{}", set.key), [NAME_W, ROW], &tip));
-    text(ui, &theme::paint(), x, y, ROW, NAME_W, on.ease(t::LABEL, t::TEXT, t::TEXT), &set.name);
+    let on = tight(ui, || touch(ui, &format!("##colour-set-{}", set.key), [width, ROW], &tip));
+    let [x, y] = on.min;
+    text(ui, &theme::paint(), x, y, ROW, width, on.ease(t::LABEL, t::TEXT, t::TEXT), &set.name);
     on.ring(ui, &theme::paint(), false);
     if set.source == Source::Own && rename::requested(ui, &on) {
         rename(&set.key, &set.name);
@@ -464,15 +493,15 @@ fn chip(ui: &Ui, set: &Set, n: usize, s: &Swatch, now: Colour) -> bool {
 pub(super) fn gradients(ui: &Ui, wide: f32, tall: f32, this: &Clip, refuses: impl Fn(&Clip) -> Option<&'static str>) -> Option<Clip> {
     WANTED.set(true);
     let all = GRADIENTS.with(|g| g.borrow().clone());
-    let [x, y] = ui.cursor_screen_pos();
     let keep = Button::new("colour-gradient-keep", "Keep this one", "Puts it with these, saved with the package").tone(Tone::Link);
     let w = keep.natural(ui);
-    text(ui, &theme::paint(), x, y, size::row(), wide - w - space::edge(), t::DIM, "Gradients kept");
-    ui.set_cursor_screen_pos([x + wide - w, mid(y, size::row(), size::button())]);
-    if keep.show(ui) {
-        ask(Ask::KeepGradient(this.clone()));
-    }
-    end_at(ui, [x, y + size::row() + space::icon()]);
+    across(ui, [wide, size::row()], &[Len::REST, Len::Is(w)], space::WORD, |n, cell| {
+        if n == 0 {
+            words(ui, cell, t::DIM, "Gradients kept");
+        } else if keep.show(ui) {
+            ask(Ask::KeepGradient(this.clone()));
+        }
+    });
     let mut picked = None;
     room(ui, "##colour-gradients", wide, tall, || {
         if all.is_empty() {

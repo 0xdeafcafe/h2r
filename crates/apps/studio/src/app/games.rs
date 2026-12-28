@@ -532,7 +532,14 @@ struct Read {
 /// What a level lacks, and the read of the store it is from.
 type LeftOut = (Arc<[GameRead]>, StoreGame, Vec<String>, Arc<[Reason]>);
 
+pub(crate) struct TourCatalogue {
+    pub rows: Arc<[Row]>,
+    pub far: Option<Far>,
+    pub log: Option<(StoreGame, Vec<super::imports::LogLine>)>,
+}
+
 pub struct Games {
+    pub(crate) tour: Option<TourCatalogue>,
     list: Kept<List>,
     pick: Pick,
     queue: Vec<Waiting>,
@@ -560,6 +567,7 @@ impl Default for Games {
 impl Games {
     fn with(list: Kept<List>) -> Self {
         Self {
+            tour: None,
             list,
             pick: Pick::First,
             queue: Vec::new(),
@@ -775,6 +783,9 @@ impl App {
     /// The rows of the page, made again only when what they are from has
     /// changed.
     pub fn games_rows(&mut self) -> Arc<[Row]> {
+        if let Some(tour) = &self.games.tour {
+            return tour.rows.clone();
+        }
         let store = self.imports_read(false);
         let look = self.content_look();
         let rest = format!(
@@ -802,6 +813,9 @@ impl App {
 
     /// How far the conversion that runs is; none while none runs.
     pub fn games_far(&self) -> Option<Far> {
+        if let Some(tour) = &self.games.tour {
+            return tour.far.clone();
+        }
         let p = self.content_progress().filter(|p| p.finished.is_none())?;
         let source = self.content_source(&p.source).ok();
         let mut far = far_of(&p, stem_of(source.as_ref()));

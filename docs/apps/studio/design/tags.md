@@ -7,14 +7,14 @@ Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try
 Switch: none.
 
 ```text
- warthog > Vehicle > Seats > 0 warthog_d     Edits apply to [Everywhere on this map] [Find a field] [Form|Vehicle|Bytes] […]
+ Vehicle > warthog > Seats > 0 warthog_d     Edits apply to [Only coagulation] [Find a field] [Form|Vehicle|Bytes] […]
  | Object
  |  Bounding radius      [2.40                world units]
  |  Acceleration scale   [1.20                           ]  was 1.00
  |  Model                [warthog             open find x]
- | Seats [0 warthog_d                    Driver v] < 1 of 8 >   [+] […]
- || Label                [warthog_d                     ]
- || Camera tracks   0  driver                                   [+] […]
+ | Seats 8                                                       [+] […]
+ | 0 warthog_d   Driver    | Label           [warthog_d              ]
+ | 1 warthog_p   Passenger | Camera tracks   0  driver           [+] […]
 ```
 
 The fields and lists are the kit's [tag forms](../component-kit.md#tag-forms).
@@ -24,15 +24,17 @@ What each field type edits is in [tag-fields.md](../tag-fields.md).
 
 | Part | Click | Else |
 |---|---|---|
-| A step of the path | Goes there | Right click: its siblings |
-| Edits apply to | **Only here**, **Everywhere on this map** or **In every map**, with all that uses the tag ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)) | ⌥⌘E. Gold edge while it is not every map |
+| A step of the path | Follows the link. The kind and tag name lead to the selected entry or field. The last step is plain | Right click: its siblings |
+| Edits apply to | **Only here**, **Everywhere on this map** or **In every map**, with all that uses the tag ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map)) | ⌥⌘E. The closed choice shows the level when it fits, otherwise **This map** |
 | Find a field | Results at the left of the form, including flag names | ⌘F. Up and Down walk them and the form follows |
 | Form, Bytes | The same field in the other view | ⌘⇧B |
-| Vehicle, Biped, Weapon | Its model and how it is put together | These three open on Form |
+| Vehicle, Biped, Weapon | Open its model from the whole-tag menu | These three open on Form. A narrow view switch also lists their editors |
 | Wave, Lips, Music, Lines, Structure | The sound, loop, dialogue or level structure in the same document | The view switch folds to a menu when space runs short |
 | … | Unsaved count, Changes, Running game, Ask Agent and actions for the whole tag | Copy a reference, open in World, import, export or keep a checkpoint |
 
-With no level open there is no choice and the bar says **In every map**.
+The closed choice reads **Every level**, **Only** followed by the level name,
+or **Only here**. A long level name contracts to **This map**.
+With no level open there is no choice.
 **Edits apply to** sets the reach of the next edit. Choose the package
 with **Saves to** beside the main **Save**. Back and Forward remember the
 view. On desktop the game status opens **Running game → Objects** for
@@ -54,9 +56,17 @@ the tag. Back returns to the view you left.
 | **Steer in 3D** beside a marker, a camera, a bone or a joint | Places it over the model ([below](#steer-in-3d)) |
 | ⌘C, ⌘V on rows | Copies fields by name, so they paste into another tag |
 
-The whole row darkens under the pointer. The value column keeps its width
-and flags line up in a grid. A deeper level takes its rail from the label's
-side. A number and its unit, a pair of limits or a vector share the column.
+The whole row darkens under the pointer. Values share a column up to
+440 points wide. Beside search results the label takes 124 points and
+the value up to 304. Beside a short list the entry has its own 112-point
+label column. A deeper level takes its rail from the label's side. A number and its unit, a pair of limits or a vector share the column.
+
+The vehicle form leads with type, flags, forward and reverse speed, turn
+rate and Seats. Each seat starts with its label, entry marker, entry radius,
+turn limits and flags. The rest of the definition follows. **Its own fields
+first** changes the order of the sections and keeps those controls together.
+A scalar at zero shows the start of its bar even
+when it has no range.
 
 A block of 2–40 entries at least 720 pt wide shows the entries beside
 the fields. Narrower, longer and nested lists use the title's drop-down.
@@ -69,6 +79,10 @@ A blue bar is a change for every level. A gold bar is a change for this level
 alone, and the grey words after the field say what it is everywhere else.
 
 ### Flags
+
+Flags stand two to a line when the captions fit. The compact view shortens
+long vehicle and seat captions. Hover or expand to read the full names.
+Both searches use the full names.
 
 A field with more than ten named flags starts compact. It shows every
 named flag that is on or changed, then fills up to eight in definition
@@ -134,14 +148,14 @@ game on this machine is being played. In the [browser](../../studio-web/web-edit
 |---|---|
 | [Larger pictures](upscale.md) | Check space and time, build a local 2x or 4x pack, stop a build or switch the pack on for the next level |
 | Pieces, [Objects](#objects), Tags | Pieces to place, objects and their parts, or individual tags. The art bible's cards and articles are available where installed |
-| All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
+| All levels | The choice beside Tags lists all levels, this level, changed or favourites. In a narrow Library, Objects moves to the filter menu, then the sides fold into a single choice. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
 | Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, **Put in** the package, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags. A class's name or code (`weapon`, `weap:`) narrows to it |
 | Follows | The tag in front. On this level's tags, also the tag of what is picked in the World (`LibraryUi::follow_placed`) |
-| Filter | In Objects choose **In this level** or **All levels**. In Tags arrange by folder or class, choose origins and levels, or **Go to the open tag** |
-| New tag | Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists everything else there is to make |
+| Filter | In Pieces choose the game on desktop. In Objects choose **In this level** or **All levels**. In Tags arrange by folder or class, choose origins and levels, or **Go to the open tag** |
+| New tag | In the Tags filter menu. Makes one beside the tag picked. Held, right-clicked, or Down on it, it lists everything else there is to make |
 
 ## Beside the form
 
@@ -149,7 +163,7 @@ game on this machine is being played. In the [browser](../../studio-web/web-edit
 |---|---|
 | Preview | A model that fills the pane, turned by a drag or a [controller](../component-kit.md#a-controller), a sound, a picture, an effect. **Edit on tracks** opens a sound on the Sound screen. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
 | Curve | The field's plot, editable sets and colour stops. Close returns the space to the other panes |
-| Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. **Put in** the package saves this tag's changes and no other's (`App::put_in_package`). Right click: the same, **On in** the package that holds it, and **Levels it is for** |
+| Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. In the filter menu, **Put in** the package saves this tag's changes and no other's (`App::put_in_package`). Right click: the same, **On in** the package that holds it, and **Levels it is for** |
 | Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field. **Outline in the level** in Used by frames each placement the tag is in ([world.md](world.md#where-a-tag-is-used)) |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |
 
@@ -176,8 +190,19 @@ Drag to orbit around the model and scroll towards the pointer. Resizing the
 pane or changing a variant refits the view until you move the camera. Press
 **F** or **See it whole** to frame the model again.
 
-The settings above the picture use one aligned column for their names
-and one for their controls. **Parts** sits beside **Variant** when there are
+On a vehicle the tabs read **Drive**, **Look**, **Damage**, **Materials**.
+On a weapon they read **Fire**, **Look**, **Materials**. In the vehicle's
+**Preview settings**, **Fire** leaves the vehicle to try a weapon.
+If the model has a turret region or a turret fitting, **Turret** over the
+picture previews its parts or the variants that carry them. It leaves the
+tag unchanged. The readout at the foot describes the displayed model.
+
+**Changes** groups edits by tag and shows the scope key below the rows.
+An unchanged tag shows its name and a zero count. A filter with no matches
+offers directions back to **Every change**.
+
+**Preview settings** holds the model's lighting, **See it whole** and
+**Show in the game**. Names and controls each share one column. **Parts** sits beside **Variant** when there are
 parts to choose. If the materials move, **Time** and the run button appear.
 The tag's hover card shows its model and attachments in Studio light with Auto brightness.
 [Preview lighting](../level-lights.md#the-light-of-an-objects-picture)

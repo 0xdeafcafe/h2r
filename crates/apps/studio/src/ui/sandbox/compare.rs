@@ -23,7 +23,7 @@ use crate::ui::kit::row::{Row, Table};
 use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size};
-use crate::ui::kit::{bar, keys, tabs, words, works::Works};
+use crate::ui::kit::{bar, keys, tabs, touch, words, works::Works};
 use crate::ui::shell::Cx;
 
 const GAMES: [&str; 3] = ["Halo", "Halo 2", "Halo 3"];

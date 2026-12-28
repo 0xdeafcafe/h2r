@@ -32,7 +32,7 @@ use crate::ui::kit::keys as kit_keys;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, scroll};
+use crate::ui::kit::touch::fill;
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 use crate::voice::{Engine, VoiceError};
@@ -45,8 +45,8 @@ const SHOWS: [(&str, &str); 2] = [
     ("Set up", "How the voice stands, and what it needs to say new lines (2)"),
 ];
 const FILTER: &str = "##voice-filter-list";
-const FIND_W: f32 = 200.0;
-const STOP_W: f32 = 72.0;
+const FIND_W: f32 = size::LEFT.1[0];
+const STOP_W: f32 = size::VALUE_ROW_NUMBER;
 /// The room at the page's sides.
 const MARGIN: f32 = 2.0 * space::EDGE;
 
@@ -346,16 +346,13 @@ impl Voice {
 
     /// The lines: the new one, then what the voice said and says.
     fn page(&mut self, cx: &mut Cx<'_, '_>, voice: &str) {
+        use crate::ui::kit::layout::{Area, Pad};
         let ui = cx.ui;
-        let room = cx.room;
-        scroll(ui, "##voice-page", room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            let w = ui.content_region_avail()[0];
-            ui.set_cursor_screen_pos([x + MARGIN, y + space::EDGE]);
-            self.say.draw(cx, voice, w - 2.0 * MARGIN, &mut self.ears, &mut self.lines);
-            let below = ui.cursor_screen_pos()[1] + space::EDGE;
-            ui.set_cursor_screen_pos([x, below]);
-            self.lines.draw(cx, voice, w, &mut self.ears);
+        Area::here(ui, cx.room).scroll(ui, "##voice-page", |column| {
+            column.inset(Pad::sides(MARGIN, space::EDGE), |entry| {
+                entry.put(|w| self.say.draw(cx, voice, w, &mut self.ears, &mut self.lines));
+            });
+            column.put(|w| self.lines.draw(cx, voice, w, &mut self.ears));
         });
     }
 
@@ -495,12 +492,10 @@ impl Screen for Voice {
         if cx.app.takes_left() > 0 {
             crate::perf::keep_drawing("voice");
         }
-        let at = ui.cursor_screen_pos();
         match cx.app.voices.pane {
             Shows::Lines => self.page(cx, &voice),
             Shows::Setup => self.setup.draw(cx, &voice),
         }
-        end_at(ui, [at[0], at[1] + cx.room[1]]);
         self.lines.removal(cx, &voice);
         self.status = self.words(cx.app, &voice);
         crate::ui::kit::touch::settle_cursor(ui);

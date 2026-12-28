@@ -48,7 +48,13 @@ fn shoot(h: &mut Headless, app: &mut App, state: &str, controls: &[&str]) {
                 && r[2] > r[0] && r[3] > r[1], "{state} {w} {id}: {r:?}");
         }
         if controls.contains(&MORE) {
-            let (last, _) = h.scene.find("##maker-picture-output-3").unwrap();
+            let (before, _) = h.scene.find(BEFORE).unwrap();
+            let mut last = before;
+            for n in 0..4 {
+                let (right, _) = h.scene.find(&format!("##maker-picture-output-{n}")).unwrap();
+                assert!(right[0] >= last[2] && right[1] == before[1] && right[3] == before[3], "{state} {w}: result {n} falls out of the strip");
+                last = right;
+            }
             let (more, _) = h.scene.find(MORE).unwrap();
             assert!(more[0] >= last[2], "{state} {w}: More like this covers the result strip");
         }

@@ -22,7 +22,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::Draft;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::screens::parts::facts::band;
 #[cfg(feature = "native")]
 use crate::ui::screens::parts::thumbnail;
@@ -54,13 +54,12 @@ impl Default for LevelSide {
 }
 
 impl LevelSide {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
-        let ui = cx.ui;
+    fn read(&mut self, cx: &Cx<'_, '_>) -> bool {
         // A map file opened by itself is no map of the source.
         let named = cx.app.loaded_map().or_else(|| cx.app.session.map_name().filter(|_| cx.app.session.source().is_some()));
         let Some(map) = named.map(str::to_owned) else {
-            land::say(ui, Level::Info, "Save the level to give it a name and a picture");
-            return;
+            self.read = None;
+            return false;
         };
         let session = &cx.app.session;
         let placements = (session.cache_type() == Some(map::CacheType::Multiplayer)).then(|| session.placement_rev());
@@ -68,6 +67,41 @@ impl LevelSide {
         if self.read.as_ref().is_none_or(|r| r.of != of) {
             let facts = cx.app.map_facts();
             self.read = Some(Read { kind: cx.app.level_kind(facts.as_ref()), of, facts, starts: None });
+        }
+        true
+    }
+
+    pub(super) fn snapshot(&mut self, cx: &mut Cx<'_, '_>) -> super::Snapshot {
+        self.read(cx);
+        let mut out = super::Snapshot::default();
+        out.add("Name", land::level(cx.app));
+        if let Some(read) = &self.read {
+            out.add("Kind", &read.kind);
+            if let Some(f) = &read.facts {
+                out.add("Map", &f.name);
+                out.add("Size", format!("{} MB", f.megabytes()));
+                out.add("Checksum", f.checksum_hex());
+                out.add("Level tag", &f.scenario_path);
+                if f.multiplayer() {
+                    out.add("Plays as", f.game_types.join(", "));
+                }
+                if let Some([now, most]) = cx.app.level_limits(f).faces {
+                    out.add("Faces", format!("{now} of {most}"));
+                }
+            }
+        }
+        #[cfg(feature = "native")]
+        if let Some(card) = cx.app.level_card() {
+            out.add("Says", &card.description);
+        }
+        out
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if !self.read(cx) {
+            land::say(ui, Level::Info, "Save the level to give it a name and a picture");
+            return;
         }
         self.told(cx);
         let Self { shut, read, .. } = self;
@@ -243,16 +277,14 @@ fn mission(cx: &Cx<'_, '_>, facts: &MapFacts, cached: &mut Option<(u64, u16, usi
 /// The game types, two across: a tick for each that what is placed in the
 /// level makes playable.
 fn plays(ui: &Ui, facts: &MapFacts) {
-    let [x, y] = ui.cursor_screen_pos();
-    let half = ((ui.content_region_avail()[0] - 2.0 * space::EDGE) * 0.5).floor().max(1.0);
-    let mut rows = 0;
-    for (n, (name, has, needs)) in facts.plays().enumerate() {
-        let does = if has { format!("The level has {needs}") } else { format!("It needs {needs}, and the level has none") };
-        rows = n / 2 + 1;
-        ui.set_cursor_screen_pos([x + space::EDGE + (n % 2) as f32 * half, y + (n / 2) as f32 * size::ROW]);
-        button::has(ui, &format!("level-plays-{n}"), &Tip::new(name, &does), has, half);
-    }
-    end_at(ui, [x, y + rows as f32 * size::ROW]);
+    let games = facts.plays().collect::<Vec<_>>();
+    crate::ui::screens::parts::inset(ui, Pad::sides(space::EDGE, 0.0), |width| {
+        layout::tiles(ui, width, [size::FORM_INLINE_MIN, size::ROW], 0.0, games.len(), |n, tile| {
+            let (name, has, needs) = &games[n];
+            let does = if *has { format!("The level has {needs}") } else { format!("It needs {needs}, and the level has none") };
+            button::has(ui, &format!("level-plays-{n}"), &Tip::new(name, &does), *has, tile.width());
+        });
+    });
 }
 
 /// How near the level is to what a game can hold.

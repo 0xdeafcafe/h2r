@@ -8,7 +8,7 @@ use dear_imgui_rs::Ui;
 
 use super::damage::{at_step, comes_at, comes_with, comes_with_all, made, of_its};
 use super::looks::{of_points, of_share, own_health_words};
-use super::parts::{EFFECTS, HURTS, LASTING, Names, SHADERS, THINGS, percent, property, short, tidy, words_in};
+use super::parts::{EFFECTS, HURTS, LASTING, Names, SHADERS, THINGS, actions, percent, property, short, tidy, words_in};
 use super::picture::{CARD, View};
 use super::{Bench, Desk, Facts};
 use crate::app::model_damage::edit::{Edit, StepEdit};
@@ -23,18 +23,15 @@ use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::{Property, band};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::layout::{self, Len, Pad};
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::popup_anchor;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::picture_actions;
 use crate::ui::shell::Cx;
-
-/// Pictures of versions in a row.
-const ACROSS: usize = 3;
-const GAP: f32 = space::ICON;
 
 /// What may bring a step, as the tag says it and as the screen does.
 const HIT_BY: [(&str, &str); 3] = [
@@ -102,6 +99,16 @@ fn listed(words: &[&str]) -> String {
     }
 }
 
+fn inspector_menu<'ui>(ui: &'ui Ui, id: &str, on: &crate::ui::kit::touch::Touch) -> Option<popup_anchor::AnchoredPopup<'ui>> {
+    let popup = format!("##{id}-context");
+    let asked = on.asks_menu(ui);
+    if asked || ui.is_popup_open(&popup) {
+        let width = size::RIGHT.0.min(ui.io().display_size()[0]);
+        popup_anchor::next_popup_size([width, 0.0], [width, f32::MAX]);
+    }
+    menu::context_at(ui, id, on.rect(), asked)
+}
+
 impl Side {
     /// A band, and whether what is under it shows.
     pub(super) fn band(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, starts: bool) -> bool {
@@ -118,13 +125,13 @@ impl Side {
         let part = desk.part.clone().filter(|p| f.setup.regions.iter().any(|r| r.name == *p));
         if bench == Bench::Damage {
             let plan = plan?;
-            self.warned(cx, f, desk, &plan, part.as_deref());
             self.step(cx, f, desk, view, &plan, part.as_deref());
             self.health(cx, f, desk, &plan, part.as_deref());
+            self.seats(cx, f, desk, &plan);
             if part.is_some() {
                 self.hit_by(cx, f, desk, &plan, part.as_deref());
             }
-            self.seats(cx, f, desk, &plan);
+            self.warned(cx, f, desk, &plan, part.as_deref());
             return None;
         }
         if let Some(point) = desk.point.clone() {
@@ -139,9 +146,11 @@ impl Side {
             return None;
         };
         self.versions(cx, f, desk, view, &part);
+        if let Some(plan) = &plan {
+            self.health(cx, f, desk, plan, Some(&part));
+        }
         self.made_of(cx, f, desk, &part);
         let plan = plan?;
-        self.health(cx, f, desk, &plan, Some(&part));
         self.hit_by(cx, f, desk, &plan, Some(&part));
         self.steps(cx.ui, desk, &plan, &part)
     }
@@ -231,29 +240,25 @@ impl Side {
         let look = f.look();
         let wears = look.map(|v| v.wears(part, &versions));
         let words = look.map_or_else(|| "of a model with no look".to_owned(), |v| format!("in {}", v.name));
-        if !self.band(ui, "side-version", part, &words, true) {
+        if !self.band(ui, "side-version", "Version", &words, true) {
             return;
         }
         let off = f.off().or(look.is_none().then_some("Make a look first: New from this"));
-        let [x, y] = ui.cursor_screen_pos();
-        let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        let w = ((room - (ACROSS - 1) as f32 * GAP) / ACROSS as f32).floor().max(40.0);
-        let names: Vec<Option<&String>> = versions.iter().map(Some).chain([None]).collect();
-        for (n, name) in names.iter().enumerate() {
-            let at = [x + space::EDGE + (n % ACROSS) as f32 * (w + GAP), y + GAP + (n / ACROSS) as f32 * (SMALL[1] + GAP)];
-            ui.set_cursor_screen_pos(at);
+        let gap = space::word();
+        let card = |n: usize, area: layout::Area| {
+            let name = versions.get(n);
             let picture = name.and_then(|v| view.version(cx, f, part, v));
             let selected = match (&wears, name) {
-                (Some(Wears::One(on)), Some(v)) => on == *v,
+                (Some(Wears::One(on)), Some(v)) => on == v,
                 (Some(Wears::Nothing), None) => true,
                 _ => false,
             };
-            let said = name.map_or_else(|| "leaves it off".to_owned(), |v| shown_when(f.plan.as_deref(), part, v, selected));
+            let said = name.map_or_else(String::new, |v| shown_when(f.plan.as_deref(), part, v, selected));
             let id = format!("version-{part}-{n}");
-            let words = name.map_or("None", |v| v.as_str());
+            let words = name.map_or("Leave it off", |v| v.as_str());
             let tip = Tip::new(words, "The look always wears this one. Drag it onto the picture, or rest on it to try it on");
             let card = Card { id: &id, tip, note: &said, picture, icon: Icon::Crate, selected, off };
-            let on = card.small(ui, w, if name.is_none() { "None" } else { "" });
+            let on = card.small(ui, area.width(), if name.is_none() { "None" } else { "" });
             if on.hovered && !drag::carrying() {
                 desk.trying = Some((part.to_owned(), name.cloned()));
             }
@@ -267,9 +272,12 @@ impl Side {
             if let Some(look) = look.filter(|_| on.clicked && off.is_none()) {
                 desk.edit(cx.app, f, SetupEdit::Dress(vec![Garment { index: look.index, region: part.to_owned(), permutation: name.cloned() }]));
             }
-        }
-        let rows = names.len().div_ceil(ACROSS) as f32;
-        end_at(ui, [x, y + 2.0 * GAP + rows * (SMALL[1] + GAP)]);
+        };
+        layout::column(ui, |column| {
+            column.inset(Pad::sides(space::edge(), 0.0), |body| {
+                body.put(|width| layout::tiles(ui, width, SMALL, gap, versions.len() + 1, card));
+            });
+        });
         self.chances(cx, f, desk, part, &versions, wears.as_ref());
     }
 
@@ -278,26 +286,47 @@ impl Side {
         let ui = cx.ui;
         let Some(look) = f.look() else { return };
         let several = matches!(wears, Some(Wears::Chance(_)));
-        let words = wears.filter(|_| several).map(Wears::words).unwrap_or_default();
-        if !self.band(ui, "side-chance", "Chance", &words, several) {
-            return;
-        }
+        let selected = match wears {
+            Some(Wears::One(name)) => Some(Some(name)),
+            Some(Wears::Nothing) => Some(None),
+            _ => None,
+        };
         let row = look.regions.iter().find(|r| r.region == part);
-        for name in versions.iter().map(Some).chain([None]) {
+        let mut field = |name: Option<&String>, inline: bool| {
             let has = row.and_then(|r| r.permutations.iter().find(|p| match name {
                 Some(name) => !p.hidden && p.name == *name,
                 None => p.hidden,
             }));
-            let now = has.map_or(0.0, |p| p.probability * 100.0);
+            let now = has.map_or(if inline { 100.0 } else { 0.0 }, |p| p.probability * 100.0);
             let words = name.map_or("None", |v| v.as_str());
             let id = format!("chance-{part}-{words}");
             let tip = Tip::new(words, "How often the look wears this one, beside the others");
-            let mut to = None;
-            property(ui, &id, tip, "", f.off(), |w| {
+            let label = if inline { Tip::new("Chance", tip.does).note("Right click for the chances of the other versions") } else { tip };
+            let (mut to, mut anchor) = (None, None);
+            Property { id: &id, tip: label, off: f.off(), ..Property::default() }.show(ui, |w, name| {
+                anchor = Some(*name);
                 to = desk.draft.number(ui, &format!("{id}-field"), tip, now, w, |n| n.step(1.0, 0).unit("%").ends([0.0, 100.0]).off(f.off()));
             });
             if let Some(v) = to {
                 desk.edit(cx.app, f, SetupEdit::Chance { index: look.index, region: part.to_owned(), permutation: name.cloned(), probability: v / 100.0 });
+            }
+            anchor
+        };
+        let names = || versions.iter().map(Some).chain([None]);
+        if let Some(selected) = selected {
+            if let Some(anchor) = field(selected, true)
+                && let Some(_popup) = inspector_menu(ui, "side-chance", &anchor)
+            {
+                for name in names().filter(|name| *name != selected) {
+                    field(name, false);
+                }
+            }
+        } else {
+            let words = wears.map(Wears::words).unwrap_or_default();
+            if self.band(ui, "side-chance", "Chance", &words, several) {
+                for name in names() {
+                    field(name, false);
+                }
             }
         }
     }
@@ -313,29 +342,33 @@ impl Side {
             self.made_of = Some((key, list));
         }
         let list = self.made_of.as_ref().map(|(_, l)| l.clone()).unwrap_or_default();
-        let words = frame::plural(list.len(), "material", "materials");
-        if list.is_empty() || !self.band(ui, "side-made-of", "Made of", &words, true) {
+        if list.is_empty() || !self.band(ui, "side-made-of", "Made of", "", true) {
             return;
         }
         let off = (cx.app.browsing().is_some()).then_some("Open the level to change what it is made of");
-        for (n, (at, shader)) in list.iter().enumerate() {
-            let words = if list.len() == 1 { "Material".to_owned() } else { format!("Material {}", n + 1) };
-            let tip = Tip::new(&words, "What this much of the part is drawn with. Other parts with the same one change too");
+        for (at, shader) in list.iter() {
+            let words = if shader.is_empty() { "Material" } else { short(shader) };
+            let tip = Tip::new(words, "What this much of the part is drawn with. Other parts with the same one change too");
             let id = format!("made-of-{at}");
             let target = picture_actions::material(shader.clone());
             let mut to = None;
             let mut picked = false;
             Property { id: &id, tip, off, ..Property::default() }.show(ui, |w, name| {
                 let names = Names { id: &id, tip, now: shader, takes: &SHADERS, off };
-                let show_maker = !shader.is_empty();
-                let room = if show_maker { (w - size::FIELD - space::FIELD).max(1.0) } else { w };
-                let [x, y] = ui.cursor_screen_pos();
-                to = desk.picking.field(cx, names, room);
-                if show_maker {
-                    ui.set_cursor_screen_pos([x + room + space::FIELD, y]);
-                    picked = picture_actions::tool(ui, &format!("{id}-maker"), size::FIELD, &target, cx.actions)
-                        || name.clicked || name.focused;
+                if shader.is_empty() {
+                    to = desk.picking.field(cx, names, w);
+                    return;
                 }
+                picked = name.clicked || name.focused;
+                let height = size::field();
+                let cells = [Len::REST, Len::Is(height)];
+                layout::across(ui, [w, height], &cells, space::FIELD, |n, cell| {
+                    if n == 0 {
+                        to = desk.picking.field(cx, names, cell.width());
+                    } else {
+                        picked |= picture_actions::tool(ui, &format!("{id}-maker"), cell.width(), &target, cx.actions);
+                    }
+                });
             });
             picture_actions::remember(cx.app, target, picked);
             if let Some(Some(shader)) = to
@@ -389,12 +422,8 @@ impl Side {
             if let Some(look) = f.look() {
                 let refusal = cx.app.own_health_refusal(&f.setup, look.index);
                 let (words, does) = own_health_words(cx.app, f, look.index);
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
-                if Button::new("health-own", words, does).off(refusal.as_deref()).show(ui) {
-                    desk.own_health(cx.app, f, look.index, cx.actions);
-                }
-                end_at(ui, [x, y + size::BUTTON + 2.0 * space::WORD]);
+                let button = Button::new("health-own", words, does).off(refusal.as_deref());
+                actions(ui, space::GROUP, [button], |_| desk.own_health(cx.app, f, look.index, cx.actions));
             }
             return;
         };
@@ -403,7 +432,7 @@ impl Side {
         if let Some(v) = number("health-share", Tip::new("Share", "How much of the whole's health it holds. The others keep theirs"), share * 100.0, "%", [0.0, 100.0], (0.5, 1), "") {
             edit = Some(of_share(part, v / 100.0));
         }
-        if let Some(v) = number("health-points", Tip::new("Holds", "The same, in points"), all, "", [0.0, plan.health.max(1.0)], (0.5, 1), &of) {
+        if let Some(v) = number("health-points", Tip::new("Holds", "The same, in points"), all, &of, [0.0, plan.health.max(1.0)], (0.5, 1), "") {
             edit = Some(of_points(part, v));
         }
         let (now, whole) = section.map_or((0.0, 0.0), |s| (s.mends_after, s.all_back_in));
@@ -429,22 +458,23 @@ impl Side {
             return;
         }
         words_in(ui, "A hit on any of these is a hit on it. Each belongs to one part.");
-        for (n, material) in plan.materials.iter().enumerate() {
-            let mut is = on.contains(material);
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            let tip = Tip::new(material, "A hit on this material is a hit on the part");
-            let flipped = check(ui, &format!("hit-by-{n}"), &tip, &mut is, false, f.off());
-            end_at(ui, [x, y + size::ROW]);
-            if flipped {
-                let mut all = on.clone();
-                all.retain(|m| m != material);
-                if is {
-                    all.push(material.clone());
+        layout::column(ui, |column| {
+            column.inset(Pad::sides(space::edge(), 0.0), |body| {
+                for (n, material) in plan.materials.iter().enumerate() {
+                    let mut is = on.contains(material);
+                    let tip = Tip::new(material, "A hit on this material is a hit on the part");
+                    let flipped = body.put(|_| check(ui, &format!("hit-by-{n}"), &tip, &mut is, false, f.off()));
+                    if flipped {
+                        let mut all = on.clone();
+                        all.retain(|m| m != material);
+                        if is {
+                            all.push(material.clone());
+                        }
+                        desk.damage(cx.app, f, false, &[Edit::Part { part: part.to_owned(), share: None, points: None, mends_after: None, all_back_in: None, hit_by: Some(all) }]);
+                    }
                 }
-                desk.damage(cx.app, f, false, &[Edit::Part { part: part.to_owned(), share: None, points: None, mends_after: None, all_back_in: None, hit_by: Some(all) }]);
-            }
-        }
+            });
+        });
     }
 
     /// The part's steps, a row each: a press goes to it in Damage.
@@ -475,13 +505,9 @@ impl Side {
         for (n, warning) in plan.warnings().into_iter().filter(|w| part.is_some() && w.part.as_deref() == part).enumerate() {
             words_in(ui, &format!("{}.", warning.words));
             let Some((words, edits)) = warning.offer else { continue };
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
             let id = format!("damage-offer-{n}");
-            if Button::new(&id, words, "Puts it right, as one step of Undo").off(f.off()).show(ui) {
-                desk.damage(cx.app, f, true, &edits);
-            }
-            end_at(ui, [x, y + size::BUTTON + space::WORD]);
+            let button = Button::new(&id, words, "Puts it right, as one step of Undo").off(f.off());
+            actions(ui, 0.0, [button], |_| desk.damage(cx.app, f, true, &edits));
         }
     }
 
@@ -514,13 +540,8 @@ impl Side {
         let Some(step) = plan.step(part, state).cloned() else {
             if self.band(ui, "side-when", who, state.words(), true) {
                 words_in(ui, "Nothing happens here yet.");
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y]);
                 let add = Button::new("step-make", "Add a step", "It comes when so much is left, and shows the version named for it").icon(Icon::Add).off(f.off());
-                if add.show(ui) {
-                    desk.damage(cx.app, f, true, &made(plan, part, state, state.usual()));
-                }
-                end_at(ui, [x, y + size::BUTTON + space::WORD]);
+                actions(ui, 0.0, [add], |_| desk.damage(cx.app, f, true, &made(plan, part, state, state.usual())));
             }
             return;
         };
@@ -542,20 +563,14 @@ impl Side {
         }
         let key = format!("{who}-{}", state.id());
         let own = Some(step.section) == plan.section(part).map(|s| s.index);
-        if let Some(part) = part {
-            const OF: [&str; 2] = ["Its own health", "All of it is gone"];
-            let whole = Some(step.section) == plan.whole;
-            let tip = Tip::new("Goes by", "Its own health, or the whole's: then it comes when there is none left");
-            let on = if own { 0 } else if whole { 1 } else { OF.len() };
-            if let Some(n) = choice(ui, "step-goes-by", tip, &OF, on, &plan.when(Some(part), step), off) {
-                edits.extend(if n == 0 { comes_at(plan, Some(part), state, step.left) } else { comes_with_all(plan, part, state) });
-            }
-        }
         let with = comes_with(plan, part, step);
         let of = with.unwrap_or_else(|| of_its(plan, part));
-        let tip = Tip::new("Left", "How much is left when it comes. A number typed here goes by its own health");
-        let mut to = None;
-        property(ui, "step-left", tip, &of, off, |w| {
+        let tip = Tip::new("Left", "How much is left when it comes. A number typed here goes by its own health")
+            .note(&of);
+        let label = tip.note("Right click for the other trigger settings");
+        let (mut to, mut anchor) = (None, None);
+        Property { id: "step-left", tip: label, off, ..Property::default() }.show(ui, |w, name| {
+            anchor = Some(*name);
             to = desk.draft.number(ui, &format!("step-left-{key}"), tip, step.left * 100.0, w, |n| n.step(1.0, 0).unit("%").ends([0.0, 100.0]).off(off));
         });
         if let Some(v) = to {
@@ -575,11 +590,24 @@ impl Side {
         if let Some(v) = second("step-waits", Tip::new("Waits", "How long after that it happens"), step.waits, " s", [0.0, 600.0], (0.01, 2)) {
             edits.push(here(StepEdit { waits: Some(v), ..StepEdit::default() }));
         }
-        if let Some(v) = second("step-skip", Tip::new("Does not come", "How often it does not happen at all"), step.skip * 100.0, "%", [0.0, 100.0], (1.0, 0)) {
-            edits.push(here(StepEdit { skip: Some(v / 100.0), ..StepEdit::default() }));
-        }
-        if own && step.needs > 0.0 {
-            words_in(ui, &format!("Only a single hit of {} of it brings it.", percent(step.needs)));
+        if let Some(anchor) = anchor
+            && let Some(_popup) = inspector_menu(ui, "step-trigger", &anchor)
+        {
+            if let Some(part) = part {
+                const OF: [&str; 2] = ["Its own health", "All of it is gone"];
+                let whole = Some(step.section) == plan.whole;
+                let tip = Tip::new("Goes by", "Its own health, or the whole's: then it comes when there is none left");
+                let on = if own { 0 } else if whole { 1 } else { OF.len() };
+                if let Some(n) = choice(ui, "step-goes-by", tip, &OF, on, &plan.when(Some(part), step), off) {
+                    edits.extend(if n == 0 { comes_at(plan, Some(part), state, step.left) } else { comes_with_all(plan, part, state) });
+                }
+            }
+            if let Some(v) = second("step-skip", Tip::new("Does not come", "How often it does not happen at all"), step.skip * 100.0, "%", [0.0, 100.0], (1.0, 0)) {
+                edits.push(here(StepEdit { skip: Some(v / 100.0), ..StepEdit::default() }));
+            }
+            if own && step.needs > 0.0 {
+                words_in(ui, &format!("Only a single hit of {} of it brings it.", percent(step.needs)));
+            }
         }
     }
 
@@ -627,24 +655,9 @@ impl Side {
             if let Some(keeps) = names_tag(cx, desk, "step-keeps", tip, &LASTING, v.keeps_playing.as_deref(), off) {
                 edits.push(here(StepEdit { keeps_playing: Some(keeps), ..StepEdit::default() }));
             }
-            if v.keeps_playing.is_some()
-                && let Some(at) = place("step-keeps-at", "At", v.keeps_at.as_ref())
-            {
-                edits.push(here(StepEdit { keeps_at: Some(at), ..StepEdit::default() }));
-            }
-        }
-        if step.waits > 0.0
-            && let Some(plays) = names_tag(cx, desk, "step-waits-plays", Tip::new("While it waits", "The effect that plays until it comes"), &EFFECTS, step.waits_plays.as_deref(), off)
-        {
-            edits.push(here(StepEdit { waits_plays: Some(plays), ..StepEdit::default() }));
         }
         if let Some(hurts) = names_tag(cx, desk, "step-hurts", Tip::new("Hurts", "The harm it does to what is near: a blast"), &HURTS, step.hurts.as_deref(), off) {
             edits.push(here(StepEdit { hurts: Some(hurts), ..StepEdit::default() }));
-        }
-        if step.hurts.is_some()
-            && let Some(at) = place("step-hurts-at", "At", step.hurts_at.as_ref())
-        {
-            edits.push(here(StepEdit { hurts_at: Some(at), ..StepEdit::default() }));
         }
         edits.extend(breaks(ui, f, plan, step, off).map(here));
 
@@ -664,7 +677,10 @@ impl Side {
         });
         let stops: Vec<&str> = STOPS.iter().filter(|(flag, _)| step.has(flag)).map(|(_, words)| *words).collect();
         let tip = Tip::new("Stops", "What it can no longer do");
-        property(ui, "step-stops", tip, "", off, |w| {
+        let label = tip.note("Right click for additional effect settings");
+        let mut anchor = None;
+        Property { id: "step-stops", tip: label, off, ..Property::default() }.show(ui, |w, name| {
+            anchor = Some(*name);
             Combo::new("step-stops-field", tip, &listed(&stops), w).off(off).list(ui, || {
                 for (flag, words) in STOPS {
                     let on = step.has(flag);
@@ -679,6 +695,25 @@ impl Side {
                 }
             });
         });
+        if let Some(anchor) = anchor
+            && let Some(_popup) = inspector_menu(ui, "step-extra-effects", &anchor)
+        {
+            if let Some(v) = version.filter(|v| v.keeps_playing.is_some())
+                && let Some(at) = place("step-keeps-at", "At", v.keeps_at.as_ref())
+            {
+                edits.push(here(StepEdit { keeps_at: Some(at), ..StepEdit::default() }));
+            }
+            if step.waits > 0.0
+                && let Some(plays) = names_tag(cx, desk, "step-waits-plays", Tip::new("While it waits", "The effect that plays until it comes"), &EFFECTS, step.waits_plays.as_deref(), off)
+            {
+                edits.push(here(StepEdit { waits_plays: Some(plays), ..StepEdit::default() }));
+            }
+            if step.hurts.is_some()
+                && let Some(at) = place("step-hurts-at", "At", step.hurts_at.as_ref())
+            {
+                edits.push(here(StepEdit { hurts_at: Some(at), ..StepEdit::default() }));
+            }
+        }
     }
 
     /// The names of its seats: the damage's own, then the thing's.

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use dear_imgui_rs::{FocusedFlags, Key, ListClipper, PopupQueryFlags, Ui};
+use dear_imgui_rs::{FocusedFlags, Key, ListClipper, MouseButton, PopupQueryFlags, Ui, WindowHoveredFlags};
 use map::TagId;
 use timeline::host_clock::Instant;
 
@@ -34,9 +34,13 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::keys as kit_keys;
-use crate::ui::kit::row::{self, Row};
+use crate::ui::kit::layout::{Area, Dock, Edge, Len, Pad};
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::pane;
+use crate::ui::kit::popup_anchor::Rect;
+use crate::ui::kit::row::{self, Row, Rows};
 use crate::ui::kit::tokens::{self as k, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
+use crate::ui::kit::touch::text;
 use crate::ui::library::{group_code, grouped};
 use crate::ui::tags::{TagsUi, changes, go_to, keys};
 
@@ -389,14 +393,14 @@ fn count_words(n: usize, changed: bool, values: bool, entry: bool, asked: bool) 
 
 /// The list, over the whole of the window it is drawn in.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: &mut Vec<Action>) {
+    let _face = pane::window::face(ui);
     let query = st.panel.settings.search.clone();
     st.found.everywhere.take_if(|words| *words != query);
     if st.found.everywhere.is_some() {
         return everywhere(ui, app, st, &query, actions);
     }
     read(app, st, id);
-    let [w, h] = ui.content_region_avail();
-    let [x, y] = ui.cursor_screen_pos();
+    let mut dock = Dock::new(ui, Area::here(ui, ui.content_region_avail()));
     let changed = st.panel.settings.changed;
     let entry = !scope(app, id).is_empty();
     let count = st.found.in_order().count();
@@ -405,7 +409,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: 
 
     let key = if st.panel.block_keys { None } else { pressed(ui, st.found.typing) };
     st.panel.block_keys |= key.is_some();
-    if row::found(ui, "tag-found-close", &count_words(count, changed, values, entry, !query.is_empty()), &query) || key == Some(Pressed::Close) {
+    let heading = dock.cut(Edge::Top, Len::Is(size::PANE_TOOLS));
+    let title = count_words(count, changed, values, entry, !query.is_empty());
+    let shut = heading.draw(ui, |_| row::found(ui, "tag-found-close", &title, &query)).unwrap_or_default();
+    if shut || key == Some(Pressed::Close) {
         return close(app, st);
     }
     let selected = app.tag_views.live.find.selected.clone();
@@ -420,47 +427,34 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: 
     };
     let stepped = go.map(|(n, _)| n);
 
-    let foot = foot_height(&st.found.walk, entry, !query.is_empty() && !changed);
-    let tall = (h - size::PANE_TOOLS - foot).max(size::ROW);
+    let body = dock.rest();
     if count == 0 && st.found.walk.done {
-        if nothing(ui, app, st, &query, [w, tall], actions) {
+        if body.draw(ui, |area| nothing(ui, app, st, &query, area.size(), actions)).unwrap_or_default() {
             return;
         }
     } else {
         let focused = st.found.typing || ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
-        let found = &st.found;
-        scroll(ui, "##tag-found-rows", [w, tall], || {
-            let mut rows = ListClipper::new(found.items.len()).items_height(size::ROW).begin(ui);
-            let at = stepped.and_then(|n| found.items.iter().position(|i| *i == Item::Line(n)));
-            if let Some(at) = at {
-                rows.include_item_by_index(at);
-            }
-            for i in rows.iter() {
-                let n = match found.items[i] {
-                    Item::Group(n) => {
-                        row::group(ui, &found.lines[n].group);
-                        continue;
-                    }
-                    Item::Line(n) => n,
-                };
-                let line = &found.lines[n];
-                let on = stepped.map_or(Some(line.key.as_str()) == selected.as_deref(), |s| s == n);
-                let off = line.path.is_none().then_some("No entry holds it: add one to its list first");
-                let id = format!("tag-hit-{}", line.key);
-                let hit = Row::new(&id, &line.label).of(&line.of).note(&line.value).list().does("Goes to the field").selected(on, focused).off(off).show(ui);
-                if at == Some(i) {
-                    ui.set_scroll_here_y(0.5);
-                }
-                if hit.clicked || hit.opened {
-                    go = Some((n, hit.opened));
-                }
-            }
+        body.scroll(ui, "##tag-found-rows", |column| {
+            go = column.put(|_| hits(ui, &st.found, selected.as_deref(), stepped, focused)).or(go);
         });
     }
-    foot_rows(ui, app, st, [x, y + h - foot], entry, &query, !query.is_empty() && !changed, actions);
+    let search_all = !query.is_empty() && !changed;
+    if results_menu(ui, app, &st.found.walk, heading, entry, search_all) {
+        search_everywhere(st, &query, actions);
+        return;
+    }
 
-    st.found.said = (st.found.typing || selected.is_some())
+    let walk = st.found.walk;
+    st.found.said = (st.found.typing || selected.is_some() || go.is_some())
         .then(|| format!("{} found. Up and Down walk them, Return goes to the form.", count_words(count, changed, values, entry, false)));
+    if !walk.done {
+        let progress = format!("{} of {} entries", grouped(walk.searched), grouped(walk.total));
+        st.found.said = Some(if walk.paused {
+            format!("Searched {progress}. Right-click the results to continue.")
+        } else {
+            format!("Searching values. {progress}.")
+        });
+    }
     let Some((n, to_form)) = go else { return };
     let line = &st.found.lines[n];
     app.tag_views.live.find.selected = Some(line.key.clone());
@@ -474,6 +468,39 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: 
         // With no room for both, the form takes the place of the list.
         app.tag_views.live.find.hidden = st.found.alone && (to_form || key.is_none());
     }
+}
+
+/// Draw the visible results and bring a result selected by the keys into view.
+fn hits(ui: &Ui, found: &Found, selected: Option<&str>, stepped: Option<usize>, focused: bool) -> Option<(usize, bool)> {
+    Rows::default().within(ui, || {
+        let mut go = None;
+        let mut rows = ListClipper::new(found.items.len()).items_height(size::row()).begin(ui);
+        let at = stepped.and_then(|n| found.items.iter().position(|i| *i == Item::Line(n)));
+        if let Some(at) = at {
+            rows.include_item_by_index(at);
+        }
+        for i in rows.iter() {
+            let n = match found.items[i] {
+                Item::Group(n) => {
+                    row::group(ui, &found.lines[n].group);
+                    continue;
+                }
+                Item::Line(n) => n,
+            };
+            let line = &found.lines[n];
+            let on = stepped.map_or(Some(line.key.as_str()) == selected, |s| s == n);
+            let off = line.path.is_none().then_some("No entry holds it: add one to its list first");
+            let id = format!("tag-hit-{}", line.key);
+            let hit = Row::new(&id, &line.label).of(&line.of).note(&line.value).list().does("Goes to the field").selected(on, focused).off(off).show(ui);
+            if at == Some(i) {
+                ui.set_scroll_here_y(0.5);
+            }
+            if hit.clicked || hit.opened {
+                go = Some((n, hit.opened));
+            }
+        }
+        go
+    })
 }
 
 /// Nothing has the words: say so, and offer the same search over every tag.
@@ -532,49 +559,39 @@ fn asked_field(query: &str) -> Option<String> {
     Some(crate::app::field_addr::FieldPath::new(field.to_owned()).words())
 }
 
-/// The rows left under the list: how far the values were searched, and the
-/// other places to look in.
-fn foot_height(walk: &Walk, entry: bool, words: bool) -> f32 {
-    let rows = usize::from(!walk.done) + usize::from(entry) + usize::from(words);
-    if rows == 0 { 0.0 } else { rows as f32 * size::FORM_ROW + space::ICON }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn foot_rows(ui: &Ui, app: &mut App, st: &mut TagsUi, [x, y]: [f32; 2], entry: bool, query: &str, words: bool, actions: &mut Vec<Action>) {
-    let walk = st.found.walk;
-    let mut at = y + space::ICON;
-    let link = |id: &str, words: &str, does: &str, x: f32, y: f32| {
-        ui.set_cursor_screen_pos([x, y]);
-        let button = Button::new(id, words, does).tone(Tone::Link);
-        (button.show(ui), x + button.natural(ui) + space::WORD)
-    };
-    let left = x + space::EDGE;
-    if !walk.done {
-        let said = format!("{} of {} entries", grouped(walk.searched), grouped(walk.total));
-        let room = ui.content_region_avail()[0];
-        let end = left + text(ui, &theme::paint(), left, at, size::FORM_ROW, room, k::DIM, &said) + space::WORD;
-        if walk.paused {
-            let (more, end) = link("tag-found-more", "Continue", "Searches the values of the next 5,000 entries", end, at);
-            let (all, _) = link("tag-found-all", "Search all", "Searches the values of every entry", end, at);
-            if more || all {
-                app.tag_views.live.find.allow = more.then_some(walk.searched + STRETCH);
-            }
-        }
-        at += size::FORM_ROW;
+/// Search commands in the results pane's menu. Whether to search every tag.
+fn results_menu(ui: &Ui, app: &mut App, walk: &Walk, heading: Area, entry: bool, every: bool) -> bool {
+    if !walk.paused && !entry && !every {
+        return false;
     }
-    if entry {
-        if link("tag-found-whole", "Search the whole tag", "Looks outside this entry too", left, at).0 {
-            app.tag_views.live.find.scope = FindScope::Tag;
+    const MENU: &str = "##tag-found-options";
+    if crate::ui::kit::touch::posed().is_none() {
+        let pointer = ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && ui.is_mouse_clicked(MouseButton::Right);
+        let io = ui.io();
+        let key = if io.key_shift() { Key::F10 } else { Key::Menu };
+        let keyboard = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS)
+            && !io.want_text_input() && !io.key_ctrl() && !io.key_super() && !io.key_alt()
+            && ui.is_key_pressed_with_repeat(key, false);
+        if pointer {
+            menu::open_here(ui, MENU);
+        } else if keyboard {
+            let (min, [_, bottom]) = heading.corners();
+            menu::open_at(ui, MENU, Some(Rect { min, max: [min[0], bottom] }));
         }
-        at += size::FORM_ROW;
     }
-    if words {
-        if link("tag-found-everywhere", "Search every tag", EVERYWHERE, left, at).0 {
-            search_everywhere(st, query, actions);
+    let Some(_menu) = menu::popup(ui, MENU) else { return false };
+    if walk.paused {
+        menu::group(ui, &format!("{} of {} entries searched", grouped(walk.searched), grouped(walk.total)));
+        let more = MenuRow::from_label("Continue###tag-found-more").does("Searches the values of the next 5,000 entries").show(ui);
+        let all = MenuRow::from_label("Search all###tag-found-all").does("Searches the values of every entry").show(ui);
+        if more || all {
+            app.tag_views.live.find.allow = more.then_some(walk.searched + STRETCH);
         }
-        at += size::FORM_ROW;
     }
-    end_at(ui, [x, at]);
+    if entry && MenuRow::from_label("Search the whole tag###tag-found-whole").does("Looks outside this entry too").show(ui) {
+        app.tag_views.live.find.scope = FindScope::Tag;
+    }
+    every && MenuRow::from_label("Search every tag###tag-found-everywhere").does(EVERYWHERE).show(ui)
 }
 
 /// A field of some tag that has the words, and the levels it is in.
@@ -610,8 +627,7 @@ fn far<'a>(hits: &'a [crate::app::disc_values::Hit]) -> Vec<Far<'a>> {
 /// The fields of every tag of every level whose value has the words.
 #[cfg(feature = "native")]
 fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mut Vec<Action>) {
-    let [w, h] = ui.content_region_avail();
-    let [x, y] = ui.cursor_screen_pos();
+    let mut dock = Dock::new(ui, Area::here(ui, ui.content_region_avail()));
     st.found.said = None;
     let reading = app.disc.value_job.is_some();
     let empty = crate::app::disc_values::Results::default();
@@ -623,10 +639,14 @@ fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mu
         Some(field) => (format!("{count} of"), field.as_str()),
         None => (format!("{count} in every tag with"), query),
     };
-    let shut = !st.panel.block_keys && pressed(ui, false) == Some(Pressed::Close);
-    if row::found(ui, "tag-found-close", &count, asked) || shut {
-        st.panel.block_keys |= shut;
+    let escape = !st.panel.block_keys && pressed(ui, false) == Some(Pressed::Close);
+    let shut = dock.top(size::PANE_TOOLS, |_| row::found(ui, "tag-found-close", &count, asked)).unwrap_or_default();
+    if shut || escape {
+        st.panel.block_keys |= escape;
         return close(app, st);
+    }
+    if reading {
+        dock.top(space::GROUP, |bar| feedback::progress_labelled(ui, bar.size(), None, k::ACCENT, ""));
     }
     let note = match (reading, &app.disc.error, results.problems.as_slice()) {
         (true, ..) => Some("Reading every level".to_owned()),
@@ -635,11 +655,14 @@ fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mu
         _ if results.truncated => Some("Only the first are listed: add a word".to_owned()),
         _ => None,
     };
-    let foot = (1.0 + if note.is_some() { 1.0 } else { 0.0 }) * size::FORM_ROW + space::ICON;
-    let tall = (h - size::PANE_TOOLS - foot).max(size::ROW);
+    let back = dock.cut(Edge::Bottom, Len::Is(size::FORM_ROW));
+    let note = note.map(|words| (dock.cut(Edge::Bottom, Len::Is(size::FORM_ROW)), words));
+    dock.cut(Edge::Bottom, Len::Is(space::GROUP));
+    let body = dock.rest();
     let mut go = None;
     if lines.is_empty() && !reading {
-        feedback::empty(ui, "tag-found-nowhere", Icon::Search, if field.is_some() { "No tag sets it" } else { "No tag has that value" }, "", None, [w, tall]);
+        let words = if field.is_some() { "No tag sets it" } else { "No tag has that value" };
+        body.draw(ui, |area| feedback::empty(ui, "tag-found-nowhere", Icon::Search, words, "", None, area.size()));
     }
     let mut items: Vec<Item> = Vec::new();
     for (n, line) in lines.iter().enumerate() {
@@ -649,38 +672,40 @@ fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mu
         items.push(Item::Line(n));
     }
     if !items.is_empty() {
-        scroll(ui, "##tag-found-far", [w, tall], || {
-            for i in ListClipper::new(items.len()).items_height(size::ROW).begin(ui).iter() {
-                match items[i] {
-                    Item::Group(n) => row::group(ui, &lines[n].tag),
-                    Item::Line(n) => {
-                        let line = &lines[n];
-                        let field = crate::app::field_addr::FieldPath::new(line.hit.field.clone()).words();
-                        let of = match line.maps.as_slice() {
-                            [(map, _)] => (*map).to_owned(),
-                            maps => plural(maps.len(), "level", "levels"),
-                        };
-                        let id = format!("tag-far-{n}");
-                        let hit = Row::new(&id, &field).of(&of).note(&line.hit.display).list().does("Opens the tag at the field").show(ui);
-                        if hit.clicked || hit.opened {
-                            go = Some(n);
+        body.scroll(ui, "##tag-found-far", |column| {
+            column.put(|_| {
+                for i in ListClipper::new(items.len()).items_height(size::ROW).begin(ui).iter() {
+                    match items[i] {
+                        Item::Group(n) => row::group(ui, &lines[n].tag),
+                        Item::Line(n) => {
+                            let line = &lines[n];
+                            let field = crate::app::field_addr::FieldPath::new(line.hit.field.clone()).words();
+                            let of = match line.maps.as_slice() {
+                                [(map, _)] => (*map).to_owned(),
+                                maps => plural(maps.len(), "level", "levels"),
+                            };
+                            let id = format!("tag-far-{n}");
+                            let hit = Row::new(&id, &field).of(&of).note(&line.hit.display).list().does("Opens the tag at the field").show(ui);
+                            if hit.clicked || hit.opened {
+                                go = Some(n);
+                            }
                         }
                     }
                 }
-            }
+            });
         });
     }
-    let mut at = y + h - foot + space::ICON;
-    if let Some(note) = &note {
-        text(ui, &theme::paint(), x + space::EDGE, at, size::FORM_ROW, w - 2.0 * space::EDGE, k::DIM, note);
-        at += size::FORM_ROW;
+    let inset = Pad::sides(space::EDGE, 0.0);
+    if let Some((note, words)) = note {
+        note.pad(inset).draw(ui, |area| {
+            let ([x, y], _) = area.corners();
+            text(ui, &theme::paint(), x, y, area.height(), area.width(), k::DIM, &words);
+        });
     }
-    ui.set_cursor_screen_pos([x + space::EDGE, at]);
-    let back = Button::new("tag-found-back", "Search this tag alone", "Goes back to the fields of the tag in front").tone(Tone::Link).show(ui);
-    if reading {
-        ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        feedback::progress(ui, w, None);
-    }
+    let back = back.pad(inset).draw(ui, |area| {
+        let button = Button::new("tag-found-back", "Search this tag alone", "Goes back to the fields of the tag in front").tone(Tone::Link);
+        button.width(button.natural(ui).min(area.width())).show(ui)
+    }).unwrap_or_default();
     if let Some(n) = go {
         // The open level's own, where it has the tag.
         let line = &lines[n];
@@ -693,7 +718,6 @@ fn everywhere(ui: &Ui, app: &mut App, st: &mut TagsUi, query: &str, actions: &mu
     if back {
         st.found.everywhere = None;
     }
-    end_at(ui, [x, y + h]);
 }
 
 /// The same question in the browser: why it is not answered there.

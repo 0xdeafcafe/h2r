@@ -8,7 +8,7 @@ Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crate
 Switch: none.
 
 ```text
- options of the tool in hand   [Perspective] [Show] [This game] | [light] [Retail]
+ options of the tool in hand   [Perspective] [Show] | [light] [Retail]
  +--+------------------------------------------------------+   +--------------+
  |Q | the running game's picture                           |   | Properties,  |
  |G |                                                      |   | or the tool  |
@@ -30,6 +30,7 @@ launch choices. See [the game view](../game-view.md#bots).
 
 Shift+P takes Place and brings Pieces forward. Option+C opens Perspective
 at the bar, with framing, flying speed, lens and connected camera modes.
+In Squads, Creatures and Events, **Show > Perspective** holds the same camera choices.
 Option+V opens Show. Use a layer's menu to solo it or restore the other
 layers. Placements can be hidden separately from their marks. Dragging a
 placement over Show opens the list of drop targets. Drawing includes the
@@ -113,11 +114,13 @@ clears a brush mix. Paint pieces opens Paint.
 | A mesh file | Opens **Bring in** |
 
 **Show** ticks what is drawn over the picture: names, player starts, flags,
-areas, lights, sounds, collision, rooms, walkable ground, the grid. A name's
+areas, lights, sounds, collision, rooms, walkable ground, respawns and the grid. A name's
 arrow shows only that one.
 
-**Preview as** picks this game or the file the original Xbox gets. In a
-narrow bar it is under **View** ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
+During play, the bar shows the elapsed map time and mode when the connected
+game reports its tick rate and current map.
+
+**Show > Preview as** picks this game or the file the original Xbox gets ([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)).
 
 **Light** is one button: on, the game's lighting; off, plain. Beside it is
 **Retail** or **Evolve**. There is nothing else to choose.
@@ -154,40 +157,76 @@ The view keeps the way it looks.
 
 | Part | Does |
 |---|---|
+| Select box | Drag over the placement rows to select them together |
+| Sky and air | The arrow opens Fog and mist and the places where it stands |
+| Level name | Folds the tree. A search still finds rows inside it |
+| Show | Chooses the same marks as **Show** above the picture |
+| Cinematics | Lists the level’s scenes and opens the selected scene in Cinematics |
+| Events | Lists events in the open script. Pick one to open its inspector and the events list |
 | A placement's row | Its name and kind on one line. The name shortens first. Hover for both in full |
 | Numbered placements | **One row for the same things** folds a series such as `palm_01`, `palm_02` under **palm** with its count, including variations of the same model. Expand it to pick one by its script name |
-| A group's row | Its count lines up with the counts at every depth. **Only what the level has** starts on and hides empty groups. Counts from items and water still to be read stay visible. A group with no rows has no triangle |
+| A group's row | Its count lines up with the counts at every depth. **Filter > Only what the level has** hides empty groups. Water still to be read stays visible. A group with no rows has no triangle |
 | Click, double click | Selects and leaves the camera, goes to it |
 | The eye, on hover or keyboard focus | Hides it here. The crossed eye stays visible until it is shown again. The game still has it |
 | Drag a row | Into a group; onto the World, a copy there |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |
-| Vehicles, Weapons, Equipment | Its count, with what **Multiplayer items** put down beside it: **3 + 8 from items**, or **8 from items** with none placed by hand. It counts each item once, whatever game types it is for. The tooltip says where they come from. The rows of Multiplayer items are grouped by what they hold |
+| Weapons and vehicles | Respawning items appear once, vehicles first, grouped by collection. **Show all** gives the total number of placements. Vehicles, Weapons and Equipment list only things placed directly |
+| Item names | Level, Properties and the picture share one name. An unnamed item takes its collection name and the nearer flag base, or a number when the side is unclear. **Name** changes its display name for the open level. Clear it to restore the automatic name. Multiplayer spawns have no script-name field in the level file |
 | Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 | A row under Structure | A [ready-made structure](../structure-pack.md#moved-by-hand) in the map: selects it. The last row says how far the map is with being built with them |
-| Textures | Its count once they are read. Opens the level's pictures, to [recolour together](colour.md#change-many) |
+| Structure > Textures | Its count once they are read. Opens the level's pictures, to [recolour together](colour.md#change-many) |
 
 ## The tools' panes
 
 ### Select
 
+**Select box** above the picture selects placements by their centres. Drag
+once, holding Shift to add or Cmd to toggle. **Mirror** reflects the selected
+placement’s direction across the world X axis, leaving its position alone.
+
 Name and kind, then what it is, where it is, when it comes back, which game
-types have it, and its state in the running game with **Put it back**. Many
+types have it and, for linked placements, its state in the running game. Many
 picked at once show the values they share. The rest say "differ" and a typed
-value goes to all. **Search properties** finds a placement field by label or
+value goes to all. For a placement with a script name, edit **Name** and
+press Return. The placement band’s menu frames, deletes, drops, turns or steers
+the selection and steps between placements of one kind. Right-click its
+heading to open the same menu.
+
+For a respawning item, **Gives** opens, finds or clears its collection.
+**Counts as** chooses which game settings affect it. **Turn** shows the
+heading in degrees. Pitch and roll appear when either is non-zero, and
+in **Every field**. **On the ground** shares the placement tool’s gravity
+setting. Turning it on drops the selection. **Counting from** controls
+what starts the timer. The game stream does not identify a multiplayer
+spawn by its collection, so its inspector cannot infer the live vehicle
+from a matching model. For a linked object, **In the game** shows health
+and distance moved. The stream identifies an empty vehicle, but does
+not say which seat an occupant is in. **Every field** includes the other
+live readings.
+
+**Copy** puts the properties on the clipboard as text. **Paste** offers
+the copied values one at a time for placements of the same kind in this
+level. **Lock** keeps a read-only snapshot while the selection changes.
+**Text** shows the values as lines. **Search properties** finds a level
+summary value or a placement field by label or
 file name, including fields in the closed **Every field** group. The Camera
 tool draws the level's camera handles. The Cinematics overlay of shot points
 and direction lines stays off the World picture unless a package cinematic is on display. A trigger volume has its box and what uses it.
 
-The Volume tool offers **Add trigger** when nothing is selected. **Box**
-moves the whole volume. **Faces** puts a square at each face centre. Drag one or choose a side,
+The Volume tool offers **Add trigger** when nothing is selected and the
+level has room for a trigger. If the level can grow and growth is off,
+the tool offers **Allow growth**. Choose **Trigger** or **Kill** in the
+kind or Add menu to put a box where the camera looks. Drawing on the
+ground creates a trigger. **Box** moves the whole volume.
+**Faces** puts a square at each face centre. Drag one or choose a side,
 enter a signed distance and press **Move face**. Positive goes outwards.
 **Keep opposite** holds the far side still. Untick it to grow or shrink
 both sides equally. Each length stops at 0.01 units. **Isolate** hides other
 trigger outlines. With Volume in hand, `volume.select {"index":0,"focus":true,"face":1}`
-picks the front face. Sides 0 to 5 are back, front, right, left, bottom and top.
+picks the far face. Sides 0 to 5 are near, far, right, left, bottom and top.
 
-**Used by** opens the matching trigger, condition or action in the open
+**Open event** in **Used by** opens the matching trigger, condition or action in the open
 events script. **Other uses** lists kill and structure links by volume index,
 including both BSPs of a switch. **Checks** follows the links. A sound action
 can use a named area as its source. **Sound** opens placed sound scenery,
@@ -228,6 +267,12 @@ in the picture until the level is
 [saved and opened again](../../studio-web/viewport-desk.md#the-levels-sky-decals-and-plants).
 
 ### Camera
+
+The bar switches between **Free cam** and **Look through it**. Pick a
+level camera by name and set its preview lens beside it. In Free cam the
+move and turn tools act on the picked camera. **Level picture** frames
+the view. The camera inspector also holds **In the game** and **Name and
+description** from the level picture pane.
 
 The pane lists the cameras the level has of its own: its
 [camera points](../cinematics.md#camera-points) that no script of its cinematics goes
@@ -281,8 +326,7 @@ Code: `crates/apps/studio/src/viewport/measure_tool.rs`.
 
 ### Place
 
-The Library turns to **Pieces**: palettes that fold, a picture for each thing,
-and the
+The Library turns to **Pieces**. Pick a palette for its pictures or list, sort by name, or browse the
 [structures of the player's own pack](../structure-pack.md#in-studios-library),
 which are dragged onto the level. A press takes a piece in hand, a drag
 carries it, and a right click keeps it as a favourite. In the level the piece
@@ -294,6 +338,9 @@ is seen where it will be before it is put down
 | **One** | Each press puts one down |
 | **Along a path** | Takes the Path tool with the piece as what it lays |
 | **Scatter** | A drag draws a box or a circle. Every point shows its piece, and **Place n** in the pane puts them down as one step of Undo |
+
+Hold Place or right-click **Any way round** for the other placement options.
+The list menu beside **New path** switches between One, Along a path and Scatter.
 
 **Level → Paths** lists the draft and the placed recipes. Pick one to
 work on it and double-click to frame it. The Path pane groups the length,

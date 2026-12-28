@@ -18,13 +18,13 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clock, Hit, Item, Key, Span, Timeline, Track};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::screens::parts::{Run, row};
 
 /// The open curve's height without its ruler.
-const HIGH: f32 = 96.0;
+const HIGH: f32 = size::SCREEN_THUMB[0];
 /// The most a value's fields take of a form.
-const WIDE: f32 = 280.0;
+const WIDE: f32 = size::DIALOG_PREVIEW;
 
 /// What a value's row is asked to be.
 #[derive(Clone, Debug, PartialEq)]
@@ -222,8 +222,6 @@ impl Curves {
 
     /// Its line with its keys, to drag.
     fn picture(&mut self, ui: &Ui, run: &mut Run, of: &Of<'_>) -> Option<Did> {
-        let [x, y] = ui.cursor_screen_pos();
-        let room = ui.content_region_avail()[0];
         let held = self.held.as_ref().filter(|h| h.id == of.id);
         let ends = held.map(|h| h.ends);
         let shape = held.map_or(of.shape, |h| &h.now);
@@ -242,15 +240,13 @@ impl Curves {
         let keys = dots.iter().map(|d| Key { id: d.id, at: d.at as f32, value: d.height });
         let track = Track { high: HIGH, keys: keys.collect(), lines: drawn.lines, ends: Some([words[1].as_str(), words[0].as_str()]), ..Track::default() };
         let span = self.span.get_or_insert_with(Span::bare);
-        let tall = size::RULER + HIGH + 2.0;
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let id = format!("{}-keys", of.id);
-        let hits = Timeline { id: &id, length: 1.0, clock: Clock::Frames(100.0), step: 0.0, tracks: &[track], marks: &[], range: None, snap: false, takes: None, off: of.off }.show(
-            ui,
-            [(room - 2.0 * space::EDGE).max(1.0), tall],
-            span,
-        );
-        end_at(ui, [x, y + tall + space::ICON]);
+        let line = Timeline { id: &id, length: 1.0, clock: Clock::Frames(100.0), step: 0.0, tracks: &[track], marks: &[], range: None, snap: false, takes: None, off: of.off };
+        let hits = layout::column(ui, |column| {
+            column.inset(Pad { bottom: space::ICON, ..Pad::sides(space::EDGE, 0.0) }, |inner| {
+                inner.band(size::RULER + HIGH + space::FIELD, |area| line.show(ui, area.size(), span))
+            })
+        }).unwrap_or_default();
         let picked: Vec<u32> = span.picked.iter().filter_map(|i| if let Item::Key(k) = i { Some(*k) } else { None }).collect();
         let mut did = None;
         let list = format!("##{}-key-menu", of.id);

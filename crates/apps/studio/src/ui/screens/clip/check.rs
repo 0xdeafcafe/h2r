@@ -10,7 +10,8 @@ use crate::app::anim::find::{Found, Level as Bad};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::{Area, Dock};
+use crate::ui::kit::tokens::size;
 use crate::ui::shell::Cx;
 
 pub(super) fn level(of: Bad) -> Level {
@@ -47,7 +48,6 @@ pub(super) fn go(app: &mut App, s: &Showing, found: &Found) {
 
 pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing) {
     let (ui, room) = (cx.ui, cx.room);
-    let top = ui.cursor_screen_pos()[1];
     let found = match cx.app.clip_found(s) {
         Ok(found) => found,
         Err(why) => {
@@ -63,11 +63,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing) {
         feedback::empty(ui, "clip-clean", Icon::Done, words, hint, None, room);
         return;
     }
-    findings::head(ui, "clip-check", None);
-    let h = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(1.0);
+    let mut dock = Dock::new(ui, Area::here(ui, room));
+    dock.top(size::BAND, |_| findings::head(ui, "clip-check", None));
     let (lead, frame) = (cx.app.anim.bench.lead, cx.app.anim.bench.frame());
     let mut asked = None;
-    scroll(ui, "##clip-check", [room[0], h], || {
+    dock.rest().scroll(ui, "##clip-check", |column| column.put(|_| {
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         for (n, f) in found.list.iter().enumerate() {
             let id = format!("clip-check-{n}");
@@ -78,7 +78,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing) {
                 asked = Some((n, hit == FindingHit::Fix));
             }
         }
-    });
+    }));
     let Some((f, fixes)) = asked.and_then(|(n, fixes)| Some((found.list.get(n)?, fixes))) else { return };
     go(cx.app, s, f);
     if let Some(fix) = f.fix.as_ref().filter(|_| fixes) {

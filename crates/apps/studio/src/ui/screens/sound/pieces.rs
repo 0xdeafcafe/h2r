@@ -6,6 +6,7 @@ use map::TagId;
 use tags::repo::TagKey;
 use sound_edit::Looping;
 use crate::app::{App, lsnd, mixes::MixAction, tag_doc::Access};
+use crate::ui::kit::graph::{Canvas, Dot, End, Hit as GraphHit, Node, View, Wire};
 use crate::ui::kit::{
     button::Button, icon::Icon, row::{Row, facts::kv}, timeline::{Clock, Clip, Hit, Item, Span, Timeline, Track, Wave, ink},
     tokens::size, touch::scroll, words,
@@ -19,6 +20,17 @@ pub(super) type Peaks = Result<(f64, Vec<[f32; 2]>), String>;
 pub(super) type Waves = BTreeMap<TagId, Peaks>;
 const DETAIL: usize = usize::MAX;
 const PIECES: [&str; 7] = ["Start", "Loop", "End", "Into the other loop", "Other loop", "Back again", "Other end"];
+
+pub(super) struct Arrangement {
+    view: View,
+    track: Option<usize>,
+}
+
+impl Default for Arrangement {
+    fn default() -> Self {
+        Self { view: View::walking(), track: None }
+    }
+}
 
 pub(super) fn sound(m: &lsnd::Looping, (i, p): Pick) -> Option<TagId> {
     let id = if i == DETAIL { m.details.get(p)?.sound } else { *m.tracks.get(i)?.pieces.get(p)? };
@@ -121,6 +133,88 @@ fn lanes(m: &lsnd::Looping) -> Vec<(String, Vec<Pick>)> {
         if d.sound != TagId::NULL { rows.push((name(d.index, &d.name, "Sound"), vec![(DETAIL, d.index)])); }
     }
     rows
+}
+
+impl Arrangement {
+    /// The main and alternate paths of the track in hand. A missing
+    /// transition goes directly to the next assigned piece. Details have
+    /// their own clock and sit apart from the two paths.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, m: &lsnd::Looping, pick: &mut Pick, waves: &Waves, chosen: Option<&Peaks>) -> bool {
+        const PLACES: [[f32; 2]; 7] = [
+            [32.0, 44.0], [320.0, 44.0], [608.0, 44.0],
+            [32.0, 318.0], [320.0, 318.0], [420.0, 182.0], [608.0, 318.0],
+        ];
+        let track = if pick.0 == DETAIL { 0 } else { pick.0 };
+        if self.track.replace(track) != Some(track) {
+            self.view = View::walking();
+        }
+        let pieces: Vec<_> = assigned(m).filter(|(p, _)| p.0 == track || p.0 == DETAIL).collect();
+        if pieces.is_empty() {
+            crate::ui::kit::feedback::empty(cx.ui, "sound-loop-empty", Icon::Sound, "No pieces in this loop", "", None, cx.room);
+            return false;
+        }
+        let names: Vec<_> = pieces.iter().map(|&((i, p), _)| {
+            if i == DETAIL {
+                name(p, &m.details[p].name, "Sound")
+            } else {
+                ["Start", "Main loop", "End", "Into the other", "Other loop", "Back again", "End of the other"][p].to_owned()
+            }
+        }).collect();
+        let notes: Vec<_> = pieces.iter().map(|&(piece, id)| {
+            let peak = if piece == *pick { chosen.or_else(|| waves.get(&id)) } else { waves.get(&id) };
+            match peak {
+                Some(Ok((ms, _))) => format!("{:.1} s", ms * 0.001),
+                Some(Err(why)) => why.clone(),
+                None => String::new(),
+            }
+        }).collect();
+        let dot = |colour| Dot { name: "", does: "A path through the loop", colour, joined: true, ..Dot::default() };
+        let nodes: Vec<_> = pieces.iter().enumerate().map(|(n, &((i, p), _))| {
+            let detail = i == DETAIL;
+            let colour = if !detail && p >= 3 { crate::ui::kit::tokens::VIOLET } else { ink::SOUND };
+            let at = if detail { [32.0 + (p % 3) as f32 * 288.0, 430.0 + (p / 3) as f32 * 112.0] } else { PLACES[p] };
+            Node {
+                id: n as u32, at, icon: Icon::Sound, name: &names[n],
+                does: "Pick this piece. Double click to hear it", picture: None, screen: false,
+                takes: if detail { Vec::new() } else { vec![dot(colour)] },
+                gives: vec![Dot { name: &notes[n], ..dot(colour) }], wrong: None, off: false,
+            }
+        }).collect();
+        let routes: [&[usize]; 4] = [&[0, 1, 2], &[1, 3, 4], &[4, 6], &[4, 5, 1]];
+        let mut wires = Vec::new();
+        for route in routes {
+            let route: Vec<_> = route.iter().filter_map(|&p| pieces.iter().position(|&(of, _)| of == (track, p))).collect();
+            for edge in route.windows(2) {
+                let from = End { node: edge[0] as u32, row: 0, gives: true };
+                let to = End { node: edge[1] as u32, row: 0, gives: false };
+                if !wires.iter().any(|w: &Wire<'_>| w.from == from && w.to == to) {
+                    wires.push(Wire { from, to, bends: &[], broken: false });
+                }
+            }
+        }
+        if let Some(i) = pieces.iter().position(|&(p, _)| p == *pick)
+            && !self.view.picked.contains(&(i as u32))
+        {
+            self.view.pick([i as u32]);
+        }
+        let canvas = Canvas { id: "sound-loop-graph", nodes: &nodes, wires: &wires, groups: &[], joins: &|_, _| Err("The paths follow the sound's loop settings".into()), off: None };
+        let ui = cx.ui;
+        let mut play = cx.focused && !ui.is_any_item_active() && ui.is_key_pressed(dear_imgui_rs::Key::Space);
+        for hit in canvas.show(ui, cx.room, &mut self.view) {
+            let id = match hit {
+                GraphHit::Picked => self.view.picked.first().copied(),
+                GraphHit::Picture(id) => {
+                    play = true;
+                    Some(id)
+                }
+                _ => None,
+            };
+            if let Some(&(piece, _)) = id.and_then(|id| pieces.get(id as usize)) {
+                *pick = piece;
+            }
+        }
+        play
+    }
 }
 
 pub(super) fn document(cx: &mut Cx<'_, '_>, m: &lsnd::Looping, pick: &mut Pick, span: &mut Span, waves: &Waves, chosen: Option<&Peaks>) -> bool {

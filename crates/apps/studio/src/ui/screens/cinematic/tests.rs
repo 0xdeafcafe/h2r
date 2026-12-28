@@ -92,9 +92,10 @@ fn a_level_with_none_asks_how_it_starts_and_a_card_makes_one() {
 #[test]
 fn one_that_starts_with_nothing_keeps_the_cards_away() {
     page("cine-empty", |h, app| {
-        press(h, app, "screen-cinematic>##cine-start-empty");
+        assert!(h.scene.find("screen-cinematic>###enable-live-world").is_err(), "the chooser covers the World fallback");
+        press(h, app, "screen-cinematic>###cine-start-empty");
         assert!(shots(app).is_empty());
-        assert!(h.scene.find("screen-cinematic>##cine-start-round").is_err());
+        assert!(h.scene.find("screen-cinematic>###cine-start-round").is_err());
     });
 }
 

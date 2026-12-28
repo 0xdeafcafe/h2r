@@ -164,7 +164,10 @@ impl Sheet<'_> {
             if num.fills {
                 field = field.ends(num.ends);
             }
-            if field.show(sheet.ui, &mut x) {
+            // A two-second delay fills a tenth of the bar. Longer delays
+            // remain editable up to the script’s full limit.
+            let meter = if num.unit == "seconds" { Some([0.0, 20.0]) } else { num.fills.then_some(num.ends) };
+            if field.show_meter(sheet.ui, &mut x, meter) {
                 *v = from(x.clamp(least, most));
                 sheet.moved = true;
             }

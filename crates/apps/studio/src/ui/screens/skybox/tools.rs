@@ -19,13 +19,14 @@ use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
 use crate::ui::kit::bar;
 use crate::ui::screens::world::sky::held;
 use crate::ui::screens::world::view;
 use crate::ui::shell::Cx;
 
 /// The page's button says Download too.
-const BUILD_W: f32 = if cfg!(feature = "native") { 64.0 } else { 88.0 };
+const BUILD_W: f32 = if cfg!(feature = "native") { size::VALUE_ROW_INLINE } else { size::DIALOG_MIN_BUTTON };
 const FROM: [&str; 2] = ["From the level", "From outside"];
 
 /// The width of the right end.

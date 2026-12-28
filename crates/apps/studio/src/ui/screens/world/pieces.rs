@@ -13,7 +13,12 @@ use level_palettes::{Entry, Filter, Kind, Palette, Place as Spot, Source, Within
 use crate::app::world_tool::{self, WorldTool};
 use crate::theme;
 use crate::ui::interact;
-use crate::ui::kit::card::{Card, PICTURE_ROW};
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::card::{Card, PICTURE_ROW, SMALL};
+use crate::ui::kit::layout::{self, Pad};
+use crate::ui::kit::words;
+use crate::ui::screens::parts::inset;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
@@ -21,7 +26,6 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 use crate::viewport::tools::PLACEABLE;
 
@@ -31,6 +35,9 @@ pub(super) const FEW: usize = 60;
 /// What the list keeps between frames (`Studio::pieces`).
 #[derive(Default)]
 pub(in crate::ui) struct Pieces {
+    palette: Option<&'static str>,
+    list: bool,
+    alphabetical: bool,
     pub(super) style: usize,
     pub(super) saw_pack: bool,
     pub(super) open: BTreeSet<&'static str>,
@@ -111,16 +118,16 @@ fn off(entry: &Entry) -> Option<&'static str> {
     }
 }
 
-/// Draw the pieces that fit `find`, one row under another.
+/// The palettes and the selected palette's pictures or list.
 pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
     let find = find.trim();
     let mut state = std::mem::take(&mut cx.studio.pieces);
     // The rows' pictures keep it in the studio's.
     cx.studio.pieces.turn = state.turn;
     let mut did = Vec::new();
-    plain(cx, &mut state, find, &mut did);
-    super::structures::draw(cx, &mut state, find);
     if cx.app.palettes.known().is_none() {
+        plain(cx, &mut state, find, &mut did);
+        super::structures::draw(cx, &mut state, find);
         waiting(cx, &mut state);
     } else {
         palettes(cx, &mut state, find, &mut did);
@@ -226,55 +233,121 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
         }
         state.found = Some((find.to_owned(), entries.len(), found));
     }
+    let Some((query, count, found)) = state.found.take() else { return };
     let finding = !find.is_empty();
+    let mut groups = Vec::new();
     if !finding {
         let shelf = cx.app.palettes.shelf();
-        let (favourites, recent) = (shelf.favourites.clone(), shelf.recent.clone());
-        for (key, words, icon, ids) in [("pieces-favourites", "Favourites", Icon::Star, favourites), ("pieces-recent", "Last placed", Icon::Clock, recent)] {
-            let kept: Vec<&Entry> = ids.iter().filter_map(|id| catalogue.get(id)).collect();
-            if group(cx, state, key, words, icon, kept.len(), false) {
-                for entry in kept {
-                    row(cx, entry, &catalogue.from(entry), key, did);
-                }
+        for (key, title, icon, ids) in [
+            ("pieces-favourites", "Favourites", Icon::Star, &shelf.favourites),
+            ("pieces-recent", "Placed last", Icon::Clock, &shelf.recent),
+        ] {
+            let entries = ids.iter().filter_map(|id| catalogue.get(id)).collect();
+            groups.push(PaletteRow { key, title, icon, entries });
+        }
+    }
+    for (palette, hits) in Palette::ALL.into_iter().zip(&found).filter(|(_, hits)| !hits.is_empty()) {
+        groups.push(PaletteRow {
+            key: palette.key(),
+            title: palette.title(),
+            icon: icon(palette),
+            entries: hits.iter().map(|n| &entries[*n]).collect(),
+        });
+    }
+    state.found = Some((query, count, found));
+    let active = state.palette.and_then(|key| groups.iter().position(|g| g.key == key && !g.entries.is_empty()))
+        .or_else(|| groups.iter().position(|g| g.key == Palette::Rocks.key()))
+        .or_else(|| groups.iter().position(|g| !g.entries.is_empty()));
+    let ui = cx.ui;
+    let mut picked = active;
+    inset(ui, Pad::sides(0.0, space::GROUP), |_| {
+        for (i, group) in groups.iter().enumerate() {
+            let count = words::thousands(group.entries.len());
+            let hit = Row::new(group.key, group.title).icon(group.icon).note(&count).tree(0, None)
+                .selected(active == Some(i), cx.focused).dim(group.entries.is_empty()).does("Show these pieces below").show(ui);
+            if (hit.clicked || hit.opened) && !group.entries.is_empty() {
+                state.palette = Some(group.key);
+                picked = Some(i);
             }
         }
-    }
-    // Taken out while the rows draw: a group's row changes the rest.
-    let Some((words, count, found)) = state.found.take() else { return };
-    let mut any = false;
-    for (palette, found) in Palette::ALL.into_iter().zip(&found) {
-        any |= !found.is_empty();
-        if !group(cx, state, palette.key(), palette.title(), icon(palette), found.len(), finding) {
-            continue;
+        // Keep the entries without a tag and the owner's packs available alongside the disc.
+        plain(cx, state, find, did);
+        super::structures::draw(cx, state, find);
+    });
+    if let Some(i) = picked {
+        let group = &mut groups[i];
+        palette_bar(cx, state, group.title);
+        if state.alphabetical {
+            group.entries.sort_by(|a, b| a.own_name().cmp(b.own_name()));
         }
-        let whole = found.len() <= FEW || state.whole.contains(palette.key());
-        for n in found.iter().take(if whole { found.len() } else { FEW }) {
-            row(cx, &entries[*n], &catalogue.from(&entries[*n]), palette.key(), did);
+        let whole = group.entries.len() <= FEW || state.whole.contains(group.key);
+        let visible = if whole { &group.entries[..] } else { &group.entries[..FEW] };
+        if state.list {
+            for entry in visible {
+                row(cx, entry, &catalogue.from(entry), group.key, did, None);
+            }
+        } else {
+            inset(ui, Pad::all(space::EDGE), |width| {
+                let min = [size::SCREEN_THUMB[0], SMALL[1]];
+                let room = if visible.len() == 1 { width.min(size::LABEL_W + space::ICON) } else { width };
+                layout::tiles(ui, room, min, space::EDGE, visible.len(), |n, cell| {
+                    let entry = visible[n];
+                    row(cx, entry, &catalogue.from(entry), group.key, did, Some(cell.size()));
+                });
+            });
         }
-        let all = format!("Show all {}", crate::ui::kit::words::thousands(found.len()));
-        if !whole && Row::new(&format!("{}-all", palette.key()), &all).tree(1, None).dim(true).does("Shows the rest of them here").show(cx.ui).clicked {
-            state.whole.insert(palette.key());
+        let all = format!("Show all {}", words::thousands(group.entries.len()));
+        if !whole && Row::new(&format!("{}-all", group.key), &all).tree(1, None).dim(true).does("Shows the rest of them here").show(ui).clicked {
+            state.whole.insert(group.key);
         }
-    }
-    state.found = Some((words, count, found));
-    if finding && !any {
-        feedback::empty(cx.ui, "pieces-none", Icon::Search, "No piece by that name", "Try what it is made of, or its tag", None, [cx.room[0], 5.0 * size::ROW]);
+    } else if finding {
+        feedback::empty(ui, "pieces-none", Icon::Search, "No piece by that name", "Try what it is made of, or its tag", None, [ui.content_region_avail()[0], 5.0 * size::ROW]);
     }
 }
 
+struct PaletteRow<'a> {
+    key: &'static str,
+    title: &'static str,
+    icon: Icon,
+    entries: Vec<&'a Entry>,
+}
+
+fn palette_bar(cx: &Cx<'_, '_>, state: &mut Pieces, title: &str) {
+    let ui = cx.ui;
+    let tools = 3.0 * size::TOOL + 2.0 * space::ICON;
+    bar::pane_bar(ui, "pieces-display", ui.content_region_avail()[0], tools, |end, w| match end {
+        bar::End::Left => bar::centred(ui, ui.text_line_height(), || words::body(ui, words::fit(ui, title, w))),
+        bar::End::Right => {
+            if Tool::new("pieces-sort", Icon::Sort, "Sort by name", "Switch between alphabetical and palette order")
+                .switch(state.alphabetical).show(ui)
+            {
+                state.alphabetical = !state.alphabetical;
+            }
+            bar::next(ui);
+            if Tool::new("pieces-grid", Icon::Grid, "Pictures", "Show the pieces as picture cards").switch(!state.list).show(ui) {
+                state.list = false;
+            }
+            bar::next(ui);
+            if Tool::new("pieces-list", Icon::List, "List", "Show one piece on each row").switch(state.list).show(ui) {
+                state.list = true;
+            }
+        }
+    });
+}
+
 /// One piece, in the group `of`, from the level `from`.
-fn row(cx: &mut Cx<'_, '_>, entry: &Entry, from: &str, of: &str, did: &mut Vec<Did>) {
+fn row(cx: &mut Cx<'_, '_>, entry: &Entry, from: &str, of: &str, did: &mut Vec<Did>, tile: Option<[f32; 2]>) {
     let ui = cx.ui;
     let id = entry.id();
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
-    let shown = ui.is_rect_visible([w, PICTURE_ROW]);
+    let room = tile.unwrap_or([ui.content_region_avail()[0], PICTURE_ROW]);
+    let shown = ui.is_rect_visible(room);
     let picture = if shown { picture(cx, &id) } else { None };
     let kept = cx.app.palettes.shelf().is_favourite(&id);
     let does = format!("{}. Right click to keep it as a favourite", does(entry));
     let (line, icon, off) = (format!("{of}-{id}"), icon_of(entry), off(entry));
     let selected = cx.app.world.piece.as_deref() == Some(id.as_str());
-    let hit = Card { id: &line, tip: Tip::new(entry.own_name(), &does), note: from, picture, icon, selected, off }.child(ui, w, 1);
+    let card = Card { id: &line, tip: Tip::new(entry.own_name(), &does), note: from, picture, icon, selected, off };
+    let hit = if tile.is_some() { card.small(ui, room[0], "") } else { card.child(ui, room[0], 1) };
     let tag = match &entry.source {
         Source::Tag { group, path } => Some((group, path)),
         Source::Level(_) => None,
@@ -303,8 +376,7 @@ fn row(cx: &mut Cx<'_, '_>, entry: &Entry, from: &str, of: &str, did: &mut Vec<D
             interact::set_system_text(ui, path);
         }
     }
-    end_at(ui, [x, y + PICTURE_ROW]);
-    if hit.clicked && takes {
+    if (hit.clicked || hit.return_pressed(ui)) && takes {
         did.push(Did::Take(id));
     }
 }

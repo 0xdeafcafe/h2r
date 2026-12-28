@@ -29,6 +29,21 @@ struct Angle {
 }
 
 impl App {
+    /// Seed the comparison cache for an isolated tour's authored picture.
+    pub(crate) fn tour_upscale_samples(&mut self, images: Samples) -> Result<(), String> {
+        let (tag, at, _) = self.pixels.front().ok_or("Open the stand-in picture first")?;
+        let key = (
+            self.anim_graph_key(TagId::NULL),
+            tag.clone(),
+            at,
+            self.upscale.revision(),
+            self.upscale.completed(self.shown_map_name().unwrap_or_default(), &tag, at.image),
+        );
+        self.bitmap_preview.comparison.flat = Some((key, Ok(images)));
+        self.bitmap_preview.comparison.drawn = None;
+        Ok(())
+    }
+
     /// Compare the picture in front. A frame change keeps the divider in
     /// place. A different level or picture has its own editing view.
     pub(crate) fn upscale_view(&mut self, model: Option<bool>, line: f32) {

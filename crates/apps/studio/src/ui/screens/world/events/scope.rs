@@ -5,7 +5,7 @@ use scenario_edit::{NameKind, NameRow, Role, encounters::Target, layout};
 
 use crate::app::App;
 
-pub(super) fn here(app: &App, events: &[Event]) -> Vec<usize> {
+pub(in crate::ui::screens::world) fn here(app: &App, events: &[Event]) -> Vec<usize> {
     let Some(bsp) = app.bsp_now() else { return (0..events.len()).collect() };
     let Some(level) = app.session.scenario() else { return (0..events.len()).collect() };
     let names = level.script_names();

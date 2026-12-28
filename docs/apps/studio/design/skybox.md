@@ -49,10 +49,15 @@ and its hour are the same ones: a layer added there is in the list here.
 
 | Size | Points |
 |---|---|
-| Left pane | 260 |
+| Left pane | 240 |
 | Right pane | the window's usual |
-| Foot: the day, the pieces | 260, 168 |
-| The other picture, in the corner | 248 by 180. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
+| Foot: expanded day, pieces and compact day | 356, 300 |
+| The other picture, in the corner | 252 by 168. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
+
+Picked pieces have a square preview beside their source and actions. **Paint**
+opens the picture and definition fields. The preview's menu holds keying,
+visibility and order. Clicking the sun from the level shows its time, position
+and colour in the right pane.
 
 ## What a piece is
 
@@ -238,12 +243,15 @@ Level photographs need a separate render at each hour and stay disabled.
 
 Press a chip or use Return to go there. Right-click it or use Shift+F10 to
 pin the current time or restore the original hour. A ruler menu can replace
-any chip. Expand Ground light or Wind to change individual curves. In a wide
-pane the sun arc scrubs time. With playback held, drag the sun to set its
+any chip. Expand Ground light or Wind to change individual curves. In the
+settings for **Light on the ground**, the sun arc scrubs time. With playback
+held, drag the sun to set its
 angles or the wind arrow to set direction and speed. Arrows adjust the
 focused control. The controls use the same sky document as World.
 
-**The day** at the foot is the kit's [timeline](../component-kit.md#the-timeline)
+The pieces have a compact timeline under their shelf. Its title or the
+**The day** tab opens the expanded timeline with the ground light samples.
+**The day** is the kit's [timeline](../component-kit.md#the-timeline)
 over 24 hours. Its first track is the horizon's colour, the next are what is in
 the sky, nearest first, and then what else has keys. A track is painted in the
 colour its part has at each hour, and a key on it stands for all of that part's

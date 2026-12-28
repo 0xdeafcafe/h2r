@@ -216,11 +216,14 @@ fn check_rows(drawn: &[Drawn]) -> Vec<String> {
         }
         *bottom = row.bottom;
         let here = row.grid;
-        let step = (here.level as f32 - grid.level as f32) * super::tokens::size::INDENT;
+        // A root has no arrow before its icon. Normalise both sets of
+        // columns for their depth before checking the shared left edge.
+        let base = RowGrid::at(0.0, 100.0, grid.level, 0.0);
+        let nested = RowGrid::at(0.0, 100.0, here.level, 0.0);
         for (column, expected, actual) in [
-            ("arrow", grid.arrow + step, here.arrow),
-            ("icon", grid.icon + step, here.icon),
-            ("name", grid.name + step, here.name),
+            ("arrow", grid.arrow - base.arrow + nested.arrow, here.arrow),
+            ("icon", grid.icon - base.icon + nested.icon, here.icon),
+            ("name", grid.name - base.name + nested.name, here.name),
             ("value", grid.value, here.value),
             ("action", grid.action, here.action),
             ("right edge", grid.end, here.end),

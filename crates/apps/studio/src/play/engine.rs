@@ -472,8 +472,10 @@ impl Play {
             .then(|| app.pairing.resolver.current())
             .flatten()
             .map(|s| (s.nonce, s.endpoint.clone()));
-        app.pairing.engine_live.pump(session, now);
-        app.pairing.engine.refresh(now);
+        if !crate::api::tour_state::game_readings() {
+            app.pairing.engine_live.pump(session, now);
+            app.pairing.engine.refresh(now);
+        }
         app.pairing.engine.pump_sun(now);
         crate::app::environment::sync_world(app);
         self.live_pump(app);

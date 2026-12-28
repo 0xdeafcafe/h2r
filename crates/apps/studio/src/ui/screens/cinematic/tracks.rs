@@ -25,14 +25,14 @@ use crate::ui::kit::{bar, feedback, menu, tabs};
 use crate::ui::shell::Cx;
 
 /// How tall the pane starts.
-pub(super) const HIGH: f32 = 328.0;
+pub(super) const HIGH: f32 = size::RIGHT.0;
 /// How tall a curve is while every curve shows.
 const CURVE: f32 = 44.0;
 /// The time on the ruler with nothing on it, in ticks.
 const NOTHING: u32 = 14 * hs::cinematic::TICKS_PER_SECOND;
 const FRAME: f32 = 1.0 / hs::cinematic::TICKS_PER_SECOND as f32;
 const MENU: &str = "##cine-menu";
-const SPEED_W: f32 = 64.0;
+const SPEED_W: f32 = size::VALUE_ROW_INLINE;
 
 const SIDES: [(&str, &str); 2] = [("Clips", "The bars, with a curve where one is folded open"), ("Curves", "Every curve, tall enough to work on")];
 const TIMES: [(&str, &str); 2] = [("Seconds", "Writes times in seconds"), ("Frames", "Writes times in frames, 30 a second")];
@@ -234,9 +234,9 @@ impl Tracks {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        use crate::ui::kit::layout::{Area, Dock};
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         self.focused = cx.focused;
         if self.of != cx.app.cinematics.selected {
             self.of.clone_from(&cx.app.cinematics.selected);
@@ -245,20 +245,20 @@ impl Tracks {
             self.end = None;
             self.span.fit();
         }
-        bar::ground(ui, w, size::TOOLBAR);
-        self.bar(cx, w);
-        ui.set_cursor_screen_pos([x, y + size::TOOLBAR]);
-        let room = [w, (h - size::TOOLBAR).max(1.0)];
+        pane.top(size::TOOLBAR, |head| {
+            bar::ground(ui, head.width(), head.height());
+            self.bar(cx, head.width());
+        });
         let sheet = match self.sheet(cx.app) {
             Ok(sheet) => sheet,
             Err(why) => {
-                feedback::empty(ui, "cine-unread", Icon::Script, "Its script does not read", &why, None, room);
+                pane.fill(|body| feedback::empty(ui, "cine-unread", Icon::Script, "Its script does not read", &why, None, body.size()));
                 return;
             }
         };
         self.follow(cx, &sheet);
         self.hear(cx.app);
-        let hits = self.show(cx, &sheet, room);
+        let hits = pane.fill(|timeline| self.show(cx, &sheet, timeline.size())).unwrap_or_default();
         for hit in hits {
             self.hit(cx, &sheet, hit);
         }

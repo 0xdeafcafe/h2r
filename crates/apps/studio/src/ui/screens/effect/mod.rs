@@ -35,20 +35,22 @@ use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
 use crate::ui::kit::{bar, feedback, menu, tabs};
 use crate::ui::screens::world::{land, view};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// The Timeline's height to start.
-const LINE_H: f32 = 328.0;
-const SPEED_W: f32 = 72.0;
-const FROM_W: f32 = 168.0;
-const SHOW_W: f32 = 76.0;
+const LINE_H: f32 = size::DIALOG_CAP;
+const EMPTY_LINE_H: f32 = size::SCREEN_STRIP[0];
+const LIVE_LINE_H: f32 = size::DIALOG_PREVIEW;
+const SPEED_W: f32 = size::VALUE_ROW_NUMBER;
+const FROM_W: f32 = size::LEVEL_CARD;
+const SHOW_W: f32 = size::VALUE_ROW_NUMBER;
 /// A narrower bar drops the words and puts overflow behind the kit arrow.
-const WORDS: f32 = 900.0;
+const WORDS: f32 = size::DIALOG_WIDE;
 const ADD: &str = "##effect-add-list";
 const START: &str = "##effect-start-list";
 
@@ -193,6 +195,7 @@ pub(in crate::ui) struct EffectScreen {
     trial: game::Trial,
     line: Line,
     side: Side,
+    backdrop_open: bool,
     alone: AloneSide,
     pick: Pick,
     /// Its changes, its links and its history, as every tag has them.
@@ -279,36 +282,39 @@ impl EffectScreen {
     /// Nothing is in it: what to do about that.
     fn empty(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, off: Option<&str>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
-        let foot = size::BUTTON + space::WORD;
-        feedback::empty(ui, "effect-empty", Icon::Effect, "Nothing in this effect yet", "Drag a particle, light, sound or decal here from the Library.", None, [w, (h - foot).max(1.0)]);
         let add = Button::new("effect-add-particles", "Add particles", "Puts a system of particles in it, for you to say which").icon(Icon::Add).tone(Tone::Primary).off(off);
         let from = Button::new("effect-start-from", "Start from another effect\u{2026}", "Puts all that another effect of the level has in this one").off(off);
-        let (add_w, from_w) = (add.natural(ui), from.natural(ui));
-        // Under the words, which are in the middle of the rest.
-        let words_h = 24.0 + space::WORD + 2.0 * size::ROW;
-        let top = y + ((h - foot - words_h) * 0.5).max(0.0).round() + words_h + space::WORD;
-        let left = (x + (w - add_w - space::WORD - from_w) * 0.5).max(x).round();
-        ui.set_cursor_screen_pos([left, top]);
-        if add.show(ui) {
-            cx.actions.push(line::edit(tag, Edit::Add { kind: Kind::Particles, reference: None, marker: None, at: When::Time(0.0) }, None));
-            self.line.wants_tag = true;
-        }
-        ui.set_cursor_screen_pos([left + add_w + space::WORD, top]);
-        if from.show(ui) {
-            self.pick.open(ui, START);
-        }
+        let block = Area::here(ui, cx.room).pad(Pad::all(space::EDGE))
+            .stick(Stick::Centre, [size::EMPTY_WIDTH, size::SCREEN_THUMB[1]]);
+        let mut dock = Dock::new(ui, block);
+        dock.gap(space::WORD);
+        let width = add.natural(ui) + from.natural(ui) + space::WORD;
+        dock.bottom(size::PANE_TITLE, |foot| {
+            foot.stick(Stick::Centre, [width, size::BUTTON]).draw(ui, |row| {
+                let cells = [Len::Is(add.natural(ui)), Len::REST];
+                layout::across(ui, row.size(), &cells, space::WORD, |n, cell| {
+            if n == 0 && add.width(cell.width()).show(ui) {
+                cx.actions.push(line::edit(tag, Edit::Add { kind: Kind::Particles, reference: None, marker: None, at: When::Time(0.0) }, None));
+                self.line.wants_tag = true;
+            }
+            if n == 1 && from.width(cell.width()).show(ui) {
+                self.pick.open(ui, START);
+            }
+                });
+            });
+        });
+        dock.fill(|area| {
+            feedback::empty(ui, "effect-empty", Icon::Effect, "Nothing in this effect yet", "Drag a particle, light, sound or decal here from the Library.", None, area.size());
+        });
         let doc = cx.app.shown_tags();
         if let Some(path) = self.pick.show(ui, doc, START, &[EFFE], "") {
             let from = doc.tags().iter().find(|t| t.group == EFFE && t.name == path).map(|t| t.id);
             cx.actions.extend(from.map(|from| Action::Effect(EffectAction::StartFrom { tag, from })));
         }
-        end_at(ui, [x, y + h]);
     }
 
     /// What is let go over the picture starts where the clock is.
-    fn drops(&self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], open: &Open) {
+    fn drops(&self, cx: &mut Cx<'_, '_>, area: Area, open: &Open) {
         let takes = |c: &drag::Carried| match &c.what {
             Cargo::Tag { class, .. } if open.off.is_none() => {
                 Some(line::kind_of(class).map(|k| format!("Add {} at {:.2} s", k.label().to_lowercase(), self.film.time)).ok_or_else(|| "An effect has nothing like it".to_owned()))
@@ -316,7 +322,8 @@ impl EffectScreen {
             Cargo::Tag { .. } => open.off.map(|why| Err(why.to_owned())),
             _ => None,
         };
-        let Some(got) = drag::land(cx.ui, [x, y], [x + cx.room[0], y + cx.room[1]], takes) else { return };
+        let (a, b) = area.corners();
+        let Some(got) = drag::land(cx.ui, a, b, takes) else { return };
         if let Cargo::Tag { path, class } = got.what
             && let Some(kind) = line::kind_of(&class)
         {
@@ -404,7 +411,12 @@ impl Screen for EffectScreen {
         let mut panes = vec![Pane::new("properties", "Properties", Icon::Settings, Place::Right)];
         // A flare has no time of its own.
         if group != fx::LENS {
-            panes.push(Pane::new("timeline", "Timeline", Icon::Film, Place::Foot).size(LINE_H));
+            let height = match &self.shown {
+                Some(Shown::Effect(open)) if open.tag == tag && self.trial.game => LIVE_LINE_H,
+                Some(Shown::Effect(open)) if open.tag == tag && open.line.items.is_empty() => EMPTY_LINE_H,
+                _ => LINE_H,
+            };
+            panes.push(Pane::new("timeline", "Timeline", Icon::Film, Place::Foot).size(height));
         }
         // The picture is the document's, so the pane of one is not here.
         for mut pane in tag::side::panes(group, false).into_iter().filter(|p| p.id != "preview") {
@@ -431,7 +443,6 @@ impl Screen for EffectScreen {
         if pane == "properties" && self.shown.is_some() {
             let tip = Tip::new(tag::reach::WORDS, "What an edit of it changes: one thing, all that uses it on this map, or every map");
             land::property(cx.ui, "effect-reach", tip, None, |w| tag::reach::draw(cx.ui, cx.app, &mut cx.studio.tags, tag, w, Bound::None, cx.actions));
-            self.backdrop(cx);
         }
         match (pane, &self.shown) {
             ("properties", Some(Shown::Effect(open))) => self.side.draw(cx, open, &mut self.line, &self.film),
@@ -452,6 +463,12 @@ impl Screen for EffectScreen {
                 if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
                     self.beside.draw(pane, cx, &entry);
                 }
+            }
+        }
+        if pane == "properties" && matches!(self.shown, Some(Shown::Effect(_) | Shown::Alone(_))) {
+            crate::ui::kit::form::band(cx.ui, "effect-preview-settings", "Preview", "", &mut self.backdrop_open);
+            if self.backdrop_open {
+                self.backdrop(cx);
             }
         }
     }
@@ -500,21 +517,24 @@ impl Screen for EffectScreen {
         if at == Front::Missing {
             return tag::missing(cx);
         }
-        let corner = cx.ui.cursor_screen_pos();
+        let area = Area::here(cx.ui, cx.room);
         let length = self.length();
         match self.shown.take() {
             Some(Shown::Effect(open)) => {
                 let room = cx.room;
-                if self.trial.draw(cx, &open, &mut self.film) {
-                    // The timeline and properties stay mounted below the game.
-                } else if open.line.items.is_empty() {
-                    self.empty(cx, open.tag, open.off);
-                } else {
-                    let picked = self.line.items();
-                    self.film.draw(cx, Of::Effect { open: &open, muted: &self.line.muted, picked: &picked }, length);
+                if let Some(stage) = self.trial.draw(cx, area, &open, &mut self.film) {
+                    stage.draw(cx.ui, |stage| {
+                        cx.room = stage.size();
+                        if open.line.items.is_empty() {
+                            self.empty(cx, open.tag, open.off);
+                        } else {
+                            let picked = self.line.items();
+                            self.film.draw(cx, Of::Effect { open: &open, muted: &self.line.muted, picked: &picked }, length);
+                        }
+                    });
                 }
                 cx.room = room;
-                self.drops(cx, corner, &open);
+                self.drops(cx, area, &open);
                 self.shown = Some(Shown::Effect(open));
             }
             Some(Shown::Alone(alone)) => {

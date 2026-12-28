@@ -247,6 +247,11 @@ pub(super) fn words_in(ui: &Ui, words: &str) {
     });
 }
 
+/// Content which sets its own height, with the pane's margins.
+pub(super) fn inset<T>(ui: &Ui, pad: Pad, body: impl FnOnce(f32) -> T) -> T {
+    column(ui, |col| col.inset(pad, |inner| inner.put(body)))
+}
+
 /// A button on a line of a pane, no wider than the pane.
 pub(super) fn button(ui: &Ui, button: Button<'_>) -> bool {
     column(ui, |pane| pane.inset(Pad::sides(space::EDGE, space::ICON), |inset| inset.put(|width| button.width(button.natural(ui).min(width)).show(ui))))

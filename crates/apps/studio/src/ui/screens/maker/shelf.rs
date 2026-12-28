@@ -8,11 +8,11 @@ use ::workspace::GameSet;
 
 use self::pictures::{Destination, PackagePicture};
 use crate::app::{Action, App};
-use crate::ui::kit::bar::{self, End};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::card::{CHOICE, Card, picture};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{Area, Dock, Edge, Len};
+use crate::ui::kit::layout::{Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -21,8 +21,8 @@ use crate::ui::kit::words;
 use crate::ui::screens::parts::leaf;
 use crate::ui::shell::Cx;
 
-/// Leave room for the package bar, picture cards and the horizontal scroll bar.
-pub(super) const HEIGHT: f32 = size::PANE_TOOLS + size::LEVEL_PICTURE + space::EDGE;
+/// Leave room for the pane title, picture cards and horizontal scroll bar.
+pub(super) const HEIGHT: f32 = size::FORM_INLINE_MIN;
 const CARD_W: f32 = size::LEFT.0;
 const TEXTURES: &str = "maker-shelf/";
 const OPEN_PACKAGE: &str = "maker-shelf-package";
@@ -53,8 +53,9 @@ impl Shelf {
         }
 
         let ui = cx.ui;
-        let mut layout = Dock::new(ui, Area::here(ui, cx.room));
-        let bar = layout.cut(Edge::Top, Len::Is(size::PANE_TOOLS));
+        let body = Area::here(ui, cx.room).pad(Pad::all(space::edge()));
+        let strip = body.stick(Stick::Left, [body.width(), body.height().min(CHOICE + size::ICON)]);
+        let mut layout = Dock::new(ui, strip);
         let destination = self.destination.as_ref();
         let does = destination.map_or_else(|| "Shows the destination package".to_owned(), |to| {
             format!("Shows the destination package, {}", to.name)
@@ -63,16 +64,11 @@ impl Shelf {
             .icon(Icon::Package)
             .key(Bound::Focused("Return"))
             .off(destination.is_none().then_some("Choose an existing destination package first"));
-        let button_w = open.natural(ui);
-        let name_w = bar.columns(&[Len::REST, Len::Is(button_w)], space::edge())[0].width();
-        let mut open_package = false;
-        bar.draw(ui, |area| bar::pane_tools(ui, area.width(), button_w, |end| match end {
-            End::Left => {
-                let name = destination.map_or_else(|| "Destination".to_owned(), |to| format!("Pictures in {}", to.name));
-                bar::word(ui, &words::fit(ui, &name, name_w));
-            }
-            End::Right => open_package = open.show(ui),
-        }));
+        let open_package = layout.gap(space::edge()).right(Len::Is(open.natural(ui)), |right| {
+            right.stick(Stick::Centre, [right.width(), size::button()]).draw(ui, |slot| {
+                open.width(slot.width()).show(ui)
+            }).unwrap_or(false)
+        }).unwrap_or(false);
         if open_package {
             cx.actions.push(Action::OpenAsset {
                 asset: format!("package:{}", self.package),

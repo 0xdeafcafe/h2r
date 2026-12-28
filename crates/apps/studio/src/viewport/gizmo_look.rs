@@ -34,6 +34,9 @@ const AXIS_WIDTH: f32 = 1.5;
 const RING_WIDTH: f32 = 1.75;
 const ARROW: f32 = 5.0;
 const DOT: f32 = 3.0;
+/// ImGuizmo 0.23 tests the *area* of a translation square against its
+/// axis limit, both for drawing its border and picking the plane.
+const DEFAULT_AXIS_LIMIT: f32 = 0.0025;
 /// The plane squares' fill.
 const PLANE_ALPHA: f32 = 0.3;
 /// The back half of a rotate ring, under ImGuizmo's facing half.
@@ -136,6 +139,27 @@ pub fn begin(gizmo: &GizmoUi<'_>, size: [f32; 2], hovered: MoveType) {
     s.set_color(Color::HatchedAxisLines, [0.0, 0.0, 0.0, 0.3]);
     s.set_color(Color::Text, [0.0; 4]);
     s.set_color(Color::TextShadow, [0.0; 4]);
+}
+
+/// Show the plane squares when the pointer enters the handles. Clearing
+/// only the fill leaves the borders in the axis colours. Keep the whole
+/// plane, including its outer corners, reachable on approach.
+pub(super) fn placement_move(gizmo: &GizmoUi<'_>, picture: &Picture, position: Vec3, mouse: [f32; 2]) {
+    let over = picture.at(position).is_some_and(|p| {
+        let reach = GIZMO_POINTS * picture.size[0].max(picture.size[1]) / picture.size[0].min(picture.size[1]).max(1.0);
+        (p[0] - mouse[0]).hypot(p[1] - mouse[1]) <= reach * std::f32::consts::SQRT_2
+    });
+    gizmo.set_axis_limit(if over { DEFAULT_AXIS_LIMIT } else { f32::MAX });
+    let mut style = gizmo.style();
+    // World Select draws a 2.5-point stroke, a 13.3-unit centre radius
+    // and a 28.7-unit arrow base in its 1780-wide picture.
+    style.set_translation_line_thickness(2.5);
+    style.set_translation_line_arrow_size(7.0);
+    style.set_center_circle_size(6.3);
+}
+
+pub(super) fn end_placement_move(gizmo: &GizmoUi<'_>) {
+    gizmo.set_axis_limit(DEFAULT_AXIS_LIMIT);
 }
 
 /// Every colour ImGuizmo draws with, clear: the gizmo still takes the hover
@@ -383,10 +407,8 @@ pub fn decorate(ui: &Ui, picture: &Picture, d: &Decor<'_>) -> Option<([f32; 2], 
                 list.add_polyline(points, alpha(axis_colour(k), BACK_RING_ALPHA)).thickness(1.0).build();
             }
         }
-        if d.operation.contains(Operation::TRANSLATE) {
-            let hot = d.hovered == MoveType::MOVE_SCREEN;
-            let colour = if hot { theme::TEXT } else { alpha(theme::TEXT, 0.55) };
-            list.add_circle(at, CENTRE_RING, colour).thickness(if hot { 1.5 } else { 1.0 }).build();
+        if d.operation.contains(Operation::TRANSLATE) && d.hovered == MoveType::MOVE_SCREEN {
+            list.add_circle(at, CENTRE_RING, theme::TEXT).thickness(1.5).build();
         }
     }
     let note = match (&d.readout, d.using) {

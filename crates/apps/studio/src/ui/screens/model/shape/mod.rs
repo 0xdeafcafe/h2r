@@ -41,9 +41,6 @@ use crate::ui::shell::{Cell, Cx};
 
 pub(super) use self::hand::{ARM, Eye};
 
-const ABOUT_W: f32 = 104.0;
-const BRUSH_W: f32 = 64.0;
-
 impl Hand {
     fn brushes(self) -> bool {
         matches!(self, Self::Raise | Self::Flatten | Self::Smooth)
@@ -387,19 +384,19 @@ impl Shape {
             bar::word(ui, "Size");
             let tip = Tip::new("Size", "How far the brush reaches from its middle");
             let long = (self.wide * 0.01).max(0.0005);
-            bar::centred(ui, size::FIELD, || Number::new("shape-brush-size", tip, BRUSH_W).step(long, 3).ends([0.001, 100.0]).off(off).show(ui, &mut self.wide));
+            bar::centred(ui, size::FIELD, || Number::new("shape-brush-size", tip, size::VALUE_ROW_INLINE).step(long, 3).ends([0.001, 100.0]).off(off).show(ui, &mut self.wide));
             bar::gap(ui);
             bar::word(ui, "Strength");
             let mut share = self.strong * 100.0;
             let tip = Tip::new("Strength", "How much a stroke does");
-            if bar::centred(ui, size::FIELD, || Number::new("shape-brush-strength", tip, BRUSH_W).step(0.5, 0).unit("%").ends([1.0, 100.0]).off(off).show(ui, &mut share)) {
+            if bar::centred(ui, size::FIELD, || Number::new("shape-brush-strength", tip, size::VALUE_ROW_INLINE).step(0.5, 0).unit("%").ends([1.0, 100.0]).off(off).show(ui, &mut share)) {
                 self.strong = share / 100.0;
             }
         } else {
             bar::word(ui, "Turn about");
             let tip = Tip::new("Turn about", "What stays where it is while the rest is turned or sized");
             let words = ABOUT.map(|a| a.0);
-            if let Some(n) = Combo::new("shape-about", tip, words[self.about as usize], ABOUT_W).bar().off(off).choose(ui, &words, self.about as usize) {
+            if let Some(n) = Combo::new("shape-about", tip, words[self.about as usize], size::DIALOG_MIN_BUTTON).bar().off(off).choose(ui, &words, self.about as usize) {
                 self.about = [About::Middle, About::Lowest, About::Model][n];
             }
         }
@@ -412,6 +409,9 @@ impl Shape {
         if Tool::new("shape-both", Icon::Mirror, "Both sides", does).switch(self.both).off(off).show(ui) {
             self.both = !self.both;
         }
+        bar::next(ui);
+        bar::word(ui, "Seen from");
+        bar::centred(ui, size::FIELD, || self.seen_from(cx, "shape-seen", size::DIALOG_MIN_BUTTON));
     }
 
     /// Which copy, by distance, is in hand.

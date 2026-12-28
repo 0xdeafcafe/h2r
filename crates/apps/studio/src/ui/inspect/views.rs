@@ -12,19 +12,36 @@ const VIEWS: [(&str, &str, Option<&str>); 7] = [
     ("Sim", "Inspect bodies, contacts, scripts and timers", Some("The game cannot report contacts and timers for this pick")),
 ];
 
-pub(super) fn choose(ui: &Ui, app: &mut App) {
+pub(super) fn choose(ui: &Ui, app: &mut App, width: f32) {
+    if width < 1.0 {
+        return;
+    }
+    let order = [1, 0, 2, 3, 4, 5, 6];
+    let choices = order.map(|i| (VIEWS[i].0, VIEWS[i].1));
     let lens = &mut app.pairing.inspect.lens;
-    let mut rendering = false;
-    Combo::new("inspect-view", Tip::new("View", "Choose what to inspect"), VIEWS[*lens].0, ui.content_region_avail()[0])
-        .list(ui, || {
-            for (i, (name, does, off)) in VIEWS.iter().copied().enumerate() {
-                if MenuRow::new(&format!("inspect-{i}"), name).does(does).off(off).radio(i == *lens).show(ui) {
-                    if i == 2 { rendering = true; } else { *lens = i; }
+    let picked = if tabs::switch_width(ui, &choices) <= width {
+        let names = choices.map(|(name, _)| name);
+        let tips = choices.map(|(_, tip)| tip);
+        let off = order.map(|i| VIEWS[i].2);
+        let selected = order.iter().position(|&i| i == *lens).unwrap_or_default();
+        tabs::segmented_all(ui, &names, &tips, &off, "inspect-lens", selected).map(|i| order[i])
+    } else {
+        let mut picked = None;
+        Combo::new("inspect-view", Tip::new("View", "Choose what to inspect"), VIEWS[*lens].0, width)
+            .list(ui, || {
+                for i in order {
+                    let (name, does, off) = VIEWS[i];
+                    if MenuRow::new(&format!("inspect-{i}"), name).does(does).off(off).radio(i == *lens).show(ui) {
+                        picked = Some(i);
+                    }
                 }
-            }
-        });
-    if rendering {
-        app.open_tool_page(crate::app::shell::LinkPage::Rendering);
+            });
+        picked
+    };
+    match picked {
+        Some(2) => app.open_tool_page(crate::app::shell::LinkPage::Rendering),
+        Some(i) => *lens = i,
+        None => {}
     }
 }
 
@@ -38,41 +55,83 @@ fn copied(ui: &Ui, id: &str, title: &str, shown: &str, detail: &str) {
     }
 }
 
-pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>) {
+pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>, source: Option<&str>) {
     let Some(answer) = &app.pairing.inspect.sample else {
         words::wrapped(ui, "Shift-click in the game to sample a pixel.");
         return;
     };
-    if let Some(frame) = answer["frame"].as_u64() {
-        words::group_header(ui, &format!("Last pick · Frame {frame}"));
-    }
-    let mut material = None;
-    let mut live = None;
     let hit = picked
         .and_then(|rest| app.pairing.inspect.hits.get(&format!("game:{rest}")))
         .or_else(|| answer["hits"].as_array().and_then(|hits| hits.first()));
-    if let Some(hit) = hit {
-        if let Some(distance) = hit["distance"].as_f64() {
-            let test = if hit["tested"] == "bounding_sphere" { "Object bounds" } else { "Surface" };
-            copied(ui, "inspect-distance", test, &format!("{distance:.3} units"), "Distance along the ray");
-        }
-        if let Some(name) = hit["definition"].as_str() {
-            if let Some(address) = hit_address(hit) {
-                if Row::new("inspect-object", &leaf(name)).note("Running game").does("Opens this object and follows it in Properties").list().show(ui).clicked {
-                    live = Some(address);
+    let mut surface = None;
+    let mut face = false;
+    let mut material = None;
+    layout::column(ui, |column| {
+        column.put(|_| {
+            if band(ui, "inspect-surface", "Surface", "", true) {
+                if let Some(at) = source.and_then(|rest| inspect::FaceAddr::parse(rest).ok()) {
+                    let place = match at.area {
+                        inspect::Area::Cluster(n) => format!("Cluster {n}"),
+                        inspect::Area::Instance(n) => format!("Placement {n}"),
+                    };
+                    let name = format!("{place}, part {}, face {}", at.part, at.triangle);
+                    face = property(ui, "pick-face", Tip::new("Face", "Open the surface under this pixel"), &name, true);
                 }
-            } else {
-                copied(ui, "inspect-object", "Object", &leaf(name), name);
+                surface = surface_hit(ui, hit);
             }
+        });
+        column.put(|_| {
+            if band(ui, "inspect-colour-sources", "Colour sources", "", true) {
+                material = colour_sources(ui, app, hit, answer);
+            }
+        });
+    });
+    if face && let Some(rest) = source {
+        app.pairing.inspect.lens = 0;
+        frame::hop(app, Address::Other { kind: "game".into(), rest: rest.to_owned() });
+    } else if let Some(address) = surface.or(material) {
+        frame::hop(app, address);
+    }
+}
+
+fn surface_hit(ui: &Ui, hit: Option<&serde_json::Value>) -> Option<Address> {
+    let Some(hit) = hit else {
+        words::muted(ui, "No surface or object was hit");
+        return None;
+    };
+    if let Some(distance) = hit["distance"].as_f64() {
+        let test = if hit["tested"] == "bounding_sphere" { "Object bounds" } else { "Surface" };
+        let value = format!("{distance:.3} units");
+        let tip = Tip::new("Distance", "Distance along the ray. Click or press Return to copy").note(test);
+        if property(ui, "inspect-distance", tip, &value, false) {
+            crate::ui::interact::copy_table([vec![value]]);
         }
+    }
+    let mut open = None;
+    if let Some(name) = hit["definition"].as_str() {
+        if let Some(address) = hit_address(hit) {
+            if Row::new("inspect-object", &leaf(name)).note("Running game").does("Opens this object and follows it in Properties").list().show(ui).clicked {
+                open = Some(address);
+            }
+        } else {
+            copied(ui, "inspect-object", "Object", &leaf(name), name);
+        }
+    }
+    if band(ui, "inspect-hit-details", "Hit details", "", false) {
         for (key, name) in [("point", "Hit position"), ("bary", "Corner weights")] {
             if let Some(value) = hit.get(key).and_then(|value| serde_json::from_value::<[f32; 3]>(value.clone()).ok()) {
                 copied(ui, &format!("inspect-{key}"), name, &v3(value), name);
             }
         }
+    }
+    open
+}
+
+fn colour_sources(ui: &Ui, app: &App, hit: Option<&serde_json::Value>, answer: &serde_json::Value) -> Option<Address> {
+    let mut material = None;
+    if let Some(hit) = hit {
         if let Some(shader) = hit["shader"].as_str() {
-            // The name has to identify one shader of this level, never an
-            // identically named tag from another map.
+            // Only follow the material from the matching level.
             let mut tags = app.shown_tags().tags().iter()
                 .filter(|t| t.group.0 == *b"shad" && t.name.eq_ignore_ascii_case(shader));
             let addr = tags.next().filter(|_| tags.next().is_none())
@@ -85,33 +144,29 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>) {
                 material = addr;
             }
         }
-        if let Some(parts) = hit["parts"].as_array().filter(|p| !p.is_empty()) {
-            words::group_header(ui, "Parts with this material");
+        if let Some(parts) = hit["parts"].as_array().filter(|p| !p.is_empty())
+            && band(ui, "inspect-material-parts", "Parts with this material", "", false)
+        {
             for (i, part) in parts.iter().enumerate() {
                 if let (Some(layer), Some(n)) = (part["layer"].as_u64(), part["part"].as_u64()) {
                     copied(ui, &format!("inspect-part-{i}"), &format!("Layer {layer}"), &format!("Part {n}"), "Part in the same structure");
                 }
             }
         }
-    } else {
-        words::muted(ui, "No surface or object was hit");
     }
     if let Some(lights) = answer["lights"].as_array() {
-        words::group_header(ui, "Dynamic lights");
-        if lights.is_empty() {
-            words::muted(ui, "No dynamic light reached this point");
+        if band(ui, "inspect-lights", "Dynamic lights", &lights.len().to_string(), true) {
+            for (i, light) in lights.iter().enumerate() {
+                let (Some(n), Some(layer), Some(v)) = (light["n"].as_u64(), light["layer"].as_u64(), light["contribution"].as_f64()) else { continue };
+                let kind = match layer { 12 => "Diffuse".into(), 13 => "Specular".into(), _ => format!("Layer {layer}") };
+                let tip = format!("Luminance over black. RGB {} at {}", light["rgb"], light["position"]);
+                copied(ui, &format!("inspect-light-{i}"), &format!("Light {n} · {kind}"), &format!("{v:.4}"), &tip);
+            }
         }
-        for (i, light) in lights.iter().enumerate() {
-            let (Some(n), Some(layer), Some(v)) = (light["n"].as_u64(), light["layer"].as_u64(), light["contribution"].as_f64()) else { continue };
-            let kind = match layer { 12 => "Diffuse".into(), 13 => "Specular".into(), _ => format!("Layer {layer}") };
-            let tip = format!("Luminance over black. RGB {} at {}", light["rgb"], light["position"]);
-            copied(ui, &format!("inspect-light-{i}"), &format!("Light {n} · {kind}"), &format!("{v:.4}"), &tip);
-        }
-    } else {
-        words::wrapped(ui, "Shift-click to include dynamic lights and transparent surfaces.");
     }
-    if let Some(parts) = answer["transparents"].as_array().filter(|p| !p.is_empty()) {
-        words::group_header(ui, "Transparent surfaces");
+    if let Some(parts) = answer["transparents"].as_array().filter(|p| !p.is_empty())
+        && band(ui, "inspect-transparents", "Transparent surfaces", &parts.len().to_string(), true)
+    {
         for (i, part) in parts.iter().enumerate() {
             if let Some(layer) = part["layer"].as_u64() {
                 let name = part["shader"].as_str().unwrap_or("Unnamed surface");
@@ -120,8 +175,7 @@ pub(super) fn why(ui: &Ui, app: &mut App, picked: Option<&str>) {
             }
         }
     }
-    words::wrapped(ui, "The renderer does not report the colour change at each pass.");
-    if let Some(a) = live.or(material) { frame::hop(app, a); }
+    material
 }
 
 pub(super) fn values(ui: &Ui, app: &mut App) {

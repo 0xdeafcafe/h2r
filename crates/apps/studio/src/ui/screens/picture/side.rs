@@ -22,7 +22,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
 use crate::ui::screens::parts::{leaf, opens, words_in};
 use crate::ui::shell::Cx;
 
@@ -205,17 +205,16 @@ fn size_row(ui: &Ui, now: [u32; 2], was: [u32; 2], square: bool, wrong: Option<S
         words_in(ui, &format!("Was {} by {} on the disc", is_was[0], is_was[1]));
     }
     if let Some(why) = wrong {
-        let [x, y] = ui.cursor_screen_pos();
-        let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+        let row = Area::here(ui, [ui.content_region_avail()[0], size::PROPERTY]).pad(Pad::sides(space::EDGE, 0.0));
+        let mut row = Dock::new(ui, row);
+        row.gap(space::WORD);
         let fit = Button::new("picture-fit-size", "Fit it", "Makes it the nearest size the game takes").off(off);
-        let wide = fit.natural(ui);
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        feedback::message(ui, Level::Error, &why, (room - wide - space::WORD).max(1.0));
-        ui.set_cursor_screen_pos([x + space::EDGE + room - wide, y]);
-        if fit.show(ui) {
-            to = Some(now.map(nearest));
-        }
-        end_at(ui, [x, y + size::PROPERTY]);
+        row.right(Len::Is(fit.natural(ui)), |_| {
+            if fit.show(ui) {
+                to = Some(now.map(nearest));
+            }
+        });
+        row.fill(|message| feedback::message(ui, Level::Error, &why, message.width()));
     }
     to
 }
@@ -315,20 +314,23 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, n
         None => words_in(ui, "How it is kept was not read"),
     }
     fourth_row(ui, cx.app, off);
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let mut from = None;
-    crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
-        if row.show(Button::new("picture-in", "Bring in\u{2026}", "Puts a picture on as a new layer: a PNG, JPG, TGA, PSD or DDS, or drop one on the page").off(off)) {
-            from = bring::ask(cx.app, bring::For::Layer);
-        }
-        if row.show(Button::new("picture-out", "Write out\u{2026}", "Writes what is shown to a PNG"))
-            && let Some(action) = bring::write_out(cx.app, tag, copy)
-        {
-            cx.actions.push(Action::Bitmap(action));
-        }
+    layout::column(ui, |column| {
+        column.inset(Pad::sides(space::EDGE, space::ICON), |inner| {
+            inner.put(|_| {
+                crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+                    if row.show(Button::new("picture-in", "Bring in\u{2026}", "Puts a picture on as a new layer: a PNG, JPG, TGA, PSD or DDS, or drop one on the page").off(off)) {
+                        from = bring::ask(cx.app, bring::For::Layer);
+                    }
+                    if row.show(Button::new("picture-out", "Write out\u{2026}", "Writes what is shown to a PNG"))
+                        && let Some(action) = bring::write_out(cx.app, tag, copy)
+                    {
+                        cx.actions.push(Action::Bitmap(action));
+                    }
+                });
+            });
+        });
     });
-    end_at(ui, [x, ui.item_rect_max()[1] + space::EDGE]);
     from
 }
 

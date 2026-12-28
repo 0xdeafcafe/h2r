@@ -341,7 +341,7 @@ impl Game {
             else if self.pending.is_some() { Some("Waiting for the game…") } else { None });
         let previous = self.text.clone();
         let hint = reason.is_none() && !self.prompt.matches.is_empty();
-        let badge = if hint { feedback::key_hint_width(ui, "Tab", "") } else { 0.0 };
+        let badge = if hint { feedback::badge::key_hint_width(ui, "Tab", "") } else { 0.0 };
         let width = (w - 2.0 * space::FIELD - badge).max(1.0);
         ui.set_cursor_screen_pos([x + space::FIELD, y + body + space::FIELD]);
         if reason.is_none() && std::mem::take(&mut self.focus) { ui.set_keyboard_focus_here(); }
@@ -361,7 +361,7 @@ impl Game {
         }
         if hint {
             ui.same_line_with_spacing(0.0, 0.0);
-            feedback::key_hint(ui, "Tab", "");
+            feedback::badge::key_hint(ui, "Tab", "");
         }
         if typing && !self.prompt.matches.is_empty() { keys::hold_tab(); }
         if ui.is_key_pressed(Key::Escape) && (!self.prompt.matches.is_empty() || self.prompt.signature.is_some()) {

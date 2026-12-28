@@ -167,6 +167,8 @@ pub struct ScriptsTool {
 pub enum ScriptAction {
     /// Show a global or a script.
     Select(Item),
+    /// Show a range of the definition as it stands in the level.
+    SelectRange { item: Item, first: usize, last: usize },
     /// Follow link `link` of a definition's source.
     Follow { item: Item, link: usize },
     /// Name builtins from this listing too, or (`None`) without one.
@@ -810,6 +812,25 @@ impl super::App {
                 Ok(_) => self.error(format!("no {item:?} in the scripts")),
                 Err(e) => self.error(e),
             },
+            ScriptAction::SelectRange { item, first, last } => {
+                let picked = self.scripts_loaded().is_ok_and(|l| {
+                    let Some(entry) = l.entry(item) else { return false };
+                    let source = &entry.source.source;
+                    if first >= last || source.get(first..last).is_none() {
+                        return false;
+                    }
+                    let mut drafts = self.scripts.drafts.borrow_mut();
+                    let draft = drafts.entry(nav::Key::of(&l.map, entry)).or_insert_with(|| nav::Draft::new(source));
+                    if draft.text != *source {
+                        return false;
+                    }
+                    draft.select(first, last);
+                    true
+                });
+                if picked {
+                    self.scripts.selected = Some(item);
+                }
+            }
             ScriptAction::Follow { item, link } => {
                 let target = self.scripts_loaded().and_then(|l| {
                     let e = l

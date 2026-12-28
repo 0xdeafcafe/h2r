@@ -1,7 +1,7 @@
 //! The panes at the foot: every point in a table, what is wrong with the
 //! track, and the file it is written as.
 
-use dear_imgui_rs::{Key, StyleVar};
+use dear_imgui_rs::Key;
 use jma::camera_track::{self as ct, Severity};
 
 use super::{CameraTrack, Does, MENU, Now, change, pick, point_menu, run};
@@ -12,23 +12,24 @@ use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{scroll, still};
+use crate::ui::kit::touch::still;
+use crate::ui::kit::layout::{self, Area, Dock, Len};
 use crate::ui::kit::{code, menu};
 use crate::ui::shell::Cx;
 
-const VALUE_W: f32 = 104.0;
-const LINE_H: f32 = 16.0;
+const VALUE_W: f32 = size::FORM_VALUE_MIN + space::WORD;
 
 impl CameraTrack {
     pub(super) fn points(&mut self, cx: &mut Cx<'_, '_>, now: &Now) {
         let (ui, room) = (cx.ui, cx.room);
         let value = |title| Column { title, width: VALUE_W, right: true };
         let columns = [Column { title: "Point", width: 0.0, right: false }, value("Pitch"), value("Forward"), value("Left"), value("Up")];
-        still(ui, "##track-points-head", [room[0], size::BAND], || {
+        let mut pane = Dock::new(ui, Area::here(ui, room));
+        pane.top(size::BAND, |head| still(ui, "##track-points-head", head.size(), || {
             if let Some(by) = row::table_head(ui, "track-by", &columns, self.sorted) {
                 row::sort_by(&mut self.sorted, by);
             }
-        });
+        }));
         let mut order: Vec<usize> = (0..now.points.len()).collect();
         if let Some((by, down)) = self.sorted.filter(|(by, _)| *by > 0) {
             let value = |i: usize| match by {
@@ -42,25 +43,27 @@ impl CameraTrack {
         } else if self.sorted == Some((0, false)) {
             order.reverse();
         }
-        scroll(ui, "##track-points", [room[0], (room[1] - size::BAND).max(size::ROW)], || {
+        pane.rest().scroll(ui, "##track-points", |col| {
             for i in order {
-                let p = &now.points[i];
-                let values = p.position.map(|v| format!("{v:.3}"));
-                let name = i.to_string();
-                let pitch = format!("{:.1}\u{b0}", p.pitch().to_degrees());
-                let cells = [name.as_str(), &pitch, &values[0], &values[1], &values[2]];
-                let hit = row::table_row_with(ui, &format!("track-point-{i}"), Some(Icon::Point), &columns, &cells, now.on == Some(i), cx.focused, None);
-                let asks = hit.asks_menu(ui);
-                if hit.clicked || asks {
-                    pick(Some(i));
-                }
-                if asks {
-                    menu::open_at(ui, MENU, Some(crate::ui::kit::popup_anchor::Rect { min: hit.min, max: hit.max }));
-                }
-                if hit.key(ui, Key::Delete) {
-                    pick(Some(i));
-                    run(cx.app, &now.asset, Does::Remove);
-                }
+                col.put(|_| {
+                    let p = &now.points[i];
+                    let values = p.position.map(|v| format!("{v:.3}"));
+                    let name = i.to_string();
+                    let pitch = format!("{:.1}\u{b0}", p.pitch().to_degrees());
+                    let cells = [name.as_str(), &pitch, &values[0], &values[1], &values[2]];
+                    let hit = row::table_row_with(ui, &format!("track-point-{i}"), Some(Icon::Point), &columns, &cells, now.on == Some(i), cx.focused, None);
+                    let asks = hit.asks_menu(ui);
+                    if hit.clicked || asks {
+                        pick(Some(i));
+                    }
+                    if asks {
+                        menu::open_at(ui, MENU, Some(crate::ui::kit::popup_anchor::Rect { min: hit.min, max: hit.max }));
+                    }
+                    if hit.key(ui, Key::Delete) {
+                        pick(Some(i));
+                        run(cx.app, &now.asset, Does::Remove);
+                    }
+                });
             }
             point_menu(ui, cx.app, &now.asset, MENU);
         });
@@ -87,12 +90,10 @@ pub(super) fn check(cx: &mut Cx<'_, '_>, now: &Now) {
         feedback::empty(ui, "track-clean", Icon::Done, "Nothing is wrong with it", hint, None, room);
         return;
     }
-    let top = ui.cursor_screen_pos()[1];
-    findings::head(ui, "track-check", None);
-    let high = (room[1] - (ui.cursor_screen_pos()[1] - top)).max(1.0);
+    let mut pane = Dock::new(ui, Area::here(ui, room));
+    pane.top(size::BAND, |_| findings::head(ui, "track-check", None));
     let mut asked = None;
-    scroll(ui, "##track-check", [room[0], high], || {
-        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+    pane.rest().scroll(ui, "##track-check", |col| {
         for (n, f) in now.findings.iter().enumerate() {
             let id = format!("track-check-{n}");
             let level = if f.severity == Severity::Error { Level::Error } else { Level::Warning };
@@ -102,7 +103,7 @@ pub(super) fn check(cx: &mut Cx<'_, '_>, now: &Now) {
             if let Some((_, words, does)) = fix(now, f) {
                 row = row.fix(words, does);
             }
-            if let Some(hit) = row.show(ui).0 {
+            if let Some(hit) = col.put(|_| row.show(ui).0) {
                 asked = Some((n, hit == FindingHit::Fix));
             }
         }
@@ -120,12 +121,19 @@ pub(super) fn check(cx: &mut Cx<'_, '_>, now: &Now) {
 pub(super) fn source(cx: &mut Cx<'_, '_>, now: &Now) {
     let (ui, room) = (cx.ui, cx.room);
     let Some(SourceView::Tag(yaml)) = cx.app.source_asset(now.doc).map(|s| &s.view) else { return };
-    scroll(ui, "##track-source", room, || {
-        let [x, y] = ui.cursor_screen_pos();
+    Area::here(ui, room).scroll(ui, "##track-source", |col| {
         let lines = yaml.split('\n').count();
         let gutter = code::gutter_width(ui, lines, space::ICON);
-        code::line_numbers(ui, yaml, 0, &[], [x, y], gutter, space::ICON, LINE_H);
-        code::paint(ui, yaml, &[], [x + gutter + space::ICON, y], LINE_H);
-        ui.dummy([room[0] * 0.5, lines as f32 * LINE_H]);
+        let line_height = size::ICON;
+        col.band(lines as f32 * line_height, |text| {
+            layout::across(ui, text.size(), &[Len::Is(gutter), Len::REST], space::ICON, |n, cell| {
+                let origin = cell.corners().0;
+                if n == 0 {
+                    code::line_numbers(ui, yaml, 0, &[], origin, cell.width(), space::ICON, line_height);
+                } else {
+                    code::paint(ui, yaml, &[], origin, line_height);
+                }
+            });
+        });
     });
 }

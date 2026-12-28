@@ -133,7 +133,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         assert!(preview[3] <= changes[1] + 0.5 && (preview[0] - changes[0]).abs() < 0.5, "{size:?}: {preview:?} {changes:?}");
 
         // A wheel over the form: with nothing selected, the path bar reads
-        // the tag's name alone, never a place nobody picked.
+        // the kind and name, never a place nobody picked.
         h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
         h.step(&mut app, &Step::Wheel(-6.0)).unwrap();
         h.frames(&mut app, 3).unwrap();
@@ -142,8 +142,8 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         assert!(h.studio.tags.panel.drawn.iter().any(|d| d.path == top), "the top row is drawn");
         let place: Vec<String> = crate::ui::tags::path_bar_trail(app.shown_tags(), crate::app::tag_tests::weap_id(), &top, false);
         assert_eq!(view.path_bar, place, "{size:?}: the path bar reads the tag's name");
-        assert_eq!(view.path_bar.len(), 1, "{size:?}: the name alone: {:?}", view.path_bar);
-        assert!(h.scene.find("###tag-path-crumb-1").is_err(), "{size:?}: no way down with nothing selected");
+        assert_eq!(view.path_bar.len(), 2, "{size:?}: kind and name: {:?}", view.path_bar);
+        assert!(h.scene.find("###tag-path-crumb-2").is_err(), "{size:?}: no way down with nothing selected");
         assert!(h.studio.tags.panel.selected.is_none(), "{size:?}: nothing is selected until the author picks");
 
         // A click on a row's label selects it, and the bar names its path.
@@ -305,7 +305,7 @@ fn a_tag_with_one_section_has_one_edge() {
     let _ = std::fs::create_dir_all(&shots);
     h.screenshot(&mut app, 4, &shots.join("tag-page-flat-1280x800.png")).unwrap();
     let view = app.tag_views.live.clone();
-    assert_eq!(view.path_bar.len(), 1, "the tag's name alone: {:?}", view.path_bar);
+    assert_eq!(view.path_bar.len(), 2, "kind and name: {:?}", view.path_bar);
     let at = h.scene.find("###speed-name").expect("Speed is drawn").1;
     h.mouse(at, false);
     h.step(&mut app, &Step::Click("###speed-name".into(), crate::script::Button::Left)).unwrap();

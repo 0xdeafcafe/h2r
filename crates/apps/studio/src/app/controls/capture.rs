@@ -101,7 +101,8 @@ impl App {
     }
 
     pub fn controls_cancel(&mut self) {
-        if std::mem::take(&mut self.controls.listening) {
+        let stand_in = std::mem::take(&mut self.controls.tour_listen);
+        if std::mem::take(&mut self.controls.listening) && !stand_in {
             input::control_sets::listen(false);
         }
     }
@@ -109,6 +110,9 @@ impl App {
     /// The window polls pads before drawing. The browser has no window
     /// event for an analogue input, so it takes its sample here instead.
     pub fn controls_poll(&mut self) {
+        if self.controls.tour_listen {
+            return;
+        }
         if let Some(bytes) = control_input::picked(self) {
             self.controls.error = self.controls_picture(&bytes).err();
         }

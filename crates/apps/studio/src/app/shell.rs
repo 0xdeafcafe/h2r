@@ -726,11 +726,7 @@ impl App {
                 .as_ref()
                 .map_or_else(|| "Forge variant".to_owned(), |open| open.doc.title.clone()),
             Doc::Tag(id) => match self.tags.tag(id) {
-                Some(t) => format!(
-                    "{}.{}",
-                    super::tag_api::display_name(&self.tags, id),
-                    kinds::group_id(t.group)
-                ),
+                Some(t) => kinds::file_name(&super::tag_api::display_name(&self.tags, id), t.group),
                 None => "Missing tag".to_owned(),
             },
         }

@@ -13,6 +13,7 @@ use super::plain::{Plainly, TagAsked, TagRow, WIDE, back, field};
 use crate::app::fx::way;
 use crate::app::tag_api;
 use crate::fields::row::is_angle;
+use crate::ui::kit::layout::{self, Len, Pad};
 use crate::ui::kit::button::{Button, Tool, check};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, Number, Vector, note};
@@ -95,9 +96,13 @@ impl Side {
             ([], None) => self.effect(cx, open),
             (many, _) => {
                 words_in(cx.ui, &format!("{} things are picked. Pick one to see its values", many.len()));
-                let [x, y] = cx.ui.cursor_screen_pos();
-                cx.ui.set_cursor_screen_pos([x + space::EDGE, y]);
-                if Button::new("effect-many-delete", "Delete them", "Takes them all out").icon(Icon::Delete).off(open.off).show(cx.ui) {
+                let ui = cx.ui;
+                let remove = layout::column(ui, |column| {
+                    column.inset(Pad::sides(space::EDGE, 0.0), |inner| {
+                        inner.put(|_| Button::new("effect-many-delete", "Delete them", "Takes them all out").icon(Icon::Delete).off(open.off).show(ui))
+                    })
+                });
+                if remove {
                     cx.actions.push(edit(open.tag, Edit::Remove { items: many.to_vec() }, None));
                 }
             }
@@ -210,26 +215,31 @@ impl Side {
         self.emitter = self.emitter.min(count.saturating_sub(1));
         let tip = Tip::new("Source", "A system can send its particles from more than one place at once");
         row(ui, false, &Property { id: "effect-source", tip, off: open.off, ..Property::default() }, |w| {
-            let [x, y] = ui.cursor_screen_pos();
-            let names: Vec<String> = (1..=count).map(|n| format!("{n} of {count}")).collect();
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            let list_w = (w.min(WIDE) - 2.0 * (size::FIELD + space::ICON)).max(1.0);
-            let shown = names.get(self.emitter).copied().unwrap_or("None");
-            if let Some(n) = Combo::new("effect-source-list", tip, shown, list_w).choose(ui, &names, self.emitter) {
-                self.emitter = n;
-            }
-            ui.set_cursor_screen_pos([x + list_w + space::ICON, y]);
-            if Tool::new("effect-source-add", Icon::Add, "Add a source", "A copy of this one").side(size::FIELD).off(open.off).show(ui) {
-                let like = (count > 0).then_some(self.emitter);
-                cx.actions.push(edit(open.tag, Edit::AddEmitter { item: item.id, like }, None));
-                self.emitter = count;
-            }
-            ui.set_cursor_screen_pos([x + list_w + 2.0 * space::ICON + size::FIELD, y]);
-            let last = (count < 2).then_some("It has only this one");
-            if Tool::new("effect-source-take", Icon::Remove, "Take it out", "Takes this source out").side(size::FIELD).off(open.off.or(last)).show(ui) {
-                cx.actions.push(edit(open.tag, Edit::RemoveEmitter { item: item.id, emitter: self.emitter }, None));
-                self.emitter = self.emitter.saturating_sub(1);
-            }
+            let buttons = [Len::REST, Len::Is(size::FIELD), Len::Is(size::FIELD)];
+            layout::across(ui, [w.min(WIDE), size::FIELD], &buttons, space::ICON, |n, cell| match n {
+                0 => {
+                    let names: Vec<String> = (1..=count).map(|n| format!("{n} of {count}")).collect();
+                    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                    let shown = names.get(self.emitter).copied().unwrap_or("None");
+                    if let Some(n) = Combo::new("effect-source-list", tip, shown, cell.width()).choose(ui, &names, self.emitter) {
+                        self.emitter = n;
+                    }
+                }
+                1 => {
+                    if Tool::new("effect-source-add", Icon::Add, "Add a source", "A copy of this one").side(size::FIELD).off(open.off).show(ui) {
+                        let like = (count > 0).then_some(self.emitter);
+                        cx.actions.push(edit(open.tag, Edit::AddEmitter { item: item.id, like }, None));
+                        self.emitter = count;
+                    }
+                }
+                _ => {
+                    let last = (count < 2).then_some("It has only this one");
+                    if Tool::new("effect-source-take", Icon::Remove, "Take it out", "Takes this source out").side(size::FIELD).off(open.off.or(last)).show(ui) {
+                        cx.actions.push(edit(open.tag, Edit::RemoveEmitter { item: item.id, emitter: self.emitter }, None));
+                        self.emitter = self.emitter.saturating_sub(1);
+                    }
+                }
+            });
         });
         let Some(source) = open.source(item.id, self.emitter) else { return };
         let tip = Tip::new("Moves like", "What pulls and slows its particles once they are out: gravity, drag, wind");

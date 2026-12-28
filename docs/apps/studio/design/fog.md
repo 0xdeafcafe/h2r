@@ -67,7 +67,7 @@ game puts a sky tag's `fog_a` and `fog_b` together
 | Its dashed line, "you see 62" | the same distance as **You see**. A drag takes the whole curve with it |
 | The pointer on it | a faint ring in the picture, as far off as the pointer is along the curve |
 | Its colours | a stop for each fog, where it is full. A second stop is a second fog, and one taken out is a fog less. A third is not taken |
-| **You see** | the distance at which nine tenths is hidden, or where the fog is full when it never hides so much. Setting it scales every distance |
+| **You see**, in the air band's menu | the distance at which nine tenths is hidden, or where the fog is full when it never hides so much. Setting it scales every distance |
 | The numbers | the same as fields. On a map made here each has a key for the hour, as the Sky tool's do |
 
 Colours are shown as a screen has them, and end at white: the game has no fog
@@ -79,10 +79,10 @@ Everything lower than one height is in it, over the whole level.
 
 | Number | Is |
 |---|---|
-| Ceiling | its height. The arrow in the picture |
 | Colour | what one sees in it |
+| Ceiling | its height. The arrow in the picture |
 | See in it | how far, for one who stands in it |
-| Amount | 0 is none of it, 1 all of it. A volume's own |
+| Amount, in the Ground mist band's menu | 0 is none of it, 1 all of it. A volume's own |
 | Thins upwards | how far under its ceiling it is whole. More is a softer top |
 | Hides | the most it hides. Retail's own |
 | Sheets | torn sheets that drift by, with the look of a drifting fog the level came with. Off with none |
@@ -93,9 +93,9 @@ Everything lower than one height is in it, over the whole level.
  [To start from v] | Air Box Round Draw Hollow | Thicken Thin  Size [1.5] | You see [ 62 ] | [Mist] | [As in game] [Without fog]
 
               o   ^ ceiling                      Mist  3                               +
-            #-----#-----#    # shapes it         [#] Over the level  up to 0.80      (eye)
-            : ......... :    . the soft edge     [#] Over the pit    box, 4.4 by 5.1 (eye)
-            # : moves : #    o turns it              Keep dry        keeps out, 3 by 2 (eye)
+            #-----#-----#    # shapes it         [#] Over the pit    box, 4.4 by 5.1 (eye)
+            : ......... :    . the soft edge         Keep dry        keeps out, 3 by 2 (eye)
+            # : moves : #    o turns it          [#] Ground mist    whole level     (eye)
             : ...===> . :    => its drift        ------------------------------------------
             #-----#-----#                        the bands of the picked one
                   v floor
@@ -107,6 +107,11 @@ the first lays mist, the others take their tool in hand.
 A row drags up or down to another place in the list (`App::mist_to`, **Test**
 `the_list_has_the_order_it_is_given`). The order is the list's alone: mists
 that meet add up, whichever is higher.
+
+Picking mist in one place brings its list and inspector to the top of the
+Fog pane. **Show the air**, in the Mist band's menu, also shows the air and
+ready-made presets. The picked mist's band menu holds its name, shape,
+ground attachment, exclusion and removal.
 
 The bar's tools, the handles and the numbers are there while the level is lit
 as Evolve (`App::mist_off`, **Test**

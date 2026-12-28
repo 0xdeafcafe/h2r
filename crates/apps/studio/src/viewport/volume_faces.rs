@@ -10,7 +10,7 @@ use super::{Over, StageAction, ViewportView};
 use crate::ui::kit::{marks, overlay, tips, tokens, touch};
 
 const MIN_SIDE: f32 = 0.01;
-const FACE_NAMES: [&str; 6] = ["Back face", "Front face", "Right face", "Left face", "Bottom face", "Top face"];
+const FACE_NAMES: [&str; 6] = ["Near face", "Far face", "Right face", "Left face", "Bottom face", "Top face"];
 const FACE_IDS: [&str; 6] = [
     "##volume-face-0",
     "##volume-face-1",

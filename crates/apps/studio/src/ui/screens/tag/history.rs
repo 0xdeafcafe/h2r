@@ -13,12 +13,13 @@ use crate::app::package_journal::ChangeRef;
 use crate::app::tag_checkpoint::Differs;
 use crate::app::tag_doc::{Access, TagEntry};
 use crate::app::{Action, App, dates};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid};
 use crate::ui::shell::Cx;
 use crate::ui::tags::{go_to, keep};
 
@@ -131,8 +132,7 @@ enum Did {
 pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
     let ui = cx.ui;
     let app = &mut *cx.app;
-    let [w, h] = cx.room;
-    let [x, y] = ui.cursor_screen_pos();
+    let mut dock = Dock::new(ui, Area::here(ui, cx.room));
     if !t.name.starts_with('#') {
         st.sync(app, &::workspace::edits::key_text(&::tags::repo::TagKey::new(t.group, t.name.clone())));
     }
@@ -146,57 +146,30 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
     let open = open.filter(|name| points.iter().any(|p| p.name == *name));
     let differs = open.as_ref().map_or_else(Vec::new, |name| app.checkpoint_differs(t.id, name));
 
-    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
-    let mut did = None;
-    crate::ui::kit::bar::action_group_spaced(ui, 0.0, |row| {
-        let off = (!own).then_some("Only a tag that can be edited here is kept");
-        if row.item(size::TOOL, |ui| Tool::new("tag-history-keep", Icon::Pin, "Keep it as it is", "Names the tag as it is now, to come back to").off(off).show(ui)) {
-            keep::ask(t.id);
-        }
-        let off = match (&open, differs.is_empty()) {
-            (None, _) => Some("Pick a kept point first"),
-            (_, true) => Some("The tag is as it was then"),
-            _ => None,
-        };
-        if row.item(size::TOOL, |ui| Tool::new("tag-history-back", Icon::Undo, "Put back", "Makes the tag as it was at the point; one Undo takes it back").off(off).show(ui)) {
-            did = open.clone().map(Did::PutBack);
-        }
-    });
-    let words = "All of History";
-    let all = Button::new("tag-history-all", words, "Everything that was done, before and after, and the way back to it").tone(Tone::Link);
-    let all_w = all.natural(ui);
-    if 2.0 * size::TOOL + all_w + 2.0 * space::EDGE < w {
-        ui.set_cursor_screen_pos([x + w - all_w - space::ICON, mid(y, size::PANE_TOOLS, size::BUTTON)]);
-        if all.show(ui) {
-            #[cfg(feature = "native")]
-            cx.actions.push(Action::Go(crate::app::shell::Dest::Key(crate::app::shell::LinkPage::History.key().into())));
-            #[cfg(not(feature = "native"))]
-            app.open_tool_page(crate::app::shell::LinkPage::History);
-        }
-    }
-    end_at(ui, [x, y + size::PANE_TOOLS]);
+    let mut did = dock.top(size::PANE_TOOLS, |bar| {
+        tools(ui, app, cx.actions, bar.width(), t.id, own, open.as_deref(), differs.is_empty())
+    }).flatten();
     for why in &st.errors {
-        feedback::message(ui, feedback::Level::Error, why, w);
+        dock.top(size::row(), |line| feedback::message(ui, feedback::Level::Error, why, line.width()));
     }
-    let top = ui.cursor_screen_pos()[1];
-    let room = [w, (y + h - top).max(1.0)];
     let lines = lines(&points, open.as_deref(), &differs, &st.changes);
-    if lines.is_empty() {
-        let act = own.then_some(("Keep it as it is", "Names the tag as it is now, to come back to"));
-        if feedback::empty(ui, "tag-history-none", Icon::Clock, "Nothing kept yet", "Keep a point before a change you may take back", act, room) {
-            keep::ask(t.id);
-        }
-        return;
-    }
-    let now = dates::now();
-    crate::ui::kit::row::Rows::default().actions().scroll(ui, "##tag-history-rows", room, || {
-        for i in ListClipper::new(lines.len()).items_height(size::ROW).begin(ui).iter() {
-            if let Some(asked) = line(ui, app, t.id, &lines[i], open.as_deref(), now, cx.focused) {
-                did = Some(asked);
+    dock.fill(|body| {
+        if lines.is_empty() {
+            let act = own.then_some(("Keep it as it is", "Names the tag as it is now, to come back to"));
+            if feedback::empty(ui, "tag-history-none", Icon::Clock, "Nothing kept yet", "Keep a point before a change you may take back", act, body.size()) {
+                keep::ask(t.id);
             }
+        } else {
+            let now = dates::now();
+            row::Rows::default().actions().scroll(ui, "##tag-history-rows", body.size(), || {
+                for i in ListClipper::new(lines.len()).items_height(size::row()).begin(ui).iter() {
+                    if let Some(asked) = line(ui, app, t.id, &lines[i], open.as_deref(), now, cx.focused) {
+                        did = Some(asked);
+                    }
+                }
+            });
         }
     });
-    end_at(ui, [x, top + room[1]]);
     match did {
         Some(Did::Compare(name)) if open.as_ref() == Some(&name) => st.point = None,
         Some(Did::Compare(name)) => st.point = Some((t.id, name)),
@@ -209,6 +182,41 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
         Some(Did::Open(change)) => app.open_change(&change.package, &change.id),
         None => {}
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tools(ui: &Ui, _app: &mut App, _actions: &mut Vec<Action>, width: f32, tag: TagId, own: bool, open: Option<&str>, same: bool) -> Option<Did> {
+    let all = Button::new("tag-history-all", "All of History", "Everything that was done, before and after, and the way back to it").tone(Tone::Link);
+    let all_width = all.natural(ui);
+    let show_all = 2.0 * size::TOOL + all_width + 2.0 * space::EDGE < width;
+    let mut did = None;
+    bar::pane_tools(ui, width, if show_all { all_width } else { 0.0 }, |end| match end {
+        bar::End::Left => {
+            let off = (!own).then_some("Only a tag that can be edited here is kept");
+            if Tool::new("tag-history-keep", Icon::Pin, "Keep it as it is", "Names the tag as it is now, to come back to").off(off).show(ui) {
+                keep::ask(tag);
+            }
+            bar::next(ui);
+            let off = match (open, same) {
+                (None, _) => Some("Pick a kept point first"),
+                (_, true) => Some("The tag is as it was then"),
+                _ => None,
+            };
+            if Tool::new("tag-history-back", Icon::Undo, "Put back", "Makes the tag as it was at the point; one Undo takes it back").off(off).show(ui) {
+                did = open.map(|name| Did::PutBack(name.to_owned()));
+            }
+        }
+        bar::End::Right if show_all => {
+            if bar::centred(ui, size::button(), || all.show(ui)) {
+                #[cfg(feature = "native")]
+                _actions.push(Action::Go(crate::app::shell::Dest::Key(crate::app::shell::LinkPage::History.key().into())));
+                #[cfg(not(feature = "native"))]
+                _app.open_tool_page(crate::app::shell::LinkPage::History);
+            }
+        }
+        bar::End::Right => {}
+    });
+    did
 }
 
 fn line(ui: &Ui, app: &App, tag: TagId, line: &Line<'_>, open: Option<&str>, now: u64, focused: bool) -> Option<Did> {

@@ -8,24 +8,22 @@ Tests: `ui::screens::material`, `ui::kit::graph`, `app::object_picture`, `crates
 Switch: none.
 
 ```text
- add | duplicate delete group | fit sort   Starts from [Metal]      Edits apply to [..] [Graph|Form]
-+--------------------------------------------------------------+  +--------------+
-| [Warthog paint]--[Scratches]--[Paint]------\                  |  | Preview      |
-| [Dirt]---------/                            [Surface]         |  | on the model |
-| [Bumps]--[Edges]-----[Shine there]---------/                  |  +--------------+
-|        \-[Sky in it]-/                                        |  | the node     |
-+--------------------------------------------------------------+  +--------------+
+ Nodes        | material tools                       preview controls | Properties
+              | model and ball                                        | selection
+ Find a node  |-------------------------------------------------------| values
+ node list    | graph                                                 | Pulse
+              |                                                       | Cost
 ```
 
 **Graph** is for our own materials. A material from the disc opens as a
 **Form** with its pictures, colours and numbers by name, or as nodes to read.
-**Make it a graph** builds the nodes that match it and says what it can't
-match. **Edits apply to** is on a disc material only: one of our own has one
+Right-click its preview for **Fields**, **Bytes** or **Make it a graph**.
+The latter builds the nodes that match it and says what it can't match. **Edits apply to** is on a disc material only: one of our own has one
 place to go.
 
 **Make a new one based on this...** and **Update this one...** open the
-[Make page](../asset-makers.md#the-make-page) for the material. The material's
-bar and the model's **Made of** rows have these actions, as do the Library
+[Make page](../asset-makers.md#the-make-page) for the material. The disc preview's
+menu and the model's **Made of** rows have these actions, as do the Library
 and command pane. In a material's form, a picture row's **Make** menu acts
 on that bitmap image.
 
@@ -92,7 +90,10 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 
 ## Preview
 
-**Nodes** frames a node or the first use of a picture. Pick a texture to
+A graph of ours starts with the preview above the graph. **Preview above
+graph** switches between that layout and a pane at the side. Search **Nodes**
+to find and frame a node or the first use of a picture. **Properties** shows
+Cost and the selected Pulse. Pick a texture to
 reveal its extra output channels. Cost counts all nodes, value slots
 including wired defaults, reached picture and sampling mode pairs, and
 named object functions. Surface takes one pass and glow adds another.
@@ -137,7 +138,7 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 |---|---|
 | New | The seven starts as pictures: metal, glass, shield, hologram, water, skin, glow strip, and Empty |
 | Building it | The preview keeps the last one, with a thin bar under its title |
-| Something is missing | The node's edge is red with what to do beside it. The model and the game keep the last one that worked, and the facts line says how old it is |
+| Something is missing | The repair card shows the missing path and opens the picture picker for this level. If a working preview exists, Studio keeps it and shows its age |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
 | At a limit | Problems identifies the excess node. Both previews retain the last valid graph |
 | A disc material with a part nobody knows | **Not known**, folded, lists it by its number, and what did not read, and why |

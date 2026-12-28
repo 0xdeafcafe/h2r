@@ -5,8 +5,8 @@ use super::*;
 use crate::app::fx::render::{Batch, Look};
 use crate::theme::icon;
 use crate::ui::kit::card::picture;
-use crate::ui::kit::layout::{self, Stick};
-use crate::ui::kit::tokens::{self as t, space};
+use crate::ui::kit::layout::{self, Area, Stick};
+use crate::ui::kit::tokens::space;
 use crate::ui::map_list::MapListUi;
 
 /// Behind the particles (sRGB-encoded, as the picture).
@@ -26,11 +26,12 @@ enum Framing {
 
 impl FxUi {
     pub(crate) fn hover(&mut self, ui: &Ui, app: &App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32) {
+        let size = [width, width * 0.58];
         let Some(read) = self.read(app, tag) else {
             return;
         };
         match read {
-            Err(why) => words::paragraph(ui, why, t::TEXT, width),
+            Err(why) => words::paragraph(ui, why, theme::TEXT, width),
             Ok(Read::Effect(e)) => {
                 let e = e.clone();
                 let dots = preview::effect(&e, self.time);
@@ -40,17 +41,17 @@ impl FxUi {
                         self.time = start;
                         crate::perf::keep_drawing("effect loop");
                     } else {
-                        words::paragraph(ui, "No particle burst in the preview range.", t::TEXT, width);
+                        words::paragraph(ui, "No particle burst in the preview range.", theme::TEXT, width);
                     }
                     return;
                 }
-                self.picture(ui, app, gpu, &draws, Framing::Orbit, width);
+                self.picture(ui, app, gpu, &draws, Framing::Orbit, size);
                 self.time += ui.io().delta_time().clamp(0., 0.05);
                 crate::perf::keep_drawing("effect preview");
             }
             Ok(Read::Particle(p)) => {
                 let spacing = strip_spacing(p);
-                self.picture(ui, app, gpu, &[Batch { particle: tag, look: Look::ONE, births: render::strip(LIVES, 1.0, spacing) }], Framing::Strip { spacing }, width);
+                self.picture(ui, app, gpu, &[Batch { particle: tag, look: Look::ONE, births: render::strip(LIVES, 1.0, spacing) }], Framing::Strip { spacing }, size);
             }
             Ok(Read::Decal(d)) => {
                 let rgb: [f32; 3] = std::array::from_fn(|i| {
@@ -65,36 +66,36 @@ impl FxUi {
                     return;
                 };
                 layout::column_wide(ui, width, |column| {
-                    column.gap(space::GROUP);
-                    column.band(width * 0.58, |area| {
+                    column.gap(space::FIELD);
+                    column.band(size[1], |area| {
                         let (a, b) = area.corners();
                         picture::frame(ui, [a, b], theme::RULE_STRONG, None);
-                        let image = area.stick(Stick::Centre, [0.92 * area.height(); 2]);
-                        let (a, b) = image.corners();
+                        let decal = area.stick(Stick::Centre, [0.92 * area.height(); 2]);
+                        let (a, b) = decal.corners();
                         picture::part(ui, tex, [a, b], [[0.0; 2], [1.0; 2]], tint);
                     });
-                    column.put(|width| words::paragraph(ui, "Decal · midpoint tint on grey", t::DIM, width));
+                    column.put(|_| words::muted(ui, "Decal · midpoint tint on grey"));
                 });
             }
             _ => {}
         }
     }
 
-    /// Draw particles in a band and put the render status below it.
-    fn picture(&mut self, ui: &Ui, app: &App, gpu: &mut Gpu<'_>, draws: &[Batch], framing: Framing, width: f32) {
-        layout::column_wide(ui, width, |column| {
-            column.gap(space::GROUP);
-            let result = column.band(width * 0.58, |area| self.particle_picture(ui, app, gpu, draws, framing, area));
-            column.put(|width| match result {
-                Some(Ok(Some(why))) => words::paragraph(ui, &why, t::TEXT, width),
-                Some(Ok(None)) => words::paragraph(ui, "GPU particles · studio motion · unlit", t::DIM, width),
-                Some(Err(why)) => words::paragraph(ui, &why, t::WARN, width),
-                None => {}
-            });
+    /// The particle picture, followed by its render status.
+    fn picture(&mut self, ui: &Ui, app: &App, gpu: &mut Gpu<'_>, draws: &[Batch], framing: Framing, room: [f32; 2]) {
+        layout::column_wide(ui, room[0], |column| {
+            column.gap(space::FIELD);
+            if let Some(result) = column.band(room[1], |area| self.draw_picture(ui, app, gpu, draws, framing, area)) {
+                column.put(|width| match result {
+                    Ok(Some(why)) => words::paragraph(ui, &why, theme::TEXT, width),
+                    Ok(None) => words::muted(ui, "GPU particles · studio motion · unlit"),
+                    Err(why) => words::paragraph(ui, &why, theme::WARN, width),
+                });
+            }
         });
     }
 
-    fn particle_picture(
+    fn draw_picture(
         &mut self, ui: &Ui, app: &App, gpu: &mut Gpu<'_>, draws: &[Batch], framing: Framing, area: Area,
     ) -> Result<Option<String>, String> {
         let size = picture_size(area.size());
@@ -112,7 +113,7 @@ impl FxUi {
         self.build(app, &tags);
         let rev = app.shown_tags().rev();
         let Some(r) = self.rendered.as_mut() else {
-            return Ok(None);
+            return Err("No picture".to_owned());
         };
         let mut refused: Option<String> = None;
         for t in &tags {

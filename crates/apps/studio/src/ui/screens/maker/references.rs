@@ -244,7 +244,7 @@ impl References {
                 inset.put(|_| words::section(ui, title));
                 let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
                 let tip = Tip::new(title, "Describe the picture or the change you want").key(Bound::Panel(GO_KEY));
-                let height = (cx.room[1] * 0.19).clamp(4.0 * size::row(), 7.0 * size::row());
+                let height = size::SCREEN_THUMB[1];
                 if inset.put(|width| {
                     if std::mem::take(&mut self.focus_prompt) {
                         ui.set_keyboard_focus_here();
@@ -253,7 +253,6 @@ impl References {
                 }) {
                     cx.app.maker.ui.said = None;
                 }
-                inset.space(space::edge());
                 inset.put(|width| self.pick.draw(cx, width));
                 inset.space(space::edge());
                 let report = cx.app.make_picture_quote();

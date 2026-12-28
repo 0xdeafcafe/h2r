@@ -345,7 +345,7 @@ impl Assistant {
         } else if cx.app.loaded_map().is_none() {
             (LIVE, Some("Open a level to work in a copy"))
         } else {
-            (choices[on], off)
+            (choices[on], None)
         };
         let scope = Combo::new("assistant-scope", tip, shown, width).icon(Icon::Lock).off(off);
         if let Some(n) = scope.choose(ui, &choices, on)

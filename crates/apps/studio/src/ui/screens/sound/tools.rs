@@ -9,6 +9,7 @@ use sound_edit::project::{Change, Loop, On, Ripple};
 use super::{EVEN, Held, PROPERTIES, RECORD, SPECTROGRAM, act, ask, edit, heard, import, line, look, needs, on, picked, play, remove, repeat, says_time, side, tracks};
 use crate::app::mixes::{ClipSet, Edit, LineOp, Lines, MixAction, TrackSet, Whose};
 use crate::theme;
+use crate::ui::kit::layout::{self, Len};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::icon::Icon;
@@ -23,9 +24,9 @@ const CHANGES: &str = "##sound-changes";
 const ASKED: &str = "##sound-asked";
 const LINES: &str = "##sound-lines-menu";
 /// The panel a number is asked for in.
-const ASKED_W: f32 = 240.0;
-const IMPORT_W: f32 = 64.0;
-const CHANGE_W: f32 = 64.0;
+const ASKED_W: f32 = size::LEFT.0;
+const IMPORT_W: f32 = size::VALUE_ROW_INLINE;
+const CHANGE_W: f32 = size::VALUE_ROW_INLINE;
 
 /// A change that asks for a number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -275,20 +276,30 @@ impl Tools {
             }
             return;
         };
-        let [x, y] = ui.cursor_screen_pos();
-        touch::text(ui, &theme::paint(), x, y, size::ROW, ASKED_W, crate::ui::kit::tokens::TEXT, words);
-        ui.set_cursor_screen_pos([x, y + size::ROW]);
-        let (_, ends, places, unit) = asked.what.number();
-        let id_ = format!("{key}-by");
-        if Number::new(&id_, Tip::new(words, does), ASKED_W).ends(ends).step((ends[1] - ends[0]) / ASKED_W, places).unit(unit).show(ui, &mut asked.value) {
-            cx.actions.push(asked.edit(id));
-        }
-        ui.set_cursor_screen_pos([x, y + size::ROW + size::FIELD + space::ICON]);
-        let half = (ASKED_W - space::ICON) * 0.5;
-        let (keep, back) = bar::action_group_spaced(ui, space::icon(), |row| {
-            let keep = row.show(Button::new("sound-asked-keep", "Keep", "Keeps it as it is heard now").width(half));
-            let back = row.show(Button::new("sound-asked-back", "Put back", "Leaves the sound as it was").width(half));
-            (keep, back)
+        let (keep, back) = layout::column_wide(ui, ASKED_W, |column| {
+            column.band(size::ROW, |area| {
+                let ([x, y], _) = area.corners();
+                touch::text(ui, &theme::paint(), x, y, area.height(), area.width(), crate::ui::kit::tokens::TEXT, words);
+            });
+            column.put(|width| {
+                let (_, ends, places, unit) = asked.what.number();
+                let id_ = format!("{key}-by");
+                if Number::new(&id_, Tip::new(words, does), width).ends(ends).step((ends[1] - ends[0]) / ASKED_W, places).unit(unit).show(ui, &mut asked.value) {
+                    cx.actions.push(asked.edit(id));
+                }
+            });
+            column.space(space::ICON);
+            let mut answer = [false; 2];
+            column.put(|width| {
+                let buttons = [
+                    Button::new("sound-asked-keep", "Keep", "Keeps it as it is heard now"),
+                    Button::new("sound-asked-back", "Put back", "Leaves the sound as it was"),
+                ];
+                layout::across(ui, [width, size::BUTTON], &[Len::REST; 2], space::icon(), |n, cell| {
+                    answer[n] = buttons[n].width(cell.width()).show(ui);
+                });
+            });
+            (answer[0], answer[1])
         });
         if back {
             cx.actions.push(act(MixAction::PutBack { mix: id, run: asked.run }));

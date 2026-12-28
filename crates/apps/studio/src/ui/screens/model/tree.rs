@@ -5,10 +5,10 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use dear_imgui_rs::{StyleVar, Ui};
+use dear_imgui_rs::Ui;
 use map::TagId;
 
-use super::parts::{class_of, find, short, tools};
+use super::parts::{class_of, find, short};
 use super::picture::View;
 use super::{Desk, Facts};
 use crate::app::model_view::SetupEdit;
@@ -18,7 +18,8 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::row::{Row, RowHit};
+use crate::ui::kit::layout::{Area, Dock, Pad};
+use crate::ui::kit::row::{Row, RowHit, Rows};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
@@ -32,7 +33,7 @@ const GOES_BY: [(&str, &str, &str); 3] = [
 ];
 
 /// Groups that start folded are the long ones.
-const FOLDED: [&str; 3] = ["points", "materials", "bones"];
+const FOLDED: [&str; 2] = ["materials", "bones"];
 
 /// A tag a row opens: what it is called there, its words, what it is.
 type Way = (String, String, &'static str);
@@ -92,36 +93,47 @@ impl Tree {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, view: &mut View) {
         let ui = cx.ui;
-        let room = cx.room;
+        let mut pane = Dock::new(ui, Area::here(ui, cx.room));
         let read = self.read(cx, f);
-        tools(ui, || {
-            let hidden = f.setup.regions.iter().any(|r| r.overridden && r.picked.is_none());
-            let none = (!hidden).then_some("Nothing is hidden");
-            if Tool::new("model-show-all", Icon::Show, "Show every part", "Puts back the parts that were hidden from the picture").key(Bound::Own("Alt+H")).off(none).show(ui) {
-                desk.edit(cx.app, f, SetupEdit::Reset);
-            }
-            bar::next(ui);
-            let none = (desk.part.is_none() && desk.point.is_none()).then_some("Pick a part first");
-            if Tool::new("model-go-to", Icon::Target, "Go to it", "Moves the picture until the part fills it").key(Bound::Own("F")).off(none).show(ui) {
-                view.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref());
-            }
+        pane.top(size::PANE_TOOLS, |_| {
+            self.tools(cx, f, desk, view);
         });
-        search(ui, "model-find", Tip::new("Search this model", "Shows only the parts, points, materials and bones with these words"), "Search this model", &mut self.typed, room[0]);
+        pane.top(size::SEARCH, |bar| find_model(ui, &mut self.typed, bar.width()));
+        let list = pane.rest().pad(Pad { top: space::ICON, ..Pad::default() });
+        list.scroll(ui, "##model-tree", |column| {
+            column.put(|width| Rows::default().actions().within(ui, || {
+                self.rows(cx, f, desk, view, &read, width);
+            }));
+        });
+    }
+
+    fn tools(&self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, view: &mut View) {
+        let ui = cx.ui;
+        let hidden = f.setup.regions.iter().any(|r| r.overridden && r.picked.is_none());
+        let show_off = (!hidden).then_some("Nothing is hidden");
+        let go_off = (desk.part.is_none() && desk.point.is_none()).then_some("Pick a part first");
+        let (show, go) = tools(ui, show_off, go_off);
+        if show {
+            desk.edit(cx.app, f, SetupEdit::Reset);
+        }
+        if go {
+            view.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref());
+        }
+    }
+
+    fn rows(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, view: &mut View, read: &Read, width: f32) {
+        let ui = cx.ui;
         let points: Vec<String> = view.points().map(str::to_owned).collect::<BTreeSet<_>>().into_iter().collect();
         let bones = view.bones();
-        let h = (room[1] - size::PANE_TOOLS - size::SEARCH - space::ICON).max(size::ROW);
-        crate::ui::kit::row::Rows::default().actions().scroll(ui, "##model-tree", [room[0], h], || {
-            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-            let mut shown = self.parts(cx, f, desk, view);
-            shown += self.fitted(cx, f, desk);
-            shown += self.points(ui, desk, &points);
-            shown += self.materials(cx, &read.materials);
-            shown += self.bones(cx, &bones);
-            shown += self.ways(cx, &read.ways);
-            if shown == 0 {
-                feedback::empty(ui, "model-find-none", Icon::Search, "Nothing by that name", "Search for part of the name of a part, a point, a material or a bone", None, [room[0], 5.0 * size::ROW]);
-            }
-        });
+        let mut shown = self.parts(cx, f, desk, view);
+        shown += self.fitted(cx, f, desk);
+        shown += self.points(ui, desk, &points);
+        shown += self.materials(cx, &read.materials);
+        shown += self.bones(cx, &bones);
+        shown += self.ways(cx, &read.ways);
+        if shown == 0 {
+            feedback::empty(ui, "model-find-none", Icon::Search, "Nothing by that name", "Search for part of the name of a part, a point, a material or a bone", None, [width, 5.0 * size::ROW]);
+        }
     }
 
     fn parts(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, view: &mut View) -> usize {
@@ -134,9 +146,13 @@ impl Tree {
             let shown = r.picked.is_some();
             let on = desk.part.as_deref() == Some(&r.name);
             let id = format!("model-part-{}", r.name);
-            let row = Row::new(&id, &r.name).icon(Icon::Crate).tree(1, None).selected(on, cx.focused).dim(!shown).does("A part of the model. A press picks it, a double click goes to it");
+            let mut does = "A part of the model. A press picks it, a double click goes to it".to_owned();
+            if let Some(version) = &r.picked {
+                does.push_str(&format!(". Shows {version}"));
+            }
+            let row = Row::new(&id, &r.name).icon(Icon::Crate).tree(1, None).selected(on, cx.focused).dim(!shown).does(&does);
             let row = if shown {
-                row.note(r.picked.as_deref().unwrap_or_default()).eye(true, "Hide it", "Leaves the part out of the picture. The look keeps it")
+                row.eye(true, "Hide it", "Leaves the part out of the picture. The look keeps it")
             } else {
                 row.eye(false, "Show it", "Puts the part back in the picture")
             };
@@ -235,6 +251,21 @@ impl Tree {
         }
         rows.len()
     }
+}
+
+pub(super) fn tools(ui: &Ui, show_off: Option<&str>, go_off: Option<&str>) -> (bool, bool) {
+    let (mut show, mut go) = (false, false);
+    super::parts::tools(ui, || {
+        show = Tool::new("model-show-all", Icon::Show, "Show every part", "Puts back the parts that were hidden from the picture").key(Bound::Own("Alt+H")).off(show_off).show(ui);
+        bar::next(ui);
+        go = Tool::new("model-go-to", Icon::Target, "Go to it", "Moves the picture until the part fills it").key(Bound::Own("F")).off(go_off).show(ui);
+    });
+    (show, go)
+}
+
+pub(super) fn find_model(ui: &Ui, value: &mut String, width: f32) {
+    let tip = Tip::new("Search this model", "Shows only the parts, points, materials and bones with these words");
+    search(ui, "model-find", tip, tip.name, value, width);
 }
 
 /// A row that was opened opens its tag beside this one.

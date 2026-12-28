@@ -64,6 +64,9 @@ struct Fit {
 impl Play {
     /// Once a frame, after the VR stream, the bench and the editor.
     pub(super) fn vr_desk_pump(&mut self, app: &mut App, now: Instant) {
+        if crate::api::tour_state::vr_readings() {
+            return;
+        }
         let session = self.is_paired().then(|| app.pairing.resolver.current().map(|s| s.nonce)).flatten();
         self.grip_follow(app);
         app.vr_desk.frames.follow(session);

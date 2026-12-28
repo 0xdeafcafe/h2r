@@ -13,7 +13,7 @@ saved, and it goes to a paired game like any field's.
 ## Layout
 
 ```
- Weapon > blaster > Parts > 1 > Value        Edits apply to [In every map] [Find bytes] [as] [Form|Bytes]
+ Weapon > blaster > Parts > 1 > Value        Edits apply to [Every level] [Find bytes] [as] [Form|Bytes]
 ┌ fields ──────────────┬─ 00 01 02 03 … 0F ─────────────────┬ Bytes  Changes  Used by  Uses  History ┐
 │ blaster         0x40 │ 000000  00 00 20 40 01 00 …  .. @.. │ Field    Value                          │
 │   Speed         0x00 │ 000010  63 6D 74 69 03 00 …  cmti.. │ At       [0x24        ]                 │
@@ -22,12 +22,11 @@ saved, and it goes to a paired game like any field's.
 │ v Parts, 2      0x08 │                                     │   Number        [0             ]        │
 │   > 0           0x10 │                                     │   Whole number  [9             ]        │
 │   v 1           0x1C │                                     │   Bytes         [09 00 00 00   ]        │
-│       Item      0x1C │                                     │ v Compare with            1 difference  │
+│       Item      0x1C │                                     │ v Compare with                          │
 │       Value     0x24 │                                     │   Copy  [The disc v]                    │
 │                      │                                     │   There 04 00 00 00  4                  │
 │                      │                                     │       [Put this back] [Next difference] │
 │                      │                                     │ v Colours                               │
-│                      │                                     │ > Data and resources                    │
 └──────────────────────┴─────────────────────────────────────┴─────────────────────────────────────────┘
  Type to overwrite. Tab goes to the next field …          0x24 to 0x27   4 of 64 bytes   1 change
 ```
@@ -36,7 +35,7 @@ saved, and it goes to a paired game like any field's.
 |---|---|
 | Fields (`tree`) | The tag, then a row for each field with how far in it starts. A list's entries stand under it. A row picks its bytes; a double click goes to what it points at |
 | Bytes (`kit::hex`) | Offsets, 16 bytes to a row, their letters. Only the rows in sight are read and drawn |
-| Bytes pane (`meaning`) | What the bytes picked are and read as, the same bytes of another copy, the colours, and the tag's data and resources |
+| Bytes pane (`meaning`) | What the bytes picked are and read as, the same bytes of another copy, and the colours. Right-click **Field** for the reference actions and **Data and resources** |
 | Bar (`find`) | **Find bytes**, and what it looks for: bytes, text, a number, a whole number, a name or a tag |
 | Status bar | What the keys do, or why something was not done; where the bytes picked are, how many, and how many runs differ from the saved tag |
 
@@ -86,7 +85,7 @@ stands alone (`bytes::share`).
 - **Compare with.** The disc (`TagDoc::read_disc`), the saved tag, a kept
   point (`App::checkpoint_bytes`) or another tag of the class, from the same
   offset. **Next difference** walks the runs that differ
-  (`byte_map::diff_runs`) and starts again at the end.
+  (`byte_map::diff_runs`) and starts again at the end. Its tooltip shows the count.
 - **At.** Takes a hex offset (`40`, `0x40`), a move (`+10`, `-10`), an
   address in the tag or a field path (`byte_map::go_to`).
 - **Find.** Looks through the whole tag, at most 10,000 places.

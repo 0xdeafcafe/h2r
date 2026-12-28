@@ -151,7 +151,7 @@ fn edge(a: [f32; 2], b: [f32; 2], p: [f32; 2]) -> f32 {
 }
 
 /// A triangle cut at the near plane: none, one or two triangles.
-fn clip_near(t: &[[f32; 4]; 3]) -> impl ExactSizeIterator<Item = [[f32; 4]; 3]> + use<> {
+pub(super) fn clip_near(t: &[[f32; 4]; 3]) -> impl ExactSizeIterator<Item = [[f32; 4]; 3]> + use<> {
     let inside = t.map(|c| c[3] >= NEAR);
     let cut = |a: [f32; 4], b: [f32; 4]| {
         let s = (NEAR - a[3]) / (b[3] - a[3]);

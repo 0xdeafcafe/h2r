@@ -30,7 +30,8 @@ large picture follows the [preview bar](hud-ui.md#the-preview-bar) and moves wit
 the [timeline](hud-ui.md#moments). Fit keeps a 640 × 480 menu at its own size
 when there is room. The bar names the place and screen. The other screens in
 that place stand in a thumbnail strip to its right, or in a row below it
-in a narrow window. The strip names the group and gives its count. What the
+in a narrow window. A short strip uses named rows when there is too little
+height for a thumbnail. The strip names the group and gives its count. What the
 pictures are drawn with is in [editor.md](../editor.md#ui-screens).
 
 | Part | Does |

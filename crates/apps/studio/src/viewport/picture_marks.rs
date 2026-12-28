@@ -31,14 +31,15 @@
 //! while Show marks it (`Layers::marked`), while the Outliner's row of it is
 //! open and picked or a tool places it ([`Focus`]), and one marker while it
 //! is selected or under the pointer, or while the picture has no model of what
-//! it is of (`ViewportView::unseen`). The rest are quiet: no shape, dot,
+//! it is of (`ViewportView::unseen`). Respawn pads wait for hover or Show.
+//! The selected item's shape draws separately. The rest are quiet: no shape, dot,
 //! count or caption, but still hovered and picked (`Projected::keep_targets`).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use scenario_edit::BlockKind;
-use scenario_edit::gameplay_view::{Annotation, AreaDress, Projected, Target, pack_selection_dressed};
+use scenario_edit::gameplay_view::{Annotation, AreaDress, Projected, Shape, Target, pack_selection_dressed};
 use scenario_edit::gameplay_view::Batches;
 use scenario_edit::geometry::{self, Camera, transform};
 use scenario_edit::layers::{LayerId, Layers};
@@ -46,6 +47,7 @@ use scenario_edit::marker_view::game_markers::Palette;
 
 use super::desk::Desk;
 use super::picture_depth::Depth;
+use super::selection_outline::Outline;
 use super::{gameplay, mirror};
 use agent_proto::editor::PlacementGeometry;
 
@@ -96,6 +98,8 @@ pub(crate) struct PictureMarks {
     projected: Projected,
     view: Option<(Camera, [u32; 2])>,
     prims: Vec<Prim>,
+    /// The picked item's shape, independent of the respawn layer.
+    outline: Outline,
     /// The level's depth from the picture's camera, made with `view`.
     depth: Depth,
     /// The world revision and the structure's visibility `depth` was made for.
@@ -241,6 +245,7 @@ impl PictureMarks {
     pub(super) fn draw_geometry(&mut self, ui: &dear_imgui_rs::Ui, desk: &Desk<'_>, camera: &Camera, rect: [f32; 4]) {
         let size = [rect[2].max(1.0) as u32, rect[3].max(1.0) as u32];
         self.refresh(desk, camera, size);
+        self.outline.draw(ui, rect);
         // The game draws them while it holds them: `prims` is then empty.
         draw_prims(ui, rect, &self.prims);
     }
@@ -260,6 +265,11 @@ impl PictureMarks {
 
     /// Whether `a`'s marks draw, the pointer aside.
     fn asked_for(&self, a: &Annotation, layers: &Layers, selected: &(Vec<(BlockKind, usize)>, Option<usize>)) -> bool {
+        // A selected item already has a silhouette. Its spawn pad and
+        // timer only appear on hover or when their layer is marked.
+        if matches!(a.target, Target::Placement(BlockKind::NetgameEquipment, _)) {
+            return layers.marked(LayerId::NetgameItems);
+        }
         layers.marked(a.layer())
             || matches!(a.layer(), LayerId::Volume(_))
             || a.members.iter().any(|m| self.focus.kinds.contains(&m.0) || self.focus.unseen.contains(m) || selected.0.contains(m))
@@ -334,6 +344,11 @@ impl PictureMarks {
         // never for a camera move.
         let selection = (session.selection(), session.selected_volume());
         let selection_changed = self.placed_for.as_ref() != Some(&selection);
+        let picked = match selection.0.as_slice() {
+            &[(kind @ (BlockKind::NetgameEquipment | BlockKind::Weapons | BlockKind::Vehicles | BlockKind::Equipment), i)]
+                if desk.layers.placement(kind) && desk.layers.visible(LayerId::Objects) => Some(Target::Placement(kind, i)),
+            _ => None,
+        };
         // A quiet marker under the pointer draws in its hover state; one
         // that is drawn already is left as it is.
         let hover = self.focus.hover.filter(|&h| {
@@ -349,8 +364,14 @@ impl PictureMarks {
                 .index
                 .iter()
                 .filter(|a| self.asked_for(a, desk.layers, &selection) || hover.is_some_and(|h| a.covers(h)))
+                .filter(|a| Some(a.target) != picked || !matches!(&a.shape, Shape::Bounds { .. }))
                 .cloned()
                 .collect();
+            for a in &mut self.drawn {
+                if Some(a.target) == picked && let Shape::Marker { model_bounds, .. } = &mut a.shape {
+                    *model_bounds = None;
+                }
+            }
             self.drawn_ids = self.drawn.iter().map(|a| a.target).collect();
             self.drawn_hover = hover;
             self.drawn_unseen = Arc::clone(&self.focus.unseen);
@@ -387,7 +408,16 @@ impl PictureMarks {
             self.depth.redraw(wall, camera, size[0] as f32 / size[1].max(1) as f32);
             self.depth_for = Some(depth_for);
         }
-        if base_stale || moved || depth_stale || self.made_for_game != self.game_draws {
+        let depth_changed = depth_stale || self.made_for_game != self.game_draws;
+        if rebuilt || selection_changed || moved || depth_changed {
+            self.outline.clear();
+            if let Some(Target::Placement(kind, i)) = picked
+                && let Some(marker) = session.markers().iter().find(|m| (m.block, m.index) == (kind, i))
+            {
+                self.outline.project(session, marker, camera, size, &self.depth);
+            }
+        }
+        if base_stale || moved || depth_changed {
             // The pick targets, clusters and captions are the camera's, so
             // they stay Studio's (`projected`, `labels`).
             if self.game_draws {
@@ -430,8 +460,7 @@ impl PictureMarks {
         &self.prims
     }
 
-    /// The targets whose marks draw, for the tests.
-    #[cfg(test)]
+    /// The targets whose marks draw, including any revealed by hover.
     pub(crate) fn drawn(&self) -> &BTreeSet<Target> {
         &self.drawn_ids
     }
@@ -464,6 +493,35 @@ mod tests {
         let mut prims = Vec::new();
         project_batches(&mut prims, batches, camera, [640.0, 480.0], None);
         prims
+    }
+
+    #[test]
+    fn selection_alone_leaves_the_respawn_pad_quiet_and_pickable() {
+        let mut app = crate::App::new();
+        let kind = BlockKind::NetgameEquipment;
+        let target = Target::Placement(kind, 0);
+        let camera = camera();
+        let marker = geometry::Marker {
+            block: kind,
+            index: 0,
+            position: camera.target,
+            axes: geometry::rotation([0.0; 3]),
+            scale: 1.0,
+            object: None,
+        };
+        app.session.open_reference(scenario_edit::Reference { markers: vec![marker], ..Default::default() });
+        app.session.select(Some((kind, 0)));
+        let mut picture = PictureMarks::default();
+        for game in [false, true] {
+            picture.set_game_draws(game);
+            for (hover, marked) in [(None, false), (Some(target), false), (None, false), (None, true)] {
+                app.layers.set_mark(LayerId::NetgameItems, marked);
+                picture.set_focus(Focus { hover, ..Default::default() });
+                picture.refresh(&app.desk(), &camera, [640, 480]);
+                assert!(picture.projected().glyph_visible(target));
+                assert_eq!(picture.drawn().contains(&target), hover.is_some() || marked);
+            }
+        }
     }
 
     /// The shapes are made over the last ones, in the same memory.

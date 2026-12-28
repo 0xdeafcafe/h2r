@@ -143,6 +143,10 @@ with **Show in Finder**. Emptying a field puts the game's own back.
 | Teach the voice | It learnt from its lines. It needs ten minutes with words, and says how many there are |
 | Say something new | Its maker can speak |
 
+The steps share a column. Each step’s actions sit beside its description
+when there is room.
+
+
 The step that runs shows how far it is, about how long is left and, while it
 listens, the line it is on. One step runs at a time on this Mac, whichever
 voice it is for. A step that cannot be done says why and keeps its button,
