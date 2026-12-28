@@ -183,7 +183,7 @@ impl LevelChecks {
                 }
                 bar::End::Right => {
                     if failed_button.show(ui) {
-                        ask = Some(run(&rows, Row::failed));
+                        ask = Some(run(&rows, |r| r.failed()));
                     }
                     if selected > 0 {
                         bar::next(ui);
@@ -196,8 +196,9 @@ impl LevelChecks {
         });
 
         let query = self.search.trim().to_lowercase();
+        let filter = self.filter;
         let visible = rows.iter().filter(|r| {
-            let shown = match self.filter {
+            let shown = match filter {
                 Filter::All => true,
                 Filter::Failed => r.verdict == Status::Failed,
                 Filter::Changed => r.changed(),

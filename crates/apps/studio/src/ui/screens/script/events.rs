@@ -95,7 +95,7 @@ fn starters(l: &Loaded, e: &Entry) -> Vec<String> {
 fn look(verb: Verb) -> ([f32; 4], Icon) {
     match verb {
         Verb::When => (t::GOLD, Icon::Event),
-        Verb::Wait => (t::DIRECTION, Icon::Clock),
+        Verb::Wait => (t::wire::DIRECTION, Icon::Clock),
         Verb::Do => (t::OK, Icon::Play),
         Verb::Then => (t::LINK, Icon::Forward),
     }
@@ -235,7 +235,8 @@ impl Events {
                                 self.early = hit.fold.unwrap_or(!self.early);
                                 self.at = n;
                             }
-                            for (m, step) in steps.iter().enumerate().filter(|_| self.early) {
+                            let early = self.early;
+                            for (m, step) in steps.iter().enumerate().filter(|_| early) {
                                 let id = format!("script-step-{n}-{m}");
                                 col.put(|w| self.step(ui, app, (n, &id), step, w, &mut edit, &mut said));
                             }

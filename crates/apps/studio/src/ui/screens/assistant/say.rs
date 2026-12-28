@@ -136,7 +136,7 @@ fn line(what: &Cargo, name: &str) -> Option<String> {
         Cargo::Tag { path, class } => Some(format!("Tag ({class}): {path}")),
         Cargo::Thing(at) => Some(format!("Thing in the level ({at}): {name}")),
         Cargo::Structure(key) => Some(format!("Structure ({key}): {name}")),
-        Cargo::Colour(_) | Cargo::Gradient(_) | Cargo::Value { .. } | Cargo::Entry { .. } => None,
+        Cargo::Colour(_) | Cargo::Gradient(_) | Cargo::Value { .. } | Cargo::Entry { .. } | Cargo::Link(_) => None,
     }
 }
 

@@ -6,6 +6,7 @@ use dear_imgui_wgpu::ExternalTextureId;
 
 use super::*;
 use crate::viewport::Gpu;
+use crate::viewport::bsp_area::{CHIP_FILL, CHIP_TEXT};
 
 const PLAN: [f32; 4] = [0.45, 0.75, 1.0, 0.95];
 const PLAN_QUIET: [f32; 4] = [0.75, 0.75, 0.75, 0.8];
