@@ -85,7 +85,7 @@ impl App {
         f(Base::Shared(&Shared::new(&mut bytes)))
     }
 
-    pub(super) fn read_mesh(&self, from: &str, glb: Vec<u8>) -> Result<Reading, String> {
+    pub(super) fn mesh_reading(&self, from: &str, glb: Vec<u8>) -> Result<Reading, String> {
         let source = file::read(&glb).map_err(|e| e.to_string())?;
         let map = self.map_of(TagsOf::Open).ok_or("open a map first")?;
         // The name says nothing of the size or the notes: it is given its
@@ -100,12 +100,12 @@ impl App {
     /// says. An error is a file that does not read.
     pub(crate) fn read_model_file(&self, path: &Path, take: &Take) -> Result<Reading, String> {
         let name = path.file_name().map_or_else(|| "model".into(), |n| n.to_string_lossy().into_owned());
-        self.read_mesh(&name, file::keep(path, take).map_err(|e| e.to_string())?)
+        self.mesh_reading(&name, file::keep(path, take).map_err(|e| e.to_string())?)
     }
 
     /// `reading` taken another way.
     pub(crate) fn retake_mesh(&self, reading: &Reading, take: &Take) -> Result<Reading, String> {
-        self.read_mesh(&reading.from, file::taken_as(&reading.glb, take).map_err(|e| e.to_string())?)
+        self.mesh_reading(&reading.from, file::taken_as(&reading.glb, take).map_err(|e| e.to_string())?)
     }
 
     /// Why `tag` can't be given a model from a file.
