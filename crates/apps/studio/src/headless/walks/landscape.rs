@@ -696,10 +696,16 @@ fn set_fog_and_low_mist() -> Result<()> {
         let marsh = sky(&w.app)?.clone();
         let mist = w.app.level_mist().context("no mist")?.clone();
         w.step("type-the-sight-distance", |w| {
-            number(w, FOG, "##fog-sight", "28")?;
+            action(w, FOG, "##fog-air-options")?;
+            w.click("##fog-sight")?;
+            w.input(Step::Type("28".into()))?;
+            w.key(Key::Enter)?;
             let far = w.app.level_sight().context("no sight distance")?.far;
             ensure!((far - 28.).abs() < 0.1, "sight distance stayed at {far}");
             ensure!(w.app.level_mist() == Some(&mist), "changing air replaced the mist document");
+            if w.h.scene.find("##fog-sight").is_ok() {
+                w.key(Key::Escape)?;
+            }
             clear_pointer(w)
         });
         let fog = sky(&w.app)?.clone();
