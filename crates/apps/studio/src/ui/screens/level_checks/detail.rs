@@ -41,9 +41,18 @@ impl LevelChecks {
                 (Group::Vehicles, "Vehicles", Icon::Vehicle),
                 (Group::Matches, "Game types", Icon::Flag),
                 (Group::Faults, "Crashes", Icon::Warning),
+                (Group::Grenades, "Grenades", Icon::Weapon),
+                (Group::Devices, "Devices", Icon::Path),
+                (Group::Powerups, "Powerups", Icon::Flag),
+                (Group::Performance, "Performance", Icon::Measure),
             ] {
                 let checks: Vec<_> = levels::checks_in(Some(&result), group).collect();
                 let (passed, failed, unmeasured) = play_check::tally(checks.iter().copied());
+                if matches!(group, Group::Grenades | Group::Devices | Group::Powerups | Group::Performance)
+                    && failed == 0 && !chosen.is_some_and(|check| check.group == group)
+                {
+                    continue;
+                }
                 let note = if failed != 0 { format!("{failed} faults") } else if passed != 0 {
                     format!("{passed} of {}", passed + unmeasured)
                 } else { "Not checked yet".to_owned() };
@@ -125,6 +134,11 @@ impl LevelChecks {
                     let expected = chosen.and_then(|row| row.expected.as_deref()).unwrap_or("Not recorded");
                     col.put(|w| words::paragraph(ui, &format!("Expected   {expected}"), t::LABEL, w));
                     col.put(|w| words::paragraph(ui, &format!("Found   {detail}"), t::TEXT, w));
+                    if let Some(check) = chosen {
+                        for line in &check.log {
+                            col.put(|w| words::paragraph(ui, line, t::LABEL, w));
+                        }
+                    }
                     col.put(|_| words::muted(ui, "No pictures were recorded for this check."));
                 });
             });

@@ -128,21 +128,17 @@ impl LevelChecks {
             let mut tick = cx.app.play_check.page.motion_tick.min(max_tick);
             let compare_title = if comparison == 1 { "Halo 2 physics" } else { "Halo 3 physics" };
             if let Some(world) = world {
-                let names = ["Halo 1 physics", compare_title];
-                let points: Vec<_> = tracks.into_iter().enumerate().filter_map(|(n, track)| {
-                    let first = track.first()?.tick;
-                    let picked = track.iter().min_by_key(|sample| sample.tick.saturating_sub(first).abs_diff(tick))?;
-                    let at = world.project(picked.position)?;
-                    Some(report::Point {
-                        id: None,
-                        at, label: if n == 0 { "1" } else { "2" }, caption: names[n],
-                        status: feedback::Level::Info, selected: true,
-                    })
-                }).collect();
-                report::points(ui, world.area, &points, false);
+                for (n, track) in tracks.into_iter().enumerate() {
+                    if let Some(first) = track.first() {
+                        let samples: Vec<_> = track.iter().map(|sample| {
+                            (sample.tick.saturating_sub(first.tick), world.project(sample.position))
+                        }).collect();
+                        report::movement(world.area, &samples, tick, n == 1);
+                    }
+                }
                 let legend = world.area.inset(crate::ui::kit::layout::Stick::TopLeft,
                     [report::TRACE_LEGEND, report::TRIAL], Pad::all(space::EDGE));
-                report::trace_key(ui, legend.paint(t::WINDOW).pad(Pad::sides(space::EDGE, 0.0)), names[0], names[1]);
+                report::trace_key(ui, legend.paint(t::WINDOW).pad(Pad::sides(space::EDGE, 0.0)), "Halo 1 physics", compare_title);
             }
             let mut detail = Dock::new(ui, chart);
             if max_tick > 0 {

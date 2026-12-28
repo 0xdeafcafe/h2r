@@ -314,6 +314,27 @@ pub(crate) fn trace_key(ui: &Ui, area: Area, title: &str, compared: &str) {
     line(ui, b, t::LINK, compared);
 }
 
+/// Draw the movement samples that project into the current level picture.
+/// A stretch without samples or behind the camera breaks the line.
+pub(crate) fn movement(area: Area, track: &[(u64, Option<[f32; 2]>)], tick: u64, compared: bool) {
+    let (a, b) = area.corners();
+    let canvas = Canvas { origin: a, size: area.size() };
+    let draw = theme::paint();
+    let _clip = draw.clip(a, b);
+    let ink = theme::ink(if compared { t::LINK } else { t::GOLD });
+    for pair in track.windows(2) {
+        let [(first, start), (second, end)] = [pair[0], pair[1]];
+        if first.checked_add(1) == Some(second) && let (Some(start), Some(end)) = (start, end) {
+            draw.add_line(canvas.point(start), canvas.point(end), ink).thickness(2.0).build();
+        }
+    }
+    if let Some((_, Some(at))) = track.iter().min_by_key(|(sample, _)| sample.abs_diff(tick)) {
+        let centre = canvas.point(*at);
+        draw.add_circle(centre, 5.0, ink).filled(true).build();
+        draw.add_circle(centre, 7.0, theme::ink(t::TEXT)).build();
+    }
+}
+
 /// A group in a report's navigation, with a count and its proportion.
 pub(crate) fn group_pick(
     ui: &Ui, id: &str, name: &str, icon: Icon, count: &str,

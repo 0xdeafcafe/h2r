@@ -317,7 +317,15 @@ impl LevelChecks {
             }),
             Kind::Campaign => CAMPAIGN_CHECKS.into_iter().enumerate().for_each(|(n, id)| {
                 table.cell(n + 3);
-                mark(ui, height, check_named(row.result, id), row.checking);
+                let mut checks = check_named(row.result, id).peekable();
+                if id == "campaign.end" && let Some(check) = checks.peek()
+                    && let Some((reached, total)) = check.numbers.get("triggers_reached").zip(check.numbers.get("triggers"))
+                {
+                    let colour = if row.checking { t::DIM } else { campaign_ink(check.status) };
+                    centre(ui, height, colour, &format!("{reached:.0}/{total:.0}"));
+                } else {
+                    mark(ui, height, checks, row.checking);
+                }
             }),
         }
 
@@ -442,6 +450,14 @@ fn mark<'a>(ui: &Ui, height: f32, checks: impl Iterator<Item = &'a CheckResult>,
         ("–".to_owned(), t::DIM)
     };
     centre(ui, height, if old { t::DIM } else { ink }, &value);
+}
+
+fn campaign_ink(status: Status) -> [f32; 4] {
+    match status {
+        Status::Passed => t::OK,
+        Status::Failed => t::ERROR,
+        Status::NotRun => t::DIM,
+    }
 }
 
 pub(super) fn checks_in(result: Option<&LevelReport>, group: Group) -> impl Iterator<Item = &CheckResult> {
