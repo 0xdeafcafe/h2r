@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::app::world_tool::{BuildingView, WorldState};
 use crate::app::building::{Ask, COUNT, InHand, Like, Move, is_name, pulled};
 use crate::ui::kit::button::{Button, Tone, Tool};
-use crate::ui::kit::card::Card;
+use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::form;
@@ -18,9 +18,9 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{self, Bound, Tip};
-use crate::ui::kit::{bar, pane, tabs, words};
+use crate::ui::kit::{bar, tabs, words};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::scroll;
+use crate::ui::kit::layout::{self, Area, Dock, Len, Pad};
 use crate::ui::screens::world::metres::METRES;
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
@@ -71,15 +71,15 @@ impl Default for Form {
 
 /// Two buttons side by side across the pane. `draw` has the width of one.
 fn pair(ui: &Ui, draw: impl FnOnce(f32, &mut crate::ui::kit::bar::ActionGroup<'_>)) {
-    pane::inset(ui, ui.content_region_avail()[0], |w| {
-        bar::action_group_spaced(ui, space::word(), |row| draw(land::half(w), row));
-    });
+    layout::column(ui, |column| column.inset(Pad::sides(space::EDGE, space::GROUP), |body| {
+        body.put(|width| bar::action_group_spaced(ui, space::word(), |row| draw(land::half(width), row)));
+    }));
 }
 
 impl Form {
     pub(super) fn show(&mut self, cx: &mut Cx<'_, '_>, files: &[String]) {
         let ui = cx.ui;
-        scroll(ui, "##building-pane", cx.room, || {
+        land::inspector(ui, "##building-pane", cx.room, || {
             match cx.app.building.hand().cloned() {
                 Some(hand) => self.hand(cx, &hand, files),
                 None => {
@@ -229,7 +229,7 @@ impl Form {
         let ui = cx.ui;
         let Some(hand) = cx.app.building.hand().cloned() else { return };
         let busy = cx.app.building.is_busy();
-        scroll(ui, "##building-outline", cx.room, || {
+        land::inspector(ui, "##building-outline", cx.room, || {
             form::band(ui, "building-outline-floors", "Floors", "", &mut self.floor_rows);
             if self.floor_rows {
                 for (index, part) in hand.parts.iter().filter(|p| p.kind == Kind::Storey).enumerate() {
@@ -261,29 +261,31 @@ impl Form {
         let (Some(fitting), Some(hand)) = (cx.app.building.fitting(), cx.app.building.hand()) else { return };
         let handle = fitting.handle.clone();
         let at = hand.called_by(&handle);
-        let [w, h] = cx.room;
+        let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         let count = fitting.list.len();
-        let search_width = size::SCREEN_STRIP[0].min(w * 0.5);
-        bar::pane_tools(ui, w, search_width, |end| match end {
-            bar::End::Left => bar::said(ui, &format!("Fits here {}", words::thousands(count))),
-            bar::End::Right => {
-                let tip = Tip::new("Search pieces", "Match the change, size or triangle count").note(&at);
-                crate::ui::kit::field::search(ui, "building-fits-find", tip, "Search pieces", &mut self.find, search_width);
-            }
+        dock.top(size::PANE_TOOLS, |bar| {
+            let search_width = bar.columns(&[Len::REST; 2], space::WORD)[1].width().min(size::SCREEN_STRIP[0]);
+            bar::pane_tools(ui, bar.width(), search_width, |end| match end {
+                bar::End::Left => bar::said(ui, &format!("Fits here {}", words::thousands(count))),
+                bar::End::Right => {
+                    let tip = Tip::new("Search pieces", "Match the change, size or triangle count").note(&at);
+                    crate::ui::kit::field::search(ui, "building-fits-find", tip, "Search pieces", &mut self.find, search_width);
+                }
+            });
         });
         let list: Vec<_> = fitting.list.iter().enumerate().filter_map(|(n, (fit, shown))| {
             let (says, note) = (fit.step.says(), facts(&fit.held.judged));
             (self.find.trim().is_empty() || crate::ui::kit::find::fits(&format!("{says} {note}"), self.find.trim()).is_some())
                 .then(|| (n, says, note, shown.clone()))
         }).collect();
-        let room = [w, (h - size::PANE_TOOLS).max(1.0)];
+        let room = dock.rest();
         if list.is_empty() {
             let (name, hint, action) = if count == 0 {
                 ("No pieces fit", "Choose another handle or opening", ("Show Building", "Opens the handles in the Building inspector"))
             } else {
                 ("No matching pieces", "", ("Clear search", "Shows all pieces that fit here"))
             };
-            if feedback::empty(ui, "building-fit-empty", Icon::Building, name, hint, Some(action), room) {
+            if room.draw(ui, |slot| feedback::empty(ui, "building-fit-empty", Icon::Building, name, hint, Some(action), slot.size())) == Some(true) {
                 if count == 0 {
                     self.more = true;
                     self.handles = true;
@@ -294,29 +296,27 @@ impl Form {
             }
             return;
         }
-        scroll(ui, "##building-fits", room, || self.cards(cx, &handle, &list));
+        room.scroll(ui, "##building-fits", |column| column.put(|_| self.cards(cx, &handle, &list)));
     }
 
     pub(super) fn clear_find(&mut self) { self.find.clear() }
 
     fn cards(&mut self, cx: &mut Cx<'_, '_>, handle: &str, list: &[(usize, String, String, Option<Arc<super::Picture>>)]) {
         let ui = cx.ui;
-        const WIDTH: f32 = 92.0;
         let off = cx.app.building.is_busy().then_some(WAIT);
         let mut pressed = None;
-        pane::inset(ui, ui.content_region_avail()[0], |_| {
-            bar::action_group_spaced(ui, space::WORD, |row| {
-                for (index, says, note, shown) in list {
-                    let picture = picture(cx, &format!("fit-{index}"), shown.as_ref());
-                    let id = format!("building-fit-{index}");
-                    let tip = Tip::new(says, "Takes it for what is there now").note(note);
-                    let card = Card { id: &id, tip, note, picture, icon: Icon::Building, selected: false, off };
-                    if row.item(WIDTH, |ui| card.small(ui, WIDTH, "")).clicked {
-                        pressed = Some(*index);
-                    }
+        layout::column(ui, |column| column.inset(Pad::all(space::EDGE), |body| {
+            body.put(|width| layout::tiles(ui, width, SMALL, space::WORD, list.len(), |n, slot| {
+                let (index, says, note, shown) = &list[n];
+                let picture = picture(cx, &format!("fit-{index}"), shown.as_ref());
+                let id = format!("building-fit-{index}");
+                let tip = Tip::new(says, "Takes it for what is there now").note(note);
+                let card = Card { id: &id, tip, note, picture, icon: Icon::Building, selected: false, off };
+                if card.small(ui, slot.width(), "").clicked {
+                    pressed = Some(*index);
                 }
-            });
-        });
+            }));
+        }));
         if let Some(n) = pressed.filter(|_| off.is_none()) {
             let done = cx.app.building_step(handle, Move::Swap(n));
             told(cx.app, done);
@@ -534,11 +534,8 @@ fn fits_button(ui: &Ui, id: &str, w: f32, busy: bool) -> bool {
 /// Draws the row of the part `id`, which is marked on the picture while the
 /// pointer is on it.
 fn mark(ui: &Ui, id: &str, marked: &mut Option<String>, draw: impl FnOnce()) {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
-    draw();
-    let foot = ui.cursor_screen_pos()[1];
-    if ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], [x + w, foot]) {
+    ui.group(draw);
+    if ui.is_window_hovered() && ui.is_mouse_hovering_rect(ui.item_rect_min(), ui.item_rect_max()) {
         *marked = Some(id.to_owned());
     }
 }
@@ -580,16 +577,15 @@ fn openings(ui: &Ui, hand: &InHand, busy: bool, marked: &mut Option<String>) -> 
                 let close = format!("{id}-close");
                 let does = "The wall beside it goes on there, as one step of Undo";
                 let tool = Tool::new(&close, Icon::Remove, "Take it away", does).side(size::FIELD).off(busy.then_some(WAIT));
-                if tool.show(ui) {
-                    asked = Some(Asked::Close(part.id.clone()));
-                }
-                if part.kind == Kind::Opening {
-                    let by = size::FIELD + space::ICON;
-                    ui.same_line_with_spacing(0.0, space::ICON);
-                    if fits_button(ui, &part.id, w - by, busy) {
+                let cells = [Len::Is(size::FIELD), Len::REST];
+                let count = if part.kind == Kind::Opening { 2 } else { 1 };
+                layout::across(ui, [w, size::FIELD], &cells[..count], space::ICON, |n, slot| {
+                    if n == 0 {
+                        if tool.show(ui) { asked = Some(Asked::Close(part.id.clone())); }
+                    } else if fits_button(ui, &part.id, slot.width(), busy) {
                         asked = Some(Asked::Fits(part.id.clone()));
                     }
-                }
+                });
             });
         });
     }
@@ -606,27 +602,27 @@ fn handles(ui: &Ui, hand: &InHand, busy: bool) -> Option<Asked> {
             Pulls::Bay | Pulls::Storey | Pulls::Stretch => "Drag its arrow on the picture, or press here",
         };
         land::property(ui, &id, Tip::new(&name, does), None, |w| {
-            let mut room = w;
-            if !matches!(handle.pulls, Pulls::Joint | Pulls::Nothing) {
-                let wait = busy.then_some(WAIT);
-                let steps = [
-                    ("less", Icon::Remove, -1, handle.drops, "Nothing here can be left out"),
-                    ("more", Icon::Add, 1, handle.adds, "Nothing more fits here"),
-                ];
-                for (way, icon, times, can, why) in steps {
+            let steps = [
+                ("less", Icon::Remove, -1, handle.drops, "Nothing here can be left out"),
+                ("more", Icon::Add, 1, handle.adds, "Nothing more fits here"),
+            ];
+            let cells = [Len::Is(size::FIELD), Len::Is(size::FIELD), Len::REST];
+            let cells = if matches!(handle.pulls, Pulls::Joint | Pulls::Nothing) { &cells[2..] } else { &cells[..] };
+            layout::across(ui, [w, size::FIELD], cells, space::ICON, |n, slot| {
+                if n + 1 == cells.len() {
+                    if fits_button(ui, &handle.id, slot.width(), busy) {
+                        asked = Some(Asked::Fits(handle.id.clone()));
+                    }
+                } else {
+                    let (way, icon, times, can, why) = steps[n];
                     let (part, words) = (format!("{id}-{way}"), pulled(handle, times));
-                    let off = wait.or((!can).then_some(why));
+                    let off = busy.then_some(WAIT).or((!can).then_some(why));
                     let tool = Tool::new(&part, icon, &words, "Changes the building here, as one step of Undo").side(size::FIELD).off(off);
                     if tool.show(ui) {
                         asked = Some(Asked::Pull(handle.id.clone(), times));
                     }
-                    ui.same_line_with_spacing(0.0, space::ICON);
-                    room -= size::FIELD + space::ICON;
                 }
-            }
-            if fits_button(ui, &handle.id, room, busy) {
-                asked = Some(Asked::Fits(handle.id.clone()));
-            }
+            });
         });
     }
     asked
