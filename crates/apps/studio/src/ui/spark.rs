@@ -159,6 +159,11 @@ impl Studio {
         self.spark.floats = true;
     }
 
+    /// He is there, drawn by the window, and not held still.
+    pub fn spark_floats(&self) -> bool {
+        self.spark.here && self.spark.floats && self.spark.body.moves()
+    }
+
     /// Him in the frame just built, where the window draws him.
     pub fn spark_put(&self) -> Option<Put<'_>> {
         let w = &self.spark;
@@ -171,8 +176,11 @@ impl Studio {
     /// Him a moment after the last frame, with nothing else built. None
     /// while he is not there or does not move.
     pub fn spark_drift(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Put<'_>> {
+        if !self.spark_floats() {
+            return None;
+        }
         let w = &mut self.spark;
-        let size = w.size.filter(|_| w.here && w.floats && w.body.moves())?;
+        let size = w.size?;
         let now = Instant::now();
         let dt = w.drifted.replace(now).map_or(FRAME, |was| (now - was).as_secs_f32().min(0.1));
         w.ahead += dt;

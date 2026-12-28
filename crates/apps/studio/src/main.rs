@@ -1345,7 +1345,7 @@ impl Win {
         // He is not in the interface's own picture: a window at rest keeps
         // that one, and he floats over it until the next frame.
         let him = self.studio.spark_put();
-        let rests = shot.is_none() && studio::perf::with(|r| r.reason == "tick");
+        let rests = shot.is_none() && self.studio.spark_floats() && studio::perf::with(|r| r.reason == "tick");
         let view = match him {
             Some(_) if rests => self.layer.page(&self.device, target),
             _ => target.create_view(&Default::default()),
