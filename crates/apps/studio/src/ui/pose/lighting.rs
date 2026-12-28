@@ -9,11 +9,14 @@
 use super::*;
 use crate::app::stage_light::{self, AMBIENT_MAX, EXPOSURE, FILL_MAX, KEY_MAX, Lamp, PRESETS, RIM_MAX, Rig};
 use crate::ui::kit::bar::{action_group, action_group_spaced, action_width};
+use crate::ui::kit::button::check;
 use crate::ui::kit::card::picture;
+use crate::ui::kit::colour::field::{SWATCH, swatch};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tile::Thumb;
+use crate::ui::kit::form::Property;
 
 /// A preset tile's picture, square, in points.
 const TILE: f32 = crate::ui::kit::tokens::size::SURFACE_PICTURE[1];
@@ -41,7 +44,7 @@ pub(super) fn lighting_card(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut G
     if st.light_name.as_mut().is_some_and(|name| save_as(ui, app, name)) {
         st.light_name = None;
     }
-    controls(ui, app, false);
+    controls(ui, app);
 }
 
 impl PoseUi {
@@ -67,30 +70,85 @@ impl PoseUi {
         if let Some(i) = chosen {
             app.pose.light.pick(presets[i].0);
         }
-        controls(ui, app, true);
+        rows(ui, app);
     }
 }
 
-fn controls(ui: &Ui, app: &mut App, compact: bool) {
+/// The light in the Rig's Properties: a row for each lamp, its colour then
+/// its strength, as the other rows of that pane.
+fn rows(ui: &Ui, app: &mut App) {
+    let mut rig = app.pose.light.rig;
+    lamp_row(ui, "key", "Key", &mut rig.key, KEY_MAX);
+    Property { id: "pose-light-way", tip: Tip::new("Direction", "Where the key light comes from: round him, then above the ground"), ..Property::default() }.show(ui, |w, _| {
+        let gap = space::icon();
+        let half = ((w - gap) * 0.5).max(1.0);
+        action_group_spaced(ui, gap, |row| {
+            row.item(half, |ui| {
+                let tip = Tip::new("Round him", "Which side of him the key light is on");
+                Number::new("pose-light-azimuth", tip, half).step(1.0, 0).unit("°").ends([0.0, 360.0]).show(ui, &mut rig.key.yaw);
+            });
+            row.item(half, |ui| {
+                let tip = Tip::new("Above the ground", "How high the key light is");
+                Number::new("pose-light-elevation", tip, half).step(1.0, 0).unit("°").ends([-90.0, 90.0]).show(ui, &mut rig.key.pitch);
+            });
+        });
+    });
+    lamp_row(ui, "fill", "Fill", &mut rig.fill, FILL_MAX);
+    lamp_row(ui, "rim", "Rim", &mut rig.rim, RIM_MAX);
+    Property { id: "pose-light-ambient-row", tip: Tip::new("Ambient", "The light from everywhere: from above, from below, and how strong"), ..Property::default() }.show(ui, |w, _| {
+        let gap = space::icon();
+        let room = (w - 2.0 * (SWATCH + gap)).max(1.0);
+        action_group_spaced(ui, gap, |row| {
+            row.item(SWATCH, |ui| {
+                swatch(ui, "pose-light-sky", &mut rig.ambient.sky, "From above: The colour of the light from the sky");
+            });
+            row.item(SWATCH, |ui| {
+                swatch(ui, "pose-light-ground", &mut rig.ambient.ground, "From below: The colour of the light off the ground");
+            });
+            row.item(room, |ui| {
+                let tip = Tip::new("Ambient", "How strong the light from everywhere is");
+                Number::new("pose-light-ambient", tip, room).step(0.01, 2).unit("×").ends([0.0, AMBIENT_MAX]).show(ui, &mut rig.ambient.strength);
+            });
+        });
+    });
+    let tip = Tip::new("Exposure", "Every light brighter or darker, in stops");
+    Property { id: "pose-light-exposure-row", tip, ..Property::default() }.show(ui, |w, _| {
+        Number::new("pose-light-exposure", tip, w).step(0.1, 1).unit(" EV").ends(EXPOSURE).show(ui, &mut rig.exposure);
+    });
+    let tip = Tip::new("Follow camera", "The lights turn with your view of him");
+    Property { id: "pose-light-follow-row", tip, ..Property::default() }.show(ui, |_, _| {
+        check(ui, "pose-light-follow", &tip, &mut rig.follow_camera, false, None);
+    });
+    let rig = rig.clamped();
+    if rig != app.pose.light.rig {
+        app.pose.light.rig = rig;
+    }
+}
+
+/// A lamp of [`rows`]: its colour and its strength.
+fn lamp_row(ui: &Ui, id: &str, name: &str, l: &mut Lamp, hi: f32) {
+    let does = format!("How strong the {} light is. 0 is off", name.to_lowercase());
+    let tip = Tip::new(name, &does);
+    Property { id: &format!("pose-light-{id}-row"), tip, ..Property::default() }.show(ui, |w, _| {
+        let gap = space::icon();
+        let room = (w - SWATCH - gap).max(1.0);
+        action_group_spaced(ui, gap, |row| {
+            row.item(SWATCH, |ui| {
+                swatch(ui, &format!("pose-light-{id}-colour"), &mut l.colour, &format!("{name}: The colour of this light"));
+            });
+            row.item(room, |ui| {
+                Number::new(&format!("pose-light-{id}"), tip, room).step(0.01, 2).unit("×").ends([0.0, hi]).show(ui, &mut l.strength);
+            });
+        });
+    });
+}
+
+
+fn controls(ui: &Ui, app: &mut App) {
     let mut rig = app.pose.light.rig;
     let column = crate::ui::kit::form::layout::field_column(ui, &[("Key", ""), ("Direction", ""), ("Fill", ""), ("Rim", ""), ("Ambient", ""), ("Exposure", "")]);
     crate::ui::kit::form::layout::field_row(ui, "Key", "", column, |w| lamp(ui, "key", "Key", &mut rig.key, KEY_MAX, w));
-    crate::ui::kit::form::layout::field_row(ui, "Direction", "", column, |width| {
-        if compact {
-            let gap = space::icon();
-            let half = ((width - gap) * 0.5).max(1.0);
-            action_group_spaced(ui, gap, |row| {
-                row.item(half, |ui| {
-                    let tip = Tip::new("Azimuth", "The key light's direction around the character");
-                    Number::new("pose-light-azimuth", tip, half).step(1.0, 0).unit("°").ends([0.0, 360.0]).show(ui, &mut rig.key.yaw);
-                });
-                row.item(half, |ui| {
-                    let tip = Tip::new("Elevation", "The key light's angle above the stage");
-                    Number::new("pose-light-elevation", tip, half).step(1.0, 0).unit("°").ends([-90.0, 90.0]).show(ui, &mut rig.key.pitch);
-                });
-            });
-            return;
-        }
+    crate::ui::kit::form::layout::field_row(ui, "Direction", "", column, |_| {
         let (mut yaw, mut pitch) = (rig.key.yaw, rig.key.pitch);
         if crate::ui::kit::adjust::direction_ball(ui, "pose-light-key-ball", &mut yaw, &mut pitch, BALL, -90.0) {
             rig.key.yaw = yaw;
@@ -116,14 +174,14 @@ fn controls(ui: &Ui, app: &mut App, compact: bool) {
     }
     crate::ui::kit::form::layout::field_row(ui, "Ambient", "", column, |w| {
         let gap = space::icon();
-        let swatch = crate::ui::kit::tokens::density::control_h();
-        let room = (w - 2.0 * (swatch + gap)).max(1.0);
+        let side = crate::ui::kit::tokens::density::control_h();
+        let room = (w - 2.0 * (side + gap)).max(1.0);
         action_group_spaced(ui, gap, |row| {
-            row.item(swatch, |ui| {
-                crate::ui::kit::colour::field::swatch(ui, "pose-light-sky", &mut rig.ambient.sky, "The ambient from above (the sky): click to pick");
+            row.item(side, |ui| {
+                swatch(ui, "pose-light-sky", &mut rig.ambient.sky, "The ambient from above (the sky): click to pick");
             });
-            row.item(swatch, |ui| {
-                crate::ui::kit::colour::field::swatch(ui, "pose-light-ground", &mut rig.ambient.ground, "The ambient from below (the ground): click to pick");
+            row.item(side, |ui| {
+                swatch(ui, "pose-light-ground", &mut rig.ambient.ground, "The ambient from below (the ground): click to pick");
             });
             row.item(room, |ui| {
                 let bar = ValueBar { label: "Strength", lo: 0.0, hi: AMBIENT_MAX, decimals: 2, unit: "\u{d7}" };
@@ -148,12 +206,12 @@ fn controls(ui: &Ui, app: &mut App, compact: bool) {
 /// A lamp's swatch (a click opens its colour picker) and its strength
 /// bar, on one row `w` wide, as the Lighting tool's colour and intensity.
 fn lamp(ui: &Ui, id: &str, name: &str, l: &mut Lamp, hi: f32, w: f32) {
-    let swatch = crate::ui::kit::tokens::density::control_h();
+    let side = crate::ui::kit::tokens::density::control_h();
     let gap = space::icon();
-    let room = (w - swatch - gap).max(1.0);
+    let room = (w - side - gap).max(1.0);
     action_group_spaced(ui, gap, |row| {
-        row.item(swatch, |ui| {
-            crate::ui::kit::colour::field::swatch(ui, &format!("pose-light-{id}-colour"), &mut l.colour, &format!("The {} light's colour: click to pick", name.to_lowercase()));
+        row.item(side, |ui| {
+            swatch(ui, &format!("pose-light-{id}-colour"), &mut l.colour, &format!("The {} light's colour: click to pick", name.to_lowercase()));
         });
         row.item(room, |ui| {
             let bar = ValueBar { label: "Strength", lo: 0.0, hi, decimals: 2, unit: "\u{d7}" };

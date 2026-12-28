@@ -43,6 +43,9 @@ use crate::viewport::gizmo_look;
 const NO_SIZE: &str = "A bone is moved and turned here. Its size is a clip's to change";
 /// A turn snaps to this many degrees.
 const SNAP: f32 = 5.0;
+/// An axis of the handle whose rings turn a bone, in points: the rings are
+/// 96 across, so he is seen past them.
+const RINGS: f32 = 48.0 / gizmo_look::RING_FACTOR;
 /// How far Option and a drag turn the light, in degrees a point.
 const LIGHT_TURN: f32 = 0.5;
 /// How much nearer a step of the wheel goes, as on every picture.
@@ -345,16 +348,10 @@ impl View {
                 let picked = app.pose.selected;
                 let held = limb.filter(|_| app.pose.tool == Tool::Move);
                 let [quiet, hover, selected] = pose_lines(&joints, picked, near, held);
-                over.lines(&quiet, t::MARK_PART, false);
-                over.lines(&hover, t::LINK, false);
+                over.lines(&quiet, t::MARK_PART, true);
+                over.lines(&hover, t::LINK, true);
                 over.lines(&selected, t::ACCENT, true);
-                if let Some(node) = near.filter(|&n| Some(n) != picked) {
-                    let joint = Joint { parent: None, ..joints[node] };
-                    over.skeleton(&[joint], None, Some(0));
-                }
-                if let Some(at) = picked.and_then(|n| joints.get(n)?.at) {
-                    over.dots(&[at], t::ACCENT);
-                }
+                over.joints(&joints, picked, near);
             } else {
                 over.skeleton(&joints, app.pose.selected, near);
             }
@@ -448,7 +445,7 @@ impl View {
                 over.facts(ui, &app.pose_bone_name(node), &bench::hangs(f, node));
             }
         } else if let Some(node) = app.pose.selected {
-            let name = if picked_label { String::new() } else { app.pose_bone_name(node) };
+            let name = app.pose_bone_name(node);
             let mut words = stands(app, node);
             if let Some(l) = limb {
                 let what = if is_hand(app, l.end) { "hand" } else { "foot" };
@@ -543,6 +540,9 @@ impl View {
         g.set_rect(corner[0], corner[1], seen.size[0], seen.size[1]);
         g.set_orthographic(false);
         gizmo_look::begin(&g, seen.size, handle);
+        if turns {
+            g.set_gizmo_size_clip_space(gizmo_look::clip_size(RINGS, seen.size));
+        }
         let view = geometry::flat(&seen.camera.view());
         let projection = geometry::flat(&seen.camera.proj(seen.aspect()));
         let mut matrix = geometry::flat(&world);
