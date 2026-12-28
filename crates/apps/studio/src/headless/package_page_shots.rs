@@ -58,6 +58,7 @@ fn state(name: &str, package: &str, parts: &[&str], also: impl Fn(&mut Headless,
         app.dispatch(Action::OpenAsset { asset: format!("package:{package}"), map: None });
         h.frames(&mut app, 4).unwrap();
         also(&mut h, &mut app);
+        h.frames(&mut app, 3).unwrap();
         look(&mut h, &mut app, name, parts);
     }
 }

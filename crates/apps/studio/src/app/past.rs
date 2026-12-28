@@ -454,6 +454,8 @@ pub struct Page {
     pub package_id: Option<String>,
     /// Whether the list of individual saves is open.
     pub saves_open: bool,
+    /// Full proposal or comparison. None uses the default for this kind of review.
+    pub review_details: Option<bool>,
     /// Everything is shown as it was after this entry.
     pub then: Option<String>,
     /// What clashes with the entry picked is being chosen.
@@ -551,6 +553,7 @@ impl Past {
         if self.page.picked != key {
             self.page.thing = 0;
             self.page.choosing = false;
+            self.page.review_details = None;
         }
         if self.page.then.is_some() {
             let entry = key.as_deref().and_then(|key| self.book.as_ref()?.entry(key));

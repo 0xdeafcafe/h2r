@@ -343,7 +343,7 @@ the owner does is on the guide's page
 |---|---|---|
 | `review.add` | `kind`, `title`, `note`, `target`, `image_job?` | `{id, item}` |
 | `review.list` | `state?` | `{items, counts, seq, file}`, oldest first |
-| `review.get` | `id`, `open?` | the item; `open` selects it in the panel and opens its target |
+| `review.get` | `id`, `open?`, `details?` | `open` opens the target and selects the item in History. With `open:true`, set `details:true` for the full proposal or `false` for a comparison where available. Neither gives a verdict. |
 | `review.resolve` | `id`, `verdict`, `comment?` | `{id, state, seq, line, item}` |
 | `review.wait` | `id` or `any` (with `after?`), `timeout_ms` | `{resolved, item, seq, waited_ms}` |
 

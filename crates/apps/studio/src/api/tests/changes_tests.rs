@@ -280,9 +280,11 @@ fn a_geometry_save_is_one_change_and_its_revert_takes_the_item_and_files_out() {
 fn picking_a_waiting_entry_for_comparison_does_not_decide_it() {
     let mut app = App::new();
     app.past = crate::ui::past_sample::waiting();
+    app.past.page.saves_open = true;
     let mut api = Api::new();
     let page = call(&mut api, &mut app, m::CHANGE_TIMELINE, json!({"pick":"outpost","comparison":"line"}));
     assert_eq!(page["picked"], "outpost");
+    assert!(!app.past.page.saves_open);
     assert_eq!(page["comparison"], "line");
     assert!(page["entries"].as_array().unwrap().iter().any(|e| e["key"] == "outpost" && e["waiting"] == true));
     assert_eq!(app.past.front().unwrap().0.stands, crate::app::past::Stands::Waiting);

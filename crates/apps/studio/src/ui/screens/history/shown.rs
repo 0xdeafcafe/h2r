@@ -17,6 +17,7 @@ use crate::ui::kit::card::Shot;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, TextField, returned};
 use crate::ui::kit::icon::{self as icons, Icon};
+use crate::ui::kit::rename;
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -188,10 +189,6 @@ impl History {
         let ui = cx.ui;
         let foot = y + h;
         let thing = cx.app.past.page.thing.min(detail.things.len().saturating_sub(1));
-        #[cfg(feature = "native")]
-        if self.front.of.as_ref().is_none_or(|(key, _)| *key != entry.key) {
-            self.review_detail = entry.review.is_some_and(|(kind, _)| kind != crate::app::review::Kind::ChangeSet);
-        }
         self.front.turn(&entry.key, thing);
         if cx.app.past.renames.take_if(|key| *key == entry.key).is_some() {
             self.front.rename(entry);
@@ -208,13 +205,15 @@ impl History {
         {
             use crate::app::review::Kind;
             let compares = matches!(item.kind, Kind::Image | Kind::ChangeSet) && !detail.things.is_empty();
+            let mut details = cx.app.past.page.review_details.unwrap_or(item.kind != Kind::ChangeSet);
             if compares {
-                let words = if self.review_detail { "Before and after" } else { "Review details" };
+                let words = if details { "Before and after" } else { "Review details" };
                 if Button::new("history-review-detail", words, "Switches between the comparison and the full proposal").show(ui) {
-                    self.review_detail = !self.review_detail;
+                    details = !details;
+                    cx.app.past.page.review_details = Some(details);
                 }
             }
-            if self.review_detail || !compares {
+            if details || !compares {
                 let top = ui.cursor_screen_pos()[1];
                 let room = [wide, (foot - PAD - top).max(1.0)];
                 crate::ui::review::draw(cx, &mut self.review, &item, room, item.kind != Kind::ChangeSet);
@@ -255,7 +254,7 @@ impl History {
         let looking = cx.app.past.page.then.is_some();
         // While the past is looked at the banner has what can be done.
         let verbs = if looking || cx.app.past.page.choosing { Vec::new() } else { verbs(entry) };
-        let all = verbs.iter().map(|v| v.control().big().natural(ui).max(size::DIALOG_BUTTON[0])).sum::<f32>()
+        let all = verbs.iter().map(|v| v.control().natural(ui)).sum::<f32>()
             + space::WORD * verbs.len().saturating_sub(1) as f32;
         let below = all + 180.0 > wide;
         let room = if below || verbs.is_empty() { wide } else { wide - all - PAD };
@@ -263,12 +262,12 @@ impl History {
         let words = under(entry, cx.app.past.now_ms());
         text(ui, &theme::paint(), x, y + TITLE, UNDER, room.max(1.0), t::LABEL, &words);
         let h = TITLE + UNDER;
-        let top = if below { y + h + space::ICON } else { mid(y, h, size::dialog_button_height()) };
+        let top = if below { y + h + space::ICON } else { mid(y, h, size::button()) };
         let left = if below { x } else { x + wide - all };
         ui.set_cursor_screen_pos([left, top]);
         bar::action_group_spaced(ui, space::WORD, |row| {
             for verb in &verbs {
-                if row.show(verb.control().wide(ui)) {
+                if row.show(verb.control()) {
                     self.asks.push(verb.ask.clone());
                 }
             }
@@ -281,7 +280,8 @@ impl History {
         let mine = can_rename(entry);
         if let Some((words, focus)) = &mut self.front.renaming {
             ui.set_cursor_screen_pos([x, mid(y, TITLE, size::FIELD)]);
-            if std::mem::take(focus) {
+            let taking_focus = std::mem::take(focus);
+            if taking_focus {
                 ui.set_keyboard_focus_here();
             }
             let tip = Tip::new("What was done", "Return or leaving the field keeps the title. Escape restores it. A blank title uses the original").key(Bound::Focused("Return"));
@@ -291,6 +291,8 @@ impl History {
                     self.asks.push(Ask::Rename { key: entry.key.clone(), words: words.trim().to_owned() });
                 }
                 self.front.renaming = None;
+            } else if !taking_focus && rename::focused(ui) {
+                *focus = true;
             }
             return;
         }

@@ -56,8 +56,12 @@ fn timeline(app: &mut App, p: &P) -> Reply {
             return Err(bad("Pick an entry from change.timeline"));
         }
         app.past.look(None);
+        app.past.page.saves_open = false;
+        app.past.page.package_id = None;
+        app.past.page.choosing = false;
         app.past.page.filter = Default::default();
         app.past.pick(Some(key.to_owned()));
+        app.past.page.review_details = Some(false);
         app.past_detail(key);
     }
     if let Some(find) = find {

@@ -1240,6 +1240,8 @@ impl App {
     /// Open History on the work that needs a verdict.
     pub(crate) fn open_review_history(&mut self) {
         self.open_tool_page(super::shell::LinkPage::History);
+        self.past.page.saves_open = false;
+        self.past.page.package_id = None;
         self.past.page.filter = super::past::Filter { reviews_only: true, ..Default::default() };
         self.past.pick(None);
     }
@@ -1252,6 +1254,10 @@ impl App {
         }
         let target = self.review_target(id);
         self.open_tool_page(super::shell::LinkPage::History);
+        self.past.look(None);
+        self.past.page.choosing = false;
+        self.past.page.saves_open = false;
+        self.past.page.package_id = None;
         self.past.page.filter = Default::default();
         self.past.pick(Some(format!("review:{id}")));
         target

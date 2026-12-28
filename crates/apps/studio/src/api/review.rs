@@ -56,8 +56,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::REVIEW_GET,
-        "One review item: its kind, title, note, target, state, the owner's comment, and for a picture the candidate (the job, its state, the fitted PNG and the prompt). `open` selects it in the panel and opens its target as a click on its row does: the bitmap's image in the Textures tool, the screen in the UI Screens tool, the tag in its editor",
-        r#"{"id":"integer","open?":"boolean"}"#,
+        "One review item with its target, state and comment. For a picture this includes the candidate, job, fitted PNG and prompt. `open` opens the target and selects the item in History. When opening, set `details` to true for the full proposal or false for a comparison where available. Neither gives a verdict.",
+        r#"{"id":"integer","open?":"boolean","details?":"boolean"}"#,
         ITEM_SHAPE,
         r#"{"id":1}"#,
     ),
@@ -192,10 +192,18 @@ fn list(app: &mut App, p: &P) -> Reply {
 
 fn get(app: &mut App, p: &P) -> Reply {
     let id = p.u64("id")?;
+    let open = p.bool("open")?;
+    let details = p.has("details").then(|| p.bool("details")).transpose()?;
+    if details.is_some() && !open {
+        return Err(bad("Use details with open set to true"));
+    }
     app.sync_reviews();
     let mut v = item(app, id)?;
-    if p.bool("open")? {
+    if open {
         app.review_open(id).map_err(refused)?;
+        if details.is_some() {
+            app.past.page.review_details = details;
+        }
         v["opened"] = json!(true);
     }
     Ok(v)

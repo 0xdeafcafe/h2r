@@ -89,8 +89,6 @@ pub(in crate::ui) struct History {
     saves: super::changes::saves::Saves,
     #[cfg(feature = "native")]
     review: crate::ui::review::ReviewUi,
-    #[cfg(feature = "native")]
-    review_detail: bool,
     /// The frame the rest was read in.
     frame: Option<usize>,
     book: Arc<Book>,
@@ -272,6 +270,7 @@ fn undo(entry: &Entry) -> Option<Ask> {
         Stands::Undone => None,
     }
 }
+
 fn saves_package(app: &App) -> Option<&str> {
     let page = &app.past.page;
     let picked = page.picked.as_deref().and_then(|key| key.strip_prefix("change:")?.split_once('/').map(|(id, _)| id));
