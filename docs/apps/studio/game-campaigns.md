@@ -27,14 +27,11 @@ one nearest to opening decides:
 | unsupported | its source is one Studio cannot open, for the catalogue's reason | **Can't open** | none |
 | missing | no game file Studio has holds it | **Missing** | **A disc or a map…** |
 
-**Add a mission** (or N) opens the list of levels under its button
-(`ui::screens::setup::missions::add_list`): a search over the level's name,
-map and game, then the levels by game, each with its picture and its state
-where it does not open. One that is in the campaign already is marked and
-can't be added again. The list stays open, so that several are added one
-after another; Return adds the first one found, and Escape empties the
-search, then closes the list. Under the levels are the
-ways to get more: a disc or a map, a folder of maps, and **Games**.
+**Add a mission** (or N) focuses the level search below the saved
+campaigns. Search matches level, map and game. The dock groups levels by
+game, with each picture and its availability. Return adds the first match
+that is not already in the campaign. Escape clears the search. Below
+the levels are the disc, map and folder pickers and, on desktop, **Games**.
 
 A level is in a campaign once, by its map name: the list and
 `CampaignEdit::Add` share the check (`campaign::mission_taken`). The
@@ -51,13 +48,17 @@ its tooltip.
 With no mission the page offers **Add a mission**. With no campaign level
 to add either, it has a card for each way to get some.
 
-**Properties** has three parts: the campaign (its name, its folder and
-where it saves), the mission, and where the mission starts and ends. A
-setting that is not the player's or the level's own is marked, and the
-mark puts it back. For a mission whose level does not open, a line says
-why, **Open its level** is off with the same reason, and the state's
-action is under it. The skulls are a list with a box each, which stays
-open, and their names are under the field.
+The numbered line shows difficulty bars and the mission's skulls.
+Pick a mission to see its larger level picture, start and ending volume.
+**Show start in level** frames the numbered starting location when that
+Halo 2 level is open and the location has a position.
+
+**Properties** holds the campaign name and folder, play action, difficulty,
+player limit and searchable skulls. A reset mark returns a setting to the
+player's or level's choice. **Choose a set** copies the selected skull keys
+in one undo step. The saved set can change independently. For a level that
+cannot open, the play button explains why and offers the relevant source
+action below.
 **Open its level** opens the level the mission is played in; once it is
 open the button is **Start the mission**, which starts the
 editor's own game on it with the settings above

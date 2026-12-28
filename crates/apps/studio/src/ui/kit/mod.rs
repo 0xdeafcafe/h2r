@@ -17,6 +17,7 @@ pub(crate) mod colour;
 pub(crate) mod compare;
 pub(crate) mod curve;
 pub(crate) mod coin;
+pub(crate) mod mission;
 pub(crate) mod skull_art;
 pub(crate) mod day;
 pub(crate) mod delta;

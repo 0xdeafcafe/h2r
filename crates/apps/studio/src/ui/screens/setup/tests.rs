@@ -142,23 +142,28 @@ fn a_mission_is_moved_by_its_row_and_by_the_keys() {
 }
 
 #[test]
-fn n_opens_the_list_of_levels_and_escape_closes_it() {
+fn n_focuses_the_docked_levels_and_escape_leaves_them_open() {
     campaign(|h, app| {
         press(h, app, &format!("{MISSIONS}###mission-one"));
         let open = |h: &Headless| h.scene.items.iter().any(|i| i.label.contains("campaign-more-disc"));
-        assert!(!open(h));
-        step(h, app, Step::Key(Key::N, 1));
         assert!(open(h));
+        step(h, app, Step::Key(Key::N, 1));
         step(h, app, Step::Type("one".into()));
         step(h, app, Step::Key(Key::Escape, 1));
-        assert!(open(h), "with words in the search, they go first");
-        step(h, app, Step::Key(Key::Escape, 1));
-        assert!(!open(h));
-        step(h, app, Step::Key(Key::N, 1));
         assert!(open(h));
-        step(h, app, Step::Key(Key::Escape, 1));
-        assert!(!open(h), "the search has the keyboard and no words");
         assert_eq!(order(app).len(), 3);
+    });
+}
+
+#[test]
+fn the_start_belongs_to_the_picked_mission() {
+    campaign(|h, app| {
+        let set = CampaignEdit::Set { index: 0, set: serde_json::json!({ "start": 2 }) };
+        app.dispatch(Action::GameSetup(SetupAction::Campaign(set)));
+        press(h, app, &format!("{MISSIONS}###mission-one"));
+        press(h, app, &format!("{MISSIONS}##mission-start-mark"));
+        assert_eq!(app.game_setup.campaign.missions[0].start, None);
+        assert!(h.scene.items.iter().all(|i| !i.label.contains("mission-locate")));
     });
 }
 

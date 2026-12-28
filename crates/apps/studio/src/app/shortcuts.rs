@@ -970,6 +970,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Down"), X::Skulls, "Skull below"),
     // The Campaigns page (`ui::screens::setup::campaign`).
     panel(key("N"), X::Campaigns, "Add a mission"),
+    panel(key("Enter"), X::Campaigns, "Add the first available level in the search"),
+    panel(key("Escape"), X::Campaigns, "Clear the level search"),
     panel(alt("Up"), X::Campaigns, "Move the mission up"),
     panel(alt("Down"), X::Campaigns, "Move the mission down"),
     panel(key("Delete"), X::Campaigns, "Take the mission out"),
