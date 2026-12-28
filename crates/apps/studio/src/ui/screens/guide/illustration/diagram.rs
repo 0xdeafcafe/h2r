@@ -11,12 +11,8 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{fill, line, text, wash};
 use crate::ui::kit::words;
 
-/// Track labels and clip rows in the illustrated editor.
-const TRACK_NAMES: f32 = 136.0;
-const TRACK_HEIGHT: f32 = 71.0;
-const CLIP_HEIGHT: f32 = 66.0;
 /// The illustrated timeline uses 558 pt for the clips at its full width.
-const TIMELINE: f32 = size::GUIDE_SOUND_ARTICLE - size::LEFT.0 - TRACK_NAMES;
+const TIMELINE: f32 = size::GUIDE_SOUND_ARTICLE - size::LEFT.0 - size::GUIDE_TRACK_NAMES;
 
 pub(in crate::ui::screens::guide) fn sound(ui: &Ui, area: Area, selected: Option<usize>) {
     area.paint(t::WINDOW);
@@ -133,10 +129,10 @@ fn span(row: Area, from: f32, to: f32) -> Area {
 
 fn timeline(ui: &Ui, area: Area) -> [Area; 2] {
     area.paint(t::WELL);
-    let sections = area.rows(&[Len::Is(size::CHIP), Len::Is(TRACK_HEIGHT), Len::Is(TRACK_HEIGHT), Len::REST], 0.0);
+    let sections = area.rows(&[Len::Is(size::CHIP), Len::Is(size::GUIDE_TRACK_HEIGHT), Len::Is(size::GUIDE_TRACK_HEIGHT), Len::REST], 0.0);
     let [ruler, shot, reload, empty] = [sections[0], sections[1], sections[2], sections[3]];
     let columns = |row: Area| {
-        let cells = row.columns(&[Len::Is(TRACK_NAMES), Len::REST], 0.0);
+        let cells = row.columns(&[Len::Is(size::GUIDE_TRACK_NAMES), Len::REST], 0.0);
         [cells[0], cells[1]]
     };
     let [count, scale] = columns(ruler.paint(t::WINDOW));
@@ -168,7 +164,7 @@ fn timeline(ui: &Ui, area: Area) -> [Area; 2] {
         rule(row, Stick::Bottom, row.width(), 1.0, t::LINE);
     }
     let [labels, timeline] = columns(area);
-    rule(labels, Stick::Right, 1.0, ruler.height() + 2.0 * TRACK_HEIGHT, t::LINE);
+    rule(labels, Stick::Right, 1.0, ruler.height() + 2.0 * size::GUIDE_TRACK_HEIGHT, t::LINE);
     rule(span(timeline, 240.0, 242.0), Stick::Left, 1.0, timeline.height(), t::ON_SELECTED);
     let [_, drop] = columns(empty);
     label(ui, drop.pad(Pad::sides(space::WORD, 0.0)).stick(Stick::Top, [drop.width(), size::PANE_TOOLS]),
@@ -189,7 +185,7 @@ fn track_name(ui: &Ui, area: Area, title: &str, level: &str) {
 }
 
 fn clip(ui: &Ui, track: Area, title: &str, peaks: &[[i16; 2]], selected: bool) {
-    let area = track.stick(Stick::Centre, [track.width(), CLIP_HEIGHT]);
+    let area = track.stick(Stick::Centre, [track.width(), size::GUIDE_CLIP_HEIGHT]);
     let colour = t::ink::SOUND;
     let rows = area.paint(theme::faded(colour, 0.34)).rows(&[Len::Is(size::BODY_LINE), Len::REST], 0.0);
     label(ui, rows[0].paint(colour).pad(Pad::sides(space::ICON, 0.0)), title, t::ON_SELECTED);

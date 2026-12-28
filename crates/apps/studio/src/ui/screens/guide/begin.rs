@@ -46,10 +46,10 @@ impl Guide {
 
             let title = "What do you want to make?";
             let fits = start::title_width(ui, title) + ui.calc_text_size(NOTE)[0] + 3.0 * start::INSET <= column.width();
+            if jump == Some(1) {
+                column.scroll_to_next();
+            }
             column.put(|width| {
-                if jump == Some(1) {
-                    ui.set_scroll_y(ui.scroll_y() + ui.cursor_screen_pos()[1] - ui.window_pos()[1]);
-                }
                 start::section_note(ui, title, if fits { NOTE } else { "" }, width);
             });
             if !fits {
