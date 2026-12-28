@@ -23,10 +23,8 @@
 //! as their value suggests (a float, an integer or hex), with **Show as**
 //! (the dialog) to view them otherwise.
 //!
-//! A list is the kit's block list ([`block_bar`]): a header with its tools,
-//! a row for each entry with its name and two facts, the first six until
-//! **Show all**, and under it the fields of the entry shown, a level further
-//! in. **Show as a table** in its menu sets the entries side by side
+//! A block list ([`block_bar`]) shows one entry's fields, with the
+//! choice of entry in its title or beside the fields. **Show as a table** in its menu sets the entries side by side
 //! ([`table`]). An element's empty lists fold behind **Show empty (n)** once
 //! there are [`EMPTY_FOLD`] of them.
 
@@ -2127,7 +2125,7 @@ mod tests {
         }
 
         /// Fields of an inherited section, of the kind's own and of an open
-        /// list's entry start at one x, whatever the form's width.
+        /// list's entry align within their own column of fields.
         #[test]
         fn the_value_column_keeps_its_place_at_every_depth() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -2163,7 +2161,11 @@ group weap 0x10
                 draw_form(&mut h, &app.tags, &mut st, width);
                 let (speed, mode, item) = (rect(&h, "##v-0"), part(&h, "choice"), part(&h, "ref"));
                 assert!((speed[0] - mode[0]).abs() < 1.0, "{width}: {speed:?} {mode:?}");
-                assert!((item[0] - mode[0]).abs() < 1.0, "{width}: an entry's field: {item:?} {mode:?}");
+                if let Ok((edge, _)) = h.scene.find(&format!("##list-{:x}-{:x}-width", tag.0, root + 8)) {
+                    assert!(item[0] >= edge[2], "{width}: {item:?} crosses {edge:?}");
+                } else {
+                    assert!((item[0] - mode[0]).abs() < 1.0, "{width}: an entry's field: {item:?} {mode:?}");
+                }
                 inside(&h, width);
             }
             let _ = std::fs::remove_dir_all(&dir);
@@ -2187,9 +2189,101 @@ group weap 0x10
             let _ = std::fs::remove_dir_all(&dir);
         }
 
-        /// A list of 300 entries: six rows, or those its frame has room for
-        /// once all are shown; the rows the panel counts stay the entry's
-        /// own.
+        /// Draw exactly one frame so the same control can be driven by
+        /// mouse and keyboard and every entry read can be accounted for.
+        fn list_frame(h: &mut Headless, picked: &mut crate::ui::kit::list::Picked, n: usize, width: f32) -> Vec<usize> {
+            use crate::ui::kit::list::{BlockList, Entry};
+            let reads = std::cell::RefCell::new(Vec::new());
+            let entry = |i: usize| {
+                reads.borrow_mut().push(i);
+                Entry { name: format!("Seat {i}"), facts: "Driver".into() }
+            };
+            h.draw(|ui| {
+                let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
+                ui.window("Fields###fields-test")
+                    .position([0.0, 0.0], Condition::Always)
+                    .size([width, 800.0], Condition::Always)
+                    .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                    .build(|| {
+                        let list = BlockList::new("seats", "Seats", n, &entry);
+                        list.show(ui, picked, &mut true, || ui.dummy([40.0, 24.0]));
+                    });
+            }).unwrap();
+            reads.into_inner()
+        }
+
+        #[test]
+        fn opening_five_thousand_reads_only_the_visible_entries_and_enter_picks() {
+            use dear_imgui_rs::Key;
+            let Some((_turn, mut h)) = headless() else { return };
+            let mut picked = crate::ui::kit::list::Picked::one(4000);
+            let draw = |h: &mut Headless, picked: &mut crate::ui::kit::list::Picked| {
+                let reads = list_frame(h, picked, 5000, 640.0);
+                assert!(reads.len() <= 15 && reads.iter().all(|i| (3993..=4007).contains(i)), "{reads:?}");
+            };
+            for _ in 0..3 {
+                draw(&mut h, &mut picked);
+            }
+            let [x, y, r, b] = part(&h, "seats-pick");
+            for down in [false, true, false, false, false] {
+                h.mouse([(x + r) / 2.0, (y + b) / 2.0], down);
+                draw(&mut h, &mut picked);
+            }
+            rect(&h, "###seats-4000");
+            for down in [true, false] {
+                h.hold(Key::DownArrow, down);
+                draw(&mut h, &mut picked);
+                assert_eq!(picked.on, 4000, "a preview leaves the fields alone");
+            }
+            h.hold(Key::Enter, true);
+            draw(&mut h, &mut picked);
+            h.hold(Key::Enter, false);
+            draw(&mut h, &mut picked);
+            assert_eq!(picked.on, 4001);
+            assert!(h.scene.find("###seats-4001").is_err());
+        }
+
+        #[test]
+        fn the_side_scrolls_to_the_pick_and_keeps_it_across_a_resize() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let mut picked = crate::ui::kit::list::Picked::one(0);
+            for _ in 0..3 {
+                list_frame(&mut h, &mut picked, 40, 900.0);
+            }
+            rect(&h, "###seats-0");
+            picked.follow(39, [38, 39]);
+            for width in [900.0, 260.0, 900.0] {
+                for _ in 0..3 {
+                    list_frame(&mut h, &mut picked, 40, width);
+                }
+                assert_eq!(picked.on, 39);
+                assert_eq!(picked.all.iter().copied().collect::<Vec<_>>(), [38, 39]);
+                assert_eq!(h.scene.find("###seats-39").is_ok(), width >= 720.0);
+                assert!(h.scene.find("###seats-0").is_err());
+                assert!(rect(&h, "##seats-more")[2] <= width);
+                assert!(rect(&h, "##seats-tool-0")[2] <= width);
+                rect(&h, "2 picked###seats-pick");
+            }
+        }
+
+        #[test]
+        fn empty_and_single_entry_titles_need_no_picker_arrows() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let mut picked = crate::ui::kit::list::Picked::default();
+            for n in [0, 1] {
+                for _ in 0..3 {
+                    assert_eq!(list_frame(&mut h, &mut picked, n, 260.0).len(), n);
+                }
+                rect(&h, if n == 0 { "None###seats-pick" } else { "0  Seat 0###seats-pick" });
+                rect(&h, "##seats-tool-0");
+                assert_eq!(h.scene.find("##seats-more").is_ok(), n == 1);
+                for id in ["##seats-prev", "##seats-next", "###seats-0"] {
+                    assert!(h.scene.find(id).is_err());
+                }
+            }
+        }
+
+        /// The title of a large list takes no rows from the entry's fields.
         #[test]
         fn a_large_list_draws_a_bounded_number_of_rows() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -2208,8 +2302,8 @@ group weap 0x10
             let mut st = PanelState::default();
             st.settings.form.set_open(tag, "parts", true);
             draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
-            assert_eq!(entries(&h), 6, "the first six");
-            part(&h, &format!("list-{:x}-{:x}-all", tag.0, tag_tests::WEAP + 8));
+            assert_eq!(entries(&h), 0, "picker closed");
+            part(&h, &format!("list-{:x}-{:x}-pick", tag.0, tag_tests::WEAP + 8));
 
             let focus = crate::app::tag_api::field_focus(&app.tags, tag, "parts[150].value").unwrap();
             st.focus_field(tag, focus);
@@ -2217,7 +2311,7 @@ group weap 0x10
                 draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
                 let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
                 assert_eq!(rows, ["speed", "flags", "mode", "parts", "parts[150].item", "parts[150].value"], "{width}");
-                assert!(entries(&h) <= 24, "{width}: {} rows of 300", entries(&h));
+                assert_eq!(entries(&h), 0, "{width}: picker closed");
                 inside(&h, width);
             }
             let mut view = st.settings.form.table(tag, "parts");
@@ -2228,7 +2322,7 @@ group weap 0x10
             crate::probe::want(Vec::new());
             assert_eq!(entries(&h), 0, "the table replaces the compact entries");
             assert!(h.scene.find("##table-filter").is_ok());
-            part(&h, &format!("entry-{:x}-150", tag_tests::WEAP + 8));
+            rect(&h, &format!("###entry-{:x}-150", tag_tests::WEAP + 8));
             assert!(st.drawn.iter().any(|d| d.path == "parts[150].value"));
             let _ = std::fs::remove_dir_all(&dir);
         }

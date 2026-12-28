@@ -413,3 +413,45 @@ fn reveal(total: usize, at: usize, page: usize) {
         sys::igSetNextWindowScroll(sys::ImVec2_c { x: -1.0, y: first as f32 * size::row() });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn side_needs_two_to_forty_entries_room_and_no_parent_entry() {
+        for (n, width, nested, expected) in [
+            (0, 900.0, false, false), (1, 900.0, false, false),
+            (2, 720.0, false, true), (40, 720.0, false, true),
+            (41, 900.0, false, false), (2, 719.0, false, false),
+            (2, 900.0, true, false),
+        ] {
+            assert_eq!(Side::default().choose(true, n, width, nested), expected, "{n}, {width}, {nested}");
+        }
+    }
+
+    #[test]
+    fn crossing_forty_waits_for_the_next_opening_in_both_directions() {
+        let mut side = Side::default();
+        assert!(side.choose(true, 40, 720.0, false));
+        assert!(side.choose(true, 41, 720.0, false));
+        side.choose(false, 41, 720.0, false);
+        assert!(!side.choose(true, 41, 720.0, false));
+        assert!(!side.choose(true, 40, 720.0, false));
+        side.choose(false, 40, 720.0, false);
+        assert!(side.choose(true, 40, 720.0, false));
+    }
+
+    #[test]
+    fn a_number_finds_the_entry_before_the_search_reaches_it() {
+        let entry = |n: usize| Entry { name: format!("Seat {n}"), facts: "Driver".into() };
+        let list = BlockList::new("big", "Seats", 5000, &entry);
+        let mut search = Matches { typed: "4999".into(), ..Matches::default() };
+        search.advance(&list, 0);
+        assert_eq!(search.rows.first(), Some(&4999));
+        assert!(search.next <= 128);
+        search.typed = "driver".into();
+        search.advance(&list, 0);
+        assert_eq!(search.rows.first(), Some(&0));
+    }
+}

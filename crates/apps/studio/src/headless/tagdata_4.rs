@@ -321,8 +321,8 @@ fn menus(h: &Headless, app: &App) -> Vec<(&'static str, String, Button)> {
     let form = app.tag_views.live.drawn.form.expect("data form");
     h.scene.items.iter().filter_map(|i| {
         let id = i.label.rsplit_once("##").map_or("", |(_, id)| id).trim_start_matches('#');
-        // `list-<address>`, or `list-<address>-<entry>`.
-        let mut list = id.strip_prefix("list-").into_iter().flat_map(|l| l.split('-').skip(1));
+        // `list-<tag>-<address>`, or the same followed by an entry number.
+        let mut list = id.strip_prefix("list-").into_iter().flat_map(|l| l.split('-').skip(2));
         let menu = match id {
             "tag-head-more" => "page",
             "tag-view" => "view",
@@ -331,6 +331,7 @@ fn menus(h: &Headless, app: &App) -> Vec<(&'static str, String, Button)> {
             _ if id.starts_with("list-") => match (list.next().map(str::parse::<u32>), list.next()) {
                 (None, _) => "list",
                 (Some(Ok(_)), None) => "element",
+                _ if id.ends_with("-pick") && i.label.contains("###entry-") => "element",
                 _ => return None,
             },
             _ => return None,

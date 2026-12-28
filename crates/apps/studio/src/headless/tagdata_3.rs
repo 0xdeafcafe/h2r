@@ -83,10 +83,10 @@ impl Shot {
     }
 
     /// The rows of the list's entries that were drawn, in order.
-    fn entries(h: &Headless) -> Vec<(u32, [f32; 4])> {
+    fn entries(h: &Headless, list: &str) -> Vec<(u32, [f32; 4])> {
         h.scene.items.iter().filter_map(|i| {
-            let (_, id) = i.label.split_once("###list-")?;
-            Some((id.split_once('-')?.1.parse().ok()?, i.rect))
+            let (_, n) = i.label.split_once(list)?;
+            Some((n.parse().ok()?, i.rect))
         }).collect()
     }
 
@@ -99,21 +99,22 @@ impl Shot {
         anyhow::ensure!(shown.is_open(id, field) == (self != Self::Empty), "wrong fold");
         let list = tag_structure::list(&app.tags, id, field).map_err(anyhow::Error::msg)?;
         eprintln!("{self:?} {:?} {field} ({} elements)", app.tags.tag(id).map(|t| &t.name), list.count);
+        let prefix = format!("###list-{:x}-{:x}-", id.0, list.pair);
         match self {
-            Self::Behavior | Self::Leaves => {
-                // The first six, a row each, then what shows the rest.
-                let rows = Self::entries(h);
-                anyhow::ensure!(rows.len() == 6, "expected six rows: {rows:?}");
+            Self::Behavior | Self::Leaves | Self::SecondTab => {
+                h.scene.find(&format!("{prefix}pick"))?;
+                let rows = Self::entries(h, &prefix);
+                let side = h.scene.find(&format!("##list-{:x}-{:x}-width", id.0, list.pair)).is_ok();
+                let expected = if side { list.count.min(12) as usize } else { 0 };
+                anyhow::ensure!(rows.len() == expected, "expected {expected} rows: {rows:?}");
                 for pair in rows.windows(2) {
                     let pitch = pair[1].1[1] - pair[0].1[1];
                     anyhow::ensure!((pitch - crate::ui::kit::tokens::size::ROW).abs() < 0.5, "row pitch {pitch}: {rows:?}");
                 }
-                h.scene.find("Show all ")?;
-            }
-            Self::SecondTab => {
-                anyhow::ensure!(shown.element(id, field) == 1, "wrong tab");
-                anyhow::ensure!(Self::entries(h).len() == 2, "expected two rows");
-                anyhow::ensure!(h.studio.tags.panel.drawn.iter().any(|d| d.path.starts_with("first_person[1].")), "wrong fields");
+                if self == Self::SecondTab {
+                    anyhow::ensure!(shown.element(id, field) == 1, "wrong entry");
+                    anyhow::ensure!(h.studio.tags.panel.drawn.iter().any(|d| d.path.starts_with("first_person[1].")), "wrong fields");
+                }
             }
             Self::Full => {
                 anyhow::ensure!(tag_structure::is_full(&app.tags, id, &list), "can still grow");
