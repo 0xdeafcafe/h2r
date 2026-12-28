@@ -6,9 +6,9 @@ use crate::app::new_asset::{Made, Target};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::Property;
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::space;
-use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 
 /// The package it goes to: the one picked, else where saves go.
@@ -68,10 +68,11 @@ pub(super) fn rows(cx: &mut Cx<'_, '_>, usual: &str) {
 /// Words of the pane, over its whole width.
 pub(super) fn words(cx: &Cx<'_, '_>, level: Level, words: &str) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    feedback::explain(ui, level, words, (cx.room[0] - 2.0 * space::EDGE).max(1.0));
-    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
+    layout::column_wide(ui, cx.room[0], |column| {
+        column.inset(Pad::sides(space::edge(), space::icon()), |inset| {
+            inset.put(|width| feedback::explain(ui, level, words, width));
+        });
+    });
 }
 
 /// What was kept, as the set or the run says it.

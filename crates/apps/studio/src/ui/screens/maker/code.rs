@@ -23,15 +23,15 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, Slider, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Area, Pad, Stick};
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::screens::parts::opens;
 use crate::ui::shell::Cx;
 
 const KEY: &str = "maker-code";
 /// How large what it drew is shown at most.
-const LARGEST: f32 = 512.0;
 const MAKES: [(&str, Made); 2] = [("A picture", Made::Bitmap), ("A sound", Made::Sound)];
 
 #[derive(Default)]
@@ -302,13 +302,14 @@ impl Code {
                 let picture = drew.and_then(|p| cx.studio.map_list.picture(cx.gpu, KEY, p));
                 let size = [made.output.width, made.output.height];
                 let does = format!("What run {id} drew, {} \u{d7} {}. Press it to open the file", size[0], size[1]);
-                let side = (room[0].min(room[1]) - 4.0 * space::EDGE).clamp(1.0, LARGEST).floor();
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + ((room[0] - side) * 0.5).floor(), y + ((room[1] - side) * 0.5).floor()]);
-                let small = Small { id: "maker-drew", tip: Tip::new("What it made", &does), picture, size, on: false };
-                if small.show(ui, side).clicked {
-                    open(&made.output.path);
-                }
+                let stage = Area::here(ui, room).pad(Pad::all(2.0 * space::edge()));
+                let side = stage.width().min(stage.height()).min(size::DIALOG_REPORT);
+                stage.stick(Stick::Centre, [side; 2]).draw(ui, |area| {
+                    let small = Small { id: "maker-drew", tip: Tip::new("What it made", &does), picture, size, on: false };
+                    if small.show(ui, area.width()).clicked {
+                        open(&made.output.path);
+                    }
+                });
             }
         }
     }
@@ -390,20 +391,28 @@ impl Code {
             keep::words(cx, Level::Info, &format!("Keep adds {} and {}, and the script, its values and its record in {at}/", to.tag, to.file));
             if dir.exists() {
                 keep::words(cx, Level::Warning, &format!("{at}/ has another tag's recipe"));
-                let [x, y] = ui.cursor_screen_pos();
-                ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-                let tip = Tip::new("Replace that recipe", "This one takes the place of the recipe that made the other tag");
-                check(ui, "maker-replace", &tip, &mut cx.app.maker.ui.replace_recipe, false, None);
+                layout::column(ui, |column| {
+                    column.inset(Pad::sides(space::edge(), space::icon()), |inset| {
+                        inset.put(|_| {
+                            let tip = Tip::new("Replace that recipe", "This one takes the place of the recipe that made the other tag");
+                            check(ui, "maker-replace", &tip, &mut cx.app.maker.ui.replace_recipe, false, None);
+                        });
+                    });
+                });
             }
         }
         keep::kept(cx, last(cx.app).and_then(|r| r.kept.as_ref()));
         let off = Self::keep_off(cx.app);
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        let button = Button::new("maker-keep", "Keep it", "Puts what the script made in the package, with the script and its values beside it");
-        if button.tone(Tone::Primary).key(Bound::Panel(KEEP_KEY)).off(off.as_deref()).show(ui) {
-            self.keep(cx.app);
-        }
+        layout::column(ui, |column| {
+            column.inset(Pad::sides(space::edge(), space::icon()), |inset| {
+                inset.put(|_| {
+                    let button = Button::new("maker-keep", "Keep it", "Puts what the script made in the package, with the script and its values beside it");
+                    if button.tone(Tone::Primary).key(Bound::Panel(KEEP_KEY)).off(off.as_deref()).show(ui) {
+                        self.keep(cx.app);
+                    }
+                });
+            });
+        });
     }
 }
 

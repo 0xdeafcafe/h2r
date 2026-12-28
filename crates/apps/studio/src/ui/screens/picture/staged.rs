@@ -13,11 +13,12 @@ use crate::ui::kit::easel::{Easel, View};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Dock, Pad, Stick};
 use crate::ui::kit::marks::Over;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{aside, end_at};
+use crate::ui::kit::touch::aside;
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
@@ -25,7 +26,7 @@ const CACHE: &str = "make-staged-preview/";
 const COLOUR: &str = "make-staged-preview/colour";
 const ALPHA: &str = "make-staged-preview/alpha";
 const CHOOSE_FIRST: &str = "Choose a picture first";
-pub(super) const ZOOM_FIELD: f32 = 80.0;
+pub(super) const ZOOM_FIELD: f32 = size::DIALOG_BUTTON[0];
 
 const CHANNELS: [(&str, &str); 2] = [
     ("Colour", "Shows the picture over squares where it is transparent"),
@@ -59,27 +60,33 @@ impl Preview {
         };
         let off = unavailable(Some(staged), cx.gpu.device.limits().max_texture_dimension_2d);
         let ui = cx.ui;
-        let top = ui.cursor_screen_pos()[1];
-        let choose = self.source(ui, cx.room[0], Some(&staged.file), off);
-        let room = [cx.room[0], cx.room[1] - (ui.cursor_screen_pos()[1] - top)];
-        if room.into_iter().any(|side| side < 1.0) {
-            return choose;
+        let button = Button::new("make-staged-choose", "Choose file…", "Choose a PNG, JPG, TGA, PSD or DDS file to preview").icon(Icon::FolderOpen);
+        let channel_w = tabs::switch_width(ui, &CHANNELS);
+        let wrap = cx.room[0] < button.natural(ui) + channel_w + 2.0 * space::icon() + space::WORD;
+        let mut layout = Dock::new(ui, Area::here(ui, cx.room));
+        let choose = layout.top(size::PANE_TOOLS, |area| {
+            self.source(ui, area, &staged.file, button, if wrap { 0.0 } else { channel_w }, off)
+        }).unwrap_or_default();
+        if wrap {
+            layout.top(size::PANE_TOOLS, |area| {
+                bar::ground(ui, area.width(), area.height());
+                self.channels(ui, off);
+            });
         }
-
-        match off {
-            Some(why) => self.failed(ui, room, why),
+        layout.fill(|area| match off {
+            Some(why) => self.failed(ui, area.size(), why),
             None => {
                 let key = if self.alpha { ALPHA } else { COLOUR };
                 let images = &mut cx.studio.map_list;
                 let gpu = &mut *cx.gpu;
                 let texture = images.held(key).or_else(|| images.picture(gpu, key, &Arc::new(picture(staged, self.alpha))));
                 if let Some(texture) = texture {
-                    self.canvas(ui, room, [staged.width, staged.height], Some(texture));
+                    self.canvas(ui, area, [staged.width, staged.height], Some(texture));
                 } else {
-                    self.failed(ui, room, "The preview could not be uploaded");
+                    self.failed(ui, area.size(), "The preview could not be uploaded");
                 }
             }
-        }
+        });
         choose
     }
 
@@ -97,27 +104,18 @@ impl Preview {
         true
     }
 
-    fn source(&mut self, ui: &Ui, width: f32, file: Option<&str>, off: Option<&str>) -> bool {
-        let button = Button::new("make-staged-choose", "Choose file…", "Choose a PNG, JPG, TGA, PSD or DDS file to preview").icon(Icon::FolderOpen);
-        let button_w = button.natural(ui);
-        let channel_w = tabs::switch_width(ui, &CHANNELS);
-        let bar_inset = 2.0 * space::icon();
-        let wrap = width < bar_inset + button_w + channel_w + space::WORD;
-        let [x, y] = ui.cursor_screen_pos();
+    fn source(&mut self, ui: &Ui, area: Area, file: &str, button: Button<'_>, channel_w: f32, off: Option<&str>) -> bool {
         let mut choose = false;
-        let mut channels = || {
-            let labels = CHANNELS.map(|(label, _)| label);
-            let tips = CHANNELS.map(|(_, tip)| tip);
-            if let Some(mode) = tabs::segmented_all(ui, &labels, &tips, &[off; 2], "make-staged-channel", usize::from(self.alpha)) {
-                self.alpha = mode == 1;
-            }
-        };
-        bar::ground(ui, width, size::PANE_TOOLS);
-        bar::ends(ui, width, if wrap { 0.0 } else { channel_w }, |end| match end {
+        bar::ground(ui, area.width(), area.height());
+        let inside = area.pad(Pad::sides(space::icon(), 0.0));
+        let mut parts = Dock::new(ui, inside);
+        parts.gap(space::word());
+        let channels = parts.cut(crate::ui::kit::layout::Edge::Right, crate::ui::kit::layout::Len::Is(channel_w));
+        let source = parts.rest();
+        bar::ends(ui, area.width(), channels.width(), |end| match end {
             End::Left => {
-                let reserved = if wrap { 0.0 } else { channel_w };
-                let file_w = width - bar_inset - reserved - button_w - space::WORD - bar::NEXT;
-                if let Some(file) = file.filter(|_| file_w >= ui.calc_text_size("…")[0]) {
+                let file_w = source.width() - button.natural(ui) - bar::NEXT;
+                if file_w >= ui.calc_text_size("…")[0] {
                     let shown = words::fit_middle(ui, file, file_w);
                     bar::said(ui, &shown);
                     tips::last(ui, &Tip::new("Source file", "The file held for this preview").note(file));
@@ -125,16 +123,18 @@ impl Preview {
                 }
                 choose = bar::centred(ui, size::button(), || button.show(ui));
             }
-            End::Right if !wrap => channels(),
+            End::Right if !channels.is_empty() => self.channels(ui, off),
             End::Right => {}
         });
-        end_at(ui, [x, y + size::PANE_TOOLS]);
-        if wrap {
-            bar::ground(ui, width, size::PANE_TOOLS);
-            channels();
-            end_at(ui, [x, y + 2.0 * size::PANE_TOOLS]);
-        }
         choose
+    }
+
+    fn channels(&mut self, ui: &Ui, off: Option<&str>) {
+        let labels = CHANNELS.map(|(label, _)| label);
+        let tips = CHANNELS.map(|(_, tip)| tip);
+        if let Some(mode) = tabs::segmented_all(ui, &labels, &tips, &[off; 2], "make-staged-channel", usize::from(self.alpha)) {
+            self.alpha = mode == 1;
+        }
     }
 
     fn zoom_tools(&mut self, ui: &Ui, off: Option<&str>) {
@@ -173,8 +173,8 @@ impl Preview {
         }
     }
 
-    fn canvas(&mut self, ui: &Ui, room: [f32; 2], size: [u32; 2], texture: Option<TextureId>) {
-        let [x, y] = ui.cursor_screen_pos();
+    fn canvas(&mut self, ui: &Ui, area: Area, size: [u32; 2], texture: Option<TextureId>) {
+        let room = area.size();
         let hit = Easel {
             id: "make-staged-picture",
             tip: Tip::new("Picture preview", "Scroll to zoom or drag to move the picture"),
@@ -187,15 +187,18 @@ impl Preview {
         if hit.touch.held && !hit.moving {
             self.view.slide(ui.io().mouse_delta());
         }
-        let over = Over::new([x, y], room);
+        let over = Over::new(area.corners().0, room);
         let [w, h] = size.map(|n| words::thousands(n as usize));
+        let dimensions = format!("{w} by {h}");
         let zoom = percent(self.view.zoom());
-        let bottom = y + room[1] - size::TOOL - space::edge();
+        let inside = area.pad(Pad::all(space::edge()));
         aside(ui, || {
-            over.chip(ui, [x + space::edge(), bottom], &format!("{w} by {h}"), t::TEXT);
-            if room[0] >= size::COMBO_MIN {
-                let right = x + room[0] - ui.calc_text_size(&zoom)[0].ceil() - 3.0 * space::edge();
-                over.chip(ui, [right, bottom], &zoom, t::TEXT);
+            for (where_, words) in [(Stick::BottomLeft, dimensions.as_str()), (Stick::BottomRight, zoom.as_str())] {
+                let width = ui.calc_text_size(words)[0].ceil() + 2.0 * space::word();
+                if inside.width() >= width && (where_ == Stick::BottomLeft || room[0] >= size::COMBO_MIN) {
+                    let chip = inside.stick(where_, [width, size::TOOL]);
+                    over.chip(ui, chip.corners().0, words, t::TEXT);
+                }
             }
         });
     }

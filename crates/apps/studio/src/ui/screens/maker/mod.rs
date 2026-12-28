@@ -23,11 +23,12 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, label};
+use crate::ui::kit::touch::label;
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -258,19 +259,16 @@ impl Maker {
     }
 }
 
-/// How the last thing asked went, over the page. The room left under it.
-fn says(cx: &Cx<'_, '_>, room: [f32; 2]) -> [f32; 2] {
-    let ui = cx.ui;
-    let Some(said) = &cx.app.maker.ui.said else { return room };
+/// How the last thing asked went, over the page.
+fn says(cx: &Cx<'_, '_>, column: &mut layout::Column<'_>) {
+    let Some(said) = &cx.app.maker.ui.said else { return };
     let (level, words) = match said {
         Ok(words) => (Level::Done, words),
         Err(why) => (Level::Error, why),
     };
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-    feedback::explain(ui, level, words, (room[0] - 2.0 * space::EDGE).max(1.0));
-    end_at(ui, [x, ui.item_rect_max()[1] + space::ICON]);
-    [room[0], (room[1] - (ui.cursor_screen_pos()[1] - y)).max(1.0)]
+    column.inset(Pad::sides(space::edge(), space::icon()), |inset| {
+        inset.put(|width| feedback::explain(cx.ui, level, words, width));
+    });
 }
 
 impl Screen for Maker {
@@ -289,18 +287,26 @@ impl Screen for Maker {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         self.keys(cx);
-        let room = if with_references(cx.app) { cx.room } else { says(cx, cx.room) };
-        match cx.app.maker.ui.route {
-            Route::File => {
-                let whole = std::mem::replace(&mut cx.room, room);
-                self.import.draw(cx);
-                cx.room = whole;
+        let ui = cx.ui;
+        layout::column_wide(ui, cx.room[0], |column| {
+            if !with_references(cx.app) {
+                says(cx, column);
             }
-            Route::Other => self.routes.choices(cx),
-            Route::References => self.references.draw(cx, room),
-            Route::Like => self.like.draw(cx, room),
-            Route::Code => self.code.draw(cx, room),
-        }
+            column.put(|width| {
+                let room = [width, ui.content_region_avail()[1].min(cx.room[1]).max(1.0)];
+                match cx.app.maker.ui.route {
+                    Route::File => {
+                        let whole = std::mem::replace(&mut cx.room, room);
+                        self.import.draw(cx);
+                        cx.room = whole;
+                    }
+                    Route::Other => self.routes.choices(cx),
+                    Route::References => self.references.draw(cx, room),
+                    Route::Like => self.like.draw(cx, room),
+                    Route::Code => self.code.draw(cx, room),
+                }
+            });
+        });
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
