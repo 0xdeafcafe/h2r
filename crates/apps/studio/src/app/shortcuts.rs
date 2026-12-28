@@ -943,6 +943,12 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F"), X::Film, "Show the clip picked, or the whole film"),
     panel(key("Delete"), X::Film, "Delete the clip picked"),
     // The Playlists screen (`ui::screens::playlists`).
+    panel(key("Enter"), X::Playlists, "Open the selected change or use the focused command"),
+    panel(key("Left"), X::Playlists, "Reduce the weight by one"),
+    panel(key("Right"), X::Playlists, "Increase the weight by one"),
+    panel(shift("Left"), X::Playlists, "Reduce the weight by ten"),
+    panel(shift("Right"), X::Playlists, "Increase the weight by ten"),
+    panel(key("F2"), X::Playlists, "Rename the playlist"),
     panel(key("N"), X::Playlists, "Add a map"),
     panel(key("L"), X::Playlists, "Another level for the map picked"),
     panel(key("G"), X::Playlists, "Another game type for the map picked"),

@@ -1265,8 +1265,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_ENTRY,
-        "Edit a playlist's entries: add (the last entry's game type, on `map` when given), duplicate, remove, move (to), weight (1..1000), map (the level it is played on: a map id, a name or a file) or map_variant (the Forge map variant the entry plays its map as: `map_variant` an asset forge.variant.list lists or the map id playlist.get answers, and none for the map plain; a variant of another map is refused by name). One undo step",
-        r#"{"playlist":"integer","op":"add|duplicate|remove|move|weight|map|map_variant","entry?":"integer","to?":"integer","weight?":"integer","map?":"integer|string","map_variant?":"string"}"#,
+        "Show the playlist without editing it (show), or edit its entries: add (the last entry's game type, on `map` when given), duplicate, remove, move (to), weight (1..1000), map (the level it is played on: a map id, a name or a file) or map_variant (the Forge map variant the entry plays its map as: `map_variant` an asset forge.variant.list lists or the map id playlist.get answers, and none for the map plain; a variant of another map is refused by name). One undo step",
+        r#"{"playlist":"integer","op":"show|add|duplicate|remove|move|weight|map|map_variant","entry?":"integer","to?":"integer","weight?":"integer","map?":"integer|string","map_variant?":"string"}"#,
         r#"{"entries":"integer"}"#,
         r#"{"playlist":0,"op":"weight","entry":0,"weight":7}"#,
     ),
