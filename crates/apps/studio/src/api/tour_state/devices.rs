@@ -116,8 +116,12 @@ pub(super) fn board(pose: Devices) -> Board {
                 .enumerate()
             {
                 let share = i as f32 / 119.0;
-                *mb = 1_480.0 + 1_310.0 * share;
+                let rise = ((share - 0.72) / 0.28).max(0.0);
+                *mb = 1_480.0 + 1_310.0 * rise;
                 *ms += 34.0 * share.powi(5);
+            }
+            if let Some(last) = live.frame_ms.last_mut() {
+                *last = 48.6;
             }
             live.samples = live
                 .frame_ms
@@ -164,6 +168,7 @@ pub(super) fn apply(app: &mut App, pose: Devices) {
         let setup = matches!(pose, Devices::Setup);
         app.devices.tour = Some(TourDevices {
             computer: "Work Mac (stand-in)",
+            ticked: if matches!(pose, Devices::List) { &["tour-stand-in-0", "tour-stand-in-6"] } else { &[] },
             setup_team: setup.then_some("M6T9KL2"),
             setup_log: if setup {
                 &[

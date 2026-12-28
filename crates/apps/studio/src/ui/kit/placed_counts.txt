@@ -17,6 +17,8 @@
 2 ui/screens/cinematic/tracks.rs
 4 ui/screens/clip/picture.rs
 2 ui/screens/clip/tracks.rs
+2 ui/screens/devices/setup.rs
+3 ui/screens/devices/signing.rs
 2 ui/screens/devices/watch.rs
 2 ui/screens/effect/film.rs
 4 ui/screens/effect/lines.rs

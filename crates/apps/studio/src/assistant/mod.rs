@@ -242,11 +242,14 @@ pub struct Assistant {
 }
 
 impl Assistant {
-    /// An isolated tour question with no program to receive its answer.
-    pub(crate) fn show_tour_question(&mut self, chat: Conversation, ask: Ask) {
+    /// An isolated tour conversation and optional question, kept in memory.
+    pub(crate) fn show_tour_conversation(&mut self, chat: Conversation, ask: Option<Ask>) {
         let id = chat.id.clone();
-        let talk = self.talks.entry(id.clone()).or_default();
-        talk.asks.push(Open { ask, to: To::Wire });
+        if let Some(ask) = ask {
+            let talk = self.talks.entry(id.clone()).or_default();
+            talk.asks.push(Open { ask, to: To::Wire });
+        }
+        self.opened = true;
         self.list.insert(0, chat);
         self.shown = Some(id);
     }

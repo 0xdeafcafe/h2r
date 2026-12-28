@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use dear_imgui_rs::Ui;
 
-use super::{Devices, copied, said};
+use super::{Devices, copied, list::edge_fact, said};
 use crate::app::device_hub::told;
 use crate::app::map_pack::Picture;
 use crate::devices::{Ask, Board, Device, Level, Live, View};
@@ -15,11 +15,10 @@ use crate::ui::kit::chart::{self, Bar, Chart, ChartHit, Rule};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field;
 use crate::ui::kit::form;
-use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Edge, Len, Pad, Stick};
 use crate::ui::kit::lines::{self, Pick};
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::row::facts;
 use crate::ui::kit::start;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -122,9 +121,9 @@ impl Devices {
         *selected = selected.filter(|id| live.samples.iter().any(|s| s.at_s as u64 == *id));
         let at = selected.and_then(|id| live.samples.iter().find(|s| s.at_s as u64 == id)).or_else(|| live.samples.last()).unwrap();
         let ms = at.frame_ms.map_or_else(String::new, |v| format!("Last frame {v:.1} ms"));
-        let mb = at.memory_mb.map_or_else(|| "No memory reading".into(), |v| format!("{v:.0} MB"));
-        let limit = live.memory_most.map_or_else(String::new, |limit| format!("{limit:.0} MB limit"));
-        let title = if limit.is_empty() { "Memory".to_owned() } else { format!("Memory  ·  {limit}") };
+        let mb = at.memory_mb.map_or_else(|| "No memory reading".into(), mb_words);
+        let limit = live.memory_most.map_or_else(String::new, |limit| format!("{} limit", mb_words(limit)));
+        let title = if limit.is_empty() { "Memory".to_owned() } else { format!("Memory  {limit}") };
         let frame = start::SECTION + size::LEVEL_CARD;
         let memory = start::SECTION + size::MEMORY_PLOT;
         let summary = if ms.is_empty() { 0.0 } else { size::PANE_TOOLS };
@@ -135,7 +134,7 @@ impl Devices {
         let plots = dock.rest();
         let parts = [Len::Rest { weight: frame, least: 0.0 }, Len::Rest { weight: memory, least: 0.0 }];
         let charts = [
-            ("device-frame-history", "Frame time  ·  Last 2 minutes", ""),
+            ("device-frame-history", "Frame time  Last 2 minutes", ""),
             ("device-memory-history", title.as_str(), mb.as_str()),
         ];
         for (n, (plot, (id, title, note))) in plots.rows(&parts, 0.0).into_iter().zip(charts).enumerate() {
@@ -150,19 +149,27 @@ impl Devices {
                 }
             }
         }
-        let first = told::clock(live.samples[0].at_s);
-        let last = told::clock(live.samples.last().unwrap().at_s);
-        let labels = [(first, Stick::Left), (told::clock(at.at_s), Stick::Centre), (last, Stick::Right)];
+        let first = live.samples[0].at_s;
+        let last = live.samples.last().unwrap().at_s;
+        let ticks = [first, first + (last - first) * 0.25, (first + last) * 0.5, first + (last - first) * 0.75, last];
         time.pad(Pad::sides(space::EDGE, 0.0)).draw(ui, |area| {
-            layout::across(ui, area.size(), &[Len::REST; 3], 0.0, |n, cell| {
-                let (words, stick) = &labels[n];
-                let words = words::fit(ui, words, cell.width());
+            let parts = [1.0, 2.0, 2.0, 2.0, 1.0].map(|weight| Len::Rest { weight, least: 0.0 });
+            layout::across(ui, area.size(), &parts, 0.0, |n, cell| {
+                let stick = [Stick::Left, Stick::Centre, Stick::Centre, Stick::Centre, Stick::Right][n];
+                let seconds = if n == 2 && selected.is_some() { at.at_s } else { ticks[n] };
+                let label = format!("{:0>5}", told::clock(seconds));
+                let words = words::fit(ui, &label, cell.width());
                 let measured = ui.calc_text_size(&words);
-                cell.stick(*stick, measured).draw(ui, |_| words::coloured(ui, t::DIM, words));
+                cell.stick(stick, measured).draw(ui, |_| words::coloured(ui, t::DIM, words));
             });
         });
         receipt.draw(ui, |area| {
+            let first = &live.samples[0];
+            let rising = first.frame_ms.zip(at.frame_ms).is_some_and(|(first, now)| now > THIRTY && now > first)
+                && first.memory_mb.zip(at.memory_mb).zip(live.memory_most)
+                    .is_some_and(|((first, now), limit)| now > first && now >= 0.9 * limit);
             bar::pane_tools(ui, area.width(), ui.calc_text_size(&ms)[0].ceil(), |end| match end {
+                End::Left if rising => bar::said(ui, "Frame time rose as memory filled."),
                 End::Left => {}
                 End::Right => bar::said(ui, &ms),
             });
@@ -184,20 +191,20 @@ impl Devices {
         let used = self.watch.sample.map_or_else(|| live.samples.last(), |id| live.samples.iter().find(|s| s.at_s as u64 == id)).and_then(|s| s.memory_mb);
         let mut state = self.watch.memory;
         let mut advice = self.watch.advice;
-        let amount = |v: Option<f32>| v.map_or_else(|| "Unknown".into(), |m| format!("{m:.0} MB"));
+        let amount = |v: Option<f32>| v.map_or_else(|| "Unknown".into(), mb_words);
         let limit = live.memory_most.filter(|v| *v > 0.0);
         form::band(ui, "device-memory-state", &device.name, "", &mut state);
         if state {
-            crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
-                facts::kv(ui, "In use", &amount(used));
-                facts::kv(ui, "Limit", &amount(limit));
-                if let Some((used, max)) = used.zip(limit) {
-                    facts::kv(ui, "Room left", &amount(Some((max - used).max(0.0))));
+            edge_fact(ui, "In use", &amount(used));
+            edge_fact(ui, "Limit", &amount(limit));
+            if let Some((used, max)) = used.zip(limit) {
+                edge_fact(ui, "Room left", &amount(Some((max - used).max(0.0))));
+                crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
                     let portion = (used / max).clamp(0.0, 1.0);
                     let ink = if portion >= 0.9 { t::GOLD } else { t::OK };
                     feedback::progress_labelled(ui, [width, size::DEVICE_MEMORY_METER], Some(portion), ink, "");
-                }
-            });
+                });
+            }
         }
         form::band(ui, "device-memory-advice", "What to try", "", &mut advice);
         if advice {
@@ -375,8 +382,8 @@ impl Devices {
                 feedback::empty(ui, "device-no-picture", Icon::Picture, "No picture comes from it", why, None, area.size());
             }
             (Some(picture), _) => {
-                icon::fitted(ui, picture, [w as f32, h as f32], area.size());
                 let (min, max) = area.corners();
+                crate::ui::kit::card::cover(ui, (picture, [w, h]), min, max, [0.5; 2]);
                 let paint = crate::theme::paint();
                 let _clip = paint.clip(min, max);
                 let labels = area.pad(Pad::all(space::EDGE));
@@ -478,14 +485,18 @@ fn give_back(board: &mut Board, mut drawn: Live) {
 fn times(ui: &Ui, live: &Live, area: Area) {
     let frame = frames(live).map_or_else(String::new, |(ms, _)| format!("{ms:.1} ms"));
     let memory = match (live.memory_mb.last(), live.memory_most) {
-        (Some(mb), Some(most)) => format!("{mb:.0} of {most:.0} MB"),
-        (Some(mb), None) => format!("{mb:.0} MB"),
+        (Some(mb), Some(most)) => format!("{} of {}", words::thousands(mb.round() as usize), mb_words(most)),
+        (Some(mb), None) => mb_words(*mb),
         _ => String::new(),
     };
-    let charts = [("Frame time  ·  2 min", frame), ("Memory  ·  2 min", memory)];
+    let charts = [("Frame time  2 min", frame), ("Memory  2 min", memory)];
     for (n, (plot, (title, note))) in area.columns(&[Len::REST; 2], space::ICON).into_iter().zip(charts).enumerate() {
         history_section(ui, plot, live, n == 1, title, &note, None, false);
     }
+}
+
+fn mb_words(value: f32) -> String {
+    format!("{} MB", words::thousands(value.round() as usize))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -526,15 +537,15 @@ fn history(ui: &Ui, live: &Live, memory: bool, size: [f32; 2], selected: Option<
     let high = if memory { live.memory_most.unwrap_or(1.0) } else { THIRTY * 1.3 };
     let top = bars.iter().fold(high, |a, b| a.max(b.value * 1.05));
     if memory {
-        let rules: Vec<_> = live.memory_most.map(|at| Rule { at, name: "Limit" }).into_iter().collect();
+        let rules: Vec<_> = live.memory_most.map(|at| Rule { at, name: "" }).into_iter().collect();
         let top = top.max(live.memory_most.map_or(0.0, |v| v * 1.01));
         let chart = Chart { id: "device-memory", name: "Memory", does: "Memory used each second. Gaps mean no reading arrived.",
             bars: &bars, rules: &rules, top, colour: t::OK, picks };
         chart.trend(ui, size, selected, "MB")
     } else {
-        let rules = [Rule { at: SIXTY, name: "16.7 ms" }, Rule { at: THIRTY, name: "33.3 ms" }];
+        let rules = [Rule { at: SIXTY, name: "" }, Rule { at: THIRTY, name: "" }];
         let chart = Chart { id: "device-frames", name: "Frame time", does: "Average per sample. The guides show 60 and 30 frames a second. Gaps mean no reading arrived.",
-            bars: &bars, rules: &rules, top, colour: t::ACCENT, picks };
+            bars: &bars, rules: &rules, top, colour: t::INFO, picks };
         chart.show(ui, size, selected)
     }
 }

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
 
-use super::{Devices, PAD, said};
+use super::{Devices, PAD, list::fold_band, said};
 use crate::app::device_hub::told;
 use crate::devices::{Ask, Beside, Device, Item, Sort, Store};
 use crate::ui::kit::bar::{self, End};
@@ -17,7 +17,6 @@ use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::selection::{self, Bounds, Drag, Follow};
-use crate::ui::kit::start;
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::Cx;
@@ -28,6 +27,7 @@ pub(super) struct State {
     device: Option<String>,
     /// The ids of the ticked items.
     ticked: BTreeSet<String>,
+    folded: [bool; Sort::ALL.len()],
     sweep: Option<Drag<BTreeSet<String>>>,
     /// Only the selection that raised this warning may be removed by it.
     asks: Option<Choices>,
@@ -141,7 +141,12 @@ impl Devices {
         if self.holds.device.as_ref().is_some_and(|id| id != &device.id) {
             self.holds = State { show: true, ..State::default() };
         }
-        self.holds.device.get_or_insert_with(|| device.id.clone());
+        if self.holds.device.is_none() {
+            self.holds.device = Some(device.id.clone());
+            if let Some(tour) = &mut cx.app.devices.tour {
+                self.holds.ticked.extend(std::mem::take(&mut tour.ticked).iter().map(|id| (*id).to_owned()));
+            }
+        }
         if std::mem::take(&mut self.holds.show) {
             ui.set_scroll_y(0.0);
         }
@@ -197,8 +202,14 @@ impl Devices {
         };
         let mut found = Vec::new();
         let mut picked = None;
-        for sort in Sort::ALL {
-            if let Some(action) = self.items(ui, &store, sort, off, swept, paint.zip(Some(&mut found))) {
+        for (n, sort) in Sort::ALL.into_iter().enumerate() {
+            let items: Vec<_> = store.items.iter().filter(|item| item.sort == sort).collect();
+            if items.is_empty() { continue; }
+            let there: u64 = items.iter().filter(|item| item.beside != Beside::Here).map(|item| item.bytes).sum();
+            let id = format!("device-contents-{}", sort.key());
+            if fold_band(ui, &id, told::sort(sort), &told::size(there), &mut self.holds.folded[n])
+                && let Some(action) = self.items(ui, &items, sort, off, cx.focused, swept, paint.zip(Some(&mut found)))
+            {
                 picked = Some(action);
             }
         }
@@ -302,20 +313,15 @@ impl Devices {
     fn items(
         &mut self,
         ui: &Ui,
-        store: &Store,
+        items: &[&Item],
         sort: Sort,
         unavailable: Option<&str>,
+        focused: bool,
         swept: bool,
         mut marked: Option<(Bounds, &mut Vec<String>)>,
     ) -> Option<Transfer> {
-        let of: Vec<&Item> = store.items.iter().filter(|i| i.sort == sort).collect();
-        if of.is_empty() {
-            return None;
-        }
-        let there: u64 = of.iter().filter(|i| i.beside != Beside::Here).map(|i| i.bytes).sum();
-        start::section_note(ui, told::sort(sort), &told::size(there), ui.content_region_avail()[0]);
         let mut picked = None;
-        for item in of {
+        for item in items {
             let on = self.holds.ticked.contains(&item.id);
             let stands = match item.beside {
                 _ if item.moves => "On its way",
@@ -326,23 +332,17 @@ impl Devices {
             let when = item.at.map(|at| format!(", from {}", told::ago(at))).unwrap_or_default();
             let does = format!("{stands}{when}. Drag a box to tick items. Right-click or press Shift F10 for actions");
             let bytes = told::size(item.bytes);
-            let note = match item.beside {
-                _ if item.moves => "Moving…".to_owned(),
-                Beside::Same => bytes,
-                Beside::Behind => format!("Older · {bytes}"),
-                Beside::Ahead => format!("Newer · {bytes}"),
-                Beside::There => format!("Only there · {bytes}"),
-                Beside::Here => format!("Not sent · {bytes}"),
-            };
             let off = item.off.as_deref().or(item.moves.then_some("It is on its way"));
-            let hit = Row::new(&id, &item.name).list().tick(on).selected(on, false).icon(icon(sort)).note(&note).does(&does).off(off).show(ui);
+            let row = Row::new(&id, &item.name).list().tick(on).selected(on, focused).icon(icon(sort))
+                .note(&bytes).does(&does).off(off).pitch(size::TABLE_ROW);
+            let hit = if item.beside == Beside::Same && !item.moves { row } else { row.subtitle(stands) }.show(ui);
             if off.is_none()
                 && let Some((rect, found)) = marked.as_mut()
                 && selection::overlaps(*rect, [hit.at.min, hit.at.max])
             {
                 found.push(item.id.clone());
             }
-            if hit.clicked && !swept && !self.holds.ticked.remove(&item.id) {
+            if (hit.clicked || hit.opened) && !swept && !self.holds.ticked.remove(&item.id) {
                 self.holds.ticked.insert(item.id.clone());
             }
             if let Some(_menu) = menu::context(ui, &id, &hit.at) {
@@ -382,7 +382,7 @@ mod tests {
         state("contents-menu", stand_in::board, |h, app, asked| {
             for id in ["m1", "m2", "m3"] {
                 let ([_, top, _, bottom], _) = h.scene.find(&format!("###device-item-{id}")).unwrap();
-                assert!((20.0..=22.0).contains(&(bottom - top)));
+                assert!(bottom - top == size::TABLE_ROW || bottom - top == size::TWO_LINE_ROW);
                 h.step(app, &Step::Click(format!("###device-item-{id}"), Mouse::Left)).unwrap();
             }
             assert!(h.scene.find("Send 2###device-send").is_ok());

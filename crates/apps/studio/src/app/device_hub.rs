@@ -46,6 +46,7 @@ pub(crate) struct TourDevices {
     pub computer: &'static str,
     pub setup_team: Option<&'static str>,
     pub setup_log: &'static [(&'static str, &'static str)],
+    pub ticked: &'static [&'static str],
 }
 
 pub struct Hub {

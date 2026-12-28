@@ -63,14 +63,14 @@ pub(super) fn clear(app: &mut App, dialog: Option<Dialog>) {
     }
 }
 
-pub(super) fn bake_queue() -> crate::app::light_queue::Queue {
+pub(super) fn bake_queue(maps: Vec<String>) -> crate::app::light_queue::Queue {
     use crate::app::{
         light_bake::Bsps,
         light_queue::{Obs, Plan, Queue},
     };
     let mut queue = Queue::new(
         &Plan {
-            maps: vec!["Canyon night (stand-in)".into()],
+            maps: if maps.is_empty() { vec!["Canyon night (stand-in)".into()] } else { maps },
             bsps: Bsps::All,
             tier: "standard".into(),
             memory: "balanced".into(),
@@ -88,15 +88,36 @@ pub(super) fn bake_queue() -> crate::app::light_queue::Queue {
             ..Obs::default()
         },
     );
+    // The isolated queue has no solver process or saved log.
+    queue.items[0].job = None;
     queue
+}
+
+pub(super) fn bake_levels(app: &App) -> Vec<String> {
+    let Some(current) = app.loaded_map().map(str::to_owned) else { return Vec::new() };
+    let catalog = app.level_catalog("");
+    let mut candidates: Vec<_> = catalog.tabs.iter().flat_map(|tab| &tab.groups)
+        .flat_map(|group| &group.entries)
+        .filter(|entry| matches!(entry.what, crate::app::level_catalog::What::Open(_)))
+        .collect();
+    candidates.sort_by_key(|entry| entry.picture.is_none());
+    let mut maps = vec![current];
+    for candidate in candidates {
+        if maps.iter().all(|map| !map.eq_ignore_ascii_case(&candidate.stem)) {
+            maps.push(candidate.stem.clone());
+            if maps.len() == 3 { break; }
+        }
+    }
+    maps
 }
 
 #[cfg(test)]
 #[test]
 fn the_bake_queue_has_only_one_running_map() {
-    let queue = bake_queue();
+    let queue = bake_queue(vec!["quarry".into(), "high_walk".into(), "breakwater".into()]);
     assert_eq!(queue.running(), Some(0));
     assert!(queue.next().is_none());
+    assert_eq!(queue.items.len(), 3);
     assert_eq!(queue.items[0].percent, 27);
     assert_eq!((queue.items[0].finished, queue.items[0].total), (14, 52));
 }

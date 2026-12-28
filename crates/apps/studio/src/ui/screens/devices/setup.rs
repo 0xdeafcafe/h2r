@@ -8,11 +8,10 @@ use dear_imgui_rs::Ui;
 use crate::ui::kit::bar::End;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::lines::{self, Pick};
-use crate::ui::kit::row::facts;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::words;
 
-use super::{Devices, PAD};
+use super::{Devices, PAD, list};
 use crate::app::device_hub::told;
 use crate::devices::{Ask, Kind, Met, Need, SetUp};
 use crate::ui::kit::bar;
@@ -20,6 +19,7 @@ use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::device::Model;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{TextField, returned};
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::start::{self, STEP_WORDS, Stage};
@@ -93,6 +93,19 @@ fn check_value(need: Need, met: &Met, current: bool) -> String {
         Met::Yes(_) => told::met(met),
         _ => outcome(met).into(),
     }
+}
+
+fn check_band(ui: &Ui, id: &str, name: &str, note: &str) -> bool {
+    let key = ui.get_id(id);
+    let mut open = ui.with_current_state_storage(|state| state.get_bool(key, true));
+    if form::band(ui, id, name, note, &mut open) {
+        ui.with_current_state_storage(|mut state| state.set_bool(key, open));
+    }
+    open
+}
+
+fn step_note(now: &SetUp, need: Need) -> String {
+    now.needs.iter().position(|(which, _)| *which == need).map_or_else(String::new, |n| format!("Step {}", n + 1))
 }
 
 impl State {
@@ -203,11 +216,9 @@ impl Devices {
             return;
         };
         let next = now.next();
-        let tool = if now.kind.apple() { "Xcode" } else { "Build tools" };
-        let pairing = now.needs.iter().filter(|(need, _)| *need != Need::Tools);
-        if crate::ui::kit::view_head::page_section(ui, "setup-pairing", "Pairing", None, true) {
+        if check_band(ui, "setup-pairing", "Pairing", "") {
             tight(ui, || {
-                for (need, met) in pairing {
+                for (need, met) in now.needs.iter().filter(|(need, _)| *need != Need::Tools) {
                     let name = match *need {
                         Need::Connect if matches!(now.kind, Kind::Phone | Kind::Tablet | Kind::Quest) => "Cable",
                         Need::Signing => "Signing",
@@ -220,27 +231,43 @@ impl Devices {
                     } else {
                         None
                     };
-                    facts::kv(ui, name, &value.unwrap_or_else(|| check_value(*need, met, current)));
+                    let done = matches!(met, Met::Yes(_));
+                    if let Some(value) = value {
+                        list::edge_fact_status(ui, name, &value, false, t::GOLD);
+                    } else {
+                        list::edge_fact_status(ui, name, &check_value(*need, met, current), done, t::TEXT);
+                    }
                 }
             });
         }
-        if now.kind.apple() && crate::ui::kit::view_head::page_section(ui, "setup-signing-check", "Signing on this Mac", None, true) {
-            if let Some((_, met)) = now.needs.iter().find(|(need, _)| *need == Need::Tools) {
-                facts::kv(ui, tool, &check_value(Need::Tools, met, next == Some(Need::Tools)));
+        let tools = now.needs.iter().find(|(need, _)| *need == Need::Tools).map(|(_, met)| met);
+        if now.kind.apple() && check_band(ui, "setup-signing-check", "Signing on this Mac", "") {
+            if let Some(met) = tools.filter(|met| !matches!(met, Met::Yes(_))) {
+                list::edge_fact_status(ui, "Xcode", &check_value(Need::Tools, met, next == Some(Need::Tools)), false, t::TEXT);
             }
             self.details.signing_checks(cx, self.setup.root.clone());
         }
-        if !now.kind.apple() && let Some((_, met)) = now.needs.iter().find(|(need, _)| *need == Need::Tools) {
-            facts::kv(ui, tool, &check_value(Need::Tools, met, next == Some(Need::Tools)));
+        if !now.kind.apple() && let Some(met) = tools {
+            list::edge_fact_status(ui, "Build tools", &check_value(Need::Tools, met, next == Some(Need::Tools)), matches!(met, Met::Yes(_)), t::TEXT);
         }
-        if now.needs.iter().any(|(need, _)| *need == Need::Link)
-            && crate::ui::kit::view_head::page_section(ui, "setup-access", "Game access", None, true)
-        {
-            super::said(ui, None, "This computer can send levels, read the log and stop the game. Forgetting the device revokes access.");
+        let access = step_note(now, Need::Link);
+        if !access.is_empty() && check_band(ui, "setup-access", "Game access", &access) {
+            let words = if now.kind.apple() {
+                "This Mac will ask to send levels, read the log and stop the game. Forgetting the device revokes access."
+            } else {
+                "This computer will ask to send levels, read the log and stop the game. Forgetting the device revokes access."
+            };
+            super::said(ui, None, words);
         }
-        if crate::ui::kit::view_head::page_section(ui, "setup-discs", "Disc images", None, true) {
+        let disc = step_note(now, Need::Disc);
+        if check_band(ui, "setup-discs", "Disc images", &disc) {
             super::content::defaults(ui, cx.app.devices.sends(now.kind), self.setup.root.as_deref());
-            super::said(ui, None, "The project looks for disc/halo2.iso. You can choose a different image in its setup step.");
+            let note = if disc.is_empty() {
+                "The project looks for disc/halo2.iso.".into()
+            } else {
+                format!("The project looks for disc/halo2.iso. You can choose a different image in {}.", disc.to_lowercase())
+            };
+            super::said(ui, None, &note);
         }
     }
 
@@ -250,7 +277,15 @@ impl Devices {
         let choosing = cx.app.devices.board.set_up.as_ref().is_some_and(|setup| setup.device.is_none());
         bar::ends(ui, cx.room[0], if choosing { other.natural(ui) } else { 0.0 }, |end| match end {
             End::Left => {
-                bar::said(ui, "Set up a device");
+                bar::action_group_spaced(ui, space::icon(), |row| {
+                    row.item(size::ICON, |ui| {
+                        let at = Area::here(ui, [size::ICON, size::TOOL])
+                            .stick(Stick::Centre, [size::ICON; 2]).corners().0;
+                        crate::ui::kit::icon::draw_at(ui, Icon::Device, at, size::ICON, 1.0);
+                        ui.dummy([size::ICON, size::TOOL]);
+                    });
+                    row.item(ui.calc_text_size("Set up a device")[0].ceil(), |ui| bar::said(ui, "Set up a device"));
+                });
                 self.command_stop(cx);
             }
             End::Right if choosing => {
@@ -361,9 +396,11 @@ impl Devices {
             column.put(|width| layout::across(ui, [width, side], &columns, space::EDGE, |n, cell| match n {
                 0 => Model::new(kind, code).plate(ui, &cx.studio.fonts, cell.corners().0, cell.size(), 1.0),
                 1 => {
-                    let height = size::TITLE + size::ROW;
+                    let title_h = { let _font = ui.push_font(cx.studio.fonts.title); ui.text_line_height() };
+                    let height = title_h + space::GROUP + ui.text_line_height();
                     cell.stick(Stick::Left, [cell.width(), height]).draw(ui, |caption| {
                         layout::column_wide(ui, caption.width(), |column| {
+                            column.gap(space::GROUP);
                             column.put(|room| {
                                 let title = { let _font = ui.push_font(cx.studio.fonts.title); words::fit(ui, &title, room) };
                                 Words::Title.show(ui, &cx.studio.fonts, &title);
@@ -403,6 +440,7 @@ impl Devices {
             });
         }
         let next = now.next();
+        start::rule(ui, ui.content_region_avail()[0]);
         for (n, (need, met)) in now.needs.iter().enumerate() {
             self.step(cx, kind, n, *need, met, next == Some(*need));
         }
@@ -423,18 +461,33 @@ impl Devices {
             _ if next => (Stage::Next, told::need_how(need, kind)),
             _ => (Stage::Later, ""),
         };
-        let value = if stage == Stage::Done { check_value(need, met, next) } else { String::new() };
+        let value = match met {
+            Met::Yes(words) if matches!(need, Need::Connect | Need::Trust | Need::DeveloperMode) => words.clone(),
+            Met::Yes(_) => check_value(need, met, next),
+            _ => String::new(),
+        };
         start::step_outcome(ui, n, stage, check_name(need, kind), "", &value, width);
         if next {
-            let pad = Pad { left: STEP_WORDS, right: PAD, top: size::DIALOG_INSET - space::GROUP, bottom: PAD };
+            let top = ui.cursor_screen_pos();
+            let layers = crate::theme::Layers::split();
+            let pad = Pad { left: STEP_WORDS, right: PAD, top: size::DIALOG_INSET - space::GROUP, bottom: size::DIALOG_INSET };
             layout::column_wide(ui, width, |column| column.inset(pad, |column| {
-                column.gap(space::ICON);
                 column.put(|room| paragraph(ui, about, t::TEXT, room));
                 if need == Need::Signing && kind.apple() {
-                    column.put(|_| self.details.sign(cx, kind));
+                    let ready = column.put(|room| need_status(ui, room, kind, need, met));
+                    column.space(size::DIALOG_INSET - space::GROUP);
+                    let open = told::need_act(need, kind).filter(|_| ready)
+                        .map(|(words, does)| Button::new("device-need-act", words, does));
+                    if column.put(|_| self.details.sign(cx, kind, open)) {
+                        self.need(cx, kind, need);
+                    }
+                } else {
+                    column.gap(space::ICON);
+                    column.put(|room| self.meet(cx, kind, need, met, room));
                 }
-                column.put(|room| self.meet(cx, kind, need, met, room));
             }));
+            layers.fills();
+            Area::new(top, [width, ui.cursor_screen_pos()[1] - top[1]]).paint(t::PANE);
         }
         start::rule(ui, width);
     }
@@ -442,17 +495,8 @@ impl Devices {
     /// How the next need stands, and what does it.
     fn meet(&mut self, cx: &mut Cx<'_, '_>, kind: Kind, need: Need, met: &Met, room: f32) {
         let ui = cx.ui;
-        match met {
-            Met::Doing(words) => {
-                feedback::message(ui, Level::Info, words, room);
-                feedback::progress(ui, room.min(size::FORM_W), None);
-                return;
-            }
-            Met::Never(why) => return feedback::explain(ui, Level::Error, why, room),
-            Met::Looking => looks(ui, room, "Looking"),
-            Met::No if need.typed() || told::need_act(need, kind).is_some() => {}
-            Met::No => looks(ui, room, "ick looks for it, and goes on when it is done"),
-            Met::Unseen | Met::Yes(_) => {}
+        if !need_status(ui, room, kind, need, met) {
+            return;
         }
         let act = told::need_act(need, kind);
         let mut go = false;
@@ -490,6 +534,27 @@ impl Devices {
         };
         self.ask(cx.app, "", &Ask::Need { kind, need, typed });
     }
+}
+
+/// Draw the current check's feedback and say whether it can take a command.
+fn need_status(ui: &Ui, room: f32, kind: Kind, need: Need, met: &Met) -> bool {
+    match met {
+        Met::Doing(words) => {
+            feedback::message(ui, Level::Info, words, room);
+            feedback::progress(ui, room.min(size::FORM_W), None);
+            return false;
+        }
+        Met::Never(why) => {
+            feedback::explain(ui, Level::Error, why, room);
+            return false;
+        }
+        Met::Looking => looks(ui, room, "Looking"),
+        Met::No if !need.typed() && told::need_act(need, kind).is_none() => {
+            looks(ui, room, "ick looks for it, and goes on when it is done");
+        }
+        _ => {}
+    }
+    true
 }
 
 /// Something is waited for: a line of words over one that moves.

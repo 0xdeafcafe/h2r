@@ -28,10 +28,12 @@
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["shell.panel",{"panel":"assistant"}],
-      ["tour.stand_in",{"game":"running","assistant":"conversation","assistant_scene":true}]
+      ["tour.stand_in",{"game":"running","assistant":"conversation","assistant_scene":true}],
+      ["shell.panel",{"panel":"assistant","conversation":"tour-stand-in-chat","connections":false}],
+      ["layout.set",{"panes":{"properties":"closed"},"pane_sizes":{"right":396}}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true,"folds":[{"target":"coagulation","open":true},{"target":"Scenery","open":true}]}},
-    "reference": {"theme":"dark","gaps":["The conversation can stage three selected rocks as one undoable edit. Its level comparison remains stand-in imagery and the separate drafts still need authoring."]},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"assistant","folds":[{"target":"coagulation","open":true},{"target":"Scenery","open":true}]}},
+    "reference": {"theme":"dark","gaps":["The conversation can stage three selected rocks as one undoable edit when the level contains the source placements. Its two comparison pictures are stand-ins."]},
     "width": 1440,
     "height": 900
   },
@@ -305,7 +307,7 @@
       ["device.target",{"device":"tv"}],
       ["device.target",{"device":"tv","view":"performance"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"devices"}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -322,8 +324,8 @@
       ["shell.open",{"page":"devices"}],
       ["tour.stand_in",{"devices":"setup"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"setup-log"}},
-    "reference": {"theme":"dark","gaps":[]},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"devices"}},
+    "reference": {"theme":"dark","gaps":["The Team ID draft is present. Capture focus addresses panes, so it cannot also put the caret in the Team ID field."]},
     "width": 1440,
     "height": 900
   },
@@ -341,7 +343,7 @@
       ["device.target",{"device":"tv"}],
       ["device.target",{"device":"tv","view":"game"}]
     ],
-    "capture": {"pose":{"home_tab":false,"lights":true}},
+    "capture": {"pose":{"home_tab":false,"lights":true,"focus":"devices"}},
     "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
@@ -884,13 +886,13 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
       ["shell.dialog",{"id":"generate-lightmaps"}],
-      ["tour.stand_in",{"game":"running"}]
+      ["tour.stand_in",{"game":"running","dialog":"baking"}]
     ],
     "after": [
       ["shell.dialog",{"id":"generate-lightmaps","open":false}]
     ],
     "capture": {"pose":{"home_tab":false,"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Lightmaps Queue needs an active multi-level bake and a selected room-progress row."]},
+    "reference": {"theme":"dark","gaps":["The isolated queue uses real catalogue levels. Solver step and room percentages require a live bake job."]},
     "width": 1440,
     "height": 900
   },

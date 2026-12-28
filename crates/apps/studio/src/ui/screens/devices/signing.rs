@@ -16,9 +16,11 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{self, Pad};
 use crate::ui::kit::menu::{MenuRow, rule};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::words;
 
 #[derive(Default)]
 pub(super) struct Signing {
@@ -33,6 +35,8 @@ pub(super) struct Signing {
 }
 
 const ID_HINT: &str = "Use exactly 10 letters A to Z or digits 0 to 9.";
+const CANCEL_HINT: &str = "Discards the typed ID and leaves the signing choice as it was";
+const SETUP_FORM: f32 = 532.0;
 
 fn valid_id(id: &str) -> bool {
     id.len() == 10 && id.bytes().all(|c| c.is_ascii_alphanumeric())
@@ -132,19 +136,19 @@ impl Signing {
         if target == Target::Xbox {
             self.xbox_group(ui, dialogs);
         } else if target.apple() {
-            self.apple_group(ui, target, dialogs, root, false);
+            self.apple_group(ui, target, dialogs, root, false, None);
         } else {
             fact(ui, "device-key", "Signing", "Use the same computer to update an installed game", "Android build tools");
         }
     }
 
-    pub(super) fn setup(&mut self, ui: &Ui, target: Target, dialogs: bool, root: Option<&PathBuf>) {
+    pub(super) fn setup(&mut self, ui: &Ui, target: Target, dialogs: bool, root: Option<&PathBuf>, open_xcode: Option<Button<'_>>) -> bool {
         if target.apple() {
-            let width = (size::LABEL_W + space::WORD + size::FORM_W).min(ui.content_region_avail()[0]);
-            let _room = crate::ui::kit::pane::window::RightRoom::new(ui, (ui.content_region_avail()[0] - width).max(0.0));
-            self.apple_group(ui, target, dialogs, root, true);
+            let _room = crate::ui::kit::pane::window::RightRoom::new(ui, (ui.content_region_avail()[0] - SETUP_FORM).max(0.0));
+            self.apple_group(ui, target, dialogs, root, true, open_xcode)
         } else {
             self.show(ui, target, dialogs, root);
+            false
         }
     }
 
@@ -164,16 +168,16 @@ impl Signing {
         } else {
             self.pending.is_some().then_some("Looking for teams")
         };
-        crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |width| {
-            feedback::message(ui, Level::Info, self.teams.note.as_deref().unwrap_or(message), width);
-            crate::ui::kit::words::paragraph(ui, "Add an account in Xcode, then read the teams again. You can also enter a team ID here.", crate::ui::kit::tokens::DIM, width);
-            if Button::new("setup-read-teams", "Read teams again", "Reads team IDs from the Xcode projects")
-                .icon(Icon::Refresh).off(off).show(ui)
-                && let Some(root) = root
-            {
-                self.refresh(root);
-            }
-        });
+        let read = layout::column(ui, |column| column.inset(Pad::sides(space::edge(), 0.0), |column| {
+            column.gap(space::GROUP);
+            column.put(|width| feedback::message(ui, Level::Info, self.teams.note.as_deref().unwrap_or(message), width));
+            column.put(|width| words::paragraph(ui, "Add an account in Xcode, then read the teams again. You can also enter a team ID here.", t::DIM, width));
+            column.put(|_| Button::new("setup-read-teams", "Read teams again", "Reads team IDs from the Xcode projects")
+                .icon(Icon::Refresh).off(off).show(ui))
+        }));
+        if read && let Some(root) = root {
+            self.refresh(root);
+        }
     }
 
     fn xbox_group(&mut self, ui: &Ui, dialogs: bool) {
@@ -209,7 +213,7 @@ impl Signing {
         self.pending = None;
     }
 
-    fn apple_group(&mut self, ui: &Ui, target: Target, dialogs: bool, root: Option<&PathBuf>, setup: bool) {
+    fn apple_group(&mut self, ui: &Ui, target: Target, dialogs: bool, root: Option<&PathBuf>, setup: bool, open_xcode: Option<Button<'_>>) -> bool {
         if dialogs
             && !self.requested
             && let Some(dir) = root
@@ -240,79 +244,132 @@ impl Signing {
         let mut again = false;
         let does = "The Apple team a build is signed for. With nobody picked, Install uses the project's own team";
         let tip = Tip::new("Signed by", does);
-        signing_row(ui, prop("device-teams", tip), setup, |w| {
-            bar::action_group_spaced(ui, space::icon(), |row| {
-                let width = w - size::field() - space::icon();
-                row.item(width, |ui| Combo::new("device-teams", tip, &shown, width).list(ui, || {
-                    for (id, label) in &items {
-                        let does = if id.is_empty() { "Builds it with no signature. Install then uses the project's team" } else { "Xcode signs it for this team" };
-                        if MenuRow::new(&format!("device-team-{id}"), label).does(does).radio(draft.is_none() && *selected == *id).show(ui) {
-                            *draft = None;
-                            choose(selected, previous, id);
-                        }
-                    }
-                    rule(ui);
-                    if MenuRow::new("device-team-typed", "Type a team ID…").does("Opens a field for a team this Mac does not list").radio(draft.is_some()).show(ui) {
-                        draft.get_or_insert_with(String::new);
-                    }
-                }));
-                let tool = Tool::new("device-team-refresh", Icon::Refresh, "Read the teams again", "Reads team IDs from the Xcode projects");
-                again = row.item(size::field(), |ui| tool.side(size::field()).off(looking).show(ui));
-            });
-        });
-        if let Some(value) = draft.as_mut() {
-            let tip = Tip::new("Team ID", "Enter the 10 letters and digits of your developer team ID").key(Bound::Focused("Return"));
+        let open = layout::column(ui, |column| {
             let mut enter = false;
-            signing_row(ui, prop("device-team-id", tip), setup, |w| {
-                enter = TextField::new("device-team-id", tip, "Team ID", w).on_return().show(ui, value);
-            });
-            let count = value.chars().count();
-            let valid = valid_id(value);
-            let note = if !value.bytes().all(|c| c.is_ascii_alphanumeric()) || count > 10 {
-                ID_HINT
-            } else if valid {
-                "Xcode checks signing when you install."
+            column.put(|_| signing_row(ui, prop("device-teams", tip), setup, |w| {
+                let gap = if setup { space::word() } else { space::icon() };
+                let tool_w = if setup { size::TOOL } else { size::field() };
+                bar::action_group_spaced(ui, gap, |row| {
+                    let width = (w - tool_w - gap).max(1.0);
+                    row.item(width, |ui| Combo::new("device-teams", tip, &shown, width).list(ui, || {
+                        for (id, label) in &items {
+                            let does = if id.is_empty() { "Builds it with no signature. Install then uses the project's team" } else { "Xcode signs it for this team" };
+                            if MenuRow::new(&format!("device-team-{id}"), label).does(does).radio(draft.is_none() && *selected == *id).show(ui) {
+                                *draft = None;
+                                choose(selected, previous, id);
+                            }
+                        }
+                        rule(ui);
+                        if MenuRow::new("device-team-typed", "Type a team ID…").does("Opens a field for a team this Mac does not list").radio(draft.is_some()).show(ui) {
+                            draft.get_or_insert_with(String::new);
+                        }
+                        if setup && draft.is_some()
+                            && MenuRow::from_label("Cancel###device-cancel-team").does(CANCEL_HINT).show(ui)
+                        {
+                            *draft = None;
+                        }
+                    }));
+                    let tool = Tool::new("device-team-refresh", Icon::Refresh, "Read the teams again", "Reads team IDs from the Xcode projects");
+                    again = row.item(tool_w, |ui| tool.side(size::field()).off(looking).show(ui));
+                });
+            }));
+            if let Some(value) = draft.as_mut() {
+                let tip = Tip::new("Team ID", "Enter the 10 letters and digits of your developer team ID").key(Bound::Focused("Return"));
+                column.put(|_| signing_row(ui, prop("device-team-id", tip), setup, |w| {
+                    enter = TextField::new("device-team-id", tip, "Team ID", w).on_return().show(ui, value);
+                }));
+                let count = value.chars().count();
+                let note = if !value.bytes().all(|c| c.is_ascii_alphanumeric()) || count > 10 {
+                    ID_HINT
+                } else if valid_id(value) {
+                    "Xcode checks signing when you install."
+                } else {
+                    "Use the 10 letters and numbers from your developer account."
+                };
+                if setup {
+                    column.put(|_| crate::ui::kit::form::layout::field_note(ui, note, size::LABEL_W + space::tab(), None));
+                } else {
+                    column.put(|_| said(ui, None, &format!("{count} of 10 characters. {note}")));
+                }
+            }
+            let valid = draft.as_deref().is_some_and(valid_id);
+            let use_team = draft.is_some().then_some(
+                Button::new("device-use-team", "Use this team", "Keeps this team ID for the next build and install")
+                    .tone(Tone::Primary)
+                    .key(Bound::Focused("Return"))
+                    .off((!valid).then_some(ID_HINT)),
+            );
+            let (apply, open, cancel) = if setup {
+                let (apply, open) = column.put(|_| setup_actions(ui, use_team, open_xcode));
+                (apply, open, false)
+            } else if let Some(use_team) = use_team {
+                column.put(|_| bar::action_group_spaced(ui, space::word(), |row| {
+                    let apply = row.show(use_team);
+                    let cancel = row.show(Button::new("device-cancel-team", "Cancel", CANCEL_HINT));
+                    (apply, false, cancel)
+                }))
             } else {
-                "Use the 10 letters and numbers from your developer account."
+                (false, false, false)
             };
-            if setup {
-                crate::ui::kit::form::layout::field_note(ui, note, size::LABEL_W + space::WORD, None);
-            } else {
-                said(ui, None, &format!("{count} of 10 characters. {note}"));
+            if let Some(value) = draft.as_mut() {
+                if valid && (enter || apply) {
+                    choose(selected, previous, value);
+                    *draft = None;
+                } else if cancel {
+                    *draft = None;
+                }
+            } else if !previous.is_empty()
+                && column.put(|_| Button::new("device-undo-team", "Undo team change", "Restores the previous signing choice").show(ui))
+                && let Some(before) = previous.pop()
+            {
+                *selected = before;
             }
-            let use_team = Button::new("device-use-team", "Use this team", "Keeps this team ID for the next build and install")
-                .tone(Tone::Primary)
-                .key(Bound::Focused("Return"))
-                .off((!valid).then_some(ID_HINT));
-            let (mut apply, mut cancel) = (false, false);
-            bar::action_group(ui, |row| {
-                apply = row.show(use_team);
-                cancel = row.show(Button::new("device-cancel-team", "Cancel", "Discards the typed ID and leaves the signing choice as it was"));
-            });
-            if valid && (enter || apply) {
-                choose(selected, previous, value);
-                *draft = None;
-            } else if cancel {
-                *draft = None;
+            if !setup && let Some(note) = &self.teams.note {
+                column.put(|_| said(ui, None, note));
+            } else if !setup && draft.is_none() && selected.is_empty() && configured.is_none() && self.pending.is_none() {
+                column.put(|_| said(ui, Some(Level::Warning), "Install needs a team. Pick one here, or set one in the Xcode project."));
             }
-        } else if !previous.is_empty()
-            && Button::new("device-undo-team", "Undo team change", "Restores the previous signing choice").show(ui)
-            && let Some(before) = previous.pop()
-        {
-            *selected = before;
-        }
-        if !setup && let Some(note) = &self.teams.note {
-            said(ui, None, note);
-        } else if !setup && draft.is_none() && selected.is_empty() && configured.is_none() && self.pending.is_none() {
-            said(ui, Some(Level::Warning), "Install needs a team. Pick one here, or set one in the Xcode project.");
-        }
+            open
+        });
         if again
             && dialogs
             && let Some(dir) = root
         {
             self.refresh(dir.clone());
         }
+        open
     }
+}
+
+fn setup_actions(ui: &Ui, use_team: Option<Button<'_>>, open_xcode: Option<Button<'_>>) -> (bool, bool) {
+    let note = "Add an account in Settings > Accounts.";
+    let pad = Pad { top: size::DIALOG_INSET, ..Pad::sides(space::edge(), space::GROUP) };
+    layout::column(ui, |column| column.inset(pad, |column| {
+        column.put(|room| {
+            let gap = space::icon();
+            let height = size::button();
+            bar::action_group_spaced(ui, gap, |row| {
+                let apply = use_team.is_some_and(|button| row.show(button));
+                let Some(open_xcode) = open_xcode else { return (apply, false) };
+                let rule = bar::strip_rule_width();
+                if use_team.is_some_and(|button| button.natural(ui) + 2.0 * gap + rule + open_xcode.natural(ui) <= room) {
+                    row.item(rule, |ui| {
+                        let [x, y] = ui.cursor_screen_pos();
+                        bar::command_divider_at([x + rule * 0.5, y + height * 0.5]);
+                        ui.dummy([rule, height]);
+                    });
+                }
+                let open = row.show(open_xcode);
+                let width = ui.calc_text_size(note)[0].ceil().min(room);
+                row.item(width, |ui| {
+                    let [x, y] = ui.cursor_screen_pos();
+                    crate::ui::kit::touch::text(ui, &crate::theme::paint(), x, y, height, width, t::DIM, note);
+                    ui.dummy([width, height]);
+                });
+                (apply, open)
+            })
+        })
+    }))
 }
 
 fn signing_row(ui: &Ui, row: Property<'_>, setup: bool, field: impl FnOnce(f32)) {

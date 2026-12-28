@@ -9,12 +9,13 @@ use dear_imgui_rs::Key;
 use crate::app::assistants::WorksIn;
 use crate::assistant::conversation::Choice;
 use crate::assistant::labels::Label as Seen;
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::{Button, Tone, Tool, ToolHit};
 use crate::ui::kit::drag::{self, Cargo};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
-use crate::ui::kit::icon::Icon;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::layout::{self, Area, Column, Len, Pad, Stick};
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::talk::{self, Label, Say};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -49,7 +50,7 @@ impl Foot {
 
     /// How tall it is within the pane's area.
     pub(super) fn height(&self, cx: &Cx<'_, '_>, room: Area) -> f32 {
-        let rest = if self.rest > 0.0 { self.rest } else { 2.0 * size::BUTTON + 4.0 * space::WORD };
+        let rest = if self.rest > 0.0 { self.rest } else { size::TOOL + size::button() + 4.0 * space::EDGE };
         let width = room.pad(Pad::all(space::EDGE)).width();
         rest + Self::say(width, false).height(cx.ui, &cx.app.assistant.draft.text)
     }
@@ -64,6 +65,10 @@ enum Goes {
 }
 
 impl Goes {
+    fn in_menu(&self) -> bool {
+        matches!(self, Self::Seen(label) if matches!(label.kind, "Package" | "Camera" | "Tab"))
+    }
+
     fn icon(&self) -> Icon {
         match self {
             Goes::Seen(l) => match l.kind {
@@ -201,7 +206,7 @@ impl Assistant {
         }
     }
 
-    /// The labels of what goes along, each of which goes when it is pressed.
+    /// What goes along, the immediate context beside the attachment tool.
     fn along(&mut self, cx: &mut Cx<'_, '_>, width: f32) {
         let ui = cx.ui;
         let a = &cx.app.assistant;
@@ -211,56 +216,89 @@ impl Assistant {
         all.extend(a.draft.files.iter().cloned().map(Goes::File));
         let words: Vec<(String, String)> = all.iter().map(Goes::words).collect();
         let ids: Vec<String> = (0..all.len()).map(|n| format!("assistant-label-{n}")).collect();
-        let labels: Vec<Label<'_>> = all
-            .iter()
-            .zip(&words)
-            .zip(&ids)
-            .map(|((goes, (short, long)), id)| Label { id, icon: goes.icon(), words: short, tip: Tip::new(goes.kind(), long).note("Press to leave it out") })
-            .collect();
-        let tool = size::button();
-        let room = Area::here(ui, [width, tool]);
+        let mut inline = Vec::new();
+        let mut labels = Vec::new();
+        let mut more = Vec::new();
+        for (n, goes) in all.iter().enumerate() {
+            let (short, long) = &words[n];
+            let label = Label {
+                id: &ids[n],
+                icon: goes.icon(),
+                words: short,
+                tip: Tip::new(goes.kind(), long).note("Press to leave it out"),
+            };
+            if goes.in_menu() {
+                more.push((n, label));
+            } else {
+                inline.push(n);
+                labels.push(label);
+            }
+        }
+        let mut remove = None;
         layout::column_wide(ui, width, |column| {
-            column.gap(space::ICON);
-            let attach = room.stick(Stick::TopRight, [tool, tool]);
-            column.inset(Pad { right: tool + space::EDGE, ..Pad::default() }, |labels_col| {
-                if labels.is_empty() {
-                    labels_col.space(tool);
-                } else if let Some(n) = labels_col.put(|wide| talk::labels(ui, &labels, wide)) {
-                    match all.swap_remove(n) {
-                        Goes::Seen(l) => cx.app.assistant.leave_out(l),
-                        Goes::Pointed(line) => cx.app.assistant.draft.about.retain(|l| *l != line),
-                        Goes::Picture(p) => cx.app.assistant.draft.pictures.retain(|x| *x != p),
-                        Goes::File(p) => cx.app.assistant.draft.files.retain(|x| *x != p),
-                    }
+            column.beside(&[Len::REST, Len::Is(size::TOOL)], space::EDGE, |side, column| {
+                if side == 0 {
+                    remove = column.put(|wide| talk::labels(ui, &labels, wide)).map(|n| inline[n]);
+                } else if let Some(n) = column.put(|_| self.attach(cx, &more)) {
+                    remove = Some(n);
                 }
             });
-            attach.draw(ui, |area| self.attach(cx, area.width()));
-            if cx.app.assistant.any_left_out() {
-                column.put(|_| {
-                    if Button::new("assistant-labels", "Put labels back", "Lets all of what is in front of you go along again").tone(Tone::Link).show(ui) {
-                        cx.app.assistant.labels_back();
-                    }
-                });
-            }
         });
+        if let Some(n) = remove {
+            match all.swap_remove(n) {
+                Goes::Seen(label) => cx.app.assistant.leave_out(label),
+                Goes::Pointed(line) => cx.app.assistant.draft.about.retain(|l| *l != line),
+                Goes::Picture(p) => cx.app.assistant.draft.pictures.retain(|x| *x != p),
+                Goes::File(p) => cx.app.assistant.draft.files.retain(|x| *x != p),
+            }
+        }
     }
 
-    fn attach(&mut self, cx: &mut Cx<'_, '_>, side: f32) {
-        let no_dialogs = (!cx.studio.dialogs).then_some(NO_DIALOGS);
-        let attach = Tool::new("assistant-attach", Icon::Upload, "Add a file or a picture", "Attach a file to this message, or drop it here");
-        if attach.side(side).off(no_dialogs).show(cx.ui)
-            && let Some(path) = crate::ui::file_dialog::FileDialog::new().set_title("Add a file to your message").pick_file()
-        {
-            cx.app.assistant_attach(path);
-            self.say.take();
+    fn attach(&mut self, cx: &mut Cx<'_, '_>, more: &[(usize, Label<'_>)]) -> Option<usize> {
+        const CONTEXT: &str = "##assistant-context";
+        let ui = cx.ui;
+        let has_menu = !more.is_empty() || cx.app.assistant.any_left_out();
+        let dialogs = cx.studio.dialogs;
+        let does = match (has_menu, dialogs) {
+            (true, true) => "Attach a file or drop it here. Open the menu for the rest of the message context",
+            (true, false) => "Show the message context. File pickers open in the window only",
+            (false, _) => "Attach a file to this message, or drop it here",
+        };
+        let off = (!dialogs && !has_menu).then_some(NO_DIALOGS);
+        let attach = Tool::new("assistant-attach", Icon::Upload, "Add a file or a picture", does).off(off);
+        let attach = if has_menu { attach.behind() } else { attach };
+        let open = || menu::open_below(ui, CONTEXT, ui.is_mouse_down(dear_imgui_rs::MouseButton::Left));
+        match attach.answer(ui) {
+            Some(ToolHit::More) => open(),
+            Some(ToolHit::Run) if !dialogs => open(),
+            Some(ToolHit::Run) => {
+                if let Some(path) = crate::ui::file_dialog::FileDialog::new().set_title("Add a file to your message").pick_file() {
+                    cx.app.assistant_attach(path);
+                    self.say.take();
+                }
+            }
+            None => {}
         }
+        let _menu = menu::popup(ui, CONTEXT)?;
+        for (n, label) in more {
+            let help = format!("{}. {}", label.tip.does, label.tip.note);
+            if MenuRow::new(label.id, label.words).icon(label.icon).note(label.tip.name).does(&help).show(ui) {
+                return Some(*n);
+            }
+        }
+        if cx.app.assistant.any_left_out()
+            && MenuRow::new("assistant-labels", "Put labels back").does("Lets all of what is in front of you go along again").show(ui)
+        {
+            cx.app.assistant.labels_back();
+        }
+        None
     }
 
     /// Keep the scope beside the model, with the actions on a second row
     /// when there is too little space for their labels.
     fn acts(&mut self, cx: &mut Cx<'_, '_>, id: Option<&str>, wide: f32) -> bool {
         #[derive(Clone, Copy)]
-        enum Part { Provider, Scope, Space, Stop, Send }
+        enum Part { Provider, Lock, Scope, Space, Stop, Send }
 
         let ui = cx.ui;
         let working = id.filter(|id| cx.app.assistant.working(id));
@@ -268,19 +306,21 @@ impl Assistant {
         let does = if working.is_some() { "Sends it when the answer under way is done" } else { "Sends it to the assistant" };
         let send = Button::new("assistant-send", "Send", does).tone(Tone::Primary).key(Bound::Panel("Send what is written")).off(nothing);
         let stop = Button::new("assistant-stop", "Stop", "Ends the answer. What it did so far stays").icon(Icon::Stop).key(Bound::Panel("Stop the answer"));
-        let provider_w = size::dialog_min_button();
-        let scope_w = size::LEVEL_CARD;
+        let provider_w = size::MODEL_OPTION;
+        let scope_w = size::ASSISTANT_SCOPE;
         let send_w = send.natural(ui);
         let stop_w = working.map_or(0.0, |_| stop.natural(ui));
         let buttons = [(Len::Is(stop_w), Part::Stop), (Len::Is(send_w), Part::Send)];
         let buttons = if working.is_some() { &buttons[..] } else { &buttons[1..] };
         let gap = space::EDGE;
-        let wraps = wide < provider_w + scope_w + send_w + stop_w + gap * (buttons.len() + 2) as f32;
-        let fields = if wraps {
-            [(Len::Part { share: 0.5, least: 0.0, most: provider_w }, Part::Provider), (Len::REST, Part::Scope)]
+        let lock = (Len::Is(size::ICON), Part::Lock);
+        let wraps = wide < provider_w + size::ICON + scope_w + send_w + stop_w + gap * (buttons.len() + 3) as f32;
+        let (provider, scope) = if wraps {
+            (Len::Part { share: 0.5, least: 0.0, most: provider_w }, Len::REST)
         } else {
-            [(Len::Is(provider_w), Part::Provider), (Len::Is(scope_w), Part::Scope)]
+            (Len::Is(provider_w), Len::Is(scope_w))
         };
+        let fields = [(provider, Part::Provider), lock, (scope, Part::Scope)];
         let mut rows = Vec::new();
         let button_row = std::iter::once((Len::REST, Part::Space)).chain(buttons.iter().copied());
         if wraps {
@@ -298,6 +338,7 @@ impl Assistant {
                 let cells: Vec<_> = row.iter().map(|(len, _)| *len).collect();
                 column.put(|width| layout::across(ui, [width, height], &cells, gap, |n, cell| match row[n].1 {
                     Part::Provider => self.provider(cx, id, working.is_some(), cell.width()),
+                    Part::Lock => icon::draw(ui, Icon::Lock, cell.stick(Stick::Centre, [size::ICON; 2]).corners().0),
                     Part::Scope => self.scope(cx, cell.width()),
                     Part::Space => (),
                     Part::Stop => stopped |= stop.width(cell.width()).show(ui),
@@ -347,7 +388,7 @@ impl Assistant {
         } else {
             (choices[on], None)
         };
-        let scope = Combo::new("assistant-scope", tip, shown, width).icon(Icon::Lock).off(off);
+        let scope = Combo::new("assistant-scope", tip, shown, width).off(off);
         if let Some(n) = scope.choose(ui, &choices, on)
             && cx.app.assistants.set_works_in([WorksIn::Live, WorksIn::Copy][n]).is_err()
         {
