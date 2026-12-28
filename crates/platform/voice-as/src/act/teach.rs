@@ -1,0 +1,502 @@
+//! Teaches a voice on lines of one person, by RVC's recipe and from its base:
+//! the voice learns to make each line again from what is said and its tune,
+//! and nine networks learn to tell the result from the recording. Where it is
+//! is kept as it goes, and the same call goes on from there.
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    ops::Range,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use ::audio::resample::resample_clean;
+use anyhow::{Context, Result, ensure};
+use burn::tensor::{Tensor, TensorData, backend::AutodiffBackend, backend::Backend};
+use safetensors::{Dtype, SafeTensors, tensor::TensorView};
+
+use super::{Ears, HOP, RATE, chance::Chance, clean, content, judge, make, middle, spectrum};
+use crate::{audio, layers::Leaves, numbers};
+
+/// Lines in a batch, and the frames of each that sound is made of.
+const BATCH: usize = 4;
+const PART: usize = 40;
+/// The most frames of a line in a batch.
+const MOST: usize = 360;
+/// How much the mel counts beside the rest.
+const MEL: f32 = 45.;
+const RATE_AT_FIRST: f64 = 1e-4;
+/// What the rate is multiplied with after each time through the lines.
+const SLOWER: f64 = 0.999_875;
+const BETAS: (f64, f64) = (0.8, 0.99);
+const DECAY: f64 = 0.01;
+
+/// A line ready to be learnt from.
+struct Line {
+    wave: Vec<f32>,
+    /// Rows of 768, one for each 20 ms.
+    said: Vec<f32>,
+    hz: Vec<f32>,
+}
+impl Line {
+    fn frames(&self) -> usize {
+        (self.wave.len() / HOP)
+            .min(self.hz.len())
+            .min(self.said.len() / content::WIDE * 2)
+    }
+}
+
+type Named = BTreeMap<String, (Vec<usize>, Vec<f32>)>;
+
+fn write(path: &Path, all: &Named, about: HashMap<String, String>) -> Result<()> {
+    let bytes: Vec<(&String, &Vec<usize>, Vec<u8>)> = all
+        .iter()
+        .map(|(k, (shape, v))| (k, shape, v.iter().flat_map(|x| x.to_le_bytes()).collect()))
+        .collect();
+    let views = bytes
+        .iter()
+        .map(|(k, shape, b)| Ok((*k, TensorView::new(Dtype::F32, (*shape).clone(), b)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let part = path.with_extension("writing");
+    safetensors::serialize_to_file(views, Some(about), &part)?;
+    fs::rename(&part, path).with_context(|| format!("writing {}", path.display()))
+}
+
+fn load(path: &Path) -> Result<(Named, HashMap<String, String>)> {
+    let bytes = super::read(path)?;
+    let (_, about) = SafeTensors::read_metadata(&bytes)?;
+    let file = SafeTensors::deserialize(&bytes)?;
+    let mut all = Named::new();
+    for (name, t) in file.tensors() {
+        ensure!(t.dtype() == Dtype::F32, "{name} is not of 32 bits");
+        let v = t
+            .data()
+            .chunks_exact(4)
+            .map(|x| f32::from_le_bytes([x[0], x[1], x[2], x[3]]));
+        all.insert(name, (t.shape().to_vec(), v.collect()));
+    }
+    Ok((all, about.metadata().clone().unwrap_or_default()))
+}
+
+/// Hears each of `lines` and writes all that teaching needs of them to `out`.
+/// It tells how many minutes they are.
+pub fn lesson<B: Backend>(ears: &Ears<B>, lines: &[std::path::PathBuf], out: &Path) -> Result<f32> {
+    let mut all = Named::new();
+    let mut frames = 0;
+    for (i, path) in lines.iter().enumerate() {
+        let mut wave = clean(&audio::read_at(path, RATE)?, RATE);
+        // As loud as each other, for the most part.
+        let top = wave.iter().fold(0.0_f32, |a, x| a.max(x.abs()));
+        ensure!(top > 0., "{} is silent", path.display());
+        wave.iter_mut().for_each(|x| *x *= 0.675 / top + 0.25);
+        let heard = ears.hear(&resample_clean(&wave, RATE, audio::RATE))?;
+        let line = Line {
+            wave,
+            said: heard.said,
+            hz: heard.hz,
+        };
+        frames += line.frames();
+        for (what, v) in [("wave", line.wave), ("said", line.said), ("hz", line.hz)] {
+            all.insert(format!("{i:04}.{what}"), (vec![v.len()], v));
+        }
+    }
+    write(out, &all, HashMap::new())?;
+    Ok(frames as f32 / 6_000.)
+}
+
+fn lines(path: &Path) -> Result<Vec<Line>> {
+    let (mut all, _) = load(path)?;
+    let mut out = Vec::new();
+    for i in 0.. {
+        let mut take = |what: &str| all.remove(&format!("{i:04}.{what}")).map(|(_, v)| v);
+        let (Some(wave), Some(said), Some(hz)) = (take("wave"), take("said"), take("hz")) else {
+            break;
+        };
+        let line = Line { wave, said, hz };
+        if line.frames() > PART {
+            out.push(line);
+        }
+    }
+    ensure!(out.len() >= BATCH, "{} has too few lines", path.display());
+    Ok(out)
+}
+
+/// What is taught, and what AdamW remembers of it.
+struct Side<B: AutodiffBackend> {
+    leaves: Leaves<B>,
+    m: BTreeMap<String, Tensor<B::InnerBackend, 1>>,
+    v: BTreeMap<String, Tensor<B::InnerBackend, 1>>,
+}
+impl<B: AutodiffBackend> Side<B> {
+    /// `name` is what this side's tensors begin with in `all`.
+    fn take(all: &mut Named, name: &str, device: &B::Device) -> Self {
+        let up = |v: Vec<f32>| {
+            let n = v.len();
+            Tensor::<B::InnerBackend, 1>::from_data(TensorData::new(v, [n]), device)
+        };
+        let (mut leaves, mut m, mut v) = (Leaves::<B>::new(), BTreeMap::new(), BTreeMap::new());
+        let own: Vec<String> = all
+            .keys()
+            .filter(|k| k.starts_with(name))
+            .cloned()
+            .collect();
+        for key in own {
+            let (shape, x) = all.remove(&key).expect("just listed");
+            let short = key[name.len()..].to_string();
+            let zero = || vec![0.0_f32; x.len()];
+            let mut old = |what: &str| {
+                all.remove(&format!("{what}{key}"))
+                    .map_or_else(zero, |(_, v)| v)
+            };
+            m.insert(short.clone(), up(old("m.")));
+            v.insert(short.clone(), up(old("v.")));
+            leaves.insert(short, (shape, Tensor::from_inner(up(x)).require_grad()));
+        }
+        Self { leaves, m, v }
+    }
+    fn learn(&mut self, grads: &B::Gradients, step: usize, rate: f64) {
+        let (one, two) = BETAS;
+        let (first, second) = (1. - one.powi(step as i32), 1. - two.powi(step as i32));
+        for (name, (_, leaf)) in &mut self.leaves {
+            let Some(g) = leaf.grad(grads) else { continue };
+            let (m, v) = (
+                self.m.get_mut(name).expect("a side"),
+                self.v.get_mut(name).expect("a side"),
+            );
+            *m = m.clone() * one + g.clone() * (1. - one);
+            *v = v.clone() * two + g.clone() * g * (1. - two);
+            let far = (v.clone() / second).sqrt() + 1e-9;
+            let x = leaf.clone().inner() * (1. - rate * DECAY) - m.clone() / far * (rate / first);
+            *leaf = Tensor::from_inner(x).require_grad();
+        }
+    }
+    /// The same weights with nothing of them followed.
+    fn still(&self) -> Leaves<B> {
+        self.leaves
+            .iter()
+            .map(|(k, (s, t))| (k.clone(), (s.clone(), t.clone().detach())))
+            .collect()
+    }
+    fn put(&self, name: &str, past: bool, all: &mut Named) -> Result<()> {
+        for (k, (shape, t)) in &self.leaves {
+            all.insert(
+                format!("{name}{k}"),
+                (shape.clone(), numbers(t.clone().inner())?),
+            );
+            if past {
+                let n = shape.iter().product();
+                all.insert(
+                    format!("m.{name}{k}"),
+                    (vec![n], numbers(self.m[k].clone())?),
+                );
+                all.insert(
+                    format!("v.{name}{k}"),
+                    (vec![n], numbers(self.v[k].clone())?),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What a batch is made of: for each line, which, and where it begins.
+struct Batch {
+    frames: usize,
+    lines: Vec<(usize, usize)>,
+}
+
+/// One time through the lines: long ones come more often, and those in a
+/// batch are about as long as each other. It is the same for the same seed.
+fn round(frames: &[usize], seed: u64) -> Vec<Batch> {
+    let mut chance = Chance(seed);
+    let mut each: Vec<usize> = (0..frames.len())
+        .flat_map(|i| std::iter::repeat_n(i, frames[i].div_ceil(MOST + 40)))
+        .collect();
+    chance.shuffle(&mut each);
+    each.sort_by_key(|i| frames[*i]);
+    each.chunks_mut(4 * BATCH).for_each(|c| chance.shuffle(c));
+    let mut all: Vec<Batch> = each
+        .chunks_exact(BATCH)
+        .map(|c| {
+            let n = c.iter().map(|i| frames[*i]).min().unwrap_or(0).min(MOST);
+            // Two pitches to a row of what is said, so it begins at a row.
+            let lines = c
+                .iter()
+                .map(|i| (*i, chance.below((frames[*i] - n) / 2 + 1) * 2));
+            Batch {
+                frames: n,
+                lines: lines.collect(),
+            }
+        })
+        .collect();
+    chance.shuffle(&mut all);
+    all
+}
+
+/// The losses of a step: the nine networks', then of the voice how badly it
+/// passes, how unlike it is to them, its mel and how far the words are from
+/// the recording.
+pub const LOSSES: [&str; 5] = ["against", "fooled", "unlike", "mel", "apart"];
+
+#[derive(Clone, Copy, Debug)]
+pub struct Told {
+    pub step: usize,
+    pub losses: [f32; 5],
+    pub took: Duration,
+}
+
+pub struct Plan<'a> {
+    /// The voice to begin with, and what it is taught against
+    /// ([`crate::bundle::base`]).
+    pub base: &'a Path,
+    pub lesson: &'a Path,
+    /// `going.safetensors` is where it is, and `voice-STEP.safetensors` what
+    /// it was at each [`Plan::keep`].
+    pub out: &'a Path,
+    pub steps: usize,
+    /// Steps from one voice that is kept to the next.
+    pub keep: usize,
+    /// Stop here and keep the place.
+    pub until: Option<Instant>,
+    /// How long the device is left alone after each step, as a share of it.
+    pub rest: f32,
+    pub seed: u64,
+}
+
+/// Teaches until `plan.steps`, or until `on` answers false or the time is up.
+/// It tells the last step made. The same plan goes on from there.
+pub fn teach<B: AutodiffBackend>(
+    plan: &Plan<'_>,
+    device: &B::Device,
+    on: &mut dyn FnMut(Told) -> bool,
+) -> Result<usize> {
+    let lines = lines(plan.lesson)?;
+    let frames: Vec<usize> = lines.iter().map(Line::frames).collect();
+    let sizes: Vec<Vec<f32>> = lines.iter().map(|l| spectrum::sizes(&l.wave)).collect();
+    fs::create_dir_all(plan.out)?;
+    let going = plan.out.join("going.safetensors");
+    let asked = format!(
+        "{} lines, {} frames, seed {}",
+        lines.len(),
+        frames.iter().sum::<usize>(),
+        plan.seed
+    );
+    let (mut all, about) = load(if going.exists() { &going } else { plan.base })?;
+    let mut step = 0;
+    if going.exists() {
+        let had = about.get("asked").context("not a place to go on from")?;
+        ensure!(
+            *had == asked,
+            "it was begun with {had}, and this is {asked}"
+        );
+        step = about.get("step").context("no step")?.parse()?;
+    }
+    let mut voice = Side::<B>::take(&mut all, "voice.", device);
+    let mut against = Side::<B>::take(&mut all, "against.", device);
+    drop(all);
+    let hears = spectrum::Judge::<B>::new(device);
+    let keep = |step: usize, voice: &Side<B>, against: &Side<B>, whole: bool| -> Result<()> {
+        if step.is_multiple_of(plan.keep) || whole {
+            let mut all = Named::new();
+            voice.put("", false, &mut all)?;
+            all.retain(|k, _| !k.starts_with("enc_q."));
+            let said: Vec<f32> = lines.iter().flat_map(|l| &l.said).copied().collect();
+            let hz: Vec<f32> = lines.iter().flat_map(|l| &l.hz).copied().collect();
+            all.insert("hers.said".into(), (vec![said.len()], said));
+            all.insert(
+                "hers.middle".into(),
+                (vec![1], vec![middle(&hz).unwrap_or(0.)]),
+            );
+            write(
+                &plan.out.join(format!("voice-{step:06}.safetensors")),
+                &all,
+                HashMap::new(),
+            )?;
+        }
+        let mut all = Named::new();
+        voice.put("voice.", true, &mut all)?;
+        against.put("against.", true, &mut all)?;
+        let about = HashMap::from([
+            ("asked".into(), asked.clone()),
+            ("step".into(), step.to_string()),
+        ]);
+        write(&going, &all, about)
+    };
+    let mut batches = round(&frames, 0);
+    let (many, mut now) = (batches.len(), usize::MAX);
+    ensure!(many > 0, "too few lines to make a batch");
+    while step < plan.steps {
+        let began = Instant::now();
+        if now != step / many {
+            now = step / many;
+            batches = round(
+                &frames,
+                plan.seed.wrapping_mul(1_000_003).wrapping_add(now as u64),
+            );
+        }
+        let batch = &batches[step % many];
+        let mut chance = Chance(plan.seed ^ (step as u64 + 1).wrapping_mul(0x2545_f491_4f6c_dd1d));
+        let losses = one_step(
+            &lines,
+            &sizes,
+            batch,
+            &hears,
+            &mut voice,
+            &mut against,
+            step + 1,
+            { RATE_AT_FIRST * SLOWER.powi(now as i32) },
+            &mut chance,
+            device,
+        )?;
+        step += 1;
+        let took = began.elapsed();
+        let go = on(Told { step, losses, took }) && plan.until.is_none_or(|t| Instant::now() < t);
+        let last = !go || step == plan.steps;
+        if last || step.is_multiple_of(plan.keep.min(100)) {
+            keep(step, &voice, &against, last)?;
+        }
+        if !go {
+            break;
+        }
+        if plan.rest > 0. {
+            std::thread::sleep(took.mul_f32(plan.rest));
+        }
+    }
+    Ok(step)
+}
+
+#[expect(clippy::too_many_arguments, reason = "one step of one loop")]
+fn one_step<B: AutodiffBackend>(
+    lines: &[Line],
+    sizes: &[Vec<f32>],
+    batch: &Batch,
+    hears: &spectrum::Judge<B>,
+    voice: &mut Side<B>,
+    against: &mut Side<B>,
+    step: usize,
+    rate: f64,
+    chance: &mut Chance,
+    device: &B::Device,
+) -> Result<[f32; 5]> {
+    let (b, n) = (batch.lines.len(), batch.frames);
+    let parts: Vec<Range<usize>> = (0..b)
+        .map(|_| {
+            let from = chance.below(n - PART + 1);
+            from..from + PART
+        })
+        .collect();
+    let (mut said, mut tune, mut real, mut wave, mut sine) =
+        (vec![], vec![], vec![], vec![], vec![]);
+    for ((i, from), part) in batch.lines.iter().zip(&parts) {
+        let line = &lines[*i];
+        for t in *from..from + n {
+            said.extend_from_slice(&line.said[t / 2 * content::WIDE..][..content::WIDE]);
+            tune.push(make::step(line.hz[t]));
+        }
+        // By size and then by moment, as the convolutions take them.
+        let rows = &sizes[*i][from * spectrum::SIZES..][..n * spectrum::SIZES];
+        real.extend(
+            (0..spectrum::SIZES).flat_map(|s| (0..n).map(move |t| rows[t * spectrum::SIZES + s])),
+        );
+        let at = from + part.start;
+        wave.extend_from_slice(&line.wave[at * HOP..][..PART * HOP]);
+        sine.extend(make::sine(
+            &line.hz[at..at + PART],
+            &chance.normal(PART * HOP),
+        ));
+    }
+    let up = |v: Vec<f32>, shape: [usize; 3]| {
+        Tensor::<B, 3>::from_data(TensorData::new(v, shape), device)
+    };
+    let real = up(real, [b, spectrum::SIZES, n]);
+    let wave = up(wave, [b, 1, PART * HOP]);
+    let net = make::Make::load(&voice.leaves, true)?;
+    let made = net.teach(
+        up(said, [b, n, content::WIDE]),
+        Tensor::from_data(TensorData::new(tune, [b * n]), device),
+        real.clone(),
+        up(chance.normal(b * make::WIDE * n), [b, make::WIDE, n]),
+        up(sine, [b, 1, PART * HOP]),
+        &parts,
+    );
+    // First what tells the two apart, with nothing going back to the voice.
+    let judges = judge::Against::load(&against.leaves)?;
+    let caught = judge::caught(
+        &judges.apply(&wave),
+        &judges.apply(&made.sound.clone().detach()),
+    );
+    let first = caught.clone().detach();
+    against.learn(&caught.backward(), step, rate);
+    // Then the voice, with what tells them apart as it is now.
+    let judges = judge::Against::load(&against.still())?;
+    let (theirs, ours) = (judges.apply(&wave), judges.apply(&made.sound));
+    let fooled = judge::fooled(&ours);
+    let unlike = judge::unlike(&theirs, &ours);
+    let part =
+        |(i, r): (usize, &Range<usize>)| real.clone().narrow(0, i, 1).narrow(2, r.start, PART);
+    let real = Tensor::cat(parts.iter().enumerate().map(part).collect(), 0);
+    let mel = (hears.mels(real) - hears.mels(hears.sizes(made.sound)))
+        .abs()
+        .mean()
+        * MEL;
+    let told = Tensor::cat(
+        vec![
+            first,
+            fooled.clone(),
+            unlike.clone(),
+            mel.clone(),
+            made.apart.clone(),
+        ]
+        .into_iter()
+        .map(Tensor::detach)
+        .collect(),
+        0,
+    );
+    let told = numbers(told)?;
+    let whole = fooled + unlike + mel + made.apart;
+    voice.learn(&whole.backward(), step, rate);
+    Ok([told[0], told[1], told[2], told[3], told[4]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_round_has_every_line_and_never_runs_past_one() {
+        let frames: Vec<usize> = (0..163).map(|i| 41 + i * 7).collect();
+        let all = round(&frames, 5);
+        let mut seen = std::collections::BTreeSet::new();
+        for b in &all {
+            assert!(b.lines.len() == BATCH && (PART + 1..=MOST).contains(&b.frames));
+            for (i, from) in &b.lines {
+                assert!(from + b.frames <= frames[*i] && from.is_multiple_of(2));
+                seen.insert(*i);
+            }
+        }
+        // What does not fill a batch waits for another round.
+        assert!(seen.len() > 163 - BATCH);
+        let again = round(&frames, 5);
+        assert!(all.iter().zip(&again).all(|(a, b)| a.lines == b.lines));
+    }
+
+    #[cfg(feature = "cpu")]
+    #[test]
+    fn what_is_learnt_goes_down_the_slope() {
+        type B = burn::backend::Autodiff<burn::backend::NdArray>;
+        let mut all = Named::from([("x.a".to_string(), (vec![2], vec![1., -2.]))]);
+        let mut side = Side::<B>::take(&mut all, "x.", &Default::default());
+        for step in 1..=200 {
+            let x = side.leaves["a"].1.clone();
+            side.learn(&(x.clone() * x).sum().backward(), step, 0.02);
+        }
+        let mut out = Named::new();
+        side.put("x.", true, &mut out).unwrap();
+        assert!(
+            out["x.a"].1.iter().all(|x| x.abs() < 0.05),
+            "{:?}",
+            out["x.a"]
+        );
+        assert_eq!(out.len(), 3);
+    }
+}

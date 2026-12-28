@@ -10,7 +10,7 @@ use burn::tensor::{
     ops::ConvOptions,
 };
 
-use crate::layers::{Conv, Dense, Norm, Weights};
+use crate::layers::{Conv, Dense, Norm, Source, Weights};
 
 /// Layers kept, of 24.
 pub const LAYERS: usize = 6;

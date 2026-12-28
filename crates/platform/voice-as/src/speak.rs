@@ -8,7 +8,7 @@ use burn::tensor::{
     ops::{ConvOptions, ConvTransposeOptions},
 };
 
-use crate::layers::{Conv, Dense, Weights};
+use crate::layers::{Conv, Dense, Source, Weights};
 
 /// How much longer each step makes it, and its kernel. 320 in all.
 const STEPS: [(usize, usize); 4] = [(10, 20), (8, 16), (2, 4), (2, 4)];

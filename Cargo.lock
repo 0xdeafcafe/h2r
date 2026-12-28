@@ -15267,8 +15267,10 @@ name = "voice-as"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "audio",
  "burn",
  "hound",
+ "rustfft",
  "safetensors",
  "serde_json",
 ]

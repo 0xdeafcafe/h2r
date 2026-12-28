@@ -45,8 +45,10 @@ workspace_library(
         "//build/third-party/rust:anyhow",
         "//build/third-party/rust:burn",
         "//build/third-party/rust:hound",
+        "//build/third-party/rust:rustfft",
         "//build/third-party/rust:safetensors",
         "//build/third-party/rust:serde_json",
+        "//crates/platform/audio:audio",
     ],
 )
 
@@ -67,8 +69,10 @@ workspace_test(
         "//build/third-party/rust:anyhow",
         "//build/third-party/rust:burn",
         "//build/third-party/rust:hound",
+        "//build/third-party/rust:rustfft",
         "//build/third-party/rust:safetensors",
         "//build/third-party/rust:serde_json",
+        "//crates/platform/audio:audio",
     ],
 )
 
@@ -89,8 +93,10 @@ workspace_binary(
         "//build/third-party/rust:anyhow",
         "//build/third-party/rust:burn",
         "//build/third-party/rust:hound",
+        "//build/third-party/rust:rustfft",
         "//build/third-party/rust:safetensors",
         "//build/third-party/rust:serde_json",
+        "//crates/platform/audio:audio",
         ":voice-as",
     ],
 )
@@ -112,8 +118,10 @@ workspace_test(
         "//build/third-party/rust:anyhow",
         "//build/third-party/rust:burn",
         "//build/third-party/rust:hound",
+        "//build/third-party/rust:rustfft",
         "//build/third-party/rust:safetensors",
         "//build/third-party/rust:serde_json",
+        "//crates/platform/audio:audio",
         ":voice-as",
     ],
 )

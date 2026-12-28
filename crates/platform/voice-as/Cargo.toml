@@ -13,7 +13,9 @@ metal = ["wgpu", "burn/metal"]
 
 [dependencies]
 anyhow = "1"
-burn = { version = "=0.20.1", default-features = false, features = ["std"] }
+audio = { path = "../audio", default-features = false }
+burn = { version = "=0.20.1", default-features = false, features = ["std", "autodiff"] }
 hound = "3.5"
+rustfft = "6.4"
 safetensors = "0.7"
 serde_json = "1"

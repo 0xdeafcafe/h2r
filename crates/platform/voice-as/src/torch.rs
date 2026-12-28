@@ -22,8 +22,11 @@ enum Value {
     List(Vec<Value>),
     Dict(Vec<(Value, Value)>),
     Tensor(Place),
-    /// The numbers of a tensor, by their file in the zip.
-    Store(String),
+    /// The numbers of a tensor, by their file in the zip, and whether they
+    /// are of 16 bits.
+    Store(String, bool),
+    /// Numbers that are no weights, such as counts.
+    Other,
     Mark,
 }
 
@@ -33,6 +36,7 @@ struct Place {
     store: String,
     skip: usize,
     shape: Vec<usize>,
+    half: bool,
 }
 
 /// An open file and what it says it holds.
@@ -229,11 +233,13 @@ fn pickle(b: &[u8]) -> Result<Value> {
                 let [Value::Text(what), Value::Name(kind), Value::Text(key), ..] = &l[..] else {
                     bail!("a store that is not described")
                 };
-                ensure!(
-                    what == "storage" && kind == "torch.FloatStorage",
-                    "expected 32-bit numbers, got {kind}"
-                );
-                stack.push(Value::Store(key.clone()));
+                ensure!(what == "storage", "expected numbers, got {what}");
+                stack.push(match kind.as_str() {
+                    "torch.FloatStorage" => Value::Store(key.clone(), false),
+                    "torch.HalfStorage" => Value::Store(key.clone(), true),
+                    "torch.LongStorage" | "torch.IntStorage" | "torch.BoolStorage" => Value::Other,
+                    _ => bail!("expected numbers of 16 or 32 bits, got {kind}"),
+                });
             }
             b'R' => {
                 let args = pop(&mut stack)?;
@@ -252,9 +258,10 @@ fn called(call: &Value, args: Value) -> Result<Value> {
     };
     match name.as_str() {
         "collections.OrderedDict" => Ok(Value::Dict(vec![])),
+        "torch._utils._rebuild_tensor_v2" if args.first() == Some(&Value::Other) => Ok(Value::None),
         "torch._utils._rebuild_tensor_v2" => {
             let [
-                Value::Store(store),
+                Value::Store(store, half),
                 Value::Int(skip),
                 Value::List(shape),
                 Value::List(stride),
@@ -281,6 +288,7 @@ fn called(call: &Value, args: Value) -> Result<Value> {
                 store: store.clone(),
                 skip: usize::try_from(*skip)?,
                 shape,
+                half: *half,
             }))
         }
         _ => Ok(Value::None),
@@ -304,6 +312,18 @@ fn gather(v: Value, name: &str, out: &mut BTreeMap<String, Place>) {
             }
         }
         _ => {}
+    }
+}
+
+/// A number of 16 bits as one of 32.
+fn whole(x: u16) -> f32 {
+    let sign = if x & 0x8000 == 0 { 1. } else { -1. };
+    let (high, low) = (i32::from(x >> 10 & 31), f32::from(x & 0x3ff) / 1_024.);
+    sign * match high {
+        0 => low * 2_f32.powi(-14),
+        31 if low == 0. => f32::INFINITY,
+        31 => f32::NAN,
+        _ => (1. + low) * 2_f32.powi(high - 15),
     }
 }
 
@@ -342,15 +362,21 @@ impl Weights {
             .parts
             .get(&format!("data/{}", place.store))
             .with_context(|| format!("the numbers of {name} are not there"))?;
-        ensure!((place.skip + count) * 4 <= size, "{name} is cut short");
-        let mut bytes = vec![0; count * 4];
+        let each = if place.half { 2 } else { 4 };
+        ensure!((place.skip + count) * each <= size, "{name} is cut short");
+        let mut bytes = vec![0; count * each];
         self.file
-            .seek(SeekFrom::Start(from + place.skip as u64 * 4))?;
+            .seek(SeekFrom::Start(from + (place.skip * each) as u64))?;
         self.file.read_exact(&mut bytes)?;
-        let numbers = bytes
-            .chunks_exact(4)
-            .map(|x| f32::from_le_bytes([x[0], x[1], x[2], x[3]]))
-            .collect();
+        let numbers = if place.half {
+            let two = bytes.chunks_exact(2);
+            two.map(|x| whole(u16::from_le_bytes([x[0], x[1]])))
+                .collect()
+        } else {
+            let four = bytes.chunks_exact(4);
+            four.map(|x| f32::from_le_bytes([x[0], x[1], x[2], x[3]]))
+                .collect()
+        };
         Ok((place.shape.clone(), numbers))
     }
 }
@@ -378,14 +404,29 @@ mod tests {
             store: "5".into(),
             skip: 2,
             shape: vec![2, 2],
+            half: false,
         };
         assert_eq!(out, BTreeMap::from([("g.w".into(), want)]));
     }
 
     #[test]
+    fn numbers_of_16_bits_are_read_and_counts_left_out() {
+        let mut out = BTreeMap::new();
+        gather(pickle(&weights("HalfStorage", 2)).unwrap(), "", &mut out);
+        assert!(out["g.w"].half);
+        out.clear();
+        gather(pickle(&weights("LongStorage", 2)).unwrap(), "", &mut out);
+        assert!(out.is_empty());
+        let got = [0x3c00, 0xc000, 0x3555, 0x0001, 0x7bff, 0].map(whole);
+        assert_eq!(got[..2], [1., -2.]);
+        assert!((got[2] - 1. / 3.).abs() < 1e-4);
+        assert_eq!(got[3..], [2_f32.powi(-24), 65_504., 0.]);
+    }
+
+    #[test]
     fn what_is_not_plain_weights_is_refused() {
         assert!(pickle(&weights("FloatStorage", 7)).is_err());
-        assert!(pickle(&weights("LongStorage", 2)).is_err());
+        assert!(pickle(&weights("QUInt8Storage", 2)).is_err());
         assert!(pickle(b"\x80\x02i").is_err());
         assert!(pickle(b"\x80\x02").is_err());
     }

@@ -3,10 +3,13 @@
 //! of the moments most like it in recordings of the other person, so the
 //! words, the timing and the tune stay and the voice is theirs. Nothing is
 //! taught. Nothing is fetched.
+pub mod act;
 pub mod audio;
 pub mod bundle;
+pub mod clear;
 mod hear;
 mod layers;
+pub mod measure;
 mod speak;
 pub mod torch;
 
@@ -58,6 +61,7 @@ impl<B: Backend> Voice<B> {
         let w = layers::Weights::<B> {
             file: &SafeTensors::deserialize(&bytes)?,
             device: &device,
+            under: "",
         };
         Ok(Self {
             hear: hear::Hear::load(&w)?,
@@ -83,9 +87,9 @@ impl<B: Backend> Voice<B> {
         numbers(self.speak.apply(self.up(rows)))
     }
 
-    /// Each row of `line` as the average of the `near` rows of `pool` that
-    /// point the way it does.
-    pub fn swap(&self, line: &Rows, pool: &Rows, near: usize) -> Result<Rows> {
+    /// For each row of `line`, the `near` rows of `pool` that point most the
+    /// way it does, the nearest first.
+    pub fn nearest(&self, line: &Rows, pool: &Rows, near: usize) -> Result<Vec<Vec<usize>>> {
         let count = pool.count();
         ensure!(
             (1..=count).contains(&near),
@@ -97,21 +101,31 @@ impl<B: Backend> Voice<B> {
             x / long.clamp_min(1e-8)
         };
         let scores = numbers(unit(line).matmul(unit(pool).transpose()))?;
-        let mut out = Vec::with_capacity(line.0.len());
-        for row in scores.chunks_exact(count) {
-            let best = highest(row, near);
-            out.extend(
-                (0..WIDE)
-                    .map(|c| best.iter().map(|i| pool.0[i * WIDE + c]).sum::<f32>() / near as f32),
-            );
-        }
-        Ok(Rows(out))
+        Ok(scores
+            .chunks_exact(count)
+            .map(|row| highest(row, near))
+            .collect())
+    }
+
+    /// Each row of `line` as the average of the `near` rows of `pool` that
+    /// point the way it does.
+    pub fn swap(&self, line: &Rows, pool: &Rows, near: usize) -> Result<Rows> {
+        Ok(average(pool, &self.nearest(line, pool, near)?))
     }
 
     fn up(&self, rows: &Rows) -> Tensor<B, 2> {
         let data = TensorData::new(rows.0.clone(), [rows.count(), WIDE]);
         Tensor::from_data(data, &self.device)
     }
+}
+
+/// The average of the rows of `pool` that each list names.
+pub fn average(pool: &Rows, lists: &[Vec<usize>]) -> Rows {
+    let row = |list: &Vec<usize>| {
+        let one = |c| list.iter().map(|i| pool.0[i * WIDE + c]).sum::<f32>() / list.len() as f32;
+        (0..WIDE).map(one).collect::<Vec<_>>()
+    };
+    Rows(lists.iter().flat_map(row).collect())
 }
 
 fn numbers<B: Backend, const N: usize>(x: Tensor<B, N>) -> Result<Vec<f32>> {
