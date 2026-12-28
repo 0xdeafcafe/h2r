@@ -7,9 +7,9 @@ Tests: `ui::screens::devices`, `app::device_hub`, `api::tests::devices_tests`, `
 
 | Devices | Game | What is on it |
 |---|---|---|
-| Name and status, model on hover | Transport, current game and live picture | Play latest and free space |
+| Name and status, model on hover | Transport, current game and live picture | Free space |
 | Other computers | Frame times and memory | Maps, packages and saves |
-| Connection and Details | Game log and Command | Crashes |
+| Connection and Details | Game log and Command | Next start with Play latest, Crashes |
 
 When the game stops the document shows the device, Play and the stages of
 the last command. Details opens in that space too. The game log has its own
@@ -140,9 +140,14 @@ that only the device has is asked about before it is removed.
 
 ## Setting one up
 
-**Add a device** asks what kind it is, then has its steps (`Need::of`). A step
+With no devices listed, setup is available while discovery runs. The right
+pane shows how to connect each kind. With devices listed, **Add a device**
+opens the same choices. **Continue setup** returns to unfinished checks.
+The connection pane shows a single matching device or the confirmed one.
+
+Choosing a kind opens its steps (`Need::of`). A step
 ticks itself off when it is seen to be done. One that can't be seen from here
-waits for **It is done**. Checks shows the disc defaults and the outcome of each
+waits for **It is done**. Setup checks shows the disc defaults and the outcome of each
 check. Setup history records elapsed time, the check name and its outcome.
 Only **Allow** grants game access. Trust is given on the unlocked phone.
 A manual team ID stays a draft until **Use this team** or Return. It takes

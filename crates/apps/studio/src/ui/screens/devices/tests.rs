@@ -135,6 +135,9 @@ fn the_running_game_has_transport_above_the_log_and_contents_alongside() {
         assert!(has(h, "win:pane-devices-game-log"));
         assert!(has(h, "Play latest###device-play"));
         assert!(has(h, "###device-item-m1"));
+        let ([_, _, _, end], _) = h.scene.find("win:##device-contents").unwrap();
+        let ([_, play, _, _], _) = h.scene.find("###device-play").unwrap();
+        assert!(play >= end, "Next start stays below the files");
         h.capture(app, 2).unwrap();
         h.step(app, &click("##device-pause")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::Pause { device: "tv".into() }));
@@ -280,6 +283,7 @@ fn game_access_waits_for_allow_after_signing() {
         h.step(app, &click("###devices-add")).unwrap();
         h.frames(app, 3).unwrap();
         assert!(has(h, "win:##setup-checks") && has(h, "##setup-event-0"));
+        assert!(has(h, "win:##devices-connection"), "one phone matches the ongoing setup");
         assert!(!has(h, "##device-need-typed") && !has(h, "###device-need-said"));
         assert!(!asked.borrow().iter().any(|op| matches!(op, Ask::Need { need: Need::Link, .. })));
         h.step(app, &click("Allow###device-need-act")).unwrap();
@@ -309,14 +313,29 @@ fn a_set_up_that_is_done_plays_on_the_device() {
 fn no_devices_yet_shows_what_can_be_played_on() {
     state("none", || Board { looked: true, ..Board::default() }, |h, _, _| {
         assert!(has(h, "###device-kind-apple-tv"));
-        assert!(has(h, "win:pane-devices-running"));
+        assert!(has(h, "win:pane-devices-connect"));
+        assert!(!has(h, "win:pane-devices-running"));
+        assert!(!has(h, "###devices-add"), "the document already shows the choices");
     });
 }
 
 #[test]
-fn a_look_says_that_it_looks() {
-    state("looking", || Board { looks: true, ..Board::default() }, |h, _, _| {
-        assert!(!has(h, "###device-kind-apple-tv"), "nobody knows yet that there are none");
+fn setup_can_start_while_discovery_runs() {
+    state("looking", || Board { looks: true, ..Board::default() }, |h, app, asked| {
+        assert!(has(h, "win:pane-devices-connect"));
+        for kind in Kind::ALL {
+            let ([_, top, _, bottom], _) = h.scene.find(&format!("###device-kind-{}", kind.key())).unwrap();
+            assert!((20.0..=22.0).contains(&(bottom - top)));
+        }
+        h.step(app, &click("###device-kind-quest")).unwrap();
+        assert_eq!(asked.borrow().last(), Some(&Ask::SetUp { kind: Kind::Quest }));
+        h.frames(app, 3).unwrap();
+        assert!(has(h, "win:##setup-checks"));
+        assert!(!has(h, "win:pane-devices-connect"));
+        app.devices.board.devices = stand_in::devices();
+        h.frames(app, 3).unwrap();
+        assert!(!has(h, "win:##devices-connection"), "two headsets, no confirmed device yet");
+        assert!(has(h, "win:##setup-checks"), "discovery must not replace a setup in progress");
     });
 }
 

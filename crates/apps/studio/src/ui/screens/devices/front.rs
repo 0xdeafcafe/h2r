@@ -15,7 +15,7 @@ use crate::ui::kit::stages::{self, Mark, Stop};
 use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, text};
+use crate::ui::kit::touch::{end_at, scroll, text};
 use crate::ui::kit::words::Words;
 use crate::ui::shell::Cx;
 
@@ -76,15 +76,20 @@ impl Devices {
     }
 
     pub(super) fn contents(&mut self, cx: &mut Cx<'_, '_>) {
-        let Some(device) = cx.app.devices.shown().cloned() else {
-            said(cx.ui, None, "Pick a device to see what it holds.");
-            return;
-        };
-        if self.watching(cx.app, &device) {
-            end_at(cx.ui, [cx.ui.cursor_screen_pos()[0], cx.ui.cursor_screen_pos()[1] + space::EDGE]);
-            self.play_button(cx, &device, cx.ui.content_region_avail()[0]);
+        let Some(device) = cx.app.devices.shown().cloned() else { return };
+        let (ui, [width, height]) = (cx.ui, cx.room);
+        let watching = self.watching(cx.app, &device);
+        // Keep Play in reach when there are more files than fit in the pane.
+        let footer = size::BAND + size::BIG_BUTTON + 3.0 * size::ROW + 3.0 * space::EDGE;
+        let list = if watching { (height - footer).max(height * 0.5) } else { height };
+        scroll(ui, "##device-contents", [width, list], || self.on_it(cx, &device));
+        if watching {
+            scroll(ui, "##device-next", [width, 0.0], || {
+                crate::ui::kit::row::group(ui, "Next start");
+                end_at(ui, [ui.cursor_screen_pos()[0], ui.cursor_screen_pos()[1] + space::EDGE]);
+                self.play_button(cx, &device, ui.content_region_avail()[0]);
+            });
         }
-        self.on_it(cx, &device);
     }
 
     /// Its picture, its name, whether it is here and what is on it.
@@ -259,8 +264,7 @@ impl Devices {
         kept.is_ok()
     }
 
-    /// The document with no device in it: it looks, or it can't, or it shows
-    /// what can be added.
+    /// Setup can start while discovery is still in progress.
     pub(super) fn nothing(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
         let hub = &cx.app.devices;
@@ -269,13 +273,8 @@ impl Devices {
             feedback::empty(ui, "devices-none", Icon::Device, "ick can't reach devices here", hint, None, room);
             return;
         }
-        if !hub.board.looked && hub.board.blind.is_empty() {
-            let hint = "On the cables and the network. It takes a few seconds";
-            feedback::empty(ui, "devices-looking", Icon::Device, "Looking for your devices", hint, None, room);
-            return;
-        }
-        crate::ui::kit::touch::scroll(ui, "##device-none", room, || {
-            self.kinds(cx, "Play on a device of your own", "An iPhone, an iPad, an Apple TV, a Quest or an Xbox. Pick one, and ick goes through what it needs");
+        scroll(ui, "##device-none", room, || {
+            self.kinds(cx);
             self.refused(ui, "");
         });
     }

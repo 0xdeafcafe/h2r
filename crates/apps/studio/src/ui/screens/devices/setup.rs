@@ -17,8 +17,7 @@ use crate::app::device_hub::told;
 use crate::devices::{Ask, Kind, Met, Need, SetUp};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::Card;
-use crate::ui::kit::device::Model;
+use crate::ui::kit::row::Row;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{TextField, returned};
 use crate::ui::kit::icon::Icon;
@@ -93,20 +92,20 @@ impl State {
     }
 }
 
-/// What a kind is there to do, on its card.
-fn about(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Phone => "The game on a phone, with touch or a controller",
-        Kind::Tablet => "The game on a tablet, with touch or a controller",
-        Kind::AppleTv => "The game on the television, with a controller",
-        Kind::Quest => "The game in the headset, with no computer",
-        Kind::Xbox => "The game on an Xbox Series console in Developer Mode",
+/// The first connection differs from reconnecting a paired device.
+pub(super) fn connect(ui: &Ui) {
+    let apple = told::kind_off(Kind::Phone, host_shell::host()).is_none();
+    if apple {
+        words::group_header(ui, "iPhone or iPad");
+        super::said(ui, None, "Connect it by USB, unlock it and tap Trust when asked.");
+        words::group_header(ui, "Apple TV");
+        super::said(ui, None, "Join the same network and open Settings > Remotes and Devices > Remote App and Devices.");
     }
+    words::group_header(ui, "Quest");
+    super::said(ui, None, "Connect it by USB and put it on to see the prompts.");
+    words::group_header(ui, "Xbox");
+    super::said(ui, None, "Open Dev Home on the console and find its network address.");
 }
-
-/// The model a kind is shown by before one of them is known: none, so that
-/// it has its maker's mark and not the picture of another model.
-const NO_MODEL: &str = "";
 
 impl Devices {
     pub(super) fn checks(&self, cx: &Cx<'_, '_>) {
@@ -155,7 +154,7 @@ impl Devices {
 
     pub(super) fn setup_page(&mut self, cx: &mut Cx<'_, '_>) {
         match cx.app.devices.board.set_up.clone() {
-            None => self.kinds(cx, "Add a device", "What do you want to play on? What is set up already is in the list at the left"),
+            None => self.kinds(cx),
             Some(now) => self.steps(cx, &now),
         }
         self.refused(cx.ui, "");
@@ -172,9 +171,8 @@ impl Devices {
         end_at(ui, [x, ui.item_rect_max()[1] + PAD]);
     }
 
-    /// Every kind of device as a card.
-    pub(super) fn kinds(&mut self, cx: &mut Cx<'_, '_>, words: &str, about_all: &str) {
-        self.title(cx, words, about_all);
+    pub(super) fn kinds(&mut self, cx: &mut Cx<'_, '_>) {
+        self.title(cx, "Set up a device", "Choose what to play on. Setup checks the connection and guides you through each step.");
         let ui = cx.ui;
         let width = (ui.content_region_avail()[0] - 2.0 * PAD).min(size::FORM_W);
         let host = host_shell::host();
@@ -183,12 +181,21 @@ impl Devices {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + PAD, y]);
             let id = format!("device-kind-{}", kind.key());
-            let off = told::kind_off(kind, host);
-            let note = off.as_deref().unwrap_or(about(kind));
-            let card = Card { id: &id, tip: Tip::new(kind.words(), about(kind)), note, picture: None, icon: Icon::Device, selected: false, off: off.as_deref() };
-            let model = Model::new(kind, NO_MODEL);
-            let on = card.drawn(ui, width, 48.0, |at, [w, h]| model.plate(ui, &cx.studio.fonts, [at[0] - w * 0.5, at[1] - h * 0.5], [w, h], 1.0));
-            end_at(ui, [x, on.max[1] + space::ICON]);
+            let off = told::kind_off(kind, host).or_else(|| (!cx.app.devices.has_machine()).then(|| "Device setup is unavailable here".into()));
+            let (icon, note) = match kind {
+                Kind::Phone | Kind::Tablet => (Icon::Device, "Touch or controller"),
+                Kind::AppleTv => (Icon::Device, "Controller"),
+                Kind::Quest => (Icon::Headset, "Standalone VR"),
+                Kind::Xbox => (Icon::Controller, "Series X or S"),
+            };
+            let note = match (cx.app.devices.has_machine(), off.is_some()) {
+                (false, _) => "Setup unavailable",
+                (true, true) => "Needs a Mac",
+                _ => note,
+            };
+            let on = Row::new(&id, kind.words()).list().icon(icon).note(note).off(off.as_deref())
+                .does("Start setup for this device").show_width(ui, width);
+            end_at(ui, [x, on.at.max[1]]);
             if on.clicked {
                 picked = Some(kind);
             }
@@ -208,9 +215,9 @@ impl Devices {
         };
         let left = now.needs.iter().filter(|(_, met)| !matches!(met, Met::Yes(_))).count();
         let about = match left {
-            0 => "Everything it needs is done".to_owned(),
-            1 => "One step left. It ticks itself off when it is seen to be done".to_owned(),
-            n => format!("{n} steps left. Each ticks itself off when it is seen to be done"),
+            0 => "All checks passed".to_owned(),
+            1 => "One step left".to_owned(),
+            n => format!("{n} steps left"),
         };
         self.title(cx, &words, &about);
         let [x, y] = ui.cursor_screen_pos();
