@@ -38,7 +38,21 @@ workspace_library(
     package = "video-file",
     tree = ":lib-tree",
     version = "0.1.0",
-    deps = [],
+    deps = [
+        "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:tempfile",
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:block2",
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-audio-types",
+            "//build/third-party/rust:objc2-core-foundation",
+            "//build/third-party/rust:objc2-core-media",
+            "//build/third-party/rust:objc2-core-video",
+            "//build/third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -51,5 +65,19 @@ workspace_test(
     package = "video-file",
     tree = ":test-tree",
     version = "0.1.0",
-    deps = [],
+    deps = [
+        "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:tempfile",
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:block2",
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-audio-types",
+            "//build/third-party/rust:objc2-core-foundation",
+            "//build/third-party/rust:objc2-core-media",
+            "//build/third-party/rust:objc2-core-video",
+            "//build/third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )

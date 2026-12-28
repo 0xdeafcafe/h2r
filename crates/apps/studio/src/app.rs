@@ -230,6 +230,7 @@ pub mod rules_view;
 pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
+pub mod film_render;
 pub(crate) mod colours;
 pub mod creatures;
 pub mod encounters;
