@@ -6,7 +6,7 @@ use super::{COLUMN, State, heading, states};
 use crate::theme::Fonts;
 use crate::ui::kit::art::Art;
 use crate::ui::kit::button::{Button, Tone};
-use crate::ui::kit::card::Shot;
+use crate::ui::kit::card::{Shot, ShotSize};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::splash::Splash;
@@ -41,7 +41,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts) {
                 icon: Icon::Film,
                 off: state.off(),
             };
-            shot.pick(ui, 140.0, state == State::Selected, "10:12");
+            shot.pick_as(ui, 140.0, state == State::Selected, "10:12", ShotSize::Shelf);
         });
         row("No picture", &mut |state| {
             Shot { id: "bare", tip: Tip::new("my_canyon", "Opens the level"), note: "Yours, 9 December", picture: None, icon: Icon::Level, off: state.off() }
@@ -136,6 +136,7 @@ fn second(ui: &Ui, fonts: &Fonts) {
     let steps = [("Add your disc", "Goes to it"), ("Open a level", "Goes to it"), ("Change something", "Goes to it")];
     let done = [true, false, false];
     start::steps(ui, "kit-step", &steps, &done);
+    start::step_outcome(ui, 0, start::stage(&done, 0), "Add your disc", "", "Ready", WIDE);
     start::step(ui, 1, start::stage(&done, 1), "Open a level", "Beaver Creek is a good first one: small, with a bit of everything.", WIDE);
     start::step(ui, 2, start::stage(&done, 2), "Change something", "Drag a rock, or the sun. It is kept in a package of your own.", WIDE);
     heading(ui, "Something under way, stage by stage");

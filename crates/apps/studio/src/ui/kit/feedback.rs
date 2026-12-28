@@ -182,7 +182,7 @@ fn message_lines(ui: &Ui, level: Level, words: &str, width: f32, wrap: bool) {
     };
     let [x, y] = ui.cursor_screen_pos();
     let width = width.max(1.0);
-    let row = size::TABLE_ROW;
+    let row = size::MESSAGE_ROW;
     let dl = theme::paint();
     let _clip = dl.clip([x, y], [x + width, ui.window_pos()[1] + ui.window_size()[1]]);
     icon::draw_on(ui, &dl, level.icon(), [x, mid(y, row, size::ICON)], size::ICON, 1.0);

@@ -52,20 +52,36 @@ pub(crate) fn levels(ui: &Ui, id: &str, all: &[(Level, usize, bool)]) -> Option<
 }
 
 const SEVERITY_WIDTH: f32 = 32.0;
-const MESSAGE_SHARE: f32 = 0.44;
-const LOCATION_SHARE: f32 = 0.25;
+
+/// Use the same layout for the heading and every row in the pane.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Layout {
+    Problems,
+    Menus,
+    Material,
+}
+
 const FOLD_ICON: f32 = 12.0;
 const FOLD_EDGE: f32 = 2.0;
 
-fn widths(room: f32) -> [f32; 4] {
+fn widths(room: f32, layout: Layout) -> [f32; 4] {
     let severity = room.min(SEVERITY_WIDTH);
-    let message = (room * MESSAGE_SHARE).floor().min(room - severity);
-    let location = (room * LOCATION_SHARE).floor().min(room - severity - message);
+    let (message, location) = match layout {
+        Layout::Problems => (room * 0.45, room * 0.28),
+        Layout::Menus => (room * 0.44, room * 0.25),
+        Layout::Material => {
+            // Keep the two fixed columns until the pane shrinks below the drawing.
+            let scale = (room / 880.0).min(1.0);
+            (330.0 * scale, 190.0 * scale)
+        }
+    };
+    let message = message.floor().min(room - severity);
+    let location = location.floor().min(room - severity - message);
     [severity, message, location, room - severity - message - location]
 }
 
-fn columns(room: f32) -> [Column<'static>; 4] {
-    let [severity, message, location, fix] = widths(room);
+fn columns(room: f32, layout: Layout) -> [Column<'static>; 4] {
+    let [severity, message, location, fix] = widths(room, layout);
     [
         Column { title: "", width: severity, right: false },
         Column { title: "What is wrong", width: message, right: false },
@@ -76,9 +92,13 @@ fn columns(room: f32) -> [Column<'static>; 4] {
 
 /// The list's head. Sort indices address the three text columns.
 pub(crate) fn head(ui: &Ui, id: &str, sorted: Option<(usize, bool)>) -> Option<usize> {
+    head_for(ui, id, sorted, Layout::Problems)
+}
+
+pub(crate) fn head_for(ui: &Ui, id: &str, sorted: Option<(usize, bool)>, layout: Layout) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
-    let columns = columns(w);
+    let columns = columns(w, layout);
     let severity = columns[0].width;
     let h = size::BAND;
     let dl = theme::paint();
@@ -159,9 +179,13 @@ impl<'a> Finding<'a> {
 
     /// Draw it across `ui`'s width. The touch is the row's, for its menu.
     pub(crate) fn show(&self, ui: &Ui) -> (Option<FindingHit>, Touch) {
+        self.show_in(ui, Layout::Problems)
+    }
+
+    pub(crate) fn show_in(&self, ui: &Ui, layout: Layout) -> (Option<FindingHit>, Touch) {
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0].max(1.0);
-        let columns = columns(w);
+        let columns = columns(w, layout);
         let [severity, message, location, fix_w] = columns.map(|c| c.width);
         let what = x + severity;
         let place = what + message;
@@ -244,11 +268,15 @@ mod tests {
 
     #[test]
     fn severity_has_its_own_column_and_the_action_takes_the_remainder() {
-        assert_eq!(widths(800.0), [32.0, 352.0, 200.0, 216.0]);
+        assert_eq!(widths(800.0, Layout::Problems), [32.0, 360.0, 224.0, 184.0]);
+        assert_eq!(widths(880.0, Layout::Material), [32.0, 330.0, 190.0, 328.0]);
+        assert_eq!(widths(800.0, Layout::Menus), [32.0, 352.0, 200.0, 216.0]);
         for room in [1.0, 32.0, 100.0, 300.0, 1600.0] {
-            let columns = widths(room);
-            assert_eq!(columns.iter().sum::<f32>(), room);
-            assert!(columns.iter().all(|&width| width >= 0.0));
+            for layout in [Layout::Problems, Layout::Material, Layout::Menus] {
+                let columns = widths(room, layout);
+                assert_eq!(columns.iter().sum::<f32>(), room);
+                assert!(columns.iter().all(|&width| width >= 0.0));
+            }
         }
     }
 }

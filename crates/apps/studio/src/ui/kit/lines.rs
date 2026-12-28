@@ -11,7 +11,7 @@ use super::touch::{Touch, fill, mid, past_tab, scroll, text, tight, touch};
 use crate::theme;
 
 /// A line's height: they stand closer than a list's rows.
-const LINE: f32 = 18.0;
+pub(crate) const LINE: f32 = 18.0;
 /// The room its time takes.
 const TIME: f32 = 48.0;
 const PROMPT: f32 = 16.0;

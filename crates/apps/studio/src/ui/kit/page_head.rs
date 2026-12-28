@@ -150,21 +150,22 @@ impl Band<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::app::App;
-    use crate::app::shell::LinkPage;
+    use dear_imgui_rs::Condition;
     use crate::headless::{Headless, ONE_CONTEXT};
 
-    /// Generate lightmaps keeps a head to explain the lifetime of the queue.
     #[test]
     fn page_heads_centre_every_part_on_one_line() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(mut h) = Headless::new([1280.0, 800.0], 1.0) else { return };
-        let mut app = App::new();
-        let page = LinkPage::GenerateLightmaps;
-        app.open_page(page.key()).unwrap();
-        h.frames(&mut app, 3).unwrap();
+        h.draw(|ui| {
+            ui.window("##page-head")
+                .size([720.0, 100.0], Condition::Always)
+                .build(|| {
+                    super::page_head(ui, crate::theme::type_glyph::tags_home(), "Tags", "All levels", 0.0).end();
+                });
+        }).unwrap();
         let heads = super::drawn();
-        let head = heads.iter().find(|d| d.title == page.title()).unwrap_or_else(|| panic!("no lightmap page head: {heads:?}"));
+        let head = heads.iter().find(|d| d.title == "Tags").expect("the sample heading");
         assert!((head.centre - head.top - super::band_h() * 0.5).abs() <= 0.5);
         assert!(head.parts.len() >= 2, "the glyph and the title");
         for (what, centre) in &head.parts {

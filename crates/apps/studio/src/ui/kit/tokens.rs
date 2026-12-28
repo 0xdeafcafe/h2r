@@ -412,6 +412,8 @@ pub(crate) mod size {
     /// A tree's or a list's row, and a level of its indent.
     pub(crate) const ROW: f32 = 20.0;
     pub(crate) const TABLE_ROW: f32 = 24.0;
+    /// Minimum band for an inline status or refusal, including its icon.
+    pub(crate) const MESSAGE_ROW: f32 = 24.0;
     pub(crate) const TWO_LINE_ROW: f32 = 44.0;
     pub(crate) const INDENT: f32 = 16.0;
     /// The room a row's arrow takes.
