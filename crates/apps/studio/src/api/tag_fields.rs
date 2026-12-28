@@ -996,8 +996,8 @@ const REFERENCE: MethodDef = def(
 
 const FORM: MethodDef = def(
     m::TAG_FORM,
-    "Drive and read the Tags tool's one-page form (fields::form) for a tag's element (`path`, a list element such as parts[1]; the root by default). `open` and `close` take list paths of that element to open or fold (`open` on an empty list does nothing); `all` opens or folds every list of the element (`closed` folds the lists inside them too); `element` picks the element a list shows, as its drop-down does, and opens the bar. With none it only reads. `blocks` is the element's bars in the page's order: each list's path, label, count and capacity, whether it is open, the element shown (`element`, `element_text` as the drop-down reads, `position` as `1 of 2`) and `buttons`, why each of Add, Insert, Duplicate, Delete and Delete all is off (null for one that is on; tag.block.add, .insert, .duplicate, .remove and .clear run them). `level` is what a list holds of the open level's own (tag.level.list has each value; tag.data's rows say it for a field): how many `values`, its nested lists' included, whether its `entries` are the level's own, and the words that say so; null for none. `notes` is the section notes the page shows in boxes. `in_project` is whether the tag differs from the disc's (its first edit brought it into the project; the head's scope chip and the Changes tab show its edits)",
-    r#"{"tag":"string|integer","path?":"string","open?":"[string]","close?":"[string]","all?":"open|closed","element?":"{path: string, index: integer}"}"#,
+    "Drive and read the Tags tool's one-page form (fields::form) for a tag's element (`path`, a list element such as parts[1]; the root by default). `open` and `close` take list paths of that element to open or fold (`open` on an empty list does nothing); `all` opens or folds every list of the element (`closed` folds the lists inside them too); `element` picks the element a list shows, and opens the bar. Its optional `picked` includes the index shown. Give `search` to open the drop-down with that text on the next draw, an empty string for all entries. A side list stays beside the fields. With none it only reads. `blocks` is the element's bars in the page's order: each list's path, label, count and capacity, whether it is open, the element shown (`element`, `element_text` as the drop-down reads, `position` as `1 of 2`) and `buttons`, why each of Add, Insert, Duplicate, Delete and Delete all is off (null for one that is on; tag.block.add, .insert, .duplicate, .remove and .clear run them). `level` is what a list holds of the open level's own (tag.level.list has each value; tag.data's rows say it for a field): how many `values`, its nested lists' included, whether its `entries` are the level's own, and the words that say so; null for none. `notes` is the section notes the page shows in boxes. `in_project` is whether the tag differs from the disc's (its first edit brought it into the project; the head's scope chip and the Changes tab show its edits)",
+    r#"{"tag":"string|integer","path?":"string","open?":"[string]","close?":"[string]","all?":"open|closed","element?":"{path: string, index: integer, picked?: [integer], search?: string}"}"#,
     r#"{"tag":"string","path":"string","in_project":"boolean","blocks":"[{path,label,count,capacity,open,element:integer|null,element_text:string|null,position,buttons:{add,insert,duplicate,delete,delete_all},level:{values,entries:boolean,text}|null}]","notes":"[{section,title,text}]"}"#,
     r#"{"tag":"weap","open":["parts"]}"#,
 );
@@ -1092,7 +1092,26 @@ fn form(app: &mut App, p: &P) -> Reply {
             if index >= u64::from(count) {
                 return Err(bad("element", format!("{given} has {count} elements")));
             }
-            Some((named, index as u32))
+            let index = index as u32;
+            let mut picked = vec![index];
+            if let Some(values) = v.get("picked") {
+                let invalid = || bad("element", "picked must list valid indices including the entry shown".into());
+                picked = values.as_array().ok_or_else(invalid)?.iter().map(|value| {
+                    let i = value.as_u64().filter(|i| *i < u64::from(count)).ok_or_else(invalid)?;
+                    Ok(i as u32)
+                }).collect::<Result<Vec<_>, agent_proto::RpcError>>()?;
+                picked.sort_unstable();
+                picked.dedup();
+                if !picked.contains(&index) {
+                    return Err(invalid());
+                }
+            }
+            let search = match v.get("search") {
+                None => None,
+                Some(Value::String(text)) if count > 1 => Some(text.clone()),
+                Some(_) => return Err(bad("element", "search takes text on a list of at least two entries".into())),
+            };
+            Some((named, index, picked, search))
         }
     };
     let shown = &mut app.tag_fields.form;
@@ -1111,9 +1130,10 @@ fn form(app: &mut App, p: &P) -> Reply {
     for (path, _) in &close {
         shown.set_open(tag, path, false);
     }
-    if let Some((path, index)) = &pick {
-        shown.set_element(tag, path, *index);
-        shown.set_open(tag, path, true);
+    if let Some((path, index, picked, search)) = pick {
+        shown.set_element(tag, &path, index);
+        shown.set_open(tag, &path, true);
+        shown.picker = Some(panel::form::Picker { tag, path, picked, search });
     }
     let paths: Vec<String> = lists.into_iter().map(|(path, _)| path).collect();
     // None of a map without a name of its own.

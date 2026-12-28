@@ -13,6 +13,7 @@ pub(crate) struct Title<'a> {
     /// Stable identifier of the displayed entry, alongside the combo's id.
     pub entry_id: &'a str,
     pub open_picker: bool,
+    pub search: Option<String>,
     pub open_menu: bool,
     pub nested: bool,
     pub table: bool,
@@ -155,11 +156,12 @@ impl BlockList<'_> {
                 on
             };
             let keys_here = (self.form_keys && !self.keyed) || (!self.form_keys && (on.focused || header.get().focused || self.here[0]));
-            let down = ui.io().key_alt() && ui.is_key_pressed_with_repeat(Key::DownArrow, false);
-            if !side && self.count > 1 && (title.open_picker || on.pressed || (on.clicked && on.focused) || (keys_here && down))
+            let down = ui.io().key_alt() && !ui.io().key_shift() && !ui.io().key_ctrl() && !ui.io().key_super()
+                && ui.is_key_pressed_with_repeat(Key::DownArrow, false);
+            if !side && self.count > 1 && (title.search.is_some() || title.open_picker || on.pressed || (on.clicked && on.focused) || (keys_here && down))
                 && !ui.is_popup_open(&popup)
             {
-                picked.search = Matches::default();
+                picked.search = Matches { typed: title.search.unwrap_or_default(), ..Matches::default() };
                 picked.sweep = None;
                 popup_anchor::open_popup_from(ui, &popup, popup_anchor::Rect { min: on.min, max: [on.max[0], bar.max[1]] });
             }
@@ -211,7 +213,7 @@ impl BlockList<'_> {
             } else { false };
             let anchor = popup_anchor::Rect { min: [end - SIDE, y], max: bar.max };
             if let Some(_menu) = menu::context_at(ui, self.id, anchor, context || more || on.menu_key(ui) || header.get().menu_key(ui)) {
-                hit = self.menu_at(ui, picked, None, n).or(hit);
+                hit = self.menu_at(ui, picked, None, n, n).or(hit);
             }
             *result = hit;
         }, || {
@@ -279,7 +281,8 @@ impl BlockList<'_> {
         let _popup = field::search_popup(ui, popup, self.id, tip, &mut picked.search.typed, w)?;
         popup_anchor::accent_edge();
         keys::own(false, true);
-        let active = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
+        let active = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS)
+            && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP_ID);
         let opening = ui.is_window_appearing();
         if active && !opening && ui.is_key_pressed_with_repeat(Key::Escape, false) {
             ui.close_current_popup();
@@ -307,6 +310,14 @@ impl BlockList<'_> {
         let enter = active && !opening && (ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false));
         let mut hit = None;
         let mut close = false;
+        // A modified click gives the rows the keyboard. Leave editing
+        // shortcuts with the search while somebody is typing in it.
+        if step.is_none() && active && !opening && !ui.is_item_active() && !ui.io().want_text_input() {
+            let commands = BlockList { form_keys: false, ..*self };
+            if !ui.io().key_alt() {
+                hit = commands.keyed(ui, picked, found, h);
+            }
+        }
         if enter && let Some(n) = preview {
             picked.press(n, false, false, found);
             hit = Some(ListHit::Picked);

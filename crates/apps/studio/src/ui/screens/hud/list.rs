@@ -97,7 +97,7 @@ impl List {
         scroll(ui, "##hud-pieces", cx.room, || {
             let entry = |n: usize| entries[n].clone();
             let cell = std::cell::RefCell::new(&mut *cx);
-            let more = |n: usize| {
+            let more = |n: usize, _: usize| {
                 let Some(p) = f.pieces.get(n) else { return };
                 let mut cx = cell.borrow_mut();
                 package::holds(&mut cx, name, p, f.off());

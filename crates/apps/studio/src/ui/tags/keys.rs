@@ -62,7 +62,11 @@ pub const TAG_PAGE: &[Key] = &[
     k("add", "Add an element", "+"),
     k("remove", "Delete the element", "\u{232b}"),
     k("move_up", "Move the element up", "\u{2325}\u{2191}"),
-    k("move_down", "Move the element down", "\u{2325}\u{2193}"),
+    k("list_open", "Open the list of entries", "⌥↓"),
+    k("move_down", "Move the picked entries down", "⇧⌥↓"),
+    k("list_table", "Show or hide the entry table", "⇧⌥T"),
+    k("list_sort", "Sort the table by name", "⇧⌥S"),
+    k("list_clear", "Delete all entries", "⇧⌥Delete"),
     k("play", "Toggle switch or play sound", "Space"),
 ];
 

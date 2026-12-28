@@ -514,3 +514,22 @@ fn the_clipboard_takes_a_chunk_and_says_where_it_is_from() {
     assert_eq!(e.code, code::REFUSED);
     assert!(e.message.contains("somewhere_else"), "{}", e.message);
 }
+
+#[test]
+fn form_queues_a_picker_and_validates_the_whole_selection() {
+    let t = Temp::new("form-picker");
+    let (mut app, mut api, weap) = weapon(&t);
+    let params = |picked: Value, search: Value| json!({
+        "tag": weap, "element": {"path": "parts", "index": 1, "picked": picked, "search": search}
+    });
+    let page = call(&mut api, &mut app, m::TAG_FORM, params(json!([1, 0, 0]), json!("kit")));
+    assert_eq!(page["blocks"][0]["element"], 1);
+    let request = app.tag_fields.form.picker.as_ref().unwrap();
+    assert_eq!(request.picked, [0, 1]);
+    assert_eq!(request.search.as_deref(), Some("kit"));
+    for bad in [params(json!([0]), json!("")), params(json!([1, 2]), json!("")), params(json!([1]), json!(1))] {
+        assert_eq!(code_of(api.call(&mut app, m::TAG_FORM, bad)), code::INVALID_PARAMS);
+    }
+    call(&mut api, &mut app, m::TAG_FORM, json!({"tag": weap, "close": ["parts"]}));
+    assert!(app.tag_fields.form.picker.is_none());
+}
