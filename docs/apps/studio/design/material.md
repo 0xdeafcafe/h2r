@@ -166,6 +166,8 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 | Building it | The preview keeps the last one, with a thin bar under its title |
 | Something is missing | The repair card shows the missing path, offers the nearest picture when there is one, and opens the picture picker for this level. Studio keeps the last working preview and shows its age. If a series of edits arrived before the first frame, the preview uses the latest valid graph from the undo history |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
+| A mask has no overlay | Problems offers to take the mask out, joining its base colour through. A chosen solid overlay counts as a value |
+| Colour and Reflection are both full white | Problems points to Surface when both values are known constants. It makes no claim about unknown picture samples |
 | At a limit | Problems identifies the excess node. Both previews retain the last valid graph |
 | A disc material with a part nobody knows | **Not known**, folded, lists it by its number, and what did not read, and why |
 

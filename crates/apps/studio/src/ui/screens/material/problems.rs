@@ -51,6 +51,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet) {
     let Some((wrong, fixes)) = asked else { return };
     if let Some(node) = wrong.node {
         sheet.go(node);
+        cx.show_pane("properties");
     }
     match wrong.fix {
         Some(Fix::Edit(_, ops)) if fixes => cx.actions.push(edit(id, ops)),
