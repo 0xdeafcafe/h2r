@@ -97,9 +97,10 @@ unchanged. Without a request the hooks neither copy nor hash the arena.
    `state.selection.checkpoints.capture_next()` before an eligible save.
    This leaves save timing and safety checks to the game. The `sim-ext`
    observer at `GAME_STATE_SAVE` copies the live records to the next slot.
-   After the game selects that slot, the campaign observer runs at
-   `GAME_STATE_WRITE_SLOT` (`0x2151f0`, return address `0x123e81`), before
-   staging or disk I/O. It checks AX against the slot index and compares
+   After the game selects that slot, the campaign hook runs at
+   `GAME_STATE_WRITE_SLOT` (`0x2151f0`, return address `0x123e81`), after
+   `larger-pools` has packed its pools into the block and before staging or
+   disk I/O. It checks AX against the slot index and compares
    the slot's `hs` record with the live VM. It copies the writer's exact
    `0x3fe000` bytes from the source and length at `0x5020dc` and `0x5020e0`.
 2. The ticket returns `Captured { slot, arena, records }`. The controller

@@ -3190,3 +3190,13 @@ fn numbers_inside_the_configuration_insert_do_not_keep_it() {
     assert!(new.is_subset(&old));
     assert_eq!(old.difference(&new).copied().collect::<Vec<_>>(), entries);
 }
+
+/// A checkpoint is hashed as it is copied, so its larger pools are in the
+/// block by then (docs/runtime/checkpoints.md).
+#[test]
+fn a_checkpoint_has_its_larger_pools_before_it_is_hashed() {
+    let plan = plan(&Case::full("")).unwrap();
+    let chain = plan.chains.values().find(|chain| chain.point.name == "GAME_STATE_WRITE_SLOT").expect("the writer is hooked");
+    assert_eq!(chain.before.first().map(|hook| hook.feature), Some(game::larger_pools::FEATURE));
+    assert!(chain.observe_before.is_empty(), "an observer runs before the pools are packed");
+}

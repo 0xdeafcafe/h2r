@@ -2768,15 +2768,18 @@ points! { ALL;
     /// writer `0x2151f0`.
     GAME_STATE_SAVE @ 0x0012_3e20: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// The checkpoint writer, after the four save callbacks. AX holds
-    /// the destination slot and the source arena has yet to be copied.
-    GAME_STATE_WRITE_SLOT @ 0x0021_51f0: [opaque], Optional; "docs/runtime/checkpoints.md";
+    /// the destination slot and the source arena has yet to be copied. Its one
+    /// caller pushes nothing and reads no answer.
+    GAME_STATE_WRITE_SLOT @ 0x0021_51f0: [fn(slot: ax) ret 0], Optional; "docs/runtime/checkpoints.md";
     /// Revert the game state to a saved slot.
     GAME_STATE_REVERT @ 0x0012_3f60: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Restore the whole game state from a saved image (header checked).
     GAME_STATE_RESTORE @ 0x0012_4380: [opaque], Optional; "docs/runtime/checkpoints.md";
     /// Run the state callbacks after a save, revert or full restore. On
-    /// the full restore path AL still holds the bulk read's result here.
-    GAME_STATE_FINISH_CALLBACKS @ 0x0019_9540: [opaque], Optional; "docs/runtime/checkpoints.md";
+    /// the full restore path AL still holds the bulk read's result here. EBX
+    /// holds the flags it pushes for each of the twenty callbacks; its callers
+    /// push nothing.
+    GAME_STATE_FINISH_CALLBACKS @ 0x0019_9540: [fn(flags: ebx) ret 0], Optional; "docs/runtime/checkpoints.md";
     /// Switch the structure BSP (prepare, dispose, load, publish): stdcall
     /// `(bsp, unload)`, the index an `i16` in the first word, `unload`
     /// (a byte) whether the old BSP's tag data is released. Returns at

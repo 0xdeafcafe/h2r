@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use content_hash::{Hasher, Sha256};
 use guest_layout::{GuestMemory, global, points};
+use hooks::Flow;
 use sim_bridge::sim_ext;
 use sim_world::ext::{self, HS, SimExt};
 
@@ -224,21 +225,26 @@ impl Prepared {
 pub(crate) fn hooks(b: &mut hooks::Builder, state: &Arc<super::State>) {
     let s = Arc::clone(state);
     b.raw()
-        .observe_before(
+        .before(
             &points::GAME_STATE_WRITE_SLOT,
             "capture paired checkpoint",
-            move |o| {
+            move |c| {
+                let guest = c.ctx.runtime().memory();
+                let (slot, from) = (c.cpu.eax as u16, guest.u32(c.cpu.esp).ok());
                 s.selection.checkpoints.write(|| {
                     // Only GAME_STATE_SAVE has just selected a slot and copied
                     // this tick's records. Refuse an unrelated writer invocation.
-                    if o.guest().u32(o.cpu.esp).ok() != Some(0x0012_3e81) {
+                    if from != Some(0x0012_3e81) {
                         return Err("unexpected checkpoint writer caller".into());
                     }
                     let script = engine::hs_runtime::save();
-                    capture(&*o.guest(), o.cpu.eax as u16, &ext::global(), &script)
+                    capture(&*guest, slot, &ext::global(), &script)
                 });
+                Ok(Flow::Continue)
             },
         )
+        // The block is hashed as it is copied: with the larger pools in it.
+        .after_feature(crate::larger_pools::FEATURE)
         .optional();
     let s = Arc::clone(state);
     b.raw()

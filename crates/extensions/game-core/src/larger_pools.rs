@@ -128,8 +128,8 @@ impl hooks::Feature for LargerPools {
                 }
                 Ok(Flow::Continue)
             })
-            // Before the paired checkpoint hashes the block it will be
-            // compared with.
+            // The paired checkpoint hashes the block after this
+            // (`campaigns::checkpoint::hooks`).
             .first()
             .optional();
         b.raw()
