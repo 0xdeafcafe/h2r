@@ -220,8 +220,8 @@ fn disc_tag_data_lined() -> Result<()> {
 }
 
 /// Pair the retail pages with a fixed set of fields. The latter guarantees
-/// an open dropdown, all three reference states and the same thirty bits at
-/// both widths, without writing anything to the disc tags.
+/// an open dropdown, all three reference states and compact and expanded
+/// flags at both widths, without writing anything to the disc tags.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn disc_tag_field_kinds() -> Result<()> {
@@ -301,15 +301,20 @@ fn disc_tag_field_kinds() -> Result<()> {
                 }
             }
         };
+        let flags = tag_tests::WEAP + 0x3c;
+        let visible = format!("###flags-{flags:x}-0");
+        let stars = format!("###flags-{flags:x}-28");
+        let lights = format!("###flags-{flags:x}-29");
+        let fold = format!("###flags-{flags:x}-fold");
         pose("fields", &[], &[
-            "###name-name", "##v", "None###choice", "Needler###choice", "kit###ref", "##ref-open", "###swatch", "Visible###flags-",
-        ], &[]);
+            "###name-name", "##v", "None###choice", "Needler###choice", "kit###ref", "##ref-open",
+            "##colour-swatch", &visible, &stars, &fold,
+        ], &[&lights]);
         pose("choice", &[click("Needler###choice")], &["Undefined###menu-choice-0", "Shotgun###menu-choice-1", "Rocket launcher###menu-choice-5"], &[]);
         pose("flags", &[
             Step::Key(dear_imgui_rs::Key::Escape, 1),
-            Step::Move("Visible###flags-".into()),
-            Step::Wheel(-30.0),
-        ], &["Lights###flags-"], &[]);
+            click(&fold),
+        ], &[&visible, &stars, &lights], &[]);
     }
     eprintln!("Tag field shots in {}", out.display());
     anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));

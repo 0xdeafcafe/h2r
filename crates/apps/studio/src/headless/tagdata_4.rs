@@ -315,8 +315,7 @@ fn list(h: &mut Headless, app: &mut App, tag: TagId, path: &str) -> Result<()> {
 }
 
 /// What opens a menu on the page: its kind, where it is, and the button
-/// that opens it (a section, a row, a list and an entry have theirs on a
-/// right-click).
+/// that opens it. A list also has More in its title.
 fn menus(h: &Headless, app: &App) -> Vec<(&'static str, String, Button)> {
     let form = app.tag_views.live.drawn.form.expect("data form");
     h.scene.items.iter().filter_map(|i| {
@@ -328,19 +327,24 @@ fn menus(h: &Headless, app: &App) -> Vec<(&'static str, String, Button)> {
             "tag-view" => "view",
             _ if id.starts_with("section-") => "section",
             _ if id.ends_with("-name") => "row",
-            _ if id.starts_with("list-") => match (list.next().map(str::parse::<u32>), list.next()) {
+            _ if id.starts_with("list-") => match (list.next(), list.next()) {
                 (None, _) => "list",
-                (Some(Ok(_)), None) => "element",
+                (Some("more"), None) => "list",
+                (Some(n), None) if n.parse::<u32>().is_ok() => "element",
                 _ if id.ends_with("-pick") && i.label.contains("###entry-") => "element",
                 _ => return None,
             },
             _ => return None,
         };
-        let button = if matches!(menu, "page" | "view") { Button::Left } else { Button::Right };
+        let button = if matches!(menu, "page" | "view") || (menu == "list" && id.ends_with("-more")) {
+            Button::Left
+        } else {
+            Button::Right
+        };
         let [l, t, r, b] = i.rect;
         let (x, y) = ((l + r) * 0.5, (t + b) * 0.5);
         let inside = |[x0, y0, x1, y1]: [f32; 4]| x >= x0 && x < x1 && y >= y0 && y < y1;
-        if button == Button::Right && !inside(form) {
+        if !matches!(menu, "page" | "view") && !inside(form) {
             return None;
         }
         let win = h.scene.windows.iter().find(|w| w.name == i.window)?;
@@ -442,11 +446,30 @@ fn cursor_help_menus_and_shortcuts_at_1440_and_1100() -> Result<()> {
         h.step(&mut app, &Step::Key(Key::DownArrow, 1))?;
         h.screenshot(&mut app, 2, &file("cursor-help"))?;
         assert!(h.studio.tags.panel.help_line.contains("Saved "));
+        let first_person = "first_person";
         for name in ["page", "section", "row", "list", "element", "shortcuts"] {
             if name == "list" {
-                list(&mut h, &mut app, tag, "first_person")?;
-            }
-            if name == "shortcuts" {
+                list(&mut h, &mut app, tag, first_person)?;
+                let key = super::tagdata_3::list_key(&app, tag, first_person)?;
+                let labels = popup(&mut h, &mut app, &format!("##{key}-more"), Button::Left)?;
+                anyhow::ensure!(labels.iter().any(|label| label.ends_with("###menu-list-copy")), "wrong list menu: {labels:?}");
+            } else if name == "element" {
+                let key = super::tagdata_3::list_key(&app, tag, first_person)?;
+                let picker = h.scene.find(&format!("##{key}-width")).is_err();
+                if picker {
+                    h.step(&mut app, &Step::Click(format!("###{key}-pick"), Button::Left))?;
+                    h.scene.find(&format!("##{key}-find"))?;
+                }
+                let labels = popup(&mut h, &mut app, &format!("###{key}-0"), Button::Right)?;
+                anyhow::ensure!(labels.iter().any(|label| label.ends_with("###menu-entry-cut")), "wrong entry menu: {labels:?}");
+                h.screenshot(&mut app, 4, &file(name))?;
+                if picker {
+                    h.step(&mut app, &Step::Key(Key::Escape, 1))?;
+                    h.scene.find(&format!("##{key}-find"))?;
+                }
+                dismiss(&mut h, &mut app)?;
+                continue;
+            } else if name == "shortcuts" {
                 h.ctx.io_mut().add_key_event(Key::ModShift, true);
                 h.step(&mut app, &Step::Key(Key::Slash, 1))?;
                 h.ctx.io_mut().add_key_event(Key::ModShift, false);
