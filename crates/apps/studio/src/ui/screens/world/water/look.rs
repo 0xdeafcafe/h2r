@@ -7,9 +7,8 @@ use super::Target;
 use crate::app::map_pack::Picture;
 use crate::app::tag_api;
 use crate::ui::kit::button::{Button, Tool};
-use crate::ui::kit::card::{SMALL_PICTURE, picture::preview};
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::{bar, form, pane, tile};
+use crate::ui::kit::card::SMALL_PICTURE;
+use crate::ui::kit::tile;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::screens::world::{land, swatch};
@@ -83,24 +82,9 @@ impl Looks {
         let looks = all(waters);
         let current = looks.iter().find(|look| look.name == has);
         let (first, rest) = card_groups(&looks, &has);
-        let width = if rest.is_empty() { size::TOOL } else { 2.0 * size::TOOL };
-        let mut more = false;
-        form::band_with(ui, "water-looks", "Look", "", open, width, || {
-            bar::action_group_spaced(ui, 0.0, |row| {
-                if !rest.is_empty() {
-                    let button = Tool::new("#water-more-looks", Icon::Down, "More looks", "Shows the other looks for this water");
-                    more = row.item(size::TOOL, |ui| button.switch(self.more_open).show(ui));
-                }
-                let button = Tool::new("#water-settings", Icon::Settings, "More water settings", "Shows shape and look details below");
-                if row.item(size::TOOL, |ui| button.switch(*settings).show(ui)) {
-                    *settings = !*settings;
-                }
-            });
-        });
-        if more {
-            self.more_open = !*open || !self.more_open;
-            *open = true;
-        }
+        let more = Tool::new("#water-more-looks", Icon::Down, "More looks", "Shows the other looks for this water");
+        let details = Tool::new("#water-settings", Icon::Settings, "More water settings", "Shows shape and look details below");
+        swatch::preset_band(ui, "water-looks", "Look", "", open, ((!rest.is_empty()).then_some(more), &mut self.more_open), (details, settings));
         if *open {
             let mut cards = first;
             if self.more_open {
@@ -126,13 +110,7 @@ impl Looks {
             pictures.push(self.made.show(cx, &look.name, look, picture));
         }
         let selected = looks.iter().position(|look| look.name == has);
-        let ui = cx.ui;
-        let mut hit = None;
-        pane::inset(ui, ui.content_region_avail()[0], |_| {
-            hit = tile::thumbnail_grid(ui, &tiles, selected, SMALL_PICTURE, |dl, i, a, b| {
-                preview(ui, dl, a, b, pictures[i].map(|id| (id, SMALL_PICTURE.map(|n| n as u32))), Icon::Water);
-            });
-        });
+        let hit = swatch::presets(cx.ui, &tiles, selected, SMALL_PICTURE[1], Icon::Water, |i| pictures[i]);
         hit.map(|n| looks[n].name.as_str())
     }
 }
