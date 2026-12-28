@@ -128,3 +128,114 @@ fn closure_and_one_frame_blink_are_kept_and_half_a_second_is_marked() {
     assert_eq!(cleaned.samples[34].guessed & 1, 0);
     assert_eq!(cleaned.samples[50].guessed & 1, 0);
 }
+
+#[test]
+fn an_input_contact_between_output_ticks_keeps_its_nearest_tick() {
+    let (mut take, calibration) = take(|_, time| face(time, 0.8, false));
+    let time = 2.0 + 20.48 / 30.0;
+    take.observations.push(face(time, 0.0, true));
+    let tracks = clean(
+        &take,
+        &calibration,
+        Clean {
+            start: 2.0,
+            end: 5.0,
+            audio: &[],
+        },
+    )
+    .unwrap();
+    assert_eq!(tracks.mouth_curve()[20], 0);
+    assert_eq!(tracks.samples[20].track.get(Channel::LeftBlink), 1.0);
+    assert!(tracks.mouth_curve()[19] > 170);
+    assert!(tracks.mouth_curve()[21] > 170);
+}
+
+#[test]
+fn stretches_keep_other_face_controls_and_encode_the_bound_pose_frame() {
+    use crate::face::{PoseBinding, SourceTrack, Stretch, blend};
+
+    let mut sample = Sample::default();
+    sample.track.set(Channel::Open, 0.6);
+    sample.track.set(Channel::LeftBlink, 0.75);
+    let face = Tracks {
+        start: 0.0,
+        samples: vec![sample; 4],
+    };
+    let mut words = Track::default();
+    words.set(Channel::Closed, 1.0);
+    let mut sound = Track::default();
+    sound.set(Channel::Open, 0.3);
+    let result = blend(
+        &face,
+        Some(&[words.clone(), words]),
+        Some(&[sound.clone(), sound.clone(), sound]),
+        &[
+            Stretch {
+                from: 0,
+                to: 1,
+                source: SourceTrack::Face,
+            },
+            Stretch {
+                from: 1,
+                to: 2,
+                source: SourceTrack::Words,
+            },
+            Stretch {
+                from: 2,
+                to: 3,
+                source: SourceTrack::Sound,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(result.mouth_curve(), [153, 0, 77, 153]);
+    assert!(
+        result
+            .samples
+            .iter()
+            .all(|s| s.track.get(Channel::LeftBlink) == 0.75)
+    );
+    let bytes = result
+        .facial(&[PoseBinding {
+            frame: 2,
+            channel: Channel::LeftBlink,
+            gain: 1.0,
+        }])
+        .unwrap();
+    let i16_at = |i| i16::from_le_bytes(bytes[i..i + 2].try_into().unwrap());
+    assert_eq!(i16_at(0), 3);
+    assert_eq!(i16_at(2), 0x096c);
+    assert_eq!(i16_at(16), 0);
+    assert_eq!(i16_at(24), 2);
+    assert_eq!(
+        (i16_at(28), i16_at(30), i16_at(32), i16_at(34)),
+        (0, 7_500, 3, 7_500)
+    );
+}
+
+#[test]
+fn voice_uses_presentation_time_and_keeps_gaps_silent() {
+    use crate::face::Audio;
+
+    let take = FaceTake {
+        source: Source::File("test".into()),
+        observations: Vec::new(),
+        audio: vec![
+            Audio {
+                time: 20.9,
+                rate: 10,
+                pcm: vec![7, 8, 9],
+            },
+            Audio {
+                time: 21.4,
+                rate: 10,
+                pcm: vec![4, 5, 6],
+            },
+        ],
+    };
+    assert_eq!(
+        take.voice(21.0, 21.6).unwrap(),
+        Some((10, vec![8, 9, 0, 0, 4, 5]))
+    );
+    assert_eq!(take.voice(10.0, 11.0).unwrap(), None);
+}

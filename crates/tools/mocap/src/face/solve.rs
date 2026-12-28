@@ -126,6 +126,22 @@ pub fn clean(
         sample
     }).collect::<Vec<_>>();
 
+    // A one-frame contact can fall between output ticks when the file
+    // runs at another rate. Give it to the nearest output tick.
+    for (time, measured) in &input {
+        let tick = ((time - start) * f64::from(FPS)).round() as usize;
+        if let Some(sample) = samples.get_mut(tick) {
+            for channel in [Channel::Closed, Channel::LeftBlink, Channel::RightBlink] {
+                let contact = measured.track.get(channel);
+                if measured.confidence[group(channel)] >= SEEN && contact >= 0.8 {
+                    sample
+                        .track
+                        .set(channel, sample.track.get(channel).max(contact));
+                }
+            }
+        }
+    }
+
     let holds = samples
         .iter()
         .enumerate()
