@@ -655,7 +655,7 @@ fn sound_fades_a_retail_take() -> Result<()> {
             w.until("take waveform", |w| w.h.scene.find("###sound-wave-clip-1").is_ok())
         });
         w.step("fade-in", |w| {
-            w.click("tools-sound>##sound-rise")?;
+            w.click("tools-sound>###sound-rise")?;
             w.until("mix", |w| sound_mix(w).is_ok())?;
             let [rise, fall] = fades(w)?;
             ensure!(rise > 0 && fall == 0, "wrong initial fades");

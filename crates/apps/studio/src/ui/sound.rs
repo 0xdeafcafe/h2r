@@ -125,12 +125,21 @@ pub struct SoundUi {
     pub(in crate::ui) span: crate::ui::kit::timeline::Span,
     pub(in crate::ui) looping: bool,
     pub(in crate::ui) playing_from: Option<f32>,
+    /// How many times as fast it plays here.
+    pub(in crate::ui) speed: f32,
+    /// What is dragged does not catch on the ends of the take.
+    pub(in crate::ui) free: bool,
+    /// Which notes are in it, in place of its wave.
+    pub(in crate::ui) pitches: bool,
+    /// The ruler counts samples.
+    pub(in crate::ui) in_frames: bool,
 }
 
 impl Default for SoundUi {
     fn default() -> Self {
         Self {
             pick: (0, 0), problem: None, note: None, looping: false, playing_from: None,
+            speed: 1.0, free: false, pitches: false, in_frames: false,
             span: crate::ui::kit::timeline::Span::sweeping_ruler(),
         }
     }

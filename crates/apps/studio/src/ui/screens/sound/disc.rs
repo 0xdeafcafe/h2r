@@ -8,6 +8,7 @@ use map::{FourCC, TagId};
 use tags::repo::TagKey;
 
 use super::super::tag;
+use super::tree::{Asked, Of};
 use super::{PROPERTIES, side};
 use crate::app::lsnd;
 use crate::app::shell::{Doc, Page};
@@ -154,6 +155,8 @@ pub(super) struct Disc {
     waves: super::pieces::Waves,
     picked_wave: Option<(Take, super::pieces::Peaks)>,
     audition: Option<(usize, usize)>,
+    counts: super::pieces::Counts,
+    tree: super::tree::Tree,
     drawing: super::wave::Drawing,
 }
 
@@ -190,6 +193,7 @@ impl Disc {
             self.dialogue = None;
             self.issue = None;
             self.waves.clear();
+            self.counts.clear();
             self.picked_wave = None;
             self.audition = None;
         }
@@ -278,7 +282,7 @@ impl Disc {
             self.read = Some(read);
         }
         if let Some(music) = &self.music {
-            super::pieces::collect(cx.app, music, self.view.piece, self.read.as_ref(), &mut self.waves);
+            super::pieces::collect(cx.app, music, self.view.piece, self.read.as_ref(), &mut self.waves, &mut self.counts);
             if let Some(piece) = self.audition && !matches!(self.read, Some(Read::Loading(_))) {
                 self.audition = None;
                 if piece == self.view.piece && let Some(b) = self.bank() {
@@ -362,12 +366,8 @@ impl Disc {
 
     fn list(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        if let Some(music) = &self.music {
-            super::pieces::list(cx, music, &mut self.view.piece, &self.waves);
-            return;
-        }
         if let Some(d) = &self.dialogue {
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
             crate::ui::kit::layout::pane_search(ui, cx.room[0], |area| {
                 search(ui, "sound-lines-search", Tip::new("Search lines", "Finds a vocalisation or a sound by name"), "Search lines", &mut self.view.find, area.width())
             });
@@ -392,30 +392,27 @@ impl Disc {
             });
             return;
         }
-        let Some(b) = self.bank() else { return self.missing(cx) };
-        let wave = &mut self.view.wave;
-        scroll(ui, "##sound-picks", cx.room, || {
-            if let Some((_, key)) = tag::front(cx.app) {
-                words::section(ui, leaf(&key.path));
-            }
-            let mut last = None;
-            for r in &b.rows {
-                if last != Some(r.range) && b.info.ranges.len() > 1 {
-                    let label = b.info.range_names.get(r.range).and_then(Option::as_deref).map(str::to_owned).unwrap_or_else(|| format!("Pitch range {}", r.range + 1));
-                    words::section(ui, label);
-                }
-                last = Some(r.range);
-                let pick = (r.range, r.permutation);
-                let name = super::wave::take_name(&b, pick);
-                let length = sound::row_cells(r, false).length;
-                if Row::new(&format!("sound-pick-{}-{}", r.range, r.permutation), &name).icon(Icon::Wave).note(&length).selected(wave.pick == pick, cx.focused).does("Shows this take on the timeline").show(ui).clicked {
-                    super::wave::choose(cx.app, self.view.selected, wave, pick);
-                }
-            }
-            if b.rows.is_empty() {
-                words::wrapped(ui, "This sound contains no takes");
-            }
-        });
+        let Some((_, key)) = tag::front(cx.app).map(|(l, k)| (l, k.clone())) else { return };
+        let bank = self.bank();
+        let of = match &self.music {
+            Some(music) => Of::Loop { music, pick: self.view.piece, waves: &self.waves, counts: &self.counts },
+            None => Of::Takes { bank: bank.as_deref(), pick: self.view.wave.pick },
+        };
+        let heard = super::wave::playing(cx.app, self.view.selected, &self.view.wave);
+        match self.tree.draw(cx, &key, self.root, &of, &self.beside, heard) {
+            Some(Asked::Take(take)) => super::wave::choose(cx.app, self.view.selected, &mut self.view.wave, take),
+            Some(Asked::Piece(piece)) => self.view.piece = piece,
+            // A piece is read before it is heard.
+            Some(Asked::Play) if self.music.is_some() && !heard => self.audition = Some(self.view.piece),
+            Some(Asked::Play) => if let Some(bank) = &bank {
+                super::wave::play(cx.app, bank, self.view.selected, &mut self.view.wave, true);
+            },
+            Some(Asked::Replace) => if let Some(id) = self.view.selected {
+                sound::pick_replacement(cx.app, &mut self.view.wave, id);
+            },
+            None => {}
+        }
+        if self.audition.is_some() { self.frame = None; }
     }
 
     fn properties(&mut self, cx: &mut Cx<'_, '_>) {
@@ -556,7 +553,7 @@ impl Disc {
             let play = if self.view.wave_lanes {
                 super::pieces::document(cx, music, &mut self.view.piece, &mut self.view.music, &self.waves, shown)
             } else {
-                self.view.arrangement.draw(cx, music, &mut self.view.piece, &self.waves, shown)
+                self.view.arrangement.draw(cx, music, &mut self.view.piece, &self.waves, &self.counts, shown)
             };
             if play {
                 self.audition = Some(self.view.piece);
@@ -575,7 +572,11 @@ impl Disc {
             }
             return;
         }
+        super::wave::transport(cx, &bank, self.view.selected, &mut self.view.wave);
+        let whole = cx.room;
+        cx.room[1] = (whole[1] - size::PANE_TOOLS).max(size::WAVE_TRACK);
         self.drawing.show(cx, &bank, self.view.selected, &mut self.view.wave);
+        cx.room = whole;
     }
 }
 

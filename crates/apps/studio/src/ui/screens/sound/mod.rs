@@ -12,6 +12,7 @@ mod pieces;
 mod side;
 mod tools;
 mod tracks;
+mod tree;
 mod wave;
 
 use std::collections::BTreeMap;
