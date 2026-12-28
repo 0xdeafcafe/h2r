@@ -12,19 +12,16 @@ use dear_imgui_rs::Ui;
 use map::TagId;
 use scenario_edit::native_view::code::{PassCode, ProgramCode};
 
-#[cfg(feature = "native")]
-use super::rich::ViewCx;
 use crate::App;
 use crate::app::shader::ShaderRead;
 use crate::app::Action;
-use crate::ui::kit::tips;
 #[cfg(feature = "native")]
-use crate::app::{NavAction, shader_override as ovr};
+use crate::app::shader_override as ovr;
 use crate::theme::{self, icon};
 #[cfg(feature = "native")]
-#[cfg(feature = "native")]
 use crate::ui::kit::button::{Button, Tone};
-
+#[cfg(feature = "native")]
+use crate::ui::kit::dialog::Dialog;
 
 /// What the passes read so far are of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,16 +39,6 @@ pub(crate) struct CodeUi {
     /// The game's program id typed into the Override box (16 hex digits).
     #[cfg(feature = "native")]
     program: String,
-}
-
-/// The `shader` view where only a panel shows the tag: the Material screen
-/// has the whole of it.
-#[cfg(feature = "native")]
-pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
-    words::muted(ui, "A material opens in a tab of its own.");
-    if Button::new("shader-open", "Open", "Opens the material in a tab of its own").show(ui) {
-        actions.push(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
-    }
 }
 
 /// What the code is, over the passes.
@@ -192,15 +179,7 @@ fn override_box(
             want = true;
         }
     });
-    crate::ui::kit::dialog::Dialog::new(&confirm).show(ui, &mut want, |d| {
-        d.body(|| d.ask(&format!("Discard the WGSL draft for pass {}?", o.key.pass),
-            "This cannot be undone. Any override already pushed stays in the game."));
-        let answer = d.action("shader-discard", "Discard draft", true, None);
-        if answer == Some(true) {
-            actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(o.key)));
-        }
-        answer.is_some()
-    });
+    discard_draft(ui, &confirm, &mut want, o.key, actions);
     for (p, pushed) in pushed {
         let line = format!("{}: {}", ovr::program_text(p), pushed.state.id());
         match pushed.state.why() {
@@ -208,6 +187,23 @@ fn override_box(
             None => words::muted(ui, line),
         }
     }
+}
+
+/// Only an explicit press of Discard removes a draft. The game keeps
+/// the last program it received until Revert is used.
+#[cfg(feature = "native")]
+fn discard_draft(ui: &Ui, id: &str, want: &mut bool, key: ovr::Key, actions: &mut Vec<Action>) {
+    Dialog::new(id).show(ui, want, |d| {
+        d.body(|| d.ask(
+            &format!("Discard the WGSL draft for pass {}?", key.pass),
+            "This cannot be undone. Any override already sent to the game will stay there.",
+        ));
+        let answer = d.action("shader-discard", "Discard draft", true, None);
+        if answer == Some(true) {
+            actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(key)));
+        }
+        answer.is_some()
+    });
 }
 
 #[cfg(feature = "native")]
@@ -249,9 +245,46 @@ fn program(ui: &Ui, id: &str, title: &str, p: &ProgramCode) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_discard_removes_the_draft_and_closes_the_question() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([640.0, 420.0], 1.0) else { return };
+        let key = ovr::Key { tag: TagId(42), pass: 2, implementation: 0 };
+        let mut app = App::new();
+        app.run_shader_override(ovr::OverrideAction::Edit(key, "draft".into()));
+        let mut draw = |h: &mut Headless, ask: bool| {
+            let mut actions = Vec::new();
+            h.draw(|ui| {
+                ui.window("Material").build(|| {
+                    let id = "Discard shader edits?###test-discard";
+                    let mut want = ask || ui.is_popup_open(id);
+                    discard_draft(ui, id, &mut want, key, &mut actions);
+                });
+            }).unwrap();
+            for action in actions {
+                app.dispatch(action);
+            }
+            app.shader_overrides.draft(&key).is_some()
+        };
+        for (button, kept) in [("###shader-discard-cancel", true), ("###shader-discard-ok", false)] {
+            assert!(draw(&mut h, true));
+            assert!(draw(&mut h, false));
+            assert!(draw(&mut h, false));
+            let at = h.scene.find(button).unwrap().1;
+            for down in [false, true, false] {
+                h.mouse(at, down);
+                draw(&mut h, false);
+            }
+            assert_eq!(draw(&mut h, false), kept);
+            assert!(h.scene.find(button).is_err());
+        }
+    }
 
     #[test]
     fn shader_push_needs_a_valid_draft_program_and_link() {

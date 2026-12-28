@@ -310,6 +310,7 @@ impl Screen for Tag {
 
     fn status(&self, app: &App) -> Status {
         let mut cells = entry(app).map(|t| cells(app, t.id)).unwrap_or_default();
+        cells.extend(crate::ui::tags::receipt::foot(app));
         if view_of(app) == Some(View::Bytes) {
             cells.extend(self.bytes.cells());
         }
@@ -319,7 +320,7 @@ impl Screen for Tag {
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "live" => show(cx.app, "live"),
-            "bytes-changes" => {
+            "bytes-changes" | "tag-save-outcome" => {
                 cx.app.frame.aside_folded = false;
                 cx.show_pane("changes");
             }

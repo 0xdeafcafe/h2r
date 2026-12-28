@@ -1,15 +1,7 @@
-//! A tag's tab row on the Bench, band B of the tag document
-//! (docs/apps/studio/design-standards.md, "The tag document grid";
-//! docs/apps/studio/tag-editing.md, "Tabs"): underline tabs from the grid's
-//! edge, in a fixed order (the kind tab, Tag data, Bytes, Live, Changes,
-//! `frame::tag_tabs`), Changes marked while the tag has unsaved changes and
-//! Live while a game takes its edits. The Bench uses this row for tags
-//! it draws. The Tag screen has its own bar (`screens::tag::bar`).
+//! The stable view ids, order and marks that tag.view and the numbered
+//! shortcuts use. The document bar and Changes pane present these views.
 use super::*;
 use crate::app::live::Target;
-use crate::ui::kit::{tabs::marked, tips, tokens as t};
-use crate::ui::tags::grid::TABS_H;
-use crate::ui::tags::keys;
 
 /// What a tab says after its words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,39 +49,6 @@ pub(crate) fn live_mark(app: &App, id: Option<map::TagId>) -> Option<bool> {
     Some(waiting)
 }
 
-impl Studio {
-    /// The tab row at window-local `[x0, y0]` (`x0` the grid's edge);
-    /// `unsaved` is the head's count.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn tag_view_row(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        l: &frame::Link,
-        id: Option<map::TagId>,
-        [x0, y0]: [f32; 2],
-        unsaved: usize,
-    ) {
-        let selected = frame::tab_of(&l.address, &l.lens);
-        let live = live_mark(app, id);
-        let tabs: Vec<_> = frame::tag_tabs(&l.address).into_iter().enumerate().map(|(i, (id, label))| {
-            let key = ["tab_1", "tab_2", "tab_3", "tab_4", "tab_5"].get(i).map_or(tips::Bound::None, |id| keys::bound(id));
-            let tip = tips::Tip::new(label, view_does(label)).key(key);
-            let mark = mark(id, unsaved, live).map(|mark| match mark {
-                Mark::Unsaved(n) => (t::WARN, Some(n)),
-                Mark::Live { sending: true } => (theme::ACTIVITY, None),
-                Mark::Live { sending: false } => (t::OK, None),
-            });
-            marked::Tab { id, words: label, tip, mark }
-        }).collect();
-        if let Some(i) = marked::row(ui, [x0, y0], TABS_H, &tabs, selected)
-            && let Some(lens) = frame::lens_of(&l.address, tabs[i].id, None)
-        {
-            super::tag_header::select_lens(app, lens);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,9 +57,9 @@ mod tests {
         Address::tag(&tags::repo::TagKey::new(map::FourCC(*group), r"test\a"))
     }
 
-    /// One strip per kind: the kind tab first, then the four, in order.
+    /// The API order: the kind tab first, then the four, in order.
     #[test]
-    fn every_kind_has_its_strip() {
+    fn every_kind_keeps_its_numbered_views() {
         for (group, first) in [
             (b"snd!", "wave"),
             (b"lsnd", "music"),
