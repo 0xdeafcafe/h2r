@@ -75,7 +75,12 @@ fn layout([w, h]: [f32; 2], frame: Frame) -> Layout {
     let width = frame.width().min(w - margin).max(1.0);
     let head = frame.title_height();
     let foot = frame.footer_height();
-    Layout { width, head, body_max: (h - margin - head - foot).max(1.0), foot }
+    let height = if frame == Frame::Command {
+        (h - Frame::command_top() - space::dialog_margin()).min(super::find::SIZE[1])
+    } else {
+        h - margin
+    };
+    Layout { width, head, body_max: (height - head - foot).max(1.0), foot }
 }
 
 fn list_height(rows: usize, editing: bool) -> f32 {
@@ -116,6 +121,12 @@ impl<'a> Dialog<'a> {
 
     pub(crate) fn preview(mut self) -> Self {
         if self.frame != Frame::Open { self.frame = Frame::Preview; }
+        self
+    }
+
+    /// The command results open below the toolbar in a fixed-height frame.
+    pub(crate) fn command(mut self) -> Self {
+        self.frame = Frame::Command;
         self
     }
 
@@ -174,12 +185,18 @@ impl<'a> Dialog<'a> {
         let [w, h] = viewport.work_size();
         let bounds = layout([w, h], self.frame);
         let width = bounds.width;
-        popup_anchor::next_window_bounds([width, 0.0], [width, bounds.head + bounds.body_max + bounds.foot]);
+        let height = bounds.head + bounds.body_max + bounds.foot;
+        let (top, pivot, min_height) = if self.frame == Frame::Command {
+            (Frame::command_top(), 0.0, height)
+        } else {
+            (h * 0.5, 0.5, 0.0)
+        };
+        popup_anchor::next_window_bounds([width, min_height], [width, height]);
         // SAFETY: next-window request on the current UI thread.
         unsafe {
             sys::igSetNextWindowPos(
-                sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
-                sys::ImGuiCond_Always, sys::ImVec2_c { x: 0.5, y: 0.5 },
+                sys::ImVec2_c { x: x + w * 0.5, y: y + top },
+                sys::ImGuiCond_Always, sys::ImVec2_c { x: 0.5, y: pivot },
             );
         }
         let popup = {
@@ -277,16 +294,33 @@ impl Body<'_> {
         self.body_named("##dialog-body", draw)
     }
 
+    /// Give the results the space left by the modal's chrome and any error.
+    pub(crate) fn command_results<T: Default>(&self, error: &str, draw: impl FnOnce([f32; 2]) -> T) -> T {
+        self.body(|| {
+            if !error.is_empty() {
+                self.error(error);
+            }
+            let [w, h] = self.ui.content_region_avail();
+            draw([w.max(1.0), (h - body_bottom()).max(1.0)])
+        })
+    }
+
     /// Retain the identity of an existing scroll region.
     pub(crate) fn body_named<T: Default>(&self, id: &str, draw: impl FnOnce() -> T) -> T {
         let ui = self.ui;
         let w = self.bounds.width;
         let pad = size::dialog_inset();
         let mut result = T::default();
-        popup_anchor::next_window_bounds([w, 0.0], [w, self.bounds.body_max]);
-        let flags = ChildFlags::NAV_FLATTENED | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
+        let mut flags = ChildFlags::NAV_FLATTENED | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
+        let height = if self.frame == Frame::Command {
+            self.bounds.body_max
+        } else {
+            popup_anchor::next_window_bounds([w, 0.0], [w, self.bounds.body_max]);
+            flags |= ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE;
+            0.0
+        };
         let look = theme::Around::default().pair(sys::ImGuiStyleVar_WindowPadding, [pad, 0.0]);
-        super::pane::window::scroll(ui, id, [w, 0.0], WindowFlags::HORIZONTAL_SCROLLBAR, flags, "the middle of a dialog", || {
+        super::pane::window::scroll(ui, id, [w, height], WindowFlags::HORIZONTAL_SCROLLBAR, flags, "the middle of a dialog", || {
             drop(look);
             let old = FIRST.replace(Some(self.appearing && !self.under));
             let _space = ui.push_style_var(StyleVar::ItemSpacing([space::edge(); 2]));
@@ -299,7 +333,7 @@ impl Body<'_> {
             }
             result = draw();
             let bottom = ui.cursor_screen_pos()[1];
-            end_at(ui, [x, bottom + (pad - space::edge()).max(0.0)]);
+            end_at(ui, [x, bottom + body_bottom()]);
             FIRST.set(old);
         });
         result
@@ -818,6 +852,10 @@ impl Body<'_> {
         let role = answer(self.cancelled(), hit, main, self.accept.get() || enter, self.blocked())?;
         chosen.filter(|&i| buttons[i].0 == role).or_else(|| buttons.iter().position(|(r, _)| *r == role))
     }
+}
+
+fn body_bottom() -> f32 {
+    (size::dialog_inset() - space::edge()).max(0.0)
 }
 
 fn moved(at: usize, count: usize, down: bool, up: bool) -> usize {
