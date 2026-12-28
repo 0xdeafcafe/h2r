@@ -777,9 +777,10 @@ fn scene_picture(ui: &Ui, app: &mut App, studio: &mut Studio, gpu: &mut Gpu<'_>,
         let inner = frame_area.pad(Pad::all(space::edge()));
         let chip = [inner.width(), size::CHIP];
         let show = |place, name: &str, facts: &str| {
-            let area = inner.stick(place, chip);
-            let ([left, _], [_, foot]) = area.corners();
-            bar::facts(ui, [left, foot], area.width(), name, facts);
+            inner.stick(place, chip).overlay(ui, |area| {
+                let ([left, _], [_, foot]) = area.corners();
+                bar::facts(ui, [left, foot], area.width(), name, facts);
+            });
         };
         if finished + pending > 0 && inner.height() >= 2.0 * size::CHIP {
             show(Stick::TopLeft, &format!("{finished} baked"), &format!("{pending} waiting"));
