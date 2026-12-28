@@ -1841,4 +1841,21 @@ fn signed_out_the_panel_opens_the_programs_own_sign_in() {
     assert!(it.app.assistant.connect, "Connections opens from the toolbar");
     assert!(it.has("###assistant-claude-key") || it.has("##assistant-claude-key"));
     it.shot("10-connections");
+    // The test's fake vault takes the key. Neither the setting nor the
+    // control that replaces the field can give the key back.
+    if host_shell::can(host_shell::Offer::Vault).is_ok() {
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        it.step(click("##assistant-claude-key"));
+        it.step(Step::Type("sk-invented".into()));
+        it.step(click("###assistant-claude-key-in"));
+        it.frames(2);
+        assert!(it.app.assistant.settings().claude_key);
+        let settings = std::fs::read_to_string(it.app.data_root().join("studio/assistant.json")).unwrap();
+        assert!(!settings.contains("sk-invented"));
+        assert!(it.has("###assistant-claude-key-out") && !it.has("sk-invented"));
+        it.step(click("###assistant-claude-key-out"));
+        it.frames(2);
+        assert!(!it.app.assistant.settings().claude_key);
+        assert!(it.has("##assistant-claude-key") && !it.has("###assistant-claude-key-out"));
+    }
 }
