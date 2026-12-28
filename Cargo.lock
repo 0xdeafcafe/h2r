@@ -5572,6 +5572,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-values"
+version = "0.1.0"
+dependencies = [
+ "collision-build",
+ "level-geo",
+ "map",
+ "serde_json",
+ "sim-effects",
+ "sim-objects",
+ "tag-defs-data",
+ "tags",
+]
+
+[[package]]
 name = "game-vr"
 version = "0.1.0"
 dependencies = [
@@ -13713,6 +13727,7 @@ dependencies = [
  "game-registry",
  "game-render",
  "game-theater",
+ "game-values",
  "geometry-edit",
  "gfx",
  "ground-edit",
@@ -17052,6 +17067,7 @@ dependencies = [
  "game",
  "game-core",
  "game-registry",
+ "game-values",
  "gfx",
  "h1-contract",
  "h1-convert",
