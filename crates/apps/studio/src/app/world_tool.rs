@@ -244,6 +244,7 @@ pub fn piece_block(piece: &str) -> Option<BlockKind> {
 }
 
 #[cfg(feature = "native")]
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The tool in hand.
     pub fn world_tool(&self) -> WorldTool {

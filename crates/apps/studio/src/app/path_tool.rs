@@ -935,6 +935,7 @@ impl Desk<'_> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl DeskMut<'_> {
     /// Follow the open level: another one drops the paths of the last and
     /// reads its own; an edit or an undo finds the paths again.

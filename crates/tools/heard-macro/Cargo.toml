@@ -1,0 +1,22 @@
+[package]
+name = "heard-macro"
+description = "For ick's interface tests: an attribute on an impl block that tells the test which of its methods the interface called, and with what"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/ui-hits.md"]
+status = "in progress"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+
+[lints]
+workspace = true

@@ -1884,6 +1884,11 @@ impl Api {
     /// it; `tag.browse` from the socket is held while a worker reads
     /// (docs/apps/studio/loading.md, "The agent API").
     pub fn call(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
+        // A test that listens keeps what the hand asked for (docs/apps/studio/ui-hits.md).
+        #[cfg(all(test, feature = "native"))]
+        if heard::takes_call(method, &params) {
+            return Err(err(code::REFUSED, "a test keeps this call"));
+        }
         // A drop or a command can add a reference just as the picture API
         // can. None of these calls constitutes a person's pick in the window.
         let previous = std::mem::replace(&mut app.maker.from_api, true);

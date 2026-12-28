@@ -228,6 +228,7 @@ pub fn tool_key(tool: ToolKind) -> &'static str {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// A tab's stable key: the same for the tab's whole life, whatever its
     /// document shows. The map's tab is `world`; a tool's document its

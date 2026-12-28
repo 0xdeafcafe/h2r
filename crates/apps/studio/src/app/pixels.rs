@@ -521,6 +521,7 @@ pub fn tag_text(tag: &str) -> String {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// The document, or why there is none.
     pub fn pixels_doc(&mut self) -> Result<&mut Doc, String> {

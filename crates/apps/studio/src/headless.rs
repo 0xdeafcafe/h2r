@@ -58,6 +58,23 @@ impl Headless {
         Self::on(gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?, size, scale)
     }
 
+    /// The same with no graphics card: each frame is built as in the window
+    /// and given to a device that draws nothing, so what is read back is
+    /// empty. For what a frame has on it, not how it looks
+    /// (docs/apps/studio/ui-hits.md).
+    #[cfg(test)]
+    pub(crate) fn blind(size: [f32; 2]) -> Result<Self> {
+        static NONE: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+        let instance = NONE.get_or_init(|| {
+            let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+            desc.backends = wgpu::Backends::NOOP;
+            desc.backend_options.noop = wgpu::NoopBackendOptions::enabled();
+            wgpu::Instance::new(desc)
+        });
+        let gpu = pollster::block_on(gfx::GfxContext::new(instance.clone(), None)).map_err(|e| anyhow!("wgpu: {e}"))?;
+        Self::on(gpu, size, 1.0)
+    }
+
     /// The same on the device of `gpu`.
     pub(crate) fn on(gpu: gfx::GfxContext, size: [f32; 2], scale: f32) -> Result<Self> {
         // The tests never find the user's running game (its socket in the
@@ -92,18 +109,9 @@ impl Headless {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let mut studio = Box::new(Studio::new(fonts));
-        studio.can_read_picture();
-        studio.dialogs = false;
-        studio.play.dialogs = false;
+        let studio = Self::studio(fonts);
         // Nor may a page reach for one itself (`ui::file_dialog`).
         crate::ui::file_dialog::set(false);
-        // A command runs in the frame it is given.
-        studio.defer_slow = false;
-        // Dear ImGui's errors fail the frame (`build`) rather than log.
-        studio.log_imgui_errors = false;
-        // Screenshots want the camera where it was put, not gliding there.
-        studio.viewport.camera.smooth = false;
         // And every control at rest or fully hovered, never mid-ease: a test
         // of the motion itself turns it back on (`theme::motion::force_reduced`).
         crate::theme::motion::force_reduced(Some(true));
@@ -129,6 +137,22 @@ impl Headless {
             mouse: [-1.0e4, -1.0e4],
             ctx,
         })
+    }
+
+    /// The interface as a frame with no window has it: no file dialogs, each
+    /// command run in the frame it is given.
+    fn studio(fonts: crate::theme::Fonts) -> Box<Studio> {
+        let mut studio = Box::new(Studio::new(fonts));
+        studio.can_read_picture();
+        studio.dialogs = false;
+        studio.play.dialogs = false;
+        // A command runs in the frame it is given.
+        studio.defer_slow = false;
+        // Dear ImGui's errors fail the frame (`build`) rather than log.
+        studio.log_imgui_errors = false;
+        // Screenshots want the camera where it was put, not gliding there.
+        studio.viewport.camera.smooth = false;
+        studio
     }
 
     /// Resize the window to `size` points before the next frame, as a
@@ -767,6 +791,9 @@ mod wrap_disc;
 
 #[cfg(all(test, unix))]
 mod held_disc;
+
+#[cfg(all(test, unix))]
+mod hits;
 
 #[cfg(all(test, unix))]
 mod walks;

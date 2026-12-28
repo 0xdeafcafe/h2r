@@ -394,6 +394,7 @@ impl Mix {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why the recording page cannot open a capture device on this host.
     pub fn mix_capture_refusal(&self) -> Option<&'static str> {

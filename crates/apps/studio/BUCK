@@ -406,6 +406,8 @@ workspace_test(
         "//crates/tools/game-values:game-values",
         "//crates/tools/geometry-edit:geometry-edit",
         "//crates/tools/ground-edit:ground-edit",
+        "//crates/tools/heard-macro:heard-macro",
+        "//crates/tools/heard:heard",
         "//crates/tools/hopper-edit:hopper-edit",
         "//crates/tools/hud-edit:hud-edit",
         "//crates/tools/hud-kit:hud-kit",

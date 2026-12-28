@@ -1447,6 +1447,7 @@ pub fn opens(path: &Path) -> Option<crate::app::Action> {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl crate::app::App {
     /// The same name is shown in the nearby list and on the document tab.
     pub(crate) fn capture_film_title(&self, film: &FilmRow) -> String {

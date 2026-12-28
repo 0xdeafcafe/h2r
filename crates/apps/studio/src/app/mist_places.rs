@@ -247,6 +247,7 @@ pub(super) fn key_there<V: Value>(number: &mut Keyed<V>, hour: f32) {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Why mist cannot be put in one place, or changed there.
     pub fn mist_off(&self) -> Option<String> {

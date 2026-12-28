@@ -22,6 +22,7 @@ pub(crate) enum InHand {
     Away(BlockKind),
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// What a scatter or a path would lay, or why neither can.
     pub(crate) fn piece_in_hand(&self) -> Result<InHand, String> {

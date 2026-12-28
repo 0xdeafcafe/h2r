@@ -200,6 +200,7 @@ impl Hub {
     }
 }
 
+#[cfg_attr(test, heard_macro::heard)]
 impl App {
     /// Asks for something with a device. The answer is in the board later;
     /// what can't be asked is refused now.
