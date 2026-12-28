@@ -330,7 +330,7 @@ impl Cinematic {
 
     /// What the game could not do, over the picture, with the step that
     /// answers it.
-    fn problem(cx: &mut Cx<'_, '_>, at: [f32; 2]) {
+    fn problem(cx: &mut Cx<'_, '_>, area: crate::ui::kit::layout::Area) {
         let Some(Err(why)) = &cx.app.cinematics.game else { return };
         let (title, step) = words::game_problem(why);
         let does = words::sentence(why);
@@ -340,8 +340,8 @@ impl Cinematic {
             NextStep::StopAgain => (title, step.label()),
             NextStep::Dismiss => (title, "Read why"),
         };
-        cx.ui.set_cursor_screen_pos(at);
-        match feedback::toast(cx.ui, "cine-problem", Level::Warning, words, act_words, &does) {
+        let hit = area.draw(cx.ui, |_| feedback::toast(cx.ui, "cine-problem", Level::Warning, words, act_words, &does)).flatten();
+        match hit {
             Some(ToastHit::Act) => match (step, name) {
                 (NextStep::SeekAgain, Some(name)) => cx.actions.extend([act(CinematicAction::Dismiss), act(CinematicAction::Play(name))]),
                 (NextStep::StopAgain, _) => cx.actions.push(act(CinematicAction::Stop)),
@@ -367,7 +367,8 @@ impl Screen for Cinematic {
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
+        use crate::ui::kit::layout::{Area, Pad};
+        let area = Area::here(ui, cx.room);
         self.asked(cx);
         cx.app.sync_cinematics();
         // Playing here goes with the clock: `seek` moves the game along.
@@ -375,17 +376,16 @@ impl Screen for Cinematic {
             cx.actions.push(act(CinematicAction::Tick));
             crate::perf::keep_drawing("cinematic");
         }
-        game::seen(cx, [x, y]);
+        game::seen(cx, area.corners().0);
         self.keys(cx);
         self.settle(cx);
         self.start.follow(cx.app);
         let start = self.start.shows(cx.app);
-        self.stage.draw(cx, start);
+        area.draw(ui, |_| self.stage.draw(cx, start));
         if start {
-            ui.set_cursor_screen_pos([x, y]);
-            self.start.draw(cx);
+            area.draw(ui, |_| self.start.draw(cx));
         }
-        Self::problem(cx, [x + space::WORD, y + space::WORD]);
+        Self::problem(cx, area.pad(Pad::all(space::WORD)));
         crate::ui::kit::touch::settle_cursor(ui);
     }
 

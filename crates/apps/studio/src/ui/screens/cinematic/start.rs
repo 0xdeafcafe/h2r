@@ -7,14 +7,14 @@ use crate::app::{App, CinematicAction};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::card::{Card, CHOICE};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, Pad, Stick};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch;
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
-const WIDE: f32 = 400.0;
-pub(super) const TIMELINE: f32 = 224.0;
+const WIDE: f32 = size::EMPTY_WIDTH;
+pub(super) const TIMELINE: f32 = size::SCREEN_STRIP[1];
 
 /// What a card starts with. The last brings in a camera from a file.
 const CARDS: [(&str, Option<Template>, Icon, &str, &str, &str); 5] = [
@@ -57,35 +57,27 @@ impl Start {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
         let asked = cx.app.cinematics.authored.form.is_some();
-        let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
         let foot = if asked { size::BUTTON + space::WORD } else { 0.0 };
         let tall = size::ROW + (CHOICE + space::WORD) * CARDS.len() as f32 + foot;
-        let left = (x + (w - wide) * 0.5).round();
-        let top = (y + ((h - tall) * 0.5).max(space::WORD)).round();
-        touch::scroll(ui, "##cine-start-cards", [w, h], || {
-            ui.set_cursor_screen_pos([left, top]);
-            ui.group(|| {
-                words::bold_text(ui, &cx.studio.fonts(), "How does it start?");
+        Area::here(ui, cx.room).pad(Pad::all(space::EDGE)).stick(Stick::Centre, [WIDE, tall])
+            .scroll(ui, "##cine-start-cards", |column| {
+                column.gap(space::WORD);
+                column.put(|_| words::bold_text(ui, &cx.studio.fonts(), "How does it start?"));
                 for (id, template, icon, name, note, does) in CARDS {
-                    words::gap_after_item(ui, space::WORD);
                     let off = (template.is_none() && !cx.studio.dialogs).then_some("There is no file dialog here: cine.shot.import takes the path");
                     let selected = matches!(template, Some(Template::Establishing));
                     let card = Card { id, tip: Tip::new(name, does), note, picture: None, icon, selected, off };
-                    if card.choice(ui, wide).clicked {
+                    if column.put(|w| card.choice(ui, w).clicked) {
                         self.begin(cx, template);
                     }
                 }
                 if asked {
-                    words::gap_after_item(ui, space::WORD);
-                    if Button::new("cine-start-close", "Not now", "Goes back to the one that was shown").width(wide).show(ui) {
+                    if column.put(|w| Button::new("cine-start-close", "Not now", "Goes back to the one that was shown").width(w).show(ui)) {
                         cx.actions.push(act(CinematicAction::NewForm(None)));
                     }
                 }
             });
-        });
     }
 
     fn begin(&mut self, cx: &mut Cx<'_, '_>, template: Option<Template>) {
