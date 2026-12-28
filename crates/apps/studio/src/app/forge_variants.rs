@@ -1398,6 +1398,13 @@ impl App {
             .is_some_and(|o| o.forge && o.running)
     }
 
+    pub(crate) fn forge_tool_off(&self) -> Option<&str> {
+        if !self.forge_game() {
+            return Some("Start this level in Forge to use the monitor's tools");
+        }
+        self.pairing.link.as_ref().and_then(|link| link.forge_tool_off.as_deref())
+    }
+
     /// Undo or redo a field edit of the open variant.
     pub(super) fn forge_undo_redo(&mut self, undo: bool) {
         let Some(open) = self.forge_variants.open.as_mut() else {

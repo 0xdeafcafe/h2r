@@ -1043,6 +1043,7 @@ Forge document edit ──► the document's op ──► forge.propose {op} ─
 | Edits | **Place** (an add op: palette index and position), **Move** (an entry op setting the position; the position box in the window while the game is in Forge) and **Delete** (an entry op removing the entry) append one op each to the document and send that op as `forge.propose`. A base entry is named with its print, from the document's own entry ops or the game's `forge.things` |
 | List | each `forge.propose` answer, accepted or refused, asks `forge.things` again; the window's line shows its things and how many the session changes (`LiveThings`). A refusal's sentence stays under it |
 | Tools | Objects, Links, Nav and AI switch the paired game's monitor tool through `forge.tool`. The selection comes from `forge.status`. Links, Nav and AI need the own game running in Forge. |
+| Status | The base level's edit state excludes the variant's preview placements. The picture rate appears when Studio receives a game picture. |
 | Without a game | the edits stay in the document and nothing is sent; `forge.propose` and `forge.things` are refused while the launched game is not running in Forge, or when the session is a connected game |
 
 A field edit (`forge.variant.set`), an undo and a redo change the

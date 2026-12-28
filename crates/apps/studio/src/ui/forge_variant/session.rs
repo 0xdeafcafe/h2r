@@ -189,7 +189,7 @@ pub(super) fn tools(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         None
     };
 
-    let remote_off = (!app.forge_game()).then_some("Start this level in Forge to use the monitor's tools");
+    let remote_off = app.forge_tool_off();
     let kinds = [
         (Icon::Crate, "Objects", "forge-tool-objects", "Open the variant's object editor in Studio", objects_off),
         (Icon::Link, "Links", "forge-tool-links", "Connect placed objects in the Forge session", remote_off),
@@ -214,7 +214,7 @@ pub(super) fn tools(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         if tool == MonitorTool::Objects {
             actions.push(Action::OpenForge);
         }
-        if app.forge_game() {
+        if remote_off.is_none() {
             actions.push(Action::Forge(ForgeAction::Tool(tool)));
         }
     }
@@ -233,6 +233,7 @@ mod tests {
         let mut h = Headless::new([640.0, 480.0], 1.0).unwrap();
         let mut app = App::new();
         let mut link = Play::new().displayed_link(&app).as_ref().clone();
+        link.forge_tool_off = None;
         link.own = Some(OwnGame {
             level: "coagulation".into(),
             socket: "test".into(),

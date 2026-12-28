@@ -88,6 +88,7 @@ fn forge_spawn_variant() -> Result<()> {
             floor.look(w)?;
             park(w)
         });
+        let base_status = format!("{} unchanged", w.app.name_of_map(MP));
         let before = w.last.clone();
         w.step("palette", |w| {
             w.click("##forge-palette-Pane menu")?;
@@ -102,6 +103,7 @@ fn forge_spawn_variant() -> Result<()> {
                 "placing a piece left the Forge variant"
             );
             marker(&w.app, start, at, 1)?;
+            w.words("##status-row", &base_status);
             clear(w, floor)
         });
         let placed = w.last.clone();

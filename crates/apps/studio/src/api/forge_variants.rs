@@ -348,8 +348,8 @@ fn picker(app: &mut App, p: &P) -> Reply {
 
 fn live_tool(app: &mut App, params: &Value) -> Reply {
     let p: ToolParams = serde_json::from_value(params.clone()).map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
-    if !app.forge_game() {
-        return Err(err(code::REFUSED, "Start this level in Forge to use the monitor's tools"));
+    if let Some(why) = app.forge_tool_off() {
+        return Err(err(code::REFUSED, why));
     }
     run(app, Action::Forge(ForgeAction::Tool(p.tool)))?;
     Ok(json!({ "queued": true }))

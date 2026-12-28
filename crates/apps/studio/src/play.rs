@@ -310,6 +310,7 @@ pub struct LinkView {
     /// Whether a play copy can be loaded by this game or by relaunching it.
     pub(crate) reload_off: Option<String>,
     pub(crate) hud_hold_off: Option<String>,
+    pub(crate) forge_tool_off: Option<String>,
     /// No game runs and one is about to: the level's game is being prepared,
     /// or its restart is due. `game.stop` calls that off.
     pub start_due: bool,
@@ -926,6 +927,7 @@ impl Play {
             stop_ends: Self::stop_ends(app),
             reload_off: paired.then(|| self.play_copy_refusal(app)).flatten(),
             hud_hold_off: self.hud_hold_off(),
+            forge_tool_off: self.require_method(agent_proto::forge::method::TOOL).err(),
             start_due: self.rest_due.is_some() || self.rest_copy.is_some() || self.builds_package()
                 || app.pairing.requests.contains(&Request::StartAtRest),
             own: self.own_view(),
