@@ -436,7 +436,7 @@ impl<'a> Row<'a> {
         if self.landscape {
             fill(&dl, [x, b[1] - size::DIALOG_BORDER], b, t::ROW_LINE);
         }
-        let paint = || {
+        let mut paint = || {
             let [label_ink, note_ink] = if selection.is_some() {
                 [theme::on_select(lit, ink), theme::on_select(lit, t::DIM)]
             } else if disabled {
