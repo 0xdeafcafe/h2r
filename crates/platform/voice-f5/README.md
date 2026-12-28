@@ -38,6 +38,7 @@ again.
 
 ```sh
 voice-f5 teach BASE LINES.jsonl OUT [--steps N] [--rate R] [--seed N]
+         [--say WORDS.txt --every N [--like PART]]
 voice-f5 samples BASE LINES.jsonl OUT WORDS.txt SAMPLES [--like PART] [--seed N]
 ```
 
@@ -47,6 +48,14 @@ folder `OUT` once it is done. In it are `adapter.safetensors` and a `README.md`
 with the numbers of the run, the rows that were left out and why, the licence
 and the command that makes it again. With no `--steps` it makes one for each
 row, 120 at least and 600 at most.
+
+With `--say` it says each line of `WORDS.txt` before the first step, after every
+`N` steps and at the end, always with one seed and one copied line, so that what
+changes is what was learnt. Each point is a folder of `points` in the folder it
+works in, named by its step (`00200`), with `01.wav`, `02.wav` and so on, and
+the `adapter.safetensors` of that step. It prints `saying 1 of 3 after step 200`
+for each line and `point 200: FOLDER` once the folder is whole. Studio reads
+that output ([Teaching a voice](../../../docs/apps/studio/design/voice-teach.md)).
 
 `samples` says each line of `WORDS.txt` twice, with the same seed and the same
 copied line, and puts the takes side by side in `SAMPLES`: `01-untrained.wav`,
