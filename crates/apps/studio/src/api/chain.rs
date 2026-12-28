@@ -256,7 +256,7 @@ fn tags_json(app: &App) -> Value {
     let home = &app.frame.tags_home;
     v["maps"] = json!(home.maps);
     v["mode"] = json!(if home.shared { "shared_by" } else { "only_in" });
-    v["group_by"] = json!(if home.by_type { "type" } else { "folders" });
+    v["group_by"] = json!(if home.objects { "objects" } else if home.by_type { "type" } else { "folders" });
     v["results"] = json!(if home.search_tree { "tree" } else { "list" });
     v
 }
@@ -325,10 +325,12 @@ fn layout(app: &mut App, p: &P) -> Reply {
             };
         }
         if let Some(by) = filter.opt_str("group_by")? {
-            home_tags.by_type = match by {
-                "folders" => false,
-                "type" => true,
-                _ => return Err(err(code::INVALID_PARAMS, format!("tags.group_by: {by:?} is not folders or type"))),
+            home_tags.show_object = None;
+            (home_tags.by_type, home_tags.objects) = match by {
+                "folders" => (false, false),
+                "type" => (true, false),
+                "objects" => (false, true),
+                _ => return Err(err(code::INVALID_PARAMS, format!("tags.group_by: {by:?} is not folders, type or objects"))),
             };
         }
         if let Some(results) = filter.opt_str("results")? {
@@ -367,6 +369,9 @@ fn layout(app: &mut App, p: &P) -> Reply {
         app.frame.drawer = drawer;
     }
     if let Some(ask) = library {
+        if ask.open == Some(true) && home_tags.objects {
+            app.frame.library.focus = true;
+        }
         ask.apply(app);
     }
     // `uses` outlines the placements that reach the tag.

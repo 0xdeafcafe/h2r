@@ -17,7 +17,7 @@ const ROWS: &str =
 
 const LIST: MethodDef = def(
     m::SKYBOX_LIST,
-    "What is in the level's sky, the nearest first, as the Sky tool lists it. Each layer of the sky document has its `id`, its `name` in words and its `kind`, whether it is `hidden` and `picked`, and in `left_out` why a build leaves it out. The level's clouds with depth are first and have no `id`: they are no layer of the document and clouds.* changes them. `lead` is the one whose numbers show, `turns` what a drag over the sky turns",
+    "What is in the level's sky, the nearest first, as the Sky tool lists it. Each layer of the sky document has its `id`, its `name` in words and its `kind`, whether it is `hidden` and `picked`, and in `left_out` why a build leaves it out. A level whose document has no clouds may have some in a `clds` tag: those are first, have no `id` and clouds.* changes them. `lead` is the one whose numbers show, `turns` what a drag over the sky turns",
     r#"{}"#,
     ROWS,
     r#"{}"#,
@@ -25,7 +25,7 @@ const LIST: MethodDef = def(
 
 const SELECT: MethodDef = def(
     m::SKYBOX_SELECT,
-    "Pick layers of the level's sky, the first of `ids` the one whose numbers show. `depth` picks the clouds with depth as well. None let go of all. `show` brings the Sky tool in hand with the list in view. REFUSED for a layer that is not there",
+    "Pick layers of the level's sky, the first of `ids` the one whose numbers show. `depth` picks the clouds of the level's `clds` tag as well. None let go of all. `show` brings the Sky tool in hand with the list in view. REFUSED for a layer that is not there",
     r#"{"ids?":"[string]","depth?":"boolean","show?":"boolean"}"#,
     ROWS,
     r#"{"ids":["spire"]}"#,
@@ -85,6 +85,8 @@ impl Provider for SkyboxListApi {
     }
 }
 
+const NO_TAG: &str = "the level has no clouds in a tag: those of its own sky are layers, picked by `ids`";
+
 fn rows(app: &mut App) -> Value {
     let rows = app.sky_rows();
     let picked = app.sky_picked();
@@ -94,7 +96,7 @@ fn rows(app: &mut App) -> Value {
             json!({
                 "id": row.item.layer(),
                 "name": row.name(),
-                "kind": row.kind.as_ref().map_or("clouds with depth", crate::app::sky_list::kind_name),
+                "kind": row.kind.as_ref().map_or("clouds of the tag", crate::app::sky_list::kind_name),
                 "hidden": row.hidden,
                 "picked": picked.has(&row.item),
                 "left_out": row.trouble,
@@ -127,7 +129,7 @@ fn pick(app: &mut App, p: &P) -> Result<(), agent_proto::RpcError> {
     if let Some(gone) = items.iter().find(|item| !there.contains(item)) {
         return Err(refused(match gone {
             Item::Layer(id) => format!("the sky has no layer called {id:?}"),
-            Item::Volume => "the level has no clouds with depth".to_owned(),
+            Item::Volume => NO_TAG.to_owned(),
         }));
     }
     app.sky_pick(items);
@@ -139,7 +141,7 @@ fn select(app: &mut App, p: &P) -> Reply {
         pick(app, p)?;
     } else if p.bool("depth")? {
         if !app.sky_items().contains(&Item::Volume) {
-            return Err(refused("the level has no clouds with depth"));
+            return Err(refused(NO_TAG));
         }
         app.sky_pick(vec![Item::Volume]);
     } else {

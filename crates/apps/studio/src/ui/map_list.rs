@@ -1,22 +1,14 @@
-//! The map grid's cards, shown in the viewport while no map is open: a
-//! map with a card ([`crate::app::map_cards`]) has a thumbnail of its
-//! picture beside the game's name for it, and on hover the whole picture,
-//! the name, the description and a dim line saying where the file comes
-//! from. A map with none keeps its file name and icon, and its tooltip
-//! says what it is. The pictures share one GPU cache, keyed by row.
+//! The shared GPU picture cache. Home, the Guide and tag previews keep
+//! their own keys and share the upload and replacement path.
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
-use editor_core::map_groups::MapGroup;
 
 use crate::app::map_pack::Picture;
-use crate::theme::{self, icon};
 use crate::viewport::Gpu;
-
-/// The thumbnail's height in points.
-pub const THUMB: f32 = 18.0;
 
 struct Texture {
     _texture: wgpu::Texture,
@@ -29,26 +21,36 @@ struct Texture {
 #[derive(Default)]
 pub struct MapListUi {
     textures: HashMap<String, Texture>,
-}
-
-/// One row of the list.
-pub struct Row<'a> {
-    /// Unique in the list: the widget's ID and the picture's cache key
-    /// (`map-<name>`, `pack-<map>`, `pkg-<key>`, `h1-<name>`).
-    pub key: String,
-    /// The game's name for the map, else its file name.
-    pub label: &'a str,
-    /// Shown before the label when there is no picture.
-    pub icon: &'a str,
-    pub selected: bool,
-    pub picture: Option<&'a Arc<Picture>>,
-    /// Wrapped and dim under the name in the tooltip; may be empty.
-    pub description: &'a str,
-    /// The tooltip's last, dim line: the file and where it comes from.
-    pub from: &'a str,
+    bsp_world: Option<u64>,
 }
 
 impl MapListUi {
+    /// Share the same row pictures between the World, Problems and Squads.
+    /// Only recompose the map while open, or for an explicit capture.
+    pub(super) fn bsp_pictures(&mut self, gpu: &mut Gpu<'_>, app: &mut crate::app::App) {
+        let world = app.session.world_rev();
+        if self.bsp_world != Some(world) {
+            self.forget(gpu, "bsp/");
+            self.bsp_world = Some(world);
+        }
+        if app.scenario_bsps().len() < 2 { return; }
+        let r = &app.areas.rendered;
+        if r.pictures.atlas.is_none() && !r.pictures.open && r.open_menu != Some(true)
+            && !r.pictures.requested.replace(false)
+        {
+            return;
+        }
+        app.prepare_bsp_map();
+        let r = &mut app.areas.rendered;
+        r.pictures.upload_rows(|i, pic| self.picture(gpu, &format!("bsp/{i}"), pic));
+        if !r.pictures.open { r.hover = None; }
+        if (std::mem::take(&mut r.pictures.open) || r.open_menu == Some(true))
+            && let Some(pic) = app.bsp_map_picture()
+        {
+            app.areas.rendered.pictures.texture = self.picture(gpu, "bsp/map", &pic);
+        }
+    }
+
     /// A picture on the GPU under `key` (its own namespace beside the
     /// rows'), uploaded when new or changed: for other windows' pictures
     /// (the Tags tool's bitmap preview).
@@ -145,27 +147,3 @@ impl MapListUi {
         Some(tid)
     }
 }
-
-pub fn map_icon(group: MapGroup) -> &'static str {
-    match group {
-        MapGroup::SharedAndMenu => icon::LAYERS,
-        MapGroup::Halo1Sandbox => icon::MOUNTAIN,
-        MapGroup::Packages => icon::PACKAGE,
-        _ => icon::MAP,
-    }
-}
-
-/// Draw a heading when the next visible row starts a section.
-pub fn section(ui: &Ui, last: &mut Option<MapGroup>, group: MapGroup) {
-    if *last == Some(group) {
-        return;
-    }
-    *last = Some(group);
-    if group == MapGroup::SharedAndMenu {
-        theme::section(ui, format!("{}  {}", map_icon(group), group.label()));
-        ui.text_disabled("Shared resources and menu screens");
-    } else {
-        theme::section(ui, group.label());
-    }
-}
-

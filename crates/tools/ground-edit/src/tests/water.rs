@@ -1,6 +1,8 @@
-use super::{checked, hills, level};
+use super::{checked, differing, hills, level, middle, painted, sound};
+use crate::blend::Tones;
 use crate::outline::area;
-use crate::{Brush, Ground, Lake, Op, Stroke};
+use crate::pools::stretches;
+use crate::{Brush, By, Ground, Lake, Op, Paint, Recipe, Repaint, Rule, Step, Stroke, When};
 
 fn raise(g: &mut Ground, by: f32, at: [f32; 2], radius: f32) {
     checked(g, &Op::Stroke(Stroke::new(Brush::Raise { by }, vec![at], radius)));
@@ -30,6 +32,69 @@ fn a_pit_below_the_level_is_a_lake_with_its_depth() {
     checked(&mut g, &Op::Water { level: None });
     assert_eq!(g, before);
     assert!(g.lakes().is_empty());
+}
+
+#[test]
+fn a_pool_has_the_shore_the_level_would() {
+    let mut g = hills(3);
+    let beach = |by, to| Rule::new(1, vec![When { by, from: None, to: Some(to), soft: 1.0 }]);
+    painted(&mut g, &["grass", "sand"], vec![beach(By::Water, 3.0)]);
+    let dry = g.clone();
+    let mut level = g.clone();
+    checked(&mut level, &Op::Water { level: Some(-1.0) });
+    let cells = 192 * 192;
+    let all = stretches((0..cells).map(|_| Some(-512)));
+    assert_eq!(all, [[0, cells, -512]]);
+    let blocks = g.set_pools(&all).unwrap();
+    assert_eq!(blocks, differing(&dry, &g), "it says which blocks that paints");
+    sound(&g);
+    assert!((0..192).all(|r| (0..192).all(|c| g.weights(c, r) == level.weights(c, r))));
+    // It follows what is dug and filled, and both waters together.
+    let [x, y] = middle(&g);
+    raise(&mut g, -6.0, [x, y], 6.0);
+    raise(&mut g, 8.0, [x + 9.0, y], 5.0);
+    checked(&mut g, &Op::Water { level: Some(-2.0) });
+    checked(&mut g, &Op::Water { level: Some(0.5) });
+    checked(&mut g, &Op::Water { level: None });
+    // Half of it, and then none.
+    g.set_pools(&stretches((0..cells).map(|i| (i % 192 < 96).then_some(-512)))).unwrap();
+    sound(&g);
+    g.set_pools(&[]).unwrap();
+    sound(&g);
+    assert_eq!(g.set_pools(&[]), Ok(vec![]));
+    for bad in [[cells - 1, 2, 0], [-1, 2, 0], [0, 0, 0], [0, 1, i32::MIN]] {
+        assert!(g.set_pools(&[bad]).is_err(), "{bad:?}");
+    }
+    assert!(g.set_pools(&[[4, 2, 0], [5, 1, 0]]).is_err(), "one over the other");
+}
+
+#[test]
+fn ground_is_dark_in_a_pool_and_just_round_it() {
+    let mut g = level(1);
+    painted(&mut g, &["grass"], vec![]);
+    let row = |g: &Ground| {
+        let over = g.overs(&[[0, 0]], &[Some(Tones([[0.5; 3]; 2]))]).remove(0);
+        let at = |x: f32| over.rgba[((over.height / 2 * over.width + (x / 32.0 * over.width as f32) as u32) * 4 + 1) as usize];
+        [4.0, 15.0, 16.5, 24.0].map(|x| f32::from(at(x)))
+    };
+    let dry = row(&g);
+    // Its west half is a hand under water.
+    g.set_pools(&stretches((0..64 * 64).map(|i| (i % 64 < 32).then_some(100)))).unwrap();
+    let now = row(&g);
+    let part: Vec<f32> = now.iter().zip(dry).map(|(now, dry)| now / dry).collect();
+    assert!(part[0] < 0.76 && part[1] < 0.76, "{part:?}");
+    assert!(part[2] > 0.76 && part[2] < 0.97, "it dries over a step: {part:?}");
+    assert!((part[3] - 1.0).abs() < 0.01, "{part:?}");
+}
+
+#[test]
+fn a_file_has_the_pools_and_makes_the_same_shores() {
+    let paint = Paint { rules: vec![Rule::new(1, vec![When { by: By::Water, from: None, to: Some(2.0), soft: 0.0 }])], ..Paint::new(["grass", "sand"]) };
+    let steps = vec![Step::new("Look", vec![Op::Paint(Repaint { paint, swap: vec![] })])];
+    let recipe = Recipe { at: [0, 0], blocks: [1, 1], z: 0.0, steps, pools: vec![[10 * 64 + 10, 5, 256]] };
+    assert_eq!(Recipe::parse(&recipe.text().unwrap()).unwrap(), recipe);
+    let g = recipe.make().unwrap();
+    assert_eq!((g.weights(12, 10)[1], g.weights(12, 13)[1], g.weights(12, 20)[1]), (255, 255, 0));
 }
 
 #[test]

@@ -4,6 +4,7 @@
 //! ([`entries`]). The window runs its own items ([`WindowItem`]: file
 //! pickers, viewport settings, the game link, its panels); it publishes
 //! which are available each frame and consumes the requests queued here.
+use host_shell::words;
 use serde_json::json;
 use studio_proto::{code, method as m};
 
@@ -11,6 +12,7 @@ use super::catalogue::{self, Def, Run};
 use super::{BarEntry, BarTarget};
 use crate::api::{P, Reply, err};
 use crate::app::App;
+use crate::theme::Theme;
 
 /// A command the Studio window runs (`ui::menu_commands`): its id, label,
 /// key and place are its catalogue row's ([`catalogue::window`]).
@@ -22,8 +24,10 @@ pub(crate) enum WindowItem {
     OpenSource,
     OpenFolder,
     ExportMap,
+    ExportXbox,
     ShareMap,
     CloseScenario,
+    BringBackMap,
     OpenPackage,
     DeviceBuilds,
     ExportHud,
@@ -46,6 +50,8 @@ pub(crate) enum WindowItem {
     Stop,
     PauseEditing,
     GameAudio,
+    GameWhenNeeded,
+    GameWarmsUp,
     GameInBackground,
     GameOnPlay,
     GameNever,
@@ -55,14 +61,13 @@ pub(crate) enum WindowItem {
     Step,
     Edit,
     Review,
-    Chat,
+    Assistant,
     CheatSheet,
     Back,
     Forward,
     FoldPanes,
     LockLayout,
-    SidePanel,
-    DockSide,
+    ColourTheme(Theme),
     ResetLayout,
 }
 
@@ -74,8 +79,10 @@ impl WindowItem {
         Self::OpenSource,
         Self::OpenFolder,
         Self::ExportMap,
+        Self::ExportXbox,
         Self::ShareMap,
         Self::CloseScenario,
+        Self::BringBackMap,
         Self::OpenPackage,
         Self::DeviceBuilds,
         Self::ExportHud,
@@ -98,6 +105,8 @@ impl WindowItem {
         Self::Stop,
         Self::PauseEditing,
         Self::GameAudio,
+        Self::GameWhenNeeded,
+        Self::GameWarmsUp,
         Self::GameInBackground,
         Self::GameOnPlay,
         Self::GameNever,
@@ -107,14 +116,15 @@ impl WindowItem {
         Self::Step,
         Self::Edit,
         Self::Review,
-        Self::Chat,
+        Self::Assistant,
         Self::CheatSheet,
         Self::Back,
         Self::Forward,
         Self::FoldPanes,
         Self::LockLayout,
-        Self::SidePanel,
-        Self::DockSide,
+        Self::ColourTheme(Theme::Dark),
+        Self::ColourTheme(Theme::Light),
+        Self::ColourTheme(Theme::System),
         Self::ResetLayout,
     ];
 
@@ -189,8 +199,8 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
         .map(|d| {
             let why = catalogue::off(app, d);
             let mut row = json!({
-                "id": d.id, "menu": d.menu.title(), "label": d.label, "explain": d.explain,
-                "shortcut": d.shortcut(), "kind": kind(d), "enabled": why.is_none(), "why": why,
+                "id": d.id, "menu": d.menu.title(), "label": d.label, "explain": words::fixed(d.explain),
+                "shortcut": words::say(&d.shortcut()), "kind": kind(d), "enabled": why.is_none(), "why": why,
                 "current": catalogue::current(app, d),
             });
             if !d.group.is_empty() {
@@ -308,7 +318,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
                 Run::Command(c) => c.item(app).detail,
                 _ => None,
             };
-            let line = catalogue::off(app, d).or(now).unwrap_or_else(|| d.explain.to_owned());
+            let line = catalogue::off(app, d).or(now).unwrap_or_else(|| words::fixed(d.explain).to_owned());
             let on = catalogue::on(app, d);
             let stands = match on {
                 Some(true) => "On · ",
@@ -359,7 +369,7 @@ mod tests {
         assert!(matches!(&row("text").target, BarTarget::Action(Action::OpenPage(p)) if p == "strings"));
         let patches = row("engine-patches");
         assert!(matches!(patches.target, BarTarget::Disabled));
-        assert!(patches.detail.ends_with("Open a scenario first: it is tested in one"), "{}", patches.detail);
+        assert!(patches.detail.ends_with("Open a level first: it is tested in one"), "{}", patches.detail);
         assert_eq!(row("scale-gizmo").shortcut, "S");
         // Nothing of the cut menus, and no Cut, Copy or Paste (the menu
         // bar's only). About is ick's own window, so the bar opens it.
@@ -387,14 +397,14 @@ mod tests {
         assert_eq!(find("game-content")["menu"], "Game");
         assert_eq!(find("playlists")["why"], "Sign in to Live as an admin first");
         assert_eq!(find(ACCOUNT)["menu"], "Tools");
-        assert_eq!(find("engine-patches")["why"], "Open a scenario first: it is tested in one");
+        assert_eq!(find("engine-patches")["why"], "Open a level first: it is tested in one");
         assert_eq!(account_method("codex-test"), Some("codex.test"));
         assert_eq!(account_method(CODEX), None);
         // The old ids still name their command; a label in any case does too.
         assert_eq!(resolve("game-modes").as_deref(), Some("game-content"));
         assert_eq!(resolve("game-variants").as_deref(), Some("game-content"));
         assert_eq!(resolve("clips").as_deref(), Some("films"));
-        assert_eq!(resolve("NEW SCENARIO...").as_deref(), Some("new-map"));
+        assert_eq!(resolve("NEW...").as_deref(), Some("new-map"));
         assert_eq!(resolve("copy"), None);
     }
 

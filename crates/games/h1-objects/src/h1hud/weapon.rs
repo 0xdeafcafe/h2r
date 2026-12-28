@@ -14,6 +14,52 @@ use crate::{Error, Result};
 const DUAL: u8 = 0x20;
 const PANEL_STEP: i16 = 48;
 const WARNING_STEP: i16 = 24;
+pub(crate) const PICTURE_BITMAP_PATH: &str = "ui\\hud\\h1_weapon_picture";
+
+/// One transparent image for workspace composition, separate from the ammo sheet.
+pub(crate) fn picture_bitmap() -> h1_assets::bitmaps::Result<crate::Converted> {
+    use h1_map::bitmap::{Bitmap, IMAGE_LEN, Image, ImageKind, PixelFormat, Sequence};
+
+    let (width, height) = (34, 12);
+    let image = Image {
+        width,
+        height,
+        depth: 1,
+        kind: ImageKind::D2,
+        format: PixelFormat::A8R8G8B8,
+        flags: 0,
+        registration: [0; 2],
+        mip_count: 0,
+        pixel_offset: 0,
+        pixel_size: 0,
+        raw: [0; IMAGE_LEN],
+    };
+    let bitmap = Bitmap {
+        kind: 0,
+        encoding: 4,
+        usage: 0,
+        flags: 0,
+        detail_fade: 0.0,
+        sharpen: 0.0,
+        bump_height: 0.0,
+        sprite_budget: [0; 2],
+        color_plate: [0; 2],
+        blur: 0.0,
+        alpha_bias: 0.0,
+        mipmap_count: 0,
+        sprite_usage: 0,
+        sprite_spacing: 0,
+        sequences: vec![Sequence {
+            name: "weapon_picture".into(),
+            first_image: 0,
+            image_count: 1,
+            sprites: Vec::new(),
+        }],
+        images: vec![image],
+    };
+    let pixels = usize::from(width) * usize::from(height) * 4;
+    h1_assets::bitmaps::convert::convert_with(&bitmap, |_| Ok(vec![0; pixels])).map(|(tag, _)| tag)
+}
 
 fn dual_state(mut state: [u8; 20], hand: u16) -> [u8; 20] {
     state[..8].fill(0);
@@ -118,6 +164,31 @@ impl Interface {
             bitmaps: Vec::new(),
             texts: Vec::new(),
         }
+    }
+
+    /// Reserve a picture below the ammo readout, even for an empty source
+    /// interface. Use the same pass and second-row spacing as the ammo panel.
+    pub(crate) fn picture(&mut self, bitmap: map::TagId, shader: map::TagId) -> Result<()> {
+        let entry = WeaponEntry {
+            wphi: h1_map::TagId::NONE,
+            kind: WeaponEntryKind::Static(super::WeaponState::TotalAmmo),
+            thresholds: [0; 4],
+            flash: [0; 24],
+            split_flags: 0,
+            frame_period: 0,
+            screen: 0,
+            hidden: false,
+            anchor: Anchor::TopRight,
+            offset: (4, 30),
+            scale: [1.0; 2],
+            bitmap: None,
+            sequence: 0,
+            colour: u32::MAX,
+        };
+        let mut widget = super::weapon_widget(&entry, Some(bitmap), shader, shader)
+            .map_err(|why| Error::Invalid(format!("weapon picture: {why:?}")))?;
+        widget.name = super::WEAPON_PICTURE_WIDGET.into();
+        self.bitmap(&entry, widget)
     }
 
     pub(crate) fn bitmap(&mut self, e: &WeaponEntry, mut w: Widget) -> Result<()> {

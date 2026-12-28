@@ -5,8 +5,8 @@
 //! [`App::bring_preview`] resolves the patch over the maps and counts the
 //! closure of each map it applies to ([`workspace::reach`]) without
 //! writing anything; [`App::bring_write`] writes the patch only when the
-//! closure of every such map can be written. The edit strip shows the
-//! preview (`ui::patches::bring_strip`).
+//! closure of every such map can be written. The dialog shows the
+//! preview (`ui::bring`).
 //!
 //! A take's donor may be a converted Halo 1 or Halo 3 level, named by its
 //! map name (`halo3_guardian`): its closure is the one the build reads
@@ -43,6 +43,25 @@ pub struct Preview {
 }
 
 impl Preview {
+    pub(crate) fn destination(&self) -> &str {
+        &self.package
+    }
+
+    /// Keep the full resolution and converted donor details in the tooltip.
+    pub(crate) fn details(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        if let Some(take) = &self.patch.take {
+            lines.push(format!("From {}", take.from));
+        }
+        for (map, reach) in &self.closure {
+            let added = crate::app::frame::plural(reach.added_count(), "tag", "tags");
+            let held = crate::app::frame::plural(reach.held_count(), "tag", "tags");
+            lines.push(format!("{map} adds {added} and reuses {held}."));
+            lines.extend(reach.notes.iter().cloned());
+        }
+        lines
+    }
+
     /// What stops the write, each named: no map applies, or a closure holds
     /// a blocker.
     pub fn problems(&self) -> Vec<String> {
@@ -147,6 +166,11 @@ pub struct BringOpen {
     pub copy: bool,
     /// What the user typed.
     pub text: String,
+    /// Known source levels when opened from a converted search result.
+    pub(crate) donors: Vec<String>,
+    /// The destination of this copy only. An unopened form uses the working package.
+    pub(crate) package: Option<String>,
+    pub(crate) destination: crate::app::new_asset::PackageDraft,
     /// The closure counted by **Count**: the preview, or why it cannot be.
     pub preview: Option<Result<Preview, String>>,
 }
@@ -157,6 +181,9 @@ impl BringOpen {
             tag: tag.to_owned(),
             copy,
             text,
+            donors: Vec::new(),
+            package: None,
+            destination: Default::default(),
             preview: None,
         }
     }
@@ -308,7 +335,7 @@ impl App {
     /// the open level.
     pub fn bring_count(&mut self) {
         let Some(open) = self.patch_state.bring.clone() else { return };
-        let pkg = self.patch_package(None);
+        let pkg = self.patch_package(open.package.as_deref());
         let result = (|| {
             let key = parse_key(&open.tag)?;
             let maps = self.bring_default_maps()?;

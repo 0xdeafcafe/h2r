@@ -8,15 +8,19 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use hostfs::{self as fs, PathExt};
 use rules::builtin;
 use rules::expect::{self, Expect, Miss};
-use rules::scenario::Scenario;
+use rules::scenario::{CallLog, RunResult, Scenario};
 use rules::sim;
 use rules::workbench::RunError;
 
 use super::{EXTENSION, RulesEditor, declared_name};
+
+mod score;
+pub(crate) use score::ScoreFix;
 
 /// The folder beside a script that holds its scenarios.
 pub const FOLDER: &str = "scenarios";
@@ -62,13 +66,29 @@ pub struct CaseRun {
     /// Whether the scenario says what must come of it. One that does not
     /// passes when the script makes no error.
     pub expects: bool,
+    /// The actual inputs of this run, even after its file changes.
+    pub(crate) scenario: Option<Arc<Scenario>>,
+    /// Tick and zero-based trace line of each illustrated call.
+    pub(crate) timeline: Vec<(u32, usize, CallLog)>,
+    fix: Option<ScoreFix>,
     /// The text it ran.
     of: u64,
 }
 
 impl CaseRun {
     fn refused(why: String, of: u64) -> Self {
-        CaseRun { outcome: Outcome::Refused(why), ended: String::new(), printout: String::new(), ticks: 0, calls: 0, expects: false, of }
+        CaseRun {
+            outcome: Outcome::Refused(why),
+            ended: String::new(),
+            printout: String::new(),
+            ticks: 0,
+            calls: 0,
+            expects: false,
+            scenario: None,
+            timeline: Vec::new(),
+            fix: None,
+            of,
+        }
     }
 
     pub fn passed(&self) -> bool {
@@ -144,6 +164,22 @@ fn files_of(path: &Path) -> Vec<Case> {
         .collect()
 }
 
+fn timeline(run: &RunResult) -> Vec<(u32, usize, CallLog)> {
+    let mut items = Vec::new();
+    let mut line = 0;
+    for tick in &run.ticks {
+        // RunResult::printout(true) prints the tick, its events, then calls.
+        line += 1 + tick.fired.len();
+        for call in &tick.calls {
+            if matches!(call.entry, "spawn_objective" | "reset_objective" | "score") {
+                items.push((tick.tick, line, call.clone()));
+            }
+            line += 1;
+        }
+    }
+    items
+}
+
 fn run(src: &str, case: &Case) -> CaseRun {
     let of = hash(src);
     let (json, printed) = match &case.from {
@@ -161,6 +197,8 @@ fn run(src: &str, case: &Case) -> CaseRun {
         Ok(t) => t,
         Err(e) => return CaseRun::refused(e, of),
     };
+    let scenario = Arc::new(scenario);
+    let fix = score::propose(src, case, &scenario, &tested);
     let printout = tested.run.printout(true);
     let mut misses = tested.misses;
     let printed = printed.filter(|_| scenario.expect.is_none());
@@ -176,6 +214,9 @@ fn run(src: &str, case: &Case) -> CaseRun {
         calls: tested.run.total_calls(),
         printout,
         expects: scenario.expect.is_some() || printed.is_some(),
+        scenario: Some(scenario),
+        timeline: timeline(&tested.run),
+        fix,
         of,
     }
 }

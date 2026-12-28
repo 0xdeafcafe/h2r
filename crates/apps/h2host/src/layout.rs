@@ -48,6 +48,9 @@ pub struct Layout {
     pub stamp: PathBuf,
     /// The boot cache shipped in the bundle (read-only).
     pub bundled_cache: PathBuf,
+    /// The boot cache and seed a computer sent apart from the app
+    /// ([`crate::link`]).
+    pub sent_cache: Option<PathBuf>,
     /// Hard-disk storage, settings and saves (`RunOpts::data_root`).
     pub data: PathBuf,
     /// The boot cache used at run time (`H2_BOOT_CACHE`), writable.
@@ -70,6 +73,7 @@ impl Layout {
             module: bundle.join(FRAMEWORK),
             stamp: bundle.join(FRAMEWORK).with_added_extension("stamp"),
             bundled_cache: bundle.join("bootcache"),
+            sent_cache: None,
             data: root.join("h2data"),
             boot_cache: caches.join("h2boot-cache"),
         }
@@ -86,6 +90,7 @@ impl Layout {
             module: package.join(DLL),
             stamp: package.join(DLL).with_added_extension("stamp"),
             bundled_cache: package.join("bootcache"),
+            sent_cache: None,
             data: local.join("h2data"),
             boot_cache: local.join("h2boot-cache"),
         }
@@ -101,6 +106,7 @@ impl Layout {
             module: native_library_dir.join(ANDROID_MODULE),
             stamp: files.join(ANDROID_MODULE).with_added_extension("stamp"),
             bundled_cache: files.join("bootcache"),
+            sent_cache: None,
             data: files.join("h2data"),
             boot_cache: files.join("h2boot-cache"),
         }
@@ -229,6 +235,13 @@ impl Layout {
         v
     }
 
+    /// The caches to copy from. What was sent is newer than the app's own.
+    fn caches(&self) -> impl Iterator<Item = &Path> {
+        [self.sent_cache.as_deref(), Some(self.bundled_cache.as_path())]
+            .into_iter()
+            .flatten()
+    }
+
     /// Creates the writable directories and copies the bundled boot cache
     /// into the writable one, skipping complete files already there. Returns how
     /// many files were copied.
@@ -236,7 +249,15 @@ impl Layout {
         std::fs::create_dir_all(&self.data)?;
         std::fs::create_dir_all(&self.boot_cache)?;
         let mut copied = 0;
-        let entries = match std::fs::read_dir(&self.bundled_cache) {
+        for from in self.caches() {
+            copied += self.copy_cache(from)?;
+        }
+        Ok(copied)
+    }
+
+    fn copy_cache(&self, from: &Path) -> std::io::Result<usize> {
+        let mut copied = 0;
+        let entries = match std::fs::read_dir(from) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
             Err(e) => return Err(e),
@@ -264,7 +285,13 @@ impl Layout {
     pub fn install_content(&self) -> std::io::Result<usize> {
         let source = self.bundled_cache.join(crate::maps::SEED_DIR);
         let dest = offers(&self.data)?;
-        let mut copied = crate::maps::seed(&offers(&source)?, &dest)?;
+        let mut copied = 0;
+        if let Some(sent) = &self.sent_cache {
+            let sent = sent.join(crate::maps::SEED_DIR);
+            copied += crate::maps::seed(&offers(&sent)?, &dest)?;
+            copied += crate::maps::imports::install(&sent, &self.data)?;
+        }
+        copied += crate::maps::seed(&offers(&source)?, &dest)?;
         if let Some(games) = &self.external_games {
             let external = offers(&games.join(crate::maps::SEED_DIR))?;
             copied += crate::maps::seed(&external, &dest)?;
@@ -518,6 +545,23 @@ mod tests {
             b"written at run time"
         );
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn what_a_computer_sent_is_seeded_beside_what_the_app_came_with() {
+        let b = temp("sent");
+        let mut l = Layout::new(&b, &b.join("caches"), Some(&b.join("documents")));
+        let sent = b.join("content/seed");
+        let pkg = "h2data/disk/Partition1/TDATA/4D530064/$c/offer/extra.map";
+        std::fs::create_dir_all(sent.join(pkg).parent().unwrap()).unwrap();
+        std::fs::write(sent.join(pkg), b"a map").unwrap();
+        std::fs::write(sent.join("analysis-y.h2a"), b"sent").unwrap();
+        l.sent_cache = Some(sent);
+        assert_eq!(l.prepare().unwrap(), 1);
+        assert!(l.boot_cache.join("analysis-y.h2a").is_file());
+        assert_eq!(l.install_content().unwrap(), 1);
+        assert!(b.join("documents").join(pkg).is_file());
+        std::fs::remove_dir_all(&b).unwrap();
     }
 
     #[test]

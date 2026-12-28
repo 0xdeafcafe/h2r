@@ -262,6 +262,8 @@ During gameplay the Touch buttons map onto the Xbox pad through `headset::state_
 
 A grip is never the flashlight. Each row is a game action, pressed on the button the player's [button layout](controller-layouts.md) gives it (`Layout::button`; `Headset::set_layout`, set from the profile when the game builds its action table), so on Bumper Jumper A presses White (jump) and the flashlight is X; the Xbox column is the Default layout.
 
+The table is what ships. The tuning's `controls` (`vr_tuning::controls`, [vr-head-look.md](../../extensions/game/vr-head-look.md#tuning-is-content)) say which input each action is on: `foot` has every action, and `vehicle` (any seat) and `dual` (a weapon in each hand) name only what they have elsewhere. `headset::state_with` reads them for the place the player is in, which the hand-aim row sets each tick (`Headset::set_place`). `nothing` puts an action on no button. An action on a grip keeps its pressure, and a grip that grabs presses nothing whatever is on it. Start and Back are the headset app's.
+
 `headset::WIRE` pins each input to its OpenXR binding in `xr.c`, the line in `pose.c` and the `PAD_*` bit in `pose.h`; a unit test reads those files. Right stick click is zoom.
 
 | Touch | Xbox (Default layout) | Halo 2 default |
@@ -484,7 +486,8 @@ window feed writes and the pad read reads. Lock-free (atomics), no backend.
 | buttons | `Primary` (the game's A), `Secondary` (B); `take_edges` returns presses and releases since the last take |
 | scroll | `add_scroll` accumulates notches; `take_scroll` returns and clears them |
 | `motion_seq` | counts position changes |
-| `active()` | the pointer that last moved or was pressed |
+| `active()` | the pointer that last moved or was pressed. The [Quest panel](../../extensions/game/vr-menu-panel.md) tap selects its configured hand even while the ray is absent |
+| `Pointers::take_input` | takes edges and their hit point. A pending hand press carries its own position in one atomic word until consumed or cancelled |
 | `menu_up` | a menu owns the screen; set by the pad read, read by the window, the keyboard pad's menu keys and the button icons |
 
 The window (`apps/app/src/shell.rs`) feeds the mouse only while `menu_up` is

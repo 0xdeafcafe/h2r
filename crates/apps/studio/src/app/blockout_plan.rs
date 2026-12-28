@@ -125,6 +125,16 @@ impl Plans {
         self.results.iter().rev().find(|g| g.map == map && g.state == State::Ready)
     }
 
+    /// Another map is called `map` now, which has no plan of this one's.
+    pub(super) fn forget(&mut self, map: &str) {
+        if self.map.as_deref() == Some(map) {
+            (self.map, self.plan) = (None, None);
+        }
+        self.results.retain(|g| g.map != map);
+        self.drafts.retain(|d| d.map != map);
+        self.accepted.remove(map);
+    }
+
     /// The receipt last accepted into `map`.
     pub fn accepted(&self, map: &str) -> Option<&Receipt> {
         self.accepted.get(map)

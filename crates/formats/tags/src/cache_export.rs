@@ -171,30 +171,41 @@ pub fn export(set: &mut TagSet, target: CacheTarget) -> Result<Report> {
     give_back_metadata(set, &mut report);
     set.file_size_limit = Some(target.file_size_limit(set.cache_type)?);
     set.metadata_limit = Some(target.metadata_limit(set.cache_type)?);
-    let limits = target.limits();
-    if let Some(n) = block_count(set, NETGAME_EQUIPMENT_AT)
-        && n as usize > limits.netgame_equipment
-    {
-        report.refused.push(format!(
-            "the scenario has {n} netgame equipment entries; {} keeps state for {}",
-            target.label(),
-            limits.netgame_equipment
-        ));
-    }
-    for (t, at) in PLACEMENT_BLOCKS.iter().enumerate() {
-        let Some(at) = at else { continue };
-        let limit = limits.placements[t];
-        if let Some(n) = block_count(set, *at as usize)
-            && n as usize > limit
-        {
-            report.refused.push(format!(
-                "the scenario has {n} {} placements; {} places {limit}",
-                OBJECT_TYPE_NAMES[t],
-                target.label()
-            ));
-        }
+    for c in counts(set, target).into_iter().filter(|c| c.count > c.most) {
+        let (n, most, label) = (c.count, c.most, target.label());
+        report.refused.push(match c.object_type {
+            None => format!("the scenario has {n} netgame equipment entries; {label} keeps state for {most}"),
+            Some(t) => {
+                format!("the scenario has {n} {} placements; {label} places {most}", OBJECT_TYPE_NAMES[t])
+            }
+        });
     }
     Ok(report)
+}
+
+/// How many entries of one kind the scenario has, and the most the target
+/// keeps state for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Count {
+    /// The placements of an object type, by its index in
+    /// [`OBJECT_TYPE_NAMES`]; `None` for the netgame equipment.
+    pub object_type: Option<usize>,
+    pub count: usize,
+    pub most: usize,
+}
+
+/// What of the scenario of `set` the target has a bound for: the netgame
+/// equipment, then each placement block, in the object types' order.
+pub fn counts(set: &TagSet, target: CacheTarget) -> Vec<Count> {
+    let limits = target.limits();
+    let placements =
+        PLACEMENT_BLOCKS.iter().enumerate().filter_map(|(t, at)| Some((Some(t), (*at)?, limits.placements[t])));
+    std::iter::once((None, NETGAME_EQUIPMENT_AT as u32, limits.netgame_equipment))
+        .chain(placements)
+        .filter_map(|(object_type, at, most)| {
+            Some(Count { object_type, count: block_count(set, at as usize)? as usize, most })
+        })
+        .collect()
 }
 
 /// Why [`export`] refuses a Vista/MCC target.

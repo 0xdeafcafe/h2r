@@ -305,6 +305,9 @@ impl InputManager {
                 .is_some_and(|d| !seen.contains_key(&d.host))
             {
                 let mut d = port.device.take().expect("checked");
+                if i == 0 && d.physical {
+                    crate::control_sets::clear_active();
+                }
                 if d.lightbar_sent.is_some() {
                     self.backends[d.host.0].set_lightbar(d.host.1, None);
                 }
@@ -371,10 +374,15 @@ impl InputManager {
         }
         // Update.
         let cfg = self.convert;
-        for port in &mut self.ports {
+        for (i, port) in self.ports.iter_mut().enumerate() {
             let Some(d) = &mut port.device else { continue };
             let pad = &seen[&d.host];
             d.latest = pad.state.to_gamepad(&cfg, d.physical);
+            // KeyboardFallback already mapped its virtual first port before
+            // merging keys. Direct physical ports still need their own map.
+            if d.physical {
+                d.latest = crate::control_sets::remap(&pad.name, d.latest, i == 0);
+            }
             d.latest_look = self.backends[d.host.0].look_turn(d.host.1);
             if d.polling.auto_poll {
                 publish(d);

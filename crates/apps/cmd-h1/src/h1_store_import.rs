@@ -29,7 +29,8 @@ pub fn import_told(r: &Request, say_out: &mut dyn FnMut(String), told: &workspac
         crate::safe_out::protect(p);
     }
     let disc = |p: &Path| h1_import::disc::DiscRef::Path(p.to_owned());
-    let sum = import_discs_progress(r, iso.map(disc), &disc(r.h2_disc), say_out, &mut |done, total, stem| told.starts(done, total, stem))?;
+    let sum = import_discs_until(r, iso.map(disc), &disc(r.h2_disc), say_out,
+        &mut |done, total, stem| told.starts(done, total, stem), &|| told.cancelled())?;
     if !r.dry_run {
         for path in drop_converted_maps(r.data) {
             say_out(format!("removed {}: the store holds its level", path.display()));

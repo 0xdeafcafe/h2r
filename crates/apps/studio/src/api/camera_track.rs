@@ -328,10 +328,10 @@ fn select(app: &mut App, p: &P) -> Reply {
 
 /// The camera at `pitch` degrees on the open track: its offset and, with
 /// an anchor, where it stands and looks in World.
-pub(crate) fn scrub_at(pitch: f32) -> Value {
-    let pitch = pitch.clamp(-90.0, 90.0);
+fn scrub_at(pitch: f32) -> Value {
+    track::look(pitch);
     track::with(|e| {
-        e.pitch = pitch;
+        let pitch = e.pitch;
         let offset = track::sample(&e.track.points, pitch);
         let world = match (offset, e.anchor) {
             (Some(o), Some(a)) => json!({"position": a.world(o), "yaw": a.yaw, "pitch": pitch}),

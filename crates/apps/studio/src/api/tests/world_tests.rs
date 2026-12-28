@@ -377,6 +377,57 @@ fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
 }
 
 #[test]
+fn the_camera_tool_lists_and_looks_through_only_the_levels_own_points() {
+    let dir = Temp::new("world-cameras-api");
+    let (mut app, mut api) = (App::new(), Api::new());
+    app.set_data_root(dir.0.join("data"));
+    app.dispatch(crate::app::Action::OpenSource(crate::app::cinematics::tests::own_camera_source(&dir.0)));
+    let found = call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool":"camera"}));
+    assert_eq!(found["cameras"], json!([{"index":0,"name":"opens","opens":true}]));
+    let picked = call(&mut api, &mut app, m::WORLD_TOOL, json!({"camera":0,"through":true}));
+    assert_eq!(picked["through"], true);
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, json!({"camera":1}))), code::REFUSED);
+    assert_eq!(app.cinematics.point, Some(0));
+    assert_eq!(call(&mut api, &mut app, m::WORLD_TOOL, json!({"through":false}))["through"], false);
+}
+
+#[test]
+fn the_building_preview_requires_a_real_floor_and_keeps_the_building() {
+    let t = Temp::new("building-preview");
+    let mut app = super::app(&t);
+    let mut api = Api::new();
+    let cut = json!({"building_view":"cutaway","floor":0});
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, cut.clone())), code::REFUSED);
+    crate::app::building::tests::with_one(&mut app);
+    let before = app.building.hand().unwrap().clone();
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, json!({"building_view":"inside","floor":999}))), code::REFUSED);
+    if before.parts.iter().any(|p| p.kind == building_chunks::Kind::Storey) {
+        let v = call(&mut api, &mut app, m::WORLD_TOOL, cut);
+        assert_eq!(v["building_view"], "cutaway");
+        assert_eq!(v["floor"], 0);
+    }
+    let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"building_view":"outside"}));
+    assert_eq!(v["building_view"], "outside");
+    assert!(std::sync::Arc::ptr_eq(&before, app.building.hand().unwrap()));
+}
+
+#[test]
+fn textures_open_on_the_level_and_preserve_the_sheet_when_switching_views() {
+    let t = Temp::new("world-textures");
+    let mut app = super::app(&t);
+    let mut api = Api::new();
+    for bad in [json!({"textures":"side"}), json!({"tool":"camera","textures":"now"})] {
+        assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, bad)), code::INVALID_PARAMS);
+    }
+    for view in ["both", "before", "now"] {
+        let result = call(&mut api, &mut app, m::WORLD_TOOL, json!({"textures":view}));
+        assert_eq!(result["textures"], view);
+        assert!(app.level_colours_open());
+    }
+    crate::ui::kit::colour::many::close();
+}
+
+#[test]
 fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     let mut app = App::new();
     let mut api = Api::new();
@@ -392,7 +443,7 @@ fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     for (name, id) in [("turn", "rotate"), ("size", "scale"), ("move", "move"), ("select", "select")] {
         assert_eq!(call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": name}))["tool"], id);
     }
-    for bad in [json!({"tool": "hammer"}), json!({"tool": 3}), json!({"piece": "rock"}), json!({"structure": "yes"})] {
+    for bad in [json!({"tool": "hammer"}), json!({"tool": 3}), json!({"piece": "rock"}), json!({"structure": "yes"}), json!({"tool":"move", "inspect":"bridge"})] {
         assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
 
@@ -400,6 +451,8 @@ fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     let mut app = super::app(&t);
     let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"piece": "kind:scenery"}));
     assert_eq!((v["tool"].as_str(), v["piece"].as_str()), (Some("place"), Some("kind:scenery")), "a piece takes Place");
+    call(&mut api, &mut app, m::WORLD_TOOL, json!({"menu":"show"}));
+    assert_eq!(app.world.view_menu, Some(crate::app::world_tool::WorldViewMenu::Show));
     assert_eq!(call(&mut api, &mut app, m::WORLD_TOOL, json!({"tool": "water"}))["tool"], "water");
     assert!(app.water.on);
     let v = call(&mut api, &mut app, m::WORLD_TOOL, json!({"structure": true}));

@@ -12,12 +12,10 @@ use crate::app::cinematics::set_piece::edit::CutStyle;
 use crate::app::cinematics::sheet::{On, Sheet};
 use crate::app::cinematics::timeline::Target;
 use crate::app::{Action, App, CinematicAction, tag_api};
-use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::Item;
-use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tips::Bound;
 use crate::ui::shell::Cx;
 
 /// The ways a value goes from one key to the next, as the page writes them.
@@ -386,21 +384,9 @@ pub(super) fn thing(cx: &mut Cx<'_, '_>, pick: Pick) {
 
 /// The menu over a named mark on the ruler: a package's own by its id, one
 /// beside a level's own by its place in the list.
-pub(super) fn moment(cx: &mut Cx<'_, '_>, mine: bool, key: u64, name: &str) {
+pub(super) fn moment(cx: &mut Cx<'_, '_>, mine: bool, key: u64) {
     let ui = cx.ui;
     let index = key as usize;
-    menu::group(ui, "Name");
-    let mut typed = name.to_owned();
-    let tip = Tip::new("Name", "What the ruler calls this moment");
-    if TextField::new("cine-moment-name", tip, "A name", size::FORM_LABEL_W).show(ui, &mut typed) && !typed.trim().is_empty() {
-        let typed = typed.trim().to_owned();
-        cx.actions.push(if mine {
-            drag(vec![Change::SetMark { mark: key, from: None, to: None, text: Some(typed) }])
-        } else {
-            act(CinematicAction::MarkerSet { index, tick: None, name: Some(typed) })
-        });
-    }
-    menu::rule(ui);
     let head = cx.app.cinematics.playhead;
     if row("cine-moment-here", "Move it to the playhead", "Puts the mark at the moment you see").icon(Icon::Flag).show(ui) {
         cx.actions.push(if mine {

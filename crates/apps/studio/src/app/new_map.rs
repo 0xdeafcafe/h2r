@@ -1,4 +1,4 @@
-//! File > New scenario (docs/apps/studio/editor.md, "New maps"): a starter map built
+//! File > New (docs/apps/studio/editor.md, "New maps"): a starter map built
 //! by `starter_map` from its template over the open Halo 2 source's tags,
 //! off the UI thread, and written as a derived package in the data
 //! directory. The window's dialog and `map.new` start the same build;
@@ -8,12 +8,18 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use editor_core::MapSource;
-use starter_map::build::SHARED;
 use starter_map::placed::Placements;
 use starter_map::{Kind, Request, Template};
 
+use super::package_journal::{self, as_by};
+use super::past::MapChange;
 use super::world_tool::WorldTool;
 use super::{Action, App};
+
+mod form;
+
+pub use form::NewMapForm;
+pub(crate) use form::starter_facts;
 
 /// What a finished build wrote: `starter_map::write`'s answer.
 pub type Written = starter_map::Written;
@@ -48,17 +54,34 @@ pub(super) fn reader(source: &MapSource) -> Box<dyn Fn(&str) -> Result<Vec<u8>, 
 /// A new map building on its own thread.
 pub struct Running {
     pub title: String,
+    pub(super) saves_to: Option<String>,
     pub kind: Kind,
     pub started: Instant,
     /// Start the GPU bake of the structure when the build is done (the
     /// window's import, `App::bake_when_built`).
     pub bake: bool,
-    /// It takes the place of whatever map had its name: nothing of that is
-    /// kept.
+    /// It has nothing of a map that had its name.
     anew: bool,
+    /// Who asked for it, as a package's journal has them.
+    by: String,
+    /// The name of the map it takes the place of, and the build that asks,
+    /// once it is done, whether that may be moved out of the way.
+    replaces: Option<(String, mpsc::Receiver<Answer>)>,
     /// It builds these structures into the map.
     pub(super) structures: Option<Stands>,
     rx: mpsc::Receiver<Result<Written, String>>,
+}
+
+/// Where a build waits for whether it may write its map, or why it may not.
+type Answer = mpsc::Sender<Result<(), String>>;
+
+/// Asks from the build's thread whether it may write its map.
+fn may_write(ask: &mpsc::Sender<Answer>) -> Result<(), String> {
+    let stopped = || "the new map's build stopped".to_owned();
+    let (answer, answered) = mpsc::channel();
+    ask.send(answer).map_err(|_| stopped())?;
+    wake();
+    answered.recv().map_err(|_| stopped())?
 }
 
 /// The structures a map is being built with.
@@ -75,6 +98,13 @@ pub(super) struct Stands {
 pub(super) fn wake() {
     #[cfg(any(unix, windows))]
     crate::api::server::wake();
+}
+
+impl Running {
+    /// What it does, in words.
+    pub fn step(&self) -> String {
+        "Building the map".into()
+    }
 }
 
 impl App {
@@ -114,8 +144,9 @@ impl App {
     }
 
     /// Start building a new map called `title` from `template`
-    /// (`map.new {template}`, the dialog's starters). `replace` overwrites a
-    /// package of the same name; without it one is refused.
+    /// (`map.new {template}`, the dialog's starters). With `replace` it takes
+    /// the place of a map of the same name, which is kept aside
+    /// (`app::replaced_map`); without it that is refused.
     pub fn start_new_map_with(
         &mut self,
         title: &str,
@@ -151,39 +182,46 @@ impl App {
         req.shared = Some(source.path().to_path_buf());
         let disc = reader(source);
         let data = self.data_root();
+        let replaces = replace && !again;
+        if replaces && let Some(why) = self.replace_refusal(&req.name) {
+            return Err(why);
+        }
+        let name = req.name.clone();
         // A map that is built again is built on the ground and under the sky
         // its package has, as they are now.
-        super::environment::level_docs::flush(self);
+        super::environment::level_docs::flush_for_build(self)?;
         let sources = content::store::maps_dir(&data).join(&req.name).join("sources").join(&req.name);
         let (tx, rx) = mpsc::channel();
+        let (ask, asks) = mpsc::channel();
         std::thread::spawn(move || {
-            let dressed = if again {
-                template.of_package(&sources, kind)
-            } else if template.sky_preset.is_some() {
-                Ok(template)
-            } else {
-                starter_map::sky::from_package(&sources, template.eye(kind)).map(|worn| template.with_sky(worn))
-            };
+            let dressed = if again { template.of_package(&sources, kind) } else { Ok(template) };
             let r = dressed
                 .and_then(|template| starter_map::build_with(&template, &req, &*disc, mesh.as_ref()))
+                .map_err(|e| e.to_string())
                 .and_then(|built| {
-                    if again {
-                        starter_map::write_again(&built, &data, &*disc)
-                    } else {
-                        starter_map::write(&built, &data, replace)
+                    if replaces {
+                        may_write(&ask)?;
                     }
-                })
-                .map_err(|e| e.to_string());
+                    let written = match again {
+                        true => starter_map::write_again(&built, &data, &*disc),
+                        false => starter_map::write(&built, &data, replace),
+                    };
+                    written.map_err(|e| e.to_string())
+                });
             let _ = tx.send(r);
+            wake();
         });
         self.new_map_error = None;
         self.info(format!("building the new {} map {title}...", kind.name()));
         self.new_map = Some(Running {
             title: title.trim().to_owned(),
+            saves_to: None,
             kind,
             started: Instant::now(),
             bake: false,
+            by: package_journal::by(),
             anew: !again,
+            replaces: replaces.then_some((name, asks)),
             structures: None,
             rx,
         });
@@ -276,7 +314,7 @@ impl App {
         })?;
         let disc = reader(source);
         let data = self.data_root();
-        super::environment::level_docs::flush(self);
+        super::environment::level_docs::flush_for_build(self)?;
         let package = name.to_owned();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -288,10 +326,13 @@ impl App {
         self.info(doing);
         self.new_map = Some(Running {
             title: name.to_owned(),
+            saves_to: None,
             kind,
             started: Instant::now(),
             bake: false,
+            by: package_journal::by(),
             anew: false,
+            replaces: None,
             structures: None,
             rx,
         });
@@ -314,12 +355,27 @@ impl App {
         Ok(reader(source))
     }
 
+    /// Answers the build that asks to take the place of a map, `waits` for it
+    /// to ask. Whether it was answered: it ends soon after, whatever the
+    /// answer was, and no edit may come between.
+    fn answer_replacing(&mut self, waits: bool) -> bool {
+        let Some((name, asks)) = self.new_map.as_ref().and_then(|r| r.replaces.as_ref()) else {
+            return false;
+        };
+        // One that fails ends without asking.
+        let asked = if waits { asks.recv().ok() } else { asks.try_recv().ok() };
+        let Some(answer) = asked else { return false };
+        let name = name.clone();
+        let _ = answer.send(self.clear_name(&name));
+        true
+    }
+
     /// Pick up a finished new map (each frame).
     pub fn poll_new_map(&mut self) {
         if let Err(why) = self.poll_rocks() {
             self.error(why);
         }
-        let mut writes = false;
+        let mut writes = self.answer_replacing(false);
         if let Some(s) = self.new_map.as_mut().and_then(|r| r.structures.as_mut()) {
             if s.asked.is_none() {
                 s.asked = s.asks.try_recv().ok();
@@ -360,6 +416,7 @@ impl App {
                 return;
             }
         }
+        self.answer_replacing(true);
         if let Some(r) = self.new_map.as_ref() {
             let result = r
                 .rx
@@ -386,6 +443,12 @@ impl App {
         }
     }
 
+    /// Has History know that the map `name` that was there is kept as `id`.
+    fn map_went(&mut self, name: &str, id: u32, structure: bool, by: String) {
+        let title = starter_map::replaced::title(&starter_map::replaced::folder(&self.data_root(), name, id), name);
+        self.past_map_changed(MapChange { map: name.to_owned(), title, gone: Some(id), back: None, structure, by });
+    }
+
     fn finish_new_map(&mut self, result: Result<Written, String>) {
         let Some(r) = self.new_map.take() else {
             return;
@@ -403,8 +466,19 @@ impl App {
                 ));
                 self.refresh_packages();
                 super::environment::level_docs::read_again(self);
+                if let Some(id) = w.replaced {
+                    as_by(&r.by, || self.rest_aside(&w.name, id));
+                    self.map_went(&w.name, id, false, r.by.clone());
+                    self.info(format!("the {} that was there is kept: Undo it in History, or File > Bring back the replaced map, puts it back", w.name));
+                }
+                if let Some(id) = w.before {
+                    let title = starter_map::replaced::title(&self.data_root(), &w.name);
+                    self.past_before(&format!("Before {title} had a new structure"));
+                    self.map_went(&w.name, id, true, r.by.clone());
+                    self.info(format!("{title} as it was is kept: Undo it in History puts its old structure back"));
+                }
                 if r.anew {
-                    self.desk_mut().terrain_forget();
+                    self.forget_map(&w.name);
                 }
                 let key = w
                     .dir
@@ -419,6 +493,9 @@ impl App {
                     self.terrain.builds += 1;
                 }
                 if std::mem::take(&mut self.dialogs.land) {
+                    if let Some(id) = r.saves_to {
+                        self.choose_edit_target(super::working_package::EditChoice::Existing(id));
+                    }
                     self.land_new_map(&w.name);
                 }
                 // The window's import: the level is lit flat until the GPU
@@ -439,5 +516,96 @@ impl App {
                 self.new_map_error = Some(msg);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::string_drafts::DraftKey;
+
+    /// A build of the map `yard` that is done and asks to take the place of
+    /// the one that is there, and what it was told.
+    fn asking(app: &mut App) -> std::thread::JoinHandle<Result<(), String>> {
+        let ((tx, rx), (ask, asks)) = (mpsc::channel(), mpsc::channel());
+        app.new_map = Some(Running {
+            title: "Yard".into(),
+            saves_to: None,
+            kind: Kind::Multiplayer,
+            started: Instant::now(),
+            bake: false,
+            by: "owner".into(),
+            anew: true,
+            replaces: Some(("yard".into(), asks)),
+            structures: None,
+            rx,
+        });
+        std::thread::spawn(move || {
+            let told = may_write(&ask);
+            let _ = tx.send(Err(told.clone().err().unwrap_or_else(|| "written".into())));
+            told
+        })
+    }
+
+    #[test]
+    fn a_build_asks_before_it_takes_the_place_of_a_map() {
+        let t = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.path().to_owned());
+        app.open_package_for_test("yard");
+        app.set_loaded_map("yard");
+        let build = asking(&mut app);
+        app.wait_new_map();
+        assert_eq!(build.join().unwrap(), Ok(()));
+        assert_eq!(app.new_map_error(), Some("written"));
+
+        // An edit made while it was built.
+        let key = DraftKey { map: "yard".into(), language: "English".into(), id: "x".into(), package: String::new() };
+        app.string_drafts.set(key, "words".into());
+        let build = asking(&mut app);
+        app.wait_new_map();
+        assert!(build.join().unwrap().unwrap_err().starts_with("yard has unsaved edits"));
+        assert!(app.new_map_error().unwrap().starts_with("yard has unsaved edits"));
+        assert!(app.new_map_running().is_none());
+    }
+}
+
+impl Running {
+    pub(crate) fn progress(&self) -> Option<f32> { None }
+    pub(crate) fn stop_action(&self) -> Option<fn(&mut App)> { None }
+}
+
+impl App {
+    pub(crate) const TAG_FORM: bool = true;
+    pub(crate) const REPLACE_LEVEL: bool = true;
+
+    pub(crate) fn starter_picture(&self, base: &str) -> Option<std::sync::Arc<super::map_pack::Picture>> {
+        self.halo2_card(base)?.picture.clone()
+    }
+
+    pub(crate) fn new_voices(&self) -> Vec<(String,String)> {
+        self.voice_statuses().into_iter().map(|v| (v.id,v.name)).collect()
+    }
+
+    pub(crate) fn new_voice_edit(&mut self, voice:&str) {
+        self.open_voice(voice);
+    }
+
+    pub(crate) fn new_shots(&mut self) {
+        self.dispatch(Action::OpenCinematicDrafts { create:true });
+    }
+
+    pub(crate) fn new_tag_from_form(&mut self, form:NewMapForm) {
+        self.dialogs.level_draft = Some(form);
+        if let Some(tag) = self.dialogs.tag_draft.take() {
+            self.edits.new_tag = Some(tag);
+        } else {
+            self.open_new_tag(super::assets::NewTagScope::Repository,self.new_tag_context());
+        }
+    }
+
+    pub(crate) fn forget_new_drafts(&mut self) {
+        self.dialogs.tag_draft = None;
+        self.dialogs.level_draft = None;
     }
 }

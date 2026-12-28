@@ -205,6 +205,22 @@ A flag field's value is a list of its bits by name; a bit the definition
 leaves unnamed is `bit<N>`, the form Studio shows, so a `from` of
 `[bit2]` guards a field holding 4 (`edit::to_val`).
 
+#### A structure's references
+
+A level's structure (`sbsp`) stays where it is in the map's file, so a
+build cannot lay it out anew. Which tag an entry of one of its own lists
+names can change, by a `set` line in the package's entry for it:
+
+```yaml
+- tag: sbsp:scenarios\multi\example\example
+  set:
+    - {path: "materials[12].shader", from: 'shad:a\wall', value: 'shad:a\wall__example'}
+```
+
+`workspace/src/structure_edit.rs` checks `from`, then writes the eight
+bytes of the reference over. A number, a list's length, an entry of a
+list inside a list and `was` are refused by name.
+
 What stops a build, each with the file, the entry's line and the tag
 (`edits::Problem`):
 
@@ -267,9 +283,9 @@ whole package off for a map. **Rescope** rewrites `maps`; **Revert**
 removes the patch; a patch that is off (`on: false`) lowers to nothing.
 
 Studio shows a patch as the change it makes, in words: in the Changes pane
-beside a tag, and on the Changes page with every package's
+beside a tag, and on a package's page with its
 ([tag-fields.md](../../apps/studio/tag-fields.md#changes),
-[changes.md](../../apps/studio/design/changes.md)).
+[package.md](../../apps/studio/design/package.md#what-it-changes)).
 
 `patches::lower` turns the applying patches into the package's items
 (`patches/<id>.yaml`, each with its `maps` and `tag`), and `patches::receipt`
@@ -280,6 +296,10 @@ maps, and the build of another map never reads it. A `set`, and a `block`
 on a `scnr`, takes effect live; the other ops need a reload.
 
 #### New from this and Bring into
+
+**Saves to** defaults to the working package. **Count** checks the chosen
+package and **Write** uses that package for this operation. Changing the
+text or package clears the count. The working package stays unchanged.
 
 `new` and `take` put a tag into maps that do not hold it
 (`app/patch_store/bring.rs`, `workspace::reach`). Each is a patch whose
@@ -311,8 +331,12 @@ own health are kept so ([model-tab.md](../../apps/studio/model-tab.md#a-look-wit
 
 In the browser **New from this** copies the open map's tag with its edits, and
 files it in the package at once (`app/browser/new_tag.rs`). There is no tag
-tree to walk: the level it is for has all the tag names. **Bring into** needs
-another level's tags, so it is `h2studio`'s alone.
+tree to walk: the level it is for has all the tag names. **Bring into** counts
+by the lists of every map's tags
+([web-editor.md](../../apps/studio-web/web-editor.md#every-maps-tags-at-once))
+and writes the same `take`. What blocks one shows when the package is built,
+which reads the donor's tags off the disc (`workspace::disc_assets`). Its donors
+are the disc's levels, with no converted ones.
 
 Before anything is written, `workspace::reach` walks the closure over each
 map the patch applies to, stopping at a tag the map holds: the tags added,
@@ -445,7 +469,8 @@ again, so each changed patch waits (`PatchState::waiting`) and the bar's
 A package travels as a folder, a `.h2pkg` or through Live. The archive
 (`workspace::h2pkg`) is `H2PKG 1` then, per file, `file <bytes> <sha256>
 <path>` and the bytes: the manifest, the lock, `patches.yaml` and the
-files the manifest names. It holds text and our own sources only: a path
+files the manifest names. File names inside the package are relative and
+use `/` on every host. It holds text and our own sources only: a path
 out of the package, a cache map, a `.h2tag`, a `.h2lm` lightmap bundle or
 `.h2gi` transport cache, disc files, model weights or
 a voice dataset is refused both when it is made and when it is read, and so
@@ -459,8 +484,10 @@ tree's maps, the patches that apply, are skipped by their guard (`from`) or
 lack their tag, what it requires that is missing, and whether it replaces a
 package. The write (`archive::install`) goes through a staging folder, reads
 the package back and compares the lock, then moves it in and switches it
-off in the set: it is on only when ticked. With the tree's maps present the
-patches are lowered again over them.
+off in the set: it is on only when ticked. One that takes the place of a
+package that is here is written over it as one change of its journal
+(`archive::replace_with`), so History brings the old one back. With the
+tree's maps present the patches are lowered again over them.
 
 ### Projects
 

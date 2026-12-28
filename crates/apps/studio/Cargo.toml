@@ -30,9 +30,10 @@ default = ["native", "decline"]
 # test-engine: the item hooks the headless screenshots aim input with.
 # Native only: dear-imgui-rs refuses it on wasm32.
 native = [
+    "dep:texture-upscale",
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:mem-watch", "dep:pollster", "dep:png", "dep:portable-pty",
-    "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
+    "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "host-shell/dialogs", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
     "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:campaign-evolved-view", "dep:campaign-evolved-map", "dep:campaign-evolved-tags", "dep:assets", "dep:audio", "audio/device", "audio/snapshot", "audio/zstd",
@@ -45,16 +46,22 @@ native = [
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
 decline = ["native", "dep:term-core", "dep:term-keys"]
-# UI Screens in the browser build, which the game's own code draws
+# UI Screens and the HUDs in the browser build, which the game's own code draws
 # (src/app/browser/screen_kit.rs). A feature of its own, so the page builds
 # without them when that code does not build for it.
-web-screens = ["dep:game-core", "dep:game-forge", "dep:game-theater"]
+web-screens = ["dep:game-core", "dep:game-forge", "dep:game-theater", "dep:hud-edit", "dep:hud-kit"]
 # The browser build. dear-imgui-rs imports cimgui from the `imgui-sys-v1`
 # provider module; the font atlas feature lets the theme load its fonts
 # there. Enabling these on a native target changes nothing.
 web = [
+    # Pressed by reads the browser gamepads through the same capture logic.
+    "dep:input",
     # The kit's node graph lays out with the first, and marks are lettered with the second.
     "dep:shader-edit", "dep:ab_glyph",
+    # The game's fonts, and the characters made for one.
+    "dep:font",
+    # Which sequence of a bitmap a HUD draws.
+    "dep:hud-edit",
     # The game types of what is placed.
     "dep:forge-doc",
     # The picture of a material of our own, and what a map's reader takes.
@@ -70,6 +77,8 @@ web = [
     "dep:serde", "dep:content-hash",
     # The ground, and the packages the World's tools keep it in.
     "dep:content", "dep:workspace", "dep:level-packs", "dep:ground-edit",
+    # The plain shapes a level made here is drawn with first.
+    "dep:blockout-build", "dep:forge-shapes", "dep:content-kit",
     # Buildings made of a disc's own structures.
     "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack",
     # The water, the sky and the light a level has of its own.
@@ -86,6 +95,8 @@ web = [
     "dep:rules", "dep:firefight",
     # A level's own scripts.
     "dep:hs",
+    # Which skulls a multiplayer game may name, and the playlists.
+    "dep:live-proto", "dep:hopper-edit",
     # The fields of a light tag as a package has them.
     "dep:serde_yaml_ng",
     "dear-imgui-rs/wasm",
@@ -100,6 +111,7 @@ web = [
 ]
 
 [dependencies]
+texture-upscale = { path = "../../tools/texture-upscale", optional = true }
 resvg = { version = "0.45.1", default-features = false }
 # Terminal Decline v0.4.0, pinned together with its vte fork in the workspace root.
 term-core = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95", optional = true }
@@ -128,7 +140,6 @@ anyhow.workspace = true
 app = { path = "../app", default-features = false, optional = true }
 # The Dock icon for the unbundled editor (content/app-icon).
 app-icon = { path = "../app-icon", optional = true }
-rfd = { version = "0.18", optional = true }
 content-hash = { workspace = true, optional = true }
 content = { workspace = true, optional = true }
 # The Light lens's lightmap recipe and the live bounce beside a bundle
@@ -139,6 +150,9 @@ level-light = { path = "../../engine/level-light", default-features = false, opt
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
 workspace = { path = "../../tools/workspace", optional = true }
 editor-core = { path = "../../tools/editor-core" }
+# The person's devices: what is known of them, in the browser too, and what
+# sends the game to them (docs/apps/device-play/device-play.md).
+device-play = { path = "../device-play" }
 # Its features are h2 desktop's, named, so h2 and h2studio share one build of it
 # and everything above it (docs/dev/build-speed.md, "One feature set").
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
@@ -362,6 +376,9 @@ incursion-live = { path = "../incursion-live", optional = true }
 h2-web = { path = "../h2-web", default-features = false, features = ["scenario"] }
 # The open map as a file its documents open (src/web/files.rs).
 hostfs.workspace = true
+# What the desktop or the browser offers: notifications, progress, dialogs,
+# its words. No screen has a platform cfg of its own (src/platform_tests.rs).
+host-shell = { path = "../../platform/host-shell" }
 
 # The web build's browser glue (src/web/page.rs, src/web/run.rs).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -375,14 +392,22 @@ web-sys = { version = "0.3.107", optional = true, features = [
     "AudioDestinationNode",
     "AudioNode",
     "AudioScheduledSourceNode",
+    "ClipboardEvent",
     "console",
     "CssStyleDeclaration",
+    "DataTransfer",
     "Document",
     "Element",
+    "Event",
     "EventTarget",
+    "Gamepad",
+    "GamepadButton",
+    "GamepadMappingType",
     "HtmlCanvasElement",
     "HtmlElement",
+    "KeyboardEvent",
     "Location",
+    "Navigator",
     "Node",
     "Performance",
     "Window",
@@ -405,8 +430,14 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
 
 [target.'cfg(unix)'.dependencies]
-# Check the lifetime of a discovered game after a deliberate Unpair.
+# Signals (src/stop.rs), the terminal's two ends and a watched game's
+# priority.
 libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# The console (src/console_window.rs) and the sandbox of a generator
+# (src/asset_maker/app_container.rs).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # The UI screens' tests read the checkout's `ui` package docs
@@ -421,6 +452,9 @@ content-kit = { path = "../../tools/content-kit", features = ["fixture"] }
 # anim.*'s tests build the invented two-bone model and its graph with the
 # Halo 1 converter's writers (api/anim/tests.rs).
 h1-assets = { path = "../../games/h1-assets" }
+# The original's own map loader, for a level written for the original Xbox
+# (src/headless/xbox_disc.rs).
+lifted = { path = "../../runtime/lifted" }
 # The agent's real server behind an invented game (src/play/tests.rs).
 agent = { path = "../../extensions/agent" }
 # Invented script tables and an invented executable for the Scripts tool.

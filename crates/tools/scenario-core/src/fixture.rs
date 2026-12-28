@@ -265,8 +265,16 @@ pub fn fixture_with_spare_character() -> Vec<u8> {
 /// `advance` whose goal is `back`, a character palette of two (tags this
 /// map does not hold) and one AI trigger.
 pub fn fixture_with_encounters() -> Vec<u8> {
+    with_encounters(fixture())
+}
+
+/// A growable encounter whose firing positions are in an invented BSP.
+pub fn fixture_with_encounters_and_room() -> Vec<u8> {
+    at_end(with_encounters(fixture_with_tree(&collision_room([11.0, 3.0, 0.0]))))
+}
+
+fn with_encounters(mut b: Vec<u8>) -> Vec<u8> {
     use encounters_at as at;
-    let mut b = fixture();
     let i16s = |b: &mut [u8], e: usize, pairs: &[(usize, i16)]| {
         for &(o, v) in pairs {
             b[e + o..e + o + 2].copy_from_slice(&v.to_le_bytes());
@@ -674,7 +682,7 @@ pub const RETAIL_INDEX_SIZE: usize = 0x1000;
 /// page at [`INDEX_VIRTUAL_BASE`], the metadata loads right after it, and
 /// every pointer says so. What rebuilds a map
 /// (`map::build::TagSet::from_map`) takes no other, so this is the fixture
-/// to build a package into.
+/// to build a package into. The copy-time checksum covers the new layout.
 pub fn fixture_retail() -> Vec<u8> {
     let mut b = fixture_at_end();
     let meta_size = b.len() - META_FILE;
@@ -702,6 +710,7 @@ pub fn fixture_retail() -> Vec<u8> {
     ] {
         put(&mut b, o, v);
     }
+    assert!(content::repair_checksum(&mut b));
     b
 }
 
@@ -1692,6 +1701,7 @@ mod tests {
     fn the_retail_layout_takes_another_tag_and_reads_the_same() {
         let mut plain = Map::from_reader(Cursor::new(fixture_at_end())).unwrap();
         let mut map = Map::from_reader(Cursor::new(fixture_retail())).unwrap();
+        map.validate_checksum().unwrap();
         assert_eq!(map.index_space().virtual_base, INDEX_VIRTUAL_BASE);
         let weapons = |s: Scenario| {
             let b = s.block(BlockKind::Weapons);

@@ -6,7 +6,7 @@
 //! game folder, which the page's disc worker reads where it is, pick a map
 //! on Home, and its tags and then its level open in the native build's own
 //! pages. Save puts the edits into a package that the browser keeps, and
-//! File > Save patched copy downloads a copy the worker writes.
+//! File > Export > Save patched copy downloads a copy the worker writes.
 //! Every native part it does not have is listed in [`gated::GATED`], and
 //! the shell names it where the native editor would offer it.
 //!
@@ -30,6 +30,7 @@
 // only the host tests reach the shell.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+mod clipboard;
 #[cfg(not(any(feature = "native", test)))]
 mod editor;
 #[cfg(any(feature = "native", test))]
@@ -38,6 +39,8 @@ mod editor;
 pub mod files;
 pub mod gated;
 pub mod kept;
+pub mod made;
+pub(crate) mod restart;
 pub mod shell;
 pub mod start;
 
@@ -59,9 +62,9 @@ pub fn bring_ui(files: &'static [(&'static str, &'static [u8])]) {
 
 #[cfg(test)]
 mod tests {
-    use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
+    use super::gated::{GATED, find, of_page};
     use super::shell::{
-        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, Unsaved, WebStudio, cut_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
+        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, Unsaved, WebStudio, cut_too_big, list_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
     };
     use super::start::Lay;
     use map::build::{Block, TagPayload, TagSet};
@@ -94,7 +97,7 @@ mod tests {
     }
 
     fn open(path: &str, lay: Option<Lay>) -> Request {
-        Request::OpenMap { path: path.to_owned(), lay }
+        Request::OpenMap { path: path.to_owned(), lay, own: None }
     }
 
     fn disc_map(path: &str) -> DiscMap {
@@ -126,6 +129,40 @@ mod tests {
         // Nothing edited: no save goes to the worker.
         s.save();
         assert!(s.take_requests().is_empty());
+    }
+
+    #[test]
+    fn a_reload_picks_the_saved_map_instead_of_the_first_list_row() {
+        let maps = vec![disc_map("/maps/other.map"), disc_map("/maps/tiny.map")];
+        let disc = super::start::Disc { name: "halo2.iso".into(), maps: maps.clone(), ..Default::default() };
+        let saved = super::restart::Session {
+            map: Some(super::restart::MapRecord::from_disc(&disc, &maps[1], true)),
+            ..Default::default()
+        };
+        let mut s = WebStudio::new();
+        s.incoming(Incoming::Kept { path: super::restart::FILE.into(), bytes: saved.encode().unwrap() });
+        s.incoming(Incoming::Disc { name: disc.name, maps, executable: 0, fonts: vec![] });
+        s.incoming(Incoming::StartupFinished);
+        assert!(s.opening_workspace());
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)]);
+        s.input();
+        assert!(!s.opening_workspace(), "input takes precedence over delayed restore");
+    }
+
+    #[test]
+    fn a_missing_map_is_reported_once_and_no_other_map_is_opened_in_its_place() {
+        let maps = vec![disc_map("/maps/missing.map")];
+        let disc = super::start::Disc { name: "halo2.iso".into(), maps: maps.clone(), ..Default::default() };
+        let saved = super::restart::Session {
+            map: Some(super::restart::MapRecord::from_disc(&disc, &maps[0], true)),
+            ..Default::default()
+        };
+        let mut s = WebStudio::new();
+        s.incoming(Incoming::Kept { path: super::restart::FILE.into(), bytes: saved.encode().unwrap() });
+        s.incoming(Incoming::Disc { name: disc.name, maps: vec![disc_map("/maps/other.map")], executable: 0, fonts: vec![] });
+        s.incoming(Incoming::StartupFinished);
+        assert_eq!(s.take_requests(), [Request::WorkspaceRestored]);
+        assert_eq!(s.editor().said.iter().filter(|(tone, line)| *tone == Tone::Bad && line.contains("/maps/missing.map")).count(), 1);
     }
 
     #[cfg(feature = "native")]
@@ -204,6 +241,40 @@ mod tests {
         assert!(s.editor().said.iter().any(|(tone, text)| *tone == Tone::Bad && text.contains("tiny.map is not shown: it was made")));
     }
 
+    /// A map made here opens from its package, which the page is given, and is
+    /// known for one while it is open.
+    #[test]
+    fn a_map_made_here_opens_with_its_package() {
+        use super::made::{self, Built};
+        let manifest = format!(
+            "[package]\nformat = 1\nname = \"Tiny\"\ntool = \"studio\"\n\n[base]\nmap = \"tiny\"\nderived = true\n\n[[patch]]\nfile = \"tiny.map\"\nsha256 = \"{}\"\n",
+            "01".repeat(32)
+        );
+        let files = vec![("/data/maps/tiny/manifest.toml".to_owned(), manifest.into_bytes())];
+        let mut s = WebStudio::new();
+        let path = made::path_of("tiny");
+        s.ask_map(&path);
+        assert!(s.take_requests().is_empty(), "there is no such map");
+        s.files().in_written(|| made::put(&Built { name: "tiny".into(), files: files.clone(), ..Built::default() })).unwrap();
+        s.ask_map(&path);
+        assert!(s.take_requests().is_empty(), "its sounds are on the disc, which is not open");
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), disc_map("/maps/other.map")], executable: 0, fonts: vec![] });
+        s.ask_map(&path);
+        let asked = s.take_requests();
+        let [Request::OpenMap { path: at, lay: None, own: Some(own) }] = asked.as_slice() else { panic!("{asked:?}") };
+        assert_eq!((at, &own.name, &own.layer, &own.files), (&path, &"tiny".to_owned(), &"01".repeat(32), &files));
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
+        assert_eq!(s.editor().start().made.as_deref(), Some("tiny"));
+        s.incoming(Incoming::Failed("it has no level".into()));
+        s.take_requests();
+        s.ask_bare();
+        assert!(matches!(s.take_requests().as_slice(), [Request::OpenMap { own: Some(_), .. }]));
+        // The disc's map of that name is another.
+        s.ask_map("/maps/tiny.map");
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
+        assert_eq!(s.editor().start().made, None);
+    }
+
     /// A picture in a shared cache nothing was sent of: its bytes are asked
     /// for when it is read, and it is there once the worker has answered.
     #[test]
@@ -270,6 +341,20 @@ mod tests {
         );
         assert_eq!(cut_too_big("one", 64 << 20, 512 << 20), None);
         assert!(cut_too_big("one", 65 << 20, 512 << 20).unwrap().contains("the most is 64 MiB"));
+    }
+
+    #[test]
+    fn the_lists_of_the_maps_come_one_after_another_and_then_word_of_the_end() {
+        let mut s = WebStudio::new();
+        let map = || "lockout.map".to_owned();
+        s.incoming(Incoming::Listing { map: map(), done: 0, of: 2 });
+        s.incoming(Incoming::Listed { map: map(), got: Ok(vec![0; 3]) });
+        s.incoming(Incoming::Listed { map: map(), got: Err("it is cut short".into()) });
+        s.incoming(Incoming::Lists { missing: 0, of: 2, failed: vec!["shared.map: no".into()], unkept: None });
+        let said: Vec<&str> = s.editor().said.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(said, ["lockout.map: 0 of 2", "lockout.map: a list of 3 bytes", "lockout.map: it is cut short", "0 of 2 are to be read, and 1 failed"]);
+        assert_eq!(list_too_big(4 << 20, 256 << 20), None);
+        assert!(list_too_big((4 << 20) + 1, 256 << 20).unwrap().contains("the most is 4 MiB"));
     }
 
     #[test]
@@ -354,7 +439,18 @@ mod tests {
             assert!(!g.why.is_empty() && !g.instead.is_empty(), "{}", g.name);
             assert_eq!(find(g.name).map(|f| f.name), Some(g.name));
         }
-        assert!(find(TOOLS_ROW).is_some());
-        assert!(TOOLS.iter().all(|tool| TOOLS_ROW.contains(tool)));
+    }
+
+    #[test]
+    fn a_page_the_browser_has_not_got_has_a_row() {
+        use crate::app::shell::LinkPage::{self, *};
+        for page in [Vr, Session, Rendering, Objects, Profiler, Devices, Extract, Films, Make, GenerateLightmaps, Training] {
+            assert!(of_page(page).is_some(), "{page:?} says nothing of why it is not there");
+        }
+        for page in [Settings, Strings] {
+            assert_eq!(of_page(page), None);
+        }
+        assert_eq!(LinkPage::from_key(Strings.key()), Some(Strings));
+        assert!(find("Words typed over a menu or a HUD of the game").is_none());
     }
 }

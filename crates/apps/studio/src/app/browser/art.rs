@@ -13,7 +13,7 @@ use scenario_edit::geometry::SHARED_CACHES;
 use tags::repo::TagKey;
 
 use super::{App, tag_api};
-use super::art_reads::{LightKey, MapKey};
+use super::art_reads::MapKey;
 use super::edited_map::{AnyMap, Reader, edited_reader, open_reader, with_moved};
 use super::mesh_model::{with_models, with_resources};
 use super::model_view::Painting;
@@ -102,11 +102,6 @@ impl App {
     pub fn open_shown_map(&self) -> Result<AnyMap, String> {
         let map = ShownMap { patches: Vec::new(), models: None, ..self.shown_map()? };
         Ok(map.open()?.0)
-    }
-
-    /// The sky's light is the only one here ([`super::object_light`]).
-    pub(crate) fn light_key(&self) -> LightKey {
-        LightKey::default()
     }
 
     /// The files its raw pointers select.

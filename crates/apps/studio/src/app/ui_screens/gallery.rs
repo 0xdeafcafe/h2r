@@ -12,7 +12,9 @@ use anyhow::{Context as _, Result, bail};
 use timeline::host_clock::Instant;
 
 use crate::app::screen_kit::ui_kit;
-use crate::app::screen_kit::ui_kit::preview::{self, Canvas, Disc, Retail};
+use tags::say::Say;
+
+use crate::app::screen_kit::ui_kit::preview::{self, Canvas, Disc, Retail, words};
 use crate::app::screen_kit::ui_kit::screens;
 
 use super::browse::{self, Browse, Folder, Item, Ours, Root};
@@ -79,6 +81,8 @@ pub struct Gallery {
     thumbs: HashMap<Pick, Thumb>,
     drawn: u64,
     retail: Option<Arc<RetailTree>>,
+    /// The kit's views and icons ([`super::kit`]).
+    pub(super) kit: super::kit::Kept,
 }
 
 impl Default for Gallery {
@@ -90,6 +94,7 @@ impl Default for Gallery {
             thumbs: HashMap::new(),
             drawn: 0,
             retail: None,
+            kit: super::kit::Kept::default(),
         }
     }
 }
@@ -99,6 +104,12 @@ impl Gallery {
     pub(super) fn new_disc(&mut self) {
         self.thumbs.clear();
         self.retail = None;
+        self.kit = super::kit::Kept::default();
+    }
+
+    /// Every screen is drawn with other words.
+    pub(super) fn new_words(&mut self) {
+        self.thumbs.clear();
     }
 
     pub fn thumb(&self, pick: &Pick) -> Option<&Thumb> {
@@ -221,11 +232,15 @@ impl UiScreens {
                 self.gallery.thumbs.retain(|p, _| wanted.contains(p));
             }
             let made = self.drawn(("a small screen", place_of(pick)), |s| {
+                let say = s.say;
                 let disc = match pick {
                     Pick::Retail { tag, .. } => s.disc_of(tag),
                     Pick::Native { .. } => s.disc(),
                 };
-                render_thumb(disc, pick)
+                if let Some(disc) = disc {
+                    disc.set_say(say);
+                }
+                render_thumb(disc, pick, say)
             });
             let Some(made) = made else {
                 lacking += 1;
@@ -320,7 +335,7 @@ pub struct SheetTile {
 /// shrunk to fit [`THUMB`], with its findings and whether the checks
 /// ran. This repeats [`UiScreens::draw_native`]'s drawing and checks so a
 /// thumbnail never disturbs the page shown.
-fn render_thumb(disc: Option<&Disc>, pick: &Pick) -> Result<(Canvas, Vec<String>, bool)> {
+fn render_thumb(disc: Option<&Disc>, pick: &Pick, say: Say) -> Result<(Canvas, Vec<String>, bool)> {
     match pick {
         Pick::Native { screen, state } => {
             let mut live =
@@ -334,7 +349,8 @@ fn render_thumb(disc: Option<&Disc>, pick: &Pick) -> Result<(Canvas, Vec<String>
                 None => preview::From::Synthetic,
             };
             let src = from.source();
-            let view = from.view(&spec, state)?;
+            let mut view = from.view(&spec, state)?;
+            words::say_over(&mut view, say, src);
             let found = ui_kit::findings::of_state(&from, &spec, &view)?
                 .findings
                 .iter()
@@ -518,7 +534,7 @@ mod tests {
         let mut s = UiScreens::default();
         let wanted = [
             native("skulls", "focus-0"),
-            native("account", "focus-1"),
+            native("kit.choices", "focus-1"),
             native("signin-code", "code"),
         ];
         assert_eq!(s.draw_thumbs(&wanted, Duration::ZERO), 1);

@@ -18,7 +18,7 @@ pub(in crate::ui::screens) fn counted(n: usize, what: &str) -> String {
 /// A fact in a pane: what it is called, and what it is, whole in its tip.
 pub(in crate::ui::screens) fn fact(ui: &Ui, id: &str, name: &str, does: &str, words: &str) {
     let tip = Tip::new(name, does).note(words);
-    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| note(ui, &theme::fit(ui, words, w)));
+    Property { id, tip, fixed: true, ..Property::default() }.show(ui, |w, _| note(ui, &crate::ui::kit::words::fit(ui, words, w)));
 }
 
 /// A band of a pane that stays as it was left. Whether it is open.

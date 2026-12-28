@@ -148,10 +148,37 @@ impl App {
         self.start_save(job, Kind::Export(path.to_owned()));
     }
 
+    /// [`Self::export_map`] for a caller that needs the file (`map.export`):
+    /// it is written on return, and its bytes are counted.
+    pub(crate) fn export_map_now(&mut self, path: &Path) -> Result<u64, String> {
+        self.wait_saves();
+        self.push_bitmap_changes();
+        if let Some(why) = self.save_refusal(path).or_else(|| self.open_map_stays(Way::Export)) {
+            return Err(why);
+        }
+        let job = self.session.file_save(path).map_err(|e| e.to_string())?.with_mouths(self.mouths_exported());
+        let paths = self.paths_now();
+        let saved = job.write().map_err(|e| e.to_string())?;
+        let bytes = saved.bytes();
+        self.land_save(&job, Kind::Export(path.to_owned()), &paths, Ok(saved));
+        Ok(bytes)
+    }
+
+    /// Writes the open level as it is now, unsaved edits and all, to a file
+    /// of its own at `path`. Nothing counts as saved by it.
+    pub(crate) fn write_level_copy(&mut self, path: &Path) -> Result<(), String> {
+        self.wait_saves();
+        self.push_bitmap_changes();
+        let mouths = self.mouths_exported();
+        let job = self.session.file_save(path).map_err(|e| e.to_string())?;
+        job.with_mouths(mouths).write().map(drop).map_err(|e| e.to_string())
+    }
+
     fn start_save(&mut self, job: scenario_edit::Result<SaveJob>, kind: Kind) {
+        let job = job.map_err(|e| e.to_string()).and_then(|job| self.with_copies(job));
         let job = match job {
             Ok(job) => job,
-            Err(e) => return self.error(e.to_string()),
+            Err(e) => return self.error(e),
         };
         let paths = self.paths_now();
         if !self.aside() {
@@ -168,8 +195,7 @@ impl App {
             let r = job.write().map_err(|e| e.to_string());
             let _ = tx.send((job, r));
             // The window takes it on its next turn.
-            #[cfg(any(unix, windows))]
-            crate::api::server::wake();
+            super::new_map::wake();
         });
         if let Err(e) = spawned {
             return self.error(format!("the save did not start: {e}"));

@@ -91,7 +91,7 @@ fn sysctl<T: Copy + Default>(name: &std::ffi::CStr) -> Option<T> {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn physical_ram() -> Option<u64> {
+pub fn physical_ram() -> Option<u64> {
     sysctl(c"hw.memsize")
 }
 
@@ -113,7 +113,7 @@ fn meminfo_kib(info: &str, key: &str) -> Option<u64> {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn physical_ram() -> Option<u64> {
+pub fn physical_ram() -> Option<u64> {
     meminfo_kib(&std::fs::read_to_string("/proc/meminfo").ok()?, "MemTotal:")?.checked_mul(1024)
 }
 
@@ -126,7 +126,7 @@ pub fn pressure() -> Option<bool> {
 }
 
 #[cfg(windows)]
-pub(crate) fn physical_ram() -> Option<u64> {
+pub fn physical_ram() -> Option<u64> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut status = MEMORYSTATUSEX::default();
     status.dwLength = std::mem::size_of_val(&status) as u32;
@@ -135,7 +135,7 @@ pub(crate) fn physical_ram() -> Option<u64> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-pub(crate) fn physical_ram() -> Option<u64> {
+pub fn physical_ram() -> Option<u64> {
     None
 }
 

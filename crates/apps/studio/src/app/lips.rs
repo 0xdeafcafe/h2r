@@ -33,7 +33,7 @@ use super::audition::{Clip, SoundError, SoundRead, wave_of};
 use super::lipsync::{AutoSource, TOLERANCE};
 use super::lipsync_face::{Actor, ActorSource, FaceView, leaf};
 use super::shell::Page;
-use super::{App, frame, package_doc};
+use super::{App, frame};
 use crate::voice::dataset;
 
 /// Ticks a second.
@@ -211,7 +211,8 @@ impl Showing {
 
     /// How far open the mouth is at `at` seconds, 0 to 1.
     pub fn open(&self, at: f32) -> f32 {
-        self.curve.get(tick_at(at)).map_or(0.0, |b| f32::from(*b) / 255.0)
+        let tick = tick_at(at).min(self.ticks().saturating_sub(1));
+        self.curve.get(tick).map_or(0.0, |b| f32::from(*b) / 255.0)
     }
 }
 
@@ -992,13 +993,14 @@ impl App {
         }
         let package = self.save_package(None)?;
         let data = self.data_root();
-        let dir = super::into_package::package_dir_in(&data, &package)?;
+        let mut puts = super::into_package::Puts::new(&super::into_package::package_dir_in(&data, &package)?);
         for (_, file, sheet) in &files {
             let text = serde_yaml_ng::to_string(&**sheet).map_err(|e| e.to_string())?;
-            super::into_package::write_file(&dir, file, text.as_bytes())?;
+            puts.file(file, text.as_bytes())?;
         }
         let items: Vec<_> = files.iter().map(|(_, file, _)| (Kind::Data, file.clone(), None)).collect();
-        package_doc::ensure_items(&data, &package, &items).map_err(|e| e.to_string())?;
+        puts.items(&data, &package, &items)?;
+        puts.record(&package)?;
         self.packages_changed();
         let count = files.len();
         self.lips.kept.extend(files.into_iter().map(|(at, _, sheet)| (at, sheet)));

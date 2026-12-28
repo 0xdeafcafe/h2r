@@ -7,8 +7,7 @@ use dear_imgui_rs::Ui;
 
 use super::window_panes::{Panes, WindowPane};
 use super::{Status, row};
-use crate::app::shell::Page;
-use crate::app::{Action, App};
+use crate::app::App;
 use crate::plain;
 use crate::theme;
 use crate::ui::Studio;
@@ -16,7 +15,6 @@ use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Mode};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines;
-use crate::viewport::Gpu;
 
 /// The widest an error's words are drawn.
 const WORDS_MAX: f32 = 320.0;
@@ -35,6 +33,7 @@ pub(crate) struct Chrome {
 enum Does {
     Error,
     Dismiss,
+    Cancel,
     /// The screen's cell `n`.
     Screen(usize),
     Nothing,
@@ -54,11 +53,14 @@ impl Studio {
         let one_line = |text: &str| lines::short_paths(text).replace(['\n', '\r', '\t'], " ");
         let reading = app.start.reading.as_ref().map(|name| format!("Reading {name}"));
         let error = app.unseen_error().map(plain::said);
-        let short = error.as_deref().map(|e| theme::fit(ui, &one_line(e), WORDS_MAX));
+        let short = error.as_deref().map(|e| crate::ui::kit::words::fit(ui, &one_line(e), WORDS_MAX));
         let mut cells: Vec<(Does, bar::Status<'_>)> = Vec::new();
         if let Some(words) = &reading {
             let cell = bar::Status { id: "status-work", words, does: "Its bytes come from your disc, on this computer", acts: false, icon: None, work: Some(None) };
             cells.push((Does::Nothing, cell));
+            if app.start.can_cancel_read {
+                cells.push((Does::Cancel, bar::Status { id: "status-work-cancel", words: "Cancel", does: "Stops the current read and puts its result away", acts: true, icon: Some(Icon::Close), work: None }));
+            }
         }
         if let (Some(words), Some(error)) = (&short, &error) {
             cells.push((Does::Error, bar::Status { id: "status-error", words, does: error, acts: true, icon: Some(Icon::Error), work: None }));
@@ -72,7 +74,7 @@ impl Studio {
             cells.push((Does::Nothing, bar::Status { id: "status-nothing", words: "Nothing open", does: "Open a disc image or a game folder, then one of its maps", acts: false, icon: None, work: None }));
         }
         let info = app.said().map(plain::said).filter(|words| Some(words) != error.as_ref()).map(|words| one_line(&words));
-        let hint = info.unwrap_or_else(|| if said.hint.is_empty() { "Ready".to_owned() } else { said.hint.clone() });
+        let hint = info.unwrap_or_else(|| if said.hint.is_empty() { "Ready".to_owned() } else { host_shell::words::say(&said.hint).into_owned() });
         let mode = if nothing { Mode::Nothing } else { Mode::Ready };
         let shown: Vec<bar::Status<'_>> = cells.iter().map(|(_, cell)| *cell).collect();
         let hit = bar::status(ui, mode, r.size[0], &hint, &shown).map(|n| cells[n].0);
@@ -82,13 +84,9 @@ impl Studio {
                 self.show_window_pane(app, Some(WindowPane::Log));
             }
             Some(Does::Dismiss) => app.error_seen(),
+            Some(Does::Cancel) => app.start.cancel_read(),
             Some(Does::Screen(n)) => self.chrome.pressed = Some(said.cells[n].id),
             Some(Does::Nothing) | None => {}
         }
-    }
-
-    /// Every page the browser opens has a screen: go back to one.
-    pub(super) fn old_page(&mut self, _ui: &Ui, app: &mut App, _gpu: &mut Gpu<'_>, _page: Page, _r: Rect, _actions: &mut Vec<Action>) {
-        app.open_tool_page(crate::app::shell::LinkPage::Home);
     }
 }

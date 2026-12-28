@@ -1,14 +1,15 @@
 //! `render.picture`'s shared GPU surface (docs/apps/studio/game-view.md,
 //! "Frames"): the game copies each presented frame on the GPU into one of
-//! a set of IOSurfaces ([`SURFACES`], three), and a client on the same Mac
-//! opens the same surfaces as textures and draws them with no copy.
+//! a set of IOSurfaces ([`SURFACES`], three), or of shared Direct3D 12
+//! textures on Windows, and a client on the same machine opens the same
+//! surfaces as textures and draws them with no copy.
 //!
 //! The pixels never pass through this module. It holds the two sides'
 //! agreement, a small memory-mapped file ([`SurfaceBlock`]) beside the
 //! ring files:
 //!
 //! - **The pair** (the set of surfaces, kept under its old name). The
-//!   surfaces' IOSurface ids, their size and a generation, guarded by a
+//!   surfaces' ids, their size and a generation, guarded by a
 //!   sequence word. The game makes a new pair (a new generation) when the
 //!   frame's size changes.
 //! - **Why three.** The reader holds the slot it shows, and the slot it
@@ -39,7 +40,7 @@
 //! held, even slot is a whole frame.
 //!
 //! The surfaces themselves are made and opened by the platform layer
-//! (`gfx::surface::SharedSurface`, macOS): the game's side is a
+//! (`gfx::surface::SharedSurface`, macOS and Windows): the game's side is a
 //! [`SurfaceWriter`] attached at the hub ([`super::picture::Hub`]).
 
 use std::io;
@@ -122,7 +123,7 @@ pub struct SurfaceMeta {
 pub struct Pair {
     /// Counts the pairs the game has made, from 1.
     pub generation: u64,
-    /// The surfaces' IOSurface ids, by slot.
+    /// The surfaces' ids, by slot.
     pub ids: [u32; SURFACES],
     pub size: (u32, u32),
 }
@@ -421,7 +422,7 @@ pub trait SurfaceWriter: Send {
 pub type SurfaceMaker = Box<dyn Fn() -> Result<Box<dyn SurfaceWriter>, String> + Send + Sync>;
 
 /// Why a game offers no surface: no maker attached.
-pub const NO_SURFACE: &str = "this game shares no GPU surface (not a Metal device with unified memory, or no frame source): open a ring";
+pub const NO_SURFACE: &str = "this game shares no GPU surface (no frame source, or neither Metal with unified memory nor Direct3D 12): open a ring";
 
 #[cfg(test)]
 mod tests {

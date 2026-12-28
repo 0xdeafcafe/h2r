@@ -116,6 +116,7 @@ impl App {
         let package = package
             .map(str::to_owned)
             .or_else(|| own.map(|own| own.package.clone()))
+            .or_else(|| self.kept_bitmap_package(tag, at.image))
             .or_else(|| self.edit_target())?;
         let dir = package_dir(&self.data_root(), &package).ok()?;
         let names = Names::read(&dir).ok()?;
@@ -133,6 +134,44 @@ impl App {
             home,
             item,
         })
+    }
+
+    /// A bitmap source that replaces the map's own image can be read as
+    /// soon as it is kept, without a map rebuild.
+    fn kept_bitmap_package(&self, tag: &str, image: u32) -> Option<String> {
+        let map = self.loaded_map()?;
+        let path = tag.strip_prefix("bitm:").unwrap_or(tag);
+        let set = self.package_set();
+        set.on.iter().rev().filter(|entry| matches!(entry.origin, ::workspace::Origin::Local(_))).find_map(|entry| {
+            let package = &entry.loaded.package;
+            package.manifest.items.iter().any(|item| {
+                item.kind == content::package::Kind::Bitmap
+                    && item.like == Some(image)
+                    && item.maps.takes(map)
+                    && item.tag.as_deref().is_some_and(|tag| tag.eq_ignore_ascii_case(path))
+            }).then(|| package.name().to_owned())
+        })
+    }
+
+    /// The receipt beside the picture says whether a Halo picture helped make it.
+    pub(crate) fn picture_made_from_halo(&self, bitmap: &str, image: u32, package: Option<&str>) -> bool {
+        let path = bitmap.strip_prefix("bitm:").unwrap_or(bitmap);
+        let set = self.package_set();
+        let receipt = set.on.iter().rev()
+            .filter(|entry| package.is_none_or(|pkg| entry.loaded.package.name() == pkg))
+            .find_map(|entry| {
+                let item = entry.loaded.package.manifest.items.iter().rev().find(|item| {
+                    item.kind == content::package::Kind::Bitmap
+                        && item.like.unwrap_or(0) == image
+                        && item.tag.as_deref().is_some_and(|tag| tag.eq_ignore_ascii_case(path))
+                        && self.loaded_map().is_none_or(|map| item.maps.takes(map))
+                })?;
+                let source = item.source.as_deref()?;
+                let stem = source.strip_suffix(".png").unwrap_or(source);
+                Some(entry.loaded.files.get(&format!("{stem}.provenance.json")))
+            }).flatten();
+        receipt.and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+            .is_some_and(|receipt| receipt["made_from_halo_picture"] == true)
     }
 
     /// Where picture `at` of `tag`, which is open, was read from.

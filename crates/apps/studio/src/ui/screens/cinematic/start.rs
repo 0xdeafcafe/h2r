@@ -61,7 +61,7 @@ impl Start {
         let [w, h] = cx.room;
         let asked = cx.app.cinematics.authored.form.is_some();
         let wide = WIDE.min(w - 2.0 * space::WORD).max(1.0);
-        let step = PICTURE_ROW + space::ICON;
+        let step = PICTURE_ROW;
         let foot = if asked { size::BUTTON + space::WORD } else { 0.0 };
         let tall = size::ROW + space::WORD + step * CARDS.len() as f32 + foot;
         let left = (x + (w - wide) * 0.5).round();

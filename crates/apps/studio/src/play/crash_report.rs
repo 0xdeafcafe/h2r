@@ -1,12 +1,11 @@
-//! The macOS crash report of the own game that crashed: the newest
-//! `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started,
-//! of its pid, with the crashed thread's top frames
-//! (docs/apps/studio/game-view.md, "The World's loading and recovery
-//! screen").
+//! The crash report of the own game that crashed, with the crashed thread's
+//! top frames (docs/apps/studio/game-view.md, "The World's loading and
+//! recovery screen"): the newest in [`reports_dir`] written since the game
+//! started, of its pid. macOS writes `h2-*.ips`; on Windows `h2` writes
+//! `h2-*.json` of the same shape itself (`agent_proto::crash`).
 //!
-//! ReportCrash writes the file a moment after the process dies, so
-//! `Play` looks for it a few times after the exit ([`LOOK_FOR`],
-//! [`LOOK_EVERY`]).
+//! macOS writes the file a moment after the process dies, so `Play` looks
+//! for it a few times after the exit ([`LOOK_FOR`], [`LOOK_EVERY`]).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -36,15 +35,17 @@ impl CrashReport {
     }
 }
 
-/// Where macOS keeps the user's crash reports.
+/// Where the game's crash reports are kept, on a system that has them.
 pub fn reports_dir() -> Option<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    std::env::var_os("HOME").map(|home| Path::new(&home).join("Library/Logs/DiagnosticReports"))
+    #[cfg(windows)]
+    return Some(agent_proto::crash::dir());
+    #[cfg(not(windows))]
+    std::env::var_os("HOME")
+        .filter(|_| cfg!(target_os = "macos"))
+        .map(|home| Path::new(&home).join("Library/Logs/DiagnosticReports"))
 }
 
-/// The newest `h2-*.ips` in `dir` written at or after `since` (less a
+/// The newest `h2-*` report in `dir` written at or after `since` (less a
 /// little for the clock's grain) whose pid is `pid` when one is given.
 /// Studio's own (`h2studio-*`) is never it.
 pub fn find(dir: &Path, pid: Option<u32>, since: SystemTime) -> Option<CrashReport> {
@@ -55,7 +56,7 @@ pub fn find(dir: &Path, pid: Option<u32>, since: SystemTime) -> Option<CrashRepo
         .filter(|e| {
             let name = e.file_name();
             let name = name.to_string_lossy();
-            name.starts_with("h2-") && !name.starts_with("h2studio") && name.ends_with(".ips")
+            name.starts_with("h2-") && !name.starts_with("h2studio") && (name.ends_with(".ips") || name.ends_with(".json"))
         })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .filter(|(at, _)| *at >= since)
@@ -155,6 +156,8 @@ mod tests {
         let found = find(&dir, Some(42), since).expect("found");
         assert_eq!(found.path.file_name().unwrap(), "h2-2026-12-14-120002.ips");
         assert!(find(&dir, Some(99), since).is_none());
+        std::fs::write(dir.join("h2-99.json"), ips(99, "h2")).unwrap();
+        assert!(find(&dir, Some(99), since).is_some(), "as h2 writes one on Windows");
         let later = since + Duration::from_secs(3600);
         assert!(find(&dir, Some(42), later).is_none(), "written before the game started");
         std::fs::remove_dir_all(&dir).unwrap();

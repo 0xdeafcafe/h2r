@@ -149,6 +149,32 @@ fn playing_an_open_mission_sends_its_settings() {
     assert_eq!(setup.end.as_deref(), Some("tv_end"));
 }
 
+/// Where Play goes to a device the mission is played there, again with each
+/// new start until its game has ended.
+#[test]
+fn a_mission_is_played_where_play_goes() {
+    use crate::devices::{Ask, Play};
+    let t = Temp::new("mission-device");
+    let (mut app, mut api) = (app(&t), Api::new());
+    let asked = super::devices_tests::setup(&mut app);
+    let map = app.session.map_name().unwrap().to_owned();
+    call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"add": {"game": "halo2", "map": map}}));
+    call(&mut api, &mut app, m::DEVICE_TARGET, json!({"device": "phone"}));
+    let r = call(&mut api, &mut app, m::CAMPAIGN_PLAY, json!({"mission": 0}));
+    assert_eq!((&r["started"], &r["on"]), (&json!(true), &json!("Sam's iPhone")));
+    assert_eq!(asked.borrow().last(), Some(&Ask::Play { device: "phone".into(), play: Play::Front }));
+    assert!(app.pairing.requests.is_empty(), "no game is started here");
+    app.poll_devices();
+    assert_eq!(app.mission_on("phone"), Some(&app.game_setup.campaign.missions[0]));
+    assert_eq!(app.mission_on("tv"), None);
+    // One is on its way: refused, and what is played there stays.
+    assert_eq!(code_of(api.call(&mut app, m::CAMPAIGN_PLAY, json!({"mission": 0}))), code::REFUSED);
+    assert!(app.mission_on("phone").is_some());
+    app.ask_device(&Ask::Stop { device: "phone".into() }).unwrap();
+    app.poll_devices();
+    assert_eq!(app.mission_on("phone"), None);
+}
+
 /// skulls.save and campaign.save over a different set or campaign: left
 /// out, `replace` refuses naming the one there, which stays; false saves a
 /// copy under a free name; true overwrites it, as the page's Replace.
@@ -557,4 +583,34 @@ fn closing_the_game_type_asks_about_its_file_once() {
     app.resolve(Answer::Discard);
     assert!(!app.tabs().iter().any(|t| t.doc == Doc::Rules));
     assert!(!app.rules.dirty());
+}
+
+#[test]
+fn patch_one_rules_line_then_run_the_capture_scenario() {
+    let t = Temp::new("award");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::RULES_OPEN, json!({"starter":"Capture the Flag"}));
+    let before = app.rules.text.clone();
+    let patch = json!({"line":239,"was":"score(p, flag_points)","source":"score(p, 2)"});
+    call(&mut api, &mut app, m::RULES_SET, patch.clone());
+    assert_eq!(app.rules.text, before.replacen("score(p, flag_points)", "score(p, 2)", 1));
+    assert_eq!(code_of(api.call(&mut app, m::RULES_SET, patch)), code::REFUSED);
+    call(&mut api, &mut app, m::RULES_SCENARIOS_RUN, json!({}));
+    assert!(app.rules.score_fix("ctf_capture").is_some());
+    assert_eq!(app.rules.ask_pane, Some("scenarios"));
+}
+
+#[test]
+fn game_content_objects_do_not_invent_tags_without_a_map() {
+    let t = Temp::new("game-objects");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let rows = call(&mut api, &mut app, m::GAME_CONTENT_LIST, json!({"objects":true}));
+    assert_eq!(rows["objects"], json!([]));
+    call(&mut api, &mut app, m::GAME_CONTENT_OPEN, json!({"objects":true}));
+    assert_eq!(app.game_setup.objects.show, Some(true));
+    let bad = api.call(&mut app, m::GAME_CONTENT_OPEN, json!({"object":"missing","angle":32}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    assert_eq!(app.game_setup.objects.id, None);
 }

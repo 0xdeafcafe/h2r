@@ -49,6 +49,7 @@ pub const TAG_PAGE: &[Key] = &[
     k("section_up", "Previous section", "⌥⌘↑"),
     k("section_down", "Next section", "⌥⌘↓"),
     k("jump", "Jump to section or field", "⌘J"),
+    k("scope", "What edits apply to", "⌥⌘E"),
     k("escape", "Cancel edit or clear cursor", "\u{238b}"),
     k("edit", "Edit, commit or toggle head", "\u{23ce}"),
     k("copy", "Copy", "\u{2318}C"),
@@ -61,12 +62,19 @@ pub const TAG_PAGE: &[Key] = &[
     k("add", "Add an element", "+"),
     k("remove", "Delete the element", "\u{232b}"),
     k("move_up", "Move the element up", "\u{2325}\u{2191}"),
-    k("move_down", "Move the element down", "\u{2325}\u{2193}"),
+    k("list_open", "Open the list of entries", "⌥↓"),
+    k("move_down", "Move the picked entries down", "⌥⇧↓"),
+    k("list_table", "Show or hide the entry table", "⌥⇧T"),
+    k("list_sort", "Sort the table by name", "⌥⇧S"),
+    k("list_copy", "Copy every entry", "⌥⇧C"),
+    k("list_paste", "Paste at the end", "⌥⇧V"),
+    k("list_over", "Paste over the current entry", "⌥⇧P"),
+    k("list_alone", "Open the entry alone", "⌥⇧O"),
+    k("list_bytes", "Show the entry in Bytes", "⌥⇧B"),
+    k("list_clear", "Delete all entries", "⌥⇧Delete"),
     k("play", "Toggle switch or play sound", "Space"),
 ];
 
-/// The modifiers' glyphs in the Mac's order, and their words elsewhere.
-const MODS: [(&str, &str); 4] = [("\u{2303}", "Ctrl+"), ("\u{2325}", "Alt+"), ("\u{21e7}", "Shift+"), ("\u{2318}", "Ctrl+")];
 
 /// The keys of `id` as this platform writes them; empty for an unknown id.
 pub fn keys(id: &str) -> String {
@@ -95,33 +103,7 @@ pub fn tip(words: &str, id: &str) -> String {
 
 /// `keys` (the Mac's glyphs) as this platform writes them.
 pub fn platform(keys: &str) -> String {
-    if cfg!(target_os = "macos") { keys.to_owned() } else { words(keys) }
-}
-
-/// The Mac's glyphs as words: `⇧⌘Z` is `Shift+Ctrl+Z`.
-fn words(keys: &str) -> String {
-    let mut out = String::new();
-    let mut rest = keys;
-    'outer: while !rest.is_empty() {
-        for (glyph, word) in MODS {
-            if let Some(r) = rest.strip_prefix(glyph) {
-                out.push_str(word);
-                rest = r;
-                continue 'outer;
-            }
-        }
-        for (glyph, word) in [("\u{23ce}", "Enter"), ("\u{232b}", "Backspace"), ("\u{238b}", "Esc")] {
-            if let Some(r) = rest.strip_prefix(glyph) {
-                out.push_str(word);
-                rest = r;
-                continue 'outer;
-            }
-        }
-        let c = rest.chars().next().unwrap_or_default();
-        out.push(c);
-        rest = &rest[c.len_utf8()..];
-    }
-    out
+    host_shell::words::keys(keys)
 }
 
 /// A shell chord in the Mac's glyphs: `Shift+Cmd+Z` is `⇧⌘Z`.
@@ -189,8 +171,9 @@ mod tests {
             assert_eq!(TAG_PAGE.iter().filter(|k| k.keys == glyph).count(), 1, "{glyph}");
         }
         for id in ["up", "down", "left", "right", "edit", "play", "next", "previous", "escape", "menu",
-            "revert", "revert_disc", "section_up", "section_down", "jump", "find_next", "find_previous",
-            "add", "remove", "duplicate", "move_up", "move_down", "help"] {
+            "revert", "revert_disc", "section_up", "section_down", "jump", "scope", "find_next", "find_previous",
+            "add", "remove", "duplicate", "move_up", "move_down", "list_open", "list_clear", "list_sort", "list_table",
+            "list_copy", "list_paste", "list_over", "list_alone", "list_bytes", "help"] {
             let page = TAG_PAGE.iter().find(|k| k.id == id).unwrap();
             assert!(data.iter().any(|r| glyphs(&r.chord) == page.keys), "{id}");
         }
@@ -220,8 +203,7 @@ mod tests {
         for (i, a) in TAG_PAGE.iter().enumerate() {
             assert!(TAG_PAGE[i + 1..].iter().all(|b| b.id != a.id), "{}", a.id);
         }
-        assert_eq!(words("\u{21e7}\u{2318}Z"), "Shift+Ctrl+Z");
-        assert_eq!(words("\u{2325}\u{2318}\u{232b}"), "Alt+Ctrl+Backspace");
+
         assert_eq!(tip("Save", "save"), format!("Save  {}", platform("\u{2318}S")));
         assert_eq!(tip("Nothing", "nope"), "Nothing");
     }

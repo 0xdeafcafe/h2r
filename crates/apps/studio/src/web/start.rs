@@ -5,6 +5,7 @@
 
 use h2_web::on_demand::DiscBytes;
 
+use super::made::Own;
 use super::shell::DiscMap;
 
 /// The open disc image or game folder.
@@ -30,6 +31,10 @@ pub enum Ask {
     Files,
     /// The disc or folder the site remembers.
     Last,
+    DiscStorage(&'static str),
+    DiscIso(String),
+    /// Stop the disc or level read in progress.
+    StopRead,
     /// The map at this [`DiscMap::path`].
     Map(String),
     /// The open map again as the disc has it, without the geometry that was
@@ -62,6 +67,34 @@ pub enum Ask {
     Cut(String),
     /// End the cut that runs.
     StopCut,
+    /// The list of every map's tags: those this browser has when it has all,
+    /// or with `read` the rest read too.
+    Lists { read: bool },
+    /// End that reading.
+    StopLists,
+    /// Build a map of the visitor's own out of the disc
+    /// (`h2_web::made_maps::Ask`, as JSON), or the package `own` again.
+    Build { ask: String, own: Option<Own>, mesh: Option<(String, Vec<u8>)> },
+    /// End that build.
+    StopBuild,
+    /// Build a package on levels of the disc (`h2_web::package_build::Ask`, as
+    /// JSON), with the `files` of what the build applies.
+    Pack { ask: String, files: Vec<(String, Vec<u8>)> },
+    /// End that build.
+    StopPack,
+    /// Give the visitor this level as that build made it.
+    PackedLevel(String),
+    /// Make the open level for the original Xbox (`h2_web::xbox::Ask`, as
+    /// JSON) out of the package `own` when it was made here, with the `files`
+    /// of what else goes in.
+    Xbox { ask: String, own: Option<Own>, files: Vec<(String, Vec<u8>)> },
+    /// End that, and let go of the file that was made.
+    StopXbox,
+    /// Give the visitor the file that was made, under this name.
+    SaveXbox(String),
+    /// Let go of the map the browser keeps for the package of this name,
+    /// which is gone.
+    ForgetMade(String),
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }
@@ -74,6 +107,22 @@ pub struct Lay {
     pub patch: Vec<u8>,
 }
 
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct DiscStorage {
+    pub keep: String,
+    pub remove: String,
+    pub progress: Option<u32>,
+    pub message: String,
+    pub place: String,
+    pub handles: bool,
+    pub keep_note: String,
+    pub copy_name: String,
+
+    pub load: String,
+    pub note: String,
+    pub isos: Vec<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct Start {
     pub disc: Option<Disc>,
@@ -81,10 +130,16 @@ pub struct Start {
     pub discs: u32,
     /// The disc or folder the site remembers.
     pub remembered: Option<String>,
+    pub disc_storage: DiscStorage,
     /// What is being read or written: its name.
     pub reading: Option<String>,
+    pub can_cancel_read: bool,
     /// The open map's file name.
     pub file: Option<String>,
+    /// The open document's outgoing references, read by the disc worker.
+    pub links: Option<h2_web::tag_lists::MapTags>,
+    /// The package of the open map when it was made here ([`super::made`]).
+    pub made: Option<String>,
     /// It opened with the geometry that was saved of it ([`Lay`]).
     pub laid: bool,
     /// Its files, for what is read of them when a screen needs it.
@@ -95,6 +150,12 @@ pub struct Start {
 impl Start {
     pub fn ask(&mut self, ask: Ask) {
         self.asks.push(ask);
+    }
+
+    pub(crate) fn cancel_read(&mut self) {
+        if std::mem::take(&mut self.can_cancel_read) {
+            self.ask(Ask::StopRead);
+        }
     }
 
     /// What was asked since the last time, in order.

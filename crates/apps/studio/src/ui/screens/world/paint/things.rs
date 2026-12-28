@@ -74,7 +74,7 @@ pub(super) struct Things {
 
 impl Default for Things {
     fn default() -> Self {
-        Self { open: [true; 3], palette: Some(0), find: String::new(), all: false, words: false, listed: None, unread: None }
+        Self { open: [true, true, false], palette: Some(0), find: String::new(), all: false, words: true, listed: None, unread: None }
     }
 }
 
@@ -83,7 +83,7 @@ pub(super) fn options(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let on = cx.app.place_tools.scatter.brush.erase;
     for (n, (erase, icon, name, does)) in [
-        (false, Icon::Paint, "Brush", "Lays what is picked along a drag"),
+        (false, Icon::Paint, "Brush", "Lays what is picked along a drag. Return lays it under the pointer"),
         (true, Icon::Eraser, "Eraser", "Takes the plants you laid off again. Other things are picked and deleted"),
     ]
     .into_iter()
@@ -102,7 +102,7 @@ pub(super) fn options(cx: &mut Cx<'_, '_>) {
     bar::gap(ui);
     bar::word(ui, "Size");
     let tip = Tip::new("Size", "How far the brush reaches from its middle");
-    let reach = Number::new("paint-size", tip, 104.0).ends([0.25, 25.0]).step(0.05, 1).unit("units");
+    let reach = Number::new("paint-size", tip, size::COMBO_MIN).ends([0.25, 25.0]).step(0.05, 1).unit("units");
     bar::centred(ui, size::FIELD, || reach.show(ui, &mut cx.app.place_tools.scatter.brush.radius));
 }
 
@@ -113,8 +113,8 @@ pub(super) fn hint(app: &App) -> String {
         _ if brush.erase => "Drag takes the plants you laid off again. Escape leaves them.".into(),
         (0, _) => "Pick what to paint with in the pane.".into(),
         (_, Some(why)) => why.to_owned(),
-        (1, _) => "Drag lays it over the level. Escape gives up a stroke.".into(),
-        (n, _) => format!("Drag lays {n} things over the level, mixed. Escape gives up a stroke."),
+        (1, _) => "Drag or Return lays it. Escape gives up a stroke.".into(),
+        (n, _) => format!("Drag or Return lays {n} things, mixed. Escape gives up a stroke."),
     }
 }
 
@@ -142,15 +142,20 @@ fn thing(catalogue: &Catalogue, entry: &Entry, held: &HashSet<(FourCC, &str)>, r
 }
 
 impl Things {
+    pub(super) fn plants(&mut self) {
+        self.palette = Palette::ALL.iter().position(|p| *p == Palette::Plants);
+        self.find.clear();
+        self.all = false;
+        self.open[1] = true;
+        self.open[2] = false;
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut asked: Option<(String, bool)> = None;
         let picked = cx.app.terrain.picked.ids.clone();
         form::band(ui, "paint-picked", "On the brush", &picked.len().to_string(), &mut self.open[0]);
         if self.open[0] {
-            if picked.is_empty() {
-                land::say(ui, Level::Info, "Pick things below, then drag over the level");
-            }
             for id in &picked {
                 let name = cx.app.palettes.known().and_then(|c| c.get(id)).map_or_else(|| material_words(id), |e| e.name.clone());
                 let row = Row::new(&format!("on-{id}"), &name).icon(Icon::Done).list().does(id).trail(Icon::Close, "Take off the brush", "The brush lays it no more").show(ui);
@@ -216,7 +221,7 @@ impl Things {
         let mut asked = None;
         let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0] - 2.0 * space::EDGE;
-        let w = ((room - (ACROSS - 1) as f32 * GAP) / ACROSS as f32).floor().max(40.0);
+        let w = ((room - (ACROSS - 1) as f32 * GAP) / ACROSS as f32).floor().max(2.0 * size::ROW);
         for (n, thing) in things[..shown].iter().enumerate() {
             let on = picked.contains(&thing.id);
             let off = thing.off.or((picked.len() >= THINGS && !on).then_some(full.as_str()));
@@ -226,7 +231,7 @@ impl Things {
             } else {
                 ui.set_cursor_screen_pos([x + space::EDGE + (n % ACROSS) as f32 * (w + GAP), y + GAP + (n / ACROSS) as f32 * (SMALL[1] + GAP)]);
                 // Only what is on screen is drawn off the disc.
-                let picture = if ui.is_rect_visible([w, SMALL[1]]) { cx.app.thing_picture(&thing.id) } else { None };
+                let picture = if ui.is_rect_visible([w, SMALL[1]]) { cx.app.object_picture(&thing.id) } else { None };
                 let picture = texture(cx, &thing.id, picture);
                 let tip = Tip::new(&thing.name, &thing.does);
                 Card { id: &thing.id, tip, note: &thing.from, picture, icon: thing.icon, selected: on, off }.small(ui, w, "").clicked
@@ -312,17 +317,16 @@ fn rocks(ui: &Ui, app: &mut App) {
         n => format!("{n} rocks are laid and not in the ground yet"),
     };
     land::say(ui, Level::Info, &words);
-    land::acts(ui, |room| {
-        let half = ((room - space::WORD) * 0.5).floor();
+    land::action_row(ui, |room, row| {
+        let half = ((room - space::word()) * 0.5).floor();
         let build = Button::new("paint-rocks-build", "Build them in", "Saves the level, builds the rocks into its ground and opens it again as you see it");
-        if build.width(half).beside_field().show(ui)
+        if row.show(build.width(half).beside_field())
             && let Err(why) = app.rocks_build()
         {
             app.info(why);
         }
-        ui.same_line_with_spacing(0.0, space::WORD);
         let back = Button::new("paint-rocks-back", "Take back", "Takes up every rock that is not in the ground yet");
-        if back.width(half).beside_field().show(ui) {
+        if row.show(back.width(half).beside_field()) {
             app.place_tools.rocks.clear();
         }
     });
@@ -376,6 +380,41 @@ fn lie(ui: &Ui, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plant_brush_keeps_the_layer_and_hiding_is_one_edit() {
+        use crate::app::shell_tests::{Temp, level_app};
+        use crate::app::terrain::sheet::Recipe;
+        use crate::app::world_tool::WorldTool;
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::script::{Button as Mouse, Step};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let t = Temp::new("paint-layer-plant");
+        let mut app = level_app(&t.0);
+        app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: vec![], pools: vec![] }).unwrap();
+        for _ in 0..200 { app.desk_mut().terrain_tick(); }
+        app.coat_add("starter/grass").unwrap();
+        app.coat_add("starter/rock").unwrap();
+        app.open_world().unwrap();
+        app.take_world_tool(WorldTool::Paint).unwrap();
+        app.paint_hold(Some(false)).unwrap();
+        let mut h = Headless::new([1440., 1000.], 1.).unwrap();
+        h.frames(&mut app, 4).unwrap();
+        h.step(&mut app, &Step::Click("##paint-layer-1-eye".into(), Mouse::Left)).unwrap();
+        assert!(!app.coat().unwrap().materials[1].shown);
+        app.desk_mut().terrain_undo_redo(true);
+        assert!(app.coat().unwrap().materials[1].shown);
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Click("###paint-layer-0".into(), Mouse::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("###paint-repeat-field").is_ok());
+        h.step(&mut app, &Step::Click("###paint-plant-brush".into(), Mouse::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(app.paints_things());
+        assert_eq!(app.terrain.layer, 0);
+        assert!(h.scene.find("###paint-picked").is_ok());
+    }
 
     #[test]
     fn a_thing_of_another_level_can_be_picked() {

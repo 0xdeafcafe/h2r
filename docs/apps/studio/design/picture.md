@@ -8,7 +8,7 @@ Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view
 Switch: none.
 
 ```text
- Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Flat|Both|Model] | [Paint|Wrap|Make|Form]
+ Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Flat|Both|Model] | [Paint|Wrap|Make|Form|Upscale]
 +--+------------------------------------------------------------+  +---------------+
 |  |                                                            |  | Preview       |
 |to|                 the picture                                |  | on the model  |
@@ -24,6 +24,15 @@ Switch: none.
 | Wrap | How what wears it lies on it: each side with the other's faces |
 | Make | Words or a picture in, four to choose from, then back to Paint as a new layer |
 | Form | Every field of the tag, by its name |
+| Upscale | [Compare sizes](upscale.md) flat or on a model. Drag either divider or focus it and use Left and Right. The loupe follows one spot in the original, 2× and 4× pictures. Leave out keeps this path at its original size across levels. |
+
+The **Make** menu offers **Make a new one based on this...** and
+**Update this one...** for the selected image. The Library and command
+pane offer the same actions. **New picture from references...** starts
+with nothing picked. These commands open [Picture AI](../asset-makers.md#picture-ai)
+on the desktop. Click a model part to limit the edit, press Escape for
+the whole texture or choose **Flat picture**. The browser explains why
+Picture AI needs the desktop app.
 
 **Paint on**, first in the options bar, has another picture of the same
 material in front: its colour, its glow or its bumps
@@ -300,6 +309,7 @@ paint.
 | State | Shows |
 |---|---|
 | New | Paint it, start from one in the game, bring one in, have one made |
+| File preview | Fit, zoom and compare Colour with Alpha. Check the name, use and package in Properties. **Keep and open** writes the previewed pixels. **Back** leaves them out |
 | Loading | The smallest copy at once, sharper as it comes |
 | Many in one | A row of small pictures under the options bar: one for each frame, side or slice |
 | Paint on its way to a paired game | "Sending 300 KB to the game" in the status bar, in the place of how the game takes edits |
@@ -399,6 +409,11 @@ smaller copies; the interface's (`ui`, `hud`, `font`) and a picture with a side
 that is no power of two are kept whole, at one size. The files are
 `workspace::stored_picture`'s: `<stem>.stored.toml` for what is not usual and
 `<stem>.copy<n>.png` for each painted copy, both in the item's `inputs`.
+
+Make can record the source slot's exact smaller-copy count and bitmap
+usage in `<stem>.stored.toml`. Its receipt is `<stem>.provenance.json`.
+The Picture band shows **Made from a Halo picture** when the receipt
+records sent Halo pixels.
 
 **Name**, in the Picture band, calls it something else. Its files move with
 it, and every place its own package names it follows: a shader's slot, an

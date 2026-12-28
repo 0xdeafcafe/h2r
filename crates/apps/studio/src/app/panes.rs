@@ -15,6 +15,10 @@ use serde_json::{Value, json};
 pub const PAGES: &str = "page";
 /// The id of the Library, the pane Cmd+L goes to.
 pub const LIBRARY: &str = "library";
+/// The id of the Level, what is in the level in front.
+pub const LEVEL: &str = "level";
+/// The id of the assistant.
+pub const ASSISTANT: &str = "assistant";
 /// The key the window's own panes are closed under: closed on one page,
 /// they are closed on all.
 pub const WINDOW: &str = "window";

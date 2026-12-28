@@ -48,11 +48,11 @@ no Properties pane.
 ## A film
 
 ```text
- [<] [Watch] | [Free][Follow][First person]  [Chief v]                                       [Picture]
+ [Free][Follow][First person]  [Chief v]                                      [Take a picture]
 +-Captures--+--------------------------------------------------------+-Properties-+
 |  (list)   |                    (the game's picture)                |            |
 +-----------+--------------------------------------------------------+            |
-| [|<][<][>][>>]  Speed [1x v]  [Starts][Ends][Save]           [Fit] |            |
+| [|<][<][>][>>]  Speed [1x v]  [Start here][End here][Save]           [Fit] |            |
 |            0:00      1:00      2:00      3:00                      |            |
 | Kills      |    '         '  '        '                            |            |
 | Clips      |   [ Clip 1 ]            [ Triple kill ]               |            |
@@ -62,17 +62,26 @@ no Properties pane.
 A film can be opened without playing it (**Open without playing**, or a press
 in the list at the left). Its timeline works then too: a clip is marked, named,
 moved, trimmed and deleted with no game running. **Watch** starts the film's
-own game; kills, the camera, the speed and pictures need it.
+own game. Kills, camera controls, speed and **Take a picture** need playback.
+The frame fits the available space at its own aspect ratio.
+
+The left pane groups films, screenshots and clips. Search and refresh work
+without closing the film. **All captures** or B returns to the gallery.
+Picking a clip keeps its bounds in Properties beside the game's details,
+players and other clips. **Start here** and **End here** mark a new clip.
+On the web, Studio explains that playback needs the desktop game.
 
 | Key | Does |
 |---|---|
+| B | Back to all captures |
 | Space | Plays or pauses; starts the game when none has the film |
 | Left, Right | 10 seconds back, on |
 | `,` and `.` | A tick back, on |
 | Home, End | Its start, its end |
 | `-` and `=` | Slower, faster |
 | I, O | A clip starts here, ends here |
-| C | Saves the clip |
+| C, X | Save the clip, clear the marks |
+| T | Stop the film |
 | P | Takes a picture |
 | 1, 2, 3 | Free camera, follow, first person |
 | F | The clip picked, or the whole film |
@@ -80,6 +89,10 @@ own game; kills, the camera, the speed and pictures need it.
 
 In Free, a drag on the picture looks and W A S D, Q and E move, faster with
 Shift. A press on a kill goes three seconds before it.
+
+**Fit** at the right of the Timeline toolbar frames the selected clip, or
+the whole film when no clip is selected. It stays visible when the other
+tools move into the overflow menu.
 
 A clip on the timeline drags whole or by its ends and is written once, when it
 is let go. Its name, start and end are fields in Properties. Every edit of a

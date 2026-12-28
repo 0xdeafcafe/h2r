@@ -196,6 +196,9 @@ pub(crate) fn lend_bumps(exe: &[u8]) {
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
 fn main() -> Result<()> {
+    // macOS writes a crash report itself.
+    #[cfg(windows)]
+    agent_proto::crash::write_reports("h2", agent_proto::crash::dir());
     // The zero of the launch's step times (`launch:` line, load.timeline's
     // boot load).
     timeline::launch::begin();

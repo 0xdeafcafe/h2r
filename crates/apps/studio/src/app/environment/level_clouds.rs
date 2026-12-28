@@ -11,6 +11,9 @@
 //! The file is an item of kind `tag`, as the game's own are: a build of the
 //! package puts it in the map at [`TAG`]. A map has one such tag, so a level
 //! that has clouds already is given no others.
+//!
+//! A map made here has its clouds in its sky, and none here: its build gives
+//! those their depth (`sky_edit::Sky::depth`).
 
 use std::path::Path;
 
@@ -21,6 +24,7 @@ use super::super::package_doc;
 #[cfg(not(feature = "native"))]
 use super::level_docs::Kept;
 use crate::app::App;
+use crate::app::clouds::IN_ITS_SKY;
 
 /// Where the game looks for a map's clouds.
 const TAG: &str = r"sky\clouds";
@@ -67,20 +71,29 @@ pub(super) fn keep(data: &Path, package: &str, map: &str, layer: Option<&SkyClou
     package_doc::keep_item(data, package, Kind::Tag, &file, Some(item)).map(drop).map_err(|e| e.to_string())
 }
 
-/// The clouds in the open map's own tag.
+/// The clouds in the open map's own tag, and whether they stand in for
+/// painted ones.
 #[cfg(not(feature = "native"))]
-fn in_the_map(app: &App) -> Result<Option<SkyClouds>, String> {
-    use sky_clouds::tag::{GROUP, SIZE, read_root};
+fn in_the_map(app: &App) -> Result<Option<(SkyClouds, bool)>, String> {
+    use sky_clouds::tag::{GROUP, SIZE, painted_block, read_root};
     let Some(tag) = app.tags.tags().iter().find(|t| t.group.0 == GROUP && t.size > 0) else { return Ok(None) };
     let root = app.tags.read(tag.id, tag.address, tag.size.min(SIZE as u32)).ok_or("the map's clouds could not be read")?;
-    read_root(&root).map(Some)
+    let painted = painted_block(&root).is_some_and(|(count, _)| count > 0);
+    read_root(&root).map(|layer| Some((layer, painted)))
+}
+
+/// Whether the sky the open map came with has painted clouds: a map has their
+/// shaders' template only with one of them.
+#[cfg(not(feature = "native"))]
+fn paints_clouds(app: &App) -> bool {
+    app.tags.tags().iter().any(|t| t.group.0 == *b"stem" && t.name.ends_with("two_alpha_clouds"))
 }
 
 /// The level `map` was just opened, with its edits in `package`.
 #[cfg(not(feature = "native"))]
 pub(super) fn opened(app: &mut App, package: &str, map: &str) {
     let given = match in_the_map(app) {
-        Ok(None) => crate::app::clouds::shipped::of(map),
+        Ok(None) => crate::app::clouds::shipped::of(map).map(|given| given.map(|(layer, painted)| (layer, !painted.is_empty()))),
         there => there,
     };
     let kept = match &given {
@@ -95,9 +108,14 @@ pub(super) fn opened(app: &mut App, package: &str, map: &str) {
     if let Some(why) = &kept.unread {
         app.error(format!("{map}: the clouds kept for it are not shown ({why}). They are left as they are"));
     }
+    let painted = paints_clouds(app);
     let own = &mut app.pairing.environment.own;
     own.clouds_were = kept.doc;
-    (own.clouds, own.clouds_given) = (kept, given.ok().flatten());
+    own.clouds = kept;
+    let given = given.ok().flatten();
+    // Ones that list no painted clouds stand in for all that the sky has.
+    own.clouds_in_the_painting = given.is_some_and(|(_, listed)| listed) || painted;
+    own.clouds_given = given.map(|(layer, _)| layer);
 }
 
 /// The clouds the level has now, the game's or its own.
@@ -118,6 +136,13 @@ pub(in crate::app) fn given(app: &App) -> bool {
     app.pairing.environment.own.clouds_given.is_some()
 }
 
+/// They stand in for clouds the level's sky has painted. The page's picture
+/// draws that sky whole, so it leaves these out: a sky has one kind of cloud.
+#[cfg(not(feature = "native"))]
+pub(crate) fn in_the_painting(app: &App) -> bool {
+    app.pairing.environment.own.clouds_in_the_painting && (given(app) || app.level_sky().is_none())
+}
+
 /// Why the clouds that are kept for the level are not shown.
 pub(in crate::app) fn unread(app: &App) -> Option<&str> {
     app.pairing.environment.own.clouds.unread.as_deref()
@@ -126,8 +151,8 @@ pub(in crate::app) fn unread(app: &App) -> Option<&str> {
 /// Puts `next` in the level, or none. Answers the clouds before. The file
 /// follows once they rest.
 pub(in crate::app) fn swap(app: &mut App, next: Option<SkyClouds>) -> Option<SkyClouds> {
+    let was = now(app).filter(|_| !given(app));
     let own = &mut app.pairing.environment.own;
-    let was = own.clouds.doc;
     own.clouds.put(next);
     if next.is_some() && own.clouds_were.is_none() {
         own.clouds_were = next;
@@ -138,14 +163,17 @@ pub(in crate::app) fn swap(app: &mut App, next: Option<SkyClouds>) -> Option<Sky
 /// Puts clouds in a level that has none: the ones it opened with or had last,
 /// else the usual. One step of Undo.
 pub(in crate::app) fn add(app: &mut App) -> Result<SkyClouds, String> {
+    if crate::app::clouds::in_its_sky(app) {
+        return Err(IN_ITS_SKY.to_owned());
+    }
     if given(app) {
         return Err(GIVEN.to_owned());
     }
-    let own = &app.pairing.environment.own;
-    if own.clouds.open()?.is_some() {
+    app.pairing.environment.own.clouds.open()?;
+    if now(app).is_some() {
         return Err("The level has clouds with depth already".to_owned());
     }
-    let layer = own.clouds_were.unwrap_or_default();
+    let layer = app.pairing.environment.own.clouds_were.unwrap_or_default();
     let was = swap(app, Some(layer));
     super::super::environment_undo::note_level_clouds(app, was);
     Ok(layer)
@@ -156,7 +184,8 @@ pub(in crate::app) fn remove(app: &mut App) -> Result<(), String> {
     if given(app) {
         return Err(GIVEN.to_owned());
     }
-    app.pairing.environment.own.clouds.open()?.ok_or("The level has no clouds with depth")?;
+    app.pairing.environment.own.clouds.open()?;
+    now(app).ok_or("The level has no clouds with depth")?;
     let was = swap(app, None);
     app.pairing.environment.own.clouds_were = was;
     super::super::environment_undo::note_level_clouds(app, was);

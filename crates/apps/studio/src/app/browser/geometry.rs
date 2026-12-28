@@ -116,6 +116,13 @@ impl App {
         self.laid_from.as_deref().filter(|_| self.start.laid)
     }
 
+    /// The download reads the newest kept walls without changing the open view.
+    pub(crate) fn geometry_for_export(&mut self, file: &str) -> Option<Lay> {
+        let map = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+        let kept = self.kept_geometry(map)?;
+        Some(Lay { sha256: kept.sum.to_string(), patch: kept.patch })
+    }
+
     /// The geometry that was saved of the map `file`, which the worker lays
     /// over the disc's own as it opens.
     pub(crate) fn saved_geometry(&mut self, file: &str) -> Option<Lay> {

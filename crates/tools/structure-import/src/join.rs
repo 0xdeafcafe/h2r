@@ -97,11 +97,11 @@ fn material(m: &brushed::Material) -> Material {
             };
             (p.name.clone(), Some(picture))
         }
-        // A scene has no such material. Its first picture stands for it.
+        // A scene has no such material. What lies once over it stands for it.
         brushed::Material::Blend(b) => {
-            let image = &b.pictures[0].image;
-            let (width, height, rgba) = (image.width, image.height, image.pixels.clone());
-            (b.name.clone(), Some(Picture { name: b.pictures[0].name.clone(), width, height, rgba }))
+            let (width, height, mut rgba) = (b.over.width, b.over.height, b.over.pixels.clone());
+            rgba.iter_mut().skip(3).step_by(4).for_each(|alpha| *alpha = 255);
+            (b.name.clone(), Some(Picture { name: b.name.clone(), width, height, rgba }))
         }
     };
     Material {

@@ -34,6 +34,7 @@ use super::game_setup::game_type::Lens;
 use super::scripts::nav::Key as ScriptKey;
 use super::shader_override::Key as ShaderKey;
 use super::string_drafts::{DraftFilter, DraftGroup};
+use super::ui_screens::edit::ours::{PARTS, SENT, SHARED};
 use super::{Action, Answer, App, Doc, SaveTarget, ToolKind, Unsaved};
 
 /// Why the list cannot save a shader override's draft, and what does: it
@@ -108,6 +109,8 @@ pub struct Draft {
 pub enum Item {
     /// The open font, by name.
     Font(String),
+    /// The cursor and button sets are one package document.
+    Controls,
     /// The game type page's script: its file (none for a starter) and
     /// title.
     Rules { path: Option<PathBuf>, title: String },
@@ -183,6 +186,7 @@ impl PendingEdit {
             Self::Draft(draft) => matches!(
                 draft.item,
                 Item::Font(_)
+                    | Item::Controls
                     | Item::Rules { .. }
                     | Item::Tab(Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_))
                     | Item::Pixels { .. }
@@ -338,7 +342,7 @@ fn closes_changed_playlists(app: &App, doc: Doc) -> bool {
 }
 
 impl App {
-    /// The rows the Changes page lists above the package's
+    /// The rows the package page lists above the package's
     /// patches: every unsaved edit, the one list Quit asks about, each
     /// with its words. Review on a row goes to it ([`App::review_pending`]).
     pub fn unsaved_rows(&self) -> Vec<(PendingEdit, String)> {
@@ -429,7 +433,15 @@ impl App {
             .into_iter()
             .map(|screen| {
                 PendingEdit::Draft(Draft {
-                    label: format!("UI screen · {screen}.yaml"),
+                    label: match screen.as_str() {
+                        SHARED => "Where buttons go · links.yaml".to_owned(),
+                        PARTS => "Parts of the kit · parts.yaml".to_owned(),
+                        SENT => {
+                            let package = self.ui_screens.edit.ours.home().map_or("the package", |home| &home.id);
+                            format!("Where the game's buttons go · links.yaml in {package}")
+                        }
+                        _ => format!("UI screen · {screen}.yaml"),
+                    },
                     page: Some(self.doc_key(Doc::Ui)),
                     item: Item::UiScreen { screen },
                 })
@@ -463,6 +475,9 @@ impl App {
         let mut out: Vec<PendingEdit> =
             self.pixels.unsaved().map(|tag| row(format!("Picture · {tag}"), None, Item::Pixels { tag: tag.to_owned() })).collect();
         out.extend(self.font_row());
+        if self.controls.dirty() {
+            out.push(row("Cursors and buttons".into(), Some("controls".into()), Item::Controls));
+        }
         if self.vr_desk.dirty() {
             let label = format!("VR · {}", self.vr_desk.unsaved().join(", "));
             out.push(row(label, Some("engine-vr".into()), Item::Vr));
@@ -566,7 +581,7 @@ impl App {
     /// The list `action` would be held on: none when it drops nothing, or
     /// when one dirty tool is all and its own question can save it.
     pub(super) fn pending_list_for(&self, action: &Action) -> Option<PendingList> {
-        let edits = self.pending_edits(scope_of(self, action)?);
+        let edits = self.pending_edits_for(action, scope_of(self, action)?);
         match edits.as_slice() {
             [] => None,
             // A UI screen's, the bitmaps' or the browsed maps' own question
@@ -574,6 +589,14 @@ impl App {
             [PendingEdit::Tool(tool)] if !matches!(tool, ToolKind::UiScreens | ToolKind::Textures | ToolKind::Tags) => None,
             _ => Some(PendingList { edits, ..PendingList::default() }),
         }
+    }
+
+    fn pending_edits_for(&self, action: &Action, scope: Scope) -> Vec<PendingEdit> {
+        let mut edits = self.pending_edits(scope);
+        if matches!(action, Action::RestartStudio) && self.string_drafts.carry_on_restart {
+            edits.retain(|edit| !matches!(edit, PendingEdit::Strings { .. }));
+        }
+        edits
     }
 
     /// The list the held action shows, when it is held on one.
@@ -591,7 +614,7 @@ impl App {
         match answer {
             Answer::Cancel | Answer::SaveAs(_) => {}
             Answer::Discard => {
-                if self.pending_edits(scope) == list.edits {
+                if self.pending_edits_for(&action, scope) == list.edits {
                     for edit in &list.edits {
                         self.discard_pending(edit);
                     }
@@ -654,7 +677,7 @@ impl App {
     /// else it waits on the list again, each row that did not save with
     /// why.
     fn hold_after_save(&mut self, action: Action, scope: Scope, failed: Vec<(PendingEdit, String)>, saved: Vec<String>) {
-        let edits = self.pending_edits(scope);
+        let edits = self.pending_edits_for(&action, scope);
         if edits.is_empty() {
             for receipt in &saved {
                 self.info(receipt.clone());
@@ -763,6 +786,7 @@ impl App {
     fn save_draft(&mut self, draft: &Draft) -> Result<(), String> {
         match &draft.item {
             Item::Font(_) => self.save_font_draft(),
+            Item::Controls => self.controls_save(),
             Item::Rules { .. } => self.game_type_save(Lens::Rules).map(|_| ()),
             Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns | Doc::Material(_) | Doc::Sound(_))) => self.save_doc_edits(*doc),
             Item::Pixels { tag } => self.pixels_save_draft(tag),
@@ -849,6 +873,7 @@ impl App {
             }
             PendingEdit::Draft(Draft { item: Item::UiScreen { screen }, .. }) => self.ui_discard_screen(screen),
             PendingEdit::Draft(Draft { item: Item::Vr, .. }) => self.vr_desk.discard(),
+            PendingEdit::Draft(Draft { item: Item::Controls, .. }) => self.controls_discard(),
             // Its editor keeps it until the exit (or the other font) drops it.
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
             // The tool starts afresh: the next map reads its own layout.
@@ -888,7 +913,7 @@ impl App {
         let Err(why) = self.review_row_go(edit) else {
             return;
         };
-        // From the Changes page, with no list held: the status
+        // From the package page, with no list held: the status
         // line says why.
         if held.is_none() {
             return self.error(format!("{}: {why}", edit.label(self)));
@@ -971,9 +996,20 @@ impl App {
                 self.anim.review = Some(*doc);
                 return Ok(());
             }
-            Item::Tab(_) | Item::Vr => {}
+            Item::Tab(_) | Item::Vr | Item::Controls => {}
             // The UI Screens tab on the screen, its first state unless it
             // is shown already.
+            Item::UiScreen { screen } if screen == SHARED || screen == SENT => {
+                self.dispatch(super::Action::Menus(super::menus::MenusAction::View(super::menus::View::Flow)));
+                self.bring_tool_forward(ToolKind::UiScreens);
+                return Ok(());
+            }
+            Item::UiScreen { screen } if screen == PARTS => {
+                self.dispatch(super::Action::Menus(super::menus::MenusAction::View(super::menus::View::Design)));
+                self.menus.kit = Some(super::menus::kit::Ask { tab: super::menus::kit::Tab::Parts, name: None });
+                self.bring_tool_forward(ToolKind::UiScreens);
+                return Ok(());
+            }
             Item::UiScreen { screen } => {
                 let shown = matches!(&self.ui_screens.pick, Some(super::Pick::Native { screen: s, .. }) if s == screen);
                 if !shown {
@@ -1068,7 +1104,7 @@ impl App {
             return Vec::new();
         };
         let rows: Vec<PendingEdit> =
-            self.pending_edits(scope).into_iter().filter(|e| !e.is_tool()).collect();
+            self.pending_edits_for(action, scope).into_iter().filter(|e| !e.is_tool()).collect();
         if discard {
             for edit in &rows {
                 self.discard_pending(edit);

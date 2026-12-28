@@ -112,6 +112,21 @@ fn water_is_measured_from_its_edge() {
 }
 
 #[test]
+fn water_that_rises_repaints_only_its_shores() {
+    let mut g = level(5);
+    checked(&mut g, &raise(-6.0, [48.0, 48.0], 8.0));
+    checked(&mut g, &raise(-6.0, [112.0, 112.0], 8.0));
+    painted(&mut g, &["grass", "sand"], vec![Rule::new(1, vec![when(By::Water, None, Some(2.0), 1.0)])]);
+    checked(&mut g, &Op::Water { level: Some(-4.0) });
+    let rises = checked(&mut g, &Op::Water { level: Some(-3.0) });
+    assert_eq!(rises.blocks, [[1, 1], [3, 3]]);
+    assert!(rises.work.painted <= 2 * 2 * 64 * 64, "{:?}", rises.work);
+    // Over the brim it is everywhere, and gone again it is nowhere.
+    assert_eq!(checked(&mut g, &Op::Water { level: Some(0.5) }).blocks.len(), 25);
+    assert_eq!(checked(&mut g, &Op::Water { level: Some(-3.0) }).blocks.len(), 25);
+}
+
+#[test]
 fn the_shore_follows_what_is_dug_and_filled() {
     let mut g = hills(3);
     let [x, y] = middle(&g);

@@ -8,7 +8,7 @@ use dear_imgui_rs::{Key, StyleVar};
 
 use super::{bare, is_open};
 use crate::app::Action;
-use crate::app::font_edit::{self, Listed, Origin};
+use crate::app::font_edit::{self, FontEdit, Listed, Origin};
 use crate::app::map_pack::Picture;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::tile::Strip;
@@ -39,12 +39,6 @@ pub(super) struct List {
     seen: Option<String>,
 }
 
-/// The font the page starts on: the one the game calls first.
-pub(super) fn front(list: &[Listed]) -> Option<&str> {
-    let named = list.iter().filter_map(|f| f.slots.first().map(|slot| (slot, f))).min_by_key(|(slot, _)| **slot);
-    named.map(|(_, f)| f).or(list.first()).map(|f| f.name.as_str())
-}
-
 /// The line a font of the characters `own` is shown by.
 fn shown_by(own: &[u16]) -> String {
     let has = |c: &char| u16::try_from(u32::from(*c)).is_ok_and(|u| own.binary_search(&u).is_ok());
@@ -60,8 +54,8 @@ fn draw_in(font: &font::Font<'_>) -> Drawn {
     font_edit::line_in(font, &shown_by(&own)).map(Arc::new)
 }
 
-fn read_and_draw(origin: &Origin, name: &str) -> Drawn {
-    let bytes = font_edit::read(origin, name)?;
+fn read_and_draw(fe: &FontEdit, name: &str) -> Drawn {
+    let bytes = fe.bytes(name)?;
     let font = font::Font::parse(&bytes).map_err(|e| e.to_string())?;
     draw_in(&font)
 }
@@ -109,8 +103,8 @@ impl List {
             says(ui, Level::Info, &format!("{} is open from {}", open.name, open.origin.path().display()));
         }
         // The next line that is not drawn yet, and the open font's as it is.
-        if let Some(f) = list.iter().find(|f| !self.drawn.contains_key(&f.name)) {
-            self.drawn.insert(f.name.clone(), read_and_draw(origin, &f.name));
+        if let Some(f) = list.iter().find(|f| !self.drawn.contains_key(&f.name) && fe.has(&f.name)) {
+            self.drawn.insert(f.name.clone(), read_and_draw(fe, &f.name));
             crate::perf::keep_drawing("fonts' lines");
         }
         if let Some(open) = open {
@@ -139,7 +133,7 @@ impl List {
                 let picture = drawn.and_then(|d| d.as_ref().ok()).and_then(|p| Some((cx.studio.map_list.picture(cx.gpu, &format!("{KEY}{}", f.name), p)?, [p.width, p.height])));
                 let nothing = match drawn {
                     None => "Reading\u{2026}",
-                    Some(Err(why)) => why.as_str(),
+                    Some(Err(_)) => "This font could not draw a sample",
                     Some(Ok(_)) => "It draws nothing",
                 };
                 let (id, note, does) = (format!("font-row-{}", f.name), called(&f.slots), does(f));
@@ -164,6 +158,7 @@ impl List {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::font_edit::front;
 
     fn listed(name: &str, slots: &[usize]) -> Listed {
         Listed { name: name.into(), bytes: 2_000, slots: slots.to_vec() }

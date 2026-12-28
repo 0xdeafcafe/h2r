@@ -37,7 +37,7 @@ use crate::ui::tags::class;
 const LEAD: [f32; 2] = [248.0, 140.0];
 const ROUND: f32 = 12.0;
 const APART: f32 = 16.0;
-const WORDS: f32 = 240.0;
+const WORDS: f32 = 200.0;
 /// How many changes the lead says, and how many rows show before the rest
 /// is asked for.
 const SAID: usize = 3;
@@ -239,17 +239,38 @@ pub(super) struct Was {
     first: Option<Act>,
 }
 
+pub(super) enum Activity {
+    Empty,
+    Sparse,
+    Recent,
+    FindDisc,
+}
+
 impl Was {
-    /// Whether the page is to ask where the disc is.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, found: &ContentSummary, free: bool) -> bool {
+    /// What is shown above Getting started.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, free: bool) -> Activity {
         let list = cx.app.work_list();
         let plan = cx.app.continue_check();
         if list.is_empty() && plan.is_none() && !open_now(cx.app) {
-            start_with(cx, pen, read, found);
-            return false;
+            return Activity::Empty;
         }
-        self.head(cx.ui, pen, !list.is_empty());
-        let mut act = None;
+        // A single item fits in a row. A held session still needs room to
+        // explain what will reopen with it.
+        let single = if list.len() == 1 && plan.is_none() && self.show == 0 && self.find.trim().is_empty() {
+            let lead = self.newest(cx.app, read, &list);
+            lead.item.is_some().then_some(lead)
+        } else {
+            None
+        };
+        let compact = single.is_some();
+        let mut act = if let Some(lead) = &single {
+            let press = &lead.acts[0];
+            let link = Button::new(press.id, press.words, &press.does);
+            pen.put(cx.ui, |w| start::section_link(cx.ui, "Where you were", &link, w)).then_some(press.act)
+        } else {
+            self.head(cx.ui, pen, !list.is_empty());
+            None
+        };
         let narrowed = self.show != 0 || !self.find.trim().is_empty();
         let trouble = plan.as_ref().and_then(|plan| self.trouble(cx.app, read, plan));
         let mut lead = None;
@@ -257,6 +278,8 @@ impl Was {
         let mut asked = None;
         if let Some(trouble) = &trouble {
             act = draw_trouble(cx.ui, pen, trouble);
+        } else if compact {
+            lead = single;
         } else {
             let usual = match &plan {
                 Some(plan) => self.held(cx.app, read, plan, &list),
@@ -272,7 +295,7 @@ impl Was {
                 None => (!narrowed).then_some(usual),
             };
         }
-        if let Some(lead) = &lead {
+        if let Some(lead) = &lead && !compact {
             (act, asked) = draw_lead(cx, pen, lead, read);
         }
         self.first = trouble.as_ref().map(|t| t.acts[0].act).or_else(|| lead.as_ref().map(|l| l.acts[0].act));
@@ -289,7 +312,13 @@ impl Was {
         if let Some(asked) = asked {
             self.answer(cx, asked, &shown);
         }
-        act.is_some_and(|act| self.run(cx, act, lead.as_ref(), read, plan.as_ref()))
+        if act.is_some_and(|act| self.run(cx, act, lead.as_ref(), read, plan.as_ref())) {
+            Activity::FindDisc
+        } else if list.len() < 2 {
+            Activity::Sparse
+        } else {
+            Activity::Recent
+        }
     }
 
     fn head(&mut self, ui: &Ui, pen: &mut Pen, list: bool) {
@@ -332,13 +361,8 @@ impl Was {
         }
         let rows = if self.all { shown.len() } else { shown.len().min(ROWS) };
         let at = shown.iter().take(rows).position(|i| Some(i.id()) == self.picked);
-        let to = match at {
-            _ if rows == 0 => None,
-            None if ui.is_key_pressed(Key::DownArrow) => Some(0),
-            Some(n) if ui.is_key_pressed(Key::DownArrow) => Some((n + 1).min(rows - 1)),
-            Some(n) if ui.is_key_pressed(Key::UpArrow) => Some(n.saturating_sub(1)),
-            _ => None,
-        };
+        let to = crate::ui::interact::list_step(ui, at, rows, ROWS)
+            .or_else(|| keys::jump(ui, shown.iter().take(rows).map(|item| item.title.as_str()), at));
         if let Some(n) = to {
             (self.picked, self.reveal) = (Some(shown[n].id()), true);
             return None;
@@ -371,10 +395,11 @@ impl Was {
             let key = FIRST.get(n).map_or(Bound::Own("Return"), |(label, _)| Bound::Panel(label));
             let package = if item.kind == Kind::Package || item.package.is_empty() { "" } else { package_label(&item.package) };
             let picked = self.picked.as_ref() == Some(&id);
+            let picture = picture(cx, item, read);
             let was = start::Was {
                 id: &row,
-                tip: Tip::new(&item.title, "A double press opens it where you left it").note(&note).key(key),
-                picture: picture(cx, item, read),
+                tip: Tip::new(&item.title, "A double press opens it where you left it").note(&note).key(key).picture(picture.map(|p| p.0)),
+                picture,
                 icon: icon_of(item),
                 kind: &item.words(),
                 unsaved: item.unsaved,
@@ -659,7 +684,7 @@ fn along(app: &App, plan: &ContinuePlan) -> Vec<String> {
 /// Its tooltip's last lines: where it is, what was done and where that is
 /// kept.
 fn note(app: &App, item: &Item, read: &Levels, done: &str) -> String {
-    let mut lines = Vec::new();
+    let mut lines = vec![item.words()];
     match item.kind {
         Kind::Tag => lines.push(item.key.trim_start_matches("tag:").to_owned()),
         _ => lines.extend(file(app, item, read)),
@@ -690,7 +715,7 @@ fn file(app: &App, item: &Item, read: &Levels) -> Option<String> {
 /// The picture of its level, or a package's own.
 fn picture(cx: &mut Cx<'_, '_>, item: &Item, read: &Levels) -> Option<Shown> {
     match item.kind {
-        Kind::Level if item.entry.is_empty() => read.named(&item.map)?.shown(cx),
+        kind if kind.of_level() && item.entry.is_empty() => read.named(&item.map)?.shown(cx),
         Kind::Package | Kind::Level => {
             let id = if item.kind == Kind::Package { item.key.strip_prefix("package:")? } else { item.entry.as_str() };
             let pic = cx.app.package_picture(id)?.clone();
@@ -715,7 +740,7 @@ fn offers(cx: &mut Cx<'_, '_>, id: &str, on: &Touch, item: &Item, read: &Levels)
         asked = Some(Asked::Changes(package.to_owned()));
     }
     let file = file(cx.app, item, read);
-    let words = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show its files" };
+    let words = host_shell::words::show_in_manager();
     let off = file.is_none().then_some("It is not a file of its own");
     if MenuRow::new("home-menu-files", words).does("Shows the disc or the folder it is in").icon(Icon::Folder).off(off).show(ui)
         && let Some(file) = file
@@ -760,15 +785,21 @@ fn draw_lead(cx: &mut Cx<'_, '_>, pen: &mut Pen, lead: &Lead, read: &Levels) -> 
     let ui = cx.ui;
     let fonts = cx.studio.fonts;
     let inner = Pen { y: pen.y + ROUND, ..pen.inside(ROUND) };
-    let beside = inner.w >= LEAD[0] + APART + WORDS;
-    let picture = lead.level.as_ref().and_then(|l| l.shown(cx));
+    let wide = LEAD[0].min((inner.w * 0.42).round());
+    let beside = inner.w - wide - APART >= WORDS;
+    let width = if beside { wide } else { inner.w.min(LEAD[0]) };
+    let height = (width * LEAD[1] / LEAD[0]).round();
+    let picture = match &lead.item {
+        Some(item) => picture(cx, item, read),
+        None => lead.level.as_ref().and_then(|l| l.shown(cx)),
+    };
     let does = lead.acts[0].does.clone();
     let shot = Shot { id: "start-lead", tip: Tip::new(&lead.title, &does).key(Bound::Own("Return")), note: "", picture, icon: lead.icon, off: None };
     let mut under = inner;
-    let on = under.put(ui, |w| shot.alone(ui, [LEAD[0].min(w), LEAD[1]]));
+    let on = under.put(ui, |_| shot.alone(ui, [width, height]));
     let mut hit = on.clicked.then_some(lead.acts[0].act);
     let asked = lead.item.as_ref().and_then(|item| offers(cx, "start-lead", &on, item, read));
-    let mut words = if beside { Pen { x: inner.x + LEAD[0] + APART, y: inner.y, w: inner.w - LEAD[0] - APART } } else { Pen { y: under.y + ROUND, ..inner } };
+    let mut words = if beside { Pen { x: inner.x + width + APART, y: inner.y, w: inner.w - width - APART } } else { Pen { y: under.y + ROUND, ..inner } };
     let star = if lead.item.as_ref().is_some_and(|i| i.unsaved) { "*" } else { "" };
     words.put(ui, |w| {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + w);
@@ -791,7 +822,7 @@ fn draw_lead(cx: &mut Cx<'_, '_>, pen: &mut Pen, lead: &Lead, read: &Levels) -> 
         let along = format!("Opens with it: {}", lead.along);
         let taken: f32 = lead.acts.iter().map(|a| Button::new(a.id, a.words, "").natural(ui).max(size::DIALOG_BUTTON[0]) + space::WORD).sum();
         if taken + ui.calc_text_size(&along)[0] <= row.w {
-            let mut beside = Pen { x: row.x + taken, y: mid(row.y, size::DIALOG_BUTTON[1], ui.text_line_height()), w: row.w - taken };
+            let mut beside = Pen { x: row.x + taken, y: mid(row.y, size::dialog_button_height(), ui.text_line_height()), w: row.w - taken };
             beside.tell(ui, t::DIM, &along);
         } else {
             words.gap(space::WORD);
@@ -804,10 +835,10 @@ fn draw_lead(cx: &mut Cx<'_, '_>, pen: &mut Pen, lead: &Lead, read: &Levels) -> 
 }
 
 /// Nothing was open yet: a few levels to begin with.
-fn start_with(cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, found: &ContentSummary) {
+pub(super) fn start_with(cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, found: &ContentSummary) {
     let ui = cx.ui;
     let every = Button::new("get-started-more-levels", "Every level", "Every level of your discs and folders, and your packages");
-    if pen.put(ui, |w| start::section_link(ui, "Where you were", &every, w)) {
+    if pen.put(ui, |w| start::section_link(ui, "Start with a level", &every, w)) {
         every_level(cx.app);
     }
     let mut inner = Pen { y: pen.y + ROUND, ..pen.inside(ROUND) };
@@ -816,15 +847,13 @@ fn start_with(cx: &mut Cx<'_, '_>, pen: &mut Pen, read: &Levels, found: &Content
         let words = match found.state() {
             StartState::Looking => "Looking in the disc folder\u{2026}".to_owned(),
             StartState::Installing => found.installing.as_ref().map(|(_, line)| format!("Being brought in: {line}")).unwrap_or_default(),
-            _ => "What you open is listed here.".to_owned(),
+            _ => return,
         };
         inner.tell(ui, t::DIM, &words);
         pen.y = inner.y + ROUND;
         pen.put(ui, |w| start::rule(ui, w));
         return;
     }
-    inner.tell(ui, t::TEXT, "Start with one of these");
-    inner.gap(space::WORD);
     let fit = (((inner.w + APART) / (SHOT + APART)) as usize).clamp(1, SHOTS);
     let mut open = None;
     for (n, level) in first.iter().take(fit).enumerate() {

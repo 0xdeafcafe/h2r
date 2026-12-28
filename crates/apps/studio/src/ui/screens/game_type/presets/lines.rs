@@ -55,6 +55,12 @@ pub(super) struct Line {
 }
 
 impl Line {
+    /// Record field 10 is the common time limit in seconds. Disc-supplied
+    /// choices keep their own labels and values.
+    pub(super) fn minutes(&self) -> bool {
+        matches!(self.target, Target::Setting(SettingId(10))) && matches!(self.control, Control::Number(_))
+    }
+
     /// The preset has another value than the game type.
     pub(super) fn changed(&self) -> bool {
         self.set && self.own != Some(self.value)
@@ -65,6 +71,7 @@ impl Line {
         match &self.control {
             Control::Switch(_, on) => if value == *on { "On" } else { "Off" }.to_owned(),
             Control::Choice(names) => names.iter().find(|(v, _)| *v == value).map_or_else(|| value.to_string(), |(_, name)| name.clone()),
+            Control::Number(_) if self.minutes() => format!("{} min", format!("{:.2}", value as f64 / 60.0).trim_end_matches('0').trim_end_matches('.')),
             Control::Number(_) => value.to_string(),
         }
     }
@@ -83,6 +90,9 @@ impl Line {
         match &self.control {
             Control::Switch(off, on) => [("Off", *off), ("On", *on)].into_iter().find(|(word, _)| *word == words).map(|(_, v)| v),
             Control::Choice(names) => names.iter().find(|(_, name)| name == words).map(|(v, _)| *v),
+            Control::Number(_) if self.minutes() && words.ends_with(" min") => {
+                words.trim_end_matches(" min").parse::<f32>().ok().filter(|v| v.is_finite()).map(|m| self.held(m * 60.0))
+            }
             Control::Number(_) => words.trim().parse::<i32>().ok().map(|n| self.held(n as f32)),
         }
     }
@@ -164,13 +174,16 @@ fn control_of(id: SettingId, choices: &[(i32, String)], carrier: u8, now: i32) -
 
 /// A number's name: its title, with the unit when the title leaves it out.
 fn number_name(title: &str, row: Option<&rules::settings::Row>) -> String {
+    if row.is_some_and(|r| r.name == "time_limit") {
+        return "Time limit".into();
+    }
     let seconds = row.is_some_and(|r| matches!(r.kind, rules::settings::Kind::Seconds { .. }));
     if seconds && !title.to_lowercase().contains("second") { format!("{title} (seconds)") } else { title.to_owned() }
 }
 
 /// The form of preset `p`, which is the one shown: every value a source
 /// names. One none names (`Setting <n>`) is not in it: the form leaves its
-/// value as the preset has it, and the Rules lens shows the line that sets
+/// value as the preset has it, and the Script tab shows the line that sets
 /// one.
 pub(super) fn sections(app: &mut App, p: &Preset) -> Vec<Section> {
     let own = app.preset_defaults().cloned();
@@ -244,17 +257,17 @@ impl Count {
         match (self.changed, self.unshown) {
             (0, 0) => "No changes".to_owned(),
             (c, 0) => format!("{c} changed"),
-            (0, u) => format!("Rules sets {u}"),
+            (0, u) => format!("{u} set in Script"),
             (c, u) => format!("{c} changed +{u}"),
         }
     }
 
-    /// The values only the Rules lens shows, in a sentence.
+    /// The values only the script shows, in a sentence.
     pub(super) fn rest(self) -> Option<String> {
         match self.unshown {
             0 => None,
-            1 => Some("1 more value is set by a line the form has no name for. Rules shows it".to_owned()),
-            n => Some(format!("{n} more values are set by lines the form has no name for. Rules shows them")),
+            1 => Some("Open Script to see one more value without a name".to_owned()),
+            n => Some(format!("Open Script to see {n} more values without names")),
         }
     }
 }
@@ -356,6 +369,19 @@ mod tests {
         assert_eq!(control_of(SettingId(10), &disc, SLAYER, 0), Control::Switch(0, 1));
     }
 
+    #[test]
+    fn minutes_round_trip_to_whole_seconds() {
+        let line = Line {
+            id: "time".into(), target: Target::Setting(SettingId(10)), name: "Time limit".into(),
+            help: String::new(), control: Control::Number(None), value: 720, own: None,
+            set: true, meaning: String::new(),
+        };
+        assert_eq!(line.words(720), "12 min");
+        for seconds in 0..=3600 {
+            assert_eq!(line.read(&line.words(seconds)), Some(seconds));
+        }
+    }
+
     /// Rounds is a list of lengths; a 0 that means more than 0 says so; a
     /// time of a minute or more is said in words.
     #[test]
@@ -389,7 +415,7 @@ mod tests {
         let words = |changed, unshown| Count { changed, unshown }.words();
         assert_eq!(words(0, 0), "No changes");
         assert_eq!(words(3, 0), "3 changed");
-        assert_eq!(words(0, 2), "Rules sets 2");
+        assert_eq!(words(0, 2), "2 set in Script");
         assert_eq!(words(3, 2), "3 changed +2");
     }
 

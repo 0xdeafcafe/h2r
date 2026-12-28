@@ -22,7 +22,7 @@ use std::time::{Instant, SystemTime};
 
 use level_objects::ShadowGround;
 use scenario_edit::MapSource;
-use scenario_edit::collision_view::{LevelCollision, render_triangles};
+use scenario_edit::collision_view::{CollisionRead, LevelCollision, RenderIndex};
 use scenario_edit::geometry::{self, Camera, Marker, RawFiles};
 use scenario_edit::native_view::sketch::{self, Decoded, Readers, Shape};
 use scenario_edit::native_view::{
@@ -30,7 +30,7 @@ use scenario_edit::native_view::{
     ScenePalette,
 };
 use scenario_edit::render::{AtmosphereUniforms, SharedObjects, SharedWorlds, lock};
-use scenario_edit::session::{BakeRoots, FRAME_ASPECT, opening_camera};
+use scenario_edit::session::{BakeRoots, FRAME_ASPECT, OpeningPoses};
 
 use crate::decals::Decals;
 use crate::fog::{Fog, Haze};
@@ -299,9 +299,9 @@ impl Job {
         std::thread::scope(|threads| {
             let facts = threads.spawn(move || {
                 background::load_current();
-                let facts = self.facts(source)?;
+                let (facts, poses) = self.facts(source)?;
                 let markers = Arc::clone(&facts.markers);
-                let survey = threads.spawn(move || self.survey(source, &markers));
+                let survey = threads.spawn(move || self.survey(source, &markers, poses));
                 Ok::<_, String>((facts, survey))
             });
             let executable =
@@ -474,7 +474,7 @@ impl Job {
         self.world(source, &mut loads, &level.haze, level.gaps.clone())
     }
 
-    fn facts(&self, source: &MapSource) -> Result<Arc<Facts>, String> {
+    fn facts(&self, source: &MapSource) -> Result<(Arc<Facts>, OpeningPoses), String> {
         let mut placed = self.timed("the placements", || sketch::Placed::read(source))?;
         let mut gaps = Vec::new();
         for found in named(source, &self.open.objects)? {
@@ -503,12 +503,12 @@ impl Job {
             objects: placed.objects,
         });
         self.send(Step::Facts(Arc::clone(&facts)));
-        Ok(facts)
+        Ok((facts, placed.opening))
     }
 
     /// The opening camera and the collision, each sent when it is worked
     /// out. With no structure to read the camera frames the placements.
-    fn survey(&self, source: &MapSource, markers: &[Marker]) -> Result<Survey, String> {
+    fn survey(&self, source: &MapSource, markers: &[Marker], poses: OpeningPoses) -> Result<Survey, String> {
         background::load_current();
         let current = || {
             self.is_current()
@@ -519,18 +519,33 @@ impl Job {
         let parts = self.timed("the structure, for the camera and collision", || {
             let map = open.as_mut()?;
             let mut raw = RawFiles::open(source).ok()?;
-            geometry::world_parts(map, &mut raw).ok()
+            geometry::world_parts_for_open(map, &mut raw).ok()
         });
-        let (parts, _) = parts.unwrap_or_default();
+        let (lit, leaves) = parts.unwrap_or_default();
+        let parts = lit.parts;
+        drop(lit.lightmaps);
+        current()?;
+        let (world, mut index) = self.timed("the structure index", || {
+            let world = geometry::opaque_triangles(&parts);
+            let index = RenderIndex::new(&world, leaves);
+            (world, index)
+        });
         current()?;
         let camera = self.timed("the opening camera", || {
-            opening_camera(&geometry::opaque_triangles(&parts), markers, FRAME_ASPECT)
+            poses.choose(&mut index, &world, markers, None, FRAME_ASPECT)
         });
         self.send(Step::Camera(camera));
         current()?;
         let collision = self.timed("the collision", || {
-            LevelCollision::read(open.as_mut()?, &render_triangles(&parts)).ok()
+            let map = open.as_mut()?;
+            let bsps = geometry::scenario_bsps(map).unwrap_or_default();
+            let mut read = CollisionRead::new(index, Arc::new(world), parts, bsps);
+            while self.is_current() {
+                if let Some(level) = read.step(map) { return Some(level); }
+            }
+            None
         });
+        current()?;
         let collision = Arc::new(collision.unwrap_or_default());
         self.send(Step::Collision(Arc::clone(&collision)));
         Ok(Survey { camera, collision })
@@ -598,6 +613,17 @@ pub struct Kept(Mutex<Vec<(Key, Arc<KeptLevel>)>>);
 const KEPT: usize = 2;
 
 impl Kept {
+    pub fn count(&self) -> usize {
+        lock(&self.0).len()
+    }
+
+    /// Lets go of every level. What is on show has its own.
+    pub fn clear(&self) {
+        let levels = std::mem::take(&mut *lock(&self.0));
+        // Dropped with the list open to the next read.
+        drop(levels);
+    }
+
     fn get(&self, key: &Key) -> Option<Arc<KeptLevel>> {
         let mut levels = lock(&self.0);
         let at = levels.iter().position(|(k, _)| k == key)?;
@@ -638,7 +664,7 @@ fn named(source: &MapSource, names: &[String]) -> Result<Vec<Result<map::TagId, 
 /// The executable's tables the materials, the sky and the objects are read
 /// with, and what is missing of them. Each is one part of the picture: the
 /// rest draws without it.
-fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
+pub(crate) fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
     let read = executable(open);
     let parsed = read.as_ref().map_err(Clone::clone).and_then(|bytes| {
         let xbe = xbe::Xbe::parse(bytes).map_err(|e| e.to_string())?;

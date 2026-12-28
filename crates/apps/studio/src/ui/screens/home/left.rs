@@ -94,15 +94,13 @@ const READ: [Way; 2] = [
     way("home-keys", Icon::Key, "Every key", Goes::Run("cheat-sheet"), ""),
 ];
 
-/// `make` is the key of New: its list opens under its title. `no_disc` is
-/// nothing to open at all.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, make: bool, no_disc: bool, tall: f32) {
+/// `no_disc` means there is no source for a level yet.
+pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, no_disc: bool, tall: f32) {
     let ui = cx.ui;
     let [x, top] = ui.cursor_screen_pos();
     let mut pen = Pen::here(ui);
     let mut goes = None;
     pen.put(ui, |w| start::section_note(ui, "New", &Bound::Panel("Make something new").chord(), w));
-    pen.put(ui, |_| button::fly_out(ui, "home-new", make, || cx.studio.new_rows(ui, cx.app, cx.actions)));
     goes = ways(cx, &mut pen, &MAKE, no_disc).or(goes);
     pen.put(ui, |w| start::section_note(ui, "Open", &Bound::Panel("Open a level").chord(), w));
     goes = ways(cx, &mut pen, &OPEN, no_disc).or(goes);
@@ -120,11 +118,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, make: bool
     foot.put(ui, |w| start::fact(ui, Icon::Disc, &reads(cx.app, read), w - games_w - space::WORD));
     ui.set_cursor_screen_pos([foot.x + foot.w - games_w, mid(y, size::ROW, size::BUTTON)]);
     if tight(ui, || games.show(ui)) {
-        cx.app.dispatch(Action::OpenPage("games".into()));
+        cx.app.dispatch(Action::Go(crate::app::shell::Dest::Key("games".into())));
     }
     foot.gap(space::WORD);
     let mut shown = !cx.app.frame.start_hidden;
-    let tip = Tip::new("Show Home when ick opens", "Off, ick opens on the last level with its tabs. After a run that did not end Home shows all the same");
+    let tip = Tip::new("Show Home when ick opens", "Choose Home on an ordinary start. A restart returns to the workspace.");
     if foot.put(ui, |_| button::check(ui, "start-shown", &tip, &mut shown, false, None)) {
         cx.app.frame.start_hidden = !shown;
     }
@@ -137,7 +135,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, read: &Levels, new: &mut New, make: bool
 /// The rows of one section. The one pressed.
 fn ways(cx: &mut Cx<'_, '_>, pen: &mut Pen, all: &[Way], no_disc: bool) -> Option<Goes> {
     let ui = cx.ui;
-    let mut list = pen.inside(INSET);
+    let mut list = *pen;
     list.gap(space::ICON);
     let mut hit = None;
     for way in all {

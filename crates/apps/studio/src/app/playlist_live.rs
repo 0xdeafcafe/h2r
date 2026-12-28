@@ -9,7 +9,6 @@
 
 use std::path::PathBuf;
 
-use hopper_edit::choices::variant_label;
 use hopper_edit::map_variants::{self, level_name};
 use hopper_edit::model::{self, EditHopper, EditRecord};
 use hopper_edit::players;
@@ -18,8 +17,8 @@ use live_proto::hopper::{HopperFile, VARIANT_AT};
 use live_proto::maps::MapId;
 use serde_json::{Value, json};
 
-use super::commands::playlist_title;
 use super::live_account::Served;
+use super::playlist_edit::{game_name, playlist_title};
 use super::{App, Doc, ToolKind};
 
 /// What the Live part of the page does.
@@ -43,6 +42,45 @@ pub struct Change {
     pub title: String,
     /// Each a sentence with no stop.
     pub words: Vec<String>,
+    /// The same changes in aligned columns. The API keeps its prose.
+    pub(crate) rows: Vec<Comparison>,
+}
+
+/// One field or one occurrence in the rotation. An empty side means that
+/// occurrence is absent. A blank string is an existing, empty field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Comparison {
+    pub label: String,
+    pub map: Option<u32>,
+    pub before: Option<Cell>,
+    pub after: Option<Cell>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Cell {
+    Words(String),
+    Entry { weight: u32, total: u64 },
+}
+
+fn total(h: &EditHopper) -> u64 {
+    h.records.iter().map(|r| u64::from(r.weight().clamp(1, model::MAX_WEIGHT))).sum()
+}
+
+fn entry(r: &EditRecord, total: u64) -> Cell {
+    Cell::Entry { weight: r.weight(), total }
+}
+
+impl Comparison {
+    fn field(label: &str, before: &str, after: &str) -> Self {
+        Self {
+            label: label.to_owned(), map: None,
+            before: Some(Cell::Words(before.to_owned())), after: Some(Cell::Words(after.to_owned())),
+        }
+    }
+
+    fn record(base: &HopperFile, r: &EditRecord, before: Option<Cell>, after: Option<Cell>) -> Self {
+        Self { label: entry_words(base, r), map: Some(r.id), before, after }
+    }
 }
 
 /// The playlists Live served when they were read.
@@ -97,21 +135,12 @@ fn entry_words(base: &HopperFile, r: &EditRecord) -> String {
     format!("{game} on {}{forged}", level_name(r.id))
 }
 
-/// What a game type is called: its name, else its kind.
-pub fn game_name(v: &variants::GameVariant) -> String {
-    let label = variant_label(v);
-    match label.split_once(" - ") {
-        Some(("(unnamed)", kind)) => kind.to_owned(),
-        Some((name, _)) => name.to_owned(),
-        None => label,
-    }
-}
-
 /// What `to` has that `from` has not, playlist by playlist.
 fn describe(from: Side, to: Side) -> Vec<Change> {
     let mut out = Vec::new();
     for (was, now) in from.hoppers.iter().zip(to.hoppers) {
         let title = playlist_title(if model::is_unused(now) { was } else { now });
+        let mut rows = Vec::new();
         let words = match (model::is_unused(was), model::is_unused(now)) {
             (true, true) => continue,
             (false, true) => vec!["Taken off".to_owned()],
@@ -120,62 +149,102 @@ fn describe(from: Side, to: Side) -> Vec<Change> {
                 let size = players::of(now).map(|p| p.words()).unwrap_or_default();
                 vec![format!("New: {}, {size}, {n} {}", players::sort(now).to_lowercase(), if n == 1 { "entry" } else { "entries" })]
             }
-            (false, false) => changed((from.base, was), (to.base, now)),
+            (false, false) => changed((from.base, was), (to.base, now), &mut rows),
         };
         if !words.is_empty() {
-            out.push(Change { playlist: now.index, title, words });
+            if model::is_unused(was) || model::is_unused(now) {
+                let added = model::is_unused(was);
+                let (base, h) = if added { (to.base, now) } else { (from.base, was) };
+                let pair = |cell: Cell| if added { (None, Some(cell)) } else { (Some(cell), None) };
+                for (field, value) in [
+                    ("Kind", players::sort(h).to_owned()),
+                    ("Players", players::of(h).map(|p| p.words()).unwrap_or_default()),
+                    ("Description", h.description.clone()),
+                ] {
+                    if !value.is_empty() {
+                        let (before, after) = pair(Cell::Words(value));
+                        rows.push(Comparison { label: field.into(), map: None, before, after });
+                    }
+                }
+                let sum = total(h);
+                for r in &h.records {
+                    let (before, after) = pair(entry(r, sum));
+                    rows.push(Comparison::record(base, r, before, after));
+                }
+            }
+            out.push(Change { playlist: now.index, title, words, rows });
         }
     }
     out
 }
 
-fn changed((from, was): (&HopperFile, &EditHopper), (to, now): (&HopperFile, &EditHopper)) -> Vec<String> {
+fn changed((from, was): (&HopperFile, &EditHopper), (to, now): (&HopperFile, &EditHopper), rows: &mut Vec<Comparison>) -> Vec<String> {
     let mut out = Vec::new();
     if was.title != now.title {
+        rows.push(Comparison::field("Title", &was.title, &now.title));
         out.push(format!("Called {}, was {}", now.title, was.title));
     }
     if was.description != now.description {
+        rows.push(Comparison::field("Description", &was.description, &now.description));
         out.push("Another description".to_owned());
     }
     let (kind, kind_was) = (players::sort(now), players::sort(was));
     if kind != kind_was {
+        rows.push(Comparison::field("Kind", kind_was, kind));
         out.push(format!("{kind}, was {}", kind_was.to_lowercase()));
     }
     let size = |h| players::of(h).map(|p| p.words()).unwrap_or_default();
     if size(was) != size(now) {
+        rows.push(Comparison::field("Players", &size(was), &size(now)));
         out.push(format!("{}, was {}", size(now), size(was)));
     }
     let fields = |h: &EditHopper| (h.name.clone(), h.limits, h.dwords.clone());
     if out.is_empty() && fields(was) != fields(now) {
+        rows.push(Comparison::field("Waits, ranks or party sizes", "Current rules", "Revised rules"));
         out.push("Other waits, ranks or party sizes".to_owned());
     }
 
-    let mut left: Vec<Option<(Plays, &EditRecord)>> = was.records.iter().map(|r| Some((plays(from, r), r))).collect();
-    let (mut added, mut order) = (0, Vec::new());
-    for r in &now.records {
-        let key = plays(to, r);
-        // The same weight first, so that of two equal entries the one that
-        // changed is the one said.
-        let same = |weight: bool| {
-            left.iter().position(|l| l.as_ref().is_some_and(|(k, o)| *k == key && (!weight || o.weight() == r.weight())))
-        };
-        match same(true).or_else(|| same(false)) {
-            Some(at) => {
-                let (_, old) = left[at].take().expect("found");
-                order.push(at);
-                if old.weight() != r.weight() {
-                    out.push(format!("{}: weight {}, was {}", entry_words(to, r), r.weight(), old.weight()));
-                }
-            }
-            None => {
-                added += 1;
-                out.push(format!("Adds {}", entry_words(to, r)));
+    // Reserve all exact matches before pairing changed duplicates. With
+    // old weights [5, 10] and new [20, 5], only 10 became 20.
+    let before_total = total(was);
+    let after_total = total(now);
+    let old_keys: Vec<_> = was.records.iter().map(|r| plays(from, r)).collect();
+    let new_keys: Vec<_> = now.records.iter().map(|r| plays(to, r)).collect();
+    let mut taken = vec![false; was.records.len()];
+    let mut pairs = vec![None; now.records.len()];
+    for exact in [true, false] {
+        for (n, key) in new_keys.iter().enumerate() {
+            if pairs[n].is_some() { continue; }
+            if let Some(at) = old_keys.iter().enumerate().position(|(i, k)| {
+                !taken[i] && k == key && (!exact || was.records[i].weight() == now.records[n].weight())
+            }) {
+                taken[at] = true;
+                pairs[n] = Some(at);
             }
         }
     }
-    let gone: Vec<&EditRecord> = left.iter().flatten().map(|(_, r)| *r).collect();
-    out.extend(gone.iter().map(|r| format!("Takes out {}", entry_words(from, r))));
-    if added == 0 && gone.is_empty() && !order.is_sorted() {
+    for (r, at) in now.records.iter().zip(&pairs) {
+        let after = entry(r, after_total);
+        if let Some(at) = *at {
+            let old = &was.records[at];
+            if old.weight() != r.weight() {
+                rows.push(Comparison::record(to, r, Some(entry(old, before_total)), Some(after)));
+                out.push(format!("{}: weight {}, was {}", entry_words(to, r), r.weight(), old.weight()));
+            }
+        } else {
+            rows.push(Comparison::record(to, r, None, Some(after)));
+            out.push(format!("Adds {}", entry_words(to, r)));
+        }
+    }
+    for (r, _) in was.records.iter().zip(&taken).filter(|(_, used)| !**used) {
+        rows.push(Comparison::record(from, r, Some(entry(r, before_total)), None));
+        out.push(format!("Takes out {}", entry_words(from, r)));
+    }
+    let changed_weights = rows.iter().any(|r| r.map.is_some() && r.before.is_some() && r.after.is_some());
+    if taken.iter().all(|v| *v) && pairs.iter().all(Option::is_some) && !pairs.is_sorted()
+        && (old_keys != new_keys || !changed_weights)
+    {
+        rows.push(Comparison::field("Entry order", "Current order", "Reordered"));
         out.push("Its entries in another order, which plays the same".to_owned());
     }
     out
@@ -184,7 +253,7 @@ fn changed((from, was): (&HopperFile, &EditHopper), (to, now): (&HopperFile, &Ed
 impl App {
     /// [`super::Action::PlaylistLive`].
     pub(super) fn run_playlist_live(&mut self, action: PlaylistLiveAction) {
-        let done = match self.playlists_refusal() {
+        let done = match (!self.live_account.admin_now()).then_some(super::live_account::PLAYLISTS_NOT_ADMIN) {
             Some(why) => Err(why.to_owned()),
             None => match action {
                 PlaylistLiveAction::Open => self.playlist_live_open(),
@@ -339,3 +408,48 @@ impl App {
 #[cfg(test)]
 #[path = "playlist_live_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod comparison_tests {
+    use super::*;
+
+    #[test]
+    fn exact_duplicates_keep_their_place_in_the_comparison() {
+        let mut file = hopper_edit::HopperSession::new();
+        file.new_default_set();
+        let base = file.base().unwrap();
+        let mut was = file.hoppers().unwrap()[0].clone();
+        was.records.truncate(1);
+        assert!(model::duplicate_record(&mut was, 0));
+        was.records[0].dwords[0] = 5;
+        was.records[1].dwords[0] = 10;
+        let mut now = was.clone();
+        now.records[0].dwords[0] = 20;
+        now.records[1].dwords[0] = 5;
+        let mut rows = Vec::new();
+        let words = changed((base, &was), (base, &now), &mut rows);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(words.len(), 1);
+        assert_eq!(rows[0].before, Some(Cell::Entry { weight: 10, total: 15 }));
+        assert_eq!(rows[0].after, Some(Cell::Entry { weight: 20, total: 25 }));
+    }
+
+    #[test]
+    fn clearing_a_slot_keeps_the_old_rotation_visible_and_reverses_as_an_addition() {
+        let mut file = hopper_edit::HopperSession::new();
+        file.new_default_set();
+        let base = file.base().unwrap();
+        let normal = file.hoppers().unwrap();
+        let mut cleared = normal.to_vec();
+        model::clear_playlist(&mut cleared[0]);
+        let a = Side { base, hoppers: normal };
+        let b = Side { base, hoppers: &cleared };
+        let off = describe(a, b);
+        assert_eq!(off.len(), 1);
+        assert_eq!(off[0].rows.iter().filter(|r| r.map.is_some()).count(), normal[0].records.len());
+        assert!(off[0].rows.iter().all(|r| r.before.is_some() && r.after.is_none()));
+        let on = describe(b, a);
+        assert_eq!(on.len(), 1);
+        assert!(on[0].rows.iter().all(|r| r.before.is_none() && r.after.is_some()));
+    }
+}

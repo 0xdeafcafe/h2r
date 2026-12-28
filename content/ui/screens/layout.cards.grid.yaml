@@ -1,0 +1,63 @@
+screen: layout.cards.grid
+view: cards
+options:
+  show: grid
+backing: shell
+states:
+  first:
+    focus: 0
+  middle:
+    focus: 4
+  last:
+    focus: 10
+widgets:
+  title:
+    text: "CARDS"
+  legend:
+    prompts: [[[Up, Down], "ROW"], [[Left, Right], "CARD"], [A, "SELECT"], [B, "BACK"]]
+cards:
+  items:
+    card.0:
+      name: "Lockout"
+      stats: "2 to 8 players"
+      help: "Play on Lockout."
+    card.1:
+      name: "Ascension"
+      stats: "2 to 8 players"
+      help: "Play on Ascension."
+    card.2:
+      name: "Beaver Creek"
+      stats: "2 to 8 players"
+      help: "Play on Beaver Creek."
+    card.3:
+      name: "Zanzibar"
+      stats: "8 to 16 players"
+      help: "Play on Zanzibar."
+    card.4:
+      name: "Coagulation"
+      stats: "8 to 16 players"
+      help: "Play on Coagulation."
+    card.5:
+      name: "Midship"
+      stats: "2 to 8 players"
+      help: "Play on Midship."
+    card.6:
+      name: "Ivory Tower"
+      stats: "2 to 8 players"
+      help: "Play on Ivory Tower."
+    card.7:
+      name: "Burial Mounds"
+      stats: "4 to 12 players"
+      help: "Play on Burial Mounds."
+    card.8:
+      name: "Colossus"
+      stats: "4 to 12 players"
+      help: "Play on Colossus."
+    card.9:
+      name: "Headlong"
+      stats: "8 to 16 players"
+      help: "Play on Headlong."
+    card.10:
+      name: "Waterworks"
+      stats: "8 to 16 players"
+      help: "Play on Waterworks."

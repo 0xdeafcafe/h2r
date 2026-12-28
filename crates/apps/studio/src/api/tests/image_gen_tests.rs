@@ -59,11 +59,13 @@ fn a_generation_is_a_job_running_then_done_and_fitted_to_its_slot() {
     let (source, go) = FakeSource::gated();
     let requests = Arc::clone(&source.requests);
     use_source(&mut app, &t, Arc::new(source));
+    let reference = t.path("own.png");
+    std::fs::write(&reference, bitmap_edit::encode_png(1, 1, &[10, 20, 30, 255]).unwrap()).unwrap();
     let r = call(
         &mut api,
         &mut app,
         m::IMAGE_GENERATE,
-        json!({"prompt": "a round blue badge", "references": [{"bitmap": "floor"}], "bitmap": "floor"}),
+        json!({"prompt": "a round blue badge", "references": [reference], "bitmap": "floor"}),
     );
     assert_eq!(r["state"], "running");
     assert_eq!(r["generator"], "fake");
@@ -87,9 +89,8 @@ fn a_generation_is_a_job_running_then_done_and_fitted_to_its_slot() {
     assert_eq!(done["fitted"]["format"], "Argb8888");
     assert_eq!(done["slot"]["name"], "levels\\test\\bitmaps\\floor");
     assert_eq!(done["applied"], false);
-    // The map reference was exported for the generator and recorded.
-    assert_eq!(done["references"][0]["origin"], "map");
-    assert_eq!(done["references"][0]["image"], 0);
+    // The chosen file was staged for the generator and recorded.
+    assert_eq!(done["references"][0]["origin"], "file");
     let sent = requests.lock().unwrap();
     assert_eq!(sent.len(), 1);
     assert!(sent[0].references[0].is_file());
@@ -427,48 +428,26 @@ fn a_signed_out_codex_says_to_sign_in() {
     assert_eq!(r["error"], "unauthenticated");
     let why = r["why"].as_str().unwrap();
     assert!(why.contains("codex login"), "{why}");
-    assert!(why.contains("Not logged in"), "{why}");
+    assert!(why.contains("Codex is signed out"), "{why}");
 }
 
 #[test]
-fn masked_edit_history_accept_and_bitmap_undo() {
+fn automation_cannot_send_the_map_through_edit_variations_or_a_reference() {
     let t = Temp::new("imagegen-masked");
     let (mut api, mut app) = textured(&t);
     fake(&mut app, &t);
     let original = floor_pixel(&mut api, &mut app, 1, 1);
-    let edit = call(
-        &mut api,
-        &mut app,
-        m::IMAGE_EDIT,
-        json!({"bitmap":"floor","mask":[{"x":1,"y":1,"w":1,"h":1}],"prompt":"paint it blue"}),
-    )["id"].as_u64().unwrap();
-    wait(&mut app, edit);
-
-    let variants = call(&mut api, &mut app, m::IMAGE_VARIATIONS, json!({"bitmap":"floor","n":2}));
-    let ids = variants["ids"].as_array().unwrap();
-    assert_eq!(ids.len(), 2);
-    assert_ne!(ids[0], ids[1]);
-    for id in ids {
-        wait(&mut app, id.as_u64().unwrap());
-        let r = call(&mut api, &mut app, m::IMAGE_RESULT, json!({"id":id}));
-        assert_eq!(r["state"], "done", "{r}");
+    for (method, params) in [
+        (m::IMAGE_EDIT, json!({"bitmap":"floor","mask":[{"x":1,"y":1,"w":1,"h":1}],"prompt":"paint it blue"})),
+        (m::IMAGE_VARIATIONS, json!({"bitmap":"floor","n":2})),
+        (m::IMAGE_GENERATE, json!({"bitmap":"floor","image":"new","references":[{"bitmap":"floor"}],"prompt":"blue"})),
+    ] {
+        let error = api.call(&mut app, method, params).unwrap_err();
+        assert_eq!(error.code, code::REFUSED);
+        assert_eq!(error.data.unwrap()["error"], "ai.disc_upload");
     }
+    assert!(app.image_jobs().last().is_none());
     assert_eq!(floor_pixel(&mut api, &mut app, 1, 1), original);
-    call(&mut api, &mut app, m::IMAGE_ACCEPT, json!({"id":edit}));
-    for y in 0..4 {
-        for x in 0..4 {
-            let pixel = floor_pixel(&mut api, &mut app, x, y);
-            if (x, y) == (1, 1) {
-                assert_ne!(pixel, original);
-            } else {
-                assert_eq!(pixel, original, "outside the mask at {x},{y}");
-            }
-        }
-    }
-    app.bitmap_action(crate::app::textures::BitmapAction::Undo).unwrap();
-    assert_eq!(floor_pixel(&mut api, &mut app, 1, 1), original);
-    call(&mut api, &mut app, m::IMAGE_ACCEPT, json!({"id":edit}));
-    assert_ne!(floor_pixel(&mut api, &mut app, 1, 1), original);
 }
 
 #[test]
@@ -485,28 +464,6 @@ fn masked_edit_and_variations_validate_parameters_before_starting() {
         assert_eq!(code_of(result), code::INVALID_PARAMS);
     }
     assert!(app.image_jobs().last().is_none());
-}
-
-#[test]
-fn png_mask_alpha_selects_the_editable_region() {
-    let t = Temp::new("imagegen-png-mask");
-    let (mut api, mut app) = textured(&t);
-    fake(&mut app, &t);
-    let mut pixels = vec![255; 4 * 4 * 4];
-    pixels[(4 + 1) * 4 + 3] = 0;
-    let mask = t.path("mask.png");
-    std::fs::write(&mask, bitmap_edit::encode_png(4, 4, &pixels).unwrap()).unwrap();
-    let job = call(
-        &mut api,
-        &mut app,
-        m::IMAGE_EDIT,
-        json!({"bitmap":"floor","prompt":"paint it blue","mask":mask,"references":[{"bitmap":"floor"}]}),
-    );
-    let id = job["id"].as_u64().unwrap();
-    wait(&mut app, id);
-    call(&mut api, &mut app, m::IMAGE_ACCEPT, json!({"id":id}));
-    assert_ne!(floor_pixel(&mut api, &mut app, 1, 1), "c83c14ff");
-    assert_eq!(floor_pixel(&mut api, &mut app, 2, 1), "c83c14ff");
 }
 
 fn alpha_bytes(path: &str) -> Vec<u8> {

@@ -120,15 +120,29 @@ pub struct Unit {
 /// Who is told as a converter starts each level: how many it has done, of
 /// how many, and the one it starts. Called from the thread that converts.
 #[derive(Clone, Default)]
-pub struct Told(Option<Arc<dyn Fn(usize, usize, &str) + Send + Sync>>);
+pub struct Told {
+    notify: Option<Arc<dyn Fn(usize, usize, &str) + Send + Sync>>,
+    cancel: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+}
 
 impl Told {
     pub fn new(told: impl Fn(usize, usize, &str) + Send + Sync + 'static) -> Self {
-        Self(Some(Arc::new(told)))
+        Self { notify: Some(Arc::new(told)), cancel: None }
+    }
+
+    /// Stop beginning new units when this returns true. A unit that started
+    /// keeps writing until it is complete.
+    pub fn until(mut self, cancelled: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        self.cancel = Some(Arc::new(cancelled));
+        self
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.cancel.as_ref().is_some_and(|cancelled| cancelled())
     }
 
     pub fn starts(&self, done: usize, total: usize, name: &str) {
-        if let Some(told) = &self.0 {
+        if let Some(told) = &self.notify {
             told(done, total, name);
         }
     }

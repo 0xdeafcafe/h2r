@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
+use sky_clouds::SkyClouds;
 
 use crate::doc::{Backdrop, Kind, Place, Sky};
 use crate::{Area, Clock, Path, angles, day};
@@ -60,7 +61,12 @@ pub const ROWS: [Row; 19] = [
     row("moon", Shows::Partly, "painted on the level's sky, and in the light of the level", "one that moves"),
     row("planet", Shows::Yes, "painted on the level's sky", ""),
     row("ring", Shows::Yes, "painted on the level's sky", ""),
-    row("clouds", Shows::Partly, "painted, and still, on the level's sky", "clouds that drift"),
+    row(
+        "clouds",
+        Shows::Partly,
+        "painted on the level's sky, and with depth in their place under Evolve",
+        "painted ones that drift",
+    ),
     row("far", Shows::Yes, "painted on the level's sky", ""),
     row(
         "plain",
@@ -111,14 +117,17 @@ pub struct Today {
     /// A day that runs: the hour it starts and how many minutes it takes.
     pub cycle: Option<[f32; 2]>,
     pub strength: f32,
-    /// By `sky_clouds::FIELDS` name.
-    pub clouds: BTreeMap<String, f32>,
     /// By `sky_light::night::DIALS` name.
     pub night: BTreeMap<String, f32>,
 }
 
 /// The strongest sun the game takes.
 const STRONGEST: f32 = 2.0;
+/// The lowest the light on clouds with depth stands, in degrees.
+const LOWEST: f32 = 2.0;
+/// The heights a layer of them has: nearer it is on the ground, and further
+/// off its depth is not seen.
+const HEIGHTS: [f32; 2] = [60.0, 6_000.0];
 /// The longest day it takes, in minutes.
 const LONGEST: f32 = 24.0 * 60.0;
 
@@ -133,20 +142,6 @@ impl Sky {
             _ => out.sun = Some(angles(self.day.sun(hour))),
         }
         let seen = |l: &&crate::Layer| !l.hidden && day::at(&l.strength, hour) > 0.0;
-        let clouds = self.layers.iter().filter(seen).find_map(|l| match &l.kind {
-            Kind::Clouds(clouds) => Some(clouds),
-            _ => None,
-        });
-        let mut cloud = |name: &str, value: f32| out.clouds.insert(name.to_owned(), value);
-        cloud("coverage", clouds.map_or(0.0, |c| day::at(&c.cover, hour)));
-        if let Some(clouds) = clouds {
-            // World units a second, whatever the hour.
-            let [x, y, _] = crate::way(day::at(&self.wind.towards, hour), 0.0);
-            let by = day::at(&clouds.drift, hour);
-            cloud("altitude", day::at(&clouds.height, hour));
-            cloud("wind.x", x * by);
-            cloud("wind.y", y * by);
-        }
         let moon = self.layers.iter().filter(seen).find_map(|l| match &l.kind {
             Kind::Moon(orb) => Some(orb),
             _ => None,
@@ -169,6 +164,54 @@ impl Sky {
             }
         }
         out
+    }
+
+    /// Whether it has clouds to see at `hour`.
+    pub fn has_clouds(&self, hour: f32) -> bool {
+        self.clouds(hour).is_some()
+    }
+
+    /// Its clouds, the nearest of them where it has several.
+    fn clouds(&self, hour: f32) -> Option<&crate::Clouds> {
+        let seen = |l: &&crate::Layer| !l.hidden && day::at(&l.strength, hour) > 0.0;
+        self.layers.iter().rev().filter(seen).find_map(|l| match &l.kind {
+            Kind::Clouds(clouds) if day::at(&clouds.cover, hour) > 0.0 => Some(clouds),
+            _ => None,
+        })
+    }
+
+    /// What its clouds are where they have depth, at `hour`: a layer of air at
+    /// their height that goes with their wind
+    /// (docs/engine/native-render/post/clouds.md, "In the painting's place").
+    /// Where they are, how much of the sky they cover and their colour are the
+    /// painted ones', which it stands in for. `None` with none to see.
+    pub fn depth(&self, hour: f32) -> Option<SkyClouds> {
+        let clouds = self.clouds(hour)?;
+        let [x, y, _] = crate::way(day::at(&self.wind.towards, hour), 0.0);
+        let by = day::at(&clouds.drift, hour);
+        let up = |way: crate::Vec3| angles(way)[1] > 0.0;
+        // At night they are lit by the moon.
+        let moons = self.layers.iter().filter(|l| !l.hidden).filter_map(|l| match &l.kind {
+            Kind::Moon(orb) => Some(self.disc(orb, hour).way),
+            _ => None,
+        });
+        let light = std::iter::once(self.day.sun(hour)).chain(moons).find(|way| up(*way));
+        let [azimuth, high] = light.map_or([0.0, LOWEST], angles);
+        let layer = SkyClouds {
+            wind: [x * by, y * by],
+            sun_azimuth_deg: azimuth,
+            sun_elevation_deg: high.clamp(LOWEST, 90.0),
+            ..SkyClouds::sheet(day::at(&clouds.height, hour).clamp(HEIGHTS[0], HEIGHTS[1]))
+        };
+        layer.check().is_ok().then_some(layer)
+    }
+
+    /// The source of the `clds` tag [`Sky::depth`] is in a build whose clouds
+    /// are painted with the shaders `painted`, by their tags' paths. `None`
+    /// with no clouds to see, or with none painted for it to stand in for.
+    pub fn depth_source(&self, hour: f32, painted: &[String]) -> Option<String> {
+        let layer = self.depth(hour).filter(|_| !painted.is_empty())?;
+        Some(sky_clouds::tag::write_source(&layer, painted))
     }
 
     /// The rows about what this sky has, and nothing else, in the list's

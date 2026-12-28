@@ -173,7 +173,7 @@ fn row(ui: &Ui, typing: &mut Option<Typing>, done: &mut Vec<Typing>, (at, len): 
     let property = Property { id: &id, tip, change: line.change, value: line.shown, fixed: matches!(line.what, What::At), off: line.off, ..Property::default() };
     let new = |text: String, live| Typing { what: line.what, at, len, was: line.shown.to_owned(), text, live };
     let hit = property.show(ui, |w, _| {
-        let _code = line.code.then(|| theme::push_code(ui));
+        let _code = line.code.then(|| crate::ui::kit::words::push_code(ui));
         let mine = typing.as_ref().is_some_and(|t| t.what == line.what);
         let mut words = typing.as_ref().filter(|_| mine).map_or_else(|| line.shown.to_owned(), |t| t.text.clone());
         TextField::new(&id, tip, "", w).change(line.change).off(line.off).show(ui, &mut words);
@@ -376,7 +376,7 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     Property { id: "tag-bytes-there", tip: Tip::new("There", "The same bytes there, and what they read as"), value: &hex, fixed: true, ..Property::default() }.show(ui, |w, _| {
         let [x, y] = ui.cursor_screen_pos();
         let used = {
-            let _code = theme::push_code(ui);
+            let _code = crate::ui::kit::words::push_code(ui);
             text(ui, &theme::paint(), x, y, size::FIELD, w, t::TEXT, &hex)
         } + space::WORD;
         text(ui, &theme::paint(), x + used, y, size::FIELD, w - used, t::DIM, &value);
@@ -390,10 +390,10 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail()[0] - space::EDGE;
     let top = y + space::ICON;
-    ui.set_cursor_screen_pos([(right - next.natural(ui) - space::WORD - take.natural(ui)).max(x), top]);
-    let take = take.show(ui);
-    ui.same_line_with_spacing(0.0, space::WORD);
-    let next = next.show(ui);
+    ui.set_cursor_screen_pos([(right - next.natural(ui) - space::word() - take.natural(ui)).max(x), top]);
+    let (take, next) = crate::ui::kit::bar::action_group_spaced(ui, space::word(), |row| {
+        (row.show(take), row.show(next))
+    });
     end_at(ui, [x, top + size::BUTTON + space::EDGE]);
 
     if let Some(bytes) = then.filter(|_| take) {

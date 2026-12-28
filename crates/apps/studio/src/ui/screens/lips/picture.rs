@@ -9,7 +9,7 @@ use map::TagId;
 use sound_edit::words::{self, Word};
 
 use super::super::parts::on_glass;
-use super::{SPEAKER_W, said_here, speaker};
+use super::said_here;
 use crate::app::App;
 use crate::app::lips::{HZ, Showing};
 use crate::theme;
@@ -81,13 +81,12 @@ fn face(cx: &mut Cx<'_, '_>, s: &Showing, actor: TagId) -> Option<&'static str> 
 /// The sound names no face: ask for one.
 fn nobody(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let [x, y] = ui.cursor_screen_pos();
-    let [w, h] = cx.room;
-    let hint = "The sound does not name a face. The game gets its curve either way";
-    feedback::empty(ui, "lips-nobody", Icon::Players, "Who says this?", hint, None, [w, h]);
-    let under = y + h * 0.5 + 12.0 + space::WORD + size::ROW;
-    ui.set_cursor_screen_pos([(x + (w - SPEAKER_W) * 0.5).round(), under.round()]);
-    speaker(cx, "lips-who", SPEAKER_W);
+    let hint = if cx.app.lips_actors().iter().any(|actor| actor.character.is_none()) {
+        "Choose a face under Speaker above. The line keeps its mouth either way."
+    } else {
+        "There is no face to preview in this level. You can still shape the mouth below."
+    };
+    feedback::empty(ui, "lips-nobody", Icon::Players, "Who says this?", hint, None, cx.room);
 }
 
 /// `A, open 55%`.

@@ -1,14 +1,16 @@
 //! A card's picture of an effect, a particle or a decal. Its own clock
 //! leaves every screen as it was.
+use crate::ui::kit::words;
 use super::*;
 use crate::app::fx::render::{Batch, Look};
 use crate::theme::icon;
+use crate::ui::kit::card::picture;
 use crate::ui::map_list::MapListUi;
 
 /// Behind the particles (sRGB-encoded, as the picture).
 const BACKGROUND: [f64; 3] = [0.07, 0.08, 0.1];
 /// Where an effect is looked at from: its yaw and pitch, and how far.
-const FROM: [f32; 3] = [0.6, 0.35, 4.0];
+const FROM: [f32; 2] = [0.6, 0.35];
 /// How many of a particle alone are drawn across its life.
 const LIVES: usize = 5;
 
@@ -28,7 +30,7 @@ impl FxUi {
             return;
         };
         match read {
-            Err(why) => ui.text_wrapped(why),
+            Err(why) => words::wrapped(ui, why),
             Ok(Read::Effect(e)) => {
                 let e = e.clone();
                 let dots = preview::effect(&e, self.time);
@@ -38,7 +40,7 @@ impl FxUi {
                         self.time = start;
                         crate::perf::keep_drawing("effect loop");
                     } else {
-                        ui.text_wrapped("No particle burst in the preview range.");
+                        words::wrapped(ui, "No particle burst in the preview range.");
                     }
                     return;
                 }
@@ -51,20 +53,24 @@ impl FxUi {
                 self.picture(ui, app, gpu, &[Batch { particle: tag, look: Look::ONE, births: render::strip(LIVES, 1.0, spacing) }], Framing::Strip { spacing }, size);
             }
             Ok(Read::Decal(d)) => {
-                let tint = sky::tinted(sky::lerp3(d.colour_lower, d.colour_upper, 0.5), d.opacity(0.0));
+                let rgb: [f32; 3] = std::array::from_fn(|i| {
+                    let lo = d.colour_lower[i];
+                    let colour = lo + (d.colour_upper[i] - lo) * 0.5;
+                    if colour.is_finite() { colour.clamp(0.0, 1.0) } else { 0.0 }
+                });
+                let tint = [rgb[0], rgb[1], rgb[2], d.opacity(0.0)];
                 let bitmap = d.bitmap;
                 let Some(tex) = thumb(app, gpu, pictures, self, bitmap) else {
-                    ui.text_disabled("Decal bitmap unavailable");
+                    words::muted(ui, "Decal bitmap unavailable");
                     return;
                 };
                 let [x, y] = ui.cursor_screen_pos();
                 ui.dummy(size);
-                let dl = ui.get_window_draw_list();
-                dl.add_rect([x, y], [x + size[0], y + size[1]], theme::RULE_STRONG).rounding(theme::CONTAINER_R).filled(true).build();
+                picture::frame(ui, [[x, y], [x + size[0], y + size[1]]], theme::RULE_STRONG, None);
                 let (side, middle) = (0.92 * size[1], x + 0.5 * size[0]);
                 let top = y + 0.04 * size[1];
-                dl.add_image(tex, [middle - side * 0.5, top], [middle + side * 0.5, top + side], [0., 0.], [1., 1.], tint);
-                ui.text_disabled("Decal · midpoint tint on grey");
+                picture::part(ui, tex, [[middle - side * 0.5, top], [middle + side * 0.5, top + side]], [[0.0; 2], [1.0; 2]], tint);
+                words::muted(ui, "Decal · midpoint tint on grey");
             }
             _ => {}
         }
@@ -85,7 +91,7 @@ impl FxUi {
             match gpu.renderer.register_external_texture(stage.colour_view()) {
                 Ok(id) => self.rendered = Some(Rendered { stage, id, drawn: None }),
                 Err(e) => {
-                    ui.text_colored(theme::WARN, format!("{} No picture: {e}", icon::ALERT));
+                    words::warning(ui, format!("{} No picture: {e}", icon::ALERT));
                     return;
                 }
             }
@@ -108,23 +114,23 @@ impl FxUi {
             }
         }
         let camera = match framing {
-            Framing::Orbit => render::orbit_camera(FROM[0], FROM[1], FROM[2], size),
+            Framing::Orbit => render::fit_camera(draws, [FROM[0], -FROM[1]], size, 0.6),
             Framing::Strip { spacing } => render::strip_camera(LIVES, spacing, size),
         };
         // It is drawn again only when what it shows is another thing.
-        let mut key: Vec<u32> = vec![rev as u32, (rev >> 32) as u32];
+        let grid = app.model_view.backdrop == crate::app::pose_background::Backdrop::Grid;
+        let mut key: Vec<u32> = vec![rev as u32, (rev >> 32) as u32, u32::from(grid)];
         key.extend(camera.position.iter().chain(&camera.forward).map(|f| f.to_bits()));
         draws.iter().for_each(|b| b.key(&mut key));
         if r.drawn.as_ref() != Some(&key) {
-            r.stage.draw(gpu.device, gpu.queue, &camera, BACKGROUND, draws);
+            r.stage.draw_on(gpu.device, gpu.queue, &camera, BACKGROUND, draws, grid);
             r.drawn = Some(key);
         }
         let corner = [x + room[0], y + room[1]];
-        let all = dear_imgui_rs::DrawFlags::ROUND_ALL;
-        ui.get_window_draw_list().add_image_rounded(r.id.texture_id(), [x, y], corner, [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::CONTAINER_R, all);
+        picture::part(ui, r.id.texture_id(), [[x, y], corner], [[0.0; 2], [1.0; 2]], theme::IMAGE);
         match refused {
-            Some(why) => ui.text_wrapped(why),
-            None => ui.text_disabled("GPU particles · studio motion · unlit"),
+            Some(why) => words::wrapped(ui, why),
+            None => words::muted(ui, "GPU particles · studio motion · unlit"),
         }
     }
 }

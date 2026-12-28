@@ -3,7 +3,7 @@
 //! accepted key read back from the package, the drafts and proposals the
 //! socket's `look.*` stage and read (`api::look`), and the owner's outline
 //! confirmations and Accept, which only the window gives ([`LookAction`], the
-//! Review panel's Accept on a `look_proposal` item).
+//! History's Accept on a `look_proposal` item).
 //!
 //! | Step | What it does | Writes |
 //! |---|---|---|
@@ -617,7 +617,7 @@ impl App {
             }
         }
         let package = sources.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_else(|| sources.clone());
-        let rel = |p: &Path| p.strip_prefix(&package).unwrap_or(p).display().to_string();
+        let rel = |p: &Path| hostfs::slash_path(p.strip_prefix(&package).unwrap_or(p));
         let file_rows: Vec<Value> = std::iter::once(json!({
             "path": rel(&blockout_path),
             "before": blockout_sha,
@@ -698,6 +698,13 @@ impl App {
         }
         p.discarded = true;
         Ok(json!({"id": id, "state": "discarded", "written": []}))
+    }
+
+    /// A proposal that was discarded, taken up again.
+    pub(super) fn look_again(&mut self, id: &str) -> Result<(), String> {
+        let p = self.look.proposal_mut(id).ok_or("This look was made before ick was last closed. Ask for it again")?;
+        p.discarded = false;
+        Ok(())
     }
 
     /// The owner confirms (or withdraws) a region's outline.

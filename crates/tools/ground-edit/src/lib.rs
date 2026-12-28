@@ -15,7 +15,8 @@
 //!   down, which ends as the same ground the whole stroke would give.
 //! - [`stamp`]: ground copied elsewhere, or onto the other half of the map.
 //!   [`cut`]: slices and raised areas. [`area`]: the shapes they work in, and
-//!   locks. [`water`]: the lakes a water level makes.
+//!   locks. [`water`]: the lakes a water level makes. [`pools`]: where the
+//!   level's other water stands, for the shores.
 //! - [`paint`]: up to four materials, blended: rules lay them by themselves
 //!   ([`rules`]), and hand paint lies over the rules. [`materials`]: the
 //!   ground and cliffs of the disc's levels, which it is made of. [`look`]:
@@ -25,8 +26,9 @@
 //!   happen and stop it.
 //! - [`patch`]: a block as `world.patch.set` takes it.
 //! - [`triangles`]: the whole ground as few triangles as its shape allows,
-//!   the same for drawing and collision. [`join`]: where it meets a cave or a
-//!   building corner for corner.
+//!   the same for drawing and collision. [`join`]: where it meets a building
+//!   corner for corner. [`cave`]: tunnels and chambers under it.
+//! - [`resize`]: the sheet itself, larger or smaller.
 //! - [`query`]: what the brush says: the height, the slope, and who can walk
 //!   or drive up it.
 //! - [`recipe`]: a ground as a package keeps it. [`blend`] and [`seen`]: its
@@ -41,6 +43,7 @@
 pub mod area;
 pub mod blend;
 pub mod brush;
+pub mod cave;
 pub mod cut;
 pub mod drag;
 pub mod edit;
@@ -52,10 +55,12 @@ pub mod op;
 pub mod outline;
 pub mod paint;
 pub mod patch;
+pub mod pools;
 pub mod query;
 mod rain;
 pub mod recipe;
 pub mod regenerate;
+pub mod resize;
 mod ridges;
 pub mod rules;
 pub mod run;
@@ -69,6 +74,7 @@ pub mod water;
 
 pub use area::Area;
 pub use brush::{Brush, Ramp, Side, Stroke};
+pub use cave::{Cave, Dug, Lining};
 pub use cut::{Extrude, Slice};
 pub use drag::Drag;
 pub use edit::{Change, Edit, History, Work};
@@ -81,9 +87,11 @@ pub use mesh_edit::Falloff;
 pub use op::Op;
 pub use paint::{Fill, Material, Paint, Repaint, Weights};
 pub use patch::Patch;
+pub use pools::Stretch;
 pub use query::{Climb, Climber, Point, Relief};
 pub use recipe::{Recipe, Step};
 pub use regenerate::{Regenerate, Style};
+pub use resize::{Lost, Resize};
 pub use rules::{By, Rule, When};
 pub use run::Run;
 pub use sheet::{BlockId, Ground};

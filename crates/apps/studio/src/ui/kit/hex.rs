@@ -143,7 +143,7 @@ struct Geom {
 
 impl Geom {
     fn of(ui: &Ui, bytes: u32, cols: u32) -> Self {
-        let _code = theme::push_code(ui);
+        let _code = crate::ui::kit::words::push_code(ui);
         Self { cw: ui.calc_text_size("0")[0], digits: digits(bytes), cols }
     }
 
@@ -202,7 +202,7 @@ fn digits(bytes: u32) -> u32 {
 
 /// How wide a grid of `bytes` is at `cols` to a row, with its scrollbar.
 pub(crate) fn width(ui: &Ui, bytes: u32, cols: u32) -> f32 {
-    (Geom::of(ui, bytes, cols).width() + space::EDGE + ui.clone_style().scrollbar_size()).ceil()
+    (Geom::of(ui, bytes, cols).width() + space::edge() + ui.clone_style().scrollbar_size()).ceil()
 }
 
 /// The grid. Arrows move the caret, Shift picks, digits type over, Tab
@@ -228,14 +228,14 @@ impl HexGrid<'_> {
         caret.fit(self.bytes);
         let geom = Geom::of(ui, self.bytes, self.cols);
         let [x, y] = ui.cursor_screen_pos();
-        let over = size::BAND + space::ICON;
-        let body = [w, (h - over).max(size::ROW)];
+        let over = size::BAND + space::icon();
+        let body = [w, (h - over).max(size::row())];
         let (mut hit, mut pointed) = (None, None);
         ui.set_cursor_screen_pos([x, y + over]);
         scroll(ui, &format!("##{}-rows", self.id), body, || {
             hit = self.rows(ui, caret, geom, body[1], &mut pointed, menu);
         });
-        let _code = theme::push_code(ui);
+        let _code = crate::ui::kit::words::push_code(ui);
         let dl = theme::paint();
         for k in 0..self.cols {
             let ink = if pointed.is_some_and(|p| p % self.cols == k) { t::TEXT } else { t::DIM };
@@ -253,13 +253,13 @@ impl HexGrid<'_> {
         let seen = ui.scroll_y();
         let rows = self.bytes.div_ceil(self.cols).max(1);
         if std::mem::take(&mut caret.bring)
-            && let Some(to) = in_sight(seen, (caret.at / self.cols) as f32 * size::ROW, h)
+            && let Some(to) = in_sight(seen, (caret.at / self.cols) as f32 * size::row(), h)
         {
             ui.set_scroll_y(to);
         }
         let mouse = ui.io().mouse_pos();
-        let row = ((mouse[1] - top) / size::ROW).floor();
-        let inside = theme::posed().is_none() && ui.is_window_hovered() && row >= 0.0;
+        let row = ((mouse[1] - top) / size::row()).floor();
+        let inside = crate::ui::kit::touch::posed().is_none() && ui.is_window_hovered() && row >= 0.0;
         *pointed = geom.under(mouse[0] - x).filter(|_| inside).map(|k| row as u32 * self.cols + k).filter(|b| *b < self.bytes);
 
         let (name, does) = (self.names)(*pointed);
@@ -281,7 +281,7 @@ impl HexGrid<'_> {
         hit = self.keyed(ui, caret, &on, h).or(hit);
         self.paint(ui, caret, geom, [x, top], [seen, h], *pointed, on.focused || caret.keys);
         on.ring(ui, &theme::paint(), false);
-        end_at(ui, [x, top + rows as f32 * size::ROW]);
+        end_at(ui, [x, top + rows as f32 * size::row()]);
         hit
     }
 
@@ -315,7 +315,7 @@ impl HexGrid<'_> {
     fn keyed(&self, ui: &Ui, caret: &mut Caret, on: &Touch, h: f32) -> Option<HexHit> {
         let io = ui.io();
         let mine = on.focused || (caret.keys && !keys::steering());
-        if !mine || io.want_text_input() || theme::posed().is_some() || popup_open(ui) || self.bytes == 0 {
+        if !mine || io.want_text_input() || crate::ui::kit::touch::posed().is_some() || popup_open(ui) || self.bytes == 0 {
             return None;
         }
         let key = |k: Key| if on.focused { on.key(ui, k) } else { ui.is_key_pressed(k) };
@@ -343,7 +343,7 @@ impl HexGrid<'_> {
             }
         }
         let (cols, last) = (i64::from(self.cols), i64::from(self.bytes - 1));
-        let page = (h / size::ROW).floor().max(1.0) as i64 * cols;
+        let page = (h / size::row()).floor().max(1.0) as i64 * cols;
         let along = i64::from(caret.at) % cols;
         let steps = [
             (Key::LeftArrow, -1),
@@ -376,20 +376,20 @@ impl HexGrid<'_> {
 
     #[allow(clippy::too_many_arguments)]
     fn paint(&self, ui: &Ui, caret: &Caret, geom: Geom, [x, top]: [f32; 2], [seen, h]: [f32; 2], pointed: Option<u32>, mine: bool) {
-        let first = (seen / size::ROW).floor().max(0.0) as u32;
-        let last = (((seen + h) / size::ROW).ceil().max(0.0) as u32).min(self.bytes.div_ceil(self.cols));
+        let first = (seen / size::row()).floor().max(0.0) as u32;
+        let last = (((seen + h) / size::row()).ceil().max(0.0) as u32).min(self.bytes.div_ceil(self.cols));
         let from = first * self.cols;
         if last <= first {
             return;
         }
         let bytes = (self.read)(from, ((last - first) * self.cols).min(self.bytes - from));
-        let _code = theme::push_code(ui);
+        let _code = crate::ui::kit::words::push_code(ui);
         let dl = theme::paint();
-        let down = theme::text_top(ui, 0.0, size::ROW);
+        let down = crate::ui::kit::words::text_top(ui, 0.0, size::row());
         let mut words = String::new();
         for (n, row) in bytes.chunks(self.cols as usize).enumerate() {
             let start = from + n as u32 * self.cols;
-            let y = top + (start / self.cols) as f32 * size::ROW;
+            let y = top + (start / self.cols) as f32 * size::row();
             let put = |at: f32, ink: [f32; 4], words: &str| dl.add_text([x + at, y + down], theme::ink(ink), words);
             words.clear();
             let _ = write!(words, "{start:0width$X}", width = geom.digits as usize);
@@ -400,7 +400,7 @@ impl HexGrid<'_> {
                 let picked = (caret.span[0]..=caret.span[1]).contains(&at);
                 let boxes = [[geom.cell(k), geom.step()], [geom.text() + k as f32 * geom.cw, geom.cw]];
                 for [left, w] in boxes.map(|[left, w]| [x + left, w]) {
-                    let (a, b) = ([left, y], [left + w, y + size::ROW]);
+                    let (a, b) = ([left, y], [left + w, y + size::row()]);
                     let ground = match (picked, look.found, look.changed) {
                         (true, ..) => t::SELECTED,
                         (_, true, _) => theme::faded(t::GOLD, FOUND),
@@ -420,10 +420,10 @@ impl HexGrid<'_> {
                 put(geom.text() + k as f32 * geom.cw, if picked { t::ON_SELECTED } else { t::DIM }, &words);
                 if at == caret.at && mine {
                     let left = x + geom.cell(k);
-                    line(&dl, [left, y], [left + geom.step(), y + size::ROW], t::ON_SELECTED);
+                    line(&dl, [left, y], [left + geom.step(), y + size::row()], t::ON_SELECTED);
                     // Under the digit the next one typed takes.
                     let digit = left + PAD + if caret.low { geom.cw } else { 0.0 };
-                    fill(&dl, [digit, y + size::ROW - 4.0], [digit + geom.cw, y + size::ROW - 3.0], t::ON_SELECTED);
+                    fill(&dl, [digit, y + size::row() - 4.0], [digit + geom.cw, y + size::row() - 3.0], t::ON_SELECTED);
                 }
             }
         }
@@ -440,7 +440,7 @@ fn own(on: &Touch, key: Key) {
 /// Where a room `h` tall scrolled to `seen` goes for a row at `y` to be in
 /// it, if it is not. A row far off lands a third of the way down.
 fn in_sight(seen: f32, y: f32, h: f32) -> Option<f32> {
-    let foot = y + size::ROW - h;
+    let foot = y + size::row() - h;
     if y >= seen && foot <= seen {
         return None;
     }
@@ -451,16 +451,16 @@ fn in_sight(seen: f32, y: f32, h: f32) -> Option<f32> {
 /// What each colour of the bytes is, two to a row.
 pub(crate) fn colours(ui: &Ui, list: &[([f32; 4], &str)]) {
     let [x, y] = ui.cursor_screen_pos();
-    let half = ((ui.content_region_avail()[0] - space::EDGE) * 0.5).floor();
+    let half = ((ui.content_region_avail()[0] - space::edge()) * 0.5).floor();
     let dl = theme::paint();
     for (n, (colour, words)) in list.iter().enumerate() {
-        let (left, top) = (x + space::EDGE + half * (n % 2) as f32, y + size::ROW * (n / 2) as f32);
-        let at = [left, mid(top, size::ROW, SWATCH)];
+        let (left, top) = (x + space::edge() + half * (n % 2) as f32, y + size::row() * (n / 2) as f32);
+        let at = [left, mid(top, size::row(), SWATCH)];
         fill(&dl, at, at.map(|v| v + SWATCH), *colour);
         let gap = SWATCH + space::WORD;
-        text(ui, &dl, left + gap, top, size::ROW, half - gap - space::ICON, t::LABEL, words);
+        text(ui, &dl, left + gap, top, size::row(), half - gap - space::icon(), t::LABEL, words);
     }
-    end_at(ui, [x, y + size::ROW * list.len().div_ceil(2) as f32]);
+    end_at(ui, [x, y + size::row() * list.len().div_ceil(2) as f32]);
 }
 
 #[cfg(test)]

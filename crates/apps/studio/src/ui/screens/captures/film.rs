@@ -19,7 +19,7 @@ use crate::play::pane_size;
 use crate::play::picture::State;
 use crate::theme;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
@@ -165,7 +165,9 @@ impl Film {
     fn camera(&mut self, app: &mut App, f: &FilmRow, mode: CameraMode, who: Option<String>) {
         if Now::of(app, f).live {
             let who = who.or_else(|| watched(app, f));
-            app.film_op(FilmOp::Camera(CameraRequest::mode(mode, who.filter(|_| mode != CameraMode::Free))));
+            if mode == CameraMode::Free || who.is_some() {
+                app.film_op(FilmOp::Camera(CameraRequest::mode(mode, who.filter(|_| mode != CameraMode::Free))));
+            }
         }
     }
 
@@ -235,6 +237,12 @@ impl Film {
                 self.look(cx.app, f);
             }
         }
+        if crate::ui::kit::rename::pressed(ui)
+            && let Some(key) = cx.app.films.selected()
+            && cx.app.films.clips_of(f).iter().any(|clip| Key::of_clip(clip) == *key)
+        {
+            return Some(Ask::Name(key.clone()));
+        }
         // With a clip picked on the timeline, these move the clip.
         if !line || !self.span.picked.iter().any(|i| matches!(i, Item::Clip(_))) {
             for (key, by) in [(K::LeftArrow, -films::JUMP_S), (K::RightArrow, films::JUMP_S)] {
@@ -253,6 +261,12 @@ impl Film {
                 self.camera(cx.app, f, camera.0, None);
             }
         }
+        if pressed(ui, K::T) && cx.app.films.plays(&f.path) {
+            cx.app.film_op(FilmOp::Close);
+        }
+        if pressed(ui, K::X) {
+            self.mark = None;
+        }
         if pressed(ui, K::C) {
             self.save(cx.app, f);
         }
@@ -266,7 +280,8 @@ impl Film {
     /// Look at the clip that is picked, or at the whole film.
     fn look(&mut self, app: &App, f: &FilmRow) {
         let now = Now::of(app, f);
-        let clip = app.films.selected().and_then(|k| app.films.clip_at(k));
+        let clip = app.films.selected().and_then(|k| app.films.clip_at(k))
+            .filter(|c| c.root == f.root && c.clip.film == f.id);
         let sight = clip.map(|c| [now.secs(c.clip.from_tick), now.secs(c.clip.to_tick)]);
         self.span.look(sight.map(|[a, b]| [a - (b - a) * 0.2, b + (b - a) * 0.2]));
     }
@@ -354,12 +369,14 @@ impl Film {
 
     /// The bar over the picture: watch it, who is watched, a picture of it.
     pub(super) fn tools(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) {
-        bar::tools(cx.ui, "captures-film-more", cx.room[0], size::TOOL, |end, _| match end {
+        let ui = cx.ui;
+        let off = (!Now::of(cx.app, f).live).then_some(NOT_PLAYING);
+        let take = Button::new("captures-take", "Take a picture", "Keeps this frame with the level and camera")
+            .icon(Icon::Camera).key(Bound::Panel("Take a picture of the film")).off(off);
+        bar::tools(ui, "captures-film-more", cx.room[0], take.natural(ui), |end, _| match end {
             bar::End::Left => self.left(cx, f),
             bar::End::Right => {
-                let off = (!Now::of(cx.app, f).live).then_some(NOT_PLAYING);
-                let take = Tool::new("captures-take", Icon::Camera, "Take a picture", "Keeps the film as it is on the screen, with its level and camera");
-                if take.key(Bound::Panel("Take a picture of the film")).off(off).show(cx.ui) {
+                if take.show(ui) {
                     cx.app.film_op(FilmOp::Screenshot);
                 }
             }
@@ -368,32 +385,29 @@ impl Film {
 
     fn left(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) {
         let ui = cx.ui;
-        if Tool::new("captures-all", Icon::Back, "All captures", "Goes back to every film, screenshot and clip").show(ui) {
-            cx.actions.push(Action::OpenFilms);
-        }
-        bar::gap(ui);
         if cx.app.films.plays(&f.path) {
-            if Tool::new("captures-stop", Icon::Stop, "Stop the film", "Closes the game that plays it").show(ui) {
+            if Tool::new("captures-stop", Icon::Stop, "Stop the film", "Closes the game that plays it").key(Bound::Panel("Stop the film")).show(ui) {
                 cx.app.film_op(FilmOp::Close);
             }
-        } else {
-            let watch = Tool::new("captures-watch", Icon::Play, "Watch it", "Starts it in the game, on its own level");
-            if watch.off(play_off(cx.app, f)).show(ui) {
-                cx.actions.push(Action::OpenFilm(f.path.clone()));
-            }
+            bar::gap(ui);
         }
-        bar::gap(ui);
         let live = Now::of(cx.app, f).live;
         let mode = camera_of(cx.app);
         let on = CAMERAS.iter().position(|c| c.0 == mode).unwrap_or(1);
-        {
-            let _off = theme::off(ui, (!live).then_some(NOT_PLAYING));
-            if let Some(n) = tabs::switch(ui, "captures-camera", &CAMERAS.map(|c| (c.1, c.2)), on) {
-                self.camera(cx.app, f, CAMERAS[n].0, None);
+        let names: Vec<&str> = f.players.iter().map(|p| p.name.as_str()).collect();
+        let camera_off = CAMERAS.map(|(mode, _, _)| {
+            if !live {
+                Some(NOT_PLAYING)
+            } else if mode != CameraMode::Free && names.is_empty() {
+                Some("The film does not say who played")
+            } else {
+                None
             }
+        });
+        if let Some(n) = tabs::segmented_all(ui, &CAMERAS.map(|c| c.1), &CAMERAS.map(|c| c.2), &camera_off, "captures-camera", on) {
+            self.camera(cx.app, f, CAMERAS[n].0, None);
         }
         bar::gap(ui);
-        let names: Vec<&str> = f.players.iter().map(|p| p.name.as_str()).collect();
         let who = watched(cx.app, f);
         let at = names.iter().position(|n| who.as_deref() == Some(*n)).unwrap_or(0);
         let off = if names.is_empty() { Some("The film does not say who played") } else { (!live).then_some(NOT_PLAYING) };
@@ -407,11 +421,15 @@ impl Film {
     /// The Timeline pane.
     pub(super) fn timeline(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) -> Option<Ask> {
         let (ui, room) = (cx.ui, cx.room);
-        bar::pane_tools(ui, room[0], size::TOOL, |end| match end {
+        let fit = Button::new("captures-fit", "Fit", "Shows the selected clip, or the whole film if no clip is selected")
+            .icon(Icon::Fit)
+            .tone(Tone::Ghost)
+            .key(Bound::Panel("Show the clip picked, or the whole film"));
+        bar::pane_bar(ui, "captures-transport", room[0], fit.natural(ui), |end, _| match end {
             bar::End::Left => self.transport(cx, f),
             bar::End::Right => {
-                if Tool::new("captures-fit", Icon::Fit, "Show all of it", "Puts the whole film in sight").key(Bound::Panel("Show the clip picked, or the whole film")).show(ui) {
-                    self.span.fit();
+                if bar::centred(ui, size::BUTTON, || fit.show(ui)) {
+                    self.look(cx.app, f);
                 }
             }
         });
@@ -522,9 +540,9 @@ impl Film {
             Hit::Range(Some([a, b])) if a >= b => self.mark_here(f, usize::from(a == self.span.head)),
             Hit::Range(range) => self.mark = range,
             Hit::Open(Item::Clip(n)) => return Some(Ask::Open(Key::of_clip(clip(n)?))),
-            Hit::Menu { on, .. } => {
+            Hit::Menu { on, anchor, .. } => {
                 self.on = if let Some(Item::Clip(n)) = on { clip(n).map(Key::of_clip) } else { None };
-                menu::open_here(cx.ui, MENU);
+                menu::open_at(cx.ui, MENU, anchor);
             }
             Hit::Play => self.toggle(cx, f),
             Hit::Delete => return delete_clip(cx.app),
@@ -550,14 +568,14 @@ impl Film {
 
     fn menu(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) -> Option<Ask> {
         let ui = cx.ui;
-        let _menu = menu::here(ui, MENU)?;
+        let _menu = menu::popup(ui, MENU)?;
         if let Some(key) = self.on.clone() {
             let thing = Thing::at(cx.app, &key)?;
             return super::command::menu(cx, &key, &thing);
         }
         for (id, words, does, label, end) in [
-            ("captures-line-in", "A clip starts here", "Marks the start of a clip at the playhead", STARTS, 0),
-            ("captures-line-out", "It ends here", "Marks the end of a clip at the playhead", ENDS, 1),
+            ("captures-line-in", "Start here", "Marks the start of a clip at the playhead", STARTS, 0),
+            ("captures-line-out", "End here", "Marks the end of a clip at the playhead", ENDS, 1),
         ] {
             if MenuRow::new(id, words).does(does).key(Bound::Panel(label)).show(ui) {
                 self.mark_here(f, end);
@@ -567,7 +585,7 @@ impl Film {
         if save.off(self.save_off()).show(ui) {
             self.save(cx.app, f);
         }
-        if MenuRow::new("captures-line-clear", "Forget the marks").does("Nothing is marked any more").off(self.mark.is_none().then_some("Nothing is marked")).show(ui) {
+        if MenuRow::new("captures-line-clear", "Forget the marks").does("Nothing is marked any more").key(Bound::Panel("Clear the clip marks")).off(self.mark.is_none().then_some("Nothing is marked")).show(ui) {
             self.mark = None;
         }
         None
@@ -609,10 +627,10 @@ impl Film {
         }
         bar::gap(ui);
         for (id, icon, name, does, label, end) in [
-            ("captures-in", Icon::FadeIn, "A clip starts here", "Marks the start of a clip at the playhead", STARTS, 0),
-            ("captures-out", Icon::FadeOut, "It ends here", "Marks the end of a clip at the playhead", ENDS, 1),
+            ("captures-in", Icon::FadeIn, "Start here", "Marks the start of a clip at the playhead", STARTS, 0),
+            ("captures-out", Icon::FadeOut, "End here", "Marks the end of a clip at the playhead", ENDS, 1),
         ] {
-            if Tool::new(id, icon, name, does).key(Bound::Panel(label)).show(ui) {
+            if Button::new(id, name, does).icon(icon).key(Bound::Panel(label)).show(ui) {
                 self.mark_here(f, end);
             }
             bar::next(ui);
@@ -708,6 +726,44 @@ pub(super) fn pixels(ui: &Ui, room: [f32; 2]) -> [u32; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fit_frames_the_selected_clip_without_starting_playback() {
+        use crate::app::films::tests::write_film;
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::play::testing::Temp;
+        use crate::script::{Button, Step};
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+        let temp = Temp::new("captures-fit");
+        let root = temp.0.join("data");
+        std::fs::create_dir_all(root.join("films")).unwrap();
+        let path = root.join("films/long.h2film");
+        write_film(&path, "lockout", 30 * 600);
+        let mut app = App::new();
+        app.set_data_root(root.clone());
+        app.films.rescan_now(&root);
+        app.dispatch(Action::OpenFilms);
+        app.show_film(&path);
+        let clip = app.films.add_clip(&path, 30 * 20, 30 * 50, None).unwrap();
+        let key = Key::of_clip(&clip);
+        app.films.pick(Some(key.clone()));
+        h.frames(&mut app, 4).unwrap();
+        let width = |h: &Headless| {
+            let ([x, _, end, _], _) = h.scene.find("pane-captures-timeline>##captures-clip-0").unwrap();
+            end - x
+        };
+        let full = width(&h);
+        let fit = Step::Click("pane-captures-timeline>##captures-fit".into(), Button::Left);
+        h.step(&mut app, &fit).unwrap();
+        assert_eq!(app.films.selected(), Some(&key));
+        assert!(width(&h) > full * 2.0);
+        app.films.pick(Some(Key::File(path)));
+        h.step(&mut app, &fit).unwrap();
+        assert!((width(&h) - full).abs() <= 1.0);
+        assert!(app.pairing.requests.is_empty());
+    }
 
     #[test]
     fn a_mark_has_a_start_before_its_end() {

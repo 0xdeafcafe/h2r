@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::AtomicU64;
 
 use ground_edit::sheet::BlockId;
-use ground_edit::{Change, Edit, Ground, History, Op, Run};
+use ground_edit::{Change, Edit, Ground, History, Op, Run, Stretch};
 pub use ground_edit::{Recipe, Step};
 
 use crate::app::step_order::{Steps, next_on};
@@ -27,9 +27,11 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    /// `recipe`'s level ground, without its steps.
+    /// `recipe`'s level ground, without its steps and with no pools: those
+    /// are said of the size it has at the end of them.
     fn bare(mut recipe: Recipe) -> Result<Sheet, String> {
         recipe.steps.clear();
+        recipe.pools.clear();
         let ground = recipe.bare().map_err(|e| e.to_string())?;
         Ok(Sheet { ground, recipe, undone: Vec::new(), history: History::default(), order: Steps::default(), rev: 0 })
     }
@@ -78,6 +80,15 @@ impl Sheet {
         self.order.made()
     }
 
+    /// Where the level's lakes, rivers and pools are, for the shores. It
+    /// follows from them and is no step.
+    pub fn set_pools(&mut self, pools: Vec<Stretch>) -> Result<Vec<BlockId>, String> {
+        self.rev += 1;
+        let blocks = self.ground.set_pools(&pools).map_err(|e| e.to_string())?;
+        self.recipe.pools = pools;
+        Ok(blocks)
+    }
+
     /// Does `ops`, all or none, without a step for them.
     pub fn attempt(&mut self, ops: &[Op]) -> Result<(Edit, Vec<BlockId>), String> {
         self.rev += 1;
@@ -114,6 +125,9 @@ impl Sheet {
             return false;
         }
         self.order.push((), clock.map_or(0, next_on));
+        if edit.resizes() {
+            self.recipe.pools = self.ground.stands();
+        }
         self.history.push(step.name.clone(), edit);
         self.recipe.steps.push(step);
         self.undone.clear();
@@ -141,6 +155,8 @@ impl Sheet {
 
     fn stepped(&mut self, undo: bool, clock: &AtomicU64) {
         self.rev += 1;
+        // The file counts their cells on the sheet as it is.
+        self.recipe.pools = self.ground.stands();
         if let Some(taken) = self.order.take(undo) {
             self.order.took((), taken.number, undo, clock);
         }
@@ -153,6 +169,7 @@ impl Sheet {
 pub struct Opening {
     sheet: Sheet,
     left: VecDeque<Step>,
+    pools: Vec<Stretch>,
     total: usize,
     /// Where it is in the first of `left`.
     op: usize,
@@ -163,8 +180,8 @@ pub struct Opening {
 impl Opening {
     pub fn new(mut recipe: Recipe) -> Result<Opening, String> {
         let left: VecDeque<Step> = std::mem::take(&mut recipe.steps).into();
-        let total = left.len();
-        Ok(Opening { sheet: Sheet::bare(recipe)?, left, total, op: 0, edit: Edit::default(), run: None })
+        let (total, pools) = (left.len(), std::mem::take(&mut recipe.pools));
+        Ok(Opening { sheet: Sheet::bare(recipe)?, left, pools, total, op: 0, edit: Edit::default(), run: None })
     }
 
     /// Steps done, of how many.
@@ -175,7 +192,7 @@ impl Opening {
     /// Does the next piece. True when nothing is left.
     pub fn advance(&mut self) -> Result<bool, String> {
         let at = self.total - self.left.len() + 1;
-        let Some(step) = self.left.front() else { return Ok(true) };
+        let Some(step) = self.left.front() else { return self.settled() };
         let said = |name: &str, why: ground_edit::Error| format!("step {at} of the ground ({name}) cannot be done again: {why}");
         match step.ops.get(self.op) {
             Some(op @ (Op::Erode(_) | Op::Regenerate(_))) => {
@@ -203,7 +220,14 @@ impl Opening {
                 }
             }
         }
-        Ok(self.left.is_empty())
+        if self.left.is_empty() { self.settled() } else { Ok(false) }
+    }
+
+    /// Every step is done: the water is where the file has it.
+    fn settled(&mut self) -> Result<bool, String> {
+        let pools = std::mem::take(&mut self.pools);
+        self.sheet.set_pools(pools)?;
+        Ok(true)
     }
 
     pub fn finish(self) -> Sheet {

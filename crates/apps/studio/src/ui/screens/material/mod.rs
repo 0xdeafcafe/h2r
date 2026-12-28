@@ -31,6 +31,7 @@ use crate::fields;
 use crate::fields::shader::CodeUi;
 use crate::theme;
 use crate::ui::interact;
+use crate::ui::picture_actions;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
@@ -44,7 +45,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 /// The preview's height with its title and its tools.
 const PREVIEW_H: f32 = 316.0;
 const STARTS_W: f32 = 128.0;
-const REACH_W: f32 = 180.0;
+const REACH_W: f32 = 200.0;
 /// Under this the words before the lists go.
 const NARROW: f32 = 760.0;
 
@@ -74,8 +75,8 @@ fn front(app: &App, page: Page) -> Option<Front> {
 fn inset(cx: &mut Cx<'_, '_>, id: &str, draw: impl FnOnce(&mut Cx<'_, '_>)) {
     let ui = cx.ui;
     let room = cx.room;
-    let _dense = theme::density(ui, theme::Density::Compact);
-    theme::inset_pane(ui, &format!("##material-{id}"), room, || draw(cx));
+    let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
+    crate::ui::kit::pane::window::inset(ui, &format!("##material-{id}"), room, || draw(cx));
 }
 
 pub(in crate::ui) struct Material {
@@ -83,6 +84,7 @@ pub(in crate::ui) struct Material {
     /// What was copied last, from any of them.
     clip: Option<Clip>,
     preview: Preview,
+    ball: Preview,
     side: node::Side,
     disc: Disc,
     form: form::Form,
@@ -105,6 +107,7 @@ impl Default for Material {
             sheets: BTreeMap::new(),
             clip: None,
             preview: Preview::new(),
+            ball: Preview::new(),
             side: node::Side::default(),
             disc: Disc::default(),
             form: form::Form::default(),
@@ -139,9 +142,20 @@ impl Material {
         match at {
             Front::Graph(id) => {
                 self.preview.settle_ours();
+                if cx.app.shader_graphs.compare.as_ref().is_some_and(|(graph, _, _)| *graph == id)
+                    && let Some((_, map, tag)) = cx.app.shader_graphs.compare.take()
+                    && map == cx.app.art_map()
+                {
+                    self.preview.stand_on(scenario_edit::native_view::preview::Shape::Object(tag));
+                }
+                if self.preview.playing { self.preview.seconds += cx.ui.io().delta_time(); }
                 let sheet = self.sheets.entry(id).or_insert_with(Sheet::new);
                 sheet.settle(cx.ui);
                 sheet.follow(cx.app, id, cx.ui.time());
+                if let Some(node) = sheet.reveal_limit.take() {
+                    sheet.go(node);
+                    cx.show_pane("problems");
+                }
                 let picked = sheet.picked();
                 let moving = picked.iter().any(|n| sheet.graph.node(*n).is_some_and(|n| words::moves(&n.kind)));
                 // It is seen to move as soon as it is picked.
@@ -211,6 +225,10 @@ impl Material {
             cx.actions.push(sheet::edit(id, vec![sheet.graph.tidy(&nodes)]));
         }
 
+        bar::gap(ui);
+        let target = picture_actions::material(format!("graph:{id}"));
+        picture_actions::tool(ui, "material-graph-maker", size::TOOL, &target, cx.actions);
+
         const VIEWS: [(&str, &str); 2] = [("Graph", "The material as nodes joined by lines"), ("Form", "Every node's values, one under another")];
         let mut right = x + width - tabs::switch_width(ui, &VIEWS);
         ui.set_cursor_screen_pos([right, y]);
@@ -247,7 +265,13 @@ impl Material {
         if button.show(ui) {
             cx.actions.push(Action::Material(MaterialAction::MakeGraph(id)));
         }
-        let left = x + button.natural(ui) + space::WORD;
+        let mut left = x + button.natural(ui) + space::WORD;
+        if let Some(entry) = cx.app.shown_tags().tag(id) {
+            let target = picture_actions::material(format!("shad:{}", entry.name));
+            ui.set_cursor_screen_pos([left, y]);
+            picture_actions::tool(ui, "material-tag-maker", size::TOOL, &target, cx.actions);
+            left += size::TOOL + space::WORD;
+        }
 
         const VIEWS: [(&str, &str); 4] = [
             ("Form", "Its pictures, colours and numbers"),
@@ -266,10 +290,10 @@ impl Material {
         right -= space::WORD + REACH_W;
         if right > left {
             ui.set_cursor_screen_pos([right, y]);
-            tag::bar::reach(ui, cx.app, &mut cx.studio.tags, id, REACH_W);
-            let w = ui.calc_text_size(tag::bar::REACH_WORDS)[0].ceil() + space::FIELD;
+            tag::reach::draw(ui, cx.app, &mut cx.studio.tags, id, REACH_W, Bound::None, cx.actions);
+            let w = ui.calc_text_size(tag::reach::WORDS)[0].ceil() + space::FIELD;
             if right - w > left {
-                text(ui, &theme::paint(), right - w, y, size::TOOL, w, t::DIM, tag::bar::REACH_WORDS);
+                text(ui, &theme::paint(), right - w, y, size::TOOL, w, t::DIM, tag::reach::WORDS);
             }
         }
     }
@@ -327,7 +351,7 @@ impl Screen for Material {
         let mut panes = vec![Pane::new("preview", "Preview", Icon::Show, Place::Right).size(PREVIEW_H)];
         let properties = Pane::new("properties", "Properties", Icon::Settings, Place::Below);
         match at {
-            Front::Graph(_) => panes.extend([properties, Pane::new("problems", "Problems", Icon::Warning, Place::Foot)]),
+            Front::Graph(_) => panes.extend([Pane::new("nodes", "Nodes", Icon::Material, Place::Left), properties, Pane::new("problems", "Problems", Icon::Warning, Place::Foot)]),
             _ => {
                 if self.disc_as_nodes {
                     panes.push(properties);
@@ -352,9 +376,16 @@ impl Screen for Material {
             Some(Front::Graph(id)) => {
                 let Some(sheet) = self.sheets.get_mut(&id) else { return };
                 match pane {
+                    "nodes" => sheet.inventory(cx, &mut self.preview),
                     "preview" => {
                         let name = sheet.graph.name.clone();
-                        self.preview.graph(cx, sheet, &name);
+                        let path = cx.app.shader_graphs.get(id).ok().and_then(|g| g.path.as_ref()).cloned();
+                        if let Some(path) = path {
+                            let identity = format!("graph:{}", path.display());
+                            self.preview.with_restart(cx, &identity, |preview, cx| preview.graph(cx, sheet, &name, &mut self.ball));
+                        } else {
+                            self.preview.graph(cx, sheet, &name, &mut self.ball);
+                        }
                     }
                     "problems" => problems::draw(cx, id, sheet),
                     _ => {
@@ -364,7 +395,10 @@ impl Screen for Material {
                 }
             }
             Some(Front::Disc(tag)) => match pane {
-                "preview" => self.preview.disc(cx, &mut self.disc),
+                "preview" => {
+                    let identity = cx.app.page_key(cx.page);
+                    self.preview.with_restart(cx, &identity, |preview, cx| preview.disc(cx, &mut self.disc));
+                },
                 "curve" => inset(cx, "curve", |cx| {
                     fields::curve::panel(cx.ui, cx.app.shown_tags(), &mut cx.studio.tags.panel, cx.actions);
                 }),
@@ -483,9 +517,14 @@ mod tests {
         assert!(graph(&app).nodes.len() > 3);
         assert!(h.scene.find("screen-material>###material-start-0").is_err(), "the sheet is in their place");
 
+        let picked = graph(&app).nodes[0].id.0;
+        let inventory = format!("pane-material-nodes>###graph-node-{picked}");
+        click(&mut h, &mut app, &inventory);
+        assert!(h.scene.find(&inventory).is_ok());
+        assert_eq!(graph(&app).name, "Metal");
         // The bar, the panes and the form are there, and the form's rows
         // are the document's values.
-        for part in ["tools-material>##material-add", "pane-material-preview>###material-stage", "pane-material-properties>###material-name-name"] {
+        for part in ["tools-material>##material-add", "pane-material-preview>###material-stage", "pane-material-properties>###node-name-name"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         click(&mut h, &mut app, "tools-material>###material-view-1");

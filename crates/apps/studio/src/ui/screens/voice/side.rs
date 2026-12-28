@@ -319,7 +319,7 @@ impl Side {
             tell(cx.app, done);
             self.set = None;
         }
-        if self.open(ui, 3, "Kept on this Mac") {
+        if self.open(ui, 3, host_shell::words::fixed("Kept on this Mac")) {
             stays(cx, voice, their);
         }
     }
@@ -460,7 +460,7 @@ fn played(cx: &mut Cx<'_, '_>, d: Option<&Draft>) {
         any = true;
         let tip = Tip::new("Event", "Goes to the event that plays it, in the level");
         property(ui, &format!("voice-event-{i}-row"), tip, "", None, |w| {
-            if Shown::new(&format!("voice-event-{i}"), tip, &e.name, w).show(ui).clicked {
+            if Shown::opens(&format!("voice-event-{i}"), tip, &e.name, w).show(ui).clicked {
                 cx.actions.push(Action::Event(EventAction::Select(Some(i))));
                 cx.actions.push(Action::FocusDoc(Doc::Map));
             }
@@ -497,7 +497,7 @@ fn stays(cx: &mut Cx<'_, '_>, voice: &str, their: &str) {
     let off = (!dir.is_dir()).then_some("There is nothing yet");
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
-    if Button::new("voice-finder", "Show in Finder", "Shows its folder").off(off).show(ui) {
+    if Button::new("voice-finder", host_shell::words::show_in_manager(), "Shows its folder").off(off).show(ui) {
         cx.actions.push(Action::RevealPath(dir.display().to_string()));
     }
     end_at(ui, [x, y + space::WORD + size::BUTTON + MARGIN]);

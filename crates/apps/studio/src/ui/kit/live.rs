@@ -64,7 +64,7 @@ pub(crate) fn note_with(ui: &Ui, id: &str, said: &[(Level, String)], act: Option
         let on = aside(ui, || touch(ui, &label(&words, id), [wide, NOTE], &tip));
         icon::draw(ui, level.icon(), [on.min[0], mid(y, NOTE, size::ICON)]);
         let at = on.min[0] + size::ICON + space::ICON;
-        let fits = theme::fit(ui, &words, on.max[0] - at);
+        let fits = crate::ui::kit::words::fit(ui, &words, on.max[0] - at);
         cut_to(&words, &fits);
         text(ui, &theme::paint(), at, y, NOTE, on.max[0] - at, t::TEXT, &words);
         if let Some(button) = button {

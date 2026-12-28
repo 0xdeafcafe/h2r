@@ -2,12 +2,13 @@
 //! hover card"): what a row of a list or a reference offers, where the card
 //! stands beside it and what it says of the tag. The picture or the sound
 //! under the words is `ui::tags::preview`'s.
+use crate::ui::kit::words;
 use std::cell::RefCell;
 
 use dear_imgui_rs::{ItemHoveredFlags, Key, MouseButton, Ui};
 use tags::repo::TagKey;
 
-use crate::app::{App, tag_api};
+use crate::app::{App, frame, graph::Address, tag_api};
 use crate::theme;
 
 /// The card's content width.
@@ -68,26 +69,49 @@ pub(super) fn card_pos(min: [f32; 2], max: [f32; 2], card: [f32; 2], origin: [f3
 
 /// What was offered this frame, taken: nothing while the button is down or
 /// Escape is pressed.
-pub(super) fn offered(ui: &Ui) -> Option<Offer> {
-    OFFER
-        .with(|o| o.borrow_mut().take())
-        .filter(|_| !ui.is_mouse_down(MouseButton::Left) && !ui.is_key_pressed(Key::Escape))
+pub(super) fn offered(ui: &Ui, app: &mut App) -> (Option<Offer>, bool) {
+    let offered = OFFER.with(|o| o.borrow_mut().take());
+    let close = ui.is_key_pressed(Key::Escape)
+        || [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|button| ui.is_mouse_clicked(button));
+    let held = app.frame.peek.as_ref();
+    let forced = if let Some(address @ Address::Tag { key, .. }) = held {
+        if frame::peek_stays(address, app.frame.hovered_before.as_ref(), close) {
+            let at = app.frame.peek_at.filter(|at| at.iter().all(|p| p.is_finite()))
+                .unwrap_or_else(|| ui.main_viewport().work_pos());
+            Some(Offer { key: key.clone(), min: at, max: at, note: "Space or Esc closes".to_owned() })
+        } else {
+            app.frame.peek = None;
+            None
+        }
+    } else {
+        None
+    };
+    if close || ui.is_mouse_down(MouseButton::Left) {
+        return (None, false);
+    }
+    let hover_sound = offered.as_ref().is_some_and(|offer| matches!(peek_kind(offer.key.group), PeekKind::Sound { .. }));
+    if hover_sound && ui.is_key_pressed(Key::Space) {
+        (offered, false)
+    } else if forced.is_some() {
+        (forced, true)
+    } else {
+        (offered, false)
+    }
 }
 
 /// The card's words, in the tooltip being drawn.
 pub(super) fn words(ui: &Ui, app: &App, offer: &Offer) {
     let [leaf, kind_line, path, place] = identity(app, &offer.key);
     let (glyph, colour) = theme::type_glyph::tag(offer.key.group);
-    ui.text_colored(colour, glyph);
-    ui.same_line();
-    ui.text(leaf);
-    ui.text_disabled(kind_line);
+    crate::ui::kit::icon::lead(ui, (glyph, colour));
+    words::body(ui, leaf);
+    words::muted(ui, kind_line);
     {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + CARD_W);
-        ui.text_wrapped(path);
-        ui.text_disabled(place);
+        words::wrapped(ui, path);
+        words::muted(ui, place);
         if !offer.note.is_empty() {
-            ui.text_disabled(&offer.note);
+            words::muted(ui, &offer.note);
         }
     }
 }

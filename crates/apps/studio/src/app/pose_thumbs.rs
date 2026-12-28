@@ -1,11 +1,11 @@
 //! The character picker's pictures (docs/apps/studio/pose-studio.md, "How
-//! it works"): each character at rest, three-quarter, drawn by the native
-//! preview on a worker and kept on disk ([`ThumbCache`]).
+//! it works"): each character at rest in Studio light, drawn on a worker
+//! and kept on disk ([`ThumbCache`]).
 //!
 //! The picker asks for the rows it shows ([`App::pose_thumb`]). A few wait
 //! at once, so a scroll past a thousand rows draws those it stops on. The
 //! worker keeps the map it read last open, since the rows go map by map,
-//! and a graphics device of its own. The models of the pieces Place puts
+//! and shares the palette's thumbnail renderer. The models of the pieces Place puts
 //! down are read the same way ([`super::piece_models`]).
 
 use std::cell::RefCell;
@@ -16,20 +16,16 @@ use std::time::{Duration, SystemTime};
 
 use editor_core::MapSource;
 use map::{Map, TagId};
-use scenario_edit::native_view::preview::{self, Matrix, Piece};
+use scenario_edit::native_view::preview::{self, Piece};
 use tags::object::Context;
 
 use super::App;
 use super::map_pack::Picture;
-use super::pose::Angle;
 use super::pose_background::STAGE;
 use super::tags_side::{Job, Located, Thumb, ThumbCache, ThumbKey};
 
 /// A picture's side in pixels: a picker row's 44 points at a scale of 2.
 pub const EDGE: u32 = 88;
-
-/// How much of the picture's half-height a character fills.
-const FILL: f32 = 0.92;
 
 /// Pictures the worker has waiting at once.
 const WAITING: usize = 4;
@@ -46,13 +42,13 @@ pub struct Thumbs {
 }
 
 impl Thumbs {
-    /// A store for `source`, its pictures in `<cache dir>/studio/pose-thumbs`
+    /// A store for `source`, its pictures in `<cache dir>/studio/pose-thumbs-auto`
     /// (tests keep theirs in memory).
     fn of(source: Option<PathBuf>) -> Self {
         let cache = if cfg!(test) {
             ThumbCache::default()
         } else {
-            ThumbCache::at(agent_proto::cache_dir().join("studio").join("pose-thumbs"))
+            ThumbCache::at(agent_proto::cache_dir().join("studio").join("pose-thumbs-auto"))
         };
         Self { source, asked: 0, cache }
     }
@@ -156,18 +152,13 @@ impl OpenMap {
     }
 }
 
-type Device = (mem_watch::gpu::DeviceRegistration, gfx::GfxContext);
-
 thread_local! {
-    /// The worker's map and its device, or why there is none.
     static OPEN: RefCell<Option<OpenMap>> = const { RefCell::new(None) };
-    static GPU: RefCell<Option<Result<Device, String>>> = const { RefCell::new(None) };
 }
 
-/// Closes this thread's map, and lets go of its device.
+/// Closes this thread's map.
 pub(super) fn let_go() {
     OPEN.take();
-    GPU.take();
 }
 
 /// `f` of the map at `home`, which stays open on this thread until another
@@ -198,53 +189,19 @@ pub(super) fn model(object: TagId) -> Result<Piece, String> {
 /// Character `object` of the map open on this thread, at rest.
 fn draw(object: TagId) -> Result<Picture, String> {
     let piece = model(object)?;
-    let bounds = piece.bounds().ok_or("its model has no vertices")?;
-    GPU.with(|gpu| {
-        let mut gpu = gpu.borrow_mut();
-        let made = gpu.get_or_insert_with(|| {
-            gfx::GfxContext::headless().map(|g| (g.watch_resources(), g)).map_err(|e| format!("no renderer here: {e}"))
-        });
-        let (_, ctx) = made.as_ref().map_err(Clone::clone)?;
-        // Drawn at twice the side and averaged down.
-        let size = [EDGE * 2; 2];
-        let (yaw, pitch) = Angle::ThreeQuarter.yaw_pitch();
-        let camera = preview::framing_fill(bounds, yaw, pitch, size, FILL);
-        let clear = STAGE.map(f64::from);
-        let texture = preview::render(&ctx.device, &ctx.queue, &[(&piece, Matrix::IDENTITY)], &camera, size, clear, true);
-        let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &texture).map_err(|e| format!("{e:#}"))?;
-        if preview::covered(&rgba, clear) == 0 {
-            return Err("nothing of its model draws".to_owned());
+    let mut picture = OPEN.with(|open| {
+        let mut open = open.borrow_mut();
+        let OpenMap { map, files, .. } = open.as_mut().ok_or("no map is open")?;
+        super::object_pictures::thumbnail(map, files, &piece, false, [EDGE; 2])
+    })?;
+    // The character picker uses an opaque well behind its thumbnail.
+    let clear = STAGE.map(|c| (c * 255.0).round() as u32);
+    for [r, g, b, a] in picture.rgba.as_chunks_mut::<4>().0 {
+        let alpha = u32::from(*a);
+        for (c, background) in [r, g, b].into_iter().zip(clear) {
+            *c = ((u32::from(*c) * alpha + background * (255 - alpha) + 127) / 255) as u8;
         }
-        Ok(halve(&rgba, texture.width(), texture.height()))
-    })
-}
-
-/// `rgba` at half its size, each pixel the mean of four, opaque.
-fn halve(rgba: &[u8], width: u32, height: u32) -> Picture {
-    let (w, h) = (width / 2, height / 2);
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            for k in 0..3 {
-                let at = |dx: u32, dy: u32| u32::from(rgba[(((y * 2 + dy) * width + x * 2 + dx) * 4 + k) as usize]);
-                out.push(((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8);
-            }
-            out.push(255);
-        }
+        *a = 255;
     }
-    Picture { width: w, height: h, rgba: out }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn halving_averages_each_four_pixels() {
-        let row = |v: [u8; 4]| v.into_iter().flat_map(|v| [v, 0, 10, 0]).collect::<Vec<u8>>();
-        let rgba = [row([0, 100, 8, 8]), row([100, 200, 8, 8])].concat();
-        let half = halve(&rgba, 4, 2);
-        assert_eq!((half.width, half.height), (2, 1));
-        assert_eq!(half.rgba, [100, 0, 10, 255, 8, 0, 10, 255]);
-    }
+    Ok(picture)
 }

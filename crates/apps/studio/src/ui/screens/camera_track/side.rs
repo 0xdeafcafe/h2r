@@ -20,6 +20,9 @@ use crate::ui::shell::Cx;
 
 pub(super) const RIDES: &str = "Draws it round the unit or the vehicle picked in the level, with a handle on each point";
 pub(super) const LIVE: &str = "Every change goes to the running game's own track as it is made";
+/// Why it can't be followed on a game, if it can't.
+pub(super) const NO_GAME: Option<&str> =
+    if cfg!(feature = "native") { None } else { Some("The browser starts no game. h2studio follows a track on one") };
 /// Each value of a point's place, and what it says.
 const AXES: [(&str, &str, &str); 3] = [
     ("forward", "Forward", "How far in front of the camera marker the camera stands. Behind it is less than 0"),
@@ -133,7 +136,7 @@ impl CameraTrack {
                     ride(cx.app, false);
                 }
             }
-            if band(ui, "track-game", "On the game", &mut self.side.shut[2]) {
+            if NO_GAME.is_none() && band(ui, "track-game", "On the game", &mut self.side.shut[2]) {
                 self.game(ui, now);
             }
         });

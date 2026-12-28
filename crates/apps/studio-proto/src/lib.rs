@@ -11,7 +11,12 @@
 
 pub mod cli;
 pub mod extract;
+pub mod library;
+pub mod mcp;
+pub mod own;
 mod short;
+pub mod tasks;
+pub mod tools;
 
 pub use short::{parse_call, split};
 
@@ -119,6 +124,20 @@ pub mod method {
     pub const DEVICE_BUILD: &str = "device.build";
     /// The devices and game content Device builds can pick from.
     pub const DEVICES_LIST: &str = "devices.list";
+    /// The person's own devices: where Play goes, playing there, the game
+    /// that runs there and what is on the device
+    /// (docs/apps/studio/design/devices.md).
+    pub const DEVICE_TARGET: &str = "device.target";
+    pub const DEVICE_PLAY: &str = "device.play";
+    pub const DEVICE_STOP: &str = "device.stop";
+    pub const DEVICE_PAUSE: &str = "device.pause";
+    pub const DEVICE_STEP: &str = "device.step";
+    pub const DEVICE_DEBUGGER: &str = "device.debugger";
+    pub const DEVICE_LOG: &str = "device.log";
+    pub const DEVICE_PICTURE: &str = "device.picture";
+    pub const DEVICE_CRASHES: &str = "device.crashes";
+    pub const DEVICE_FILES: &str = "device.files";
+    pub const DEVICE_SETUP: &str = "device.setup";
     /// The Android debug key this Mac signs Quest APKs with.
     pub const DEVICE_SIGNING: &str = "device.signing";
 
@@ -188,6 +207,7 @@ pub mod method {
     // What each panel shows before its content
     // (docs/apps/studio/studio-redesign.md, "States").
     pub const SHELL_STATE: &str = "shell.state";
+    pub const SHELL_THEME: &str = "shell.theme";
     // The shell drawn at a size and scale, with its geometry checks
     // (docs/apps/studio/ui-quality-gate.md; api/shell_capture.rs).
     pub const SHELL_CAPTURE: &str = "shell.capture";
@@ -244,6 +264,7 @@ pub mod method {
     pub const PACKAGE_PICTURE: &str = "package.picture";
     pub const PACKAGE_SHARE_CHECK: &str = "package.share.check";
     pub const PACKAGE_SHARE: &str = "package.share";
+    pub const PACKAGE_SHARE_WORDS: &str = "package.share.words";
     pub const PACKAGE_SHARED: &str = "package.shared";
     pub const PACKAGE_STACK: &str = "package.stack";
     pub const PACKAGE_MOVE: &str = "package.move";
@@ -251,11 +272,13 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
-    // The Changes page (docs/apps/studio/design/changes.md; api/change_rows.rs,
+    // What a package changes (docs/apps/studio/design/package.md,
+    // docs/apps/studio/design/package.md; api/change_rows.rs,
     // api/change_page.rs).
     pub const CHANGE_ROWS: &str = "change.rows";
     pub const CHANGE_MOVE: &str = "change.move";
     pub const CHANGE_PAGE: &str = "change.page";
+    pub const CHANGE_TIMELINE: &str = "change.timeline";
     pub const CHANGE_DISC: &str = "change.disc";
     // A package's journal: its changes, named, renamed and reverted
     // (api/changes.rs; docs/tools/workspace/package-journal.md).
@@ -292,6 +315,7 @@ pub mod method {
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
     pub const NODE_COLUMN: &str = "node.column";
     pub const LIBRARY_LIST: &str = "library.list";
+    pub const LIBRARY_OBJECT: &str = "library.object";
     // What fills the Tags home beside the tree (api/tags_side.rs).
     pub const TAGS_SIDE: &str = "tags.side";
     pub const BENCH_LIVE: &str = "bench.live";
@@ -495,6 +519,13 @@ pub mod method {
     pub const TAG_LEVEL_CHOOSE: &str = "tag.level.choose";
     pub const TAG_LEVEL_CLEAR: &str = "tag.level.clear";
     pub const TAG_LEVEL_MOVE: &str = "tag.level.move";
+    // A tag of its own for one use on the open level, and back to the shared
+    // one (api/own_tags.rs; docs/apps/studio/click-to-edit.md, "Only here,
+    // everywhere on this map, in every map").
+    pub const TAG_OWN_READ: &str = "tag.own.read";
+    pub const TAG_OWN_LIST: &str = "tag.own.list";
+    pub const TAG_OWN_MAKE: &str = "tag.own.make";
+    pub const TAG_OWN_SHARE: &str = "tag.own.share";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
     pub const TAG_TABLE: &str = "tag.table";
@@ -784,11 +815,17 @@ pub mod method {
     pub const GAME_TYPE_PRESET_IMPORT: &str = "game_type.preset.import";
     pub const GAME_TYPE_PRESET_PLAYTEST: &str = "game_type.preset.playtest";
     pub const MAP_NEW: &str = "map.new";
+    pub const MAP_REPLACED: &str = "map.replaced";
+    pub const MAP_BRING_BACK: &str = "map.bring_back";
     pub const MAP_COMPOSE: &str = "map.compose";
     pub const MAP_FORK: &str = "map.fork";
     /// The copy of a map others build from its recipe
     /// (docs/apps/studio/shared-recipes.md).
     pub const MAP_SHARE: &str = "map.share";
+    /// What the open level is on the original Xbox, and its map file for this
+    /// game or for that one (docs/apps/studio/xbox-export.md).
+    pub const MAP_CHECK: &str = "map.check";
+    pub const MAP_EXPORT: &str = "map.export";
     pub const SCENERY_PLACE: &str = "scenery.place";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
@@ -817,6 +854,10 @@ pub mod method {
     pub const PLAYTEST_RESULT: &str = "playtest.result";
     pub const PLAYTEST_CANCEL: &str = "playtest.cancel";
     pub const PLAYTEST_COMPARE: &str = "playtest.compare";
+    pub const PLAYTEST_MATCHES: &str = "playtest.matches";
+    pub const PLAYTEST_WATCH: &str = "playtest.watch";
+    pub const PLAYTEST_LEVEL: &str = "playtest.level";
+    pub const PLAYTEST_KINDS: &str = "playtest.kinds";
     // Clanker training (docs/apps/studio/design/training.md; api/training.rs).
     pub const TRAIN_SETUP: &str = "train.setup";
     pub const TRAIN_START: &str = "train.start";
@@ -829,6 +870,7 @@ pub mod method {
     pub const TRAIN_OPEN: &str = "train.open";
     pub const TRAIN_WATCH: &str = "train.watch";
     pub const TRAIN_SAVE: &str = "train.save";
+    pub const TRAIN_UNDO: &str = "train.undo";
     pub const TRAIN_MODELS: &str = "train.models";
     pub const TRAIN_COMPARE: &str = "train.compare";
     pub const TRAIN_PLAY: &str = "train.play";
@@ -863,6 +905,13 @@ pub mod method {
     pub const UI_SETTING_LIST: &str = "ui.setting.list";
     pub const UI_SCREEN_NEW: &str = "ui.screen.new";
     pub const UI_FLOW: &str = "ui.flow";
+    // How the screens link together (docs/apps/studio/design/menu-flow.md;
+    // api/ui_flow.rs).
+    pub const FLOW_GRAPH: &str = "flow.graph";
+    pub const FLOW_PATH: &str = "flow.path";
+    pub const FLOW_CHECK: &str = "flow.check";
+    pub const FLOW_LINK: &str = "flow.link";
+    pub const FLOW_OPEN: &str = "flow.open";
     pub const UI_RULE_CHECK: &str = "ui.rule.check";
     pub const UI_RULE_FIX: &str = "ui.rule.fix";
     pub const UI_PRESS: &str = "ui.press";
@@ -930,7 +979,6 @@ pub mod method {
     pub const VR_EDITOR_STREAM: &str = "vr.editor.stream";
     pub const VR_EDITOR_ORBIT: &str = "vr.editor.orbit";
     pub const VR_EDITOR_WEAPON: &str = "vr.editor.weapon";
-    pub const VR_EDITOR_KEYS: &str = "vr.editor.keys";
     pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
     pub const VR_EDITOR_PAUSE_MENU: &str = "vr.editor.pause_menu";
     pub const VR_EDITOR_PERF: &str = "vr.editor.perf";
@@ -948,11 +996,20 @@ pub mod method {
     pub const VR_COMPARE: &str = "vr.compare";
     pub const VR_PACING: &str = "vr.pacing";
     pub const VR_HOLD: &str = "vr.hold";
+    // What of it needs no game (api/vr_look.rs).
+    pub const VR_LOOK: &str = "vr.look";
+    pub const VR_COMFORT: &str = "vr.comfort";
+    pub const VR_CONTROLS: &str = "vr.controls";
+    pub const VR_TRIAL: &str = "vr.trial";
     pub const VR_SETTING: &str = "vr.setting";
     pub const VR_UNDO: &str = "vr.undo";
     pub const VR_SAVE: &str = "vr.save";
     pub const VR_DISCARD: &str = "vr.discard";
     pub const GAME_SETTINGS: &str = "game.settings";
+    /// What needs the game, and starting it for one of them; what the
+    /// renderer and the game hold and took (api/game_link.rs).
+    pub const GAME_NEED: &str = "game.need";
+    pub const GAME_COST: &str = "game.cost";
     pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
@@ -1123,6 +1180,10 @@ pub mod method {
     pub const TERRAIN_TAKE_PLATE: &str = "terrain.take_plate";
     pub const TERRAIN_BUILD: &str = "terrain.build";
     pub const TERRAIN_DO: &str = "terrain.do";
+    pub const TERRAIN_CAVE: &str = "terrain.cave";
+    pub const TERRAIN_RESIZE: &str = "terrain.resize";
+    pub const TERRAIN_ADJUST: &str = "terrain.adjust";
+    pub const TERRAIN_AGAIN: &str = "terrain.again";
     pub const TERRAIN_LOOK: &str = "terrain.look";
     pub const TERRAIN_UNDO: &str = "terrain.undo";
     pub const TERRAIN_STOP: &str = "terrain.stop";
@@ -1208,6 +1269,7 @@ pub mod method {
     pub const AREA_MODE: &str = "area.mode";
     pub const AREA_HOVER: &str = "area.hover";
     // The BSP the paired game renders (docs/apps/studio/bsp-editing.md, "The rendered BSP").
+    pub const AREA_MAP: &str = "area.map";
     pub const AREA_RENDERED: &str = "area.rendered";
     pub const AREA_RENDER: &str = "area.render";
     // Interaction: the one clipboard, drops and the shortcut table
@@ -1221,6 +1283,7 @@ pub mod method {
     pub const DROP_CHECK: &str = "drop.check";
     pub const DROP_APPLY: &str = "drop.apply";
     pub const SHORTCUT_LIST: &str = "shortcut.list";
+    pub const SHORTCUT_SHOW: &str = "shortcut.show";
     pub const GEOMETRY_LIST: &str = "geometry.list";
     pub const GEOMETRY_OPEN: &str = "geometry.open";
     pub const GEOMETRY_CLOSE: &str = "geometry.close";
@@ -1318,8 +1381,20 @@ pub mod method {
     pub const IMAGE_DISCARD: &str = "image.discard";
     pub const IMAGE_STOP: &str = "image.stop";
     pub const IMAGE_REFIT: &str = "image.refit";
-    // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    // Asset makers (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    pub const MAKE_STAGE: &str = "make.stage";
     pub const MAKE_KINDS: &str = "make.kinds";
+    pub const MAKE_PICTURE_OPEN: &str = "make.picture.open";
+    pub const MAKE_PICTURE_DRAFT: &str = "make.picture.draft";
+    pub const MAKE_PICTURE_REFERENCE_ADD: &str = "make.picture.reference.add";
+    pub const MAKE_PICTURE_REFERENCE_SET: &str = "make.picture.reference.set";
+    pub const MAKE_PICTURE_QUOTE: &str = "make.picture.quote";
+    pub const MAKE_PICTURE_START: &str = "make.picture.start";
+    pub const MAKE_PICTURE_RESULT: &str = "make.picture.result";
+    pub const MAKE_PICTURE_PICK: &str = "make.picture.pick";
+    pub const MAKE_PICTURE_STOP: &str = "make.picture.stop";
+    pub const MAKE_PICTURE_MORE: &str = "make.picture.more";
+    pub const MAKE_PICTURE_KEEP: &str = "make.picture.keep";
     pub const MAKE_LIKE: &str = "make.like";
     pub const MAKE_LIKE_RESULT: &str = "make.like.result";
     pub const MAKE_LIKE_KEEP: &str = "make.like.keep";
@@ -1453,6 +1528,18 @@ pub mod method {
     pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
     // The Captures page (docs/apps/studio/design/captures.md).
     pub const FILMS_PAGE: &str = "films.page";
+    // Cursors and buttons, the selected package's pointer and controller sets.
+    pub const CONTROLS_LIST: &str = "controls.list";
+    pub const CONTROLS_OPEN: &str = "controls.open";
+    pub const CONTROLS_READ: &str = "controls.read";
+    pub const CONTROLS_NEW: &str = "controls.new";
+    pub const CONTROLS_SET: &str = "controls.set";
+    pub const CONTROLS_DELETE: &str = "controls.delete";
+    pub const CONTROLS_UNDO: &str = "controls.undo";
+    pub const CONTROLS_DISCARD: &str = "controls.discard";
+    pub const CONTROLS_PREVIEW: &str = "controls.preview";
+    pub const CONTROLS_SAVE: &str = "controls.save";
+
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";
@@ -1607,6 +1694,25 @@ pub mod method {
     pub const HUD_SELECT: &str = "hud.select";
     pub const HUD_ANCHOR: &str = "hud.anchor";
     pub const HUD_REVERT: &str = "hud.revert";
+    // Menus and HUD (docs/apps/studio/design/hud-ui.md; api/menus.rs).
+    pub const MENUS_READ: &str = "menus.read";
+    pub const MENUS_SET: &str = "menus.set";
+    pub const MENUS_LIST: &str = "menus.list";
+    pub const MENUS_TEXTS: &str = "menus.texts";
+    pub const MENUS_TYPE: &str = "menus.type";
+    pub const MENUS_RENDER: &str = "menus.render";
+    pub const MENUS_MOTION: &str = "menus.motion";
+    pub const MENUS_TRACK: &str = "menus.track";
+    pub const MENUS_PRESS: &str = "menus.press";
+    pub const MENUS_CHECKS: &str = "menus.checks";
+    pub const MENUS_MEND: &str = "menus.mend";
+    pub const MENUS_MEASURE: &str = "menus.measure";
+    pub const MENUS_LAYERS: &str = "menus.layers";
+    pub const MENUS_VIEWS: &str = "menus.views";
+    pub const MENUS_ICONS: &str = "menus.icons";
+    pub const MENUS_USE: &str = "menus.use";
+    pub const MENUS_PARTS: &str = "menus.parts";
+    pub const MENUS_PART: &str = "menus.part";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
@@ -1654,6 +1760,16 @@ pub mod method {
     pub const MODEL_EMBLEM: &str = "model.emblem";
     pub const CUSTOM_LIST: &str = "custom.list";
     pub const CUSTOM_SET: &str = "custom.set";
+    pub const TOOLS_LIST: &str = "tools.list";
+    pub const TOOLS_CALL: &str = "tools.call";
+    pub const COPY_SETTING: &str = "copy.setting";
+    pub const COPY_START: &str = "copy.start";
+    pub const COPY_OPEN: &str = "copy.open";
+    pub const COPY_SET: &str = "copy.set";
+    pub const COPY_READ: &str = "copy.read";
+    pub const COPY_TAKE: &str = "copy.take";
+    pub const NOTES_READ: &str = "notes.read";
+    pub const NOTES_WRITE: &str = "notes.write";
 }
 
 #[cfg(test)]

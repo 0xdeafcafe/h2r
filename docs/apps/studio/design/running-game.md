@@ -9,15 +9,15 @@ Tests: `ui::screens::running`, `play::engine::live`.
 Switch: none.
 
 ```text
- [Objects|Rendering] | hold  < > | go  tag                        [ Find objects ]
+ [Objects|Rendering] | hold  < >                                  [ Find objects ]
 +----------------+---------------------------------------------+----------------+
-| Session        | Object     Kind    Id        Position  Team | Properties     |
-| v Level        | rifle      weapon  weapon.2  1, 2, 3.5    0 | Id   weapon.2  |
-|   ascension    | crate      scenery scenery.1 -            - | [Go to it]     |
-| v Process      |                                             | [Open its tag] |
-|   60.0 fps     +---------------------------------------------+ [Let it go]    |
-| v Game code    | Memory  Timing                              | Pos  1, 2, 3.5 |
-| v Players  2   | v Process  3.4 MiB   ====---                |                |
+| Session        | rifle  [Go to it] [Open its tag] [Let it go]| Properties     |
+| v Level        |          Tag preview from the disc          | v weapon.2     |
+|   Ascension    | Object     Kind    ID        Position  Team | Pos  1, 2, 3.5 |
+| v Process      | rifle      weapon  weapon.2  1, 2, 3.5    0 | Team         0 |
+|   60.0 fps     +---------------------------------------------+----------------+
+| v Game code    | Memory  Timing                              | Render passes  |
+| v Players  2   | Process | Data arrays | On the GPU           |                |
 +----------------+---------------------------------------------+----------------+
 ```
 
@@ -32,15 +32,32 @@ Game > Inspect has a row for each of its three page keys. They share one tab.
 A part is read about once a second while it is drawn, and at no other time
 ([the reads](../frame-world.md#engine-pages)).
 
+With no game too, the **Session** pane has **Mission with no picture**: a
+campaign level run out of sight, its pace, and a look at it in the World, once
+or one after another. **Put something in it** has the rows for a squad, the
+picked object and a shot
+([playtest.md](../playtest.md#a-campaign-level-with-no-picture)).
+
+## Edits for the game
+
+The **Edits for the game** pane lists what the game holds and what waits
+for it. It opens from the command pane or from an issue about sending
+edits. **Send**, **Reload the map** and **Respawn** apply the edits according
+to what they need. The pane also holds the game's settings, host-only
+confirmation and the two choices for a conflict. The unsaved-edits link
+opens the package that gets your saves.
+
 ## With no game
 
-The page says why there is nothing to show and has the one way on. The panes
-say the same and leave the button to the page.
+The document offers one way to start or connect. Session names the level open
+in Studio, if any. Properties offers filters that apply as soon as the game
+connects. The Memory tabs describe the readings available during play.
 
 | Then | Says | Button |
 |---|---|---|
-| No game, a level is open | No game is running | **Start the game** |
-| No game, no level | No game is running | **Choose a game**: the games that run on this Mac, and one on another |
+| No game, a level is open | Inspect this level in play | **Start the game** |
+| No game, no level | Inspect a running game | **Choose a game** on this Mac or another device |
+| A game is starting for something | What for ([level-view.md](../level-view.md#what-needs-the-game)) | |
 | A game is starting | The step it is at | |
 | Starting failed | What failed and why | **Start the game** or **Choose a game** |
 | It was asked a moment ago | Waiting for the game to answer | |
@@ -55,7 +72,7 @@ over it, and after 60 s with **Choose a game** beside it.
 What the page and each pane say of the game has one line at their top, which is
 empty the rest of the time, and nothing the game answers moves a button
 ([the rule](../component-kit.md#what-follows-the-running-game)). The buttons of
-the object that is picked are over its fields.
+the selected object sit above its preview and the object table.
 
 ## While it loads a level
 
@@ -75,15 +92,30 @@ process it is".
 
 ## Objects
 
+A live object picked in World or opened through `chain.open` opens this same
+table. The Game view of a tag filters it by tag name and keeps the selected
+object. Back returns to the previous tag view. A placement opens its live
+object. Surface and pixel picks stay in the World's **Inspect** pane.
+
 A page of 250 of the game's own table. **Find objects** looks through all of
 them: a word that names a kind (`weapon`, `vehicle`) keeps that kind, the other
 words are looked for in the tags' names. A column's title sorts the page that is
 shown, and a row with nothing in the column stays last.
 
 The object that is picked stays picked through searches and pages, and Properties
-has every field the game gives. It says so when the object has left the level.
+has every field the game gives. When available, a preview of its tag from
+the disc appears above the list. Picking an object leaves the camera still. If the
+object leaves, its last reading stays labelled until the selection, level or
+paired game changes.
+
+Memory below the table switches between the process, data arrays and GPU.
+An array has a usage bar only when the game reports its capacity.
 
 ## Rendering
+
+Beside Objects, Render passes shows which groups were requested and what
+ran in the last frame. Select Rendering to see the full tree and Timing
+for mean, 95th percentile and maximum frame and phase times.
 
 The passes in the order they are drawn, each with how it stands and why it was
 not drawn. Leaving one out changes the game's view of its frame and nothing
@@ -104,6 +136,7 @@ asked lists its groups alone.
 | T | Opens the tag it was made from |
 | O, S | Leaves the pass out, draws it alone. Again puts it back. Enter is O |
 | R | Draws every pass |
+| Y | Undoes a pass change or reset in this session |
 | C | Copies the id the agent API knows it by |
 | Esc | Lets the picked one go |
 

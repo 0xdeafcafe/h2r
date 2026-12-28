@@ -2,20 +2,18 @@
 format = 1
 id = "sky"
 name = "Sky"
-description = "Volumetric cloud layers over the open skies of Halo 2's levels, drawn when the Graphics row Clouds is On, each map's world for the day cycle, its sky light and atmosphere, and per-material looks."
+description = "Depth for the painted clouds of Halo 2's skies, drawn when the Graphics row Clouds is on, each map's world for the day cycle, its sky light and atmosphere, and per-material looks."
 
 [credit]
 authors = ["Alexander Forbes-Reed"]
-notes = "Tuned by eye per level; an experiment (docs/engine/native-render/post/clouds.md)."
+notes = "Scored against each painted sky with scripts/sky-compare (docs/engine/native-render/post/clouds.md)."
 
 # Each map's cloud layer is a `clds` tag at `sky\clouds`, and its world a
 # `wrld` tag at `sky\world` (clouds.md, "The cloud tag"). A map has at most
 # one of each, so a map is in at most one item of each group (a tag path
-# the map already has stops the build). A map with no `clds` tag draws no
-# clouds; one with no `wrld` tag is a planet whose noon sun is the sky
-# tag's. Delta Tap has no clouds: they are painted into the dome picture
-# itself (`sanc_sky`, `overhead`), so they cannot be hidden and the painted
-# sky keeps them alone.
+# the map already has stops the build). A map with no `clds` tag keeps
+# the clouds its sky paints; one with no `wrld` tag is a planet whose noon
+# sun is the sky tag's.
 # The maps are the map files' stems: Terminal is `triplicate`, Tombstone
 # `highplains` (the h2x extract's `highplains2`).
 #
@@ -26,44 +24,21 @@ notes = "Tuned by eye per level; an experiment (docs/engine/native-render/post/c
 # `sky-light` items below are matched by the map's header name, the bare
 # stem, at load.
 
-# A map's layer is its own game's clouds with depth (clouds.md, "The styles
-# by game"): Halo 2's maps take full clouds of the kind each sky has
-# painted, in the painted layer's place; Halo 3's take heaped cumulus in the haze; a
-# converted Halo 1 level's is written by its import (a thin sheet of small
-# puffs), not here.
+# A sky has one kind of clouds: under Lighting Evolve a map with a `clds` tag
+# draws its painted clouds with depth, in the same place and colours, and
+# every other map draws them as its sky paints them (clouds.md, "One kind at a
+# time"). A map takes a layer only where its painted clouds are parts of
+# their own in the sky model and can be left out whole; clouds.md, "The maps",
+# has the maps that keep theirs and why.
 
-# Halo 2's open multiplayer skies: heaps of cumulus in the painted
-# cloud's place. Coagulation and Beaver Creek share the sky model, whose painted
-# layer the edits item below lists.
+# Each layer is one body with its sky's own wind and sun, and lists the
+# painted clouds it stands in for. Coagulation and Beaver Creek share a sky
+# model, and Ascension and Warlock another.
 [[item]]
 kind = "tag"
-source = "tags/multiplayer.clds.yaml"
+source = "tags/coagulation.clds.yaml"
 tag = 'sky\clouds'
-maps = ["coagulation", "beavercreek", "triplicate"]
-
-[[item]]
-kind = "edits"
-source = "edits/coagulation.yaml"
 maps = ["coagulation", "beavercreek"]
-
-# Each map whose painted clouds differ: its own layer in their place.
-[[item]]
-kind = "tag"
-source = "tags/zanzibar.clds.yaml"
-tag = 'sky\clouds'
-maps = ["zanzibar", "dune"]
-
-[[item]]
-kind = "tag"
-source = "tags/headlong.clds.yaml"
-tag = 'sky\clouds'
-maps = ["headlong"]
-
-[[item]]
-kind = "tag"
-source = "tags/burial_mounds.clds.yaml"
-tag = 'sky\clouds'
-maps = ["burial_mounds"]
 
 [[item]]
 kind = "tag"
@@ -71,34 +46,35 @@ source = "tags/containment.clds.yaml"
 tag = 'sky\clouds'
 maps = ["containment"]
 
-# Ascension stands on a tower in the sky: the layer sits under and around it.
 [[item]]
 kind = "tag"
 source = "tags/ascension.clds.yaml"
 tag = 'sky\clouds'
-maps = ["ascension"]
+maps = ["ascension", "warlock"]
 
-# Halo 3's Valhalla: heaped cumulus over the valley. Its sky's cloud meshes
-# are not Halo 2's painted layers, so none is listed and both draw.
 [[item]]
 kind = "tag"
-source = "tags/valhalla.clds.yaml"
+source = "tags/sentinelwalls.clds.yaml"
 tag = 'sky\clouds'
-maps = ["riverworld"]
+maps = ["06a_sentinelwalls"]
 
-# Earth's cities: small puffs in rows high over Outskirts and Metropolis.
 [[item]]
 kind = "tag"
-source = "tags/earth.clds.yaml"
+source = "tags/floodzone.clds.yaml"
 tag = 'sky\clouds'
-maps = ["03a_oldmombasa", "03b_newmombasa"]
+maps = ["06b_floodzone"]
 
-# Delta Halo: heavy broken rolls over the lake and the cliffs.
 [[item]]
 kind = "tag"
-source = "tags/delta.clds.yaml"
+source = "tags/deltacliffs.clds.yaml"
 tag = 'sky\clouds'
-maps = ["05a_deltaapproach", "05b_deltatowers", "06b_floodzone", "08a_deltacliffs", "08b_deltacontrol"]
+maps = ["08a_deltacliffs"]
+
+[[item]]
+kind = "tag"
+source = "tags/deltacontrol.clds.yaml"
+tag = 'sky\clouds'
+maps = ["08b_deltacontrol"]
 
 # Each map's world (`wrld`): what the day cycle moves the sun by under
 # Lighting Dynamic (docs/engine/native-render/lighting/day-night.md).

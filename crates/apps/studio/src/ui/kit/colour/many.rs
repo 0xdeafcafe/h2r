@@ -154,7 +154,7 @@ struct Open {
     close_to: ([f32; 3], f32),
     /// The groups folded.
     folded: Vec<String>,
-    bands: [bool; 6],
+    bands: [bool; 7],
     picked: Option<usize>,
     scopes: Vec<Scope>,
     scope: usize,
@@ -194,7 +194,7 @@ pub(crate) fn open(title: &str, items: Vec<Item>) {
         typed: String::new(),
         close_to: ([0.5; 3], 100.0),
         folded: Vec::new(),
-        bands: [true; 6],
+        bands: [true; 7],
         picked: None,
         scopes: Vec::new(),
         scope: 0,
@@ -218,6 +218,9 @@ pub(crate) fn for_textures() {
     OPEN.with(|o| {
         if let Some(o) = o.borrow_mut().as_mut() {
             o.textures = true;
+            // Tint, movement, dark-to-light and copy scope stay in sight.
+            o.bands[3] = false;
+            o.bands[6] = false;
             o.on = o.items.iter().map(|i| ticked_at_first(i, true)).collect();
             let mut groups: Vec<String> = o.items.iter().filter(|i| !i.picture).map(|i| i.group.clone()).collect();
             groups.dedup();
@@ -271,6 +274,10 @@ pub(crate) fn add(items: Vec<Item>) {
     });
 }
 
+pub(crate) fn textures_open() -> bool {
+    OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.textures))
+}
+
 pub(crate) fn is_open() -> bool {
     OPEN.with(|o| o.borrow().is_some())
 }
@@ -287,7 +294,7 @@ pub(crate) fn changed() -> bool {
 
 /// How many are changed, of how many.
 pub(crate) fn count() -> [usize; 2] {
-    OPEN.with(|o| o.borrow().as_ref().map_or([0; 2], |o| [o.moved(), o.items.len()]))
+    OPEN.with(|o| o.borrow().as_ref().map_or([0; 2], |o| [o.moved(), o.items.iter().filter(|i| !o.textures || i.picture).count()]))
 }
 
 pub(crate) fn shows() -> Shows {
@@ -425,7 +432,7 @@ impl Open {
     /// The keys of both panes, while either has the keyboard.
     fn keys(&mut self, ui: &Ui) -> Option<Told> {
         let busy = ui.io().want_text_input() || dropper::on() || ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
-        if busy || crate::theme::posed().is_some() || !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) {
+        if busy || crate::ui::kit::touch::posed().is_some() || !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) {
             return None;
         }
         let io = ui.io();
@@ -605,6 +612,12 @@ mod tests {
         add(vec![of("grass", Stuff::Ground), of("wall", Stuff::Made), Item { off: Some("why".into()), ..of("fine", Stuff::Rock) }]);
         let o = OPEN.with(|o| o.borrow_mut().take()).unwrap();
         assert_eq!(o.on, [false, true, false, false]);
+        assert_eq!(o.found(), [1, 2, 3]);
+        assert!(!o.bands[6], "the wheel stays behind its heading");
+        let mut o = o;
+        o.tick_all(true);
+        assert_eq!(o.on, [false, true, true, false]);
+        o.on[2] = false;
         assert_eq!(o.last, (o.worn(), o.on.clone(), o.own.clone(), o.leave));
     }
 

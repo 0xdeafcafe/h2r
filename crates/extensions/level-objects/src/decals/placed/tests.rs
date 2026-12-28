@@ -71,7 +71,7 @@ fn down(position: [f32; 3]) -> Shot {
 fn built(level: &Level, shots: &[Shot]) -> (Arc<FrameScene>, Tally) {
     let mut scene = SceneBuilder::default();
     scene.begin(SceneId::default());
-    let tally = build_view(level, &tags(), shots, 1, &mut scene).unwrap();
+    let tally = build_view(0, level, &tags(), shots, 1, &mut scene).unwrap();
     (scene.seal(Stamp::default()).unwrap(), tally)
 }
 
@@ -87,6 +87,20 @@ fn points(scene: &FrameScene) -> Vec<[f32; 3]> {
 fn is_near(a: [f32; 3], b: [f32; 3]) -> bool {
     let off = sub(a, b);
     dot(off, off).sqrt() < 1e-3
+}
+
+#[test]
+fn decal_views_keep_their_scenario_bsp_across_empty_structures() {
+    let level = Level::new(Some(floor()), Vec::new(), Vec::new());
+    let mut scene = SceneBuilder::default();
+    scene.begin(SceneId::default());
+    for bsp in [1, 4] {
+        let shots = [down([1.0, 2.0, 0.5])];
+        build_view(bsp, &level, &tags(), &shots, 1, &mut scene).unwrap();
+    }
+    let scene = scene.seal(Stamp::default()).unwrap();
+    let bsps: Vec<_> = scene.views.iter().map(|view| view.key.view).collect();
+    assert_eq!(bsps, [1, 4]);
 }
 
 #[test]

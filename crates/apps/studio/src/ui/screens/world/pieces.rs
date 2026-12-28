@@ -31,7 +31,9 @@ pub(super) const FEW: usize = 60;
 /// What the list keeps between frames (`Studio::pieces`).
 #[derive(Default)]
 pub(in crate::ui) struct Pieces {
-    open: BTreeSet<&'static str>,
+    pub(super) style: usize,
+    pub(super) saw_pack: bool,
+    pub(super) open: BTreeSet<&'static str>,
     pub(super) whole: BTreeSet<&'static str>,
     /// Why the disc was not read, until it is tried again.
     why: Option<String>,
@@ -78,12 +80,12 @@ pub(super) fn icon_of(entry: &Entry) -> Icon {
 
 /// The picture of piece `id`, once it is drawn.
 pub(super) fn picture(cx: &mut Cx<'_, '_>, id: &str) -> Option<TextureId> {
-    let picture = cx.app.thing_picture(id);
-    let turn = cx.app.thing_pictures.turn();
+    let picture = cx.app.object_picture(id);
+    let turn = cx.app.object_thumbnails.turn();
     if std::mem::replace(&mut cx.studio.pieces.turn, turn) != turn {
         cx.studio.map_list.forget(cx.gpu, PICTURES);
     }
-    if cx.app.thing_pictures.waiting() {
+    if cx.app.object_thumbnails.waiting() {
         crate::perf::keep_drawing("piece pictures");
     }
     cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}{id}"), &picture?)
@@ -128,7 +130,10 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
     for asked in did {
         match asked {
             Did::Take(piece) => match cx.app.take_world_tool(WorldTool::Place) {
-                Ok(()) => cx.app.world.piece = Some(piece),
+                Ok(()) => {
+                    cx.app.structure_shelf.picked = None;
+                    cx.app.world.piece = Some(piece);
+                }
                 Err(why) => cx.app.info(why),
             },
             Did::Star(id, on) => {
@@ -174,7 +179,7 @@ pub(super) fn group(cx: &Cx<'_, '_>, state: &mut Pieces, key: &'static str, word
         return false;
     }
     let open = count > 0 && (finding || state.open.contains(key));
-    let note = if count == 0 { "none".to_owned() } else { theme::thousands(count) };
+    let note = if count == 0 { "none".to_owned() } else { crate::ui::kit::words::thousands(count) };
     let hit = Row::new(key, words).icon(icon).note(&note).tree(0, (count > 0).then_some(open)).dim(count == 0).show(cx.ui);
     if count > 0 && !finding && (hit.clicked || hit.fold.is_some()) {
         if hit.fold.unwrap_or(!open) {
@@ -246,7 +251,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
         for n in found.iter().take(if whole { found.len() } else { FEW }) {
             row(cx, &entries[*n], &catalogue.from(&entries[*n]), palette.key(), did);
         }
-        let all = format!("Show all {}", theme::thousands(found.len()));
+        let all = format!("Show all {}", crate::ui::kit::words::thousands(found.len()));
         if !whole && Row::new(&format!("{}-all", palette.key()), &all).tree(1, None).dim(true).does("Shows the rest of them here").show(cx.ui).clicked {
             state.whole.insert(palette.key());
         }
@@ -269,7 +274,7 @@ fn row(cx: &mut Cx<'_, '_>, entry: &Entry, from: &str, of: &str, did: &mut Vec<D
     let does = format!("{}. Right click to keep it as a favourite", does(entry));
     let (line, icon, off) = (format!("{of}-{id}"), icon_of(entry), off(entry));
     let selected = cx.app.world.piece.as_deref() == Some(id.as_str());
-    let hit = Card { id: &line, tip: Tip::new(entry.own_name(), &does), note: from, picture, icon, selected, off }.row(ui, w);
+    let hit = Card { id: &line, tip: Tip::new(entry.own_name(), &does), note: from, picture, icon, selected, off }.child(ui, w, 1);
     let tag = match &entry.source {
         Source::Tag { group, path } => Some((group, path)),
         Source::Level(_) => None,

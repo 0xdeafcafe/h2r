@@ -28,7 +28,10 @@ use super::{App, Doc};
 use super::pixels::MakeFrom;
 use super::shell::Dest;
 use super::textures::BitmapAction;
+use crate::asset_maker::references::{Media, Origin, Send, access};
 use crate::imagegen::{Alpha, Applied, RefOrigin, Reference, Slot, Spec};
+
+use super::asset_maker::picture_references::{marked_picture, read_reference};
 
 /// The layer of a document that has a picture made for it.
 const MADE: &str = "Made";
@@ -130,6 +133,7 @@ impl App {
             return self.bitmap_action(BitmapAction::Export { tag, layer, mip: 0, path: path.to_owned() });
         };
         let png = bitmap_edit::encode_png(own.width(), own.height(), &own.to_rgba()).map_err(|e| e.to_string())?;
+        let png = marked_picture(&png)?;
         std::fs::write(path, png).map_err(|e| format!("{}: {e}", path.display()))
     }
 
@@ -245,6 +249,17 @@ impl App {
         Ok(ids)
     }
 
+    pub(crate) fn image_reference_bytes(&self, reference: &RefInput) -> Result<Vec<u8>, String> {
+        let RefInput::File(path) = reference else {
+            access(Origin::Disc, &[], Media::Picture, Send::Api)?;
+            unreachable!("map references need an explicit Make press");
+        };
+        let path = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
+        let bytes = read_reference(&path)?;
+        access(self.picture_file_origin(&path), &bytes, Media::Picture, Send::Api)?;
+        Ok(bytes)
+    }
+
     pub(super) fn start_image(
         &mut self,
         input: GenInput,
@@ -268,52 +283,24 @@ impl App {
         }
         let (_, dir) = self.imagegen.next_dir();
         let tile = matches!(&mask, Some(EditMask::Tile));
-        let mut edit = None;
-        if let Some(slot) = &slot {
+        let edit = if let Some(mask) = mask {
+            let slot = slot.as_ref().ok_or("an edit needs a bitmap slot")?;
+            access(Origin::Disc, &[], Media::Picture, Send::Api)?;
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let path = dir.join("input.png");
             self.slot_export(slot.tag, slot.image, &path)?;
-            if let Some(mask) = mask {
-                edit = Some(crate::imagegen::edit::prepare(&dir, &path, mask)?);
-            }
-        } else if mask.is_some() {
-            return Err("an edit needs a bitmap slot".into());
-        }
+            Some(crate::imagegen::edit::prepare(&dir, &path, mask)?)
+        } else {
+            None
+        };
         let refs_dir = dir.join("references");
         let mut references = Vec::new();
-        for (i, r) in input.references.iter().enumerate() {
-            references.push(match r {
-                RefInput::File(path) => {
-                    if !path.is_file() {
-                        return Err(format!("reference {} is not a file", path.display()));
-                    }
-                    Reference {
-                        path: path.clone(),
-                        origin: RefOrigin::File,
-                    }
-                }
-                RefInput::Map { bitmap, image } => {
-                    let tag = self.resolve_bitmap(bitmap)?;
-                    self.ensure_bitmap(tag)?;
-                    let name = self.textures.open[&tag].name.clone();
-                    std::fs::create_dir_all(&refs_dir)
-                        .map_err(|e| format!("{}: {e}", refs_dir.display()))?;
-                    let path = refs_dir.join(format!("{i}-{}-{image}.png", short(&name)));
-                    self.bitmap_action(BitmapAction::Export {
-                        tag,
-                        layer: LayerId::new(*image as u32, 0, 0),
-                        mip: 0,
-                        path: path.clone(),
-                    })?;
-                    Reference {
-                        path,
-                        origin: RefOrigin::Map {
-                            bitmap: name,
-                            image: *image,
-                        },
-                    }
-                }
-            });
+        for (i, reference) in input.references.iter().enumerate() {
+            let bytes = self.image_reference_bytes(reference)?;
+            std::fs::create_dir_all(&refs_dir).map_err(|e| format!("{}: {e}", refs_dir.display()))?;
+            let path = refs_dir.join(format!("{i}.png"));
+            std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            references.push(Reference { path, origin: RefOrigin::File });
         }
         let spec = Spec {
             edit,

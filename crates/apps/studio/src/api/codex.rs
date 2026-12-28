@@ -1,6 +1,6 @@
 //! `codex.*`: Studio's link to the user's Codex account
 //! (docs/apps/studio/codex-link.md; the window's is a picture's Make view). Whether
-//! the CLI is installed and who is signed in, the model, sign-in and
+//! the CLI is installed and whether it is signed in, the model, sign-in and
 //! sign-out, and a test picture. Studio never reads Codex's credentials:
 //! it asks the CLI. `codex.sign_in` and `codex.sign_out` change the
 //! owner's account, so they are the owner's (`scope::OWNER_ONLY`).
@@ -17,7 +17,7 @@ use crate::codex_link::LinkError;
 /// The `codex.*` provider.
 pub struct CodexApi;
 
-const STATUS_SHAPE: &str = r#"{"installed":"boolean","version":"string|null","signed_in":"boolean","ready":"boolean","account":"{kind: chatgpt|api_key|other, label}|null","said":"string","signing_in":"boolean","sign_in_note":"string|null","model":"{chosen: string|null, from: settings|env|default, suggested: [string]}","problem":"string|null","fix":"string|null (what to do when Codex cannot make a picture)","program":"string","image_source":"string","test":"{id,state,path?,error?,why?,fix?}|null"}"#;
+const STATUS_SHAPE: &str = r#"{"installed":"boolean","version":"string|null","signed_in":"boolean","ready":"boolean","account":"{kind: chatgpt|api_key|other, label}|null","signing_in":"boolean","sign_in_note":"string|null","model":"{chosen: string|null, from: settings|env|default, suggested: [string]}","problem":"string|null","fix":"string|null (what to do when Codex cannot make a picture)","program":"string","image_source":"string","test":"{id,state,path?,error?,why?,fix?}|null"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -36,14 +36,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "codex.sign_in",
-        "The owner's sign-in (refused to the Chat): runs `codex login`, which opens the browser for ChatGPT's sign-in and ends when the user finishes there. ick notices (codex.status `signing_in`, then `signed_in`). `cancel` stops one that is open. Refused with codex.missing when the CLI is not installed, codex.busy when a sign-in is already open",
+        "The owner's sign-in (refused to the assistant): runs `codex login`, which opens the browser for ChatGPT's sign-in and ends when the user finishes there. ick notices (codex.status `signing_in`, then `signed_in`). `cancel` stops one that is open. Refused with codex.missing when the CLI is not installed, codex.busy when a sign-in is already open",
         r#"{"cancel?":"boolean"}"#,
         r#"{"started":"boolean","cancelled":"boolean","note":"string"}"#,
         "{}",
     ),
     def(
         "codex.sign_out",
-        "The owner's sign-out (refused to the Chat): runs `codex logout`. Answers codex.status",
+        "The owner's sign-out (refused to the assistant): runs `codex logout`. Answers codex.status",
         "{}",
         STATUS_SHAPE,
         "{}",

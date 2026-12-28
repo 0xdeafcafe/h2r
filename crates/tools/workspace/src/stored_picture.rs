@@ -51,6 +51,10 @@ pub struct Stored {
     pub format: Option<PixelFormat>,
     /// Whether it has smaller copies, for far away.
     pub copies: bool,
+    /// An exact number of smaller copies, when the picture matches a slot.
+    pub mip_count: Option<u16>,
+    /// The bitmap header's image usage, when the slot supplies one.
+    pub usage: Option<u16>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +63,8 @@ struct Read {
     version: u32,
     format: String,
     copies: bool,
+    mip_count: Option<u16>,
+    usage: Option<u16>,
 }
 
 /// Whether the bitmap at `path` is the interface's: drawn a pixel for a
@@ -89,6 +95,8 @@ impl Stored {
     pub const WHOLE: Stored = Stored {
         format: Some(PixelFormat::Argb8888),
         copies: false,
+        mip_count: None,
+        usage: None,
     };
 
     /// How the picture at `path` is kept when nobody says.
@@ -99,6 +107,7 @@ impl Stored {
             Stored {
                 format: is_bumps(path).then_some(PixelFormat::P8Bump),
                 copies: true,
+                ..Self::WHOLE
             }
         }
     }
@@ -141,6 +150,8 @@ impl Stored {
         Ok(Stored {
             format,
             copies: read.copies,
+            mip_count: read.mip_count,
+            usage: read.usage,
         })
     }
 
@@ -152,6 +163,12 @@ impl Stored {
             "version = {VERSION}\nformat = \"{format}\"\ncopies = {}\n",
             self.copies
         );
+        if let Some(count) = self.mip_count {
+            let _ = writeln!(out, "mip_count = {count}");
+        }
+        if let Some(usage) = self.usage {
+            let _ = writeln!(out, "usage = {usage}");
+        }
         out
     }
 }
@@ -199,7 +216,7 @@ pub fn shape(size: [u32; 2], stored: Stored, planes: &Planes) -> Result<(Image, 
         .map(|f| made_as(f, size, planes.palette.is_some()))
         .unwrap_or_else(|| suggest_format(planes, PixelFormat::Dxt1));
     let [width, height] = size;
-    let (image, changes) = reshaped(
+    let (mut image, changes) = reshaped(
         &blank,
         Reshape {
             width,
@@ -211,6 +228,11 @@ pub fn shape(size: [u32; 2], stored: Stored, planes: &Planes) -> Result<(Image, 
     for (at, bytes) in changes {
         let at = at as usize;
         record[at..at + bytes.len()].copy_from_slice(&bytes);
+    }
+    if let Some(count) = stored.mip_count {
+        image.mip_count = image.mip_count.min(count);
+        image.wire.mip_count = image.mip_count;
+        record[0x14..0x16].copy_from_slice(&image.mip_count.to_le_bytes());
     }
     for (at, side) in [(0x10, width), (0x12, height)] {
         record[at..at + 2].copy_from_slice(&((side / 2) as u16).to_le_bytes());

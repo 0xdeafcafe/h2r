@@ -32,8 +32,8 @@ use crate::ui::kit::{bar, feedback, form, tabs, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 
-const AGAINST_W: f32 = 136.0;
-const LINE_W: f32 = 72.0;
+const AGAINST_W: f32 = size::COMBO_MIN + size::VALUE_ROW_BAR;
+const LINE_W: f32 = size::VALUE_ROW_NUMBER;
 
 const VIEWS: [(&str, &str); 3] = [
     ("Frames", "How long each frame took, and what took the time (1)"),
@@ -144,7 +144,7 @@ fn run(app: &mut App, does: Does) {
         }
     };
     if let Err(why) = done {
-        app.info(why);
+        app.info(crate::plain::told(&why));
     }
 }
 
@@ -163,7 +163,7 @@ fn look(p: &mut State) -> Result<(), String> {
 fn go(p: &mut State) -> Result<(), String> {
     let number = p.picked.ok_or("Pick a frame first")?;
     let calls = p.showing().and_then(|r| r.frame(number)).and_then(|f| f.sim.as_ref()).map(|s| s.calls.as_slice()).unwrap_or_default();
-    let object = calls.iter().find_map(|c| c.given.iter().find(|(k, _)| crate::app::profiler::an_object(k)));
+    let object = calls.iter().find_map(|c| c.given.iter().find(|(k, w)| crate::app::profiler::object_argument(k, w)));
     let object = object.map(|(_, word)| word.clone()).ok_or("No call of this frame names an object")?;
     p.jump = Some(crate::app::profiler::Jump { object, tag: false });
     Ok(())
@@ -208,6 +208,7 @@ fn count(n: u64) -> String {
 #[derive(Default)]
 pub(in crate::ui) struct Profiler {
     frames: frames::Frames,
+    find_reference: String,
     drawing: drawing::Drawing,
     side: side::Side,
 }
@@ -235,7 +236,6 @@ impl Profiler {
         if let Some(n) = tabs::switch(ui, "profiler-view", &VIEWS, on) {
             app.profiler.view = View::ALL[n];
         }
-        ui.same_line_with_spacing(0.0, 0.0);
         bar::gap(ui);
         let now = Instant::now();
         let running = app.profiler.recording(now);
@@ -256,18 +256,18 @@ impl Profiler {
         if let Some(t) = running {
             bar::next(ui);
             bar::said(ui, &format!("Recording, {} s", t.as_secs()));
-            ui.same_line_with_spacing(0.0, space::WORD);
         }
         bar::gap(ui);
         let live = app.profiler.shown == Shown::Live;
         let away = (!live).then_some("A kept recording is shown");
+        let no_frames = away.or_else(|| app.profiler.live().frames.is_empty().then_some("No frames to keep yet"));
         let held = app.profiler.held();
         let (icon, does) = if held { (Icon::Play, "Lets the strip go on") } else { (Icon::Pause, "Stops the strip where it is, and stops asking the game") };
         if Tool::new("profiler-hold", icon, "Hold", does).key(Bound::Own("H")).switch(held).off(away).show(ui) {
             asked = Some(Does::Hold);
         }
         bar::next(ui);
-        if Tool::new("profiler-keep", Icon::Save, "Keep these frames", "Keeps the last 30 seconds as a recording").key(Bound::Own("K")).off(away).show(ui) {
+        if Tool::new("profiler-keep", Icon::Save, "Keep these frames", "Keeps the last 30 seconds as a recording").key(Bound::Own("K")).off(no_frames).show(ui) {
             asked = Some(Does::Keep);
         }
         bar::next(ui);
@@ -283,34 +283,63 @@ impl Profiler {
         }
     }
 
-    fn against_tools(&mut self, cx: &mut Cx<'_, '_>) {
+    fn against_tools(&mut self, cx: &mut Cx<'_, '_>, labels: bool) {
         let (ui, app) = (cx.ui, &mut *cx.app);
         let kept = matches!(app.profiler.shown, Shown::Kept(_));
         let good = matches!(&app.profiler.shown, Shown::Kept(id) if app.profiler.files.is_good(id));
-        let does = "The one the level's others are held against until another is";
-        let off = (!kept).then_some("Keep a recording first: the strip moves on");
+        let does = "Use this recording as the reference for this level";
+        let off = (!kept).then_some("Keep a recording first").or_else(|| app.profiler.showing().and_then(|r| r.map()).is_none().then_some("Only a recording of one level can be its reference"));
         if Tool::new("profiler-good", Icon::Star, "Last good", does).key(Bound::Own("G")).switch(good).off(off).show(ui) {
             run(app, Does::Good);
         }
         bar::next(ui);
-        let p = &mut app.profiler;
-        let ids: Vec<(String, String)> = p.files.list().iter().map(|e| (e.id.clone(), e.head.name.clone())).collect();
-        let on = match &p.against {
-            Against::Good => 0,
-            Against::Nothing => 1,
-            Against::Kept(id) => ids.iter().position(|(i, _)| i == id).map_or(ids.len() + 2, |n| n + 2),
-        };
-        let words: Vec<&str> = ["Last good", "Nothing"].into_iter().chain(ids.iter().map(|(_, name)| name.as_str())).collect();
-        let shown = format!("Against {}", words.get(on).map_or("nothing", |w| if on < 2 { ["last good", "nothing"][on] } else { w }));
-        let tip = Tip::new("Held against", "The recording every cost is put beside").key(Bound::Own("A"));
-        if let Some(n) = Combo::new("profiler-against", tip, &shown, AGAINST_W).bar().choose(ui, &words, on) {
-            p.hold_against(match n {
-                0 => Against::Good,
-                1 => Against::Nothing,
-                n => Against::Kept(ids[n - 2].0.clone()),
-            });
+        if labels {
+            bar::word(ui, "Against");
         }
+        let p = &mut app.profiler;
+        let shown = match &p.against {
+            Against::Good => p.against_id().and_then(|id| p.files.entry(&id))
+                .map_or_else(|| "Last good".to_owned(), |e| e.head.name.clone()),
+            Against::Nothing => "No comparison".to_owned(),
+            Against::Kept(id) => p.files.entry(id).map(|e| e.head.name.clone()).unwrap_or_else(|| "No comparison".into()),
+        };
+        let tip = Tip::new("Compare with", "Compare each cost with the same cost in another recording").key(Bound::Own("A"));
+        Combo::new("profiler-against", tip, &shown, AGAINST_W).bar().list(ui, || {
+            use crate::ui::kit::menu::MenuRow;
+            for (id, name, what) in [("good", "Last good for this level", Against::Good), ("none", "No comparison", Against::Nothing)] {
+                if MenuRow::new(id, name).does("Sets the comparison for this recording").radio(p.against == what).show(ui) {
+                    p.hold_against(what);
+                }
+            }
+            if p.files.list().len() > 5 {
+                crate::ui::kit::field::search(ui, "reference", Tip::new("Find a reference", "Searches recordings by name or level"),
+                    "Recording or level", &mut self.find_reference, 224.0);
+            } else {
+                self.find_reference.clear();
+            }
+            let find = self.find_reference.trim().to_lowercase();
+            let mut reference = None;
+            for e in p.files.list() {
+                let name = &e.head.name;
+                let map = e.head.map.as_deref().unwrap_or("");
+                if !name.to_lowercase().contains(&find) && !map.to_lowercase().contains(&find) {
+                    continue;
+                }
+                let same = matches!(&p.shown, Shown::Kept(id) if *id == e.id);
+                let on = matches!(&p.against, Against::Kept(id) if *id == e.id);
+                let does = format!("Compare the current costs with {name}");
+                if MenuRow::new(&format!("reference-{}", e.id), name).does(&does).radio(on).off(same.then_some("This recording is already open")).show(ui) {
+                    reference = Some(Against::Kept(e.id.clone()));
+                }
+            }
+            if let Some(what) = reference {
+                p.hold_against(what);
+            }
+        });
         bar::next(ui);
+        if labels {
+            bar::word(ui, "Line");
+        }
         let words = Line::ALL.map(|l| format!("{} fps", l.fps()));
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
         let on = Line::ALL.iter().position(|l| *l == p.line).unwrap_or(1);
@@ -345,19 +374,23 @@ impl Screen for Profiler {
         page == Page::Link(LinkPage::Profiler)
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let mut panes = vec![
             Pane::new("recordings", "Recordings", Icon::Record, Place::Left),
             Pane::new("frame", "Frame", Icon::Clock, Place::Right),
-            Pane::new("hitches", "Hitches", Icon::Warning, Place::Right),
-            Pane::new("beside", "Beside Studio", Icon::Layers, Place::Right),
-        ]
+            Pane::new("hitches", "Live hitches", Icon::Warning, Place::Right),
+        ];
+        if app.profiler.view == View::Frames && app.profiler.showing().is_some_and(|r| !r.frames.is_empty()) {
+            panes.push(Pane::new("costs", "What took the time", Icon::Profile, Place::Foot).size(236.0));
+        }
+        panes
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
             Place::Left => Some("recordings"),
             Place::Right => Some("frame"),
+            Place::Foot => Some("costs"),
             _ => None,
         }
     }
@@ -372,8 +405,12 @@ impl Screen for Profiler {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        self.keys(cx, false);
-        self.side.draw(id, cx);
+        self.keys(cx, id == "costs");
+        if id == "costs" {
+            self.frames.costs(cx);
+        } else {
+            self.side.draw(id, cx);
+        }
     }
 
     fn bars(&self, _app: &App) -> Bars {
@@ -381,10 +418,13 @@ impl Screen for Profiler {
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        let right = size::TOOL + AGAINST_W + LINE_W + 2.0 * bar::NEXT;
-        bar::ends(cx.ui, cx.room[0], right, |end| match end {
+        let controls = size::TOOL + AGAINST_W + LINE_W + 2.0 * bar::NEXT;
+        let words: f32 = ["Against", "Line"].iter().map(|s| cx.ui.calc_text_size(s)[0].ceil() + 2.0 * space::icon()).sum();
+        let labels = cx.room[0] >= controls + words + tabs::switch_width(cx.ui, &VIEWS) + size::TOOL + bar::GAP;
+        let right = controls + if labels { words } else { 0.0 };
+        bar::tools(cx.ui, "profiler-more", cx.room[0], right, |end, _| match end {
             bar::End::Left => self.record_tools(cx),
-            bar::End::Right => self.against_tools(cx),
+            bar::End::Right => self.against_tools(cx, labels),
         });
     }
 
@@ -394,7 +434,8 @@ impl Screen for Profiler {
         self.keys(cx, true);
         let (ui, room) = (cx.ui, cx.room);
         let p = &cx.app.profiler;
-        let empty = p.showing().is_none_or(|r| r.frames.is_empty() && r.memory.is_empty() && r.drawing.is_none());
+        let empty = p.showing().is_none_or(|r| r.frames.is_empty()
+            && (p.view == View::Frames || (r.memory.is_empty() && r.drawing.is_none())));
         if !empty {
             return match p.view {
                 View::Frames => self.frames.draw(cx),
@@ -402,15 +443,22 @@ impl Screen for Profiler {
                 View::Memory => self.drawing.held(cx),
             };
         }
-        if matches!(p.shown, Shown::Kept(_)) {
-            feedback::empty(ui, "profiler-reading", Icon::Clock, "Reading the recording", "It is some megabytes", None, room);
+        if matches!(p.shown, Shown::Kept(_)) && p.showing().is_some() {
+            feedback::empty(ui, "profiler-no-times", Icon::Profile, "No frame times in this recording",
+                "Choose Drawing or Memory to see other measurements, or open another recording.", None, room);
+        } else if matches!(p.shown, Shown::Kept(_)) {
+            feedback::empty(ui, "profiler-reading", Icon::Clock, "Reading the recording", "", None, room);
         } else if let Some(why) = p.trouble(Reader::Frames) {
             feedback::empty(ui, "profiler-trouble", Icon::Warning, "The game does not say", &crate::plain::told(why), None, room);
         } else if p.paired() {
-            feedback::empty(ui, "profiler-waiting", Icon::Clock, "Waiting for the first frames", "A held game shows none: let it run", None, room);
+            let act = p.held().then_some(("Resume", "Read frames from the game again"));
+            if feedback::empty(ui, "profiler-waiting", Icon::Clock, "Waiting for the first frames", "The game needs to be playing to send frames.", act, room) {
+                cx.app.profiler.hold(false);
+            }
         } else {
-            let act = Some(("Open a recording", "A recording, a bench's table of frames, or a trace"));
-            if feedback::empty(ui, "profiler-no-game", Icon::Profile, "No game is running", "Play starts one, and its frames show here", act, room) {
+            let act = Some(("Open a recording", "Open a recording, a table of frames or a trace", Bound::Own("O")));
+            let hint = "Press Play to measure the game live, or open a saved recording to compare frame times.";
+            if feedback::empty_keyed(ui, "profiler-no-game", Icon::Profile, "Find slow frames", hint, act, room) {
                 open(&mut cx.app.profiler, false);
             }
         }
@@ -435,7 +483,8 @@ impl Screen for Profiler {
             cells.push(Cell { id: "live", words: e.head.name.clone(), does: "A kept recording is shown. Press to go back to the running game", acts: true });
         }
         let hint = match (p.view, p.picked) {
-            (View::Frames, None) => "Press a frame to see what ran in it. Left and Right go along them, comma and full stop from hitch to hitch.",
+            _ if p.showing().is_none_or(|r| r.frames.is_empty()) && !p.paired() => "O opens a recording, a CSV table of frames or a JSON trace.",
+            (View::Frames, None) => "Double-click a cost to see its longest frame. Comma and full stop move between hitches.",
             (View::Frames, Some(_)) => "Esc lets the frame go. J goes to the object its costliest call was given.",
             (View::Drawing, _) => "D asks the game for the next frame.",
             (View::Memory, _) => "Read once a second while the page shows.",

@@ -28,16 +28,16 @@ work. How it looks is in [design/start.md](design/start.md).
 
 | Part | Does |
 |---|---|
-| **New** | A row for each thing that can be made. Cmd+N opens the toolbar's New list there. What needs a level or a model is off until there is a disc, and says so |
-| **Open: A level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`, Cmd+O). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
+| **New** | A row for each thing that can be made. Cmd+N opens the New dialog with Level selected. What needs a level or a model is off until there is a disc, and says so |
+| **Open: A level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`, Cmd+O). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). **Browse** takes a path or offers **Choose disc or map** and **Choose folder**. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
 | **Open: Anything, by name** | The command bar. It is on without a disc: it runs commands too |
 | **Open: A file from this computer** | A file for the package edits are saved to (`App::take_file`), as a file dropped on the window |
 | **Open: A console, phone or headset** | [Devices](design/devices.md) |
 | **Read** | [The guide](design/guide.md), and every key |
 | The foot | What the levels are read from, and **Games** |
-| **Show Home when ick opens** | Off, an ordinary launch carries on with the last session at once (`App::open_last_session`), unless the last run did not end or the session does not check out. Kept in the layout's file (`Frame::ini`, `StartHidden`) |
-| **Where you were** | [What was open](#where-you-were), the last of it large |
-| **Getting started** | The four steps done of a disc added, a level opened, something changed and the game played, and ten things to make. The bar goes once all four are done. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
+| **Show Home when ick opens** | An ordinary launch shows Home with the workspace held for **Carry on**. The option is off with fresh settings. Kept in the layout file (`Frame::ini`, `StartHidden`) |
+| **Where you were** | [What was open](#where-you-were), in a list with small pictures. With several items, the latest is large |
+| **Getting started** | The four steps and ten things to make. The cards use larger pictures when there is little or no recent work. A card opens [Getting started](design/guide.md#getting-started) with that thing picked |
 | **Needs you** | [What needs an answer](#needs-attention), each row with its button |
 | **Running now** | Each job with how far it is, and a level on its way with a cross that stops it. A press shows it where it runs (`shell::show_work`) |
 | **What's new** | What this version has that the last had not (`ui::guide::NEWS`). What was not looked at yet has a dot |
@@ -68,7 +68,7 @@ while it was open. Levels opened before there was a list come from
 
 | Action | Result |
 |---|---|
-| Press a row | Picks it. What is known of it shows at the top, with its button. Another press, or Escape, lets it go |
+| Press a row | Picks it. With several items, what is known of it shows at the top with its button. Another press, or Escape, lets it go |
 | Press it twice, or Return | Opens its level if another one is open, then its page, with the camera and what was picked as they were (`Action::OpenWork`) |
 | `1` to `5` | Opens that row |
 | Delete | Takes it off the list (`App::work_forget`). The status bar has **Put it back** until another goes |
@@ -77,8 +77,11 @@ while it was open. Levels opened before there was a list come from
 
 The top is, in this order: the session held, with **Carry on**
 ([Continue](#continue)); what is open, and **Carry on** goes back to it; the
-newest of the list, and **Carry on** opens it where it was left. With
-nothing opened yet it offers three levels to start with.
+newest of the list, and **Carry on** opens it where it was left. A single
+recent item fits in one row with **Carry on** above it. With nothing opened
+yet, **Getting started** comes first, with up to three
+levels to start with beneath it. The cards use pictures from the disc
+where available and illustrations from the kit for the other topics.
 
 ### Needs attention
 
@@ -95,8 +98,8 @@ something from being opened or played, then the rest. Five show, and
 | A job that failed | **Try again**, or Output at what it said last |
 | The problems below | Repairs it, or goes to it |
 | No tag tree yet (`App::no_tag_library`) | **Set up**: asks for the disc |
-| Sources that can be converted | **Show**: [Games](design/games.md), with the first of them picked |
-| Things to look over | **Review** |
+| Sources that can be converted, listed by edition | **Show**: [Games](design/games.md), with the first of them picked |
+| Things to look over | **Review** opens the proposals waiting for you in History |
 | An update of ick or of the game that waits for a restart | **Restart** |
 
 The page reads the same reports and checks as the pages that can put things
@@ -114,10 +117,10 @@ conversion and expected losses do not count as errors.
 | A package check failed | Current package errors in Problems | **Open package** shows the package and selects the affected item when the check names one |
 | A rules script has errors | The editor's analysis of the current text | **Open script** goes to the first error |
 
-When sources share a name, each row includes the folder or disc image
-name. If those names match too, the row shows the path within the disc
-folder. Retrying an installation or starting an update waits until the
-current installation finishes. A failed check can be repeated independently.
+The source summary counts copies of an edition together. Games identifies
+individual copies by folder or disc image. Retrying an installation or
+starting an update waits until the current installation finishes. A
+failed check can be repeated independently.
 
 The rows disappear as the checks clear.
 Job history stays in Jobs. Agents can read the same list with
@@ -133,8 +136,9 @@ Map Pack, the tag store, or the saved folder's or loose map's own list
 (`LevelCheck::Found`). Otherwise the open checks it
 (`LevelCheck::Unchecked`, `ContinuePlan::check_line`). **Only the level**
 opens the level without its documents and layout. When the source is gone,
-**Find it** asks for the disc. After a run that did not end, **Start safe**
-stands beside it ([frame.md](frame.md#the-session-and-a-safe-start)).
+**Find it** asks for the disc. If the same workspace is implicated in two
+unexpected exits, **Start safe** stands beside **Carry on**
+([frame.md](frame.md#the-session-and-a-safe-start)).
 
 | Check | Result |
 |---|---|
@@ -154,8 +158,8 @@ Opening anything else makes that the session saved at the next close.
 A window run journals its unsaved string drafts as they change to
 `<data>/studio/drafts.json` (`app/draft_journal.rs`,
 `StringDrafts::persist`): each with its map, package, language, key, text
-and when it changed. The workspace session is written only at a clean
-close, so the journal is what carries typed text past a crash.
+and when it changed. The workspace checkpoint keeps its undo and redo
+stacks. If the journal contains a newer draft, Home offers that text.
 
 | Step | Result |
 |---|---|
@@ -169,7 +173,7 @@ A second Studio on the same data folder (its run marker alive) neither
 sets the journal aside nor journals.
 
 A start that names what to show (`--map`, `--disc`, `--tool`, ...) opens that page
-in front of it. A restart's `--restore` applies at once. Agents read the
+in front of it. A plain launch and a relaunch reopen the workspace. Agents read the
 page with `get_started.read` and run Continue with `get_started.continue`
 ([agent API](agent-api/agent-api.md#get_startedread-and-get_startedcontinue)).
 The safe start and saving are in [frame.md](frame.md#the-session-and-a-safe-start).

@@ -13,8 +13,8 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
-    GizmoSurface, Gpu, Over, StageAction, ViewportView, bsp_area, bsp_whole, building_tool, cinematics, creatures, daylight, encounters, event_tool,
-    fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sky_tool, terrain_tool, water_tool,
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, camera_tool, camera_track, cinematics, creatures, daylight, encounters, event_tool,
+    fog_tool, game_setup, ghost, light_tool, measure_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sculpt, sky_tool, terrain_tool, water_tool,
 };
 
 /// What the tools keep between frames.
@@ -22,16 +22,22 @@ use super::{
 pub(crate) struct ToolView {
     /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
     pub(crate) whole: bsp_whole::WholeInput,
+    /// The sculpt brush over the part opened by itself.
+    sculpt: sculpt::SculptBrush,
     /// Edit mode's pointer, hover and gizmo drag.
     pub(super) mesh: mesh_tool::MeshInput,
     daylight: daylight::Daylight,
-    /// The time-of-day bar stays away: the picture's screen has bars of its
+    /// The sun and moon handles stay away: the picture's screen has bars of its
     /// own.
     pub(crate) no_daylight: bool,
     /// The Building tool's press ([`building_tool`]).
     pub(crate) building: building_tool::BuildingInput,
     /// The Event tool's press ([`event_tool`]).
     pub(crate) event: event_tool::EventInput,
+    /// What is measured ([`measure_tool`]).
+    pub(crate) measure: measure_tool::MeasureInput,
+    /// The Camera tool's cameras ([`camera_tool`]).
+    pub(crate) camera: camera_tool::CameraInput,
     /// The Squad tool's press ([`encounters`]).
     pub(crate) squad: encounters::SquadInput,
     /// The Creature tool's press ([`creatures`]).
@@ -44,16 +50,22 @@ pub(crate) struct ToolView {
 
 impl ToolView {
     pub(super) fn ate_right(&self) -> bool {
-        self.whole.ate_right() || cinematics::ate_right()
+        self.whole.ate_right() || camera_track::ate_right() || cinematics::ate_right()
     }
 
     pub(super) fn ate_wheel(&self) -> bool {
-        self.whole.ate_wheel()
+        self.whole.ate_wheel() || camera_track::ate_wheel()
     }
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
         self.event.drawing() || self.building.dragging() || self.squad.dragging() || self.creature.under_way() || self.sky.dragging() || self.whole.under_way()
+    }
+
+    /// Escape is a tool's on the picture: it puts back what is dragged, or
+    /// clears what is measured.
+    pub(crate) fn takes_escape(&self) -> bool {
+        self.under_way() || self.measure.holds()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -63,11 +75,17 @@ impl ToolView {
 
     /// Every tool's marks in world space.
     pub(super) fn world(&self, desk: &Desk<'_>, frame: usize, marks: &mut Marks) {
-        cinematics::world(desk, marks);
+        if self.camera.on {
+            self.camera.world(desk, marks);
+        } else {
+            cinematics::world(desk, marks);
+        }
+        camera_track::world(marks);
         water_tool::world(desk, marks);
         terrain_tool::world(desk, marks);
         self.building.world(desk, marks);
         path_tool::world(desk, marks);
+        blockout::world(desk, marks);
         bsp_area::world(desk, frame, marks);
         mesh_tool::world(desk, &self.mesh, marks);
         encounters::world(desk, marks);
@@ -85,8 +103,11 @@ pub(super) fn focus(_desk: &Desk<'_>, _focus: &mut picture_marks::Focus) {}
 
 pub(super) fn begin(_ui: &Ui, _stage: &dyn Stage, _over: &Over<'_>, _actions: &mut Vec<StageAction>) {}
 
-pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
-    cinematics::overlay(ui, desk, over.camera, over.rect(), over.by_game);
+pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>, cameras: bool) {
+    if !cameras {
+        cinematics::overlay(ui, desk, over.camera, over.rect(), over.by_game);
+    }
+    camera_track::overlay(ui, over.camera, over.rect(), over.by_game);
     encounters::overlay(ui, desk, over.camera, over.rect(), over.by_game);
     creatures::overlay(ui, desk, over.camera, over.rect());
     game_setup::overlay(ui, desk, over.camera, over.rect(), over.by_game);
@@ -112,6 +133,8 @@ impl ViewportView {
         let Over { camera, origin, size, by_game } = *over;
         // The people of a cinematic, under every handle.
         self.ghosts(ui, &*stage, gpu, over, free);
+        // The sculpt brush, while it is on (viewport/sculpt.rs).
+        let (over_brush, using_brush) = self.tools.sculpt.run(ui, stage, origin, size, camera);
         // The whole BSP: its selection gestures, drags and paint
         // (viewport/bsp_whole.rs).
         let (over_whole, using_whole) = self.tools.whole.run(ui, stage, origin, size, camera, free);
@@ -119,6 +142,8 @@ impl ViewportView {
         self.mesh_overlay(ui, &stage.desk(), GizmoSurface::Viewport, camera, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, &stage.desk(), camera, origin, size, by_game);
+        // Block-out mode: the grid, the gauges and the Draft preview.
+        blockout::overlay(ui, &stage.desk(), camera, origin, size, None, by_game);
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         pool_tool::overlay(ui, stage, camera, origin, size);
@@ -134,10 +159,14 @@ impl ViewportView {
         self.tools.building.overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The Path tool's curves and points.
         path_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
-        // The time-of-day bar along the foot and the sun's handle in the sky.
+        // What is measured, with any tool in hand.
+        self.measured(ui, &*stage, over);
+        // The level's own cameras, with the Camera tool.
+        self.level_cameras(ui, &*stage, over);
+        // The sun and moon handles in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
-        (over_whole || over_day, using_whole || using_day)
+        (over_brush || over_whole || over_day, using_brush || using_whole || using_day)
     }
 
     pub(super) fn hover_rest(
@@ -155,7 +184,7 @@ impl ViewportView {
     pub(super) fn tool_takes(&mut self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
         // The Path tool, except from a tool armed for one click
         // (viewport/path_tool.rs).
-        if !self.tool_armed() && path_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
+        if !self.tool_armed() && path_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size, &mut self.path_trim) {
             return true;
         }
         // (viewport/water_tool.rs)
@@ -193,8 +222,21 @@ impl ViewportView {
         if self.building_input(stage, pointer, press, free, size) {
             return true;
         }
+        // Block-out's tools place, pick and resize brushes
+        // (viewport/blockout.rs).
+        if blockout::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
+            return true;
+        }
         // (viewport/event_tool.rs)
         if self.event_input(stage, pointer, Press { double, ..press }, free, size) {
+            return true;
+        }
+        // (viewport/measure_tool.rs)
+        if self.measure_input(stage, pointer, press, free) {
+            return true;
+        }
+        // (viewport/camera_tool.rs)
+        if self.level_camera_input(stage, pointer, press, free, size) {
             return true;
         }
         // The Squad tool (viewport/encounters.rs).
@@ -219,6 +261,10 @@ impl ViewportView {
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
+        // The open camera track's handles, once it rides on a placement.
+        if let Some(used) = self.camera_track_gizmo(ui, stage, camera, origin, size, view, proj) {
+            return Some(used);
+        }
         // A package cinematic's points and flags, when one is shown.
         if let Some(used) = self.authored_gizmo(ui, stage, camera, origin, size, view, proj) {
             return Some(used);

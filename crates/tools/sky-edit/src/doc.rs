@@ -13,14 +13,12 @@ use crate::{Colour, Number, Result, bad, within};
 pub const MAX_LAYERS: usize = 32 + MAX_PIECES;
 /// The most fog areas a map has.
 pub const MAX_FOGS: usize = 64;
-/// The longest text of its clouds with depth.
-const MAX_DEPTH: usize = 8 * 1024;
 /// Names the parts of a sky have, so no layer and no fog may.
 pub(crate) const PARTS: [&str; 9] = ["day", "sun", "sky", "light", "rain", "snow", "lightning", "wind", "weather"];
 
 /// A map's sky and air.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(from = "Saved")]
 pub struct Sky {
     pub day: Day,
     pub sun: Sun,
@@ -44,11 +42,60 @@ pub struct Sky {
     pub fog: Vec<Fog>,
     pub weather: Weather,
     pub wind: Wind,
-    /// The clouds with depth a build puts in a map made here, as the text of a
-    /// `clds` tag's source, its `fields:` alone; empty for none.
-    /// Any other level has its own ones in a package.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub depth: String,
+}
+
+/// A document as a file has it. One may have its clouds twice, painted and as
+/// the text of a layer with depth (`depth`), the painted ones hidden: a sky
+/// has one set, so it is read as the painted ones, shown.
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Saved {
+    day: Day,
+    sun: Sun,
+    backdrop: Backdrop,
+    horizon: bool,
+    turn: f32,
+    follows: f32,
+    layers: Vec<Layer>,
+    light: Lit,
+    fog: Vec<Fog>,
+    weather: Weather,
+    wind: Wind,
+    depth: String,
+}
+
+impl Default for Saved {
+    fn default() -> Saved {
+        let Sky { day, sun, backdrop, horizon, turn, follows, layers, light, fog, weather, wind } = Sky::default();
+        Saved { day, sun, backdrop, horizon, turn, follows, layers, light, fog, weather, wind, depth: String::new() }
+    }
+}
+
+impl From<Saved> for Sky {
+    fn from(saved: Saved) -> Sky {
+        let Saved { day, sun, backdrop, horizon, turn, follows, layers, light, fog, weather, wind, depth } = saved;
+        let mut sky = Sky { day, sun, backdrop, horizon, turn, follows, layers, light, fog, weather, wind };
+        if !depth.is_empty() {
+            sky.take_in(&depth);
+        }
+        sky
+    }
+}
+
+impl Sky {
+    /// Takes in the clouds a file has beside the painted ones.
+    fn take_in(&mut self, depth: &str) {
+        let hidden: Vec<bool> = self.layers.iter().filter(|l| matches!(l.kind, Kind::Clouds(_))).map(|l| l.hidden).collect();
+        if hidden.is_empty() {
+            let Ok((had, _)) = sky_clouds::tag::read_source(depth) else { return };
+            let clouds = Clouds { cover: had.coverage.into(), height: had.altitude.max(1.0).into(), ..Clouds::default() };
+            self.layers.push(Layer::new(self.new_id("clouds"), Kind::Clouds(clouds)));
+        } else if hidden.iter().all(|hidden| *hidden) {
+            for layer in self.layers.iter_mut().filter(|l| matches!(l.kind, Kind::Clouds(_))) {
+                layer.hidden = false;
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -431,7 +478,6 @@ impl Default for Sky {
             fog: Vec::new(),
             weather: Weather::default(),
             wind: Wind::default(),
-            depth: String::new(),
         }
     }
 }
@@ -642,11 +688,6 @@ impl Sky {
             if ids[..i].contains(id) {
                 return Err(bad("sky", format!("two are called {id:?}")));
             }
-        }
-        // Fields and no more: a source may also take a tag from another map.
-        let fields = |text: &str| text.strip_prefix("fields:\n").is_some_and(|rest| rest.lines().all(|l| l.starts_with("  ")));
-        if !self.depth.is_empty() && (self.depth.len() > MAX_DEPTH || !fields(&self.depth)) {
-            return Err(bad("clouds with depth", "they are the fields of a clds tag, a line each under `fields:`"));
         }
         self.day.check()?;
         within("sky's turn", self.turn, -360.0, 360.0)?;

@@ -97,6 +97,17 @@ fn finish(api: &mut Api, app: &mut App, set: u64) -> Value {
     panic!("set {set} did not finish");
 }
 
+fn finish_picture(api: &mut Api, app: &mut App, id: u64) -> Value {
+    for _ in 0..2000 {
+        let r = call(api, app, m::MAKE_PICTURE_RESULT, json!({"id": id}));
+        if r["state"] != "running" {
+            return r;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("picture run {id} did not finish");
+}
+
 /// The every-method test's setup for a `make.*` method.
 pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     let map = t.path("textured.map");
@@ -104,6 +115,31 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
     fake(app, t);
     import_tests::package(&t.path("data/packages/mine"), "mine");
+    if name == m::MAKE_STAGE {
+        std::fs::create_dir_all(t.path("out")).unwrap();
+        let png = bitmap_edit::encode_png(2, 2, &[1, 2, 3, 125].repeat(4)).unwrap();
+        std::fs::write(t.path("out/badge.png"), png).unwrap();
+        return;
+    }
+    if name.starts_with("make.picture.") {
+        if name != m::MAKE_PICTURE_OPEN {
+            call(api, app, m::MAKE_PICTURE_OPEN, json!({}));
+            if matches!(name, m::MAKE_PICTURE_REFERENCE_SET) {
+                call(api, app, m::MAKE_PICTURE_REFERENCE_ADD, json!({"target": {"kind": "bitmap", "bitmap": "floor"}}));
+            }
+            let needs_run = matches!(name, m::MAKE_PICTURE_RESULT | m::MAKE_PICTURE_PICK | m::MAKE_PICTURE_MORE | m::MAKE_PICTURE_STOP | m::MAKE_PICTURE_KEEP);
+            if needs_run || matches!(name, m::MAKE_PICTURE_QUOTE | m::MAKE_PICTURE_START) {
+                call(api, app, m::MAKE_PICTURE_DRAFT, json!({"notes": "A round badge", "size": [8, 8], "package": "mine", "tag": "ui\\badge"}));
+                call(api, app, m::MAKE_PICTURE_QUOTE, json!({}));
+            }
+            if needs_run {
+                let id = call(api, app, m::MAKE_PICTURE_START, json!({}))["id"].as_u64().unwrap();
+                let result = finish_picture(api, app, id);
+                assert_eq!(result["state"], "done", "{result}");
+            }
+        }
+        return;
+    }
     std::fs::create_dir_all(t.path("out")).unwrap();
     std::fs::write(t.path("out/gen.go"), SCRIPT).unwrap();
     if matches!(name, m::MAKE_LIKE_RESULT | m::MAKE_LIKE_KEEP) {
@@ -121,6 +157,182 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+#[test]
+fn make_picture_uses_words_for_disc_art_and_pixels_for_a_picked_file() {
+    let t = Temp::new("make-picture");
+    let (mut api, mut app, requests) = open(&t);
+    let target = json!({"kind": "bitmap", "bitmap": "floor"});
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_OPEN, json!({"target": target}));
+    assert_eq!(draft["references"][0]["protected"], true);
+    assert_eq!(draft["references"][0]["send_pixels"], true);
+    assert_eq!(draft["references"][0]["picked"], false);
+    assert!(app.make_picture_start_window().unwrap_err().starts_with("ai.disc_upload"));
+    assert!(draft["run"].is_null());
+    let protected = crate::api::tools::check_window(&app).unwrap_err();
+    assert_eq!(protected.data.unwrap()["why"], "ai.disc_upload");
+    assert!(!app.maker.from_api, "the owner gets the window back after an API call");
+
+    let reference = t.path("own.png");
+    let png = bitmap_edit::encode_png(1, 1, &[82, 102, 122, 240]).unwrap();
+    std::fs::write(&reference, png).unwrap();
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_ADD, json!({"file": reference}));
+    assert_eq!(draft["references"][1]["protected"], false);
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index": 1, "role": "colours"}));
+    assert_eq!(draft["references"][1]["role"], "colours");
+    call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"notes": "An angular badge", "package": "mine", "tag": "ui\\badge"}));
+
+    let quote = call(&mut api, &mut app, m::MAKE_PICTURE_QUOTE, json!({}));
+    assert_eq!(quote["source"], "fake");
+    assert_eq!(quote["size"], json!([4, 4]));
+    assert_eq!(quote["count"], 1);
+    assert_eq!(quote["alternatives"], 4);
+    assert!(requests.lock().unwrap().is_empty());
+
+    let err = api.call(&mut app, m::MAKE_PICTURE_START, json!({})).unwrap_err();
+    assert_eq!(err.code, code::REFUSED);
+    assert_eq!(err.data.unwrap()["error"], "ai.disc_upload");
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_START, json!({"confirm": true}))), code::INVALID_PARAMS);
+    assert!(requests.lock().unwrap().is_empty());
+
+    let started = api.call_as_chat(&mut app, m::MAKE_PICTURE_START, json!({"words_only": true}), None).unwrap();
+    let id = started["id"].as_u64().unwrap();
+    let result = finish_picture(&mut api, &mut app, id);
+    assert_eq!(result["state"], "done", "{result}");
+    assert_eq!(result["alternatives"].as_array().unwrap().len(), 4);
+    assert_eq!(result["outputs"].as_array().unwrap().len(), 1);
+    let before = call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"before":true}));
+    assert_eq!(before["before"], true);
+    let result = call(&mut api, &mut app, m::MAKE_PICTURE_PICK, json!({"index":2}));
+    assert_eq!(call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({}))["before"], false);
+    assert_eq!(result["picked"], 2);
+    assert_eq!(result["outputs"][0]["path"], result["alternatives"][2]["path"]);
+    assert!(api.call(&mut app, m::MAKE_PICTURE_PICK, json!({"index":4})).is_err());
+    let still = call(&mut api, &mut app, m::MAKE_PICTURE_RESULT, json!({}));
+    assert_eq!(still["picked"], 2);
+    let output = result["outputs"][0]["path"].as_str().unwrap();
+    let (w, h, _) = bitmap_edit::decode_png(&std::fs::read(output).unwrap()).unwrap();
+    assert_eq!((w, h), (4, 4));
+    {
+        let sent = requests.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].references.len(), 1);
+        assert!(sent[0].prompt.contains("An angular badge"));
+        assert!(sent[0].prompt.contains("4 by 4"), "{}", sent[0].prompt);
+    }
+    call(&mut api, &mut app, m::MAKE_PICTURE_KEEP, json!({"id": id}));
+    let kept = call(&mut api, &mut app, m::MAKE_PICTURE_RESULT, json!({"id": id}));
+    assert!(kept["kept"].is_object(), "{kept}");
+    let refusal = crate::api::scope::chat_refusal(m::MAKE_PICTURE_KEEP).unwrap();
+    assert_eq!(refusal.data.unwrap()["why"], "owner_only");
+}
+
+#[test]
+fn picture_draft_view_and_more_do_not_start_a_job_or_grant_a_pick() {
+    let t = Temp::new("picture-more");
+    let (mut api, mut app, requests) = open(&t);
+    call(&mut api, &mut app, m::MAKE_PICTURE_OPEN, json!({}));
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"notes":"A blue badge", "size":[8,8], "view":"flat", "part":null}));
+    assert_eq!(draft["view"], "flat");
+    assert!(draft["part"].is_null());
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_DRAFT, json!({"before":true}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_DRAFT, json!({"view":"grid"}))), code::INVALID_PARAMS);
+    assert!(api.call(&mut app, m::MAKE_PICTURE_DRAFT, json!({"view":"model", "part":0})).is_err());
+    assert_eq!(call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({}))["view"], "flat");
+    let id = call(&mut api, &mut app, m::MAKE_PICTURE_START, json!({}))["id"].as_u64().unwrap();
+    assert_eq!(finish_picture(&mut api, &mut app, id)["state"], "done");
+    call(&mut api, &mut app, m::MAKE_PICTURE_PICK, json!({"id":id, "index":1}));
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_MORE, json!({"id":id}));
+    assert_eq!(draft["references"].as_array().unwrap().len(), 1);
+    assert_eq!(draft["references"][0]["picked"], false);
+    assert_eq!(draft["run"], id);
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn stop_still_finds_the_job_after_edits_to_the_next_request() {
+    let t = Temp::new("picture-stop");
+    let (mut api, mut app, _) = open(&t);
+    let (source, go) = FakeSource::gated();
+    app.imagegen.set_source(Arc::new(source));
+    call(&mut api, &mut app, m::MAKE_PICTURE_OPEN, json!({}));
+    call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"notes":"A blue badge", "size":[8,8]}));
+    let started = call(&mut api, &mut app, m::MAKE_PICTURE_START, json!({}));
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"notes":"A green badge"}));
+    assert_eq!(draft["run"], started["id"]);
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_DRAFT, json!({"size":[4,4]}))), code::REFUSED);
+    let reference = json!({"target":{"kind":"bitmap","bitmap":"floor"}});
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_ADD, reference);
+    assert_eq!(draft["run"], started["id"]);
+    assert_eq!(draft["references"][0]["picked"], false);
+    let stopped = call(&mut api, &mut app, m::MAKE_PICTURE_STOP, json!({}));
+    drop(go);
+    assert_eq!(stopped["id"], started["id"]);
+    assert_eq!(stopped["state"], "stopped");
+    assert!(stopped["kept"].is_null());
+}
+
+#[test]
+fn make_picture_reference_edits_keep_unknown_and_marked_files_protected() {
+    let t = Temp::new("make-picture-origin");
+    let (mut api, mut app, requests) = open(&t);
+    call(&mut api, &mut app, m::MAKE_PICTURE_OPEN, json!({}));
+    let target = json!({"kind": "bitmap", "bitmap": "floor"});
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_ADD, json!({"target": target, "role": "shape"}));
+    assert_eq!(draft["references"][0]["protected"], true);
+    assert_eq!(draft["references"][0]["role"], "shape");
+
+    let unknown = t.path("data/studio/unmarked.png");
+    std::fs::create_dir_all(unknown.parent().unwrap()).unwrap();
+    let png = bitmap_edit::encode_png(1, 1, &[11, 12, 13, 255]).unwrap();
+    std::fs::write(&unknown, &png).unwrap();
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index": 8, "remove": true}))), code::INVALID_PARAMS);
+    call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index": 0, "remove": true}));
+
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_ADD, json!({"file": unknown}));
+    assert_eq!(draft["references"][0]["protected"], true);
+    call(&mut api, &mut app, m::MAKE_PICTURE_DRAFT, json!({"notes": "A square badge", "tag": "ui\\square", "package": "mine"}));
+    let err = api.call(&mut app, m::MAKE_PICTURE_START, json!({})).unwrap_err();
+    assert_eq!(err.code, code::REFUSED);
+    assert_eq!(err.data.unwrap()["error"], "ai.disc_upload");
+
+    let marked = t.path("copy.png");
+    std::fs::write(&marked, ::content::disc_mark::seal_png(&png).unwrap()).unwrap();
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_ADD, json!({"file": marked}));
+    assert_eq!(draft["references"].as_array().unwrap().len(), 2);
+    assert_eq!(draft["references"][1]["protected"], true);
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index": 0, "remove": true}));
+    assert_eq!(draft["references"].as_array().unwrap().len(), 1);
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index": 0, "send_pixels": false}));
+    assert_eq!(draft["references"][0]["send_pixels"], false);
+    app.maker.ui.picture.as_mut().unwrap().references[0].picked = true;
+    let draft = call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index":0, "send_pixels":true}));
+    assert_eq!(draft["references"][0]["picked"], false);
+    assert!(app.make_picture_start_window().unwrap_err().starts_with("ai.disc_upload"));
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index":0, "picked":true}))), code::INVALID_PARAMS);
+    call(&mut api, &mut app, m::MAKE_PICTURE_REFERENCE_SET, json!({"index":0, "send_pixels":false}));
+    call(&mut api, &mut app, m::MAKE_PICTURE_QUOTE, json!({}));
+    assert!(requests.lock().unwrap().is_empty());
+    let id = call(&mut api, &mut app, m::MAKE_PICTURE_START, json!({}))["id"].as_u64().unwrap();
+    let result = finish_picture(&mut api, &mut app, id);
+    assert_eq!(result["state"], "done", "{result}");
+    assert!(requests.lock().unwrap()[0].references.is_empty());
+}
+
+#[test]
+fn make_picture_paid_sources_leave_the_start_to_the_owner() {
+    let t = Temp::new("make-picture-paid");
+    let (mut api, mut app, _) = open(&t);
+    call(&mut api, &mut app, m::MAKE_PICTURE_OPEN, json!({"target": {"kind": "bitmap", "bitmap": "floor"}}));
+    app.imagegen.set_source(Arc::new(crate::imagegen::openai::OpenAi::default()));
+    use crate::api::tools::gate::owner_refusal;
+    assert!(owner_refusal(&app, m::MAKE_PICTURE_START, &json!({})).is_none());
+    let paid = owner_refusal(&app, m::MAKE_PICTURE_START, &json!({"words_only": true})).unwrap();
+    assert_eq!(paid.code, code::REFUSED);
+    assert_eq!(paid.data.unwrap()["why"], "paid");
+    app.maker.ui.picture.as_mut().unwrap().provider = Some("codex");
+    assert!(owner_refusal(&app, m::MAKE_PICTURE_START, &json!({"words_only": true})).is_none());
 }
 
 #[test]
@@ -190,7 +402,7 @@ fn keep_imports_the_candidate_with_its_provenance_and_the_chat_may_not() {
     assert!(prov.contains("\"traits\"") && prov.contains("never sent"), "{prov}");
     assert!(t.path("data/packages/mine/bitmaps/made.png").is_file());
     assert!(code_of(api.call(&mut app, m::MAKE_LIKE_KEEP, json!({"set": set, "candidate": 9, "package": "mine", "tag": "ui\\x"}))) == code::INVALID_PARAMS);
-    // The Chat's socket refuses both Keeps.
+    // The assistant's socket refuses both Keeps.
     for method in [m::MAKE_LIKE_KEEP, m::MAKE_CODE_KEEP] {
         assert!(crate::api::scope::chat_refusal(method).is_some(), "{method}");
     }
@@ -223,11 +435,13 @@ fn make_code_ask_carries_the_contract_and_the_traits() {
     let text = r["request"].as_str().unwrap();
     assert!(text.contains("--describe") && text.contains("out.png") && text.contains("a shield badge"));
     assert!(text.contains("Measured on the original: 4 by 4 pixels"));
-    assert!(r["script"].as_str().unwrap().ends_with("packages/mine/generators/badge.go"));
+    assert_eq!(
+        Path::new(r["script"].as_str().unwrap()),
+        t.path("data/packages/mine/generators/badge.go")
+    );
     assert_eq!(r["sent"], false);
     assert!(t.path("data/studio/make/request-badge/request.md").is_file());
     assert_eq!(code_of(api.call(&mut app, m::MAKE_CODE_ASK, json!({"name": "Bad Name"}))), code::INVALID_PARAMS);
-    assert_eq!(crate::app::chat_session::send_args("12345678-aaaa-bbbb-cccc-1234567890ab"), ["session", "send", "12345678"]);
 }
 
 #[cfg(target_os = "macos")]
@@ -327,7 +541,7 @@ fn make_kinds_lists_each_kind_by_classic_and_ai_bitmap_first_and_makes_nothing()
     assert_eq!(ai["state"], "ready", "{ai}");
     assert_eq!(ai["source"], "fake");
     assert!(ai["methods"].as_array().unwrap().contains(&json!("make.like")));
-    assert!(ai["input"].as_str().unwrap().contains("never a retail picture"));
+    assert!(ai["input"].as_str().unwrap().contains("picked pictures"));
     // Kinds with no generator say so; the material needs a block-out.
     for kind in ["sound", "model", "shader", "effect"] {
         let c = cell(kind, "ai");
@@ -441,4 +655,19 @@ fn a_kind_made_from_a_file_goes_in_the_package_under_its_tag() {
     assert!(app.make_import(MakeKind::Bitmap, &png, "mine", "").unwrap().contains("bitmaps\\second"));
     // A kind that is not made from a file is refused.
     assert!(app.make_import(MakeKind::Shader, &png, "mine", "x").is_err());
+}
+
+#[test]
+fn make_stage_shows_the_file_and_checks_its_destination_without_writing() {
+    let t = Temp::new("make-stage");
+    let (mut api, mut app, _) = open(&t);
+    let path = t.path("sample.png");
+    std::fs::write(&path, bitmap_edit::encode_png(4, 4, &[1, 2, 3, 125].repeat(16)).unwrap()).unwrap();
+    let before = std::fs::read(t.path("data/packages/mine/package.toml")).unwrap();
+    let r = call(&mut api, &mut app, m::MAKE_STAGE, json!({"file":path,"package":"mine","kind":"icon","name":"badge"}));
+    assert_eq!(r["size"], json!([4,4]));
+    assert_eq!(r["tag"], r"ui\icons\badge");
+    assert_eq!(r["alpha"], true);
+    assert_eq!(app.maker.ui.route, crate::asset_maker::Route::File);
+    assert_eq!(std::fs::read(t.path("data/packages/mine/package.toml")).unwrap(), before);
 }

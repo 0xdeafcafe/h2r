@@ -326,10 +326,15 @@ impl App {
         lines
             .iter()
             .rev()
-            .filter_map(|l| l["text"].as_str())
-            .find_map(|t| match parse_line(t) {
-                Line::Progress { percent, .. } => Some(percent),
-                _ => None,
+            .find_map(|l| {
+                if let (Some(done), Some(total)) = (l["step"]["done"].as_u64(), l["step"]["total"].as_u64()) {
+                    return Some((done.saturating_mul(100)/total.max(1)).min(99) as u8);
+                }
+                match parse_line(l["text"].as_str()?) {
+                    Line::Progress { percent, .. } => Some(percent),
+                    Line::Starting { .. } | Line::Ended { .. } | Line::NoLightmap { .. } => Some(0),
+                    _ => None,
+                }
             })
             .unwrap_or(0)
     }
@@ -343,7 +348,7 @@ impl App {
         let file = self.light_bake.store.read(map, &data)?;
         let lights = tags::bake_lights::read(&mut open).map_err(|e| format!("the skies and light fixtures do not read ({e})"))?;
         let name = open.header().name.clone();
-        let map_checksum = tags::bake_lights::native_map_checksum(&data, &name, open.header().checksum);
+        let map_checksum = tags::bake_lights::own_map_checksum(&data, &name, open.header().checksum);
         let pairs = tags::lighting::bsp_lightmaps(&mut open).map_err(|e| format!("the BSP list does not read ({e})"))?;
         let mut inputs = Inputs {
             recipe: bake_dirty::recipe_fields(&file.resolved),

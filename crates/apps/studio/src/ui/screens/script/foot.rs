@@ -2,6 +2,9 @@
 //! answers, and the working copy an outside editor has.
 
 #[cfg(feature = "native")]
+use std::time::{Duration, Instant};
+
+#[cfg(feature = "native")]
 use dear_imgui_rs::Key;
 use dear_imgui_rs::Ui;
 
@@ -12,6 +15,9 @@ use crate::app::script_edit::{Outcome, Refusal, Report};
 #[cfg(feature = "native")]
 use crate::app::{Action, App, ScriptAction};
 #[cfg(feature = "native")]
+use crate::play::need::{self, Need};
+#[cfg(feature = "native")]
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 #[cfg(feature = "native")]
@@ -97,7 +103,15 @@ pub(super) fn problems(cx: &mut Cx<'_, '_>, wrong: &[Wrong]) {
 pub(super) struct Game {
     #[cfg(feature = "native")]
     expression: String,
+    /// Asked before there was a game, and when: it is asked again once the
+    /// game that starts for it has the level.
+    #[cfg(feature = "native")]
+    due: Option<(String, Instant)>,
 }
+
+/// How long the ask for a game takes to be seen as one that waits.
+#[cfg(feature = "native")]
+const TAKEN: Duration = Duration::from_secs(2);
 
 #[cfg(not(feature = "native"))]
 impl Game {
@@ -110,31 +124,65 @@ impl Game {
 impl Game {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
+        let now = Instant::now();
         let paired = cx.app.game_paired();
-        let off = if !paired {
+        let waiting = need::waiting(cx.app);
+        let starts = !paired && need::can_wait(cx.app, Need::Script);
+        match &self.due {
+            Some((expression, _)) if paired && waiting.is_none() => {
+                cx.actions.push(Action::Script(ScriptAction::Eval { expression: expression.clone(), ty: None }));
+                self.due = None;
+            }
+            // It was dropped, or the game did not start.
+            Some((_, at)) if waiting.is_none() && now.saturating_duration_since(*at) > TAKEN => self.due = None,
+            _ => {}
+        }
+        let off = if self.due.is_some() {
+            Some(waiting.unwrap_or(Need::Script).reason())
+        } else if !paired && !starts {
             Some("Play the level first: the running game answers")
         } else if self.expression.trim().is_empty() {
             Some("Type an expression first")
         } else {
             None
         };
-        let does = "The running game works it out, with its globals as they are now, and changes nothing";
+        let does = if starts {
+            "Starts the game at rest on this level, and asks it once it is ready"
+        } else {
+            "The running game works it out, with its globals as they are now, and changes nothing"
+        };
         let run = Button::new("script-eval-run", "Ask the game", does).beside_field().off(off);
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y + space::EDGE]);
-        let w = (room[0] - 2.0 * space::EDGE - space::WORD - run.natural(ui)).max(80.0);
-        // Return leaves the field in the frame it is pressed.
-        TextField::new("script-eval", Tip::new("Expression", "What to work out, as a script has it"), "An expression, such as (+ 1 2)", w).show(ui, &mut self.expression);
-        let entered = ui.is_item_deactivated() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if (run.show(ui) || entered) && off.is_none() {
-            cx.actions.push(Action::Script(ScriptAction::Eval { expression: self.expression.trim().to_owned(), ty: None }));
+        let w = (room[0] - 2.0 * space::edge() - space::word() - run.natural(ui)).max(80.0);
+        let ask = bar::action_group_spaced(ui, space::word(), |row| {
+            let entered = row.item(w, |ui| {
+                TextField::new("script-eval", Tip::new("Expression", "What to work out, as a script has it"), "An expression, such as (+ 1 2)", w).show(ui, &mut self.expression);
+                // Return leaves the field in the frame it is pressed.
+                ui.is_item_deactivated() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
+            });
+            row.show(run) || entered
+        });
+        if ask && off.is_none() {
+            let expression = self.expression.trim().to_owned();
+            if !starts {
+                cx.app.pairing.reads_game(now);
+                cx.actions.push(Action::Script(ScriptAction::Eval { expression, ty: None }));
+            } else {
+                match need::ask(cx.app, Need::Script) {
+                    Ok(()) => self.due = Some((expression, now)),
+                    Err(why) => cx.app.error(why),
+                }
+            }
         }
-        let top = y + space::EDGE + size::FIELD + space::ICON;
+        let starting = self.due.is_some().then(|| waiting.unwrap_or(Need::Script).reason());
+        let top = ui.item_rect_max()[1] + space::icon();
         end_at(ui, [x, top]);
         scroll(ui, "##script-eval-said", [room[0], (y + room[1] - top).max(1.0)], || match &cx.app.scripts.evaluated {
+            _ if starting.is_some() => words_in(ui, starting.unwrap_or_default()),
             Some((expression, Ok(value))) => say(ui, Level::Done, &format!("{expression} is {value}")),
             Some((expression, Err(why))) => say(ui, Level::Error, &format!("The game did not answer {expression}: {why}")),
+            None if starts => words_in(ui, "No game is running. One starts at rest on this level when you ask."),
             None if !paired => words_in(ui, "No game is running. Play the level, and its scripts and globals can be asked for here."),
             None => words_in(ui, "A script's name in brackets runs it for its value. A global's name alone gives what it holds."),
         });
@@ -170,16 +218,17 @@ pub(super) fn working(cx: &mut Cx<'_, '_>) {
         }
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
-        if Button::new("script-copy-save", "Save to the level", "Compiles what changed in it into the level, as one step to undo").tone(Tone::Primary).off(none).show(ui)
-        {
-            act = Some(ScriptAction::CompileWorking);
-        }
-        ui.same_line_with_spacing(0.0, space::WORD);
-        let off = none.or(app.can_apply_script_to_test().err());
-        if Button::new("script-copy-test", "Put it in the test", "Saves it to the level and loads the level again in the running test").off(off).show(ui) {
-            act = Some(ScriptAction::ApplyWorkingToTest);
-        }
-        end_at(ui, [x, y + space::ICON + size::BUTTON + space::ICON]);
+        bar::action_group_spaced(ui, space::word(), |row| {
+            if row.show(Button::new("script-copy-save", "Save to the level", "Compiles what changed in it into the level, as one step to undo").tone(Tone::Primary).off(none))
+            {
+                act = Some(ScriptAction::CompileWorking);
+            }
+            let off = none.or(app.can_apply_script_to_test().err());
+            if row.show(Button::new("script-copy-test", "Put it in the test", "Saves it to the level and loads the level again in the running test").off(off)) {
+                act = Some(ScriptAction::ApplyWorkingToTest);
+            }
+        });
+        end_at(ui, [x, ui.item_rect_max()[1] + space::icon()]);
         for (n, p) in w.problems.iter().enumerate() {
             let at = &p.range.start;
             let level = if p.severity == hs::ide::severity::ERROR { Level::Error } else { Level::Warning };

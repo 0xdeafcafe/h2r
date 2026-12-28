@@ -98,7 +98,7 @@ fn a_bake_job_runs_the_command_parses_its_phases_and_asks_the_reload() {
     let data = t.path().join("data");
     assert_eq!(
         args.lines().collect::<Vec<_>>(),
-        ["lighting", "lightmaps", "ascension", "--bsp", "0", "--tier", "standard", "--data", data.to_str().unwrap()]
+        ["lighting", "lightmaps", "ascension", "--bsp", "0", "--tier", "standard", "--page-progress", "--data", data.to_str().unwrap()]
     );
     let v = s.json(app.light_bake.run(id).unwrap(), &app.light_bake.reload);
     assert_eq!(v["bsps"][0]["state"], "baked");

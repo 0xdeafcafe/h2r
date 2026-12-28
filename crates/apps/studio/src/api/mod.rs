@@ -42,12 +42,16 @@ mod change_rows;
 pub(crate) mod blockout;
 mod blockout_doc;
 mod structure;
+mod upscale;
 mod building;
 mod blockout_edit;
 mod plan;
 mod concepts;
 mod look;
+#[cfg(all(feature = "native", debug_assertions))]
+mod look_values;
 mod level_values;
+mod own_tags;
 mod light_bake;
 pub(crate) mod checks;
 mod problems;
@@ -58,12 +62,14 @@ mod stage;
 mod stage_act;
 pub(crate) mod stage_checks;
 mod collision;
+mod controls;
 mod colour_sets;
 mod colours;
 pub(crate) mod command;
 mod campaign_evolved_scan;
 mod campaign_evolved_import;
 mod sandbox_preview;
+mod sandbox_design;
 pub(crate) mod command_methods;
 mod shader;
 mod shader_graph;
@@ -74,6 +80,7 @@ pub(crate) mod effect;
 mod fx;
 mod fonts;
 mod films;
+pub(crate) mod doing;
 mod docs;
 mod content;
 mod extract;
@@ -88,8 +95,10 @@ mod geometry;
 mod history;
 mod hud;
 pub(crate) mod hud_kit;
+mod menus;
 mod image_gen;
 mod asset_maker;
+pub(crate) mod assistant;
 mod codex;
 mod new_asset;
 
@@ -133,6 +142,8 @@ mod skybox_list;
 mod skybox_place;
 mod skybox_view;
 mod terrain;
+pub(crate) mod tools;
+pub(crate) use tools::bring;
 mod water;
 mod inspect;
 mod world_pick;
@@ -155,7 +166,8 @@ pub(crate) mod models;
 mod names;
 mod nav;
 mod new_map;
-pub(crate) use new_map::holds_line as new_map_holds_line;
+mod devices;
+mod xbox;
 mod scenery;
 mod game;
 mod game_wait;
@@ -168,6 +180,7 @@ mod nav_mesh;
 pub(crate) mod game_link;
 mod vr_bench;
 pub(crate) mod vr_desk;
+mod vr_look;
 mod vr_editor;
 mod params;
 mod perf;
@@ -203,7 +216,7 @@ pub(crate) mod lsnd;
 mod lips;
 mod lipsync;
 mod string_ids;
-mod strings;
+pub(crate) mod strings;
 pub(crate) mod sweep;
 pub(crate) mod sound_edit;
 mod pixels;
@@ -222,6 +235,7 @@ mod ui_browse;
 mod ui_export;
 mod ui_edit;
 mod ui_retail;
+mod ui_flow;
 mod ui_rules;
 mod ui_setting;
 mod ui_screens;
@@ -245,7 +259,6 @@ mod workspace;
 mod tests;
 
 pub(crate) use history::history_command;
-pub(crate) use hud_kit::list as kit_list;
 
 pub use params::P;
 pub(crate) use params::block_name;
@@ -268,6 +281,15 @@ pub struct MethodDef {
     pub example: &'static str,
     /// Planned and not built: who builds it.
     pub planned: Option<&'static str>,
+}
+
+impl MethodDef {
+    /// The same with its texts as `say` has them: this system's words for
+    /// the machine, its keys and its password store
+    /// (`host_shell::words::fixed`). No field's name is one of those words.
+    pub(crate) fn said(self, say: impl Fn(&'static str) -> &'static str) -> MethodDef {
+        MethodDef { summary: say(self.summary), params: say(self.params), result: say(self.result), ..self }
+    }
 }
 
 const fn def(
@@ -552,8 +574,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHANGE_REVERT,
-        "Revert a change of a package's journal: each row's `before` goes back (a field's value, a whole patch, a file's bytes and its manifest entry), written and lowered as a Save is, and recorded as a new change `Reverted \"<name>\"` whose `reverts` names it. Refused (REFUSED, with why) when a later change wrote a place the change wrote (revert that one first), or a place no longer holds what the change left (a write outside the journal)",
-        r#"{"id":"string","package?":"string"}"#,
+        "Revert a change of a package's journal: each row's `before` goes back (a field's value, a whole patch, a file's bytes and its manifest entry), written and lowered as a Save is, and recorded as a new change `Reverted \"<name>\"` whose `reverts` names it. Refused (REFUSED, with why) when a later change wrote a place the change wrote (revert that one first), or a place no longer holds what the change left (a write outside the journal). With `value` in place of `id` (`change.page`'s, `p-0001/0`) that one value of the package is the game's own again, which is a new change too; the rest of its patch stays",
+        r#"{"id?":"string","value?":"string","package?":"string"}"#,
         r#"{"package":"string","reverted":"string","change":"{id,name,at,by,reverts,keys,files,count,rows}"}"#,
         r#"{"id":"c-0001","package":"kit-test"}"#,
     ),
@@ -678,16 +700,23 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_SHARE,
-        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the Chat's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again answers `created: false`; a changed one goes beside the older one",
+        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the assistant's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again sends nothing and answers `created: false`; one with other contents goes beside the older one. REFUSED when only its title, description, picture or credit changed: package.share.words sends the first three",
         r#"{"id":"string"}"#,
         r#"{"id":"string","package_id":"string","name":"string","created":"boolean"}"#,
         r#"{"id":"mine"}"#,
     ),
     def(
-        m::PACKAGE_SHARED,
-        "What Live has of a package the signed-in account shared: `nothing`, the `same` as here since `at`, or only `older` ones (`count`, the last at `at`). Reads Live's list. REFUSED when signed out or Live is unreachable",
+        m::PACKAGE_SHARE_WORDS,
+        "Send the title, description and picture that are newer here than on Live, for a package the signed-in account shared, and nothing else: what is in it, its id there and the day it was shared stay as they are. The owner's call, never the assistant's. `sent` is which of `title`, `description` and `picture` went, and is empty when Live has them all. The credit never goes this way. REFUSED with every reason package.share.check has, when Live does not have the package as it is here (package.share sends it), or with Live's own",
         r#"{"id":"string"}"#,
-        r#"{"id":"string","package_id":"string|null","on_live":"nothing|same|older","at?":"string","count?":"integer","words":"string"}"#,
+        r#"{"id":"string","package_id":"string","name":"string","sent":"[title|description|picture]"}"#,
+        r#"{"id":"mine"}"#,
+    ),
+    def(
+        m::PACKAGE_SHARED,
+        "What Live has of a package the signed-in account shared: `nothing`, the `same` as here since `at`, the same contents with other `words` than here (`newer`: which of `title`, `description`, `picture` and `credit`), or only `older` ones (`count`, the last at `at`). Reads Live's list. REFUSED when signed out or Live is unreachable",
+        r#"{"id":"string"}"#,
+        r#"{"id":"string","package_id":"string|null","on_live":"nothing|same|words|older","at?":"string","newer?":"[title|description|picture|credit]","count?":"integer","words":"string"}"#,
         r#"{"id":"mine"}"#,
     ),
     def(
@@ -706,7 +735,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHANGE_ROWS,
-        "A local package's rows, as the Changes page has them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
+        "A local package's rows, as its page shows them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
         r#"{"package?":"string"}"#,
         r#"{"package":"string","name":"string","tags":"[{tag,name,on,rows:[{row,what,reach,on}]}]","items":"[{row,kind,name,maps}]"}"#,
         r#"{"package":"scratch"}"#,
@@ -720,10 +749,17 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHANGE_PAGE,
-        "What the Changes page shows and has picked, after setting what is given: the `package` shown, its `view`, the words it is narrowed to (`find`), whose changes its history lists (`by`), the rows picked (`pick`, their `row` ids) and the entry of the history that is open (`entry`, \"\" for none; it shows the history). Each row says what it `sets` (the field in `words` and its `path`, the `game`'s value and the `package`'s), which other packages set the same field and whose value `wins`, the levels that skip it with why, and whether it `waits` for a reload. `saves_here`: new saves go to this package",
-        r#"{"package?":"string","view?":"changes|history|levels","find?":"string","by?":"anyone|you|agents","pick?":"[string]","entry?":"string"}"#,
-        r#"{"package":"string","name":"string","saves_here":"boolean","unsaved":"integer","view":"string","find":"string","by":"string","picked":"[string]","entry":"string|null","count":"integer","tags":"[{tag,name,rows:[{row,on,levels,sets:[{words,path,game,package}],over:[{field,package,wins}],skipped:[{level,why}],waits}]}]","items":"[{row,kind,name}]","entries":"[{id,name,by,at,levels}]","error":"string|null"}"#,
+        "Read or set what is shown and picked in Package and its Saved entries in History. `view` `files` shows the package's items, `sharing` opens its Live listing and checks, and `history` opens Saved entries in History. Set `comparison` to line, beside or blink, `list` to choose between cards and rows, `find` to narrow by words, and `by` to filter saved entries by author. `pick` takes row ids, `thing` picks a card, and `entry` opens a saved entry in History. An empty `thing` or `entry` clears that pick. While a package's page is in front, it shows that package. Each card in `things` has its rows, values alongside the game's, and the state of its picture. `change.revert` restores one value by its id, and `fixed` explains when that value goes with the whole change. Each row says what fields it sets, whose value wins when other packages set them, which levels skip it and why, and whether it waits for a reload. `saves_here` says whether new saves go to this package",
+        r#"{"package?":"string","view?":"changes|history|levels|files|sharing","comparison?":"line|beside|blink","list?":"boolean","find?":"string","by?":"anyone|you|agents","pick?":"[string]","thing?":"string","entry?":"string"}"#,
+        r#"{"package":"string","name":"string","saves_here":"boolean","unsaved":"integer","view":"string","comparison":"string","list":"boolean","find":"string","by":"string","picked":"[string]","thing":"string|null","things":"[{thing,name,kind,rows,values:[{value,name,game,package,fixed}],picture}]","entry":"string|null","count":"integer","tags":"[{tag,name,rows:[{row,on,levels,sets:[{words,path,game,package}],over:[{field,package,wins}],skipped:[{level,why}],waits}]}]","items":"[{row,kind,name}]","entries":"[{id,name,by,at,levels}]","error":"string|null"}"#,
         r#"{"package":"scratch","view":"changes","pick":["p-0001"]}"#,
+    ),
+    def(
+        m::CHANGE_TIMELINE,
+        "Read the History list or pick an entry to compare. Set comparison to line, beside or blink. Picking leaves look-back mode. No changes are applied.",
+        r#"{"pick?":"string","comparison?":"line|beside|blink","find?":"string"}"#,
+        r#"{"entries":"[{key,title,when,waiting,save_point,package}]","picked":"string|null","comparison":"string","find":"string"}"#,
+        r#"{}"#,
     ),
     def(
         m::CHANGE_DISC,
@@ -749,7 +785,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::PROBLEMS_LIST,
         "The Problems panel's list, read again: every source or one. `check` is check.run's models and sounds, `ui` is ui.check, `hud` is hud.check and the HUD kit's, `package` is the manifest checks over the packages under <data>/packages/, `build` is what the game's package set refuses to load and background job diagnostics (area jobs); the open script's diagnostics are `check` rows of area `scripts`, with their `line` and `col`. `asset` (an asset id) keeps the rows about that asset, as the count on the header's Check is. For a package item it refreshes package checks and open-script diagnostics. Worst first; each row names what opens it (`asset`: a tag, a package or an item; `field`; or the `tool` that holds a screen or a HUD). A check that cannot run is under `skipped`",
-        r#"{"source?":"check|ui|hud|package|build|ground","asset?":"string"}"#,
+        r#"{"source?":"check|ui|hud|package|build|ground|xbox","asset?":"string"}"#,
         r#"{"problems":"[{source,area,code,severity,message,target,path?,asset?,field?,tool?,line?,col?}]","counts":"{error,warning,note,total,by_source:{source:integer}}","ran":"[{source,check,findings}]","skipped":"[{source,check,why}]"}"#,
         r#"{"source":"package"}"#,
     ),
@@ -888,24 +924,24 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The Library, the World tool, the divider and the drawer: `library` {open, width, scope} opens, sizes or scopes the Library pane of the page in front (scope scenario, all, changed or favourites; width null for its usual one; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics, sky); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` narrows the open level's tags that this answers: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed and whose placements the viewport outlines (null lists every tag); `maps`, `mode`, `group_by` and `results` narrow and arrange the Library's own list. Answers the layout, with the groups of the level's tags when a level is open; chain.get carries it as `layout`",
-        r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all|changed}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
-        r#"{"library":"{open,width,scope}","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
+        "The Library, the World tool, the divider and the drawer: `library` {open, width, scope} opens, sizes or scopes the Library pane of the page in front (scope scenario, all, changed or favourites; width null for its usual one; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics, sky); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs) or closes it with \"\"; `tags` narrows the open level's tags that this answers: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed and whose placements the viewport outlines (null lists every tag); `maps`, `mode`, `group_by` and `results` narrow and arrange the Library's own list. Answers the layout, with the groups of the level's tags when a level is open; chain.get carries it as `layout`",
+        r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all|changed|favourites}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null,maps?:[string],mode?:only_in|shared_by,group_by?:folders|type|objects,results?:list|tree}"}"#,
+        r#"{"library":"{open,width,scope}","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,maps,mode,group_by,results,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"console"}"#,
     ),
     def(
         m::LAYOUT_GET,
-        "The panes round the page in front, and the World's fixed regions. `screen` is the key the page's arrangement is kept under; `panes` are its panes: where each sits (`place`: left, right, below, foot), whether it can move (`moves`; the window's own, at the foot of every page, cannot), whether it is `open`, whether its place is `docked` or put away to the window's edge, and whether it was `shown` in the last frame, with its `rect`. `pane_sizes` is how wide a place is (how tall, for below and foot), null for its usual size, and `put_away` the places put away. The regions: the library region (the Library pane, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics, sky) at the `side` edge, `side_open` and its `side_width` (null follows the window). `drawer` is the window's own pane docked at the foot (console, problems, jobs, patches or review; null when they are put away) and `drawer_height` its height, null for the usual one. `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`",
+        "The panes around the current document. `screen` identifies the saved layout. Each pane has a place (left, right, below or foot), whether it moves, whether it is open and docked, and its rectangle if shown last frame. `pane_sizes` and `put_away` describe each place. The window shares the drawer (console, problems or jobs) across pages. `world_mode` selects a level tool and `world_beside` controls the World pane on Structure. Side settings, regions and panels report workspace state. Use `panes` for the current Window menu.",
         "{}",
         r#"{"workspace":"map|repository","library":"{open,width,scope}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
         "null",
     ),
     def(
         m::LAYOUT_SET,
-        "Set the layout, as View → Layout, View → Panels and the dividers do: `library_open` opens or closes the Library pane of the page in front, `library_width` sets its width there in points (null for the usual one), `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` docks one of the window's own panes at the foot (null puts them away), `drawer_height` pins the height there (null for the usual one), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null keeps the World beside a tag; false parks it). For the page in front, `panes` gives a pane a place (left, right, below, foot), \"open\" or \"closed\", `pane_sizes` a place its size in points (null for the usual one), and `put_away` puts a place away to the window's edge, or docks it again. Any other key is INVALID_PARAMS naming these, as is a pane the page does not have; REFUSED for a move or a size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
-        r#"{"library_open?":"boolean","library_width?":"number|null","side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|patches|review|null","drawer_height?":"number|null","panes?":"{id: left|right|below|foot|open|closed}","pane_sizes?":"{place: number|null}","put_away?":"{place: boolean}","world_mode?":"string","world_beside?":"boolean|null"}"#,
+        "Arrange the current screen by pane id. `panes` moves a pane to left, right, below or foot, or sets it open or closed. `pane_sizes` sets points by place (null resets), and `put_away` folds or restores a place. Library and drawer settings control those panes. Side settings are stored with the workspace. `world_mode` selects a level tool. On a raw Halo 1 level, encounters opens Characters and cinematics opens Camera tracks. `world_beside` controls the World pane on Structure. Invalid requests change nothing. A locked layout refuses moves and resizing. Returns layout.get.",
+        r#"{"library_open?":"boolean","library_width?":"number|null","side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|null","drawer_height?":"number|null","panes?":"{id: left|right|below|foot|open|closed}","pane_sizes?":"{place: number|null}","put_away?":"{place: boolean}","world_mode?":"string","world_beside?":"boolean|null"}"#,
         r#"{"workspace":"map|repository","library":"{open,width,scope}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
-        r#"{"side":"left","drawer":"problems","world_mode":"environment"}"#,
+        r#"{"pane_sizes":{"left":340},"drawer":"problems","world_mode":"environment"}"#,
     ),
     def(
         m::DOC_LIST,
@@ -944,15 +980,15 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_UNDO,
-        "Undo the document's last edit; a tag tab's id undoes in that tag's own stack",
-        r#"{"doc?":"map|variant|playlists|... or a tag tab's id (default: the tool shown)"}"#,
+        "Undo the document's last edit; a tag tab's id undoes in that tag's own stack. model is the models' last step, a move of their faces (model.wrap.set) with what was painted with it",
+        r#"{"doc?":"map|variant|playlists|model|... or a tag tab's id (default: the tool shown)"}"#,
         r#"{"done":"boolean","can_undo":"boolean","can_redo":"boolean","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
         m::DOC_REDO,
-        "Redo the document's last undone edit; a tag tab's id redoes in that tag's own stack",
-        r#"{"doc?":"map|variant|playlists|... or a tag tab's id (default: the tool shown)"}"#,
+        "Redo the document's last undone edit; a tag tab's id redoes in that tag's own stack. model is the step of the models that doc.undo took back",
+        r#"{"doc?":"map|variant|playlists|model|... or a tag tab's id (default: the tool shown)"}"#,
         r#"{"done":"boolean","can_undo":"boolean","can_redo":"boolean","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
@@ -992,15 +1028,22 @@ pub const METHODS: &[MethodDef] = &[
         "null",
     ),
     def(
+        m::SHELL_THEME,
+        "Read or save this person's Studio theme. System follows the computer.",
+        r#"{"theme?":"dark|light|system"}"#,
+        r#"{"theme":"dark|light|system","effective":"dark|light"}"#,
+        r#"{}"#,
+    ),
+    def(
         m::SHELL_CAPTURE,
-        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
-        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","panes":"[{id,place,rect}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. In serve mode a current sketch is enough by default, and `settle` waits for the whole picture. In serve mode, `menu` opens a menu of the menu row in this capture only, by its title in any case. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale` and `frames` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
+        r#"{"theme?":"dark|light|system (serve only, for this picture)","size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","settle?":"boolean (serve only, default false)","settle_timeout_ms?":"1..120000 (serve only; draw until the shell is ready or the wait expires)","out?":"string (a path outside Git)","menu?":"file|edit|view|level|tag|game|animate|tools|window|help","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
+        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","panes":"[{id,place,rect}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]","settled?":"boolean (with settle_timeout_ms)","settle_ms?":"integer","pending?":"[string]","errors?":"[string]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
     def(
         m::SHELL_OPEN,
-        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Library does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `tab` `data` a `tag:` asset opens as Tag data: its tab shows the field panel in place of its group's editor (`editor` tag_data_panel and `tab` `data` on the tab, which otherwise names the tag's first tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab). `page` opens a page by its key, as shell.tabs lists it under frame.strip, and takes nothing else; it runs the menu rows' and the strip's own command, and there is one of each page, so a page already open comes forward: `home`, `games`, `world`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `vr`, `films`, `packages`, `strings` and `fonts`, `ui` and `hud` (open with no screen or HUD in them), an open tab's key or id, or a tool document's name (`playlists`, a Live admin's alone and else REFUSED with why: not_admin; `rules`, `game-content`, `forge`, `package`) that opens it. `tags` focuses the Library pane and keeps the front page. None needs a game, headset or screen: each page says what it is missing. An unknown key is INVALID_PARAMS with the strip's keys; a page that cannot open now (World with no level) is REFUSED",
+        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Library does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `tab` `data` a `tag:` asset opens as Tag data: its tab shows the field panel in place of its group's editor (`editor` tag_data_panel and `tab` `data` on the tab, which otherwise names the tag's first tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab). `page` opens a page by its key, as shell.tabs lists it under frame.strip, and takes nothing else; it runs the menu rows' and the strip's own command, and there is one of each page, so a page already open comes forward: `home`, `games`, `world`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `vr`, `films`, `history`, `make`, `extract`, `strings`, `fonts` and `controls`, `ui` and `hud` (open with no screen or HUD in them), an open tab's key or id, or a tool document's name (`playlists`, a Live admin's alone and else REFUSED with why: not_admin; `rules`, `game-content`, `forge`, `package`) that opens it. `tags` focuses the Library pane and keeps the front page. None needs a game, headset or screen: each page says what it is missing. An unknown key is INVALID_PARAMS with the strip's keys; a page that cannot open now (World with no level) is REFUSED",
         r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","tab?":"data","page?":"string (a page key from shell.tabs frame.strip, home, or a tool document's name)","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean","preview?":"boolean"}"#,
         r#"{"tab":"{doc,kind,title,tool,dirty,can_undo,can_redo,front,...}|null","front":"string|null","page?":"string (with page: the key in front)","home?":"boolean","library?":"{open,width,scope}","frame?":"object (with page: as shell.tabs frame)","log":"[string]"}"#,
         r#"{"tag":"itmc:objects\\test\\kit"}"#,
@@ -1140,8 +1183,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VOLUME_SELECT,
-        "Select a trigger volume by index (clearing the placements) and frame it with focus, or clear the selection",
-        r#"{"index?":"integer","focus?":"boolean"}"#,
+        "Select a trigger volume by index, frame it with focus, and optionally pick a face (0 back, 1 front, 2 right, 3 left, 4 bottom, 5 top). Omit index to clear",
+        r#"{"index?":"integer","focus?":"boolean","face?":"integer"}"#,
         r#"{"selected":"integer|null"}"#,
         r#"{"index":0,"focus":true}"#,
     ),
@@ -1238,8 +1281,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_ENTRY,
-        "Edit a playlist's entries: add (the last entry's game type, on `map` when given), duplicate, remove, move (to), weight (1..1000), map (the level it is played on: a map id, a name or a file) or map_variant (the Forge map variant the entry plays its map as: `map_variant` an asset forge.variant.list lists or the map id playlist.get answers, and none for the map plain; a variant of another map is refused by name). One undo step",
-        r#"{"playlist":"integer","op":"add|duplicate|remove|move|weight|map|map_variant","entry?":"integer","to?":"integer","weight?":"integer","map?":"integer|string","map_variant?":"string"}"#,
+        "Show the playlist without editing it (show), or edit its entries: add (the last entry's game type, on `map` when given), duplicate, remove, move (to), weight (1..1000), map (the level it is played on: a map id, a name or a file) or map_variant (the Forge map variant the entry plays its map as: `map_variant` an asset forge.variant.list lists or the map id playlist.get answers, and none for the map plain; a variant of another map is refused by name). One undo step",
+        r#"{"playlist":"integer","op":"show|add|duplicate|remove|move|weight|map|map_variant","entry?":"integer","to?":"integer","weight?":"integer","map?":"integer|string","map_variant?":"string"}"#,
         r#"{"entries":"integer"}"#,
         r#"{"playlist":0,"op":"weight","entry":0,"weight":7}"#,
     ),
@@ -1266,14 +1309,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_LIVE_PUBLISH,
-        "Serve the open playlists to everyone on Live. `seen` is what playlist.live.changes answered last; REFUSED when Live serves others by now, and for what the game would not take. What it replaces is kept for playlist.live.restore. The owner's: never the Chat's",
+        "Serve the open playlists to everyone on Live. `seen` is what playlist.live.changes answered last; REFUSED when Live serves others by now, and for what the game would not take. What it replaces is kept for playlist.live.restore. The owner's: never the assistant's",
         r#"{"seen":"string"}"#,
         r#"{"seen":"string","changes":"[{playlist,title,words}]","can_put_back":"boolean","words":"string"}"#,
         r#"{"seen":"$SEEN"}"#,
     ),
     def(
         m::PLAYLIST_LIVE_RESTORE,
-        "Serve the playlists the last publish from this Mac replaced. What this replaces is kept in their place, so a second call undoes it. The owner's: never the Chat's",
+        "Serve the playlists the last publish from this Mac replaced. What this replaces is kept in their place, so a second call undoes it. The owner's: never the assistant's",
         "{}",
         r#"{"seen":"string","changes":"[{playlist,title,words}]","can_put_back":"boolean","words":"string"}"#,
         "null",
@@ -1294,14 +1337,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_PANEL,
-        "Focus a dock panel and show its scope. The panel id is listed by the command pane. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
-        r#"{"panel":"string"}"#,
+        "Focus a dock panel and show its scope. The command pane lists panel ids. For assistant, open Connections or an existing conversation from assistant.list without sending a message. For console, query fills the Game prompt without running it. The Playlists panels are a Live admin's: REFUSED with why: not_admin for anyone else",
+        r#"{"panel":"string","connections?":"boolean","conversation?":"string","query?":"console only, a Game draft without running it"}"#,
         r#"{"panel":"string","scope":"string"}"#,
         r#"{"panel":"outliner"}"#,
     ),
     def(
         m::SHELL_MENU,
-        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Scenarios, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out; the Codex rows (`codex-sign-in`, `codex-sign-out`, `codex-test`, `codex-status`) run their codex.* method, and `codex` answers codex.status. The Scenarios picker (`maps`) opens in the window only. An unknown item is refused naming every valid id",
+        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Open a level, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out; the Codex rows (`codex-sign-in`, `codex-sign-out`, `codex-test`, `codex-status`) run their codex.* method, and `codex` answers codex.status. The level picker (`maps`) opens for shell.capture too. An unknown item is refused naming every valid id",
         r#"{"item":"string"}"#,
         r#"{"queued?":"string","result?":"any"}"#,
         r#"{"item":"snap-grid"}"#,
@@ -1315,22 +1358,22 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_COMMAND,
-        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Chat, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Chat. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
+        "Type `text` into the command pane and press Return: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text that begins with > # @ : = / or ?) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the assistant, in the conversation shown or a new one, as the pane's Ask row sends it, and answers `sent` {conversation, new, queued (an answer is under way), panel}. The reply shows in the Assistant. REFUSED when no program answers there, and for the assistant's own socket. Empty text is INVALID_PARAMS",
         r#"{"text":"string"}"#,
-        r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{session,short,new,queued,panel}"}"#,
+        r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{conversation,new,queued,panel}"}"#,
         r#"{"text":"Which tags does this level use most?"}"#,
     ),
     def(
         m::SHELL_DIALOGS,
-        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Games (`imports`), New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
+        "Every dialog and picker with whether it is open, including Bring into and New from this (`bring`). `window` marks the ones only the ick window draws",
         "{}",
         r#"{"dialogs":"[{id,label,about,open,window}]"}"#,
         "{}",
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
-        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|agent} for command-bar"}"#,
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, shortcuts) opens or closes its page of the strip, one tab each. Open (scenarios or open-package) accepts a search query. Open and About can be drawn by shell.capture. New (new-map) takes a name, kind, starter and replacement choice. map.new runs the build",
+        r#"{"id":"string from shell.dialogs","open?":"boolean (default true)","fields?":"{name?,kind?,starter?,replace?} for new-map, {target?:this|xbox} for export-level (preview only), {query?,tab?:levels|tags|recent|browse} for scenarios, {query?} for command-bar or open-package, or {tag:group:path,copy?:boolean,text?:string,count?:boolean} for bring (preview only)"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
     ),
@@ -1428,10 +1471,10 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_OBJECT_LIGHT,
-        "What the pictures of an object are lit by (the Model, Material, Clip and Preview panes, and the card over a tag): the floor of a spot on the open level, by the map's own light rules, or Daylight. With no name it reads; a name of lights picks one, null goes back to the level's first start (Daylight with no level). The level is read on the first ask: waiting says so, and lights has Daylight alone until it is in. page, base and way are the lightmap and base map of the floor and where its light is from",
-        r#"{"name?":"string (of lights, any case)|null"}"#,
-        r#"{"light":"string (the one they are in)","lights":"[{name, kind: daylight|start|camera|world|saved, page, base, way}]","waiting":"string|null (why the level gives none)"}"#,
-        r#"{"name":"Daylight"}"#,
+        "Read or set the light and brightness shared by Studio object previews. A name from lights picks one, null restores the backdrop default: Studio on Grid or Plain and a level spot on Level. Brightness defaults to auto, or takes 25 to 400 percent by hand. Both settings are saved. Small pictures use Studio with auto brightness",
+        r#"{"name?":"string (of lights, any case)|null","brightness?":"auto|number (25 to 400 percent)|null (auto)"}"#,
+        r#"{"light":"string","brightness":"auto|number (percent)","brightness_used":"number (percent)|null when unlit","lights":"[{name, kind: studio|daylight|start|camera|world|saved, page, base, way, bright}]","waiting":"string|null (why the level gives none)"}"#,
+        r#"{"name":"Studio","brightness":125}"#,
     ),
     def(
         m::VIEW_OBJECT_TIME,
@@ -1443,7 +1486,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::VIEW_SNAPSHOT,
         "The World's picture as a PNG (default: the cache directory's studio/view/; never into a Git checkout): with no camera of its own and the game's picture on show, the game's frame the pane shows, at the game's size (`source: game`); with a `camera`, an ortho `projection`, or no game picture, the open map drawn offscreen (`source: studio`)",
-        r#"{"out?":"string","size?":"[w,h] (default [960,540])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]"},"projection?":"perspective|ortho (ortho: a measuring picture of the level alone, no labels or players)","axis?":"+x|-x|+y|-y|top (ortho: the direction the camera looks along, default top; top has image up toward +y)","span?":"number (ortho, required: world units across the picture's width)","clip?":{"near?":"number (ortho: world units kept in front of the target plane, default the span)","far?":"number (behind it, default the span)"},"scale_bar?":"boolean|number (ortho: draw a bar bottom left, true for a round length under a quarter of the span, or its length in world units)"}"#,
+        r#"{"out?":"string","size?":"[w,h] (default [960,540])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","clear?":"boolean (bring the eye in past what stands in front of the target)"},"projection?":"perspective|ortho (ortho: a measuring picture of the level alone, no labels or players)","axis?":"+x|-x|+y|-y|top (ortho: the direction the camera looks along, default top; top has image up toward +y)","span?":"number (ortho, required: world units across the picture's width)","clip?":{"near?":"number (ortho: world units kept in front of the target plane, default the span)","far?":"number (behind it, default the span)"},"scale_bar?":"boolean|number (ortho: draw a bar bottom left, true for a round length under a quarter of the span, or its length in world units)"}"#,
         r#"{"path":"string","width":"integer","height":"integer","camera":"object (as resolved)","renderer":"string (the renderer revision)","sha256":"string (of the PNG)","projection?":"ortho","units_per_pixel?":"number (ortho: span over width)","scale_bar?":"{length, pixels}"}"#,
         r#"{"out":"$OUT/view.png","size":[64,48]}"#,
     ),
@@ -1463,7 +1506,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_PICK,
-        "What a plain left click at `uv` (0..1 over the viewport's picture, x right, y down) would pick, tested in the viewport's order (docs/apps/studio/light-lens.md, \"Sky, clouds and sun in the viewport\"): `bar` (the time-of-day bar along the foot), `sun` or `moon` (their handle, within 14 points), `live` (a live object), `placement` (`block`, `index`), `volume`, `nav` (`nav`, `index`), `surface` (a collision surface's `index`), `none` (a shown surface with nothing on it: `point`), else open sky: `clouds` at 12 degrees up and higher while the map has a cloud layer (cloud fields set, or a paired game listing clouds.*), `sky` below. `select: true` does what the click does: sun, moon, sky and clouds go to the inspector's Sky, Clouds and Sun panels (`picked`), the sky and the clouds clearing the selection; anything else is selected as a click selects it and lets go of the pick. `size` is the picture's in points (default the window's aspect, 540 high). NO_DOCUMENT with no map open; INVALID_PARAMS for a uv outside 0 to 1",
+        "What a plain left click at `uv` (0..1 over the viewport's picture, x right, y down) would pick, tested in the viewport's order (docs/apps/studio/light-lens.md, \"Sky, clouds and sun in the viewport\"): `sun` or `moon` (their handle, within 14 points), `live` (a live object), `placement` (`block`, `index`), `volume`, `nav` (`nav`, `index`), `surface` (a collision surface's `index`), `none` (a shown surface with nothing on it: `point`), else open sky: `clouds` at 12 degrees up and higher while the map has a cloud layer (cloud fields set, or a paired game listing clouds.*), `sky` below. `select: true` does what the click does: sun, moon, sky and clouds go to the inspector's Sky, Clouds and Sun panels (`picked`), the sky and the clouds clearing the selection; anything else is selected as a click selects it and lets go of the pick. `size` is the picture's in points (default the window's aspect, 540 high). NO_DOCUMENT with no map open; INVALID_PARAMS for a uv outside 0 to 1",
         r#"{"uv":"[u,v] (0..1)","select?":"boolean","size?":"[w,h] points"}"#,
         r#"{"kind":"bar|sun|moon|live|placement|volume|nav|surface|none|sky|clouds","uv":"[u,v]","size":"[w,h]","ray":"{origin,dir}","elevation":"number (degrees)","clouds_above":"number","has_clouds":"boolean","sun":"[yaw,pitch]|null","block?":"string","index?":"integer","nav?":"string","point?":"[x,y,z]","live?":"object","selected":"boolean","picked":"sky|clouds|sun|null"}"#,
         r#"{"uv":[0.5,0.1]}"#,
@@ -1534,6 +1577,76 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"map?":"string (a .map file)","path?":"string (a folder of them)","name":"string"}"#,
         "imports as layers (W9)",
     ),
+    def(
+        m::TOOLS_LIST,
+        "The few tools an AI uses Studio with over all of these methods, as `h2studio mcp` lists them to a client: each one's name, what it is for and the JSON Schema of its arguments, with the instructions that go before them",
+        "{}",
+        r#"{"instructions":"string","tools":"[{name,title,description,input_schema,reads_only}]"}"#,
+        "null",
+    ),
+    def(
+        m::TOOLS_CALL,
+        "Run one of the tools of tools.list. It is an assistant's call whoever makes it: what is the owner's (verdicts, publishing, what may cost money, saving over a file, deleting) is refused and says which button is theirs. `text` is what the AI reads; what was read from a level, a package or a file is in it between <studio-data> and </studio-data>, and in `data`. A tool that could not do it answers `failed` with why. `refused` is for whoever shows it: `why` is verdict, publishing, paid, saving_over, deleting, window or edit. `conversation` is the one of Studio's own assistant, and its edits are put down to it. In the window a picture of it is answered once the next frame is drawn",
+        r#"{"name":"context|find|read|change|picture|check|simulate|history|help|call","arguments?":"object (as the tool's input_schema)","conversation?":"string","set?":"object (history, do offer: copy.set's set)"}"#,
+        r#"{"text":"string","data":"any","next?":"[string]","picture?":"{path,width,height}","refused?":"{why,words,owner?:{method,params,words,where}}","failed?":"boolean"}"#,
+        r#"{"name":"context"}"#,
+    ),
+    def(
+        m::COPY_SETTING,
+        "Whether assistants work in the open level (live) or in a copy of it whose edits come back as one change set for the owner to accept (copy). `works_in` changes it, which is the owner's to do: Tools > Settings has the same switch",
+        r#"{"works_in?":"live|copy"}"#,
+        r#"{"works_in":"live|copy"}"#,
+        "{}",
+    ),
+    def(
+        m::COPY_START,
+        "Write a copy of the open level for an assistant to work in: the level as it is now, unsaved edits and all, the package saves go to and its drafted texts, in a folder of its own. Nothing here changes or counts as saved. Answers `works_in` live with why when there is no copy to make: the setting is live, no level is open, or the owner asked for an edit where they see it. h2studio mcp calls this and opens the copy in a Studio with no window",
+        "{}",
+        r#"{"works_in":"live|copy","why?":"string","id?":"string","dir?":"string","data?":"string (its --data)","shared?":"string|null (its --disc)","level?":"string"}"#,
+        "{}",
+    ),
+    def(
+        m::COPY_OPEN,
+        "Open the copy copy.start wrote in `dir`. REFUSED in a Studio with a window or with unsaved edits. What the tool `change` does from then on is the copy's change set",
+        r#"{"dir":"string"}"#,
+        r#"{"id":"string","level":"string"}"#,
+        r#"{"dir":"$OUT/copy"}"#,
+    ),
+    def(
+        m::COPY_SET,
+        "The change set of the copy this Studio holds: every edit `change` made and Undo has not taken back, each with what it was made over. `left_out` counts the steps made another way, which a set does not hold. REFUSED in a Studio that holds no copy",
+        "{}",
+        r#"{"edits":"integer","left_out":"integer","set":"object (tools.call's set)"}"#,
+        "{}",
+    ),
+    def(
+        m::COPY_READ,
+        "A change set that was offered (the history tool, do offer) and how each edit of it stands against the open level: fits, same (the level says that already), clash (the owner has changed that field since, to `owners`), moved (the list it is in has changed) or refused, both with why. Accept makes the ones that fit and the clashes the owner took",
+        r#"{"id":"string"}"#,
+        r#"{"id":"string","title":"string","level":"string","package":"string","review":"integer|null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","edits":"integer","left_out":"integer","summary?":"string","rows?":"[{row,id,path,was,now,stands,do?,owners?,why?,take?}]","not_compared?":"string"}"#,
+        r#"{"id":"example"}"#,
+    ),
+    def(
+        m::COPY_TAKE,
+        "The owner's choice on edit `row` of a change set they have changed the same field of: `take` true puts the change over theirs at Accept, false keeps theirs. An assistant is refused it",
+        r#"{"id":"string","row":"integer","take":"boolean"}"#,
+        r#"{"id":"string","summary?":"string","rows?":"[as copy.read]","state":"string"}"#,
+        r#"{"id":"example","row":0,"take":true}"#,
+    ),
+    def(
+        m::NOTES_READ,
+        "The notes assistants and the owner keep on a package: names, its style, what was turned down. They are kept on this machine, and no package holds one. `package` is the one edits go to when it is left out",
+        r#"{"package?":"string"}"#,
+        r#"{"package":"string","notes":"[{id,by:owner|assistant,text}]","most":"integer"}"#,
+        "{}",
+    ),
+    def(
+        m::NOTES_WRITE,
+        "Add a note on a package (`text`), or change (`note` and `text`) or remove (`note` alone) one an assistant wrote. Whoever calls this writes as an assistant: the owner's own notes are written on the package's page, and changing one is REFUSED. A note is one line of up to 240 letters, and a package has up to 40",
+        r#"{"package?":"string","note?":"integer","text?":"string"}"#,
+        r#"{"package":"string","done":"{id,was,now}","notes":"[as notes.read]"}"#,
+        r#"{"text":"The red base is called Alpha"}"#,
+    ),
 ];
 
 /// The parsed shape: field name, required.
@@ -1570,6 +1683,9 @@ impl MethodTable {
     fn extend(&mut self, definitions: impl IntoIterator<Item = MethodDef>) {
         use std::collections::hash_map::Entry;
         for d in definitions {
+            // Here, so that the list, the assistant's tools and the command pane
+            // all have it.
+            let d = d.said(host_shell::words::fixed);
             match self.index.entry(d.name) {
                 Entry::Occupied(slot) => self.ordered[*slot.get()] = d,
                 Entry::Vacant(slot) => {
@@ -1604,12 +1720,20 @@ pub struct Api {
     /// The socket's `game.wait_frame` calls with no frame yet, answered
     /// between frames ([`Self::settle_waits`]).
     frame_waits: Vec<game_wait::Parked>,
+    /// The assistant's questions the owner has yet to answer.
+    asks: Vec<assistant::Held>,
     /// `shell.capture` calls the window has yet to draw: the connection and
     /// the file it will write ([`shell_capture::window_answer`]).
     captures: Vec<(server::Incoming, String)>,
     /// The serve loop's game link, lent to `shell.capture` for one turn so
     /// the capture draws the real link and starts no game of its own.
     lent: Option<crate::play::Play>,
+    /// The changes the tools made that Undo still has ([`tools`]).
+    made: tools::Made,
+    /// The copy of the owner's level this Studio holds for an assistant.
+    copy: Option<tools::copy::Copy>,
+    /// What the tools were asked and what they answered.
+    pub(crate) tally: tools::Tally,
     /// This window's agent session grants and journal, shared with its
     /// agent listener ([`scope`]).
     grants: std::sync::Arc<scope::Grants>,
@@ -1640,9 +1764,13 @@ impl Api {
             window: false,
             waits: Vec::new(),
             frame_waits: Vec::new(),
+            asks: Vec::new(),
             captures: Vec::new(),
             held: Default::default(),
             lent: None,
+            made: Default::default(),
+            copy: None,
+            tally: Default::default(),
             grants: std::sync::Arc::new(scope::Grants::new()),
             sweeps: Default::default(),
         };
@@ -1703,7 +1831,12 @@ impl Api {
     /// it; `tag.browse` from the socket is held while a worker reads
     /// (docs/apps/studio/loading.md, "The agent API").
     pub fn call(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
-        app.reads_for_call(method == m::TAG_BROWSE, |app| self.call_now(app, method, params))
+        // A drop or a command can add a reference just as the picture API
+        // can. None of these calls constitutes a person's pick in the window.
+        let previous = std::mem::replace(&mut app.maker.from_api, true);
+        let reply = app.reads_for_call(method == m::TAG_BROWSE, |app| self.call_now(app, method, params));
+        app.maker.from_api = previous;
+        reply
     }
 
     fn call_now(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
@@ -1734,6 +1867,17 @@ impl Api {
             );
             e.data = Some(json!({ "lane": lane, "method": method }));
             return Err(e);
+        }
+        // An assistant's call that is the owner's to make, however it got
+        // here (`command.run` included). Before its params are looked at:
+        // mending those would not make it the assistant's.
+        if self.commands.chat
+            && let Some(e) = tools::gate::owner_refusal(app, method, &params)
+        {
+            return Err(e);
+        }
+        if self.commands.chat && method == m::SHELL_CAPTURE {
+            tools::check_window(app)?;
         }
         check_params(d, &params)?;
         // In Forge mode a call that edits the scenario is refused as the
@@ -1766,7 +1910,7 @@ impl Api {
         // Camera motion and timing reads do not write packages. Invalidating
         // here makes the footer resolve the patch list on every camera move.
         if !matches!(method, m::STUDIO_PERF | m::STUDIO_THREADS | m::RULES_VIEW
-            | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS)
+            | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS | m::SHELL_THEME)
             && !method.starts_with("session.")
             && !profiler::reads(method)
             && !vr_desk::reads(method)
@@ -1782,6 +1926,9 @@ impl Api {
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
             "get_started" => get_started(app, method, &p),
+            "tools" => tools::call(self, app, method, &p),
+            "copy" => tools::copy::call(self, app, method, &p),
+            "notes" => tools::notes::call(app, method, &p),
             "guide" => guide::call(app, method, &p),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
@@ -1791,6 +1938,7 @@ impl Api {
             "shell" if method == m::SHELL_COMMAND => self.shell_command(app, &p),
             "shell" if method == m::SHELL_DIALOGS => shell::dialogs(app),
             "shell" if method == m::SHELL_DIALOG => shell::dialog(app, self.window, &p),
+            "shell" if method == m::SHELL_THEME => shell_capture::theme(&p),
             "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &mut self.gpu, &p),
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
@@ -1839,10 +1987,6 @@ impl Api {
         }
         if menu_bar::is_window_item(&id) {
             return menu_bar::request(app, self.window, p);
-        }
-        // The Scenarios picker is a popup of the window.
-        if id == "maps" && !self.window {
-            return Err(err(code::REFUSED, "the Scenarios picker needs the ick window: shell.open {map} opens a scenario"));
         }
         match menu_bar::bar_target(app, &id) {
             None | Some(BarTarget::Registered(_)) => Err(err(code::REFUSED, format!("{id} is unavailable"))),
@@ -1963,6 +2107,7 @@ impl Api {
         wait: std::time::Duration,
     ) -> bool {
         use std::sync::mpsc::RecvTimeoutError;
+        app.poll_loads();
         match rx.recv_timeout(wait) {
             Ok(inc) => {
                 self.lend(play);
@@ -2131,27 +2276,29 @@ impl Api {
                 return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
             }
         }
-        // The Director's call: its three methods, and nothing the Chat's
+        // The Director's call: its three methods, and nothing the assistant's
         // `agent_gate` and `agent_watch` steps below would bound.
         if matches!(inc.actor, scope::Actor::Director)
             && let Some(e) = scope::director_refusal(&inc.request.method)
         {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
-        // The Chat's call: the owner's API, but never an owner's verdict.
+        // The assistant's call: the owner's API, but never an owner's verdict.
         let chat = matches!(inc.actor, scope::Actor::Chat);
         if chat && let Some(e) = scope::chat_call_refusal(&inc.request) {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
-        // An open Agent request bounds the Chat's edits (app::agent_edit).
-        if chat && let Err(e) = app.agent_gate(&inc.request.method, &inc.request.params) {
+        // An open Agent request bounds the assistant's edits (app::agent_edit).
+        // A tool's calls are bounded one by one ([`tools::gate`]).
+        let tool = inc.request.method.starts_with("tools.");
+        if chat && !tool && let Err(e) = app.agent_gate(&inc.request.method, &inc.request.params) {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
-        let watch = if chat { app.agent_watch() } else { None };
+        let watch = if chat && !tool { app.agent_watch() } else { None };
         let parks = matches!(inc.request.method.as_str(), m::REVIEW_WAIT | m::GAME_WAIT_FRAME);
         if !parks || inc.request.id.is_none() {
-            // `command.run` runs a row's method under the Chat's scope too.
-            self.commands.chat = chat;
+            // `command.run` runs a row's method under the assistant's scope too.
+            self.commands.chat = chat && !tool;
             // A socket call's package writes are an agent's in the journal
             // (`app::package_journal`); the window's own are the owner's.
             let by = match inc.actor {
@@ -2174,7 +2321,16 @@ impl Api {
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
                 return;
             };
-            let Some(inc) = self.park_capture(inc, r.as_ref().and_then(|x| x.result.as_ref())) else {
+            let said = r.as_ref().and_then(|x| x.result.as_ref());
+            // What a tool did is on the assistant's card.
+            if chat && inc.request.method == "tools.call" && let Some(said) = said {
+                app.assistant_ran(&inc.request.params, said);
+            }
+            let inc = match assistant::Held::take(inc, said) {
+                Ok(held) => return self.asks.push(held),
+                Err(inc) => inc,
+            };
+            let Some(inc) = self.park_capture(inc, said) else {
                 return;
             };
             return inc.answer(r);
@@ -2210,7 +2366,7 @@ impl Api {
     /// its frame is in ([`Self::settle_waits`]); any other call comes back
     /// to be answered.
     fn park_capture(&mut self, inc: server::Incoming, reply: Option<&Value>) -> Option<server::Incoming> {
-        let pending = inc.request.method == m::SHELL_CAPTURE
+        let pending = matches!(inc.request.method.as_str(), m::SHELL_CAPTURE | m::TOOLS_CALL)
             && reply.is_some_and(|v| v["pending"] == true);
         if !pending || inc.request.id.is_none() {
             return Some(inc);
@@ -2225,12 +2381,24 @@ impl Api {
     /// then steps the sweeps. The window runs this between frames and
     /// `h2studio --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
+        app.poll_assistant();
         self.waits.retain(|parked| !parked.settle(app));
         self.frame_waits.retain(|parked| !parked.settle(app));
+        self.asks.retain(|held| !held.settle(app));
+        // The owner pressed the button of a step the assistant was refused.
+        for errand in std::mem::take(&mut app.assistant.errands) {
+            let went = self.call(app, &errand.method, errand.params.clone());
+            app.assistant_errand_done(&errand, went.map(|_| ()).map_err(|e| e.message));
+        }
         if let Some((_, path)) = self.captures.first()
             && let Some(reply) = shell_capture::window_answer(app, path)
         {
             let (inc, _) = self.captures.remove(0);
+            let reply = if inc.request.method == m::TOOLS_CALL {
+                reply.map(|drawn| tools::window_picture(app, drawn))
+            } else {
+                reply
+            };
             if let Some(id) = inc.request.id.clone() {
                 inc.answer(Some(match reply {
                     Ok(v) => Response::ok(id, v),

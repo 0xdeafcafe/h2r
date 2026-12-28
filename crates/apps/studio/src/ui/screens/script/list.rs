@@ -1,8 +1,8 @@
-//! The list at the left: the level's scripts, then its globals, under a
+//! The level's scripts by purpose or kind, then its globals, under a
 //! search over their names and their text. Up, Down and Return move
 //! through what it finds.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dear_imgui_rs::{Key, ListClipper, Ui};
 use hs::Item;
@@ -11,7 +11,7 @@ use crate::app::scripts::nav::{self, Draft, Filter, Hit, Key as DraftKey};
 use crate::app::scripts::{Entry, Loaded};
 use crate::app::{Action, App, ScriptAction};
 use crate::ui::interact;
-use crate::ui::kit::feedback;
+use crate::ui::kit::{feedback, tabs};
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
@@ -20,14 +20,111 @@ use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::Cx;
 
-/// The two groups, by whether they are of globals.
-const GROUPS: [(bool, &str, &str); 2] = [(false, "Scripts", "What the level does by itself"), (true, "Globals", "The values its scripts share")];
+const GROUPING: [(&str, &str); 2] = [
+    ("Purpose", "Group scripts by the names the level uses, then by how they run"),
+    ("Kind", "Group all scripts by how they run"),
+];
+
+/// The order in the dock. Encounter numbers sort as numbers, not text.
+/// A prefix identifies a set of scripts, not a place on the map.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Group {
+    Mission,
+    Encounter(u16, Option<char>),
+    Cinematics,
+    Objectives,
+    Dialogue,
+    Music,
+    Start,
+    Dormant,
+    Continuous,
+    Function,
+    Command,
+    Stub,
+    Other,
+    Globals,
+}
+
+impl Group {
+    fn purpose(name: &str) -> Option<Self> {
+        let (prefix, _) = name.split_once('_')?;
+        let prefix = prefix.to_ascii_lowercase();
+        Some(match prefix.as_str() {
+            "mission" => Self::Mission,
+            "cin" | "cinematic" | "cutscene" => Self::Cinematics,
+            "obj" | "objective" => Self::Objectives,
+            "dialog" | "dialogue" | "dlg" => Self::Dialogue,
+            "music" => Self::Music,
+            _ => {
+                let (letter, number) = prefix.split_at_checked(1)?;
+                let digits = number.bytes().take_while(u8::is_ascii_digit).count();
+                if digits == 0 {
+                    return None;
+                }
+                let (number, suffix) = number.split_at(digits);
+                match (letter, suffix.as_bytes()) {
+                    ("c", []) => Self::Cinematics,
+                    ("e", []) => Self::Encounter(number.parse().ok()?, None),
+                    ("e", [part]) if part.is_ascii_alphabetic() => Self::Encounter(number.parse().ok()?, Some(part.to_ascii_uppercase() as char)),
+                    _ => return None,
+                }
+            }
+        })
+    }
+
+    fn of(e: &Entry, by_kind: bool) -> Self {
+        if matches!(e.source.item, Item::Global(_)) {
+            return Self::Globals;
+        }
+        if !by_kind && let Some(group) = Self::purpose(&e.source.name) {
+            return group;
+        }
+        match e.kind.as_str() {
+            "startup" => Self::Start,
+            "dormant" => Self::Dormant,
+            "continuous" => Self::Continuous,
+            "static" => Self::Function,
+            "command_script" => Self::Command,
+            "stub" => Self::Stub,
+            _ => Self::Other,
+        }
+    }
+
+    fn title(self) -> String {
+        match self {
+            Self::Mission => "Mission",
+            Self::Encounter(n, None) => return format!("Encounter {n}"),
+            Self::Encounter(n, Some(part)) => return format!("Encounter {n}{part}"),
+            Self::Cinematics => "Cinematics",
+            Self::Objectives => "Objectives",
+            Self::Dialogue => "Dialogue",
+            Self::Music => "Music",
+            Self::Start => "At level start",
+            Self::Dormant => "When woken",
+            Self::Continuous => "Repeating",
+            Self::Function => "Functions",
+            Self::Command => "Character orders",
+            Self::Stub => "Stubs",
+            Self::Other => "Other scripts",
+            Self::Globals => "Globals",
+        }.into()
+    }
+
+    fn id(self) -> String {
+        match self {
+            Self::Globals => "scripts-globals".into(),
+            Self::Other => "scripts-scripts".into(),
+            Self::Encounter(n, part) => format!("scripts-group-e{n}{}", part.map_or_else(String::new, |c| c.to_ascii_lowercase().to_string())),
+            _ => format!("scripts-group-{self:?}").to_ascii_lowercase(),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct List {
     pub find: String,
-    /// The groups folded away, as [`GROUPS`] has them.
-    shut: [bool; 2],
+    by_kind: bool,
+    shut: BTreeSet<Group>,
     /// The row to bring into view.
     pub follow: Option<Item>,
     /// The line a hit is on, for the text to show.
@@ -37,7 +134,7 @@ pub(super) struct List {
 /// A row of the list.
 enum At {
     /// A group, how many it has and whether it is open.
-    Group(usize, usize, bool),
+    Group(Group, usize, bool),
     /// A definition, and how deep it is.
     Def(Hit, usize),
     /// The line of the definition over it that the search found.
@@ -51,11 +148,6 @@ pub(super) fn icon(item: Item) -> Icon {
     if matches!(item, Item::Global(_)) { Icon::Label } else { Icon::Script }
 }
 
-/// What a definition is, in a few words: `startup`, `short`.
-fn note(e: &Entry) -> &str {
-    if matches!(e.source.item, Item::Global(_)) { &e.type_name } else { &e.kind }
-}
-
 /// Drafts with changes whose definition the level no longer has.
 fn gone(l: &Loaded, drafts: &BTreeMap<DraftKey, Draft>) -> Vec<DraftKey> {
     let here = |k: &DraftKey| l.entries.iter().any(|e| DraftKey::of(&l.map, e) == *k);
@@ -66,21 +158,23 @@ impl List {
     /// The rows: by group with nothing searched for, else the hits as they
     /// match, each with its line.
     fn rows(&self, l: &Loaded, gone: Vec<DraftKey>) -> Vec<At> {
-        let hits = nav::search(&l.entries, &self.find, Filter::All);
         let mut rows = Vec::new();
         if self.find.trim().is_empty() {
-            for (n, (global, ..)) in GROUPS.iter().enumerate() {
-                let of: Vec<&Hit> = hits.iter().filter(|h| matches!(h.item, Item::Global(_)) == *global).collect();
-                if of.is_empty() {
-                    continue;
-                }
-                rows.push(At::Group(n, of.len(), !self.shut[n]));
-                if !self.shut[n] {
-                    rows.extend(of.into_iter().map(|h| At::Def(h.clone(), 1)));
+            let mut groups = BTreeMap::<Group, Vec<Hit>>::new();
+            for (entry, e) in l.entries.iter().enumerate() {
+                let hit = Hit { entry, item: e.source.item, line: None };
+                let group = Group::of(e, self.by_kind);
+                groups.entry(group).or_default().push(hit);
+            }
+            for (group, hits) in groups {
+                let open = !self.shut.contains(&group);
+                rows.push(At::Group(group, hits.len(), open));
+                if open {
+                    rows.extend(hits.into_iter().map(|h| At::Def(h, 1)));
                 }
             }
         } else {
-            for h in hits {
+            for h in nav::search(&l.entries, &self.find, Filter::All) {
                 let line = h.line.is_some().then(|| At::Line(h.clone()));
                 rows.push(At::Def(h, 0));
                 rows.extend(line);
@@ -94,13 +188,22 @@ impl List {
     }
 
     /// The definition the keys move to from the search.
-    fn keyed(&self, ui: &Ui, app: &App, l: &Loaded, focused: bool) -> Option<Item> {
+    fn keyed(&self, ui: &Ui, app: &App, rows: &[At], focused: bool) -> Option<Item> {
         if !focused || !ui.io().want_text_input() {
             return None;
         }
-        let by = [(Key::DownArrow, 1), (Key::UpArrow, -1), (Key::Enter, 0)];
+        let io = ui.io();
+        if io.key_shift() || io.key_alt() || io.key_ctrl() || io.key_super() {
+            return None;
+        }
+        let page = (ui.content_region_avail()[1] / size::ROW).max(1.0) as i32;
+        let by = [(Key::DownArrow, 1), (Key::UpArrow, -1), (Key::PageDown, page), (Key::PageUp, -page), (Key::Enter, 0)];
         let by = by.into_iter().find(|(key, _)| ui.is_key_pressed(*key))?.1;
-        nav::step(&nav::search(&l.entries, &self.find, Filter::All), app.scripts.selected, by)
+        let visible: Vec<_> = rows.iter().filter_map(|row| match row {
+            At::Def(hit, _) => Some(hit.clone()),
+            _ => None,
+        }).collect();
+        nav::step(&visible, app.scripts.selected, by)
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -110,24 +213,44 @@ impl List {
         let Ok(l) = app.scripts_loaded() else { return };
         interact::find_here(ui, interact::Panel::Scripts);
         let tip = Tip::new("Search the scripts", "Finds names first, then lines of their text").key(Bound::Own("Up, Down, Return"));
-        search(ui, "scripts-find", tip, "Search names and text", &mut self.find, room[0]);
-        let mut go = self.keyed(ui, app, l, focused);
-        self.follow = go.or(self.follow);
-
+        let changed = search(ui, "scripts-find", tip, "Search names and text", &mut self.find, room[0]);
+        let grouped = self.find.trim().is_empty();
+        let mut h = room[1] - size::SEARCH;
+        if grouped {
+            if let Some(mode) = tabs::switch(ui, "scripts-group", &GROUPING, usize::from(self.by_kind)) {
+                self.by_kind = mode == 1;
+                self.follow = app.scripts.selected;
+            }
+            h -= size::TOOL;
+            if changed {
+                self.follow = app.scripts.selected;
+            }
+            // Following a call, Back, or clearing search may reveal a
+            // definition hidden in a folded group. Open only that group.
+            if let Some(e) = self.follow.and_then(|item| l.entry(item)) {
+                self.shut.remove(&Group::of(e, self.by_kind));
+            }
+        }
         let [x, y] = ui.cursor_screen_pos();
-        let h = (room[1] - size::SEARCH).max(size::ROW);
+        let h = h.max(size::ROW);
         let mut drafts = app.scripts.drafts.borrow_mut();
         let rows = self.rows(l, gone(l, &drafts));
+        let mut go = self.keyed(ui, app, &rows, focused);
+        self.follow = go.or(self.follow);
         if rows.is_empty() {
             let act = ("Clear the search", "Lists every script and global again");
             if feedback::empty(ui, "scripts-no-match", Icon::Search, "Nothing has that in it", "", Some(act), [room[0], h]) {
                 self.find.clear();
+                self.follow = app.scripts.selected;
             }
             return;
         }
         let selected = app.scripts.selected;
         let (mut fold, mut drop) = (None, None);
         scroll(ui, "##scripts-list", [room[0], h], || {
+            if changed && !grouped {
+                ui.set_scroll_y(0.0);
+            }
             if let Some(at) = self.follow.take().and_then(|item| rows.iter().position(|r| matches!(r, At::Def(h, _) if h.item == item))) {
                 let (row, top) = (at as f32 * size::ROW, ui.scroll_y());
                 if row < top || row + size::ROW > top + h {
@@ -138,10 +261,10 @@ impl List {
             for row in seen.iter().filter_map(|n| rows.get(n)) {
                 match row {
                     At::Group(n, many, open) => {
-                        let (global, words, does) = GROUPS[*n];
-                        let id = if global { "scripts-globals" } else { "scripts-scripts" };
-                        let hit = Row::new(id, words).tree(0, Some(*open)).note(&many.to_string()).does(does).show(ui);
-                        if hit.clicked || hit.fold.is_some() {
+                        let words = n.title();
+                        let does = if *open { "Fold this group. Left folds and Right opens" } else { "Open this group. Left folds and Right opens" };
+                        let hit = Row::new(&n.id(), &words).tree(0, Some(*open)).note(&many.to_string()).does(does).show(ui);
+                        if hit.clicked || hit.fold.is_some() || hit.opened {
                             fold = Some((*n, hit.fold.unwrap_or(!open)));
                         }
                     }
@@ -149,9 +272,17 @@ impl List {
                         let e = &l.entries[hit.entry];
                         let changed = drafts.get(&DraftKey::of(&l.map, e)).is_some_and(Draft::changed);
                         let id = format!("script-{:?}", hit.item);
-                        let does = if changed { "Has changes that are not in the level yet" } else { "Shows its text" };
-                        let line = Row::new(&id, &e.source.name).tree(*depth, None).icon(icon(hit.item)).note(note(e)).changed(changed).does(does);
-                        if line.selected(selected == Some(hit.item), focused).show(ui).clicked {
+                        let note = if matches!(hit.item, Item::Global(_)) {
+                            crate::fields::row::words(&e.type_name)
+                        } else if grouped && (self.by_kind || Group::purpose(&e.source.name).is_none()) {
+                            String::new()
+                        } else {
+                            crate::fields::row::words(&e.kind)
+                        };
+                        let does = if changed { "Has changes that are not in the level yet" } else { super::side::kind_words(&e.kind) };
+                        let line = Row::new(&id, &e.source.name).tree(*depth, None).icon(icon(hit.item)).note(&note).changed(changed).does(does);
+                        let row = line.selected(selected == Some(hit.item), focused).show(ui);
+                        if row.clicked || row.opened {
                             go = Some(hit.item);
                         }
                     }
@@ -159,7 +290,7 @@ impl List {
                         let Some((n, words)) = &hit.line else { continue };
                         let id = format!("script-line-{:?}", hit.item);
                         let line = Row::new(&id, words).tree(1, None).note(&format!("line {}", n + 1)).dim(true).does("Goes to the line").show(ui);
-                        if line.clicked {
+                        if line.clicked || line.opened {
                             go = Some(hit.item);
                         }
                     }
@@ -187,15 +318,79 @@ impl List {
             drafts.remove(&key);
         }
         if let Some((n, open)) = fold {
-            self.shut[n] = !open;
+            if open {
+                self.shut.remove(&n);
+            } else {
+                self.shut.insert(n);
+            }
         }
         if let Some(item) = go {
-            let hits = nav::search(&l.entries, &self.find, Filter::All);
-            let line = hits.into_iter().find(|h| h.item == item).and_then(|h| h.line);
-            self.line = line.map(|(n, _)| (item, n));
+            let line = rows.iter().find_map(|r| match r {
+                At::Line(hit) if hit.item == item => hit.line.as_ref().map(|(n, _)| *n),
+                _ => None,
+            });
+            self.line = line.map(|n| (item, n));
             if selected != Some(item) {
                 cx.actions.push(Action::Script(ScriptAction::Select(item)));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::map_cards_tests::Temp;
+    use crate::app::scripts::tests::scripted_source;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    #[test]
+    fn encounter_prefixes_sort_as_numbers_and_do_not_guess_a_location() {
+        let encounter = Group::purpose("e1_main").unwrap();
+        assert_eq!(encounter, Group::purpose("e1_key").unwrap());
+        assert_eq!(encounter.title(), "Encounter 1");
+        assert_eq!(Group::purpose("E5b_main").unwrap().title(), "Encounter 5B");
+        assert!(Group::purpose("e5b_main") < Group::purpose("e12_main"));
+        assert_eq!(Group::purpose("e5bonus"), None);
+        assert_eq!(Group::purpose("e5bonus_main"), None);
+        assert_eq!(Group::purpose("mission_start"), Some(Group::Mission));
+        assert_eq!(Group::purpose("c03_intro_01"), Some(Group::Cinematics));
+        assert_eq!(Group::purpose("obj_hotel"), Some(Group::Objectives));
+        assert_eq!(Group::purpose("helper"), None);
+    }
+
+    #[test]
+    fn a_text_hit_in_a_folded_group_opens_its_script_and_follows_it_back() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let t = Temp::new("scripts-groups");
+        let map = scripted_source(&t.0, true);
+        let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.dispatch(Action::OpenSource(map));
+        app.open_page("scripts").unwrap();
+        h.frames(&mut app, 4).unwrap();
+        let press = |h: &mut Headless, app: &mut App, id: &str| {
+            h.step(app, &Step::Click(format!("pane-scripts-scripts>{id}"), Button::Left)).unwrap();
+            h.frames(app, 3).unwrap();
+        };
+        let main = "pane-scripts-scripts>###script-Script(1)";
+        press(&mut h, &mut app, "###scripts-group-1");
+        press(&mut h, &mut app, "###scripts-group-start");
+        assert!(h.scene.find(main).is_err());
+        press(&mut h, &mut app, "##scripts-find");
+        h.step(&mut app, &Step::Type("invented_watch".into())).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("pane-scripts-scripts>###script-line-Script(1)").is_ok());
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.scripts.selected, Some(Item::Script(1)));
+        assert!(h.scene.find("screen-scripts>##script-text-false-main").is_ok());
+        press(&mut h, &mut app, "##scripts-find");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("pane-scripts-scripts>###scripts-group-start").is_ok());
+        assert!(h.scene.find(main).is_ok());
     }
 }

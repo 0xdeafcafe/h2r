@@ -12,7 +12,12 @@ use h2_web::scenario::{self, Session};
 use map::FourCC;
 use scenario_edit::{SaveJob, Saved};
 
+use ::workspace::one_level::LevelRow;
+use ::workspace::xbox::Check;
+
 use super::files::Files;
+use super::made::Built;
+use super::restart::Workspace;
 use super::shell::{Cut, Tone, Unsaved};
 use super::start::{Lay, Start};
 
@@ -47,11 +52,17 @@ impl Editor {
         &mut self.start
     }
 
+    pub fn front(&mut self, _front: bool) {}
+
+    pub fn tell(&mut self, _reach: &mut crate::app::notices::Reach) -> crate::app::notices::Back {
+        crate::app::notices::Back::default()
+    }
+
     pub fn say(&mut self, tone: Tone, text: &str) {
         self.said.push((tone, text.to_owned()));
     }
 
-    pub fn open_tags(&mut self, files: &Files, path: &Path) -> Result<bool, String> {
+    pub fn open_tags(&mut self, files: &Files, path: &Path, _background: bool) -> Result<bool, String> {
         let tags = scenario::load_tags(files.fs(), path, tags::registry::Registry::builtin())?;
         let level = tags.tags().iter().any(|t| t.group == FourCC(*b"scnr"));
         self.close();
@@ -63,10 +74,28 @@ impl Editor {
         self.tags.as_ref().map_or(0, |t| t.tags().len())
     }
 
-    pub fn open_level(&mut self, session: Session) {
+    pub fn open_level(&mut self, mut session: Session, mut details: Box<scenario_edit::session::ReadDetails>, background: bool) {
+        // This document-only harness has no draw loop.
+        while details.stage().is_some() {
+            if let Some(part) = details.step(&|| false) {
+                session.install_detail(session.world_rev(), part);
+            }
+        }
         self.level = Some(session);
-        self.level_front = true;
+        self.level_front = !background;
     }
+
+    pub fn workspace(&self) -> Workspace { Workspace::default() }
+
+    pub fn prepare_workspace(&mut self, _workspace: &Workspace) {}
+
+    pub fn restore_workspace(&mut self, workspace: &Workspace, focus: bool) {
+        self.level_front |= focus && workspace.front == "world" && self.level.is_some();
+    }
+
+    pub fn cancel_restore_focus(&mut self) {}
+
+    pub fn restart_needs_save(&self) -> bool { false }
 
     pub fn close_level(&mut self) {
         self.level = None;
@@ -152,11 +181,80 @@ impl Editor {
         });
     }
 
-    pub fn unverified_geometry(&self) -> bool {
+    pub fn structure_export_off(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn structure_export(&mut self, file: &str) -> (Option<Lay>, bool) {
+        (self.saved_geometry(file), true)
+    }
+
+    pub fn open_dialog(&mut self) {}
+    pub fn new_map(&mut self) {}
+
+    pub fn new_map_from_mesh_off(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn new_map_from_mesh(&mut self, _name: String, _bytes: Vec<u8>) {}
+
+    pub fn map_building(&mut self, doing: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{doing}, {done} of {of}")));
+    }
+
+    pub fn map_built(&mut self, got: Result<Built, String>) {
+        match got {
+            Ok(built) => self.start.ask(super::start::Ask::Map(super::made::path_of(&built.name))),
+            Err(why) => self.said.push((Tone::Bad, why)),
+        }
+    }
+
+    pub fn package_building(&mut self, doing: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{doing}, {done} of {of}")));
+    }
+
+    pub fn package_built(&mut self, got: Result<Vec<LevelRow>, String>) {
+        self.said.push(match got {
+            Ok(rows) => (Tone::Info, format!("{} levels built", rows.len())),
+            Err(why) => (Tone::Bad, why),
+        });
+    }
+
+    pub fn offer_level_copy(&mut self) -> bool {
         false
     }
 
-    pub fn allow_unverified_geometry(&mut self, _allow: bool) {}
+    pub fn xbox_off(&self) -> Option<&'static str> {
+        Some("Open a level first")
+    }
+
+    pub fn export_xbox(&mut self) {}
+
+    pub fn xbox_making(&mut self, doing: String, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{doing}, {done} of {of}")));
+    }
+
+    pub fn xbox_made(&mut self, got: Result<(Check, bool), String>) {
+        self.said.push(match got {
+            Ok((check, of_disc)) => (Tone::Info, format!("{} rows, of the disc: {of_disc}", check.rows.len())),
+            Err(why) => (Tone::Bad, why),
+        });
+    }
+
+    pub fn map_listing(&mut self, file: &str, done: usize, of: usize) {
+        self.said.push((Tone::Info, format!("{file}: {done} of {of}")));
+    }
+
+    pub fn map_listed(&mut self, file: &str, got: Result<Vec<u8>, String>) {
+        self.said.push(match got {
+            Ok(list) => (Tone::Info, format!("{file}: a list of {} bytes", list.len())),
+            Err(why) => (Tone::Bad, format!("{file}: {why}")),
+        });
+    }
+
+    pub fn maps_listed(&mut self, missing: usize, of: usize, failed: Vec<String>, _unkept: Option<String>) {
+        self.said.push((Tone::Info, format!("{missing} of {of} are to be read, and {} failed", failed.len())));
+    }
 
     pub fn material_in_front(&self) -> bool {
         false
@@ -173,8 +271,6 @@ impl Editor {
     pub fn takes_picture(_name: &str) -> bool {
         false
     }
-
-    pub fn new_picture(&mut self) {}
 
     pub fn picture_in_front(&self) -> bool {
         false
@@ -200,6 +296,12 @@ impl Editor {
 
     pub fn show_skybox(&mut self) {}
 
+    pub fn blocking_out(&self) -> bool {
+        false
+    }
+
+    pub fn switch_blockout(&mut self) {}
+
     pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn takes_text(_name: &str) -> bool {
@@ -219,6 +321,108 @@ impl Editor {
     pub fn show_cinematics(&mut self) {}
 
     pub fn show_screens(&mut self) {}
+
+    pub fn show_hud(&mut self) {}
+
+    pub fn show_skulls(&mut self) {}
+
+    pub fn show_campaigns(&mut self) {}
+
+    pub fn show_game_types(&mut self) {}
+
+    pub fn show_controls(&mut self) {}
+
+    pub fn controls_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn controls_dirty(&self) -> bool {
+        false
+    }
+
+    pub fn save_controls(&mut self) -> bool {
+        false
+    }
+
+    pub fn discard_controls(&mut self) {}
+
+    pub fn show_playlists(&mut self) {}
+
+    pub fn playlists_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_playlists(&mut self) -> bool {
+        false
+    }
+
+    pub fn takes_playlists(_name: &str) -> bool {
+        false
+    }
+
+    pub fn playlists_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn new_camera_track(&mut self) {}
+
+    pub fn show_pose(&mut self) {}
+
+    pub fn pose_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_pose(&mut self) -> bool {
+        false
+    }
+
+    pub fn takes_match(&self, _name: &str) -> bool {
+        false
+    }
+
+    pub fn match_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn has_colour_tag(&self) -> bool {
+        false
+    }
+
+    pub fn change_colours(&mut self, _level: bool) {}
+
+    pub fn show_strings(&mut self) {}
+
+    pub fn strings_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn strings_can_save(&self) -> bool {
+        false
+    }
+
+    pub fn save_strings(&mut self) -> bool {
+        false
+    }
+
+    pub fn show_fonts(&mut self) {}
+
+    pub fn font_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_font(&mut self) -> bool {
+        false
+    }
+
+    pub fn takes_font(_name: &str, _bytes: &[u8]) -> bool {
+        false
+    }
+
+    pub fn font_came(&mut self, _name: &str, _bytes: Vec<u8>) {}
+
+    pub fn setup_in_front(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn save_setup(&mut self) -> bool {
+        false
+    }
 
     pub fn screens_off(&self) -> Option<&'static str> {
         None
@@ -246,8 +450,6 @@ impl Editor {
         false
     }
 
-    pub fn new_sound(&mut self) {}
-
     pub fn pick_sound(&mut self) {}
 
     pub fn sound_came(&mut self, _name: &str, _bytes: &[u8]) {}
@@ -255,6 +457,8 @@ impl Editor {
     pub fn sound_dropped(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn mesh_came(&mut self, _name: &str, _bytes: &[u8], _asked: bool) {}
+
+    pub fn download_sound(&mut self) {}
 
     pub fn save_sound(&mut self) -> bool {
         false
@@ -287,6 +491,12 @@ impl Editor {
     pub fn show_home(&mut self) {
         self.level_front = false;
     }
+
+    pub fn show_settings(&mut self) {
+        self.level_front = false;
+    }
+
+    pub fn show_guide(&mut self) {}
 
     pub fn show_keys(&mut self) {
         self.level_front = false;

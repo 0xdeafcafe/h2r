@@ -115,6 +115,7 @@ pub fn run(mut c: Client, args: &[String], remote: bool) -> Result<()> {
         } else {
             Transport::Ring
         }),
+        asked: None,
     };
     let reply = c
         .call(wire::OPEN, serde_json::to_value(&params)?)

@@ -69,6 +69,8 @@ impl OpenGraph {
 #[derive(Default)]
 pub(crate) struct ShaderGraphs {
     open: Vec<OpenGraph>,
+    /// Optional initial comparison requested by shader.graph.new.
+    pub(crate) compare: Option<(u64, super::art_reads::MapKey, TagId)>,
     next: u64,
 }
 
@@ -145,6 +147,13 @@ impl ShaderGraphs {
         let graph = read(path)?;
         let doc = Document::open(graph).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(self.take(doc, Some(path.to_owned())))
+    }
+
+    /// Reopen a named, clean, untitled graph from the session record.
+    pub(super) fn restore_graph(&mut self, text: &str) -> Result<u64, String> {
+        let graph = parse("restored material", text)?;
+        let doc = Document::open(graph).map_err(|why| why.to_string())?;
+        Ok(self.take(doc, None))
     }
 
     /// Makes changes, one undo step, all or none; `run` names a drag.

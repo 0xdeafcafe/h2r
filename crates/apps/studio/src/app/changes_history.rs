@@ -1,5 +1,5 @@
-//! A package's journal as the Changes page shows it
-//! (docs/apps/studio/design/changes.md, "History of a package"): each
+//! A package's journal as Saved entries in History shows it
+//! (docs/apps/studio/design/history.md, "Saved entries"): each
 //! change with when it was made and the levels it reaches, and what it did, row
 //! by row, with the text of a file line against line.
 
@@ -55,7 +55,7 @@ pub fn author(by: &str) -> &str {
     match by {
         journal::OWNER => "You",
         "agent" => "Agent",
-        "chat" => "Chat",
+        "chat" => "Assistant",
         "director" => "Director",
         _ => by,
     }
@@ -254,7 +254,7 @@ fn file_diff(dir: Option<&Path>, file: &journal::FileRow) -> Result<Vec<String>,
 /// The lines of `before` turned into those of `after`. The ends they share
 /// are kept and the lines between are matched. Of a large rewrite, one is
 /// shown as replacing the other.
-fn line_diff(before: &str, after: &str) -> Vec<String> {
+pub(super) fn line_diff(before: &str, after: &str) -> Vec<String> {
     let before: Vec<_> = before.split_inclusive('\n').collect();
     let after: Vec<_> = after.split_inclusive('\n').collect();
     let common = before.iter().zip(&after).take_while(|(a, b)| a == b).count();

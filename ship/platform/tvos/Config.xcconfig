@@ -6,6 +6,8 @@ DEVELOPMENT_TEAM =
 PRODUCT_BUNDLE_IDENTIFIER = red.forbes.h2recomp.tv
 PRODUCT_NAME = H2TV
 CODE_SIGN_STYLE = Automatic
+// h2-device gives each build its own, to know the app on a device again.
+CURRENT_PROJECT_VERSION = 1
 CODE_SIGN_IDENTITY = Apple Development
 
 // Optional team and bundle ID overrides for Apple TV only.

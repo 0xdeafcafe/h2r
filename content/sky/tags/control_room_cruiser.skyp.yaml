@@ -21,7 +21,6 @@ layers:
     - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_cloudcover_b'
     - shader: 'scenarios\skies\solo\deltacontrolroom\shaders\dcr_fogband'
       bitmap: 'scenarios\skies\solo\deltacontrolroom\bitmaps\dcr_fogband'
-  cloud: delta
 atmosphere:
   eye: ground
 world: delta

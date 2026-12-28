@@ -3,12 +3,13 @@
 //! [`CommandPane`] on the rows of `command.list`. A pick runs on the same
 //! API instance as a socket client's (`command.run`), its registered
 //! providers included. A method that asks for something first turns the
-//! pane to a form ([`form`]), and a message to the agent to a page that
-//! says how the send goes ([`ask`]).
+//! pane to a form ([`form`]), and a message goes to the assistant
+//! ([`ask`]).
 use dear_imgui_rs::{Key, MouseButton, Ui, WindowHoveredFlags};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
+use super::kit::dialog::{Body, Dialog};
 use super::kit::find::{self, CommandPane, Found, Go, On};
 use super::map_list::MapListUi;
 use super::tags::preview::Card;
@@ -31,8 +32,6 @@ const POPUP: &str = "Command pane###palette";
 /// Rows the pane asks `command.list` for: the open tag's fields, and the
 /// other kinds together.
 const LIMIT: usize = 200;
-/// How wide the pane is on a page with a few words on it.
-const PAGE_W: f32 = 560.0;
 /// Why a tag of another level cannot open beside the front tab.
 const NOT_SHOWN: &str = "Open its level first: a tag opens beside another of the shown level";
 
@@ -40,7 +39,7 @@ const NOT_SHOWN: &str = "Open its level first: a tag opens beside another of the
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct Pressed {
     escape: bool,
-    /// Cmd+K or Cmd+P (Ctrl elsewhere) again.
+    /// The command pane shortcut again.
     toggle: bool,
     /// A click on nothing of the pane.
     outside: bool,
@@ -63,7 +62,6 @@ enum Depth {
     /// Inside a tag: its fields alone.
     Within,
     Form,
-    Sending,
 }
 
 /// What a frame's keys do. Escape steps back and closes from the results;
@@ -108,14 +106,15 @@ enum Start {
 
 #[derive(Default)]
 pub(super) struct PaletteUi {
+    closing: bool,
     opening: bool,
     start: Start,
     pane: CommandPane,
-    /// `command.list`'s rows, the agent's among them.
+    /// `command.list`'s rows, the assistant's among them.
     rows: Vec<Value>,
     /// The same as results.
     found: Vec<Found>,
-    /// Where the agent's row is.
+    /// Where the assistant's row is.
     ask: Option<(usize, ask::At)>,
     /// What the rows are for: what was typed and the tag it was inside.
     listed: Option<(String, Option<(String, bool)>)>,
@@ -123,11 +122,6 @@ pub(super) struct PaletteUi {
     unread: bool,
     within: Option<Within>,
     form: Option<Form>,
-    /// The text sent to the agent: the pane says how it goes until Rush
-    /// takes it, then closes.
-    sent: Option<String>,
-    /// Opened from the Chat: its row comes first.
-    agent: bool,
     wells: Wells,
     /// The hover card every tag list offers to, drawn here because the pane
     /// draws each frame after the windows, with the GPU at hand.
@@ -160,19 +154,16 @@ impl PaletteUi {
         self.reveal.take()
     }
 
-    fn close(&mut self, ui: &Ui, api: &mut Api) {
-        ui.close_current_popup();
-        api.end_command_bar();
+    fn close(&mut self) {
+        self.closing = true;
     }
 
     pub fn draw(&mut self, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         self.card.draw(ui, app, gpu, pictures);
         let asked = app.dialogs.take_want("command-bar");
         let mut typed = String::new();
-        let mut agent = false;
         if asked == Some(true) {
             typed = app.dialogs.command_query.take().unwrap_or_default();
-            agent = std::mem::take(&mut app.dialogs.command_agent);
         }
         let opening = asked.unwrap_or(self.opening);
         self.opening = false;
@@ -183,7 +174,6 @@ impl PaletteUi {
             }
             *self = Self {
                 pane: CommandPane::with(typed),
-                agent,
                 // What it read before outlives one opening.
                 wells: std::mem::take(&mut self.wells),
                 card: std::mem::take(&mut self.card),
@@ -194,20 +184,24 @@ impl PaletteUi {
             }
             self.wells.afresh();
             api.begin_command_bar();
-            ui.open_popup(POPUP);
         }
-        let size = match self.depth() {
-            Depth::Everything | Depth::Within => find::SIZE,
-            Depth::Form | Depth::Sending => [PAGE_W, 0.0],
-        };
-        let open = find::window(ui, POPUP, size, || {
-            let gone = asked == Some(false);
-            match verdict(self.pressed(ui, opening), self.depth()) {
-                Verdict::Close => self.close(ui, api),
-                _ if gone => self.close(ui, api),
+        self.closing = false;
+        let mut open = asked.unwrap_or(opening || ui.is_popup_open(POPUP));
+        let (title, lead) = self.form.as_ref().map(|form| {
+            let row = &self.rows[form.row];
+            (text(row, "label").to_owned(), text(row, "detail").to_owned())
+        }).unwrap_or_default();
+        let dialog = Dialog::new(POPUP);
+        let dialog = if self.form.is_some() { dialog.title(&title).lead(&lead) } else { dialog.preview() };
+        dialog.show(ui, &mut open, |d| {
+            let mut pressed = self.pressed(ui, opening);
+            pressed.escape = d.take_escape();
+            match verdict(pressed, self.depth()) {
+                Verdict::Close => self.close(),
                 Verdict::Back => self.back(),
-                Verdict::Stay => self.page(ui, app, api, gpu, pictures, size),
+                Verdict::Stay => self.page(d, ui, app, api, gpu, pictures),
             }
+            self.closing
         });
         if !open {
             api.end_command_bar();
@@ -217,7 +211,6 @@ impl PaletteUi {
 
     fn depth(&self) -> Depth {
         match () {
-            () if self.sent.is_some() => Depth::Sending,
             () if self.form.is_some() => Depth::Form,
             () if self.within.is_some() => Depth::Within,
             () => Depth::Everything,
@@ -225,12 +218,14 @@ impl PaletteUi {
     }
 
     fn pressed(&self, ui: &Ui, opening: bool) -> Pressed {
-        let io = ui.io();
         let key = |k| ui.is_key_pressed_with_repeat(k, false);
         Pressed {
-            escape: key(Key::Escape),
+            escape: false,
             // The press that opens the pane is not also the one that closes it.
-            toggle: !opening && (io.key_super() || io.key_ctrl()) && (key(Key::K) || key(Key::P)),
+            toggle: !opening && super::interact::pressed(ui).into_iter().any(|chord| {
+                use crate::app::shortcuts::{self, Command, Context};
+                shortcuts::resolve(Context::Global, chord) == Some(Command::CommandBar)
+            }),
             outside: !opening && ui.is_mouse_clicked(MouseButton::Left) && !ui.is_window_hovered_with_flags(WindowHoveredFlags::ROOT_AND_CHILD_WINDOWS),
             empty: self.pane.typed.is_empty() && key(Key::Backspace),
         }
@@ -261,24 +256,14 @@ impl PaletteUi {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn page(&mut self, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, room: [f32; 2]) {
-        if let Some(typed) = &self.sent {
-            let then = ask::sending(ui, app, typed);
-            if then == Some(ask::Then::Panel) {
-                app.command_panel = Some("chat".to_owned());
-            }
-            if then.is_some() {
-                self.close(ui, api);
-            }
-            return;
-        }
+    fn page(&mut self, d: &Body<'_>, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         if let Some(form) = &mut self.form {
             let n = form.row;
             let row = &self.rows[n];
-            match form::draw(ui, row, form, &self.pane.wrong) {
+            match form::draw(d, ui, row, form, &self.pane.wrong) {
                 Some(Answer::Back) => self.back(),
                 Some(Answer::Run) => match form::arguments(fields(row), &form.typed) {
-                    Ok(params) => self.run(ui, app, api, n, params),
+                    Ok(params) => self.run(app, api, n, params),
                     Err(why) => self.pane.wrong = why,
                 },
                 None => {}
@@ -292,13 +277,24 @@ impl PaletteUi {
             crate::perf::keep_drawing("command pane waits for the Index");
         }
         self.refresh(ui, app);
-        // The window may be smaller than the pane would like to be.
-        let avail = ui.content_region_avail();
-        let room = [room[0].min(avail[0]), room[1].min(avail[1])];
-        let (wells, rows) = (&mut self.wells, &self.rows);
-        let go = self.pane.show(ui, room, &self.found, &mut |ui, n, size| {
-            rows.get(n).is_some_and(|row| wells.show(ui, app, gpu, pictures, row, size))
+        let mut go = d.body(|| {
+            let (wells, rows) = (&mut self.wells, &self.rows);
+            let room = [d.width(), d.preview_height()];
+            let go = self.pane.show(ui, room, &self.found, &mut |ui, n, size| {
+                rows.get(n).is_some_and(|row| wells.show(ui, app, gpu, pictures, row, size))
+            });
+            if !self.pane.wrong.is_empty() { d.error(&self.pane.wrong); }
+            go
         });
+        d.note(format!("{} results", self.found.len()));
+        let current = match self.pane.on { On::Result(n) => self.found.get(n).map(|f| (n, f)), _ => None };
+        let verb = current.and_then(|(_, f)| Go::Open.words(f)).unwrap_or_else(|| "Open".into());
+        let off = current.map_or(Some("Choose a result first"), |(_, f)| Go::Open.off(f));
+        match d.action("command-pane", &verb, false, off) {
+            Some(true) if go.is_none() => go = current.map(|(n, _)| (n, Go::Open)),
+            Some(false) => return self.close(),
+            _ => {}
+        }
         // What was picked was picked of the rows before this frame's typing.
         if let Some((n, how)) = go.filter(|_| !self.stale()) {
             self.go(ui, app, api, n, how);
@@ -351,7 +347,7 @@ impl PaletteUi {
             .map(|tag| kinds::file_name(rows::split(&tag.name).1, tag.group))
             .unwrap_or_default();
         if within.is_none()
-            && let Some(at) = ask::place(&typed, &self.rows, self.agent)
+            && let Some(at) = ask::place(&typed, &self.rows)
         {
             let n = if at == ask::At::First { 0 } else { self.rows.len() };
             self.rows.insert(n, json!({"id": "agent", "kind": "agent"}));
@@ -361,8 +357,8 @@ impl PaletteUi {
         self.listed = Some((typed, within));
     }
 
-    /// What of the results changes while they stand: how the agent is, and
-    /// what was read of the picked one.
+    /// What of the results changes while they stand: where a message would
+    /// go, and what was read of the picked one.
     fn refresh(&mut self, ui: &Ui, app: &mut App) {
         if let Some((n, at)) = self.ask {
             self.found[n] = ask::row(app, &self.pane.typed, at);
@@ -379,13 +375,15 @@ impl PaletteUi {
 
     fn go(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, how: Go) {
         if self.ask.is_some_and(|(at, _)| at == n) {
-            return self.send(app);
+            let typed = self.pane.typed.trim().to_owned();
+            ask::send(app, &typed);
+            return self.close();
         }
         let row = &self.rows[n];
         let tag = tag_parts(text(row, "id")).map(|(_, group, path)| TagKey::new(group, path));
         match (how, tag) {
             (Go::Open, _) => match fields(row).len() {
-                0 => self.run(ui, app, api, n, json!({})),
+                0 => self.run(app, api, n, json!({})),
                 count => {
                     self.pane.wrong.clear();
                     self.form = Some(Form::new(n, count));
@@ -394,13 +392,13 @@ impl PaletteUi {
             (Go::Beside, _) => match wells::here(app, row) {
                 Some((_, id)) => {
                     app.dispatch(Action::OpenTagBeside(id));
-                    self.close(ui, api);
+                    self.close();
                 }
                 None => self.pane.wrong = NOT_SHOWN.to_owned(),
             },
             (Go::InTree, Some(key)) => {
                 self.reveal = Some(Address::tag(&key));
-                self.close(ui, api);
+                self.close();
             }
             (Go::Inside, Some(key)) => self.enter(&key, false),
             (Go::Users, Some(key)) => self.enter(&key, true),
@@ -422,21 +420,10 @@ impl PaletteUi {
         }
     }
 
-    /// What is typed, to the agent (`App::send_to_agent`): the pane then
-    /// says how it goes.
-    fn send(&mut self, app: &mut App) {
-        let typed = self.pane.typed.trim().to_owned();
-        if typed.is_empty() || ask::off(&app.chat_link).is_some() {
-            return;
-        }
-        app.send_to_agent(&typed);
-        self.sent = Some(typed);
-    }
-
-    fn run(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, params: Value) {
+    fn run(&mut self, app: &mut App, api: &mut Api, n: usize, params: Value) {
         let call = self.of(json!({"id": self.rows[n]["id"], "query": self.pane.typed, "params": params}));
         match api.call(app, m::COMMAND_RUN, call) {
-            Ok(_) => self.close(ui, api),
+            Ok(_) => self.close(),
             Err(error) => self.pane.wrong = error.message,
         }
     }
@@ -464,7 +451,7 @@ mod tests {
     #[test]
     fn escape_steps_back_and_closes_from_the_results() {
         let none = Pressed::default();
-        for depth in [Depth::Everything, Depth::Within, Depth::Form, Depth::Sending] {
+        for depth in [Depth::Everything, Depth::Within, Depth::Form] {
             assert_eq!(verdict(none, depth), Verdict::Stay);
             assert_eq!(verdict(Pressed { toggle: true, ..none }, depth), Verdict::Close);
             assert_eq!(verdict(Pressed { outside: true, ..none }, depth), Verdict::Close);
@@ -473,8 +460,6 @@ mod tests {
         assert_eq!(verdict(escape, Depth::Everything), Verdict::Close);
         assert_eq!(verdict(escape, Depth::Within), Verdict::Back);
         assert_eq!(verdict(escape, Depth::Form), Verdict::Back);
-        // The message still goes.
-        assert_eq!(verdict(escape, Depth::Sending), Verdict::Close);
         // Backspace leaves a tag, and nothing else.
         let empty = Pressed { empty: true, ..none };
         assert_eq!(verdict(empty, Depth::Within), Verdict::Back);

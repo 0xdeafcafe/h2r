@@ -183,7 +183,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let shot = shot.ok_or_else(|| err(code::FAILED, "it could not be drawn without the edits"))?;
             Ok(json!({
                 "widgets": shot.view.as_ref().map(|v| v.json()["widgets"].clone()).unwrap_or(json!([])),
-                "findings": shot.findings.iter().map(|f| json!({"text": f.text, "ids": f.ids})).collect::<Vec<_>>(),
+                "findings": shot.findings.iter().map(|f| json!({"text": f.text, "ids": f.pieces})).collect::<Vec<_>>(),
                 "from_disc": shot.from_disc,
             }))
         }
@@ -216,7 +216,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     return Err(err(code::INVALID_PARAMS, "shapes: it is drawn with the edits, so not with `before`"));
                 }
                 let findings = app.ui_screens.shot().map_or(0, |s| s.findings.len());
-                let sheet = app.menu_sheet().ok_or_else(|| err(code::FAILED, app_last(app)))?;
+                let sheet = app.menu_sheet(&app.menus.windows()).ok_or_else(|| err(code::FAILED, app_last(app)))?;
                 sheet.canvas.write_png(&out).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
                 return Ok(json!({
                     "path": out.display().to_string(),

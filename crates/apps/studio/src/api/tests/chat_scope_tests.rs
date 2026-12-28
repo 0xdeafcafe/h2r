@@ -1,5 +1,5 @@
-//! The Chat's socket (docs/apps/studio/studio-chat.md, "Scope"): the
-//! Chat's Rush session gets the owner's whole API through
+//! The assistant's socket (docs/apps/studio/assistant.md, "Scope"): the
+//! assistant gets the owner's whole API through
 //! `server::Listener::chat`, but the owner's verdicts (`scope::OWNER_ONLY`)
 //! are refused; Studio registers no `chat.*` method of its own.
 
@@ -17,7 +17,7 @@ fn chat_registers_no_chat_methods() {
     assert!(!methods.is_empty());
     let chat: Vec<&str> = methods.iter().map(|d| d.name).filter(|n| n.starts_with("chat.")).collect();
     assert!(chat.is_empty(), "{chat:?}");
-    // Every owner's verdict the Chat refuses is a method Studio has.
+    // Every owner's verdict the assistant refuses is a method Studio has.
     for m in OWNER_ONLY {
         assert!(methods.iter().any(|d| d.name == *m), "{m}");
     }
@@ -71,8 +71,8 @@ fn chat_refusal_names_only_the_owners_verdicts() {
     }
 }
 
-/// `command.run` is no way round the Chat's scope: a row whose method is
-/// an owner's verdict is refused to the Chat as the method itself is, and
+/// `command.run` is no way round the assistant's scope: a row whose method is
+/// an owner's verdict is refused to the assistant as the method itself is, and
 /// still runs for the owner.
 #[test]
 fn chat_command_run_of_an_owners_verdict_is_refused() {
@@ -89,7 +89,7 @@ fn chat_command_run_of_an_owners_verdict_is_refused() {
         }
     }
     assert!(listed.contains(&m::REVIEW_RESOLVE), "{listed:?}");
-    // The owner's command.run reaches the method (its own answer, not the Chat's refusal).
+    // The owner's command.run reaches the method (its own answer, not the assistant's refusal).
     let owner = api.call(&mut app, m::COMMAND_RUN, json!({"id": format!("method:{}", m::REVIEW_RESOLVE), "query": format!(">{}", m::REVIEW_RESOLVE)}));
     if let Err(e) = &owner {
         assert_ne!(e.data.as_ref().map(|d| d["scope"].clone()), Some(json!("chat")), "{e:?}");

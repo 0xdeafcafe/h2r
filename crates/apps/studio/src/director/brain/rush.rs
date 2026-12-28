@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::text::first_message;
 use super::{Brain, BrainError, BrainEvent, Push, Word};
-use crate::app::chat_session::{self, Harness, new_session_id, send_args, short_id};
+use crate::app::rush_session::{self, Harness, new_session_id, send_args, short_id};
 use crate::app::rush_run::{
     Invocation, Runner, SessionSpec, interrupt_args, path_env, read_args, stop_args, wait_args,
 };
@@ -255,7 +255,7 @@ fn is_timeout(out: &str) -> bool {
 /// The reply's first line: `rush session info --json`, field `detail`.
 /// (`wait`'s `lastReply` is empty for Codex.)
 fn reply_of(run: &Runner, rush: &Path, env: &[(String, String)], id: &str) -> String {
-    let inv = Invocation::new(rush, chat_session::info_args(id), env);
+    let inv = Invocation::new(rush, rush_session::info_args(id), env);
     let Ok((true, out)) = run(&inv) else {
         return String::new();
     };

@@ -1,6 +1,6 @@
 //! The VR editor against the invented game: the Video settings read and set
 //! as the game lists them, the stream's frames, the orbit, the weapon and
-//! its grip, the key map (listen, bind, save) and the headset recording
+//! its grip, a button waited for on the controller and the headset recording
 //! (docs/apps/studio/vr-editor.md).
 #![cfg(unix)]
 
@@ -19,7 +19,7 @@ use super::tests::paired_with;
 use super::pair::Request;
 use super::vr::VrOp;
 use super::vr_bench::{Orbit, OrbitPatch, orbit_pose};
-use super::vr_editor::{self, BINDINGS_SET};
+use super::vr_editor;
 use super::*;
 use crate::api::Api;
 use crate::app::App;
@@ -54,8 +54,8 @@ fn write_png(path: &str) {
     enc.write_header().unwrap().write_image_data(&[255, 0, 0, 255, 0, 255, 0, 255]).unwrap();
 }
 
-fn install(game: &Game, fake: &Shared, with_bindings: bool) {
-    let mut names = vec![
+fn install(game: &Game, fake: &Shared) {
+    let names = [
         "settings.list",
         "settings.set",
         "editor.pause_menu",
@@ -71,9 +71,6 @@ fn install(game: &Game, fake: &Shared, with_bindings: bool) {
         method::VR_REPLAY_STOP,
         agent_proto_render::method::RENDER_VIEW,
     ];
-    if with_bindings {
-        names.push(BINDINGS_SET);
-    }
     for name in names {
         let fake = Arc::clone(fake);
         game.agent.add_method(name, Access::Act, move |params| {
@@ -120,9 +117,9 @@ fn install(game: &Game, fake: &Shared, with_bindings: bool) {
 }
 
 /// A game, an app, and a bench whose `content/vr` is a copy under a scratch directory.
-fn setup(tag: &str, with_bindings: bool) -> (Temp, Game, App, Play, Shared, PathBuf) {
+fn setup(tag: &str) -> (Temp, Game, App, Play, Shared, PathBuf) {
     let fake = Arc::new(Mutex::new(Fake { fov: 70, ..Default::default() }));
-    let (t, game, app, mut play) = paired_with(tag, "example", SessionKind::Local, |g| install(g, &fake, with_bindings));
+    let (t, game, app, mut play) = paired_with(tag, "example", SessionKind::Local, |g| install(g, &fake));
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/vr");
     let root = t.0.join("vr");
     std::fs::create_dir_all(root.join("grips")).unwrap();
@@ -143,7 +140,7 @@ fn ask(api: &mut Api, app: &mut App, method: &str, params: Value) {
 
 #[test]
 fn the_video_settings_are_read_on_pairing_and_a_set_comes_back_as_the_game_holds_it() {
-    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-graphics", false);
+    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-graphics");
     let mut api = Api::new();
     until(&mut play, &mut app, "the Video rows", |p, _| p.editor.graphics.rows.len() == 2);
     assert_eq!(sent(&fake, "settings.list"), [json!({"screen": "video"})], "the Video screen's rows, not every setting");
@@ -159,7 +156,7 @@ fn the_video_settings_are_read_on_pairing_and_a_set_comes_back_as_the_game_holds
 
 #[test]
 fn the_pause_menu_is_asked_of_the_game_and_refused_with_no_game() {
-    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-pause-menu", false);
+    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-pause-menu");
     let mut api = Api::new();
     until(&mut play, &mut app, "the Video rows", |p, _| p.editor.graphics.rows.len() == 2);
     ask(&mut api, &mut app, m::VR_EDITOR_PAUSE_MENU, json!({}));
@@ -170,7 +167,7 @@ fn the_pause_menu_is_asked_of_the_game_and_refused_with_no_game() {
 
 #[test]
 fn a_setting_the_video_screen_does_not_hold_is_not_set_from_here() {
-    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-gfx-refuse", false);
+    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-gfx-refuse");
     until(&mut play, &mut app, "the Video rows", |p, _| p.editor.graphics.rows.len() == 2);
     play.request(Request::VrEditor(vr_editor::EditorOp::Graphics(Some(("game.sandbox".into(), json!("halo1"))))));
     until(&mut play, &mut app, "the refusal", |p, _| p.editor.line.contains("not a Video setting"));
@@ -180,7 +177,7 @@ fn a_setting_the_video_screen_does_not_hold_is_not_set_from_here() {
 
 #[test]
 fn the_stream_asks_for_a_frame_only_while_it_is_on_and_the_headset_service_is() {
-    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-stream", false);
+    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-stream");
     let mut api = Api::new();
     play.publish(&mut app);
     ask(&mut api, &mut app, m::VR_EDITOR_STREAM, json!({"on": true, "fps": 10}));
@@ -222,7 +219,7 @@ fn the_orbit_stands_the_camera_where_it_was_asked() {
 
 #[test]
 fn an_orbit_change_sends_a_new_view_and_status_reads_it() {
-    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-orbit", false);
+    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-orbit");
     let mut api = Api::new();
     play.publish(&mut app);
     ask(&mut api, &mut app, m::VR_EDITOR_ORBIT, json!({"on": true}));
@@ -239,7 +236,7 @@ fn an_orbit_change_sends_a_new_view_and_status_reads_it() {
 
 #[test]
 fn a_weapon_is_given_and_its_grip_opens_for_the_hold_edit() {
-    let (_t, _game, mut app, mut play, fake, root) = setup("vre-weapon", false);
+    let (_t, _game, mut app, mut play, fake, root) = setup("vre-weapon");
     let mut api = Api::new();
     play.publish(&mut app);
     play.update(&mut app);
@@ -260,51 +257,27 @@ fn a_weapon_is_given_and_its_grip_opens_for_the_hold_edit() {
 }
 
 #[test]
-fn a_slot_listens_for_the_next_press_and_takes_that_input() {
-    let (_t, _game, mut app, mut play, fake, root) = setup("vre-keys", true);
+fn an_action_takes_the_next_button_pressed_on_the_controller() {
+    use workspace::vr_tuning::{Act, Input, Place};
+    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-keys");
     let mut api = Api::new();
-    play.publish(&mut app);
     play.update(&mut app);
-    // A is already down when listening begins: it counts after a release.
+    play.publish(&mut app);
+    // A is already down when the wait begins: it counts after a release.
     fake.lock().unwrap().pads = vec![json!({"b": 1}), json!({"b": 1}), json!({"b": 0}), json!({"b": 4})];
-    ask(&mut api, &mut app, m::VR_EDITOR_KEYS, json!({"op": "listen", "slot": "jump"}));
-    until(&mut play, &mut app, "jump on X", |p, _| p.editor.keys.map.get("jump") == Some("x"));
-    assert_eq!(play.editor.keys.map.get("flashlight"), Some("a"), "the slot that held X took A");
+    api.call(&mut app, m::VR_CONTROLS, json!({"place": "vehicle", "listen": "jump"})).unwrap();
+    let on = |app: &App, act| app.vr_desk.tuning.now.controls.at(Place::Vehicle).get(act);
+    until(&mut play, &mut app, "jump on X", |_, app| on(app, Act::Jump) == Input::X);
+    assert_eq!(on(&app, Act::Flashlight), Input::A, "what was on X took the button it left");
+    assert_eq!(app.vr_desk.tuning.now.controls.foot, app.vr_desk.tuning.saved.controls.foot, "on foot it is as it was");
     assert!(play.editor.keys.listening.is_none());
-    assert!(play.editor.keys.dirty());
-    until(&mut play, &mut app, "the game was told", |_, _| !sent(&fake, BINDINGS_SET).is_empty());
-    assert_eq!(sent(&fake, BINDINGS_SET)[0]["bindings"]["jump"], "x");
-    ask(&mut api, &mut app, m::VR_EDITOR_KEYS, json!({"op": "save"}));
-    until(&mut play, &mut app, "saved", |p, _| !p.editor.keys.dirty());
-    let file = std::fs::read_to_string(root.join("bindings.yaml")).unwrap();
-    assert!(file.contains("  jump: x") && file.contains("  flashlight: a"), "{file}");
-    ask(&mut api, &mut app, m::VR_EDITOR_KEYS, json!({"op": "reset"}));
-    until(&mut play, &mut app, "every key back", |p, _| p.editor.keys.map.is_factory());
-    play.publish(&mut app);
-    let s = api.call(&mut app, m::VR_EDITOR_STATUS, json!({})).unwrap();
-    assert_eq!(s["keys"]["rows"][0]["slot"], "jump");
-    assert_eq!(s["keys"]["rows"][0]["input"], "a");
-}
-
-#[test]
-fn a_game_without_the_binding_method_is_named_and_the_map_still_saves() {
-    let (_t, _game, mut app, mut play, _fake, root) = setup("vre-keys-seam", false);
-    let mut api = Api::new();
-    play.publish(&mut app);
-    play.update(&mut app);
-    ask(&mut api, &mut app, m::VR_EDITOR_KEYS, json!({"op": "bind", "slot": "fire", "input": "left_grip"}));
-    until(&mut play, &mut app, "the slot moved", |p, _| p.editor.keys.applied.is_some());
-    assert_eq!(play.editor.keys.applied, Some(false));
-    assert!(play.editor.line.contains("does not take a key map live"), "{}", play.editor.line);
-    ask(&mut api, &mut app, m::VR_EDITOR_KEYS, json!({"op": "save"}));
-    until(&mut play, &mut app, "the file written", |_, _| root.join("bindings.yaml").is_file());
-    assert!(api.call(&mut app, m::VR_EDITOR_KEYS, json!({"op": "bind", "slot": "fire"})).is_err());
-    assert!(api.call(&mut app, m::VR_EDITOR_KEYS, json!({"op": "jump"})).is_err());
+    assert_eq!(app.vr_desk.step(true).as_deref(), Some("Move Jump"));
+    assert!(!app.vr_desk.tuning.dirty());
 }
 
 #[test]
 fn the_ring_is_saved_listed_and_replayed() {
-    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-record", false);
+    let (_t, _game, mut app, mut play, fake, _root) = setup("vre-record");
     let mut api = Api::new();
     play.publish(&mut app);
     ask(&mut api, &mut app, m::VR_EDITOR_RECORD, json!({"op": "status"}));
@@ -334,7 +307,7 @@ fn the_controls_that_need_a_game_are_refused_with_none() {
         (m::VR_EDITOR_ORBIT, json!({"on": true})),
         (m::VR_EDITOR_WEAPON, json!({"weapon": "shotgun"})),
         (m::VR_EDITOR_RECORD, json!({"op": "save"})),
-        (m::VR_EDITOR_KEYS, json!({"op": "listen", "slot": "jump"})),
+        (m::VR_CONTROLS, json!({"listen": "jump"})),
     ] {
         let e = api.call(&mut app, method, params).unwrap_err();
         assert!(e.message.contains("no game") || e.message.contains("pairing runs"), "{method}: {}", e.message);

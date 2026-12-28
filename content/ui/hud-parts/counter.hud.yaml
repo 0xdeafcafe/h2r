@@ -1,0 +1,18 @@
+# Counter: a number of two digits in a pill, in the grenade row
+name: counter
+elements:
+  - id: counter.pill
+    kind: icon
+    art: {type: grenade-pill, part: body}
+    at: {anchor: top-left, full: [0, 0], half: [0, 0], quarter: [0, 0], origin: next-grenade-pill}
+  - id: counter.pill.end
+    kind: icon
+    art: {type: grenade-pill, part: end}
+    at: {anchor: top-left, full: [20, 0], half: [20, 0], quarter: [20, 0], origin: next-grenade-pill}
+  - id: counter.count
+    kind: text
+    font: lcd
+    justify: centre
+    longest: "99"
+    at: {anchor: top-left, full: [0, 0], half: [0, 0], quarter: [0, 0], origin: next-grenade-count}
+    over: counter.pill

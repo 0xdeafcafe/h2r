@@ -289,7 +289,9 @@ impl Loaded {
             .map_err(|e| AnimError::Failed(e.to_string()))?;
         let nodes = posed_nodes(&piece.skeleton, &composed, &Matrix::IDENTITY)
             .map_err(AnimError::Failed)?;
-        let bounds = preview::posed_bounds(&piece, &nodes);
+        let mut points = Vec::new();
+        super::model_view::framing::visible(&piece, &nodes, &mut points);
+        let bounds = super::model_view::framing::bounds(&points).or_else(|| preview::posed_bounds(&piece, &nodes));
         let camera = preview::framing(bounds.unwrap_or(([-0.5; 3], [0.5; 3])), YAW, PITCH);
         Ok(PoseAnswer {
             animation: summary,
@@ -431,8 +433,7 @@ pub struct Anim {
     posing: std::collections::HashSet<u64>,
     /// What the Clip screen shows ([`bench`]).
     pub(crate) bench: bench::Bench,
-    /// What a page has of the clips in its packages.
-    #[cfg(not(feature = "native"))]
+    /// What the editor has read of the clips in its packages.
     kept: document::kept::Kept,
 }
 
@@ -600,12 +601,10 @@ impl App {
         if loaded.portrait.is_none() {
             self.anim.graph_rests.insert(place.clone(), GraphRest::of(loaded));
         }
-        #[cfg(feature = "native")]
         self.pose_follow(&place);
     }
 
     /// The character on the Rig screen has the bones of the model just read.
-    #[cfg(feature = "native")]
     fn pose_follow(&mut self, place: &GraphKey) {
         let Some(loaded) = self.anim.loaded.as_ref() else { return };
         let Some(c) = self.pose.character.as_mut().filter(|c| c.graph == place.tag && c.map == place.map) else {

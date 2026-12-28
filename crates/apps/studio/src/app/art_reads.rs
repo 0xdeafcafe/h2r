@@ -23,6 +23,8 @@ use super::fx::render;
 use super::graph_picture::{self, Mesh};
 use super::shader::{self, ShaderRead};
 use super::{App, object_light, shader_users, tag_api};
+pub(crate) use super::object_light::LightKey;
+use scenario_edit::geometry::Camera;
 
 #[cfg(feature = "native")]
 mod aside;
@@ -71,9 +73,6 @@ pub(crate) struct Thing {
 /// Which look: the shader, the count of the document's changes, the shape,
 /// the light.
 pub(crate) type LookKey = (TagId, u64, Shape, LightKey);
-
-/// The floor a material's light is from ([`App::light_key`]).
-pub(crate) type LightKey = [u32; 9];
 
 /// The art screens' reads.
 #[derive(Default)]
@@ -170,7 +169,7 @@ impl App {
         if !self.tables_in() {
             return None;
         }
-        let (shader, _, shape, _) = *key;
+        let (shader, _, shape, light) = *key;
         #[cfg(feature = "native")]
         self.follow_object_lights();
         self.art_read(
@@ -180,25 +179,24 @@ impl App {
                 let map = app.shown_map()?;
                 let palette = app.session.scene_palette.clone();
                 let read_only = app.shown_tags().refusal(shader).map(str::to_owned);
-                #[cfg(feature = "native")]
-                let floor = app.object_light().floor;
-                #[cfg(not(feature = "native"))]
-                let light = object_light::shape_light(&object_light::level_light(app));
                 Ok(move || {
                     let (mut map, mut files) = map.open()?;
+                    let camera = Camera::default();
                     #[cfg(feature = "native")]
-                    let light = {
+                    let light = light.resolve(&camera, |floor| {
                         let rules = Context::read(&mut map).map_err(|e| e.to_string());
                         let rules = rules.and_then(|tags| LightRules::of(&mut map, &tags)).unwrap_or_default();
-                        object_light::shape_light(&rules.over(&floor, SCENERY).light)
-                    };
+                        rules.over(floor, SCENERY)
+                    }).light;
+                    #[cfg(not(feature = "native"))]
+                    let light = light.resolve(&camera);
                     let read = ShaderLibrary::read(&mut map)
                         .map_err(|e| e.to_string())
                         .and_then(|mut lib| shader::read_from(&mut lib, shader))
                         .map(|read| ShaderRead { read_only, ..read });
                     let setting = Setting {
                         shape,
-                        light: Some(light),
+                        light: Some(object_light::shape_light(&light)),
                         ..Setting::default()
                     };
                     let palette = palette.as_ref();

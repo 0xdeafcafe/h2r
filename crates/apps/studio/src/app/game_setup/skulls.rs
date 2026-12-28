@@ -5,11 +5,11 @@
 //! skulls' effects. A set saves as a `data` item of the edit target,
 //! `skulls/<name>.skulls.toml`.
 //!
-//! The words come from the game's own table (`game_core::skulls::ABOUT`,
-//! re-exported by `boot`); which skulls a multiplayer game may name from
+//! The words come from the game's own table (`content::skull_about`); which skulls a multiplayer game may name from
 //! `live_proto::skulls::MULTIPLAYER`. The dials' defaults are the effects'
 //! constants (`game_core::skulls_custom`).
 use content::package::{Kind, Maps};
+use content::skull_about::{ABOUT, SkullTier};
 use content::skull_set::{self, KEYS, RETAIL, SkullSet};
 use serde_json::{Value, json};
 
@@ -34,6 +34,9 @@ pub struct SkullsPage {
     /// The set as last opened or saved: the page is dirty while it differs.
     pub saved: SkullSet,
     pub source: Option<Source>,
+    /// Before the first save of a duplicate, undoing the copy also
+    /// restores where Save goes. Redo detaches it again.
+    copied_from: Option<Source>,
     /// The card the inspector shows: a skull's index.
     pub selected: usize,
     /// New or another saved set, asked for while this one has unsaved
@@ -48,7 +51,7 @@ pub struct SkullsPage {
 impl Default for SkullsPage {
     fn default() -> Self {
         let set = SkullSet::new("My skulls");
-        Self { saved: set.clone(), set, source: None, selected: 0, pending: None, steps: Steps::default() }
+        Self { saved: set.clone(), set, source: None, copied_from: None, selected: 0, pending: None, steps: Steps::default() }
     }
 }
 
@@ -76,6 +79,7 @@ pub enum SkullsEdit {
     Switch { index: usize, on: bool },
     /// Set a dial of one of our skulls.
     Dial { skull: String, key: String, value: f32 },
+    Defaults(&'static str),
     Name(String),
     /// A new set with nothing on.
     New,
@@ -106,7 +110,7 @@ pub fn cards(set: &SkullSet) -> Vec<Card> {
     KEYS.iter()
         .enumerate()
         .map(|(index, &key)| {
-            let about = &boot::skulls::ABOUT[index];
+            let about = &ABOUT[index];
             Card {
                 index,
                 key,
@@ -114,7 +118,7 @@ pub fn cards(set: &SkullSet) -> Vec<Card> {
                 effect: about.effect,
                 level: about.level,
                 legendary: about.legendary,
-                gold: about.tier == boot::skulls::SkullTier::Gold,
+                gold: about.tier == SkullTier::Gold,
                 ours: index >= RETAIL,
                 multiplayer: u8::try_from(index).is_ok_and(|i| live_proto::skulls::MULTIPLAYER.contains(&i)),
                 on: set.is_on(key),
@@ -192,6 +196,13 @@ impl SkullsPage {
             SkullsEdit::Dial { skull, key, value } => {
                 self.set.set_value(&skull, &key, value).map_err(|e| e.0)?;
             }
+            SkullsEdit::Defaults(skull) => {
+                let mut next = self.set.clone();
+                for dial in skull_set::dials(skull) {
+                    next.set_value(skull, dial.key, dial.default).map_err(|e| e.0)?;
+                }
+                self.set = next;
+            }
             SkullsEdit::Name(name) => {
                 let mut next = self.set.clone();
                 next.name = name;
@@ -203,6 +214,10 @@ impl SkullsPage {
                 return Ok(());
             }
         }
+        if before != self.set && !self.steps.can_undo() {
+            // An edit after undoing Duplicate abandons the redo branch.
+            self.copied_from = None;
+        }
         self.steps.record(before, &self.set, run);
         Ok(())
     }
@@ -210,9 +225,25 @@ impl SkullsPage {
     /// Take one step of the set's history back (`undo`) or forward:
     /// false with none that way.
     pub fn step(&mut self, undo: bool) -> bool {
+        let at_start = !self.steps.can_undo();
         let Some(set) = self.steps.step(self.set.clone(), undo) else { return false };
+        if let Some(from) = &self.copied_from {
+            if undo && !self.steps.can_undo() && set == self.saved {
+                self.source = Some(from.clone());
+            } else if !undo && at_start {
+                self.source = None;
+            }
+        }
         self.set = set;
         true
+    }
+
+    pub(super) fn discard(&mut self) {
+        self.set = self.saved.clone();
+        if let Some(from) = self.copied_from.take() {
+            self.source = Some(from);
+        }
+        self.steps = Steps::default();
     }
 
     /// What `skulls.list` answers.
@@ -237,11 +268,49 @@ pub struct Listed {
     pub set: SkullSet,
 }
 
+/// Leave space for the suffix both in the display name and in the
+/// forty-character file slug. Otherwise long names can try one path forever.
+fn free_name(name: &str, mut taken: impl FnMut(&str, &str) -> bool) -> String {
+    let own = slug_of(name);
+    for n in 2u64.. {
+        let suffix = format!(" {n}");
+        let limit = skull_set::MAX_NAME.min(40) - suffix.len();
+        let stem: String = name.trim().chars().take(limit).collect();
+        let candidate = format!("{}{suffix}", stem.trim_end());
+        let slug = slug_of(&candidate);
+        if slug != own && !taken(&candidate, &skull_set::source_of(&slug)) {
+            return candidate;
+        }
+    }
+    unreachable!("more occupied names than files")
+}
+
 impl App {
+    /// Called only after the open set is clean or the user chose Discard.
+    /// Copy the saved version, including every dial, without writing either file.
+    pub(super) fn duplicate_skulls(&mut self) -> Result<(), String> {
+        let package = self.patch_package(None);
+        let listed = self.skull_sets();
+        let data = self.data_root();
+        let page = &mut self.game_setup.skulls;
+        let name = free_name(&page.saved.name, |name, path| {
+            listed.iter().any(|l| l.set.name.eq_ignore_ascii_case(name))
+                || package_doc::item_file(&data, &package, Kind::Data, path).ok().flatten().is_some()
+        });
+        let mut copy = page.saved.clone();
+        copy.name = name;
+        copy.validate().map_err(|_| "Choose a valid skull set to duplicate".to_owned())?;
+        page.discard();
+        page.copied_from = page.source.take();
+        page.steps.record(page.saved.clone(), &copy, None);
+        page.set = copy;
+        Ok(())
+    }
+
     /// The skull sets of the packages that are on: every `data` item whose
     /// source is a set's file and reads.
     pub fn skull_sets(&self) -> Vec<Listed> {
-        let set = super::super::assets::read_set(&self.data_root());
+        let set = super::super::package_set::read_set(&self.data_root());
         let mut out = Vec::new();
         for loaded in set.loaded() {
             let manifest = &loaded.package.manifest;
@@ -269,6 +338,7 @@ impl App {
         let page = &mut self.game_setup.skulls;
         page.saved = set.clone();
         page.set = set;
+        page.copied_from = None;
         page.source = Some(Source { package: package.to_owned(), path: path.to_owned() });
         page.steps = Steps::default();
         Ok(())
@@ -290,12 +360,7 @@ impl App {
         };
         let own = page.source.as_ref().is_some_and(|s| s.package == package && s.path == path);
         let taken = if own { None } else { saved_name(&path) };
-        let copy = taken.as_ref().map(|_| {
-            (2..)
-                .map(|n| format!("{} {n}", page.set.name.trim()))
-                .find(|name| saved_name(&skull_set::source_of(&slug_of(name))).is_none())
-                .expect("some number is free")
-        });
+        let copy = taken.as_ref().map(|_| free_name(&page.set.name, |_, path| saved_name(path).is_some()));
         Destination { package: package.to_owned(), path, taken, copy }
     }
 
@@ -331,6 +396,7 @@ impl App {
         self.game_setup.written += 1;
         let page = &mut self.game_setup.skulls;
         page.saved = page.set.clone();
+        page.copied_from = None;
         page.source = Some(Source { package: package.to_owned(), path: path.clone() });
         Ok(path)
     }
@@ -356,6 +422,21 @@ mod tests {
         assert_eq!(skull_index("iron"), Some(11));
         assert_eq!(skull_index("20"), Some(20));
         assert_eq!(skull_index("21"), None);
+    }
+
+    #[test]
+    fn numbered_copies_leave_room_in_the_slug_and_skip_taken_paths() {
+        let full = "a".repeat(skull_set::MAX_NAME);
+        let mut paths = Vec::new();
+        let name = free_name(&full, |_, path| {
+            paths.push(path.to_owned());
+            paths.len() < 3
+        });
+        assert!(name.ends_with(" 4"));
+        assert_ne!(paths[0], paths[1]);
+        assert_ne!(paths[1], paths[2]);
+        assert_eq!(slug_of(&name).len(), 40);
+        assert!(SkullSet::new(&name).validate().is_ok());
     }
 
     #[test]

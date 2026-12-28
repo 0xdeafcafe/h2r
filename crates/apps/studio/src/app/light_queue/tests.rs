@@ -93,7 +93,7 @@ fn cancel_stops_the_running_job_and_drops_the_rest() {
 
 #[test]
 fn the_percents_the_summary_and_the_estimate() {
-    assert_eq!(item_percent(40, 0, 2), 40, "a paced bake's own");
+    assert_eq!(item_percent(40, 0, 2), 20, "a paced bake's own");
     assert_eq!(item_percent(0, 1, 4), 25);
     assert_eq!(item_percent(0, 5, 4), 83, "more BSPs than expected never reads 100");
     let mut q = Queue::new(&Plan { bsps: Bsps::One(0), ..plan(&["a", "b"]) }, |_| Some(9));
@@ -130,7 +130,7 @@ fn the_dialog_plans_its_scope() {
     let p = d.plan(None, &all).unwrap();
     assert_eq!((p.maps.clone(), p.bsps, p.tier.as_str(), p.memory.as_str(), p.skip_up_to_date), (vec!["lockout".to_owned(), "zanzibar".to_owned()], Bsps::All, "final", "low", false));
     d.counts.insert("lockout".into(), 3);
-    assert_eq!(d.summary_of(&p), "2 maps, 5 BSPs, about 30 s");
+    assert_eq!(d.summary_of(&p), "2 levels, 5 areas, about 30 s");
     d.scope = Scope::All;
     assert_eq!(d.plan(None, &all).unwrap().maps, all);
     assert!(d.plan(None, &[]).is_err());

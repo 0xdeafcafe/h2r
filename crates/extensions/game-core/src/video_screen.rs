@@ -241,7 +241,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 12] = [
     ),
     (
         "graphics.clouds",
-        "Off is the game as it shipped. On draws 3D clouds over open skies, 2 to 3 ms. Fast is a third less.",
+        "Off keeps the painted clouds. On gives them depth in Evolve lighting, 2 to 3 ms. Fast costs less.",
     ),
     (
         "graphics.sun_glare",

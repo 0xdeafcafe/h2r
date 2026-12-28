@@ -6,26 +6,40 @@
 //!
 //! An import writes into a staging folder under `<data>/staging/`, reads it
 //! back as a package and compares its lock with the files, and only then
-//! moves it in, so a refused archive leaves the packages as they were.
+//! moves it in, so a refused archive leaves the packages as they were. One
+//! that takes the place of a package that is here is written over it as one
+//! change of its journal ([`replace_with`]), so what was there can come back.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ::workspace::patches::{self, Patch};
-use ::workspace::{Loaded, forbidden_files, h2pkg, lock_findings, read_lock, store_findings};
+use ::workspace::{Loaded, forbidden_files, h2pkg, journal, lock_findings, read_lock, store_findings};
 use content::disc_mark::{self, Way};
-use content::package::{LOCK_FILE, Lock, MANIFEST_FILE, valid_slug};
+use content::package::{LOCK_FILE, Lock, MANIFEST_FILE, Manifest, valid_slug};
 use hostfs::{self as fs, PathExt};
 use serde_json::{Value, json};
 
 use super::files::Refusal::{Failed, Params, Refused};
-use super::files::{Res, known, loaded_local, root};
+use super::files::{Res, Sides, Wrote, known, loaded_local, put_files, root};
 use super::load_set::enable;
+use super::patches_file::read_patches;
+
+/// The package's files that carry the disc mark in their bytes.
+pub(in crate::app) fn marked_files(loaded: &Loaded) -> impl Iterator<Item = &str> {
+    loaded.files.iter().filter_map(|(name, bytes)| disc_mark::holds(bytes).then_some(name.as_str()))
+}
 
 /// The local package `id` and its folder, when it may be sent: no file a
 /// package may not hold, nothing the store holds where there is one, every
 /// named file inside the folder.
 pub(in crate::app) fn exportable(data: &Path, store: Option<&Path>, id: &str) -> Res<(Loaded, PathBuf)> {
+    let (loaded, dir) = export_sources(data, store, id)?;
+    export_patches(&dir)?;
+    Ok((loaded, dir))
+}
+
+fn export_sources(data: &Path, store: Option<&Path>, id: &str) -> Res<(Loaded, PathBuf)> {
     if !valid_slug(id) {
         return Err(Params(format!("invalid package id {id:?}")));
     }
@@ -55,23 +69,29 @@ pub(in crate::app) fn exportable(data: &Path, store: Option<&Path>, id: &str) ->
 /// patch list and the files the manifest names. `store` is the root of the
 /// tag store, where there is one.
 pub fn pack(data: &Path, store: Option<&Path>, id: &str) -> Res<Vec<u8>> {
-    let (loaded, dir) = exportable(data, store, id)?;
-    let mut files: BTreeMap<String, Vec<u8>> = loaded.files.clone();
+    let (loaded, dir) = export_sources(data, store, id)?;
+    let mut files = loaded.files;
     files.insert(
         MANIFEST_FILE.to_owned(),
         loaded.package.manifest.to_toml().into_bytes(),
     );
     files.insert(LOCK_FILE.to_owned(), loaded.package.lock.to_toml().into_bytes());
+    if let Some(bytes) = export_patches(&dir)? {
+        files.insert(patches::FILE.to_owned(), bytes);
+    }
+    h2pkg::pack(&files).map_err(Refused)
+}
+
+fn export_patches(dir: &Path) -> Res<Option<Vec<u8>>> {
     match fs::read(dir.join(patches::FILE)) {
         Ok(bytes) if !bytes.is_empty() => {
             disc_mark::check(patches::FILE, &bytes, Way::Export).map_err(|e| Refused(e.to_string()))?;
-            files.insert(patches::FILE.to_owned(), bytes);
+            Ok(Some(bytes))
         }
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(Failed(format!("{}: {e}", patches::FILE))),
+        Ok(_) => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Failed(format!("{}: {e}", patches::FILE))),
     }
-    h2pkg::pack(&files).map_err(Refused)
 }
 
 /// An archive that read: what it is, before it is written anywhere.
@@ -157,6 +177,60 @@ pub fn read(data: &Path, bytes: &[u8]) -> Res<Archive> {
     })
 }
 
+/// What the package in `dir` holds beside its manifest, its lock and its
+/// journal, by path. What a package may not hold is this machine's own, such
+/// as a bake, and is left out; so is a repository's folder.
+fn holds(dir: &Path) -> std::io::Result<BTreeMap<String, Vec<u8>>> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> std::io::Result<()> {
+        for e in fs::read_dir(dir)? {
+            let path = e?.path();
+            let rel = hostfs::slash_path(path.strip_prefix(root).unwrap_or(&path));
+            if path.fs_is_dir() {
+                if rel != journal::BLOBS && rel != ".git" {
+                    walk(root, &path, out)?;
+                }
+            } else if ![MANIFEST_FILE, LOCK_FILE, journal::FILE].contains(&rel.as_str()) && h2pkg::forbidden_name(&rel).is_none() {
+                out.insert(rel, fs::read(&path)?);
+            }
+        }
+        Ok(())
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out)?;
+    Ok(out)
+}
+
+/// Writes `archive` over the local package of its id, as one change of that
+/// package's journal. The package is as it was when it is refused.
+fn replace_with(data: &Path, archive: &Archive) -> Res<PathBuf> {
+    let (loaded, dir) = loaded_local(data, &archive.id)?;
+    let was = &loaded.package.manifest;
+    let text = std::str::from_utf8(&archive.files[MANIFEST_FILE]).map_err(|e| Refused(e.to_string()))?;
+    let manifest = Manifest::from_toml(text).map_err(|e| Refused(e.to_string()))?;
+    let patches_before = read_patches(data, &archive.id)?;
+    let had = holds(&dir).map_err(|e| Failed(format!("{}: {e}", dir.display())))?;
+    let mut files = Sides::new();
+    for (rel, bytes) in &had {
+        files.entry(rel).or_default()[0] = Some(bytes.clone());
+    }
+    for (rel, bytes) in archive.files.iter().filter(|(rel, _)| ![MANIFEST_FILE, LOCK_FILE].contains(&rel.as_str())) {
+        if !h2pkg::safe_path(rel) {
+            return Err(Params(format!("{rel:?} is not a path inside the package")));
+        }
+        files.entry(rel).or_default()[1] = Some(bytes.clone());
+    }
+    files.retain(|_, [before, after]| before != after);
+    put_files(data, &dir, &files, &manifest)?;
+    // The rows of the patches say their file, and those that are made of it.
+    let made = |rel: &str| rel == patches::FILE || rel.strip_prefix(patches::DIR).is_some_and(|r| r.starts_with('/'));
+    let own = files.iter().filter(|(rel, _)| !made(rel)).map(|(rel, [before, after])| (*rel, before.as_deref(), after.as_deref())).collect();
+    let rows = journal::diff_patches(&patches_before, &archive.patches);
+    Wrote { files: own, ..Wrote::manifest(was, &manifest) }
+        .named(format!("{} was replaced by the one from a file", was.package.name))
+        .record(&archive.id, &dir, rows)?;
+    Ok(dir)
+}
+
 /// Write `archive` as the local package `archive.id` and switch it off in
 /// the set: it is on only when the user ticks it. A package of that id is
 /// replaced only with `replace`. The files are checked again from the folder
@@ -167,6 +241,11 @@ pub fn install(data: &Path, archive: &Archive, replace: bool) -> Res {
             "a package {:?} is already here: import with replace to take its place",
             archive.id
         )));
+    }
+    if archive.exists {
+        let dir = replace_with(data, archive)?;
+        enable(data, &archive.id, false)?;
+        return Ok(json!({"id": archive.id, "name": archive.name, "on": false, "dir": dir}));
     }
     let staging = data
         .join("staging")
@@ -205,8 +284,9 @@ pub fn install(data: &Path, archive: &Archive, replace: bool) -> Res {
     let dest = root(data).join(&archive.id);
     let moved = (|| -> Res<()> {
         fs::create_dir_all(root(data)).map_err(|e| fail(&root(data), e))?;
+        // It does not read as a package, and someone may still want it.
         if dest.fs_exists() {
-            fs::remove_dir_all(&dest).map_err(|e| fail(&dest, e))?;
+            return Err(Refused(format!("{} is there and does not read as a package: move it away first", dest.display())));
         }
         fs::rename(&staging, &dest).map_err(|e| fail(&dest, e))
     })();

@@ -52,6 +52,50 @@ pub(crate) struct PoseLevel {
 }
 
 impl PoseLevel {
+    /// Render a clean still for HUD Design. A disc level starts at a
+    /// player spawn, at eye height and looking along the spawn's facing.
+    pub(super) fn hud_frame(
+        &self, renderer: &mut native_render::Renderer, open: Option<scenario_edit::geometry::Camera>,
+        size: (u32, u32), tick: u32,
+    ) -> Result<Option<native_render::HostedFrame>, String> {
+        let camera = if let Some(open) = open {
+            let [forward, _, up] = open.basis();
+            level_frame::camera(open.eye(), forward, up, open.fov_y)
+        } else {
+            let spot = self.spots.first().ok_or("the disc level has no camera or player start")?;
+            let (sin, cos) = spot.facing.to_radians().sin_cos();
+            let [x, y, z] = spot.position;
+            level_frame::camera([x, y, z + 0.62], [cos, sin, 0.0], [0.0, 0.0, 1.0], 60f32.to_radians())
+        };
+        let camera = level_frame::fit_aspect(frame_types::RenderCamera { far: LEVEL_FAR, ..camera }, size.0 as f32 / size.1 as f32);
+        let scene = self.sky.iter().cloned().map(|sky| sky as level_frame::SharedScene).collect();
+        let hosted = level_frame::LevelFrame {
+            camera, opaque: vec![self.layers.0.clone()],
+            after_lights: vec![self.layers.1.clone()], scene, look: level_frame::Look::noon(),
+        }.draw(renderer, size, tick);
+        Ok((!self.sky.as_ref().is_some_and(|sky| scenario_edit::render::lock(sky).warming())).then_some(hosted))
+    }
+
+    /// The open level from the preview camera, placed at its first floor spot.
+    pub(crate) fn preview_frame(
+        &mut self, renderer: &mut native_render::Renderer, view: frame_types::RenderCamera,
+        size: [u32; 2], tick: u32, look: level_frame::Look, bounds: Option<([f32; 3], [f32; 3])>,
+    ) -> (native_render::HostedFrame, f32) {
+        let (spot, facing) = self.spots.first().map_or(([0.0; 3], 0.0), |s| (s.position, s.facing));
+        let (centre, foot) = bounds.map_or(([0.0; 3], 0.0), |b| (super::model_view::framing::middle(b), b.0[2]));
+        let (sin, cos) = facing.to_radians().sin_cos();
+        let anchor = [spot[0] - cos * centre[0] + sin * centre[1], spot[1] - sin * centre[0] - cos * centre[1], spot[2]];
+        let camera = level_view(view, anchor, facing, foot);
+        let middle = level_point(centre, anchor, facing, foot);
+        let camera = self.between(middle, camera.position).map_or(camera, |p| cut_near(camera, p));
+        let scene: Vec<level_frame::SharedScene> = self.sky.iter().cloned().map(|s| s as level_frame::SharedScene).collect();
+        let frame = level_frame::LevelFrame {
+            camera, opaque: vec![Arc::clone(&self.layers.0)],
+            after_lights: vec![Arc::clone(&self.layers.1)], scene, look,
+        };
+        (frame.draw(renderer, (size[0], size[1]), tick), camera.far)
+    }
+
     /// The floor under `p` (looked for from a little above it), else `p`.
     pub fn floor_under(&self, p: [f32; 3]) -> [f32; 3] {
         let ray = Ray { origin: [p[0], p[1], p[2] + 0.25], dir: [0.0, 0.0, -1.0] };
@@ -85,10 +129,27 @@ impl PoseLevel {
 /// (the map twice, the worlds' and the sky's, the executable's tables),
 /// and the load itself, run off it.
 pub(crate) fn level_load(app: &App, map: &str, ctx: &gfx::GfxContext) -> Result<impl FnOnce() -> Result<PoseLevel, String> + Send + 'static, String> {
-    let mut native = app.source_native_map(map)?;
-    let mut files = app.source_map_raw_files(map)?;
+    let native = app.source_native_map(map)?;
+    let files = app.source_map_raw_files(map)?;
     let sky_map = app.source_native_map(map)?;
     let sky_files = app.source_map_raw_files(map)?;
+    make_level(app, ctx, native, files, sky_map, sky_files)
+}
+
+/// Read the open document's BSP and sky for asset previews.
+pub(crate) fn preview_level(app: &App, ctx: &gfx::GfxContext) -> Result<impl FnOnce() -> Result<PoseLevel, String> + Send + 'static, String> {
+    let source = app.session.source().ok_or("Open a level to use its backdrop")?;
+    let open = || super::tag_browse::ShownMap::of(source.clone()).open_native();
+    let (native, files) = open()?;
+    let (sky_map, sky_files) = open()?;
+    make_level(app, ctx, native, files, sky_map, sky_files)
+}
+
+fn make_level(
+    app: &App, ctx: &gfx::GfxContext,
+    mut native: map::NativeMap, mut files: assets::ResourceFiles,
+    sky_map: map::NativeMap, sky_files: assets::ResourceFiles,
+) -> Result<impl FnOnce() -> Result<PoseLevel, String> + Send + 'static, String> {
     let palette = app.session.scene_palette.clone();
     let palettes = ScenePalette::stage_palettes(app.session.scene_palette.as_ref());
     let formats = app.session.stream_formats.clone();

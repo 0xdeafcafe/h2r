@@ -1,92 +1,67 @@
 # Level textures
 
-Status: Planned. Every ground, rock, bark and leaf picture a level uses, as a
-sheet, recoloured together and kept as that level's own copies.
-Code: `crates/tools/bitmap-edit`, `crates/apps/studio/src/ui/screens/world/`.
-Switch: none.
+**Level → Textures** opens the pictures used by the level. Desktop Studio
+reads the pictures and applies their recipes. In the browser the row
+explains why this requires desktop Studio. The browser can still edit
+ordinary colours together.
 
-How a gradient, the ready-made sets and the copies behave is in
-[colour.md](colour.md); this page is how the sheet looks.
+Code in `crates/apps/studio/src/` uses `ui/screens/world/colours.rs` for the
+panes, `ui/kit/colour/many/` for the [shared controls](colour.md) and
+`app/colours/together.rs` for the edit. The socket call
+`world.tool {"textures":"both"}` opens the comparison. Use `colour.pictures {}`
+for the reading state, pictures, sharing and edit restrictions.
 
 ```text
-+-- Level ----+-- before ------|------ now ------------+-- Recolour 20 --+
-| Textures 24 |          the level, split              | Ready-made      |
++-- Level ----+-- Before ------|------ Now ------------+-- Recolour -----+
+| Textures    |          the level, split              | Ready-made      |
 |             +-- Textures ----------------------------+ Dark to light   |
-|             | [All|Ground|Rock|Leaves|Bark|Built]    | Move them all   |
-|             | [x] Ground   [x] Rock    [ ] Built     | Copies          |
-|             | cards, eight a row                     | Put back  Keep  |
+|             | Tick all    None    Close to    Search | Move them all   |
+|             | Ground   Rock    Leaves    Bark        | Tint            |
+|             | pictures grouped by use                | Copies          |
+|             |                                        | Put back   Keep |
 +-------------+----------------------------------------+-----------------+
 ```
 
-It opens from **Textures** in the level's tree, or from a material's picture.
-
-| Size | Points |
-|---|---|
-| Textures pane | 252 with its title, tools and foot |
-| Card | An eighth of the pane, its picture 56 high, 8 apart |
-| Group heading | 24, with its own tick and count |
-| Gradient strip | 270 by 22, the dark-to-light hills 52 over it |
-
 ## A card
 
-| Part | Shows |
-|---|---|
-| The picture | As it is with the change. The corner behind the line is as it was |
-| The tick | Changed with the rest, or left alone |
-| Under it | The name, the size, and how many other levels use it |
-
-Groups come from the material each picture is on. **Built** and **Fine
-detail** start without ticks: a detail picture multiplies the one under it, so
-a colour there is put on twice.
+The corner shows the starting picture. The rest previews the change.
+Below it are the name, size and number of other levels that share it.
+Click a card to highlight where it appears in the level. Its tick includes
+it in the edit. Ground, rock, leaves and bark start ticked where editable.
+Built objects start unticked. Search and **Close to** filter the sheet.
+**Tick all** and **None** affect matching pictures only.
 
 ## What each part does
 
-| Part | Does |
+| Part | Effect |
 |---|---|
-| Ready-made | Sets all four groups. The level wears it while it is hovered |
-| Dark to light | One gradient a group: what the darkest dot becomes, up to the lightest. The hills over it show how much of the picture is that dark |
-| How far | From as it was to all the way |
-| Move them all | Hue, rich, light, contrast, and a tint over the lot |
-| Pick from the level | Ticks the picture under the pointer. ⌥ takes its colour instead |
-| **Keep 20 copies** | Writes the copies to the package, and points this level's materials at them |
-| **Put back** | As the level was |
+| Ready-made | Hover to preview. Click to set gradients for all groups |
+| Dark to light | Each ticked group has its own source and destination gradients. Select the source strip to see the lightness histogram for that group. Edit the destination stops or drag a gradient to another group |
+| How far | Blend the selected group’s gradient with the original |
+| Move them all | Change hue, richness and lightness |
+| Tint | Pull colours towards one colour and optionally keep brightness |
+| Leave alone | Exclude greys or team colours |
+| Copies | Show how many edited pictures other levels share, when known |
+| Colour wheel | Turn and enrich the ticked colours together |
+| Keep | Store level-specific [recolour recipes](../../../tools/workspace/level-colours.md) in the package as one undo step |
+| Put back | Discard the current draft |
 
-The see-through part of a leaf and the shine of a rock stay as they are: only
-the three colours change.
-
-| Drag | Gives |
+| Key | Effect |
 |---|---|
-| The line | More of before, or of now |
-| A colour stop | Which dark or light it colours; off the strip takes it out |
-| One group's row onto another | The same gradient |
-| A picture from the desktop onto a card | That picture in its place, here only |
-| A card onto the level | Puts it on the faces under the pointer |
-
-| Key | Does |
-|---|---|
-| Space, ⌘A, ⇧⌘A | Tick, tick all, none |
-| 1 to 4 | Ground, Rock, Leaves, Bark |
-| Arrows | Between cards, or along the strip |
-| X | Before, now, both |
-| F | Look at where it is used |
-| Return, Esc | Keep, put back |
+| Space | Tick the picked picture |
+| Command+A, Shift+Command+A | Tick or untick the matching pictures |
+| X | Cycle Before, Now and Both |
+| Return, Esc | Keep or put back the draft |
 
 ## Rules
 
-- A change is always this level's own. Other levels keep the picture they
-  have, and the pane names how many there are.
-- Two materials of the level that share a picture share its copy.
-- The bump picture is never recoloured.
-- The baked light is not recoloured. Where it has the old ground's colour in
-  its bounce, **Copies** says so and offers to bake again.
+Other levels keep their pictures. Materials in this level using the same
+picture share the recipe. A recolour changes the colour channels and
+preserves alpha. It leaves bump maps and baked lighting alone.
 
 ## States
 
-| State | Shows |
-|---|---|
-| Reading | Cards in their places without pictures, filled as they come |
-| No picture in a group | The group is left out |
-| A picture the game can't take | The card's name is red, and its card says which size fits |
-| No package to save to | **Keep** asks which one |
-| Kept before | The corner shows the disc's picture, and **Put back** goes to it |
-| Narrow window | The Recolour pane folds under the sheet as its second tab |
+The sheet reports reading progress or a read failure. Empty groups stay
+out of the list. An unavailable picture explains why it cannot be edited.
+The comparison needs Studio’s level picture. Drag the divider or use its
+arrow keys to move it.

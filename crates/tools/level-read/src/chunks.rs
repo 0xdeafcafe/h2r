@@ -18,7 +18,7 @@ use building_kit::{Library, Style};
 use content_hash::Sha256;
 use editor_core::MapSource;
 use structure_pack::pack::Drawn;
-use structure_pack::{Kind, Proposal, Recipes, Settings, choose, find, number};
+use structure_pack::{Extent, Kind, Proposal, Recipes, Settings, choose, find, number};
 use timeline::host_clock::Instant;
 
 use crate::looks::{self, Looks};
@@ -42,6 +42,35 @@ pub struct Ready {
     pub colours: Vec<Option<Rgb>>,
     /// Where it came from and how long that took, for a report.
     pub notes: Vec<String>,
+}
+
+/// [`Ready::textures`] of the materials `names`, by name, out of `levels`.
+pub fn textures(
+    source: &MapSource,
+    levels: &[String],
+    dir: &Path,
+    names: &[&str],
+) -> Result<BTreeMap<String, Drawn>> {
+    let mut out = BTreeMap::new();
+    for level in levels {
+        let left = |name: &&&str| !out.contains_key(**name);
+        let left: Vec<&str> = names.iter().filter(left).copied().collect();
+        if left.is_empty() {
+            break;
+        }
+        let mut looks = Looks::open(source, level)?;
+        for name in left {
+            let Some(shader) = looks.shader(name) else {
+                continue;
+            };
+            if let Some(picture) = looks.picture(shader, name) {
+                let cut_out = looks.cuts_out(shader);
+                let file = looks::keep(dir, &picture)?;
+                out.insert(name.to_owned(), Drawn { file, cut_out });
+            }
+        }
+    }
+    Ok(out)
 }
 
 impl Ready {
@@ -85,27 +114,11 @@ impl Ready {
         dir: &Path,
         materials: &[u16],
     ) -> Result<BTreeMap<u16, Drawn>> {
-        let mut out = BTreeMap::new();
-        for level in &self.style.levels {
-            let left = |m: &&u16| !out.contains_key(*m);
-            let left: Vec<u16> = materials.iter().filter(left).copied().collect();
-            if left.is_empty() {
-                break;
-            }
-            let mut looks = Looks::open(source, level)?;
-            for m in left {
-                let name = &self.styled.materials[usize::from(m)].name;
-                let Some(shader) = looks.shader(name) else {
-                    continue;
-                };
-                if let Some(picture) = looks.picture(shader, name) {
-                    let cut_out = looks.cuts_out(shader);
-                    let file = looks::keep(dir, &picture)?;
-                    out.insert(m, Drawn { file, cut_out });
-                }
-            }
-        }
-        Ok(out)
+        let name = |m: &u16| self.styled.materials[usize::from(*m)].name.as_str();
+        let names: Vec<&str> = materials.iter().map(name).collect();
+        let found = textures(source, &self.style.levels, dir, &names)?;
+        let drawn = |m: &u16| Some((*m, found.get(name(m))?.clone()));
+        Ok(materials.iter().filter_map(drawn).collect())
     }
 
     /// `tries` seeds from `first` on, `at_once` together: what came of each.
@@ -281,7 +294,7 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Res
     let words = row.words();
     let mut clock = Clock::new();
     heard("Reading the level", 0, 0);
-    let read = structures::level(source, name, false)?;
+    let read = structures::drawn(source, name)?;
     clock.tick("read");
     let found = side_by_side(usize::MAX, read.levels.len(), |i| {
         heard("Finding its structures", i, read.levels.len());
@@ -317,7 +330,7 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Res
         if here.is_empty() {
             continue;
         }
-        let library = Library::read(
+        let library = Library::read_pieces(
             &Style::of_level(name),
             std::slice::from_ref(&level.structure),
             &building_kit::Settings::default(),
@@ -326,18 +339,17 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Res
         let settled = side_by_side(usize::MAX, here.len(), |i| {
             heard("Closing its structures", closed + i, kept.len());
             let mut p = here[i].clone();
-            p.settle(level, &words, &library);
+            p.settle_to(level, &words, &library, Extent::Drawn);
             p
         });
         let made = side_by_side(usize::MAX, settled.len(), |i| {
             // What each has is numbered in one palette below.
-            let (p, mut own) = (&settled[i], Palette::default());
-            let shut = Source::shut(level, p, &words, &mut own);
-            (Source::new(level, p, &words, &mut own), shut, own)
+            let mut own = Palette::default();
+            (Source::both(level, &settled[i], &words, &mut own), own)
         });
-        for (source, shut, own) in made {
+        for (both, own) in made {
             let ids: Vec<u16> = own.materials.iter().map(|m| palette.id(m)).collect();
-            for mut s in source.into_iter().chain(shut) {
+            for mut s in both.into_iter().flatten() {
                 for skin in &mut s.mass.skins {
                     skin.material = ids[usize::from(skin.material)];
                 }

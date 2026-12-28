@@ -1,0 +1,438 @@
+//! Socket actions operate on the same draft and undo stacks as the screen.
+use super::{MethodDef, P, Provider, Reply, def, err, hud};
+use crate::app::menus::{MenusAction, OWN, Size};
+use crate::{
+    App,
+    app::pieces::{id_of, key_of},
+    ui::sandbox::{self as desk, GAMES, Mode, weapons},
+};
+use agent_proto::RpcError;
+use serde_json::{Value, json};
+use std::path::Path;
+use studio_proto::code;
+
+pub struct Design;
+const RESULT: &str = r#"{"playback":"object","size":"string","width":"integer","position":"string","view":"string","game":"string","panel":"string","panels":"[string]","piece":"string|null","pieces":"[object]","weapon":"string|null","fit":"object","state":"object","undo":"boolean","redo":"boolean"}"#;
+impl Provider for Design {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![
+            def(
+                "sandbox.mixer",
+                "Open the mix on the current level. The draft stays separate from Play until applied.",
+                r#"{"sandbox?":"string","apply?":"boolean","mode?":"multiplayer|campaign","row?":"gameplay|weapons|vehicles|bipeds|characters|hud"}"#,
+                r#"{"sandbox":"string","applied":"boolean"}"#,
+                r#"{"sandbox":"halo2"}"#,
+            ),
+            def(
+                "sandbox.try",
+                "Queue one play of the selected mix without saving settings.",
+                r#"{"sandbox?":"string"}"#,
+                r#"{"queued":"boolean","sandbox":"string"}"#,
+                r#"{}"#,
+            ),
+            def(
+                "hud.weapons",
+                "List installed weapon subjects and their source games.",
+                r#"{}"#,
+                r#"{"weapons":"[object]"}"#,
+                r#"{}"#,
+            ),
+            def(
+                "hud.design",
+                "Open Design, Weapons or Compare. Set a view, play or seek a HUD example and render a local PNG.",
+                r#"{"game?":"halo1|halo2|halo3","view?":"design|weapons|compare","weapon?":"string","piece?":"string","panel?":"string","state?":"object","size?":"string","width?":"integer","position?":"edges|centred","playback?":"hit|recharge|pause|resume|stop","at?":"number","out?":"string"}"#,
+                RESULT,
+                r#"{"game":"halo1","view":"design"}"#,
+            ),
+            def(
+                "hud.design.set",
+                "Edit one property of a selected HUD widget.",
+                r#"{"piece?":"string","field":"string","value":"string"}"#,
+                RESULT,
+                r#"{"field":"x0","value":"-4"}"#,
+            ),
+            def(
+                "hud.design.picture",
+                "Fit the held weapon picture. Reset restores the import fitting.",
+                r#"{"fit?":"object","reset?":"boolean","png?":"string"}"#,
+                RESULT,
+                r#"{"fit":{"turn":15,"size":90,"lines":50,"place":[0,1],"same":true}}"#,
+            ),
+            def(
+                "hud.design.copy",
+                "Copy to the matching piece in a second HUD.",
+                r#"{"to":"halo1|halo2|halo3","whole?":"boolean"}"#,
+                RESULT,
+                r#"{"to":"halo3","whole":false}"#,
+            ),
+            def(
+                "hud.design.history",
+                "Undo or redo one edit in the current view.",
+                r#"{"redo?":"boolean"}"#,
+                RESULT,
+                r#"{}"#,
+            ),
+            def(
+                "hud.design.save",
+                "Save these HUDs locally for the next level build.",
+                r#"{}"#,
+                RESULT,
+                r#"{}"#,
+            ),
+            def(
+                "hud.design.close",
+                "Return to the previous document.",
+                r#"{}"#,
+                r#"{"closed":"boolean"}"#,
+                r#"{}"#,
+            ),
+        ]
+    }
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        match method {
+            "sandbox.mixer" | "sandbox.try" | "hud.weapons" | "hud.design"
+            | "hud.design.picture" | "hud.design.set" | "hud.design.copy"
+            | "hud.design.history" | "hud.design.close" | "hud.design.save" => {
+                Some(call(app, method, &P(params)))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn game(id: &str) -> Result<usize, RpcError> {
+    GAMES
+        .iter()
+        .position(|g| *g == id)
+        .ok_or_else(|| err(code::INVALID_PARAMS, "Choose halo1, halo2 or halo3"))
+}
+fn refused(why: String) -> RpcError {
+    err(code::REFUSED, why)
+}
+fn pick(app: &mut App, id: &str) -> Result<(), RpcError> {
+    let d = &mut app.sandbox_design;
+    let piece = d.sessions[d.game]
+        .as_ref()
+        .and_then(|s| s.hud())
+        .and_then(|h| {
+            if id == "shield" {
+                return h.widgets.iter().find(|w| desk::compare::is_shield(w));
+            }
+            if let Some(key) = key_of(id) {
+                return h.widget(key);
+            }
+            let mut matches = h.widgets.iter().filter(|w| w.name == id);
+            let first = matches.next()?;
+            matches.next().is_none().then_some(first)
+        })
+        .ok_or_else(|| {
+            err(
+                code::INVALID_PARAMS,
+                "Choose a piece ID or a unique widget name",
+            )
+        })?;
+    d.pick = Some(piece.key);
+    Ok(())
+}
+fn fit(base: weapons::Fit, patch: Option<&Value>) -> Result<weapons::Fit, RpcError> {
+    let mut value = json!(base);
+    if let Some(patch) = patch {
+        let values = patch
+            .as_object()
+            .ok_or_else(|| err(code::INVALID_PARAMS, "fit must be an object"))?;
+        for (k, v) in values {
+            value[k] = v.clone();
+        }
+    }
+    let f: weapons::Fit =
+        serde_json::from_value(value).map_err(|why| err(code::INVALID_PARAMS, why.to_string()))?;
+    if !matches!(f.source.as_str(), "model" | "game" | "own")
+        || !(-180.0..=180.0).contains(&f.turn)
+        || !(1.0..=100.0).contains(&f.size)
+        || !(0.0..=100.0).contains(&f.lines)
+    {
+        return Err(err(
+            code::INVALID_PARAMS,
+            "Use model, game or own, turn -180 to 180, size 1 to 100 and lines 0 to 100",
+        ));
+    }
+    Ok(f)
+}
+fn playback(app: &App, p: &P) -> Result<desk::playback::Playback, RpcError> {
+    app.sandbox_design
+        .playback
+        .request(p.opt_str("playback")?, p.opt_f32("at")?)
+        .map_err(|why| err(code::INVALID_PARAMS, why))
+}
+
+fn window(p: &P) -> Result<(Option<MenusAction>, Option<bool>), RpcError> {
+    let size = p
+        .opt_str("size")?
+        .map(|s| {
+            Size::from_key(s).ok_or_else(|| {
+                err(
+                    code::INVALID_PARAMS,
+                    "Choose 480p, 720p, 1080p, 21:9, phone, browser, headset or own",
+                )
+            })
+        })
+        .transpose()?;
+    let change = match p.opt_u64("width")? {
+        Some(w)
+            if (OWN[0] as u64..=OWN[1] as u64).contains(&w)
+                && size.is_none_or(|s| s == Size::Own) =>
+        {
+            Some(MenusAction::Own(w as u32))
+        }
+        Some(_) => {
+            return Err(err(
+                code::INVALID_PARAMS,
+                "Use a width of 640 to 1600 with size own",
+            ));
+        }
+        None => size.map(MenusAction::Size),
+    };
+    let centred = match p.opt_str("position")? {
+        Some("centred") => Some(true),
+        Some("edges") => Some(false),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "Choose edges or centred")),
+        None => None,
+    };
+    Ok((change, centred))
+}
+
+fn call(app: &mut App, method: &str, p: &P) -> Reply {
+    if matches!(method, "sandbox.mixer" | "sandbox.try") {
+        let id = p
+            .opt_str("sandbox")?
+            .map(str::to_owned)
+            .unwrap_or_else(|| desk::mixer::id(app));
+        if method == "sandbox.try" {
+            crate::play::setup::try_mix(app, &id).map_err(refused)?;
+            return Ok(json!({"queued":true,"sandbox":id}));
+        }
+        let apply = p.bool("apply")?;
+        desk::mixer::open_at(app, &id, p.opt_str("mode")?, p.opt_str("row")?).map_err(refused)?;
+        if apply {
+            let setup = crate::play::setup::current(app)
+                .patch(&json!({"sandbox":id}))
+                .map_err(refused)?;
+            crate::play::setup::set(app, setup).map_err(refused)?;
+        }
+        return Ok(json!({"applied":apply,"sandbox":desk::mixer::id(app)}));
+    }
+    if method == "hud.weapons" {
+        desk::catalogue(app).map_err(refused)?;
+        return Ok(
+            json!({"weapons":app.sandbox_design.weapons.rows.iter().map(|r|json!({
+            "game":GAMES[r.game],"path":r.path,"name":r.label,"review":r.review
+        })).collect::<Vec<_>>()}),
+        );
+    }
+    if method == "hud.design.close" {
+        if desk::editing(app) {
+            desk::exit(app);
+        }
+        return Ok(json!({"closed":true}));
+    }
+    if method == "hud.design" {
+        let i = game(p.opt_str("game")?.unwrap_or(GAMES[app.sandbox_design.game]))?;
+        let view = match p.opt_str("view")? {
+            Some("weapons") => Mode::Weapons,
+            Some("compare") => Mode::Compare,
+            Some("design") => Mode::Design,
+            None => match app.sandbox_design.mode {
+                Mode::Compare => Mode::Compare,
+                Mode::Weapons => Mode::Weapons,
+                _ => Mode::Design,
+            },
+            _ => {
+                return Err(err(
+                    code::INVALID_PARAMS,
+                    "Choose design, weapons or compare",
+                ));
+            }
+        };
+        let (size, centred) = window(p)?;
+        let clip = playback(app, p)?;
+        desk::open(app, view, i, p.opt_str("weapon")?).map_err(refused)?;
+        hud::state(app, p)?;
+        if let Some(change) = size {
+            app.run_menus(change);
+        }
+        if let Some(value) = centred {
+            app.shapes.centred = value;
+        }
+        if let Some(name) = p.opt_str("panel")? {
+            desk::panel(app, name).map_err(refused)?;
+        }
+        if let Some(piece) = p.opt_str("piece")? {
+            pick(app, piece)?;
+        }
+        app.sandbox_design.playback = clip;
+        if let Some(file) = p.opt_str("out")? {
+            let path = Path::new(file);
+            super::docs::outside_git(path)?;
+            if path.extension().is_none_or(|x| x != "png") {
+                return Err(err(code::INVALID_PARAMS, "Choose a PNG file"));
+            }
+            desk::render(app, i, path).map_err(refused)?;
+        }
+    } else if !matches!(
+        app.sandbox_design.mode,
+        Mode::Design | Mode::Weapons | Mode::Compare
+    ) {
+        return Err(err(code::REFUSED, "Open a HUD with hud.design first"));
+    }
+    let i = app.sandbox_design.game;
+    match method {
+        "hud.design.set" => {
+            if let Some(piece) = p.opt_str("piece")? {
+                pick(app, piece)?;
+            }
+            let key = app
+                .sandbox_design
+                .pick
+                .ok_or_else(|| err(code::REFUSED, "Pick a HUD piece"))?;
+            desk::pieces::edit(app, key, p.str("field")?, p.str("value")?).map_err(refused)?;
+        }
+        "hud.design.picture" => {
+            let d = &app.sandbox_design.weapons;
+            let path = d
+                .selected
+                .and_then(|i| d.rows.get(i))
+                .ok_or_else(|| err(code::REFUSED, "Hold a weapon"))?
+                .path
+                .clone();
+            let mut next = if p.bool("reset")? {
+                weapons::Fit::default()
+            } else {
+                fit(weapons::fit(app), p.get("fit"))?
+            };
+            if let Some(file) = p.opt_str("png")? {
+                desk::art::choose(app, &path, Path::new(file)).map_err(refused)?;
+                next.source = "own".into();
+            }
+            weapons::adjust(app, next, false);
+        }
+        "hud.design.copy" => {
+            let to = game(p.str("to")?)?;
+            let whole = p.bool("whole")?;
+            desk::open(app, Mode::Compare, i, None).map_err(refused)?;
+            desk::compare::copy(app, i, to, whole).map_err(refused)?;
+        }
+        "hud.design.history" => {
+            if !desk::step(app, !p.bool("redo")?) {
+                return Err(err(code::REFUSED, "No edit in this view"));
+            }
+        }
+        "hud.design.save" => desk::save(app).map_err(refused)?,
+        _ => {}
+    }
+    let d = &app.sandbox_design;
+    let h = d.sessions[i]
+        .as_ref()
+        .and_then(|s| s.hud())
+        .ok_or_else(|| err(code::REFUSED, "No active HUD"))?;
+    let (undo, redo) = desk::history(app);
+    let panels = d.sessions[i]
+        .as_ref()
+        .into_iter()
+        .flat_map(|s| {
+            s.current
+                .into_iter()
+                .chain(s.with.iter().copied())
+                .filter_map(move |id| s.entry(id))
+        })
+        .map(|e| &e.name)
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "playback":{"clip":d.playback.name(),"playing":d.playback.playing,"at":d.playback.at,"duration":d.playback.duration()},
+        "size":app.menus.size.key(),"width":app.menus.window().size[0],"position":if app.shapes.centred {"centred"} else {"edges"},
+        "view":match d.mode {Mode::Compare=>"compare",Mode::Weapons=>"weapons",_=>"design"},
+        "game":GAMES[i],"panel":h.name,"panels":panels,"piece":d.pick.map(id_of),
+        "pieces":h.widgets.iter().map(|w|json!({"id":id_of(w.key),"name":w.name,"offset":w.offset(app.hud.state.mode),"dirty":w.is_dirty()})).collect::<Vec<_>>(),
+        "weapon":d.weapons.selected.map(|i|&d.weapons.rows[i].path),
+        "fit":weapons::fit(app),"state":hud::state_json(&desk::playback::state(app)),"undo":undo,"redo":redo
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn playback_is_addressable_in_seconds_without_changing_the_manual_state() {
+        let mut app = App::new();
+        let base = app.hud.state.clone();
+        let seek = json!({"playback":"hit","at":1.5});
+        app.sandbox_design.playback = playback(&app, &P(&seek)).unwrap();
+        assert!(!app.sandbox_design.playback.playing);
+        let frame = hud::state_json(&desk::playback::state(&app));
+        assert_eq!(frame["shield"], 0.0);
+        for bad in [
+            json!({"at":-0.1}),
+            json!({"playback":"recharge","at":1.8}),
+            json!({"playback":"typo"}),
+            json!({"at":1,"playback":"stop"}),
+        ] {
+            let why = call(&mut app, "hud.design", &P(&bad)).unwrap_err();
+            assert_eq!(why.code, code::INVALID_PARAMS);
+            assert_eq!(app.sandbox_design.playback.at, 1.5);
+        }
+        app.sandbox_design.playback = playback(&app, &P(&json!({"playback":"stop"}))).unwrap();
+        assert_eq!(desk::playback::state(&app), base);
+    }
+
+    #[test]
+    fn preview_width_and_placement_use_the_menus_settings() {
+        let mut app = App::new();
+        for (request, width, centred) in [
+            (json!({"size":"21:9","position":"edges"}), 1120, false),
+            (json!({"width":1200,"position":"centred"}), 1200, true),
+        ] {
+            let (action, pin) = window(&P(&request)).unwrap();
+            app.run_menus(action.unwrap());
+            assert_eq!(app.menus.window().size, [width, 480]);
+            assert_eq!(pin, Some(centred));
+        }
+        for request in [
+            json!({"width":0}),
+            json!({"width":640,"size":"21:9"}),
+            json!({"size":"wide"}),
+            json!({"position":"centre"}),
+        ] {
+            assert!(window(&P(&request)).is_err());
+        }
+    }
+
+    #[test]
+    fn fitting_patch_preserves_the_other_controls_and_rejects_bad_values() {
+        let base = weapons::Fit {
+            size: 85.0,
+            ..Default::default()
+        };
+        let f = fit(base, Some(&json!({"place":[0,2],"same":true}))).unwrap();
+        assert_eq!((f.size, f.place, f.same), (85.0, [0, 2], true));
+        for v in [
+            json!({"size":0}),
+            json!({"turn":181}),
+            json!({"source":"donor"}),
+            json!({"typo":1}),
+        ] {
+            assert!(fit(f.clone(), Some(&v)).is_err());
+        }
+    }
+    #[test]
+    fn method_examples_are_json_and_closed_edits_are_refused() {
+        let mut app = App::new();
+        for m in Design.methods() {
+            serde_json::from_str::<Value>(m.example).unwrap();
+        }
+        let response = Design
+            .call(&mut app, "hud.design.save", &json!({}))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(response.code, code::REFUSED);
+        assert!(Design.call(&mut app, "hud.render", &json!({})).is_none());
+    }
+}

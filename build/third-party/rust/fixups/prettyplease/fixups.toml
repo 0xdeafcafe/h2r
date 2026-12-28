@@ -1,0 +1,2 @@
+# Its script only passes its version on.
+buildscript.run = false

@@ -145,6 +145,11 @@ impl ShownMap {
         Self { shapes, ..self }
     }
 
+    /// Whether nothing is laid over the map as it is on the disc.
+    pub(crate) fn is_bare(&self) -> bool {
+        self.patches.is_empty() && self.models.is_none() && self.shapes.is_none() && self.painting.is_empty()
+    }
+
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
         let ((r, region, name), files) = self.reader()?;
@@ -510,18 +515,17 @@ impl App {
     /// The shown map for a worker, which opens it: with its document's edits
     /// laid over it as [`Self::open_shown_map_edited`] has them.
     pub(crate) fn shown_map(&self) -> Result<ShownMap, String> {
-        let at = match &self.tag_browse {
-            Some(b) => {
-                let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
-                let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
-                At::File { path, region, files: source_raw_files(src, &b.map) }
-            }
-            None => {
-                let doc = self.shown_tags();
-                return Ok(ShownMap { patches: doc.patches(), models: doc.brought().cloned(), ..self.level_map()? });
-            }
-        };
-        Ok(ShownMap { at, patches: self.shown_tags().patches(), models: self.shown_tags().brought().cloned(), shapes: None, painting: Painting::default() })
+        let doc = self.shown_tags();
+        Ok(ShownMap { patches: doc.patches(), models: doc.brought().cloned(), ..self.shown_disc_map()? })
+    }
+
+    /// The shown map for a worker to read directly from the source.
+    pub(crate) fn shown_disc_map(&self) -> Result<ShownMap, String> {
+        let Some(b) = &self.tag_browse else { return self.level_map() };
+        let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
+        let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
+        let at = At::File { path, region, files: source_raw_files(src, &b.map) };
+        Ok(ShownMap { at, patches: Vec::new(), models: None, shapes: None, painting: Painting::default() })
     }
 
     /// The map of the open level for a worker, as it is on the disc.

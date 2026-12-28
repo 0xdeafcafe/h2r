@@ -15,6 +15,7 @@ use crate::app::EncounterAction as Do;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{self, TextField};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -23,7 +24,7 @@ use crate::ui::kit::{bar, feedback, find, menu, tabs};
 
 const VIEWS: [(&str, &str); 6] = [
     ("Squads", "Who fights in the level"),
-    ("Areas", "Where they can stand, by zone"),
+    ("Areas by zone", "Where squads can stand"),
     ("Orders", "Which areas squads are sent to"),
     ("Groups", "Squads that scripts and orders take together"),
     ("Problems", "What is wrong with them, and with where they go"),
@@ -34,7 +35,7 @@ const AREAS: usize = 1;
 const PROBLEMS: usize = 4;
 const GAME: usize = 5;
 
-const SEARCH_W: f32 = 180.0;
+const SEARCH_W: f32 = size::FACT_LABEL[1] + size::ICON;
 
 #[derive(Default)]
 pub(super) struct List {
@@ -44,10 +45,12 @@ pub(super) struct List {
     sorted: Option<(usize, bool)>,
     /// What is typed in the last line.
     typed: String,
+    pub(super) naming: Option<Draft<Target>>,
 }
 
 /// What the pane is drawn from.
 pub(super) struct Shown<'a> {
+    pub app: &'a crate::app::App,
     pub ui: &'a dear_imgui_rs::Ui,
     pub state: &'a EncounterState,
     pub names: &'a Names,
@@ -55,6 +58,8 @@ pub(super) struct Shown<'a> {
     pub selected: Option<Target>,
     /// The running game's, while it is read.
     pub game: Option<&'a Snapshot>,
+    pub events: &'a crate::app::events::EventsNow,
+    pub callers: &'a std::collections::BTreeMap<String, Vec<(usize, usize)>>,
     /// Why the running game can't be read.
     pub no_game: Option<&'a str>,
     /// Why nothing can be added.
@@ -82,13 +87,20 @@ const fn col(title: &'static str, width: f32) -> Column<'static> {
 }
 
 fn columns(view: usize) -> &'static [Column<'static>] {
-    const SQUAD: [Column<'static>; 7] =
-        [col("Name", 0.0), col("Who", 0.0), col("Weapon", 0.0), col("Team", 80.0), col("Members", 72.0), col("Zone", 0.0), col("Order", 0.0)];
-    const AREA: [Column<'static>; 3] = [col("Name", 0.0), col("Zone", 0.0), col("Firing points", 100.0)];
-    const ORDER: [Column<'static>; 4] = [col("Name", 0.0), col("Primary areas", 0.0), col("Secondary areas", 0.0), col("Squads", 72.0)];
-    const GROUP: [Column<'static>; 4] = [col("Name", 0.0), col("In", 0.0), col("Order", 0.0), col("Squads", 72.0)];
-    const WRONG: [Column<'static>; 2] = [col("What is wrong", 0.0), col("Of", 180.0)];
-    const LIVE: [Column<'static>; 4] = [col("Squad", 0.0), col("Does", 0.0), col("Combat", 80.0), col("Looks at", 120.0)];
+    const SQUAD: [Column<'static>; 7] = [
+        col("Squad", 0.0),
+        col("Members", size::VALUE_ROW_NUMBER),
+        col("Team", size::FACT_LABEL[0]),
+        col("Character", size::FACT_LABEL[0]),
+        col("Weapon", 0.0),
+        col("Order", 0.0),
+        col("Called by", 0.0),
+    ];
+    const AREA: [Column<'static>; 3] = [col("Name", 0.0), col("Zone", 0.0), col("Firing points", size::LABEL_W)];
+    const ORDER: [Column<'static>; 4] = [col("Name", 0.0), col("Primary areas", 0.0), col("Secondary areas", 0.0), col("Squads", size::VALUE_ROW_NUMBER)];
+    const GROUP: [Column<'static>; 4] = [col("Name", 0.0), col("In", 0.0), col("Order", 0.0), col("Squads", size::VALUE_ROW_NUMBER)];
+    const WRONG: [Column<'static>; 2] = [col("What is wrong", 0.0), col("Of", size::FACT_LABEL[1] + size::TOOL)];
+    const LIVE: [Column<'static>; 4] = [col("Squad", 0.0), col("Does", 0.0), col("Combat", size::FACT_LABEL[0]), col("Looks at", size::FACT_LABEL[1])];
     match view {
         SQUADS => &SQUAD,
         AREAS => &AREA,
@@ -107,6 +119,7 @@ impl List {
     fn turn(&mut self, view: usize) {
         if self.view != view {
             (self.view, self.sorted) = (view, None);
+            self.naming = None;
         }
     }
 
@@ -114,11 +127,22 @@ impl List {
         self.tools(s, w);
         let room = [w, (h - size::PANE_TOOLS).max(1.0)];
         let mut all = entries(self.view, s);
+        if matches!(self.view, SQUADS | AREAS | GAME) {
+            all.retain(|entry| entry.target.is_none_or(|t| super::visible(s.app, t)));
+            if self.view == SQUADS {
+                for entry in &mut all {
+                    if let Some(name) = entry.target.and_then(|t| super::structure(s.app, t)) {
+                        entry.cells.push(name);
+                    }
+                }
+            }
+        }
         let searched = !s.search.trim().is_empty();
         if searched {
             let typed = s.search.trim();
             all.retain(|e| find::fits(&e.cells.join(" "), typed).is_some());
         }
+        self.naming.take_if(|draft| !all.iter().any(|entry| entry.target == Some(draft.of)));
         if all.is_empty() && self.empty(s, searched, room) {
             return;
         }
@@ -143,7 +167,7 @@ impl List {
             };
             let off = s.full.or(zone.is_none().then_some("Pick a zone or one of its areas first"));
             let add = Tool::new("squads-add-area", Icon::Add, "Add an area", "Adds an area to the picked zone").off(off);
-            if let Some(z) = zone.filter(|_| add.show(ui)) {
+            if add.show(ui) && let Some(z) = zone {
                 s.acts.push(new_area(e, z));
             }
         } else {
@@ -158,12 +182,12 @@ impl List {
         let none = picked.is_none().then_some("Pick something first");
         let off = none.or_else(|| picked.and_then(|t| removal_off(s.state, t)));
         let delete = Tool::new("squads-delete", Icon::Delete, "Delete", "Takes what is picked out").key(Bound::Own("Delete")).off(off);
-        if let Some(target) = picked.filter(|_| delete.show(ui)) {
+        if delete.show(ui) && let Some(target) = picked {
             s.acts.push(Do::Remove(target));
         }
         bar::next(ui);
         let go = Tool::new("squads-go", Icon::Fit, "Go to it", "Brings the camera to what is picked").key(Bound::Own("F")).off(none);
-        if let Some(target) = picked.filter(|_| go.show(ui)) {
+        if go.show(ui) && let Some(target) = picked {
             s.acts.push(Do::Frame(target));
         }
         bar::next(ui);
@@ -183,8 +207,16 @@ impl List {
         let from = x + w - space::ICON - SEARCH_W;
         if ui.item_rect_max()[0] + space::WORD < from {
             ui.set_cursor_screen_pos([from, mid(y, size::PANE_TOOLS, size::SEARCH)]);
-            let tip = Tip::new("Search squads", "Finds a row by any word in it");
-            field::search(ui, "squads-find", tip, "Search", s.search, SEARCH_W);
+            let words = match self.view {
+                SQUADS => "Search squads",
+                AREAS => "Search areas",
+                2 => "Search orders",
+                3 => "Search groups",
+                PROBLEMS => "Search problems",
+                _ => "Search live squads",
+            };
+            let tip = Tip::new(words, "Finds a row by any word in it");
+            field::search(ui, "squads-find", tip, words, s.search, SEARCH_W);
         }
         end_at(ui, [x, y + size::PANE_TOOLS]);
     }
@@ -232,7 +264,12 @@ impl List {
 
     fn rows(&mut self, s: &mut Shown<'_>, mut all: Vec<Entry>, [w, h]: [f32; 2]) {
         let ui = s.ui;
-        let columns = columns(self.view);
+        let mut columns = columns(self.view).to_vec();
+        if self.view == SQUADS && s.app.areas.rendered.cached().is_some_and(|l| l.len() > 1) {
+            columns.push(col("BSP", size::LABEL_W));
+        }
+        let columns = columns.as_slice();
+        self.sorted = self.sorted.filter(|(by, _)| *by < columns.len());
         if let Some(by) = row::table_head(ui, "squads-by", columns, self.sorted) {
             // A third press gives the map's order back.
             self.sorted = match self.sorted {
@@ -244,9 +281,15 @@ impl List {
         if let Some((by, down)) = self.sorted {
             sort(&mut all, by, down);
         }
+        let view = if self.view == AREAS { "areas".to_owned() } else { VIEWS[self.view].0.to_lowercase().replace(' ', "-") };
         scroll(ui, "##squad-rows", [w, (h - size::BAND).max(1.0)], || {
             for entry in &all {
-                let id = format!("{}-{}", VIEWS[self.view].0.to_lowercase().replace(' ', "-"), entry.n);
+                let id = format!("{view}-{}", entry.n);
+                if let Some(target) = entry.target
+                    && names::rename_row(ui, s.state, target, &id, &mut self.naming, s.acts)
+                {
+                    continue;
+                }
                 let cells: Vec<&str> = entry.cells.iter().map(String::as_str).collect();
                 let picked = entry.target.is_some() && entry.target == picked_in(self.view, s.selected);
                 let on = row::table_row_with(ui, &id, Some(entry.icon), columns, &cells, picked, s.focused, None);
@@ -259,10 +302,15 @@ impl List {
                     }
                     continue;
                 };
-                if on.clicked {
-                    s.acts.push(Do::Select(Some(target)));
+                if on.hovered && self.view == SQUADS
+                    && let Some(index) = s.app.encounter_bsp(target)
+                {
+                    crate::ui::areas::bsp_tip(s.app, &on, index, cells.first().copied().unwrap_or(""));
                 }
                 let twice = on.hovered && ui.is_mouse_double_clicked(MouseButton::Left);
+                if on.clicked || twice {
+                    s.acts.push(Do::Select(Some(target)));
+                }
                 let placed = self.view == PROBLEMS && s.findings.get(entry.n).is_some_and(|f| f.at.is_some());
                 if twice || (on.clicked && placed) {
                     s.acts.push(Do::Frame(target));
@@ -271,12 +319,20 @@ impl List {
                 if off.is_none() && self.view != GAME && (on.key(ui, Key::Delete) || on.key(ui, Key::Backspace)) {
                     s.acts.push(Do::Remove(target));
                 }
+                let can_rename = self.view < PROBLEMS && names::can_rename(target);
+                let mut naming = can_rename && rename::requested(ui, &on);
                 if let Some(_menu) = menu::context(ui, &id, &on) {
+                    if can_rename {
+                        naming |= names::rename_menu(ui);
+                    }
                     #[cfg(feature = "native")]
                     if matches!(self.view, SQUADS | GAME) {
                         take_row(s, self.view, entry.n);
                     }
                     thing_menu(ui, target, off, s.acts);
+                }
+                if naming {
+                    self.naming = names::draft(s.state, target);
                 }
             }
             if self.view != SQUADS || s.full.is_some() {
@@ -366,12 +422,22 @@ fn entries(view: usize, s: &Shown<'_>) -> Vec<Entry> {
                 let team = team(&q.raw);
                 let cells = vec![
                     q.name(),
+                    q.starts.len().to_string(),
+                    team,
                     names.character(q.character()),
                     names.weapon(q.weapon()),
-                    team,
-                    q.starts.len().to_string(),
-                    names.zone(q.zone()),
                     names.order(q.order()),
+                    s.callers.get(&q.name().to_ascii_lowercase()).map_or_else(|| {
+                        use crate::app::events::Reading;
+                        match &s.events.reading {
+                            Reading::Unread => "Script unread".into(),
+                            Reading::NoScript => "No script open".into(),
+                            Reading::BuiltIn(_) => "Built-in game".into(),
+                            Reading::Ready => "No event".into(),
+                        }
+                    }, |uses| {
+                        uses.iter().map(|(i, _)| s.events.list.events[*i].name.as_str()).collect::<Vec<_>>().join(", ")
+                    }),
                 ];
                 entry(i, Target::Squad(i), cells)
             })

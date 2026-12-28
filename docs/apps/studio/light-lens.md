@@ -98,7 +98,10 @@ The sun also has its handle in the picture
 
 ### Clouds
 
-The band edits the map's `clds` tag
+On a map made here, and on a level given a sky with clouds in it, the clouds are
+layers of that sky ([one set of clouds](design/skybox.md#one-set-of-clouds)):
+their numbers are the sky's, and so is the time bar's cover (`App::sky_set_cover`).
+On any other level the band edits the map's `clds` tag
 ([Clouds and the world as tags](#clouds-and-the-world-as-tags)). Every edit
 shows in the World's clouds the same frame. Its pictures, its ready-made
 skies, its hours and its numbers are in [clouds-editor.md](clouds-editor.md).
@@ -300,9 +303,8 @@ Studio's own game gets the whole layer as one `render.environment`
 loaded, when the open map holds no `clds` tag: a disc map's layer is only in
 `content/sky`, and the play copy is served as Studio wrote it, without the
 package's items ([editor-play.md](editor-play.md)). The fields above then sit
-over that layer. The map's painted cloud layers are not part of it: a game
-sent its layer this way keeps the painted clouds whole under the volumetric
-ones, where a map built with the tag fades one into the other. A game started
+over that layer. The list of painted clouds is not part of it: a layer sent this
+way stands in for every painted cloud the sky has. A game started
 outside Studio takes the tag from the package as it reads the map. A
 `clouds.<field>` param on a game with no layer draws nothing.
 
@@ -398,11 +400,11 @@ that bakes several maps one after another. It opens from the Light tool's
 
 | Control | Does |
 |---|---|
-| Current map, Maps..., All custom maps | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all acts on. |
-| Draft, Standard, Final | the tier, as for **Bake** |
-| Skip maps already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
-| Low, Balanced, High | the memory profile (`--memory`) |
-| Summary line | `12 maps, 31 BSPs, about 4 min`: the BSPs counted at 6 s each. A BSP count is read only for the open map; another map counts `ASSUMED_BSPS` (2), so the line is "about" |
+| Quality · Detail | Draft, Standard or Final, as for **Bake** |
+| Memory | Low, Balanced or High (`--memory`) |
+| Skip up-to-date levels | On by default (`--resume`). Keeps areas baked at this quality or higher. Turning it off bakes areas of the same quality again and keeps higher quality bundles. |
+| Levels · Include | Current, Pick levels or All custom. Choose one area, every area in the open custom level or several eligible levels. Area numbers start at 1, as in the room list. Search narrows the list that Select all or a selection box acts on. |
+| Summary line | `12 levels, 31 areas, about 4 min`. Each area counts for 6 s. Only the open level has a known count. Other levels count as two areas each (`ASSUMED_BSPS`). |
 | **Generate**, **Cancel** | start the queue, or close the page |
 
 ```text
@@ -411,14 +413,30 @@ Generate ──> Queue [map, map, ...] ──> one background job bake-lightmaps
                             └─> the next map starts when that job ended (a failed map does not stop the rest)
 ```
 
-Once started the dialog shows the queue: a bar per map (`queued`, a
-percent while it runs, `baked`, `up to date` when every BSP was kept,
-`failed` with its error as the tooltip, `cancelled`) and one for the whole
-queue, weighted by each map's BSPs. A map's percent is the BSPs ended of
-those expected, or the verb's own `progress` line when it prints one.
-**Cancel queue** stops the running map's job and drops the maps waiting. **Cancel** on a running bake of a queue does the same, and every Cancel holds the background bake: nothing starts again until a bake is asked for or `lighting.bake.auto {enabled: true}`.
-**Close** leaves the queue running: the Output pane shows each
-`bake-lightmaps` job. **New bake** returns to the form once the queue ended.
+Drag the divider between the level view and the bake form to resize them. **Quality**
+shows detail, memory and the option to skip finished levels above **Levels**.
+The **Rooms** list shows the sheet for each room. Click a
+room or use the arrow keys on the picture. **Frame room** centres it.
+Each room is a structure cluster. Its sheet follows the baker's sorted
+bitmap and palette pairs, including instances. Rooms on one sheet finish
+together. The selected outline is blue, finished outlines are green and
+waiting rooms are hatched. These are projected convex outlines. **Room names**
+labels visible rooms, giving the selected room first choice of space.
+The catalogue picture fills the view while there is no camera. Use the
+room list or the arrow keys until the camera is ready.
+
+**Light only** and **Output** use a small ambient mip from each group
+of finished sheets. **Show in Lightmaps** on a partial picture selects the
+first room using that sheet in the open level. A saved bundle can supply
+the picture when there
+is no partial one. **In game** opens the connected level in the World.
+
+The queue lists each level and its state. Overall progress weights each
+level by its area count. A running area contributes its own progress or
+the fraction of finished sheets. **Stop queue** stops the current job
+and clears waiting levels. Closing the page leaves the queue running.
+**Show in Output** opens the selected job and **New bake** returns to
+the form when the queue ends.
 
 One queue and one bake run at a time. Each map that bakes sends the
 paired game `lighting.reload` as **Bake** does. The background bake
@@ -441,7 +459,7 @@ bake.
 | Part | Shows |
 |---|---|
 | A card | its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the tool never waits; Halo 3 bundles show none). Its tooltip has the size and how long ago it was baked (the bundle file's time, so an earlier session's or the CLI's bake shows) |
-| Out of date | a line over the cards (`App::lightmaps_stale`, `lighting.lightmaps`' `stale`): a recipe save since the last bake (`rebake_needed`), or edits to the level's geometry or lights the background bake has not baked (`bake_dirty`) |
+| Out of date | a line over the cards (`App::lightmaps_stale`, `lighting.lightmaps`' `stale`): a recipe save since the last bake (`rebake_needed`), edits to the level's geometry or lights the background bake has not baked (`bake_dirty`), or edits not saved yet that Play or the level view showed (`light_shown_older`) |
 | Shading | the World's look, in the View menu: Game, Flat, Lightmap only, Texel density, Collision (`view.lighting`). Texel density is the renderer's `lightmap_density` ramp, 1/4 to 16 lightmap texels a world unit |
 
 `lighting.lightmaps` answers the BSPs, the bake and the shadings in one call;
@@ -460,6 +478,30 @@ first time a debug view is asked, its world is loaded again with each batch's
 base map and lightmap page bound for the fixed pass those views draw
 (`debug_mode::take_world_reload`; [inspect.md](inspect.md#views));
 the picture keeps the lit world until that load is done.
+
+### Light in Play before a save
+
+A bundle names the map file it was baked for by its checksum, and a level with
+edits not saved yet plays from a copy with a checksum of its own. The copy is
+lit by the level's last bake wherever the BSP's structure checksum is the same
+(`app/light_bake/play_copy.rs`):
+
+```text
+ edits ─> the copy ─> which bake? ─> <data>/lightmaps/play-copies/<checksum>
+                      (last_bake)     the level's name, the bake's checksum,
+                                      the copy's file
+                                            └─> the game, the level view
+```
+
+| | |
+|---|---|
+| Which bake | one of the level's file as it is saved, else the newest of the same structure (`lightmap_bundle::last_bake`) |
+| Copies | Play's, a reload's (`map.reload`) and the level view's |
+| Older | the copy's state hash has no bundle: its lights or recipe changed. Play says so once, and **Baked light** has its "Out of date" line |
+| A new bake | the copies of the level that are still on disk take it (`App::light_copies_again`), and the running game reloads its light |
+| A saved or shared map | takes only a bake of its own file. One whose bytes are a Play copy's, to the last, is lit as the copy while that copy is on disk, or until it is baked |
+| A level built anew | a changed structure has no bake to take: the lightmap in the map |
+| The browser | has no bakes on disk, so there is no note to write: levels draw the lightmap in the map |
 
 ## Bake in the background
 

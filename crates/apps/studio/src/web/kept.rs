@@ -10,7 +10,7 @@ use std::path::Path;
 
 use hostfs::portable as fs;
 
-use super::files::{DATA, Files};
+use super::files::{DATA, Files, data_file};
 
 /// A file of ours by its path, and its bytes; none for one that is gone.
 pub type Changed = (String, Option<Vec<u8>>);
@@ -31,14 +31,14 @@ fn sum(bytes: &[u8]) -> u64 {
 }
 
 /// Every file under `folder`, by its path.
-fn walk(folder: &Path, out: &mut Vec<(String, Vec<u8>)>) -> io::Result<()> {
+pub(crate) fn walk(folder: &Path, out: &mut Vec<(String, Vec<u8>)>) -> io::Result<()> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let path = entry.path();
         if entry.file_type()?.is_dir() {
             walk(&path, out)?;
         } else {
-            out.push((path.to_string_lossy().into_owned(), fs::read(&path)?));
+            out.push((hostfs::slash_path(&path), fs::read(&path)?));
         }
     }
     Ok(())
@@ -48,8 +48,7 @@ impl Kept {
     /// Puts back the file the host has at `path`. One written since the page
     /// opened stays as it is.
     pub fn put_back(&mut self, files: &Files, path: &str, bytes: &[u8]) -> io::Result<()> {
-        let inside = path.strip_prefix(DATA).is_some_and(|rest| rest.starts_with('/'));
-        if !inside || path.split('/').any(|part| part == "..") {
+        if !data_file(path) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{path} is not one of Studio's files")));
         }
         self.has.insert(path.to_owned(), sum(bytes));
@@ -126,7 +125,7 @@ mod tests {
         files.in_written(|| fs::write("/data/packages/a/two", "new").unwrap());
         kept.put_back(&files, "/data/packages/a/two", b"old").unwrap();
         assert_eq!(kept.changed(&files), [("/data/packages/a/two".to_owned(), Some(b"new".to_vec()))]);
-        for path in ["/maps/a.map", "/database", "/data/../maps/a.map"] {
+        for path in ["/maps/a.map", "/database", "/data/../maps/a.map", r"/data/..\maps\a.map"] {
             assert!(kept.put_back(&files, path, b"x").is_err(), "{path}");
         }
     }

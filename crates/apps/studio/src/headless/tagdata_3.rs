@@ -4,6 +4,7 @@ use super::tagdata_1::{disc_map, find_tag};
 use super::*;
 use crate::app::frame::{Link, Scope};
 use crate::app::{Action, Doc, tag_structure};
+use crate::script::Button;
 use map::{FourCC, TagId};
 use serde_json::json;
 
@@ -66,54 +67,69 @@ impl Shot {
         api.call(app, "tag.form", params).map_err(|e| anyhow!("tag.form: {e:?}"))?;
         h.frames(app, 8)?;
         if self == Self::Full {
-            let rect = self.add_rect(h)?;
-            let (x, y) = ((rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5);
-            h.step(app, &Step::Hover(format!("{x},{y}")))?;
+            let list = list_key(app, id, field)?;
+            h.step(app, &Step::Hover(format!("##{list}-tool-0")))?;
         }
         Ok(())
     }
 
-    fn add_rect(self, h: &Headless) -> Result<[f32; 4]> {
-        let panel = &h.studio.tags.panel;
-        let row = panel.drawn.iter().position(|d| d.path == self.field()).ok_or_else(|| anyhow!("no list head"))?;
-        let top = panel.drawn_y[row];
-        h.scene.items.iter().find(|i| {
-            i.label.starts_with("##list-") && i.label.ends_with("-tool-0") && (i.rect[1] - top).abs() < 5.0
-        }).map(|i| i.rect).ok_or_else(|| anyhow!("missing Add at {top}"))
-    }
-
     /// The rows of the list's entries that were drawn, in order.
-    fn entries(h: &Headless) -> Vec<(u32, [f32; 4])> {
+    fn entries(h: &Headless, list: &str) -> Vec<(u32, [f32; 4])> {
+        let prefix = format!("###{list}-");
         h.scene.items.iter().filter_map(|i| {
-            let (_, id) = i.label.split_once("###list-")?;
-            Some((id.split_once('-')?.1.parse().ok()?, i.rect))
+            let (_, n) = i.label.rsplit_once(&prefix)?;
+            Some((n.parse().ok()?, i.rect))
         }).collect()
     }
 
-    fn check(self, h: &Headless, app: &App, id: TagId) -> Result<()> {
+    fn check(self, h: &mut Headless, app: &mut App, id: TagId, picture: &Path) -> Result<()> {
         let field = self.field();
-        let rect = self.add_rect(h)?;
+        let key = list_key(app, id, field)?;
+        let (rect, _) = h.scene.find(&format!("##{key}-tool-0"))?;
         let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;
         anyhow::ensure!(rect[1] >= form[1] && rect[3] <= form[3], "Add outside the form: {rect:?} in {form:?}");
         let shown = &app.tag_fields.form;
         anyhow::ensure!(shown.is_open(id, field) == (self != Self::Empty), "wrong fold");
-        let list = tag_structure::list(&app.tags, id, field).map_err(anyhow::Error::msg)?;
+        let list = tag_structure::list(app.shown_tags(), id, field).map_err(anyhow::Error::msg)?;
         eprintln!("{self:?} {:?} {field} ({} elements)", app.tags.tag(id).map(|t| &t.name), list.count);
         match self {
-            Self::Behavior | Self::Leaves => {
-                // The first six, a row each, then what shows the rest.
-                let rows = Self::entries(h);
-                anyhow::ensure!(rows.len() == 6, "expected six rows: {rows:?}");
-                for pair in rows.windows(2) {
-                    let pitch = pair[1].1[1] - pair[0].1[1];
-                    anyhow::ensure!((pitch - crate::ui::kit::tokens::size::ROW).abs() < 0.5, "row pitch {pitch}: {rows:?}");
+            Self::Behavior | Self::Leaves | Self::SecondTab => {
+                let pick = format!("###{key}-pick");
+                h.scene.find(&pick)?;
+                let rows = Self::entries(h, &key);
+                if h.scene.find(&format!("##{key}-width")).is_ok() {
+                    anyhow::ensure!(list.count <= 40, "a long list must use the title picker");
+                    let name = format!("##{key}-rows");
+                    let pane = h.scene.windows.iter().find(|w| w.name.contains(&name))
+                        .ok_or_else(|| anyhow!("no side list {key}"))?;
+                    let pitch = crate::ui::kit::tokens::size::row();
+                    let capacity = ((pane.rect[3] - pane.rect[1]) / pitch).round() as u32;
+                    let expected = list.count.min(capacity);
+                    anyhow::ensure!(expected > 0 && rows.iter().map(|r| r.0).eq(0..expected),
+                        "expected entries 0 through {}: {rows:?}", expected.saturating_sub(1));
+                    for pair in rows.windows(2) {
+                        let step = pair[1].1[1] - pair[0].1[1];
+                        anyhow::ensure!((step - pitch).abs() < 0.5, "row pitch {step}: {rows:?}");
+                    }
+                } else {
+                    anyhow::ensure!(rows.is_empty(), "closed title picker drew entries: {rows:?}");
                 }
-                h.scene.find("Show all ")?;
-            }
-            Self::SecondTab => {
-                anyhow::ensure!(shown.element(id, field) == 1, "wrong tab");
-                anyhow::ensure!(Self::entries(h).len() == 2, "expected two rows");
-                anyhow::ensure!(h.studio.tags.panel.drawn.iter().any(|d| d.path.starts_with("first_person[1].")), "wrong fields");
+                let selected = u32::from(self == Self::SecondTab);
+                anyhow::ensure!(shown.element(id, field) == selected, "wrong entry");
+                let fields = format!("{field}[{selected}].");
+                anyhow::ensure!(h.studio.tags.panel.drawn.iter().any(|d| d.path.starts_with(&fields)), "wrong fields");
+                if rows.is_empty() {
+                    h.step(app, &Step::Click(pick, Button::Left))?;
+                    let search = format!("##{key}-find");
+                    h.scene.find(&search)?;
+                    let next = 1 - selected;
+                    h.step(app, &Step::Type(next.to_string()))?;
+                    let entry = format!("###{key}-{next}");
+                    h.screenshot(app, 4, &picture.with_extension("picker.png"))?;
+                    h.step(app, &Step::Click(entry, Button::Left))?;
+                    anyhow::ensure!(app.tag_fields.form.element(id, field) == next, "picker did not select entry {next}");
+                    anyhow::ensure!(h.scene.find(&search).is_err(), "picker stayed open");
+                }
             }
             Self::Full => {
                 anyhow::ensure!(tag_structure::is_full(&app.tags, id, &list), "can still grow");
@@ -123,6 +139,11 @@ impl Shot {
         }
         Ok(())
     }
+}
+
+pub(super) fn list_key(app: &App, tag: TagId, field: &str) -> Result<String> {
+    let list = tag_structure::list(app.shown_tags(), tag, field).map_err(anyhow::Error::msg)?;
+    Ok(format!("list-{:x}-{:x}", tag.0, list.pair))
 }
 
 #[test]
@@ -164,7 +185,7 @@ fn disc_tag_data_lists() -> Result<()> {
                 let path = out.join(format!("{map}-{shot:?}-{w}x{height}.png"));
                 let prepared = shot.prepare(&mut h, &mut app, id);
                 let saved = h.screenshot(&mut app, 4, &path);
-                if let Err(e) = prepared.and(saved).and_then(|_| shot.check(&h, &app, id)) {
+                if let Err(e) = prepared.and(saved).and_then(|_| shot.check(&mut h, &mut app, id, &path)) {
                     failures.push(format!("{}: {e:#}", path.display()));
                 }
             }

@@ -99,19 +99,19 @@ fn le32(b: &[u8]) -> u32 {
 }
 
 /// A block of the screen tag in the map's tag document.
-struct BlockAt {
+pub(super) struct BlockAt {
     /// The address of its `(count, address)` pair.
     pair: u32,
     layout: Arc<Layout>,
-    count: u32,
-    start: u32,
+    pub(super) count: u32,
+    pub(super) start: u32,
     /// Its count and elements in the loaded map.
     source_count: u32,
     source_start: u32,
 }
 
 impl App {
-    fn ui_retail_block_at(&self, tag: TagId, path: &str) -> Result<BlockAt, String> {
+    pub(super) fn ui_retail_block_at(&self, tag: TagId, path: &str) -> Result<BlockAt, String> {
         let (at, _, f) = tag_api::resolve(&self.tags, tag, path)?;
         let Kind::Block(layout) = &f.kind else {
             return Err(format!("{path} is not a block"));
@@ -195,6 +195,7 @@ impl App {
                 edit.changes.remove(tag);
             }
         }
+        self.ui_retail_read_tracks(tag);
         let texts = self
             .ui_screens
             .edit

@@ -529,3 +529,34 @@ mod engine_live {
         assert!(v["failures"].as_array().unwrap().is_empty());
     }
 }
+
+#[test]
+fn the_library_shows_objects_and_reads_the_parts_in_one_call() {
+    let t = Temp::new("library-object");
+    let (mut app, mut api) = ready(&t);
+    let layout = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags":{"group_by":"objects"}}));
+    assert_eq!(layout["tags"]["group_by"], "objects");
+    let object = call(&mut api, &mut app, m::LIBRARY_OBJECT, json!({"name":"Blaster","scope":"all"}));
+    assert_eq!(object["address"], BLASTER);
+    assert_eq!(object["kind"], "Weapons");
+    assert!(object["parts"].as_array().unwrap().iter().any(|p| {
+        p["tags"].as_array().unwrap().iter().any(|t| t["address"] == PIXELS)
+    }));
+    assert_eq!(object, call(&mut api, &mut app, m::LIBRARY_OBJECT, json!({"address":BLASTER,"scope":"all"})));
+    assert_eq!(app.frame.tags_home.show_object, None);
+    let before = app.front_page();
+    app.close_library();
+    app.frame.tags_home.objects = false;
+    assert_eq!(code_of(api.call(&mut app, m::LIBRARY_OBJECT, json!({"address":PIXELS,"show":true}))), code::INVALID_PARAMS);
+    assert!(!app.frame.tags_home.objects && !app.frame.library.focus);
+    let shown = call(&mut api, &mut app, m::LIBRARY_OBJECT, json!({"address":BLASTER,"scope":"all","show":true}));
+    assert_eq!(shown, object);
+    assert!(app.frame.tags_home.objects && app.frame.library.focus);
+    assert_eq!(app.library_scope().id(), "all");
+    assert_eq!(app.frame.tags_home.show_object.as_deref(), Some(BLASTER));
+    assert_eq!(app.front_page(), before);
+    assert!(app.frame.tags_home.recent_objects.is_empty(), "a reveal does not open a tag");
+    call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags":{"group_by":"folders"}}));
+    assert!(!app.frame.tags_home.objects);
+    assert_eq!(app.frame.tags_home.show_object, None);
+}

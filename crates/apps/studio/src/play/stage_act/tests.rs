@@ -189,7 +189,7 @@ fn state_picks_what_the_game_gave_and_names_what_it_did_not() {
 }
 
 #[test]
-fn a_film_pauses_once_steps_between_frames_and_leaves_the_game_running() {
+fn a_film_takes_a_frame_every_so_many_ticks_and_never_pauses_the_game() {
     let t = Temp::new("act-film");
     let mut game = StageGame::new(&t.0);
     game.picture = Some(Picture::filled(64, 36, [10, 120, 200, 255]));
@@ -207,18 +207,21 @@ fn a_film_pauses_once_steps_between_frames_and_leaves_the_game_running() {
     let said = super::film(&mut game, &film).unwrap();
     let names = game.names();
     let count = |m: &str| names.iter().filter(|n| **n == m).count();
-    assert_eq!(count("session.pause"), 1);
-    assert_eq!(count("session.step"), 2);
+    assert_eq!(count("session.pause") + count("session.step"), 0, "a held game draws no frame");
     assert_eq!(count("render.capture"), 3);
     assert_eq!(count("world.object"), 3);
-    assert_eq!(game.params("session.step")[0]["ticks"], 10);
-    assert_eq!(names[names.len() - 2..], ["render.view", "session.resume"]);
+    assert_eq!(count("session.wait"), 1, "ten ticks are asked for ahead, not waited out");
+    let asked: Vec<&Value> = game.params("render.capture").iter().map(|p| &p["tick"]).collect();
+    assert_eq!(asked, [&Value::Null, &json!(102), &json!(112)]);
+    assert_eq!(names.last(), Some(&"render.view"));
+    assert_eq!(game.params("render.view").last().unwrap(), &&json!({"reset": true}));
     assert_eq!(game.params("render.view")[0]["eye"], json!(view.1.eye));
     let frames = said["frames"].as_array().unwrap();
     assert_eq!(frames.len(), 3);
-    assert_eq!(frames[0]["tick"], 91);
-    assert_eq!(frames[2]["tick"], 111);
+    assert_eq!(frames[0]["tick"], 92);
+    assert_eq!(frames[2]["tick"], 112);
     assert_eq!(frames[1]["state"]["node"]["name"], "door");
+    assert_eq!(frames[1]["state"]["tick"], 102);
     for f in frames {
         assert!(std::path::Path::new(f["path"].as_str().unwrap()).exists());
     }
@@ -229,10 +232,35 @@ fn a_film_pauses_once_steps_between_frames_and_leaves_the_game_running() {
 }
 
 #[test]
-fn a_refused_step_ends_the_film_and_still_resumes() {
+fn frames_close_together_are_asked_for_ahead_and_far_apart_are_waited_for() {
+    let t = Temp::new("act-film-every");
+    let film = |every| Film {
+        bay: "flat".into(),
+        view: None,
+        frames: 2,
+        every,
+        out: t.0.join("film"),
+        object: None,
+        node: None,
+    };
+    // The next tick would have ended before the game was asked for it.
+    let mut game = StageGame::new(&t.0);
+    let said = super::film(&mut game, &film(1)).unwrap();
+    assert_eq!(said["frames"][1]["tick"], 95);
+    assert!(!game.names().contains(&"world.object"), "no object, no state read");
+    // No one call lets more than STRIDE ticks pass.
+    let mut game = StageGame::new(&t.0);
+    let said = super::film(&mut game, &film(100)).unwrap();
+    assert_eq!(said["frames"][1]["tick"], 192);
+    let waits: Vec<&Value> = game.params("session.wait")[1..].iter().map(|p| &p["until"]["tick"]).collect();
+    assert_eq!(waits, [&json!(122), &json!(152), &json!(182)]);
+}
+
+#[test]
+fn a_refused_capture_ends_the_film_and_still_releases_the_view() {
     let t = Temp::new("act-film-fail");
     let mut game = StageGame::new(&t.0);
-    game.fail = Some("session.step");
+    game.fail = Some("render.capture");
     let film = Film {
         bay: "flat".into(),
         view: None,
@@ -243,9 +271,8 @@ fn a_refused_step_ends_the_film_and_still_resumes() {
         node: None,
     };
     let why = super::film(&mut game, &film).unwrap_err();
-    assert!(why.contains("session.step"), "{why}");
-    assert_eq!(game.names().last(), Some(&"session.resume"));
-    assert!(!game.names().contains(&"world.object"), "no object, no state read");
+    assert!(why.contains("render.capture"), "{why}");
+    assert_eq!(game.names().last(), Some(&"render.view"));
 }
 
 #[test]

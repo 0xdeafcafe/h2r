@@ -14,6 +14,22 @@ impl GeometrySession {
     pub fn join_snipped(&mut self, a: (usize, usize), b: (usize, usize)) -> Result<usize, Error> {
         self.seal();
         self.surgery_refusal = None;
+        let joined = self.joined_piece(a, b)?;
+        self.record(self.state.clone(), None, "join two pieces");
+        self.state.snipped[a.0].placements.clear();
+        self.state.snipped[b.0].placements.clear();
+        let index = self.state.snipped.len();
+        self.state.snipped.push(joined);
+        self.rev += 1;
+        Ok(index)
+    }
+
+    /// Test the actual join, including the seam samples, without consuming either placement.
+    pub fn check_join(&self, a: (usize, usize), b: (usize, usize)) -> Result<Option<bool>, Error> {
+        self.joined_piece(a, b).map(|piece| piece.crossing)
+    }
+
+    fn joined_piece(&self, a: (usize, usize), b: (usize, usize)) -> Result<Snipped, Error> {
         let get = |(i, cap): (usize, usize)| {
             let d = self
                 .snipped()
@@ -36,14 +52,7 @@ impl GeometrySession {
                 "join needs two distinct definitions with one placement each in the same BSP".into(),
             ));
         }
-        let joined = join(first, left, second, right).map_err(refuse)?;
-        self.record(self.state.clone(), None, "join two pieces");
-        self.state.snipped[a.0].placements.clear();
-        self.state.snipped[b.0].placements.clear();
-        let index = self.state.snipped.len();
-        self.state.snipped.push(joined);
-        self.rev += 1;
-        Ok(index)
+        join(first, left, second, right).map_err(refuse)
     }
 }
 

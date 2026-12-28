@@ -11,8 +11,10 @@ The viewport draws the open map through the game's renderer (`level-frame`, `nat
 
 Opening a map's scenario in the **Browser** (or picking a map on the grid
 shown while no map is open) opens it, unless the open map has unsaved edits
-(the guard asks). **File > Export map...** asks for the path of a whole
-`.map` export, a copy (`Action::ExportMap`): Save keeps its destination.
+(the guard asks). **File > Export > Export map for this game...** opens
+[Export level](xbox-export.md#in-the-window) with **This game** selected.
+**Choose where to save…** writes a whole `.map` copy (`Action::ExportMap`).
+Save keeps its destination.
 The base map stays untouched. **Save** writes the edit target's package
 (tag edits, level geometry, and the placements as a level document,
 [level-document.md](../../tools/scenario-edit/level-document.md); encounters
@@ -107,7 +109,7 @@ side panel (300 pt)                  narrow (170 pt)
 | Thumbnail | The card's picture, 30 % of the row within 48–96 pt and no taller than 64 pt. Where the text beside it would keep less than 120 pt, the thumbnail waits in the details |
 | Name and summary | The card's name in bold, then the BSP and face counts from the area list (`App::level_outline`). A cut name is whole on hover |
 | Description | Its first two lines, wrapped; a cut description ends in an ellipsis and is whole on hover and in the details |
-| **Level details** | The tree's first row, closed at first. The picture when the card had no room for it, the whole description when the card cut it, then the size, dimensions, BSPs, faces, scripts and cutscenes as `controls::fact_row`s in one label column, each unit after its value (`204.0 MB`, `1200 x 1200 x 630 wu`); the scenario path, checksum and game types fold under **File**. What could not be read is dim and says why. The map's header, the bounds, the scripts and the cutscenes are read only while the fold is open (`App::level_counts`) |
+| **Level details** | The tree's first row, closed at first. The picture when the card had no room for it, the whole description when the card cut it, then the size, dimensions, BSPs, faces, scripts and cutscenes as `form::layout::fact_row`s in one label column, each unit after its value (`204.0 MB`, `1200 x 1200 x 630 wu`); the scenario path, checksum and game types fold under **File**. What could not be read is dim and says why. The map's header, the bounds, the scripts and the cutscenes are read only while the fold is open (`App::level_counts`) |
 
 ### Geometry picks
 
@@ -238,17 +240,10 @@ overlay when there is none.
 
 ### The Maps list's cards
 
-Every card of the map grid is drawn the same way (`ui::map_list::Row`):
-a map with a card shows a thumbnail of its picture (18 pt tall) beside
-the game's name for it, and on hover the whole picture (shrunk to 260 pt
-wide when larger), the name, the description wrapped at 260 pt, and a
-dim line with the file and where it comes from
-(`03a_oldmombasa.map, on the Halo 2 disc`). A map with no card keeps its
-file name and icon, and its tooltip says what it is: `mainmenu`,
-`shared` and `single_player_shared` are not levels
-(`map_cards::halo2_note`, `halo1_note`). The pictures go to the GPU once
-each, in one cache keyed by the row
-(`MapListUi::texture`: `map-<name>`, `h1-<name>`), and are replaced when a card's picture changes.
+`ui::screens::home::levels` reads each level name and picture from the
+level catalogue. The Guide uses the same pictures as Home. Each picture
+is uploaded to the GPU once per key and replaced when its source changes
+(`ui::map_list::MapListUi::picture`, with keys such as `home-<id>`).
 
 `editor_core::map_groups::MapGroup` classifies source maps using the
 cache type and reserved file names. `MapSource::map_groups` and
@@ -256,8 +251,7 @@ cache type and reserved file names. `MapSource::map_groups` and
 without a recognised type uses its menu card's kind when available and
 falls under **Other maps** otherwise. `app::map_cards::MapEntry` supplies
 the display name and case-insensitive ordering to Maps, Tags, HUD and
-`source.maps`. The **Shared and menu** rows use a layers icon and the
-subtitle “Shared resources and menu screens”. The Playlists picker uses
+`source.maps`. The Playlists picker uses
 the multiplayer catalogue with the same name sort.
 
 Where each map's picture comes from, best first (`app::map_cards`,
@@ -279,10 +273,10 @@ official pictures are in the repository.
 | Shared and menu maps (`shared`, `single_player_shared`, `mainmenu`, `ui`) | `map_cards::shared_map_name` | none: the placeholder |
 
 **A map with no picture** draws one placeholder wherever a level is
-shown: the designed poster (`theme::welcome::poster`, its tone by game and
+shown: the designed poster (`kit::card::poster::poster`, its tone by game and
 mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
 the level kind's glyph). The Games page's cards and the Open
-level picker's (`theme::map_card` with `MapCardLook::poster`) use
+level picker's (`kit::card::level::map_card` with `MapCardLook::poster`) use
 it; Home draws the kit's (`kit::card::Shot`). A source card (Import, unsupported) keeps its glyph. The World
 panel's level card (`App::level_card`) shows a store level's picture
 (`App::store_level_card`) as it shows a disc map's.
@@ -404,7 +398,7 @@ Saving never writes the installed files:
 
 - **Save** writes the edit target's package over the pack map (its base,
   by hash), as for a disc map. Its **Packages** tooltip names the pack map.
-- **Export map...** writes the patched `.map` (`save::save_as`) anywhere
+- **Export map for this game...** writes the patched `.map` (`save::save_as`) anywhere
   but the installed content: `App::save_refusal` refuses a path inside
   `T:\$c` on the host, or any installed pack map file (whatever the data
   root). A map that holds something
@@ -437,20 +431,30 @@ and saves one edit.
 
 ### New maps
 
-**File > New scenario…** (also **File > New > New scenario...**, Home's
-**New** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
-the shared controls (`ui/new_map_dialog.rs`):
+**File > New > New...** (Cmd+N in the editor) opens the kit dialog in
+`ui/new_map_dialog.rs`. Choose Level, Tag, Picture, Sound, Voice, Game type,
+Cinematic or Package on the left. The centred dialog keeps its size and
+field columns when the kind changes. Tab moves to the form. Return runs its
+primary action and Escape cancels. Switching kinds keeps the fields of the
+level and tag. Picture, Voice and Cinematic continue in their own editors.
+File > New > New picture... and New sound... select Picture and Sound
+in this dialog. New tag... and New effect... open the Tag form with the
+current context or the effect type. The browser offers a camera track for
+Tag and leaves voice recording to the desktop.
 
-| Part | What it is |
+| Level field | What it does |
 |---|---|
-| **Name (required)** | The field starts empty with **Hill** in faint ink as an example. The line under the starters asks for a name, explains a refusal or shows where the map goes (`maps/<name>/`) |
-| **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
-| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Ground**, picked at first, **Empty**, **Courtyard**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length; the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
-| **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
+| Name | Starts with an unused title selected for typing. A blank or invalid name gets an inline message on leaving the field or trying to submit. |
+| Replace | On desktop, shows what another level of this name holds. [Replace and build](#in-place-of-another-map) keeps that level aside. |
+| Kind | Multiplayer or Campaign |
+| Start from | Search `map.templates` by name, description or source level, grouped by source. The card shows the source picture when available and two facts about the starter's contents. |
+| Made for | Pick at least one supported multiplayer game type. The starter supplies its own goals and equipment. |
+| Saves to | Chooses the working package for edits after the level builds. **New package…** makes a local package. |
+| Make | Checks the name, replacement, source level and game types. If unavailable, the reason appears beside the button. |
 
 Studio builds Halo 2 maps as a derived package that opens ready to play
-(`[base] derived = true`) in `<data>/maps/<name>/`. When the build ends the
-dialog closes and the new map opens with its first tool in hand
+(`[base] derived = true`) in `<data>/maps/<name>/`. **Carry on behind** dismisses the progress dialog while the build runs.
+When the build ends the new map opens with its first tool in hand
 (`App::land_new_map`), and the status line gives the next step. A map with
 ground opens with the Ground tool. Any other opens in block-out with the Plan
 tool on: draw the plan, then build the block-out. If the map has no block-out
@@ -458,10 +462,17 @@ sketch, it opens as built and the line says to play it.
 
 The agent API's `map.new` runs the same build
 ([agent-api.md](agent-api/agent-api.md), "New maps"), and
-`shell.dialog {id: "new-map", fields: {name, kind, starter}}` opens the
+`shell.dialog {id: "new-map", fields: {name, kind, starter, replace}}` opens the
 dialog with its fields set ([Dialogs](agent-api/agent-api.md#dialogs)). The build is the
 `starter_map` crate. The window runs it on a thread
-(`app/new_map.rs`) and opens the map when it is done.
+(`app/new_map.rs`) and opens the map when it is done. In the browser it runs
+in a worker, with its steps named and a **Stop**
+([web-editor.md](../studio-web/web-editor.md#a-map-made-here)).
+
+The builder reads the disc's maps through `starter_map::disc::Disc`: `Whole`
+holds each map it needs, and `Folder` reads them where they lie, for a browser.
+Both make the same map. It tells whoever listens which step it is at
+(`starter_map::progress::watched`).
 
 The package says Studio made it (`[package] tool = "studio"`), so the game
 lists it under **Custom Maps** in Select Map, apart from the Mods. A
@@ -471,7 +482,50 @@ paired game after the write, and any game sees it with its watcher
 
 The dialog shows the chosen starter's description and what its map holds (spawns, the modes it starts, flags and equipment), so the map's playable state is known before Build; `map.templates` lists the same.
 
-The template is data, not code: `content/new-map/ground.yaml` (and `empty.yaml`, `courtyard.yaml`, `range.yaml` and `incursion.yaml`, below). Its `land` is a ground sheet with the look it wears ([ground.md](ground.md#in-the-built-map)), `sky_preset` the sky the map keeps as its own ([water-and-sky.md](water-and-sky.md)); its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
+#### In place of another map
+
+A map made under a name that is taken (**Replace** in the dialog, `map.new
+{replace}`, `structure.import {replace}` or `{map, placements: "template"}`)
+starts as if the name were free. The one that was there is moved out of the
+way whole, and **File > Bring back the replaced map** (`map.bring_back`) swaps
+the two.
+
+```text
+<data>/maps/<map>/  lightmaps/<map>-bsp<N>/  light-sets/<map>.json
+drafts/<map>.yaml   the labels on it         what packages have for it alone
+                               │
+                               ▼
+<data>/studio/replaced-maps/<map>/<number>/   the last three of a name
+```
+
+A mesh that takes the place of a map's structure (`structure.import {map}`)
+leaves the level the same one. It is copied there first
+(`replaced::keep_copy`), and its labels and what packages have for it stay
+where they are. The last three copies are kept beside the last three maps.
+Both kinds are entries in [History](design/history.md#maps).
+
+| What | How | Code |
+|---|---|---|
+| The map's package: the level, what is placed in it, scripts, structures and buildings, ground, sky, water, mist, plan, picture | Moved with its folder | `starter_map::replaced` |
+| Baked light, light sets, a draft left by a run that did not end | Moved: they go by the map's name | `replaced::things` |
+| Labels on the map | Moved: they go by its name and its scenario's | `App::rest_aside` |
+| Items and patches of local packages with `maps` of this map alone | Taken out of the package as one change of its journal, and put back as one. Those for other maps too lose the name and get it back | `package_doc::map_share` |
+| Its undo steps, plan drafts, the building in hand's place in it | Dropped | `App::forget_map` |
+| A light bake of it that runs | Stopped | `App::clear_name` |
+
+Undo in the level is no way back here: its steps are the open level's, and go
+with it. **Undo it** on the entry in History is.
+What a package has for every map, and the map variants saved from this one,
+stay as they are. When a level of the open source has the same name, the
+packages' items are that level's and stay.
+
+A map that is open with unsaved edits is not replaced: it is kept as it was
+saved, so the edits would be lost. This is asked when the build starts and
+again before it writes. A build that fails leaves the map that was there.
+**Building the block-out**, **the ground** or **a structure** into a map writes
+over its package and keeps the rest; that is not a replacement.
+
+The template is data, not code: `content/new-map/ground.yaml` (and `empty.yaml`, `courtyard.yaml`, `range.yaml` and `incursion.yaml`, below). Its `land` is a ground sheet with the look it wears ([ground.md](ground.md#in-the-built-map)), `sky_preset` the sky the map keeps as its own ([water-and-sky.md](water-and-sky.md)); its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates. `multiplayer.starts_with` names the item collections players spawn with, the SMG's as on the retail maps; with no such entry the game arms no one ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md)).
 
 | Template | Is |
 |---|---|
@@ -1286,8 +1340,9 @@ scene reads.
   collision); an object whose model the native loader refuses
   (`native_render::model_load`) draws nothing, and `view.stats` names
   it. Live objects, markers and overlays draw over the level with its
-  depth (view depth over the far plane, floored to D24's step as the
-  game's W-buffer stores it; `native_view::DEPTH_RULE`), so a mark on a
+  depth (perspective-interpolated view depth over the far plane,
+  floored to D24's step as the game's W-buffer stores it;
+  `native_view::DEPTH_RULE`), so a mark on a
   surface passes the depth test against it. A map whose BSPs the native
   loader does not read (a Halo 1 reference) draws no level; the editor's
   overlays still draw.

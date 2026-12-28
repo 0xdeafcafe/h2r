@@ -106,8 +106,11 @@ fn a_plain_sketch_has_every_part_and_half_the_vertices() {
     assert!(small.width <= image.width && small.height <= image.height);
     let load = plain.plain_sketch(&HashMap::from([(plain.base_bitmaps()[0], image)]));
     assert_eq!(load.stats().draws, whole.loaded.world.draws.len());
-    let drawn: usize = plain.surface().iter().map(|(_, tris)| tris.len()).sum();
-    assert_eq!(drawn, load.triangles().len());
+    let count = |parts: &[(Owner, Vec<Tri>)]| parts.iter().map(|(_, tris)| tris.len()).sum::<usize>();
+    let [rest, taken] = plain.surface(&|_| false);
+    assert_eq!((count(&rest), count(&taken)), (load.triangles().len(), 0));
+    let [rest, taken] = plain.surface(&|_| true);
+    assert_eq!((count(&rest), count(&taken)), (0, load.triangles().len()));
 }
 
 #[test]

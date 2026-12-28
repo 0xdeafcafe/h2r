@@ -19,7 +19,7 @@ next: picture = paint what it uses; model = put it on a part; effect = things th
 5. *Change one from the disc*: Open it in *Form*, or press *Make it a graph*.
 
 ## What Cmd+S keeps
-The material, in your package. For one from the disc, *Edits apply to* says whether every level gets the change or this one alone.
+The material, in your package. For one from the disc, *Edits apply to* says who gets the change: one wall or thing, this map, or every map.
 
 ## What the game can't do
 - A material holds at most 8 pictures.

@@ -19,7 +19,7 @@ use crate::app::level_tab::LevelTab;
 use crate::app::shell::LinkPage;
 use crate::app::{Action, App, Doc, ToolKind};
 use crate::script::{Button, Step};
-use crate::ui::controls::Kind;
+use crate::ui::kit::audit::Kind;
 
 /// The windows each page is drawn at.
 const SIZES: [[f32; 2]; 2] = [[1440.0, 900.0], [900.0, 640.0]];

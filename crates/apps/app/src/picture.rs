@@ -15,6 +15,9 @@ use gfx::GfxContext;
 
 use crate::frame::FrameSource;
 
+#[cfg(any(target_vendor = "apple", windows, target_os = "android"))]
+mod small;
+
 /// What the readback needs, once the handoff is up (the window fills it
 /// in at init; a headless host has it at once).
 pub(crate) type Parts = Arc<Mutex<Option<(GfxContext, FrameSource)>>>;
@@ -30,7 +33,7 @@ impl Drop for Attached {
 
 /// Attaches `parts` as the process's picture source.
 pub(crate) fn attach(parts: Parts) -> Attached {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         let parts = Arc::clone(&parts);
         agent_proto::picture::hub().attach_surfaces(Box::new(move || {
@@ -48,13 +51,31 @@ pub(crate) fn attach(parts: Parts) -> Attached {
         let s = parts.as_ref()?.1.stats();
         Some(agent_proto::picture::Handoff { published: s.published, made: s.made, shown: s.shown, dropped: s.dropped })
     }));
-    agent_proto::picture::hub().attach(Box::new(move |after| grab(&parts, after)));
+    agent_proto::picture::hub().attach(Box::new(move |after, _| grab(&parts, after, |frame| (frame.texture.clone(), frame.size))));
+    Attached
+}
+
+/// Attaches a device's frames as the process's picture source: each is made
+/// smaller on the GPU before it is read back ([`small`]).
+#[cfg(any(target_vendor = "apple", windows, target_os = "android"))]
+pub(crate) fn attach_small(ctx: GfxContext, source: FrameSource) -> Attached {
+    let halves = Mutex::new(small::Small::new(&ctx));
+    let parts: Parts = Arc::new(Mutex::new(Some((crate::share_context(&ctx), source))));
+    agent_proto::picture::hub().attach(Box::new(move |after, width| {
+        let mut halves = halves.lock().unwrap_or_else(|e| e.into_inner());
+        grab(&parts, after, |frame| halves.of(&ctx, frame, width))
+    }));
     Attached
 }
 
 /// The newest published frame (or the loading picture) unless it is
-/// `after`. A source still starting, or with no frame yet, has none.
-fn grab(parts: &Parts, after: Option<u64>) -> Result<Option<Grabbed>, String> {
+/// `after`, read back from what `reads` makes of it. A source still
+/// starting, or with no frame yet, has none.
+fn grab(
+    parts: &Parts,
+    after: Option<u64>,
+    reads: impl FnOnce(&crate::ShownFrame) -> (wgpu::Texture, (u32, u32)),
+) -> Result<Option<Grabbed>, String> {
     let Some((ctx, source)) = parts.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return Ok(None);
     };
@@ -64,17 +85,12 @@ fn grab(parts: &Parts, after: Option<u64>) -> Result<Option<Grabbed>, String> {
     if after == Some(frame.seq) {
         return Ok(None);
     }
-    let (rgba, t) = gfx::readback::try_read_texture_timed(
-        &ctx,
-        &frame.texture,
-        wgpu::TextureAspect::All,
-        4,
-        frame.size,
-    )?;
+    let (texture, size) = reads(&frame);
+    let (rgba, t) = gfx::readback::try_read_texture_timed(&ctx, &texture, wgpu::TextureAspect::All, 4, size)?;
     Ok(Some(Grabbed {
         seq: frame.seq,
         camera: frame.camera.map(picture_camera),
-        size: frame.size,
+        size,
         rgba,
         read_us: [t.submit_us, t.wait_us, t.copy_us],
     }))
@@ -94,14 +110,14 @@ fn picture_camera(camera: gfx::present_camera::Camera) -> agent_proto::picture::
 
 /// A surface picture's GPU side: the frame copied into one of three shared
 /// surfaces, made again at the frame's size when it changes.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub(crate) struct SurfacePair {
     parts: Parts,
     pair: Option<Made>,
     generation: u64,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 struct Made {
     generation: u64,
     size: (u32, u32),
@@ -109,14 +125,14 @@ struct Made {
     textures: [wgpu::Texture; SURFACES],
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use agent_proto::picture_surface::SURFACES;
 
 /// How long the copy may take on the GPU before the frame is given up.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 const COPY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 impl SurfacePair {
     fn new(parts: Parts) -> SurfacePair {
         SurfacePair { parts, pair: None, generation: 0 }
@@ -137,7 +153,7 @@ impl SurfacePair {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 impl agent_proto::picture_surface::SurfaceWriter for SurfacePair {
     fn write(&mut self, after: Option<u64>, slot: usize) -> Result<Option<agent_proto::picture_surface::Written>, String> {
         use agent_proto::picture_surface::{Pair, Written};

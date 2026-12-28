@@ -224,7 +224,7 @@ fn each_map_is_done_as_its_import_ends() {
     let mut said = Vec::new();
     convert_batches(&batches, &mut one, &mut |l| said.push(l), &mut |name, r| {
         events.borrow_mut().push(format!("done {name} {}", r.is_ok()));
-    });
+    }, &|| false);
     assert_eq!(
         events.into_inner(),
         ["import guardian", "done guardian true", "import 010_jungle", "done 010_jungle true", "import riverworld"]

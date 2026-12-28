@@ -14,17 +14,24 @@ use scenario_edit::render::{SharedObjects, SharedWorlds, lock};
 struct WorldStage {
     worlds: SharedWorlds,
     phase: Phase,
+    subset: Vec<usize>,
 }
 
 /// `worlds` as a frame's opaque and after-lights layers.
 pub fn world_layers(worlds: &SharedWorlds) -> (Shared, Shared) {
+    subset_layers(worlds, &[])
+}
+
+pub(super) fn subset_layers(worlds: &SharedWorlds, subset: &[usize]) -> (Shared, Shared) {
     (
         share(WorldStage {
             worlds: Arc::clone(worlds),
+            subset: subset.to_owned(),
             phase: Phase::Opaque,
         }),
         share(WorldStage {
             worlds: Arc::clone(worlds),
+            subset: subset.to_owned(),
             phase: Phase::After,
         }),
     )
@@ -66,8 +73,9 @@ impl LevelLayer for WorldStage {
         view: &ViewInputs,
     ) -> usize {
         let size = [on.size.0, on.size.1];
-        NativeWorld::record_worlds(
-            &mut lock(&self.worlds),
+        let mut worlds = lock(&self.worlds);
+        let mut record = |selected: &mut [NativeWorld]| NativeWorld::record_worlds(
+            selected,
             self.phase,
             &on.device,
             &on.queue,
@@ -80,7 +88,14 @@ impl LevelLayer for WorldStage {
             camera,
             view,
             on.lighting,
-        )
+        );
+        if self.subset.is_empty() {
+            return record(&mut worlds);
+        }
+        worlds.iter_mut().enumerate()
+            .filter(|(i, _)| self.subset.contains(i))
+            .map(|(_, world)| record(std::slice::from_mut(world)))
+            .sum()
     }
 }
 

@@ -1,9 +1,9 @@
-//! What the device job says, line by line, in the pane at the foot. A run of
-//! lines can be picked and copied, as in the console.
+//! What a command of Details says, line by line, in the pane at the foot. A
+//! run of lines can be picked and copied, as in the console.
 
-use super::plan::{LABELS, PLATFORMS, clock};
 use super::{Devices, copied};
-use crate::device_build::{DeviceBuild, State};
+use crate::app::device_hub::told::clock;
+use crate::device_build::{DeviceBuild, State, Target};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
@@ -13,11 +13,21 @@ use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{self as t, size};
 use crate::ui::shell::Cx;
 
+fn whose(target: Target) -> &'static str {
+    match target {
+        Target::Ios => "iPhone and iPad",
+        Target::Tvos => "Apple TV",
+        Target::Quest => "Quest",
+        Target::QuestViewer => "Quest viewer",
+        Target::Xbox => "Xbox",
+    }
+}
+
 /// How the job is or was, in a few words, and what it was for.
 pub(super) fn told(job: &DeviceBuild) -> String {
     let what = job.action.map_or("job", |a| a.name());
-    let label = PLATFORMS.iter().position(|t| *t == job.target).map_or("", |n| LABELS[n]);
-    let time = clock(job.elapsed_s());
+    let label = whose(job.target);
+    let time = clock(job.elapsed_s() as f32);
     let how = match job.state {
         State::Idle => return String::new(),
         State::Running => format!("running for {time}"),
@@ -39,7 +49,7 @@ impl Devices {
         let ui = cx.ui;
         let job = &cx.app.device_build;
         if job.state == State::Idle {
-            feedback::empty(ui, "devices-no-job", Icon::Console, "No job yet", "What a step's recipe says comes here", None, cx.room);
+            feedback::empty(ui, "devices-no-job", Icon::Console, "No command yet", "What a command of Details says comes here", None, cx.room);
             return;
         }
         let count = job.log.len() + 1;
@@ -57,9 +67,10 @@ impl Devices {
             copied(ui, &self.pick.of(&lines).unwrap_or(&lines).join("\n"));
         }
         let pick = &mut self.pick;
-        lines::list(ui, "##device-log", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], count, true, None, |n| match n.checked_sub(1) {
-            None => lines::line(ui, "device-log", n, pick, "ran", &job.command, t::DIM, false),
-            Some(at) => lines::line(ui, "device-log", n, pick, "", job.log.get(at).map_or("", String::as_str), t::TEXT, false),
+        let reveal = pick.navigate(ui, cx.focused, count);
+        lines::list(ui, "##device-log", [cx.room[0], (cx.room[1] - size::PANE_TOOLS).max(1.0)], count, true, reveal, |n| match n.checked_sub(1) {
+            None => { lines::line(ui, "device-log", n, pick, "ran", &job.command, t::DIM, false); }
+            Some(at) => { lines::line(ui, "device-log", n, pick, "", job.log.get(at).map_or("", String::as_str), t::TEXT, false); }
         });
     }
 }

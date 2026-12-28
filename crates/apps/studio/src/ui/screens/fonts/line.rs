@@ -40,7 +40,7 @@ type Drawn = Result<Arc<Picture>, String>;
 
 pub(super) struct Line {
     pub(super) text: String,
-    scale: usize,
+    pub(super) scale: usize,
     view: View,
     /// The line, and the edit and the words it is of.
     drawn: Option<((u64, String), Drawn)>,

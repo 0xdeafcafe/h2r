@@ -23,6 +23,16 @@ Switch: none.
 match. **Edits apply to** is on a disc material only: one of our own has one
 place to go.
 
+**Make a new one based on this...** and **Update this one...** open the
+[Make page](../asset-makers.md#the-make-page) for the material. The material's
+bar and the model's **Made of** rows have these actions, as do the Library
+and command pane. In a material's form, a picture row's **Make** menu acts
+on that bitmap image.
+
+In Properties, F2 edits the material name or the picked node's name.
+Return keeps it and Escape restores the saved name. A refused name stays
+in the field with the reason beside it. Reset gives a node its kind's name.
+
 | In the form | Is |
 |---|---|
 | Pictures | One row each: the picture, small, with the large one in its tooltip; the tag it is; its image and its softness |
@@ -82,16 +92,31 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 
 ## Preview
 
+**Nodes** frames a node or the first use of a picture. Pick a texture to
+reveal its extra output channels. Cost counts all nodes, value slots
+including wired defaults, reached picture and sampling mode pairs, and
+named object functions. Surface takes one pass and glow adds another.
+A value buffer change can reuse the program. No GPU duration is estimated.
+
+An object or sheet keeps a ball beside it. They share the program, clock,
+light and values. Drag and F turn and frame each separately. Choose a part
+on the object or in Goes on. A selected Pulse plots its scalar inputs at
+the preview time. A wired input may vary by pixel and has no single reading.
+Applying a graph in the game needs the [game binding](../engine-needs.md).
+
+The pane lines up its setting names and fields in two columns.
+
 | Preview | Does |
 |---|---|
-| On | A disc material starts on the first object that has it, one of this level if there is one, and stays on it for the next material it also has. One that is on no object, and a graph of ours, starts on a ball. Or a flat sheet, or any object of the level |
-| Fit | All of it is in the pane at any width, and keeps its size as it turns |
-| Light, a disc material | **Lit from**: a spot of the open level, or Daylight ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). In the browser: this level's sun and sky, with no sun a bright morning (`object_light::level_light`) |
+| Shown on | A disc material starts on the first object that has it, one of this level if there is one, and stays on it for the next material it also has. One that is on no object, and a graph of ours, starts on a ball. Or a flat sheet, or any object of the level |
+| Fit | The shape or object fits the pane's aspect ratio |
+| Backdrop | Grid with a contact shadow, an even dark background, or the open level behind a whole disc object. The choice is shared with the Tag and Model previews |
+| Light, a disc material | **Lit from** and **Brightness** share the light of the Tag and Model previews. See [the object's light](../level-lights.md#the-light-of-an-objects-picture) |
 | Light, a graph | **Room**, **Sun** or **Night** |
 | Drag, wheel | Turns, zooms |
 | Click a part | A graph goes on that part alone; again, on all of it |
 | Play, a graph | Runs the things that move. Off to start, on when a moving node is picked |
-| Play, a disc material | Runs the clock of every object's picture, with the time under it to drag ([level-lights.md](../level-lights.md#what-moves-in-it)). Off when nothing in it moves |
+| Play, a disc material | Runs the clock of every object's picture. Drag **Time** to see it at a different point. Play is off when nothing in it moves. See [what moves in it](../level-lights.md#what-moves-in-it) |
 
 | A disc material on | Drawn by |
 |---|---|
@@ -114,7 +139,7 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 | Building it | The preview keeps the last one, with a thin bar under its title |
 | Something is missing | The node's edge is red with what to do beside it. The model and the game keep the last one that worked, and the facts line says how old it is |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
-| At a limit | Add is grey: "A material holds 8 pictures" |
+| At a limit | Problems identifies the excess node. Both previews retain the last valid graph |
 | A disc material with a part nobody knows | **Not known**, folded, lists it by its number, and what did not read, and why |
 
 | Limit | Most |

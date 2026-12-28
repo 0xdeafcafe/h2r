@@ -11,9 +11,16 @@ import { install } from "./host";
 const status = document.getElementById("studio-status")!;
 const canvas = document.getElementById("studio-canvas") as HTMLCanvasElement;
 
-function fail(why: string) {
-  status.style.display = "block";
-  status.textContent = why;
+function fail(message: string, detail?: string, retry = true) {
+  status.textContent = message;
+  document.getElementById("studio-start")!.hidden = false;
+  document.getElementById("studio-progress")!.hidden = true;
+  document.getElementById("studio-recovery")!.hidden = false;
+  const action = document.getElementById("studio-retry") as HTMLAnchorElement;
+  action.textContent = retry ? "Try again" : "Back to h2r";
+  action.href = retry ? location.href : "../";
+  document.getElementById("studio-details")!.hidden = !detail;
+  document.getElementById("studio-detail")!.textContent = detail ?? "";
 }
 
 // The canvas's drawing buffer follows its CSS size and the pixel ratio.
@@ -41,15 +48,15 @@ async function built(): Promise<boolean> {
 
 async function start() {
   if (!("gpu" in navigator)) {
-    fail("Studio in the browser draws with WebGPU, which this browser does not offer. Chrome, Edge and Safari 26 have it.");
+    fail("Open this page in a browser with WebGPU.", undefined, false);
     return;
   }
   if (!(await built())) {
-    fail("Studio is not built on this server: scripts/studio-web.sh builds it into web/public/halo2/studio/.");
+    fail("The editor could not be downloaded. Try again in a moment.", "The server did not return the editor bundle.");
     return;
   }
-  install(canvas);
   try {
+    install(canvas);
     // Through the importmap's names, so the glue's own imports of
     // "imgui-sys-v1" and "env" get this same module and its memory.
     const provider = "imgui-sys-v1";
@@ -62,7 +69,7 @@ async function start() {
     // winit may throw to leave a callback; that is not a failure.
     if (!msg.includes("Using exceptions for control flow")) {
       console.error(document.title, e);
-      fail(`ick could not start: ${msg}`);
+      fail("The editor could not start.", msg);
     }
   }
 }

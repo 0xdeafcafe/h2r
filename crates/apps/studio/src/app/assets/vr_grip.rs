@@ -22,6 +22,10 @@ impl GripSource {
         leaf.strip_suffix(".grip.yaml").unwrap_or(leaf)
     }
 
+    pub(in crate::app) fn source_path(&self) -> &str {
+        &self.source
+    }
+
     pub fn local(&self) -> bool {
         self.local
     }

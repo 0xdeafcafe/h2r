@@ -132,6 +132,8 @@ impl Maker for CloneVoice {
         "local"
     }
 
+    /// Written into packages, so it is one name on every system: whoever
+    /// shows it says it in this one's words (`host_shell::words`).
     fn name(&self) -> &'static str {
         "This Mac"
     }

@@ -1,12 +1,13 @@
 //! "Ask Agent": one request about what the owner is looking at, sent to the
-//! Chat as an Agent request (`app::agent_edit`, docs/apps/studio/studio-chat.md,
+//! assistant as an Agent request (`app::agent_edit`, docs/apps/studio/assistant.md,
 //! "Agent requests"). The subject (tag or squad, map, package, scope) is
 //! captured when the box opens and shown above the request; a box whose
 //! subject is no longer what is in front does not send. Once sent, the box
-//! shows the request where it was asked: what the Chat changed, original
+//! shows the request where it was asked: what the assistant changed, original
 //! against proposed, its review, and the owner's Roll back, One undo step
-//! and End. Accept stays in the Review panel.
+//! and End. Accept stays in History.
 
+use crate::ui::kit::words;
 use std::cell::RefCell;
 
 use dear_imgui_rs::Ui;
@@ -15,8 +16,7 @@ use crate::app::agent_edit::{AgentAction, Ask, AskScope, Phase, RequestView, Sub
 use crate::app::review::{ReviewAction, State as Verdict};
 use crate::app::{Action, App, ScriptAction};
 use crate::theme;
-use crate::ui::controls;
-use crate::ui::kit::tips;
+use crate::ui::kit::{bar::action_group, tips};
 
 const MAX_REQUEST_BYTES: usize = 4096;
 
@@ -82,28 +82,31 @@ pub(super) fn button(
 ) {
     let popup = format!("Ask Agent###{id}-box");
     let why = subject.is_none().then_some(off);
-    let mut open = controls::action_off(ui, label, id, why);
-    tips::says(ui, "Asks the Chat for a change to this. It runs on your Rush account");
-    if let Some(view) = &view
-        && chip_width.is_none_or(|w| w >= ui.calc_text_size("…")[0])
-    {
-        ui.same_line();
-        if chip_width.is_some() {
-            ui.align_text_to_frame_padding();
-        }
+    let open = action_group(ui, |row| {
+        let open = row.action_off(label, id, why);
+        tips::says(ui, "Asks the assistant for a change to this. It answers in its own panel");
+        let Some(view) = view.as_ref().filter(|_| chip_width.is_none_or(|w| w >= ui.calc_text_size("…")[0])) else {
+            return open;
+        };
         let colour = match view.phase {
             Phase::Working | Phase::Proposed if !view.notes.is_empty() => theme::WARN,
             Phase::Working | Phase::Proposed => theme::OK,
             Phase::RolledBack | Phase::Ended => theme::DIM,
         };
         let full = chip(view);
-        let shown = chip_width.map(|w| controls::fit_text(ui, &full, w));
-        ui.text_colored(colour, shown.as_deref().unwrap_or(&full));
-        if ui.is_item_clicked() {
-            open = true;
-        }
-        tips::says(ui, format!("{full} · Click to compare and review"));
-    }
+        let clipped = chip_width.map(|w| crate::ui::kit::overlay::fit_text(ui, &full, w));
+        let shown = clipped.as_deref().unwrap_or(&full);
+        let clicked = row.item(ui.calc_text_size(shown)[0], |ui| {
+            if chip_width.is_some() {
+                ui.align_text_to_frame_padding();
+            }
+            words::coloured(ui, colour, shown);
+            let clicked = ui.is_item_clicked();
+            tips::says(ui, format!("{full} · Click to compare and review"));
+            clicked
+        });
+        open || clicked
+    });
     if open {
         DRAFT.with_borrow_mut(|draft| {
             // Another subject starts empty: a request never moves over.
@@ -112,9 +115,9 @@ pub(super) fn button(
             }
             draft.subject = subject.clone();
         });
-        crate::ui::controls::open_popup_below(ui, &popup);
+        crate::ui::kit::popup_anchor::open_popup_below(ui, &popup);
     }
-    let Some(_box) = crate::ui::controls::begin_popup_below(ui, &popup) else {
+    let Some(_box) = crate::ui::kit::popup_anchor::begin_popup_below(ui, &popup) else {
         return;
     };
     if let Some(view) = &view {
@@ -127,13 +130,13 @@ pub(super) fn button(
         };
         for (i, line) in lines(&opened).iter().enumerate() {
             if i == 0 {
-                ui.text(line);
+                words::body(ui, line);
             } else {
-                ui.text_colored(theme::DIM, line);
+                words::coloured(ui, theme::DIM, line);
             }
         }
         if subject.as_ref() != Some(&opened) {
-            ui.text_colored(
+            words::coloured(ui,
                 theme::WARN,
                 match &subject {
                     Some(now) => format!("Stale: {} is in front now", now.subject.label()),
@@ -141,18 +144,21 @@ pub(super) fn button(
                 },
             );
             if let Some(now) = &subject
-                && tips::told(ui, controls::action_off(ui, "Ask about it instead", &format!("{id}-retarget"), None), "Asks about what is in front instead, and empties the request")
+                && tips::told(ui, crate::ui::kit::button::action_off(ui, "Ask about it instead", &format!("{id}-retarget"), None), "Asks about what is in front instead, and empties the request")
             {
                 draft.subject = Some(now.clone());
                 draft.request.clear();
             }
         }
-        ui.set_next_item_width(420.0);
-        let entered = tips::told(ui, ui.input_text(format!("##{id}-request"), &mut draft.request).hint("Describe the change").enter_returns_true(true).build(), "Request: what Chat is to change here, in your own words. Enter sends it");
+        let entered = crate::ui::kit::field::TextField::new(&format!("{id}-request"), crate::ui::kit::tips::Tip::new("Request", "What the assistant is to change here, in your own words. Enter sends it"), "Describe the change", 420.0).on_return().show(ui, &mut draft.request);
         let sent_ask = ask(&opened, subject.as_ref(), &draft.request);
-        let sent = tips::told(ui, controls::action_off(ui, "Send to Chat", &format!("{id}-send"), sent_ask.as_ref().err().copied()), "Asks Chat to make the change to what is named above");
-        ui.same_line();
-        ui.text_colored(theme::DIM, "It stages the change here and leaves it for your review");
+        let sent = action_group(ui, |row| {
+            let sent = row.action_off("Send", &format!("{id}-send"), sent_ask.as_ref().err().copied());
+            tips::says(ui, "Asks the assistant to make the change to what is named above");
+            let note = "It stages the change here and leaves it for your review";
+            row.item(ui.calc_text_size(note)[0], |ui| words::coloured(ui, theme::DIM, note));
+            sent
+        });
         if (sent || entered)
             && let Ok(ask) = sent_ask
         {
@@ -164,9 +170,9 @@ pub(super) fn button(
 }
 
 /// The request as the box shows it: original against proposed, notes,
-/// and the owner's buttons. Accept is the Review panel's.
+/// and the owner's buttons. Accept is History's.
 fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
-    ui.text(format!("Agent request #{} · {}", view.id, view.phase.label()));
+    words::body(ui, format!("Agent request #{} · {}", view.id, view.phase.label()));
     if let Some((review, state)) = view.review {
         ui.same_line();
         let colour = match state {
@@ -174,55 +180,54 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
             Verdict::Pending => theme::WARN,
             _ => theme::DIM,
         };
-        ui.text_colored(colour, format!("review {review}: {}", state.label()));
+        words::coloured(ui, colour, format!("review {review}: {}", state.label()));
     }
-    ui.text_colored(theme::DIM, format!("\u{201c}{}\u{201d}", view.request));
+    words::coloured(ui, theme::DIM, format!("\u{201c}{}\u{201d}", view.request));
     if view.changes.is_empty() {
         let line = match view.calls {
             0 => "Nothing staged yet".to_owned(),
-            n => format!("{n} edits by the Chat"),
+            n => format!("{n} edits by the assistant"),
         };
-        ui.text_colored(theme::DIM, line);
+        words::coloured(ui, theme::DIM, line);
     } else {
-        ui.text_colored(theme::DIM, "Field · original -> proposed");
+        words::coloured(ui, theme::DIM, "Field · original -> proposed");
         for c in view.changes.iter().take(SHOWN_CHANGES) {
-            ui.text(&c.path);
+            words::body(ui, &c.path);
             ui.same_line();
-            ui.text_colored(theme::DIM, &c.original);
+            words::coloured(ui, theme::DIM, &c.original);
             ui.same_line();
-            ui.text("->");
+            words::body(ui, "->");
             ui.same_line();
-            ui.text_colored(theme::OK, &c.proposed);
+            words::coloured(ui, theme::OK, &c.proposed);
         }
         let more = view.changes.len().saturating_sub(SHOWN_CHANGES) + view.more;
         if more > 0 {
-            ui.text_colored(theme::DIM, format!("and {more} more"));
+            words::coloured(ui, theme::DIM, format!("and {more} more"));
         }
     }
     for note in &view.notes {
-        ui.text_colored(theme::WARN, note);
-    }
-    if let Some((review, _)) = view.review {
-        if controls::action_off(ui, "Open review", &format!("{id}-review"), None) {
-            actions.push(Action::Review(ReviewAction::Open(review)));
-        }
-        tips::says(ui, "Accept, ask for changes or discard it in the Review panel");
-        ui.same_line();
+        words::warning(ui, note);
     }
     let agent = |a: AgentAction| Action::Script(ScriptAction::Agent(a));
     let off = |r: &Result<(), String>| r.as_ref().err().cloned();
-    if tips::told(ui, controls::action_off(ui, "Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()), "Undoes every edit Chat made for this request") {
-        actions.push(agent(AgentAction::RollBack(view.id)));
-    }
-    ui.same_line();
-    if tips::told(ui, controls::action_off(ui, "One undo step", &format!("{id}-group"), off(&view.group).as_deref()), "Joins Chat's edits for this request, so one Undo takes them all back") {
-        actions.push(agent(AgentAction::Group(view.id)));
-    }
-    ui.same_line();
-    let end = (!view.phase.open()).then_some("The request is closed");
-    if tips::told(ui, controls::action_off(ui, "End request", &format!("{id}-end"), end), "Stops Chat from editing for this request. What it changed stays") {
-        actions.push(agent(AgentAction::End(view.id)));
-    }
+    action_group(ui, |row| {
+        if let Some((review, _)) = view.review {
+            if row.action_off("Open review", &format!("{id}-review"), None) {
+                actions.push(Action::Review(ReviewAction::Open(review)));
+            }
+            tips::says(ui, "Accept, ask for changes or discard it in History");
+        }
+        if tips::told(ui, row.action_off("Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()), "Undoes every edit the assistant made for this request") {
+            actions.push(agent(AgentAction::RollBack(view.id)));
+        }
+        if tips::told(ui, row.action_off("One undo step", &format!("{id}-group"), off(&view.group).as_deref()), "Joins the assistant's edits for this request, so one Undo takes them all back") {
+            actions.push(agent(AgentAction::Group(view.id)));
+        }
+        let end = (!view.phase.open()).then_some("The request is closed");
+        if tips::told(ui, row.action_off("End request", &format!("{id}-end"), end), "Stops the assistant from editing for this request. What it changed stays") {
+            actions.push(agent(AgentAction::End(view.id)));
+        }
+    });
 }
 
 /// The scope for the tag in front, if it can be edited.
@@ -234,7 +239,7 @@ pub(super) fn tag_subject(app: &App) -> Option<AskScope> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::chat_session::EditContext;
+    use crate::assistant::requests::EditContext;
 
     fn squad(index: usize) -> AskScope {
         AskScope {
@@ -242,7 +247,7 @@ mod tests {
             context: EditContext {
                 map: "a10".into(),
                 package: None,
-                scope: "this scenario only (a10)".into(),
+                scope: "this level only (a10)".into(),
             },
         }
     }
@@ -251,7 +256,7 @@ mod tests {
     fn the_box_names_its_subject_and_scope() {
         let lines = lines(&squad(2));
         assert_eq!(lines[0], "Squad grunts (#2)");
-        assert_eq!(lines[1], "Map a10 · package none · this scenario only (a10)");
+        assert_eq!(lines[1], "Map a10 · package none · this level only (a10)");
     }
 
     #[test]

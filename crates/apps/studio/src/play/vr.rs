@@ -241,13 +241,9 @@ pub fn pose_params(p: Pose) -> VrPoseSetParams {
 
 /// `adb` on the PATH, or why not.
 pub fn find_adb() -> Result<PathBuf, String> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .map(|dir| dir.join("adb"))
-        .find(|p| p.is_file())
-        .ok_or_else(|| {
-            "adb is not on the PATH: install Android platform-tools to pair a headset over USB (or enable with the LAN route)".into()
-        })
+    host_shell::program::on_path("adb").ok_or_else(|| {
+        "adb is not on the PATH: install Android platform-tools to pair a headset over USB (or enable with the LAN route)".into()
+    })
 }
 
 /// `adb reverse tcp:<port> tcp:<port>` (or its removal), as the one line the
@@ -271,8 +267,7 @@ pub fn adb_reverse(port: u16, remove: bool) -> Result<String, String> {
         });
     }
     Err(if text.contains("unauthorized") {
-        "the headset has not authorised this Mac: accept the USB debugging prompt in the headset"
-            .into()
+        host_shell::words::fixed("the headset has not authorised this Mac: accept the USB debugging prompt in the headset").into()
     } else if text.contains("no devices") || text.contains("not found") {
         "no headset on USB: plug it in and turn on USB debugging".into()
     } else if text.contains("Address already in use") || text.contains("already") {

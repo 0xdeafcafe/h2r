@@ -239,27 +239,8 @@ pub use super::dates::{ago as opened_ago, now};
 /// The same as Home says it: `Just now`, `20 minutes ago`,
 /// `Yesterday`, `Monday`, `12 December`, by the calendar where the user is.
 pub fn opened_on(now: u64, at: u64) -> String {
-    day_words(now, at, zone_offset(now), zone_offset(at))
-}
-
-/// Seconds this machine's clock is ahead of UTC at `at`.
-fn zone_offset(at: u64) -> i64 {
-    #[cfg(unix)]
-    {
-        let t = at as libc::time_t;
-        // SAFETY: `tm` is plain numbers and a pointer that may be null, and
-        // localtime_r writes it from the time it is given.
-        let (tm, there) = unsafe {
-            let mut tm: libc::tm = std::mem::zeroed();
-            let there = !libc::localtime_r(&t, &mut tm).is_null();
-            (tm, there)
-        };
-        if there {
-            return tm.tm_gmtoff as i64;
-        }
-    }
-    let _ = at;
-    0
+    let ahead = host_shell::clock::ahead;
+    day_words(now, at, ahead(now), ahead(at))
 }
 
 fn day_words(now: u64, at: u64, zone_now: i64, zone_at: i64) -> String {
@@ -500,7 +481,7 @@ struct Kept;
 impl Drop for Kept {
     fn drop(&mut self) {
         super::pose_thumbs::let_go();
-        super::thing_pictures::let_go();
+        super::object_pictures::let_go();
         super::store_models::let_go();
     }
 }

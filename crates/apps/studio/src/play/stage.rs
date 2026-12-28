@@ -15,22 +15,28 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use agent_proto::{CallError, Client, Endpoint, method};
-use agent_proto_render::{CaptureLighting, FrameCaptureParams, ViewParams};
+use agent_proto_render::ViewParams;
 use content_kit::stage::layout::Camera;
 use content_kit::stage::{Layout, Player};
 use serde_json::{Value, json};
 
+use super::engine::{Lighting, lighting_params};
 use super::{Play, launch};
 use crate::App;
 use crate::app::subject::{STAGE_BAY, STAGE_MAP};
 
-/// The map tick every shot is taken at: the stage has nothing moving, so
-/// two runs draw the same pictures (docs/apps/studio/content-stage.md,
+/// The map tick no shot is taken before: the stage has settled by then,
+/// and nothing in it moves (docs/apps/studio/content-stage.md,
 /// "Determinism and references").
 pub const SHOT_TICK: u64 = 90;
-/// The lightings every shot is taken in, from the same sealed scene.
-pub const LIGHTINGS: [(&str, CaptureLighting); 2] =
-    [("retail", CaptureLighting::Retail), ("dynamic", CaptureLighting::Dynamic)];
+/// The lightings every shot is taken in.
+pub const LIGHTINGS: [Lighting; 2] = Lighting::ALL;
+/// Ticks the game runs under a lighting before it is shot in it.
+const LIGHT_TICKS: u64 = 30;
+/// The setting a lighting is put on the game with ([`lighting_params`]).
+const LIGHTING_KEY: &str = "graphics.lighting";
+const SETTINGS_LIST: &str = "settings.list";
+const SETTINGS_SET: &str = "settings.set";
 /// Ticks of gameplay to let pass after the load before the stage is open.
 const SETTLE_TICKS: u64 = 30;
 
@@ -418,15 +424,16 @@ pub struct Plan {
     pub cameras: Vec<Camera>,
     /// The directory the PNGs are copied to.
     pub out: PathBuf,
-    /// Also take `first`: the player's own view with the HUD, the private
-    /// view released.
+    /// Also take `first`: the player's own view with the HUD, the camera
+    /// released.
     pub first: bool,
 }
 
 /// The name of the player's own view among the shots.
 pub const FIRST_SHOT: &str = "first";
 
-fn tick_of(v: &Value) -> Option<u64> {
+/// The game's tick an answer was given at.
+pub(super) fn tick_of(v: &Value) -> Option<u64> {
     v["at"]["tick"].as_u64().or_else(|| v["tick"].as_u64())
 }
 
@@ -442,30 +449,64 @@ fn png_size(path: &Path) -> Option<[u32; 2]> {
     })
 }
 
-/// `stage.shoot`'s game half: run to [`SHOT_TICK`] and pause there, then
-/// for each camera place the private view and capture that tick in each of
-/// [`LIGHTINGS`], copying the PNG to `<out>/<bay>-<shot>-<lighting>.png`;
-/// with [`Plan::first`], release the view and capture the player's own as
-/// [`FIRST_SHOT`]. The view is released and the game resumed whatever
-/// happens.
-pub fn shoot(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
-    std::fs::create_dir_all(&plan.out).map_err(|e| format!("{}: {e}", plan.out.display()))?;
-    let shot = shoot_paused(game, plan);
-    // Best effort: leave the game as it was found.
-    let _ = game.call(agent_proto_render::method::RENDER_VIEW, json!({"reset": true}));
-    let _ = game.call(method::RESUME, Value::Null);
-    shot
+/// The Lighting row's value now, as `settings.set` takes it back.
+fn lighting_now(game: &mut dyn Link) -> Result<Value, String> {
+    let listed = game.call(SETTINGS_LIST, json!({"prefix": LIGHTING_KEY}))?;
+    listed["settings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| s["key"] == LIGHTING_KEY)
+        .map(|s| s["value"].clone())
+        .filter(|v| !v.is_null())
+        .ok_or_else(|| "settings.list: the game has no Lighting setting".to_owned())
 }
 
-fn shoot_paused(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
-    let waited = game.call(
+/// `stage.shoot`'s game half: let the game run to [`SHOT_TICK`], then in
+/// each of [`LIGHTINGS`] put the light on the game, and for each camera
+/// place the view and capture the next frame, copying the PNG to
+/// `<out>/<bay>-<shot>-<lighting>.png`; with [`Plan::first`], release the
+/// view and capture the player's own as [`FIRST_SHOT`]. The game is never
+/// paused: a held game draws no frame to capture. The view is released and
+/// the player's own Lighting put back whatever happens.
+pub fn shoot(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
+    std::fs::create_dir_all(&plan.out).map_err(|e| format!("{}: {e}", plan.out.display()))?;
+    // Read first: a light that cannot be put back is not changed.
+    let own = lighting_now(game)?;
+    let shot = shoot_each(game, plan);
+    let _ = game.call(agent_proto_render::method::RENDER_VIEW, json!({"reset": true}));
+    let restored = game.call(SETTINGS_SET, json!({"key": LIGHTING_KEY, "value": own}));
+    match (shot, restored) {
+        (shot, Ok(_)) => shot,
+        (Ok(_), Err(e)) => Err(format!("the shots are taken, but the game's Lighting was not put back: {e}")),
+        (Err(why), Err(e)) => Err(format!("{why} (and the game's Lighting was not put back: {e})")),
+    }
+}
+
+fn shoot_each(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
+    game.call(
         method::WAIT,
         json!({"until": {"map_ticks": SHOT_TICK}, "timeout_ms": 60_000}),
     )?;
-    let paused = game.call(method::PAUSE, Value::Null)?;
-    let tick = tick_of(&paused)
-        .or_else(|| tick_of(&waited))
-        .ok_or("the game answered no tick when paused")?;
+    let mut taken = Vec::new();
+    for lighting in LIGHTINGS {
+        game.call(SETTINGS_SET, lighting_params(lighting))?;
+        game.call(
+            method::WAIT,
+            json!({"until": {"ticks": LIGHT_TICKS}, "timeout_ms": 60_000}),
+        )?;
+        taken.push(shoot_in(game, plan, lighting)?);
+    }
+    // One light at a time is one change of light; the answer keeps the two
+    // pictures of a shot together.
+    let count = taken.first().map_or(0, Vec::len);
+    let shots: Vec<Value> = (0..count).flat_map(|i| taken.iter().map(move |t| t[i].clone())).collect();
+    let tick = shots.first().map_or(Value::Null, |s| s["tick"].clone());
+    Ok(json!({ "bay": plan.bay, "tick": tick, "dir": plan.out, "shots": shots }))
+}
+
+/// Every shot of `plan` in the light the game is under, `lighting`.
+fn shoot_in(game: &mut dyn Link, plan: &Plan, lighting: Lighting) -> Result<Vec<Value>, String> {
     let mut shots = Vec::new();
     for camera in &plan.cameras {
         let pose = ViewParams {
@@ -482,49 +523,30 @@ fn shoot_paused(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
         let at = json!({
             "eye": camera.eye, "yaw": camera.yaw, "pitch": camera.pitch, "fov": camera.fov,
         });
-        capture_both(game, plan, tick, &camera.name, &at, &mut shots)?;
+        shots.push(capture(game, plan, lighting, &camera.name, &at)?);
     }
     if plan.first {
         game.call(agent_proto_render::method::RENDER_VIEW, json!({"reset": true}))?;
-        capture_both(game, plan, tick, FIRST_SHOT, &Value::Null, &mut shots)?;
+        shots.push(capture(game, plan, lighting, FIRST_SHOT, &Value::Null)?);
     }
-    Ok(json!({ "bay": plan.bay, "tick": tick, "dir": plan.out, "shots": shots }))
+    Ok(shots)
 }
 
-/// Capture `tick` in each of [`LIGHTINGS`] as the shot `shot`.
-fn capture_both(
-    game: &mut dyn Link,
-    plan: &Plan,
-    tick: u64,
-    shot: &str,
-    camera: &Value,
-    shots: &mut Vec<Value>,
-) -> Result<(), String> {
-    for (name, lighting) in LIGHTINGS {
-        let asked = FrameCaptureParams {
-            tick: Some(tick),
-            lighting: Some(lighting),
-            ..FrameCaptureParams::default()
-        };
-        let taken = game.call(
-            agent_proto_render::method::RENDER_CAPTURE,
-            serde_json::to_value(&asked).map_err(|e| e.to_string())?,
-        )?;
-        let from = taken["path"]
-            .as_str()
-            .ok_or("render.capture answered no path")?;
-        let to = plan.out.join(format!("{}-{shot}-{name}.png", plan.bay));
-        std::fs::copy(from, &to).map_err(|e| format!("{from} to {}: {e}", to.display()))?;
-        shots.push(json!({
-            "name": shot,
-            "lighting": name,
-            "path": to,
-            "size": png_size(&to),
-            "tick": taken["tick"].as_u64().unwrap_or(tick),
-            "camera": camera,
-        }));
-    }
-    Ok(())
+/// The next frame the game shows, kept as the shot `shot` in `lighting`.
+fn capture(game: &mut dyn Link, plan: &Plan, lighting: Lighting, shot: &str, camera: &Value) -> Result<Value, String> {
+    let taken = game.call(agent_proto_render::method::RENDER_CAPTURE, json!({}))?;
+    let from = taken["path"].as_str().ok_or("render.capture answered no path")?;
+    let name = lighting.name();
+    let to = plan.out.join(format!("{}-{shot}-{name}.png", plan.bay));
+    std::fs::copy(from, &to).map_err(|e| format!("{from} to {}: {e}", to.display()))?;
+    Ok(json!({
+        "name": shot,
+        "lighting": name,
+        "path": to,
+        "size": png_size(&to),
+        "tick": taken["tick"],
+        "camera": camera,
+    }))
 }
 
 /// `stage.listen`'s game half: start the host cue `cue` and meter it
@@ -582,6 +604,8 @@ impl Play {
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         })
     }
 }

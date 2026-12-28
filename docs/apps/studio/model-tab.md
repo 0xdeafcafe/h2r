@@ -18,7 +18,7 @@ undo, or through a package as an animation item.
 | Model | `tree.rs` | parts, what the look carries, points, materials, bones, and the tags it bumps, falls and plays by |
 | Looks | `looks.rs` | the variants by part |
 | Damage | `damage.rs` | each part's steps, on the model as it is worn down |
-| Shape | `ui/modeling.rs` | the render model's sections, of the open level |
+| Shape | `shape/mod.rs` | the render model's sections, of the open level |
 | Clips | `clips.rs` | the player |
 | Bring clips | `port.rs` | porting |
 | Properties | `side.rs` | what is picked |
@@ -232,10 +232,18 @@ itself. **Show**, **Fitted** leaves it out, and so does damage whose step
 breaks it off. It is read once from the map's file (`attach::hung`), so an
 unsaved edit of the carried object does not show.
 
-The camera frames the rest bounds with what is carried
-(`preview::framing_fill`, fill 0.8), so
-neither a playing clip nor a geometry edit moves it. Presets: three-quarter, front (+x),
-back, left (+y), right, top.
+The preview frames the vertices used by visible, skinned faces and their
+fitted objects (`model_view::framing`). The fit leaves about 12% of the
+limiting dimension free, with the bottom labels reserved separately.
+Vehicles and characters open in three-quarter view, weapons nearly
+side-on and flat meshes face the camera. A resize or a different look
+refits while the camera is automatic. A drag or zoom holds the camera.
+**F** frames the whole model again and **Shift+F** frames the selected
+part or fitting. The view menu also has front, back, left, right and top.
+
+**Backdrop** picks Grid, Plain or Level. Grid and Plain also work for the
+Shaded, Wireframe and Wrap diagnostic pictures. Level uses the textured
+object stage.
 
 ### Porting
 

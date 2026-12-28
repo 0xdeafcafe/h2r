@@ -4,8 +4,7 @@
 //! press takes its place.
 
 use dear_imgui_rs::MouseButton;
-#[cfg(feature = "native")]
-use rfd::FileDialog;
+
 use sky_edit::Kind;
 use skybox::Sort;
 
@@ -15,6 +14,8 @@ use crate::app::sky_list::Item;
 use crate::app::sky_scene::{Deed, Goes, New};
 use crate::app::sky_shelf::{Shelved, piece_name, sort_name};
 use crate::app::pools;
+#[cfg(feature = "native")]
+use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::drag::{self, Cargo, Carried};
@@ -109,22 +110,24 @@ impl Library {
         // It begins to read when it is first looked at.
         let none = cx.app.sky_shelve().err();
         ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
-        if let Some(kind) = tabs::switch(ui, "sky-library-kind", &KINDS, self.kind) {
-            self.kind = kind;
-        }
-        let shelf = &cx.app.sky_shelf;
-        let [read, of] = shelf.read;
-        ui.same_line_with_spacing(0.0, space::WORD);
-        if shelf.is_reading() {
-            bar::said(ui, &format!("Reading the skies: {read} of {of}"));
-        } else if !shelf.trouble.is_empty() {
-            let does = shelf.trouble.join("\n");
-            let words = if shelf.trouble.len() == 1 { "One sky did not read".to_owned() } else { format!("{} skies did not read", shelf.trouble.len()) };
-            let press = Button::new("sky-library-trouble", &words, &does).show(ui);
-            if press {
-                cx.app.sky_shelf.trouble.clone().into_iter().for_each(|why| cx.app.info(why));
+        bar::action_group_spaced(ui, space::word(), |row| {
+            if let Some(kind) = row.item(tabs::switch_width(ui, &KINDS), |ui| tabs::switch(ui, "sky-library-kind", &KINDS, self.kind)) {
+                self.kind = kind;
             }
-        }
+            let shelf = &cx.app.sky_shelf;
+            let [read, of] = shelf.read;
+            if shelf.is_reading() {
+                let said = format!("Reading the skies: {read} of {of}");
+                row.item(ui.calc_text_size(&said)[0], |ui| bar::said(ui, &said));
+            } else if !shelf.trouble.is_empty() {
+                let does = shelf.trouble.join("\n");
+                let words = if shelf.trouble.len() == 1 { "One sky did not read".to_owned() } else { format!("{} skies did not read", shelf.trouble.len()) };
+                let press = row.show(Button::new("sky-library-trouble", &words, &does));
+                if press {
+                    cx.app.sky_shelf.trouble.clone().into_iter().for_each(|why| cx.app.info(why));
+                }
+            }
+        });
         let count = cx.app.sky_shelf.pieces.len();
         let hint = format!("Search {count} pieces");
         ui.set_cursor_screen_pos([x + (w - FIND_W - space::ICON).max(0.0), y + space::ICON + mid(0.0, size::TOOL, size::SEARCH)]);

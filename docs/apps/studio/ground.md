@@ -45,19 +45,21 @@ operation gives the same bits on every machine.
 
 | `Op` | Does |
 |---|---|
-| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten`, `cut_out`, `noise`, `cliff`, `hole`, `paint` |
+| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten` (to a height, or with `lean`, how far up for each unit east and north, to a slope through where it began), `cut_out`, `noise`, `cliff`, `hole`, `paint` |
 | `ramp` | ground laid along a path with heights, with banks; can only cut or only fill |
-| `stamp` | copies a circle or an outline onto another place: turn, scale, soft edge, holes and hand paint too |
-| `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match |
+| `stamp` | copies a circle or an outline onto another place: turned, turned over (`flip`), larger, taller, with a soft edge, holes and hand paint too |
+| `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match. A cave all on the left is dug on the right as well |
 | `slice` | cuts along a line and moves its left up or down, the whole side or fading over a reach |
 | `extrude` | pulls an outlined area up or down on walls, keeping its shape or level |
 | `lock` | locks an area, or frees it |
 | `water` | sets the level everything under is water. The ground stays |
+| `cave`, `uncave` | digs a tunnel or a chamber under the ground, with its rock ([Caves](#caves)), or fills it in |
 | `join`, `unjoin` | meets a mesh piece's open rim, or lets go |
 | `paint` | sets the materials and the rules that lay them |
 | `fill` | paints an area by hand, or gives it back to the rules |
 | `erode` | rain cuts channels and lays down what it carries; loose slopes settle to their rest. Strength of each, and time in steps |
 | `regenerate` | new ground from a seed and a style: `hills`, `canyon`, `coast`, `mesa`, `snow_ridges` |
+| `resize` | another number of blocks, on any side ([Larger and smaller](#larger-and-smaller)). What stays is the same to the bit |
 
 A stroke's weight comes from the distance to its path, so it does not
 depend on how often the mouse was read. `Drag` uses that: each step works
@@ -68,7 +70,7 @@ ground the whole stroke would give (**Test**
 `a_six_unit_stroke_touches_only_its_blocks`).
 
 A height sheet has no upright wall and no overhang. The steepest wall is
-one cell wide, and a cave is a mesh piece with a join.
+one cell wide, and a cave is rock of its own under the sheet, joined to it.
 
 ### Weather and new ground
 
@@ -86,6 +88,11 @@ Both work on an area or the whole map, and both are done in steps:
 | Steps | `time`, 1 to 400 (40) | 12 as the new shape comes up, then 20 to 40 of weather |
 | Given | `rain` and `settle` 0 to 1, `rest` (the slope loose ground lies at, 34 degrees), `seed` | `style`, `seed`, `rise`, `scale`, `level`; each style has its own when they are left out |
 | Stopped after n | the same op with `time` n | the same op with `stop` n |
+
+In the pane `rain`, `settle` and `time` are **Rain**, **Heat** and **How
+long**; the Erode brush goes on for longer the higher its strength. While
+either runs, **Stop here** and Escape keep what is done and **Put it back**
+gives it up (**Test** `weather_goes_on_as_long_as_it_is_told_and_can_be_put_back`).
 
 Locked ground and joins stay, and so does hand paint; rules follow the new
 shape. The change eases in over `soft` world units from the area's edge and
@@ -160,7 +167,7 @@ name the same ones.
 | `slope` | degrees from level |
 | `height` | world height |
 | `facing` | degrees between the way the ground falls and a direction. Level ground faces no way |
-| `water` | world units from the water's edge, 0 in the water, up to 64 |
+| `water` | world units from the water's edge, 0 in the water, up to 64. The water is the ground's own level, and the lakes, rivers and pools of the level ([water-and-sky.md](water-and-sky.md#in-the-editor)): `Ground::set_pools` says where they are |
 | `curve` | how far the ground stands above what is some way round it: below 0 a hollow, above 0 a ridge |
 | `noise` | seeded, -1 to 1 |
 
@@ -201,6 +208,7 @@ ground from it, 16 units across, that repeats:
 | Size | measured on the level's own faces: how far one turn of the texture reaches, the middle one by area (`laid`). A small picture's repeat is that over its count in the shader |
 | Which part of the first picture | a stretch that lies on the land, shows mostly the wanted picture, and is as bright as the level's ground usually is |
 | Others in the blend | kept, at three tenths of the square at most |
+| The first picture's light and dark | a third of it kept (`PATCHES`). It has a texel or two to the unit, so up close, and again every 16 units, its patches are smears (**Test** `a_tile_keeps_little_of_the_level_s_own_patches`) |
 | Edges | one end of the stretch runs into the other, and the small pictures repeat a whole number of times, so there is no seam |
 
 The running game does this for a live patch, and the renderer's own process
@@ -229,6 +237,15 @@ Of two of a kind the first is taken.
 | `desert` | the same, of a dry canyon's | the same |
 | `snow` | snow | dirt on banks, rock on ridges and where it is steep |
 | `forerunner_floor` | Forerunner floor | dirt in hollows, Forerunner wall where it is steep |
+
+A new sheet wears `grass_and_rock` (`Look::FIRST`), so ground that is only
+shaped has rock on its cliffs and sand at its water (**Test**
+`a_new_sheet_wears_ground_until_it_is_told`). While it has that look, New
+ground lays its style's own with it: hills keep it, a canyon and a mesa are
+`desert`, a coast is `island`, snow ridges are `snow`. A look or a layer
+someone chose stays (**Test**
+`new_land_wears_its_own_country_until_a_look_was_chosen`). New map's Ground
+has the same look from the start.
 
 Without what it needs a look is refused, naming it. `Dress.missing` lists
 what it went without. Hand paint stays, in the new material of its kind or
@@ -281,7 +298,7 @@ level differ by up to `Built.worst`.
 
 ### Joins
 
-A join is the open rim of a cave or a building. The cells it covers or
+A join is the open rim of a cave's mouth or a building. The cells it covers or
 crosses leave the sheet, the ground round it eases to the rim's height, and
 a strip of triangles fills the gap between the sheet's own samples and the
 rim's own corners. The strip is worked out when it is asked for, so it
@@ -302,6 +319,9 @@ A structure from the library is placed on the ground with its measured rim:
 ground or take a cell another join has. The strip uses the rim's corners as
 they are, so it meets the piece without a crack only when they are the
 piece's own vertices.
+
+The joins of a cave's mouths are named `cave/<cave>/<n>`. They come and go with
+the cave, and `join` and `unjoin` refuse those names.
 
 ### Lakes
 
@@ -326,6 +346,20 @@ Ground (T) and Paint (B) are two of the World's tools
 ([screens.md](screens.md), "The World's tools"). Both work on the same
 sheet, one for each level.
 
+With the pointer over the ground, Return dabs with Raise, Dig, Erode,
+Paint or the paint eraser. In Paint > Things, Return lays one dab of the
+picked rocks or plants.
+
+In Paint, each row shows a thumbnail, visibility and measured coverage.
+The selected material's rows show the shared tile size, orientation and
+footstep rule. The ground mesh uses world X and negative Y divided by the
+set's repeat (`level_objects::ground::mesh_with_edges`). The dominant
+material at a point supplies its surface. A layer stores a name and a
+visibility flag. There are no independent size, rotation or sound fields.
+**Paint plants** opens the desktop Things brush on Plants. Its placements
+remain separate from the paint weights. See
+`ui/screens/world/paint.rs` and `ui/screens/world/paint/things.rs`.
+
 ```
  pointer ──► viewport::terrain_tool ─┐
  panes   ──► ui::screens::world      ├──► app::terrain ──► Op ──► Ground
@@ -336,12 +370,12 @@ sheet, one for each level.
 
 | Part | How it is |
 |---|---|
-| No sheet | A level from the disc has none: its ground is structure, and the pane says so. New ground there lays a level sheet under all of the level, at its lowest place. The structure stays, so the sheet lies with it. A map with a floor plate can give that up for it ([below](#what-stands-on-it)) |
+| No sheet | A level from the disc has none: its ground is structure, and the pane says so. **Lay a ground sheet** puts a level one under all of it, at its lowest place, in the look [new ground wears](#looks). The structure stays, so the sheet lies with it. A map with a floor plate can give that up for it ([below](#what-stands-on-it)) |
 | The file | `sources/<map>/terrain.json`: where the sheet is, and the steps that made it, not the heights. A map made by New map has it in its own package, where a build reads it (**Test** `a_map_made_here_keeps_its_ground_where_a_build_reads_it`); any other level has it in the package edits go to. The same steps give the same ground on every machine. It opens a few milliseconds a frame |
 | A step | One drag, press or setting is one step of Undo. It counts once it is written: one that cannot be written is taken back |
 | The game | Each block is one live patch. The changed ones go up to 16 in a call, one call at a time. Every 2 seconds the game's patches are listed, and what a map load dropped is sent again |
 | No game | The picture shows the sheet's lines round the pointer, not its materials |
-| The browser | The same tools, but for who climbs it and the build. The page draws the sheet in the colours of its layers and keeps the file from visit to visit ([web-editor.md](../studio-web/web-editor.md#what-is-kept)) |
+| The browser | The same tools. The page draws the sheet in the colours of its layers and keeps the file from visit to visit ([web-editor.md](../studio-web/web-editor.md#what-is-kept)). A map made there has its ground built in ([a map made here](../studio-web/web-editor.md#a-map-made-here)) |
 
 ### What stands on it
 
@@ -373,14 +407,20 @@ template.
 
 ```
  terrain.json ──► triangles within the budget ──► structure BSP: drawn, solid
- materials    ──► squares from their levels   ──► pictures and shaders of the map
-                  (blockout_build::ground)        blended by a third picture
+ materials    ──► squares from their levels   ──► grain and bumps, repeating
+      │           (starter_map::ground)
+      └─ tones, weights ──► one picture over all  ──► colour, and which grain shows
  sky.json     ──► sun and sky each place sees ──► its lightmap, with the brushes'
 ```
 
 | Part | How it is |
 |---|---|
-| Two materials a face | the game's ground shader shows two pictures, blended by the alpha of a third that lies once over the map (`content_kit` `Material::Blend`). Faces go by the two that cover them most |
+| Two grains a face | the game's ground shader shows two pictures that repeat, blended by the alpha of a third that lies once over the map (`content_kit` `Material::Blend`). Faces go by the two materials that cover them most |
+| Colour | in the picture that lies once over the map, as on the disc's levels: every material there by its share, the same whichever two a face has, so no edge of a face shows (`Ground::overs`, **Test** `every_pair_s_picture_has_the_colour_of_all_that_lies_there`) |
+| Edges between materials | mixed texel by texel, 8 to the unit up to 2048 a side, and broken up by noise in bays and tufts |
+| Grain | a square of ground with its colour taken out, so it is a mid grey from far off (`surface_materials::ground::grain`) |
+| Bumps | one bump map for the whole ground, from all its grains (`surface_materials::ground::relief`): faces side by side are lit alike whichever two they have |
+| Built again | a picture that did not change is not packed again (`content_kit::stage::bitmaps`), a level is read once however many materials are its own, and a square is kept |
 | Light | the whole sheet is one chart, lit with what stands on it, so hills and buildings throw shadows on it (**Test** `open_ground_is_lit_as_one_with_what_stands_on_it`) |
 | It stays here | the pictures are the disc's, so the map holds the mark and cannot be published, exported or sent to another machine ([structure-pack.md](structure-pack.md#built-from-your-disc)). The ground's own file has only the player's work in it, and is what others are sent to build the map from their own disc ([shared-recipes.md](shared-recipes.md)) |
 | What was built | `sources/<map>/terrain-built.json` beside the ground. When the two are the same the game that runs the map needs no patches |
@@ -412,24 +452,196 @@ The renderer's own process does the same without being told the parts
 | Tool | A press or drag | Held |
 |---|---|---|
 | Raise, Dig | shapes along the drag | Ctrl does the other, Shift smooths |
+| Cut out | a trench along the drag, or a pit where one presses: walls and a level floor, or one as deep under the ground all along | |
+| Cliff | the ground on the left of the drag goes up on a ragged wall and eases back over the soft edge | Ctrl drops it |
+| Hole | takes the ground away along the drag, for a cellar or a lift. What is under it is the block-out's | Ctrl closes it, also from inside it (**Test** `a_hole_is_opened_and_closed_by_a_pointer_that_is_over_it`) |
+| Cave | digs from where one goes in to where the drag ends: the opening, a tunnel with its rock, and a chamber, a wall or another opening ([below](#caves)). Going back along the drag shortens it | Ctrl fills in the stretch under the drag |
 | Smooth, Roughen | evens out, or makes bumpy | Shift smooths |
-| Flatten | brings to the height of the press, or the one in the pane | Shift smooths |
+| Flatten | brings to the height of the press, or the one in the pane, level or at an angle | Shift smooths, Option takes the height and slope under the pointer |
 | Ramp | from its foot to its top | |
 | Erode | wears down what is under the brush; Escape stops it | |
-| Copy | the first press picks the ground, a drag places the copy | Option picks other ground |
+| New land | makes the ground under the brush anew, in a style and from a seed, eased into what is round it. There again makes another one in its place (**Test** `new_land_stays_under_the_brush_and_there_again_is_another_one`) | |
+| Copy | the first press picks the ground, a drag places the copy: turned, mirrored, larger or taller as the pane says | Option picks other ground |
 | Pull up | up, or down to push in | |
 | Slice | a line: the ground on its left moves | |
-| Mirror | a line: what is on its left is copied over the rest | |
+| Mirror | a line: what is on its left is copied over the rest, with what stands on it ([Mirror](#mirror)) | |
+| Water | sets the ground's water level: at the ground one presses, then up and down with the drag. In the water it goes on from the height it has | Ctrl takes the water away |
+| Edge | a side or a corner of the sheet: outwards for more ground, inwards for less ([below](#larger-and-smaller)) | |
 | Lock | keeps ground as it is | Ctrl lets it go |
 
-`[` and `]` change the brush's size, with Shift its strength. After a Raise
-or Dig an arrow stands on the hill: dragging it changes that stroke's height.
+`[` and `]` change the brush's size, with Shift its strength, and how wide the
+next cave is. Shift held in
+a drag keeps a line to every 15 degrees. `.`, or **Another one** in the pane,
+does the last step again from the next seed where it has one: new land or
+ground, weather, Roughen, Cliff, Cave. It is in the last one's place, still one step
+of Undo, and **Put it back** gives the last one back.
 **Mirror as I go** does each stroke on the other half as well. The pane also
 has New ground and weather over the whole sheet, the water level, and the
-checks: holes, and how much of the ground each vehicle cannot climb. **In the
+checks: holes, how much of the ground each vehicle cannot climb, and who goes
+in each cave. **In the
 built map** says whether the map has the ground as it is. Its buttons are
 **Build it in**, once the level is saved, and **Take the floor plate away**,
 while there is one.
+
+### Mirror
+
+Mirror copies the ground on the left of its line, and what stands there, over
+the other half: as in a mirror, or turned half round about the middle of the
+line. **Takes along** and **Teams** in its pane turn the things and the change
+of teams off, and **Volumes** and **Squads** take those along too.
+
+```
+ Mirror ─► Op::Mirror ─────► the ground and its caves     ground_edit
+       ├─► copy_half ──────► placements, plants, flocks,  scenario_edit::Session
+       │                     volumes and squads
+       └─► terrain_along ──► water, buildings, block-out  app/terrain/along.rs
+```
+
+| What | On the other half |
+|---|---|
+| Weapons, vehicles, items, crates, scenery, machines, controls, lights, sounds, decals, creatures, plants | gone, and those of the kept half in their place, facing the other way round and as far over the ground |
+| Starts, flags and bombs | the same, red's as blue's and blue's as red's. Other teams, and what is nobody's, stay whose they are |
+| A teleporter, a territory or a hill all on the kept half | another one: its channel, its number or its hill is the next that is free. One on both halves stays one |
+| A hill past the eighth | left out, and said: the game counts 8 |
+| A lap's checkpoints | go on from the kept half's last, backwards in a mirror |
+| A flag's area and label | go along |
+| What stands within a quarter of a unit of a mirror's line, or of the middle of a half turn | stays, and is in both halves |
+| What would be past the end of the ground sheet there | stays where it is, and is not copied |
+| A flock | goes, with its area. One past the most the game runs in one place is left out, and said |
+| A trigger volume, with **Volumes** | another box, with the name and `_b`, that kills where the first does. One of the other half goes, unless a script or another part of the map names it |
+| A squad, with **Squads** | another one, with its starting locations, in a copy of its zone, with the name and `_b` and no order. A script still orders the first alone |
+| A lake, a sheet of water | another one. One that is over the line, or a lake that is wet on both sides of it, stays one |
+| A stream | another one. One over the line is cut there, and what is on the kept half goes |
+| A structure, a building | half a turn stands any. A mirror stands one that is the same on both sides (**Test** `what_is_the_same_on_both_sides_stands_as_the_mirror_shows_it`), and names each it leaves out. The things a structure brought with it are its own, and the copy brings them when the map is built |
+| A brush of the block-out | right after its own brush, so a cut takes from the same ones. A wedge lies along its other side in a mirror; a rock is only turned |
+| A cave | dug on the other half in place of those there. One over the line stays, and one there is no room for is left out and said |
+| A building, sheet of water or brush that would lie over its own copy | stays, and is in both halves |
+
+A copy has no name for scripts, and a copied device is in its first one's
+group. A second mirror on the same line puts each copy in the place of the last
+one, under its name.
+
+The ground, the level, its water, its structures and its block-out are
+documents with steps of their own. Undo and Redo with Ground in hand take all
+of them, and a handle of the line takes the things to where it then is
+(**Test** `a_mirror_takes_what_stands_there_along_and_one_undo_takes_both_back`,
+`water_goes_along_with_the_ground_and_comes_back_with_it`,
+`its_handles_take_the_things_to_the_new_line_and_escape_leaves_them`). In the
+map's Undo the steps are one group (`app/together.rs`, **Test**
+`the_maps_undo_takes_ground_things_and_water_as_one`). Where the ground is the
+same on both halves already, the things still go, and are a step alone. A
+document that was changed since keeps what it got at Undo, and the editor says
+so. Structures show at once, and are in the map when it is built again
+([structure-pack.md](structure-pack.md)).
+
+### Larger and smaller
+
+Edge drags the sheet's own edge by whole blocks (`app/terrain/edges.rs`,
+`ground_edit::resize`). A press takes the nearest side, or the corner when a
+second side is near, also from off the sheet. Nothing changes until the button
+comes up: the new edge is drawn, the old one dashed, and beside the pointer is
+how large it would be and what would go (**Test**
+`a_side_dragged_out_is_one_step_and_nothing_changes_before_it_lets_go`).
+
+```
+ drag ─► Recipe::resized ─► Op::Resize {at, blocks}
+                              │ the old ground where it was, to the bit
+                              │ new land: on from the edge, evening out over 12 units
+                              └► Op::Regenerate {area: outside the old sheet, laid_on}
+                                 when the whole ground was made anew: the same
+                                 style, seed and layout, a step a frame
+```
+
+| Part | Is |
+|---|---|
+| New land | hills go on as those hills, a coast as that coast, for the shape is laid out on the ground it was first made on (`Regenerate::laid_on`, **Test** `hills_go_on_as_hills`). Ground that was never made anew goes on as its edge is: level ground stays level. It wears the ground's rules, and paint by hand only where the whole edge had the same |
+| `.`, Another one | other land past the edge, in the same step |
+| What stands there | stays where it is, on a smaller sheet too. What would stand over nothing is counted |
+| Cut off with the ground | a cave or a building's opening that is not all on what is left, by name. Undo gives it back (**Test** `undo_gives_back_the_ground_a_smaller_sheet_cut_off`) |
+| Mirror as I go | the side across moves as far, so the middle of the map stays. Without it the middle moves by half of what is added |
+| Limits | 1 block to 256, and some of the old ground stays |
+
+`Edit` keeps the whole ground from before and after such a step, for each
+sample and cell has another number. The level's lakes and rivers stay where
+they are, and their shores are counted again on the new sheet
+(`Ground::stands`). The running game's patches go by their place in the world,
+so it is sent every block, and those that are gone are taken away at the next
+list.
+
+### Caves
+
+The sheet has one height at a place, so a cave is rock of its own under it
+(`ground_edit::cave`). One drag makes all of it, as one step of Undo:
+
+```
+ drag ─► Plan::cave ─► Op::Cave {path, width, height, room, rough, seed}
+          how deep        │ rings of rock along the path, bands between them
+                          ├─ ground over the roof ≥ 0.5 ──► floor, walls, roof
+                          └─ less ──► a mouth: the walls go up to the ground,
+                                      and their rim is a Join
+```
+
+| Part | Is |
+|---|---|
+| How deep | level from its opening while the hill ahead covers it, or else down at 20 degrees until there is ground for a roof. It dips under thin ground. **Deeper** takes it further down |
+| Its far end | **Ends in**: a chamber, a wall of rock, or another opening. Where the drag comes out of a hillside it opens by itself, and ends there |
+| Mouth | every stretch with too little ground over it. The ground meets its rim corner for corner, so there is no seam (**Test** `a_bend_and_a_shaking_hand_still_close`) |
+| Rock | the first rock among the ground's layers, else what lies at the first opening (`Ground::rock`) |
+| Refused, with why | a bend too tight for its width, a cave that meets itself or another, one that leaves the sheet, one with no opening or no roof |
+| Afterwards | strokes and paint go on over it. New land and weather leave the ground over it as it is. Dug down to, its roof is named in the checks (`Ground::thin_roofs`) |
+| Filled in | with Ctrl, the stretch under the drag. What is left on either side is a cave while it has an opening and a roof (**Test** `a_stretch_taken_out_of_the_middle_leaves_two_caves`) |
+
+The last cave, or one that is pressed, has [handles](#handles). While Cave is
+in hand the shape of each shows as lines, dashed where its walls run under the
+ground.
+
+**Checks** says who goes in each cave: the player and each vehicle, by its
+width and height against the room between the walls, and by the steepest place
+of the floor (`Dug::lets`). What has not been measured is said to be not known.
+
+In a build (`starter_map::ground`) the rock is triangles of the structure as
+the ground is: drawn, solid, and in the collision the AI's paths are made from
+(`starter_map::navigation`), so they go in where the floor is no steeper than
+they take. It wears the rock's picture and is lit with the rest, its floor by
+what comes in at its mouths.
+
+The running game has no rock for a cave that is not in its map: it is sent the
+ground closed over that one (`Ground::patches_with`) until **Build it in**, and
+the checks say so.
+
+A cave out of pieces is made with the block-out's floor, walls and roof, or a
+`tunnel` or `cave` of a plan ([blockout.md](blockout.md)), with Hole or a
+`join` where one goes in.
+
+### Handles
+
+What a tool just did has handles on it while that tool is in hand
+(`app/terrain/grips.rs`). A drag of one does the step again from there, so
+it is still one step of Undo, and Escape puts it back.
+
+| After | Dots go over the level | Arrows go up and down |
+|---|---|---|
+| Raise, Dig, Cut out, Cliff | | the height of the stroke |
+| Flatten | the way it rises, once it is not level | how steep it is |
+| Ramp | its foot, its top | the height of each |
+| Slice | the ends of the line | how far the side moves |
+| Mirror | the ends of the line | |
+| Pull up | where it is | how far it is pulled |
+| Copy | where it is; the blue one on its rim turns it | |
+| Water | | how high it stands |
+| Cave | its opening, its far end and each point between; the wall, for its width; the chamber's wall | at its opening, how high it is; halfway along, how deep |
+
+A cave's handles lie on the ground over it. It has them after other steps too,
+once it is pressed, and there a drag is a step of its own (**Test**
+`a_caves_handles_change_it_and_an_older_ones_are_a_step_of_their_own`). A
+higher roof or a larger chamber takes the floor down where there is too little
+ground over it (`Cave::under_roof`).
+
+What it comes to stands beside the handle: a ramp's angle and rise, a line's
+length and way, a turn. Shift turns and lays lines by 15 degrees. What stands
+on the ground goes along. A place the ground cannot take is passed over: the
+step stays as it last could be (**Test**
+`a_handle_changes_the_step_it_is_on_and_escape_puts_it_back`).
 
 ### Paint's two sides
 
@@ -449,12 +661,15 @@ The calls are `terrain.*`
 
 ## Not verified
 
-- How the ring and the marks look on screen. No picture of them has been taken.
+- How the ring, the marks and the handles look on screen. No picture of them has been taken.
+- A cave in a game: how its rock and its mouths look, how dark it is inside, whether a player and a Warthog go over the mouth without a catch, and whether the AI's paths go in. The tests check that ground and rock close, face inwards and build.
+- A mirrored map with water, buildings, flocks and caves on it, on screen and in a game, and whether two streams that meet at the line look right there.
+- Live ground past the bounds of the map a game runs: whether it is drawn and solid there before the map is built with it.
 - How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.
-- How New map's Ground looks: its hills are from numbers, and no one has stood in it. What a player who climbs them finds at the sheet's edge is open air.
-- A built ground in a game: its blend, its light and how it meets the live patches (`crates/tools/starter-map/tests/disc.rs` `a_new_map_is_ground_under_a_sky` builds one from the disc without a game).
+- How New map's Ground looks: its hills are from numbers. What a player who climbs them finds at the sheet's edge is open air.
+- A built ground in a game: its blend, its bumps (how steep they are is chosen, not measured) and how it meets the live patches, whose edges have no noise in them (`crates/tools/starter-map/tests/disc.rs` `a_new_map_is_ground_under_a_sky` builds one from the disc without a game).
 - The built ground taken out of a running game. The calls are tested against an invented one (**Test** `the_ground_of_the_built_map_is_taken_out_of_the_game_solid_and_drawn`).
 - An ick that starts beside a game running an older build of the map cannot tell, and hides parts by the newer one.
 - How many surfaces the collision compiler splits on real ground, so how much of the 32,767 the default budget should leave.

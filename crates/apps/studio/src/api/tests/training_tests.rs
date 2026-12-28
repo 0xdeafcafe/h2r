@@ -83,6 +83,30 @@ fn a_training_is_set_up_started_paused_and_read_by_its_calls() {
 }
 
 #[test]
+fn showing_a_step_reopens_test_match_under_the_plot_or_where_it_was_docked() {
+    use crate::app::panes::Place;
+
+    let mut b = Bench::new();
+    b.call(m::TRAIN_START, json!({}));
+    turns(&mut b.app, Instant::now(), 7);
+    for place in [Place::Foot, Place::Left] {
+        let panes = b.app.frame.panes.edit("training");
+        panes.dock("compare", place, Place::Foot);
+        panes.shut.insert("compare".into());
+        panes.away.extend([place, Place::Right, Place::Below]);
+        b.call(m::TRAIN_STEP, json!({}));
+        assert!(!b.app.frame.panes.layout("training").shows("compare", Place::Foot));
+        b.call(m::TRAIN_STEP, json!({"show": true}));
+        let panes = b.app.frame.panes.layout("training");
+        assert!(panes.shows("compare", Place::Foot));
+        assert_eq!(panes.front[&place], "compare");
+        assert!(panes.shows("values", Place::Right));
+        assert_eq!(panes.front[&Place::Right], "values");
+        assert!(panes.away.contains(&Place::Below));
+    }
+}
+
+#[test]
 fn a_hold_says_why_and_what_a_step_found_is_kept_and_compared() {
     let mut b = Bench::new();
     b.app.training.gate = Gate::Game("A game is running on this machine");
@@ -107,6 +131,32 @@ fn a_hold_says_why_and_what_a_step_found_is_kept_and_compared() {
     assert!(done["result"]["reward"].is_number());
     assert!(b.refused(m::TRAIN_COMPARE, json!({"stop": true})).contains("no two"));
     assert!(b.refused(m::TRAIN_PLAY, json!({"clanker": "clanker-rusty"})).contains("No game"));
+}
+
+#[test]
+fn a_test_uses_the_step_update_and_freezes_the_original_match() {
+    let mut b = Bench::new();
+    b.call(m::TRAIN_START, json!({}));
+    let play = json!({"a":"step:2","b":"easy","rounds":2});
+    assert!(b.refused(m::TRAIN_COMPARE, play.clone()).contains("Pause"));
+    let now = turns(&mut b.app, Instant::now(), 80);
+    let at = b.call(m::TRAIN_STEP, json!({"step":2,"show":true}));
+    b.call(m::TRAIN_SETUP, json!({"maps":["midship"],"seed":17}));
+    let started = b.call(m::TRAIN_COMPARE, play.clone());
+    assert_eq!(started["setup"]["learner"]["params"], at["params"]);
+    assert_eq!(started["setup"]["maps"], json!(["lockout"]));
+    assert_eq!(started["total"], 4);
+    b.call(m::TRAIN_STEP, json!({"step":1,"show":true}));
+    b.call(m::TRAIN_SETUP, json!({"minutes":8}));
+    turns(&mut b.app, now, 8);
+    let end = b.call(m::TRAIN_COMPARE, json!({}));
+    assert_eq!(end["a"]["name"], "Step 2");
+    assert_eq!(end["setup"], started["setup"]);
+    assert_eq!(end["state"], "done");
+    assert_eq!(b.call(m::TRAIN_COMPARE, play)["seeds"], started["seeds"]);
+    b.call(m::TRAIN_UNDO, json!({}));
+    assert_eq!(b.app.training.form.minutes, form().minutes);
+    assert!(b.app.training.models().is_empty());
 }
 
 #[test]

@@ -48,6 +48,18 @@ impl Canvas {
         }
     }
 
+    /// The drawn surface and lines, with the original clear pixels masked.
+    pub(crate) fn cutout(&self, background: [f64; 3]) -> Vec<u8> {
+        let clear = background.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let mut pixels = self.rgba.clone();
+        for (pixel, depth) in pixels.chunks_exact_mut(4).zip(&self.depth) {
+            if !depth.is_finite() && pixel[..3] == clear {
+                pixel[3] = 0;
+            }
+        }
+        pixels
+    }
+
     /// Triangles go in the columns `from` up to `to` alone, from here on.
     pub fn only(&mut self, from: u32, to: u32) {
         self.across = [from, to.min(self.width)];
@@ -156,16 +168,25 @@ impl Canvas {
 /// `camera`: grey faces lit from the eye, or with `wire` their edges alone.
 pub fn surface(canvas: &mut Canvas, piece: &Piece, nodes: &[Matrix], camera: &Camera, wire: bool) {
     let model = &piece.model.model;
+    let world: Vec<[f32; 3]> = model.vertices.iter().map(|v| model.skin(v, nodes)).collect();
+    let triangles = model.indices.as_chunks::<3>().0.iter().map(|triangle| triangle.map(|index| index as usize));
+    surface_vertices(canvas, &world, triangles, camera, wire);
+}
+
+/// The shaded and wireframe modes also draw authored vertices before the
+/// source has a map tag and skeleton.
+pub(crate) fn surface_vertices(
+    canvas: &mut Canvas, world: &[[f32; 3]], triangles: impl Iterator<Item = [usize; 3]>,
+    camera: &Camera, wire: bool,
+) {
     let (w, h) = (canvas.width as f32, canvas.height as f32);
     let aspect = w / h;
-    let world: Vec<[f32; 3]> = model.vertices.iter().map(|v| model.skin(v, nodes)).collect();
     let screen: Vec<Option<[f32; 3]>> = world
         .iter()
         .map(|&p| project(camera, aspect, p).map(|(uv, d)| [uv[0] * w, uv[1] * h, d]))
         .collect();
     let forward = camera.forward();
-    for tri in model.indices.chunks_exact(3) {
-        let [a, b, c] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+    for [a, b, c] in triangles {
         let (Some(Some(pa)), Some(Some(pb)), Some(Some(pc))) = (screen.get(a), screen.get(b), screen.get(c)) else {
             continue;
         };
@@ -232,6 +253,20 @@ pub fn overlays(canvas: &mut Canvas, posed: &Posed, camera: &Camera, bones: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authored_vertices_draw_as_surfaces_and_wires() {
+        let vertices = [[0.0, -1.0, -1.0], [0.0, 1.0, -1.0], [0.0, 0.0, 1.0]];
+        let size = [64, 64];
+        let bounds = ([0.0, -1.0, -1.0], [0.0, 1.0, 1.0]);
+        let camera = super::super::framing::fit(bounds, &vertices, [0.0, 0.0], size, 0.0);
+        let mut shaded = Canvas::new(size, [0.0; 3]);
+        let mut wire = Canvas::new(size, [0.0; 3]);
+        surface_vertices(&mut shaded, &vertices, [[0, 1, 2]].into_iter(), &camera, false);
+        surface_vertices(&mut wire, &vertices, [[0, 1, 2]].into_iter(), &camera, true);
+        assert!(wire.covered([0.0; 3]) > 0);
+        assert!(shaded.covered([0.0; 3]) > wire.covered([0.0; 3]));
+    }
 
     #[test]
     fn the_nearer_triangle_wins_whatever_the_order() {

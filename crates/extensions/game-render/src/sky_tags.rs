@@ -7,7 +7,7 @@
 //! (`game_core::sky_tag_store::install`): the cloud layer and its painted
 //! layers, and the world the day cycle moves the sun by. A map with no
 //! `clds` tag takes the layer its store level was converted with (its
-//! `clouds.yaml`, [`LevelLink`]), else draws no clouds. The native world's
+//! `clouds.yaml`, [`LevelLink`]), else keeps the clouds its sky paints. The native world's
 //! BSP load calls it (`native_world_glue`'s `load_bsp`), so every map with
 //! a structure takes its tags at its first frame, whether or not anything
 //! else draws. A live edit of either tag is put in force by the hot-edit
@@ -28,7 +28,7 @@ use sky_light::world::SkyWorld;
 /// Where a map's layer came from.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Source {
-    /// No `clds` tag and no level layer that reads: no clouds.
+    /// No `clds` tag and no level layer that reads: no clouds with depth.
     #[default]
     None,
     /// The map's `clds` tag, by its datum.
@@ -151,7 +151,8 @@ pub struct Installed {
 static INSTALLED: Mutex<Option<Installed>> = Mutex::new(None);
 
 /// Puts the tags of map `map` at map load `generation` in force, once per
-/// load: its `clds` tag, else its level's own layer, else no clouds; its
+/// load: its `clds` tag, else its level's own layer (which lists no painted
+/// clouds, so it stands in for all its sky has), else no layer; its
 /// `wrld` tag, else its level's own world, else the default planet. A later
 /// call for the same load does nothing.
 pub fn ensure(mem: &dyn GuestMemory, map: &str, generation: u64) {
@@ -264,17 +265,8 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: 
     let yaml = in_force.map(|c| c.to_yaml());
     let overrides: serde_json::Map<String, Value> =
         sky_clouds::overrides().into_iter().map(|(name, v)| (name.to_owned(), json!(v))).collect();
-    // The painted cloud layers the tag lists: whether the sky left them out
-    // for the volumetric layer this frame, or kept them low in the sky
-    // (`keep_painted`), over which band, and the toggle.
-    let crossfading = sky_clouds::fading();
-    let painted = json!({
-        "hidden": sky_clouds::gave_way(),
-        "crossfading": crossfading,
-        "band_deg": in_force.filter(|_| crossfading).map(|c| [c.blend_low_deg, c.blend_high_deg]),
-        "drawn_volumetric": sky_clouds::drawn(),
-        "crossfade": sky_clouds::crossfade(),
-    });
+    // Which kind of cloud the last frame drew: the sky has one or the other.
+    let kind = if sky_clouds::drawn() { "depth" } else { "painted" };
     // The world: the map's `wrld` tag, else its store level's own
     // (`world.yaml`), else the default planet.
     let world_in_force = tags.world.map(|(_, w)| w).or(tags.level_world);
@@ -287,7 +279,7 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: 
         return json!({
             "map": null,
             "in_force": layer,
-            "painted": painted,
+            "kind": kind,
             "yaml": yaml,
             "overrides": overrides,
             "source": "none",
@@ -307,7 +299,7 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: 
         "map": i.map,
         "generation": i.generation,
         "in_force": layer,
-        "painted": painted,
+        "kind": kind,
         "painted_listed": tags.painted.iter().map(|d| hex(*d)).collect::<Vec<_>>(),
         "yaml": yaml,
         "overrides": overrides,
@@ -331,11 +323,10 @@ mod tests {
     }
 
     /// The `content/sky` package's tag items: each map's `clds` and `wrld`
-    /// sources (at most one each), and the painted layers its edits add.
+    /// sources (at most one each).
     struct Package {
         clouds: Vec<(Vec<String>, SkyClouds, Vec<String>)>,
         worlds: Vec<(Vec<String>, SkyWorld)>,
-        edits: Vec<(Vec<String>, Vec<String>)>,
     }
 
     fn names(maps: &content::package::Maps) -> Vec<String> {
@@ -348,7 +339,7 @@ mod tests {
     fn package() -> Package {
         let text = std::fs::read_to_string(repo().join("package.toml")).unwrap();
         let manifest = Manifest::from_toml(&text).unwrap();
-        let mut p = Package { clouds: Vec::new(), worlds: Vec::new(), edits: Vec::new() };
+        let mut p = Package { clouds: Vec::new(), worlds: Vec::new() };
         for item in &manifest.items {
             let Some(source) = item.source.as_deref() else { continue };
             let text = || std::fs::read_to_string(repo().join(source)).unwrap();
@@ -363,15 +354,6 @@ mod tests {
                     let world = sky_light::world::tag::read_source(&text()).unwrap_or_else(|e| panic!("{source}: {e}"));
                     p.worlds.push((names(&item.maps), world));
                 }
-                Kind::Edits => {
-                    let entries: Vec<serde_yaml_ng::Value> = serde_yaml_ng::from_str(&text()).unwrap();
-                    let painted = entries
-                        .iter()
-                        .flat_map(|e| e["set"].as_sequence().cloned().unwrap_or_default())
-                        .filter_map(|l| l["value"].as_str().and_then(|v| v.strip_prefix("shad:")).map(str::to_owned))
-                        .collect();
-                    p.edits.push((names(&item.maps), painted));
-                }
                 _ => {}
             }
         }
@@ -381,13 +363,7 @@ mod tests {
     impl Package {
         fn clouds_of(&self, map: &str) -> Option<(SkyClouds, Vec<String>)> {
             let (_, layer, painted) = self.clouds.iter().find(|(m, ..)| m.iter().any(|n| n == map))?;
-            let mut painted = painted.clone();
-            for (maps, more) in &self.edits {
-                if maps.iter().any(|n| n == map) {
-                    painted.extend(more.iter().cloned());
-                }
-            }
-            Some((*layer, painted))
+            Some((*layer, painted.clone()))
         }
     }
 
@@ -441,71 +417,61 @@ mod tests {
         }
     }
 
+    /// The maps whose painted clouds are parts of their own take clouds with
+    /// depth; every other keeps what its sky paints (clouds.md, "The maps").
     #[test]
-    fn the_repo_package_gives_open_skies_clouds_and_closed_maps_none() {
+    fn the_package_gives_depth_to_the_maps_whose_painted_clouds_come_away() {
         let p = package();
-        for map in ["ascension", "coagulation", "03a_oldmombasa", "05a_deltaapproach"] {
-            assert!(p.clouds_of(map).is_some(), "{map} has clouds");
-        }
-        for map in ["lockout", "midship", "01b_spacestation", "mainmenu", "deltatap"] {
-            assert_eq!(p.clouds_of(map), None, "{map}");
-        }
+        let mut with: Vec<&str> = p.clouds.iter().flat_map(|c| &c.0).map(String::as_str).collect();
+        with.sort_unstable();
+        assert_eq!(with, [
+            "06a_sentinelwalls", "06b_floodzone", "08a_deltacliffs", "08b_deltacontrol", "ascension",
+            "beavercreek", "coagulation", "containment", "warlock",
+        ]);
     }
 
-    /// Each multiplayer map whose sky model draws its painted clouds as
-    /// their own shader lists them (read from the disc's tags: the
-    /// `two_alpha_clouds` and `sky_two_alpha_clouds` layers over each dome,
-    /// clouds.md "The painted clouds"); Ascension keeps its painted cover,
-    /// which is its sky's colour; the maps that take the multiplayer layer
-    /// without its sky list none.
+    /// Each layer lists its sky's painted clouds, all of them, by the shaders
+    /// the disc's sky models draw them with.
     #[test]
-    fn each_open_map_lists_the_painted_clouds_it_replaces() {
+    fn each_layer_lists_the_painted_clouds_it_stands_in_for() {
         let sky = r"scenarios\skies\";
-        let cases: [(&str, &[&str]); 10] = [
-            ("coagulation", &[r"multi\halo\coagulation\shaders\coag_cloudcover"]),
-            ("beavercreek", &[r"multi\halo\coagulation\shaders\coag_cloudcover"]),
-            ("triplicate", &[]),
-            ("riverworld", &[]),
-            ("zanzibar", &[r"multi\zanzibar\shaders\clouds_low"]),
-            ("dune", &[r"multi\zanzibar\shaders\clouds_low"]),
-            ("headlong", &[r"solo\earthcity\shaders\nm_clouds_low", r"solo\earthcity\shaders\ec_misty"]),
-            ("burial_mounds", &[r"multi\burial_mounds\shaders\moon_clouds"]),
-            ("containment", &[r"multi\containment\shaders\sky_shq_stormcloud_noon"]),
-            ("ascension", &[]),
+        let hq = r"solo\sentinelhq\shaders\sky_shq_";
+        let cases: [(&str, Vec<String>); 9] = [
+            ("coagulation", vec![r"multi\halo\coagulation\shaders\coag_cloudcover".into()]),
+            ("beavercreek", vec![r"multi\halo\coagulation\shaders\coag_cloudcover".into()]),
+            ("ascension", vec![r"multi\ascension\shaders\ascension_cloudcover".into()]),
+            ("warlock", vec![r"multi\ascension\shaders\ascension_cloudcover".into()]),
+            ("containment", vec![r"multi\containment\shaders\sky_shq_stormcloud_noon".into()]),
+            ("06a_sentinelwalls", ["stormcloud", "stormcloud3", "cloudcover", "stormcloudjungle", "cloudcover_jungle"].map(|n| format!("{hq}{n}")).into()),
+            ("06b_floodzone", ["stormcloud", "stormcloud3", "stormcloud4", "cloudcover"].map(|n| format!("{hq}{n}")).into()),
+            ("08a_deltacliffs", vec![r"solo\deltacontrolroom\shaders\dcr_cloudcover".into()]),
+            ("08b_deltacontrol", vec![r"solo\deltacontrolroom\shaders\dcr_cloudcover_b".into()]),
         ];
         let p = package();
         for (map, painted) in cases {
-            let (_, got) = p.clouds_of(map).unwrap_or_else(|| panic!("{map} has clouds"));
+            let (_, got) = p.clouds_of(map).unwrap_or_else(|| panic!("{map} has a layer"));
             let want: Vec<String> = painted.iter().map(|s| format!("{sky}{s}")).collect();
             assert_eq!(got, want, "{map}");
         }
     }
 
-    /// Halo 2's open maps' layers are full clouds in the painted layers'
-    /// place (clouds.md, "The Halo 2 clouds"): a base above the play space,
-    /// a shape and a density of their own, coloured by the light alone.
-    /// Halo 3's Valhalla takes its own game's layer, heaped cumulus
-    /// (clouds.md, "The Halo 3 cumulus"), not a Halo 2 one.
+    /// Every map's clouds are one body with its own wind and sun, so no two
+    /// maps are in two styles.
     #[test]
-    fn each_open_maps_layer_is_its_games() {
-        let p = package();
-        for map in ["coagulation", "beavercreek", "zanzibar", "dune", "headlong", "burial_mounds", "containment"] {
-            let (c, _) = p.clouds_of(map).unwrap();
-            assert!(c.altitude >= 800.0 && c.thickness >= c.altitude / 4.0, "{map}: {c:?}");
-            assert!(c.paint_shape == 0.0 && c.opacity == 0.0, "{map}: its own shape and density");
-            assert!(c.cloud_type <= 0.6, "{map}: stratus to low cumulus, not towers");
-            assert!(c.paint == 0.0 && c.contrast == 1.0 && !c.full_res, "{map}: the light's colour, marched at half size");
-            assert_eq!(c.keep_painted, map == "headlong", "{map}: only the mist on Headlong's horizon stays");
+    fn every_maps_clouds_are_one_body() {
+        for (maps, c, _) in package().clouds {
+            let own = SkyClouds {
+                wind: c.wind,
+                sun_azimuth_deg: c.sun_azimuth_deg,
+                sun_elevation_deg: c.sun_elevation_deg,
+                ..SkyClouds::sheet(sky_clouds::SHEET_HEIGHT)
+            };
+            assert_eq!(c, own, "{maps:?}");
         }
-        assert_eq!(p.clouds_of("triplicate").unwrap().0, p.clouds_of("coagulation").unwrap().0);
-        let (h3, painted) = p.clouds_of("riverworld").unwrap();
-        assert!(painted.is_empty());
-        assert!(h3.deck <= 0.3 && h3.cloud_type >= 0.5 && h3.opacity >= 0.9, "{h3:?}");
-        assert_eq!(h3.paint_shape, 0.0);
     }
 
     /// A level file stands in for a map with no `clds` tag: it reads, it
-    /// is absent (no clouds, no problem), or it does not read (named).
+    /// is absent (no layer, no problem), or it does not read (named).
     #[test]
     fn a_converted_levels_file_reads_or_is_named() {
         let dir = std::env::temp_dir().join(format!("h2-sky-level-{}", std::process::id()));
@@ -585,7 +551,7 @@ mod tests {
         assert_eq!(r["painted_listed"], json!(["0xe1a40010"]));
         assert_eq!(r["world"]["tag"], "0xe1000003");
         assert_eq!(r["world"]["in_force"]["kind"], "ring");
-        assert!(r["painted"]["crossfade"].is_boolean() && r["painted"]["crossfading"].is_boolean() && r["painted"]["hidden"].is_boolean());
+        assert!(["depth", "painted"].contains(&r["kind"].as_str().unwrap()));
         assert_eq!(r["world"]["source"], "tag");
         let r = report(Some(&installed), None, &tags);
         assert_eq!(r["in_force"], Value::Null, "a map whose layer did not install reads none in force");

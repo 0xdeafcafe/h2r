@@ -3,6 +3,10 @@
 //! left when it comes, and has a spark when an effect plays. The gold cells
 //! are where the thing in the picture is now.
 
+use crate::app::interact::{DamageCell as Held, ModelClip, ModelTable, PasteTo};
+use crate::app::shortcuts::Command;
+use crate::ui::interact;
+
 use std::cell::Cell as Slot;
 use std::sync::Arc;
 
@@ -39,18 +43,10 @@ const AS: [(&str, &str); 2] = [("Share", "Each part's health as a share of the w
 /// The row of the whole.
 const WHOLE: usize = 0;
 
-/// What was copied from a cell.
-#[derive(Clone, Debug, PartialEq)]
-enum Held {
-    Nothing,
-    New(Option<String>),
-    Step(Box<StepEdit>),
-    Share(f32),
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ask {
     Copy,
+    Cut,
     Paste,
     Add,
     Remove,
@@ -65,7 +61,6 @@ pub(super) struct Table {
     wide: [Option<f32>; 5],
     /// Health stands in points.
     points: bool,
-    held: Vec<Vec<Held>>,
     looked: Option<(Arc<Plan>, Vec<Warning>)>,
 }
 
@@ -279,6 +274,13 @@ impl Table {
             }
         }
         let mut asked = self.tools(cx, f, desk, &plan);
+        let edit = interact::model_command(ui, cx.focused, ModelTable::Damage);
+        asked = asked.or(match edit {
+            Some(Command::Copy) => Some(Ask::Copy),
+            Some(Command::Cut) => Some(Ask::Cut),
+            Some(Command::Paste) => Some(Ask::Paste),
+            _ => None,
+        });
         let from_menu = Slot::new(None);
         let warnings = self.looked.as_ref().map_or(&[][..], |(_, w)| w.as_slice());
         let points = self.points;
@@ -450,7 +452,10 @@ impl Table {
                 ask = Some(Ask::Copy);
             }
             bar::next(ui);
-            let empty = f.off().or(self.held.is_empty().then_some("Copy some cells first"));
+            let to = PasteTo::Model(ModelTable::Damage);
+            let system = interact::system_text(ui);
+            let why = cx.app.editor_paste_refusal(&to, system.as_deref());
+            let empty = f.off().or(why.as_deref());
             if Tool::new("damage-paste", Icon::Paste, "Paste", "Has the picked cells do what was copied").key(Bound::Own("Cmd+V")).off(empty).show(ui) {
                 ask = Some(Ask::Paste);
             }
@@ -497,13 +502,16 @@ impl Table {
 
     fn answer(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, plan: &Plan, ask: Ask) {
         match ask {
-            Ask::Copy => {
-                let cols = self.cells.cols();
-                self.held = self.cells.rows().map(|row| cols.clone().map(|col| holds(f, plan, Spot { row, col })).collect()).collect();
+            Ask::Copy | Ask::Cut => {
+                let read = |spot| holds(f, plan, spot);
+                cx.actions.push(interact::copy_model(&self.cells, read, ModelClip::Damage, ask == Ask::Cut));
             }
             Ask::Paste => {
-                let spots: Vec<Spot> = self.cells.picked().collect();
-                self.paste(cx, f, desk, plan, super::looks::laid(&self.held, &spots));
+                if let Some(ModelClip::Damage(held)) = interact::paste_model(cx.ui, cx.app, ModelTable::Damage, f.off()) {
+                    let spots: Vec<_> = self.cells.picked().collect();
+                    let cells = super::looks::laid(&held, &spots).into_iter().filter_map(|(spot, data)| data.map(|data| (spot, data))).collect();
+                    self.paste(cx, f, desk, plan, cells);
+                }
             }
             Ask::Add => {
                 let picked = self.picked(plan);

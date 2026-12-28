@@ -44,10 +44,8 @@ const LINES: &str = "lines";
 const TIMELINE: &str = "timeline";
 const PROPERTIES: &str = "properties";
 
-const SPEAKER_W: f32 = 112.0;
-const TAKE_W: f32 = 64.0;
+const SPEAKER_W: f32 = 128.0;
 const OR_FROM_W: f32 = 72.0;
-const SEEN_W: f32 = 104.0;
 const SHOW_W: f32 = 72.0;
 
 /// The two sides of a line's sound.
@@ -147,8 +145,8 @@ pub(in crate::ui) fn wave_has_keys(app: &App) -> bool {
         && !matches!(interact::focused(), Some(Panel::Outliner | Panel::TagData | Panel::Library))
 }
 
-/// Pick whose face says the line, from a field `width` wide.
-fn speaker(cx: &mut Cx<'_, '_>, id: &str, width: f32) {
+/// Pick whose face says the line on the portrait toolbar.
+fn speaker(cx: &mut Cx<'_, '_>) {
     let app = &mut *cx.app;
     let actors = app.lips_actors();
     // A character is a body with orders: the body has the face.
@@ -164,13 +162,15 @@ fn speaker(cx: &mut Cx<'_, '_>, id: &str, width: f32) {
     let shown = at.map_or("Nobody known", |n| &names[n + 1]);
     let does = match now {
         None => "Whose face says the line. The sound does not name one",
-        Some((_, ActorSource::Chosen)) => "Whose face says the line. This one was picked here; the game picks its own",
+        Some((_, ActorSource::Chosen)) => "The speaker chosen for this preview",
         Some(_) => "Whose face says the line, as the sound names it",
     };
     let none = bodies.is_empty().then_some("Nobody in this level has a face");
     let words: Vec<&str> = names.iter().map(String::as_str).collect();
     let on = at.filter(|_| own).map_or(0, |n| n + 1);
-    let Some(n) = Combo::new(id, Tip::new("Speaker", does), shown, width).bar().icon(Icon::Players).off(none).choose(cx.ui, &words, on) else { return };
+    bar::word(cx.ui, "Speaker");
+    let field = Combo::new("lips-speaker", Tip::new("Speaker", does), shown, SPEAKER_W).bar().icon(Icon::Players);
+    let Some(n) = field.off(none).choose(cx.ui, &words, on) else { return };
     let who = n.checked_sub(1).and_then(|n| bodies.get(n)).map(|a| a.name.clone());
     act(app, &Act::Speaker { who });
 }
@@ -192,6 +192,8 @@ enum At {
     Picture,
     /// The kit's timeline answers its own.
     Tracks,
+    /// The inspector's sliders own Home and End while focused.
+    Properties,
     Beside,
 }
 
@@ -231,7 +233,7 @@ impl Lips {
         // A worker reads it: nothing here waits for a map.
         match app.lips_read(entry.id) {
             SoundRead::Reading { map, .. } => return Front::Reading { map },
-            SoundRead::Failed(e) => return Front::Unread(e.to_string()),
+            SoundRead::Failed(e) => return Front::Unread(crate::plain::shown(&e.to_string()).into_owned()),
             SoundRead::Ready { .. } => {}
         }
         app.lips_follow(entry.id);
@@ -241,8 +243,8 @@ impl Lips {
         }
         match app.lips_front() {
             Line::Here(s) => Front::Here(s),
-            Line::Silent(why) => Front::Silent(why),
-            Line::Unread(why) => Front::Unread(why),
+            Line::Silent(why) => Front::Silent(crate::plain::shown(&why).into_owned()),
+            Line::Unread(why) => Front::Unread(crate::plain::shown(&why).into_owned()),
         }
     }
 
@@ -277,11 +279,13 @@ impl Lips {
         if pressed(ui, Key::Space) {
             toggle(app);
         }
-        if pressed(ui, Key::Home) {
-            go(app, s, 0.0);
-        }
-        if pressed(ui, Key::End) {
-            go(app, s, s.length);
+        if at != At::Properties || !ui.is_any_item_focused() {
+            if pressed(ui, Key::Home) {
+                go(app, s, 0.0);
+            }
+            if pressed(ui, Key::End) {
+                go(app, s, s.length);
+            }
         }
         for (key, by) in [(Key::Comma, -1.0), (Key::Period, 1.0)] {
             if ui.is_key_pressed(key) {
@@ -307,21 +311,7 @@ impl Lips {
     fn line_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
         let ui = cx.ui;
         let off = s.why.as_deref();
-        bar::word(ui, "Speaker");
-        speaker(cx, "lips-speaker", SPEAKER_W);
-        bar::gap(ui);
         let app = &mut *cx.app;
-        if s.takes.len() > 1 {
-            bar::word(ui, "Take");
-            let words: Vec<String> = s.takes.iter().map(|(r, p)| if s.takes.iter().any(|t| t.0 != s.takes[0].0) { format!("{}, {}", r + 1, p + 1) } else { (p + 1).to_string() }).collect();
-            let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            let on = s.takes.iter().position(|t| *t == s.take).unwrap_or(0);
-            let tip = Tip::new("Take", "Which take of the line. The game picks one each time, and each has its own mouth");
-            if let Some(n) = Combo::new("lips-take", tip, words[on], TAKE_W).bar().choose(ui, &words, on) {
-                app.lips.show(s.takes[n]);
-            }
-            bar::gap(ui);
-        }
         let unheard = off.or(s.wave.as_ref().err().map(String::as_str));
         if Tool::new("lips-from-sound", Icon::Wave, "From the sound", "Opens the mouth as far as the line is loud").off(unheard).show(ui) {
             act(app, &Act::FromSound { file: None, line: None });
@@ -351,17 +341,23 @@ impl Lips {
         }
     }
 
-    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+    fn angle(&self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let app = &mut *cx.app;
         let on = picture::SEEN.iter().position(|(_, yaw)| (app.lips.view.yaw, app.lips.view.pitch) == (*yaw, 0.0));
-        let tip = Tip::new("Seen from", "Where the face is looked at from. A drag of the picture turns it");
+        let tip = Tip::new("Seen from", "The face's angle. Drag the picture to turn it");
         let names = picture::SEEN.map(|v| v.0);
-        if let Some(n) = Combo::new("lips-seen", tip, on.map_or("Turned", |n| names[n]), SEEN_W).bar().choose(ui, &names, on.unwrap_or(names.len())) {
+        bar::word(ui, "Seen from");
+        let field = Combo::new("lips-seen", tip, on.map_or("Turned", |n| names[n]), 84.0).bar();
+        if let Some(n) = field.choose(ui, &names, on.unwrap_or(names.len())) {
             app.lips.view.yaw = picture::SEEN[n].1;
             app.lips.view.pitch = 0.0;
         }
-        bar::next(ui);
+    }
+
+    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let ui = cx.ui;
+        let app = &mut *cx.app;
         let tip = Tip::new("Show", "What stands over the face");
         Combo::new("lips-show", tip, "Show", SHOW_W).bar().list(ui, || {
             let bench = &mut app.lips;
@@ -476,11 +472,25 @@ impl Screen for Lips {
         }
         let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
         let s = if let Front::Here(s) = front.as_ref() { Some(&**s) } else { None };
-        self.keys(cx, s, if id == TIMELINE { At::Tracks } else { At::Beside });
+        let at = match id {
+            TIMELINE => At::Tracks,
+            PROPERTIES => At::Properties,
+            _ => At::Beside,
+        };
+        self.keys(cx, s, at);
         match (id, s) {
             (LINES, _) => self.lines.draw(cx, self.tag.as_ref().map(|t| t.id), s),
             (TIMELINE, Some(s)) => self.tracks.draw(cx, s),
             (PROPERTIES, Some(s)) => self.side.draw(cx, s),
+            (_, None) => {
+                let (icon, words) = match front.as_ref() {
+                    Front::Reading { .. } => (Icon::Clock, "Reading the line"),
+                    Front::Silent(why) | Front::Unread(why) => (Icon::Warning, why.as_str()),
+                    _ => (Icon::Mouth, "This level has no such line"),
+                };
+                let title = if id == TIMELINE { "No speech tracks yet" } else { "No mouth to edit" };
+                feedback::empty(cx.ui, "lips-waiting", icon, title, words, None, cx.room);
+            }
             _ => {}
         }
     }
@@ -494,17 +504,21 @@ impl Screen for Lips {
         let ui = cx.ui;
         let shown = if let Front::Here(s) = front.as_ref() { Some(s) } else { None };
         let right = match shown {
-            Some(_) => SEEN_W + bar::NEXT + SHOW_W + bar::GAP + size::TOOL + bar::NEXT + size::TOOL,
+            Some(_) => SHOW_W + bar::GAP + 2.0 * size::TOOL + bar::NEXT,
             None => size::TOOL,
         };
-        bar::ends(ui, cx.room[0], right, |end| match (end, shown) {
+        bar::tools(ui, "lips-more", cx.room[0], right, |end, _| match (end, shown) {
             (bar::End::Left, _) => {
                 if switch(ui, 1).is_some() {
                     tag::show(cx.app, "primary");
                 }
-                bar::gap(ui);
                 if let Some(s) = shown {
+                    bar::gap(ui);
+                    speaker(cx);
+                    bar::gap(ui);
                     self.line_tools(cx, s);
+                    bar::gap(ui);
+                    self.angle(cx);
                 }
             }
             (bar::End::Right, Some(s)) => self.view_tools(cx, s),

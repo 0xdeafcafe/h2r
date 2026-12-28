@@ -2,6 +2,8 @@
 //! it, then the character's face, who he is, and the clip his pose is saved
 //! as.
 
+mod fingers;
+
 use std::collections::BTreeMap;
 
 use dear_imgui_rs::Ui;
@@ -17,6 +19,7 @@ use crate::app::pose::{Character, Tool as Does, group_label};
 use crate::app::pose_brow::{Brow, Part};
 use crate::app::pose_clip::{FRAMES, MAX_FRAMES, action_for};
 use crate::app::pose_ik::{self, Limb};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool, check};
 use crate::ui::kit::field::{Change, Number, Slider, TextField, Vector};
 use crate::ui::kit::form::{Property, band};
@@ -62,9 +65,7 @@ impl Bands {
 #[derive(Default)]
 pub(super) struct Side {
     bands: Bands,
-    /// The turn as it is dragged, by its bone: three angles come back from a
-    /// turn as others than went in.
-    turn: Option<(usize, [f32; 3])>,
+    turn: Turn,
     /// Each side of the brows has its own.
     apart: bool,
     clip: ClipForm,
@@ -75,18 +76,36 @@ fn press(ui: &Ui, id: &str, words: &str, does: &str, w: f32, icon: Icon, off: Op
     Button::new(id, words, does).icon(icon).width(w).beside_field().off(off).show(ui)
 }
 
-/// The hand on the left side or the right.
-fn hand_of(app: &App, left: bool) -> Option<usize> {
-    let nodes = app.pose_nodes().ok()?;
-    let ends = pose_ik::limbs(nodes).into_iter().map(|l| l.end);
-    ends.filter(|end| is_hand(app, *end)).find(|end| on_side(&app.pose_bone_name(*end), left))
-}
+/// Keep the angles entered during a drag. Decomposing its quaternion
+/// every frame can change the three angles even though the turn is the same.
+#[derive(Default)]
+struct Turn(Option<(u64, usize, [f32; 3])>);
 
-/// Whether a bone's name says it is on that side: `l_hand`, `right hand`.
-fn on_side(name: &str, left: bool) -> bool {
-    let name = name.to_ascii_lowercase();
-    let mut words = name.split(|c: char| !c.is_ascii_alphanumeric());
-    words.any(|w| if left { matches!(w, "l" | "left") } else { matches!(w, "r" | "right") })
+impl Turn {
+    fn draw(&mut self, ui: &Ui, app: &mut App, hand: &mut Hand, node: usize, id: &str, tip: Tip<'_>) {
+        let Ok((turned, moved)) = app.pose_off_rest(node) else { return };
+        let Ok(doc) = app.pose_character().map(|c| c.doc) else { return };
+        let change = if app.pose_keyed(node).is_ok_and(|keyed| keyed[0]) { Change::Everywhere } else { Change::None };
+        let field_id = format!("{id}-field");
+        let [z, y, x] = anim_edit::rotation_to_angles(turned);
+        let mut angles = self.0.filter(|(d, n, _)| *d == doc && *n == node && hand.goes_on(&field_id))
+            .map_or([x, y, z], |(_, _, angles)| angles);
+        let mut changed = false;
+        let hit = Property { id, tip, change, was: "at rest", ..Property::default() }.show(ui, |w, label| {
+            let field = Vector { id: &field_id, tip, width: w, speed: TURN_SPEED, decimals: 1, unit: "", steers: false, change, off: None };
+            changed = field.show(ui, &mut angles).changed | field.drag_all(ui, label, &mut angles);
+        });
+        if hit.reset {
+            let done = app.pose_rest(&[node], &[Kind::Rotation]);
+            tell(app, done.map_err(|e| e.to_string()));
+        } else if changed && angles.iter().all(|a| a.is_finite()) {
+            self.0 = Some((doc, node, angles));
+            let [x, y, z] = angles;
+            if let Ok((turn, _)) = app.pose_on_rest(node, anim_edit::angles_to_rotation([z, y, x]), moved) {
+                hand.put(ui, app, &field_id, node, Kind::Rotation, turn);
+            }
+        }
+    }
 }
 
 /// The limb `node` is a part of.
@@ -106,34 +125,35 @@ impl Side {
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, view: &View) {
         let ui = cx.ui;
-        match cx.app.pose.selected {
-            Some(node) => {
-                self.place(ui, cx.app, hand, node);
-                if let Some(l) = limb_of(cx.app, node) {
-                    self.holds(ui, cx.app, hand, l);
-                }
+        if let Some(node) = cx.app.pose.selected {
+            if let Some(l) = limb_of(cx.app, node) {
+                self.holds(ui, cx.app, hand, l);
             }
-            None => self.quick(ui, cx.app),
+        } else {
+            self.quick(ui, cx.app);
+        }
+        fingers::draw(self, ui, cx.app, hand);
+        if let Some(node) = cx.app.pose.selected {
+            self.place(ui, cx.app, hand, node);
+        }
+        if self.band(ui, "rig-stage", "Picture", "", true) {
+            super::stage_rows(cx);
         }
         self.face(ui, cx.app, hand, view);
         self.character(ui, cx.app, c);
         self.as_clip(ui, cx.app, c);
     }
 
-    /// The bones most often posed, while none is picked.
+    /// Pick the head when there is no selection. The hands have their own rows.
     fn quick(&mut self, ui: &Ui, app: &mut App) {
         if !self.band(ui, "rig-pick", "Bone", "none picked", true) {
             return;
         }
         words_in(ui, "Click a bone in the picture or in the tree to pick it.");
-        let head = app.pose_nodes().ok().and_then(pose_ik::head_and_neck).map(|(head, _)| head);
-        let quick = [("Head", Icon::Target, head), ("Left hand", Icon::Bone, hand_of(app, true)), ("Right hand", Icon::Bone, hand_of(app, false))];
-        for (n, (words, icon, bone)) in quick.into_iter().enumerate() {
-            let Some(bone) = bone else { continue };
-            let tip = Tip::new(words, "Picks it");
-            property(ui, &format!("rig-pick-{n}"), tip, "", None, |w| {
-                if press(ui, &format!("rig-pick-{n}-field"), &app.pose_bone_name(bone), "Picks it", w, icon, None) {
-                    app.pose.selected = Some(bone);
+        if let Some((head, _)) = app.pose_nodes().ok().and_then(pose_ik::head_and_neck) {
+            property(ui, "rig-pick-0", Tip::new("Head", "Picks the head"), "", None, |w| {
+                if press(ui, "rig-pick-0-field", &app.pose_bone_name(head), "Picks the head", w, Icon::Target, None) {
+                    app.pose.selected = Some(head);
                 }
             });
         }
@@ -148,27 +168,8 @@ impl Side {
         let Ok((turned, moved)) = app.pose_off_rest(node) else { return };
         let keyed = app.pose_keyed(node).unwrap_or_default();
         let change = |on: bool| if on { Change::Everywhere } else { Change::None };
-        if !hand.goes_on("turn") {
-            self.turn = None;
-        }
         let tip = Tip::new("Turn", "How far it is turned from rest, about its own X, Y and Z").note("degrees");
-        let [z, y, x] = anim_edit::rotation_to_angles(turned);
-        let mut angles = self.turn.filter(|(n, _)| *n == node).map_or([x, y, z], |(_, a)| a);
-        let mut changed = false;
-        let hit = Property { id: "rig-turn-by", tip, change: change(keyed[0]), was: "at rest", ..Property::default() }.show(ui, |w, label| {
-            let field = Vector { id: "rig-turn-by-field", tip, width: w, speed: TURN_SPEED, decimals: 1, unit: "", steers: false, change: change(keyed[0]), off: None };
-            changed = field.show(ui, &mut angles).changed | field.drag_all(ui, label, &mut angles);
-        });
-        if hit.reset {
-            let done = app.pose_rest(&[node], &[Kind::Rotation]);
-            tell(app, done.map_err(|e| e.to_string()));
-        } else if changed {
-            self.turn = Some((node, angles));
-            let [x, y, z] = angles;
-            if let Ok((turn, _)) = app.pose_on_rest(node, anim_edit::angles_to_rotation([z, y, x]), moved) {
-                hand.put(ui, app, "turn", node, Kind::Rotation, turn);
-            }
-        }
+        self.turn.draw(ui, app, hand, node, "rig-turn-by", tip);
         let tip = Tip::new("Move", "How far it is from where it rests, in the bone it hangs from").note("model units");
         let mut to = moved;
         let mut changed = false;
@@ -298,7 +299,7 @@ impl Side {
         if !self.band(ui, "rig-who", "Character", group_label(&c.group), app.pose.selected.is_none()) {
             return;
         }
-        let does = "Picks another, from every level";
+        let does = if cfg!(feature = "native") { "Picks another, from every level" } else { "Picks another, from the open level" };
         property(ui, "rig-who-row", Tip::new("Who", &c.name), "", None, |w| {
             if press(ui, "rig-who-field", short_name(&c.name), does, w, Icon::Players, None) {
                 app.pose_open_picker();
@@ -386,15 +387,16 @@ fn says(ui: &Ui, app: &mut App) {
     let shown = sound.as_ref().map_or("Nothing", |(_, name)| short_name(name));
     let tip = Tip::new("Says", "A sound his mouth follows");
     property(ui, "rig-says", tip, "", None, |w| {
-        let w = if sound.is_some() { w - size::FIELD - space::FIELD } else { w };
-        if press(ui, "rig-says-field", shown, "Picks a sound for his mouth to follow", w, Icon::Sound, None) {
-            app.pose.sounds.open = true;
-            app.pose.sounds.rows = Some(Ok(app.pose_sounds()));
-        }
-        if let Some((id, _)) = &sound {
-            ui.same_line_with_spacing(0.0, space::FIELD);
-            play(ui, app, *id);
-        }
+        let w = if sound.is_some() { w - size::field() - space::FIELD } else { w };
+        bar::action_group_spaced(ui, space::FIELD, |row| {
+            if row.item(w, |ui| press(ui, "rig-says-field", shown, "Picks a sound for his mouth to follow", w, Icon::Sound, None)) {
+                app.pose.sounds.open = true;
+                app.pose.sounds.rows = Some(Ok(app.pose_sounds()));
+            }
+            if let Some((id, _)) = &sound {
+                row.item(size::field(), |ui| play(ui, app, *id));
+            }
+        });
     });
     let length = app.pose.mouth.ticks.map(|t| t as f32 / tags::sound::MOUTH_HZ as f32);
     let (Some((id, _)), Some(length)) = (sound, length.filter(|l| *l > 0.0)) else {
@@ -439,12 +441,6 @@ fn play(ui: &Ui, app: &mut App, id: map::TagId) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_side_is_a_word_of_the_name() {
-        assert!(on_side("l_hand", true) && on_side("Left Hand", true) && on_side("bip01 r hand", false));
-        assert!(!on_side("l_hand", false) && !on_side("collar", true), "a letter in a word is no side");
-    }
 
     #[test]
     fn a_clip_starts_as_a_second_for_anyone() {

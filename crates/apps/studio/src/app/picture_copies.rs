@@ -405,7 +405,11 @@ impl App {
     ) -> u32 {
         let all = if is_even([w, h]) { mip_levels(w, h) } else { 1 };
         if let Some(own) = own {
-            return if own.copies { all } else { 1 };
+            return if own.copies {
+                own.mip_count.map_or(all, |count| all.min(u32::from(count) + 1))
+            } else {
+                1
+            };
         }
         let info = id
             .and_then(|id| self.textures.open.get(&id))
@@ -694,6 +698,7 @@ impl App {
                 let stored = Stored {
                     format: Some(format),
                     copies: all > 1,
+                    ..Stored::WHOLE
                 };
                 files
                     .write

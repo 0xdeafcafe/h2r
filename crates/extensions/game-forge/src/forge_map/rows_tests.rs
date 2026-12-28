@@ -200,6 +200,7 @@ fn a_print_is_the_digest_of_the_typed_fields_alone() {
             v3([3.5, 1.0, 0.5]),
             v3([0.25, 0.0, 0.0]),
             f(1.0),
+            Value::Int(0),
         ],
     )
     .unwrap();

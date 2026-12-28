@@ -76,6 +76,19 @@ pub fn build_map_laid_out(
     finish(set, report, base)
 }
 
+/// [`build_map`], with what an item asks of the game's other maps read from
+/// `assets`.
+pub(crate) fn build_map_with(
+    base: &[u8],
+    packages: &[Loaded],
+    target: &Target<'_>,
+    assets: Option<&mut dyn Assets>,
+) -> Result<(Vec<u8>, Report), String> {
+    let base = base.into();
+    let (set, report, _) = settle(base, packages, target, None, assets, false)?;
+    finish(set, report, base).map(|b| (b.bytes, b.report))
+}
+
 /// [`build_map_laid_out`] with the conflict table
 /// (docs/tools/workspace/asset-store.md, "Conflicts"). An item that is refused (a
 /// `from`, `was` or `replaces` that does not match what the base holds, a
@@ -260,7 +273,7 @@ fn settle(
     streamed: bool,
 ) -> Result<(TagSet, Report, Option<Overlay>), String> {
     let Some(strict) = strict else {
-        return match attempt(base, packages, target, None, None, streamed) {
+        return match attempt(base, packages, target, None, assets, streamed) {
             Ok(built) => Ok(built),
             Err(Broke::Failed(why)) => Err(why),
             // Nothing is refused here: every refusal is a failure.
@@ -354,7 +367,7 @@ fn attempt(
             crate::build::Stopped::Failed(e) => stopped(e),
             crate::build::Stopped::Again { package, why } => Broke::Again { package, why },
         })?,
-        None => build_over(&mut set, packages, target, reader, shading.as_ref(), streamed)
+        None => build_over(&mut set, packages, target, reader, shading.as_ref(), assets, streamed)
             .map_err(stopped)?,
     };
     Ok((set, report, snapshot))

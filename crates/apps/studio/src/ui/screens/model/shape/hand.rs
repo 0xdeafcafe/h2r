@@ -238,7 +238,7 @@ impl Shape {
             Some(Handles::Rings(rings)) if touch.hovered => over.ring_at(rings, mouse),
             _ => None,
         };
-        if theme::posed().is_none() {
+        if crate::ui::kit::touch::posed().is_none() {
             self.input(cx, &now, desk, eye, touch, under, at.zip(hot));
             if idle && self.drag.is_none() {
                 self.menu(cx, &now, touch);
@@ -311,10 +311,7 @@ impl Shape {
             orbit.pitch = (orbit.pitch + dy * TURN).clamp(-1.5, 1.5);
             return;
         }
-        let (lo, hi) = orbit.on.unwrap_or(eye.bounds);
-        let view = eye.view(math::scale(math::add(lo, hi), 0.5));
-        let by = math::add(math::scale(view.right, -dx * view.units_per_px), math::scale(view.up, dy * view.units_per_px));
-        orbit.on = Some((math::add(lo, by), math::add(hi, by)));
+        orbit.slide(&eye.camera, eye.room, [dx, dy]);
     }
 
     /// The left button goes down: what it began.

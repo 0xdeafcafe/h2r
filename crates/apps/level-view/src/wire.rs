@@ -15,6 +15,8 @@ pub mod method {
     /// one still reading.
     pub const OPEN: &str = "level.open";
     pub const STATUS: &str = "level.status";
+    /// One offscreen view of a single structure, returned as lowercase RGBA hex.
+    pub const BSP_PICTURE: &str = "level.bsp_picture";
     /// How the level looks: a whole [`level_picture::LevelLook`] each call.
     pub const LOOK: &str = "level.look";
     /// The placements to draw, all of them.
@@ -22,6 +24,12 @@ pub mod method {
     /// The creatures that go about the level, all of them: drawn beside the
     /// placements, which stay as they are.
     pub const LIFE: &str = "level.life";
+    /// What a run of the simulation has in the level at a moment, all of it,
+    /// posed as the run has it: drawn in place of the placements it moves.
+    pub const BODIES: &str = "level.bodies";
+    /// The lenses of a headset to draw through, side by side in the picture,
+    /// in place of the one camera; none any more without them.
+    pub const EYES: &str = "level.eyes";
     /// A bitmap's pixels as they are being painted, or none any more.
     pub const IMAGE: &str = "level.image";
     /// What the map wears over its own picture: a sky and water, all of it
@@ -34,19 +42,26 @@ pub mod method {
     pub const GROUND: &str = "level.ground";
     /// Plants laid on the level that its own structures do not have.
     pub const PLANTS: &str = "level.plants";
+    /// Lets go now of what is kept only so that a level opens again quickly:
+    /// nothing of the picture.
+    pub const SPARE: &str = "level.spare";
 
     /// Every method the process answers.
     pub const ALL: &[&str] = &[
         OPEN,
         STATUS,
+        BSP_PICTURE,
         LOOK,
         PLACE,
         LIFE,
+        BODIES,
+        EYES,
         IMAGE,
         DRESS,
         AIR,
         GROUND,
         PLANTS,
+        SPARE,
         agent_proto::method::STATUS,
         agent_proto::method::METHODS,
         agent_proto::picture::OPEN,
@@ -56,6 +71,39 @@ pub mod method {
         agent_proto_render::method::RENDER_CAPTURE,
         agent_proto::host_window::method::RESIZE,
     ];
+}
+
+/// A 192 × 108 view from inside one BSP, or its 360 × 360 plan.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BspPicture {
+    /// The open map's name, as in `level.open`.
+    pub name: String,
+    pub bsp: usize,
+    pub eye: [f32; 3],
+    pub forward: [f32; 3],
+    /// Centre X, centre Y, world span and roof cut Z, in place of the camera.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overhead: Option<[f32; 4]>,
+}
+
+impl BspPicture {
+    pub fn check(&self) -> Result<(), &'static str> {
+        if self.name.is_empty() {
+            return Err("name is empty");
+        }
+        if !self.eye.iter().chain(&self.forward).all(|v| v.is_finite()) {
+            return Err("the BSP camera must be finite");
+        }
+        if let Some(plan) = self.overhead {
+            if !plan.iter().all(|v| v.is_finite()) || plan[2] <= 0.0 {
+                return Err("the BSP plan must be finite with a positive span");
+            }
+        } else if self.forward == [0.0; 3] {
+            return Err("the BSP camera has no direction");
+        }
+        Ok(())
+    }
 }
 
 /// Where a level's bytes are.
@@ -157,6 +205,19 @@ pub struct Status {
     pub why: Option<String>,
     /// Frames of this level drawn.
     pub frames: u64,
+    /// Sequence of the frame this status describes, as in the picture
+    /// stream. Unlike `frames` it continues across level opens.
+    #[serde(default)]
+    pub present: u64,
+    /// From `level.open` to the first picture of the level, a sketch, and to
+    /// the whole of it on show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole_ms: Option<u64>,
+    /// Levels kept decoded, to be opened again quickly.
+    #[serde(default)]
+    pub kept: usize,
     /// The whole level is on show, nothing is compiling and the last change
     /// has been drawn.
     pub settled: bool,
@@ -176,6 +237,13 @@ pub struct Status {
     /// The placed object tags whose models were not read with the level.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<u32>,
+    /// How many of `level.bodies` are drawn.
+    #[serde(default)]
+    pub bodies: usize,
+    /// The ids of those that are not: their models are being read, or there
+    /// is none that fits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<u32>,
 }
 
 /// One placed object (`scenario_edit::geometry::Marker`).
@@ -200,6 +268,84 @@ pub struct PlaceParams {
     /// The open these placements are of; refused for another.
     pub serial: u64,
     pub placements: Vec<Placement>,
+}
+
+/// One thing of a run, as `film::state::Object` has it. A matrix is its
+/// scale, forward, left, up and position, in the level's space.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Body {
+    /// Its own through the run: it goes from where the last call had it.
+    pub id: u32,
+    /// Its object tag.
+    pub object: u32,
+    pub at: [f32; 13],
+    /// Its nodes, in its model's order; none draws it at rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<[f32; 13]>,
+    /// Its change colours, 0 to 1; its own tag's without them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colours: Option<[[f32; 3]; 4]>,
+}
+
+/// The longest a move of `level.bodies` takes, milliseconds.
+pub const BODIES_OVER: u32 = 1000;
+
+/// `level.bodies`'s params. With no `bodies` and nothing it `hides` the
+/// level is its placements again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BodiesParams {
+    /// The open they are in; refused for another.
+    pub serial: u64,
+    /// How long they take to get here from where the last call had them, at
+    /// most [`BODIES_OVER`]. At once without it.
+    #[serde(default)]
+    pub over_ms: u32,
+    /// The blocks whose placements are not drawn while the run is: it has
+    /// them where they are by then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hides: Vec<String>,
+    pub bodies: Vec<Body>,
+}
+
+/// One lens of a headset, where it is in the level.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Eye {
+    pub at: [f32; 3],
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    /// How far it sees to the left, right, up and down of `forward`: the
+    /// tangents, the left and the down one negative.
+    pub lens: [f32; 4],
+}
+
+impl Eye {
+    /// Why it cannot be looked through.
+    pub fn problem(&self) -> Option<&'static str> {
+        let all = self.at.iter().chain(&self.forward).chain(&self.up).chain(&self.lens);
+        if !all.clone().all(|v| v.is_finite()) {
+            return Some("a number that is not finite");
+        }
+        let [left, right, up, down] = self.lens;
+        if right - left < 0.01 || up - down < 0.01 {
+            return Some("a lens with no width or no height");
+        }
+        let ([a, b, c], [x, y, z]) = (self.forward, self.up);
+        let across = [b * z - c * y, c * x - a * z, a * y - b * x];
+        (across.iter().map(|v| v * v).sum::<f32>() < 1e-6).then_some("an up along its forward")
+    }
+}
+
+/// `level.eyes`'s params.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EyesParams {
+    /// The left one first, or one by itself; without any the picture is the
+    /// camera's again.
+    #[serde(default)]
+    pub eyes: Vec<Eye>,
 }
 
 /// `level.image`'s params.
@@ -374,6 +520,39 @@ impl Placement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bsp_picture_checks_camera_and_plan() {
+        assert!(method::ALL.contains(&"level.bsp_picture"));
+        let mut picture: BspPicture = serde_json::from_str(
+            r#"{"name":"first","bsp":0,"eye":[1,2,3],"forward":[1,0,0]}"#,
+        ).unwrap();
+        assert_eq!(picture.overhead, None);
+        picture.check().unwrap();
+        picture.forward = [0.0; 3];
+        assert!(picture.check().is_err());
+        picture.overhead = Some([1.0, 2.0, 25.0, -3.0]);
+        picture.check().unwrap();
+        let sent = serde_json::to_value(&picture).unwrap();
+        assert_eq!(serde_json::from_value::<BspPicture>(sent).unwrap(), picture);
+        for bad in [[0.0; 4], [1.0, 2.0, -1.0, 3.0], [1.0, 2.0, 3.0, f32::NAN]] {
+            picture.overhead = Some(bad);
+            assert!(picture.check().is_err());
+        }
+        picture.overhead = None;
+        picture.forward = [f32::INFINITY, 0.0, 0.0];
+        assert!(picture.check().is_err());
+    }
+
+    #[test]
+    fn a_body_crosses_the_wire_with_no_more_than_it_has() {
+        let body = Body { id: 1, object: 2, at: [1.0; 13], nodes: Vec::new(), colours: None };
+        let sent = serde_json::to_value(&body).unwrap();
+        assert_eq!(sent.as_object().unwrap().len(), 3, "{sent}");
+        assert_eq!(serde_json::from_value::<Body>(sent).unwrap(), body);
+        let none: BodiesParams = serde_json::from_str(r#"{"serial": 4, "bodies": []}"#).unwrap();
+        assert_eq!((none.over_ms, none.hides.len()), (0, 0));
+    }
 
     #[test]
     fn a_placement_crosses_the_wire_whole() {

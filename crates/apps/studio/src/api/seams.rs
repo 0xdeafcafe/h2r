@@ -54,7 +54,7 @@
 //!   ([`super::image_gen`]).
 //! - **Reviews**: `review.add`, `review.list`, `review.get`,
 //!   `review.resolve` and `review.wait` over the app's review list
-//!   (`app::review`), the Review panel's own ([`super::review`]).
+//!   (`app::review`), History's own ([`super::review`]).
 //! - **Scripts** (the open map's scripts, read): `script.list`,
 //!   `script.source`, `script.follow`, `script.uses`, `script.builtins` and
 //!   `script.doc` through `Action::Script` ([`super::scripts`]).
@@ -96,6 +96,10 @@
 //!   `voice_lines`, `voice_made` and `voice_cast`.
 //! - **New map**: `map.new` builds a starter map and opens it
 //!   ([`super::new_map`], `app::new_map`, the `starter_map` crate).
+//! - **Devices**: `device.target`, `device.play` and the rest of `device.*`
+//!   ([`super::devices`], `app::device_hub`).
+//! - **Export**: `map.check` and `map.export`, for this game or the original
+//!   Xbox ([`super::xbox`], `app::xbox`, the `workspace` crate's `xbox`).
 //!
 //! [`Action`]: crate::app::Action
 //! [`App::perform`]: crate::App::perform
@@ -165,6 +169,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::extract::ExtractApi));
     api.register(Box::new(super::campaign_evolved_import::EvolvedImportApi));
     api.register(Box::new(super::sandbox_preview::SandboxPreview));
+    api.register(Box::new(crate::sandbox_library::Library));
+    api.register(Box::new(super::sandbox_design::Design));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.
@@ -203,7 +209,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::fog::FogApi));
     // Ground and Paint: the level's own height sheet (app::terrain).
     api.register(Box::new(super::terrain::TerrainApi));
-    // view.aim: where the owner looks, the Chat's context every turn.
+    // view.aim: where the owner looks, the assistant's context every turn.
     api.register(Box::new(super::aim::AimApi));
     // tag.search: tags by plain words, name, type and game, across every
     // game's tags.
@@ -266,6 +272,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::events::Events));
     // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     api.register(Box::new(super::fonts::Fonts));
+    api.register(Box::new(super::controls::Controls));
     // Films & Screenshots: the owner's films and screenshots, and the film
     // player (docs/apps/studio/films.md).
     api.register(Box::new(super::films::Films));
@@ -279,6 +286,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::string_ids::StringIds));
     // tag.level.*: values for the open level alone (app/level_values.rs).
     api.register(Box::new(super::level_values::LevelValues));
+    // tag.own.*: a tag of its own for one use (app/own_tags.rs).
+    api.register(Box::new(super::own_tags::OwnTags));
     // model.damage.read: what damage does to a model (app/model_damage.rs).
     api.register(Box::new(super::model_damage::ModelDamage));
     // model.look.*: a look with its own health (app/model_view/own_health.rs).
@@ -293,6 +302,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
+    // Menus and HUD: the page's view, what it is drawn at, its screens and their strings.
+    api.register(Box::new(super::menus::Menus));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).
     api.register(Box::new(super::hud_kit::HudKit));
     // studio-modeling: the Modeling tool's targets, meshes, edits and check.
@@ -314,10 +325,12 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::image_gen::ImageGenApi));
     // Asset makers: make one like this, make with code.
     api.register(Box::new(super::asset_maker::AssetMaker));
+    // The assistant's conversations, and its questions for the owner.
+    api.register(Box::new(super::assistant::AssistantApi));
     // The link to the user's Codex account, and New asset made with it.
     api.register(Box::new(super::codex::CodexApi));
     api.register(Box::new(super::new_asset::NewAssetApi));
-    // review.*: work left for the owner's verdict in the Review panel
+    // review.*: work left for the owner's verdict in History
     // (app::review).
     api.register(Box::new(super::review::ReviewApi));
     // The Scripts tool: the open map's scripts read, links and builtins.
@@ -359,6 +372,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::ui_setting::UiSetting));
     // The Screen bench's screens, flow and the owner's three rules (api/ui_rules.rs).
     api.register(Box::new(super::ui_rules::UiRules));
+    // How every screen links to the others, the ways between two and what is
+    // wrong with them (app::ui_flow).
+    api.register(Box::new(super::ui_flow::UiFlow));
     // uik-edit: the UI Screens tool's canvas edits, undo, save and filmstrip
     // (app::ui_screens::edit).
     api.register(Box::new(super::ui_edit::UiEdit));
@@ -396,6 +412,7 @@ pub fn register(api: &mut Api) {
     // structure.import, .get and .export: a mesh file as a map's structure,
     // what was imported, and a structure BSP written as a GLB.
     api.register(Box::new(super::structure::Structure));
+    api.register(Box::new(super::upscale::Upscale));
     // building.*: buildings made of the disc's whole structures, offered,
     // changed in hand and stood in the open map.
     api.register(Box::new(super::building::Building));
@@ -411,6 +428,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::concepts::ConceptApi));
     // Chosen concept to look (docs/apps/studio/concepts.md, "Flow 3").
     api.register(Box::new(super::look::LookApi));
+    #[cfg(all(feature = "native", debug_assertions))]
+    api.register(Box::new(super::look_values::LookValues));
     // The Light tool's bake, the paired game's lightmap reload and the
     // map's lightmap recipe (docs/apps/studio/light-lens.md, "Bake").
     api.register(Box::new(super::light_bake::LightBakeApi));
@@ -423,7 +442,7 @@ pub fn register(api: &mut Api) {
     // Voices: game characters cloned from the disc: datasets, the local
     // model's jobs and lines (app::voices).
     api.register(Box::new(super::voice_clone::VoiceClone));
-    // New lines: a character's clone says a line the disc lacks, the Chat
+    // New lines: a character's clone says a line the disc lacks, the assistant
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
     api.register(Box::new(super::voice_screen::VoiceScreen));
@@ -433,6 +452,11 @@ pub fn register(api: &mut Api) {
     // map.new: File > New scenario, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));
+    // map.check, map.export: what the open level is on the original Xbox, and
+    // its file for that game or this one (app::xbox).
+    api.register(Box::new(super::xbox::XboxMap));
+    // device.*: playing on the person's own devices (app::device_hub).
+    api.register(Box::new(super::devices::Devices));
     api.register(Box::new(super::scenery::Scenery));
     // history.*: the authoring folder's Git history, status, diff, stage,
     // commit, restore and per-asset log (workspace::history).

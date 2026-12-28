@@ -78,31 +78,41 @@ impl LevelLight {
 
 #[cfg(test)]
 mod tests {
-    use sky_edit::presets;
+    use sky_edit::{Backdrop, Kind, Layer, Orb, Place, Sky, presets};
 
     use super::*;
 
-    fn at(name: &str) -> LevelLight {
-        let sky = presets::named(name).unwrap();
-        let hour = sky.day.hour(0.0);
+    fn at(sky: &Sky, hour: f32) -> LevelLight {
         LevelLight::of(&sky.at(hour, 0.0, None).unwrap().light())
+    }
+
+    fn night() -> Sky {
+        let orb = Orb { lit: false, ..Orb::new(Place::At { azimuth: 75.0.into(), up: 30.0.into() }, 6.0) };
+        let moon = Layer { tint: [0.8, 0.15, 0.04].into(), ..Layer::new("moon", Kind::Moon(orb)) };
+        let mut sky = Sky { backdrop: Backdrop::Plain([0.01, 0.015, 0.02].into()), layers: vec![moon], ..Sky::default() };
+        sky.sun.glow = 0.0.into();
+        sky.light.moon = 0.6.into();
+        sky
     }
 
     #[test]
     fn a_days_light_goes_dim_and_warm_under_a_low_orange_moon() {
-        let (day, moon) = (at("clear day"), at("harvest moon"));
+        let (day, moon) = (at(&presets::named("clear day").unwrap(), 13.0), at(&night(), 0.0));
         assert!(day.sun && !moon.sun && moon.power > 0.05);
         assert!(day.over(&day).iter().all(|v| (v - 1.0).abs() < 1e-5) && day.is(&day) && !day.is(&moon));
         let [r, g, b] = moon.over(&day);
         assert!((0.15..0.75).contains(&r) && r > g * 1.2 && r > b * 1.2, "{r} {g} {b}");
-        assert!((moon.azimuth - 20.0).abs() < 0.1 && (moon.up - 17.0).abs() < 0.1);
+        assert!((moon.azimuth - 75.0).abs() < 0.1 && (moon.up - 30.0).abs() < 0.1);
     }
 
     #[test]
     fn a_sky_with_nothing_up_still_gives_its_own_light() {
-        let mut sky = presets::named("harvest moon").unwrap();
+        let mut sky = night();
         sky.layers.clear();
-        let light = LevelLight::of(&sky.at(23.0, 0.0, None).unwrap().light());
-        assert!(light.power == 0.0 && light.fill[2] > light.fill[1], "{light:?}");
+        let light = at(&sky, 0.0);
+        assert_eq!(light.power, 0.0);
+        for (got, want) in light.fill.into_iter().zip([0.01, 0.015, 0.02].map(shown)) {
+            assert!((got - want).abs() < 1e-5, "{light:?}");
+        }
     }
 }

@@ -26,6 +26,7 @@ impl Guide {
         scroll(ui, &format!("##guide-{START}"), cx.room, || {
             let mut pen = Pen::here(ui);
             let left = pen.x;
+            let start = pen.y;
             let far = match done.iter().filter(|d| **d).count() {
                 4 => "All four are done".to_owned(),
                 n => format!("{n} of 4 done"),
@@ -40,6 +41,7 @@ impl Guide {
                 .collect();
             to = pen.put(ui, |w| prose::step_cards(ui, &cards, &done, w));
 
+            let make = pen.y;
             let title = "What do you want to make?";
             if start::title_width(ui, title) + ui.calc_text_size(NOTE)[0] + 3.0 * start::INSET <= pen.w {
                 pen.put(ui, |w| start::section_note(ui, title, NOTE, w));
@@ -67,14 +69,29 @@ impl Guide {
                     off: offs[n].as_deref(),
                 })
                 .collect();
+            let grid = pen.y;
             hit = pen.put(ui, |w| prose::make_cards(ui, &cards, w));
+            if let Some(target) = self.jump.take() {
+                let top = match target {
+                    0 => start,
+                    1 => make,
+                    n => {
+                        let rows = TOPICS.len().div_ceil(self.across);
+                        grid + (pen.y - grid) * ((n - 2) / self.across) as f32 / rows as f32
+                    }
+                };
+                ui.set_scroll_y(top - start);
+            }
             end_at(ui, [left, pen.y]);
         });
         if let Some(n) = to {
             first::go(cx, n);
         }
         match hit {
-            Some(MakeHit::Pick(n)) => self.picked = n,
+            Some(MakeHit::Pick(n)) => {
+                self.picked = n;
+                if !self.fit { cx.show_pane(super::OPENS); }
+            }
             Some(MakeHit::Read(n)) => {
                 self.picked = n;
                 show(cx.app, TOPICS[n].page);

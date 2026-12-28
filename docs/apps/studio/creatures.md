@@ -22,7 +22,7 @@ every number is one the game's own flock step reads.
 ## The tool
 
 ```text
- [flock][comes from][goes to][area] | [move][turn][size] | snap | [going about]
+ [flock][comes from][goes to][area] | [move][turn][size] | snap | [pause][restart][show flight]
  +--------------------------------------+  +-- Flock ------------------+
  | the World                            |  | Name, Creature [picture]  |
  |        +- - - - - - - - +            |  | How many                  |
@@ -30,7 +30,7 @@ every number is one the game's own flock step reads.
  |        :      ~ ~    (o):            |  | Come from, Go to          |
  |        +- - - - - - - - +            |  | What they do              |
  +--------------------------------------+  | In the game               |
- | What they do (the graph)  | Flocks   |  +---------------------------+
+ | What they do                         |  +---------------------------+
  +--------------------------------------+
 ```
 
@@ -61,7 +61,10 @@ at one side and has an end at the other.
 | F, Delete, Cmd+D | goes to it, takes it out, puts one like it beside it |
 | Escape | drops what is picked, then puts the tool away |
 
-They go about while the tool is in hand and **Going about** is on. With another
+**Show flight** draws up to eight seconds of one animal's actual preview
+positions in the selected flock. Edit the entry, exit or rules to change
+its route. The dots have no handles. **Pause** holds the preview and its
+history. **Restart** clears the path and repeats the seed. With another
 tool in hand they stand as they are after 10 seconds, so a picture taken twice is
 the same. A number dragged while they move is seen at work at once.
 
@@ -83,7 +86,8 @@ the same. A number dragged while they move is seen at work at once.
 | Take a line off a rule, or **Stop it** | stops doing that. The node stays, and joined again it is as strong as it was |
 | Pull a line out of a place on **Turn**, or **Add a rule** | starts doing that, with the numbers of a way of going about that has it |
 | Delete a node | is without the rule |
-| Press a number | shows its field in the Flock pane |
+| Press a rule | shows its fields beside the rule ticks in the Flock pane |
+| Press Speed | opens the speed settings. In a short or narrow graph the creature carries the speed control |
 | Press the creature | opens its own tag |
 | **Like** | takes all the numbers of one way of going about |
 
@@ -107,7 +111,15 @@ picked in the graph. What is wrong is said at the top, and as a count in the
 status bar: no place to come from, an end no rule makes for, an area that is
 gone. With no flock picked the pane has what the next one is.
 
-The Flocks pane lists every flock of the level, with a search.
+Choose a flock in **Level → Flocks** to take the Creature tool.
+**Level** stays in front. The **Flocks** tab beside it searches the list.
+The count in the status bar follows the current BSP. Pick a flock to
+see its numbered entries and exits. The right pane keeps the population
+and the selected rule's values together. The maximum controls the population.
+The stored minimum has no confirmed effect. F2 edits the
+focused row's name. Return keeps the name in the list or in the Flock pane,
+and Escape puts it back. A blank or taken name shows why beside the draft
+(`creatures/list.rs`, `creatures/form.rs`).
 
 ### What they are
 
@@ -150,7 +162,7 @@ The tool, its panes and the preview are the ones here. What differs:
 | `creature.kinds` | the level's creatures, the ways of going about, the rules and the numbers with their units |
 | `creature.select {flock?, source?, sink?, show?}` | picks one, or nothing |
 | `creature.edit {op, ...}` | `add`, `set`, `source`, `sink`, `remove`, `copy`, each one undo step |
-| `creature.tool {placing?, creature?, manner?, moving?}` | what the next press puts down |
+| `creature.tool {placing?, creature?, manner?, moving?, flight?, restart?}` | placement settings, motion and flight history. Set `restart` to true to reset the preview |
 | `check.run {what: "creatures"}` | what keeps a flock from doing in the game what it says |
 
 `creature.edit` says a box by the middle of its floor, its size along, across and

@@ -11,7 +11,42 @@ use crate::api::checks::Severity;
 
 pub(super) const RING_LINES: usize = 1024;
 
+/// One finished solver page. Keep the decoded picture with its log line,
+/// so the two panes can share it and eviction bounds the memory in use.
+pub(crate) struct BakePage {
+    pub area: u16,
+    pub tier: String,
+    pub index: usize,
+    pub done: usize,
+    pub total: usize,
+    pub picture: Option<std::sync::Arc<crate::app::map_pack::Picture>>,
+}
+
+impl BakePage {
+    fn read(line: &str) -> Option<Self> {
+        let mut words = line.strip_prefix("lightmaps: page ")?.split_ascii_whitespace();
+        let area = words.next()?.parse().ok()?;
+        let tier = words.next()?.to_owned();
+        let index = words.next()?.parse().ok()?;
+        let done = words.next()?.parse().ok()?;
+        let total = words.next()?.parse().ok()?;
+        if done == 0 || done > total { return None; }
+        let picture = if let Some(w) = words.next() {
+            let w: usize = w.parse().ok()?;
+            let h: usize = words.next()?.parse().ok()?;
+            let hex = words.next()?;
+            if !(1..=16).contains(&w) || !(1..=16).contains(&h)
+                || hex.len() != 8*w*h || !hex.is_ascii() || words.next().is_some() { return None; }
+            let pixels = (0..hex.len()).step_by(8)
+                .map(|i| u32::from_str_radix(&hex[i..i+8], 16).ok()).collect::<Option<Vec<_>>>()?;
+            Some(std::sync::Arc::new(crate::app::lightmaps_view::thumbnail(&pixels, w, h)))
+        } else { None };
+        Some(Self { area, tier, index, done, total, picture })
+    }
+}
+
 pub(super) struct JobLine {
+    pub page: Option<BakePage>,
     pub seq: u64,
     pub stream: &'static str,
     pub text: String,
@@ -20,7 +55,14 @@ pub(super) struct JobLine {
 
 impl JobLine {
     pub fn json(&self) -> Value {
-        json!({"seq":self.seq,"at":self.at,"stream":self.stream,"text":self.text})
+        let mut row = json!({"seq":self.seq,"at":self.at,"stream":self.stream,"text":self.text});
+        if let Some(p) = &self.page {
+            row["step"] = json!({"name":self.text,"area":p.area,"tier":p.tier,"page":p.index,
+                "done":p.done,"total":p.total,"partial":p.picture.is_some()});
+        } else if let Some(step) = bake_step(&self.text) {
+            row["step"] = step;
+        }
+        row
     }
 
     fn diagnostic(&self) -> Option<Severity> {
@@ -62,7 +104,14 @@ impl Ring {
             self.lines.pop_front();
         }
         self.last += 1;
+        let page = BakePage::read(&text);
+        let text = if let Some(p) = &page {
+            format!("Bake sheet {} ({} of {})", p.index + 1, p.done, p.total)
+        } else if text.starts_with("lightmaps: page ") {
+            "The baker sent an unreadable sheet".into()
+        } else { text };
         self.lines.push_back(JobLine {
+            page,
             seq: self.last,
             stream,
             text,
@@ -269,4 +318,44 @@ mod tests {
         assert_eq!(ring.json(2)["lines"][0]["seq"], 3);
         assert_eq!(ring.json(3)["lines"], json!([]));
     }
+}
+
+/// Only report steps the tool actually announced. Sequence and time live
+/// on the enclosing line, including in the saved log.
+fn bake_step(text: &str) -> Option<Value> {
+    use level_light::rebake_job::{Line, parse_line};
+    let (name, bsp, preview) = match parse_line(text) {
+        Line::Booting => ("Read level files", None, false),
+        Line::Starting { bsp } => ("Bake lighting", Some(bsp), false),
+        Line::Transport { bsp } => ("Trace reflected light", Some(bsp), false),
+        Line::Preview { bsp } => ("Write preview", Some(bsp), true),
+        Line::Ended { bsp, status } => (if status == "kept" { "Keep existing light" } else { "Write lightmaps" }, Some(bsp), true),
+        Line::NoLightmap { bsp } => ("No lightmap in this area", Some(bsp), false),
+        Line::Progress { percent, left_s } => return Some(json!({"percent":percent,"left_s":left_s})),
+        Line::Failed { bsp: Some(bsp), .. } => ("Bake failed", Some(bsp), false),
+        _ => return None,
+    };
+    Some(json!({"name":name, "area":bsp, "preview":preview}))
+}
+
+#[test]
+fn a_sheet_keeps_its_picture_out_of_the_printed_log() {
+    let mut ring = Ring::new(1);
+    ring.push("stdout", "lightmaps: page 2 draft 0 1 4 1 1 12345678".into());
+    let line = &ring.json(0)["lines"][0];
+    assert_eq!(line["step"]["partial"], true);
+    assert_eq!(line["step"]["total"], 4);
+    assert!(!line["text"].as_str().unwrap().contains("12345678"));
+    assert!(BakePage::read("lightmaps: page 2 draft 0 1 4 16 16 a").is_none());
+}
+
+#[test]
+fn lighting_events_keep_the_source_sequence_and_preview_area() {
+    let line = JobLine { page: None, seq: 9, at: 101, stream: "stdout", text: "lightmaps: mine BSP 1 standard: baked in 2 s, 12 bytes".into() };
+    let v = line.json();
+    assert_eq!(v["seq"], 9);
+    assert_eq!(v["step"]["area"], 1);
+    assert_eq!(v["step"]["preview"], true);
+    assert_eq!(bake_step("lightmaps: progress 26%, about 8 s left").unwrap()["left_s"], 8);
+    assert!(bake_step("unrelated log line").is_none());
 }

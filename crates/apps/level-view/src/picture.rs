@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use agent_proto::picture::{
     OpenParams, Opened, PictureCamera, PictureEvent, Ring, SlotMeta, Transport, fit, scale_rgba,
 };
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use agent_proto::picture_surface::SurfaceBlock;
 use agent_proto::{Notification, RpcError, code};
 
@@ -48,7 +48,7 @@ pub struct Frame {
 
 enum Out {
     Ring(Ring),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Surface {
         block: SurfaceBlock,
         pair: Option<surfaces::Made>,
@@ -60,7 +60,7 @@ impl Out {
     fn read_ack(&self) -> u64 {
         match self {
             Out::Ring(ring) => ring.read_ack(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Out::Surface { block, .. } => block.read_ack(),
         }
     }
@@ -103,7 +103,7 @@ impl Drop for Entry {
     fn drop(&mut self) {
         match &self.out {
             Out::Ring(ring) => ring.mark_closed(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Out::Surface { block, .. } => block.mark_closed(),
         }
         let _ = std::fs::remove_file(&self.path);
@@ -148,9 +148,9 @@ impl Pictures {
 
     /// Pictures of what `device` draws, where the game keeps its own.
     pub fn of(device: &wgpu::Device) -> Self {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let no_surface = gfx::surface::SharedSurface::supported(device).err();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let no_surface = {
             let _ = device;
             Some(agent_proto::picture_surface::NO_SURFACE.to_owned())
@@ -187,7 +187,7 @@ impl Pictures {
                 ));
             }
         };
-        std::fs::create_dir_all(&self.dir)
+        agent_proto::picture::files_dir(&self.dir)
             .map_err(|e| unavailable(format!("creating {}: {e}", self.dir.display())))?;
         let mut inner = self.lock();
         inner.next_id += 1;
@@ -319,7 +319,7 @@ impl Pictures {
                     );
                     size
                 }
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows))]
                 Out::Surface {
                     block,
                     pair,
@@ -351,7 +351,7 @@ impl Pictures {
                 (e.events)(line);
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = HELD;
         Ok(again)
     }
@@ -359,7 +359,7 @@ impl Pictures {
 
 fn make(transport: Transport, path: &Path, width: u32) -> std::io::Result<Out> {
     match transport {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         Transport::Surface => Ok(Out::Surface {
             block: SurfaceBlock::create(path)?,
             pair: None,
@@ -381,7 +381,7 @@ pub fn read_rgba(ctx: &gfx::GfxContext, frame: &Frame) -> Result<Vec<u8>, String
     .map(|(rgba, _)| rgba)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod surfaces {
     use std::time::Duration;
 
@@ -508,6 +508,7 @@ mod tests {
             width: Some(64),
             fps: None,
             transport: Some(Transport::Ring),
+            asked: None,
         }
     }
 

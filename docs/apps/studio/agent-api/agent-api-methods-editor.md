@@ -15,6 +15,7 @@ Switch: `H2_STUDIO` (the socket path).
 | `project` | `list`, `read {project, closure?}`, `build {project}`: projects over the tree ([Projects and edit files](agent-api-workspace.md#projects-and-edit-files)) |
 | `edits` | `list`, `check {project}`, `set {file, tag, path, value, project?}`: edit files over the tree ([Projects and edit files](agent-api-workspace.md#projects-and-edit-files)) |
 | `doc` | `list`, `open {map \| path \| package \| variant \| playlists}` (`variant` is `{builtin}`, `{saved}`, `{new}` or `{script}`), `save {replace_map_variants?}`, `save_as {path, replace_map_variants?}`, `diff`, `undo`, `redo`, `close` (`undo`, `redo` and `close` also take a tag tab's id) |
+| `look` | `values {}`, `set {name, value}`, `reset {name?}` ([Live values](#live-values)) |
 | `profiler` | `status`, `show {recording?, against?, view?, by?, line_fps?, frame?, hitch?, hold?, sample?, page?}`, `watch {seconds}`, `frames`, `frame {frame}`, `costs {by?}`, `hitches`, `drawing {look?}`, `memory`, `record`, `stop`, `keep`, `recordings`, `open {path}`, `compare {recording, against, by?}`, `good`, `rename`, `delete`, `go {object, tag?}`: the running game's frame times and recordings of them ([Profiler](../design/profiler.md)) |
 | `vr` | `status`, `show`, `watch {seconds}`, `frames`, `frame {n}`, `measure`, `keep`, `runs`, `rename`, `delete`, `compare {run, against}`, `pacing {set?, usual?}`, `hold`, `setting {key, value}`, `undo {redo?}`, `save`, `discard`: the headset's eye frames, how weapons are held and the stream's pacing ([VR page](agent-api-pairing.md)) |
 | `shell` | `tabs`, `open {tag?, map?, discard?}`, `focus {doc}`, `close {doc, discard?}`: the document tabs ([Document tabs](agent-api.md#document-tabs)) |
@@ -37,11 +38,11 @@ Switch: `H2_STUDIO` (the socket path).
 | `markers` | `list {kind?, layer?}`, `render {kind?, team?, area?, view?, size?, out?}`, `area.set {id, area}`, `area.convert {id}`: the game type markers of the open map, their areas, and the marker shapes drawn on a grid ([Game type markers](agent-api-extensions.md#game-type-markers)) |
 | `nav` | `status`, `back`, `forward`, `go` (the inspector's history); `pathfinding {bsp?, offset?, limit?}`, `bots {wait?, polys?, links?, spots?, offset?, limit?}`, `pick {origin, dir}` or `pick {point, within?}` (with `layer?`, `shown?`, `select?`) or `pick {kind, index, focus?}` (the Navigation layers) |
 | `ground` | `status {offset?, limit?}`, `build {wait?, offset?, limit?}`: the open map's AI ground ([AI ground](agent-api-extensions.md#ai-ground)) |
-| `map` | `new {name, kind?, replace?}`: File > New scenario, a starter map built and opened ([New maps](agent-api-extensions.md#new-maps)); short form `new-map <name> [multiplayer\|campaign]` |
-| `playtest` | `static {wait?}`: the open map's static checks and each built-in game type's readiness ([playtest.md](../playtest.md#static-checks)); `run {preset?, game_types?, seeds?, minutes?, bots?, compare_to?}`, `status {run?}`, `result {run?, game_type?, measure?}`, `compare {a?, b?, game_type?}`, `cancel {run?}`: headless bot matches on the open map and their measures ([playtest.md](../playtest.md#what-a-run-is)) |
+| `map` | `new {name, kind?, replace?}`: File > New scenario, a starter map built and opened ([New maps](agent-api-extensions.md#new-maps)); short form `new-map <name> [multiplayer\|campaign]`; `replaced {map?}`, `bring_back {map?, id?}`: the maps others took the place of, and one of them back |
+| `playtest` | `static {wait?}`: the open map's static checks and each built-in game type's readiness ([playtest.md](../playtest.md#static-checks)); `run {preset?, game_types?, script?, seeds?, minutes?, bots?, films?, compare_to?}`, `status {run?}`, `result {run?, game_type?, measure?}`, `compare {a?, b?, game_type?}`, `matches {run?, match?}`, `watch {run?, match?, play?, at?, speed?, kill?, newest?, pace?, close?}`, `level {action?, ...}`, `kinds`, `cancel {run?}`: headless bot matches on the open map and their measures ([playtest.md](../playtest.md#what-a-run-is)) |
 | `train` | `setup {maps?, rival?, rewards?, moves?, ...}`, `start`, `pause`, `stop`, `resume`, `status`, `step {step?, show?}`, `runs`, `open {run}`, `watch {step?, round?, play?, at?, speed?, kill?, close?}`, `save {name, step?}`, `models`, `compare {a?, b?, rounds?, stop?}`, `play {clanker, count?, team?}`: training clankers ([Clanker training](agent-api-extensions.md#clanker-training)) |
 | `play` | `state`: `idle`, `booting`, `playing` or `warm` ([Play and the warm game](../game-view.md#play-and-the-warm-game)) |
-| `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?, game_start?, live_world?, game_audio?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
+| `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?, game_start?, warm_up?, live_world?, game_audio?}`, `need {for?}`, `cost`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
 | `tune` | `plan {edits}`, `apply {edits, refresh?, wait?, label?, file?, project?}`, `keep {id?, all?, file, project?}`, `drop {id?}` ([Live edits in one call](agent-api-live.md)) |
 | `mirror` | `status`, `objects {kind?, near?, limit?, at_tick?}`, `pick {from? \| ray?}`, `aim_select {enabled?}`, `camera {mode?, target?}`, `player {to, facing?}`, `pending`, `apply {what, at?, peers?}` |
 | `view` | `camera {yaw, pitch, distance, target, focus, all, fly_speed}`, `aim` (where the owner looks: [Where the owner looks](#where-the-owner-looks)), `snapshot {out, size, camera, projection?, axis?, span?, clip?, scale_bar?}`, `stats`, `layers {set?, preset?, solo?, transparent_geometry?, xray?, all_labels?, areas?, filter?, diff?}` ([Viewport layers and render stats](agent-api-pairing.md)) |
@@ -86,10 +87,29 @@ Notes on some:
   `problems.list` lists them under area `flags`.
   `scenario.add` and `.duplicate` are refused where the block
 
+## Live values
+
+Native debug Studio exposes the [component kit's live values](../component-kit.md#live-values)
+on its ordinary socket. These methods use the Studio data directory and
+work with no level open.
+
+| Method | Params | Result |
+|---|---|---|
+| `look.values` | `{}` | `{file, ready, values: [{name, kind, built, value, overridden, ends}], problems, last_write}`. The current value is in `value`. Numeric `ends` give the inclusive range in points. Colour values carry four channels from 0 to 1 and have null `ends`. `ready` is true after the first read attempt. |
+| `look.set` | `{name, value}`, for example `{"name":"size.BUTTON","value":24}` | `{queued}`, the ID of the queued write. |
+| `look.reset` | `{name?}`. Omit the name to delete the override file. | `{queued}`, the ID of the queued write. |
+
+The worker writes asynchronously. `look.values` reports the latest
+completed write as `last_write: {id, ok, error}`, or null before a write
+finishes. `error` is null on success. Unknown names, wrong types and
+numbers outside the allowed range return `INVALID_PARAMS`. An
+unavailable worker returns `REFUSED`. A malformed file line appears
+with its line number in `problems`.
+
 ## Where the owner looks
 
 `view.aim` (`api/aim.rs`) reads where the viewport looks, changing
-nothing: what "here" means when the owner asks the [Chat](../studio-chat.md)
+nothing: what "here" means when the owner asks the [assistant](../assistant.md)
 to place something.
 
 | Field | What it is |

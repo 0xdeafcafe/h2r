@@ -128,6 +128,23 @@ fn a_sky_that_cannot_be_built_says_why() {
     refused(level(&[DUSK]), &[package("mine", &own, None)], "spire.glb");
 }
 
+/// A level without the game's sky template, on a machine with no tag tree to
+/// bring it from, has the sky on the surfaces' template, and the build says
+/// what that does.
+#[test]
+fn a_sky_the_levels_fog_dims_is_said() {
+    let mut set = level(&[DUSK]);
+    let report = build(&mut set, &[package("mine", &Sky::default(), None)], &target(), None).unwrap();
+    assert!(!report.skipped.iter().any(|s| s.contains("fog dims")), "{:?}", report.skipped);
+
+    let mut set = level(&[DUSK]);
+    let stem = h1_convert::shad::SKY_PICTURE.stem;
+    let had = set.slots.iter_mut().find(|s| s.name.as_deref() == Some(stem)).expect("the level has it");
+    had.name = Some(h1_convert::shad::ONE_ALPHA_ENV.stem.into());
+    let report = build(&mut set, &[package("mine", &Sky::default(), None)], &target(), None).unwrap();
+    assert!(report.skipped.iter().any(|s| s.contains("fog dims")), "{:?}", report.skipped);
+}
+
 /// With no tag tree the pieces cut from other levels are left out, and the
 /// build says which.
 #[test]

@@ -46,7 +46,7 @@ use live_hle::signin::{Phase, Prompt};
 use runtime::guest::Permissions;
 use runtime::{CpuAbi, ExecCtx, GuestFault, Runtime, TransferAbi, abi};
 
-use crate::account_screen::{LINE_CHARS, layout, recovery_lines, wrap};
+use crate::dialog_text::{LINE_CHARS, layout, recovery_lines, wrap};
 use crate::list_class::{self, Action, Button, Buttons, ListClass, LiveText, Rows, TextBlock};
 use crate::signin_keyboard::{self as keyboard, Field, Typing};
 use crate::ui::{Chosen, LABEL_SLOT};
@@ -532,6 +532,7 @@ pub fn dialog_for(
         text: entry.code().chars().map(String::from).collect(),
         cursor,
         gap_after: Some(DIGITS / 2 - 1),
+        top: crate::ui_kit::dialog::CELL_TOP,
     };
     let dialog = |body: String, cells: Option<Cells>, status: Option<String>| DialogSpec {
         body,
@@ -631,7 +632,7 @@ pub fn dialog_for(
             "Write this down".into(),
             vec![a("Done")],
             dialog(
-                crate::account_screen::recovery_lines(info, now).join("\n"),
+                crate::dialog_text::recovery_lines(info, now).join("\n"),
                 None,
                 None,
             ),
@@ -1452,7 +1453,7 @@ mod tests {
                 assert!(label.len() <= LINE_CHARS, "{label}");
                 let lines: Vec<&str> = body.split("\r\n").collect();
                 assert!(
-                    lines.len() <= crate::account_screen::MAX_LINES,
+                    lines.len() <= crate::dialog_text::MAX_LINES,
                     "{phase:?}: {body}"
                 );
                 for l in &lines {

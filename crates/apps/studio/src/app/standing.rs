@@ -22,6 +22,8 @@ use scenario_edit::geometry::{self, Bounds, Camera, Vec3};
 use starter_map::Kind;
 use starter_map::placed::{Add, Building, Change, Pack, Placed, Placements, Sketch, Stand, Summary, keep_waiting, load_waiting};
 
+mod over;
+
 use super::shell::Page;
 use super::{App, ToolKind};
 use crate::play::warm::PlayState;
@@ -154,6 +156,15 @@ impl Standing {
             took: self.took,
             ..Standing::default()
         };
+    }
+
+    /// Another map is called `name` now: where structures stand is read again,
+    /// and no step is left.
+    pub(super) fn forget(&mut self, name: &str) {
+        if self.package.as_deref() == Some(name) {
+            self.leave();
+            self.seen = None;
+        }
     }
 
     /// The map came back built another way than was asked for here, by the
@@ -417,6 +428,7 @@ impl App {
         let turn = super::structure_shelf::facing(at, self.session.camera().eye());
         let change = Change { add: vec![Add { key: key.to_owned(), at, turn }], ..Change::default() };
         let ids = self.change_structures(format!("stand {name}"), |all| all.change(&pack.index, &change))?;
+        self.structure_shelf.picked = None;
         self.pick_structure(ids.first().copied());
         self.info(format!("{name} stands there: {}", self.stage().words()));
         Ok(())

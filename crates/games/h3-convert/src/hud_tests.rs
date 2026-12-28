@@ -378,6 +378,34 @@ fn the_left_ammo_panel_draws_only_on_its_own_pass_and_respects_hidden_zoom() {
 }
 
 #[test]
+fn weapon_pictures_keep_each_pass_and_leave_the_other_panel_sprites_alone() {
+    let panel = |name, picture, hand, x| {
+        collection(name, "weapon_stats", Some(place("top_right", [0.0; 2], [x, 6.0], [1.0; 2])), vec![
+            widget(picture, "simple", "zero", Some(place("parent", [1.0, -1.0], [0.0; 2], [0.7; 2])), &[hand, "hidden_state.zoomed"]),
+            widget("divider", "simple", "zero", None, &[hand]),
+        ])
+    };
+    let plan = plan_weapon(&Chud { collections: vec![
+        panel("ammo_area", "scematic", "weapon_armed_state.right_hand", -20.0),
+        panel("ammo_area_left", "schematic", "weapon_armed_state.left_hand", -40.0),
+        panel("backpack", "scematic", "weapon_armed_state.backpack", -60.0),
+    ] });
+    assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    for (pair, slot) in plan.pieces.chunks_exact(2).zip([1, 2, 4]) {
+        let picture = &pair[0];
+        assert_eq!(picture.role, Role::WeaponPicture);
+        assert_eq!(pair[1].role, Role::Static);
+        assert_eq!(picture.offset, pair[1].offset);
+        assert_eq!((picture.registration, picture.scale, picture.sequence), ([1.0, 0.0], [0.7 * SCALE; 2], 2));
+        for pass in [1, 2, 4] {
+            assert_eq!(weapon_visible(picture, 0x40, pass), pass == slot);
+            assert!(!weapon_visible(picture, 0x80, pass));
+        }
+    }
+    assert_eq!(plan.pieces.len(), 6);
+}
+
+#[test]
 fn a_stowed_weapons_icon_shows_on_the_backpack_pass_and_unsupported_gates_are_losses() {
     let mut backpack = collection("backpack", "weapon_stats", Some(place("top_right", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
         widget("scematic", "simple", "zero", Some(place("parent", [1.0, -1.0], [0.0, 72.0], [0.7, 0.7])), &["unit_zoom_state.unzoomed", "weapon_armed_state.backpack", "hidden_state.zoomed"]),
@@ -610,6 +638,7 @@ fn disc_the_assault_rifles_hud_shows_its_stowed_icon_on_the_backpack_pass() {
     let plan = plan_weapon(&read(&mut m, id).unwrap());
     let icons: Vec<_> = plan.pieces.iter().filter(|p| p.name == "scematic").collect();
     let [stowed, active] = &icons[..] else { panic!("{icons:?}") };
+    assert!(icons.iter().all(|p| p.role == Role::WeaponPicture));
     assert!(weapon_visible(stowed, 0x40, 4) && !weapon_visible(stowed, 0x40, 1));
     assert!(weapon_visible(active, 0x40, 1) && !weapon_visible(active, 0x40, 4));
     assert!(!weapon_visible(stowed, 0x80, 4) && !weapon_visible(active, 0x80, 1));
@@ -618,6 +647,45 @@ fn disc_the_assault_rifles_hud_shows_its_stowed_icon_on_the_backpack_pass() {
     let count = plan.pieces.iter().find(|p| p.name == "ammo_count").unwrap();
     assert_eq!((count.anchor, count.role), (Anchor::TopRight, Role::Count(input::RESERVE_COUNT)));
     assert_eq!((count.offset, count.justify), ((-85, -4), 1), "reserve ink centred at (-85, 7)");
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_weapon_pictures_are_named_only_when_they_have_standalone_images() {
+    use map::build::FixupKind;
+    use h1_objects::health_hud::{BITMAP_WIDGET_SIZE, NHDT_BITMAP_WIDGETS, widget};
+
+    let Some(mut m) = guardian() else { return };
+    let path = r"ui\chud\assault_rifle";
+    let id = m.find_tag(path, h3_map::FourCc::new("chdt").unwrap()).unwrap();
+    let mut plan = plan_weapon(&read(&mut m, id).unwrap());
+    plan.pieces.retain(|p| p.role == Role::WeaponPicture);
+    assert_eq!(plan.pieces.len(), 2);
+    let shaders = Shaders::default();
+    for baked in [false, true] {
+        let (out, skipped) = nhdt(&m, &plan, path, "halo3\\", &shaders, |p, source| {
+            baked.then(|| TagKey::new(FourCC(*b"bitm"), format!("{}_test_picture_{}", source.path, p.state[4])))
+        }).unwrap();
+        assert!(skipped.is_empty());
+        let bitmaps = out.root.fixups.iter().find_map(|f| match &f.kind {
+            FixupKind::Block { child, .. } if f.offset as usize == NHDT_BITMAP_WIDGETS => Some(child),
+            _ => None,
+        }).unwrap();
+        for (i, p) in plan.pieces.iter().enumerate() {
+            let at = i * BITMAP_WIDGET_SIZE;
+            let fixup = |field| bitmaps.fixups.iter().find(|f| f.offset as usize == at + field).map(|f| &f.kind);
+            let reference = |field| match fixup(field) {
+                Some(FixupKind::TagRef(id)) => out.refs.key(*id).unwrap(),
+                _ => panic!("missing widget reference at {field:#x}"),
+            };
+            let name = if baked { WEAPON_PICTURE_WIDGET } else { p.name.as_str() };
+            assert_eq!(fixup(0), Some(&FixupKind::StringId(name.into())));
+            assert_eq!(reference(widget::SHADER), if baked { &shaders.tinted } else { &shaders.plain });
+            assert_eq!(reference(widget::BITMAP).path.contains("_test_picture_"), baked);
+            assert_eq!(bitmaps.bytes[at + widget::SEQUENCES], if baked { 0 } else { p.sequence });
+            assert_eq!(&bitmaps.bytes[at + widget::STATE..at + widget::STATE_END], &p.state);
+        }
+    }
 }
 
 #[test]

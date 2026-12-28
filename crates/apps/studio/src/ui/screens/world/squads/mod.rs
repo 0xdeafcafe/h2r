@@ -14,13 +14,13 @@ use super::hand::Hand;
 use super::parts;
 #[cfg(feature = "native")]
 use crate::app::agent_edit::Subject;
-use crate::app::encounters::{Placing, fresh_name};
+use crate::app::encounters::Placing;
 use crate::app::encounters_live::paired_endpoint;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, EncounterAction};
 #[cfg(feature = "native")]
 use crate::ui::console::{AskSubject, ask_about_squad};
-use crate::ui::kit::button::Tool;
+use crate::ui::kit::button::{Tool, named_tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
@@ -32,12 +32,14 @@ use dear_imgui_rs::MouseButton;
 use form::{About, Form};
 use list::{List, Shown};
 use names::Names;
+#[cfg(feature = "native")]
+pub(in crate::ui::screens) use names::TEAMS;
 
 /// What a press on the level puts there, as the bar has them.
-const PUTS: [(Placing, &str, Icon, &str, &str); 3] = [
-    (Placing::Squad, "squad-put-squad", Icon::Squad, "New squad", "A press on the ground puts a new squad there with one in it, and the next ones add to that squad"),
-    (Placing::Start, "squad-put-member", Icon::Encounter, "Member", "Each press on the ground adds one to the picked squad"),
-    (Placing::Position, "squad-put-point", Icon::Target, "Firing point", "Each press on the ground adds a point to the picked area"),
+const PUTS: [(Placing, &str, &str); 3] = [
+    (Placing::Squad, "squad-put-squad", "New squad"),
+    (Placing::Start, "squad-put-member", "Member"),
+    (Placing::Position, "squad-put-point", "Firing point"),
 ];
 
 #[derive(Default)]
@@ -51,6 +53,18 @@ pub(super) struct Squads {
 /// The level's squads, when they could be read.
 fn readable(app: &App) -> Option<&EncounterState> {
     app.session.encounters().filter(|state| state.error.is_none())
+}
+
+/// Use the same structure names and current selection as the World bar.
+pub(super) fn structure(app: &App, target: Target) -> Option<String> {
+    let bsps = app.areas.rendered.cached().filter(|l| l.len() > 1)?;
+    let Some(index) = app.encounter_bsp(target) else { return Some("Unassigned".into()) };
+    let name = bsps.iter().find(|b| b.index == index).map(|b| b.plain()).unwrap_or_else(|| format!("BSP {index}"));
+    Some(if app.bsp_now() == Some(index) { format!("{name} · Here") } else { name })
+}
+
+fn visible(app: &App, target: Target) -> bool {
+    !app.bsp_only() || app.bsp_now().is_some() && app.encounter_bsp(target) == app.bsp_now()
 }
 
 /// Why nothing can be put there of one kind, beside a full map.
@@ -91,14 +105,15 @@ impl Hand for Squads {
         let ui = cx.ui;
         let full = cx.app.squad_growth_off();
         let now = cx.app.encounters.placing;
-        for (n, (put, id, icon, name, does)) in PUTS.into_iter().enumerate() {
+        for (n, (put, id, name)) in PUTS.into_iter().enumerate() {
             if n > 0 {
                 bar::next(ui);
             }
             let off = full.as_deref().or(put_off(cx.app, put));
             let on = now == Some(put);
             // Pressed again, a press only picks.
-            if Tool::new(id, icon, name, does).on(on).off(off).show(ui) {
+            let _off = crate::ui::kit::touch::disabled::off(ui, off);
+            if named_tool(ui, name, id, on) {
                 cx.actions.push(Action::Encounter(EncounterAction::Arm((!on).then_some(put))));
             }
         }
@@ -119,7 +134,9 @@ impl Hand for Squads {
         bar::next(ui);
         let off = (!stands).then_some("Pick a member or a firing point first");
         let drop = Tool::new("squad-drop", Icon::Drop, "Drop to the ground", "Lowers what is picked onto the ground under it");
-        if let Some(target) = picked.filter(|_| drop.key(Bound::Shell(crate::app::shortcuts::Command::SnapToGround)).off(off).show(ui)) {
+        if drop.key(Bound::Shell(crate::app::shortcuts::Command::SnapToGround)).off(off).show(ui)
+            && let Some(target) = picked
+        {
             cx.actions.push(Action::Encounter(EncounterAction::Ground(target)));
         }
         bar::gap(ui);
@@ -134,7 +151,11 @@ impl Hand for Squads {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("squad", "Squad", Icon::Squad, Place::Right).size(size::RIGHT.0), Pane::new("squads", "Squads", Icon::Squad, Place::Foot)]
+        let foot = size::PANE_TITLE + size::PANE_TOOLS + size::BAND + size::FOOT_TAB + 4.0 * size::ROW + size::PANE_GAP;
+        vec![
+            Pane::new("squad", "Squad", Icon::Squad, Place::Right),
+            Pane::new("squads", "Squads", Icon::Squad, Place::Foot).size(foot),
+        ]
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
@@ -166,8 +187,13 @@ impl Hand for Squads {
                 let does = "Shows what is wrong with the squads and where they go";
                 cells.push(Cell { id: "squad-problems", words: names::count(wrong, "problem"), does, acts: true });
             }
-            let does = "How many squads the level has";
-            cells.push(Cell { id: "squad-count", words: names::count(state.now.squads.len(), "squad"), does, acts: false });
+            let count = (0..state.now.squads.len()).map(Target::Squad);
+            let (n, does) = if let Some(bsp) = app.bsp_now() {
+                (count.filter(|&target| app.encounter_bsp(target) == Some(bsp)).count(), "How many squads are in this BSP")
+            } else {
+                (count.count(), "How many squads are in the level")
+            };
+            cells.push(Cell { id: "squad-count", words: names::count(n, "squad"), does, acts: false });
         }
         Status { hint: hint(app), cells }
     }
@@ -184,10 +210,22 @@ impl Hand for Squads {
         cx.studio.viewport.op = GizmoOp::Translate;
         cx.show_pane("squad");
         cx.show_pane("squads");
+        // Reopening is a fresh pick, even if the camera has crossed a border.
+        let _ = cx.app.scenario_bsps();
+        let target = cx.app.desk().encounter_selected().filter(|&t| visible(cx.app, t)).or_else(|| {
+            (0..readable(cx.app)?.now.squads.len()).map(Target::Squad).find(|&t| visible(cx.app, t))
+        });
+        let target = cx.actions.iter().rev().find_map(|action| match action {
+            Action::Encounter(EncounterAction::Select(pick)) => Some(*pick),
+            _ => None,
+        }).unwrap_or_else(|| {
+            cx.actions.push(Action::Encounter(EncounterAction::Select(target)));
+            target
+        });
         // What is picked already says what goes with it.
-        let put = if put_off(cx.app, Placing::Position).is_none() {
+        let put = if readable(cx.app).and_then(|state| area_of(state, target)).is_some() {
             Placing::Position
-        } else if put_off(cx.app, Placing::Start).is_none() {
+        } else if squad_of(target).is_some() {
             Placing::Start
         } else {
             Placing::Squad
@@ -218,6 +256,8 @@ impl Hand for Squads {
         cx.app.encounter_findings();
         let world = cx.app.session.world_rev();
         if self.idle.is_none_or(|(of, _)| of != world) {
+            self.form.reset_names();
+            self.list.naming = None;
             let map = cx.app.session.source().and_then(|source| source.open().ok());
             let idle = map.is_some_and(|map| map.header().cache_type == map::CacheType::Multiplayer);
             self.idle = Some((world, idle));
@@ -234,6 +274,8 @@ impl Squads {
         let [w, h] = cx.room;
         let full = cx.app.squad_growth_off();
         let mut fill = cx.app.encounters.fill;
+        let events = cx.app.events_now();
+        let mut follow = None;
         let mut acts = Vec::new();
         let picked = cx.app.desk().encounter_selected();
         // No agent runs beside the browser's.
@@ -244,11 +286,18 @@ impl Squads {
         if let Some(state) = readable(cx.app) {
             match picked {
                 None => {
-                    let words = if state.now.squads.is_empty() { "The level has no squads" } else { "No squad is picked" };
-                    let act = full.is_none().then_some(("Add a squad", "Adds one with nobody in it, for you to press on the ground where each stands"));
-                    if feedback::empty(ui, "squad-first", Icon::Squad, words, "Press on the ground, and one stands there", act, [w, h]) {
-                        let name = fresh_name("squad", state.now.ai_names());
-                        acts.extend([EncounterAction::AddSquad { name }, EncounterAction::Arm(Some(Placing::Start))]);
+                    let words = if state.now.squads.is_empty() {
+                        "No squads yet"
+                    } else if cx.app.bsp_only() && !(0..state.now.squads.len()).any(|s| visible(cx.app, Target::Squad(s))) {
+                        "No squads in this BSP"
+                    } else {
+                        "Pick a squad"
+                    };
+                    let ready = cx.app.encounters.placing == Some(Placing::Squad);
+                    let act = (!ready && full.is_none()).then_some(("New squad", "Choose where its first member stands"));
+                    let detail = full.as_deref().unwrap_or(if words == "Pick a squad" { "Use the Squads list below." } else { "" });
+                    if feedback::empty(ui, "squad-first", Icon::Squad, words, detail, act, [w, h]) {
+                        acts.push(EncounterAction::Arm(Some(Placing::Squad)));
                     }
                 }
                 Some(target) => {
@@ -257,6 +306,8 @@ impl Squads {
                         state,
                         names: &Names::read(cx.app, state),
                         findings: &cx.app.encounters.check.findings,
+                        events: &events,
+                        follow: &mut follow,
                         placing: cx.app.encounters.placing,
                         fill: &mut fill,
                         full: full.as_deref(),
@@ -267,6 +318,9 @@ impl Squads {
                     self.form.show(&mut about, target, [w, (h - ask).max(1.0)]);
                 }
             }
+        }
+        if let Some((i, row)) = follow {
+            super::events::follow(cx, i, Some(row));
         }
         cx.app.encounters.fill = fill;
         cx.actions.extend(acts.into_iter().map(Action::Encounter));
@@ -283,6 +337,8 @@ impl Squads {
     fn foot(&mut self, cx: &mut Cx<'_, '_>) {
         let full = cx.app.squad_growth_off();
         let no_game = paired_endpoint(cx.app.pairing.published.as_ref()).err();
+        let events = cx.app.events_now();
+        let callers = callers(&events);
         let live = &cx.app.encounters.live;
         let game = live.is_shown().then(|| live.snapshot());
         let mut search = std::mem::take(&mut cx.app.encounters.search);
@@ -293,12 +349,15 @@ impl Squads {
         let mut take = None;
         if let Some(state) = readable(cx.app) {
             let mut shown = Shown {
+                app: cx.app,
                 ui: cx.ui,
                 state,
                 names: &Names::read(cx.app, state),
                 findings: &cx.app.encounters.check.findings,
                 selected: cx.app.desk().encounter_selected(),
                 game: game.as_ref(),
+                events: &events,
+                callers: &callers,
                 no_game: no_game.as_deref(),
                 full: full.as_deref(),
                 search: &mut search,
@@ -324,6 +383,20 @@ impl Squads {
     }
 }
 
+/// Spatial Firefight spawns name kit slots. Only SpawnSquad names
+/// a scenario squad. An order by itself does not bring anyone in.
+fn callers(now: &crate::app::events::EventsNow) -> std::collections::BTreeMap<String, Vec<(usize, usize)>> {
+    let mut by_squad = std::collections::BTreeMap::<String, Vec<(usize, usize)>>::new();
+    for (i, event) in now.list.events.iter().enumerate() {
+        for (row, action) in event.actions.iter().enumerate() {
+            if let ::rules::events::Action::SpawnSquad { squad, .. } = action {
+                by_squad.entry(squad.to_ascii_lowercase()).or_default().push((i, row));
+            }
+        }
+    }
+    by_squad
+}
+
 /// What the next press on the level does.
 fn hint(app: &App) -> String {
     if let Some(why) = app.squad_growth_off() {
@@ -336,9 +409,9 @@ fn hint(app: &App) -> String {
     let picked = app.desk().encounter_selected();
     let name = |target| readable(app).map(|state| names::title(state, &Names::read(app, state), target).0).unwrap_or_default();
     match (app.encounters.placing, squad_of(picked)) {
-        (None, _) => "Click a member or a firing point to pick it, and drag it to move it.".into(),
-        (Some(Placing::Start), Some(s)) => format!("Click the ground to add one to {}. Drag a member to move it.", name(Target::Squad(s))),
-        (Some(Placing::Squad | Placing::Start), _) => "Click the ground to put a new squad there. Drag a member to move it.".into(),
+        (None, _) => "Click a member or firing point to select it.".into(),
+        (Some(Placing::Start), Some(s)) => format!("Click the ground to add one to {}.", name(Target::Squad(s))),
+        (Some(Placing::Squad | Placing::Start), _) => "Click the ground to put a new squad there.".into(),
         (Some(Placing::Position), _) => match readable(app).and_then(|state| area_of(state, picked)) {
             Some((z, a)) => format!("Click the ground to add a firing point to {}.", name(Target::Area(z, a))),
             None => "Pick an area under Squads first, then click the ground for a firing point.".into(),

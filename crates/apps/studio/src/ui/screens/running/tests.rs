@@ -13,7 +13,7 @@ use crate::script::{Button, Step};
 const TOOLS: &str = "tools-running>";
 const DOC: &str = "screen-running>";
 
-fn frames(h: &mut Headless, app: &mut App, count: usize) {
+pub(super) fn frames(h: &mut Headless, app: &mut App, count: usize) {
     for _ in 0..count {
         h.frame(app, 1.0 / 60.0).unwrap();
     }
@@ -24,7 +24,7 @@ fn key(h: &mut Headless, app: &mut App, key: Key) {
     frames(h, app, 3);
 }
 
-fn press(h: &mut Headless, app: &mut App, part: &str) {
+pub(super) fn press(h: &mut Headless, app: &mut App, part: &str) {
     h.step(app, &Step::Click(part.to_owned(), Button::Left)).unwrap();
     frames(h, app, 3);
 }
@@ -34,7 +34,7 @@ fn ok(method: &'static str, v: Value) -> Answer {
 }
 
 /// A game with two objects of 600, half its decals and little memory left.
-fn answered(app: &mut App) {
+pub(super) fn answered(app: &mut App) {
     let objects = json!([
         {"id": "weapon.e0000002", "kind": "weapon", "tag_name": "objects\\weapons\\rifle", "pos": [1.0, 2.0, 3.5], "team": 0},
         {"id": "scenery.e0000001", "kind": "scenery", "tag": "00001234"},
@@ -71,13 +71,13 @@ fn page(name: &str, page: LinkPage, test: impl FnOnce(&mut Headless, &mut App)) 
     let dir = Temp::new(name);
     let mut app = App::new();
     app.set_data_root(dir.0.join("data"));
-    app.dispatch(Action::OpenPage(page.key().into()));
+    app.dispatch(Action::Go(crate::app::shell::Dest::Key(page.key().into())));
     frames(&mut h, &mut app, 4);
     test(&mut h, &mut app);
 }
 
 /// The same with a game that has answered.
-fn filled(name: &str, of: LinkPage, test: impl FnOnce(&mut Headless, &mut App)) {
+pub(super) fn filled(name: &str, of: LinkPage, test: impl FnOnce(&mut Headless, &mut App)) {
     page(name, of, |h, app| {
         answered(app);
         frames(h, app, 4);
@@ -86,22 +86,31 @@ fn filled(name: &str, of: LinkPage, test: impl FnOnce(&mut Headless, &mut App)) 
 }
 
 #[test]
-fn with_no_game_every_part_says_so_and_offers_one() {
+fn with_no_game_the_document_offers_one_and_the_panes_stay_useful() {
     page("running-none", LinkPage::Session, |h, app| {
         for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects] {
-            app.dispatch(Action::OpenPage(link.key().into()));
+            app.dispatch(Action::Go(crate::app::shell::Dest::Key(link.key().into())));
             frames(h, app, 4);
             for part in ["win:screen-running", "win:pane-running-session", "win:pane-running-properties"] {
                 assert!(h.scene.find(part).is_ok(), "{link:?}: {part}");
             }
             assert!(h.scene.find(&format!("{DOC}###running-none")).is_ok(), "{link:?}: a way to get a game");
+            for pane in ["session", "properties", "memory", "timing", "passes"] {
+                assert!(!crate::probe::says(&format!("pane-running-{pane}"), "No game is running"));
+            }
         }
+        press(h, app, "pane-running-properties>###running-find-vehicle");
+        assert_eq!(app.pairing.engine_live.filter, "vehicle");
+        press(h, app, "pane-running-memory>###running-memory-view-2");
+        assert!(crate::probe::says("pane-running-memory", "GPU memory"));
         let it = instead(app, Which::Objects, Instant::now()).unwrap();
         assert_eq!(
             (it.words.as_str(), it.act),
-            ("No game is running", Some(Fix::PairGame)),
+            ("Inspect a running game", Some(Fix::PairGame)),
             "no level to start one on"
         );
+        app.pairing.engine_live.rekey(Some(1));
+        assert_eq!(app.pairing.engine_live.query.kinds, ["vehicle"]);
     });
 }
 
@@ -166,11 +175,18 @@ fn what_the_game_answers_moves_no_button() {
         press(h, app, &format!("{DOC}###running-object-weapon.e0000002"));
         let parts = [
             format!("{DOC}###running-object-weapon.e0000002"),
-            "pane-running-properties>###object-go".to_owned(),
-            "pane-running-properties>###object-leave".to_owned(),
+            "screen-running>###object-go".to_owned(),
+            "screen-running>###object-leave".to_owned(),
         ];
         let find = |h: &Headless| parts.each_ref().map(|part| h.scene.find(part).unwrap().0);
         let mut at = vec![find(h)];
+        let [object, go, leave] = at[0];
+        assert!(go[3] <= object[1] && go[2] <= leave[0], "the actions sit above the table");
+        assert!(h.scene.find("pane-running-properties>##object-copy").is_ok());
+        assert!(h.scene.find("###running-find-vehicle").is_err());
+        let passes = h.scene.find("win:pane-running-passes").unwrap().0;
+        let memory = h.scene.find("win:pane-running-memory").unwrap().0;
+        assert!(passes[1] < memory[1], "the list of passes has room for more rows than Memory");
         for fields in [0, 1, 30] {
             let live = &mut app.pairing.engine_live;
             let query = live.query.clone();
@@ -220,12 +236,29 @@ fn the_views_are_one_tab_and_the_keys_go_between_them() {
 }
 
 #[test]
+fn a_world_pick_opens_the_one_table_and_does_not_trap_the_selection() {
+    filled("running-pick", LinkPage::Session, |h, app| {
+        app.pairing.shown = Some(live_mirror::Sample {
+            tick: 9, epoch: 1, stale: false, players: vec![], cameras: vec![],
+            objects: vec![agent_proto::live::Object { id: 0xe0000002, kind: 2, ..Default::default() }],
+        });
+        app.hop_to(crate::app::places::game_address(0xe0000002), "primary");
+        frames(h, app, 3);
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Objects));
+        assert_eq!(app.pairing.engine_live.query.selected.as_deref(), Some("weapon.e0000002"));
+        press(h, app, &format!("{DOC}###running-object-scenery.e0000001"));
+        assert_eq!(app.pairing.engine_live.query.selected.as_deref(), Some("scenery.e0000001"));
+        assert!(h.scene.find("screen-running>###object-go").is_ok());
+    });
+}
+
+#[test]
 fn an_object_is_picked_with_the_arrows_found_by_its_name_and_let_go() {
     filled("running-objects", LinkPage::Objects, |h, app| {
         press(h, app, &format!("{DOC}###running-object-weapon.e0000002"));
         let picked = |app: &App| app.pairing.engine_live.query.selected.clone();
         assert_eq!(picked(app).as_deref(), Some("weapon.e0000002"));
-        assert!(h.scene.find("pane-running-properties>###object-go").is_ok());
+        assert!(h.scene.find("screen-running>###object-go").is_ok());
         key(h, app, Key::DownArrow);
         assert_eq!(picked(app).as_deref(), Some("scenery.e0000001"));
         key(h, app, Key::J);
@@ -245,6 +278,19 @@ fn an_object_is_picked_with_the_arrows_found_by_its_name_and_let_go() {
             (app.pairing.engine_live.query.kinds.clone(), app.pairing.engine_live.query.tag.as_str()),
             (vec!["weapon".to_owned()], "rif")
         );
+    });
+}
+
+#[test]
+fn the_object_dock_and_rendering_share_pass_changes() {
+    filled("running-compact", LinkPage::Objects, |h, app| {
+        let part = "pane-running-passes>###running-compact-pass.post";
+        press(h, app, part);
+        let post = |mode: &str| Ask::Set { id: "pass.post".into(), mode: mode.into() };
+        assert_eq!(app.pairing.engine.asks, [post("off")]);
+        key(h, app, Key::Y);
+        assert_eq!(app.pairing.engine.asks, [post("off"), post("on")]);
+        assert!(h.scene.find(part).is_ok());
     });
 }
 

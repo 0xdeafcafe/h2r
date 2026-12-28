@@ -96,7 +96,12 @@ pub(crate) fn preview_map(dir: &Path) -> Option<String> {
 /// superbounce HUD font from the fonts as the game receives them. `strict`
 /// is [`strict`]. The host adds its cache (`with_cache`) or the tag store's
 /// levels (`levels_from_store`).
+///
+/// Both hosts install menu links, pointer art and controller mappings
+/// here, before the game's features are added.
 pub fn rewrite(loaded: Arc<[Loaded]>, strict: BTreeSet<String>, kits: KitInputs) -> PackageRewrite {
+    crate::game_links::publish(&loaded);
+    crate::controls::publish(&loaded);
     PackageRewrite::new(loaded)
         .strict(strict)
         .with_preview_map(::game::map_override::dir().as_deref().and_then(preview_map))

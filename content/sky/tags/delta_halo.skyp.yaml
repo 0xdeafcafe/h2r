@@ -10,7 +10,7 @@
 format: 1
 family: halo2
 label: Delta Halo
-about: The ring, Substance and its moon, over a deck of cumulus.
+about: The ring, Substance and its moon.
 seed: 'scenarios\skies\multi\halo\coagulation\coagulation'
 bodies:
   - kind: ring
@@ -32,7 +32,6 @@ layers:
       bitmap: 'scenarios\skies\multi\halo\coagulation\bitmaps\coag_fogband'
     - shader: 'scenarios\skies\multi\halo\coagulation\shaders\coag_heavenly_glow'
       bitmap: 'scenarios\skies\multi\halo\coagulation\bitmaps\coag_heavenly_glow'
-  cloud: multiplayer
 atmosphere:
   eye: ground
 world: delta

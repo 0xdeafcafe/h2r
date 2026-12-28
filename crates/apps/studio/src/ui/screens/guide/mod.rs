@@ -10,10 +10,12 @@
 
 mod begin;
 mod first;
+mod illustration;
 mod opens;
 mod page;
 #[cfg(all(test, feature = "native"))]
 mod tests;
+mod tools;
 mod tree;
 
 use dear_imgui_rs::{Key, PopupQueryFlags};
@@ -24,16 +26,19 @@ use crate::app::shell::{LinkPage, Page};
 use crate::ui::guide::show;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::keys;
-use crate::ui::shell::{Cx, Pane, Place, Screen, Status};
+use crate::ui::shell::{Bars, Cx, Pane, Place, Screen, Status};
 #[cfg(feature = "native")]
 use crate::{app::Action, app::practice::PracticeAct, ui::shell::Cell};
 
 const PAGES: &str = "guide-pages";
+const OUTLINE: &str = "guide-outline";
 const OPENS: &str = "guide-opens";
 #[cfg(feature = "native")]
 const PUT_BACK: &str = "guide-put-back";
 
 pub(super) struct Guide {
+    fit: bool,
+    jump: Option<usize>,
     find: String,
     /// The folders of the list that are shut.
     shut: Vec<Shelf>,
@@ -50,7 +55,7 @@ pub(super) struct Guide {
 
 impl Default for Guide {
     fn default() -> Self {
-        Self { find: String::new(), shut: Vec::new(), page: guide::START, asked: None, picked: 0, across: 5, open: [true; 4] }
+        Self { fit: false, jump: None, find: String::new(), shut: Vec::new(), page: guide::START, asked: None, picked: 0, across: 5, open: [true; 4] }
     }
 }
 
@@ -115,12 +120,14 @@ impl Guide {
             return;
         }
         let once = |key| ui.is_key_pressed_with_repeat(key, false);
-        if once(Key::Escape) {
+        if crate::ui::interact::page_escape(ui) {
             if let Err(why) = cx.app.open_page(LinkPage::Home.key()) {
                 cx.app.error(why);
             }
             return;
         }
+        if once(Key::C) { self.copy(cx); }
+        if once(Key::F) { self.fit = !self.fit; }
         let begins = self.page == guide::START;
         if once(Key::Enter) || once(Key::KeypadEnter) {
             let topic = if begins { Some(self.topic()) } else { topic_on(self.page) };
@@ -140,6 +147,7 @@ impl Guide {
         for (key, forward, by) in [(Key::LeftArrow, false, 1), (Key::RightArrow, true, 1), (Key::UpArrow, false, self.across), (Key::DownArrow, true, self.across)] {
             if ui.is_key_pressed(key) {
                 self.picked = step(self.picked, forward, by);
+                if !self.fit { cx.show_pane(OPENS); }
             }
         }
     }
@@ -161,9 +169,11 @@ impl Screen for Guide {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
+        if self.fit { return Vec::new(); }
         let mut all = vec![Pane::new(PAGES, "Guide", Icon::Help, Place::Left)];
         if app.guide_page() == guide::START {
             all.push(Pane::new(OPENS, "What it opens", Icon::Open, Place::Right));
+            all.push(Pane::new(OUTLINE, "On this page", Icon::List, Place::Right));
         }
         all
     }
@@ -172,8 +182,17 @@ impl Screen for Guide {
         self.settle(cx.app);
         match id {
             PAGES => self.tree(cx),
+            OUTLINE => self.outline(cx),
             _ => self.opens(cx),
         }
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        self.toolbar(cx);
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
@@ -202,7 +221,7 @@ impl Screen for Guide {
     #[cfg(not(feature = "native"))]
     fn status(&self, app: &App) -> Status {
         let hint = match app.guide_page() {
-            guide::START => "Try it opens the real editor on the level that is open. Ctrl or Cmd S keeps what you did in a package in this browser.",
+            guide::START => "Try it opens the real editor on the level that is open. Cmd+S keeps what you did in a package in this browser.",
             _ => "Escape goes back to Home.",
         };
         Status { hint: hint.to_owned(), cells: Vec::new() }

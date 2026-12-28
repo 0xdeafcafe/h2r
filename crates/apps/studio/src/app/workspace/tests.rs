@@ -31,6 +31,31 @@ impl Drop for Temp {
     }
 }
 
+#[test]
+fn disc_read_stops_between_maps_and_leaves_the_first_readable() {
+    use std::cell::Cell;
+    use tag_repo_build::compile::{self, DiscMap, Options};
+    let dir = Temp::new("cancelled");
+    let maps = ["alpha", "beta"].map(|stem| {
+        let bytes = invented_map(stem);
+        let path = dir.path(&format!("{stem}.map"));
+        std::fs::write(&path, &bytes).unwrap();
+        DiscMap { stem: stem.to_owned(), path, base: 0, len: bytes.len() as u64, set: MapSet::Disc }
+    });
+    let root = dir.path("tags");
+    let done = Cell::new(0);
+    let stopped = compile::prepare_until(
+        &root, Schema::builtin(), Some(&maps), &Options::default(),
+        &mut |_| {}, &mut |_, _| {}, &mut |_, _| done.set(done.get() + 1), &|| done.get() != 0,
+    ).unwrap_err();
+    assert!(stopped.to_string().contains(compile::CANCELLED));
+    let repo = TagRepo::open(&root).unwrap();
+    assert_eq!(repo.extract_record().unwrap().unwrap().maps.len(), 1);
+    assert!(repo.has_manifest("alpha"));
+    assert!(!repo.has_manifest("beta"));
+    assert_eq!(done.get(), 1);
+}
+
 /// An invented map of four tags (a globals, a scenario, a weapon and a
 /// collection), its payloads zero-filled to the checked-in schema's root
 /// sizes. The tag paths are fixed; `name` goes into the header, so two

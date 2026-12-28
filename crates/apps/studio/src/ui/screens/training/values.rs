@@ -4,9 +4,13 @@
 use dear_imgui_rs::Ui;
 use sim_bench::clanker::{Player, REWARDS, Scored, Setup};
 
-use super::{measure, number, percent};
-use crate::app::training::{TrainingAction, act};
-use crate::ui::kit::button::Button;
+use super::{measure, number, percent, round_words};
+use crate::app::training::{Model, TrainingAction, act};
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::field::TextField;
+use crate::ui::kit::form::Property;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::screens::changes::parts::Sight;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{feedback, row, touch};
@@ -14,18 +18,22 @@ use crate::ui::screens::parts::opens;
 use crate::ui::shell::Cx;
 
 pub(super) struct Values {
-    open: [bool; 2],
+    open: [bool; 4],
+    focus: bool,
+    drafts: std::collections::BTreeMap<(String, u32), String>,
+    traces: Option<((String, u32), Vec<String>)>,
 }
 
 impl Default for Values {
     fn default() -> Self {
-        Self { open: [true; 2] }
+        Self { open: [true; 4], focus: false, drafts: Default::default(), traces: None }
     }
 }
 
 /// What `scored` did, a bot, beside its rival. `who` names the two.
 pub(super) fn did(ui: &Ui, id: &str, scored: &Scored, who: [&str; 2], focused: bool) {
-    let columns = [("A bot, a round", 0.0), (who[0], 88.0), (who[1], 88.0)].map(|(title, width)| row::Column { title, width, right: width > 0.0 });
+    let columns = [("Per bot per round", 0.0), (who[0], size::FACT_LABEL[0]), (who[1], size::FACT_LABEL[0])]
+        .map(|(title, width)| row::Column { title, width, right: width > 0.0 });
     let _ = row::table_head(ui, id, &columns, None);
     let won = [percent(scored.win), percent(1.0 - scored.win)];
     let line = |key: &str, name: &str, [a, b]: [&str; 2]| {
@@ -33,25 +41,42 @@ pub(super) fn did(ui: &Ui, id: &str, scored: &Scored, who: [&str; 2], focused: b
     };
     line("won", "Rounds won", won.each_ref().map(String::as_str));
     for r in REWARDS.iter().filter(|r| r.key != "win") {
-        let said = |of: &std::collections::BTreeMap<String, f64>| of.get(r.key).map_or_else(|| "not said".to_owned(), |v| measure(r.key, *v));
+        let said = |of: &std::collections::BTreeMap<String, f64>| of.get(r.key).map_or_else(|| "No data".to_owned(), |v| measure(r.key, *v));
         let two = [said(&scored.mine), said(&scored.theirs)];
-        line(r.key, r.name, two.each_ref().map(String::as_str));
+        let name = if r.key == "objective_ticks" { "Objective time" } else { r.name };
+        line(r.key, name, two.each_ref().map(String::as_str));
     }
 }
 
 impl Values {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn focus_name(&mut self) {
+        self.focus = true;
+        self.open[2] = true;
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> bool {
         let (ui, room, focused) = (cx.ui, cx.room, cx.focused);
         let training = &cx.app.training;
         let (Some(open), Some(step)) = (&training.open, training.shown()) else {
-            feedback::empty(ui, "training-no-values", Icon::Curve, "No step is finished yet", "What a step came to shows here", None, room);
-            return;
+            if feedback::empty(ui, "training-no-values", Icon::Curve, "Step results", "Compare the bot’s settings and scores after its first step.",
+                Some(("Show setup", "Review the next run")), room) {
+                cx.show_pane("setup");
+            }
+            return false;
         };
         let run = &open.run;
+        let key = (open.id.clone(), step.n);
+        if self.traces.as_ref().is_none_or(|(of, _)| *of != key) {
+            let ids = super::rounds(cx.app).into_iter().map(|(_, id)| id).collect();
+            self.traces = Some((key.clone(), ids));
+        }
+        let mut keep = false;
+        let mut pin = false;
+        let mut watch = None;
         let mut on_from = false;
         touch::scroll(ui, "##training-values", room, || {
-            if opens(ui, "training-numbers", "What it plays by", &format!("after step {}", step.n), &mut self.open[0]) {
-                let columns = [("Number", 0.0), ("At first", 72.0), ("Now", 72.0)].map(|(title, width)| row::Column { title, width, right: width > 0.0 });
+            if opens(ui, "training-numbers", &format!("After step {}", step.n), "", &mut self.open[0]) {
+                let columns = [("Setting", 0.0), ("At first", 72.0), ("After", 72.0)].map(|(title, width)| row::Column { title, width, right: width > 0.0 });
                 let _ = row::table_head(ui, "training-numbers-head", &columns, None);
                 for (m, was, now) in run.moved(&step.params) {
                     let cells = [number(m, was), number(m, now)];
@@ -63,14 +88,78 @@ impl Values {
                 on_from = Button::new("training-on-from", "Train on from here", does).icon(Icon::Graph).show(ui);
                 touch::end_at(ui, [x, y + space::WORD + size::BUTTON + space::WORD]);
             }
-            if opens(ui, "training-did", "What it did", &format!("in step {}", step.n), &mut self.open[1]) {
-                did(ui, "training-measures", &step.start, ["It", "Its rival"], focused);
+            let rounds = crate::app::frame::plural(step.start.played.len(), "round", "rounds");
+            if opens(ui, "training-did", &format!("At the start of step {}", step.n), &rounds, &mut self.open[1]) {
+                let rival = if run.setup.itself { "Previous" } else { &run.setup.rival.name };
+                did(ui, "training-measures", &step.start, ["Learner", rival], focused);
+            }
+            if opens(ui, "training-keep", "Keep this bot", "", &mut self.open[2]) {
+                let tip = Tip::new("Name", "Name the bot after this step. Return keeps its numbers on this machine").key(Bound::Own("K"));
+                let name = self.drafts.entry(key.clone()).or_insert_with(|| run.name.chars().take(40).collect());
+                let field = format!("training-save-name-value-{}-{}", open.id, step.n);
+                let mut entered = false;
+                if self.focus {
+                    Sight::of(ui).bring(ui, size::ROW * 3.0);
+                }
+                Property { id: "training-save-name", tip, ..Property::default() }.show(ui, |w, _| {
+                    if self.focus {
+                        ui.set_keyboard_focus_here();
+                    }
+                    entered = TextField::new(&field, tip, "Bot name", w).on_return().select_all().show(ui, name);
+                    if ui.is_item_active() {
+                        self.focus = false;
+                        pin = true;
+                    }
+                });
+                let invalid = Model::check_name(name).err();
+                let [x, y] = ui.cursor_screen_pos();
+                let label = format!("Keep step {}", step.n);
+                let save = Button::new("training-save-ok", &label, "Keep these numbers as a bot on this machine")
+                    .icon(Icon::Save).tone(Tone::Primary).key(Bound::Own("Return")).off(invalid.as_deref());
+                let inset = (ui.content_region_avail()[0] - space::EDGE - save.natural(ui)).max(space::EDGE);
+                ui.set_cursor_screen_pos([x + inset, y + space::WORD]);
+                let pressed = save.show(ui);
+                keep = invalid.is_none() && (pressed || entered);
+                touch::end_at(ui, [x, y + size::BUTTON + space::WORD * 2.0]);
+                if let Some(why) = invalid {
+                    crate::ui::screens::parts::words_in(ui, &why);
+                }
+            }
+            if let Some((_, traces)) = &self.traces
+                && opens(ui, "training-traces", "Rounds to watch", "Best try", &mut self.open[3])
+            {
+                if traces.is_empty() {
+                    crate::ui::screens::parts::words_in(ui, super::NO_ROUND);
+                }
+                for (i, round) in traces.iter().enumerate() {
+                    let (map, more) = round_words(cx.app, round);
+                    let label = format!("{map} · Round {}", i + 1);
+                    let side = if round.ends_with("-swapped") { "Other side" } else { "" };
+                    let tip = format!("Watch the best try in the World. {more}");
+                    let hit = row::Row::new(&format!("training-trace-{i}"), &label)
+                        .list().icon(Icon::Film).note(side).does(&tip).show(ui);
+                    if hit.clicked {
+                        watch = Some(round.clone());
+                    }
+                }
             }
         });
+        if pin && training.step != Some(step.n) {
+            cx.actions.push(act(TrainingAction::Step(Some(step.n))));
+        }
+        if keep {
+            self.focus = false;
+            let name = self.drafts[&key].clone();
+            cx.actions.push(act(TrainingAction::Save { step: Some(step.n), name }));
+        }
+        if let Some(round) = watch {
+            cx.actions.push(act(TrainingAction::Watch { step: step.n, round }));
+        }
         if on_from {
             let learner = Player { name: format!("{}, step {}", run.name, step.n), model: None, skill: run.setup.learner.skill.clone(), params: step.params.clone() };
             cx.actions.push(act(TrainingAction::Form(Box::new(Setup { learner, ..run.setup.clone() }))));
             cx.show_pane("setup");
         }
+        keep
     }
 }

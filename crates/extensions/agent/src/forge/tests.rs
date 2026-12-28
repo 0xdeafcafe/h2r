@@ -1309,6 +1309,8 @@ mod things {
             vec3([x, 0., 0.]),
             vec3([0., 0., 0.]),
             Value::Float(F32::new(0.).unwrap()),
+            // In every BSP.
+            Value::Int(-1),
         ]
     }
 

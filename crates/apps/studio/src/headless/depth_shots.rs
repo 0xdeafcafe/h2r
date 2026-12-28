@@ -57,19 +57,26 @@ impl Shots {
         }
         self.save(h, &mut games, "games", &["win:screen-games", "##games-row-"]);
         games.frame.drawer = Some(Drawer::Console);
+        if let Err(e) = h.frames(&mut games, 3) {
+            self.problems.push(format!("{:?}: {e}", h.size));
+        }
+        self.step(h, &mut games, Step::Click("###console-view-2".into(), Button::Left));
         self.save(h, &mut games, "drawer", &["log-copy-all"]);
         if let Err(e) = h.frames(&mut level, 3) {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
         self.step(h, &mut level, Step::Click("##menu-row>###menus-head-3".into(), Button::Left));
-        self.save(h, &mut level, "popover", &["###menu-maps"]);
+        self.save(h, &mut level, "popover", &["###menu-scripts"]);
     }
 
     fn changes(&mut self, h: &mut Headless, t: &Temp) {
         let context = format!("{:?}", h.size);
         let mut app = history_shots::with_changes(h, &t.0, &context, &mut self.problems);
         history_shots::show_history(h, &mut app);
-        self.save(h, &mut app, "history", &["win:screen-changes", "win:pane-changes-did", "##changes-entry-undo"]);
+        self.save(h, &mut app, "history", &["win:screen-history", "##history-save-name", "##changes-undo-it"]);
+        app.past.page.saves_open = false;
+        let package = app.changes_package();
+        app.open_page(&format!("package:{package}")).unwrap();
         app.changes_page.view = crate::app::changes_view::View::Changes;
         let first = app.changes_held().keys().into_iter().next();
         app.changes_page.pick(first);

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use dear_imgui_rs::Ui;
 
-use super::command::Ask;
+use super::command::{Ask, DRAG_TIP, carry_rows};
 use super::parts::{NONE, Pack, act, counted};
 use super::table::{Group, Line, Look, Sort, Table, fits, turned};
 use crate::app::changes_rows::RowKey;
@@ -15,6 +15,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::{Column, Row};
+use crate::ui::kit::tips::{self, Tip};
 use crate::ui::screens::package::kinds;
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
@@ -29,12 +30,12 @@ const COLUMNS: [Column<'static>; 5] = [
 /// The columns there is room for, the widest set first.
 const FITS: [(f32, &[usize]); 3] = [(720.0, &[0, 1, 2, 3, 4]), (520.0, &[0, 1, 2, 4]), (0.0, &[0, 2, 4])];
 
-const OFF: &str = "Off";
-const ON: &str = "On";
+pub(super) const OFF: &str = "Off";
+pub(super) const ON: &str = "On";
 const WAITS: &str = "Waits for a reload";
 
 /// What the table is made from.
-type Of = (Arc<Held>, String, Sort, usize);
+type Of = (Arc<Held>, String, Sort, usize, Option<crate::app::past::Kind>, u64);
 
 #[derive(Default)]
 pub(super) struct Rows {
@@ -46,7 +47,7 @@ pub(super) struct Rows {
 }
 
 /// How the change stands, in a word or two.
-fn state(s: &Saved, waits: bool) -> String {
+pub(super) fn state(s: &Saved, waits: bool) -> String {
     if !s.row.on {
         OFF.into()
     } else if s.beaten() {
@@ -109,18 +110,28 @@ fn groups(held: &Held, sort: Sort, waits: impl Fn(&RowKey) -> bool) -> Vec<Group
 
 impl Rows {
     /// Make the rows again when the package, the search or the order did.
-    pub(super) fn read(&mut self, cx: &mut Cx<'_, '_>) {
+    pub(super) fn read(&mut self, cx: &mut Cx<'_, '_>, cards: &super::cards::Cards) {
         let held = cx.app.changes_held();
         let find = &cx.app.changes_page.find;
         let waiting = cx.app.patch_state.waiting.len();
-        let same = |of: &Of| Arc::ptr_eq(&of.0, &held) && of.1 == *find && of.2 == self.sort && of.3 == waiting;
+        let kind = cards.kind();
+        let rev = cx.app.past.holds.rev();
+        let same = |of: &Of| Arc::ptr_eq(&of.0, &held) && of.1 == *find && of.2 == self.sort && of.3 == waiting && of.4 == kind && of.5 == rev;
         if self.of.as_ref().is_some_and(same) {
             return;
         }
         let pkg = cx.app.changes_package();
-        let shown = held.found(find);
+        let mut shown = held.found(find);
+        if kind.is_some() {
+            let keys: std::collections::BTreeSet<_> = cards.keys(cx.app).into_iter().collect();
+            for part in &mut shown.parts {
+                part.saved.retain(|s| keys.contains(&s.key()));
+            }
+            shown.parts.retain(|p| !p.saved.is_empty());
+            shown.items.retain(|i| keys.contains(&i.key));
+        }
         self.groups = groups(&shown, self.sort, |key| cx.app.changes_waits(&pkg, key));
-        self.of = Some((held, find.clone(), self.sort, waiting));
+        self.of = Some((held, find.clone(), self.sort, waiting, kind, rev));
     }
 
     /// The changes that show, in their order.
@@ -141,7 +152,7 @@ impl Rows {
         let cells = fits(&FITS, room[0]);
         let columns: Vec<Column<'_>> = cells.iter().map(|c| COLUMNS[*c]).collect();
         let sorted = self.sort.and_then(|(by, down)| cells.iter().position(|c| *c == by).map(|n| (n, down)));
-        let look = Look { id: "changes-table", size: room, columns: &columns, cells, sorted };
+        let look = Look { actions: true, id: "changes-table", size: room, columns: &columns, cells, sorted };
         let all = self.keys();
         let lead = cx.app.changes_page.reached().cloned();
         let shut = &mut self.unsaved_shut;
@@ -152,7 +163,16 @@ impl Rows {
             lead.as_ref(),
             |cx| unsaved_band(cx.ui, &unsaved, shut),
             |app, key| app.changes_page.is_picked(key),
-            |cx, on, line, ring| act(cx, on, &line.id, &line.key, &all, ring),
+            |cx, on, line, ring| {
+                let name = &line.cells[0];
+                if on.hovered {
+                    tips::last(cx.ui, &Tip::new(name, DRAG_TIP).note(&line.cells[1..].join(" · ")));
+                }
+                if carry_rows(cx, on, std::slice::from_ref(&line.key), name, line.icon, None) {
+                    return None;
+                }
+                act(cx, on, &line.id, &line.key, &all, ring)
+            },
         );
         if let Some(n) = hit.sort {
             self.sort = turned(self.sort, cells[n]);
@@ -163,7 +183,7 @@ impl Rows {
 }
 
 /// What is edited and not saved, over what is.
-fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mut bool) -> Option<Ask> {
+pub(super) fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mut bool) -> Option<Ask> {
     if unsaved.is_empty() {
         return None;
     }
@@ -175,7 +195,7 @@ fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mut bool) -> 
     for (n, (edit, words)) in unsaved.iter().enumerate().filter(|_| open) {
         let id = format!("changes-unsaved-{n}");
         let row = Row::new(&id, words).icon(Icon::Save).changed(true).does("Goes to it");
-        let hit = row.trail(Icon::SaveAll, "Save it", edit.saves()).show(ui);
+        let hit = row.trail_on_hover(Icon::SaveAll, "Save it", edit.saves()).show(ui);
         if hit.trail {
             ask = Some(Ask::Save(edit.clone()));
         } else if hit.clicked || hit.opened {
@@ -186,7 +206,7 @@ fn unsaved_band(ui: &Ui, unsaved: &[(PendingEdit, String)], shut: &mut bool) -> 
 }
 
 /// Why the list is empty, and what would put something in it.
-fn nothing(cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<Ask> {
+pub(super) fn nothing(cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<Ask> {
     if !cx.app.changes_page.find.trim().is_empty() {
         let act = Some(("Show everything", "Empties the search"));
         if feedback::empty(cx.ui, "changes-everything", Icon::Search, "Nothing here fits", "Try a tag, a field, a value or a level", act, room) {
@@ -203,7 +223,20 @@ fn nothing(cx: &mut Cx<'_, '_>, pack: &Pack, room: [f32; 2]) -> Option<Ask> {
 mod tests {
     use super::*;
     use crate::app::changes_view::{Line as Sets, Over, Part};
-    use crate::app::patch_store::PatchRow;
+    use crate::app::graph::tests::Temp;
+    use crate::app::patch_store::{PatchRow, SCRATCH};
+    use crate::app::{Action, App};
+    use crate::headless::package_shots::changes_app;
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    fn drag(h: &mut Headless, app: &mut App, from: &str, to: &str) {
+        h.step(app, &Step::Move(from.into())).unwrap();
+        h.step(app, &Step::Down).unwrap();
+        h.step(app, &Step::Move(to.into())).unwrap();
+        h.step(app, &Step::Up).unwrap();
+        h.frame(app, 1.0 / 60.0).unwrap();
+    }
 
     fn saved(id: &str, on: bool, lines: &[(&str, &str)]) -> Saved {
         let row = PatchRow {
@@ -259,5 +292,42 @@ mod tests {
         assert_eq!(fits(&FITS, 900.0).len(), 5);
         assert_eq!(fits(&FITS, 600.0), [0, 1, 2, 4]);
         assert_eq!(fits(&FITS, 300.0), [0, 2, 4]);
+    }
+
+    #[test]
+    fn dropping_picked_rows_preselects_the_package_and_keeps_partial_failures() {
+        const PATCH: &str = "changes-table>##changes-row-p-0002-0";
+        const DESTINATION: &str = "lockout-night";
+        const MOVE: &str = "###changes-drop-confirm";
+        const FILE: &str = "rules/slayer_pro.rules";
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+        let temp = Temp::new("package-drop-to-move");
+        let mut app = changes_app(&temp);
+        let conflict = app.data_root().join("packages").join(DESTINATION).join(FILE);
+        std::fs::create_dir_all(conflict.parent().unwrap()).unwrap();
+        std::fs::write(&conflict, "rules another {}\n").unwrap();
+        app.dispatch(Action::OpenAsset { asset: format!("package:{SCRATCH}"), map: None });
+        for _ in 0..4 {
+            h.frame(&mut app, 1.0 / 60.0).unwrap();
+        }
+        app.changes_page.list = true;
+        app.changes_page.pick_set(&[RowKey::Patch("p-0002".into()), RowKey::Item(FILE.into())]);
+        h.frame(&mut app, 1.0 / 60.0).unwrap();
+
+        drag(&mut h, &mut app, PATCH, &format!("changes-packs>##changes-pack-{SCRATCH}"));
+        assert!(h.scene.find(MOVE).is_err(), "the source does not take its own changes");
+        drag(&mut h, &mut app, PATCH, &format!("changes-packs>##changes-pack-{DESTINATION}"));
+        assert!(h.scene.find(MOVE).is_ok(), "dropping opens the Move to confirmation");
+        assert_eq!(app.patches_read(SCRATCH).unwrap().len(), 2);
+        assert!(app.patches_read(DESTINATION).unwrap().is_empty(), "dropping writes nothing");
+
+        h.step(&mut app, &Step::Click(MOVE.into(), Button::Left)).unwrap();
+        assert_eq!(app.patches_read(SCRATCH).unwrap().len(), 1);
+        assert_eq!(app.patches_read(DESTINATION).unwrap().len(), 1, "Move uses the dropped-on package");
+        assert!(app.change_list(DESTINATION).unwrap().iter().any(|change| change.moved_from.as_deref() == Some(SCRATCH)));
+        assert!(h.scene.find("changes-table>##changes-row-item:rules/slayer_pro.rules").is_ok(), "the failed row stays in the source");
+        assert!(app.unseen_error().is_some_and(|why| why.contains("the other package has another rules/slayer_pro.rules")));
+        assert_eq!(std::fs::read_to_string(conflict).unwrap(), "rules another {}\n");
     }
 }

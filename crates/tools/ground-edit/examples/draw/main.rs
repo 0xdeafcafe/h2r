@@ -207,7 +207,7 @@ fn tools(draw: &Draw) -> Done {
             "flatten",
             vec![
                 dab(rough(4), MIDDLE, 46.0, 0.4),
-                dab(Brush::Flatten { to: Some(2.0), amount: 1.0, side: Side::Both }, MIDDLE, 20.0, 0.3),
+                dab(Brush::Flatten { to: Some(2.0), amount: 1.0, side: Side::Both, lean: [0.0; 2] }, MIDDLE, 20.0, 0.3),
             ],
             [48.0, 48.0],
         ),

@@ -24,10 +24,6 @@ pub(super) enum When {
     Always,
     /// While the painted sky does not place the clouds.
     Own,
-    /// While it does.
-    Painted,
-    /// While the painted clouds are kept.
-    Kept,
 }
 
 #[derive(Debug, PartialEq)]
@@ -53,7 +49,7 @@ pub(super) struct Tint {
     pub light: bool,
 }
 
-/// A yes or no.
+/// A yes or no of a layer that stands in for painted clouds.
 pub(super) struct Tick {
     pub id: &'static str,
     pub name: &'static str,
@@ -95,15 +91,6 @@ const fn percent(id: &'static str, field: &'static str, name: &'static str, does
     Line::Dial(dial(id, field, name, does, ends, PERCENT, 100.0))
 }
 
-const fn painted(id: &'static str, field: &'static str, name: &'static str, does: &'static str, ends: [f32; 2], unit: &'static str, times: f32) -> Line {
-    Line::Dial(Dial { when: When::Painted, ..dial(id, field, name, does, ends, unit, times) })
-}
-
-/// A number of the painted clouds that are kept.
-const fn kept(id: &'static str, field: &'static str, name: &'static str, does: &'static str) -> Line {
-    Line::Dial(Dial { when: When::Kept, ..dial(id, field, name, does, [0.0, 90.0], DEGREES, 1.0) })
-}
-
 const fn tint(id: &'static str, name: &'static str, does: &'static str, fields: [&'static str; 3], light: bool) -> Line {
     Line::Tint(Tint { id, name, does, fields, light })
 }
@@ -119,10 +106,17 @@ pub(super) static BANDS: [Band; 7] = [
         id: "clouds-shape",
         name: "Shape",
         lines: &[
+            Line::Tick(Tick {
+                id: "clouds-own-place",
+                name: "Place",
+                words: "Their own",
+                does: "On, they go by their own cover and size. Off, they are where the painted clouds of the level are",
+                field: "own_place",
+            }),
             Line::Dial(Dial { of: Of::Cover, when: When::Own, ..dial(COVER, "coverage", "Cover", "How much of the sky is cloud. The sun is dimmer under more of it", [0.0, 100.0], PERCENT, 100.0) }),
             Line::Dial(Dial { of: Of::Size, when: When::Own, ..dial("clouds-size", "shape_size", "Size", "How large a cloud is, with all its parts", [300.0, 8_000.0], UNITS, 1.0) }),
             share("clouds-kind", "cloud_type", "Heaped", "0 is flat sheets, 50 is heaps, and 100 is towers"),
-            share("clouds-joined", "deck", "Joined up", "0 is separate clouds, and 100 is one sheet with gaps in it"),
+            Line::Dial(Dial { when: When::Own, ..dial("clouds-joined", "deck", "Joined up", "0 is separate clouds, and 100 is one sheet with gaps in it", [0.0, 100.0], PERCENT, 100.0) }),
             percent(OPACITY, "opacity", "Solid", "How much of the sky a whole cloud hides", [5.0, 95.0]),
             Line::Dial(dial(DENSITY, "density", "Solid", "How soon they hide what is behind them", [1.0, 100.0], "", 1_000.0)),
             share("clouds-wisps", "style", "Wispy", "0 is round and billowed, and 100 is wisps"),
@@ -182,27 +176,9 @@ pub(super) static BANDS: [Band; 7] = [
     },
     Band {
         id: "clouds-painted",
-        name: "The painted sky",
+        name: "Colours by hand",
         lines: &[
-            Line::Tick(Tick {
-                id: "clouds-paint-keep",
-                name: "Painted clouds",
-                words: "Keep them too",
-                does: "They stay low in the sky, under these. Off, only these are in the sky while the game draws them",
-                field: "keep_painted",
-            }),
-            kept("clouds-paint-low", "blend_low_deg", "All paint under", "Lower than this the painted clouds are seen and not these"),
-            kept("clouds-paint-high", "blend_high_deg", "None over", "Higher than this these are seen and not the painted ones"),
-            painted("clouds-paint-cover", "paint_mean", "Cover", "How full a painted cloud is", [2.0, 95.0], PERCENT, 100.0),
-            painted("clouds-paint-spread", "paint_spread", "Unlike", "How much fuller the brightest are than the faintest", [0.0, 100.0], PERCENT, 100.0),
-            painted("clouds-paint-gain", "paint_gain", "Read as", "How bright the painting is taken to be", [10.0, 400.0], PERCENT, 100.0),
-            painted("clouds-paint-top", "paint_height", "Tops follow it", "How much lower the thin parts are than the full ones", [0.0, 100.0], PERCENT, 100.0),
-            painted("clouds-paint-detail", "paint_detail", "Its detail", "How much its small marks cut into them", [0.0, 200.0], PERCENT, 100.0),
-            painted("clouds-paint-grain", "paint_grain", "Its grain", "How much of its finest marks are on them", [0.0, 200.0], PERCENT, 100.0),
-            painted("clouds-paint-even", "paint_slant", "Even all over", "0 is thicker towards the horizon, and 100 is the same everywhere", [0.0, 100.0], PERCENT, 100.0),
-            painted("clouds-paint-gaps", "paint_clear_share", "Left clear", "How much of the painted cloud is gaps", [0.0, 30.0], PERCENT, 100.0),
-            painted("clouds-paint-full", "paint_opaque_share", "Left full", "How much of it is as full as can be", [0.0, 30.0], PERCENT, 100.0),
-            share("clouds-paint-tones", "paint", "Painted colours", "How far their light goes to the three colours under this"),
+            share("clouds-paint-tones", "paint", "By hand", "How far their light goes to the three colours under this"),
             share("clouds-paint-side", "side", "Warm to the sun", "How much warmer those colours are on the sun's side"),
             tint("clouds-tone-lit", "Lit", "The painted colour of the brightest parts", ["lit_tone.r", "lit_tone.g", "lit_tone.b"], false),
             tint("clouds-tone-mid", "Middle", "The painted colour between them", ["mid_tone.r", "mid_tone.g", "mid_tone.b"], false),
@@ -253,8 +229,6 @@ impl Dial {
     pub(super) fn sets(&self, layer: &SkyClouds, shown: f32) -> Vec<(&'static str, f32)> {
         let (azimuth, speed) = clouds_hands::blows(layer);
         match self.of {
-            Of::Field("blend_low_deg") => vec![("blend_low_deg", shown.min(layer.blend_high_deg - 0.5).max(0.0))],
-            Of::Field("blend_high_deg") => vec![("blend_high_deg", shown.max(layer.blend_low_deg + 0.5).min(90.0))],
             Of::Field(name) => vec![(name, shown / self.times)],
             Of::Cover => vec![("coverage", shown / self.times)],
             Of::Size => clouds_hands::sized(layer, shown),
@@ -316,9 +290,8 @@ mod tests {
             for end in dial.ends {
                 let at = dial.at(&layer, end);
                 assert_eq!(at.check(), Ok(()), "{} at {end}", dial.id);
-                let slack = if matches!(dial.of, Of::Field("blend_low_deg" | "blend_high_deg")) { 90.0 } else { 0.01 };
                 let off = (dial.read(&at) - end).abs();
-                assert!(off <= slack * end.abs().max(1.0) || (dial.of == Of::Towards && (off - 360.0).abs() < 0.1), "{} at {end}: {}", dial.id, dial.read(&at));
+                assert!(off <= 0.01 * end.abs().max(1.0) || (dial.of == Of::Towards && (off - 360.0).abs() < 0.1), "{} at {end}: {}", dial.id, dial.read(&at));
             }
         }
     }

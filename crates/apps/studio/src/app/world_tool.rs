@@ -13,7 +13,7 @@ use scenario_edit::native_view::Lighting;
 use super::bsp_areas::AreaMode;
 use super::bsp_edit::BspAction;
 use super::bsp_whole::WholeAction;
-use super::shortcuts::{self, Command, Run};
+use super::shortcuts::{self, Command};
 use super::terrain::Holding;
 use super::{Action, App};
 
@@ -42,11 +42,12 @@ pub enum WorldTool {
     Decal,
     Camera,
     Measure,
+    Inspect,
 }
 
 impl WorldTool {
     /// The strip's order.
-    pub const ALL: [WorldTool; 22] = [
+    pub const ALL: [WorldTool; 23] = [
         WorldTool::Select,
         WorldTool::Move,
         WorldTool::Rotate,
@@ -69,6 +70,7 @@ impl WorldTool {
         WorldTool::Decal,
         WorldTool::Camera,
         WorldTool::Measure,
+        WorldTool::Inspect,
     ];
 
     /// What the socket and the tests call it.
@@ -96,6 +98,7 @@ impl WorldTool {
             WorldTool::Decal => "decal",
             WorldTool::Camera => "camera",
             WorldTool::Measure => "measure",
+            WorldTool::Inspect => "inspect",
         }
     }
 
@@ -116,7 +119,7 @@ impl WorldTool {
             | WorldTool::Sound
             | WorldTool::Decal
             | WorldTool::Camera
-            | WorldTool::Measure => 4,
+            | WorldTool::Measure | WorldTool::Inspect => 4,
         }
     }
 
@@ -125,9 +128,14 @@ impl WorldTool {
         self.group() == 0
     }
 
-    /// The key that takes it, as the table names it.
-    pub fn key(self) -> Option<&'static str> {
-        shortcuts::TABLE.iter().find(|s| s.run == Run::Shell(Command::Take(self))).map(|s| s.chord.key)
+    /// The keys that take it, as the table has them.
+    pub fn chord(self) -> Option<shortcuts::Chord> {
+        shortcuts::shell_row(Command::Take(self)).map(|s| s.chord)
+    }
+
+    /// The same as the menus write them: `G`, `Shift+R`.
+    pub fn key(self) -> Option<String> {
+        self.chord().map(|c| c.label())
     }
 }
 
@@ -142,11 +150,39 @@ struct Pressed {
     since: f64,
 }
 
+/// A menu to open the next time the World options bar is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorldViewMenu {
+    Perspective,
+    Show,
+}
+
+/// Presentation of the building in hand. The document and its history
+/// do not change when choosing another storey.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BuildingView {
+    #[default]
+    Outside,
+    Inside,
+    Cutaway,
+}
+
+impl BuildingView {
+    pub(crate) const ALL: [Self; 3] = [Self::Outside, Self::Inside, Self::Cutaway];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self { Self::Outside => "Outside", Self::Inside => "Inside", Self::Cutaway => "Cutaway" }
+    }
+}
+
 /// The World's own state, `App::world`.
 #[derive(Clone, Debug, Default)]
 pub struct WorldState {
     hand: WorldTool,
     pressed: Option<Pressed>,
+    pub(crate) view_menu: Option<WorldViewMenu>,
+    pub(crate) building_view: BuildingView,
+    pub(crate) building_floor: usize,
     /// Place was taken: the Library brings its pieces in front, and clears
     /// this.
     pub pieces_asked: bool,
@@ -157,6 +193,11 @@ pub struct WorldState {
     /// The structure is what is worked on: a press on the ground or a wall
     /// picks that part of it. Else it picks nothing.
     pub structure: bool,
+    /// The picture is seen through the camera the Camera tool has picked
+    /// (`super::world_cameras`).
+    pub through: bool,
+    /// The socket picked a face, to show on the next picture of this volume.
+    pub picked_face: Option<(u64, usize, usize)>,
 }
 
 /// The piece that is a new entry of `kind`, with no tag of its own.
@@ -190,6 +231,9 @@ impl App {
 
     /// Why `tool` cannot be taken here, in the user's words.
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
+        if self.forge_mode_on() && tool == WorldTool::Scale {
+            return Some("A map variant has no scale".into());
+        }
         if tool.arranges() {
             return None;
         }
@@ -202,6 +246,7 @@ impl App {
             WorldTool::Ground | WorldTool::Paint | WorldTool::Building if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             WorldTool::Volume if self.forge_mode_on() => Some(super::forge_mode::VOLUMES.into()),
             WorldTool::Creature if self.forge_mode_on() => Some("A map variant holds no creatures".into()),
+            WorldTool::Camera if self.forge_mode_on() => Some("A map variant holds no cameras".into()),
             WorldTool::Geometry if self.forge_mode_on() => Some(super::forge_mode::GEOMETRY.into()),
             WorldTool::Place if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             _ => None,
@@ -243,6 +288,7 @@ impl App {
         if creatures || self.creatures.on {
             self.creatures_in_hand(creatures);
         }
+        self.pairing.inspect.on = tool == WorldTool::Inspect;
         self.world.hand = tool;
         self.world.structure &= tool.arranges();
         // The picked light has its arrows while Light is in hand.
@@ -295,6 +341,7 @@ impl App {
 
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
+            WorldTool::Inspect => Some("Inspect needs a game paired with the desktop editor".into()),
             tool if tool.arranges() => None,
             WorldTool::Water => self.water_off(),
             WorldTool::Path => self.desk().path_off().map(str::to_owned),

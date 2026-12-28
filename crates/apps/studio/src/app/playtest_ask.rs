@@ -9,17 +9,20 @@ use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use super::App;
-use super::playtest::{DEFAULT_BOTS, SUPERBOUNCE};
+use super::playtest::{DEFAULT_BOTS, Films, SCRIPT, SUPERBOUNCE};
 
 /// How often a run in hand is asked how it stands.
 const LOOK: Duration = Duration::from_millis(600);
 
 pub struct Ask {
-    /// What is played; none is every game type the level is ready for.
+    /// What is played; none is every game type the level is ready for, and
+    /// [`SCRIPT`] the script in the rules editor.
     pub game_type: Option<String>,
     pub seeds: u32,
     pub minutes: u32,
     pub bots: u32,
+    /// Which matches leave a film to be watched from.
+    pub films: Films,
     request: Option<(&'static str, Value)>,
     watching: Option<String>,
     looked: Option<Instant>,
@@ -27,7 +30,7 @@ pub struct Ask {
 
 impl Default for Ask {
     fn default() -> Self {
-        Self { game_type: None, seeds: 8, minutes: 2, bots: DEFAULT_BOTS, request: None, watching: None, looked: None }
+        Self { game_type: None, seeds: 8, minutes: 2, bots: DEFAULT_BOTS, films: Films::default(), request: None, watching: None, looked: None }
     }
 }
 
@@ -36,9 +39,13 @@ impl Ask {
     /// plays the first ready game type alone.
     pub fn params(&self) -> Value {
         let mut p = json!({"seeds": self.seeds, "minutes": self.minutes, "bots": self.bots});
-        match &self.game_type {
+        match self.game_type.as_deref() {
+            Some(SCRIPT) => p["script"] = json!("open"),
             Some(name) => p["game_types"] = json!([name]),
             None => p["preset"] = json!("standard"),
+        }
+        if self.films != Films::default() {
+            p["films"] = json!(self.films.name());
         }
         p
     }
@@ -59,6 +66,11 @@ impl Ask {
     /// Puts the result of one of `run`'s game types on show.
     pub fn show(&mut self, run: &str, game_type: &str) {
         self.request = Some((m::PLAYTEST_RESULT, json!({"run": run, "game_type": game_type})));
+    }
+
+    /// Goes over one match of `run` in the World.
+    pub fn watch(&mut self, run: &str, id: &str) {
+        self.request = Some((m::PLAYTEST_WATCH, json!({"run": run, "match": id})));
     }
 
     /// What to call next: what was asked for, else a look at the run in hand
@@ -83,7 +95,7 @@ impl Ask {
     fn answered(&mut self, method: &str, answer: &Value) {
         if method == m::PLAYTEST_RUN {
             self.watching = answer["run"].as_str().map(str::to_owned);
-        } else if method != m::PLAYTEST_RESULT && answer["state"] != "running" {
+        } else if !matches!(method, m::PLAYTEST_RESULT | m::PLAYTEST_WATCH) && answer["state"] != "running" {
             self.watching = None;
         }
     }
@@ -96,7 +108,10 @@ pub fn serve(app: &mut App, mut call: impl FnMut(&mut App, &'static str, Value) 
     match call(app, method, params) {
         Ok(answer) => app.playtest_ask.answered(method, &answer),
         Err(why) => {
-            app.playtest_ask.watching = None;
+            // The run goes on when one of its matches cannot be watched.
+            if method != m::PLAYTEST_WATCH {
+                app.playtest_ask.watching = None;
+            }
             app.error(why);
         }
     }
@@ -113,6 +128,19 @@ mod tests {
         ask.game_type = Some(SUPERBOUNCE.into());
         assert!(ask.practice());
         assert_eq!(ask.params(), json!({"game_types": [SUPERBOUNCE], "seeds": 8, "minutes": 2, "bots": 4}));
+        ask.game_type = Some(SCRIPT.into());
+        assert_eq!(ask.params(), json!({"script": "open", "seeds": 8, "minutes": 2, "bots": 4}));
+        ask.films = Films::All;
+        assert_eq!(ask.params()["films"], "all");
+    }
+
+    #[test]
+    fn a_match_that_is_watched_leaves_the_run_in_hand() {
+        let mut ask = Ask { watching: Some("r1".into()), ..Ask::default() };
+        ask.watch("r1", "slayer-s1");
+        assert_eq!(ask.next("r1", Instant::now()), Some((m::PLAYTEST_WATCH, json!({"run": "r1", "match": "slayer-s1"}))));
+        ask.answered(m::PLAYTEST_WATCH, &json!({"watching": {"match": "slayer-s1"}}));
+        assert_eq!(ask.watching.as_deref(), Some("r1"));
     }
 
     #[test]

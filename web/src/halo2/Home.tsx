@@ -24,7 +24,9 @@ import { IDLE_SECONDS, inRoom, leaveBy, phaseOf, viewSeat, wheelStep, type Phase
 import { BACK_KEYS, listNav } from "./nav";
 import { headOf, identifyIso, open, type Opened, type Progress } from "./disc";
 import { HEAD_LEN, sortFolder, type Found } from "./discFolder";
-import { pathOf } from "./files";
+import { pick } from "./files";
+import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder } from "./gameFolder";
+import { browserDisc, plainFolder, placeAction, PLACE_OPTIONS, type DiscChoice } from "./browserDisc";
 import { canBoot, check } from "./report";
 import { roomLaunch } from "./liftedRun";
 import { LiftedGame, type GameStage, type InstallReport } from "./LiftedGame";
@@ -34,9 +36,9 @@ import type { MessageButton } from "../xdash/message";
 import { LEVEL_MOVE } from "../xdash/level";
 import { Report } from "./DiscReport";
 import { BIOS_SECONDS } from "./bios";
-import { canRemember, discId, forget, forgetExtra, last, lastExtras, discardLegacyScore, mark, pickExtra, pickFolder, pickIso, reopen, reopenExtra, type Remembered } from "./remember";
+import { canRemember, forgetExtra, lastExtras, discardLegacyScore, mark, pickExtra, reopenExtra, type PlaceMode } from "./remember";
 import { EXTRA_INFO, EXTRA_KINDS, addDisc, addedDiscs, extraImage, onDiscs, removeDisc, setFolders, type ExtraKind } from "./extraDiscs";
-import { FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
+import { type Marked, FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
 import { failureHead, failureLeaves, introWanted, launches } from "./bootFlow";
@@ -120,6 +122,7 @@ export function Home(props: { where: Accessor<Where> }) {
   let main!: HTMLElement;
   /** The box over the TV's glass that holds the page's buttons for its messages. */
   let tvHost!: HTMLDivElement;
+  let collectionInput!: HTMLInputElement;
   let isoInput!: HTMLInputElement;
   let dirInput!: HTMLInputElement;
   const [room, setRoom] = createSignal<Room>();
@@ -146,7 +149,7 @@ export function Home(props: { where: Accessor<Where> }) {
   const [failure, setFailure] = createSignal<{ step: InstallStepKey; text: string } | null>(null);
   /** A remembered disc waiting on the browser's permission: AskQuestion on
    * the TV over the CD player at 0%, its YES the gesture `reopen` needs. */
-  const [waiting, setWaiting] = createSignal<Remembered | null>(null, { equals: false });
+  const [waiting, setWaiting] = createSignal<DiscChoice | null>(null, { equals: false });
   /** Where the camera is while the game comes up (the view in force): at
    * the TV, inside its glass, or back on the couch (` or the touchpad). */
   const [seat, setSeat] = createSignal<Seat>(fromGames ? "glass" : "tv");
@@ -158,7 +161,17 @@ export function Home(props: { where: Accessor<Where> }) {
    * (a message holds the replica's level change, so it waits for the flight). */
   const [onCd, setOnCd] = createSignal(false);
   const [drag, setDrag] = createSignal(false);
-  const [kept, setKept] = createSignal<Remembered | null>(null);
+  const discs = browserDisc();
+  const storage = discs.storage;
+  const [discStorage, setDiscStorage] = createSignal(storage.view());
+  const [discSettings, setDiscSettings] = createSignal(false);
+  const [changingPlace, setChangingPlace] = createSignal(false);
+  const showStorage = () => setDiscStorage(storage.view());
+  const refreshStorage = () => storage.refresh().then(showStorage);
+  const [choice, setChoice] = createSignal<DiscChoice | null>(null);
+  const kept = () => choice()?.record ?? null;
+  const placeControls = () => placeAction(choice());
+  let discTurn = 0;
   /** How far the game has come up (LiftedGame's stages). */
   const [stage, setStage] = createSignal<GameStage | null>(null);
   // How far the game's download and build have got (LiftedGame's `onInstall`).
@@ -216,11 +229,16 @@ export function Home(props: { where: Accessor<Where> }) {
   let gone = false;
   onMount(() => {
     const owner = getOwner();
-    if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting(demoRemembered()));
+    onCleanup(discs.onChange(() => { void refreshStorage(); }));
+    const refreshVisible = () => { void refreshStorage(); };
+    addEventListener("pageshow", refreshVisible);
+    onCleanup(() => removeEventListener("pageshow", refreshVisible));
+    void refreshStorage();
+    if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting({ source: "handle", record: demoRemembered(), files: null }));
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
     if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch" || DEMO === "quit") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch" || DEMO === "quit") { setStage("run"); setFetched("cached"); setBuilt("cached"); } if (DEMO === "quit") stepSeat("glass"); });
-    if (DEMO === "broke") void import("./roomDemo").then(({ demoBroken }) => setKept(demoBroken()));
-    else void last().then(setKept);
+    if (DEMO === "broke") void import("./roomDemo").then(({ demoBroken }) => setChoice({ source: "handle", record: demoBroken(), files: null }));
+    else if (props.where().at === "room") void findChoice();
     // The other discs an earlier visit remembered: back in where the browser
     // already allows it; the rest wait for a click (`resume`).
     void restoreExtras(false);
@@ -242,8 +260,8 @@ export function Home(props: { where: Accessor<Where> }) {
           failed: () => { setRoomErr(true); setRoomReady(false); roomShown(); },
           act: (act) => {
             if (busy()) return;
-            if (act === "open") void choose(pickIso, isoInput, "Reading the disc image");
-            else if (act === "continue") { const r = kept(); if (r) fromTheCase(r); }
+            if (act === "open") void choose("iso-file");
+            else if (act === "continue") { const r = choice(); if (r) fromTheCase(r); }
             else if (act === "dashboard") { if (tvOn) drive(true); }
             else if (act === "tvpower") { tvOn = !tvOn; started.power(tvOn); }
             else if (act === "mute") { started.sound.mute(!quiet()); setQuiet(!quiet()); }
@@ -438,7 +456,7 @@ export function Home(props: { where: Accessor<Where> }) {
       clearInterval(watch);
     });
   });
-  onCleanup(() => { gone = true; timers.forEach(clearTimeout); player?.stop(); room()?.stop(); releaseXdash(); });
+  onCleanup(() => { gone = true; storage.cancel(); discs.close(); timers.forEach(clearTimeout); player?.stop(); room()?.stop(); releaseXdash(); });
   // Out of sight, the room does nothing; it draws a fresh frame as it is uncovered (room.ts, `cover`).
   createEffect(() => room()?.cover(roomCovered(shown(), report())));
   // The game gone, the dashboard has the tube back. Full screen keeps the
@@ -491,7 +509,7 @@ export function Home(props: { where: Accessor<Where> }) {
 
   /** A folder's other things, offered before Halo 2 boots (discFolder.ts):
    * each one picked or skipped, and what boots once answered. */
-  type Offer = { found: Found<File>[]; picked: Set<string>; boots: File[]; what: string; of: DiscId | null };
+  type Offer = { found: Found<File>[]; picked: Set<string>; boots: File[]; what: string; of: DiscId | null; note: string };
   const [offer, setOffer] = createSignal<Offer | null>(null, { equals: false });
   /** What the remembered folder's last boot took from it, by path; null when never asked. */
   const PICKS_KEY = (of: DiscId) => `h2r-folder-picks:${of.name}`;
@@ -517,7 +535,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const taken = all ? o.found.filter((x) => !x.why && o.picked.has(x.path)) : [];
     if (o.of) keepPicks(o.of, taken.map((x) => x.path));
     takeFound(taken);
-    void take(o.boots, o.what, o.of, true);
+    void take(o.boots, o.what, o.of, true, o.note);
   }
   function offerItems(o: Offer): Item[] {
     const n = o.found.filter((x) => !x.why && o.picked.has(x.path)).length;
@@ -540,16 +558,19 @@ export function Home(props: { where: Accessor<Where> }) {
   /** `files` in, then the game up. `of` is the remembered disc they are,
    * whose record keeps how the boot went (bootMark.ts); null for a disc
    * dropped or opened with the plain input. */
-  async function take(files: File[], what: string, of: DiscId | null = null, sorted = false) {
+  async function take(files: File[], what: string, of: DiscId | null = null, sorted = false, folderNote = "") {
     if (!files.length || busy()) return;
+    const turn = ++discTurn;
     // A folder: sorted first (discFolder.ts). Halo 2 boots; what else it
     // holds is offered, or, for the remembered folder, what was taken before.
-    if (!sorted && files.some((f) => pathOf(f).includes("/"))) {
+    if (!sorted && hasFolderPaths(files)) {
       setBusy("Looking through the folder");
       setFailure(null);
       let s;
+      let folder;
       try {
-        s = await sortFolder(files, identifyIso, (f) => headOf(f, HEAD_LEN));
+        folder = gameFolder(files);
+        s = await sortFolder(folder.files, identifyIso, (f) => headOf(f, HEAD_LEN));
       } catch (e) {
         setBusy(null);
         fail("read", (e as Error).message);
@@ -557,18 +578,20 @@ export function Home(props: { where: Accessor<Where> }) {
       } finally {
         setBusy(null);
       }
-      const h2 = s.halo2;
-      if (!h2) {
-        fail("read", "That folder has no Halo 2 disc image and no Halo 2 game folder (default.xbe with mainmenu.map).");
+      if (turn !== discTurn || gone) return;
+      const h2 = s?.halo2;
+      if (h2?.kind !== "iso" && (!folder.image || folder.missing.length)) {
+        fail("read", missingFromFolder(folder.missing) || "That folder has no Halo 2 disc image or game files.");
         return;
       }
-      const boots = h2.kind === "iso" ? [h2.image] : h2.kind === "folder" ? [...(h2.xbe ? [h2.xbe] : []), ...h2.maps, ...h2.fonts] : [];
-      const rest = s.found;
+      const boots = h2?.kind === "iso" ? [h2.image] : [folder.image!];
+      if (h2?.kind !== "iso") folderNote = folder.note;
+      const rest = s?.found ?? [];
       const before = of ? keptPicks(of) : null;
       if (before) {
         takeFound(rest.filter((x) => !x.why && before.includes(x.path)));
       } else if (rest.length) {
-        setOffer({ found: rest, picked: new Set(rest.filter((x) => !x.why).map((x) => x.path)), boots, what, of });
+        setOffer({ found: rest, picked: new Set(rest.filter((x) => !x.why).map((x) => x.path)), boots, what, of, note: folderNote });
         nav.setSel(0);
         return;
       }
@@ -577,14 +600,14 @@ export function Home(props: { where: Accessor<Where> }) {
     const id = ++readId;
     setIdle(false);
     setFailure(null);
-    setNote("");
+    setNote(folderNote);
     installView.reset();
     setBusy(what);
     setProg(null);
     boot = of ? { disc: of, settled: false } : null;
     // Its last boot broke ("Try … anyway"): this one has no launch show (bootFlow.ts).
     setRetry(!!of && !!lastFailure(kept()));
-    if (of) markKept((r) => started(r, of, Date.now()));
+    if (of) markKept(of, (r) => started(r, of, Date.now()));
     /** The read failed: for the remembered disc, a boot that broke. */
     const readFailed = (why: string) => {
       bootBroke(why || FAILED.read);
@@ -593,8 +616,10 @@ export function Home(props: { where: Accessor<Where> }) {
     try {
       const disc = await open(files, setProg);
       if (id !== readId) return;
-      setOpened(disc);
-      if (!of) void last().then(setKept);
+      setOpened(folderNote ? { ...disc, intro: null } : disc);
+      const source = pick(files);
+      storage.offer(source.kind === "iso" ? source.image : null, choice()?.source === "copy" && of === choice()?.record);
+      showStorage();
       if (canBoot(disc.report)) play();
       else readFailed(warnings()[0]?.text ?? "");
     } catch (e) {
@@ -604,47 +629,72 @@ export function Home(props: { where: Accessor<Where> }) {
     }
   }
 
-  /** A browser picker that also remembers the choice, or the plain input. */
-  async function choose(pickRemembered: () => Promise<File[]>, input: HTMLInputElement, what: string) {
-    if (!canRemember()) { input.click(); return; }
-    try {
-      const files = await pickRemembered();
-      // The picker remembered a fresh record: any mark of the disc before is gone.
-      const r = await last();
-      setKept(r);
-      // A fresh pick asks again what to take from it.
-      if (r) try { localStorage.removeItem(PICKS_KEY(discId(r))); } catch { /* Storage unavailable. */ }
-      await take(files, what, r ? discId(r) : null);
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") fail("read", (e as Error).message);
-    }
-  }
-
-  /** The game case (its click, or Continue in the list): the remembered
-   * disc goes in, as every disc does: the camera to the TV, its dashboard
-   * to the CD player. */
-  function fromTheCase(r: Remembered) {
-    if (busy()) return;
-    void resume(r);
-  }
-
-  /** The remembered disc back in. The browser may want permission again,
-   * which needs a gesture: from a click it is asked at once; otherwise (a
-   * pad's A, a page load) the TV asks with AskQuestion, whose YES is one. */
-  async function resume(r: Remembered) {
-    let files: File[];
-    try {
-      files = await reopen(r);
-    } catch (e) {
-      const name = (e as DOMException).name;
-      if (name === "NotFoundError" || name === "NotReadableError") fail("read", (e as Error).message);
-      else setWaiting(r);
+  async function choose(mode: PlaceMode) {
+    const turn = ++discTurn;
+    if (!canRemember()) {
+      (mode === "iso-file" ? isoInput : dirInput).click();
       return;
     }
+    try {
+      const selected = await discs.pick(mode);
+      if (!selected || turn !== discTurn || gone) return;
+      setChangingPlace(false);
+      if (mode !== "iso-file") {
+        try { localStorage.removeItem(PICKS_KEY(selected.record)); } catch { /* Storage unavailable. */ }
+      }
+      if (lifted() && opened()) leave();
+      await takeChoice(selected);
+    } catch (error) {
+      if ((error as Error).name !== "AbortError") fail("read", (error as Error).message);
+    }
+  }
+
+  function fromTheCase(r: DiscChoice) {
+    if (!busy()) void resume(r);
+  }
+
+  async function takeChoice(selected: DiscChoice) {
+    setChoice(selected);
+    if (!selected.files) { setIdle(false); return; }
+    const { record } = selected;
+    const folder = selected.source === "handle" || selected.source === "folder" ? selected.folder : undefined;
+    const id = selected.source === "handle" ? selected.identity ?? record : selected.source === "folder" ? null : record;
+    if (folder && (!folder.image || folder.missing.length)) {
+      fail("read", missingFromFolder(folder.missing) || "That folder has no Halo 2 game files.");
+      return;
+    }
+    const files = folder?.image ? [folder.image] : selected.files;
+    await take(files, `Reading ${record.name}`, id, !!folder, folder?.note);
+  }
+
+  async function resume(r: DiscChoice, path?: string) {
+    const turn = ++discTurn;
+    const selected = await discs.load(r, path);
+    if (turn !== discTurn || gone) return;
     setWaiting(null);
-    // From the same click: the other discs, where the browser must be asked.
-    await restoreExtras(true).catch(() => {});
-    await take(files, `Reading ${r.name}`, discId(r));
+    if (!selected) { setChoice(null); return; }
+    if (selected.files) await restoreExtras(true).catch(() => {});
+    if (turn === discTurn && !gone) await takeChoice(selected);
+  }
+
+  async function takePlainFolder(files: File[], turn = ++discTurn) {
+    if (!files.length) return;
+    try {
+      const selected = await plainFolder(files);
+      if (turn === discTurn && !gone) await takeChoice(selected);
+    } catch (error) {
+      if (turn === discTurn && !gone) fail("read", (error as Error).message);
+    }
+  }
+
+  async function forgetPlace() {
+    try {
+      await discs.forget();
+      if (choice()?.source === "handle") setChoice(null);
+      setChangingPlace(false);
+    } catch (error) {
+      setNote((error as Error).message);
+    }
   }
 
   /** This boot is a retry of the remembered disc whose last boot broke:
@@ -656,10 +706,14 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The remembered disc's marks, in order: each changes the record in the
    * page at once and then in IndexedDB. */
   let marks: Promise<unknown> = Promise.resolve();
-  function markKept(change: (r: Remembered) => Remembered) {
-    const k = kept();
-    if (k) setKept(change(k));
-    marks = marks.then(() => mark(change)).then((r) => { if (r) setKept(r); });
+  function markKept(id: DiscId, change: (r: Marked) => Marked) {
+    setChoice((selected) => {
+      if (!selected) return selected;
+      const identity = selected.source === "handle" ? selected.identity ?? selected.record : selected.record;
+      const boot = change({ ...identity, boot: selected.record.boot }).boot;
+      return { ...selected, record: { ...selected.record, boot } } as DiscChoice;
+    });
+    marks = marks.then(() => mark(id, change));
   }
   /** The remembered disc's boot broke, before its picture or after: it
    * won't start by itself again until a boot comes up fine. */
@@ -667,7 +721,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const b = boot;
     if (!b) return;
     b.settled = true;
-    markKept((r) => broke(r, b.disc, shortReason(why), Date.now()));
+    markKept(b.disc, (r) => broke(r, b.disc, shortReason(why), Date.now()));
   }
   /** The remembered disc's boot came up fine (FINE_SECONDS past its first
    * picture, or a quit to the dashboard): its mark goes. */
@@ -675,20 +729,20 @@ export function Home(props: { where: Accessor<Where> }) {
     const b = boot;
     if (!b || b.settled) return;
     b.settled = true;
-    markKept((r) => fine(r, b.disc));
+    markKept(b.disc, (r) => fine(r, b.disc));
   }
   /** The game gone before a verdict (Back): the boot leaves no mark of its own. */
   function bootLeft() {
     const b = boot;
     boot = null;
-    if (b && !b.settled) markKept((r) => abandoned(r, b.disc));
+    if (b && !b.settled) markKept(b.disc, (r) => abandoned(r, b.disc));
   }
 
   /** The permission's words on the TV (boot-design-2, "The permission");
    * a pad's A is no gesture to the browser, so after a pad they say which
    * key or click is (open question 6's recommendation). */
-  const askText = (r: Remembered) =>
-    `Halo 2 plays from ${r.name} on this computer.\n\nLet the browser read it again?${device() === "pad" ? "\nPress Enter or click YES." : ""}`;
+  const askText = (r: DiscChoice) =>
+    `Halo 2 plays from ${r.record.name} on this computer.\n\nLet the browser read it again?${device() === "pad" ? "\nPress Enter or click YES." : ""}`;
 
   /** An answer on the TV's message: YES to the permission reopens the disc
    * (inside the click or the key, so the browser takes it as the gesture);
@@ -704,23 +758,27 @@ export function Home(props: { where: Accessor<Where> }) {
     else if (a === "ok" && failure()) goBack();
   }
 
-  /** At the game's address with no game started here: opened there (the
-   * Games screen's PLAY or OPEN ISO, a link, a reload) or brought back to it
-   * by the browser's Forward. The remembered disc goes back in, the camera
-   * at the TV (inside its glass from the Games screen); if the browser wants
-   * permission again, the TV asks for it. No disc remembered, or one whose
-   * last boot broke (bootMark.ts): the room, at the room's address, whose
-   * line says why. */
+  async function findChoice() {
+    const turn = ++discTurn;
+    const result = await discs.resolve();
+    if (turn !== discTurn || gone) return undefined;
+    setChoice(result);
+    return result;
+  }
+
+  /** A direct visit or Forward opens a readable disc, unless its boot
+   * broke. The room offers a click when it needs permission or a choice. */
   function atGamePath() {
     setComing(true);
-    void last().then((r) => {
-      if (props.where().at !== "play") { setComing(false); return; }
-      if (r && mayStartByItself(r)) void resume(r).finally(() => setComing(false));
-      else {
-        setComing(false);
-        if (r) { setKept(r); setIdle(false); }
-        navigate(roomPath(props.where().root, "room"), { replace: true });
+    void findChoice().then((result) => {
+      if (props.where().at !== "play" || result === undefined) { setComing(false); return; }
+      if (result?.files && mayStartByItself(result.record)) {
+        void takeChoice(result).finally(() => setComing(false));
+        return;
       }
+      setComing(false);
+      if (result) setIdle(false);
+      navigate(roomPath(props.where().root, "room"), { replace: true });
     });
   }
 
@@ -1065,6 +1123,9 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The room as it was before: the disc out, the game or the editor gone. */
   function leave() {
     readId++;
+    discTurn++;
+    storage.offer(null);
+    showStorage();
     bootLeft();
     player?.stop();
     player = null;
@@ -1111,10 +1172,11 @@ export function Home(props: { where: Accessor<Where> }) {
         { label: "Back", hint: "Take the disc out", go: back },
       ];
     }
-    const r = kept();
+    const source = choice();
     const list: Item[] = [
-      { label: "Open your Halo 2 ISO", hint: "One .iso or .xiso of your own disc. A file shows nothing beside it: open the folder for the rest", go: () => void choose(pickIso, isoInput, "Reading the disc image") },
-      { label: "Open your disc folder", hint: "Halo 2's ISO or game folder, with your Halo 1, Halo 3 and Map Pack ISOs and map folders (h1pc, h1pcce, h2x, h2pc, h3x) beside it", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
+      { label: "Open your Halo 2 ISO", hint: "One .iso or .xiso of your own disc. A file shows nothing beside it: open the folder for the rest", go: () => void choose("iso-file") },
+      { label: "Open game folder", hint: "The extracted Halo 2 game files", go: () => void choose("game-directory") },
+      { label: "Open a disc collection", hint: "Halo 2 with other discs and map folders beside it", go: () => collectionInput.click() },
       ...EXTRA_KINDS.map((k): Item => {
         const f = extras()[k];
         return f
@@ -1123,14 +1185,20 @@ export function Home(props: { where: Accessor<Where> }) {
       }),
       { label: "Open the editor", hint: "Edit your own maps' tags, in the browser", go: startEditor },
     ];
-    if (!r) return list;
+    if (!source) return list;
+    const r = source.record;
     const why = lastFailure(r);
+    const action = placeControls();
+    if (action.isos.length) return [
+      ...action.isos.map((path) => ({ label: path, hint: action.note, go: () => void resume(source, path) })),
+      ...list,
+    ];
     return [
       why
-        ? { label: `Try ${r.name} anyway`, hint: brokeText(r.name, why.message), go: () => fromTheCase(r) }
-        : { label: `Continue with ${r.name}`, hint: `The ${r.kind === "iso" ? "disc image" : "game folder"} you opened last`, go: () => fromTheCase(r) },
+        ? { label: `Try ${r.name} anyway`, hint: brokeText(r.name, why.message), go: () => fromTheCase(source) }
+        : { label: action.load || `Continue with ${r.name}`, hint: action.note || "Open the available disc", go: () => fromTheCase(source) },
       ...list,
-      { label: "Forget it", hint: `Take ${r.name} off Continue (the file itself stays where it is)`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
+
     ];
   };
   // The TV's dashboard, driven from the sofa (the TV's "use the dashboard"):
@@ -1294,11 +1362,21 @@ export function Home(props: { where: Accessor<Where> }) {
         e.preventDefault();
         dragDepth = 0;
         setDrag(false);
-        if (inRoom(phase())) void take([...(e.dataTransfer?.files ?? [])], "Reading what you dropped");
+        if (inRoom(phase())) {
+          const turn = ++discTurn;
+          void droppedFiles(e.dataTransfer).then(async ({ files, handle }) => {
+            if (turn !== discTurn || gone) return;
+            const selected = await discs.drop(handle, files);
+            if (turn !== discTurn || gone) return;
+            if (selected) await takeChoice(selected);
+            else if (hasFolderPaths(files)) await takePlainFolder(files, turn);
+            else await take(files, "Reading what you dropped");
+          }).catch((error: Error) => { if (turn === discTurn) fail("read", error.message); });
+        }
       }}
     >
       <canvas ref={canvas} class="land-room" classList={{ ready: live() }} aria-hidden="true" />
-      <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO</p></Show>
+      <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO or game folder</p></Show>
       <div class="land-shade" aria-hidden="true" />
       <div ref={tvHost} class="land-tv-dialog" />
       <Show when={!report() && shown() !== "full" && !onTube() && DEMO !== "boot" && DEMO !== "launch" && !(DEMO === "quit" && opened()) && !introHolds(intro())}>
@@ -1391,6 +1469,59 @@ export function Home(props: { where: Accessor<Where> }) {
             </button>
           )}
         </Show>
+        <Show when={inRoom(phase()) && !driving()}>
+          <button type="button" class="land-music" onClick={() => void choose("iso-file")}>Open disc image</button>
+          <button type="button" class="land-music" onClick={() => void choose("game-directory")}>Open game folder</button>
+          <button type="button" class="land-music" onClick={() => collectionInput.click()}>Open a disc collection</button>
+        </Show>
+        <Show when={inRoom(phase()) && !driving() && placeControls().note}>
+          <div class="land-disc-choice">
+            <Show when={live() && placeControls().load}>
+              {(label) => <button type="button" class="land-music" onClick={() => { const r = choice(); if (r) void resume(r); }}>{label()}</button>}
+            </Show>
+            <For each={live() ? placeControls().isos : []}>
+              {(path) => <button type="button" class="land-music" onClick={() => { const r = choice(); if (r) void resume(r, path); }}>{path}</button>}
+            </For>
+            <span>{placeControls().note}</span>
+            <Show when={placeControls().load === "Try again"}>
+              <button type="button" class="land-music" onClick={() => { setDiscSettings(true); setChangingPlace(true); }}>Choose another place</button>
+            </Show>
+          </div>
+        </Show>
+        <div class="land-disc-storage" classList={{ "land-disc-storage-in-game": shown() === "full" }}
+          hidden={!discStorage().handles && !discStorage().keep && !discStorage().remove && discStorage().progress === null && !discStorage().message}>
+          <Show when={discStorage().handles || discStorage().remove}>
+            <button type="button" class="land-music" aria-expanded={discSettings()} onClick={() => setDiscSettings(!discSettings())}>Disc settings</button>
+          </Show>
+          <Show when={discSettings() && discStorage().handles}>
+            <Show when={discStorage().place}>
+              <span>{discStorage().place}</span>
+              <button type="button" class="land-music" onClick={() => setChangingPlace(!changingPlace())}>Change</button>
+              <button type="button" class="land-music" onClick={() => void forgetPlace()}>Forget</button>
+            </Show>
+            <Show when={changingPlace() || !discStorage().place}>
+              <For each={PLACE_OPTIONS}>
+                {([mode, label]) => <button type="button" class="land-music" disabled={!!busy()} onClick={() => void choose(mode)}>{label}</button>}
+              </For>
+            </Show>
+          </Show>
+          <Show when={discStorage().keep_note}><span>{discStorage().keep_note}</span></Show>
+        <Show when={discStorage().keep && (!discStorage().handles || discSettings()) && !busy() && !introHolds(intro())}>
+          {(label) => <button type="button" class="land-music" onClick={() => void storage.keep(showStorage)}>{label()}</button>}
+        </Show>
+        <Show when={discStorage().remove && discSettings()}>
+          {(label) => <>
+            <span>{discStorage().copy_name}</span>
+            <button type="button" class="land-music" onClick={() => void storage.remove(showStorage)}>{label()}</button>
+          </>}
+        </Show>
+        <Show when={discStorage().progress !== null}>
+          <progress aria-label="Copying the disc" max={100} value={discStorage().progress ?? 0} />
+          <span>{discStorage().progress}%</span>
+          <button type="button" class="land-music" onClick={() => storage.cancel()}>Cancel</button>
+        </Show>
+        <Show when={discStorage().message}><span role="status">{discStorage().message}</span></Show>
+        </div>
         <Show when={roomErr()}><span role="status">3D room unavailable</span></Show>
         <p class="land-notice"><a href={REPO}>h2r on GitHub</a></p>
       </footer>
@@ -1406,13 +1537,20 @@ export function Home(props: { where: Accessor<Where> }) {
           />
         )}
       </For>
-      <input ref={isoInput} type="file" accept=".iso,.xiso" hidden onChange={(e) => void take([...(e.currentTarget.files ?? [])], "Reading the disc image")} />
+      <input
+        ref={(el) => { collectionInput = el; el.setAttribute("webkitdirectory", ""); }}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => { void take([...(e.currentTarget.files ?? [])], "Reading the disc collection"); e.currentTarget.value = ""; }}
+      />
+      <input ref={isoInput} type="file" accept=".iso,.xiso" hidden onChange={(e) => { void take([...(e.currentTarget.files ?? [])], "Reading the disc image"); e.currentTarget.value = ""; }} />
       <input
         ref={(el) => { dirInput = el; el.setAttribute("webkitdirectory", ""); }}
         type="file"
         multiple
         hidden
-        onChange={(e) => void take([...(e.currentTarget.files ?? [])], "Reading the game folder")}
+        onChange={(e) => { void takePlainFolder([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }}
       />
     </main>
   );

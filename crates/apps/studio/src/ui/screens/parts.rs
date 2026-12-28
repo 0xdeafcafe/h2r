@@ -7,7 +7,7 @@ pub(super) mod facts;
 use dear_imgui_rs::{TextureId, Ui};
 use map::{FourCC, TagId};
 
-use crate::app::{Action, App, tag_api};
+use crate::app::{Action, App, picture_lacks, tag_api};
 use crate::fields::picker;
 use crate::theme;
 use crate::ui::kit::bar;
@@ -19,7 +19,8 @@ use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, line, mid, scroll, still, text, touch};
+use crate::ui::kit::touch::{end_at, fill, label, line, mid, scroll, still, text, touch};
+use crate::ui::shell::Cx;
 use crate::ui::tags::go_to_tag;
 
 /// Objects, and the collections that stand for their first.
@@ -102,6 +103,33 @@ pub(super) fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, pa
     });
 }
 
+/// How many things a picture leaves out, on glass at its top right. Its
+/// tooltip names them, and a press lists them in Problems.
+pub(super) fn left_out(cx: &mut Cx<'_, '_>, id: &str, corner: [f32; 2], room: [f32; 2], lacks: &[String]) {
+    let Some(words) = picture_lacks::counted(lacks) else { return };
+    let ui = cx.ui;
+    let wide = ui.calc_text_size(&words)[0].ceil() + 2.0 * space::WORD;
+    let note = lacks.join(". ");
+    let mut pressed = false;
+    ui.set_cursor_screen_pos([corner[0] + room[0] - wide - space::WORD, corner[1] + space::WORD]);
+    still(ui, &format!("##{id}-glass"), [wide, size::TOOL], || {
+        bar::glass(ui, [wide, size::TOOL]);
+        let on = touch(ui, &label(&words, id), [wide, size::TOOL], &Tip::new(&words, "Lists them in Problems").note(&note));
+        let dl = theme::paint();
+        text(ui, &dl, on.min[0] + space::WORD, on.min[1], size::TOOL, wide, on.ease(t::LABEL, t::LINK, t::ACCENT_PRESS), &words);
+        on.ring(ui, &dl, false);
+        pressed = on.clicked;
+    });
+    // A page has no Problems, and nothing of its pictures is said to lack.
+    #[cfg(not(feature = "native"))]
+    let _ = (cx, pressed);
+    #[cfg(feature = "native")]
+    if pressed {
+        cx.studio.problems.only(crate::app::problems::source_of("pictures"), "In the picture of");
+        cx.app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
+    }
+}
+
 /// The level's objects under a search, in a list that is open: the one
 /// picked. `now` is the one that is on.
 pub(super) fn objects(ui: &Ui, app: &App, typed: &mut String, now: Option<TagId>) -> Option<TagId> {
@@ -109,7 +137,7 @@ pub(super) fn objects(ui: &Ui, app: &App, typed: &mut String, now: Option<TagId>
     search(ui, "objects-find", Tip::new("Find an object", "Shows only the objects with these words"), "Find an object", typed, LIST_W);
     let found = picker::tags(app.shown_tags(), &OBJECTS, None, typed);
     let rows = found.len().clamp(1, LIST_ROWS);
-    scroll(ui, "##objects", [LIST_W, rows as f32 * size::MENU_ROW], || {
+    scroll(ui, "##objects", [LIST_W, rows as f32 * size::dialog_row()], || {
         if found.is_empty() {
             menu::group(ui, "No object by that name");
         }
@@ -183,7 +211,7 @@ pub(super) fn words_in(ui: &Ui, words: &str) {
     ui.set_cursor_screen_pos([x + space::EDGE, y]);
     {
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room.max(40.0));
-        ui.text_disabled(crate::plain::shown(words));
+        crate::ui::kit::words::muted(ui, crate::plain::shown(words));
     }
     end_at(ui, [x, (ui.item_rect_max()[1] + space::ICON).max(y + size::ROW)]);
 }
@@ -230,9 +258,9 @@ impl Held {
 /// Controls of the old panels, in a pane of `room` with the inset and the
 /// density they were laid out for.
 pub(super) fn old(ui: &Ui, id: &str, room: [f32; 2], body: impl FnOnce()) {
-    let _dense = theme::density(ui, theme::Density::Compact);
-    theme::inset_pane(ui, id, room, || {
-        let _face = theme::panel_face(ui);
+    let _dense = crate::ui::kit::tokens::density::density(ui, crate::ui::kit::tokens::density::Density::Compact);
+    crate::ui::kit::pane::window::inset(ui, id, room, || {
+        let _face = crate::ui::kit::pane::window::face(ui);
         body();
     });
 }

@@ -32,6 +32,7 @@ use super::jobs::BAKE_LIGHTMAPS;
 use super::light_recipe::{self, RecipeEdit};
 
 pub mod gate;
+pub mod play_copy;
 
 /// The tiers `h2 lighting lightmaps --tier` takes
 /// (`level_packs::lightmap_recipe::Tier`).
@@ -278,6 +279,8 @@ pub struct LightBake {
     pub dialog: super::light_queue::Dialog,
     /// Which maps bake, read from their packages ([`gate`]).
     pub gate: gate::Gate,
+    /// The last copy shown and the bake it is lit by ([`play_copy`]).
+    pub shown: play_copy::Shown,
 }
 
 impl Default for LightBake {
@@ -302,6 +305,7 @@ impl Default for LightBake {
             queue: Default::default(),
             dialog: Default::default(),
             gate: Default::default(),
+            shown: Default::default(),
         }
     }
 }
@@ -858,6 +862,7 @@ impl App {
                 self.light_bake.rebake_needed = false;
             }
             self.light_bake.auto.look_again();
+            self.light_copies_again(&map);
             self.light_bake.reload_outbox = true;
             self.light_bake.reload_for = Some(job);
             // A bake of another map leaves the open level's World as it is.
@@ -866,6 +871,7 @@ impl App {
         // Studio's own World view takes the new bundle too, as the game's
         // world reload does (docs/apps/studio/frame.md, "One World").
         if studio_retake {
+            self.pairing.level_view.light_baked();
             self.session.bake_roots = self.bake_roots();
             if let Err(why) = self.session.retake_bakes() {
                 eprintln!("studio: the World view keeps its bake ({why})");

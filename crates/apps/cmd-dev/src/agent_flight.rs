@@ -144,7 +144,7 @@ fn show_args(w: &[String]) -> Result<ShowArgs> {
 }
 
 /// Lab requests always read from the run's game, so paths are bare names.
-#[cfg(all(unix, feature = "desktop"))]
+#[cfg(feature = "desktop")]
 pub fn check_remote_show_args(w: &[String]) -> Result<()> {
     show_args(w)?.check_remote_name()
 }

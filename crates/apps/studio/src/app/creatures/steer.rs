@@ -36,6 +36,8 @@ pub struct Body {
 /// One creature.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Animal {
+    /// Stable within one seeded run, even as earlier animals leave.
+    pub(super) birth: u64,
     pub at: Vec3,
     /// The way it goes, of length 1.
     pub forward: Vec3,
@@ -84,6 +86,7 @@ pub struct Life {
     /// Until the next one comes, seconds.
     due: f32,
     dice: Dice,
+    births: u64,
 }
 
 /// How far off `n` is, and the way there.
@@ -155,7 +158,7 @@ fn or(v: f32, other: f32) -> f32 {
 
 impl Life {
     pub fn new(seed: u64) -> Self {
-        Self { animals: Vec::new(), due: 0.0, dice: Dice(seed) }
+        Self { animals: Vec::new(), due: 0.0, dice: Dice(seed), births: 0 }
     }
 
     /// `flock` as it is after `seconds` of going about.
@@ -194,7 +197,9 @@ impl Life {
         let sink = (!flock.sinks.is_empty()).then(|| (self.dice.part() * flock.sinks.len() as f32) as usize);
         let drift = [self.dice.way(body.flies), self.dice.way(body.flies)];
         let drifts = self.drifts(flock);
+        self.births += 1;
         self.animals.push(Animal {
+            birth: self.births,
             at,
             forward: [source.yaw.cos(), source.yaw.sin(), 0.0],
             size,

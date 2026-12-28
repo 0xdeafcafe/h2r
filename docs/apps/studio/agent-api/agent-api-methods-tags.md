@@ -129,9 +129,10 @@ Notes on some:
   With no params it only reads. The result
   is `{tag, tabs, tab, view, default_tab, scope, state, read_only, path,
   breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden,
-  header, aside_folded, compare, location}`: `tabs` is the page's tabs in order,
-  `[{id, label, mark}]`, the kind tab first (`wave`, `shader`, `weapon`;
-  none on a kind without one), then `data`, `bytes`, `live` and `changes`
+  header, aside_folded, compare, location}`. `tabs` lists the views in
+  shortcut order as `[{id, label, mark}]`. The kind view and `data` (Form)
+  come first, with the default first of the two. A tag without a kind
+  view starts with Form. Then come `bytes`, `live` and `changes`
   ([tag-editing.md](../tag-editing.md#tabs)); `mark` is
   `{kind: "unsaved", count}` on Changes while the draft holds unsaved
   changes, `{kind: "live"}` (or `"sending"`) on Live while a game takes
@@ -140,10 +141,12 @@ Notes on some:
   tag opens on. The `tab` param shows a tab and `view` a view of the kind
   tab (a view alone is the kind tab's), each refused naming the ones the
   tag has; the page in front takes the tab when it is the tag's, and the
-  field sheet shows the kind tab's tag view or the form. `scope` is where
-  the tag's saves go, `{package, label, reach, maps}`: `package` and `label`
-  the head's package chip, `reach` where they apply (`every map (4)`, the
-  Save receipt's **Applies to**), `maps` null while the index is not ready; `state` is
+  field sheet shows the kind view or the form. The document bar switches
+  views. Changes opens a pane. Live opens Running game on desktop.
+  `scope` gives `{package, label, reach, maps}`. **Saves to** names the
+  package and **Edits apply to** sets the reach of new edits. For example,
+  `reach` can be `every map (4)`. `maps` is null until the index is ready.
+  `state` is
   `ready`, `missing` or `no_definition` (no layout: Bytes shows it);
   `read_only` the reason nothing here can be changed, null when it can.
   `path` is the element shown (by field
@@ -155,7 +158,7 @@ Notes on some:
   unnamed rows in a folded group (`unnamed: true` adds them to `rows`;
   0 with a filter on), `field` the focused path, `search` the panel's
   search text (empty when none) and `changed` its **Changed only**, and
-  `header` the header's lines as drawn, without icons: the kind and
+  `header` the tag facts independent of layout, including the kind and
   name, the path with the unsaved count, any browsed, BSP, shared-map
   and read-only notes, how a change reaches the game (`Changes are
   saved with the map.` with no game), and the search budget's sentence
@@ -326,15 +329,18 @@ Notes on some:
 
   `tag.form` reads the page of the element at `path` (the root by default) after
   the changes asked: `open` and `close` are list paths of that element,
-  `all` is `open` or `closed`, and `element` is `{path, index}`, the
-  drop-down's pick, which also opens the bar. Each of `blocks` is
+  `all` is `open` or `closed`. Give `element: {path, index, picked?, search?}`
+  to open a list and show its zero-based entry. Optional `picked` is an
+  array of valid indices including `index`. On the next drawing of the form,
+  `search` opens the drop-down with that text (`""` for all entries). It
+  requires at least two entries. A wide, short list keeps its side view.
+  Use `shell.capture` after the request to see the picker. Each of `blocks` is
   `{path, label, count, capacity, open, element, element_text, position,
   buttons: {add, insert, duplicate, delete, delete_all}, level}`; `level`
   is `{values, entries, text}` for a list that holds values of the open
   level's own (`2 values only in this map`), else null; `notes` is
   `[{section, title, text}]`; `in_project` is whether the first edit has
-  brought the tag into the project and `chip` the chip the page shows
-  for it. A path that is not a list of the element, or an index past
+  brought the tag into the project. A path that is not a list of the element, or an index past
   the list, is `INVALID_PARAMS`.
 - **Draft and Save.** Tag edits are the map's draft until Save
   ([editor-tags.md](../editor-tags.md), "The document"; `api/tag_draft.rs`
@@ -371,15 +377,33 @@ Notes on some:
   |---|---|---|
   | `tag.level.read` | `{tag, path}` | `{tag, path, words, here, everywhere, disc, for, text, why, unsaved, package, patch}`: `for` is `level`, `everywhere` or null (the disc's); `text` is the row's grey words (`7.0 everywhere else`); `everywhere` is null, with `why`, where it cannot be told |
   | `tag.level.list` | `{tag?}` | `{map, values, tags}`: every value of the level's own, saved or not, and how many each tag has |
-  | `tag.level.reach` | `{tag?}` | `{map, reach, label, choices}`: what the next edits are for, and the header's two choices |
+  | `tag.level.reach` | `{tag?}` | `{map, reach, label, choices}` gives the scope of new edits and the map choices |
   | `tag.level.choose` | `{reach}` | the same: `everywhere` or `level` for the edits that follow |
   | `tag.level.clear` | `{tag, path}` | the field as `tag.level.read` answers it: the level's value is gone, one undo step |
   | `tag.level.move` | `{tag, path, to}` | the field, `saved` and `change`: an unsaved value is filed there at Save, a saved one moves in its package at once (the owner's while a request waits for review) |
 
   `tag.set` with `for` says whose the one value is. Without it, a field
   with a value of the level's own keeps it its own, and the reply has
-  `for` when that is not the header's choice. A `tag.data` row with a
+  `for` when it differs from the document setting. A `tag.data` row with a
   value of the level's own has `level: {everywhere, text, why, unsaved}`.
+
+- **Only here.** A tag of its own for one use on the open level, and back to
+  the shared one ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map);
+  `api/own_tags.rs`). `here` is a list of `{block, index}`, for a placement,
+  or `{structure, names, list?}`, for the faces of a structure with the
+  shader `names`. Without it the uses are those selected on the level, or the
+  only one there is.
+
+  | Method | Params | Result |
+  |---|---|---|
+  | `tag.own.read` | `{tag, here?}` | `{tag, shared, count, uses, plan, refused, room}`: every use of the tag with `says`, `here` and `takes_own`; what a copy takes, or why there can be none; the tag memory it needs, with what is left here and on the original Xbox |
+  | `tag.own.list` | `{}` | `{tags: [{tag, shared, uses, built}]}`: every tag the level has for itself |
+  | `tag.own.make` | `{tag, here?, dry_run?}` | `{dry_run, tag, like, alone, others, copies, points, room}`: `tag` is the one to edit from here on. With `alone` nothing else uses it, so nothing is copied and the next edits are the level's |
+  | `tag.own.share` | `{tag, dry_run?}` | `{dry_run, tag, to, drops, stays, placed, points}`: `stays` are copies a build put in the level's file |
+
+  `dry_run` answers the same as the call and changes nothing. Both are one
+  undo step, and neither saves. A request open for review refuses them: they
+  change more than its one tag.
 
 - **Pick lists.** `tag.choices {tag, path, query?, kind?, limit?}`
   returns the options available to the field at
