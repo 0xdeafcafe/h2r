@@ -19,13 +19,15 @@ them, never both.
 | | Evolve | Retail | A file for the original Xbox |
 |---|---|---|---|
 | Draws | rain, snow and ash in the air | Halo 2's own flat sheets | the same sheets |
-| From | the `wthr` tag, `sky\weather`: the document's weather and wind whole, and the hour, as JSON (`level_weather::carried`) | the `weat` tag, scaled | the `weat` tag, scaled |
+| From | the sky document in the level's package | the `weat` tag, scaled | the `weat` tag, scaled |
 | Lightning, thunder, the weather's sound | yes | no | no |
 | Two falls at once | both | the heavier | the heavier |
 
-`wthr` is a group of our own, so the export for the original Xbox takes it out
-as it does every other (`tags::cache_export`), and reads it first for what to
-say stays behind (`workspace::xbox::weather`). It also holds what the map has in
+The map carries the document too, in the tag `sky\weather` of a group of our
+own, `wthr`: its weather and wind whole, and the hour, as JSON
+(`level_weather::carried`). The export for the original Xbox reads it for what
+to say stays behind (`workspace::xbox::weather`), and then takes it out as it
+does every such group (`tags::cache_export`). It also holds what the map has in
 Halo 2's own terms (`Legacy`): what falls, why nothing does, what was lighter,
 and how many dry places were joined. The root is a data reference, the length
 and then the address of the text. A document with no weather puts none in.

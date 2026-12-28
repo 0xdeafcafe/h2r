@@ -1,4 +1,4 @@
-# wthr: a map's weather as this build draws it under Evolve. Our own group (no
+# wthr: the weather of a map's sky document, carried whole. Our own group (no
 # retail tag has it): `level_weather::carried::Carried`
 # (crates/tools/level-weather/src/carried.rs, checked by
 # `the_definition_is_the_layout` in crates/tools/workspace/src/weather_tests.rs);

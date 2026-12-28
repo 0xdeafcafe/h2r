@@ -1,9 +1,8 @@
-//! The weather of a document as a map carries it for this build of the game
-//! (docs/apps/studio/weather.md, "Two kinds of weather"): the document's own
-//! text, in a tag of a group retail has not. The atmosphere of Evolve is made
-//! from it. An original Xbox and Retail have the `weat` tag beside it, and an
-//! export for the original Xbox leaves this one out and says with it what does
-//! not go across.
+//! The weather of a document as a map carries it (docs/apps/studio/weather.md,
+//! "Two kinds of weather"): the document's own text, in a tag of a group
+//! retail has not. Retail and an original Xbox draw the `weat` tag beside it.
+//! An export for the original Xbox leaves this one out and says with it what
+//! does not go across.
 //!
 //! The root is a data reference: how many bytes, and where they are. They are
 //! JSON.

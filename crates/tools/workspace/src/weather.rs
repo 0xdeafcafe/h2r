@@ -1,7 +1,7 @@
 //! The weather of a sky document in a map (docs/apps/studio/weather.md), twice:
-//! the document itself in a tag of our own (`level_weather::carried`), which
-//! Evolve draws from, and Halo 2's own weather, which Retail and an original
-//! Xbox draw. An export for the original Xbox leaves the first out
+//! the document itself in a tag of our own (`level_weather::carried`), and
+//! Halo 2's own weather, which Retail and an original Xbox draw. An export for
+//! the original Xbox says from the first what stays behind, and leaves it out
 //! (`crate::xbox`).
 //!
 //! ```text
