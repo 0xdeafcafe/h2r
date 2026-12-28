@@ -192,13 +192,14 @@ fn rig_light(cx: &mut Cx<'_, '_>, width: f32) {
     }
 }
 
-/// Quick changes stay next to the hands. The dedicated pane has the
-/// individual lamps, the backdrop settings and the saved light rigs.
-fn stage_rows(cx: &mut Cx<'_, '_>) {
+fn light_rows(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    let rows = Settings::new(ui, &["Light", "Background"]);
-    rows.show(ui, "Light", |width| rig_light(cx, width));
-    rows.show(ui, "Background", |width| pose::PoseUi::backdrop_row(ui, cx.app, width));
+    Settings::new(ui, &["Preset"]).show(ui, "Preset", |width| rig_light(cx, width));
+}
+
+fn background_rows(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    Settings::new(ui, &["Background"]).show(ui, "Background", |width| pose::PoseUi::backdrop_row(ui, cx.app, width));
     if crate::ui::kit::button::Button::new("rig-stage-edit", "Adjust light and background",
         "Opens the individual lamps, light presets and background settings").icon(Icon::Sun).show(ui)
     {

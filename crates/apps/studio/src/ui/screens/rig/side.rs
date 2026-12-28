@@ -135,8 +135,11 @@ impl Side {
         }
         fingers::draw(self, ui, cx.app, hand);
         self.face(ui, cx.app, hand, view);
-        if self.band(ui, "rig-stage", "Picture", "", true) {
-            super::stage_rows(cx);
+        if self.band(ui, "rig-stage", "Light", "", true) {
+            super::light_rows(cx);
+        }
+        if self.band(ui, "rig-background", "Background", "", true) {
+            super::background_rows(cx);
         }
         self.character(ui, cx.app, c);
         self.as_clip(ui, cx.app, c);
