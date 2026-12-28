@@ -26,6 +26,13 @@ work. How it looks is in [design/start.md](design/start.md).
 +----------------+--------------------------------------------+---------------+
 ```
 
+Desktop and browser Home share the [kit containers](component-kit.md#containers)
+in `ui/screens/home/parts.rs`. The left and right columns take 240 and 304
+points including their dividers. Below 1,000 points of inner width, the
+right column follows the cards in the middle scroll area. The cards fit
+five, two or one per row. In a short window the links and their foot scroll
+together so the disc and the checkbox stay within reach.
+
 | Part | Does |
 |---|---|
 | **New** | A row for each thing that can be made. Cmd+N opens the New dialog with Level selected. What needs a level or a model is off until there is a disc, and says so |
