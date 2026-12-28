@@ -12,7 +12,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use building_kit::geom::{Vec3, add, cross, dot, sub};
+use building_kit::geom::{self, Vec3, cross, dot, sub};
 use building_kit::picture::{ANYWHERE, Paint, Pane, View};
 use building_kit::{Face, Library, MaterialKind, Style};
 use content::disc_mark;
@@ -97,7 +97,7 @@ pub fn portrait(cut: &Cut<'_>, p: &Proposal) -> Result<Vec<u8>> {
 /// A face's corners, counter-clockwise from the side its normals show.
 fn shown(face: &Face) -> [Vec3; 3] {
     let [a, b, c] = face.corners.map(|c| c.position);
-    let normal = face.corners.iter().fold([0.0; 3], |sum, c| add(sum, c.normal));
+    let normal = face.corners.iter().fold([0.0; 3], |sum, c| geom::add(sum, c.normal));
     if dot(cross(sub(b, a), sub(c, a)), normal) < 0.0 {
         [a, c, b]
     } else {
