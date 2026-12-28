@@ -623,7 +623,7 @@ impl Body<'_> {
         self.well(id, list_height(rows, true) - 4.0 * size::dialog_border() + extra, draw);
     }
 
-    pub(crate) fn new_row(&self, icon: Icon, id: &str, hint: &str, value: &mut String, focus: bool, issue: Option<&str>) -> (bool, bool) {
+    pub(crate) fn new_row(&self, icon: Icon, id: &str, hint: &str, value: &mut String, focus: &mut bool, issue: Option<&str>) -> (bool, bool) {
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();
         let w = self.width();
@@ -635,18 +635,24 @@ impl Body<'_> {
         let at = ui.cursor_screen_pos();
         let width = (w - left - space::edge()).max(1.0);
         let field = field::TextField::new(id, Tip::new("Name", hint), hint, width).select_all();
-        let changed = if focus && !self.under {
+        let take_focus = *focus && !self.under;
+        let changed = if take_focus {
             // Take the initial focus here, inside the list's child window.
             if FIRST.get() == Some(true) {
                 FIRST.set(Some(false));
             }
             let input = format!("##{id}");
-            focus::activate_text(ui.get_id(&input).raw(), || field.show(ui, value))
+            let changed = focus::activate_text(ui.get_id(&input).raw(), || field.show(ui, value));
+            *focus = !ui.is_item_active();
+            if *focus {
+                ui.set_keyboard_focus_here_with_offset(-1);
+            }
+            changed
         } else {
             field.show(ui, value)
         };
         let left_or_submitted = ui.is_item_deactivated() || return_pressed(ui);
-        if focus {
+        if take_focus {
             ui.set_scroll_here_y(0.0);
         }
         let bottom = if let Some(why) = issue.filter(|_| !changed) {
