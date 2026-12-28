@@ -131,6 +131,8 @@ pub(crate) fn tree_node_with_glyph<'ui>(
     let [x0, y0] = ui.item_rect_min();
     let [x1, y1] = ui.item_rect_max();
     super::audit::row(ui, id, grid, y0, y1 - y0);
+    super::audit::list_row(label, [left, y0, right, y1], grid, !flags.intersects(TreeNodeFlags::LEAF | TreeNodeFlags::BULLET), glyph.is_some());
+    let _paint = crate::paint_probe::role("list-row");
     let cy = (y0 + y1) * 0.5;
     let dl = paint();
     // The hover holds over the item spacing under the row too, so it does
@@ -188,6 +190,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let w = ui.content_region_avail()[0].max(1.0);
     let (clicked, hovered, held) = super::touch::tight(ui, || row_press_box(ui, &hidden(id), [w, row_h()]));
     let dl = paint();
+    let _paint = crate::paint_probe::role("list-row");
     let (h, p) = motion::item_states(hovered, held);
     if let (Some(fill), _) = eased_face(Face::Bare, row.selected, h, p) {
         dl.add_rect([x, y], [x + w, y + row_h()], ink(fill)).rounding(ROW_R).filled(true).build();
@@ -196,6 +199,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let ty = text_top(ui, y, row_h());
     let grid = RowGrid::new(ui, x, w, row.depth + 1, Rows::here(ui).unwrap_or_default().action_width());
     super::audit::row(ui, id, grid, y, row_h());
+    super::audit::list_row(row.label, [x, y, x + w, y + row_h()], grid, row.open.is_some(), row.icon.is_some());
     let _clip = dl.clip([x, y], [grid.action, y + row_h()]);
     if let Some(open) = row.open {
         let dir = if open { Chevron::Down } else { Chevron::Right };

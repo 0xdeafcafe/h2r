@@ -609,6 +609,8 @@ pub struct AssistantPane {
 /// The frame's state in the App.
 #[derive(Default)]
 pub struct Frame {
+    /// The page whose tab was unpinned: it closes when another takes the front.
+    pub loose_page: Option<super::shell::Page>,
     /// Last evaluated gameplay overlay, shared by the Level view and snapshots.
     #[cfg(feature = "native")]
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
