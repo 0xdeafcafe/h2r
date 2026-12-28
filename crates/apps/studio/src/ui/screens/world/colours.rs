@@ -48,7 +48,6 @@ use crate::ui::shell::{Cell, Cx, Pane, Place};
 
 const SHEET: &str = "colours-sheet";
 const CHANGES: &str = "colours-change";
-const SHEET_HEIGHT: f32 = 252.0;
 /// Before the names of the pictures the window keeps for this.
 #[cfg(feature = "native")]
 const PREFIX: &str = "level-colours-";
@@ -89,7 +88,7 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
         return Vec::new();
     }
     let (sheet, changes, height) = if many::textures_open() {
-        ("Textures", "Recolour", SHEET_HEIGHT)
+        ("Textures", "Recolour", size::LEVEL_TEXTURES_FOOT)
     } else {
         ("Colours", "Change many", size::LEVEL_COLOURS_FOOT)
     };
@@ -97,6 +96,12 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
         Pane::new(SHEET, sheet, Icon::Colour, Place::Foot).size_when_front(height),
         Pane::new(CHANGES, changes, Icon::Colour, Place::Right).size(size::RIGHT.0),
     ]
+}
+
+/// Match the count on the picture and in the status bar, leaving the tab short.
+pub(super) fn pane_title(app: &App, id: &str) -> Option<String> {
+    (id == CHANGES && app.level_colours_open() && many::textures_open())
+        .then(|| format!("Recolour {}", many::count()[0]))
 }
 
 /// What the status bar says meanwhile.
@@ -317,6 +322,8 @@ mod tests {
         app.level_textures().unwrap();
         h.step(&mut app, &Step::Wait(4)).unwrap();
         assert_eq!(panes(&app)[1].words, "Recolour");
+        assert_eq!(pane_title(&app, CHANGES), Some(format!("Recolour {}", many::count()[0])));
+        assert_eq!(pane_title(&app, SHEET), None);
         let wheel = |h: &crate::headless::Headless| {
             h.scene.items.iter().any(|item| item.window.contains("pane-world-colours-change") && item.label == "##colour-many-wheel")
         };

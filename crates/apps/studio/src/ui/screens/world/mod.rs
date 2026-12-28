@@ -648,6 +648,10 @@ impl Screen for World {
         (place == Place::Left).then_some("level")
     }
 
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        colours::pane_title(app, id)
+    }
+
     fn note(&self, app: &App, id: &str) -> Option<String> {
         let count = parts::count(app);
         (id == PROPERTIES && count > 1).then(|| count.to_string())
