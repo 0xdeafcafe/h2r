@@ -29923,11 +29923,68 @@ cargo.rust_library(
     },
     features = [
         "alloc",
-        "serde",
+        "default",
         "std",
     ],
+    platform = {
+        "macos-arm64": dict(
+            features = ["serde"],
+            deps = [":serde_core-1"],
+        ),
+        "macos-x86_64": dict(
+            features = ["serde"],
+            deps = [":serde_core-1"],
+        ),
+    },
     visibility = [],
-    deps = [":serde_core-1"],
+)
+
+alias(
+    name = "toml_edit",
+    actual = ":toml_edit-0.25",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "toml_edit-0.25.19+spec-1.1.0.crate",
+    sha256 = "dd43688c4858d7264ae1cf9a9f874a67c3feb74a883b1cd7bebd6a4ea8307218",
+    strip_prefix = "toml_edit-0.25.19+spec-1.1.0",
+    urls = ["https://static.crates.io/crates/toml_edit/0.25.19+spec-1.1.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "toml_edit-0.25",
+    srcs = [":toml_edit-0.25.19+spec-1.1.0.crate"],
+    crate = "toml_edit",
+    crate_root = "toml_edit-0.25.19+spec-1.1.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_CRATE_NAME": "toml_edit",
+        "CARGO_MANIFEST_DIR": "toml_edit-0.25.19+spec-1.1.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Yet another format-preserving TOML parser.",
+        "CARGO_PKG_NAME": "toml_edit",
+        "CARGO_PKG_REPOSITORY": "https://github.com/toml-rs/toml",
+        "CARGO_PKG_VERSION": "0.25.19+spec-1.1.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "25",
+        "CARGO_PKG_VERSION_PATCH": "19",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "display",
+        "parse",
+    ],
+    visibility = [],
+    deps = [
+        ":indexmap-2",
+        ":toml_datetime-1",
+        ":toml_parser-1",
+        ":toml_writer-1",
+        ":winnow-1",
+    ],
 )
 
 http_archive(
@@ -29959,6 +30016,7 @@ cargo.rust_library(
     },
     features = [
         "alloc",
+        "default",
         "std",
     ],
     visibility = [],
@@ -29994,6 +30052,7 @@ cargo.rust_library(
     },
     features = [
         "alloc",
+        "default",
         "std",
     ],
     visibility = [],
@@ -35652,6 +35711,14 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "5",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    features = [
+        "alloc",
+        "ascii",
+        "binary",
+        "default",
+        "parser",
+        "std",
+    ],
     visibility = [],
 )
 
