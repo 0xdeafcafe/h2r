@@ -18,7 +18,7 @@ use super::files::Files;
 use super::made::Built;
 use super::restart::Workspace;
 use super::shell::{Cut, Structures, Tone, Unsaved};
-use super::start::{Lay, Start};
+use super::start::{FilmHeard, Lay, LiveHeard, Start};
 use crate::app::environment::level_docs;
 use crate::app::game_setup::{Saved as Setup, SetupAction};
 use crate::app::material::MaterialAction;
@@ -573,6 +573,67 @@ impl Editor {
     /// Every game type there is, in front.
     pub fn show_game_types(&mut self) {
         self.app.dispatch(Action::OpenDoc(Doc::GameContent));
+    }
+
+    /// New short film, in front. A film that is not saved stays.
+    pub fn new_film(&mut self) {
+        self.app.film_new();
+    }
+
+    /// Whether a short film is in front.
+    pub fn film_in_front(&self) -> bool {
+        self.app.film_in_front()
+    }
+
+    /// Why Save has nothing to do for it.
+    pub fn film_save_off(&self) -> Option<&'static str> {
+        self.app.film_save_off()
+    }
+
+    /// Keep the film in front in this browser. Whether there is one.
+    pub fn save_film(&mut self) -> bool {
+        let front = self.film_in_front();
+        if front && self.film_save_off().is_none() {
+            self.app.film_save_pressed();
+        }
+        front
+    }
+
+    /// What the page's encoder says of a film's video.
+    pub fn film_heard(&mut self, what: FilmHeard) {
+        self.app.film_video_heard(what);
+    }
+
+    pub fn live_heard(&mut self, what: LiveHeard) {
+        self.app.live_heard(what);
+    }
+
+    /// Where the site signs in to Live and out of it.
+    pub fn live_account(&mut self) {
+        self.app.dispatch(Action::Live(crate::app::live_account::LiveAction::Menu));
+    }
+
+    /// New motion capture, in front. A recording that runs goes on.
+    pub fn new_mocap(&mut self) {
+        self.app.mocap_new();
+    }
+
+    pub fn mocap_in_front(&self) -> bool {
+        self.app.mocap_in_front()
+    }
+
+    /// Why there is no clip to put in the game.
+    pub fn mocap_save_off(&self) -> Option<&'static str> {
+        self.app.mocap_put_off()
+    }
+
+    /// Put the clip of motion capture in the package. Whether it is in front.
+    pub fn save_mocap(&mut self) -> bool {
+        let front = self.mocap_in_front();
+        if front && self.mocap_save_off().is_none() {
+            self.app.mocap_save();
+        }
+        front
     }
 
     /// The playlists, in front.

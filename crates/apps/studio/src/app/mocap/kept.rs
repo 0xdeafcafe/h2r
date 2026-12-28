@@ -2,7 +2,7 @@
 //! with `capture.json` (what was decided) and a file for each take, which has
 //! where the joints were. While the person has asked for it, the pictures of
 //! each take are in a file beside it, and that file goes when they no longer
-//! ask.
+//! ask. A page never has one ([`super::WORDS`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -133,7 +133,7 @@ impl App {
         let Ok(folders) = fs::read_dir(self.mocap_root()) else { return Vec::new() };
         let mut names: Vec<String> = folders
             .flatten()
-            .filter(|e| e.path().join(FILE).is_file())
+            .filter(|e| fs::exists(e.path().join(FILE)).unwrap_or(false))
             .filter_map(|e| e.file_name().into_string().ok())
             .collect();
         names.sort_by_key(|n| n.to_lowercase());

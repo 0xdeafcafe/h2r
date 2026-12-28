@@ -22,7 +22,7 @@ use dear_imgui_rs::{Key, MouseButton, StyleVar, Ui};
 use mocap::FPS;
 
 use super::model::free;
-use crate::app::mocap::{Act, Show, Step};
+use crate::app::mocap::{Act, Show, Step, WORDS};
 use crate::app::shell::Page;
 use crate::app::App;
 use crate::ui::interact;
@@ -431,7 +431,7 @@ impl Screen for Mocap {
                     cell("mocap-now", format!("Recording take {}", bench.next_take()), "What it is called when it is kept", false);
                 }
                 let does = if bench.edits.now().pictures { "They are kept in files beside the takes, as you asked, and never sent anywhere" } else { "They are not written to a file and never sent anywhere. Only where your joints were is kept" };
-                cell("mocap-private", "Pictures stay on this Mac".to_owned(), does, false);
+                cell("mocap-private", WORDS.private.to_owned(), does, false);
             }
             Step::PutIn => {
                 let clips = bench.put.written.len();

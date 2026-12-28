@@ -1,8 +1,10 @@
 //! The weapon he holds on the last part of the page: the ones a player of
 //! this level can hold, and the one that is chosen, in his right hand as the
-//! game puts it there. Both are read from the level beside the page.
+//! game puts it there. Both are read from the level beside the page, or in
+//! the browser in the frame that asks, once the level's bytes are there.
 
 use std::sync::Arc;
+#[cfg(feature = "native")]
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use map::{FourCC, TagId};
@@ -12,6 +14,8 @@ use scenario_edit::object_collision::resolve;
 use tags::object::Context;
 
 use crate::app::App;
+#[cfg(not(feature = "native"))]
+use crate::app::art_reads::is_reading;
 use crate::app::in_hands::{UNIT_RIGHT_HAND, held, hold};
 use crate::app::tag_browse::ShownMap;
 use crate::app::tag_raw::{string_at, tag_data};
@@ -43,20 +47,44 @@ impl Gun {
 }
 
 type Read<T> = Result<Arc<T>, String>;
+#[cfg(feature = "native")]
 type Job<T> = Box<dyn FnOnce() -> Read<T> + Send>;
 
-/// Something that is read on a worker, for one key.
+/// Something that is read once, for one key.
 struct Reading<K, T: ?Sized> {
     got: Option<(K, Read<T>)>,
+    #[cfg(feature = "native")]
     waits: Option<(K, Receiver<Read<T>>)>,
 }
 
 impl<K, T: ?Sized> Default for Reading<K, T> {
     fn default() -> Self {
-        Self { got: None, waits: None }
+        Self {
+            got: None,
+            #[cfg(feature = "native")]
+            waits: None,
+        }
     }
 }
 
+#[cfg(not(feature = "native"))]
+impl<K: Clone + PartialEq, T: ?Sized> Reading<K, T> {
+    /// What was read for `key`, by `read`. None while its bytes are on their
+    /// way.
+    fn here(&mut self, key: &K, read: impl FnOnce() -> Read<T>) -> Option<Read<T>> {
+        if let Some((_, got)) = self.got.as_ref().filter(|(of, _)| of == key) {
+            return Some(got.clone());
+        }
+        let got = read();
+        if got.as_ref().is_err_and(|why| is_reading(why)) {
+            return None;
+        }
+        self.got = Some((key.clone(), got.clone()));
+        Some(got)
+    }
+}
+
+#[cfg(feature = "native")]
 impl<K: Clone + PartialEq, T: ?Sized + Send + Sync + 'static> Reading<K, T> {
     /// What was read for `key`; `job` reads it when nothing did. None while
     /// it is read.
@@ -141,6 +169,9 @@ impl App {
     pub(crate) fn mocap_weapons(&mut self) -> Option<Result<Arc<[Weapon]>, String>> {
         let level = self.shown_map_name().unwrap_or_default().to_owned();
         let mut armoury = std::mem::take(&mut self.mocap.put.armoury);
+        #[cfg(not(feature = "native"))]
+        let got = armoury.all.here(&level, || self.disc().read(("motion capture weapons", 0), || all(self.shown_map()?)));
+        #[cfg(feature = "native")]
         let got = armoury.all.ask(&level, || self.shown_map().map(|map| Box::new(move || all(map)) as Job<[Weapon]>));
         self.mocap.put.armoury = armoury;
         got
@@ -172,13 +203,16 @@ impl App {
         let level = self.shown_map_name().unwrap_or_default().to_owned();
         let key = (level, unit.0, path.clone());
         let mut armoury = std::mem::take(&mut self.mocap.put.armoury);
+        #[cfg(not(feature = "native"))]
+        let got = armoury.gun.here(&key, || self.disc().read(("motion capture weapon", unit.0.into()), || gun(self.shown_map()?, unit, &path)));
+        #[cfg(feature = "native")]
         let got = armoury.gun.ask(&key, || self.shown_map().map(|map| Box::new(move || gun(map, unit, &path)) as Job<Gun>));
         self.mocap.put.armoury = armoury;
         got
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

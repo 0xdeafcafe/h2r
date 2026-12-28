@@ -3,7 +3,7 @@
 Status: Built. What a package changes in the game, before and after, what it
 is made of, its words, and the way it gets to a game, to a file and to Xbox
 Live.
-Code: `crates/apps/studio/src/ui/screens/package/` (`Package`; `beside.rs`, the pane beside a document; `browser.rs`, the browser's Sharing pane), `crates/apps/studio/src/ui/screens/changes/` (`Changes`; `cards.rs`, `compare.rs`, `rows.rs`, `levels.rs`), `crates/apps/studio/src/app/past/holds.rs` (`Holds`, `App::value_out`), `crates/apps/studio/src/app/changes_view.rs` (`ChangesPage`), `crates/apps/studio/src/app/package_doc/document.rs` (`receipt`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
+Code: `crates/apps/studio/src/ui/screens/package/` (`Package`; `beside.rs`, the pane beside a document; `share.rs`, the Sharing pane; `browser.rs`, the levels the browser built), `crates/apps/studio/src/ui/screens/changes/` (`Changes`; `cards.rs`, `compare.rs`, `rows.rs`, `levels.rs`), `crates/apps/studio/src/app/past/holds.rs` (`Holds`, `App::value_out`), `crates/apps/studio/src/app/changes_view.rs` (`ChangesPage`), `crates/apps/studio/src/app/package_doc/document.rs` (`receipt`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/shapes.rs` (`shares`, `rewords`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
 Tests: `crates/apps/studio/src/ui/screens/package/tests.rs`, `crates/apps/studio/src/headless/package_page_shots.rs` (a picture of every state), `crates/apps/studio/src/app/past/holds.rs`, `crates/apps/studio/src/app/package_share_tests.rs`, `crates/apps/studio/src/api/tests/packages_tests.rs`.
 Switch: none.
 
@@ -258,7 +258,7 @@ open while it is not.
 |---|---|
 | Send to a game | Off: a page can't start a game |
 | Build every level | Builds a level at a time out of the visitor's disc ([web-editor.md](../../studio-web/web-editor.md#a-package-built)), and opens Sharing. Off with no disc open |
-| Sharing | Shows the local listing, the reason Live needs the desktop app and any refusal to export. During a build it shows progress and **Stop**. Afterwards each level has **Download** or its reason for refusal. |
+| Sharing | The same check, and **Share on Live** as the account the site has signed in ([web-editor.md](../../studio-web/web-editor.md#live)). During a build it shows progress and **Stop**. Afterwards each level has **Download** or its reason for refusal. |
 | Export | One `.h2pkg`, as a download. One built from the disc is refused, so it never leaves the page |
 | Picture | A PNG or JPEG. The view and the level's own picture are off |
 | A level's card | Has the icon of its kind: the page does not read the main menu's pictures |

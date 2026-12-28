@@ -36,8 +36,15 @@ pub(super) fn shown(app: &mut App, id: &str, _last: Option<Check>) -> Option<Che
 }
 
 /// Desktop export uses the toolbar and the native exporter checks.
+#[cfg(feature = "native")]
 pub(super) fn export_off(_check: &Check) -> Option<&str> {
     None
+}
+
+/// Why its file is not given out.
+#[cfg(not(feature = "native"))]
+pub(super) fn export_off(check: &Check) -> Option<&str> {
+    check.export_off.as_deref()
 }
 
 /// Read the manifest index stored on the item, even in a filtered or sorted list.
@@ -92,7 +99,7 @@ fn sound(app: &App, index: usize) -> bool {
 
 fn mends(fix: Fix) -> (&'static str, &'static str) {
     match fix {
-        Fix::SignIn => ("Sign in", "Opens the Live menu"),
+        Fix::SignIn => ("Sign in", if cfg!(feature = "native") { "Opens the Live menu" } else { "Opens this site's sign-in in a new tab" }),
         Fix::Save => ("Save", "Saves every open edit"),
         Fix::Item(_) => ("Show it", "Selects the manifest item in Files"),
         Fix::Words => ("Fill it in", "Focuses the title in the sharing listing"),
@@ -229,6 +236,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check, shut: &mut BTreeSet<&'sta
             }
         }
         levels::draw(cx, w, shut);
+        #[cfg(not(feature = "native"))]
+        super::browser::built_levels(cx, &check.id, w);
 
         let refusal = check.refusal();
         let off = refusal.as_deref().or_else(|| {

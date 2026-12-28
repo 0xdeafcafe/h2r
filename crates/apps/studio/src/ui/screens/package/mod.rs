@@ -20,7 +20,6 @@ pub(in crate::ui::screens) mod kinds;
 mod notes;
 #[cfg(feature = "native")]
 mod send;
-#[cfg(feature = "native")]
 mod share;
 
 use std::collections::BTreeSet;
@@ -48,7 +47,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::bar;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 #[cfg(not(feature = "native"))]
-use browser::{send, share};
+use browser::send;
 
 const EXPORT: &str = "##package-export-list";
 const MORE: &str = "##package-more-list";

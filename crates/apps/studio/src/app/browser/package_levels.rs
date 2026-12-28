@@ -106,6 +106,9 @@ pub(crate) struct PackageLevels {
     pub built: Option<Built>,
     /// How the last build ended, unless it was stopped.
     pub went: Option<bool>,
+    /// What the open package is now ([`App::package_state`]), by its id and its
+    /// revision: every file of it is read to know.
+    now: Option<(String, u64, Option<String>)>,
     /// The disc they are of (`Start::discs`).
     disc: u32,
 }
@@ -122,6 +125,17 @@ impl App {
     /// What package `id` is now, down to each of its files.
     pub(crate) fn package_state(&self, id: &str) -> Option<String> {
         package_doc::loaded_local(&self.data_root(), id).ok().map(|(loaded, _)| loaded.package.id.to_string())
+    }
+
+    /// [`Self::package_state`] of the open package, read again when it changed.
+    pub(crate) fn package_state_now(&mut self, id: &str) -> Option<String> {
+        let revision = self.package_document.revision;
+        if let Some((of, at, now)) = &self.package_levels.now && of == id && *at == revision {
+            return now.clone();
+        }
+        let now = self.package_state(id);
+        self.package_levels.now = Some((id.to_owned(), revision, now.clone()));
+        now
     }
 
     /// Has the page build package `id` as it is saved: on `map`, a level of

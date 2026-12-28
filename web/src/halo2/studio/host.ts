@@ -22,7 +22,11 @@ import { discImage } from "../liftedRun";
 import type { MapReport } from "../report";
 import { SideWorker } from "../side";
 import { buildings, stopCut } from "./buildings";
+import { endFilm, filmFile, filmFrame, startFilm, stopFilm } from "./filmVideo";
+import type { FilmAsk } from "./filmCodec";
+import { cameras, keepVideo, startBody, stopBody, tookBody, type BodyAsk, type BodyHeard } from "./bodyCamera";
 import { keep, kept as keptFiles } from "./kept";
+import { live, onSignIn, pageEnv, SIGN_IN, type LiveAsk } from "./liveDesk";
 import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package, type Named } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { StudioPlay } from "./play";
@@ -30,7 +34,7 @@ import { forgetStructures, forStudio, keptLevels, keptOf, stopStructures, struct
 import { stopLists, tagLists } from "./tagLists";
 import { convertedMap, convertedPath, donorsIn, isOther, otherGames, reportOf } from "./otherGames";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
-import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type PlayAsk, type StructureAsk, type XboxAsk } from "./model";
+import { askedFiles, discFiles, droppedOwn, droppedVideo, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type PlayAsk, type StructureAsk, type XboxAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -517,6 +521,33 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** A finished video in a tab of its own, which this browser plays. */
+function playFilm(file: Blob) {
+  const url = URL.createObjectURL(file);
+  if (!window.open(url, "_blank")) throw new Error("The browser did not open a tab for the video. Allow pop-ups for this site, or download it.");
+}
+
+/** What the camera says, to Studio. */
+const heard = (what: BodyHeard) => push({ kind: "body", ...what });
+
+/** The video a person picked or dropped stays here; Studio has its name. */
+function takeVideo(file: File) {
+  keepVideo(file);
+  heard({ state: "picked", name: file.name });
+}
+
+/** Asks Live for Studio: `text` is the ask's number, a space and the ask. */
+async function askLive(text: string, bytes: Uint8Array) {
+  const at = text.indexOf(" ");
+  const turn = Number(text.slice(0, at));
+  try {
+    const answer = await live(pageEnv(), JSON.parse(text.slice(at + 1)) as LiveAsk, bytes, (n) => push({ kind: "live", state: "sent", turn, n }));
+    push({ kind: "live", state: "answer", turn, ...answer });
+  } catch (e) {
+    push({ kind: "live", state: "failed", turn, why: (e as Error).message ?? String(e) });
+  }
+}
+
 /** A plain file input, where the browser has no File System Access API. */
 function input(accept: string, folder: boolean): Promise<File[]> {
   return new Promise((ok) => {
@@ -674,6 +705,47 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "saveXbox":
       download(xboxFile(), text);
       break;
+    case "filmStart":
+      startFilm(JSON.parse(text) as FilmAsk, bytes, (what) => push({ kind: "film", ...what }));
+      break;
+    case "filmFrame":
+      filmFrame(Number(text), bytes ?? new Uint8Array());
+      break;
+    case "filmEnd":
+      endFilm();
+      break;
+    case "filmStop":
+      stopFilm();
+      break;
+    case "filmPlay":
+      playFilm(filmFile(text));
+      break;
+    case "filmDownload":
+      download(filmFile(text), text);
+      break;
+    case "bodyCameras":
+      heard(await cameras());
+      break;
+    case "bodyPick": {
+      const [file] = await input(".mp4,.mov,.m4v", false);
+      if (file) takeVideo(file);
+      break;
+    }
+    case "bodyStart":
+      await startBody(JSON.parse(text) as BodyAsk, heard);
+      break;
+    case "bodyTook":
+      tookBody();
+      break;
+    case "bodyStop":
+      stopBody();
+      break;
+    case "live":
+      await askLive(text, bytes ?? new Uint8Array());
+      break;
+    case "signIn":
+      if (!window.open(SIGN_IN, "_blank")) throw new Error("The browser did not open a tab for the sign-in. Allow pop-ups for this site, or open the dashboard yourself.");
+      break;
     case "forgetMade":
       await forget(text);
       break;
@@ -807,6 +879,8 @@ function listenForDrops(target: EventTarget) {
         if (turn === discTurn) await openChoice(folder);
         return;
       }
+      const video = droppedVideo(files);
+      if (video) return takeVideo(video);
       const own = droppedOwn(files);
       if (own.length > 0) {
         await dropOwn(own);
@@ -842,6 +916,7 @@ export function install(canvas: HTMLElement) {
   };
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
+  onSignIn(() => push({ kind: "live", state: "changed" }));
   window.addEventListener("pagehide", () => {
     if (!nextWorkspace) return;
     try {

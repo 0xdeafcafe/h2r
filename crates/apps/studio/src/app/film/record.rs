@@ -9,6 +9,9 @@ use sound_edit::take::Take;
 use crate::app::App;
 use crate::app::mixes::{ByHand, Ear, open_ear};
 
+/// The browser hands the page no microphone yet.
+const NO_EAR: &str = "Not in the browser: the page turns no microphone on. Put a sound of the game on the line, or record it in the desktop editor";
+
 /// The longest a line is recorded for, in seconds.
 pub(crate) const LONGEST: f64 = 30.0;
 
@@ -35,7 +38,7 @@ impl App {
             }
             desk.playing = false;
             self.sound_stop();
-            let ear = open_ear(None)?;
+            let ear = open_ear(None).map_err(|why| if cfg!(feature = "native") { why } else { NO_EAR.to_owned() })?;
             self.film.recorder = Some(Recorder { ear, take: None, line: id, loud: 0.0 });
             Ok("Say it. Press again when you have".to_owned())
         })();

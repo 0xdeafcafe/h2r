@@ -250,6 +250,12 @@ impl App {
         if let Some((_, solved)) = motion.solved.iter().find(|(k, _)| *k == key) {
             return Some(solved.clone());
         }
+        // A page has one thread.
+        if !cfg!(feature = "native") {
+            let solved = Arc::new(mocap::solve(&taken.take, &key.clean, &rig.skeleton, &rig.map));
+            motion.worked_out(key, solved.clone());
+            return Some(solved);
+        }
         if motion.waits.is_none() {
             let (send, waits) = channel();
             let (take, clean) = (taken.take, key.clean.clone());

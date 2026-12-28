@@ -371,13 +371,65 @@ Map labels and editing directly over a Menu or HUD preview are desktop features.
 
 **Animate > New camera track** makes one in the package saves go to, and opens the native page ([camera-tracks.md](../studio/camera-tracks.md#in-the-browser)). It draws in the World round a unit that is picked, and follows no game.
 
+## Short films
+
+**Animate > New short film** is the native page ([short-film.md](../studio/short-film.md#in-the-browser)), with the people, props and sounds of the open level.
+
+### A film's video
+
+Studio draws each picture and mixes the sound. A worker of the page (`filmWorker.ts`) encodes them with WebCodecs and writes the MP4 (`mp4.ts`). No `ffmpeg` is on the page.
+
+```text
+ FilmView::draw_when_whole ─> film_render/page.rs ─ filmStart, filmFrame, filmEnd ─> filmVideo.ts ─> filmWorker.ts
+          ^                                                                                                     │
+          └──────────── one more picture <──── film {ready, took, done, failed} <────────────────────────────────┘
+```
+
+- At most three pictures are on their way at once, so a slow encoder holds the drawing back and memory stays level.
+- The picture is H.264. The sound is AAC, or Opus in a browser that makes no AAC.
+- A size the browser has no encoder for is refused with those words, and another can be picked.
+- The finished video is a blob of the tab. **Play** opens it in a tab of its own and **Download it** saves it. It goes nowhere else, and closing the tab lets go of it.
+- The browser draws nothing in a hidden tab, so the video waits until the tab is in front again.
+
+## A person in front of the camera
+
+**Animate > New motion capture** is the native page ([mocap.md](../studio/mocap.md#in-the-browser)), and so is **Act it out** on the Rig screen. The browser has the camera and the video, and a model that runs in the tab finds the person.
+
+```
+ press ─> body_camera::page::Ask ─> host.ts ─> bodyCamera.ts  camera or video
+                                                   │ one picture at a time
+                                                   v
+                                    bodyWorker.ts  33 points, a copy 640 wide
+                                                   │
+ Session::next <─ body_camera::page::seen <────────┘
+   └> mocap::landmarks::frame ─> the page, the take, the clip
+```
+
+- **The camera** is opened by a press, and by nothing else. The browser asks the person first. It is let go when another page comes in front, when the recording page is left and when the tab is hidden. A recording counts in once there is a picture.
+- **The pictures** never leave the tab. They are beside a take until the tab closes, and none is written: **Keep the pictures** is off, and says why. What is kept is where the joints were.
+- **A video** is an MP4, MOV or M4V file that is picked, or let go over the window. It is read at 30 pictures a second, as fast as the model takes them. Studio has its name alone.
+- **The height** is not measured. The model's metres are those of somebody of the usual height, so **Height** at the right says how tall the person is.
+- **Weapons** are read from the level's bytes in the frame that asks (`app/mocap/hold.rs`), and a take is worked out on the page's one thread.
+- **Try** is off: the page does not start the level from here.
+
+What finds the person is Google's MediaPipe Pose Landmarker (the full model), served by this site from `/halo2/body/`: 9.4 MB of model, 14.1 MB of code. They are fetched when a camera or a video is first opened. It runs on the graphics card through WebGL, or on the processor where a worker has none.
+
+| | Licence | Where it says so |
+|---|---|---|
+| The model, `pose_landmarker_full.task` | Apache 2.0: "LICENSED UNDER Apache License, Version 2.0" | [its model card](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf) |
+| The library, `@mediapipe/tasks-vision` 1.5.0 | Apache 2.0 | `license` in its `package.json` |
+
+The card says what it is not for: "Any form of surveillance or identity recognition", more than one person, and somebody further than 4 metres away.
+
+**The library reports its use to Google, and here it cannot.** Its README says the MediaPipe Tasks APIs "send metrics about the performance and utilization of the APIs in your app to Google". `onlyHere.ts` runs in the worker before the library is read. It refuses every request that is not a read from this site, and every other kind of connection.
+
 ## Bones
 
 **Animate > Pose a character** is the native screen ([rig.md](../studio/design/rig.md#in-the-browser)): a character of the open level posed, his bones changed, and a clip of another skeleton matched to him. A pose is kept in the page's files, and a clip made of it goes into the package saves go to.
 
 ## Playlists
 
-**Game > Playlists** is the native page ([playlists.md](../studio/design/playlists.md#in-the-browser)), for anyone who opens it: nothing here reaches Live. The playlists stay open while maps come and go (`crates/apps/studio/src/app/browser/playlists.rs`).
+**Game > Playlists** is the native page ([playlists.md](../studio/design/playlists.md#in-the-browser)), for anyone who opens it. Live's own are its admins' ([Live](#live)). The playlists stay open while maps come and go (`crates/apps/studio/src/app/browser/playlists.rs`).
 
 | Part | In the browser |
 |---|---|
@@ -388,9 +440,33 @@ Map labels and editing directly over a Menu or HUD preview are desktop features.
 | Forge maps to pick | those in the packages that are on |
 | **Save**, Ctrl or Cmd S | a `playlist` item of the package saves go to |
 | **Download** | the `.dat`, and the file of its Forge maps when it plays any |
-| Live | says that `h2studio` reads and publishes them |
+| Live | an admin opens the ones Live serves, compares, publishes and puts the last ones back. Anyone else is told who can |
 
 Opening others over changes that are not saved is refused once, and done when it is asked again.
+
+## Live
+
+Studio uses the account the site has signed in on its own server. It has no sign-in of its own and is never given the key: `studio-web` says what it wants, and the page signs that request as the site's own pages do (`web/src/halo2/studio/liveDesk.ts`).
+
+```
+ LiveAccount (app/live_account/browser.rs)          liveDesk.ts                      /v1 on this server
+   ask {do, as, ...} + files  ── request "live" ──>  the signed-in account's key ──>  one token a request,
+   heard Answer | Sent | Failed  <── event "live" ─  signs, waits on 429        <──  the scope that request needs
+```
+
+| Asked | Request | Scope |
+|---|---|---|
+| Who is signed in, and whether Live counts it an admin | `GET accounts/{gamertag}` | `read` |
+| The playlists Live serves | `GET titles/4D530064/files/multiplayer_hopper.dat?map_pack=1`, `GET titles/4D530064/hopper` | `read` |
+| Others in their place | the same two again, refused when the file is not the one that was compared; then `PUT` the file and `PUT .../hopper/map-variants` | `titles.write` |
+| What is shared, and one package | `GET packages`, `GET packages/{id}` | `read` |
+| A package shared, or its words sent | `PUT content/{sha256}` a file, then the signed event at `PUT packages` or `PUT packages/{id}/words` | `content.write` |
+
+- **Tools > Live account** and every **Sign in** open `/dash/signin` in a tab of its own. Studio asks again who is signed in when that tab signs in or out.
+- Each request names the account the page showed. When another is signed in by then, nothing is sent.
+- Live decides what the account may do. Studio's own check of a package runs first, and is `h2studio`'s (`app/package_share.rs`): a package built from the disc, or with a marked file in it, is refused before anything is asked of Live.
+- The page has no tag store to hold a package's files against, so an unmarked file of the game's is Live's to refuse.
+- The playlists a publish replaced are kept at `/data/playlists/replaced.dat`, with the page's other files.
 
 ## Saving
 
@@ -471,6 +547,9 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | A sound, once it is saved | over one of the level's, `packages/scratch/sources/sounds/<name>/`; a new one, `packages/scratch/sounds/`; the tracks of a looping one, `packages/scratch/sources/music/<its path>/` |
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
 | A tag, once it is saved | `packages/scratch/patches.yaml` |
+| A short film, once it is saved | `studio/short-films/<name>.film` |
+| The takes of motion capture: where the joints were, and what was decided. No picture | `studio/mocap/<name>/` |
+| The playlists that the last publish from here replaced on Live | `playlists/replaced.dat`, and their Forge maps beside it |
 | A tag, until it is saved | `drafts/<map>.yaml` |
 | The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
 
@@ -498,10 +577,11 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Say where saves go | the same dialog, or **Save here** on a package |
 | Open one | **Import**, File > Open from this device > Open a package, or a `.h2pkg` dropped on the window. What it holds is shown first, and it is off until it is turned on |
 | Download one | **Export**: the `.h2pkg` that `h2studio` opens (`App::download_h2pkg`) |
+| Share one, or send its new words | **Sharing**: the native check and its reasons, then **Share on Live** as the account this site has signed in ([Live](#live)) |
 | Undo a save | its **History**, as in `h2studio` |
 | See what is in one | its own page, [the native one](../studio/design/package.md). Select it from the Packages list. What it changes stands there beside the game's own, each value with **Undo it**. Its words and its picture are changed there, and an item is opened over its level or taken out |
 
-- A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
+- A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export and Share refuse it and name the part.
 - **Not saved yet** on the page of the package that gets your saves lists the open map's changed tags and placements, and the string drafts. Tags and placements save into the working package. Each string draft saves into the package it was typed for.
 - What a change reaches is counted over the open level and the levels it names: [All levels](#every-maps-tags-at-once) is not asked.
 - A package turned on is laid over a level as it opens. **Build every level**, in its **More** menu and its Sharing pane, makes the levels the game plays with it ([A package built](#a-package-built)).
@@ -616,13 +696,11 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | A Forge map made or changed | Forge (`app/forge_mode.rs`) is native only | [Playlists](#playlists) plays the Forge maps of the packages that are on |
 | Whether a level is ready to play, and where its bots can walk | both come of the `bots` crate (`app/bot_nav.rs`, `app/playtest_static.rs`), which the page's build leaves out | [Play](web-play.md) walks it |
-| What agents leave for review, and looks made from a concept | they are made by programs on the computer (`app/review.rs`, `app/look.rs`) | none |
+| What agents leave for review, and looks made from a concept | the list is `review.json` beside the package on the computer (`App::review_file`). A `.h2pkg` holds the manifest, the lock, the patches and the files the manifest names (`package_doc/archive.rs`), so the list is not in it. A picture in the list is a path on that computer, and the agent reads the answer there (`app/review.rs`, `app/look.rs`) | History in `h2studio`, on the computer the agents work on |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
 | A HUD beside the game's own picture of it | the HUD page does not read [the game in the page](web-play.md) | Play shows the HUD with its edits, and [the HUD page](#huds) draws it at any state that is set |
-| Playlists read from Live and published | Live takes them from an admin who is signed in to `h2studio` | [Playlists](#playlists) makes them, saves them into the package and hands over the file, which `h2studio` opens and publishes |
 | A campaign started as one run, and levels of Halo and Halo 3 in it | [Play](web-play.md) starts the one level that is open, and `h2studio` converts the levels of the other games | an open mission plays from its start. [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
 | The values of every level's tags searched | the search opens one level after another (`crates/apps/studio/src/app/disc_values.rs`), which would hold the page up. Its reader, `TagDoc`, is part of Studio, so the page's workers cannot run it | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
-| A package shared | Live is reached from `h2studio`, and package folders here are in browser storage | [Play](web-play.md) starts the open level with the package's changes; the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | The check for the original Xbox before a save, and its rows in Problems | it is made from what is saved, and `workspace::xbox::make` lays the whole level out again each time, in some four times the level's size of memory | **Check after each save** in File > Export > **Export map for the original Xbox (2004)...** does it in the background and lists the same rows there ([xbox-export.md](../studio/xbox-export.md#in-the-browser)) |
 | Bots, Forge, and a game that runs elsewhere | bots need UDP sockets, and pairing a Unix socket | [Play](web-play.md) starts the open level in the page |
@@ -699,6 +777,7 @@ Slice 3b, the owner's "non-built maps" direction ([tag-repo.md](../../formats/ta
 - No retail disc has been opened in Studio in a browser; no retail map has been opened, edited or saved there, and no saved copy has been played. The recorded load, the file made of it and the worker's save are proven on a small built map at an offset in an image (`h2-web` `ranges::tests`, `studio` `web::tests`), and the host's events and drop routing in `bun test` (`studio.test.ts`); the host, the worker's `doc.open` and `doc.save` and `page.rs` have not run.
 - `page.rs` and `run.rs` (wasm32 only) and `h2-web`'s exports have not been compiled for wasm32 with these changes: `cargo check -p studio-web --target wasm32-unknown-unknown`, `cargo build -p h2-web --target wasm32-unknown-unknown`.
 - The module's memory with a map open is not measured in a browser.
+- No film has been drawn or written in a browser. AAC encoders start with some milliseconds of silence, and whether the sound sits that much late is not measured.
 
 ## Related
 

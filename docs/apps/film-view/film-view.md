@@ -37,6 +37,10 @@ One thread a map reads models and animations, and a level is read by
 [level-view's reader](../studio/level-view.md). While a level has nothing to
 show the picture is the empty stage.
 
+## In a page
+
+Built without the `levels` feature the crate starts no thread and opens no file. Whoever draws hands in `Discs` (the open level's files, and reads that say "not yet") and gives the level behind the film with `FilmView::behind`, read elsewhere. `draw_when_whole` gives a picture or nothing yet, and `take` gives its rows a few frames later (`Taken::rows`), since a page cannot wait for the device.
+
 ## Light
 
 | Where | Film's lights | Shadows |

@@ -3,15 +3,29 @@
 //! and its videos. What a press does to the film itself is a
 //! [`film_desk::Edit`]; the rest is an [`Act`]. The pages and `film.*` both
 //! come through [`App::film_act`] and [`App::film_edit`].
+//!
+//! In a browser the page is the same. What differs is where a film reads the
+//! disc ([`scene`]), how its video is written (`film_render`) and that no voice
+//! runs there ([`voice`]).
 
 pub(crate) mod files;
 pub mod found;
 pub(crate) mod record;
+#[cfg(feature = "native")]
+pub(crate) mod scene;
+#[cfg(not(feature = "native"))]
+#[path = "film/scene_page.rs"]
 pub(crate) mod scene;
 pub(crate) mod sounds;
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 pub(crate) mod tests;
 pub(crate) mod video;
+#[cfg(not(feature = "native"))]
+mod video_page;
+#[cfg(feature = "native")]
+pub(crate) mod voice;
+#[cfg(not(feature = "native"))]
+#[path = "film/voice_page.rs"]
 pub(crate) mod voice;
 
 use film_desk::{Desk, Edit, Part, See, Thing};
@@ -120,6 +134,9 @@ pub struct Bench {
     /// The device the pictures and the video are drawn with. None without a
     /// window's.
     pub(crate) gpu: Option<gfx::GfxContext>,
+    /// The open level, as a film that stands in it is drawn.
+    #[cfg(not(feature = "native"))]
+    pub(crate) level: scene::Level,
     run: u64,
     /// Goes up with every change to the film.
     pub(crate) rev: u64,
@@ -270,8 +287,8 @@ impl App {
             Act::StopRecord {} => return self.film_stop_record(),
             Act::Say { line } => return self.film_say(*line),
             Act::Voice { person, voice } => {
-                if self.voice_status(voice).is_none_or(|v| v.is_announcer()) {
-                    return Err(format!("There is no voice called {voice} that stays on this Mac"));
+                if let Some(why) = self.film_voice_off(voice) {
+                    return Err(why);
                 }
                 let film = self.film.open()?.film();
                 let model = film.people.iter().find(|p| p.id == *person).ok_or("That person is not in the film")?.model.clone();
@@ -280,8 +297,8 @@ impl App {
             Act::Make { set } => self.film.make = self.film.make.with(set)?,
             Act::Render {} => return self.film_render(),
             Act::StopRender {} => return self.film.videos.stop(),
-            Act::PlayVideo { n } => return self.film.videos.play(*n),
-            Act::ShowVideo { n } => return self.film.videos.show(*n),
+            Act::PlayVideo { n } => return self.film_video_play(*n),
+            Act::ShowVideo { n } => return self.film_video_show(*n),
         }
         Ok(String::new())
     }
@@ -307,7 +324,7 @@ impl App {
         if let Some(who) = who {
             let found = self.film_found();
             if let Some(gone) = who.iter().find(|model| found.person(model).is_none()) {
-                return Err(if found.reading() { format!("{gone} is not in the levels read so far") } else { format!("No level of this disc has {gone}") });
+                return Err(if found.reading() { format!("{gone} is not in the levels read so far") } else { format!("{} {gone}", found::NOT_IN) });
             }
         }
         let draft = &mut self.film.draft;

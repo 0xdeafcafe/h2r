@@ -14,6 +14,7 @@ use super::{Goes, Shared, act, edit, secs};
 use crate::app::App;
 use crate::app::film::Act;
 use crate::app::film::found::Kind;
+use crate::app::film::video::WHERE;
 use crate::app::mixes::ByHand;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -36,7 +37,7 @@ const FACE_PX: [u32; 2] = [136, 120];
 /// The most lines of the game that a search shows.
 const SHOWN: usize = 40;
 const WAYS: [(&str, &str); 3] = [
-    ("Type it", "Type the words, and a voice that was taught on this Mac says them"),
+    ("Type it", WHERE.typed),
     ("Record it", "Say it yourself: the lips follow what you said"),
     ("From the game", "A line the game already has"),
 ];
@@ -310,7 +311,7 @@ fn this_line(ui: &Ui, app: &mut App, shared: &mut Shared, line: &Line, film: &Fi
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

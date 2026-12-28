@@ -43,17 +43,21 @@ impl Settings {
     }
 }
 
+#[cfg(feature = "encode")]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use anyhow::{Context, Result, ensure};
+#[cfg(feature = "encode")]
+use anyhow::Context;
+use anyhow::{Result, ensure};
+#[cfg(feature = "encode")]
 use tempfile::{TempDir, TempPath};
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(feature = "encode", not(target_os = "macos")))]
 #[path = "ffmpeg.rs"]
 mod backend;
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "encode", target_os = "macos"))]
 #[path = "mac.rs"]
 mod backend;
 mod mix;
@@ -82,7 +86,8 @@ impl Settings {
         }
     }
 
-    fn bitrate(self) -> u32 {
+    /// Bits a second of the picture.
+    pub fn bitrate(self) -> u32 {
         let (width, height) = self.encoded_size();
         let bits_per_pixel = match (self.quality, self.codec) {
             (Quality::Quick, Codec::H264) => 0.13,
@@ -97,6 +102,7 @@ impl Settings {
 
 const RUNNING: u8 = 0;
 const STOPPED: u8 = 1;
+#[cfg_attr(not(feature = "encode"), allow(dead_code))]
 const PUBLISHING: u8 = 2;
 
 /// A cancellation handle for a single export. Stop and publication are mutually exclusive.
@@ -120,6 +126,7 @@ impl Stop {
         Ok(())
     }
 
+    #[cfg(feature = "encode")]
     fn publish(&self) -> Result<()> {
         ensure!(
             self.0
@@ -131,6 +138,7 @@ impl Stop {
     }
 }
 
+#[cfg(feature = "encode")]
 /// A writer used entirely on its owning thread. Dropping it discards unfinished output.
 pub struct Encoder {
     // Drop the writer before removing its working directory.
@@ -143,6 +151,7 @@ pub struct Encoder {
     failed: bool,
 }
 
+#[cfg(feature = "encode")]
 impl Encoder {
     pub fn open(path: &Path, settings: Settings, stop: Stop) -> Result<Self> {
         settings.validate()?;

@@ -114,8 +114,106 @@ pub enum Ask {
     Convert { game: Game, levels: Vec<String> },
     /// End the conversion that runs. The levels that are done stay.
     StopConvert,
+    /// What the video of a short film has for the page's encoder.
+    Film(FilmAsk),
+    /// What Live is asked for, as the account the site has signed in.
+    Live(LiveAsk),
+    /// Open the site's sign-in in a tab of its own.
+    SignIn,
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
+}
+
+/// The page's encoder of videos, and the videos it wrote, which this tab has
+/// until it closes (docs/apps/studio-web/web-editor.md, "A film's video").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilmAsk {
+    /// Begin one, as `ask` has it in JSON (`filmCodec.ts`), with the whole of
+    /// its sound: left and right in turn, as little-endian `f32`.
+    Start { ask: String, sound: Option<Vec<u8>> },
+    /// Picture `n`, as RGBA, the top row first.
+    Frame { n: u64, pixels: Vec<u8> },
+    /// That was the last picture.
+    End,
+    /// Leave it: nothing of it is kept.
+    Stop,
+    /// Show the finished video of this name in a tab of its own.
+    Play(String),
+    /// Download it.
+    Download(String),
+}
+
+/// What the encoder says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilmHeard {
+    /// It takes pictures.
+    Ready,
+    /// The encoder has taken the picture of this number, from 0.
+    Took(u64),
+    /// The video is whole, and this tab has it.
+    Done { name: String, bytes: u64 },
+    Failed(String),
+}
+
+/// Something for Live, which the page signs (`web/src/halo2/studio/liveDesk.ts`,
+/// `LiveAsk`). The key stays with the page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveAsk {
+    /// Its answer has the same number.
+    pub turn: u32,
+    /// What it is, as JSON.
+    pub ask: String,
+    /// The files that go with it, one after another.
+    pub bytes: Vec<u8>,
+}
+
+/// What the page says of Live.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LiveHeard {
+    /// The answer as JSON, with the bytes of a file when it is one.
+    Answer { turn: u32, json: String, bytes: Vec<u8> },
+    /// Live has this many files of a share.
+    Sent { turn: u32, n: usize },
+    Failed { turn: u32, why: String },
+    /// Someone signed in to the site or out of it.
+    Changed,
+}
+
+/// What the page says of the camera or the video of motion capture
+/// (`web/src/halo2/studio/bodyCamera.ts`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum BodyHeard {
+    /// The cameras there are, as JSON: a list of `{id, name}`.
+    Cameras(String),
+    /// A video was picked or dropped, by its name.
+    Picked(String),
+    /// A picture for the session `turn`, and the person in it as
+    /// `mocap::landmarks` has them.
+    Seen { turn: u32, time: f64, picture: body_camera::Picture, person: Option<Vec<f32>> },
+    Ended(u32),
+    Failed { turn: u32, why: String },
+}
+
+impl BodyHeard {
+    /// Tell it to what asked.
+    pub fn tell(self) {
+        use body_camera::page;
+        match self {
+            Self::Cameras(list) => {
+                #[derive(serde::Deserialize)]
+                struct Camera {
+                    id: String,
+                    name: String,
+                }
+                let list: Vec<Camera> = serde_json::from_str(&list).unwrap_or_default();
+                page::cameras_are(list.into_iter().map(|c| body_camera::CameraInfo { id: c.id, name: c.name }).collect());
+            }
+            Self::Picked(name) => page::picked(name),
+            Self::Seen { turn, time, picture, person } => page::seen(turn, time, picture, person.as_deref()),
+            Self::Ended(turn) => page::ended(turn),
+            Self::Failed { turn, why } => page::failed(turn, why),
+        }
+    }
 }
 
 /// A map's saved geometry, which is laid over the disc's map as it opens:

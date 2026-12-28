@@ -10,7 +10,7 @@ use mocap_desk::Rules;
 use super::super::model::parts::tools;
 use super::super::parts::{fact, inset};
 use super::{OUT, act, go, next_guess};
-use crate::app::mocap::{Act, From, LINES, Places, SEEN, Step, Taken, VIDEOS, part_words, take_words};
+use crate::app::mocap::{Act, From, LINES, Places, SEEN, Step, Taken, WORDS, part_words, take_words};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Tool, check};
 use crate::ui::kit::icon::Icon;
@@ -23,6 +23,7 @@ use crate::ui::pose::{Who, short_name};
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
 
+#[cfg(feature = "native")]
 const NO_DIALOG: &str = "There is no file dialog here: mocap.do's video takes a file";
 
 /// Room for the picture of a take in its row.
@@ -94,9 +95,27 @@ fn middle(taken: &Taken) -> Option<([u32; 2], Vec<u8>)> {
     Some((size, drawn(&places, size)))
 }
 
+/// Why no video can be picked.
+fn no_dialog(cx: &Cx<'_, '_>) -> Option<&'static str> {
+    #[cfg(feature = "native")]
+    return (!cx.studio.dialogs).then_some(NO_DIALOG);
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = cx;
+        None
+    }
+}
+
+/// The browser lets the person pick one, and says its name.
+#[cfg(not(feature = "native"))]
+fn video(_: &mut Cx<'_, '_>) {
+    body_camera::page::pick();
+}
+
 /// Ask for a video and make a take of it.
+#[cfg(feature = "native")]
 fn video(cx: &mut Cx<'_, '_>) {
-    let dialog = crate::ui::file_dialog::FileDialog::new().set_title("A video of the movement").add_filter("Video", &VIDEOS);
+    let dialog = crate::ui::file_dialog::FileDialog::new().set_title("A video of the movement").add_filter("Video", &crate::app::mocap::VIDEOS);
     if let Some(file) = dialog.pick_file() {
         act(cx.app, &Act::Video { file });
     }
@@ -169,7 +188,7 @@ impl Lists {
                 Some(from @ From::Video(_)) => from.name(),
                 _ => "Video file\u{2026}".to_owned(),
             };
-            let off = busy.or((!cx.studio.dialogs).then_some(NO_DIALOG));
+            let off = busy.or(no_dialog(cx));
             let does = "Makes a take of a video of one person, up to five minutes. One let go over the window does too";
             open = Row::new("mocap-video", &name).subtitle("MP4 or MOV").icon(Icon::Film).does(does).off(off).show(ui).clicked;
             let kept = bench.kept.as_deref().unwrap_or_default();
@@ -322,10 +341,10 @@ fn this_take(cx: &Cx<'_, '_>, who: &Who) -> Option<bool> {
     let ends = Rules::CAMERA.limit.map_or("No".to_owned(), |limit| format!("at {limit:.0} s"));
     fact(ui, "mocap-take-ends", "Stops by itself", "And when you walk out of view. The take is kept", &ends);
     let mut keep = bench.edits.now().pictures;
-    let tip = Tip::new("Keep the pictures", "Files of what the camera saw, beside the takes on this Mac. Without it only where your joints were is kept");
+    let tip = Tip::new("Keep the pictures", WORDS.keep);
     let hit = inset(ui, Pad::sides(space::EDGE, space::ICON), |_| {
         let pressed = keep;
-        check(ui, "mocap-keep-pictures", &tip, &mut keep, pressed, None)
+        check(ui, "mocap-keep-pictures", &tip, &mut keep, pressed, WORDS.keep_off)
     });
     hit.then_some(keep)
 }

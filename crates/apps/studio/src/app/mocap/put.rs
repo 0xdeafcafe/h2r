@@ -622,6 +622,9 @@ impl App {
         if !self.mocap.joined().replace {
             return Some("Nothing in the game plays a new clip by itself. Replace one of his to see it there".to_owned());
         }
+        if !cfg!(feature = "native") {
+            return Some("The page does not start the level from here. Put it in the game, then open the package in ick on your computer to play it".to_owned());
+        }
         let (Some(his), Some(open)) = (self.shown_map_name(), self.session.map_name()) else {
             return Some("Open the level he is in first: Play starts the level that is open".to_owned());
         };
@@ -639,6 +642,7 @@ impl App {
     }
 
     /// Whether the level is to be played now. Asked once.
+    #[cfg(feature = "native")]
     pub(crate) fn mocap_plays_level(&mut self) -> bool {
         std::mem::take(&mut self.mocap.put.play)
     }

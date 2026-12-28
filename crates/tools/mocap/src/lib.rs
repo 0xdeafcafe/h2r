@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 mod chart;
 pub mod face;
 mod join;
+pub mod landmarks;
 mod motion;
 mod rig;
 pub use chart::{Curve, Group, action, busy, curves};

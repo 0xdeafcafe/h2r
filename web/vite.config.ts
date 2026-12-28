@@ -66,10 +66,34 @@ function basisTranscoder(): Plugin {
   };
 }
 
+/** What finds a person in a picture (src/halo2/studio/bodyWorker.ts), served
+ * at /halo2/body/ beside its model (public/halo2/body/): the library fetches
+ * its two files by name, from this site and no other. Its notices go with
+ * them, as its licence asks. */
+function bodyFinder(): Plugin {
+  const files = { "vision_wasm_module_internal.js": "text/javascript", "vision_wasm_module_internal.wasm": "application/wasm", "NOTICE.txt": "text/plain; charset=utf-8" };
+  const read = (name: string) => readFileSync(here(`node_modules/@mediapipe/tasks-vision/${name === "NOTICE.txt" ? "NOTICE" : `wasm/${name}`}`));
+  const at = `${PLAY_ROOT}body/`;
+  return {
+    name: "body-finder",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const name = req.url?.startsWith(at) ? req.url.slice(at.length).split("?")[0]! : "";
+        if (!(name in files)) return next();
+        res.setHeader("Content-Type", files[name as keyof typeof files]);
+        res.end(read(name));
+      });
+    },
+    generateBundle() {
+      for (const name of Object.keys(files)) this.emitFile({ type: "asset", fileName: `${at.slice(1)}${name}`, source: read(name) });
+    },
+  };
+}
+
 export default defineConfig({
   // The product names into index.html (src/brand.ts), where the server
   // also reads them for link previews.
-  plugins: [solid(), { name: "h2-brand-names", transformIndexHtml: fillNames }, basisTranscoder(), agentRelay()],
+  plugins: [solid(), { name: "h2-brand-names", transformIndexHtml: fillNames }, basisTranscoder(), bodyFinder(), agentRelay()],
   base: "/",
   optimizeDeps: { entries: ["index.html", "couch/halo2/edit/index.html"] },
   // h2r in the browser's workers (src/halo2/) are ES modules.

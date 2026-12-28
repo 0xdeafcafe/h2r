@@ -31,14 +31,19 @@ use live_proto::packages::{PackageAnswer, PackageId, PackageSummary, Words};
 use serde_json::{Value, json};
 
 use super::App;
-use super::package_share::{Part, Says, named, newer_words};
+use super::package_share::Says;
 
 mod send;
+mod shapes;
 mod tour;
-pub use send::{PLAYLISTS_MOVED, Publish, Published, Replaced, Served};
+use shapes::{Next, rewords, shares};
+pub use shapes::{Listed, PLAYLISTS_MOVED, Publish, Published, Replaced, Served};
 
 /// The Keychain service and account the sign-in is kept under.
 pub const SERVICE: &str = "h2-studio-live";
+
+/// Why nothing is sent when nobody is signed in.
+pub(crate) const SIGN_IN_FIRST: &str = "Sign in to Live first, with your gamertag and sign-in code";
 
 /// [`App::playlists_refusal`]'s words.
 pub const PLAYLISTS_NOT_ADMIN: &str = "Playlists are a Live admin's tool: sign in to Live as an admin (the Live menu)";
@@ -380,112 +385,51 @@ fn sign_in_with(
     Ok((entry, admin))
 }
 
-/// What Live has of packages.
-#[derive(Clone, Debug, Default)]
-pub struct Listed {
-    /// Every package it lists.
-    pub items: Vec<PackageSummary>,
-    /// The package looked at when the list was read, by its id on Live.
-    looked: Option<PackageId>,
-    /// What Live's own copy of that one says of itself. `None` when the
-    /// account has not shared it.
-    says: Option<Says>,
-}
-
-impl Listed {
-    fn has(&self, id: &PackageId, who: &LocalEntry) -> bool {
-        self.items.iter().any(|p| p.id == *id && p.publisher.xuid == who.xuid)
-    }
-
-    /// What Live's copy of package `id` says of itself, when it was read.
-    pub fn says_of(&self, id: &PackageId) -> Option<&Says> {
-        self.says.as_ref().filter(|_| self.looked.as_ref() == Some(id))
-    }
-}
-
 /// Reads what Live lists, and what its copy of `looked` says of itself when
 /// `entry` shared that. The list leaves out the picture.
 fn listed(client: &dyn LiveClient, entry: &LocalEntry, looked: Option<PackageId>) -> Result<Listed, String> {
     let mut live = Listed { items: client.packages(entry)?, looked, says: None };
-    if let Some(id) = looked.filter(|id| live.has(id, entry)) {
+    if let Some(id) = looked.filter(|id| live.has(id, entry.xuid)) {
         live.says = client.package(entry, &id)?.map(|had| Says::of(&had.manifest, &had.lock));
     }
     Ok(live)
 }
 
-/// The parts of what `p` says that are newer than Live's copy of the same
-/// contents, and that copy's name. `None` when `entry` has not shared them.
-fn newer_than_live(
-    client: &dyn LiveClient,
-    entry: &LocalEntry,
-    p: &Publish,
-    id: &PackageId,
-) -> Result<Option<(Vec<Part>, String)>, String> {
-    let had = client.package(entry, id)?.filter(|had| had.package.publisher.xuid == entry.xuid);
-    let here = Says::of(&p.document.manifest, &p.document.lock);
-    Ok(had.map(|had| (here.other_than(&Says::of(&had.manifest, &had.lock)), had.package.name)))
-}
-
 /// [`share`] or [`reword`].
 type SendIt = fn(&dyn LiveClient, &LocalEntry, &Publish, &AtomicUsize) -> Result<Published, String>;
 
-/// Publishes `p` unless the account shared the same contents already: then
-/// nothing is sent, and other words here than there are refused. Those are
-/// [`reword`]'s.
+/// [`shares`], and what it comes to.
 fn share(client: &dyn LiveClient, entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
     p.check_disc(Way::Publish)?;
     let id = p.document.id().map_err(|e| e.to_string())?;
-    let Some((newer, name)) = newer_than_live(client, entry, p, &id)? else {
-        return client.publish(entry, p, sent);
-    };
-    if !newer.is_empty() {
-        return Err(newer_words(&newer));
+    match shares(client.package(entry, &id)?, entry.xuid, p, &id)? {
+        Next::Nothing(had) => {
+            sent.store(p.files.len(), Ordering::Relaxed);
+            Ok(had)
+        }
+        Next::Publish | Next::Words { .. } => client.publish(entry, p, sent),
     }
-    sent.store(p.files.len(), Ordering::Relaxed);
-    Ok(Published { package_id: id.to_string(), name, created: false, words: Vec::new() })
 }
 
-/// Sends the title, description and picture of `p` that are newer here than
-/// on Live: the words as one document, and the picture's file when that is
-/// one of them. Nothing goes when none is.
+/// [`rewords`], and what it comes to.
 fn reword(client: &dyn LiveClient, entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
     p.check_disc(Way::Publish)?;
     let id = p.document.id().map_err(|e| e.to_string())?;
-    let Some((mut newer, name)) = newer_than_live(client, entry, p, &id)? else {
-        return Err("Live does not have it as it is here. Share it to send what is in it too.".into());
-    };
-    newer.retain(|part| part.goes());
-    if newer.is_empty() {
-        return Ok(Published { package_id: id.to_string(), name, created: false, words: newer });
+    match rewords(client.package(entry, &id)?, entry.xuid, p, &id)? {
+        Next::Nothing(had) => Ok(had),
+        Next::Words { words, picture, newer } => {
+            client.reword(entry, &id, &words, picture, sent)?;
+            Ok(Published { package_id: id.to_string(), name: words.name, created: false, words: newer })
+        }
+        // `rewords` refuses what Live does not have.
+        Next::Publish => Err("Share it first".to_owned()),
     }
-    let words = p.document.words();
-    let picture = words.picture.as_ref().filter(|_| newer.contains(&Part::Picture));
-    let bytes = match picture {
-        Some(picture) => match p.files.iter().find(|(file, _)| *file == picture.file) {
-            Some((_, bytes)) => Some(bytes.as_slice()),
-            None => return Err(format!("{} is not in the package", picture.file)),
-        },
-        None => None,
-    };
-    client.reword(entry, &id, &words, bytes, sent)?;
-    Ok(Published { package_id: id.to_string(), name: words.name, created: false, words: newer })
 }
 
 fn upload_disc_check(document: &str, preview: Option<&[u8]>) -> Result<(), String> {
     disc_mark::check("The map variant", document.as_bytes(), Way::Upload)
         .and_then(|()| disc_mark::check("The preview picture", preview.unwrap_or_default(), Way::Upload))
         .map_err(|why| why.to_string())
-}
-
-/// How a share that Live took is told.
-fn landed(p: &Published) -> String {
-    if !p.words.is_empty() {
-        format!("Live has the new {} of {}", named(&p.words), p.name)
-    } else if p.created {
-        format!("{} is on Live", p.name)
-    } else {
-        format!("{} is on Live already, with nothing new in it", p.name)
-    }
 }
 
 /// The signed-in account, and the one request in flight.
@@ -677,7 +621,7 @@ impl LiveAccount {
     fn signed_in(&mut self) -> Result<LocalEntry, String> {
         self.entry()
             .cloned()
-            .ok_or_else(|| "Sign in to Live first, with your gamertag and sign-in code".to_owned())
+            .ok_or_else(|| SIGN_IN_FIRST.to_owned())
     }
 
     /// Uploads and waits for the answer.
@@ -784,7 +728,7 @@ impl LiveAccount {
         let Some(entry) = self.entry().cloned() else { return };
         let read = match (&self.packages, &looked) {
             (None, _) => false,
-            (Some(Ok(live)), Some(id)) => live.looked == looked || !live.has(id, &entry),
+            (Some(Ok(live)), Some(id)) => live.looked == looked || !live.has(id, entry.xuid),
             (Some(_), _) => true,
         };
         if read {
@@ -848,7 +792,7 @@ impl LiveAccount {
             }),
             Done::Published(id, answer) => {
                 self.published(id, answer.clone());
-                answer.map(|p| landed(&p))
+                answer.map(|p| p.told())
             }
         };
         self.note = Some(line.clone());
@@ -930,7 +874,7 @@ impl App {
         preview: Option<&str>,
     ) -> Result<(String, Option<Vec<u8>>), String> {
         if self.live_account.entry().is_none() {
-            return Err("Sign in to Live first, with your gamertag and sign-in code".into());
+            return Err(SIGN_IN_FIRST.into());
         }
         let open = self
             .forge_variants

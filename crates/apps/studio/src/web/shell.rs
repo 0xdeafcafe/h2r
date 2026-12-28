@@ -29,7 +29,7 @@ use super::kept::Kept;
 use super::made::{self, Built, Own};
 use super::others;
 use super::restart::{self, MapRecord, Session as RestoreSession};
-use super::start::{Ask, Disc, Lay};
+use super::start::{Ask, BodyHeard, Disc, FilmAsk, FilmHeard, Lay, LiveAsk, LiveHeard};
 use crate::theme::{self, Theme, icon};
 use crate::ui::kit::{self, icon::Icon, menu::{self, MenuRow}, tips::Bound};
 
@@ -191,6 +191,11 @@ pub enum Incoming {
     /// was stopped sends nothing.
     MadeXbox(Result<(Check, bool), String>),
     StructureExported { name: String, notes: Vec<String> },
+    /// What the encoder says of a short film's video.
+    Film(FilmHeard),
+    /// What the page says of the camera, for `body_camera::page`.
+    Body(BodyHeard),
+    Live(LiveHeard),
     /// A file of the visitor's own that was picked: a material, a script, a
     /// sound, a package or a picture.
     File { name: String, bytes: Vec<u8> },
@@ -346,6 +351,14 @@ pub enum Request {
     Convert { game: others::Game, levels: Vec<String> },
     /// End the conversion that runs, which keeps the levels that are done.
     StopConvert,
+    /// What the video of a short film has for the page's encoder.
+    Film(FilmAsk),
+    /// What motion capture has for the camera.
+    Body(body_camera::page::Ask),
+    /// What Live is asked for.
+    Live(LiveAsk),
+    /// Open the site's sign-in in a tab of its own.
+    SignIn,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Keep a file of the tools' own for the next visit, or drop it when it
@@ -604,6 +617,9 @@ impl WebStudio {
             Incoming::Packed(got) => self.editor.package_built(got),
             Incoming::MakingXbox { doing, done, of } => self.editor.xbox_making(doing, done, of),
             Incoming::MadeXbox(got) => self.editor.xbox_made(got),
+            Incoming::Film(what) => self.editor.film_heard(what),
+            Incoming::Body(what) => what.tell(),
+            Incoming::Live(what) => self.editor.live_heard(what),
             Incoming::StructureExported { name, notes } => {
                 self.read();
                 for note in notes {
@@ -1127,6 +1143,7 @@ impl WebStudio {
             }
         }
         kit::end_frame(ui);
+        self.requests.extend(body_camera::page::asks().into_iter().map(Request::Body));
         // A drag writes its file when it is let go of.
         if !ui.is_mouse_down(MouseButton::Left) {
             let changed = self.kept.changed(&self.files);
@@ -1179,6 +1196,9 @@ impl WebStudio {
                 Ask::ForgetOther(game) => self.requests.push(Request::ForgetOther(game)),
                 Ask::Convert { game, levels } => self.requests.push(Request::Convert { game, levels }),
                 Ask::StopConvert => self.requests.push(Request::StopConvert),
+                Ask::Film(ask) => self.requests.push(Request::Film(ask)),
+                Ask::Live(ask) => self.requests.push(Request::Live(ask)),
+                Ask::SignIn => self.requests.push(Request::SignIn),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }
@@ -1226,6 +1246,8 @@ impl WebStudio {
         else if editor.controls_in_front() {
             ("Save cursors and buttons", (!editor.controls_dirty()).then_some("No cursor or button sets have changed"))
         }
+        else if editor.film_in_front() { ("Save the short film", editor.film_save_off()) }
+        else if editor.mocap_in_front() { ("Put it in the game", editor.mocap_save_off()) }
         else if editor.font_in_front() { ("Download the font", None) }
         else if editor.pose_in_front() { ("Keep the pose…", None) }
         else if editor.strings_in_front() {
@@ -1246,6 +1268,7 @@ impl WebStudio {
         let handled = self.editor.save_material() || self.editor.save_script() || self.editor.save_sound()
             || self.editor.save_picture() || self.editor.save_screen() || self.editor.save_setup()
             || self.editor.save_playlists() || self.editor.save_controls() || self.editor.save_font()
+            || self.editor.save_film() || self.editor.save_mocap()
             || self.editor.save_pose() || self.editor.save_strings();
         if !handled {
             self.save_map();
@@ -1528,6 +1551,12 @@ impl WebStudio {
     }
 
     fn animate_menu(&mut self, ui: &Ui) {
+        if menu_item(ui, "New motion capture", None, false, None) {
+            self.editor.new_mocap();
+        }
+        if menu_item(ui, "New short film", None, false, None) {
+            self.editor.new_film();
+        }
         let no_level = self.scenario().is_none().then_some("Open the level first");
         if menu_item(ui, "Cinematics", None, false, no_level) {
             self.editor.show_cinematics();
@@ -1543,6 +1572,11 @@ impl WebStudio {
     fn tools_menu(&mut self, ui: &Ui) {
         if MenuRow::new("Changes", "Open package").icon(Icon::Package).show(ui) {
             self.editor.show_changes();
+        }
+        if MenuRow::new("Live account", "Live account").icon(Icon::Players)
+            .does("Opens this site's sign-in in a new tab. Ick here uses the account it has").show(ui)
+        {
+            self.editor.live_account();
         }
         gated_item(ui, "Console", "Console");
         menu::rule(ui);

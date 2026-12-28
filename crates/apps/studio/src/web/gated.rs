@@ -24,16 +24,6 @@ pub const GATED: &[Gated] = &[
         instead: "press Play and walk the level, or open Level checks in ick",
     },
     Gated {
-        name: "Motion capture",
-        why: "the browser build has no body tracking: the Mac finds the person in the picture",
-        instead: "open Animate > New motion capture in the desktop editor, and use its clips here",
-    },
-    Gated {
-        name: "Short films",
-        why: "the browser build draws no film and writes no video",
-        instead: "open Animate > New short film in the desktop editor",
-    },
-    Gated {
         name: "The level's art as the game draws it",
         why: "a page's memory does not hold a large level's materials, and it has no threads to follow the light that surfaces throw on each other",
         instead: "the level in Retail or Evolve as far as its materials fit, in the light it came with where they do not and by its base maps past 128 MiB, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
@@ -85,8 +75,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "What agents leave for you to review, and looks made from a concept",
-        why: "they are the work of programs on the computer, which a page cannot start",
-        instead: "none",
+        why: "the review list and its pictures stay on the computer, and a package file does not carry them. The agents that would read an answer run there too",
+        instead: "open History in ick on the computer the agents work on",
     },
     Gated {
         name: "The scene behind a menu, and the sheet of every screen",
@@ -99,11 +89,6 @@ pub const GATED: &[Gated] = &[
         instead: "Play shows the HUD in the game with your edits, and Menus and HUD draws it at any state you set",
     },
     Gated {
-        name: "Playlists read from Live and published",
-        why: "Live takes them from an admin who is signed in to h2studio",
-        instead: "Playlists makes them, saves them into the package and gives you the file, which h2studio opens and publishes",
-    },
-    Gated {
         name: "A campaign started as one run, and levels of Halo and Halo 3 in it",
         why: "the page's game starts the one level that is open, and h2studio converts the levels of the other games",
         instead: "open a mission and press Play. Campaigns puts the levels of your disc in order and sets what each is played on",
@@ -112,11 +97,6 @@ pub const GATED: &[Gated] = &[
         name: "The values of every level's tags searched",
         why: "the search opens one level after another, which would hold the page up, and it is not made for a worker yet",
         instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
-    },
-    Gated {
-        name: "A package shared",
-        why: "Live is reached from h2studio, and package folders here are in browser storage",
-        instead: "Play starts the open level with the package's changes. The package's page builds its levels for you to download, and exports it as a file h2studio opens",
     },
     Gated {
         name: "Saving over the source",
@@ -245,14 +225,12 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Devices => "Devices",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
-        LinkPage::Mocap => "Motion capture",
-        LinkPage::ShortFilm => "Short films",
         LinkPage::Make => "Picture AI and Make from code",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Bots and training",
         LinkPage::LevelChecks => "Level checks",
         LinkPage::GettingReady => "Getting ready",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Mocap | LinkPage::ShortFilm | LinkPage::Guide | LinkPage::Games | LinkPage::History | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Controls | LinkPage::Strings | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

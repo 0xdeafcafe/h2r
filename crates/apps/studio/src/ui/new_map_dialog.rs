@@ -25,8 +25,6 @@ pub(super) const ROUTES: &[(&str, Icon, &str)] = &[
     ("Game type", Icon::Rules, "Opens a new game type in the rules editor"),
     ("Cinematic", Icon::Film, "Opens the shot editor for this level"),
     ("Package", Icon::Package, "Creates a local package and saves future changes there"),
-    // The browser has no writer of videos.
-    #[cfg(feature = "native")]
     ("Short film", Icon::Film, "Starts a film from where it is, who is in it and what happens"),
 ];
 
@@ -335,6 +333,9 @@ fn start(app: &mut App, form: &NewMapForm, actions: &mut Vec<Action>) {
         7 => actions.push(Action::ChooseEditTarget(crate::app::EditChoice::New(form.package.clone()))),
         #[cfg(feature = "native")]
         8 => actions.push(Action::NewShortFilm),
+        // The browser build has no command of that name.
+        #[cfg(not(feature = "native"))]
+        8 => app.film_new(),
         _ => unreachable!(),
     }
 }

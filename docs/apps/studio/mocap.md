@@ -139,6 +139,18 @@ does (`app::mocap::Act`). Shapes are in
 [agent-api-methods-assets.md](agent-api/agent-api-methods-assets.md).
 `tour.mocap` puts an invented take on the page of an isolated serve.
 
+## In the browser
+
+The page is the same one ([web-editor.md](../studio-web/web-editor.md#a-person-in-front-of-the-camera)). The browser gives it the camera, and MediaPipe's model finds the person in place of Apple Vision.
+
+| | On the Mac | In the browser |
+|---|---|---|
+| Counts in | at once | when the camera has shown a picture |
+| Height | measured | set by hand |
+| **Keep the pictures** | writes them beside the takes | off |
+| **Try** | starts the level | off |
+| `mocap.view`, `mocap.do` | there | not there |
+
 ## Limits
 
 | Drawn or asked for | What there is |
@@ -149,7 +161,7 @@ does (`app::mocap::Act`). Shapes are in
 | Two people at once | one |
 | How the light and the room are | what the camera sees of the body, the arms and the legs |
 | Any clip before or after, on the page | how he stands and moves in the same place. `join {before}` takes any clip by its name |
-| The browser | not there: it reads no body from a camera |
+| How exact the browser is beside the Mac | not measured |
 
 ## Related
 
