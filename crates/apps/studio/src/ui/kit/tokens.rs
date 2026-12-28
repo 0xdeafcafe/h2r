@@ -157,6 +157,7 @@ pub(crate) const SPLASH_LABEL: [f32; 4] = [0.784, 0.824, 0.863, 1.0];
 pub(crate) const SPLASH_TEXT: [f32; 4] = [0.875, 0.898, 0.918, 1.0];
 pub(crate) const SPLASH_DIM: [f32; 4] = [0.553, 0.596, 0.639, 1.0];
 pub(crate) const SPLASH_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.165];
+pub(crate) const STEP_DONE: [f32; 4] = rgb(44, 90, 44);
 /// Between two rows of a box on a page.
 pub(crate) const ROW_LINE: [f32; 4] = [0.188, 0.188, 0.2, 1.0];
 
@@ -256,6 +257,21 @@ pub(crate) mod size {
     pub(crate) const FACT_LABEL: [f32; 2] = [84.0, 124.0];
     pub(crate) const LEVEL_CARD: f32 = 168.0;
     pub(crate) const LEVEL_PICTURE: f32 = 84.0;
+
+    // Window chrome is independent of dialog and list geometry.
+    pub(crate) const WINDOW_LIGHTS: f32 = 80.0;
+    pub(crate) const WINDOW_SEARCH: f32 = 300.0;
+    pub(crate) const WINDOW_SETUP: [f32; 2] = [90.0, 132.0];
+    pub(crate) const WINDOW_SAVES: f32 = 168.0;
+    pub(crate) const TAB_LIMIT: f32 = 180.0;
+    pub(crate) const EMPTY_SHORTCUTS: f32 = 280.0;
+
+    // Home uses a landscape lead and a compact, two-line topic grid.
+    pub(crate) const HOME_LEAD: [f32; 2] = [248.0, 140.0];
+    pub(crate) const HOME_SEARCH: f32 = 180.0;
+    pub(crate) const HOME_DISC: f32 = 640.0;
+    pub(crate) const HOME_TOPIC_PICTURE: [f32; 2] = [56.0, 46.0];
+    pub(crate) const HOME_TOPIC_CAPTION: f32 = 13.0;
 
     // World, browser and document tools.
     pub(crate) const WORLD_SIDE: f32 = 400.0;
