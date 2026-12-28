@@ -337,7 +337,7 @@ mod tests {
         let temp = Temp(std::env::temp_dir().join(format!("h2s-rig-hands-{}", std::process::id())));
         std::fs::create_dir_all(&temp.0).unwrap();
         let (mut app, ..) = tag_tests::app_with_registry(
-            &temp.0, crate::api::anim::tests::anim_map(true), tag_tests::registry(),
+            &temp.0, crate::api::anim::tests::anim_map(true), tags::registry::Registry::builtin(),
         );
         let find = |group| app.shown_tags().tags().iter()
             .find(|tag| tag.group.0 == group && tag.name == r"invented\stickman").unwrap().id;

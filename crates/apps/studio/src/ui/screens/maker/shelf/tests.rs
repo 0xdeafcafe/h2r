@@ -39,6 +39,7 @@ fn make(app: &mut App) {
 }
 
 fn frames(h: &mut Headless, app: &mut App) {
+    h.studio.shell.reveal(app, "pictures");
     for _ in 0..4 {
         h.frame(app, 1.0 / 60.0).unwrap();
     }
