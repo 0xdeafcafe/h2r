@@ -114,7 +114,6 @@ fn pressed(ui: &Ui, key: Key) -> bool {
     ui.is_key_pressed_with_repeat(key, false)
 }
 
-#[derive(Default)]
 pub(super) struct Skybox {
     left: left::Left,
     side: side::Side,
@@ -122,6 +121,19 @@ pub(super) struct Skybox {
     day: Day,
     open: open::Open,
     picture: picture::Picture,
+}
+
+impl Default for Skybox {
+    fn default() -> Self {
+        Self {
+            left: Default::default(),
+            side: Default::default(),
+            library: Default::default(),
+            day: Day::sky(),
+            open: Default::default(),
+            picture: Default::default(),
+        }
+    }
 }
 
 impl Skybox {
@@ -254,7 +266,7 @@ impl Skybox {
         let ui = cx.ui;
         let room = cx.room;
         let mut dock = Dock::new(ui, Area::here(ui, room));
-        let shelf = Len::Part { share: 0.56, least: size::PANE_TOOLS, most: size::SCREEN_STRIP[0] - size::PANE_TITLE };
+        let shelf = Len::Part { share: 0.56, least: size::PANE_TOOLS, most: size::SKYBOX_SHELF - size::PANE_TITLE };
         dock.gap(size::PANE_GAP).cut(Edge::Top, shelf).draw(ui, |area| {
             cx.room = area.size();
             self.library.draw(cx);
@@ -305,18 +317,27 @@ impl Screen for Skybox {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let picked = match app.sky_picked().lead() {
-            Some(Item::Volume) => "Clouds",
-            None if app.pairing.environment.picked == Some(env::SkyPick::Sun) => "Sun",
-            _ => "Picked",
-        };
+        let sun = app.sky_picked().lead().is_none() && app.pairing.environment.picked == Some(env::SkyPick::Sun);
+        let left = if sun { size::LEFT.0 } else { size::SKYBOX_LEFT };
         vec![
-            Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left),
-            Pane::new(PICKED, picked, Icon::Settings, Place::Right).size(size::RIGHT.0),
+            Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(left),
+            Pane::new(PICKED, "Picked", Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
-            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(size::SCREEN_STRIP[0] + size::SCREEN_STRIP[1] + size::FOOT_TAB),
-            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(size::SCREEN_STRIP[0] + size::DIALOG_LABEL + size::FOOT_TAB),
+            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size_when_front(size::SKYBOX_GROUND + size::SKYBOX_DAY + size::PANE_TITLE + size::FOOT_TAB + size::PANE_GAP),
+            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size_when_front(size::SKYBOX_SHELF + size::SKYBOX_DAY_COMPACT + size::FOOT_TAB + size::PANE_GAP),
         ]
+    }
+
+    fn pane_title(&self, app: &App, id: &str) -> Option<String> {
+        if id != PICKED {
+            return None;
+        }
+        match app.sky_picked().lead() {
+            Some(Item::Volume) => Some("Clouds".into()),
+            Some(Item::Layer(id)) => Some(crate::app::pools::words(id)),
+            None if app.pairing.environment.picked == Some(env::SkyPick::Sun) => Some("Sun".into()),
+            None => None,
+        }
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
@@ -330,7 +351,10 @@ impl Screen for Skybox {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
-            LAYERS => self.left.draw(cx, &mut self.open),
+            LAYERS => {
+                let sun = cx.app.sky_picked().lead().is_none() && cx.app.pairing.environment.picked == Some(env::SkyPick::Sun);
+                self.left.draw(cx, &mut self.open, sun.then_some(&mut self.side.whole));
+            }
             PICKED => self.side.picked(cx, &mut self.library),
             SKY => self.side.sky(cx),
             DAY => {

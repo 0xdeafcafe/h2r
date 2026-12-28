@@ -344,14 +344,14 @@ the top:
 
 | Band | Has |
 |---|---|
-| **Skies** | Three preset pictures with **More skies** and **More sky settings** on the heading. A press applies a whole sky |
-| **The day** | Drag the sun to set the hour. The curve shows the keyed hours. Set the clock and how long a running day takes |
+| **Sky**, **Skies** | Three preset pictures for the level’s own sky, or four smaller ones with an authored sky. **More skies** and **More sky settings** are on the heading. A press applies a whole sky |
+| **Day**, **The day** | Drag the sun to set the hour. The curve shows the keyed hours. Set the clock and how long a running day takes |
 | **Sun** | An authored sky's strength, colour, size, glow and reddening. The band's menu holds its path |
 | **Behind it all** | An authored sky's backdrop, strength and rotation. The colour strip edits the colours at their current heights. The band's menu holds individual colour and height tracks |
 | **In the sky** | The authored sky's [layers](design/skybox.md#the-list) |
 | **Clouds** | The picked cloud layer or the first one. A level with its own cloud tag has **More cloud settings** for pictures and presets |
 | **Fog** | Visibility and **Open the Fog tool** for the [full editor](design/fog.md) |
-| **Night**, **Weather**, **Wind** | The night light, the sky's weather and wind |
+| **Night**, **Weather** or **Lightning and weather**, **Wind** | The night light, the sky's weather and wind |
 | **More sky settings** | Skybox, day keyframes, hour presets, [ready-made looks](design/skybox.md#ready-made-looks), light, air and exposure |
 
 Under the bands, while the day or the light of the level is not saved, **Save** and

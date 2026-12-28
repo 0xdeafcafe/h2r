@@ -36,7 +36,7 @@ use crate::ui::screens::world::sky::layers;
 use crate::ui::shell::Cx;
 
 /// The other picture, in the corner of the large one.
-const INSET: [f32; 2] = [size::DIALOG_CAP, size::LEVEL_CARD];
+const INSET: [f32; 2] = size::SKYBOX_INSET;
 /// The widest a picture Studio draws itself is, in pixels.
 const FINEST: f32 = 960.0;
 /// How far a press goes before it is a drag, in points.

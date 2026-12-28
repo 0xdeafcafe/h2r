@@ -106,6 +106,10 @@ pub(in crate::ui::screens) struct Day {
 }
 
 impl Day {
+    pub(in crate::ui::screens) fn sky() -> Self {
+        Self { span: Span::day(), ..Self::default() }
+    }
+
     fn lately(&self, ui: &Ui) -> bool {
         ui.frame_count().saturating_sub(self.seen.0) <= 1
     }
@@ -140,7 +144,7 @@ impl Day {
         self.follow(cx.app, &rows, whose);
         let hour = cx.app.fog_hour();
         let mut dock = Dock::new(ui, Area::here(ui, room));
-        let ground = size::SCREEN_STRIP[0];
+        let ground = size::SKYBOX_GROUND;
         if whose == Whose::Sky && cx.app.level_sky().is_some() && room[1] >= ground + size::LEVEL_PICTURE && room[0] >= size::EMPTY_WIDTH {
             dock.gap(size::PANE_GAP).top(ground, |area| self.ground(cx, area, hour)).unwrap_or(Ok(()))?;
         }
@@ -156,7 +160,9 @@ impl Day {
             let done = done.and(self.list(cx, &rows, whose));
             // At the left of the clock, over the names.
             let tools = area.stick(Stick::TopLeft, [area.width(), size::RULER]);
-            done.and(tools.draw(ui, |_| self.tools(cx, &rows, whose, hour)).unwrap_or(Ok(())))
+            let mut acted = Ok(());
+            tools.overlay(ui, |_| acted = self.tools(cx, &rows, whose, hour));
+            done.and(acted)
         }).unwrap_or(Ok(()))
     }
 
