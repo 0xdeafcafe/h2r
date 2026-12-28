@@ -10,7 +10,7 @@ use super::parts::counted;
 use crate::app::App;
 use crate::app::changes_rows::RowKey;
 use crate::app::package_journal::ChangeRef;
-use crate::app::working_package::new_package;
+use crate::app::working_package::Picker;
 use crate::ui::kit::dialog::Dialog;
 use crate::ui::kit::tips::Tip;
 
@@ -27,12 +27,7 @@ enum What {
 pub(in crate::ui) struct Move {
     from: String,
     what: What,
-    find: String,
-    focus: bool,
-    /// The package picked; none for a new one.
-    to: Option<String>,
-    name: String,
-    why: Option<String>,
+    picker: Picker,
 }
 
 impl Move {
@@ -46,11 +41,7 @@ impl Move {
         Self {
             from: from.to_owned(),
             what,
-            focus: false,
-            find: String::new(),
-            to,
-            name: String::new(),
-            why: None,
+            picker: Picker { creating: to.is_none(), focus: to.is_none(), selected: to, ..Picker::default() },
         }
     }
 
@@ -82,10 +73,10 @@ impl Move {
 
     /// Move them, into a package made for them when none was picked.
     fn go(&self, app: &mut App) -> Result<(), String> {
-        let to = match &self.to {
+        let to = match &self.picker.selected {
             Some(to) => to.clone(),
             None => {
-                let name = self.name.trim();
+                let name = self.picker.new_name.trim();
                 let id = crate::app::edit_target::slug_of(name);
                 crate::app::package_doc::new(&app.data_root(), &id, name).map_err(|e| e.to_string())?;
                 app.packages_changed();
@@ -113,40 +104,12 @@ impl Move {
         let mut want = true;
         let mut moved = false;
         Dialog::new(MOVE).lead(&lead).show(ui, &mut want, |d| {
-            d.body(|| {
-                if d.search("changes-move-find", "Find a package", &mut open.find) {
-                    open.why = None;
-                }
-                let needle = open.find.trim().to_lowercase();
-                let rows = app.package_summaries();
-                let rows = rows
-                    .iter()
-                    .filter(|s| s.id != open.from && s.name.to_lowercase().contains(&needle))
-                    .map(|s| {
-                        (
-                            s.id.as_str(),
-                            s.name.as_str(),
-                            if s.changes == 0 { "Empty".to_owned() } else { counted(s.changes, "change") },
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let issue = open.why.clone().or_else(|| {
-                    if open.name.trim().is_empty() { None } else { new_package(&open.name, &app.known_packages()).refusal() }
-                });
-                if crate::ui::package_dialogs::packages(
-                    d, &rows, &mut open.to, &mut open.name, &mut open.focus, true, issue.as_deref(),
-                ) {
-                    open.why = None;
-                }
-                if open.to.is_some() && let Some(why) = &open.why {
-                    d.error(why);
-                }
-            });
-            let off = open.to.is_none().then(|| new_package(&open.name, &app.known_packages()).refusal()).flatten();
+            d.body(|| crate::ui::package_dialogs::packages(d, app, &mut open.picker, Some(&open.from)));
+            let off = open.picker.refusal(app);
             match d.action("changes-move", "Move", false, off.as_deref()) {
                 Some(true) => match open.go(app) {
                     Ok(()) => moved = true,
-                    Err(why) => open.why = Some(why),
+                    Err(why) => open.picker.error = Some(why),
                 },
                 Some(false) => return true,
                 None => {}
