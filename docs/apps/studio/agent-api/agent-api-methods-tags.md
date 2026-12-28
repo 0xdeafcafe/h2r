@@ -402,7 +402,7 @@ Notes on some:
   | Method | Params | Result |
   |---|---|---|
   | `globals.areas` | `{}` | `{areas: [{part, id, name, body, changed, lists}]}` |
-  | `globals.read` | `{area, element?}` | `{area, name, rows: [{group, name, does, home, path, part, unit, value, why, was}]}`: `was` is `{value, level, disc}` for a changed value, else null |
+  | `globals.read` | `{area, element?, show?}` | `{area, name, rows: [{group, name, does, home, path, part, unit, value, why, was}]}`: `was` is `{value, level, disc}` for a changed value, else null. `show` turns the open page to the area |
   | `globals.set` | `{home?, path, part?, value}` | the value as `globals.read` answers it. A fall's landing speed writes its drop too. It is for what `tag.level.choose` says |
   | `globals.back` | `{home?, path, part?}` | the same: put back as it is everywhere, or as the disc has it |
   | `limits.list` | `{}` | `{limits, playing, measured}`: each with what the level has, the original Xbox and this game |
