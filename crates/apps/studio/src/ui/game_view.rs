@@ -592,7 +592,16 @@ pub(super) fn picture_tip(app: &App, feeds_game: bool) -> tips::Tip<'static> {
     } else if app.pairing.inspect.on {
         tips::Tip::new("Inspect", "Click to inspect what is under the pointer")
     } else if feeds_game && click_plays(app) {
-        tips::Tip::new("Game", "Click the picture to play. Esc gives ick the keys")
+        let help = match app.pairing.link.as_deref() {
+            Some(link) if link.own.is_some() && link.can_stop => {
+                "Click the picture to play. Esc gives ick the keys. F6 switches Edit and Play. Shift F5 stops."
+            }
+            Some(link) if link.paired && !link.lab_read_only && link.own.is_none() => {
+                "Click the picture to play. Esc gives ick the keys. F6 pauses or resumes."
+            }
+            _ => "Click the picture to play. Esc gives ick the keys.",
+        };
+        tips::Tip::new("Game", help)
     } else {
         tips::Tip::new("World", "Use the selected tool in the picture")
     }

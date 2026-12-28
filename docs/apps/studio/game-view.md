@@ -975,6 +975,9 @@ an armed Forge piece and the level editor keep their own clicks. Escape
 gives back a borrowed unit first, then releases the keys.
 The picture toolbar switches between **Spartan** and **Free cam** and takes
 or releases the controls. **Playing** shows the map, game mode, live player count and who has the keys.
+The count includes a breakdown of seated bots when the roster is available.
+The Controls tip follows the picture. With the keys in ick, F6 switches Edit
+and Play for a game ick started, or pauses and resumes a paired session.
 **Advanced** holds the controller choices, Director, Grip and session diagnostics.
 The Game pane closes when the round ends. Pending edits shows the game
 journal, its save destination and the choices for conflicts. The browser has

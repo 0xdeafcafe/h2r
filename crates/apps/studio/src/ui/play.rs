@@ -835,10 +835,23 @@ impl PlayUi {
             fact("play-game-type", "Game type", "The mode reported by the running game", kind);
         }
         if let Some(sample) = app.pairing.shown.as_ref().filter(|s| !s.stale && view.paired) {
-            fact("play-players", "Players", "Players in the running game, including bots", &sample.players.len().to_string());
+            let total = sample.players.len();
+            let roster = &self.play.roster;
+            let players = match &roster.bots {
+                Some(list) if roster.read_error.is_none() => {
+                    let joined = list.iter().filter(|bot| bot.player.is_some()).count();
+                    match joined {
+                        1 if total >= 1 => format!("{total} including 1 bot"),
+                        n if n > 1 && n <= total => format!("{total} including {n} bots"),
+                        _ => total.to_string(),
+                    }
+                }
+                _ => total.to_string(),
+            };
+            fact("play-players", "Players", "Players in the running game, including bots", &players);
         }
         let keys = if app.pairing.input.captured() { "With the game" } else { "With ick" };
-        fact("play-controls", "Controls", "Click the picture to play. Escape returns the keys to Studio", keys);
+        fact("play-controls", "Controls", super::game_view::picture_tip(app, true).does, keys);
         if let Some(report) = &app.preview.report {
             crate::ui::kit::words::section(ui, "Preview");
             let state = report["state"].as_str().unwrap_or("running");
