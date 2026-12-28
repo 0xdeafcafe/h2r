@@ -527,6 +527,75 @@ fn lip_sync_keys_the_mouth_and_reopens_the_line() -> Result<()> {
     })
 }
 
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn lip_sync_keys_the_brows_and_blinks_without_changing_the_mouth() -> Result<()> {
+    use lips::FaceTrack::{Blinks, Brows};
+
+    walk("motion-lips-face", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        let mut original = None;
+        w.step("line", |w| {
+            lips_page(w)?;
+            w.click(&at(w, "##lips-ruler", 0.43, 0.5)?)?;
+            original = Some(mouth(w)?);
+            rest_pointer(w)
+        });
+        let before = w.last.clone();
+        let mut brows = Vec::new();
+        w.step("mouse-brows", |w| {
+            let tick = lips::tick_at(w.app.lips.head);
+            w.click(&at(w, "##lips-brows-field", 0.93, 0.5)?)?;
+            let s = mouth(w)?;
+            brows = s.sheet.face_keys(Brows).to_vec();
+            ensure!(brows.len() == 1 && brows[0].tick == tick && brows[0].value > 0.75, "the brow field did not key the current tick");
+            let original = original.as_ref().context("missing original mouth")?;
+            ensure!(s.curve == original.curve && s.sheet.face_keys(Blinks).is_empty(), "the brow field edited another track");
+            rest_pointer(w)
+        });
+        w.step("raised-brows", |w| {
+            let field = bounds(w, LIPS_PICTURE)?;
+            w.compare(&before, field, part(field, [0.26, 0.15, 0.74, 0.65]), true)
+        });
+        let mut blinks = Vec::new();
+        w.step("keyboard-blinks", |w| {
+            let tick = lips::tick_at(w.app.lips.head);
+            w.click("###lips-track-7")?;
+            w.key(Key::K)?;
+            let s = mouth(w)?;
+            blinks = s.sheet.face_keys(Blinks).to_vec();
+            ensure!(blinks.len() == 1 && blinks[0].tick == tick, "K did not key the Blinks track at the playhead");
+            w.click(&at(w, "##lips-blinks-field", 0.85, 0.5)?)?;
+            let s = mouth(w)?;
+            blinks = s.sheet.face_keys(Blinks).to_vec();
+            ensure!(blinks.len() == 1 && blinks[0].value > 0.5, "the blink field did not update its key");
+            ensure!(s.sheet.face_keys(Brows) == brows, "the blink field edited the brows");
+            Ok(())
+        });
+        w.step("undo-redo-save", |w| {
+            w.shortcut(Key::Z, false)?;
+            ensure!(mouth(w)?.sheet.face_keys(Blinks).first().is_some_and(|key| key.value == 0.0), "Undo did not open the lids");
+            w.shortcut(Key::Z, true)?;
+            ensure!(mouth(w)?.sheet.face_keys(Blinks) == blinks, "Redo did not recover the blink");
+            w.shortcut(Key::S, false)
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("reopened", |w| {
+            lips_page(w)?;
+            let s = mouth(w)?;
+            let original = original.as_ref().context("missing original mouth")?;
+            ensure!(s.take == original.take && s.curve == original.curve, "the face edits changed the saved mouth");
+            ensure!(s.sheet.face_keys(Brows) == brows && s.sheet.face_keys(Blinks) == blinks, "the facial keys did not reopen");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
 fn cine_page(w: &mut Walk<'_>) -> Result<()> {
     if w.app.front_page() != Page::Cinematics {
         w.shortcut(Key::K, false)?;

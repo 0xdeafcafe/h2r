@@ -32,6 +32,9 @@ use super::art_reads::is_reading;
 use super::audition::{Clip, SoundError, SoundRead, wave_of};
 use super::lipsync::{AutoSource, TOLERANCE};
 use super::lipsync_face::{Actor, ActorSource, FaceView, leaf};
+
+mod face;
+pub(crate) use face::FaceTrack;
 use super::shell::Page;
 use super::{App, frame};
 use crate::voice::dataset;
@@ -90,11 +93,15 @@ pub struct Sheet {
     /// The keys it was drawn with, when they are a hand's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     keys: Vec<Key>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    brows: Vec<Key>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    blinks: Vec<Key>,
 }
 
 impl Sheet {
     fn of(curve: &[u8], by: By) -> Self {
-        Self { text: String::new(), words: Vec::new(), by, gain: 1.0, softer: 0.0, base: curve.to_vec(), keys: Vec::new() }
+        Self { text: String::new(), words: Vec::new(), by, gain: 1.0, softer: 0.0, base: curve.to_vec(), keys: Vec::new(), brows: Vec::new(), blinks: Vec::new() }
     }
 
     fn curve(&self) -> Result<Vec<u8>, String> {
@@ -259,6 +266,7 @@ pub struct Bench {
     pub piece: Option<usize>,
     /// The keys picked, by tick.
     pub keys: BTreeSet<usize>,
+    pub(crate) face_keys: BTreeSet<(FaceTrack, usize)>,
     pub view: FaceView,
     pub by_speaker: bool,
     /// The words under the face, and the numbers in its corner.
@@ -287,6 +295,7 @@ pub struct Bench {
     texts: Option<(String, Arc<Texts>)>,
     actors: Option<(GraphKey, usize, Arc<[Actor]>)>,
     speaker: Option<(GraphKey, Option<(TagId, ActorSource)>)>,
+    face_rig: Option<(GraphKey, Arc<super::anim::face::FaceRig>)>,
 }
 
 impl Default for Bench {
@@ -301,6 +310,7 @@ impl Default for Bench {
             word: None,
             piece: None,
             keys: BTreeSet::new(),
+            face_keys: BTreeSet::new(),
             view: FaceView::default(),
             by_speaker: false,
             words_shown: true,
@@ -320,6 +330,7 @@ impl Default for Bench {
             texts: None,
             actors: None,
             speaker: None,
+            face_rig: None,
         }
     }
 }
@@ -358,6 +369,7 @@ impl Bench {
         (self.head, self.began, self.range) = (0.0, None, None);
         (self.word, self.piece, self.said) = (None, None, None);
         self.keys.clear();
+        self.face_keys.clear();
         self.let_go();
     }
 }
@@ -385,6 +397,10 @@ pub enum Act {
     Open { at: Option<usize>, open: f32 },
     /// All the keys of the curve.
     Keys { keys: Vec<Key> },
+    /// Key one of the preview's facial tracks, at a tick or the playhead.
+    FaceKey { track: FaceTrack, at: Option<usize>, value: f32 },
+    /// Replace a facial track's keys. An empty list clears the track.
+    FaceKeys { track: FaceTrack, keys: Vec<Key> },
     /// Take away the keys picked.
     Unkey {},
     /// How much further and how much softer all of it is.
@@ -449,6 +465,9 @@ fn file_of(path: &str, (range, permutation): Take) -> String {
 fn read_sheet(path: &Path) -> Option<Sheet> {
     let sheet: Sheet = serde_yaml_ng::from_slice(&hostfs::read(path).ok()?).ok()?;
     sheet.curve().ok()?;
+    for channel in FaceTrack::ALL {
+        face::check_keys(sheet.face_keys(channel), sheet.base.len()).ok()?;
+    }
     Some(sheet)
 }
 
@@ -615,13 +634,19 @@ impl App {
         // It was drawn by something that has no words: a call, or an undo.
         if let Some((of, last)) = &self.lips.loose
             && *of == at
-            && (&last.text, &last.words) == (&sheet.text, &sheet.words)
+            && (&last.text, &last.words, &last.brows, &last.blinks) == (&sheet.text, &sheet.words, &sheet.brows, &sheet.blinks)
             && last.curve().is_ok_and(|c| c == curve)
         {
             return last.clone();
         }
         let by = self.lips_by(id, take);
-        let sheet = Arc::new(Sheet { text: sheet.text.clone(), words: sheet.words.clone(), ..Sheet::of(curve, by) });
+        let sheet = Arc::new(Sheet {
+            text: sheet.text.clone(),
+            words: sheet.words.clone(),
+            brows: sheet.brows.iter().copied().filter(|key| key.tick < curve.len()).collect(),
+            blinks: sheet.blinks.iter().copied().filter(|key| key.tick < curve.len()).collect(),
+            ..Sheet::of(curve, by)
+        });
         self.lips.loose = Some((at, sheet.clone()));
         sheet
     }
@@ -889,20 +914,49 @@ impl App {
                 lipsync::add_key(&mut keys, Key { tick, value: *open })?;
                 hand(sheet, keys, ticks)?;
                 self.lips.keys = BTreeSet::from([tick]);
+                self.lips.face_keys.clear();
                 format!("{:.0}% open at {:.2} s", open * 100.0, secs(tick as f64))
             }
             Act::Keys { keys } => {
                 hand(sheet, keys.clone(), ticks)?;
                 frame::plural(keys.len(), "key", "keys")
             }
+            Act::FaceKey { track, at, value } => {
+                let tick = at.unwrap_or_else(|| tick_at(self.lips.head).min(ticks.saturating_sub(1)));
+                if tick >= ticks {
+                    return Err(format!("the line has {ticks} ticks"));
+                }
+                self.lips_face_track(*track)?;
+                lipsync::add_key(sheet.face_keys_mut(*track), Key { tick, value: *value })?;
+                self.lips.keys.clear();
+                self.lips.face_keys = BTreeSet::from([(*track, tick)]);
+                format!("{} keyed at {:.2} s", track.label(), secs(tick as f64))
+            }
+            Act::FaceKeys { track, keys } => {
+                face::check_keys(keys, ticks)?;
+                if !keys.is_empty() {
+                    self.lips_face_track(*track)?;
+                }
+                sheet.face_keys_mut(*track).clone_from(keys);
+                format!("{}: {}", track.label(), frame::plural(keys.len(), "key", "keys"))
+            }
             Act::Unkey {} => {
                 let left: Vec<Key> = s.keys.iter().filter(|k| !self.lips.keys.contains(&k.tick)).copied().collect();
-                let gone = s.keys.len() - left.len();
+                let mut gone = s.keys.len() - left.len();
+                if gone != 0 {
+                    hand(sheet, left, ticks)?;
+                }
+                for track in FaceTrack::ALL {
+                    let keys = sheet.face_keys_mut(track);
+                    let before = keys.len();
+                    keys.retain(|key| !self.lips.face_keys.contains(&(track, key.tick)));
+                    gone += before - keys.len();
+                }
                 if gone == 0 {
                     return Err("Pick the keys to take away first".to_owned());
                 }
-                hand(sheet, left, ticks)?;
                 self.lips.keys.clear();
+                self.lips.face_keys.clear();
                 format!("Took {} away", frame::plural(gone, "key", "keys"))
             }
             Act::Finish { gain, softer } => {

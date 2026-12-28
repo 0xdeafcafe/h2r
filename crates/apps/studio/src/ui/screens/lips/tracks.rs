@@ -11,7 +11,7 @@ use sound_edit::words::Shape;
 use super::{act, go, let_go, part, tell, toggle};
 use crate::app::App;
 use crate::app::frame::plural;
-use crate::app::lips::{self, Act, By, HZ, Showing, Take};
+use crate::app::lips::{self, Act, By, FaceTrack, HZ, Showing, Take};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::card::{Card, SMALL};
@@ -34,6 +34,11 @@ const SOUND: u32 = 1;
 const WORDS: u32 = 2;
 const SHAPES: u32 = 3;
 const OPEN: u32 = 4;
+const LOOKS_AT: u32 = 5;
+const BROWS: u32 = 6;
+const BLINKS: u32 = 7;
+const FACE_KEY: u32 = 1 << 29;
+pub(super) const NO_TARGET: &str = "The portrait has no staged target for this line";
 
 /// The number of a shape's bar: its word above, its place in the word below.
 const PIECE: u32 = 1 << 20;
@@ -84,15 +89,38 @@ impl Bar {
 }
 
 /// What is picked: a word, a piece of it, and keys.
-type Picked = (Option<usize>, Option<usize>, BTreeSet<usize>);
+type Picked = (Option<usize>, Option<usize>, BTreeSet<usize>, BTreeSet<(FaceTrack, usize)>);
 
 fn picked(app: &App) -> Picked {
-    (app.lips.word, app.lips.piece, app.lips.keys.clone())
+    (app.lips.word, app.lips.piece, app.lips.keys.clone(), app.lips.face_keys.clone())
 }
 
-fn items((word, piece, keys): &Picked) -> BTreeSet<Item> {
+fn face_id(track: FaceTrack) -> u32 {
+    match track {
+        FaceTrack::Brows => BROWS,
+        FaceTrack::Blinks => BLINKS,
+    }
+}
+
+fn face_key(track: FaceTrack, tick: usize) -> u32 {
+    (face_id(track) - BROWS + 1) * FACE_KEY + tick as u32
+}
+
+fn face_key_of(id: u32) -> Option<(FaceTrack, usize)> {
+    let track = match id / FACE_KEY {
+        1 => FaceTrack::Brows,
+        2 => FaceTrack::Blinks,
+        _ => return None,
+    };
+    Some((track, (id % FACE_KEY) as usize))
+}
+
+fn items((word, piece, keys, face): &Picked) -> BTreeSet<Item> {
     let bar = word.map(|w| piece.map_or(Bar::Word(w), |p| Bar::Piece(w, p)));
-    bar.map(|b| Item::Clip(b.id())).into_iter().chain(keys.iter().map(|k| Item::Key(*k as u32))).collect()
+    bar.map(|b| Item::Clip(b.id())).into_iter()
+        .chain(keys.iter().map(|k| Item::Key(*k as u32)))
+        .chain(face.iter().map(|&(track, tick)| Item::Key(face_key(track, tick))))
+        .collect()
 }
 
 /// Pick word `n` alone and put the playhead on it.
@@ -100,12 +128,13 @@ pub(super) fn pick_word(app: &mut App, s: &Showing, n: usize) {
     let Some(word) = s.sheet.words.get(n) else { return };
     (app.lips.word, app.lips.piece) = (Some(n), None);
     app.lips.keys.clear();
+    app.lips.face_keys.clear();
     go(app, s, lips::secs(word.from));
 }
 
 /// Take away the keys picked.
 pub(super) fn delete(app: &mut App) {
-    if app.lips.keys.is_empty() && app.lips.word.is_some() {
+    if app.lips.keys.is_empty() && app.lips.face_keys.is_empty() && app.lips.word.is_some() {
         tell(app, Err("A word goes when it is taken out of The words".to_owned()));
     } else {
         act(app, &Act::Unkey {});
@@ -198,7 +227,7 @@ impl Tracks {
         self.was = now;
     }
 
-    fn show(&mut self, ui: &Ui, app: &App, s: &Showing, room: [f32; 2]) -> Vec<Hit> {
+    fn show(&mut self, ui: &Ui, app: &mut App, s: &Showing, room: [f32; 2]) -> Vec<Hit> {
         let sheet = &s.sheet;
         let open = s.why.is_none();
         let name = s.name();
@@ -239,6 +268,21 @@ impl Tracks {
         let line: Vec<[f32; 2]> = s.curve.iter().enumerate().map(|(n, b)| [lips::secs(n as f64), f32::from(*b) / 255.0]).collect();
         let loud = s.wave.as_deref().unwrap_or_default();
         let why = s.wave.as_ref().err().map(|why| crate::plain::shown(why));
+        let rig = app.lips_face_rig();
+        let brow_count = s.sheet.face_keys(FaceTrack::Brows).len().to_string();
+        let blink_count = s.sheet.face_keys(FaceTrack::Blinks).len().to_string();
+        let face = |track: FaceTrack, count, does, icon| {
+            let supported = rig.as_ref().is_ok_and(|rig| rig.moves(track));
+            Track {
+                id: face_id(track),
+                name: track.label(),
+                icon: Some(icon),
+                note: if supported { count } else { "" },
+                does: if supported { does } else { "The speaker's rig has no bones for this track" },
+                keys: sheet.face_keys(track).iter().map(|key| Key { id: face_key(track, key.tick), at: lips::secs(key.tick as f64), value: None }).collect(),
+                ..Track::default()
+            }
+        };
         let tracks = [
             Track {
                 id: SOUND,
@@ -274,6 +318,9 @@ impl Tracks {
                 ends: Some(["100%", "0%"]),
                 ..Track::default()
             },
+            Track { id: LOOKS_AT, icon: Some(Icon::Players), name: "Looks at", does: NO_TARGET, ..Track::default() },
+            face(FaceTrack::Brows, &brow_count, "Raise or lower the brows. Pick a key to edit its value in Properties", Icon::Key),
+            face(FaceTrack::Blinks, &blink_count, "Close or open the eyelids. Pick a key to edit its value in Properties", Icon::Key),
         ];
         let timeline = Timeline {
             id: "lips",
@@ -307,17 +354,33 @@ impl Tracks {
                 Bar::Piece(..) => menu::open_here(ui, MOUTHS),
                 Bar::Sound => go(app, s, 0.0),
             },
-            Hit::Open(Item::Key(tick)) => go(app, s, lips::secs(f64::from(tick))),
+            Hit::Open(Item::Key(id)) => {
+                let tick = face_key_of(id).map_or(id as usize, |(_, tick)| tick);
+                go(app, s, lips::secs(tick as f64));
+            }
             Hit::Delete => delete(app),
             Hit::Duplicate => tell(app, Err("A word is there once for each time it is written under The words".to_owned())),
             Hit::AddKey { track: OPEN, at, value } => {
                 act(app, &Act::Open { at: Some(lips::tick_at(at + TICK * 0.5).min(s.ticks().saturating_sub(1))), open: value.unwrap_or_else(|| s.open(at)) });
             }
-            Hit::AddKey { .. } => tell(app, Err("Mouth open is the track with keys".to_owned())),
+            Hit::AddKey { track: LOOKS_AT, .. } => tell(app, Err(NO_TARGET.to_owned())),
+            Hit::AddKey { track: track @ (BROWS | BLINKS), at, .. } => {
+                let track = if track == BROWS { FaceTrack::Brows } else { FaceTrack::Blinks };
+                let tick = lips::tick_at(at + TICK * 0.5).min(s.ticks().saturating_sub(1));
+                act(app, &Act::FaceKey { track, at: Some(tick), value: s.sheet.face_at(track, at) });
+            }
+            Hit::AddKey { .. } => tell(app, Err("Pick a facial key track first".to_owned())),
             Hit::KeysMoved { keys, done } => {
-                let to: Vec<_> = keys.iter().map(|k| (k.id, k.at, k.value)).collect();
-                let moved = app.lips_keys_moved(s, &to, done);
-                tell(app, moved);
+                if done {
+                    self.move_face_keys(app, s, &keys);
+                }
+                let to: Vec<_> = keys.iter().filter(|key| face_key_of(key.id).is_none()).map(|k| (k.id, k.at, k.value)).collect();
+                if !to.is_empty() {
+                    let moved = app.lips_keys_moved(s, &to, done);
+                    tell(app, moved);
+                } else if done {
+                    app.lips.let_go();
+                }
             }
             Hit::Moved { mut clips, .. } => {
                 self.pressed = false;
@@ -349,11 +412,16 @@ impl Tracks {
         let bench = &mut app.lips;
         (bench.word, bench.piece) = (None, None);
         bench.keys.clear();
+        bench.face_keys.clear();
         self.pressed = false;
         for item in &self.span.picked {
             match item {
-                Item::Key(tick) => {
-                    bench.keys.insert(*tick as usize);
+                Item::Key(id) => {
+                    if let Some(key) = face_key_of(*id) {
+                        bench.face_keys.insert(key);
+                    } else {
+                        bench.keys.insert(*id as usize);
+                    }
                 }
                 Item::Clip(id) => match Bar::of(*id) {
                     Bar::Word(n) => (bench.word, bench.piece) = (Some(n), None),
@@ -371,6 +439,34 @@ impl Tracks {
             self.pressed = false;
         }
         self.was = picked(app);
+    }
+
+    fn move_face_keys(&self, app: &mut App, s: &Showing, moved: &[Key]) {
+        for track in FaceTrack::ALL {
+            let moves: Vec<_> = moved.iter().filter_map(|key| {
+                let (from, tick) = face_key_of(key.id)?;
+                let to = lips::tick_at(key.at + TICK * 0.5).min(s.ticks().saturating_sub(1));
+                (from == track).then_some((tick, to))
+            }).collect();
+            if moves.is_empty() {
+                continue;
+            }
+            let before = s.sheet.face_keys(track);
+            let mut keys: Vec<_> = before.iter().copied().filter(|key| !moves.iter().any(|&(from, _)| from == key.tick)).collect();
+            let mut picked = BTreeSet::new();
+            for (from, to) in moves {
+                if let Some(key) = before.iter().find(|key| key.tick == from) {
+                    let key = sound_edit::lipsync::Key { tick: to, ..*key };
+                    if sound_edit::lipsync::add_key(&mut keys, key).is_ok() {
+                        picked.insert((track, to));
+                    }
+                }
+            }
+            if app.lips_act_in(&Act::FaceKeys { track, keys }, Some(app.lips.run())).is_ok() {
+                app.lips.face_keys.retain(|(channel, _)| *channel != track);
+                app.lips.face_keys.extend(picked);
+            }
+        }
     }
 
     fn rows(&self, ui: &Ui, app: &mut App, s: &Showing) {
@@ -392,7 +488,7 @@ impl Tracks {
         if MenuRow::new("lips-menu-key", "Key it here").does("Keeps the mouth as open as it is here").icon(Icon::Key).key(Bound::Panel("Key how open it is here")).off(off).show(ui) {
             act(app, &Act::Open { at: Some(lips::tick_at(at).min(s.ticks().saturating_sub(1))), open: s.open(at) });
         }
-        let none = off.or(app.lips.keys.is_empty().then_some("Pick the keys first"));
+        let none = off.or((app.lips.keys.is_empty() && app.lips.face_keys.is_empty()).then_some("Pick the keys first"));
         if MenuRow::new("lips-menu-unkey", "Take the keys away").does("The keys picked").icon(Icon::Delete).key(Bound::Panel("Take away the keys picked")).danger().off(none).show(ui) {
             act(app, &Act::Unkey {});
         }

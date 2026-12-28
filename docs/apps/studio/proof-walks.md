@@ -47,6 +47,7 @@ The motion walks each have their own test and data root:
 | Animation | Coagulation's Warthog graph | Key the front left wheel's suspension with a field drag and a typed turn. Save the clip and its action, then pick the saved clip on reopening the graph |
 | Pose | Lockout's Master Chief | Turn the forearm, apply the reopened shelf preset, then save an animation of it for the game |
 | Lip sync | A Miranda line on Delta Approach | Key the opening with the slider and its keyboard control, then reopen the same take |
+| Lip sync face | The same Miranda line | Key the brows and blinks, check the portrait, undo and redo, then reopen both tracks with the original mouth curve |
 | Cinematic | Delta Control | Follow a disc scene to BSP 3 and author two title cues. Reopen the package cinematic and scrub to its second title |
 | Theater | A ten minute stand-in for a Lockout recording, which the walk writes (`app::films::tests::write_film`) | Mark and save two ranges using the transport and keys, then reopen Theater's saved list |
 

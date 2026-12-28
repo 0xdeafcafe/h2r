@@ -9,11 +9,10 @@ use sound_edit::words::Shape;
 use tags::localization::Language;
 
 use super::super::model::parts::{property, words_in};
-use super::tracks::named;
+use super::tracks::{NO_TARGET, named};
 use super::{act, said_here};
 use crate::app::App;
-use crate::app::lips::{self, Act, By, MOST, SOFTEST, Showing, Take, language};
-use crate::app::lipsync_face::ActorSource;
+use crate::app::lips::{self, Act, By, FaceTrack, MOST, SOFTEST, Showing, Take, language};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Combo, Shown, Slider, area};
 use crate::ui::kit::form;
@@ -65,7 +64,7 @@ impl Side {
                 words_in(ui, &format!("Can't play this take. {}", crate::plain::shown(why)));
             }
             self.mouth(ui, app, s);
-            self.face(ui, app);
+            self.face(ui, app, s);
             self.words(ui, app, s);
             self.whole(ui, app, s);
         });
@@ -117,21 +116,35 @@ impl Side {
         }
     }
 
-    fn face(&mut self, ui: &Ui, app: &mut App) {
+    fn face(&mut self, ui: &Ui, app: &mut App, s: &Showing) {
         if !self.band(ui, "lips-face-section", "Face", "") {
             return;
         }
-        let source = match app.lips_speaker() {
-            Some((_, ActorSource::Chosen)) => "Chosen for preview",
-            Some((_, ActorSource::Dialogue)) => "From dialogue",
-            Some((_, ActorSource::Path)) => "From the sound name",
-            None => "No speaker found",
-        };
-        let tip = Tip::new("Speaker", "How the preview found the face. Pick another under Speaker above.")
-            .note("This preview uses the sound's mouth curve. The sound has no gaze, brow or blink tracks.");
-        property(ui, "lips-source-row", tip, "", None, |w| {
-            Shown::new("lips-source", tip, source, w).show(ui);
+        let tip = Tip::new("Looks at", NO_TARGET);
+        property(ui, "lips-looks-at-row", tip, "", Some(NO_TARGET), |w| {
+            Shown::new("lips-looks-at", tip, "No target", w).show(ui);
         });
+        let rig = app.lips_face_rig();
+        let run = Some(app.lips.run());
+        for (track, row, field, does, low, off) in [
+            (FaceTrack::Brows, "lips-brows-row", "lips-brows-field", "Raise or lower the brows at the playhead", -100.0, "The speaker's rig has no brow bones"),
+            (FaceTrack::Blinks, "lips-blinks-row", "lips-blinks-field", "Close the eyelids at the playhead", 0.0, "The speaker's rig has no paired eyelid bones"),
+        ] {
+            let off = s.why.as_deref().or_else(|| match &rig {
+                Err(why) => Some(why.as_str()),
+                Ok(rig) if !rig.moves(track) => Some(off),
+                Ok(_) => None,
+            });
+            let span = 100.0 - low;
+            let mut value = low + s.sheet.face_at(track, app.lips.head) * span;
+            let tip = Tip::new(track.label(), does).note("Changing it adds a key to the timing sheet for this portrait");
+            property(ui, row, tip, "", off, |w| {
+                if (Slider { id: field, tip, width: w, ends: [low, 100.0], decimals: 0, unit: "%", usual: 0.0, off }).show(ui, &mut value) {
+                    let value = ((value - low) / span).clamp(0.0, 1.0);
+                    let _said = app.lips_act_in(&Act::FaceKey { track, at: None, value }, run);
+                }
+            });
+        }
     }
 
     /// What is said.
