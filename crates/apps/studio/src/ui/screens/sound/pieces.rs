@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dear_imgui_rs::TextureId;
 
@@ -28,12 +29,15 @@ const PIECES: [&str; 7] = ["Start", "Loop", "End", "Into the other loop", "Other
 pub(super) struct Arrangement {
     view: View,
     track: Option<usize>,
+    texture_prefix: String,
     thumbnails: Vec<Option<(u64, Arc<Picture>)>>,
 }
 
 impl Default for Arrangement {
     fn default() -> Self {
-        Self { view: View::walking(), track: None, thumbnails: Vec::new() }
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        Self { view: View::walking(), track: None, texture_prefix: format!("sound-loop-node/{id}/"), thumbnails: Vec::new() }
     }
 }
 
@@ -141,6 +145,13 @@ fn lanes(m: &lsnd::Looping) -> Vec<(String, Vec<Pick>)> {
 }
 
 impl Arrangement {
+    pub(super) fn drop_thumbnails(&mut self, cx: &mut Cx<'_, '_>) {
+        if !self.thumbnails.is_empty() {
+            cx.studio.map_list.forget(cx.gpu, &self.texture_prefix);
+            self.thumbnails.clear();
+        }
+    }
+
     fn thumbnail(&mut self, cx: &mut Cx<'_, '_>, n: usize, peaks: &[[f32; 2]], colour: [f32; 4]) -> Option<TextureId> {
         let rgba = |ink| crate::theme::look_colour(ink).map(|v| (v * 255.0).round() as u8);
         let back = rgba(crate::ui::kit::tokens::WELL);
@@ -159,7 +170,7 @@ impl Arrangement {
             *tile = Some((stamp, Arc::new(waveform_picture_in(&peaks, width, height, back, ink))));
         }
         let (_, picture) = tile.as_ref()?;
-        cx.studio.map_list.picture(cx.gpu, &format!("sound-loop-node/{n}"), picture)
+        cx.studio.map_list.picture(cx.gpu, &format!("{}{n}", self.texture_prefix), picture)
     }
 
     /// The main and alternate paths of the track in hand. A missing
@@ -176,6 +187,7 @@ impl Arrangement {
         }
         let pieces: Vec<_> = assigned(m).filter(|(p, _)| p.0 == track || p.0 == DETAIL).collect();
         if pieces.is_empty() {
+            self.drop_thumbnails(cx);
             crate::ui::kit::feedback::empty(cx.ui, "sound-loop-empty", Icon::Sound, "No pieces in this loop", "", None, cx.room);
             return false;
         }
@@ -199,7 +211,7 @@ impl Arrangement {
         }).collect();
         let dot = |colour| Dot { name: "", does: "A path through the loop", colour, joined: true, ..Dot::default() };
         if self.thumbnails.len() > pieces.len() {
-            cx.studio.map_list.forget(cx.gpu, "sound-loop-node/");
+            self.drop_thumbnails(cx);
         }
         self.thumbnails.resize_with(pieces.len(), || None);
         let nodes: Vec<_> = pieces.iter().enumerate().map(|(n, &(piece @ (i, p), sound))| {

@@ -173,6 +173,7 @@ impl Disc {
         let address = key.to_string();
         let map = cx.app.art_map();
         if self.address != address || self.map.as_ref() != Some(&map) {
+            self.view.arrangement.drop_thumbnails(cx);
             if self.map.as_ref() != Some(&map) {
                 self.saved.clear();
                 self.map = Some(map);
