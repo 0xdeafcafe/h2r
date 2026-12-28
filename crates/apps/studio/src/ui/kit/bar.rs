@@ -224,14 +224,23 @@ thread_local! {
     static TOOL_GAP: Cell<f32> = const { Cell::new(NEXT) };
 }
 
+/// Document tools use a four-point gap. Window tools use two, pane tools zero.
+pub(crate) fn document_tools(draw: impl FnOnce()) {
+    tool_spacing(space::icon(), draw);
+}
+
 fn pane_spacing(draw: impl FnOnce()) {
+    tool_spacing(0.0, draw);
+}
+
+fn tool_spacing(gap: f32, draw: impl FnOnce()) {
     struct Restore(f32);
     impl Drop for Restore {
         fn drop(&mut self) {
             TOOL_GAP.set(self.0);
         }
     }
-    let _restore = Restore(TOOL_GAP.replace(0.0));
+    let _restore = Restore(TOOL_GAP.replace(gap));
     draw();
 }
 
@@ -597,6 +606,11 @@ mod tests {
         pane_spacing(|| {
             assert_eq!(TOOL_GAP.get(), 0.0);
             assert_eq!(whole(&ends, room, TOOL_GAP.get() + size::TOOL), Some(24.0));
+        });
+        document_tools(|| {
+            assert_eq!(TOOL_GAP.get(), 4.0);
+            pane_spacing(|| assert_eq!(TOOL_GAP.get(), 0.0));
+            assert_eq!(TOOL_GAP.get(), 4.0);
         });
         assert_eq!(TOOL_GAP.get(), 2.0);
     }

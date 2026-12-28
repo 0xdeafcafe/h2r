@@ -608,7 +608,7 @@ impl Shell {
             let tools = document.cut(Edge::Top, Len::Is(size::toolbar()));
             part(cx, &format!("###tools-{id}{half}"), tools, has, None, |cx| {
                 bar::ground(cx.ui, cx.room[0], cx.room[1]);
-                screen.tools(cx);
+                bar::document_tools(|| screen.tools(cx));
                 // A bar that ends on a gap, or has nothing in it, still ends on an item.
                 touch::end_at(cx.ui, tools.corners().0);
             });
