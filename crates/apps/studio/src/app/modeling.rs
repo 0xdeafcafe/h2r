@@ -617,6 +617,7 @@ impl App {
             match made(g) {
                 Ok(p) => {
                     c.from_disc = p.from_disc;
+                    c.refusal = p.grown_owned().find_map(|(tag, block)| self.empty_list(tag, block));
                     // A grown section's dependent writes save as ordinary
                     // patches; its block and pointer word as a raw append.
                     let mut tags = p.tags;
@@ -672,6 +673,7 @@ impl App {
             let w = edit.writes();
             // The level's own collision, compiled again with the box in it.
             c.from_disc = true;
+            c.refusal = c.refusal.or_else(|| w.grown.iter().find_map(|block| self.empty_list(*tag, block)));
             for p in w.patches {
                 match p.space {
                     None => c.patches.push((p.address, p.bytes)),
@@ -697,6 +699,16 @@ impl App {
             c.refusal = Some(why);
         }
         c
+    }
+
+    /// Why a list written again with nothing in it stops the save, by its
+    /// tag and field: the level takes no such list, and its own refusal can't
+    /// say whose it is.
+    fn empty_list(&self, tag: map::TagId, block: &geometry_edit::level_collision::GrownBlock) -> Option<String> {
+        (block.count == 0 || block.bytes.is_empty()).then(|| {
+            let name = super::edit_lines::tag_ref(&self.tags, tag).unwrap_or_else(|| format!("{:#010x}", tag.0));
+            format!("the edit leaves the list {} of {name} with nothing in it, which can't be saved: undo it, or keep a part of it", block.name)
+        })
     }
 
     /// Adds to `c` the longer list of each structure whose faces wear a

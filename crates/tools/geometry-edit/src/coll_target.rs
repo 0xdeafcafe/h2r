@@ -14,6 +14,7 @@
 //! - A block whose count holds is patched where it is, only the runs that
 //!   differ; one with more or fewer elements is a grown block, appended to
 //!   the ordinary metadata with its pair pointed there.
+//! - A block left with no element has its pair set to nothing.
 //! - A slot's box is patched in place; its MOPP goes over the old program
 //!   when it fits, else it grows.
 //!

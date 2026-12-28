@@ -360,7 +360,9 @@ only (above). Rewriting bucket streams is deferred.
   A BSP opens as a polygon mesh (`Mesh::from_polygons` over
   `Bsp::surface_ring`); the save compiles it with `collision-build` and
   writes the blocks as grown blocks (a `coll` is one contiguous payload,
-  so a block that still fits is patched where it is). A permutation with
+  so a block that still fits is patched where it is). One left with no
+  element, as a convex shape leaves no 2D node, has its pair set to
+  nothing. A permutation with
   BSP physics slots gets each slot's box and MOPP code again
   (`collision_build::coll::rebuild`, as `h1_objects::coll::bsp_box` and
   `bsp_mopp` write them for converted objects). The object's small trees

@@ -320,3 +320,28 @@ fn a_moved_bsp_is_live_collision_and_not_in_the_live_save() {
     assert!(s.undo());
     assert!(s.live_collision().unwrap().is_empty());
 }
+
+/// A skin made again as a convex shape has one surface on each plane, so no
+/// 2D node is left of those it had: the pair says there are none, and the
+/// save takes it.
+#[test]
+fn a_block_left_with_nothing_is_saved_as_none() {
+    let mut s = session(&map_bytes(6));
+    s.apply(target(), &[bump()], None).unwrap();
+    let src = saved(&map_bytes(6), &s.changes().unwrap());
+    let nodes_2d = |bytes: &[u8]| Collision::read(&mut open(bytes), coll()).unwrap().bsps().next().unwrap().nodes_2d.len();
+    assert!(nodes_2d(&src) > 0, "the bumped top lies on one plane beside the bump");
+
+    let mut s = session(&src);
+    let positions = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]];
+    let triangles = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]];
+    let faces = crate::shots::faces_over(&positions, &triangles, 100, 0).unwrap();
+    s.replace_collision(vec![(target(), faces)]).unwrap();
+    let p = s.changes().unwrap();
+    assert!(p.grown.iter().all(|g| g.count > 0 && !g.bytes.is_empty()), "{:?}", p.grown);
+    let out = saved(&src, &p);
+    assert_eq!(nodes_2d(&out), 0);
+    let back = Collision::read(&mut open(&out), coll()).unwrap();
+    assert!(back.validate().is_empty(), "{:#?}", back.validate());
+    assert_eq!(back.bsps().next().unwrap().surfaces.len(), 4);
+}
