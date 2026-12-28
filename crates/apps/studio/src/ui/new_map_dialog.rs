@@ -207,7 +207,7 @@ fn level_fields(ui: &Ui, d: &Body<'_>, app: &mut App, form: &mut NewMapForm, pic
     reason = reason.or_else(|| form.destination.blocked(&form.saves_to).map(str::to_owned));
     if let Some(there) = there.as_ref().filter(|_| REPLACES && (reviewed || form.replace)) {
         column.put(|_| d.form("", |_| {
-            let tip = Tip::new("Replace the existing level", "Keeps the old level aside. File > Bring back the replaced map swaps the two.");
+            let tip = Tip::new("Replace the existing level", App::REPLACE_TIP);
             kit::button::check(ui, "new-map-replace", &tip, &mut form.replace, false, None);
         }));
         column.put(|_| d.form("", |_| d.ask(&format!("Replace {}?", there.title), &format!("This replaces {}.", there.holds))));

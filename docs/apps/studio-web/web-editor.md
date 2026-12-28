@@ -267,6 +267,7 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - Its clouds are its sky's, once, and the build gives them their depth ([one set of clouds](../studio/design/skybox.md#one-set-of-clouds)). A level of the disc may have clouds with depth beside its sky, as an item of a package ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)).
 - Save puts what is edited into the package saves go to, as for a level of the disc. File > Export > **Save patched copy** downloads the whole map, which the game plays.
 - A browser with no room keeps the map until the page is closed, and says so.
+- **New level** under the name of a map made here takes its place with **Replace the existing level** ticked. The old one is deleted once the new one is built, and a build that fails or is stopped leaves it as it was (`made::put_in_place`). It is refused while the old one is open. `h2studio` keeps the old one aside instead; the browser has room for one of each name.
 - **Delete…** on Home asks once more, then drops the package and the map. What other packages change of it stays in them.
 
 ## How a sound plays
@@ -591,7 +592,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | What agents leave for review, and looks made from a concept | they are made by programs on the computer (`app/review.rs`, `app/look.rs`) | none |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
-| A new map in the place of another of its name | `h2studio` keeps the one that made way (`starter_map::replaced`), and a page has room for one of each name | **New level** takes another name, or the name of one that was deleted on Home |
 | Playlists read from Live and published | Live takes them from an admin who is signed in to `h2studio` | [Playlists](#playlists) makes them, saves them into the package and hands over the file, which `h2studio` opens and publishes |
 | A campaign's missions started, and levels of Halo and Halo 3 in it | a page cannot start the game, and `h2studio` converts the levels of the other games | [Campaigns](#skulls-and-campaigns) puts the levels of the disc in order and sets what each is played on, and Skulls makes the sets |
 | The values of every level's tags searched | the search reads all of every map | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |

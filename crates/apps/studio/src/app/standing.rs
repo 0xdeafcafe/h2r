@@ -173,7 +173,6 @@ impl Standing {
 
     /// Another map is called `name` now: where structures stand is read again,
     /// and no step is left.
-    #[cfg(feature = "native")]
     pub(super) fn forget(&mut self, name: &str) {
         if self.package.as_deref() == Some(name) {
             self.leave();

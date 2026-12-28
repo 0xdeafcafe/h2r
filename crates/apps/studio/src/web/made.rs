@@ -134,6 +134,20 @@ pub fn put(built: &Built) -> io::Result<()> {
     Ok(())
 }
 
+/// [`put`] for a map that takes the place of the one of its name, of which
+/// nothing stays. That one is back when the new one is not written.
+pub fn put_in_place(built: &Built) -> io::Result<()> {
+    let mut old = Vec::new();
+    if is_there(&built.name) {
+        walk(Path::new(&folder(&built.name)), &mut old)?;
+        delete(&built.name)?;
+    }
+    put(built).inspect_err(|_| {
+        let _ = delete(&built.name);
+        let _ = put(&Built { files: old, ..Built::default() });
+    })
+}
+
 /// Deletes the package of the map `name`.
 pub fn delete(name: &str) -> io::Result<()> {
     fs::remove_dir_all(folder(name))
@@ -175,6 +189,25 @@ mod tests {
             assert_eq!(own_of(false).files.len(), 2);
             delete("high_hill").unwrap();
             assert!(list().is_empty() && own("high_hill", false).is_err());
+        });
+    }
+
+    #[test]
+    fn a_map_in_the_place_of_another_has_none_of_its_files() {
+        Files::new().in_written(|| {
+            put(&hill()).unwrap();
+            let mut new = hill();
+            new.files.retain(|(path, _)| !path.ends_with("ground.json"));
+            new.files[1].1 = br#"{"kind":"campaign","title":"High Hill"}"#.to_vec();
+            let there = || (list()[0].kind.clone(), own("high_hill", false).unwrap().files.len());
+
+            let mut bad = Built { name: new.name.clone(), files: new.files.clone(), ..Built::default() };
+            bad.files.push(("/maps/a.map".into(), b"x".to_vec()));
+            assert!(put_in_place(&bad).is_err());
+            assert_eq!(there(), ("multiplayer".to_owned(), 3), "the old one is back");
+
+            put_in_place(&new).unwrap();
+            assert_eq!(there(), ("campaign".to_owned(), 2));
         });
     }
 

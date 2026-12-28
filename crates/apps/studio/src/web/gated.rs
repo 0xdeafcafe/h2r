@@ -129,11 +129,6 @@ pub const GATED: &[Gated] = &[
         instead: "the package's page builds its levels for you to download, and exports it as a file h2studio opens",
     },
     Gated {
-        name: "A new map in the place of another of its name",
-        why: "h2studio keeps the one that made way, and a page has room for one of each name",
-        instead: "New level takes another name, or the name of one that was deleted on Home",
-    },
-    Gated {
         name: "Saving over the source",
         why: "a page cannot write the visitor's files",
         instead: "File > Save patched copy downloads <map>.edited.map",

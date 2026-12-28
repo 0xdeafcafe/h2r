@@ -578,8 +578,8 @@ pub enum Action {
     Cinematic(CinematicAction),
     GameSetup(game_setup::SetupAction),
     /// Build a new map from a starter (`starter_map::TEMPLATES`).
-    /// `replace` is never on here: a page has room for one map of each name.
-    /// Nor is `bring`: a page has no pack of structures.
+    /// With `replace` the one of its name is deleted once it is built.
+    /// `bring` is never on here: the bases come from the native pack.
     NewMap { title: String, kind: starter_map::Kind, template: &'static str, modes: Option<Vec<starter_map::Mode>>, replace: bool, bring: bool, saves_to: Option<String> },
     SaveRules,
     /// Open other playlists.
@@ -1595,7 +1595,7 @@ impl App {
             Action::Creature(action) => self.run_creature(action),
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
-            Action::NewMap { title, kind, template, modes, saves_to, .. } => self.run_new_map(&title, kind, template, modes, saves_to),
+            Action::NewMap { title, kind, template, modes, replace, saves_to, .. } => self.run_new_map(&title, kind, template, modes, replace, saves_to),
             Action::SaveRules => self.save_rules(),
             Action::OpenPlaylists(from) => self.playlists_from(from),
             Action::EditPlaylist(edit) => self.edit_playlist(edit),

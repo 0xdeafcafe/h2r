@@ -90,6 +90,9 @@ pub struct Running {
     /// The disc it is built from (`Start::discs`).
     disc: u32,
     mesh: bool,
+    /// The map made here that the new one takes the place of, once it is
+    /// built: what it is called by.
+    replaces: Option<String>,
     /// It builds these structures into the map.
     pub(super) structures: Option<Stands>,
 }
@@ -186,22 +189,31 @@ impl App {
     }
 
     /// File > New: build a map called `title` from the starter
-    /// `template`.
-    pub(crate) fn start_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>) -> Result<(), String> {
+    /// `template`. With `replace` it takes the place of a map of that name.
+    pub(crate) fn start_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>, replace: bool) -> Result<(), String> {
         let starter = Template::named(template).map_err(|e| e.to_string())?;
         if let Some(why) = self.new_map_refusal_for(&starter, kind) {
             return Err(why);
         }
         let name = starter_map::template::map_name(title).map_err(|e| e.to_string())?;
-        if made::is_there(&name) {
-            return Err(format!("You have a map called {name} already: give this one another name, or delete that one on Home"));
+        let there = made::is_there(&name);
+        if there && !replace {
+            return Err(format!("You have a map called {name} already: give this one another name, or replace that one"));
+        }
+        if let Some(why) = self.replace_refusal(&name).filter(|_| there) {
+            return Err(why);
         }
         if self.disc_has(&name) {
             return Err(format!("Your disc has a map called {name}: give yours another name"));
         }
         let title = title.trim();
+        // The build is not given the map that is there, so it replaces none.
         let ask = serde_json::json!({ "new": { "title": title, "kind": kind.name(), "template": template, "modes": modes, "replace": false } });
-        self.start_build(title, None, &ask, None, Vec::new())
+        self.start_build(title, None, &ask, None, Vec::new())?;
+        if let Some(r) = &mut self.made_maps.running {
+            r.replaces = there.then_some(name);
+        }
+        Ok(())
     }
 
     /// File > New level from mesh, with the same defaults as the desktop.
@@ -351,6 +363,7 @@ impl App {
             again: again.map(|what| (title.to_owned(), what)),
             disc: self.start.discs,
             mesh: from_mesh,
+            replaces: None,
             structures: None,
         });
         self.info(format!("building {title} out of your disc..."));
@@ -358,8 +371,8 @@ impl App {
     }
 
     /// [`Self::start_new_map`], as the dialog asks for it.
-    pub(super) fn run_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>, saves_to: Option<String>) {
-        if let Err(why) = self.start_new_map(title, kind, template, modes) {
+    pub(super) fn run_new_map(&mut self, title: &str, kind: Kind, template: &str, modes: Option<Vec<starter_map::Mode>>, replace: bool, saves_to: Option<String>) {
+        if let Err(why) = self.start_new_map(title, kind, template, modes, replace) {
             self.error(format!("New level: {why}"));
             self.made_maps.error = Some(why);
         } else if let Some(build) = &mut self.made_maps.running {
@@ -398,14 +411,21 @@ impl App {
             self.made_maps.went = None;
             return self.build_over(&r, false);
         }
-        let kept = got.and_then(|built| match made::put(&built) {
-            Ok(()) => Ok(built),
-            Err(e) => Err(format!("its files were not kept: {e}")),
+        let kept = got.and_then(|built| {
+            // It may have been opened since the build began.
+            if let Some(why) = r.replaces.as_ref().and_then(|name| self.replace_refusal(name)) {
+                return Err(why);
+            }
+            let put = if r.replaces.is_some() { made::put_in_place(&built) } else { made::put(&built) };
+            put.map(|()| built).map_err(|e| format!("its files were not kept: {e}"))
         });
         let built = match kept {
             Ok(built) => built,
             Err(why) => return self.build_failed(&r, why),
         };
+        if let Some(name) = &r.replaces {
+            self.forget_map(name);
+        }
         self.made_maps.went = Some(true);
         self.build_over(&r, true);
         if let Some(stands) = &r.structures {
@@ -497,10 +517,19 @@ impl App {
             return Err(Refused(format!("{name} is being built: stop that first")));
         }
         made::delete(name).map_err(|e| Failed(format!("{name} was not deleted: {e}")))?;
+        self.forget_map(name);
         self.start.ask(Ask::ForgetMade(name.to_owned()));
         self.made_maps.look();
         self.info(format!("Deleted {name}"));
         Ok(())
+    }
+
+    /// Nothing that is held here of the map that was called `name` is the
+    /// next one's.
+    fn forget_map(&mut self, name: &str) {
+        self.standing.forget(name);
+        self.building.forget(name);
+        self.blockout.forget(name);
     }
 }
 
@@ -510,7 +539,10 @@ impl Running {
 
 impl App {
     pub(crate) const TAG_FORM: bool = false;
-    pub(crate) const REPLACE_LEVEL: bool = false;
+    pub(crate) const REPLACE_LEVEL: bool = true;
+    /// What becomes of the level that is replaced: the browser keeps one of
+    /// each name.
+    pub(crate) const REPLACE_TIP: &str = "Deletes the old level once the new one is built. It cannot be brought back. What packages change of it stays in them.";
 
     /// The browser has no pack of structures to bring the bases from.
     pub(crate) fn bases_refusal(&mut self, _: &starter_map::Template, _: starter_map::Kind) -> Option<String> {
@@ -521,8 +553,9 @@ impl App {
         self.campaign_level_picture("halo2", base)
     }
 
-    pub(crate) fn replace_refusal(&self, _name:&str) -> Option<String> {
-        Some("Delete the existing level on Home or use another name".into())
+    /// Why another map cannot take the place of map `name` now, if it cannot.
+    pub(crate) fn replace_refusal(&self, name: &str) -> Option<String> {
+        (self.opened_package() == Some(name)).then(|| format!("{name} is open: close it first, then replace it"))
     }
 
     pub(crate) fn new_voices(&self) -> Vec<(String,String)> { Vec::new() }
