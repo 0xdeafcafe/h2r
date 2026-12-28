@@ -4,13 +4,15 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::{Arc, Weak, mpsc};
 
-use ::level_view::atlas::Atlas;
+use ::level_view::atlas::{Atlas, Survey};
+use crate::app::rendered_bsp::pictures::Prepared;
 use ::level_view::atlas_picture::{Renderer, has_detail};
 use content_hash::{Hasher, Sha256};
-use scenario_edit::{MapSource, Session, geometry::LitWorld, scene::Sun};
+use scenario_edit::{MapSource, Session, geometry::LitWorld};
 
 pub(super) enum Event {
-    Ready(usize, Vec<u8>),
+    Plan(Arc<Atlas>, Vec<Prepared>),
+    Ready(usize, Prepared),
     Failed(Option<usize>, String),
     Warning(String),
     Done,
@@ -33,21 +35,26 @@ impl std::fmt::Debug for Cache {
 }
 
 impl Cache {
-    pub(super) fn step(&mut self, session: &mut Session, atlas: &Atlas, current: Option<u16>) -> Vec<Event> {
+    pub(super) fn step(&mut self, session: &mut Session, atlas: Option<Arc<Atlas>>, current: Option<u16>) -> Vec<Event> {
         let world = session.world_rev();
         if self.0.as_ref().is_some_and(|b| b.world != world) { self.0 = None; }
-        if self.0.is_none() && !atlas.parts.is_empty() {
+        if self.0.is_none() {
             let (done, replies) = mpsc::channel();
             let owner = Arc::new(());
             let cancel = Arc::downgrade(&owner);
             self.0 = Some(Batch { world, replies, _owner: owner, complete: false });
             let source = session.source().cloned();
+            let survey = atlas.is_none().then(|| Survey::read(session));
             let loaded = session.take_picker_geometry();
-            let sun = session.scene().and_then(|s| s.atmosphere.sun);
-            let atlas = atlas.clone();
             let spawn = std::thread::Builder::new().name("BSP pictures".into()).spawn(move || {
+                let atlas = atlas.unwrap_or_else(|| {
+                    let atlas = Arc::new(survey.unwrap().build());
+                    let layers = atlas.parts.iter().map(Prepared::plan).collect();
+                    let _ = done.send(Event::Plan(atlas.clone(), layers));
+                    atlas
+                });
                 let result = source.ok_or_else(|| "No level file".to_owned())
-                    .and_then(|source| draw(source, loaded, sun, &atlas, current, &done, cancel));
+                    .and_then(|source| draw(source, loaded, &atlas, current, &done, cancel));
                 if let Err(reason) = result { let _ = done.send(Event::Failed(None, reason)); }
                 let _ = done.send(Event::Done);
             });
@@ -108,11 +115,11 @@ fn save(path: &Path, rgba: &[u8]) -> std::io::Result<()> {
 }
 
 fn draw(
-    source: MapSource, loaded: Option<LitWorld>, sun: Option<Sun>, atlas: &Atlas,
+    source: MapSource, loaded: Option<LitWorld>, atlas: &Atlas,
     current: Option<u16>, done: &mpsc::Sender<Event>, cancel: Weak<()>,
 ) -> Result<(), String> {
     let dir = level_hash(&source, &cancel).map(|hash| {
-        agent_proto::cache_dir().join("studio/bsp-pictures/v2").join(hash.to_string())
+        agent_proto::cache_dir().join("studio/bsp-pictures/v3").join(hash.to_string())
     });
     let cancelled = || cancel.strong_count() == 0;
     if dir.is_none() && !cancelled() {
@@ -125,7 +132,7 @@ fn draw(
         if let Some(file) = &path {
             match std::fs::read(file) {
                 Ok(bytes) if has_detail(&bytes) => {
-                    let _ = done.send(Event::Ready(i, bytes));
+                    let _ = done.send(Event::Ready(i, Prepared::rendered(bytes, atlas.parts[i].frame)));
                     continue;
                 }
                 Ok(_) => { let _ = done.send(Event::Warning("Damaged BSP picture. Drawing it again.".into())); }
@@ -137,7 +144,7 @@ fn draw(
     }
     if missing.is_empty() || cancelled() { return Ok(()); }
     missing.sort_by_key(|&(i, _)| Some(i as u16) != current);
-    let mut renderer = Renderer::new(&source, loaded, sun)?;
+    let mut renderer = Renderer::new(&source, loaded)?;
     for (i, path) in missing {
         if cancelled() { break; }
         match renderer.draw(atlas, i) {
@@ -147,7 +154,7 @@ fn draw(
                 } else if let Some(path) = path && let Err(e) = save(&path, &layer.rgba) {
                     let _ = done.send(Event::Warning(format!("Could not save the BSP picture: {e}")));
                 }
-                let _ = done.send(Event::Ready(i, layer.rgba));
+                let _ = done.send(Event::Ready(i, Prepared::rendered(layer.rgba, atlas.parts[i].frame)));
             }
             Err(reason) => { let _ = done.send(Event::Failed(Some(i), reason)); }
         }
@@ -163,7 +170,7 @@ mod tests {
     fn worker_reports_a_missing_source_without_a_world_frame_or_menu() {
         let mut cache = Cache::default();
         let atlas = Atlas { parts: vec![Default::default()], ..Atlas::default() };
-        let events = cache.step(&mut Session::new(), &atlas, None);
+        let events = cache.step(&mut Session::new(), Some(Arc::new(atlas)), None);
         let batch = cache.0.as_ref().expect("started without a live renderer");
         let first = events.into_iter().next().unwrap_or_else(|| {
             batch.replies.recv_timeout(std::time::Duration::from_secs(2)).unwrap()

@@ -118,7 +118,8 @@ levels!(bsp_00a_introduction, bsp_01a_tutorial, bsp_01b_spacestation,
 /// Bypass the on-disk cache so that a previous render cannot make the test
 /// pass. Use the same meshes, wall cut, compositor and row crops as the picker.
 fn picker_picture(name: &str) {
-    use level_view::atlas::SIDE;
+    use level_view::atlas::PIXELS;
+    use crate::app::rendered_bsp::pictures::Prepared;
     use level_view::atlas_picture::Renderer;
     use std::collections::HashSet;
     use std::time::Instant;
@@ -138,23 +139,28 @@ fn picker_picture(name: &str) {
 
     // Count actual wall intersections well inside the floor extents, away
     // from the arrow. A closed rectangle with its perimeter traced fails.
-    let [mx, my] = atlas.project(app.session.camera().eye()).map(|v| v.clamp(10., SIDE as f32 - 11.));
+    let view = app.areas.rendered.pictures.frame(app.bsp_now());
+    let [mx, my] = view.local(atlas.project(app.session.camera().eye()));
     let mut interior = 0;
+    let side = level_view::atlas::SIDE;
     for part in &atlas.parts {
-        let (mut lo, mut hi) = ([SIDE; 2], [0; 2]);
+        let (mut lo, mut hi) = ([side; 2], [0; 2]);
         for (i, &v) in part.mask.iter().enumerate() {
             if v == 0 { continue; }
-            let xy = [i%SIDE, i/SIDE];
+            let xy = [i%side, i/side];
             for k in 0..2 {
                 lo[k] = lo[k].min(xy[k]);
                 hi[k] = hi[k].max(xy[k]);
             }
         }
         for (i, &wall) in part.walls.iter().enumerate() {
-            let xy = [i%SIDE, i/SIDE];
-            if wall < 96 || (xy[0] as f32 - mx).hypot(xy[1] as f32 - my) < 16. { continue; }
+            let xy = [i%side, i/side];
+            let [x,y] = view.local(xy.map(|v| v as f32 + 0.5));
+            if wall < 96 || (x-mx).hypot(y-my) < 32.
+                || ![x,y].iter().all(|v| (0.0..PIXELS as f32).contains(v)) { continue; }
+            let at = 4*(y as usize * PIXELS + x as usize);
             if (0..2).all(|k| xy[k] > lo[k]+2 && xy[k]+2 < hi[k])
-                && cold.rgba[4*i..4*i+3] != cold.rgba[..3]
+                && cold.rgba[at..at+3] != cold.rgba[..3]
             {
                 interior += 1;
             }
@@ -164,7 +170,7 @@ fn picker_picture(name: &str) {
 
     let loaded = app.session.take_picker_geometry();
     assert!(atlas.parts.len() == 1 || loaded.is_some(), "{name}: picker lost the opening meshes");
-    let mut renderer = Renderer::new(&source, loaded, None).unwrap();
+    let mut renderer = Renderer::new(&source, loaded).unwrap();
     let colours = |bytes: &[u8]| {
         bytes.chunks_exact(4).filter(|p| p[3] != 0)
             .map(|p| [p[0],p[1],p[2]]).collect::<HashSet<_>>().len()
@@ -174,13 +180,14 @@ fn picker_picture(name: &str) {
         let distinct = colours(&layer.rgba);
         println!("{name} BSP {i}: {distinct} colours, {:?}, {:?}", started.elapsed(), layer.warning);
         assert!(distinct >= 24, "{name} BSP {i}: {distinct} colours before walls and labels");
-        app.areas.rendered.pictures.receive(i, layer.rgba);
+        app.areas.rendered.pictures.receive(i, Prepared::rendered(layer.rgba, atlas.parts[i].frame));
         assert_eq!(app.areas.rendered.picture_state(i as u16), "ready");
     }
     let picture = app.bsp_map_picture().unwrap();
     assert!(colours(&picture.rgba) >= 128 && picture.rgba != cold.rgba, "{name}: flat picker");
     let mut rows = 0;
-    app.areas.rendered.pictures.upload_rows(|i, row| {
+    app.areas.rendered.pictures.upload(|i, kind, row| {
+        if kind != "row" { return None; }
         assert!(colours(&row.rgba) >= 24, "{name} BSP {i}: flat crop");
         rows += 1;
         None

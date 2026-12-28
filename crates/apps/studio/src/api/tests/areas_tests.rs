@@ -270,7 +270,7 @@ fn area_map_writes_the_picker_picture_for_a_single_structure() {
     assert_eq!(status["bsps"][0]["picture"], "plan");
     let out = t.path("plan.png");
     let reply = call(&mut api, &mut app, m::AREA_MAP, json!({"out":out}));
-    assert_eq!((reply["width"].as_u64(), reply["height"].as_u64()), (Some(360), Some(360)));
+    assert_eq!((reply["width"].as_u64(), reply["height"].as_u64()), (Some(720), Some(720)));
     assert!(std::fs::read(out).unwrap().starts_with(b"\x89PNG"));
 }
 

@@ -9,7 +9,7 @@ use map::TagId;
 use super::App;
 
 mod list;
-mod pictures;
+pub(crate) mod pictures;
 mod follow;
 pub use list::ScenarioBsp;
 
@@ -213,7 +213,7 @@ impl App {
         }
     }
 
-    /// Enter at the same standing view the row shows. Structures with
+    /// Enter at the standing point on the structure's floor. Structures with
     /// no navigable floor still have their original framing.
     pub fn frame_bsp(&mut self, index: u16) -> bool {
         let list = self.scenario_bsps();
