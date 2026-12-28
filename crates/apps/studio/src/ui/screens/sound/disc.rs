@@ -50,7 +50,7 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
         panes.push(Pane::new(SOUND, title, icon, Place::Left).size(size::LEFT.0));
         #[cfg(feature = "native")]
         if key.group == lsnd::LSND {
-            panes.push(Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(size::DIALOG_CAP));
+            panes.push(Pane::new(TIMELINE, "Timeline", Icon::Clock, Place::Foot).size(size::MUSIC_TIMELINE));
         }
         if !app.frame.aside_folded && tag::entry(app).is_some() {
             panes.extend(tag::side::panes(key.group, false).into_iter().filter(|p| p.id != "preview"));
@@ -58,7 +58,7 @@ pub(super) fn panes(app: &App) -> Vec<Pane> {
     }
     let height = match app.front_page() {
         Page::Doc(Doc::Sound(id)) if app.mixes.get(id).is_ok_and(|m| m.project().tracks.is_empty()) => size::FORM_INLINE_MIN,
-        _ => size::SCREEN_STRIP[1],
+        _ => size::SOUND_TAKES,
     };
     panes.push(Pane::new(TAKES, "Takes", Icon::Wave, Place::Foot).size(height));
     panes
@@ -109,7 +109,6 @@ fn dialogue(doc: &TagDoc, id: TagId) -> Result<Dialogue, String> {
     Ok(Dialogue { speaker, female: word(&head[8..]) & 1 != 0, lines })
 }
 
-#[derive(Default)]
 struct View {
     line: usize,
     piece: (usize, usize),
@@ -119,6 +118,21 @@ struct View {
     music: crate::ui::kit::timeline::Span,
     arrangement: super::pieces::Arrangement,
     wave_lanes: bool,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            line: 0,
+            piece: (0, 0),
+            find: String::new(),
+            wave: SoundUi::default(),
+            selected: None,
+            music: crate::ui::kit::timeline::Span::editor_ruler(size::LEFT.0),
+            arrangement: super::pieces::Arrangement::default(),
+            wave_lanes: false,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -431,11 +445,7 @@ impl Disc {
             if band(ui, "sound-take-band", "This take", &mut self.folded[0]) {
                 let name = super::wave::take_name(&bank, st.pick);
                 let volume = format!("{:+.1} dB", info.gain_db);
-                let played = if info.skip_fraction == 0.0 {
-                    "As often as the others".to_owned()
-                } else {
-                    format!("{:.1}% skipped", info.skip_fraction * 100.0)
-                };
+                let played = super::wave::played(info.skip_fraction);
                 let stored = format!("{} bytes in {} chunks", info.encoded_bytes, info.chunks);
                 for (id, label, value) in [
                     ("sound-take-name", "Name", name.as_str()),

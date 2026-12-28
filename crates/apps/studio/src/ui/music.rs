@@ -19,7 +19,7 @@ use crate::ui::kit::field::{Number, Shown};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, column};
-use crate::ui::kit::tokens::space;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Switch, Timeline, Track, Wave, ink};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::{bar, tips, tokens, words};
@@ -106,7 +106,7 @@ struct View {
     editing: bool,
     /// The output holds a stereo mix. Replace it once per edit gesture.
     remix_changed: bool,
-    closed: [bool; 3],
+    closed: [bool; 4],
     flags_open: bool,
     rendered: BTreeMap<Pick, Rendered>,
     /// The duration of a silent piece where the game still gave it one.
@@ -116,6 +116,10 @@ struct View {
 }
 
 impl View {
+    fn new() -> Self {
+        Self { span: Span::editor_ruler(size::LEFT.0), ..Self::default() }
+    }
+
     fn changed(&mut self, before: Remix, drag: bool) {
         if !drag || !self.dragging {
             if self.undo.len() == 32 {
@@ -208,10 +212,10 @@ impl MusicUi {
         if self.hearing(app, id) {
             app.sound_stop();
             self.playing = None;
-            self.views.entry(here).or_default().span.head = 0.0;
+            self.views.entry(here).or_insert_with(View::new).span.head = 0.0;
             return;
         }
-        let view = self.views.entry(here.clone()).or_default();
+        let view = self.views.entry(here.clone()).or_insert_with(View::new);
         view.remix_changed = false;
         if view.end.is_some_and(|end| view.span.head >= end) {
             view.span.head = 0.0;
@@ -243,7 +247,7 @@ impl MusicUi {
             let at = app.sound_state().position_ms;
             app.sound_stop();
             self.playing = None;
-            self.views.entry(key(app, id)).or_default().span.head = secs(at as f64);
+            self.views.entry(key(app, id)).or_insert_with(View::new).span.head = secs(at as f64);
             self.play(app, id);
         }
         let playing = self.hearing(app, id);
@@ -256,7 +260,7 @@ impl MusicUi {
         if Tool::new("music-play", icon, name, does).key(Bound::Focused("Space")).off(empty).show(ui) {
             self.play(app, id);
         }
-        let view = self.views.entry(key(app, id)).or_default();
+        let view = self.views.entry(key(app, id)).or_insert_with(View::new);
         if idle {
             if view.moving.is_none() {
                 view.dragging = false;
@@ -310,7 +314,7 @@ impl MusicUi {
             return super::states::empty(ui, "This sound has no looping tracks");
         }
         let playing = self.hearing(app, id);
-        let view = self.views.entry(key(app, id)).or_default();
+        let view = self.views.entry(key(app, id)).or_insert_with(View::new);
         let remix = app.lsnd_remix(id).cloned().unwrap_or_default();
         if let Err(why) = view.prepare(&remix) {
             return super::states::failed(ui, "Cannot read a swapped file", why);
@@ -387,6 +391,7 @@ impl MusicUi {
                 let solo = remix.solo.get(i).copied().unwrap_or(false);
                 let mut lane = Track {
                     id: FIRST + i as u32,
+                    high: size::MUSIC_WAVE_ROW,
                     icon: Some(Icon::Wave),
                     name: &names[i],
                     does: "Picks the track in Sound",
@@ -397,6 +402,7 @@ impl MusicUi {
                 };
                 let mut over = Track {
                     id: FIRST + music::MAX_ROWS + i as u32,
+                    high: size::MUSIC_WAVE_ROW,
                     name: "Over the loop",
                     depth: 1,
                     does: "Sounds the game plays at the same time as this track",
@@ -468,7 +474,7 @@ impl MusicUi {
     /// sound's details. The remix and its track are of the loop itself.
     pub(super) fn properties(&mut self, ui: &Ui, app: &mut App, id: TagId, pick: &mut Pick) {
         let Ok(lsnd) = app.lsnd_read(id) else { return };
-        let view = self.views.entry(key(app, id)).or_default();
+        let view = self.views.entry(key(app, id)).or_insert_with(View::new);
         column(ui, |properties| {
             properties.gap(space::icon());
             if let Some((what, why)) = &view.problem {
@@ -483,7 +489,7 @@ impl MusicUi {
             let Some(track) = lsnd.tracks.get(i) else { return };
             if track.pieces.get(p).is_some_and(|sound| *sound != TagId::NULL) {
                 properties.put(|_| {
-                    if view.band(ui, 0, "music-file", "Swap this piece") {
+                    if view.band(ui, 0, "music-file", "This piece") {
                         view.file(ui, app, id, *pick);
                     }
                 });
@@ -493,6 +499,13 @@ impl MusicUi {
                     view.track(ui, app, id, track);
                 }
             });
+            if lsnd.details.iter().all(|detail| detail.sound == TagId::NULL) {
+                properties.put(|_| {
+                    if view.band(ui, 3, "music-details", "Now and then") {
+                        words::wrapped(ui, "This loop has no occasional sounds.");
+                    }
+                });
+            }
             properties.put(|_| {
                 if view.band(ui, 2, "music-plan", "Rehearsal") {
                     view.rehearsal(ui, app, id);
