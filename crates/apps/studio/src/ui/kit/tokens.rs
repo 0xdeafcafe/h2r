@@ -266,6 +266,21 @@ pub(crate) mod size {
     pub(crate) const TAB_LIMIT: f32 = 180.0;
     pub(crate) const EMPTY_SHORTCUTS: f32 = 280.0;
 
+    // The window's lower drawers and Output's job details.
+    pub(crate) const DRAWER_HEIGHT: f32 = 280.0;
+    pub(crate) const CONSOLE_GAME: f32 = 160.0;
+    pub(crate) const OUTPUT_JOBS: f32 = 228.0;
+    pub(crate) const OUTPUT_FILTER: f32 = 128.0;
+    pub(crate) const OUTPUT_PREVIEW: f32 = 300.0;
+    pub(crate) const OUTPUT_TIME: f32 = 44.0;
+    pub(crate) const OUTPUT_MARK: f32 = 14.0;
+
+    // Original Xbox export report.
+    pub(crate) const EXPORT_LEVEL: f32 = 104.0;
+    pub(crate) const EXPORT_FILE: f32 = 256.0;
+    pub(crate) const EXPORT_METER: f32 = 180.0;
+    pub(crate) const EXPORT_FINDING: f32 = 136.0;
+
     // Home uses a landscape lead and a compact, two-line topic grid.
     pub(crate) const HOME_LEAD: [f32; 2] = [248.0, 140.0];
     pub(crate) const HOME_SEARCH: f32 = 180.0;
@@ -358,6 +373,9 @@ pub(crate) mod size {
     pub(crate) const GUIDE_SOUND_DETAIL: f32 = 150.0;
     pub(crate) const GUIDE_SOUND_ARTICLE: f32 = 936.0;
     pub(crate) const GUIDE_DIAGRAM: f32 = 400.0;
+    pub(crate) const GUIDE_TRACK_NAMES: f32 = 136.0;
+    pub(crate) const GUIDE_TRACK_HEIGHT: f32 = 71.0;
+    pub(crate) const GUIDE_CLIP_HEIGHT: f32 = 66.0;
     pub(crate) const GUIDE_ARTICLE: f32 = 1080.0;
 
     // Menus, HUD and sandbox.
