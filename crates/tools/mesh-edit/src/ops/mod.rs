@@ -6,6 +6,9 @@
 //! primitives alone. An operation may fail half-way: `apply` runs it on a
 //! copy, so a failure leaves the mesh as it was.
 
+mod across;
+#[cfg(test)]
+mod across_tests;
 mod add;
 mod bevel;
 mod cut;
@@ -26,6 +29,7 @@ mod trimesh;
 mod unwrap;
 mod uv;
 mod weights;
+pub use across::{CutPath, PlaneStart};
 pub use add::{PieceCorner, PieceFace};
 pub use uv::Projection;
 pub use weights::{Bind, BoneLine, WeightBrush, WeightStroke, WeightsOn};

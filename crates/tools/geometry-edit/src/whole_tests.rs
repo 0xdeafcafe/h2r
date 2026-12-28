@@ -404,3 +404,71 @@ fn a_piece_goes_over_the_seam_and_stops_at_a_valley() {
     run(&mut m, steps);
     assert_eq!(count(&m), 96);
 }
+
+/// The same ground as triangles, which is how a disc has it.
+fn triangle_terrain() -> [Mesh; 2] {
+    let mut m = terrain();
+    for mesh in &mut m {
+        mesh.apply_all(&[MeshOp::Mode { mode: SelectMode::Face }, MeshOp::SelectAll, MeshOp::Triangulate, MeshOp::SelectNone]).unwrap();
+    }
+    m
+}
+
+/// The edge of `m` between two places.
+fn edge_between(m: &Mesh, p: [f32; 2], q: [f32; 2]) -> mesh_edit::EdgeId {
+    let is = |v, w: [f32; 2]| {
+        let at = m.position(v);
+        (at[0] - w[0]).abs() < 1e-4 && (at[1] - w[1]).abs() < 1e-4
+    };
+    m.edge_ids().find(|&e| {
+        let [a, b] = m.edge_verts(e);
+        (is(a, p) && is(b, q)) || (is(a, q) && is(b, p))
+    }).expect("an edge there")
+}
+
+#[test]
+fn a_cut_through_triangles_goes_over_the_seam_and_keeps_it_closed() {
+    let mut m = triangle_terrain();
+    let before = mesh_edit::seal::seal(&[&m[0], &m[1]]);
+    let faces = m[1].face_count();
+    // Something else was picked next door: the cut is what is left.
+    select_ids(&mut m[1], vec![0]);
+    let edge = edge_between(&m[0], [2.0, 4.0], [2.0, 5.0]);
+    let places = Whole::new(&refs(&m)).places();
+    let steps = Whole::new(&refs(&m)).cut(cl(0), edge, 1, 0.5).unwrap();
+    assert_eq!(steps.len(), 2, "it stopped at the seam");
+    run(&mut m, steps);
+    assert_eq!(z_at(&m, 5.0, 4.5).len(), 2, "both copies of the seam have the corner");
+    assert_eq!(z_at(&m, 9.0, 4.5).len(), 1);
+    assert_eq!(opened(&m, &before), 0);
+    // Five cells of two triangles, each three now.
+    assert_eq!(m[1].face_count(), faces + 5 * 4);
+    for mesh in &m {
+        assert_eq!(mesh.selection().edges().count(), 10);
+        assert!(mesh.face_ids().all(|f| mesh.face_len(f) == 3));
+    }
+    assert!(Whole::new(&refs(&m)).stitch(&[cl(0), cl(1)], &places).is_empty(), "nothing is left to stitch");
+}
+
+#[test]
+fn several_cuts_through_triangles_all_go_over_the_seam() {
+    let mut m = triangle_terrain();
+    let before = mesh_edit::seal::seal(&[&m[0], &m[1]]);
+    let edge = edge_between(&m[1], [7.0, 4.0], [7.0, 5.0]);
+    let steps = Whole::new(&refs(&m)).cut(cl(1), edge, 3, 0.5).unwrap();
+    run(&mut m, steps);
+    for y in [4.25, 4.5, 4.75] {
+        assert_eq!(z_at(&m, 5.0, y).len(), 2, "at {y}");
+        assert_eq!(z_at(&m, 0.0, y).len(), 1, "at {y}");
+    }
+    assert_eq!(opened(&m, &before), 0);
+    assert!(m.iter().all(|mesh| mesh.selection().edges().count() == 30));
+}
+
+#[test]
+fn a_cut_through_four_sided_faces_still_goes_round_their_ring() {
+    let m = terrain();
+    let edge = edge_between(&m[0], [2.0, 4.0], [2.0, 5.0]);
+    let steps = Whole::new(&refs(&m)).cut(cl(0), edge, 2, 0.5).unwrap();
+    assert_eq!(steps, vec![(cl(0), vec![MeshOp::LoopCut { edge, cuts: 2, factor: 0.5 }])]);
+}
