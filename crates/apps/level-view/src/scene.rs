@@ -276,6 +276,8 @@ pub struct Lit {
     /// The sky's sun, for what stands over no lightmapped floor.
     sun: Option<Light>,
     placements: Vec<HostPlacement>,
+    bsps: native_view::PlacementBsps,
+    visible: Vec<HostPlacement>,
     device: wgpu::Device,
     defaults: Option<frame_scene::Defaults>,
     started: Instant,
@@ -380,6 +382,8 @@ impl Lit {
             lights,
             sun,
             placements: Vec::new(),
+            bsps: native_view::PlacementBsps::default(),
+            visible: Vec::new(),
             device: device.clone(),
             defaults: tables.defaults,
             started: Instant::now(),
@@ -423,6 +427,8 @@ impl Lit {
     /// Puts the objects where `markers` have them, each lit where it stands.
     /// What one carries is lit as it is.
     pub fn place(&mut self, markers: &[Marker]) {
+        self.bsps = native_view::PlacementBsps::default();
+        self.visible.clear();
         let mut placements = Vec::with_capacity(markers.len());
         for marker in markers {
             let tag = marker.object.and_then(|tag| self.definitions.get(&tag));
@@ -433,6 +439,8 @@ impl Lit {
             let light = self.light(definition, &at);
             let whole = std::iter::once((definition, at)).chain(self.carried.of(definition, &at));
             for (definition, placement) in whole {
+                // Include whatever the marker carries in its own BSP.
+                self.bsps.push(marker.position);
                 placements.push(HostPlacement {
                     key: placements.len() as u32 + 1,
                     definition,
@@ -444,6 +452,25 @@ impl Lit {
             }
         }
         self.placements = placements;
+    }
+
+    /// Limit the next draws to these scenario BSPs, or show all for an empty slice.
+    pub fn show_bsps(
+        &mut self,
+        bsps: &[usize],
+        collision: Option<&scenario_edit::collision_view::LevelCollision>,
+    ) {
+        self.bsps.show_bsps(bsps, collision);
+        self.visible.clear();
+        if !self.bsps.all() {
+            self.visible.extend(
+                self.placements
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| self.bsps.visible(*i))
+                    .map(|(_, p)| p.clone()),
+            );
+        }
     }
 
     /// The game's light for an object there, from the floor under it; the
@@ -536,7 +563,12 @@ impl SceneLayer for Lit {
         _: &RenderCamera,
     ) -> Vec<(Slot, FrameOp)> {
         let time = self.started.elapsed().as_secs_f64();
-        let drawn = (&self.objects, self.placements.as_slice());
+        let placements = if self.bsps.all() {
+            &self.placements
+        } else {
+            &self.visible
+        };
+        let drawn = (&self.objects, placements.as_slice());
         self.last.draw(scene, drawn, self.defaults, time, &self.device)
     }
 }
