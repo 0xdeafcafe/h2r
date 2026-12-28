@@ -97,7 +97,7 @@ fn problems_leaves_six_rows_below_the_properties_heading() {
         if !matches!(pane, Ok((r, _)) if r[3] - r[1] >= min) {
             found.0.push(format!("Properties needs at least {min} pt"));
         }
-        for target in ["win:pane-world-level", "##find-in-level", "placed-go"] {
+        for target in ["win:pane-world-level", "##find-in-level", "placed-tools"] {
             if h.scene.find(target).is_err() {
                 found.0.push(format!("missing {target}"));
             }

@@ -487,10 +487,10 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     for (kind, name, rows) in kinds {
         app.dispatch(Action::Select(Some((kind, 0))));
         shot(&mut h, &mut app, &dir, &format!("11-properties-{name}"));
-        for id in ["placed-go", "placed-delete", "placed-previous"] {
+        for id in ["placed-tools", "properties-copy", "properties-paste", "properties-lock", "properties-text", "placed-search"] {
             assert!(has(&h, id), "{name}: the header draws {id}");
         }
-        for id in rows.iter().copied().chain(["placed-drop", "placed-face"]) {
+        for id in rows.iter().copied() {
             assert!(has(&h, id), "{name}: no {id} among {:?}", h.scene.items.iter().map(|i| &i.label).collect::<Vec<_>>());
         }
     }
@@ -499,7 +499,7 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     // previous or next of one kind.
     app.dispatch(Action::SelectMany(vec![(Weapons, 0), (Weapons, 1)]));
     shot(&mut h, &mut app, &dir, "11-properties-two-weapons");
-    assert!(has(&h, "placed-position-0") && has(&h, "placed-go"));
+    assert!(has(&h, "placed-position-0") && has(&h, "placed-tools"));
     assert!(!has(&h, "placed-previous"), "a multi-selection has no previous");
 
     // A moved flag: its reset mark puts the map's value back, one click.

@@ -2991,6 +2991,8 @@ mod tests {
         let place = |app: &App| app.session.selected_transform().expect("a scenery transform");
         let start = place(&app);
         let begin = |h: &mut Headless, app: &mut App| {
+            h.step(app, &Step::Click("##placed-tools".into(), Button::Left)).unwrap();
+            h.frames(app, 3).unwrap();
             h.step(app, &Step::Click("###placed-steer".into(), Button::Left)).unwrap();
             h.frames(app, 60).unwrap();
             assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Steer)), "it is steered");

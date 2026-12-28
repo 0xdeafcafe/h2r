@@ -27,7 +27,7 @@ use crate::play::pair::Request;
 use crate::theme;
 #[cfg(feature = "native")]
 use crate::ui::issue_marks;
-use crate::ui::kit::bar;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::button::{self, Button, Tool};
 use crate::ui::kit::flags::{self, Flag};
 use crate::ui::kit::field::{Change, Combo, DIFFER, Number, Shown, TextField};
@@ -137,7 +137,7 @@ fn axis_component(turn: bool, axis: usize) -> (usize, f32) {
 }
 
 /// Changes with one key are one step to undo: a drag of a field of these.
-fn merge_key(selection: &[(BlockKind, usize)], field: &str) -> u64 {
+pub(super) fn merge_key(selection: &[(BlockKind, usize)], field: &str) -> u64 {
     let mut h = DefaultHasher::new();
     ("studio-placed", selection, field).hash(&mut h);
     h.finish()
@@ -596,57 +596,52 @@ impl Sheet<'_> {
         let ui = self.ui;
         let around = said::neighbours(self.scenario.block(kind).len(), index);
         let off = around.is_none().then_some("It is the only one of its kind");
-        let back = Tool::new("placed-previous", Icon::Back, "The one before", "Selects the one of its kind before it, and goes there").off(off).show(ui);
-        bar::next(ui);
-        let on = Tool::new("placed-next", Icon::Forward, "The next one", "Selects the next one of its kind, and goes there").off(off).show(ui);
+        let back = MenuRow::from_label("The one before##placed-previous").icon(Icon::Back).does("Selects the one of its kind before it, and goes there").off(off).show(ui);
+        let on = MenuRow::from_label("The next one##placed-next").icon(Icon::Forward).does("Selects the next one of its kind, and goes there").off(off).show(ui);
         if let Some((before, after)) = around.filter(|_| back || on) {
             let to = if back { before } else { after };
             self.asked.actions.extend([Action::Select(Some((kind, to))), Action::FocusSelected]);
         }
     }
 
-    /// Keep the former buttons' ### labels when they become square tools.
-    fn tools(&mut self, width: f32) {
+    fn tools(&mut self) {
         use crate::app::shortcuts::Command;
         let ui = self.ui;
-        bar::pane_bar(ui, "placed-tools", width, size::TOOL, |end, _| match end {
-            bar::End::Left => {
-                if Tool::new("#placed-go", Icon::Target, "Go to it", "Brings it to the middle of the picture")
-                    .key(Bound::Shell(Command::Frame)).show(ui)
-                {
-                    self.asked.actions.push(Action::FocusSelected);
-                }
-                bar::next(ui);
-                let delete = Tool::new("#placed-delete", Icon::Delete, "Delete", "Takes it out of the level").key(Bound::Shell(Command::Delete));
-                if delete.off(self.app.session.remove_selection_refusal()).show(ui) {
-                    self.asked.actions.push(Action::Delete);
-                }
-                if self.app.session.shared_fields().iter().any(|f| f.role == Role::Position) {
-                    bar::next(ui);
-                    if Tool::new("#placed-drop", Icon::Drop, "Drop", "Lowers it onto the ground under it")
-                        .key(Bound::Shell(Command::SnapToGround)).show(ui)
-                    {
-                        self.asked.actions.push(crate::ui::snap_to_ground_action(self.app));
-                    }
-                    bar::next(ui);
-                    if Tool::new("#placed-face", Icon::Rotate, "Face me", "Turns it towards where you look from").show(ui) {
-                        self.asked.actions.push(Action::FacePoint(None));
-                    }
-                    bar::next(ui);
-                    let off = self.app.session.selected_transform().is_none().then_some("It has no place of its own");
-                    let does = "Goes to it, and you fly it through the level: W A S D, Q and E, or a controller. Return keeps it, Escape goes back";
-                    self.asked.steer |= Tool::new("#placed-steer", Icon::Steer, "Steer in 3D", does).off(off).show(ui);
-                }
-                if let &[(kind, index)] = self.all {
-                    bar::gap(ui);
-                    self.beside(kind, index);
-                }
+        if Tool::new("placed-tools", Icon::More, "Placement", "Go to, move or delete the selection").side(size::field()).show(ui) {
+            menu::open_below(ui, "##placement-actions", false);
+        }
+        let Some(_menu) = menu::popup(ui, "##placement-actions") else { return };
+        if MenuRow::from_label("Go to it###placed-go").icon(Icon::Target).does("Brings it to the middle of the picture")
+            .key(Bound::Shell(Command::Frame)).show(ui)
+        {
+            self.asked.actions.push(Action::FocusSelected);
+        }
+        if let &[(kind, index)] = self.all {
+            self.beside(kind, index);
+        }
+        if self.app.session.shared_fields().iter().any(|f| f.role == Role::Position) {
+            menu::rule(ui);
+            if MenuRow::from_label("Drop###placed-drop").icon(Icon::Drop).does("Lowers it onto the ground under it")
+                .key(Bound::Shell(Command::SnapToGround)).show(ui)
+            {
+                self.asked.actions.push(crate::ui::snap_to_ground_action(self.app));
             }
-            bar::End::Right => self.own(),
-        });
+            if MenuRow::from_label("Face me###placed-face").icon(Icon::Rotate).does("Turns it towards where you look from").show(ui) {
+                self.asked.actions.push(Action::FacePoint(None));
+            }
+            let off = self.app.session.selected_transform().is_none().then_some("It has no place of its own");
+            let does = "Goes to it, and you fly it through the level: W A S D, Q and E, or a controller. Return keeps it, Escape goes back";
+            self.asked.steer |= MenuRow::from_label("Steer in 3D###placed-steer").icon(Icon::Steer).does(does).off(off).show(ui);
+        }
+        menu::rule(ui);
+        self.own();
+        let delete = MenuRow::from_label("Delete###placed-delete").icon(Icon::Delete).does("Takes it out of the level").key(Bound::Shell(Command::Delete));
+        if delete.off(self.app.session.remove_selection_refusal()).show(ui) {
+            self.asked.actions.push(Action::Delete);
+        }
     }
 
-    /// **Only here****: a copy of the tag for what is selected, or the shared
+    /// **Only here**: a copy of the tag for what is selected, or the shared
     /// tag again (docs/apps/studio/click-to-edit.md).
     fn own(&mut self) {
         let tags_of = |(block, index): (BlockKind, usize)| self.scenario.placed_tags(block, index);
@@ -663,7 +658,7 @@ impl Sheet<'_> {
         } else {
             ("placed-own", "Only here", Icon::Pin, "Gives it a copy of its tag to change, so the others of its kind stay as they are")
         };
-        if Tool::new(&format!("#{id}"), icon, words, does).off(off).show(self.ui) {
+        if MenuRow::from_label(&format!("{words}###{id}")).icon(icon).does(does).off(off).show(self.ui) {
             let here = self.all.iter().map(|&(block, index)| Use::Placed { block, index }).collect();
             self.asked.actions.push(Action::Own(if shared { OwnAction::Share(tag.id) } else { OwnAction::Make { tag: tag.id, here: Some(here) } }));
         }
@@ -701,7 +696,7 @@ fn head(scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, String) {
 
 pub(super) struct Placed {
     open: [bool; 8],
-    find: String,
+    pub(super) find: String,
     steps: Steps,
 }
 
@@ -714,22 +709,40 @@ impl Default for Placed {
 }
 
 impl Placed {
+    pub(super) fn snapshot(ui: &Ui, app: &App) -> super::Snapshot {
+        let all = app.session.selection();
+        let mut out = super::Snapshot::default();
+        let (Some(&(kind, index)), Some(scenario)) = (all.first(), app.session.scenario()) else { return out };
+        let sheet = Sheet { ui, app, scenario, all: &all, kind, index, asked: Asked::default() };
+        let (title, note) = head(scenario, &all);
+        out.add("Name", title);
+        out.add("Kind", note);
+        for f in app.session.shared_fields() {
+            if f.name == "name index" {
+                continue;
+            }
+            let values = app.session.selection_values(f.name);
+            let Some(&v) = values.first() else { continue };
+            let label = name(kind, f, None);
+            if values.iter().any(|&value| v != value) {
+                out.add(&label, DIFFER);
+            } else {
+                let words = sheet.words(f, v);
+                if f.editable && all.iter().all(|(k, _)| *k == kind) {
+                    out.fields.push((kind, f.name, v, format!("{label}  {words}")));
+                }
+                out.add(&label, words);
+            }
+        }
+        out
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let all = cx.app.session.selection();
         let Some(&(kind, index)) = all.first() else { return };
-        let mut asked = {
-            let app = &*cx.app;
-            let Some(scenario) = app.session.scenario() else { return };
-            let mut sheet = Sheet { ui, app, scenario, all: &all, kind, index, asked: Asked::default() };
-            sheet.tools(cx.room[0]);
-            sheet.asked
-        };
-        let tip = Tip::new("Search properties", "Finds a field by its label or its name in the level");
-        touch::tight(ui, || {
-            crate::ui::kit::field::search(ui, "placed-search", tip, "Search properties", &mut self.find, cx.room[0]);
-        });
-        let room = [cx.room[0], (cx.room[1] - size::PANE_TOOLS - size::SEARCH).max(1.0)];
+        let mut asked = Asked::default();
+        let room = cx.room;
         let mut edited = false;
         touch::scroll(ui, "##world-properties-placed", room, || {
             let app = &*cx.app;
@@ -817,10 +830,9 @@ impl Placed {
                 shown(ui, "placed-name", tip, &name);
             }
             shown(ui, "placed-kind", Tip::new("Kind", "The kind of placement and its number in the level"), &note);
-            form::band(ui, "placed", sheet.scenario.block(kind).def.label, "", &mut self.open[0]);
-        } else {
-            form::band(ui, "placed", &name, &note, &mut self.open[0]);
         }
+        let (title, count) = if sheet.all.len() == 1 { (sheet.scenario.block(kind).def.label, "") } else { (name.as_str(), note.as_str()) };
+        form::band_with(ui, "placed", title, count, &mut self.open[0], size::field(), || sheet.tools());
         if self.open[0] {
             for field in what {
                 if sheet.all.len() != 1 || field.name != "name index" {

@@ -97,6 +97,8 @@ fn a_level_opens_with_its_tools_its_options_and_its_panes() {
             "pane-world-level>##find-in-level",
             "pane-world-level>###scenery",
             "win:pane-world-properties",
+            "pane-world-properties>##properties-copy",
+            "pane-world-properties>##placed-search",
         ] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
@@ -939,12 +941,18 @@ fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
     world("world-placed", |h, app| {
         app.dispatch(Action::Select(Some((BlockKind::NetgameFlags, 0))));
         frames(h, app, 3);
-        for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "###placed-go", "##placed-next"] {
+        for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "##placed-tools", "##properties-copy", "##properties-paste", "##properties-lock", "##properties-text"] {
             assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
         }
         let top = |id| h.scene.find(&format!("{PROPERTIES}>{id}")).unwrap().0[1];
-        assert!(top("###placed-go") < top("##placed-search"));
+        assert!(top("##properties-copy") < top("##placed-search"));
         assert!(top("##placed-search") < top("###placed"));
+        press(h, app, "##placed-tools");
+        for item in ["###placed-go", "###placed-delete", "##placed-next", "###placed-steer", "###placed-drop", "###placed-face"] {
+            assert!(h.scene.find(item).is_ok(), "{item}");
+        }
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 3);
         let was = position(app, BlockKind::NetgameFlags, 0);
         type_in(h, app, "##placed-position-2", "7.5");
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), [was[0], was[1], 7.5]);
@@ -1009,7 +1017,10 @@ fn several_say_where_they_differ_and_a_typed_value_goes_to_them_all() {
         let two = [(BlockKind::Weapons, 0), (BlockKind::Weapons, 1)];
         app.dispatch(Action::SelectMany(two.to_vec()));
         frames(h, app, 3);
-        assert!(h.scene.find(&format!("{PROPERTIES}>##placed-next")).is_err(), "several have no next one");
+        press(h, app, "##placed-tools");
+        assert!(h.scene.find("##placed-next").is_err(), "several have no next one");
+        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+        frames(h, app, 3);
         let before = two.map(|(k, i)| position(app, k, i));
         type_in(h, app, "##placed-position-2", "4");
         let after = two.map(|(k, i)| position(app, k, i));
