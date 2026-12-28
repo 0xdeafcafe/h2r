@@ -8,11 +8,11 @@ use crate::app::App;
 use crate::app::review::State;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, Dock};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tokens::size;
-use crate::ui::kit::{pane, words};
 
 #[derive(Default)]
 pub(super) struct Review {
@@ -59,7 +59,7 @@ impl Review {
             if let Some(item) = self.picked.and_then(|id| cx.app.reviews.get(id)).cloned() {
                 crate::ui::review::draw(cx, &mut self.detail, &item, room.size(), true);
             } else if count == 0 {
-                pane::inset(ui, room.width(), |_| words::muted(ui, "Nothing waiting for review."));
+                feedback::quiet(ui, "Nothing waiting for review", room.size());
             } else {
                 room.scroll(ui, "##review-drawer-queue", |column| {
                     for item in cx.app.reviews.items().iter().rev().filter(|item| item.state == State::Pending) {

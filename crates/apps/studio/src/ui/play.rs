@@ -11,7 +11,8 @@ pub(super) mod possession;
 mod toasts;
 mod waiting;
 
-use crate::ui::kit::words;
+use crate::ui::kit::pane;
+use crate::ui::kit::words::{self, paragraph};
 use std::path::PathBuf;
 
 use agent_proto::debug::View;
@@ -25,7 +26,7 @@ use crate::theme::{self, icon};
 use crate::ui::kit::button::{Button, ButtonKind};
 use crate::ui::kit::dialog::{Dialog, Foot};
 use crate::ui::kit::layout::{Area, Len, column, solve};
-use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::tips::{self, Bound};
 use crate::viewport::{Gpu, ViewportView};
 
@@ -163,7 +164,7 @@ fn you_details(ui: &Ui, you: &play::live_object::LiveObject) {
     }
     fact("you-riding", "Riding", "The vehicle you are in", &leaf(&you.on));
     if you.stale {
-        words::muted(ui, "The game has stopped sending. This is the last it said.");
+        pane::inset(ui, ui.content_region_avail()[0], |w| paragraph(ui, "The game has stopped sending. This is the last it said.", t::DIM, w));
     }
 }
 
@@ -203,8 +204,14 @@ fn try_details(ui: &Ui, app: &mut App, own: bool) {
         state.asks.push(Ask::Speed(i));
     }
     if let Some(why) = &state.tries_note {
-        words::wrapped(ui, why);
+        pane::inset(ui, ui.content_region_avail()[0], |w| paragraph(ui, why, t::DIM, w));
     }
+}
+
+/// How long the game has run at `tick`, of which it has 60 a second.
+fn played(tick: u64) -> String {
+    let seconds = tick / 60;
+    format!("{}:{:02} in", seconds / 60, seconds % 60)
 }
 
 struct GameSections {
@@ -621,9 +628,9 @@ impl PlayUi {
             self.play.request(Request::Edit(!on));
         }
         tips::says(ui, if on {
-            "Return to View mode"
+            "Stops sending. The game keeps what it has"
         } else {
-            "Send tag and placement edits to the live view"
+            "Puts each edit into the running game as you make it"
         });
     }
 
@@ -874,10 +881,12 @@ impl PlayUi {
             pane.put(|width| {
                 band(ui, "While playing", "While playing", "", &mut self.sections.during);
                 if self.sections.during {
-                    self.edit_switch(ui, view);
-                    if view.own.as_ref().is_some_and(|own| own.editor) {
-                        overlay_menu(ui, app, width);
-                    }
+                    pane::inset(ui, width, |width| {
+                        self.edit_switch(ui, view);
+                        if view.own.as_ref().is_some_and(|own| own.editor) {
+                            overlay_menu(ui, app, width);
+                        }
+                    });
                 }
             });
             if view.own.is_some() {
@@ -897,7 +906,7 @@ impl PlayUi {
             pane.put(|_| {
                 band(ui, "Advanced", "Advanced", "", &mut self.sections.advanced);
                 if self.sections.advanced {
-                    self.session(ui, app, view);
+                    pane::inset(ui, ui.content_region_avail()[0], |w| self.session(ui, app, view, w));
                     self.advanced(ui, app);
                 }
             });
@@ -906,6 +915,7 @@ impl PlayUi {
 
     fn playing_details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         use crate::ui::kit::{field::Shown, form::Property, icon::Icon, tips::Tip, tokens};
+        let wide = ui.content_region_avail()[0];
         let fact = |id: &str, name: &str, help: &str, text: &str| {
             let tip = Tip::new(name, help);
             Property { id, tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
@@ -943,31 +953,29 @@ impl PlayUi {
             crate::ui::kit::words::section(ui, "Preview");
             let state = report["state"].as_str().unwrap_or("running");
             let what = report["what"].as_str().unwrap_or("Preview");
-            words::body(ui, format!("{what} · {state}"));
-            if let Some(why) = report["why"].as_str() {
-                words::wrapped(ui, crate::plain::shown(why));
-            }
-            if let Some(warnings) = report["warnings"].as_array() {
-                for warning in warnings.iter().filter_map(serde_json::Value::as_str) {
-                    words::wrapped(ui, warning);
+            let warnings = report["warnings"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str);
+            pane::inset(ui, wide, |w| {
+                paragraph(ui, &format!("{what}, {state}"), t::TEXT, w);
+                for words in report["why"].as_str().into_iter().chain(warnings) {
+                    paragraph(ui, words, t::DIM, w);
                 }
-            }
+            });
         }
-        crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+        pane::inset(ui, wide, |_| crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
             let ask = self.pause_ask(app, view, false);
             let pause = if view.paused { "Resume" } else { "Pause" };
             let off = ask.as_ref().map_or_else(
                 || if view.paused { view.controls.resume } else { view.controls.pause },
                 |request| request.refusal(view),
             );
-            if row.show(Button::new("play-pane-pause", pause, "Toggles the simulation").icon(if view.paused { Icon::Play } else { Icon::Pause }).off(off).key(Bound::Panel(PAUSE))) {
+            if row.show(Button::new("play-pane-pause", pause, "Stops the game where it is, or lets it run on").icon(if view.paused { Icon::Play } else { Icon::Pause }).off(off).key(Bound::Panel(PAUSE))) {
                 self.pause_or_resume(app, false);
             }
             if row.show(Button::new("play-pane-stop", "Stop", "Returns to editing the level").icon(Icon::Stop).off((!view.can_stop).then_some("This game cannot be stopped here")).key(Bound::Panel(STOP))) {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
             }
-        });
+        }));
     }
 
     fn stop_details(&self, ui: &Ui, app: &mut App, view: &LinkView) {
@@ -976,21 +984,23 @@ impl PlayUi {
         let close = view.stop_ends || !app.pairing.keep_game_loaded || !view.paired
             || app.pairing.play_state == play::warm::PlayState::Booting;
         let line = if close {
-            "Studio closes this game. The level document stays open."
+            "Stop closes this game. The level stays open here."
         } else if app.pairing.sim_speed != 1 {
-            "This game closes. Studio prepares the level again at normal speed."
+            "Stop closes this game, and the level is made ready again at its normal speed."
         } else if self.play.rests() {
-            "The level stays open. If the game can read the player, the Spartan and held weapon stay as a figure until Play."
+            "The level stays open. Your Spartan and his weapon stay where they were until you play again."
         } else if view.controls.pause.is_none() {
             "The game stays loaded and paused for the next Play."
         } else {
-            "This game cannot stay paused. Studio closes it."
+            "This game can't stay paused, so Stop closes it."
         };
-        words::wrapped(ui, line);
-        words::wrapped(ui, "The round is temporary. Save to keep your edits.");
+        pane::inset(ui, ui.content_region_avail()[0], |w| {
+            paragraph(ui, line, t::TEXT, w);
+            paragraph(ui, "The round isn't kept. Save keeps your edits.", t::DIM, w);
+        });
     }
 
-    fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
+    fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView, w: f32) {
         if tips::told(ui, crate::ui::kit::button::ghost(ui, "Director", "session-director-panel"), "Opens the controls that send in enemies and change the fight by hand") {
             self.director_requested = true;
         }
@@ -999,26 +1009,26 @@ impl PlayUi {
             if let Some(at) = p.status.as_ref().map(|s| &s.at) {
                 let kind = p
                     .session
-                    .map_or("Waiting for session kind", play::session_label);
-                words::body(ui, format!(
-                    "{} · {} · tick {} · {kind}",
+                    .map_or("the kind of game isn't known yet", play::session_label);
+                paragraph(ui, &format!(
+                    "{}, {}, {}, {kind}",
                     at.map.as_deref().unwrap_or("No map yet"),
                     phase_label(at.phase, at.paused),
-                    at.tick.unwrap_or(at.ticks),
-                ));
+                    played(at.tick.unwrap_or(at.ticks)),
+                ), t::TEXT, w);
             }
             if let Some(stream) = &app.pairing.mirror {
                 let meta = stream.status(app.pairing.latest || view.paused);
                 if let (Some(fps), Some(ms)) = (meta["fps"].as_f64(), meta["delay_ms"].as_f64()) {
                     let counts = app.pairing.counters.as_ref().map_or_else(String::new, |c| {
-                        format!(" · {} dropped, {} skipped", c["dropped"], c["skipped"])
+                        format!(". {} did not arrive, {} were passed over", c["dropped"], c["skipped"])
                     });
-                    words::body(ui, format!("{fps:.0} Hz · {ms:.0} ms delay{counts}"));
+                    paragraph(ui, &format!("The game says where things are {fps:.0} times a second, {ms:.0} ms late{counts}"), t::DIM, w);
                 }
                 if let Some(error) = stream.error() {
-                    words::warning(ui, crate::plain::shown(&error));
+                    paragraph(ui, &error, t::WARN, w);
                 } else if !view.paused && app.pairing.shown.as_ref().is_some_and(|s| s.stale) {
-                    words::muted(ui, "Waiting for live frames");
+                    paragraph(ui, "Waiting for the game to say more", t::DIM, w);
                 }
             }
             self.grip(ui, app);
@@ -1089,7 +1099,7 @@ impl PlayUi {
         match self.play.grip.outcome() {
             Outcome::Local(why) => words::muted(ui, format!("Not sent: {}", crate::plain::said(why))),
             Outcome::Sent => words::muted(ui, "Sent"),
-            Outcome::Applied(generation) => words::body(ui, format!("In the game: generation {generation}")),
+            Outcome::Applied(_) => words::body(ui, "In the game"),
             Outcome::Refused(why) => words::warning(ui, crate::plain::shown(why)),
         }
     }
@@ -1101,14 +1111,14 @@ impl PlayUi {
             let teleport_tip = format!("Moves the player to the ground the camera looks at. {} puts them under the cursor", Bound::Panel(PLAYER_HERE).chord());
             let go = Button::from_label(&go_label, ButtonKind::Secondary).does("Moves the view to where the player is");
             let teleport = Button::from_label(&teleport_label, ButtonKind::Secondary).does(&teleport_tip);
-            crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
+            pane::inset(ui, ui.content_region_avail()[0], |_| crate::ui::kit::bar::action_group_spaced(ui, space::icon(), |row| {
                 if row.item(go.natural(ui), |ui| go.show(ui)) {
                     self.play.go_to_player(app);
                 }
                 if row.item(teleport.natural(ui), |ui| teleport.show(ui)) {
                     self.play.teleport_to_camera(app);
                 }
-            });
+            }));
         }
         let tip = tips::Tip::new("Spawn", "Where the player starts when Play begins");
         let current = self.play.spawn_choice(app);
@@ -1126,25 +1136,24 @@ impl PlayUi {
     fn advanced(&mut self, ui: &Ui, app: &mut App) {
         let p = &mut self.play;
         let found = launch::find_h2(Some(PathBuf::from(p.h2_path.trim())).as_deref());
-        let hint = found.map_or_else(|| "h2 binary".into(), |path| format!("h2: {}", path.display()));
-        let tip = crate::ui::kit::tips::Tip::new("h2 binary", "The binary Play runs. Leave empty to find it beside the editor or on the PATH");
+        let hint = found.map_or_else(|| "Not found".into(), |path| path.display().to_string());
+        let tip = crate::ui::kit::tips::Tip::new("The game", "The program Play runs. Left empty, it is the one beside ick, or the one this computer finds by its name, h2");
         crate::ui::kit::form::Property { id: "play-binary", tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
             if crate::ui::kit::field::TextField::new("h2-binary", tip, &hint, width).show(ui, &mut p.h2_path) {
                 app.rebuild.use_found();
             }
         });
         if let Some(log) = &p.log_path {
-            words::wrapped(ui, format!("Launch log: {}", log.display()));
-            if let Some(cmd) = &p.last_command {
-                tips::says(ui, cmd);
-            }
+            pane::inset(ui, ui.content_region_avail()[0], |w| {
+                paragraph(ui, &format!("What the game wrote: {}", log.display()), t::DIM, w);
+                if let Some(cmd) = &p.last_command {
+                    tips::says(ui, cmd);
+                }
+            });
         }
-        tips::told(
-            ui,
-            crate::ui::kit::button::inline::checkbox(ui, "Show each moment as it arrives", &mut app.pairing.latest),
-            "Off, movement is smoothed between two moments of the game. On, things may jerk",
-        );
-        let tip = crate::ui::kit::tips::Tip::new("Step ticks", "How far Step moves the game on, 1 to 600 ticks. The game runs 60 a second");
+        let tip = crate::ui::kit::tips::Tip::new("Show each moment as it arrives", "Off, movement is smoothed between two moments of the game. On, things may jerk");
+        crate::ui::kit::form::Property { id: "play-latest", tip, ..Default::default() }.tick(ui, &mut app.pairing.latest);
+        let tip = crate::ui::kit::tips::Tip::new("One step", "How far Step moves the game on, 1 to 600 ticks. There are 60 in a second");
         crate::ui::kit::form::Property { id: "play-step", tip, fixed: true, ..Default::default() }.show(ui, |width, _| {
             crate::ui::kit::field::input_i32(ui, "##Step ticks", tip, &mut self.step_ticks, width);
             self.step_ticks = self.step_ticks.clamp(1, 600);
