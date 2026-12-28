@@ -29,7 +29,31 @@ impl App {
         }
     }
 
-    pub(crate) fn controls_font_bytes(&mut self, name: &str) -> Option<Vec<u8>> {
+    /// The font a prompt's `words` are drawn in: the buttons' own font
+    /// `name`, or the game's HUD font when that one has buttons and no
+    /// letters.
+    pub(crate) fn controls_words_font(&mut self, name: &str, words: &str) -> Option<Vec<u8>> {
+        let draws = |bytes: &Vec<u8>| font::Font::parse(bytes).is_ok_and(|f| words.encode_utf16().all(|unit| f.has_glyph(unit)));
+        let own = self.controls_font_bytes(name).filter(draws);
+        own.or_else(|| self.controls_hud_font().and_then(|name| self.controls_font_bytes(&name)).filter(draws))
+    }
+
+    /// The file of the font the HUD writes in, by the game's font table.
+    fn controls_hud_font(&self) -> Option<String> {
+        const HUD: usize = 6;
+        #[cfg(feature = "native")]
+        if let Some(origin) = self.font_origin() {
+            let listed = crate::app::font_edit::list(&origin).ok()?;
+            return listed.into_iter().find(|f| f.slots.contains(&HUD)).map(|f| f.name);
+        }
+        #[cfg(all(not(feature = "native"), feature = "web-screens"))]
+        if let Some(fonts) = self.ui_screens.fonts() {
+            return fonts.table.get(HUD).cloned();
+        }
+        None
+    }
+
+    fn controls_font_bytes(&mut self, name: &str) -> Option<Vec<u8>> {
         #[cfg(feature = "native")]
         if let Some(origin) = self.font_origin() {
             return crate::app::font_edit::read(&origin, name).ok();

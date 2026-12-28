@@ -16,7 +16,7 @@ pub(crate) mod weapons;
 
 use crate::App;
 use crate::app::shell::{Doc, Page};
-use crate::ui::kit::{feedback, icon::Icon, tokens::size};
+use crate::ui::kit::{feedback::{self, PictureNotice}, icon::Icon, tokens::size};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 use hud_edit::{HudSession, WidgetKey};
 use workspace::{hud_arsenal, weapon_draw};
@@ -188,13 +188,9 @@ fn mix_picture(cx: &mut Cx<'_, '_>, id: &str, room: [f32; 2]) {
             );
         }
         None => {
-            feedback::progress_labelled(
-                cx.ui,
-                room,
-                None,
-                crate::theme::FAINT,
-                "Building the level picture",
-            );
+            let [x, y] = cx.ui.cursor_screen_pos();
+            feedback::picture_notice(cx.ui, [x, y, room[0], room[1]], "Building the level picture", PictureNotice::Waiting);
+            crate::perf::keep_drawing("mix-picture");
         }
     }
     cx.app.sandbox_design.live = live;

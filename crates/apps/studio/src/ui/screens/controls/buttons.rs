@@ -56,10 +56,11 @@ impl Buttons {
                 if self.opened.is_some() { cx.app.controls_glyphs().ok() } else { self.icons.sheet(cx).map(|s| s.glyphs.clone()) };
             self.words.clear();
             if let Some(sheet) = &self.font {
-                if let Some(bytes) = cx.app.controls_font_bytes(&sheet.font)
+                const WORDS: [&str; 6] = [" SELECT  ", " BACK  ", " CLEAR FILTERS", "Hold ", " to pick up ", " to swap for "];
+                if let Some(bytes) = cx.app.controls_words_font(&sheet.font, &WORDS.concat())
                     && let Ok(font) = font::Font::parse(&bytes)
                 {
-                    for words in [" SELECT  ", " BACK  ", " CLEAR FILTERS", "Hold ", " to pick up ", " to swap for "] {
+                    for words in WORDS {
                         if let Ok(pic) = crate::app::font_edit::line_in(&font, words) {
                             self.words.insert(words, Arc::new(pic));
                         }
