@@ -115,7 +115,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "The values of every level's tags searched",
-        why: "the search reads all of every map, more than the page can hold",
+        why: "the search opens one level after another, which would hold the page up, and it is not made for a worker yet",
         instead: "All levels in the Library lists every level's tags, opens a level that has the one you want or brings it into yours, and the search looks through the open level's values",
     },
     Gated {
