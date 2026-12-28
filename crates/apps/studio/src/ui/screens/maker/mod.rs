@@ -20,23 +20,53 @@ use crate::app::shell::{LinkPage, Page};
 use crate::asset_maker::{Route, View};
 use crate::ui::interact;
 use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::touch::{end_at, label};
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const ABOUT: &str = "about";
 const KINDS: &str = "kinds";
 const PICTURES: &str = "pictures";
-const STARTS: [&str; 5] = ["Blank", "From a file", "Words and references", "Like another", "From code"];
-const TIPS: [&str; 5] = [
-    "Open New picture to paint a blank or use a game picture's dimensions",
-    "Preview a picture before keeping it (3)",
-    "Describe a picture or material and add optional references",
-    "Make pictures in the style of a game picture",
-    "Make a picture or sound with a script (2)",
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way { Blank, File, Words, References, Like, Code }
+
+const STARTS: [(Way, &str, &str, &str); 6] = [
+    (Way::Blank, "maker-view-0", "Blank", "Open New picture to paint a blank or use a game picture's dimensions"),
+    (Way::File, "maker-view-1", "From a file", "Preview a picture before keeping it (3)"),
+    (Way::Words, "maker-view-2", "From words", "Describe the picture or material"),
+    (Way::References, "maker-view-references", "References", "Choose pictures to guide the next Picture AI draft"),
+    (Way::Like, "maker-view-3", "Like another", "Make pictures in the style of a game picture"),
+    (Way::Code, "maker-view-4", "From code", "Make a picture or sound with a script (2)"),
 ];
+
+fn start_choice(ui: &dear_imgui_rs::Ui, selected: Way, width: f32) -> Option<Way> {
+    let at = STARTS.iter().position(|(way, ..)| *way == selected).unwrap_or_default();
+    let words = STARTS.map(|(_, _, name, does)| (name, does));
+    if tabs::switch_width(ui, &words) <= width {
+        let ids = STARTS.map(|(_, id, ..)| id);
+        return tabs::named(ui, "maker-view", &ids, &words, at).map(|n| STARTS[n].0);
+    }
+
+    let current = words[at].0;
+    let shown = format!("Start: {current}");
+    let mut picked = None;
+    Combo::new("maker-view", Tip::new("Start", "Lists the choices").note(current), &shown, width)
+        .list(ui, || {
+            for (way, id, name, does) in STARTS {
+                if MenuRow::from_label(&label(name, id)).does(does).radio(way == selected).show(ui) {
+                    picked = Some(way);
+                }
+            }
+        });
+    picked
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Start {
@@ -92,29 +122,31 @@ pub(in crate::ui) struct Maker {
     like: like::Like,
     references: references::References,
     code: code::Code,
+    game_picture_closed: bool,
 }
 
 impl Maker {
-    fn start(&mut self, app: &mut App, n: usize) {
+    fn start(&mut self, app: &mut App, way: Way) {
         app.maker.ui.said = None;
-        match n {
-            1 => app.maker.ui.route = Route::File,
-            0 => {
+        match way {
+            Way::File => app.maker.ui.route = Route::File,
+            Way::Blank => {
                 if let Err(why) = app.open_page("new-asset") {
                     app.maker.ui.said = Some(Err(why));
                 }
             }
-            2 if app.maker.ui.picture.is_some() => {
-                app.make_show(View::Like);
-                app.maker.ui.route = Route::References;
-            }
-            2 => {
-                if let Err(why) = app.make_picture_open(None, false) {
+            Way::Words | Way::References => {
+                if app.maker.ui.picture.is_some() {
+                    app.make_show(View::Like);
+                    app.maker.ui.route = Route::References;
+                } else if let Err(why) = app.make_picture_open(None, false) {
                     app.maker.ui.said = Some(Err(why));
+                    return;
                 }
+                self.references.focus(way == Way::References);
             }
-            3 => app.make_show(View::Like),
-            _ => app.make_show(View::Code),
+            Way::Like => app.make_show(View::Like),
+            Way::Code => app.make_show(View::Code),
         }
     }
 
@@ -123,6 +155,26 @@ impl Maker {
             View::Like if with_references(cx.app) => self.references.go(cx.app),
             View::Like => self.like.go(cx.app),
             View::Code => code::run(cx.app),
+        }
+    }
+
+    fn game_picture(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let mut open = !self.game_picture_closed;
+        form::band(ui, "maker-game-picture", "Start with a game picture", "", &mut open);
+        self.game_picture_closed = !open;
+        if !open {
+            return;
+        }
+        if Row::new("maker-use-game-size", "Use its size and type…")
+            .list().icon(Icon::Picture).does("Open New picture to choose a game picture for a blank canvas").show(ui).clicked
+        {
+            self.start(cx.app, Way::Blank);
+        }
+        if Row::new("maker-match-game-style", "Match its style…")
+            .list().icon(Icon::Star).does("Open Like another and choose a game picture to compare").show(ui).clicked
+        {
+            self.start(cx.app, Way::Like);
         }
     }
 
@@ -178,12 +230,12 @@ impl Maker {
         }
         let by = isize::from(ui.is_key_pressed(Key::RightArrow)) - isize::from(ui.is_key_pressed(Key::LeftArrow));
         if pressed(Key::Key1) {
-            let picture = if cx.app.maker.ui.picture.is_some() { 2 } else { 3 };
+            let picture = if cx.app.maker.ui.picture.is_some() { Way::Words } else { Way::Like };
             self.start(cx.app, picture);
         } else if pressed(Key::Key2) {
             cx.app.make_show(View::Code);
         } else if pressed(Key::Key3) {
-            self.start(cx.app, 1);
+            self.start(cx.app, Way::File);
         } else if !generator {
             return;
         } else if with_references(cx.app) && self.references.keys(cx, by) {
@@ -260,7 +312,7 @@ impl Screen for Maker {
         if app.maker.ui.route == Route::File {
             let package = app.staged_package();
             if app.package_set().listed.iter().any(|entry| entry.id == package && entry.dir.is_some()) {
-                panes.push(Pane::new(PICTURES, "In this package", Icon::Picture, Place::Foot).size(shelf::HEIGHT));
+                panes.push(Pane::new(PICTURES, "Pictures", Icon::Picture, Place::Foot).size(shelf::HEIGHT));
             }
         }
         panes
@@ -294,7 +346,11 @@ impl Screen for Maker {
             return;
         }
         match cx.app.maker.ui.route {
-            Route::File => { self.import.rows(cx); }
+            Route::File => {
+                if !self.import.rows(cx) && cx.app.new_asset.staged.is_some() {
+                    self.game_picture(cx);
+                }
+            }
             Route::Other => {}
             Route::References => self.references.rows(cx),
             Route::Like => self.like.rows(cx),
@@ -309,10 +365,10 @@ impl Screen for Maker {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let selected = match cx.app.maker.ui.route {
-            Route::File => 1,
-            Route::References => 2,
-            Route::Like => 3,
-            Route::Code => 4,
+            Route::File => Way::File,
+            Route::References => Way::Words,
+            Route::Like => Way::Like,
+            Route::Code => Way::Code,
             Route::Other => return,
         };
         if cx.app.maker.ui.route == Route::File {
@@ -324,7 +380,7 @@ impl Screen for Maker {
             bar::ends(ui, width, if show_zoom { zoom } else { 0.0 }, |end| match end {
                 bar::End::Left => {
                     let room = if show_zoom { available - zoom } else { available };
-                    picked = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, room.max(1.0));
+                    picked = start_choice(ui, selected, room.max(1.0));
                 }
                 bar::End::Right if show_zoom => self.import.tools(cx),
                 bar::End::Right => {}
@@ -343,7 +399,7 @@ impl Screen for Maker {
             bar::tools(ui, "maker-preview-tools", width, menu, |end, _| match end {
                 bar::End::Left => self.references.tools(cx),
                 bar::End::Right => {
-                    picked = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, menu);
+                    picked = start_choice(ui, selected, menu);
                 }
             });
             if let Some(n) = picked {
@@ -352,7 +408,7 @@ impl Screen for Maker {
             return;
         }
         let width = (cx.room[0] - size::LEFT.0).max(size::COMBO_MIN);
-        if let Some(n) = tabs::choice(ui, "Start", &STARTS, &TIPS, "maker-view", selected, width) {
+        if let Some(n) = start_choice(ui, selected, width) {
             self.start(cx.app, n);
         }
         bar::gap(ui);
@@ -367,11 +423,20 @@ impl Screen for Maker {
         match app.maker.ui.route {
             Route::File => return Status {
                 hint: if app.new_asset.staged.is_some() {
-                    "Drop another file to replace the preview. K saves it and opens it for painting."
+                    "Drop a picture on the preview to change the source. K keeps the picture and opens it."
                 } else {
-                    "Choose Blank to paint, or Words and references to describe a picture."
+                    "Choose Blank to paint, or From words to describe a picture."
                 }.into(),
-                cells: Vec::new(),
+                cells: app.new_asset.staged.as_ref().map_or_else(Vec::new, |_| {
+                    let form = &app.new_asset.form;
+                    let kinds = crate::app::new_asset::KINDS;
+                    let label = kinds[form.kind.min(kinds.len() - 1)].label.to_lowercase();
+                    let package = self::shelf::package_name(app);
+                    vec![
+                        Cell { id: "kind", words: format!("New {label}"), does: "How the new picture will be used", acts: false },
+                        Cell { id: "package", words: package, does: "The package that will hold it", acts: false },
+                    ]
+                }),
             },
             Route::Other => return Status { hint: "Choose how to begin.".into(), cells: Vec::new() },
             _ => {}

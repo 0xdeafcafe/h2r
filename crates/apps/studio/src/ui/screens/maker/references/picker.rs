@@ -35,6 +35,7 @@ pub(super) struct Picker {
     images: HashMap<PathBuf, Option<Arc<Picture>>>,
     library: Library,
     history: History,
+    focus: bool,
 }
 
 /// File drops, clipboard pastes and More like this can happen outside this
@@ -102,6 +103,10 @@ impl History {
 }
 
 impl Picker {
+    pub(super) fn focus(&mut self, focus: bool) {
+        self.focus = focus;
+    }
+
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, w: f32) {
         let ui = cx.ui;
         let Some(draft) = cx.app.maker.ui.picture.as_mut() else { return };
@@ -176,6 +181,9 @@ impl Picker {
                 on: false,
                 off: None,
             };
+            if std::mem::take(&mut self.focus) {
+                ui.set_keyboard_focus_here();
+            }
             if add.show(ui, w - indent) {
                 self.library.open(ui, cx.app);
             }

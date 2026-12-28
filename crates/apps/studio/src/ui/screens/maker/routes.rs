@@ -10,11 +10,13 @@ use crate::app::voices::ANNOUNCER;
 use crate::app::{Action, App, Doc};
 use crate::asset_maker::Route as MakerRoute;
 use crate::ui::interact;
+use crate::ui::kit::card::{Card, picture};
 use crate::ui::kit::field::Search;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::touch::{scroll, tight};
-use crate::ui::kit::{focus, pane, start, words};
+use crate::ui::kit::{focus, start, words};
 use crate::ui::screens::game_type;
 use crate::ui::screens::parts::facts::band;
 use crate::ui::shell::Cx;
@@ -40,13 +42,13 @@ use Route::File;
 const ART: &str = "Art and sound";
 const GAME: &str = "Game";
 static KINDS: [Kind; 7] = [
-    Kind { id: "picture", name: "Picture", input: "Blank, file or words", icon: Icon::Picture, group: ART, routes: &[] },
-    Kind { id: "sound", name: "Sound", input: "Tracks, WAV or code", icon: Icon::Sound, group: ART, routes: &[File("new-sound"), File("new-sound-file"), File("new-code")] },
-    Kind { id: "voice", name: "Voice line", input: "Voice and text", icon: Icon::Mic, group: ART, routes: &[Route::Voice] },
-    Kind { id: "model", name: "Model", input: "model.yaml and PNG atlas", icon: Icon::Crate, group: ART, routes: &[File("new-model-file")] },
-    Kind { id: "level", name: "Level", input: "Starter or mesh", icon: Icon::Level, group: GAME, routes: &[File("new-map"), File("import-mesh")] },
-    Kind { id: "tag", name: "Tag", input: "Type, path and package", icon: Icon::Label, group: GAME, routes: &[File("new-tag"), File("new-effect")] },
-    Kind { id: "game-type", name: "Game type", input: "Script or starter", icon: Icon::Rules, group: GAME, routes: &[Route::GameType] },
+    Kind { id: "picture", name: "Picture", input: "Blank, PNG, words or references", icon: Icon::Picture, group: ART, routes: &[] },
+    Kind { id: "sound", name: "Sound", input: "Tracks, a 16-bit WAV or code", icon: Icon::Sound, group: ART, routes: &[File("new-sound"), File("new-sound-file"), File("new-code")] },
+    Kind { id: "voice", name: "Voice line", input: "A prepared voice and a line", icon: Icon::Mic, group: ART, routes: &[Route::Voice] },
+    Kind { id: "model", name: "Model", input: "model.yaml and its PNG atlas", icon: Icon::Crate, group: ART, routes: &[File("new-model-file")] },
+    Kind { id: "level", name: "Level", input: "A name and a starter or mesh", icon: Icon::Level, group: GAME, routes: &[File("new-map"), File("import-mesh")] },
+    Kind { id: "tag", name: "Tag", input: "A type, a path and a package", icon: Icon::Label, group: GAME, routes: &[File("new-tag"), File("new-effect")] },
+    Kind { id: "game-type", name: "Game type", input: "A name and a rules script or starter", icon: Icon::Rules, group: GAME, routes: &[Route::GameType] },
 ];
 
 /// The search matches the kind's name and what it takes as input.
@@ -54,9 +56,9 @@ fn matching(find: &str) -> Vec<&'static Kind> {
     let query = find.to_lowercase();
     KINDS.iter().filter(|kind| {
         let extra = match kind.id {
-            "picture" => "PNG JPG TGA PSD DDS references",
+            "picture" => "file JPG TGA PSD DDS",
             "sound" => "16-bit PCM",
-            "level" | "game-type" => "name",
+            "voice" => "text",
             _ => "",
         };
         let terms = format!("{} {} {extra}", kind.name, kind.input).to_lowercase();
@@ -78,11 +80,8 @@ impl Routes {
     /// Kind selection only changes the view. A command requires its own press.
     pub(super) fn list(&mut self, cx: &mut Cx<'_, '_>) -> Option<Start> {
         let ui = cx.ui;
-        let mut search = (false, false);
-        pane::inset(ui, cx.room[0], |width| {
-            search = Search::new("maker-kind-search", "Find a kind", width).show(ui, &mut self.find, &mut false);
-        });
-        let (changed, typing) = search;
+        let (changed, typing) = Search::new("maker-kind-search", "Find a kind", cx.room[0])
+            .show(ui, &mut self.find, &mut false);
         let was_typing = std::mem::replace(&mut self.finding, typing);
         let shown = matching(&self.find);
         if changed {
@@ -127,12 +126,17 @@ impl Routes {
                 } else {
                     picked == kind.id
                 };
-                let hit = Row::new(&format!("maker-kind-{}", kind.id), kind.name)
-                    .list().icon(kind.icon).note(kind.input)
-                    .selected(selected, cx.focused)
-                    .does("Shows the starting points for this kind").show(ui);
-                focus::row(ui);
-                if hit.clicked || hit.opened {
+                let card = Card {
+                    id: &format!("maker-kind-{}", kind.id),
+                    tip: Tip::new(kind.name, "Shows the starting points for this kind").note(kind.input).key(Bound::Focused("Return")),
+                    note: kind.input,
+                    picture: None,
+                    icon: kind.icon,
+                    selected,
+                    off: None,
+                };
+                let hit = card.choice(ui, ui.content_region_avail()[0]);
+                if hit.clicked || hit.return_pressed(ui) {
                     chose = Some(kind);
                 }
             }
@@ -230,10 +234,33 @@ fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>) {
             Doc::Tag(id) => cx.app.tags.tag(id).map_or(Icon::Label, |tag| crate::ui::tags::class::icon(tag.group)),
             _ => Icon::Clock,
         };
-        let hit = Row::new(&format!("maker-recent-{doc:?}"), &cx.app.doc_title(doc))
-            .list().icon(icon).does("Returns to this open document").show(ui);
-        focus::row(ui);
-        if hit.clicked || hit.opened {
+        let title = cx.app.doc_title(doc);
+        let package = cx.app.own_picture(doc).map(|p| p.package);
+        let note = package.as_deref().map_or_else(String::new, |id| {
+            cx.app.local_packages().into_iter().find(|(key, _)| key == id)
+                .map_or_else(|| crate::app::patch_store::package_label(id).to_owned(), |(_, name)| name)
+        });
+        let preview = (doc == Doc::Map).then(|| cx.app.loaded_map()).flatten().and_then(|map| {
+            let pic = cx.app.halo2_card(map)?.picture.clone()?;
+            let tex = cx.studio.map_list.picture(cx.gpu, &format!("maker-recent-map-{map}"), &pic)?;
+            Some((tex, [pic.width, pic.height]))
+        });
+        let card = Card {
+            id: &format!("maker-recent-{doc:?}"),
+            tip: Tip::new(&title, "Returns to this open document").note(&note).key(Bound::Focused("Return")),
+            note: &note,
+            picture: preview.map(|p| p.0),
+            icon,
+            off: None,
+            selected: false,
+        };
+        let width = ui.content_region_avail()[0];
+        let hit = card.drawn(ui, width, 68.0, |centre, room| {
+            let min = [0, 1].map(|i| (centre[i] - room[i] * 0.5).round());
+            let max = [0, 1].map(|i| min[i] + room[i]);
+            picture::preview(ui, &crate::theme::paint(), min, max, preview, icon);
+        });
+        if hit.clicked || hit.return_pressed(ui) {
             cx.actions.push(Action::FocusDoc(doc));
         }
     }

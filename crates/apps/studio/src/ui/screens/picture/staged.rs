@@ -13,10 +13,11 @@ use crate::ui::kit::easel::{Easel, View};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::marks::Over;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{self, Tip};
-use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::end_at;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{aside, end_at};
 use crate::ui::kit::words;
 use crate::ui::shell::Cx;
 
@@ -24,6 +25,7 @@ const CACHE: &str = "make-staged-preview/";
 const COLOUR: &str = "make-staged-preview/colour";
 const ALPHA: &str = "make-staged-preview/alpha";
 const CHOOSE_FIRST: &str = "Choose a picture first";
+pub(super) const ZOOM_FIELD: f32 = 80.0;
 
 const CHANNELS: [(&str, &str); 2] = [
     ("Colour", "Shows the picture over squares where it is transparent"),
@@ -144,7 +146,7 @@ impl Preview {
         let shown = percent(zoom);
         let current = ZOOM_LEVELS.iter().position(|&level| level == zoom).map_or(ZOOM_LABELS.len(), |index| index + 1);
         let tip = Tip::new("Zoom", "Choose a zoom level or fit the whole picture");
-        if let Some(index) = Combo::new("make-staged-zoom", tip, &shown, size::COMBO_MIN).bar().off(off).choose(ui, &ZOOM_LABELS, current) {
+        if let Some(index) = Combo::new("make-staged-zoom", tip, &shown, ZOOM_FIELD).bar().off(off).choose(ui, &ZOOM_LABELS, current) {
             if index == 0 {
                 self.view.fit();
             } else {
@@ -172,6 +174,7 @@ impl Preview {
     }
 
     fn canvas(&mut self, ui: &Ui, room: [f32; 2], size: [u32; 2], texture: Option<TextureId>) {
+        let [x, y] = ui.cursor_screen_pos();
         let hit = Easel {
             id: "make-staged-picture",
             tip: Tip::new("Picture preview", "Scroll to zoom or drag to move the picture"),
@@ -184,6 +187,17 @@ impl Preview {
         if hit.touch.held && !hit.moving {
             self.view.slide(ui.io().mouse_delta());
         }
+        let over = Over::new([x, y], room);
+        let [w, h] = size.map(|n| words::thousands(n as usize));
+        let zoom = percent(self.view.zoom());
+        let bottom = y + room[1] - size::TOOL - space::edge();
+        aside(ui, || {
+            over.chip(ui, [x + space::edge(), bottom], &format!("{w} by {h}"), t::TEXT);
+            if room[0] >= size::COMBO_MIN {
+                let right = x + room[0] - ui.calc_text_size(&zoom)[0].ceil() - 3.0 * space::edge();
+                over.chip(ui, [right, bottom], &zoom, t::TEXT);
+            }
+        });
     }
 
     fn failed(&self, ui: &Ui, room: [f32; 2], why: &str) {

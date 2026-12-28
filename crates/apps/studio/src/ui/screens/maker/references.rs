@@ -52,6 +52,11 @@ fn remember(app: &mut App, result: Result<(), String>) {
 }
 
 impl References {
+    pub(super) fn focus(&mut self, pictures: bool) {
+        self.focus_prompt = !pictures;
+        self.pick.focus(pictures);
+    }
+
     fn collect(&mut self, app: &mut App) {
         let run = app.maker.ui.picture.as_ref().and_then(|d| d.run);
         self.result = match run {
