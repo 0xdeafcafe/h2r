@@ -1,0 +1,17 @@
+[package]
+name = "code-edit"
+description = "Text editing and language services for Studio code editors"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/code-edit/code-edit.md"]
+status = "in progress"
+
+[dependencies]
+regex = "1"
+
+[lints]
+workspace = true
