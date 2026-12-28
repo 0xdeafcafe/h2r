@@ -98,10 +98,11 @@ struct Readiness {
 
 fn readiness(h: &Headless, app: &App, frame_start: Instant, picker: bool) -> Readiness {
     let mut state = Readiness::default();
-    state.pending.extend(h.studio.settling.map(str::to_owned));
+    let active = |reason: &&str| !super::tour_state::expected_activity(reason);
+    state.pending.extend(h.studio.settling.filter(active).map(str::to_owned));
     // The renderer is driven after the shell lays out the pane. A reply
     // taken there can ask the next frame to lay out textures from it.
-    state.pending.extend(crate::perf::take_drawing().settling.map(str::to_owned));
+    state.pending.extend(crate::perf::take_drawing().settling.filter(active).map(str::to_owned));
     for shown in &h.studio.states {
         let target = match shown.kind {
             Kind::Loading => &mut state.pending,
@@ -218,6 +219,7 @@ pub(super) fn theme(p: &P) -> Reply {
 pub(super) fn call(
     app: &mut App,
     window: bool,
+    isolated: bool,
     mut lent: Option<&mut crate::play::Play>,
     gpu: &mut Option<Result<Gpu, String>>,
     p: &P,
@@ -245,6 +247,15 @@ pub(super) fn call(
         Some(_) => return Err(err(code::INVALID_PARAMS, "settle_timeout_ms must be 1 to 120000")),
         None => None,
     };
+    let pose = p.get("pose").map(|value| {
+        if window || !isolated {
+            return Err(err(code::REFUSED, "pose requires h2studio --serve --isolated"));
+        }
+        let pose: crate::probe::pose::Pose = serde_json::from_value(value.clone())
+            .map_err(|why| err(code::INVALID_PARAMS, format!("pose: {why}")))?;
+        pose.validate().map_err(|why| err(code::INVALID_PARAMS, why))?;
+        Ok(pose)
+    }).transpose()?;
     let paint = p.bool("paint")?;
     let settle = p.bool("settle")?;
     if window && paint {
@@ -268,7 +279,8 @@ pub(super) fn call(
             format!("scale: 1, 1.5 or 2, not {scale}"),
         ));
     }
-    let frames = p.opt_u64("frames")?.unwrap_or(8).clamp(2, 60) as usize;
+    let frames = p.opt_u64("frames")?.unwrap_or(8)
+        .clamp(if pose.is_some() { 8 } else { 2 }, 60) as usize;
     let out = match p.opt_str("out")? {
         Some(o) => PathBuf::from(o),
         None => studio_proto::output_dir().join("shell").join(format!(
@@ -301,6 +313,12 @@ pub(super) fn call(
     if let Some(l) = lent.as_deref_mut() {
         std::mem::swap(&mut h.studio.play.play, l);
     }
+    let posed = pose.is_some();
+    let pose = (posed || paint).then(|| {
+        let pose = pose.unwrap_or_default();
+        h.studio.title_lights(pose.lights);
+        crate::probe::pose::Capture::start(pose)
+    });
     let paint = paint.then(crate::paint_probe::Capture::start);
     let drawn = (|| -> Result<Option<Value>, RpcError> {
         let frame_error = |e| err(code::FAILED, format!("{e:#}"));
@@ -340,6 +358,9 @@ pub(super) fn call(
     })();
     if let Some(l) = lent {
         std::mem::swap(&mut h.studio.play.play, l);
+    }
+    if let Some(pose) = &pose {
+        pose.restore_layout(app);
     }
     let readiness = drawn?;
     let paint = paint.map(|paint| {
@@ -389,6 +410,21 @@ pub(super) fn call(
         "widgets": h.scene.items.len(),
         "findings": findings.iter().map(layout_check::Finding::json).collect::<Vec<_>>(),
     });
+    if let Some(pose) = pose {
+        let mut state = pose.state(app);
+        let mut selection = super::nav::selection_json(app.selection());
+        if let Some(pick) = selection.as_object_mut() {
+            let kind = if pick.contains_key("block") { "placement" } else { "tag" };
+            pick.insert("kind".into(), json!(kind));
+        } else if let Some(index) = app.session.selected_volume() {
+            selection = json!({"kind": "volume", "index": index});
+        }
+        state["selection"] = selection;
+        reply["state"] = state;
+        if posed {
+            reply["pose"] = json!({"problems": pose.problems(app)});
+        }
+    }
     if let Some(paint) = paint {
         reply["paint"] = json!(paint);
     }
@@ -410,6 +446,18 @@ mod tests {
         assert!(!quiet.ready(&["World picture".into()], true));
         assert!(!quiet.ready(&[], true));
         assert!(quiet.ready(&[], true));
+    }
+
+    #[test]
+    fn tour_pose_is_refused_outside_isolated_serve_before_opening_a_renderer() {
+        let mut app = App::new();
+        for window in [false, true] {
+            let mut api = crate::api::Api::new();
+            api.window = window;
+            let bad = api.call(&mut app, studio_proto::method::SHELL_CAPTURE,
+                json!({"pose": {"lights": true}})).unwrap_err();
+            assert_eq!(bad.code, code::REFUSED);
+        }
     }
 
     #[test]

@@ -127,7 +127,7 @@ and the Playlists editor uses the local fixture without a Live account.
 | `--disc PATH` | Read the person's local disc image. Default is `H2_DISC`, then `disc/halo2.iso` in the checkout. |
 | `--jobs N` | Run up to N workers. Default is three. |
 | `--only PATTERN` | Match step IDs with `*` and `?`. Plain text matches any ID containing it. Quote patterns such as `'bsp-*'` in the shell. |
-| `--theme dark\|light\|both` | Default is both. Each theme starts with fresh Studio data and follows the same steps. |
+| `--theme dark\|light\|both` | Default is both. A drawing recipe runs in its recorded theme. Other tour steps run in each requested theme. |
 | `--level LEVEL` | Default is Coagulation. Steps that need a specific tag or BSP use the level in the manifest. |
 | `--out DIR` | Put a fresh `tour-*` run directory here. Default is `studio-tour` under `RUSH_KEEP`, then under the [host cache](../../../runtime/vfs/storage.md#host-directories). Git checkouts and symlinks into them are refused. |
 | `--drawings DIR` | Look for a PNG or JPEG named by the step's drawing stem, ID or page key. Search the area's subdirectory and DIR, trying a `-dark` or `-light` suffix first. Put the matched drawing to the right of the capture in the contact sheet and a separate comparison PNG. |
@@ -145,30 +145,42 @@ also contains each worker's Studio log.
 
 ## Studio match
 
-`studio-match` uses the photo tour's manifest, sizes, page states and
-three isolated Studio workers. It draws the HTML in an installed Chrome
-or Chromium at the same viewport and 2× scale. The bundled browser
-helper uses Node.js on PATH and opens the drawings with their local CSS,
-fonts and images.
+`studio-match` reads the drawing recipes in the photo tour manifest.
+Each recipe starts with a fresh isolated Studio. Three workers replay
+independently. Chrome or Chromium draws the matching HTML at the same
+1440 × 900 point viewport and 2× scale. The bundled browser helper uses
+Node.js on PATH and loads the drawings with their local CSS, fonts and
+images.
 
 ```sh
 cargo xtask studio-match --studio target/debug/h2studio --disc disc/halo2.iso --drawings /path/to/drawings
 ```
 
-`--only PATTERN` selects tour steps, `--theme dark|light|both` selects
-appearances and defaults to both, and `--out DIR` sets the parent for a
+`--only PATTERN` selects drawing stems, `--theme dark|light|both` filters
+their recorded appearances and defaults to both, and `--out DIR` sets the parent for a
 fresh `match-*` directory. The default parent is `studio-match` under
 `RUSH_KEEP`, then under the host cache. Outputs stay outside Git.
 Use the Studio containing the paint capture API and its matching
 `level-view` beside it for the World steps.
 
-The command looks for each step's drawing stem, step ID and page key in
-that order, in the area's subdirectory and the drawings directory.
-A `-dark.html` or `-light.html` file supplies that theme. Plain `.html`
-supplies dark. When only dark exists for a step, the light capture
-compares geometry and typography and the page report names the missing
-light palette. A step with no reference records a coverage failure.
-The viewport clips drawings laid out at a fixed CSS width or height.
+A recipe's ID is the file stem in the drawings directory. Its
+`reference` gives the theme, any known replay gaps, and `no_disc` for a
+first-run state. The ordered calls open the pictured documents and select
+real objects on the local disc. The tour's `tour.select_placement` action
+uses the scenario API to resolve a name or the nearest named example of
+the same object kind. Capture poses locate named panes, rows and bands.
+The [isolated stand-ins](../agent-api/agent-api-workspace.md#isolated-tour-stand-ins)
+supply the fixture data that normally comes from another process.
+Photo-only registry cases remain available through `studio-tour`.
+
+A layout measurement requires comparable states. The check uses the
+visible tabs in order, front and unsaved markers, panes and their focus,
+named bands, selection kind, menu and popup state, window lights, game
+status and at least two thirds of the fixed words. The report lists
+**NOT COMPARABLE** and the reasons for missing recipes, known recipe
+gaps, failed replay calls and observed state mismatches. These pages
+have no pair, geometry overlay or layout measurements, and a geometry
+acceptance cannot clear a state mismatch.
 
 | Measurement | Source and match |
 | --- | --- |
@@ -177,11 +189,12 @@ The viewport clips drawings laid out at a fixed CSS width or height.
 | Boxes | Bands, fields and other named boxes pair by role and position. Unlabelled paint needs a close geometric match. The comparison measures position, width, height, fill, gradient ends where available, and line colour. |
 
 Open `index.html` for repeated differences grouped by theme, role,
-metric and measured delta. Each page links to the two pictures and a
-table with the worst measurements first. Selecting a measurement
-highlights both bounds. `results.json` contains the same measurements
-and their acceptance status. The `drawings` and `measurements` folders
-hold the browser and Studio records.
+metric and measured delta. On comparable pages the drawing is above
+the build at equal size. The third picture overlays the drawing's text
+and box outlines on the build. Selecting a measurement highlights the
+corresponding bounds. `results.json` has the state verdict, measurements
+and acceptance status. The `drawings` and `measurements` folders hold the
+raw records for comparable pages.
 
 Each CSS pixel counts as one Studio point. Geometry and font sizes fail
 above 1 point, and a colour fails when any RGBA channel differs by more

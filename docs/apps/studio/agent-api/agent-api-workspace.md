@@ -837,3 +837,22 @@ errors. Studio also reports `NO_DOCUMENT` (10), `REFUSED` (11), `UNSAVED`
 (12), `NOT_YET` (13), `FAILED` (14) and `NO_GPU` (15). The error message
 gives the reason; the definitions are in `studio-proto`. A write with no
 package goes to Unsorted (`scratch`) and answers `package: "scratch"`.
+
+## Isolated tour stand-ins
+
+`tour.stand_in` is available only in `h2studio --serve --isolated`.
+All fields are optional. A fixture lasts until it is replaced or cleared.
+The method reports `stand_in: true` and the selected game state.
+
+| Field | Fixture |
+| --- | --- |
+| `game: "running"\|"playing"\|"none"` | Running shows the status of an invented paired game. Playing also presents the level's play-mode controls. An eligible selected placement contributes a sample with its real transform and tag from the open level, with invented health. Neither mode pairs, runs a simulation, captures real game images or takes the keyboard. |
+| `devices: "list"\|"setup"\|"debug"\|"installing"\|"none"` | Uses the headless Devices test board. It can show six devices, an Apple TV set-up, a game and performance sample, or an installation partway through sending the level. |
+| `history: "entries"\|"none"` | Adds two journal changes to a package named Tour history in the isolated data directory. |
+| `assistant: "settings"\|"none"` | Shows Codex Signed in using the headless Assistant test fixture, with three example skills and two inactive server entries. The sign-in has no account, credentials or program behind it. |
+| `upscale: "building"\|"none"` | Presents the Larger pictures fixture partway through a 4× job. The progress is fixed at 5,220 of 8,420 and produces no images. |
+| `dirty: "world"` | Makes an ordinary unsaved nudge in the isolated level with the selected placement, or the first available placement. Undo or open the level again with discard to clear the draft. |
+| `clear: true` | Removes the stand-ins. Send this on its own. |
+
+A tour sets the state, asks `shell.capture` for the frame, then clears the
+stand-ins. The capture's `state.game` records the game fixture used for it.
