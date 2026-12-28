@@ -1,282 +1,484 @@
+//! A campaign level played from its start to its end. The Clanker gets one
+//! instruction and works the level out itself (docs/live/bots/journey.md).
+//! This only watches: it writes down where the Clanker says it is stuck,
+//! where the game stopped and what each cutscene did. It moves the player
+//! only once the Clanker's own tries have run out, and counts each time.
+
+mod scene;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bot_journey::{By, Outcome, Report, Stuck};
 use serde_json::{Value, json};
 
-use crate::checks::{Checks, Fault, player, point, verdict};
-use crate::{CheckResult, Group::Campaign as GROUP, Kind, Status};
+use crate::checks::{Checks, Fault, FaultKind, choose_physics, point};
+use crate::{CheckResult, Group::Campaign as GROUP, Kind, Level, Status};
+use scene::Scenes;
 
-pub(crate) fn check<E>(run: &mut Checks<'_, E>, kind: Kind) -> Result<(), E> {
-    if kind != Kind::Campaign {
-        return run.emit(CheckResult::new(
-            GROUP,
-            "campaign",
-            Status::NotRun,
-            "This is a multiplayer level.",
-        ));
+/// Ticks between looks.
+const LOOK: u64 = 15;
+/// A tick that takes this long is a hang.
+const HANG_MS: u64 = 60_000;
+/// Two hours of play is long enough for any level.
+const LONGEST: u64 = 2 * 60 * 60 * 30;
+const RESCUES: usize = 40;
+const RESTARTS: usize = 6;
+/// Looks between checks that nothing can hurt the player.
+const GOD_LOOKS: u64 = 40;
+/// Looks with no player before it is said to have none.
+const NOBODY: u64 = 80;
+/// This near a trigger's middle the player has been there.
+const THERE: f64 = 4.0;
+
+/// A place the scripts test for the player, as `campaign.route` orders them.
+#[derive(Clone, Debug)]
+struct Stop {
+    name: String,
+    index: u64,
+    script: String,
+    at: [f64; 3],
+}
+
+#[derive(Default)]
+struct Watch {
+    map: String,
+    stops: Vec<Stop>,
+    been: BTreeSet<usize>,
+    /// The furthest stop reached or moved to.
+    next: usize,
+    rescues: usize,
+    restarts: usize,
+    crashes: usize,
+    god_lost: bool,
+    god_seen: bool,
+    places: BTreeSet<String>,
+    faults: usize,
+    report: Report,
+    /// Steps that worked, over every life of the game process.
+    steps: (u32, u32),
+    saves: BTreeSet<u64>,
+    played: u64,
+}
+
+pub(crate) fn check<E>(run: &mut Checks<'_, E>, level: &Level, hints: bool) -> Result<(), E> {
+    if level.kind == Some(Kind::Multiplayer) {
+        return run.emit(CheckResult::new(GROUP, "campaign", Status::NotRun, "This is a multiplayer level."));
     }
-    let player = match player(run) {
-        Ok(player) => player,
-        Err(fault) => return run.fail(GROUP, "campaign.control", &fault),
+    let mut w = Watch::default();
+    let mut scenes = Scenes::default();
+    let end = loop {
+        let fault = match play(run, level, hints, &mut w, &mut scenes)? {
+            Ok(end) => break end,
+            Err(fault) => fault,
+        };
+        w.steps.0 += w.report.by_itself;
+        w.steps.1 += w.report.by_hint;
+        w.report = Report::default();
+        if fault.kind == FaultKind::Stopped {
+            break End::Stopped(fault.message);
+        }
+        if !fault.terminal() {
+            break End::Refused(fault.message);
+        }
+        crash(run, &mut w, &fault)?;
+        if w.restarts == RESTARTS {
+            break End::Refused(format!("The game stopped {} times.", w.crashes));
+        }
+        w.restarts += 1;
+        w.faults = 0;
+        if !run.restart() {
+            break End::Refused("The game could not be started again.".into());
+        }
     };
-    run.emit(
-        CheckResult::new(
-            GROUP,
-            "campaign.control",
-            Status::Passed,
-            "The opening reached gameplay with a living local player.",
-        )
-        .at(run.tick, point(&player["pos"]), None),
-    )?;
+    summary(run, &w, &scenes, end, hints)
+}
 
-    encounter_sample(run)?;
-    let before = run.call("campaign.checkpoint", json!({}));
-    let mut at = run.call("session.status", json!({})).ok();
-    route(run, &mut at)?;
-    checkpoint(run, before)?;
-    for (id, message) in [
-        (
-            "campaign.starts",
-            "Alternate mission start points have not been opened.",
-        ),
-        (
-            "campaign.script_devices",
-            "The route does not establish which doors or lifts blocked a script.",
-        ),
-        (
-            "campaign.objectives",
-            "Objective text has not been verified.",
-        ),
-    ] {
-        run.emit(CheckResult::new(GROUP, id, Status::NotRun, message))?;
+enum End {
+    Finished,
+    /// What it was doing when time or rescues ran out.
+    Unfinished(String),
+    Refused(String),
+    Stopped(String),
+}
+
+/// Opens the level and watches it to its end, or to a fault that ends the
+/// game process.
+fn play<E>(
+    run: &mut Checks<'_, E>,
+    level: &Level,
+    hints: bool,
+    w: &mut Watch,
+    scenes: &mut Scenes,
+) -> Result<Result<End, Fault>, E> {
+    if let Err(fault) = open(run, level, hints, w) {
+        return Ok(Err(fault));
     }
+    // After a crash it goes on from the last place it had reached.
+    let mut resume = (w.crashes > 0).then_some(w.next);
+    let (mut looks, mut nobody, mut stuck_at) = (0u64, 0u64, None);
+    let mut calls = 0;
+    loop {
+        looks += 1;
+        let at = match run.call("session.wait", json!({"until":{"ticks":LOOK},"timeout_ms":HANG_MS})) {
+            Ok(reply) => reply["at"].clone(),
+            Err(fault) => return Ok(Err(fault)),
+        };
+        let phase = at["phase"].as_str().unwrap_or("");
+        if phase == "loading" {
+            continue;
+        }
+        w.played += LOOK;
+        let map = at["map"].as_str().unwrap_or("");
+        if map != w.map || phase == "menu" {
+            // Another level, or the menu: this one is over. Before the
+            // level came up the old map still shows.
+            if w.report != Report::default() || w.god_seen {
+                scenes.close(run)?;
+                return Ok(Ok(End::Finished));
+            }
+            if looks > 4 * NOBODY {
+                return Ok(Ok(End::Refused("The level never came up.".into())));
+            }
+            continue;
+        }
+        if w.stops.is_empty() && looks % 8 == 1 {
+            w.stops = stops(run);
+        }
+        if looks % GOD_LOOKS == 1 {
+            god(run, w);
+        }
+        script_faults(run, w)?;
+        if phase == "cinematic" && resume.is_some() {
+            // The opening was watched before the crash.
+            let _ = run.call("cinematic.skip", json!({}));
+            continue;
+        }
+        scenes.look(run, &at, phase == "cinematic")?;
+        if won(run, &mut calls) {
+            scenes.close(run)?;
+            return Ok(Ok(End::Finished));
+        }
+        if phase == "cinematic" {
+            nobody = 0;
+            continue;
+        }
+
+        let status = match run.call("player.bot", json!({})) {
+            Ok(status) => status,
+            Err(fault) if fault.terminal() => return Ok(Err(fault)),
+            Err(_) => continue,
+        };
+        if status["on"].as_bool() == Some(false) {
+            // Something handed the seat back: the same instruction again.
+            if let Err(fault) = instruct(run, hints)
+                && fault.terminal()
+            {
+                return Ok(Err(fault));
+            }
+            continue;
+        }
+        if status["driving"].as_bool() != Some(true) {
+            nobody += 1;
+            if nobody == NOBODY {
+                let why = "The level runs but there is no player in it to play.";
+                row(run, w, "campaign.player", why, None)?;
+                return Ok(Ok(End::Unfinished(why.into())));
+            }
+            continue;
+        }
+        nobody = 0;
+        if let Ok(report) = serde_json::from_value::<Report>(status["campaign"].clone()) {
+            w.report = report;
+        }
+        let position = position(run);
+        mark(w, position);
+        if let Ok(save) = run.call("campaign.checkpoint", json!({}))
+            && let Some(tick) = save["last_save_tick"].as_u64()
+        {
+            w.saves.insert(tick);
+        }
+        if let Some(from) = resume.take() {
+            w.rescues += 1;
+            move_on(run, w, from);
+            continue;
+        }
+        if let Some(stuck) = w.report.stuck.clone()
+            && stuck_at != Some(stuck.tick)
+        {
+            stuck_at = Some(stuck.tick);
+            write_stuck(run, w, &stuck)?;
+            if w.rescues == RESCUES || !move_on(run, w, w.next) {
+                return Ok(Ok(End::Unfinished(stuck.why)));
+            }
+            w.rescues += 1;
+        }
+        if w.played > LONGEST {
+            return Ok(Ok(End::Unfinished("Two hours of play did not reach the end.".into())));
+        }
+    }
+}
+
+/// Nothing hurts the player from the first tick: the cheats are asked for
+/// at the menu and take hold when the level starts.
+fn open<E>(run: &mut Checks<'_, E>, level: &Level, hints: bool, w: &mut Watch) -> Result<(), Fault> {
+    choose_physics(run, None)?;
+    for name in ["god", "infinite_ammo"] {
+        run.call("cheat.set", json!({"name":name,"value":true}))?;
+    }
+    let queued = run.call("game.load", json!({"scenario":level.load_name}))?;
+    let map = queued["name"]
+        .as_str()
+        .filter(|_| queued["queued"].as_bool() == Some(true))
+        .ok_or_else(|| Fault::new(FaultKind::Refused, "The game did not queue the level."))?;
+    w.map = map.to_owned();
+    run.call(
+        "session.wait",
+        json!({"until":{"map":map,"map_ticks":1},"timeout_ms":180_000}),
+    )?;
+    instruct(run, hints)
+}
+
+/// The one instruction.
+fn instruct<E>(run: &mut Checks<'_, E>, hints: bool) -> Result<(), Fault> {
+    run.call("player.bot", json!({"goal":"campaign","hints":hints})).map(|_| ())
+}
+
+fn god<E>(run: &mut Checks<'_, E>, w: &mut Watch) {
+    let Ok(list) = run.call("cheat.list", json!({})) else { return };
+    let on = list["cheats"].as_array().is_some_and(|c| {
+        c.iter().any(|c| {
+            c["name"] == "god" && c["value"] == true && c["refused"].is_null() && c["pending"].is_null()
+        })
+    });
+    w.god_seen |= on;
+    w.god_lost |= !on;
+}
+
+fn won<E>(run: &mut Checks<'_, E>, since: &mut u64) -> bool {
+    let Ok(reply) = run.call("hs.calls", json!({"builtin":"game_won","since":*since,"limit":1})) else {
+        return false;
+    };
+    *since = reply["next"].as_u64().unwrap_or(*since);
+    reply["calls"].as_array().is_some_and(|c| !c.is_empty())
+}
+
+fn stops<E>(run: &mut Checks<'_, E>) -> Vec<Stop> {
+    let Ok(route) = run.call("campaign.route", json!({})) else { return Vec::new() };
+    let text = |v: &Value| v.as_str().unwrap_or("unnamed").to_owned();
+    route["route"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            Some(Stop {
+                name: text(&s["trigger"]),
+                index: s["index"].as_u64()?,
+                script: text(&s["script"]),
+                at: point(&s["centre"])?,
+            })
+        })
+        .collect()
+}
+
+fn position<E>(run: &mut Checks<'_, E>) -> Option<[f64; 3]> {
+    let player = crate::checks::player(run).ok()?;
+    point(&player["pos"])
+}
+
+fn far(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
+}
+
+/// Notes the stops the player has been at.
+fn mark(w: &mut Watch, position: Option<[f64; 3]>) {
+    let done = |name: &str| {
+        w.report.steps.iter().any(|s| s.by == By::Hint && s.outcome == Outcome::Done && s.name == name)
+    };
+    let here: Vec<usize> = w
+        .stops
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| done(&s.name) || position.is_some_and(|p| far(p, s.at) < THERE))
+        .map(|(i, _)| i)
+        .collect();
+    for i in here {
+        w.been.insert(i);
+        w.next = w.next.max(i + 1);
+    }
+}
+
+/// Puts the player at the first stop from `from` on that takes one.
+fn move_on<E>(run: &mut Checks<'_, E>, w: &mut Watch, from: usize) -> bool {
+    for i in from..w.stops.len() {
+        if w.been.contains(&i) {
+            continue;
+        }
+        let at = w.stops[i].at;
+        w.next = i + 1;
+        for exact in [false, true] {
+            if run.call("sim.state.set", json!({"player":"player.0","pos":at,"exact":exact})).is_ok() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// An id that stays the same from run to run for the same place.
+fn place(w: &mut Watch, kind: &str) -> (String, Option<Stop>) {
+    let stop = w.stops.get(w.next).cloned();
+    let name = stop.as_ref().map_or("the_end", |s| s.name.as_str());
+    let base = format!("campaign.{kind}.{name}");
+    let mut id = base.clone();
+    let mut n = 1;
+    while !w.places.insert(id.clone()) {
+        n += 1;
+        id = format!("{base}.{n}");
+    }
+    (id, stop)
+}
+
+/// A failed row with a picture and the place.
+fn row<E>(
+    run: &mut Checks<'_, E>,
+    w: &Watch,
+    id: &str,
+    message: &str,
+    at: Option<[f64; 3]>,
+) -> Result<(), E> {
+    let pictures = run.picture(id).into_iter().collect();
+    let thing = w.stops.get(w.next).map(|s| format!("trigger_volumes:{}", s.index));
+    let mut row = CheckResult::new(GROUP, id, Status::Failed, message).at(run.tick, at, thing);
+    row.pictures = pictures;
+    run.emit(row)
+}
+
+fn write_stuck<E>(run: &mut Checks<'_, E>, w: &mut Watch, stuck: &Stuck) -> Result<(), E> {
+    let (id, stop) = place(w, "stuck");
+    let toward = stop.map_or_else(
+        || "after the last trigger the scripts name".to_owned(),
+        |s| format!("on the way to {}, which {} tests", s.name, s.script),
+    );
+    let waits = run.call("campaign.waits", json!({})).ok();
+    let waiting = waits
+        .as_ref()
+        .and_then(|w| w["waits"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|w| w["rest"] == "sleep_until")
+        .take(3)
+        .map(|w| {
+            let word = |k: &str| w[k].as_str().unwrap_or("?").to_owned();
+            format!("{} waits for {}", word("script"), word("expression"))
+        })
+        .collect::<Vec<_>>();
+    let mut message = format!("Stuck {toward}. {}", stuck.why);
+    if !stuck.tried.is_empty() {
+        let from = stuck.tried.len().saturating_sub(8);
+        message.push_str(&format!(" It tried: {}.", stuck.tried[from..].join("; ")));
+    }
+    if !waiting.is_empty() {
+        message.push_str(&format!(" {}.", waiting.join(". ")));
+    }
+    row(run, w, &id, &message, Some(stuck.at.map(f64::from)))
+}
+
+fn crash<E>(run: &mut Checks<'_, E>, w: &mut Watch, fault: &Fault) -> Result<(), E> {
+    w.crashes += 1;
+    let (id, stop) = place(w, "crash");
+    let what = if fault.kind == FaultKind::Timeout {
+        format!("The game hung: no tick for {} seconds.", HANG_MS / 1000)
+    } else {
+        format!("The game stopped. {}", fault.message)
+    };
+    let before = w.next.checked_sub(1).and_then(|i| w.stops.get(i)).map_or("the start", |s| &s.name);
+    let after = stop.as_ref().map_or("the end", |s| &s.name);
+    let message = format!("{what} It was between {before} and {after}.");
+    // The process is gone: the log cut says the rest, and there is no
+    // picture to take.
+    run.emit(CheckResult::new(GROUP, id, Status::Failed, message).at(run.tick, stop.map(|s| s.at), None))
+}
+
+fn script_faults<E>(run: &mut Checks<'_, E>, w: &mut Watch) -> Result<(), E> {
+    let Ok(reply) = run.call("hs.faults", json!({})) else { return Ok(()) };
+    let faults = reply["faults"].as_array().cloned().unwrap_or_default();
+    for fault in faults.iter().skip(w.faults) {
+        let script = fault["script"].as_str().unwrap_or("unnamed");
+        let id = format!("campaign.script_fault.{script}");
+        if w.places.insert(id.clone()) {
+            let why = fault["error"].as_str().unwrap_or("no reason given");
+            row(run, w, &id, &format!("The script {script} stopped. {why}"), None)?;
+        }
+    }
+    w.faults = faults.len();
     Ok(())
 }
 
-fn encounter_sample<E>(run: &mut Checks<'_, E>) -> Result<(), E> {
-    let reply = match run.call("world.ai", json!({"movement":true})) {
-        Ok(reply) => reply,
-        Err(fault) => return run.fail(GROUP, "campaign.encounters", &fault),
+fn summary<E>(
+    run: &mut Checks<'_, E>,
+    w: &Watch,
+    scenes: &Scenes,
+    end: End,
+    hints: bool,
+) -> Result<(), E> {
+    let itself = w.steps.0 + w.report.by_itself;
+    let hinted = w.steps.1 + w.report.by_hint;
+    let moved = match w.rescues {
+        0 => "by itself".to_owned(),
+        1 => "with 1 rescue".to_owned(),
+        n => format!("with {n} rescues"),
     };
-    let actors = reply["actors"].as_array();
-    let alive = actors.map_or(0, Vec::len);
-    let supported = actors
-        .into_iter()
-        .flatten()
-        .filter(|v| v["movement"]["ground_normal"].is_array())
-        .count();
-    let firing = actors
-        .into_iter()
-        .flatten()
-        .filter(|v| v["firing"]["phase"] == "burst")
-        .count();
-    run.emit(CheckResult::new(GROUP, "campaign.encounters", Status::NotRun,
-        format!("The opening snapshot showed {alive} actors, {supported} with ground support and {firing} in a firing burst. Encounter-by-encounter coverage is unavailable."))
-        .number("actors", alive as f64).number("supported", supported as f64).number("firing", firing as f64))
+    let (status, text) = match &end {
+        End::Finished if w.rescues == 0 && w.crashes == 0 => {
+            (Status::Passed, "The Clanker finished the level by itself.".to_owned())
+        }
+        End::Finished => (
+            Status::Failed,
+            format!("The Clanker finished the level {moved} and after {} crashes.", w.crashes),
+        ),
+        End::Unfinished(why) => {
+            (Status::Failed, format!("The level was not finished ({moved}). {why}"))
+        }
+        End::Refused(why) => (Status::Failed, format!("The level was not finished. {why}")),
+        End::Stopped(why) => (Status::NotRun, why.clone()),
+    };
+    let mut numbers = BTreeMap::new();
+    for (key, value) in [
+        ("finished", f64::from(u8::from(matches!(end, End::Finished)))),
+        ("rescues", w.rescues as f64),
+        ("crashes", w.crashes as f64),
+        ("triggers", w.stops.len() as f64),
+        ("triggers_reached", w.been.len() as f64),
+        ("saves", w.saves.len() as f64),
+        ("steps_by_itself", f64::from(itself)),
+        ("steps_by_hint", f64::from(hinted)),
+        ("hints", f64::from(u8::from(hints))),
+        ("played_ticks", w.played as f64),
+        ("cutscenes", scenes.seen() as f64),
+    ] {
+        numbers.insert(key.to_owned(), value);
+    }
+    let mut row = CheckResult::new(GROUP, "campaign.end", status, text);
+    row.numbers = numbers;
+    run.emit(row)?;
+
+    let (status, text) = match (w.god_seen, w.god_lost) {
+        (true, false) => (Status::Passed, "Nothing could hurt the player at any check."),
+        (true, true) => (Status::Failed, "The player could be hurt for a part of the level."),
+        (false, _) => (Status::Failed, "The game never said that nothing can hurt the player."),
+    };
+    run.emit(CheckResult::new(GROUP, "campaign.god", status, text))?;
+
+    let all = itself + hinted;
+    let share = if all == 0 { 0.0 } else { 100.0 * f64::from(itself) / f64::from(all) };
+    let status = if all == 0 { Status::NotRun } else { Status::Passed };
+    let text = match (all, hints) {
+        (0, _) => "The Clanker finished no step.".to_owned(),
+        (_, false) => format!("The Clanker found all {all} steps by itself, with hints off."),
+        _ => format!("The Clanker found {itself} of {all} steps by itself. {hinted} came from where a script waits."),
+    };
+    run.emit(CheckResult::new(GROUP, "campaign.own_steps", status, text).number("percent", share))
 }
 
-fn route<E>(run: &mut Checks<'_, E>, at: &mut Option<Value>) -> Result<(), E> {
-    let route = match run.call("campaign.route", json!({})) {
-        Ok(route) => route,
-        Err(fault) => return run.fail(GROUP, "campaign.route", &fault),
-    };
-    let Some(steps) = route["route"].as_array().filter(|steps| !steps.is_empty()) else {
-        return run.emit(CheckResult::new(
-            GROUP,
-            "campaign.route",
-            Status::NotRun,
-            "The scripts supplied no walkable trigger volumes.",
-        ));
-    };
-    let start_map = at
-        .as_ref()
-        .and_then(|v| v["at"]["map"].as_str())
-        .map(str::to_owned);
-    let mut bsps = Vec::new();
-    if let Some(bsp) = at.as_ref().and_then(|v| v["at"]["bsp"].as_u64()) {
-        bsps.push(bsp);
-    }
-    let mut reached = 0;
-    let mut changed_level = false;
-    for step in steps {
-        let Some(index) = step["index"].as_u64() else {
-            break;
-        };
-        let trigger = step["trigger"].as_str().unwrap_or("unnamed trigger");
-        let script = step["script"].as_str().unwrap_or("unnamed script");
-        let position = point(&step["centre"]);
-        let got = run.call(
-            "player.bot",
-            json!({
-                "to":{"trigger":index}, "engage":true, "wait_ticks":900, "stuck_seconds":8
-            }),
-        );
-        let cancel = run.call("player.bot", json!({"on":false}));
-        *at = run.call("session.status", json!({})).ok();
-        if let Some(bsp) = at.as_ref().and_then(|v| v["at"]["bsp"].as_u64())
-            && bsps.last() != Some(&bsp)
-        {
-            bsps.push(bsp);
-        }
-        let current_map = at.as_ref().and_then(|v| v["at"]["map"].as_str());
-        changed_level = current_map
-            .zip(start_map.as_deref())
-            .is_some_and(|(new, old)| new != old);
-        let id = format!("campaign.trigger.{index}");
-        let mut row = match got {
-            Ok(reply) => {
-                let success =
-                    reply["route"]["reached"].as_u64() == Some(1) || reply["off"] == "arrived";
-                if success {
-                    reached += 1;
-                    CheckResult::new(
-                        GROUP,
-                        &id,
-                        Status::Passed,
-                        format!("Reached {trigger}, used by {script}."),
-                    )
-                } else {
-                    let why = reply["off"]
-                        .as_str()
-                        .unwrap_or("the drive did not reach the trigger in time");
-                    let last = last_script_call(run);
-                    let message = format!(
-                        "Stopped at {trigger}, used by {script}. The drive reported {why}. {last}"
-                    );
-                    CheckResult::new(GROUP, &id, Status::Failed, message)
-                }
-            }
-            Err(fault) => crate::checks::fault_result(GROUP, &id, &fault),
-        };
-        if let Err(fault) = cancel
-            && row.status == Status::Passed
-        {
-            row.status = Status::Failed;
-            row.message.push_str(&format!(
-                " The game did not return control. {}",
-                fault.message
-            ));
-        }
-        let success = row.status == Status::Passed;
-        run.emit(row.at(run.tick, position, Some(format!("trigger_volumes:{index}"))))?;
-        if !success || changed_level {
-            break;
-        }
-    }
-
-    let route_left_out = route["left_out"].as_array().map_or(0, Vec::len);
-    let end = last_script_call(run);
-    let status = if reached != steps.len() {
-        Status::Failed
-    } else if route_left_out > 0 {
-        Status::NotRun
-    } else {
-        Status::Passed
-    };
-    run.emit(CheckResult::new(GROUP, "campaign.route", status,
-        format!("Reached {reached} of {} script triggers. {route_left_out} triggers lacked a usable volume. {end}", steps.len()))
-        .number("reached", reached as f64).number("triggers", steps.len() as f64))?;
-
-    if let Some(switches) = route["switches"].as_array().filter(|v| !v.is_empty()) {
-        let observed = switches
-            .iter()
-            .filter(|s| {
-                let from = s["from"].as_u64();
-                let to = s["to"].as_u64();
-                bsps.windows(2)
-                    .any(|w| Some(w[0]) == from && Some(w[1]) == to)
-            })
-            .count();
-        let status = if observed == switches.len() {
-            Status::Passed
-        } else {
-            Status::NotRun
-        };
-        run.emit(
-            CheckResult::new(
-                GROUP,
-                "campaign.bsp",
-                status,
-                format!(
-                    "The route observed {observed} of {} authored BSP transitions.",
-                    switches.len()
-                ),
-            )
-            .number("observed_switches", observed as f64)
-            .number("authored_switches", switches.len() as f64),
-        )?;
-    }
-    let end_game = run.call("hs.calls", json!({"builtin":"game_won","limit":1}));
-    let ended = end_game
-        .as_ref()
-        .ok()
-        .and_then(|v| v["calls"].as_array())
-        .is_some_and(|v| !v.is_empty());
-    let status = if changed_level || ended {
-        Status::Passed
-    } else {
-        Status::NotRun
-    };
-    run.emit(CheckResult::new(
-        GROUP,
-        "campaign.end",
-        status,
-        if status == Status::Passed {
-            "The route observed the game ending the level."
-        } else {
-            "The route did not observe a level transition or game_won script call."
-        },
-    ))
-}
-
-fn last_script_call<E>(run: &mut Checks<'_, E>) -> String {
-    let trace = run.call("hs.calls", json!({"limit":1})).ok();
-    let Some(call) = trace.as_ref().and_then(|v| v["calls"].as_array()?.last()) else {
-        return "There was no readable last script call.".into();
-    };
-    let script = call["within"]
-        .as_str()
-        .or_else(|| call["script"].as_str())
-        .unwrap_or("unnamed script");
-    let builtin = call["builtin"].as_str().unwrap_or("unnamed builtin");
-    let tick = call["tick"].as_u64();
-    let seq = call["seq"].as_u64();
-    format!(
-        "The last observed script call was {script}: {builtin}, tick {}, call {}.",
-        tick.map_or_else(|| "unknown".into(), |n| n.to_string()),
-        seq.map_or_else(|| "unknown".into(), |n| n.to_string())
-    )
-}
-
-fn checkpoint<E>(run: &mut Checks<'_, E>, before: Result<Value, Fault>) -> Result<(), E> {
-    let after = run.call("campaign.checkpoint", json!({}));
-    let result = before.and_then(|before| after.map(|after| (before, after)));
-    match result {
-        Ok((before, after)) => {
-            let changed = after["last_save_tick"].is_number()
-                && after["last_save_tick"] != before["last_save_tick"];
-            let valid = after["valid"]
-                .as_array()
-                .is_some_and(|slots| slots.iter().any(|slot| slot == true));
-            let (status, message) = if changed {
-                (
-                    verdict(valid),
-                    format!(
-                        "The script saved at tick {}, with {} valid checkpoint.",
-                        after["last_save_tick"],
-                        if valid { "a" } else { "no" }
-                    ),
-                )
-            } else {
-                (
-                    Status::NotRun,
-                    "The route did not observe a new checkpoint.".into(),
-                )
-            };
-            run.emit(CheckResult::new(
-                GROUP,
-                "campaign.checkpoint",
-                status,
-                message,
-            ))
-        }
-        Err(fault) => run.fail(GROUP, "campaign.checkpoint", &fault),
-    }
-}
+#[cfg(test)]
+mod tests;

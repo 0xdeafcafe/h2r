@@ -29,6 +29,10 @@ H2_OPT=2 h2 play-check --game halo1 --level bloodgulch --only spawns --disc "$H2
 H2_OPT=2 h2 play-check --game halo1 --level bloodgulch --only vehicles --physics halo1 --disc "$H2_DISC" --data "$H2_DATA" --image "$H2_IMAGE" --out "$RUSH_KEEP/play-check"
 ```
 
+```sh
+H2_OPT=2 h2 play-check --game halo1 --level a10 --only campaign --disc "$H2_DISC" --data "$H2_DATA" --image "$H2_IMAGE" --out "$RUSH_KEEP/campaign"
+```
+
 Omit `--level` to cover the selected game's installed levels. Omit
 `--game` to cover all three. `--only walk` and `--only vehicles` reload
 using each physics choice unless `--physics` names one. The exit code
@@ -43,8 +47,34 @@ is non-zero for a failed check, a failed run or a stop.
 | Player | `probe.move` measures support, running speed and jump rise and time. The game reports crouch fraction. A nearby riser and a clear vertical drop provide additional trials when found |
 | Vehicles | Every live vehicle, plus a trial spawn of each additional loaded vehicle definition. Seats are read from the tag and checked by the rider's parent and seat index. Driver tests cover forward, turn, stop and flight by mobility. Parked vehicles are checked for drift and tipping |
 | Weapons and grenades | Loose weapon pickup, barrel events, reload where reserve rounds are available, controlled projectile damage, and inventory change from grenade input |
-| Campaign | Local player after the intro, AI snapshot, bot travel through compiled script trigger volumes, script call trace, sampled BSP switches and checkpoint state |
+| Campaign | The level played from its start to its end by a Clanker, with each place it was stuck, each crash and each cutscene ([A campaign level](#a-campaign-level)) |
 | Performance | Physical footprint and frame interval when the game reports them |
+
+### A campaign level
+
+The Clanker gets one instruction, `player.bot {"goal":"campaign"}`, and
+[works the level out itself](../../live/bots/journey.md). The check only
+watches. The cutscenes play. `cheat.set` turns `god` and `infinite_ammo` on
+at the menu, before the level loads, and `cheat.list` is read through the
+level.
+
+| Row | Failed when |
+|---|---|
+| `campaign.end` | the level was not finished, or took a rescue or a crash |
+| `campaign.god` | the player could be hurt at any check |
+| `campaign.own_steps` | never. It gives the share of steps the Clanker found itself |
+| `campaign.stuck.<trigger>` | the Clanker's own tries ran out on the way there. The row says why, what it tried and what the scripts wait for |
+| `campaign.crash.<trigger>` | the game ended, or ran no tick for 60 seconds |
+| `campaign.script_fault.<script>` | the script machine stopped a script |
+| `campaign.scene.<script>` | a cutscene never ended, ran a different length from its script, played no sound where the script starts one, or left the player without control, the camera held or the screen faded out |
+
+Once the Clanker says it is stuck the check moves the player to the next
+trigger. That is a rescue. After a crash the game starts again, skips the
+opening and goes on from the next trigger. `--no-hints` keeps from the
+Clanker where the scripts wait.
+
+`--only campaign` draws the game on a headless GPU for its pictures: one a
+stuck place, and the start, middle and end of each cutscene.
 
 The runner sets the gameplay axis for the multiplayer and campaign
 sandboxes before each physics load. During driving, a vehicle must report
@@ -71,6 +101,8 @@ already present separately.
 | `report.json` | Run state and the rows written so far |
 | `levels/<game>/<name>.json` | The latest report for one level |
 | `levels/<game>/<name>.baseline.json` | The last observed verdict per check |
+| `report.html` | The same as a plain page, with the pictures |
+| `pictures/<level>/*.png` | Pictures of stuck places and cutscenes |
 | `logs/serve-*.log` | The game's output for each process |
 
 The worker writes report files atomically after each check. A previous
@@ -102,17 +134,19 @@ The stop marker `stop.<runner_pid>` stops that worker. The `stop` marker
 stops the worker that owns the report directory.
 
 Per-game player reference numbers, powerup effects, doors, lifts,
-teleporters and bot match scoring remain unmeasured. The campaign route
-reports the last observed script call and the trigger where progress
-stops. Alternate mission starts and the complete encounters, objectives
-and script-device sequence remain unmeasured.
+teleporters and bot match scoring remain unmeasured. A campaign level has
+an hour of real time and two hours of play.
+
+A cutscene's characters are not checked: a rest pose, a still mouth, a
+missing character and a camera in a wall show only in its pictures.
 
 ## Evidence
 
 **Test.** Recorded replies exercise load and physics selection, spawn
 coverage and failures, timeouts, report comparison and stale vehicle
 movement stamps in `crates/tools/play-check/src/tests.rs` and
-`crates/tools/play-check/src/vehicles.rs`.
+`crates/tools/play-check/src/vehicles.rs`. The campaign's are in
+`crates/tools/play-check/src/campaign/tests.rs`.
 
 ## Not verified
 

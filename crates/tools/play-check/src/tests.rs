@@ -48,7 +48,7 @@ impl Recording {
             kind: Some(Kind::Multiplayer),
         };
         let mut checks = Vec::new();
-        let failure = check_level(self, &level, Some(group), physics, |row| {
+        let failure = check_level(self, &level, Some(group), physics, true, |row| {
             checks.push(row);
             Ok::<_, ()>(())
         })

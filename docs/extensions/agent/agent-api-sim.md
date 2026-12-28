@@ -952,6 +952,15 @@ h2 agent player.bot
 h2 agent player.bot '{"on":false}'
 ```
 
+### Play the campaign
+
+`player.bot {"goal":"campaign"}` tells the Clanker to play the level to its
+end and nothing more ([journey.md](../../live/bots/journey.md)). It goes
+with `difficulty`, `style` and `hints` (default true; false hides where the
+scripts wait), and is refused with `to`, `route` or `on: false`. The reply's
+`campaign` has `aim`, `steps`, `stuck`, `by_itself`, `by_hint`,
+`ground_seen`, `quiet_ticks`, `map` and `fault`.
+
 ## `campaign.route`: the level's waypoints
 
 `campaign.route {saves?}` reads the loaded campaign level's default
@@ -991,6 +1000,15 @@ lists are omitted.
 h2 agent campaign.route
 h2 agent campaign.route '{"saves":false}'
 ```
+
+### `campaign.waits`
+
+`campaign.waits {}` answers what each waiting script thread rests in, from
+its stack (`crates/extensions/agent/src/campaign_route/waits.rs`). Each of
+`waits` has `script`, `thread`, `wake` (the tick it looks again), `rest`
+(`sleep_until`, `sleep` or `sleep_forever`), `expression` (the call as
+source) and `triggers` (the trigger volumes it tests against the player,
+by index).
 
 ### `campaign.checkpoint`
 

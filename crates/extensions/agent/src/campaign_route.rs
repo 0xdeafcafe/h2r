@@ -62,6 +62,7 @@ const PLAYER_CALLS: &[&str] = &["players", "player0", "player1", "player2", "pla
 
 pub fn install(agent: &Agent) {
     checkpoint::install(agent);
+    waits::install(agent);
     agent.add_game_method(wire::ROUTE, Access::Read, |params, ctx| {
         let p: RouteParams = if params.is_null() {
             RouteParams::default()
@@ -74,6 +75,7 @@ pub fn install(agent: &Agent) {
 }
 
 mod checkpoint;
+pub mod waits;
 pub(crate) use checkpoint::install_revert;
 
 fn unavailable(message: impl Into<String>) -> RpcError {

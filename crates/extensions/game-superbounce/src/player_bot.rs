@@ -19,7 +19,8 @@
 //! gives the game the brain's pad in place of the one held. In a
 //! campaign level the brain fights the level's AI (`bots::coop`'s actor
 //! read, the seat played alone: [`bots::coop::set_solo`]) and, with a
-//! route, walks its waypoints between fights ([`route`]). Outside a
+//! route, walks its waypoints between fights ([`route`]), or, asked to
+//! play the campaign, works the level out for itself ([`journey`]). Outside a
 //! multiplayer or campaign game the real pad goes through. A real press while the
 //! brain plays hands the seat back at once; so does `on: false`, or the
 //! `player.bot` setting turned off. The map's nav mesh is asked for as
@@ -289,8 +290,12 @@ struct Seat {
     source: Option<Box<dyn PadSource>>,
     /// The waypoints to walk between fights.
     route: Option<route::Route>,
+    /// It plays the level by itself.
+    journey: Option<journey::Play>,
     /// The goal last given the brain as an order.
     issued: Option<[f32; 3]>,
+    /// The journey's order, as last given the brain.
+    ordered: Option<Order>,
     /// The game at the last read: `campaign` or `multiplayer`.
     game: Option<&'static str>,
     name: Option<String>,
@@ -314,7 +319,9 @@ impl Seat {
             hooks,
             source: None,
             route: None,
+            journey: None,
             issued: None,
+            ordered: None,
             game: None,
             name: None,
             map: None,
@@ -369,6 +376,7 @@ impl Seat {
         if self.source.is_none() {
             // A new brain has no order yet.
             self.issued = None;
+            self.ordered = None;
         }
         let personality = personality(&v.name, self.port);
         let source = self.source.get_or_insert_with(|| make(ask, &personality));
@@ -394,6 +402,30 @@ impl Seat {
                 source.replan();
             }
         }
+        let mut press = false;
+        if v.campaign
+            && let Some(play) = &mut self.journey
+        {
+            let firing =
+                self.pad.analog(input::gamepad::AnalogButton::RightTrigger) >= BUTTON_PRESS;
+            let mesh = || {
+                let map = v.map.as_deref()?;
+                let file = crate::map_slots::active_file(&crate::layout_glue::ReadGm(m));
+                match crate::player_goto::nav_for(map, file) {
+                    crate::player_goto::Nav::Ready(data) => Some(data),
+                    _ => None,
+                }
+            };
+            let (order, act) = play.step(v, m, mesh, firing, CINEMATIC.load(Ordering::Relaxed));
+            if order != self.ordered {
+                source.order(order);
+                self.ordered = order;
+            }
+            if act.replan {
+                source.replan();
+            }
+            press = act.press;
+        }
         let host = source.pad(&Frame {
             frame: self.frame,
             tick: v.tick,
@@ -401,6 +433,9 @@ impl Seat {
             guest: m,
         });
         self.pad = host.to_gamepad(&Default::default(), false);
+        if press {
+            self.pad.analog[input::gamepad::AnalogButton::X as usize] = u8::MAX;
+        }
         self.driving = true;
         self.pad
     }
@@ -502,6 +537,7 @@ fn turn_on_with(port: u32, ask: Ask, hooks: Hooks, route: Option<route::Route>) 
     }
     if let (Some(r), Some(seat)) = (route, b.seat.as_mut()) {
         seat.route = Some(r);
+        seat.journey = None;
         // The new route's first goal is given at the next sample.
         seat.issued = None;
         if let Some(s) = &mut seat.source {
@@ -526,6 +562,22 @@ pub fn turn_on(port: u32, ask: Ask) {
 /// one it walks, if any).
 pub fn turn_on_route(port: u32, ask: Ask, route: route::Route) {
     turn_on_with(port, ask, GAME, Some(route));
+}
+
+/// Hands the seat to the brain to play the campaign by itself. `hints`:
+/// it may weigh where the scripts wait for the player.
+pub fn turn_on_campaign(port: u32, ask: Ask, hints: bool) {
+    turn_on_with(port, ask, GAME, None);
+    let Some(mut b) = books(port) else { return };
+    if let Some(seat) = &mut b.seat {
+        seat.route = None;
+        seat.issued = None;
+        seat.ordered = None;
+        seat.journey = Some(journey::Play::new(hints));
+        if let Some(s) = &mut seat.source {
+            s.order(None);
+        }
+    }
 }
 
 /// Each seat's key while a brain plays it alone in a campaign.
@@ -593,6 +645,7 @@ fn snapshot(b: &Books, port: u32) -> BotStatus {
             Some(s) => s.route.as_ref().map(route::Route::status),
             None => b.last_route.clone(),
         },
+        campaign: b.seat.as_ref().and_then(|s| Some(s.journey.as_ref()?.status())),
         nav: b.seat.as_ref().and_then(|s| s.nav.clone()),
         brain: b
             .seat
@@ -689,6 +742,8 @@ pub enum Want {
     Read,
     Off,
     On(Ask, Option<RouteAsk>),
+    /// Play the campaign, with the scripts' hints or without.
+    Campaign(Ask, bool),
 }
 
 /// A route as asked for, its waypoints not yet found in the scenario.
@@ -749,6 +804,18 @@ pub fn want(p: &BotParams) -> Result<Want, String> {
     if p.on == Some(false) && (p.to.is_some() || p.wait_ticks.is_some()) {
         return Err("on: false cancels the drive".into());
     }
+    if let Some(goal) = &p.goal {
+        if goal != wire::CAMPAIGN {
+            return Err(format!("goal {goal:?}: campaign"));
+        }
+        if p.on == Some(false) || p.to.is_some() || p.route.is_some() {
+            return Err("goal goes without to, route and on: false".into());
+        }
+        return Ok(Want::Campaign(ask_for(p)?, p.hints.unwrap_or(true)));
+    }
+    if p.hints.is_some() {
+        return Err("hints goes with goal".into());
+    }
     match p.on.or_else(|| p.to.as_ref().map(|_| true)) {
         Some(true) => Ok(Want::On(ask_for(p)?, route_ask(p)?)),
         _ if p.difficulty.is_some() || p.style.is_some() => {
@@ -778,14 +845,15 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     if port as usize >= SEATS {
         return Err(invalid(format!("{}: player {port}: a local seat, 0 to 3", wire::BOT)));
     }
-    match want(&p).map_err(|e| invalid(format!("{}: {e}", wire::BOT)))? {
+    let wanted = want(&p).map_err(|e| invalid(format!("{}: {e}", wire::BOT)))?;
+    match wanted {
         Want::Read => {}
         Want::Off => {
             if active_on(port) {
                 turn_off(port, "agent");
             }
         }
-        Want::On(ask, route_ask) => {
+        Want::On(ask, _) | Want::Campaign(ask, _) => {
             if !crate::superbounce_assist::tapped() {
                 return Err(unavailable(
                     "the pad tap is not in place (the superbounce-assist feature is off), so \
@@ -803,9 +871,9 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
                 ));
             }
             ctx.read_guest(|m| view(m, port))?.map_err(unavailable)?;
-            match route_ask {
-                None => turn_on(port, ask),
-                Some(r) => {
+            match wanted {
+                Want::Campaign(_, hints) => turn_on_campaign(port, ask, hints),
+                Want::On(_, Some(r)) => {
                     let legs = ctx
                         .read_guest(|m| agent::campaign_route::resolve(m, &r.ways))?
                         .map_err(|e| invalid(format!("{}: {e}", wire::BOT)))?;
@@ -814,6 +882,7 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
                     route.direct = p.to.is_some();
                     turn_on_route(port, ask, route);
                 }
+                _ => turn_on(port, ask),
             }
         }
     }
@@ -863,6 +932,7 @@ fn running_route(b: &Books) -> bool {
         .is_some_and(|r| !r.done())
 }
 
+mod journey;
 pub mod route;
 
 /// Adds the method to `agent`.

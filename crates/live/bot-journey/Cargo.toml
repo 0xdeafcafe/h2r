@@ -1,0 +1,16 @@
+[package]
+name = "bot-journey"
+description = "How a Clanker works a campaign level out for itself: what to try next from what the level offers a player (docs/live/bots/journey.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

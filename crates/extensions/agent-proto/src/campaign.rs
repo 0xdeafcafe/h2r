@@ -14,8 +14,40 @@ pub const CHECKPOINT: &str = "campaign.checkpoint";
 /// `campaign.revert`: request the last completed save through the game loop.
 pub const REVERT: &str = "campaign.revert";
 
+/// `campaign.waits`: what each live script thread waits on now. A read.
+pub const WAITS: &str = "campaign.waits";
+
 /// The methods above.
-pub const ALL: &[&str] = &[ROUTE, CHECKPOINT, REVERT];
+pub const ALL: &[&str] = &[ROUTE, CHECKPOINT, REVERT, WAITS];
+
+/// `campaign.waits` accepts no arguments.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaitsParams {}
+
+/// One script thread at rest.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Wait {
+    pub script: String,
+    /// Its thread slot, as `hs.threads` numbers it.
+    pub thread: u32,
+    /// The script tick it next runs at.
+    pub wake: i32,
+    /// The builtin it rests in: `sleep_until`, `sleep` or `sleep_forever`.
+    pub rest: String,
+    /// That call as HaloScript source.
+    pub expression: String,
+    /// The trigger volumes the condition tests against the player, by
+    /// scenario index, as `campaign.route` gives them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triggers: Vec<u16>,
+}
+
+/// `campaign.waits`'s reply, in thread slot order.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WaitsReply {
+    pub waits: Vec<Wait>,
+}
 
 /// Identify the checkpoint observed by the caller. The game chooses the
 /// current slot. These parameters cannot select an older slot.
@@ -136,7 +168,8 @@ mod tests {
         let p: RouteParams = serde_json::from_value(json!({"saves": false})).unwrap();
         assert_eq!(p.saves, Some(false));
         assert!(serde_json::from_value::<RouteParams>(json!({"save": 1})).is_err());
-        assert_eq!(ALL, [ROUTE, CHECKPOINT, REVERT]);
+        assert_eq!(ALL, [ROUTE, CHECKPOINT, REVERT, WAITS]);
+        assert!(serde_json::from_value::<WaitsParams>(json!({"script": "x"})).is_err());
         let mut args = json!({"activation": 1, "slot": 0, "last_save_tick": 17});
         assert!(serde_json::from_value::<RevertParams>(args.clone()).is_ok());
         args["force"] = json!(true);

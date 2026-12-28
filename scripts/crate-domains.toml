@@ -65,7 +65,7 @@ guest_free = ["frame-scene", "game-registry", "hud-kit-core", "level-frame", "le
 about = "Live, co-op transport, bots, films, cloud saves, the dedicated host's data, the service itself (another session owns this domain)"
 uses = ["formats", "runtime", "platform", "hooking", "engine"]
 crates = [
-    "actor-net", "bots", "cloud-saves", "coop", "film", "host-data", "live-hle", "live-proto", "show-lan", "live-server", "live-telemetry", "live-worker", "sim-bench",
+    "actor-net", "bot-journey", "bots", "cloud-saves", "coop", "film", "host-data", "live-hle", "live-proto", "show-lan", "live-server", "live-telemetry", "live-worker", "sim-bench",
 ]
 
 [extensions]

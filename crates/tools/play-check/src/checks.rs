@@ -45,6 +45,15 @@ pub trait Connection {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, Fault>;
     /// Read a bounded tail of the log written since selecting this level.
     fn log_cut(&mut self) -> Vec<String>;
+    /// Keep a picture of the game now under `name`. `None` when this run
+    /// draws none.
+    fn picture(&mut self, _name: &str) -> Option<String> {
+        None
+    }
+    /// Start the game again after it stopped. `false`: it can't.
+    fn restart(&mut self) -> bool {
+        false
+    }
 }
 
 pub(crate) struct Checks<'a, E> {
@@ -79,6 +88,21 @@ impl<E> Checks<'_, E> {
             "session.wait",
             json!({"until":{"ticks":ticks},"timeout_ms":10000}),
         )
+    }
+
+    pub(crate) fn picture(&mut self, name: &str) -> Option<String> {
+        self.terminal.is_none().then(|| self.connection.picture(name))?
+    }
+
+    /// Starts the game again after a fault that ended it.
+    pub(crate) fn restart(&mut self) -> bool {
+        let started = self.connection.restart();
+        if started {
+            self.terminal = None;
+            self.tick = None;
+            self.connection.begin(Group::Campaign);
+        }
+        started
     }
 
     pub(crate) fn emit(&mut self, mut result: CheckResult) -> Result<(), E> {
@@ -120,6 +144,7 @@ pub fn check_level<E>(
     level: &Level,
     only: Option<Group>,
     physics: &[Game],
+    hints: bool,
     mut write: impl FnMut(CheckResult) -> Result<(), E>,
 ) -> Result<Option<Fault>, E> {
     let mut run = Checks {
@@ -129,11 +154,17 @@ pub fn check_level<E>(
         tick: None,
         physics: None,
     };
+    if only == Some(Group::Campaign) {
+        // It opens the level itself, to be there for the first cutscene.
+        run.connection.begin(Group::Campaign);
+        crate::campaign::check(&mut run, level, hints)?;
+        return Ok(run.terminal);
+    }
     let selected = |group| only.is_none_or(|only| group == only);
     let base = only.is_none_or(|only| !matches!(only, Group::Walk | Group::Vehicles));
     if base {
         phase(&mut run, level, None, |g| {
-            selected(g) && !matches!(g, Group::Walk | Group::Vehicles)
+            selected(g) && !matches!(g, Group::Walk | Group::Vehicles | Group::Campaign)
         })?;
     }
     if selected(Group::Walk) || selected(Group::Vehicles) {
@@ -141,6 +172,17 @@ pub fn check_level<E>(
             phase(&mut run, level, Some(game), |g| {
                 selected(g) && matches!(g, Group::Walk | Group::Vehicles)
             })?;
+        }
+    }
+    if selected(Group::Campaign) {
+        // Last, as it plays the level from its start to its end.
+        run.physics = None;
+        run.connection.begin(Group::Campaign);
+        if let Some(fault) = run.terminal.clone() {
+            let text = format!("The level stopped before this check. {}", fault.message);
+            run.emit(CheckResult::new(Group::Campaign, "campaign", Status::NotRun, text))?;
+        } else {
+            crate::campaign::check(&mut run, level, hints)?;
         }
     }
     Ok(run.terminal)
@@ -205,7 +247,7 @@ fn phase<E>(
             continue;
         };
         match group {
-            Group::Opens => unreachable!(),
+            Group::Opens | Group::Campaign => unreachable!(),
             Group::Faults => faults(run)?,
             Group::Spawns => spawns(run, kind)?,
             Group::Walk => movement(run)?,
@@ -215,7 +257,6 @@ fn phase<E>(
             }
             Group::Weapons => crate::items::weapons(run)?,
             Group::Grenades => crate::items::grenades(run)?,
-            Group::Campaign => crate::campaign::check(run, kind)?,
             Group::Performance => performance(run)?,
             other => run.emit(CheckResult::new(other, id, Status::NotRun, match other {
 
@@ -230,7 +271,7 @@ fn phase<E>(
     Ok(())
 }
 
-fn choose_physics<E>(run: &mut Checks<'_, E>, physics: Option<Game>) -> Result<(), Fault> {
+pub(crate) fn choose_physics<E>(run: &mut Checks<'_, E>, physics: Option<Game>) -> Result<(), Fault> {
     let choice = physics.map_or("native", Game::name);
     for key in ["game.sandbox.gameplay", "game.sandbox.campaign.gameplay"] {
         run.call("settings.set", json!({"key":key,"value":choice}))?;
