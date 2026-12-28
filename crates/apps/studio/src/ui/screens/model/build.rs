@@ -156,7 +156,7 @@ impl Build {
         let camera = body.orbit.camera(body.frame(), size);
         let key = (body.rev(), body.orbit, size);
         if self.picture.as_ref().is_none_or(|(was, _)| *was != key) {
-            let canvas = body.picture(&camera, size, Inks { ground: t::OVER_ANY, picked: t::MESH_FACE });
+            let canvas = body.picture(&camera, size, Inks { ground: Some(t::GROUND_LINE), picked: t::MESH_FACE });
             self.picture = Some((key, Arc::new(Picture { width: canvas.width, height: canvas.height, rgba: canvas.rgba })));
         }
         let picture = self.picture.as_ref().and_then(|(_, p)| cx.studio.map_list.picture(cx.gpu, KEPT, p));

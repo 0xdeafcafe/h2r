@@ -133,29 +133,36 @@ fn faults(cx: &mut Cx<'_, '_>, id: u64, step: &Step) {
     let mut run = None;
     layout::column(ui, |column| {
         column.inset(Pad::all(space::EDGE), |column| {
-            column.gap(space::ICON);
+            column.gap(2.0 * space::EDGE);
             for (n, fault) in step.faults.iter().enumerate() {
-                column.put(|w| feedback::message(ui, if fault.stops { Level::Error } else { Level::Warning }, &fault.words, w));
-                column.put(|w| crate::ui::kit::words::paragraph(ui, &fault.why, crate::ui::kit::tokens::DIM, w));
-                let Some(fix) = &fault.fix else { continue };
-                let (words, does) = fix_words(fix);
-                let button = format!("asset-fix-{n}");
-                if column.put(|_| Button::new(&button, &words, does).tone(if n == 0 { Tone::Primary } else { Tone::Plain }).show(ui)) {
-                    run = Some(AssetAction::Mend { id, fix: fix.clone() });
+                let mended = fault.fix.as_ref().map(fix_words);
+                let ids = [format!("asset-fix-{n}"), format!("asset-fix-show-{n}")];
+                let mut buttons = Vec::new();
+                if let Some((words, does)) = &mended {
+                    let lone = step.faults.len() == 1;
+                    buttons.push(Button::new(&ids[0], words, does).tone(if lone { Tone::Primary } else { Tone::Plain }));
                 }
-                if let Fix::Split(part) = fix {
-                    let show = format!("asset-fix-show-{n}");
-                    if column.put(|_| Button::new(&show, "Show me", "Shows where this part turns in the model").show(ui))
-                        && let Ok(open) = cx.app.asset_docs.get_mut(id)
-                    {
-                        open.model_focus = Some(part.clone());
+                let part = match &fault.fix {
+                    Some(Fix::Split(part)) => Some(part),
+                    _ => None,
+                };
+                if part.is_some() {
+                    buttons.push(Button::new(&ids[1], "Show me", "Shows where this part turns in the model"));
+                }
+                match column.put(|w| feedback::fault(ui, Level::Warning, &steps::sentence(&fault.words), &fault.why, &buttons, w)) {
+                    Some(0) => run = fault.fix.clone().map(|fix| AssetAction::Mend { id, fix }),
+                    Some(_) => {
+                        if let Ok(open) = cx.app.asset_docs.get_mut(id) {
+                            open.model_focus = part.cloned();
+                        }
                     }
+                    None => {}
                 }
             }
             let mends = step.faults.iter().filter(|f| f.fix.as_ref().is_some_and(|f| !matches!(f, Fix::Go(_) | Fix::Paint(_)))).count();
             if mends > 1 {
                 let words = if mends == 2 { "Fix both".to_owned() } else { format!("Fix all {mends}") };
-                if column.put(|w| Button::new("asset-fix-all", &words, "Does each of these in one undo step").width(w).show(ui)) {
+                if column.put(|w| Button::new("asset-fix-all", &words, "Does each of these in one undo step").big().tone(Tone::Primary).width(w).show(ui)) {
                     run = Some(AssetAction::MendAll { id, step: step.id });
                 }
             }

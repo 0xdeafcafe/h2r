@@ -171,10 +171,15 @@ impl Piece {
 /// What the pieces are drawn with, beside their own pictures.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Inks {
-    pub ground: [f32; 4],
+    /// The lines of the ground. None: the grid is put behind it afterwards
+    /// (`pose_backdrop_gpu::over_canvas`).
+    pub ground: Option<[f32; 4]>,
     /// Washed over the piece that is picked.
     pub picked: [f32; 4],
 }
+
+/// How much of a model that is seen through is still there.
+const SEEN_THROUGH: f32 = 0.55;
 
 /// How the asset stage shows its model over the ground.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -395,8 +400,8 @@ impl Body {
         let on = |p: Vec3| project(camera, w / h, p).map(|(uv, d)| [uv[0] * w, uv[1] * h, d]);
         let (square, half) = (self.square(), 10i32);
         let mid = [0, 1].map(|i| ((self.frame.0[i] + self.frame.1[i]) * 0.5 / square).round());
-        let ground = bytes(inks.ground);
-        for i in -half..=half {
+        let ground = bytes(inks.ground.unwrap_or_default());
+        for i in inks.ground.iter().flat_map(|_| -half..=half) {
             let (i, far) = (i as f32, half as f32);
             let ends = [[[i, -far], [i, far]], [[-far, i], [far, i]]];
             for line in ends {
@@ -406,7 +411,7 @@ impl Body {
                 }
             }
         }
-        let background = (surface == Surface::SeeThrough).then(|| canvas.rgba.clone());
+        let background = (surface == Surface::SeeThrough && inks.ground.is_some()).then(|| canvas.rgba.clone());
         let edges = (surface == Surface::Triangles).then(|| bytes(crate::ui::kit::tokens::MESH_EDGE));
         let forward = camera.forward();
         for (n, piece) in self.pieces.iter().enumerate() {
@@ -440,7 +445,9 @@ impl Body {
             }
         }
         if let Some(background) = background {
-            canvas.reveal_background(&background, 0.55);
+            canvas.reveal_background(&background, SEEN_THROUGH);
+        } else if surface == Surface::SeeThrough {
+            canvas.fade(SEEN_THROUGH);
         }
         canvas
     }
@@ -702,8 +709,13 @@ mod tests {
         let ground = on_level(&camera, 1.0, camera.project([3.0, -2.0, 0.0], 1.0).unwrap(), 0.0).unwrap();
         assert!((ground[0] - 3.0).abs() < 1e-2 && (ground[1] + 2.0).abs() < 1e-2, "{ground:?}");
         assert!(body.at(&camera, 1.0, [0.0, 0.0]).is_none());
-        let shown = body.picture(&camera, [100, 100], Inks { ground: [1.0; 4], picked: [0.0, 0.0, 1.0, 0.3] });
+        let shown = body.picture(&camera, [100, 100], Inks { ground: Some([1.0; 4]), picked: [0.0, 0.0, 1.0, 0.3] });
         assert!(shown.covered(BACKGROUND) > 500);
+        // With no lines of its own, only the pieces cover the grid.
+        let bare = body.picture_as(&camera, [100, 100], Inks { ground: None, picked: [0.0, 0.0, 1.0, 0.3] }, Surface::SeeThrough);
+        let alphas = |a: u8| bare.cutout(BACKGROUND).chunks_exact(4).filter(|p| p[3] == a).count();
+        assert_eq!(alphas(0) + alphas(140), 100 * 100);
+        assert!(alphas(0) > 0 && alphas(140) > 0);
     }
 
     #[test]

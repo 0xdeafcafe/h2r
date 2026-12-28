@@ -53,6 +53,12 @@ impl Loaded {
         self.facts.triangles
     }
 
+    /// Whether a picture lies on every part of it: its corners say where on
+    /// the picture they are, and not all at one place.
+    pub(crate) fn paintable(&self) -> bool {
+        !self.scene.meshes.is_empty() && self.scene.meshes.iter().all(|m| m.uvs.len() == m.positions.len() && m.uvs.windows(2).any(|w| w[0] != w[1]))
+    }
+
     /// How long, wide and tall it is, in world units.
     pub(crate) fn size(&self) -> [f32; 3] {
         shape::whole(&self.shapes).map_or([0.0; 3], |b| b.size())
