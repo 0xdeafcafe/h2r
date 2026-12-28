@@ -106,6 +106,9 @@ impl Pictures {
     pub(crate) fn upload_rows(&mut self, mut upload: impl FnMut(usize, &Arc<Picture>) -> Option<TextureId>) {
         let Some(atlas) = &self.atlas else { return };
         for (i, layer) in self.layers.iter_mut().enumerate() {
+            if layer.eye.is_none() && layer.fallback.is_none() && !atlas.parts[i].mask.contains(&255) {
+                continue;
+            }
             let pic = layer.eye.as_ref().unwrap_or_else(|| {
                 layer.fallback.get_or_insert_with(|| Arc::new(shape(&atlas.parts[i].mask)))
             });
@@ -192,5 +195,47 @@ fn marker(rgba: &mut [u8], at: [f32; 2], [fx, fy, _]: [f32; 3]) {
             let n = 4 * ((y+dy) as usize * SIDE + (x+dx) as usize);
             rgba[n..n+4].copy_from_slice(if inside(0.) { &[255; 4] } else { &BACK });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use level_view::atlas::Part;
+
+    #[test]
+    fn bsp_map_stacks_real_colours_and_never_tints_outside_the_floor() {
+        let n = 25 * SIDE + 25;
+        let part = |pixels: &[usize]| {
+            let mut mask = vec![0; SIDE * SIDE];
+            for &i in pixels { mask[i] = 255; }
+            Part { mask, ..Part::default() }
+        };
+        let atlas = Atlas {
+            parts: vec![part(&[n, n+1]), part(&[n+1, n+2])], ..Default::default()
+        };
+        let layer = |rgb: [u8; 4]| Layer {
+            overhead: Some(rgb.repeat(SIDE * SIDE)), ..Default::default()
+        };
+        let layers = [layer([200, 80, 60, 255]), layer([60, 90, 150, 255])];
+        let mut pose = Pose {
+            current: Some(0), hover: None, eye: [0.; 3], forward: [1., 0., 0.],
+        };
+        let pixel = |rgba: &[u8], i: usize| [0,1,2,3].map(|k| rgba[i * 4 + k]);
+        let base = draw(&atlas, &layers, &pose);
+        assert_eq!(pixel(&base, n+1), [200, 80, 60, 255]);
+        assert_eq!(pixel(&base, n+2), [29, 29, 29, 255]);
+        pose.hover = Some(1);
+        let lit = draw(&atlas, &layers, &pose);
+        for (i, (a, b)) in base.chunks_exact(4).zip(lit.chunks_exact(4)).enumerate() {
+            if a != b { assert!(i == n+1 || i == n+2); }
+        }
+        assert_eq!(pixel(&lit, n+1), ACCENT);
+        assert_eq!(pixel(&lit, n+2), ACCENT);
+        assert_eq!(pixel(&lit, n+3), BACK);
+        pose.current = Some(1);
+        pose.hover = None;
+        let swapped = draw(&atlas, &layers, &pose);
+        assert_eq!(pixel(&swapped, n+1), [60, 90, 150, 255]);
     }
 }
