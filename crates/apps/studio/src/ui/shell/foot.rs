@@ -155,7 +155,7 @@ impl Studio {
         }
         let playing = app.pairing.input.captured();
         if playing {
-            let player = agent_proto::pad::PadParams::default().player + 1;
+            let player = agent_proto::PadParams::default().player + 1;
             cells.push(Cell { acts: false, ..Cell::new(Does::Nothing, "status-controller", format!("Controller {player}"), "The game's controller port for Studio's captured input") });
             if let Some(fps) = app.picture_fps().filter(|fps| fps.is_finite()) {
                 if !said.cells.iter().any(|cell| cell.id == "world-fps") {

@@ -304,7 +304,7 @@ impl<'ui> Dock<'ui> {
     }
 
     /// What the edges leave.
-    pub(crate) fn rest(self) -> Area {
+    pub(crate) fn rest(&self) -> Area {
         self.left
     }
 

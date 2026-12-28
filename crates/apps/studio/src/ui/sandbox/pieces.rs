@@ -18,7 +18,7 @@ use crate::ui::kit::card::Card;
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TextField};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::layout::{self, Area, Dock, Len, Pad, Stick};
+use crate::ui::kit::layout::{self as place, Area, Dock, Len, Pad, Stick};
 use crate::ui::kit::row::{Row, Rows};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -486,7 +486,7 @@ fn placement(ui: &Ui, session: &mut HudSession, widget: &Widget, original: &Widg
 }
 
 fn columns(ui: &Ui, width: f32, mut draw: impl FnMut(usize, &Ui, f32)) {
-    layout::across(ui, [width, size::field()], &[Len::REST; 2], space::FIELD, |axis, cell| {
+    place::across(ui, [width, size::field()], &[Len::REST; 2], space::FIELD, |axis, cell| {
         draw(axis, ui, cell.width());
     });
 }
@@ -695,7 +695,7 @@ fn vital_presets(ui: &Ui, input: u8, base: &HudState) -> Option<HudState> {
     let button = |n: usize| Button::new(presets[n].0, presets[n].1, "Sets this level in the preview");
     let sizes: [_; 5] = std::array::from_fn(|n| [button(n).natural(ui), size::button()]);
     let mut next = None;
-    layout::flow(ui, ui.content_region_avail()[0], [space::tab(), space::FIELD], &sizes, |n, area| {
+    place::flow(ui, ui.content_region_avail()[0], [space::tab(), space::FIELD], &sizes, |n, area| {
         if button(n).width(area.width()).show(ui) {
             next = Some(set_vital(base, input, presets[n].2));
         }
@@ -725,7 +725,7 @@ fn samples(cx: &mut Cx<'_, '_>) {
     let current = frame.input(input).0;
     let gap = space::edge();
     Area::here(ui, cx.room).pad(Pad::all(gap)).scroll(ui, "sandbox-samples", |column| {
-        column.put(|width| layout::tiles(
+        column.put(|width| place::tiles(
             ui, width, [SAMPLE_SIZE[0], SAMPLE_SIZE[1] + size::row()], gap, examples.len(),
             |i, tile| {
                 let (label, value) = examples[i];
@@ -827,7 +827,7 @@ fn preview_state(cx: &mut Cx<'_, '_>, game: usize) {
             [check_width("As the game"), size::button()],
             [size::TOOL, size::TOOL],
         ];
-        layout::flow(ui, width, [space::tab(), space::FIELD], &sizes, |control, _| match control {
+        place::flow(ui, width, [space::tab(), space::FIELD], &sizes, |control, _| match control {
             0 => {
                 let mut zoomed = next.zoomed;
                 if button::check(ui, "sight-enabled", &Tip::new("Sight", "Look through the weapon's sight"), &mut zoomed, false, None) {

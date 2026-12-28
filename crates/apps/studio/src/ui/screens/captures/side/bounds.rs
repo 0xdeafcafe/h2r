@@ -5,12 +5,12 @@ use dear_imgui_rs::{Key as K, MouseButton, Ui};
 use crate::app::App;
 use crate::app::films::{self, ClipRow, FilmRow, Key};
 use crate::ui::interact;
-use crate::ui::kit::feedback::Level;
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::{form::Property, number};
 use crate::ui::kit::tips::{Bound, Tip};
 
-use super::{fact, said};
+use super::fact;
 
 #[derive(Default)]
 pub(super) struct Bounds {
@@ -98,7 +98,7 @@ impl Bounds {
         let duration = preview[1].saturating_sub(preview[0]) as f64 / tps;
         fact(ui, "captures-clip-long", "Length", "How long it plays", &films::clock(duration));
         if self.problem.is_some() {
-            said(ui, Level::Warning, "The clip could not be trimmed. Point at either time for details.");
+            feedback::explain(ui, Level::Warning, "The clip could not be trimmed. Point at either time for details.", ui.content_region_avail()[0]);
         }
     }
 }

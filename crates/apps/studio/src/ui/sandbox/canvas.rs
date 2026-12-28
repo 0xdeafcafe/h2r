@@ -55,7 +55,7 @@ pub(super) fn vital_samples(cx: &mut Cx<'_, '_>, states: [HudState; 4]) -> [Opti
         let mut cache = cache.borrow_mut();
         if cache.as_ref().is_none_or(|old| old.source != source || old.widget != *widget || old.states != states) {
             let widget = widget.clone();
-            let pictures = std::array::from_fn(|i| vital_sample(session, key, &states[i]));
+            let pictures = std::array::from_fn(|i| vital_sample(&mut *session, key, &states[i]));
             *cache = Some(Samples { source, widget, states, pictures });
         }
         std::array::from_fn(|i| {

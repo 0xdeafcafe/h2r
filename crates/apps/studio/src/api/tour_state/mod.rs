@@ -206,7 +206,7 @@ impl StandIns {
                 )
                 .map_err(failed)?;
             }
-            Ok(())
+            Ok::<(), agent_proto::RpcError>(())
         })?;
         app.packages_changed();
         Ok(())

@@ -301,7 +301,7 @@ fn start(app: &mut App, form: &NewMapForm, actions: &mut Vec<Action>) {
             }
         }
         6 => app.new_shots(),
-        7 => actions.push(Action::ChooseEditTarget(working_package::EditChoice::New(form.package.clone()))),
+        7 => actions.push(Action::ChooseEditTarget(crate::app::EditChoice::New(form.package.clone()))),
         _ => unreachable!(),
     }
 }
