@@ -143,7 +143,7 @@ impl<'a> Dialog<'a> {
             head(ui, self.title, self.close_id, &bounds, self.frame);
             let d = Body {
                 ui, id: ui.get_id(self.id).raw(), bounds, frame: self.frame, lead: self.lead, under: true, close: false, appearing: false,
-                escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
+                escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(), inline_error: Default::default(),
             };
             draw(&d);
         });
@@ -197,18 +197,13 @@ impl<'a> Dialog<'a> {
         let _density = t::density::density(ui, t::density::Density::Comfortable);
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         let under = covered(ui);
-        let at = ui.window_pos();
-        let window = ui.window_size();
-        let end = [at[0] + window[0], at[1] + window[1]];
-        self.frame.shadow(at, end);
         let close = head(ui, self.title, self.close_id, &bounds, self.frame);
         let d = Body {
             ui, id, bounds, frame: self.frame, lead: self.lead, under, close, appearing: ui.is_window_appearing(),
-            escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(),
+            escaped: Cell::new(false), foot: Cell::new(false), accept: Cell::new(false), note: Default::default(), inline_error: Default::default(),
         };
         let done = draw(&d);
         let cancel = if !d.foot.get() { d.dismiss() } else { d.cancelled() };
-        line(&theme::paint(), at, end, self.frame.border());
         if done || cancel {
             forget(id);
             ui.close_current_popup();
@@ -269,6 +264,7 @@ pub(crate) struct Body<'a> {
     foot: Cell<bool>,
     accept: Cell<bool>,
     note: std::cell::RefCell<String>,
+    inline_error: std::cell::RefCell<String>,
 }
 
 impl Body<'_> {
@@ -308,34 +304,39 @@ impl Body<'_> {
 
     /// A compact list of kinds beside a scrolling form. The body and its
     /// footer keep the same owners for Return, Escape and first-field focus.
-    pub(crate) fn categories(&self, id: &str, choices: &[(&str,Icon,&str)], current: usize,
-        draw: impl FnOnce(usize)) -> usize {
+    pub(crate) fn categories(
+        &self, id: &str, choices: &[(&str, Icon, &str)], current: usize,
+        draw: impl FnOnce(usize),
+    ) -> usize {
         let ui = self.ui;
-        let [x,y] = ui.cursor_screen_pos();
+        let [x, y] = ui.cursor_screen_pos();
         let width = self.width();
-        let left = (width * 0.24).round().clamp(100.0,170.0).min(width * 0.4);
-        let gap = size::dialog_column();
-        let height = (self.bounds.body_max - 2.0 * size::dialog_inset()).clamp(130.0, 12.0 * size::dialog_row());
+        let left = NEW_KIND_RAIL.min(width * 0.4);
+        let gap = size::dialog_column().min(width - left);
+        let p = size::dialog_border();
+        let room = self.bounds.body_max - self.frame.body_top() - size::dialog_inset();
+        let height = (choices.len() as f32 * size::DIALOG_KIND_ROW + 2.0 * p).min(room).max(1.0);
         let mut selected = current.min(choices.len().saturating_sub(1));
         let mut in_list = !ui.is_any_item_active() && !ui.is_any_item_focused();
-        let list_h = height.min(choices.len() as f32 * size::dialog_row());
         let dl = theme::paint();
-        fill(&dl, [x, y], [x + left, y + list_h], t::DIALOG_WELL);
-        super::touch::scroll(ui,&format!("##{id}-choices"),[left,list_h],|| {
-            super::touch::tight(ui,|| {
-                for (i,&(name,icon,does)) in choices.iter().enumerate() {
-                    let hit = Row::new(&format!("{id}-kind-{i}"),name).icon(icon).list()
-                        .selected(i==current,true).does(does).pick(ui);
+        fill(&dl, [x, y], [x + left, y + height], t::DOCUMENT);
+        line(&dl, [x, y], [x + left, y + height], t::LINE);
+        ui.set_cursor_screen_pos([x + p, y + p]);
+        let rail = [(left - 2.0 * p).max(1.0), (height - 2.0 * p).max(1.0)];
+        super::touch::scroll(ui, &format!("##{id}-choices"), rail, || {
+            super::touch::tight(ui, || {
+                for (i, &(name, icon, does)) in choices.iter().enumerate() {
+                    let hit = Row::new(&format!("{id}-kind-{i}"), name).icon(icon).list()
+                        .selected(i == current, true).does(does).pick_kind(ui);
                     in_list |= hit.at.focused;
                     if hit.clicked || hit.opened { selected = i; }
                 }
             });
         });
-        line(&dl, [x, y], [x + left, y + list_h], t::FIELD_LINE);
         if in_list { selected = self.step(selected, choices.len()); }
-        ui.set_cursor_screen_pos([x+left+gap,y]);
-        super::touch::scroll(ui,&format!("##{id}-form-{selected}"),[(width-left-gap).max(1.0),height],|| draw(selected));
-        end_at(ui,[x,y+height+space::edge()]);
+        ui.set_cursor_screen_pos([x + left + gap, y]);
+        super::touch::scroll(ui, &format!("##{id}-form-{selected}"), [(width - left - gap).max(1.0), height], || draw(selected));
+        end_at(ui, [x, y + height + space::edge()]);
         selected
     }
 
@@ -369,17 +370,18 @@ impl Body<'_> {
         let icon = size::dialog_close();
         let left = icon + size::dialog_column();
         let w = (self.width() - left).max(1.0);
-        icon::draw_at(ui, Icon::Warning, [x, y], icon, 1.0);
+        icon::draw_at(ui, Icon::Warning, [x, y + WARNING_GLYPH_TOP], icon, 1.0);
         ui.set_cursor_screen_pos([x + left, y]);
         {
             let _font = words::push_bold(ui);
             words::paragraph(ui, question, t::TEXT, w);
         }
         if !detail.is_empty() {
-            ui.set_cursor_screen_pos([x + left, ui.item_rect_max()[1]]);
+            let top = ui.item_rect_max()[1].max(y + size::dialog_line_h());
+            ui.set_cursor_screen_pos([x + left, top]);
             words::paragraph(ui, detail, t::DIALOG_LABEL, w);
         }
-        end_at(ui, [x, ui.item_rect_max()[1].max(y + icon) + space::edge()]);
+        end_at(ui, [x, ui.item_rect_max()[1].max(y + WARNING_GLYPH_TOP + icon) + space::edge()]);
     }
 
     pub(crate) fn progress(&self, fraction: Option<f32>, remaining: &str) {
@@ -406,28 +408,36 @@ impl Body<'_> {
     }
 
     pub(crate) fn starter_slot(&self) {
-        let top = 2.0 * (size::dialog_control() + space::icon());
+        let top = 2.0 * (size::dialog_control() + space::edge());
         self.space((top - self.ui.cursor_pos()[1]).max(0.0));
     }
 
     /// Keep the destination below the space for three fields, a starter
     /// preview and its options, even for kinds without a picture.
     pub(crate) fn destination_slot(&self) {
-        let rows = 4.0 * (size::dialog_control() + space::icon());
-        let top = rows + super::form::source_height() + space::icon();
+        let rows = 4.0 * (size::dialog_control() + space::edge());
+        let top = rows + super::form::source_height() + space::edge();
         self.space((top - self.ui.cursor_pos()[1]).max(0.0));
     }
 
     pub(crate) fn error(&self, why: &str) {
+        self.error_in(why, self.width());
+    }
+
+    fn error_in(&self, why: &str, width: f32) {
         #[cfg(test)]
         super::audit::form_error(why);
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let left = size::ICON + space::icon();
-        let w = (self.width() - left).max(1.0);
-        icon::draw(ui, Icon::Error, [x, y]);
+        let left = ERROR_GLYPH + ERROR_GAP;
+        let w = (width - left).max(1.0);
+        let top = mid(y, ui.text_line_height(), ERROR_GLYPH);
+        icon::draw_at(ui, Icon::Error, [x, top], ERROR_GLYPH, 1.0);
         ui.set_cursor_screen_pos([x + left, y]);
         words::paragraph(ui, why, t::DIALOG_ERROR, w);
+        if ui.is_item_visible() {
+            self.inline_error.replace(why.to_owned());
+        }
     }
 
     pub(crate) fn input(&self, label: &str, id: &str, tip: Tip<'_>, hint: &str, value: &mut String, error: Option<&str>) -> bool {
@@ -443,7 +453,7 @@ impl Body<'_> {
             if let Some(why) = error.filter(|_| reviewed) {
                 line(&theme::paint(), at, [at[0] + w, at[1] + size::dialog_control()], t::DIALOG_DANGER);
                 ui.set_cursor_screen_pos([at[0], at[1] + size::dialog_control() + space::icon()]);
-                self.error(why);
+                self.error_in(why, w);
             }
             changed
         })
@@ -529,7 +539,8 @@ impl Body<'_> {
 
     /// A click moves the cursor. A double click also runs the main action.
     pub(crate) fn pick(&self, row: Row<'_>, selected: bool) -> bool {
-        let hit = row.list().selected(selected, true).pick(self.ui);
+        let row = row.list().selected(selected, true);
+        let hit = if self.frame == Frame::Open { row.pick_picture(self.ui) } else { row.pick(self.ui) };
         if hit.opened {
             self.accept.set(true);
         }
@@ -549,9 +560,9 @@ impl Body<'_> {
     pub(crate) fn editable_list(&self, id: &str, rows: usize, issue: Option<&str>, draw: impl FnOnce()) {
         let extra = issue.map_or(0.0, |why| {
             let frame = 4.0 * size::dialog_border();
-            let left = 2.0 * (space::edge() + size::ICON) + space::icon();
-            let room = (self.width() - frame - left).max(1.0);
-            self.ui.calc_text_size_with_opts(why, false, room)[1] + space::edge()
+            let insets = 3.0 * space::edge() + size::ICON + ERROR_GLYPH + ERROR_GAP;
+            let room = (self.width() - frame - insets).max(1.0);
+            self.ui.calc_text_size_with_opts(&crate::plain::shown(why), false, room)[1] + space::edge()
         });
         self.well(id, list_height(rows, true) - 4.0 * size::dialog_border() + extra, draw);
     }
@@ -578,7 +589,7 @@ impl Body<'_> {
         let bottom = if let Some(why) = issue.filter(|_| !changed) {
             line(&theme::paint(), at, [at[0] + width, at[1] + size::dialog_control()], t::DIALOG_DANGER);
             ui.set_cursor_screen_pos([x + left, y + h]);
-            self.error(why);
+            self.error_in(why, width);
             ui.item_rect_max()[1] + space::edge()
         } else {
             y + h
@@ -629,30 +640,38 @@ impl Body<'_> {
     ) {
         let ui = self.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let height = self.preview_height().min(size::dialog_row() * 12.0);
-        let w = (self.width() - size::PANE_GAP).max(2.0);
-        let usual = size::dialog_preview().min(w * 0.5);
+        let open = self.frame == Frame::Open;
+        let border = size::dialog_border();
+        let (gap, preferred, max_height, inset) = if open {
+            (size::dialog_column(), OPEN_PREVIEW, size::DIALOG_KIND_ROW * OPEN_VISIBLE_ROWS + 2.0 * border, border)
+        } else {
+            (size::PANE_GAP, size::dialog_preview(), size::dialog_row() * 12.0, 2.0 * border)
+        };
+        let height = self.preview_height().min(max_height);
+        let w = (self.width() - gap).max(2.0);
+        let usual = preferred.min(w * 0.5);
         let ends = [usual.min(w * 0.35), (w - usual).max(usual)];
         let mut right = side.unwrap_or(usual).clamp(ends[0], ends[1]);
         let left = w - right;
         let pane = |id: &str, x: f32, width: f32, part, draw: &mut dyn FnMut(PreviewPane, [f32; 2])| {
             let at = [x, y];
             let end = [x + width, y + height];
-            let p = size::dialog_border() * 2.0;
-            let size = [(width - 2.0 * p).max(1.0), (height - 2.0 * p).max(1.0)];
+            let size = [(width - 2.0 * inset).max(1.0), (height - 2.0 * inset).max(1.0)];
             let dl = theme::paint();
-            fill(&dl, at, end, t::DIALOG_WELL);
-            line(&dl, at, end, t::FIELD_LINE);
-            ui.set_cursor_screen_pos([x + p, y + p]);
+            let [well, edge] = if open { [t::DOCUMENT, t::LINE] } else { [t::DIALOG_WELL, t::FIELD_LINE] };
+            fill(&dl, at, end, well);
+            line(&dl, at, end, edge);
+            ui.set_cursor_screen_pos([x + inset, y + inset]);
             super::touch::scroll(ui, id, size, || draw(part, size));
         };
         pane(ids[0], x, left, PreviewPane::Choices, &mut draw);
-        ui.set_cursor_screen_pos([x + left, y]);
+        let divider = mid(x + left, gap, size::PANE_GAP);
+        ui.set_cursor_screen_pos([divider, y]);
         let splitter = super::pane::Splitter { id: ids[1], upright: true, length: height, after: true, usual: &[usual], ends };
         if splitter.show(ui, &mut right) {
             *side = Some(right);
         }
-        pane(ids[2], x + left + size::PANE_GAP, w - left, PreviewPane::Detail, &mut draw);
+        pane(ids[2], x + left + gap, w - left, PreviewPane::Detail, &mut draw);
         end_at(ui, [x, y + height + space::edge()]);
     }
 
@@ -716,7 +735,7 @@ impl Body<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let (w, h) = (self.bounds.width, self.bounds.foot);
         let dl = theme::paint();
-        let [min_width, control_height] = self.frame.footer_button();
+        let control_height = size::dialog_control();
         let [background, rule] = self.frame.footer_fill();
         let rule_height = size::dialog_border();
         fill(&dl, [x, y], [x + w, y + h], background);
@@ -726,8 +745,7 @@ impl Body<'_> {
         let room = (w - inset * 2.0).max(1.0);
         let measured = buttons.iter().map(|(what, b)| {
             let b = b.foot();
-            let b = if self.frame.uses_large_buttons() { b.big() } else { b };
-            (*what, b, b.natural(ui).max(min_width))
+            (*what, b, b.natural(ui).max(size::dialog_min_button()))
         });
         let gaps = buttons.len().saturating_sub(1) as f32 * gap;
         let wanted = measured.clone().map(|(_, _, w)| w).sum::<f32>();
@@ -738,6 +756,8 @@ impl Body<'_> {
         let reason = buttons.iter().find(|(role, _)| *role == Foot::Does).and_then(|(_, b)| b.reason())
             .or_else(|| split.then(|| buttons.iter().find_map(|(_, b)| b.reason())).flatten());
         let note = self.note.borrow();
+        let inline = self.inline_error.borrow();
+        let reason = reason.filter(|why| *why != inline.as_str());
         let message = reason.unwrap_or(if split { "" } else { note.as_str() });
         let offset = if split { measured.clone().next().map_or(0.0, |(_, _, width)| width * scale + gap) } else { 0.0 };
         let start = x + inset + offset;
@@ -810,3 +830,10 @@ mod choice;
 mod frame;
 pub(crate) use choice::Choice;
 use frame::Frame;
+
+const WARNING_GLYPH_TOP: f32 = 1.0;
+const ERROR_GLYPH: f32 = 14.0;
+const ERROR_GAP: f32 = 6.0;
+const NEW_KIND_RAIL: f32 = 156.0;
+const OPEN_PREVIEW: f32 = 312.0;
+const OPEN_VISIBLE_ROWS: f32 = 7.0;
