@@ -215,7 +215,6 @@ impl Screen for Document {
         let ui = cx.ui;
         let at = room(cx);
         let app = &mut *cx.app;
-        let studio = &mut *cx.studio;
         if app.pairing.input.captured() && !app.game_window.popped() && app.frame.panes.rect("world").is_none() {
             app.pairing.input.request_release();
         }
@@ -233,7 +232,7 @@ impl Screen for Document {
             _ => match app.visible_doc() {
                 Some(doc @ Doc::SourceAsset(_)) => {
                     kit::pane::window::inset(ui, "##source-item", at.size, || {
-                        crate::ui::source_view::draw(ui, app, doc, cx.actions, &mut studio.play.play, &studio.grip_view);
+                        crate::ui::source_view::draw(ui, app, doc);
                     });
                 }
                 _ => unavailable(cx),

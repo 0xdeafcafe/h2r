@@ -1,10 +1,10 @@
 //! A package item shown from its authored source before it is in a map
-//! (`Doc::SourceAsset`): a tag's YAML, a model's wires, a VR grip.
+//! (`Doc::SourceAsset`): a tag's YAML or a model's wires.
 //! The Bench shows it while it has no address on the chain.
 use dear_imgui_rs::Ui;
 
 use crate::app::assets;
-use crate::app::{Action, App};
+use crate::app::App;
 use crate::theme;
 use crate::ui::states;
 
@@ -12,9 +12,6 @@ pub(super) fn draw(
     ui: &Ui,
     app: &mut App,
     doc: crate::app::Doc,
-    actions: &mut Vec<Action>,
-    play: &mut crate::play::Play,
-    grip: &super::vr_grip::GripView,
 ) {
     use assets::SourceView;
     let Some(source) = app.source_asset(doc) else { return };
@@ -39,9 +36,7 @@ pub(super) fn draw(
             });
         }
         SourceView::Model(mesh) => model_view(ui, mesh),
-        SourceView::VrGrip(_) => super::vr_grip::draw(ui, app, doc, actions, play, grip),
-        // The Picture screen's (`screens::picture`).
-        SourceView::Picture(_) | SourceView::CampaignEvolved { .. } => {}
+        SourceView::Picture(_) | SourceView::VrGrip(_) | SourceView::CampaignEvolved { .. } => {}
     }
 }
 

@@ -504,8 +504,8 @@ that change the tag (`ui/tags/receipt.rs`).
 | **Save again** | Retries the remaining edits after a failure |
 | **Close** | Closes the menu and keeps the result in Changes |
 
-A recovered map has one **Unsaved draft for this map** row with its
-change count. **Restore draft** restores one undo step per change
+A recovered level has a **Recovered draft** cell in its status bar. Its menu
+shows the change count. **Restore draft** restores one undo step per change
 (`App::restore_draft`). **Discard draft** leaves the packages alone
 (`App::discard_draft`).
 

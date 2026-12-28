@@ -101,6 +101,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(profiler::Profiler::default()),
         Box::new(running::Running::default()),
         Box::new(vr::Vr::default()),
+        Box::new(super::vr_grip::Grip),
         Box::new(devices::Devices::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),

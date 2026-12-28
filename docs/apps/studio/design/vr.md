@@ -94,6 +94,12 @@ game's own VR and Video settings, which the game keeps.
 
 ## Weapons
 
+Opening a VR pose item from a package shows its own stage and Hand, Support,
+Barrel and Arms panes. Its toolbar has Undo, Redo, Save, Draft, Game, Diff and
+Preview contact. The pose saves to a package. Game and Diff need a paired game
+and use the capture of the weapon named in the pose.
+
+
 The left eye of the paired game sits beside a stand-in. The eye shows
 what the player holds. Selecting a weapon changes the stand-in and Grip.
 **Give it to the player** is a separate action. Without a stream, the desk
