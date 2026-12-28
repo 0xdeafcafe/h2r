@@ -218,7 +218,7 @@ fn atlas_frames_stay_with_their_image_and_repeated_frames_share_one_rect() {
 
 #[test]
 fn an_interrupted_build_reuses_completed_frames_and_never_switches_a_partial_index() -> Result<()> {
-    use crate::{Pack, Settings, run};
+    use crate::{Inference, ModelControl, Pack, Settings, run};
     use std::cell::Cell;
     let dir = tempfile::tempdir()?;
     let disc = dir.path().join("test.map");
@@ -227,7 +227,11 @@ fn an_interrupted_build_reuses_completed_frames_and_never_switches_a_partial_ind
     std::fs::write(&disc, invented(false))?;
     std::fs::write(&sibling, vec![9; 0x280])?;
     let settings = Settings::default();
-    let estimate = run(&disc, &data, &settings, false, || false, |_| {})?;
+    // The default filters run here, so a job that starts the model is a fault.
+    let program = || -> Result<std::path::PathBuf> { anyhow::bail!("The model was started") };
+    let control = ModelControl::default();
+    let inference = Inference { program: &program, control: &control };
+    let estimate = run(&disc, &data, &settings, false, &inference, || false, |_| {})?;
     assert_eq!(estimate.all.images, 2);
     assert!(!data.exists());
     let stop = Cell::new(false);
@@ -237,19 +241,20 @@ fn an_interrupted_build_reuses_completed_frames_and_never_switches_a_partial_ind
             &data,
             &settings,
             true,
+            &inference,
             || stop.get(),
             |p| stop.set(p.visited == 2)
         )
         .is_err()
     );
     assert!(Pack::preview(&data)?.is_none());
-    let done = run(&disc, &data, &settings, true, || false, |_| {})?;
+    let done = run(&disc, &data, &settings, true, &inference, || false, |_| {})?;
     assert_eq!((done.written, done.reused), (1, 1));
     let pack = Pack::preview(&data)?.unwrap();
     let old = pack.lookup("test", "invented/marker", 1)?.unwrap();
     assert_eq!(old.width, 8);
     std::fs::write(sibling, vec![160; 0x280])?;
-    let changed = run(&disc, &data, &settings, true, || false, |_| {})?;
+    let changed = run(&disc, &data, &settings, true, &inference, || false, |_| {})?;
     assert_eq!((changed.written, changed.reused), (1, 1));
     let new = Pack::preview(&data)?
         .unwrap()
