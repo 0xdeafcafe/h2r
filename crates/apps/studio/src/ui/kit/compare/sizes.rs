@@ -3,11 +3,15 @@
 use super::{Compare, Lies, Over, Sight, end_at, fill, label, line, size, space, split, square, t, tips, touch};
 use crate::theme;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::touch::text;
+use crate::ui::kit::touch::{glass, text};
 use dear_imgui_rs::{Key, TextureId, Ui};
 
 const NAMES: [&str; 3] = ["Original", "2×", "4×"];
 const TILE: u32 = 512;
+const LOUPE_SIDE: f32 = 144.0;
+const LOUPE_MIN: f32 = 40.0;
+const LOUPE_GAP: f32 = space::ICON;
+const LOUPE_PAD: f32 = space::EDGE;
 type Box2 = [[f32; 2]; 2];
 
 pub(crate) struct Sizes {
@@ -23,7 +27,7 @@ pub(crate) struct Sizes {
 impl Default for Sizes {
     fn default() -> Self {
         Self {
-            sight: Sight::default(),
+            sight: Sight { line: 1.0 / 3.0, cover: false, ..Sight::default() },
             second: 2.0 / 3.0,
             point: [0.5; 2],
             loupe: true,
@@ -121,23 +125,20 @@ impl Sizes {
             if on.hovered { tips::withdraw(); }
             let centre = [0, 1].map(|i| lies.a[i] + self.point[i] * (lies.b[i] - lies.a[i]));
             cross(centre);
-            let side = ((room[0] - 2.0 * space::EDGE) / 3.0).min(room[1] * 0.32).min(144.0).floor();
-            if side >= 40.0 {
-                let gap = space::ICON;
-                let extent = [3.0 * side + 4.0 * gap, side + size::ROW + 2.0 * gap];
+            if let Some((side, extent)) = loupe_size(room) {
                 let corner = [0, 1].map(|i| {
                     let after = centre[i] + space::EDGE * 2.0;
                     let before = centre[i] - extent[i] - space::EDGE * 2.0;
                     let at = if after + extent[i] <= on.max[i] { after } else { before };
                     at.max(on.min[i]).min(on.max[i] - extent[i]).round()
                 });
-                fill(&dl, corner, [corner[0] + extent[0], corner[1] + extent[1]], t::WINDOW);
+                glass(&dl, corner, [corner[0] + extent[0], corner[1] + extent[1]]);
                 for i in 0..3 {
-                    let left = corner[0] + gap + i as f32 * (side + gap);
-                    let top = corner[1] + gap;
+                    let left = corner[0] + LOUPE_PAD + i as f32 * (side + LOUPE_GAP);
+                    let top = corner[1] + LOUPE_PAD;
                     let view = [[left, top], [left + side, top + side]];
                     let mid = [left + side * 0.5, top + side * 0.5];
-                    text(ui, &dl, left, top + side, size::ROW, side, t::TEXT, NAMES[i]);
+                    text(ui, &dl, left, top + side, size::CHIP, side, t::TEXT, NAMES[i]);
                     if let Some(own) = sizes[i] {
                         let frame = [0.0, 1.0].map(|end| {
                             [0, 1].map(|axis| {
@@ -148,7 +149,7 @@ impl Sizes {
                         tiles(ui, view, frame, own, pixels, |r| fetch(i, r));
                         cross(mid);
                     } else {
-                        text(ui, &dl, left + gap, top, side, side - gap, t::DIM, "Waiting");
+                        text(ui, &dl, left + LOUPE_GAP, top, side, side - 2.0 * LOUPE_GAP, t::DIM, "Waiting");
                     }
                     line(&dl, view[0], view[1], t::FIELD_LINE);
                 }
@@ -157,6 +158,17 @@ impl Sizes {
         on.ring(ui, &dl, false);
         end_at(ui, [on.min[0], on.max[1]]);
     }
+}
+
+fn loupe_size([width, height]: [f32; 2]) -> Option<(f32, [f32; 2])> {
+    let horizontal = 2.0 * (LOUPE_PAD + LOUPE_GAP);
+    let vertical = 2.0 * LOUPE_PAD + size::CHIP;
+    let side = ((width - horizontal) / 3.0)
+        .min(height - vertical)
+        .min(height * 0.32)
+        .min(LOUPE_SIDE)
+        .floor();
+    (side >= LOUPE_MIN).then_some((side, [3.0 * side + horizontal, side + vertical]))
 }
 
 fn cross([x, y]: [f32; 2]) {
@@ -205,5 +217,13 @@ mod tests {
     #[test]
     fn splits_use_one_visible_rectangle_after_zooming() {
         assert_eq!(super::edges(80.0, 680.0, [0.25, 0.75]), [80.0, 230.0, 530.0, 680.0]);
+    }
+
+    #[test]
+    fn loupe_padding_and_captions_fit_the_well() {
+        assert_eq!(super::loupe_size([800.0, 600.0]), Some((144.0, [456.0, 184.0])));
+        assert_eq!(super::loupe_size([250.0, 600.0]), Some((75.0, [249.0, 115.0])));
+        assert_eq!(super::loupe_size([140.0, 600.0]), None);
+        assert_eq!(super::loupe_size([800.0, 100.0]), None);
     }
 }
