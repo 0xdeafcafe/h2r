@@ -107,7 +107,7 @@ impl Default for Material {
             form: form::Form::default(),
             code: CodeUi::default(),
             graph_as_form: false,
-            preview_above_graph: true,
+            preview_above_graph: false,
             disc_as_nodes: false,
             curve: false,
             curve_shown: false,
@@ -152,7 +152,8 @@ impl Material {
                     cx.show_pane("problems");
                 }
                 if let Some((node, problems)) = cx.app.shader_graphs.take_pick(id) {
-                    sheet.go(node);
+                    sheet.view.pick([node.0]);
+                    sheet.view.fit(false);
                     cx.show_pane("properties");
                     if problems {
                         cx.show_pane("problems");
@@ -243,7 +244,7 @@ impl Material {
                 }
                 if above {
                     bar::next(ui);
-                    self.preview.light_tool(ui, preview::LIGHT_W);
+                    self.preview.light_tool(ui, preview::LIGHT_W, true);
                 }
             }
         });
@@ -357,7 +358,7 @@ impl Screen for Material {
 
     fn panes(&self, app: &App) -> Vec<Pane> {
         let Some(at) = front(app, app.front_page()).filter(|at| *at != Front::Missing) else { return Vec::new() };
-        let preview = Pane::new("preview", "Preview", Icon::Show, Place::Right);
+        let mut preview = Pane::new("preview", "Preview", Icon::Show, Place::Right);
         let mut properties = Pane::new("properties", "Properties", Icon::Settings, Place::Below).size(size::MATERIAL_FOOT);
         match at {
             Front::Graph(id) => {
@@ -366,6 +367,7 @@ impl Screen for Material {
                 if self.preview_above_graph && started {
                     properties = Pane::new("properties", "Properties", Icon::Settings, Place::Right);
                 } else {
+                    preview.top_height = Some(size::MATERIAL_PREVIEW + size::PANE_TITLE);
                     panes.push(preview);
                 }
                 panes.push(properties);
@@ -411,7 +413,7 @@ impl Screen for Material {
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
-        (place == Place::Left && !self.preview_above_graph).then_some("library")
+        (place == Place::Left).then_some("library")
     }
 
     fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
@@ -583,8 +585,22 @@ mod tests {
         assert!(graph(&app).nodes.len() > 3);
         assert!(h.scene.find("screen-material>###material-start-0").is_err(), "the sheet is in their place");
 
+        let rect = |name| h.scene.find(name).unwrap().0;
+        let library = rect("win:###pane-material-library");
+        let document = rect("win:###screen-material");
+        let preview = rect("win:###pane-material-preview");
+        let properties = rect("win:###pane-material-properties");
+        assert!(library[2] <= document[0] && document[2] <= preview[0]);
+        assert_eq!(preview[0], properties[0]);
+        assert_eq!(preview[3] + size::PANE_GAP, properties[1]);
+        assert_eq!(preview[3] - preview[1], size::MATERIAL_PREVIEW + size::PANE_TITLE);
+        assert!(h.scene.find("pane-material-preview>###material-stage").is_ok());
+        assert!(h.scene.find("screen-material>###material-stage").is_err());
+
         let picked = graph(&app).nodes[0].id.0;
         let inventory = format!("pane-material-nodes>###graph-node-{picked}");
+        app.frame.panes.edit("material").show("nodes", Place::Left);
+        frames(&mut h, &mut app, 2);
         click(&mut h, &mut app, &inventory);
         assert!(h.scene.find(&inventory).is_ok());
         assert_eq!(graph(&app).name, "Metal");

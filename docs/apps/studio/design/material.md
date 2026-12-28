@@ -8,11 +8,11 @@ Tests: `ui::screens::material`, `ui::kit::graph`, `app::object_picture`, `crates
 Switch: none.
 
 ```text
- Nodes        | material tools                       preview controls | Properties
-              | model and ball                                        | selection
- Find a node  |-------------------------------------------------------| values
- node list    | graph                                                 | Pulse
-              |                                                       | Cost
+ Library      | material tools                      | Preview
+              | graph                               | subject and lighting
+ Nodes tab    |                                     |----------------------
+              |                                     | Properties
+              | Problems, when there are findings   | values, Pulse, limits
 ```
 
 **Graph** is for our own materials. A material from the disc opens as a
@@ -52,7 +52,7 @@ The names come from the passes that read each slot
 | Between columns when sorted | 60 |
 | Docked preview | 316 high in the reference layout, including its title and tools |
 | Preview strip above the graph | Up to 292 high, with a ball view up to 352 wide beside the object |
-| Properties below a docked preview | Starts at 448 high |
+| Properties below a docked preview | Fills the rest of the right column |
 | Preview tools | Subject 132, Retail 68, Room 84 |
 | Edit scope | 104 wide |
 | Node picker | 260 wide |
@@ -100,16 +100,19 @@ along the lines, arrows move the picked ones, **F** fits what is picked.
 
 ## Preview
 
-A graph of ours starts with the preview above the graph. **Preview above
-graph** switches between that layout and a pane at the side. Search **Nodes**
-to find and frame a node or the first use of a picture. **Properties** shows
-Cost and the selected Pulse. Pick a texture to
-reveal its extra output channels. Cost counts all nodes, value slots
-including wired defaults, reached picture and sampling mode pairs, and
-named object functions. Surface takes one pass and glow adds another.
-A value buffer change can reuse the program. No GPU duration is estimated.
+A graph of ours fills the document, with **Library** on the left and
+**Preview** above **Properties** on the right. **Preview above graph**
+moves the preview into the document. Search **Nodes**, a tab behind the
+Library, to find and frame a node or the first use of a picture.
+**Properties** shows the selected node's values, the selected Pulse and
+the graph's **Limits**. Pick a texture to reveal its extra output channels.
+Limits count all nodes, value slots including wired defaults, reached
+picture and sampling mode pairs, and named object functions.
 
-An object or sheet keeps a ball beside it. They share the program, clock,
+In the Preview menu, **Drawing cost** shows the passes and what needs to
+compile again after edits. **Ball beside the subject** shows the comparison
+in the docked preview. The wide preview above the graph always shows
+the comparison with an object or sheet. The two share the program, clock,
 light and values. Drag and F turn and frame each separately. Choose a part
 on the object or in Goes on. A selected Pulse shows a filled trace, 96
 points high, around the preview time. Pick a point on it to pause both pictures
@@ -124,9 +127,9 @@ The pane lines up its setting names and fields in two columns.
 |---|---|
 | Shown on | A disc material starts on the first object that has it, one of this level if there is one, and stays on it for the next material it also has. One that is on no object, and a graph of ours, starts on a ball. Or a flat sheet, or any object of the level |
 | Fit | The shape or object fits the pane's aspect ratio |
-| Backdrop | Grid with a contact shadow, an even dark background, or the open level behind a whole disc object. The choice is shared with the Tag and Model previews |
+| Backdrop | A graph starts on an even dark background and offers a grid. Disc materials share the Tag and Model backdrop, including the open level behind a whole object |
 | Light, a disc material | **Lit from** and **Brightness** share the light of the Tag and Model previews. See [the object's light](../level-lights.md#the-light-of-an-objects-picture) |
-| Light, a graph | **Room**, **Sun** or **Night** |
+| Light, a graph | **Room**, **Sun** or **Night**. The bulb switches to even lighting |
 | Drag, wheel | Turns, zooms |
 | Click a part | A graph goes on that part alone; again, on all of it |
 | Play, a graph | Runs the things that move. Off to start, on when a moving node is picked |

@@ -124,7 +124,7 @@ impl Side {
                 Row::new(&format!("material-left-{n}"), line).icon(Icon::Info).does(line).list().show(ui);
             }
         }
-        self.cost(ui, sheet);
+        self.limits(ui, sheet);
     }
 
     fn one(&mut self, cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, at: NodeId, preview: &mut Preview) {
@@ -165,8 +165,10 @@ impl Side {
             if n.kind != Kind::Surface {
                 column.put(|_| self.used_by(ui, &graph, at, sheet));
             }
-            column.put(|_| self.surface(cx, id, &graph));
-            column.put(|_| self.cost(ui, sheet));
+            if n.kind == Kind::Surface {
+                column.put(|_| self.surface(cx, id, &graph));
+            }
+            column.put(|_| self.limits(ui, sheet));
         });
     }
 
@@ -276,9 +278,9 @@ impl Side {
         });
     }
 
-    fn cost(&mut self, ui: &Ui, sheet: &Sheet) {
+    fn limits(&mut self, ui: &Ui, sheet: &Sheet) {
         let Some(cost) = &sheet.cost else { return };
-        if !opens(ui, "material-limits", "Cost", "per draw", &mut self.open[3]) {
+        if !opens(ui, "material-limits", "Limits", "", &mut self.open[3]) {
             return;
         }
         for (id, name, does, now, most) in [
@@ -292,12 +294,6 @@ impl Side {
                 Limit { id, tip, now, most, width }.show(ui);
             });
         }
-        let (passes, does) = if sheet.graph.glows() { ("2 passes", "Surface and glow") } else { ("1 pass", "Surface") };
-        Row::new("material-passes", passes).icon(Icon::Layers).pitch(size::TABLE_ROW).note(does).show(ui);
-        Row::new("material-value-cost", "Change a value").icon(Icon::Curve).pitch(size::TABLE_ROW)
-            .note("Update values only").does(sheet.built.change.unwrap_or("The program stays the same when only the values change")).show(ui);
-        Row::new("material-wire-cost", "Change a wire").icon(Icon::Link).pitch(size::TABLE_ROW)
-            .note("Compile again").does("A different program is compiled when the graph changes").show(ui);
     }
 }
 
