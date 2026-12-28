@@ -18,6 +18,7 @@ use crate::{
 pub(super) enum Catalogue {
     None,
     Converting,
+    Compact,
     Failed,
     States,
     New,
@@ -44,6 +45,21 @@ fn level(stem: &str, title: &str, group: Group, state: LevelState) -> Level {
     }
 }
 
+fn levels(names: &[(&str, &str)], campaign: usize) -> Vec<Level> {
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, &(stem, title))| {
+            let group = if i < campaign {
+                Group::Campaign
+            } else {
+                Group::Multiplayer
+            };
+            level(stem, title, group, LevelState::Opens)
+        })
+        .collect()
+}
+
 fn catalogue(root: &Path) -> Vec<Row> {
     let source = |id: &str, name: &str, place: &str, game, kind, store, levels: Vec<Level>| Row {
         id: id.into(),
@@ -67,26 +83,38 @@ fn catalogue(root: &Path) -> Vec<Row> {
             Game::Halo2,
             Kind::Halo2Xbox,
             None,
-            vec![
-                level(
-                    "beavercreek",
-                    "Beaver Creek",
-                    Group::Multiplayer,
-                    LevelState::Opens,
-                ),
-                level(
-                    "coagulation",
-                    "Coagulation",
-                    Group::Multiplayer,
-                    LevelState::Opens,
-                ),
-                level(
-                    "zanzibar",
-                    "Zanzibar",
-                    Group::Multiplayer,
-                    LevelState::Opens,
-                ),
-            ],
+            levels(
+                &[
+                    ("01a_tutorial", "The Armory"),
+                    ("01b_spacestation", "Cairo Station"),
+                    ("03a_oldmombasa", "Outskirts"),
+                    ("03b_newmombasa", "Metropolis"),
+                    ("04a_gasgiant", "The Arbiter"),
+                    ("04b_floodlab", "The Oracle"),
+                    ("05a_deltaapproach", "Delta Halo"),
+                    ("05b_deltatowers", "Regret"),
+                    ("06a_sentinelwalls", "Sacred Icon"),
+                    ("06b_floodzone", "Quarantine Zone"),
+                    ("07a_highcharity", "Gravemind"),
+                    ("07b_highcharity", "High Charity"),
+                    ("08a_deltacliffs", "Uprising"),
+                    ("08b_deltacontrol", "The Great Journey"),
+                    ("00a_introduction", "The Heretic"),
+                    ("beavercreek", "Beaver Creek"),
+                    ("coagulation", "Coagulation"),
+                    ("zanzibar", "Zanzibar"),
+                    ("ascension", "Ascension"),
+                    ("lockout", "Lockout"),
+                    ("midship", "Midship"),
+                    ("burial_mounds", "Burial Mounds"),
+                    ("colossus", "Colossus"),
+                    ("foundation", "Foundation"),
+                    ("headlong", "Headlong"),
+                    ("ivory_tower", "Ivory Tower"),
+                    ("waterworks", "Waterworks"),
+                ],
+                15,
+            ),
         ),
         source(
             HALO1,
@@ -96,12 +124,12 @@ fn catalogue(root: &Path) -> Vec<Row> {
             Kind::Halo1Pc,
             Some(StoreGame::Halo1),
             [
-                ("bloodgulch", "Blood Gulch"),
-                ("boardingaction", "Boarding Action"),
-                ("damnation", "Damnation"),
-                ("hangemhigh", "Hang ’Em High"),
+                ("dangercanyon", "Danger Canyon"),
+                ("deathisland", "Death Island"),
+                ("gephyrophobia", "Gephyrophobia"),
+                ("icefields", "Ice Fields"),
                 ("infinity", "Infinity"),
-                ("sidewinder", "Sidewinder"),
+                ("timberland", "Timberland"),
             ]
             .into_iter()
             .map(|(stem, title)| level(stem, title, Group::Multiplayer, LevelState::Opens))
@@ -188,6 +216,71 @@ fn catalogue(root: &Path) -> Vec<Row> {
         ),
     ]
     .map(|(id, name, place, i, state)| {
+        let levels = match id {
+            "pack" => levels(
+                &[
+                    ("dune", "Relic"),
+                    ("elongation", "Elongation"),
+                    ("gemini", "Gemini"),
+                    ("backwash", "Backwash"),
+                    ("triplicate", "Terminal"),
+                    ("turf", "Turf"),
+                    ("warlock", "Warlock"),
+                    ("containment", "Containment"),
+                    ("sanctuary", "Sanctuary"),
+                ],
+                0,
+            ),
+            "downloaded" => levels(&[("deltatap", "Sanctuary"), ("turf", "Turf")], 0),
+            "halo2-pc" => levels(&[("district", "District"), ("uprising", "Uplift")], 0),
+            "halo1-disc" => levels(
+                &[
+                    ("a10", "The Pillar of Autumn"),
+                    ("a30", "Halo"),
+                    ("a50", "The Truth and Reconciliation"),
+                    ("b30", "The Silent Cartographer"),
+                    ("b40", "Assault on the Control Room"),
+                    ("c10", "343 Guilty Spark"),
+                    ("c20", "The Library"),
+                    ("c40", "Two Betrayals"),
+                    ("d20", "Keyes"),
+                    ("d40", "The Maw"),
+                    ("bloodgulch", "Blood Gulch"),
+                    ("boardingaction", "Boarding Action"),
+                    ("carousel", "Derelict"),
+                    ("chillout", "Chill Out"),
+                    ("damnation", "Damnation"),
+                    ("hangemhigh", "Hang ’Em High"),
+                    ("longest", "Longest"),
+                    ("prisoner", "Prisoner"),
+                    ("putput", "Chiron TL-34"),
+                    ("ratrace", "Rat Race"),
+                    ("sidewinder", "Sidewinder"),
+                    ("wizard", "Wizard"),
+                    ("beavercreek", "Battle Creek"),
+                ],
+                10,
+            ),
+            "halo1-ce" => levels(&[("bloodgulch", "Blood Gulch")], 0),
+            _ => levels(
+                &[
+                    ("armory", "Rat’s Nest"),
+                    ("bunkerworld", "Standoff"),
+                    ("chillout", "Cold Storage"),
+                    ("descent", "Assembly"),
+                    ("docks", "Longshore"),
+                    ("fortress", "Citadel"),
+                    ("ghosttown", "Ghost Town"),
+                    ("lockout", "Blackout"),
+                    ("midship", "Heretic"),
+                    ("sandbox", "Sandbox"),
+                    ("sidewinder", "Avalanche"),
+                    ("spacecamp", "Orbital"),
+                    ("warehouse", "Foundry"),
+                ],
+                0,
+            ),
+        };
         let original = &rows[i];
         let mut row = source(
             &format!("tour-stand-in-{id}"),
@@ -196,7 +289,7 @@ fn catalogue(root: &Path) -> Vec<Row> {
             original.game.unwrap(),
             original.kind.unwrap(),
             original.store,
-            Vec::new(),
+            levels,
         );
         row.disc = place.ends_with(".iso");
         row.state = state;
@@ -228,7 +321,7 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
     let mut log = None;
     let mut selected = None;
     let id = match pose {
-        Catalogue::Converting => {
+        Catalogue::Converting | Catalogue::Compact => {
             rows[H3].state = State::Converting(Some(37));
             rows[H3 + 1].state = State::Next("Halo 3".into());
             rows[H3].levels[3].state = LevelState::Now;
@@ -302,7 +395,7 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
             HALO1
         }
         Catalogue::NoRoom => {
-            rows[H3].state = State::Stopped("The disk filled up at The Ark (stand-in)".into());
+            rows[H3].state = State::Stopped("No space left on device at The Ark (stand-in)".into());
             HALO3
         }
         Catalogue::States | Catalogue::Unread => {
@@ -332,6 +425,14 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
         }
         Catalogue::None => return,
     };
+    if matches!(pose, Catalogue::Compact) {
+        rows.retain(|row| {
+            !matches!(
+                row.id.as_str(),
+                "tour-stand-in-halo2-pc" | "tour-stand-in-halo1-ce"
+            )
+        });
+    }
     let log_view = log.as_ref().map(|(game, lines)| ImportLog {
         game: *game,
         map: selected.map(str::to_owned),
@@ -342,7 +443,10 @@ pub(super) fn set(app: &mut App, pose: Catalogue) {
         rows: Arc::from(rows),
         far,
         log,
-        narrows: if matches!(pose, Catalogue::Converting | Catalogue::Done) {
+        narrows: if matches!(
+            pose,
+            Catalogue::Converting | Catalogue::Compact | Catalogue::Done
+        ) {
             [
                 ("Decals that fade with distance", 904),
                 ("Light from all round", 378),
@@ -409,12 +513,16 @@ mod tests {
         assert_eq!(app.games_picked(&rows).unwrap().id, HALO3);
         assert_eq!(app.imports.picked.as_deref(), Some("chill"));
         assert_eq!(rows.len(), 9);
+        assert_eq!(rows.iter().map(|row| row.levels.len()).sum::<usize>(), 103);
         assert_eq!(app.games_picked(&rows).unwrap().levels.len(), 20);
         assert!(
             app.games_left_out(StoreGame::Halo3, &["chill".into()])
                 .iter()
                 .any(|reason| reason.why == "Motion blur" && reason.of.len() == 35)
         );
+
+        set(&mut app, Catalogue::Compact);
+        assert_eq!(app.games_rows().len(), 7);
 
         set(&mut app, Catalogue::Failed);
         let rows = app.games_rows();

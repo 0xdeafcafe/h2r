@@ -4094,7 +4094,7 @@
     "drawing": "games-small",
     "calls": [
       ["shell.open",{"page":"games"}],
-      ["tour.stand_in",{"catalogue":"converting"}]
+      ["tour.stand_in",{"catalogue":"compact"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {"theme":"dark","gaps":[],"crop":[16,16,560,728]},
