@@ -110,7 +110,7 @@ impl ViewportView {
 
     /// The hovered and selected areas over the picture drawn by `camera`.
     pub(crate) fn area_overlay(&self, ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
-        if desk.bsp.whole.is_some() || (desk.areas.mode != AreaMode::Geometry && !bsp_tab(desk)) {
+        if desk.areas.mode != AreaMode::Geometry && !bsp_tab(desk) {
             return;
         }
         let aspect = size[0] / size[1].max(1.0);
@@ -155,10 +155,13 @@ impl ViewportView {
         }
         // The area under the pointer, in the World or in the picker's grid.
         let now = ui.frame_count();
-        let hover = desk.areas.hover.or(desk.areas.list_hover_at(now));
+        // A whole-level gesture belongs to the edited mesh. Keep the
+        // structure list and collision tool's own previews available.
+        let under_pointer = desk.areas.hover.filter(|_| desk.bsp.whole.is_none());
+        let hover = under_pointer.or(desk.areas.list_hover_at(now));
         if let Some(t) = hover.filter(|t| Some(*t) != desk.areas.selected) {
             let [r, g, b, a] = desk.geometry_kind(t).outline();
-            outline(t, [r, g, b, a * HOVER_ALPHA], if desk.areas.hover.is_some() { 1.0 } else { 2.0 });
+            outline(t, [r, g, b, a * HOVER_ALPHA], if under_pointer.is_some() { 1.0 } else { 2.0 });
         }
         // The collision box its tool would add, while the tool is hovered.
         if let Some((lo, hi)) = desk.areas.box_preview_at(now).filter(|_| !by_game) {
@@ -173,7 +176,7 @@ impl ViewportView {
             }
         }
         // What a click picks, at the cursor.
-        if let Some((t, text)) = desk.areas.hover.and_then(|t| Some((t, desk.areas.chip(t)?))) {
+        if let Some((t, text)) = under_pointer.and_then(|t| Some((t, desk.areas.chip(t)?))) {
             let kind = desk.geometry_kind(t);
             let m = ui.io().mouse_pos();
             chip([m[0] + 14.0, m[1] + 16.0], &kind.hover_label(&text), kind);

@@ -88,6 +88,18 @@ fn the_bar_changes_what_a_click_and_a_drag_take() {
     click(&mut h, &mut app, "tools-world>###geometry-pick-1");
     assert!(!app.bsp.build.piece);
     assert_eq!(mode(&mut app), Some(SelectMode::Edge));
+    click(&mut h, &mut app, "tools-world>###geometry-pick-2");
+    let (room, mesh) = app.desk().whole_meshes().into_iter().next().unwrap();
+    let face = mesh.face_ids().next().unwrap();
+    let centre = mesh.face_center(face);
+    let normal = mesh.face_normal(face);
+    act(&mut app, WholeAction::Pick {
+        origin: std::array::from_fn(|i| centre[i] + normal[i]),
+        dir: normal.map(|v| -v),
+        extend: false,
+        mode: None,
+    });
+    assert!(app.modeling.session.mesh(room).unwrap().selection().faces().eq([face]));
     click(&mut h, &mut app, "tools-world>##geometry-lasso");
     assert_eq!(app.bsp.whole_tools.select, SelectTool::Lasso);
     assert!(app.bsp.whole_tools.soft, "a move is soft until it is said not to be");
@@ -161,6 +173,7 @@ fn the_facts_and_the_hint_follow_the_selection_and_the_checks_what_is_open() {
     assert!(hand.now.save_off.is_some(), "and nothing was changed to save");
     act(&mut app, WholeAction::Select(WholeSelect::All));
     hand.now.read(&mut app);
+    assert!(hand.now.has_faces, "all corners also select their faces for materials");
     assert!(hand.now.off(BuildOp::Pull).is_some());
     assert!(!hand.status(&app).hint.contains("E pulls it out"));
     act(&mut app, WholeAction::Select(WholeSelect::Room(0)));

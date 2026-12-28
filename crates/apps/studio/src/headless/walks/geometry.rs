@@ -219,7 +219,10 @@ fn coagulation_base_wall() -> Result<()> {
                 "click at {at:?} hit {hit:?}, selected {:?}, rooms {:?}",
                 g.mesh(wall.room).map(|m| m.selection()), w.app.desk().whole_rooms_selected()
             );
-            Ok(())
+            // Compare with Keep under the same conditions, with the
+            // pointer off the gizmo and the wall.
+            w.h.aim("win:tools-world@1,1")?;
+            w.input(Step::Wait(2))
         });
         let selected = w.last.clone();
         w.step("rail-pull", |w| {
@@ -314,7 +317,8 @@ fn coagulation_base_wall() -> Result<()> {
             if w.app.unseen_error().is_some() {
                 w.click("###status-dismiss")?;
             }
-            w.input(Step::Move("win:screen-world".into()))?;
+            let [l, t, r, b] = w.view()?;
+            w.input(Step::Move(point([(l + r) / 2., (t + b) / 2.])))?;
             w.h.hold(Key::ModAlt, true);
             let deselect = w.key(Key::A);
             w.h.hold(Key::ModAlt, false);
