@@ -7,7 +7,7 @@
 //! handle (up and down). The state and the writes are `app::place_tools` and
 //! `app::brush_tool`.
 
-use dear_imgui_rs::{MouseButton, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::geometry::{self, Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
@@ -207,6 +207,17 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         let at = hit();
         desk.place_tools.scatter.brush.eye = Some(pointer.ray.origin);
         let erase = desk.place_tools.scatter.brush.erase;
+        let io = ui.io();
+        if inside && !down && !erase && !desk.place_tools.scatter.brush.painting()
+            && !io.want_text_input() && !io.key_ctrl() && !io.key_super()
+            && let Some(at) = at
+            && desk.terrain.things == Some(true)
+            && (ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false))
+        {
+            desk.brush_down(at);
+            desk.brush_up();
+            return true;
+        }
         return if erase { rub_input(desk, at, press, inside, down) } else { brush_input(desk, at, press, inside, down) };
     }
     desk.place_tools.scatter.brush.put_away();

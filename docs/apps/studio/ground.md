@@ -346,6 +346,10 @@ Ground (T) and Paint (B) are two of the World's tools
 ([screens.md](screens.md), "The World's tools"). Both work on the same
 sheet, one for each level.
 
+With the pointer over the ground, Return dabs with Raise, Dig, Erode,
+Paint or the paint eraser. In Paint > Things, Return lays one dab of the
+picked rocks or plants.
+
 In Paint, each row shows a thumbnail, visibility and measured coverage.
 The selected material's rows show the shared tile size, orientation and
 footstep rule. The ground mesh uses world X and negative Y divided by the

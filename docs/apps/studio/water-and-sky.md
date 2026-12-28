@@ -274,6 +274,7 @@ written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`)
 | Rule | Test |
 |---|---|
 | A drag is one undo step, and written once it pauses | `a_drag_of_one_control_is_one_step_and_adding_a_layer_is_its_own`, `a_drag_is_written_once_it_pauses_and_each_level_keeps_its_own` |
+| A failed document write keeps its draft for the next save. A build waits for its source files to be written successfully | `a_failed_water_write_keeps_the_water_and_sky_for_the_next_save` |
 | All changes of a call go in, or none | `all_of_a_call_goes_in_or_none_and_undo_takes_it_back_in_the_package_too` |
 | While a level has a sky of its own, the time bar, the sun handle and the sun's strength change that sky | `the_time_bar_and_the_sun_handle_change_the_sky_and_the_game_gets_what_it_can` |
 | All ground under the ground's water level is under water, with no document too | `all_below_the_ground_s_water_level_is_under_water_with_no_document` |
@@ -294,7 +295,7 @@ options bar has the three ways to make one.
 
 | Way | Gesture on ground with no water | Makes |
 |---|---|---|
-| **Sheet** | drag | a `Rectangle` between the corners, an eighth of a unit over the ground the drag began on. Its size stands beside it while it is dragged |
+| **Sheet** | drag | a `Rectangle` between the corners, an eighth of a unit over the surface the drag began on, including a raised ground sheet. Its size stands beside it while it is dragged |
 | **Fill the ground** | press in a hollow | a `Lake` there, as high as the hollow holds before it runs over |
 | **Stream** | press for each bend, from its source down; Return or a double click ends it | a `River`. Delete takes the last bend back, Escape all of them |
 

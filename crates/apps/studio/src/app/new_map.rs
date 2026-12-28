@@ -188,7 +188,7 @@ impl App {
         let name = req.name.clone();
         // A map that is built again is built on the ground and under the sky
         // its package has, as they are now.
-        super::environment::level_docs::flush(self);
+        super::environment::level_docs::flush_for_build(self)?;
         let sources = content::store::maps_dir(&data).join(&req.name).join("sources").join(&req.name);
         let (tx, rx) = mpsc::channel();
         let (ask, asks) = mpsc::channel();
@@ -312,7 +312,7 @@ impl App {
         })?;
         let disc = reader(source);
         let data = self.data_root();
-        super::environment::level_docs::flush(self);
+        super::environment::level_docs::flush_for_build(self)?;
         let package = name.to_owned();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {

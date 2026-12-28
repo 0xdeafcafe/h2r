@@ -67,8 +67,8 @@ const fn icon(tool: ShapeTool) -> Icon {
 
 const fn does(tool: ShapeTool) -> &'static str {
     match tool {
-        ShapeTool::Raise => "Raises the ground along a drag",
-        ShapeTool::Dig => "Digs the ground along a drag",
+        ShapeTool::Raise => "Raises the ground along a drag. Return raises under the pointer",
+        ShapeTool::Dig => "Digs the ground along a drag. Return digs under the pointer",
         ShapeTool::CutOut => "Cuts a trench along a drag, or a pit where you press, with walls and a level floor",
         ShapeTool::Cliff => "Raises a cliff along a drag, on its left",
         ShapeTool::Hole => "Opens the ground, for a cellar or a lift to come up through",
@@ -77,7 +77,7 @@ const fn does(tool: ShapeTool) -> &'static str {
         ShapeTool::Flatten => "Brings the ground to one height, or to one slope",
         ShapeTool::Ramp => "Lays an even slope from where a drag starts to where it ends",
         ShapeTool::Roughen => "Makes even ground bumpy",
-        ShapeTool::Erode => "Lets rain and falling earth wear the ground down",
+        ShapeTool::Erode => "Lets rain and falling earth wear the ground down. Return starts it under the pointer",
         ShapeTool::Land => "Makes new land under the brush, and another one each time you press there",
         ShapeTool::Copy => "Copies the ground from one place to another, turned or mirrored if you like",
         ShapeTool::PullUp => "Pulls a piece of ground straight up, or pushes it in",
@@ -93,8 +93,8 @@ const fn does(tool: ShapeTool) -> &'static str {
 fn hint(tool: &TerrainTool) -> String {
     const SIZE: &str = "[ and ] change the size.";
     match tool.tool {
-        ShapeTool::Raise => format!("Drag raises. Hold Ctrl to dig, Shift to smooth. {SIZE}"),
-        ShapeTool::Dig => format!("Drag digs. Hold Ctrl to raise, Shift to smooth. {SIZE}"),
+        ShapeTool::Raise => format!("Drag or Return raises. Hold Ctrl to dig, Shift to smooth. {SIZE}"),
+        ShapeTool::Dig => format!("Drag or Return digs. Hold Ctrl to raise, Shift to smooth. {SIZE}"),
         ShapeTool::CutOut => format!("Drag cuts a trench, a press cuts a pit. {SIZE}"),
         ShapeTool::Cliff => format!("Drag along the foot of the cliff: the ground on its left goes up. Hold Ctrl to drop it. {SIZE}"),
         ShapeTool::Smooth => format!("Drag smooths. {SIZE}"),
@@ -106,7 +106,7 @@ fn hint(tool: &TerrainTool) -> String {
         }
         ShapeTool::Roughen => format!("Drag makes the ground bumpy. Hold Shift to smooth. {SIZE}"),
         ShapeTool::Ramp => "Drag from the foot of the ramp to its top.".into(),
-        ShapeTool::Erode => format!("Press to wear down what is under the brush. Escape stops it. {SIZE}"),
+        ShapeTool::Erode => format!("Click or press Return to wear down what is under the brush. Escape stops it. {SIZE}"),
         ShapeTool::Land => format!("Press to make new land under the brush. Press there again for another one. {SIZE}"),
         ShapeTool::Copy if tool.source.is_none() => format!("Press on the ground to copy. {SIZE}"),
         ShapeTool::Copy => "Drag to where the copy goes. Option and a press picks other ground.".into(),

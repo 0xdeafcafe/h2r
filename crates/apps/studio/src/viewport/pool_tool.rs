@@ -11,6 +11,7 @@
 //! document each frame, which is one step of Undo, and the picture follows.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
+use geometry_edit::mesh_edit::math::{dot, sub};
 use scenario_edit::geometry::{Camera, Vec3};
 use water_edit::{Body, Shape};
 
@@ -91,7 +92,13 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
         return false;
     }
     let pixel: [f32; 2] = std::array::from_fn(|i| pointer.uv[i] * size[i]);
-    let ground = desk.session.surface_hit_visible(&pointer.ray, desk.layers);
+    let ray = &pointer.ray;
+    let surface = desk.session.surface_hit_visible(ray, desk.layers);
+    let sheet = desk.terrain.sheet().and_then(|_| desk.terrain.hit(ray));
+    let ground = match (sheet, surface) {
+        (Some(a), Some(b)) if dot(sub(b, a), ray.dir) >= 0.0 => Some(a),
+        (sheet, surface) => surface.or(sheet),
+    };
     let way = desk.water.pools.way;
     let under_way = stage.desk_mut().water.pools.drag.take();
     if let Some(drag) = under_way {
@@ -107,7 +114,7 @@ pub(super) fn input(ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Pr
     }
     let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
     let drawing = !stage.desk().water.pools.stream.is_empty();
-    if drawing && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)) {
+    if drawing && !ui.io().want_text_input() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)) {
         if let Some(pools) = stage.pools() {
             pools.run();
         }

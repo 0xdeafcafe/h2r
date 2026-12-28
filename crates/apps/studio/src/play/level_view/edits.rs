@@ -39,6 +39,8 @@ pub(super) struct Painting {
 struct Mark {
     /// `Session::art_rev`.
     art: u64,
+    /// The lightmaps were replaced while the same level was open.
+    bake: u64,
     /// Each edited bitmap that only a copy shows whole, at its stamp.
     bitmaps: BTreeMap<u32, (u64, u64)>,
     /// Placed objects whose models the level was read without.
@@ -70,6 +72,7 @@ pub(super) struct Edits {
     /// What the last copy given to the process holds, or the one that
     /// could not be written.
     sent: Mark,
+    bake: u64,
     /// The edits since, and when they last changed.
     settling: Option<(Mark, Instant)>,
     writing: Option<Writing>,
@@ -89,6 +92,10 @@ pub(super) struct Edits {
 }
 
 impl Edits {
+    pub(super) fn light_baked(&mut self) {
+        self.bake += 1;
+    }
+
     /// Edits are on their way to the picture.
     pub fn waiting(&self) -> bool {
         self.settling.is_some() || self.writing.is_some()
@@ -181,6 +188,7 @@ impl Edits {
         };
         Mark {
             art: app.session.art_rev(),
+            bake: self.bake,
             bitmaps: textures
                 .open
                 .values()

@@ -1039,6 +1039,13 @@ impl LevelView {
         (self.gave_up, self.ends, self.due, self.last_end) = (None, 0, None, None);
     }
 
+    /// Read the new lightmaps through the edited copy of the open level.
+    pub(crate) fn light_baked(&mut self) {
+        if self.process.is_some() {
+            self.edits.light_baked();
+        }
+    }
+
     /// Whether the process has answered on its socket.
     pub fn is_connected(&self) -> bool {
         self.process.is_some() && self.said.connected

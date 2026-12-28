@@ -247,6 +247,9 @@ pub struct Own {
     /// Goes up with every other ground.
     grounds: u64,
     dressing: Worn,
+    /// The revisions of the last failed autosave. A later edit or an
+    /// explicit save can try again.
+    failed_write: Option<[u64; 4]>,
     /// The game's own copy of the water is older than what is drawn.
     to_game: bool,
     /// Why the last write went wrong.
@@ -312,6 +315,14 @@ impl Own {
     /// A change of one of the documents is in no file yet.
     fn unwritten(&self) -> bool {
         self.sky.unwritten || self.water.unwritten || self.mist.unwritten || self.clouds.unwritten
+    }
+
+    fn write_revisions(&self) -> [u64; 4] {
+        [self.sky.rev, self.water.rev, self.mist.rev, self.clouds.rev]
+    }
+
+    fn autosave_pending(&self) -> bool {
+        self.unwritten() && self.failed_write != Some(self.write_revisions())
     }
 
     /// Something of the documents is still being drawn.
@@ -523,33 +534,42 @@ pub(crate) fn read_again(app: &mut App) {
 
 /// Writes what is not written yet: before a build, a save, and another level.
 pub(crate) fn flush(app: &mut App) {
-    note_mist(app);
-    if let Err(why) = write(app) {
+    if let Err(why) = flush_for_build(app) {
         app.error(format!("The level's sky, clouds, water and mist: {why}"));
-        app.pairing.environment.own.problem = Some(why);
     }
+}
+
+/// A build needs the current documents on disk before it reads them.
+pub(crate) fn flush_for_build(app: &mut App) -> Result<(), String> {
+    note_mist(app);
+    write(app).inspect_err(|why| {
+        let own = &mut app.pairing.environment.own;
+        own.problem = Some(why.clone());
+        own.failed_write = Some(own.write_revisions());
+    })
 }
 
 fn write(app: &mut App) -> Result<(), String> {
     let data = app.data_root();
     let still_open = app.pairing.environment.own.key == open_key(app);
     let own = &mut app.pairing.environment.own;
-    let (sky, water) = (std::mem::take(&mut own.sky.unwritten), std::mem::take(&mut own.water.unwritten));
-    let (mist, clouds) = (std::mem::take(&mut own.mist.unwritten), std::mem::take(&mut own.clouds.unwritten));
-    if !sky && !water && !mist && !clouds {
+    if !own.unwritten() {
         return Ok(());
     }
-    own.problem = None;
     let key = own.key.as_ref().ok_or(NO_LEVEL)?;
     let sources = key.sources_made(&data)?;
-    if water {
+    if own.water.unwritten {
         write_doc(&sources.join(level_water::FILE), own.water.doc.as_ref())?;
+        own.water.unwritten = false;
     }
-    if clouds && let Home::Edits(package) = &key.home {
-        level_clouds::keep(&data, package, &key.map, own.clouds.doc.as_ref())?;
-        app.package_sets.changed();
+    if own.clouds.unwritten {
+        if let Home::Edits(package) = &key.home {
+            level_clouds::keep(&data, package, &key.map, own.clouds.doc.as_ref())?;
+            app.package_sets.changed();
+        }
+        own.clouds.unwritten = false;
     }
-    if mist {
+    if own.mist.unwritten {
         match &key.home {
             Home::Map(_) => starter_map::fog::write(&sources, own.mist.doc.as_ref()).map_err(|e| e.to_string())?,
             Home::Edits(package) => {
@@ -557,11 +577,12 @@ fn write(app: &mut App) -> Result<(), String> {
                 app.package_sets.changed();
             }
         }
+        own.mist.unwritten = false;
         if still_open {
             app.session.mark_fog_saved();
         }
     }
-    if sky {
+    if own.sky.unwritten {
         let Key { map, home } = key.clone();
         let at = sources.join(starter_map::sky::FILE);
         let given = match home {
@@ -572,9 +593,13 @@ fn write(app: &mut App) -> Result<(), String> {
             }
             _ => write_doc(&at, own.sky.doc.as_ref()),
         };
-        level_sky::keep_light(app, &map)?;
         given?;
+        level_sky::keep_light(app, &map)?;
+        app.pairing.environment.own.sky.unwritten = false;
     }
+    let own = &mut app.pairing.environment.own;
+    own.problem = None;
+    own.failed_write = None;
     Ok(())
 }
 
@@ -647,7 +672,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     note_mist(app);
     let own = &app.pairing.environment.own;
     let rests = own.sky.rests(now, MERGE) && own.water.rests(now, MERGE) && own.mist.rests(now, MERGE) && own.clouds.rests(now, MERGE);
-    if own.unwritten() && rests {
+    if own.autosave_pending() && rests {
         flush(app);
     }
     follow_ground(app);
@@ -700,7 +725,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     if new {
         own.dressing = dress(own.look_drawn().or(own.sky_drawn.made.as_ref()), own.water_drawn.made.as_ref());
     }
-    if busy || !sky_rests || !water_rests || own.unwritten() {
+    if busy || !sky_rests || !water_rests || own.autosave_pending() {
         crate::perf::keep_drawing("the level's sky, water and mist");
     } else if own.to_game && own.water_drawn.failed.is_none() {
         app.pairing.environment.own.to_game = false;

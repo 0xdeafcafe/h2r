@@ -871,6 +871,7 @@ impl App {
         // Studio's own World view takes the new bundle too, as the game's
         // world reload does (docs/apps/studio/frame.md, "One World").
         if studio_retake {
+            self.pairing.level_view.light_baked();
             self.session.bake_roots = self.bake_roots();
             if let Err(why) = self.session.retake_bakes() {
                 eprintln!("studio: the World view keeps its bake ({why})");
