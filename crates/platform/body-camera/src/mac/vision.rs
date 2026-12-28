@@ -54,15 +54,16 @@ impl<'a> Observation<'a> {
 
     fn position(&self, joint: &NSString) -> Option<[f32; 3]> {
         let mut matrix = Matrix::default();
+        let mut error = ptr::null_mut();
         // SAFETY: the aligned matrix is writable for the duration of the
-        // call. Passing nil skips the optional NSError.
+        // call. Vision reads the caller's NSError slot even on success.
         let ok = unsafe {
             (self.read_position)(
                 self.object,
                 sel!(getCameraRelativePosition:forJointName:error:),
                 &mut matrix,
                 joint,
-                ptr::null_mut(),
+                &raw mut error,
             )
         };
         let [x, y, z, _] = matrix.0[3];
@@ -72,10 +73,11 @@ impl<'a> Observation<'a> {
 
     fn projected(&self, joint: &NSString) -> Option<[f32; 2]> {
         // SAFETY: these are the documented VNHumanBodyPose3DObservation
-        // and VNPoint accessors. The NSError out argument is optional.
+        // and VNPoint accessors. Vision gets a writable NSError out slot.
         unsafe {
+            let mut error = ptr::null_mut::<NSError>();
             let point: Option<Retained<AnyObject>> = msg_send![
-                self.object, pointInImageForJointName: joint, error: ptr::null_mut::<*mut NSError>()
+                self.object, pointInImageForJointName: joint, error: &raw mut error
             ];
             let point = point?;
             let x: f64 = msg_send![&*point, x];

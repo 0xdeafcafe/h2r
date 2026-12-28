@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
-use objc2::rc::{Allocated, Retained, autoreleasepool};
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, Bool, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DeclaredClass, define_class, extern_protocol, msg_send};
 use objc2_core_media::CMSampleBuffer;
@@ -181,13 +181,11 @@ pub(super) fn run(id: &str, queue: &Arc<Queue>) -> Result<()> {
         }
         let () = msg_send![&*session, addOutput: &*output];
 
-        let delegate: Retained<Delegate> = msg_send![
-            Delegate::alloc().set_ivars(DelegateState {
-                queue: Arc::clone(queue),
-                tracker: Mutex::new(tracker),
-            }),
-            init
-        ];
+        let delegate = Delegate::alloc().set_ivars(DelegateState {
+            queue: Arc::clone(queue),
+            tracker: Mutex::new(tracker),
+        });
+        let delegate: Retained<Delegate> = msg_send![super(delegate), init];
         let callback: &ProtocolObject<dyn AVCaptureVideoDataOutputSampleBufferDelegate> =
             ProtocolObject::from_ref(&*delegate);
         let () = msg_send![&*output, setSampleBufferDelegate: callback, queue: &*dispatch];
@@ -274,5 +272,26 @@ fn observe(session: &AnyObject, name: &std::ffi::CStr, sender: &Arc<Queue>) -> O
             usingBlock: &*handler
         ];
         Some(Observer { centre, token })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2::runtime::AnyProtocol;
+    use objc2::{ClassType, sel};
+
+    use super::*;
+
+    #[test]
+    fn sample_delegate_registers_with_avfoundation() {
+        let protocol = AnyProtocol::get(c"AVCaptureVideoDataOutputSampleBufferDelegate")
+            .expect("AVFoundation capture protocol");
+        let delegate = Delegate::class();
+        assert!(delegate.conforms_to(protocol));
+        delegate
+            .verify_sel::<(&AnyObject, &CMSampleBuffer, &AnyObject), ()>(
+                sel!(captureOutput:didOutputSampleBuffer:fromConnection:),
+            )
+            .expect("AVFoundation capture callback");
     }
 }
