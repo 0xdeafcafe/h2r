@@ -18,8 +18,8 @@ const VEHICLE_PICTURE: f32 = 68.0;
 const WEAPON_PICTURE: f32 = 46.0;
 const CARD_PAD: f32 = 2.0;
 const ART_PAD: f32 = 3.0;
-const CAPTION: f32 = 16.0;
-const FACTS: f32 = 14.0;
+const CAPTION: f32 = t::size::BODY_LINE;
+const FACTS: f32 = t::size::CAPTION_LINE;
 
 /// How a wider wrap card uses the space under the picture.
 #[derive(Clone, Copy, Debug)]
@@ -80,13 +80,13 @@ impl PieceCard<'_> {
     fn draw(&self, ui: &Ui, size: [f32; 2], picture: f32, layout: Option<PieceLayout<'_>>) -> Touch {
         let on = touch(ui, &label(self.words, self.id), size, &self.tip);
         let dl = theme::paint();
-        let _clip = dl.clip(on.min, on.max);
+        let clip = dl.clip(on.min, on.max);
         let pad = if layout.is_some() { CARD_PAD.min(size[0] * 0.25) } else { 0.0 };
         let [x, y] = on.min.map(|v| v + pad);
         let width = size[0] - 2.0 * pad;
         let foot = [x + width, y + picture];
         if layout.is_some() {
-            fill(&dl, on.min, on.max, if self.on { t::SELECTED } else { t::WINDOW });
+            fill(&dl, on.min, on.max, if self.on { t::SELECTED_CARD } else { t::WINDOW });
         }
         fill(&dl, [x, y], foot, t::WELL);
         let inset = ART_PAD.min(width * 0.25);
@@ -115,6 +115,7 @@ impl PieceCard<'_> {
             let w = ui.calc_text_size(self.words)[0].min(width);
             text(ui, &dl, x + (width - w) * 0.5, foot[1], size[1] - picture - 2.0 * pad, width, self.ink, self.words);
         }
+        drop(clip);
         on.ring(ui, &dl, self.on);
         on
     }
