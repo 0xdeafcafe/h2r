@@ -9,14 +9,14 @@
 
 #[cfg(not(feature = "native"))]
 mod browser;
-#[cfg(not(feature = "native"))]
-mod made;
 #[cfg(feature = "native")]
 mod disc;
 #[cfg(feature = "native")]
 mod left;
 #[cfg(feature = "native")]
 mod levels;
+#[cfg(not(feature = "native"))]
+mod made;
 #[cfg(feature = "native")]
 mod page;
 mod parts;
@@ -37,4 +37,3 @@ pub(super) use self::page::Home;
 pub(super) use self::page::every_level;
 #[cfg(feature = "native")]
 pub(in crate::ui) use self::page::has_keys;
-pub(super) use self::parts::Pen;

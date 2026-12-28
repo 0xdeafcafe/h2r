@@ -18,6 +18,8 @@ use crate::ui::kit::button::{self, Button, Tool};
 use crate::ui::kit::field::{Number, Shown};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::layout::{Area, column};
+use crate::ui::kit::tokens::space;
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Switch, Timeline, Track, Wave, ink};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::{bar, tips, tokens, words};
@@ -28,6 +30,7 @@ type Peaks = (f64, Vec<[f32; 2]>);
 type Waves = BTreeMap<TagId, Result<Peaks, String>>;
 
 const NAMES: [&str; 7] = ["Start", "Loop", "End", "Into the other loop", "Other loop", "Back again", "Other end"];
+// The rehearsal's keyboard step, in seconds.
 const STEP: f32 = 0.05;
 const STOP: u32 = 0;
 const OTHER: u32 = 1;
@@ -364,8 +367,9 @@ impl MusicUi {
             }
         }
         let mut span = std::mem::take(&mut view.span);
-        let room = ui.content_region_avail().map(|n| n.max(1.0));
-        let hits = {
+        let frame = Area::here(ui, ui.content_region_avail());
+        let hits = frame.draw(ui, |area| {
+            let room = area.size();
             let names: Vec<_> = lsnd.tracks.iter().map(|t| {
                 if t.name.is_empty() { format!("Track {}", t.index + 1) } else { t.name.clone() }
             }).collect();
@@ -416,7 +420,7 @@ impl MusicUi {
                 id: "music", length, clock: Clock::Seconds, step: STEP, tracks: &rows, marks: &[],
                 range: None, snap: false, takes: None, off: None,
             }.show(ui, room, &mut span)
-        };
+        }).unwrap_or_default();
         view.span = span;
         let mut toggle = false;
         for hit in hits {
@@ -465,40 +469,36 @@ impl MusicUi {
     pub(super) fn properties(&mut self, ui: &Ui, app: &mut App, id: TagId, pick: &mut Pick) {
         let Ok(lsnd) = app.lsnd_read(id) else { return };
         let view = self.views.entry(key(app, id)).or_default();
-        if let Some((what, why)) = &view.problem {
-            words::note(ui, what, Some(tokens::ERROR));
-            tips::says(ui, why);
-        } else if let Some(note) = &view.note {
-            words::note(ui, note, Some(tokens::OK));
-        }
-        let (i, p) = *pick;
-        let Some(track) = lsnd.tracks.get(i) else { return };
-        if let Some(sound) = track.pieces.get(p)
-            && *sound != TagId::NULL
-            && view.band(ui, 0, "music-file", "Swap this piece")
-        {
-            view.file(ui, app, id, *pick);
-        }
-        if view.band(ui, 1, "music-track", &format!("Track {}", i + 1)) {
-            view.track(ui, app, id, track);
-        }
-        if view.band(ui, 2, "music-plan", "Rehearsal") {
-            let mut plan = app.lsnd_remix(id).map(|r| r.plan).unwrap_or_default();
-            if let Some(at) = plan.alternate_at_ms {
-                let mut time = secs(at);
-                let tip = Tip::new("Other loop at", "When to request the other loop, in seconds from the start");
-                if number(ui, "music-change", tip, &mut time, "s", None) {
-                    plan = moved(plan, &[(OTHER, time)]);
+        column(ui, |properties| {
+            properties.gap(space::icon());
+            if let Some((what, why)) = &view.problem {
+                properties.put(|_| {
+                    words::note(ui, what, Some(tokens::ERROR));
+                    tips::says(ui, why);
+                });
+            } else if let Some(note) = &view.note {
+                properties.put(|_| words::note(ui, note, Some(tokens::OK)));
+            }
+            let (i, p) = *pick;
+            let Some(track) = lsnd.tracks.get(i) else { return };
+            if track.pieces.get(p).is_some_and(|sound| *sound != TagId::NULL) {
+                properties.put(|_| {
+                    if view.band(ui, 0, "music-file", "Swap this piece") {
+                        view.file(ui, app, id, *pick);
+                    }
+                });
+            }
+            properties.put(|_| {
+                if view.band(ui, 1, "music-track", &format!("Track {}", i + 1)) {
+                    view.track(ui, app, id, track);
                 }
-            }
-            let mut time = secs(plan.stop_at_ms);
-            let tip = Tip::new("Stop at", "When to play the end as the game would, from 1 to 180 seconds");
-            if number(ui, "music-end", tip, &mut time, "s", None) {
-                plan = moved(plan, &[(STOP, time)]);
-            }
-            view.plan(app, id, plan, true);
-            words::note(ui, "Play uses the first take of each piece. Move the marks on the timeline to change the plan.", None);
-        }
+            });
+            properties.put(|_| {
+                if view.band(ui, 2, "music-plan", "Rehearsal") {
+                    view.rehearsal(ui, app, id);
+                }
+            });
+        });
     }
 }
 
@@ -579,11 +579,29 @@ fn number(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut f32, unit: &str, off: Opt
 }
 
 impl View {
+    fn rehearsal(&mut self, ui: &Ui, app: &mut App, id: TagId) {
+        let mut plan = app.lsnd_remix(id).map(|r| r.plan).unwrap_or_default();
+        if let Some(at) = plan.alternate_at_ms {
+            let mut time = secs(at);
+            let tip = Tip::new("Other loop at", "When to request the other loop, in seconds from the start");
+            if number(ui, "music-change", tip, &mut time, "s", None) {
+                plan = moved(plan, &[(OTHER, time)]);
+            }
+        }
+        let mut time = secs(plan.stop_at_ms);
+        let tip = Tip::new("Stop at", "When to play the end as the game would, from 1 to 180 seconds");
+        if number(ui, "music-end", tip, &mut time, "s", None) {
+            plan = moved(plan, &[(STOP, time)]);
+        }
+        self.plan(app, id, plan, true);
+        words::note(ui, "Play uses the first take of each piece. Move the marks on the timeline to change the plan.", None);
+    }
+
     fn file(&mut self, ui: &Ui, app: &mut App, id: TagId, pick: Pick) {
         let (i, p) = pick;
         let old = app.lsnd_remix(id).cloned().unwrap_or_default();
         let swapped = old.swaps.get(&pick);
-        let (swap, back) = bar::action_group(ui, |row| {
+        let (swap, back) = bar::action_group_spaced(ui, space::icon(), |row| {
             let swap = row.show(Button::new("music-swap", "Swap for a file", "Rehearses a WAV or FLAC in place of this piece").icon(Icon::FolderOpen));
             let back = swapped.is_some() && row.show(Button::new("music-unswap", "Put back", "Uses the original sound again").icon(Icon::Undo));
             (swap, back)
