@@ -85,6 +85,7 @@ use super::shell::{Screen, SharedPane};
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
+        Box::new(crate::ui::reference::Reader),
         Box::new(home::Home::default()),
         Box::new(guide::Guide::default()),
         Box::new(games::Games::default()),
