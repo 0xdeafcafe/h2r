@@ -5,7 +5,6 @@
 
 pub(crate) mod captioned;
 pub(crate) mod checklist;
-mod illustration;
 pub(crate) mod level;
 pub(crate) mod picture;
 pub(crate) mod poster;
@@ -325,7 +324,7 @@ impl Card<'_> {
                 fill(&dl, a, b, THUMB);
                 dl.image(picture, a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
             }
-            None => illustration::draw(ui, &dl, a, b, self.icon),
+            None => picture::preview(ui, &dl, a, b, None, self.icon),
         }
     }
 

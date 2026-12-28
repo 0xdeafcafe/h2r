@@ -2,7 +2,7 @@
 
 use dear_imgui_rs::{Key, Ui};
 
-use super::{Shown, illustration, picture};
+use super::{Shown, picture};
 use crate::theme;
 use crate::ui::kit::{
     focus,
@@ -53,7 +53,7 @@ impl Checklist<'_> {
         let image_end = [end, foot];
         match self.picture {
             Some(picture) => picture::cover_on(&dl, picture, on.min, image_end, [0.5; 2]),
-            None => illustration::draw(ui, &dl, on.min, image_end, self.icon),
+            None => picture::plain(ui, &dl, on.min, image_end, self.icon),
         }
         fill(&dl, [x, foot], [end, foot + 1.0], t::LINE);
         line(&dl, on.min, on.max, edge);

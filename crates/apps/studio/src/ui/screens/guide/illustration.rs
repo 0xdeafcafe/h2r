@@ -4,6 +4,7 @@
 
 use super::first::Pictures;
 use crate::app::guide::{Line, Section, Topic};
+use crate::ui::kit::game_art::GameArt;
 use crate::ui::kit::layout::Column;
 use crate::ui::kit::prose;
 use crate::ui::kit::tokens::{size, space};
@@ -14,7 +15,7 @@ use dear_imgui_rs::Ui;
 mod diagram;
 pub(super) use diagram::sound;
 
-pub(super) fn peaks(id: &str) -> Option<&'static [[i16; 2]]> {
+fn peaks(id: &str) -> Option<&'static [[i16; 2]]> {
     match id {
         "sound" => Some(&SPRING),
         "voice" => Some(&VOICE),
@@ -27,7 +28,7 @@ pub(super) fn detail(cx: &mut Cx<'_, '_>, column: &mut Column<'_>, topic: &Topic
     if let Some(peaks) = peaks(topic.id) {
         column.band(size::GUIDE_SOUND_DETAIL, |area| Band::Preview.show(ui, peaks, area.size()));
     } else {
-        let shown = Pictures::read(cx.app).of(cx, topic.picture());
+        let shown = Pictures::read(cx.app).of(cx, topic.picture()).or_else(|| GameArt::of_topic(topic.id)?.picture());
         column.band(size::GUIDE_SOUND_DETAIL, |area| {
             prose::plate(ui, shown, crate::ui::guide::icon(topic.page), area.size());
         });

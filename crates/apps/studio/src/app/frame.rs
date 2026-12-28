@@ -705,9 +705,6 @@ pub struct Frame {
     pub disc_asked: bool,
     /// The answer dropped on it, until it is read.
     pub disc_dropped: Option<std::path::PathBuf>,
-    /// The user's: ick opens on the last level, not on Home
-    /// ([`super::App::open_last_session`]).
-    pub start_hidden: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
     /// The layout of the fixed regions (the side panel's edge, whether it
@@ -851,25 +848,21 @@ const FRAME_INI_SECTION: &str = "[Studio][Frame]";
 
 impl Frame {
     /// Its settings as an ini section: `AsideFolded=1` while the tag page's
-    /// panes are put away ([`Self::aside_folded`]), `StartHidden=1` while
-    /// ick opens on the last level ([`Self::start_hidden`]).
+    /// panes are put away ([`Self::aside_folded`]).
     pub fn ini(&self) -> String {
-        let [aside, start] = [self.aside_folded, self.start_hidden].map(u8::from);
-        format!("{FRAME_INI_SECTION}\nAsideFolded={aside}\nStartHidden={start}\n")
+        format!("{FRAME_INI_SECTION}\nAsideFolded={}\n", u8::from(self.aside_folded))
     }
 
-    /// Take the settings an ini text keeps. A fresh window reopens its workspace.
+    /// Take the settings an ini text keeps.
     pub fn read_ini(&mut self, text: &str) {
         let mut inside = false;
-        (self.aside_folded, self.start_hidden) = (false, true);
+        self.aside_folded = false;
         for line in text.lines().map(str::trim) {
             if line.starts_with('[') {
                 inside = line == FRAME_INI_SECTION;
             } else if inside && let Some((key, value)) = line.split_once('=') {
-                match key {
-                    "AsideFolded" => self.aside_folded = value == "1",
-                    "StartHidden" => self.start_hidden = value == "1",
-                    _ => {}
+                if key == "AsideFolded" {
+                    self.aside_folded = value == "1";
                 }
             }
         }

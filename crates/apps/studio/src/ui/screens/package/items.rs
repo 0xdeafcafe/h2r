@@ -19,6 +19,7 @@ use crate::app::package_doc::method as m;
 use crate::ui::kit::card::{CARD, Card, Shot, ShotSize, Shown};
 use crate::ui::kit::feedback;
 use crate::ui::kit::form;
+use crate::ui::kit::game_art::GameArt;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{self, Area, Pad};
 use crate::ui::kit::menu::{self, MenuRow};
@@ -306,6 +307,8 @@ impl Cards {
         let revealed = cx.app.package_document.picked_item.as_deref() == Some(asset);
         let picked = self.picked.contains(&index) || revealed;
         let picture = self.pictures.item(cx, read["dir"].as_str(), item);
+        let hud = wrong.is_none() && item["kind"] == "hud";
+        let picture = picture.or_else(|| hud.then(|| GameArt::Hud.picture())?);
         let icon = if wrong.is_some() { Icon::Warning } else { kind.icon };
         let tip = Tip::new(&name, &does).note(path);
         let on = if let Some(width) = shelf_width {

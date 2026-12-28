@@ -6,6 +6,7 @@ use crate::theme;
 use crate::ui::guide;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::{self, Shown};
+use crate::ui::kit::game_art::GameArt;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::layout::{Area, Column, Dock, Edge, Len, Pad, Stick, across, solve};
 use crate::ui::kit::start::{self, INSET};
@@ -99,10 +100,10 @@ pub(super) fn preview(ui: &Ui, area: Area, picture: Option<Shown>, icon: Icon) {
         return;
     }
     let (at, end) = area.corners();
+    area.paint(t::DOCUMENT);
     if let Some(picture) = picture {
         card::cover(ui, picture, at, end, [0.5; 2]);
     } else {
-        area.paint(t::DOCUMENT);
         icon::draw(ui, icon, area.stick(Stick::Centre, [size::ICON; 2]).corners().0);
     }
     line(&theme::paint(), at, end, t::LINE);
@@ -257,6 +258,7 @@ pub(super) fn topics(ui: &Ui, col: &mut Column<'_>, mut picture: impl FnMut(&str
                     let Some(topic) = row.get(i) else { return };
                     let level = if topic.id == "game-type" { "midship" } else { topic.picture() };
                     let photo = (!level.is_empty()).then(|| picture(level)).flatten();
+                    let photo = photo.or_else(|| GameArt::of_topic(topic.id)?.picture());
                     if topic_card(ui, a, topic, photo_w, photo) {
                         hit = Some(topic)
                     }
@@ -278,12 +280,7 @@ fn topic_card(ui: &Ui, area: Area, topic: &Topic, photo_w: f32, photo: Option<Sh
     let inside = area.pad(Pad { left: BORDER + space::ICON, right: BORDER + space::EDGE, ..Pad::default() });
     let cells = inside.columns(&[Len::Is(photo_w), Len::REST], space::WORD);
     let frame = cells[0].stick(Stick::Centre, [photo_w, PHOTO[1]]);
-    let icon = guide::icon(topic.page);
-    if matches!(topic.id, "model" | "sound" | "voice" | "hud") && !frame.is_empty() {
-        start::picture(ui, &theme::paint(), frame.corners().0, frame.size(), photo, icon);
-    } else {
-        preview(ui, frame, photo, icon);
-    }
+    preview(ui, frame, photo, guide::icon(topic.page));
     let room = cells[1].width();
     let name = words::wrap_lines(ui, topic.name, room);
     if let Some(first) = name.first() {

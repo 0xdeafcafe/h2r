@@ -359,20 +359,20 @@ fn the_drawer_height_round_trips_with_the_widths() {
     assert_eq!(Widths::restore(&Widths::default().snapshot()).drawer, None);
 }
 
-/// The side panel's fold and Home's tick are the user's: they
-/// round-trip through the layout's file in a section of their own, and a
-/// file without them keeps the side panel open and resumes the workspace.
+/// The side panel's fold is the user's: it round-trips through the layout's
+/// file in a section of its own, and a file without it keeps the panel open.
 #[test]
 fn the_frames_settings_round_trip_through_the_ini() {
     let read = |text: &str| {
         let mut f = Frame::default();
         f.read_ini(text);
-        (f.aside_folded, f.start_hidden)
+        f.aside_folded
     };
-    for (aside_folded, start_hidden) in [(true, false), (false, true), (true, true), (false, false)] {
-        let f = Frame { aside_folded, start_hidden, ..Frame::default() };
-        assert_eq!(read(&format!("[Window][Tags]\nPos=0,0\n\n{}[Studio][Tags]\n", f.ini())), (aside_folded, start_hidden));
+    for aside_folded in [true, false] {
+        let f = Frame { aside_folded, ..Frame::default() };
+        assert_eq!(read(&format!("[Window][Tags]\nPos=0,0\n\n{}[Studio][Tags]\n", f.ini())), aside_folded);
     }
-    assert_eq!(read(""), (false, true));
-    assert_eq!(read("[Studio][Tags]\nAsideFolded=1\nStartHidden=0\n"), (false, true), "only its own section counts");
+    assert!(!read(""));
+    assert!(!read("[Studio][Tags]\nAsideFolded=1\n"), "only its own section counts");
+    assert!(read("[Studio][Frame]\nAsideFolded=1\nStartHidden=1\n"), "a line of an older ick is passed over");
 }

@@ -10,6 +10,9 @@ use crate::restart_record;
 
 /// Reserved in the host's IndexedDB. This is not a package or a work file.
 pub(super) const FILE: &str = "/data/studio/browser-session.json";
+/// The name the host hands a record back under when this tab was reloaded:
+/// it goes back to the page it was on. A new visit opens on Home.
+pub(super) const RELOAD: &str = "/data/studio/browser-reload.json";
 const MAX_BYTES: usize = 4 << 20;
 pub(crate) const PAGE_VERSION: u32 = 1;
 
@@ -19,12 +22,20 @@ pub(crate) struct Workspace {
     pub pages: Vec<PageRecord>,
     pub front: String,
     pub behind: Option<String>,
+    /// The page a new visit puts Home in front of.
+    #[serde(skip)]
+    pub was: Option<String>,
     pub layout: Value,
     pub strings: Option<Value>,
     pub ui: Value,
 }
 
 impl Workspace {
+    /// Home comes in front and what was there is behind it.
+    pub fn open_on_home(&mut self) {
+        self.was = Some(std::mem::replace(&mut self.front, "home".into()));
+    }
+
     pub fn drop_map_pages(&mut self) {
         let map_page = |key: &str| {
             matches!(key, "world" | "scripts" | "cinematics" | "sky") || key.starts_with("tag:")
@@ -34,6 +45,7 @@ impl Workspace {
             self.front = "home".into();
         }
         self.behind = self.behind.take().filter(|key| !map_page(key));
+        self.was = self.was.take().filter(|key| !map_page(key));
     }
 }
 
@@ -169,6 +181,16 @@ mod tests {
             current = Session::decode(&current.encode().unwrap()).unwrap();
             assert_eq!(current, original);
         }
+    }
+
+    #[test]
+    fn a_new_visit_opens_on_home_and_knows_what_is_behind_it() {
+        let mut kept = Workspace { front: "world".into(), ..Workspace::default() };
+        kept.open_on_home();
+        assert_eq!((kept.front.as_str(), kept.was.as_deref()), ("home", Some("world")));
+        // The level is not on the disc: there is no page of it to go back to.
+        kept.drop_map_pages();
+        assert_eq!((kept.front.as_str(), kept.was.as_deref()), ("home", None));
     }
 
     #[test]

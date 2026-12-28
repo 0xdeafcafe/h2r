@@ -507,7 +507,7 @@ impl Shell {
         let mut layout = cx.app.frame.panes.layout(id);
         if self.seek.is_some() && layout.away.remove(&Place::Left) {
             // A pane at the left that was put away comes back to be searched.
-            cx.app.frame.panes.take_out(id, Place::Left);
+            cx.app.frame.panes.bring(id, Place::Left);
         }
         let (mut docked, mut away) = self.groups(n, &layout, &items, cx);
         self.docked = docked.iter().map(|g| g.place).collect();
@@ -727,7 +727,7 @@ impl Shell {
         if !seen.iter().any(|p| p.id == LIBRARY && p.rect.is_some()) {
             cx.app.frame.library.inside = false;
         }
-        (cx.app.frame.panes.screen, cx.app.frame.panes.seen) = (id, seen);
+        cx.app.frame.panes.drew(id, seen);
     }
 
     /// The document, with its screen's bars, or a page with no screen yet.
@@ -915,6 +915,7 @@ impl Shell {
                     resize(cx.app, id, item, at, Some(places::extent(*area, at)));
                 }
                 self.show(cx, id, item);
+                cx.app.frame.panes.take_out(id, place(cx, i));
                 self.filled = None;
                 self.want = Some((Part::Pane(place(cx, i)), TRIES));
             }

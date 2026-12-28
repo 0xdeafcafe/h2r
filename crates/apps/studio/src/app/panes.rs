@@ -13,6 +13,9 @@ use serde_json::{Value, json};
 
 /// The key of the pages with no screen of their own.
 pub const PAGES: &str = "page";
+/// The key of Home, which starts with its left folded to the names at the
+/// edge. Its own cards are the way in, and a level unfolds it again.
+pub const HOME: &str = "home";
 /// The id of the Library, the pane Cmd+L goes to.
 pub const LIBRARY: &str = "library";
 /// The id of the Level, what is in the level in front.
@@ -30,6 +33,8 @@ pub const CHAT: &str = "chat";
 /// The key the window's own panes are closed under: closed on one page,
 /// they are closed on all.
 pub const WINDOW: &str = "window";
+/// In a snapshot: nobody had arranged the window yet.
+const FRESH: &str = "fresh";
 
 /// The Level, the Library and the Package are part of the window: their
 /// place can be put away to its edge, where their names stay, and nothing
@@ -89,6 +94,8 @@ pub struct Layout {
     pub shut: BTreeSet<String>,
     /// The places put away to the window's edge.
     pub away: BTreeSet<Place>,
+    /// The places docked by hand on a page that starts with them away.
+    pub kept_out: BTreeSet<Place>,
 }
 
 impl Layout {
@@ -147,6 +154,7 @@ impl Layout {
             "moved": self.moved.iter().map(|(id, p)| (id.clone(), json!(p.id()))).collect::<serde_json::Map<_, _>>(),
             "shut": self.shut,
             "away": self.away.iter().map(|p| p.id()).collect::<Vec<_>>(),
+            "kept_out": self.kept_out.iter().map(|p| p.id()).collect::<Vec<_>>(),
         })
     }
 
@@ -159,6 +167,7 @@ impl Layout {
             moved: map("moved").filter_map(|(id, p)| Some((id.clone(), Place::parse(p.as_str()?)?))).collect(),
             shut: list("shut").map(str::to_owned).collect(),
             away: list("away").filter_map(Place::parse).collect(),
+            kept_out: list("kept_out").filter_map(Place::parse).collect(),
             ..Self::default()
         };
         for (place, size) in map("sizes") {
@@ -209,6 +218,9 @@ pub struct Panes {
     /// A window nobody has arranged yet: the first document opened docks
     /// Problems under it.
     pub fresh: bool,
+    /// Something asked for a pane at the left of Home, which shows for as
+    /// long as Home is in front. A choice by hand is in the layout.
+    glimpse: bool,
     /// The key of the page last drawn, and its panes.
     pub screen: &'static str,
     pub seen: Vec<Seen>,
@@ -222,34 +234,76 @@ impl Panes {
         if self.screen.is_empty() { PAGES } else { self.screen }
     }
 
-    /// The left put away on one page is away on all, so that the side does
-    /// not come and go between tabs.
+    /// The left is folded in two places, Home and everywhere else, and a
+    /// choice made in one holds there. Home starts folded and the rest
+    /// open. Away on one page of the rest it is away on all of them, so
+    /// that the side does not come and go between tabs.
     pub fn layout(&self, screen: &str) -> Layout {
         let mut layout = self.kept.get(screen).cloned().unwrap_or_default();
         layout.shut.retain(|id| !stays(id));
-        if self.kept.get(WINDOW).is_some_and(|l| l.away.contains(&Place::Left)) {
+        let away = if screen == HOME {
+            !self.glimpse && !layout.kept_out.contains(&Place::Left)
+        } else {
+            self.kept.get(WINDOW).is_some_and(|l| l.away.contains(&Place::Left))
+        };
+        if away {
             layout.away.insert(Place::Left);
         }
         layout
     }
 
-    /// Put `place` away to the window's edge.
+    /// Put `place` away to the window's edge, by hand.
     pub fn put_away(&mut self, screen: &str, place: Place) {
-        self.edit(if place == Place::Left { WINDOW } else { screen }).away.insert(place);
-    }
-
-    /// Dock `place` again.
-    pub fn take_out(&mut self, screen: &str, place: Place) {
-        self.edit(screen).away.remove(&place);
-        if place == Place::Left {
-            self.edit(WINDOW).away.remove(&place);
+        match (screen, place) {
+            (HOME, Place::Left) => {
+                self.glimpse = false;
+                self.edit(HOME).kept_out.remove(&place);
+            }
+            (_, Place::Left) => {
+                self.edit(WINDOW).away.insert(place);
+            }
+            _ => {
+                self.edit(screen).away.insert(place);
+            }
         }
     }
 
-    /// [`Layout::show`] on `screen`, the left taken out for every page.
+    /// Dock `place` again, by hand.
+    pub fn take_out(&mut self, screen: &str, place: Place) {
+        self.edit(screen).away.remove(&place);
+        match (screen, place) {
+            (HOME, Place::Left) => {
+                self.edit(HOME).kept_out.insert(place);
+            }
+            (_, Place::Left) => {
+                self.edit(WINDOW).away.remove(&place);
+            }
+            _ => {}
+        }
+    }
+
+    /// Dock `place` because something asked for a pane there (a search, a
+    /// link). At Home's left it is for this visit, and Home's own choice
+    /// stays as it was made.
+    pub fn bring(&mut self, screen: &str, place: Place) {
+        if (screen, place) == (HOME, Place::Left) {
+            self.edit(HOME).away.remove(&place);
+            self.glimpse = true;
+        } else {
+            self.take_out(screen, place);
+        }
+    }
+
+    /// [`Layout::show`] on `screen`, its place docked ([`Panes::bring`]).
     pub fn show(&mut self, screen: &str, id: &str, place: Place) {
-        self.take_out(screen, place);
+        self.bring(screen, place);
         self.edit(screen).show(id, place);
+    }
+
+    /// The page drawn, and its panes.
+    pub fn drew(&mut self, screen: &'static str, seen: Vec<Seen>) {
+        self.glimpse &= screen == HOME;
+        (self.screen, self.seen) = (screen, seen);
     }
 
     pub fn edit(&mut self, screen: &str) -> &mut Layout {
@@ -295,14 +349,17 @@ impl Panes {
     /// Every pane back where it starts.
     pub fn reset(&mut self) {
         self.kept.clear();
+        self.glimpse = false;
         self.pins.clear();
         self.fresh = true;
     }
 
     /// Null while there is nothing to keep, so the next start is fresh too.
+    /// What was chosen for Home is kept before any document is opened.
     pub fn snapshot(&self) -> Value {
         if self.fresh {
-            return Value::Null;
+            let home = self.kept.get(HOME).filter(|l| !l.kept_out.is_empty());
+            return home.map_or(Value::Null, |l| json!({ HOME: l.snapshot(), FRESH: true }));
         }
         let kept = self.kept.iter().filter(|(_, l)| **l != Layout::default());
         Value::Object(kept.map(|(key, l)| (key.clone(), l.snapshot())).collect())
@@ -310,8 +367,8 @@ impl Panes {
 
     /// What a snapshot kept.
     pub fn restore(value: &Value) -> Panes {
-        let kept = value.as_object().into_iter().flatten().map(|(key, l)| (key.clone(), Layout::restore(l)));
-        Panes { kept: kept.collect(), ..Panes::default() }
+        let kept = value.as_object().into_iter().flatten().filter(|(key, _)| *key != FRESH).map(|(key, l)| (key.clone(), Layout::restore(l)));
+        Panes { kept: kept.collect(), fresh: value[FRESH] == true, ..Panes::default() }
     }
 }
 
@@ -353,18 +410,65 @@ mod tests {
     }
 
     #[test]
-    fn the_left_is_put_away_for_every_page_and_its_own_tabs_never_close() {
+    fn the_left_is_put_away_for_every_level_page_and_its_own_tabs_never_close() {
+        let left = |panes: &Panes, page: &str| !panes.layout(page).away.contains(&Place::Left);
         let mut panes = Panes::default();
         panes.put_away("world", Place::Left);
-        assert!(panes.layout("home").away.contains(&Place::Left));
-        panes.show("home", LIBRARY, Place::Left);
-        assert!(!panes.layout("world").away.contains(&Place::Left));
+        assert!(!left(&panes, "tag") && !left(&panes, PAGES), "away on one, away on all");
+        panes.show("tag", LIBRARY, Place::Left);
+        assert!(left(&panes, "world"));
         panes.put_away("world", Place::Right);
-        assert!(!panes.layout("home").away.contains(&Place::Right));
+        assert!(!panes.layout("tag").away.contains(&Place::Right));
         for id in [LEVEL, LIBRARY, PACKAGE] {
             panes.edit("world").shut.insert(id.to_owned());
             assert!(panes.layout("world").shows(id, Place::Left), "{id}");
         }
+    }
+
+    #[test]
+    fn home_starts_folded_and_a_choice_by_hand_holds_for_its_own_place() {
+        let left = |panes: &Panes| [HOME, "world"].map(|page| !panes.layout(page).away.contains(&Place::Left));
+        let mut panes = Panes::default();
+        assert_eq!(left(&panes), [false, true], "folded on Home, open on a level");
+        panes.take_out(HOME, Place::Left);
+        assert_eq!(left(&panes), [true, true]);
+        panes.put_away("world", Place::Left);
+        assert_eq!(left(&panes), [true, false], "each has its own");
+        let mut back = Panes::restore(&panes.snapshot());
+        assert_eq!(left(&back), [true, false], "and the session keeps both");
+        back.put_away(HOME, Place::Left);
+        back.take_out("world", Place::Left);
+        assert_eq!(left(&back), [false, true]);
+        assert_eq!(left(&Panes::restore(&back.snapshot())), [false, true]);
+        // Chosen before any document: kept, and the window is still new.
+        let mut new = Panes { fresh: true, ..Panes::default() };
+        assert_eq!(new.snapshot(), Value::Null);
+        new.take_out(HOME, Place::Left);
+        let new = Panes::restore(&new.snapshot());
+        assert!(new.fresh && left(&new) == [true, true]);
+        let mut reset = new;
+        reset.reset();
+        assert_eq!(left(&reset), [false, true]);
+    }
+
+    #[test]
+    fn what_something_asks_for_on_home_shows_for_that_visit() {
+        let away = |panes: &Panes| panes.layout(HOME).away.contains(&Place::Left);
+        let mut panes = Panes::default();
+        panes.drew(HOME, Vec::new());
+        panes.show(HOME, LIBRARY, Place::Left);
+        panes.drew(HOME, Vec::new());
+        assert!(!away(&panes));
+        assert!(panes.snapshot()[HOME]["kept_out"].as_array().is_none_or(Vec::is_empty), "no choice was made");
+        panes.drew("world", Vec::new());
+        assert!(away(&panes), "folded again on the way back");
+        panes.show(HOME, LIBRARY, Place::Left);
+        panes.put_away(HOME, Place::Left);
+        assert!(away(&panes), "put away by hand it goes at once");
+        // On a level the ask is the level's, as it was.
+        panes.put_away("world", Place::Left);
+        panes.show("world", LIBRARY, Place::Left);
+        assert!(!panes.layout("world").away.contains(&Place::Left));
     }
 
     #[test]

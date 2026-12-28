@@ -140,7 +140,7 @@ mod tests {
             ..Default::default()
         };
         let mut s = WebStudio::new();
-        s.incoming(Incoming::Kept { path: super::restart::FILE.into(), bytes: saved.encode().unwrap() });
+        s.incoming(Incoming::Kept { path: super::restart::RELOAD.into(), bytes: saved.encode().unwrap() });
         s.incoming(Incoming::Disc { name: disc.name, maps, executable: 0, fonts: vec![] });
         s.incoming(Incoming::StartupFinished);
         assert!(s.opening_workspace());

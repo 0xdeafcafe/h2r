@@ -242,6 +242,15 @@ fn keep(file: &Path, again: bool, read: impl FnOnce() -> Read) -> Result<Vec<Str
     Ok(problems)
 }
 
+/// The first of `places` with every map on it.
+pub(super) fn whole_of(places: &[PathBuf]) -> Option<MapSource> {
+    places
+        .iter()
+        .filter_map(|disc| super::halo2_disc::shared(disc))
+        .filter_map(|disc| MapSource::open(&disc).ok())
+        .find(|source| source.map_names().iter().any(|m| m.eq_ignore_ascii_case("shared")))
+}
+
 impl App {
     /// The catalogue, and how far the disc is read while it is being read.
     /// With no catalogue the first call starts the read; a read that came to
@@ -326,15 +335,17 @@ impl App {
     /// The first source at hand with every map on it: a map on its own, or a
     /// folder of someone's maps, is not the disc.
     pub(super) fn whole_disc(&self) -> Option<MapSource> {
+        whole_of(&self.disc_places())
+    }
+
+    /// Where a whole disc may be, for a worker to open ([`whole_of`]).
+    pub(super) fn disc_places(&self) -> Vec<PathBuf> {
         let mut at = self.halo2_sources();
         // A test never reads the owner's disc.
         if !cfg!(test) {
             at.extend(editor_core::default_disc(None));
         }
-        at.iter()
-            .filter_map(|disc| super::halo2_disc::shared(disc))
-            .filter_map(|disc| MapSource::open(&disc).ok())
-            .find(|source| source.map_names().iter().any(|m| m.eq_ignore_ascii_case("shared")))
+        at
     }
 
     /// Takes a finished read of the disc in, and another disc's catalogue

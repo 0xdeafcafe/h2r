@@ -4,6 +4,7 @@ use super::first::{self, Pictures};
 use super::{Guide, attempt, tries};
 use crate::app::guide::{START, TOPICS};
 use crate::ui::guide::{icon, show};
+use crate::ui::kit::game_art::GameArt;
 use crate::ui::kit::layout::{Area, Pad};
 use crate::ui::kit::prose::{self, MakeCard, MakeHit, StepCard};
 use crate::ui::kit::start;
@@ -71,8 +72,7 @@ impl Guide {
                     id,
                     tip: Tip::new(topic.name, topic.lead),
                     said: topic.line,
-                    picture: made[n],
-                    peaks: super::illustration::peaks(topic.id),
+                    picture: made[n].or_else(|| GameArt::of_topic(topic.id)?.picture()),
                     icon: icon(topic.page),
                     selected: n == self.picked,
                     tries,

@@ -384,15 +384,15 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
                 let filter = rect(id);
                 assert!(filter[1] >= y && filter[3] <= y + 28.0, "{id} in the band");
             }
-            // The four topics without level previews have full kit pictures.
+            // With no disc a topic without a level's picture has its small
+            // icon on the plain face, and nothing drawn round it.
             let pixel = |x: f32, y: f32| {
                 let start = 4 * (y as usize * pixels as usize + x as usize);
                 [rgba[start], rgba[start + 1], rgba[start + 2]]
             };
             for id in ["model", "sound", "voice", "hud"] {
                 let [left, top, ..] = rect(&format!("###home-topic-{id}"));
-                // Opposite corners outside the old centred icon.
-                assert_ne!(pixel(left + 12.0, top + 15.0), pixel(left + 54.0, top + 41.0), "{id}");
+                assert_eq!(pixel(left + 12.0, top + 15.0), pixel(left + 54.0, top + 41.0), "{id}");
             }
             let card = rect("###home-topic-level");
             assert_eq!([card[0], card[1], card[3]], [x + 8.0, y + 229.0, y + 291.0]);
@@ -404,8 +404,7 @@ fn home_layout_shows_getting_started_and_real_recent_work_at_three_widths() {
                 for (id, offset) in [("###home-new-level", 32.0), ("###get-started-open", 288.0), ("###home-guide", 448.0)] {
                     assert_eq!(rect(id), [left, top + offset, left + 239.0, top + offset + 24.0]);
                 }
-                assert_eq!(rect("###home-games")[1], foot - 54.0);
-                assert_eq!(rect("###start-shown")[1], foot - 30.0);
+                assert_eq!(rect("###home-games")[1], foot - 30.0);
                 assert_eq!(card, [253.0, 337.0, 424.0, 399.0]);
                 let cards: Vec<_> = crate::app::guide::TOPICS.iter().map(|t| rect(&format!("###home-topic-{}", t.id))).collect();
                 for row in cards.chunks_exact(5) {
@@ -465,23 +464,6 @@ fn seven_rows_then_the_count_of_the_rest() {
     h.step(&mut app, &click("Fewer###home-more")).unwrap();
     h.capture(&mut app, 2).unwrap();
     assert_eq!(rows(&h).len(), 7);
-}
-
-#[test]
-fn the_tick_says_whether_the_page_shows_when_ick_opens() {
-    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1024.0, 700.0], 1.0) else { return };
-    let t = Temp::new("home-shown");
-    let mut app = bare(&t, "data");
-    h.capture(&mut app, 4).unwrap();
-    // The column is longer than this window: the tick is at its foot.
-    h.step(&mut app, &Step::Move("###home-new-level".into())).unwrap();
-    h.step(&mut app, &Step::Wheel(-30.0)).unwrap();
-    h.capture(&mut app, 2).unwrap();
-    for hidden in [true, false] {
-        h.step(&mut app, &click("###start-shown")).unwrap();
-        assert_eq!(app.frame.start_hidden, hidden);
-    }
 }
 
 /// The empty document area names Cmd+O and Cmd+N, and Home is not drawn to

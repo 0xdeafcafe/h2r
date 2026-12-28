@@ -33,10 +33,10 @@ It keeps Studio open while it rebuilds and restarts the game or renderer.
 
 ## The workspace
 
-A plain launch opens the saved workspace unless **Show Home when ick opens**
-is on. Explicit document arguments open
+A plain launch opens [Home](home.md#what-is-in-front-at-the-start) in front
+and the saved workspace as tabs behind it. Explicit document arguments open
 the requested document. A relaunch carries the workspace in its handoff
-file and uses its original arguments for settings such as the data folder
+file, goes back to the page that was in front, and uses its original arguments for settings such as the data folder
 and socket. It creates the window with the saved size, location, display
 and full-screen state, then shows the saved page's name with an opening
 state while its level loads. Exact window position is subject to what the
@@ -82,7 +82,9 @@ If the same record is implicated in two consecutive failures, Studio opens
 Home with its default workspace and holds the failed record for inspection.
 
 Browser Studio stores checkpoints in IndexedDB and keeps a current-tab
-checkpoint for reload. It reopens data for which the browser has a resident
+checkpoint for reload. A reload of the tab goes back to its page
+(`browser-reload.json`), and a new visit opens on Home with the tabs behind
+it. It reopens data for which the browser has a resident
 copy or permission. If the browser needs the person to grant access, it
 prompts for the source before applying the level's records. The browser
 owns window and display placement and any full-screen permission. Its

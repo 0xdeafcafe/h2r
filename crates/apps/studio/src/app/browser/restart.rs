@@ -159,6 +159,7 @@ impl App {
             pages,
             front,
             behind,
+            was: None,
             layout: json!({
                 "panel": self.frame.panel.snapshot(),
                 "panes": self.frame.panes.snapshot(),
@@ -315,6 +316,10 @@ impl App {
                 .map(|(_, page)| *page)
         };
         if let Some(page) = workspace.behind.as_deref().and_then(find) {
+            self.restore_front(page);
+        }
+        // Home's Carry on leaves for the document last in front of it.
+        if let Some(page) = workspace.was.as_deref().and_then(find).filter(|page| !matches!(page, Page::Link(_))) {
             self.restore_front(page);
         }
         self.restore_front(find(&workspace.front).unwrap_or(Page::Link(LinkPage::Home)));

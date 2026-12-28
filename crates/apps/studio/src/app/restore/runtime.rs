@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{App, HeldSession, RUNNING, SafeStart, history, store};
+use crate::app::frame::Chain;
+use crate::app::shell::{LinkPage, Page};
 
 #[derive(Default)]
 pub(crate) struct RestartState {
@@ -14,6 +16,11 @@ pub(crate) struct RestartState {
     history: Option<(Value, Instant)>,
     started: Option<Instant>,
     report: Value,
+    /// The record read is for an ordinary start: Home comes in front of it.
+    behind_home: bool,
+    /// The pages a start opened behind Home, for its Carry on, for as long
+    /// as Home stays in front of them.
+    was: Option<Chain>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -30,6 +37,17 @@ struct Pending {
     read_started: Option<Instant>,
     generation: Option<u64>,
     focus: bool,
+    /// Home is in front of what opens.
+    behind_home: bool,
+    /// The person has used the window since.
+    used: bool,
+}
+
+impl Pending {
+    /// Its record is still the whole of what was open.
+    fn waits(&self, home_front: bool) -> bool {
+        self.focus && (!self.behind_home || home_front)
+    }
 }
 
 impl App {
@@ -51,7 +69,9 @@ impl App {
         self.workspace_can_write() && !self.restart_working()
     }
 
-    /// Choose a workspace before the window is created. The marker names
+    /// Choose a workspace before the window is created. Every start opens
+    /// on Home with what was open behind it, but a restart the person asked
+    /// for (`handoff`) puts them back where they were. The marker names
     /// the attempted record so repeated failures open Home with it held.
     pub fn read_window_restart(&mut self, handoff: Option<&Path>, ordinary: bool) -> Option<Value> {
         let prior = self.frame.restart.prior;
@@ -86,7 +106,10 @@ impl App {
             self.frame.safe_start = None;
             return None;
         };
-        if handoff.is_none() && !interrupted && !self.frame.start_hidden {
+        let gone = found["source"].as_str().is_some_and(|source| !Path::new(source).exists());
+        if handoff.is_none() && (gone || !found.is_object()) {
+            // Home says what is missing, with the workspace held.
+            self.frame.safe_start = None;
             self.frame.held_session = Some(HeldSession {
                 snapshot: found,
                 continuing: false,
@@ -133,6 +156,7 @@ impl App {
             }
         }
         self.frame.safe_start = None;
+        self.frame.restart.behind_home = handoff.is_none();
         // A clean quit only has a workspace. A handoff or an interrupted
         // run can also have the exact Strings draft and its edit history.
         if (handoff.is_some() || interrupted) && !found["string_drafts"].is_null() {
@@ -161,6 +185,7 @@ impl App {
     /// the saved page even while its data and the other tabs are loading.
     pub fn prepare_window_restart(&mut self, record: Value, started: Instant) {
         self.restore_layout(&record);
+        let behind_home = std::mem::take(&mut self.frame.restart.behind_home);
         let draft_report = record.get("draft_report").cloned();
         self.frame.restart.report = json!({
             "from_pid": record["from_pid"],
@@ -176,11 +201,17 @@ impl App {
             read_started: None,
             generation: None,
             focus: true,
+            behind_home,
+            used: false,
         });
+        if behind_home {
+            self.show_home();
+        }
     }
 
     /// The document loads start after the first frame has been attempted.
     pub fn start_window_restart(&mut self) {
+        let home = self.home_front();
         let Some(mut opening) = self.frame.restart.pending.take() else {
             return;
         };
@@ -191,14 +222,24 @@ impl App {
                 opening.generation = Some(self.loads.generation());
             }
         }
+        // A level read at once came in front of it.
+        if opening.behind_home && opening.waits(home) {
+            self.show_home();
+        }
         self.frame.restart.pending = Some(opening);
     }
 
     /// The user used the window. Deferred records must not change its focus
-    /// or overwrite interactive state from this point.
+    /// or overwrite interactive state from this point. On the Home a start
+    /// opens on, the tabs still come back behind it.
     pub fn restart_user_input(&mut self) {
+        let home = self.home_front();
         if let Some(opening) = &mut self.frame.restart.pending {
-            opening.focus = false;
+            opening.used = true;
+            opening.focus = opening.behind_home && opening.waits(home);
+        }
+        if home && self.frame.restart.was.is_some() {
+            return;
         }
         if self.frame.restart.history.take().is_some() {
             self.report_restart("history", json!({"skipped": "input"}), Instant::now());
@@ -215,17 +256,41 @@ impl App {
 
     pub(in crate::app) fn restart_load_keeps_focus(&self) -> bool {
         self.frame.restart.pending.as_ref().is_some_and(|opening| {
-            !opening.focus && opening.generation == Some(self.loads.generation())
+            (!opening.focus || opening.behind_home) && opening.generation == Some(self.loads.generation())
         })
     }
 
+    /// The page the window will show once it has opened, by its title.
     pub fn restart_opening(&self) -> Option<&str> {
-        let opening = self.frame.restart.pending.as_ref().filter(|p| p.focus)?;
+        let opening = self.frame.restart.pending.as_ref().filter(|p| p.focus && !p.behind_home)?;
         Some(
             opening.record["documents"]["front_title"]
                 .as_str()
                 .unwrap_or("Workspace"),
         )
+    }
+
+    /// What was open last is still on its way, so its record stands for it.
+    pub fn restart_record_waits(&self) -> bool {
+        self.frame.restart.pending.as_ref().is_some_and(|p| p.waits(self.home_front()))
+    }
+
+    /// A start opened Home in front of a page that is still there.
+    pub(crate) fn was_in_front(&self) -> bool {
+        self.frame.restart.was.as_ref().is_some_and(|chain| chain.current().is_some())
+    }
+
+    /// Home's Carry on: the page that was in front when ick was last open,
+    /// or what is open behind Home.
+    pub(crate) fn back_from_home(&mut self) {
+        self.leave_home();
+        let Some(chain) = self.frame.restart.was.take() else { return };
+        let open = chain.current().is_none_or(|link| {
+            LinkPage::of(&link.address).is_none_or(|page| self.strip_pages().contains(&Page::Link(page)))
+        });
+        if open {
+            self.frame.chain = chain;
+        }
     }
 
     pub fn restart_working(&self) -> bool {
@@ -258,6 +323,10 @@ impl App {
     /// The returned view record is for the window's ImGui state.
     pub fn poll_window_restart(&mut self) -> Option<Value> {
         let mut views = None;
+        let home = self.home_front();
+        if !home {
+            self.frame.restart.was = None;
+        }
         if !self.loads.busy()
             && self
                 .frame
@@ -265,8 +334,9 @@ impl App {
                 .pending
                 .as_ref()
                 .is_some_and(|p| p.read_started.is_some())
-            && let Some(opening) = self.frame.restart.pending.take()
+            && let Some(mut opening) = self.frame.restart.pending.take()
         {
+            opening.focus = opening.waits(home);
             let superseded = opening.generation != Some(self.loads.generation());
             let record = &opening.record;
             let level = if superseded {
@@ -283,7 +353,10 @@ impl App {
             );
             if !superseded {
                 if opening.focus {
-                    self.restore_layout(record);
+                    // A pane folded on Home while this opened stays so.
+                    if !opening.used {
+                        self.restore_layout(record);
+                    }
                     views = record.get("views").cloned();
                     if !record["history"].is_null() {
                         self.frame.restart.history =
@@ -291,7 +364,12 @@ impl App {
                     }
                 }
                 self.finish_workspace(record, opening.focus);
-                if opening.focus {
+                if opening.focus && opening.behind_home {
+                    // Left on Home, there is only what was behind it.
+                    self.leave_home();
+                    self.frame.restart.was = Some(self.frame.chain.clone());
+                    self.show_home();
+                } else if opening.focus {
                     self.start_on_home();
                 }
             }
@@ -342,12 +420,13 @@ impl App {
 
     /// Keep a still-opening workspace intact on a close or restart.
     pub fn checkpoint_snapshot(&self) -> Value {
+        let home = self.home_front();
         let mut snapshot = self
             .frame
             .restart
             .pending
             .as_ref()
-            .filter(|p| p.focus)
+            .filter(|p| p.waits(home))
             .map_or_else(|| self.restore_snapshot(), |p| p.record.clone());
         if let Some((history, _)) = &self.frame.restart.history {
             snapshot["history"] = history.clone();
@@ -370,7 +449,6 @@ mod tests {
     fn new_app(data: &Path) -> App {
         let mut app = App::new();
         app.set_data_root(data.join("data"));
-        app.frame.start_hidden = true;
         app
     }
 
@@ -428,6 +506,123 @@ mod tests {
             saved = next.restore_snapshot();
             assert_eq!(saved["world"], world);
         }
+    }
+
+    /// ick opened on what `first` left, as a window opens it.
+    fn launch(first: App, data: &Path, handoff: bool, background: bool) -> App {
+        first.save_session_snapshot().unwrap();
+        let path = data.join("handoff.json");
+        if handoff {
+            std::fs::write(&path, crate::restart_record::seal(&first.checkpoint_snapshot()).to_string()).unwrap();
+        }
+        drop(first);
+        let mut next = new_app(data);
+        next.begin_run(true);
+        next.loads.background = background;
+        let record = next.read_window_restart(handoff.then_some(path.as_path()), true).expect("a workspace");
+        next.prepare_window_restart(record, Instant::now());
+        next
+    }
+
+    fn land(app: &mut App) {
+        app.start_window_restart();
+        app.wait_loads();
+        app.poll_window_restart();
+        app.sync_bench();
+        assert!(!app.restart_status()["pending"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn a_start_opens_on_home_with_what_was_open_behind_it() {
+        for background in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut first = open_alpha(dir.path());
+            first.open_page("settings").unwrap();
+            assert!(!first.home_front());
+            let mut next = launch(first, dir.path(), false, background);
+            assert!(next.home_front(), "from the first frame");
+            assert!(next.restart_opening().is_none(), "the title is Home's");
+            assert!(next.restart_record_waits());
+            assert_eq!(next.checkpoint_snapshot()["map"], "alpha", "a close now loses nothing");
+            land(&mut next);
+            assert!(next.home_front());
+            assert_eq!(next.loaded_map(), Some("alpha"));
+            let pages: Vec<_> = next.strip_pages().into_iter().map(|page| next.page_key(page)).collect();
+            assert!(["world", "settings"].iter().all(|key| pages.iter().any(|page| page == key)), "{pages:?}");
+            // Carry on goes to the page that was in front, once.
+            assert!(next.was_in_front());
+            next.back_from_home();
+            assert_eq!(next.page_key(next.front_page()), "settings");
+            next.dispatch(Action::ShowHome);
+            next.back_from_home();
+            assert_eq!(next.front_page(), crate::app::shell::Page::World);
+            next.end_run();
+        }
+    }
+
+    #[test]
+    fn a_restart_asked_for_goes_back_to_where_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut next = launch(open_alpha(dir.path()), dir.path(), true, true);
+        assert!(next.restart_opening().is_some());
+        land(&mut next);
+        assert!(!next.home_front());
+        assert_eq!(next.front_page(), crate::app::shell::Page::World);
+        assert_eq!(next.loaded_map(), Some("alpha"));
+    }
+
+    #[test]
+    fn a_start_after_a_crash_opens_on_home_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = open_alpha(dir.path());
+        let mut crashed = new_app(dir.path());
+        crashed.begin_run(true);
+        drop(crashed);
+        let mut next = launch(first, dir.path(), false, true);
+        land(&mut next);
+        assert!(next.home_front());
+        assert_eq!(next.loaded_map(), Some("alpha"));
+    }
+
+    #[test]
+    fn using_home_while_the_rest_opens_keeps_the_tabs_and_a_page_picked_stays_in_front() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut next = launch(open_alpha(dir.path()), dir.path(), false, true);
+        next.start_window_restart();
+        // A press on Home, and a pane unfolded there by hand.
+        next.restart_user_input();
+        next.frame.panes.take_out(crate::app::panes::HOME, crate::app::panes::Place::Left);
+        next.wait_loads();
+        next.poll_window_restart();
+        assert!(next.home_front());
+        assert_eq!(next.restart_status()["state"], "opened");
+        assert!(next.frame.panes.layout(crate::app::panes::HOME).away.is_empty(), "the pane stays as it was put");
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut next = launch(open_alpha(dir.path()), dir.path(), false, true);
+        next.start_window_restart();
+        next.open_page("settings").unwrap();
+        next.wait_loads();
+        next.poll_window_restart();
+        next.sync_bench();
+        assert_eq!(next.page_key(next.front_page()), "settings", "Home does not come back over it");
+        assert_eq!(next.loaded_map(), Some("alpha"));
+    }
+
+    #[test]
+    fn a_workspace_whose_source_is_gone_is_held_for_home_to_say_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = new_app(dir.path());
+        first.save_session_snapshot().unwrap();
+        let path = first.session_dir().join(crate::app::restore::SESSION);
+        let mut record = first.restore_snapshot();
+        record["source"] = json!(dir.path().join("gone.iso"));
+        record["map"] = json!("lockout");
+        std::fs::write(path, record.to_string()).unwrap();
+        let mut next = new_app(dir.path());
+        assert!(next.read_window_restart(None, true).is_none());
+        assert!(next.home_front());
+        assert!(!next.continue_check().expect("held").ok());
     }
 
     #[test]

@@ -550,7 +550,7 @@ instead, reading downwards.
 | Whose panes | Which | Move |
 |---|---|---|
 | The screen's | what its [`panes`](screens.md#the-trait) lists | to any place |
-| The window's side | Level while a level is open, Library, Package ([screens.md](screens.md#panes-several-screens-have)), in that order. On a package's own page Package lists them all | to any place. They are on every page, and are put away but never closed. The left put away on one page is away on all |
+| The window's side | Level while a level is open, Library, Package ([screens.md](screens.md#panes-several-screens-have)), in that order. On a package's own page Package lists them all | to any place. They are on every page, and are put away but never closed. The left is put away for two places apart: Home, where it starts away, and every other page, where it starts open (`Panes::layout`). What is put away or kept open by hand in one holds there, and the session keeps both |
 | The window's own | Problems, Output, Changes, Limits, Review, Console and Chat ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
 
 Panes of one place share it as tabs at its foot. A tab has a badge with the count of what waits in it. The panes there is no room for are listed by the … at the end. A place with no open pane
@@ -629,8 +629,9 @@ It writes on quit, before a relaunch and after changes when the periodic
 checkpoint is due. A bad record is logged and the last readable copy
 backs it up.
 
-A plain launch reopens the workspace unless **Show Home when ick opens**
-is on. An explicit document on the command
+A plain launch opens [Home](home.md#what-is-in-front-at-the-start) with the
+workspace behind it. A restart the person asked for goes back to the page
+they were on. An explicit document on the command
 line opens that document. A process that ended unexpectedly leaves
 `running.marker`. Studio reports the interruption and attempts recovery.
 After two failures with the same workspace, Home shows with the default
@@ -855,7 +856,7 @@ page: showing it never changes the page in front.
 
 | Rule | Behaviour |
 |---|---|
-| Pages | It stands beside every page, Home too, with Package after it, and Level before both while a level is open. Closing it puts the left side away: its names stay down the window's edge, and a press on one brings it back. Cmd+L and **Tag > Library** do too |
+| Pages | It stands beside every page, with Package after it, and Level before both while a level is open. On Home the side starts folded to the names, and what a command brings out there goes back when Home does. Closing it puts the left side away: its names stay down the window's edge, and a press on one brings it back. Cmd+L and **Tag > Library** do too |
 | Width | 240 pt; a drag on the gap beside it sets it, a double-click gives the usual one back. The session keeps it with the page's layout (`app/panes.rs`) |
 | Sides | **Pieces** lists what the World places, [**Objects**](design/tags.md#objects) groups objects and their parts, and **Tags** lists the tags. The [art bible](visual-bible.md) offers cards and articles where installed |
 | Tags of | Beside Tags. A narrow pane puts Objects in the filter menu, then folds the sides to a single choice. **All levels**, **Changed** (the tags edited here or changed by a package of your own), **Favourites** and, with a level open, **This level**. A tag a package that ships with the game changes has that package's name on its row and does not count as changed |

@@ -1625,11 +1625,11 @@ impl Runner {
         let mut snapshot = self.app.checkpoint_snapshot();
         if let Some(win) = self.win.as_ref() {
             self.save_window.remember(&win.window);
-            if self.app.restart_opening().is_none() && !snapshot["world"].is_null() {
+            if !self.app.restart_record_waits() && !snapshot["world"].is_null() {
                 let camera = win.studio.world_camera_for_restart(&self.app);
                 snapshot["world"]["camera"] = json!(studio::restart_record::CameraRecord::from_camera(&camera));
             }
-            if self.app.restart_opening().is_none() || snapshot["views"].is_null() {
+            if !self.app.restart_record_waits() || snapshot["views"].is_null() {
                 snapshot["views"] = win.studio.restart_views(&self.app);
             }
         }
