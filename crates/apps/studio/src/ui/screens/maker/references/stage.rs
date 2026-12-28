@@ -226,7 +226,7 @@ impl References {
             self.keep(cx.app);
         }
         if more {
-            end_at(ui, [left, ui.item_rect_max()[1] + space::word()]);
+            ui.set_cursor_screen_pos([left, ui.item_rect_max()[1] + space::word()]);
             let full = cx.app.maker.ui.picture.as_ref().is_some_and(|d| d.references.len() >= MAX_REFERENCES);
             let off = before.then_some("Choose a result first").or_else(|| full.then_some("Remove a reference first"));
             if Button::new("maker-picture-more", "More like this", "Add this finish to the references for the next Make")
