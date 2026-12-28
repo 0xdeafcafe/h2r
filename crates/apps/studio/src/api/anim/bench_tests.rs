@@ -133,3 +133,23 @@ fn a_tab_is_marked_while_the_shape_or_a_clip_of_it_is_not_saved() {
     let graph = app.tags.tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
     assert!(app.doc_dirty(crate::app::Doc::Tag(graph)), "a clip of the graph is not saved");
 }
+
+#[test]
+fn a_clip_picked_is_a_place_back_returns_from() {
+    let t = Temp::new("pick");
+    let (mut app, mut api) = open(&t);
+    call(&mut api, &mut app, m::CLIP_VIEW, json!({ "tag": GRAPH, "clip": 0 }));
+    let shown = call(&mut api, &mut app, m::CLIP_VIEW, json!({ "clip": 1 }));
+    assert_eq!(shown["clip"]["index"], json!(1));
+    assert_eq!(app.nav_location().path.as_deref(), Some("animations[1].name"), "the inspector goes with it");
+}
+
+#[test]
+fn a_clip_of_the_same_graph_is_taken_for_the_body_shown() {
+    let t = Temp::new("from");
+    let (mut app, mut api) = open(&t);
+    let doc = call(&mut api, &mut app, m::CLIP_VIEW, json!({ "tag": GRAPH, "clip": 0 }))["doc"].clone();
+    let made = call(&mut api, &mut app, m::CLIP_DO, json!({ "do": "from", "doc": doc }));
+    assert_ne!(made["doc"], doc, "a clip of its own");
+    assert_eq!(call(&mut api, &mut app, m::CLIP_VIEW, json!({}))["new"], json!(true));
+}

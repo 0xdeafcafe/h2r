@@ -386,7 +386,7 @@ impl App {
             }
         };
         if let Err(e) = r {
-            self.error(format!("modeling: {e}"));
+            self.error(e.to_string());
         }
         self.push_geometry_changes();
     }
