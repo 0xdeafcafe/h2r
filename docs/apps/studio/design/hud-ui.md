@@ -168,6 +168,11 @@ A drag snaps to the edges and middles of the other pieces, to the frame and to
 the middle of the picture. A drag is one step of Undo, and so is a run of one
 arrow held down.
 
+On a menu, Measure traces the left and top of the selected piece. With no
+selection it shows the design guides. Margins are measured from the containing
+panel and open under **Margins**. A fixed bitmap has one **Size** readout.
+Typing edits the source words even in Stretched or String IDs.
+
 ### What can be moved and sized
 
 | Piece | Moves | Sizes |
@@ -223,7 +228,7 @@ which has no split screen and no corner to be held to:
 
 | | One of the game's | One of ours |
 |---|---|---|
-| Copy, delete | Yes, with Undo. Delete puts a text or picture off the screen | No: its code makes its pieces |
+| Copy, delete | Yes, with Undo. Delete puts a text or picture off the screen | Parts and icons can be copied and removed. Delete also removes a settings caption. Code owns the fixed pieces |
 | Add | A copy of one it has | No |
 | Order | No: a piece's own depth in the tag is its order. It is a field on the [Tag screen](tags.md) | No |
 
@@ -254,6 +259,7 @@ that meet. The findings are the kit's for a menu (`ui_kit::findings`,
 |---|---|
 | A press on a mark | Picks the piece and offers what puts it right: moved, made smaller, over more lines, or other words. Each was tried before it is offered |
 | In **Checks** | The first of those is the row's link |
+| In **Properties** | The first available mend for the selected piece sits below its field. **Shorten the words** starts typing. Hatching shows the part outside the box |
 | What the game shipped with | A note and no mark. A disc menu compares the same sample and language with the unedited disc, including how far words run over and which letters are missing. The HUD keeps its word warnings |
 
 The other languages, split screens and window sizes are looked at one a frame
@@ -399,7 +405,10 @@ A part is a few pieces under one name: a label and its value, a heading and its 
 Each is drawn alone. **Put it on this screen**, a double press, or a drag onto the
 picture puts it on a screen of ours, on a free place near the middle or under the
 pointer. A screen on no view, or on one that draws all of its page, has no room for one,
-and the button says so.
+and the button says so. A settings dialog on the menu host accepts one **Caption**.
+It becomes a movable, resizable text entry in `widgets.caption`. The game's
+header and row help keep their own positions. Undo covers adding the caption,
+changing its words and rectangle, and deleting it.
 
 In Design a part is one thing. A press picks one of its pieces and lights the rest.
 

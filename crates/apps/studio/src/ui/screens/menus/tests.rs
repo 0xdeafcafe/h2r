@@ -340,6 +340,35 @@ fn parts_on(app: &mut App, name: &str) -> usize {
 }
 
 #[test]
+fn a_dialog_caption_can_be_resized_and_removed_without_moving_the_help() {
+    use crate::app::ui_screens::edit::EditAction;
+    page(|h, app| {
+        let front = Front::Ours("variant-quick".into());
+        pick(app, "variant-quick");
+        app.dispatch(Action::Menus(MenusAction::View(View::Design)));
+        kit(h, app, Tab::Parts, "caption");
+        press(h, app, "pane-menus-design-kit>###menus-kit-put-part", Button::Left);
+        assert_eq!(app.piece_picked(&front).as_deref(), Some("caption"));
+        let pieces = app.pieces(&front).unwrap();
+        let caption = pieces.iter().find(|p| p.id == "caption").unwrap();
+        let help = pieces.iter().find(|p| p.id == "description").unwrap();
+        assert!(caption.keeps.is_none() && caption.stays.is_none() && help.stays.is_some());
+        let put = app.piece_put(&front, caption, [76.0, 320.0, 300.0, 344.0], None, false).unwrap();
+        app.dispatch(put);
+        app.dispatch(Action::UiEdit(EditAction::SetText { id: "caption".into(), text: "Host only".into() }));
+        frames(h, app, 4);
+        let doc = app.ui_screens.edit.ours.doc("variant-quick").unwrap();
+        assert_eq!(doc.widgets["caption"].size, Some([224, 24]));
+        assert_eq!(doc.widgets["caption"].text.as_deref(), Some("Host only"));
+        assert!(app.pieces(&front).unwrap().iter().any(|p| p.id == "description" && p.at == help.at));
+        press(h, app, "##hud-delete", Button::Left);
+        assert!(!app.pieces(&front).unwrap().iter().any(|p| p.id == "caption"));
+        app.ui_screens.edit.ours.undo().unwrap();
+        assert_eq!(app.ui_screens.edit.ours.doc("variant-quick").unwrap().widgets["caption"].text.as_deref(), Some("Host only"));
+    });
+}
+
+#[test]
 fn a_part_is_put_on_the_screen_picked_and_taken_off_with_delete() {
     use crate::app::screen_kit::ui_kit::views::{OptionValue, Options};
     page(|h, app| {

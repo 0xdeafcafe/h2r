@@ -19,12 +19,10 @@ use crate::app::screen_kit::ui_kit::view::{Kind, View, Widget};
 /// The words typed over a map's tables, by their string.
 pub(super) type Typed = BTreeMap<u32, [Option<String>; 9]>;
 
-/// A screen of ours in the words of `say`, and what its checks find.
-pub(super) fn ours(from: &From<'_>, spec: &ScreenSpec, state: &str, say: Say) -> Result<(View, StateReport)> {
-    let mut view = from.view(spec, state)?;
-    words::say_over(&mut view, say, from.source());
-    let report = findings::of_state(from, spec, &view)?;
-    Ok((view, report))
+/// Draw the requested words in a view and check that same drawing.
+pub(super) fn ours(from: &From<'_>, spec: &ScreenSpec, view: &mut View, say: Say) -> Result<StateReport> {
+    words::say_over(view, say, from.source());
+    findings::of_state(from, spec, view)
 }
 
 /// What the checks find of `view`, a screen of the game's own. The rules of
@@ -139,7 +137,8 @@ impl UiScreens {
                     edit::ours::with_docs(&docs, || {
                         let spec = s.scoped_spec().context("no page")?;
                         let from = s.disc().map_or(From::Synthetic, From::Disc);
-                        let (_, report) = ours(&from, &spec, &state, say)?;
+                        let mut view = from.view(&spec, &state)?;
+                        let report = ours(&from, &spec, &mut view, say)?;
                         Ok(report.findings.iter().map(of_found).collect())
                     })
                 })

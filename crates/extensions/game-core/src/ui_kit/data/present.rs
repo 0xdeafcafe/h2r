@@ -58,6 +58,9 @@ fn placed(rect: [i16; 4], at: Option<[i16; 2]>, size: Option<[u16; 2]>) -> [i16;
 /// the design system `design`'s presets.
 pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<ScreenSpec, DataError> {
     let mut s = s.clone();
+    if doc.settings.is_some() && doc.widget("caption").is_none() {
+        s.texts.retain(|t| t.id != "caption");
+    }
     let style = |c: &Option<String>| -> Result<Option<(i16, [f32; 3])>, DataError> {
         match c {
             Some(c) if design.component(c)?.font.is_some() => Ok(Some(design.text_style(c)?)),
@@ -145,9 +148,10 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
                     t.rect = placed(t.rect, w.at, w.size);
                     continue;
                 }
-                // A part's piece, which only the doc has.
-                if let (Some(_), Some(at), Some(size), Some(c)) =
-                    (crate::ui_kit::parts::owner(&doc.parts, id), w.at, w.size, &w.component)
+                // Pieces that exist only in the file, including the
+                // caption added after the original spec was drawn.
+                let added = crate::ui_kit::parts::owner(&doc.parts, id).is_some() || (doc.settings.is_some() && id == "caption");
+                if added && let (Some(at), Some(size), Some(c)) = (w.at, w.size, &w.component)
                 {
                     if let Some(a) = w.art {
                         let art = Art::Screen { screen_id: a.screen, pane: a.pane, index: a.index, image: a.image };

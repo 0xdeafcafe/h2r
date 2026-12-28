@@ -83,7 +83,7 @@ impl Typing {
                     ui.set_keyboard_focus_here();
                 }
                 let room = ui.content_region_avail()[0];
-                let changed = TextField::new("hud-typing-words", tip, "Type the words", room).show(ui, &mut on.typed);
+                let changed = TextField::new("hud-typing-words", tip, "Type the words", room).select_all().show(ui, &mut on.typed);
                 let escape = ui.is_key_pressed(Key::Escape);
                 if escape {
                     on.typed.clone_from(&on.was);

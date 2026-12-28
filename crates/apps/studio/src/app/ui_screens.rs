@@ -83,6 +83,9 @@ pub struct Shot {
     pub canvas: Canvas,
     /// The view (none for a retail screen: only its picture is drawn).
     pub view: Option<View>,
+    /// What a file-backed widget says before the preview substitutes a
+    /// string ID or stretches the words. Edits always start from this text.
+    pub(super) source_words: BTreeMap<String, String>,
     /// The checks' findings (`ui_kit::findings`).
     pub findings: Vec<Check>,
     /// A retail screen's widgets (with the map's moves), for the editing;
@@ -726,7 +729,12 @@ impl UiScreens {
             None => preview::From::Synthetic,
         };
         let src = from.source();
-        let (view, report) = inspect::ours(&from, &spec, state, say)?;
+        let mut view = from.view(&spec, state)?;
+        let source_words = match say {
+            Say::Ids | Say::Stretched => view.widgets.iter().filter_map(|w| Some((w.id.clone(), w.text()?.to_owned()))).collect(),
+            _ => BTreeMap::new(),
+        };
+        let report = inspect::ours(&from, &spec, &mut view, say)?;
         let rules = Rules::for_spec(&spec);
         let findings = report.findings.iter().map(of_found).collect();
         let view = if phase == Phase::Rest {
@@ -741,6 +749,7 @@ impl UiScreens {
         Ok(Shot {
             canvas: preview::render_view(&view, src),
             view: Some(view),
+            source_words,
             retail_view: None,
             findings,
             skipped: report.skipped.iter().map(|s| s.to_string()).collect(),
@@ -780,6 +789,7 @@ impl UiScreens {
         Ok(Shot {
             canvas,
             view: None,
+            source_words: BTreeMap::new(),
             retail_view: Some(retail_view),
             findings,
             skipped: Vec::new(),
