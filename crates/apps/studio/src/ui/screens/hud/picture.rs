@@ -18,7 +18,7 @@ use crate::app::pieces::{Front, Piece, SIZE, Show, Sort, key_of};
 use crate::app::shapes::Sheet;
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::ui_screens::scene::Step;
-use crate::app::{Action, App, Pick};
+use crate::app::{Action, App};
 use crate::ui::kit::bar;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::flat::{self, Flat, Hit, Part, Tone};
@@ -75,7 +75,7 @@ fn frame_of(app: &mut App, front: &Front) -> (&'static str, [f32; 4]) {
         let r = Frame::for_mode(app.flat_mode(front)).rect();
         return ("Where the HUD is held", [r.x0, r.y0, r.x1, r.y1]);
     }
-    ("Every television shows this much", app.menu_safe())
+    ("Safe area", app.menu_safe())
 }
 
 /// What kind of thing `p` is, and the words it draws.
@@ -179,7 +179,12 @@ impl Canvas {
         let safe = cx.app.menus.safe;
         // Among several each says which it is, with its safe area or without.
         let marked = sheet.cells.iter().filter(|_| safe || self.every);
-        let frames: Vec<flat::Frame<'_>> = marked.map(|c| flat::Frame { name: &c.name, at: if safe { c.frame } else { c.whole }, below: Some(c.whole) }).collect();
+        let frame_name = if f.front.is_hud() { "Where the HUD is held" } else { "Safe area" };
+        let frames: Vec<flat::Frame<'_>> = marked.map(|c| flat::Frame {
+            name: if self.every { &c.name } else { frame_name },
+            at: if safe { c.frame } else { c.whole },
+            below: self.every.then_some(c.whole),
+        }).collect();
         let picked = f.piece().and_then(|p| all.iter().position(|part| part.cell == home && spot(part).piece.id == p.id));
         let rule = over::measures(cx, &self.view).then(|| {
             let mine = |part: &InCell| part.cell == home;
@@ -325,6 +330,9 @@ impl Canvas {
         }
         let sheet = if desk.peek { None } else { cx.app.flat_shapes(&f.front) };
         self.turn(sheet.is_some() && cx.app.shapes_shown());
+        // Keep authored menu pixels at 1:1 when there is room. Zoom and
+        // pan are still manual once the user leaves Fit.
+        self.view.actual_limit = f.front.is_menu() && !self.every;
         self.view.edge = !self.every && show == Show::Now;
         if let Some(sheet) = sheet {
             self.sheet(cx, f, desk, &sheet);
@@ -345,7 +353,7 @@ impl Canvas {
             .map(|(p, does)| Part { id: &p.id, name: &p.name, does, at: p.at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps), tone: tone(f, &hot, p, true) })
             .collect();
         let (name, at) = frame_of(cx.app, &f.front);
-        let frames = [flat::Frame { name, at, below: Some([0.0, 0.0, drawn.size[0], drawn.size[1]]) }];
+        let frames = [flat::Frame { name, at, below: None }];
         let rule = (live && over::measures(cx, &self.view)).then(|| {
             let under = self.view.over().filter(|n| ui.io().key_alt() && Some(*n) != f.picked).and_then(|n| f.pieces.get(n));
             let ground = Ground {
@@ -662,19 +670,4 @@ fn image_of(app: &mut App, front: &Front, p: &Piece) -> Option<(String, usize)> 
     }
     let bitmap = app.hud.session.as_ref()?.hud()?.widget(key_of(&p.id)?)?.bitmap()?;
     app.shown_tags().tag(bitmap).map(|t| (t.name.clone(), 0))
-}
-
-/// The state a menu is shown in, and what else it can be shown in.
-pub(super) fn states(app: &App) -> (Option<String>, Vec<String>) {
-    match &app.ui_screens.pick {
-        Some(Pick::Native { screen, state }) => {
-            let all = app.ui_screens.all().into_iter().find(|(name, _)| name == screen);
-            (Some(state.clone()), all.map(|(_, states)| states).unwrap_or_default())
-        }
-        Some(Pick::Retail { tag, sample }) => {
-            let samples = crate::app::screen_kit::ui_kit::preview::retail_sample::variants(tag).unwrap_or_default();
-            (sample.clone(), samples.into_iter().map(str::to_owned).collect())
-        }
-        None => (None, Vec::new()),
-    }
 }
