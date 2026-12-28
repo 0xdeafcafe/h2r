@@ -450,6 +450,10 @@ impl Disc {
         {
             crate::ui::tags::go_to_tag(cx.app, id, cx.actions);
         }
+        if self.music.is_some() && let Some(b) = self.bank() {
+            let words = match b.rows.len() { 1 => "1, the same each time".to_owned(), n => format!("{n}, one at random each time") };
+            sound_fact(ui, "sound-piece-takes", "Takes", &words);
+        }
         if let (Some(root), Some(music)) = (self.root, &self.music) {
             super::pieces::properties(cx, root, music, &mut self.view.piece, self.view.wave.pick);
         }

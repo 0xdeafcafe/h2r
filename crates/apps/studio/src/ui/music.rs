@@ -15,14 +15,14 @@ use crate::app::music::{self, Plan, Remix, Swap, Timing};
 use crate::app::tag_doc::Access;
 use crate::app::{Action, App, TagAction};
 use crate::ui::kit::button::{self, Button, Tool};
-use crate::ui::kit::field::{Number, Shown};
+use crate::ui::kit::field::{Combo, Number, Shown};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::layout::{Area, column};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Switch, Timeline, Track, Wave, ink};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::{bar, tips, tokens, words};
+use crate::ui::kit::{bar, tabs, tips, tokens, words};
 
 type Pick = (usize, usize);
 type Key = (Option<PathBuf>, Option<String>, TagId);
@@ -107,13 +107,20 @@ struct View {
     /// The output holds a stereo mix. Replace it once per edit gesture.
     remix_changed: bool,
     closed: [bool; 4],
-    flags_open: bool,
     rendered: BTreeMap<Pick, Rendered>,
     /// The duration of a silent piece where the game still gave it one.
     headers: BTreeMap<TagId, f64>,
     problem: Option<(&'static str, String)>,
     note: Option<String>,
+    /// A mark that is dragged does not catch on the pieces.
+    free: bool,
+    /// The ruler counts the game's frames.
+    in_frames: bool,
 }
+
+/// The game's frames in a second.
+const GAME_HZ: f32 = 30.0;
+const TIMES: [(&str, &str); 2] = [("Seconds", "The ruler says minutes and seconds"), ("Frames", "The ruler counts the game's frames, 30 a second")];
 
 impl View {
     fn new() -> Self {
@@ -240,7 +247,7 @@ impl MusicUi {
 
     /// The Sound bar. Play here follows the plan, while Play on the
     /// individual take hears just that sound.
-    pub(super) fn tools(&mut self, ui: &Ui, app: &mut App, id: TagId, _pick: &mut Pick) {
+    pub(super) fn tools(&mut self, ui: &Ui, app: &mut App, id: TagId, pick: &mut Pick) {
         let Ok(lsnd) = app.lsnd_read(id) else { return };
         let idle = !ui.is_mouse_down(MouseButton::Left) && !ui.is_any_item_active();
         if idle && self.hearing(app, id) && self.views.get(&key(app, id)).is_some_and(|v| v.remix_changed) {
@@ -260,6 +267,8 @@ impl MusicUi {
         if Tool::new("music-play", icon, name, does).key(Bound::Focused("Space")).off(empty).show(ui) {
             self.play(app, id);
         }
+        let at = f64::from(self.views.get(&key(app, id)).map_or(0.0, |v| v.span.head)) * 1000.0;
+        let at = if playing { app.sound_state().position_ms as f64 } else { at };
         let view = self.views.entry(key(app, id)).or_insert_with(View::new);
         if idle {
             if view.moving.is_none() {
@@ -269,18 +278,39 @@ impl MusicUi {
                 app.dispatch(Action::Tag(TagAction::Seal));
             }
         }
-        bar::next(ui);
+        bar::gap(ui);
+        bar::word(ui, "Track");
+        let named: Vec<String> = lsnd.tracks.iter().map(|t| if t.name.is_empty() { (t.index + 1).to_string() } else { format!("{}, {}", t.index + 1, t.name) }).collect();
+        let words: Vec<&str> = named.iter().map(String::as_str).collect();
+        let tip = Tip::new("Track", "The track whose pieces are drawn. The game plays all of them together");
+        let shown = words.get(pick.0).copied().unwrap_or("Now and then");
+        if let Some(n) = Combo::new("music-track-pick", tip, shown, size::LEFT.0 * 0.5).bar().off(empty).choose(ui, &words, pick.0)
+            && let Some(to) = lsnd.tracks.get(n).and_then(|t| first(t, &app.lsnd_remix(id).cloned().unwrap_or_default()))
+        {
+            *pick = to;
+        }
+        bar::gap(ui);
         let mut plan = app.lsnd_remix(id).map(|r| r.plan).unwrap_or_default();
         let on = plan.alternate_at_ms.is_some();
         let other = lsnd.tracks.iter().any(|t| t.pieces[3..].iter().any(|&p| p != TagId::NULL));
         let why = (!other && !on).then_some("No track has another loop");
-        if Tool::new("music-alt", Icon::Repeat, "Try the other loop", "Adds or removes the change of loop on the timeline")
-            .switch(on).off(why).show(ui)
-        {
-            plan.alternate_at_ms = (!on).then_some(plan.stop_at_ms * 0.5);
+        let (words, does) = match (on, playing) {
+            (true, _) => ("Keep the first loop", "Takes the change of loop off the timeline"),
+            (false, true) => ("Try the other loop", "Asks for it now, as a script does: it comes in when this take ends"),
+            (false, false) => ("Try the other loop", "Puts a change of loop on the timeline, to drag to when it is asked for"),
+        };
+        if bar::centred(ui, size::BUTTON, || Button::new("music-alt", words, does).icon(Icon::Repeat).off(why).show(ui)) {
+            let when = if playing { at.min(plan.stop_at_ms) } else { plan.stop_at_ms * 0.5 };
+            plan.alternate_at_ms = (!on).then_some(when);
             view.plan(app, id, plan, false);
         }
         bar::next(ui);
+        let still = (!playing).then_some("Play the tracks first");
+        let does = "Asks it to stop now, as a script does: the end plays when this take is over";
+        if bar::centred(ui, size::BUTTON, || Button::new("music-stop", "Stop as the game would", does).icon(Icon::Stop).off(still).show(ui)) {
+            view.plan(app, id, moved(plan, &[(STOP, secs(at))]), false);
+        }
+        bar::gap(ui);
         if Tool::new("music-save", Icon::Save, "Save remix", "Writes the swapped files and track settings to the selected package").off(empty).show(ui) {
             match app.lsnd_save(id, None) {
                 Ok(saved) => {
@@ -303,6 +333,54 @@ impl MusicUi {
         }
     }
 
+    /// The row over the rehearsal's tracks.
+    fn transport(&mut self, ui: &Ui, app: &mut App, id: TagId) {
+        let playing = self.hearing(app, id);
+        let plan = app.lsnd_remix(id).map(|r| r.plan).unwrap_or_default();
+        let mut toggle = false;
+        let mut to = None;
+        let view = self.views.entry(key(app, id)).or_insert_with(View::new);
+        let width = ui.content_region_avail()[0];
+        bar::ground(ui, width, size::PANE_TOOLS);
+        bar::pane_tools(ui, width, size::TOOL, |side| match side {
+            bar::End::Left => {
+                if Tool::new("music-start", Icon::ToStart, "To the start", "Puts the playhead at the start of the rehearsal").show(ui) {
+                    to = Some(0.0);
+                }
+                bar::next(ui);
+                let (icon, name, does) = if playing { (Icon::Stop, "Stop", "Stops all the tracks and returns to the start") } else { (Icon::Play, "Play", "Plays all the tracks from the playhead") };
+                toggle = Tool::new("music-run", icon, name, does).show(ui);
+                bar::next(ui);
+                if Tool::new("music-end", Icon::ToEnd, "To the end", "Puts the playhead where the music is asked to stop").show(ui) {
+                    to = Some(secs(plan.stop_at_ms));
+                }
+                bar::gap(ui);
+                if Tool::new("music-snap", Icon::Snap, "Snap", "A mark that is dragged catches on the ends of the pieces").switch(!view.free).show(ui) {
+                    view.free = !view.free;
+                }
+                bar::gap(ui);
+                if let Some(n) = tabs::switch(ui, "music-times", &TIMES, usize::from(view.in_frames)) {
+                    view.in_frames = n == 1;
+                }
+            }
+            bar::End::Right => {
+                if Tool::new("music-whole", Icon::Fit, "Show all of it", "Shows the whole rehearsal").show(ui) {
+                    view.span.fit();
+                }
+            }
+        });
+        if let Some(at) = to {
+            view.span.head = at;
+            if playing {
+                app.sound_stop();
+                self.playing = None;
+            }
+        }
+        if toggle {
+            self.play(app, id);
+        }
+    }
+
     /// The rehearsal and the editor have one selection. These rows show
     /// every repeat the engine will start, including sounds over the loop.
     pub(super) fn timeline(&mut self, ui: &Ui, app: &mut App, id: TagId, pick: &mut Pick, waves: &Waves) {
@@ -313,6 +391,7 @@ impl MusicUi {
         if lsnd.tracks.is_empty() {
             return super::states::empty(ui, "This sound has no looping tracks");
         }
+        self.transport(ui, app, id);
         let playing = self.hearing(app, id);
         let view = self.views.entry(key(app, id)).or_insert_with(View::new);
         let remix = app.lsnd_remix(id).cloned().unwrap_or_default();
@@ -423,8 +502,8 @@ impl MusicUi {
                 }
             }
             Timeline {
-                id: "music", length, clock: Clock::Seconds, step: STEP, tracks: &rows, marks: &[],
-                range: None, snap: false, takes: None, off: None,
+                id: "music", length, clock: if view.in_frames { Clock::Frames(GAME_HZ) } else { Clock::Seconds }, step: STEP, tracks: &rows, marks: &[],
+                range: None, snap: !view.free, takes: None, off: None,
             }.show(ui, room, &mut span)
         }).unwrap_or_default();
         view.span = span;
@@ -500,13 +579,13 @@ impl MusicUi {
                 }
             });
             properties.put(|_| {
-                if view.band(ui, 3, "music-details", "Now and then") {
-                    let count = lsnd.details.iter().filter(|detail| detail.sound != TagId::NULL).count();
+                let count = lsnd.details.iter().filter(|detail| detail.sound != TagId::NULL).count();
+                if view.band(ui, 3, "music-details", &format!("Now and then {count}")) {
                     if count == 0 {
-                        words::wrapped(ui, "This loop has no occasional sounds.");
+                        words::wrapped(ui, "Sounds that play over the loop now and then, like a bird or a gust. This one has none.");
                     } else {
                         let sounds = crate::app::frame::plural(count, "occasional sound", "occasional sounds");
-                        words::wrapped(ui, format!("{sounds} in the Sound list."));
+                        words::wrapped(ui, format!("{sounds} in the list at the left."));
                     }
                 }
             });
@@ -531,7 +610,7 @@ fn requests<'a>(plan: Plan) -> Track<'a> {
     if let Some(at) = plan.alternate_at_ms {
         clips.push(moment(OTHER, "Other loop", at, tokens::GOLD));
     }
-    Track { id: 0, name: "Rehearsal", icon: Some(Icon::Flag), does: "When the game changes or stops the music", clips, ..Track::default() }
+    Track { id: 0, name: "Asked for", icon: Some(Icon::Flag), does: "When the game changes or stops the music", clips, ..Track::default() }
 }
 
 /// A stop cuts off the unused tail. Fade the peaks at the same rate as
@@ -713,10 +792,6 @@ impl View {
                 let run = u64::from(ui.get_id(&name).raw());
                 self.write(app, id, t.index, field, value.into(), Some(run));
             }
-        }
-        form::band(ui, "music-flags", "How the pieces overlap", "", &mut self.flags_open);
-        if !self.flags_open {
-            return;
         }
         for ((bit, field), (name, does)) in music::TRACK_FLAGS.into_iter().zip([
             ("Start plays over the loop", "The first loop starts with the opening sound"),

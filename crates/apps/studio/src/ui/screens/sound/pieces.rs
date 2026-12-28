@@ -250,6 +250,7 @@ impl Arrangement {
                 None => String::new(),
             }
         }).collect();
+        let leaves: Vec<_> = pieces.iter().map(|&(_, id)| cx.app.shown_tags().tag(id).map(|t| disc::leaf(&t.name).to_owned()).unwrap_or_default()).collect();
         let dot = |colour| Dot { name: "", does: "A path through the loop", colour, joined: true, ..Dot::default() };
         if self.thumbnails.len() > pieces.len() {
             self.drop_thumbnails(cx);
@@ -267,7 +268,7 @@ impl Arrangement {
             Node {
                 id: n as u32, at, icon: Icon::Sound, name: &names[n],
                 does: "Pick this piece. Double click to hear it", picture, screen: false, middle: false,
-                takes: if detail { Vec::new() } else { vec![dot(colour)] },
+                takes: if detail { Vec::new() } else { vec![Dot { name: &leaves[n], ..dot(colour) }] },
                 gives: vec![Dot { name: &notes[n], ..dot(colour) }], wrong: None, off: false,
             }
         }).collect();
