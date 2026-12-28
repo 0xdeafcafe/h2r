@@ -47,8 +47,9 @@ impl Stage {
 
 #[derive(Default)]
 pub(crate) struct EveryMap {
-    /// The disc it is of, by [`crate::web::start::Start::discs`].
-    of: u32,
+    /// The disc it is of, by [`crate::web::start::Start::discs`], and the
+    /// converted levels beside it, by [`crate::web::others::Others::rev`].
+    of: (u32, u32),
     pub stage: Stage,
     gathered: Gathered,
     failed: Vec<String>,
@@ -90,11 +91,14 @@ fn class_of(kind: &str) -> MapScope {
 }
 
 impl App {
-    /// Ask for the lists the browser has of a disc that was opened. Once a
-    /// frame.
+    /// Ask for the lists the browser has of a disc that was opened, and again
+    /// when other levels are converted. Once a frame.
     pub(crate) fn poll_every_map(&mut self) {
-        let of = self.start.discs;
-        if self.every_map.of != of {
+        let of = (self.start.discs, self.start.others.rev());
+        if self.start.disc.is_some() && self.every_map.of != of {
+            if self.every_map.stage.runs() {
+                self.start.ask(Ask::StopLists);
+            }
             self.every_map = EveryMap { of, stage: Stage::Looking, ..Default::default() };
             self.start.ask(Ask::Lists { read: false });
         }
@@ -170,7 +174,7 @@ impl App {
     /// What the header of the disc's map `file` calls it, which is what an
     /// open map goes by.
     fn map_called(&self, file: &str) -> String {
-        let maps = self.start.disc.iter().flat_map(|disc| &disc.maps);
+        let maps = self.start.maps();
         let named = maps.filter(|m| m.file().eq_ignore_ascii_case(file) && !m.name.is_empty()).map(|m| m.name.clone()).next();
         named.unwrap_or_else(|| file.strip_suffix(".map").unwrap_or(file).to_owned())
     }
@@ -179,9 +183,8 @@ impl App {
     /// first: a level before a map the others share, and the smallest.
     pub(crate) fn levels_with(&self, address: &Address) -> Vec<String> {
         let mut held = self.every_map.index().and_then(|index| index.reach(address)).unwrap_or_default();
-        let maps = self.start.disc.as_ref().map(|disc| &disc.maps[..]).unwrap_or_default();
         held.sort_by_cached_key(|name| {
-            let map = maps.iter().find(|m| m.name == *name);
+            let map = self.start.maps().find(|m| m.name == *name);
             let level = map.is_some_and(|m| matches!(&m.kind[..], "multiplayer" | "campaign"));
             (!level, map.map_or(u64::MAX, |m| m.bytes))
         });
@@ -192,7 +195,7 @@ impl App {
     /// `keys` it holds; `None` until every map's list is in.
     pub(crate) fn disc_maps(&self, keys: &[TagKey]) -> Option<BTreeMap<String, MapInfo>> {
         let index = self.every_map.index()?;
-        let listed = self.start.disc.iter().flat_map(|disc| &disc.maps).filter(|m| index.maps.contains_key(&m.name));
+        let listed = self.start.maps().filter(|m| index.maps.contains_key(&m.name));
         let mut maps: BTreeMap<String, MapInfo> = listed.map(|m| (m.name.clone(), MapInfo { class: class_of(&m.kind), tags: BTreeMap::new() })).collect();
         for key in keys {
             for map in index.reach(&Address::tag(key)).unwrap_or_default() {
@@ -215,8 +218,8 @@ impl App {
         if let Some(doing) = &self.start.reading {
             return Err(format!("{doing} is being read: open {map} after it"));
         }
-        let mut maps = self.start.disc.iter().flat_map(|disc| &disc.maps);
-        let path = maps.find(|m| m.name == map).map(|m| m.path.clone()).ok_or_else(|| format!("The open disc has no {map}"))?;
+        let path = self.start.maps().find(|m| m.name == map).map(|m| m.path.clone());
+        let path = path.ok_or_else(|| format!("There is no level {map} on the open disc, or converted"))?;
         self.every_map.then = tag.map(|tag| (map.to_owned(), tag.clone()));
         self.start.ask(Ask::Map(path));
         Ok(())

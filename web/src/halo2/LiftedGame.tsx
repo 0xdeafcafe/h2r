@@ -202,7 +202,7 @@ export function LiftedGame(props: {
       } else if (r.kind === "quit") {
         add("The game quit to the dashboard");
         props.onQuit?.();
-      } else {
+      } else if (r.kind === "error") {
         add(`Error: ${r.message}`);
         fail(r.message);
       }

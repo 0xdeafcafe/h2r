@@ -389,12 +389,12 @@ impl Maps {
 
     fn draw_levels(&mut self, ui: &Ui, app: &mut App, col: &mut Column<'_>, focused: bool, reveal: bool) {
         let Some(disc) = &app.start.disc else { return };
-        let shown: Vec<&DiscMap> = disc.maps.iter().filter(|m| find::fits(&format!("{} {} {}", m.name, m.file(), m.kind), &self.find).is_some()).collect();
+        let shown: Vec<&DiscMap> = app.start.maps().filter(|m| find::fits(&format!("{} {} {}", m.name, m.file(), m.kind), &self.find).is_some()).collect();
         let picked = shown.iter().find(|m| Some(&m.path) == self.picked.as_ref());
         let words = picked.map_or_else(|| "Open".to_owned(), |m| format!("Open {}", m.name));
         let why = busy(app).or(picked.is_none().then_some("Pick a level first"));
         let open = Button::new("start-open", &words, "Reads the level's tags, then the level").tone(Tone::Primary).off(why);
-        let title = format!("{}, {} levels", disc.name, disc.maps.len());
+        let title = format!("{}, {} levels", disc.name, app.start.maps().count());
         let mut ask = if self.head(ui, col, &title, open, reveal) { picked.map(|m| m.path.clone()) } else { None };
         if shown.is_empty() {
             col.band(size::ROW * 10.0, |a| feedback::empty(ui, "start-none", Icon::Search, "No level matches", "Try part of its name", None, a.size()));

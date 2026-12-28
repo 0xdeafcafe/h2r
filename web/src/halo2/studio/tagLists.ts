@@ -12,9 +12,11 @@ import { SideWorker } from "../side";
 import { ids, keep, kept } from "./fromDisc";
 import type { HostEvent } from "./model";
 
-/** One map of the disc: its file, and what its list is kept under. */
+/** One map of the disc, or a level converted from another game: its file, which
+ * is made when it is asked for, and what its list is kept under. */
 export interface ListedMap {
-  file: DiscFile;
+  name: string;
+  file(): Promise<DiscFile>;
   key(): Promise<string>;
 }
 
@@ -39,13 +41,13 @@ export async function tagLists(maps: ListedMap[], go: boolean, push: (e: HostEve
   const of = maps.length;
   const failed: string[] = [];
 
-  const found: { file: DiscFile; key: string }[] = [];
+  const found: { name: string; file: ListedMap["file"]; key: string }[] = [];
   const have = await ids("tags").catch(() => new Set<string>());
-  for (const { file, key } of maps) {
+  for (const { name, file, key } of maps) {
     try {
-      found.push({ file, key: await key() });
+      found.push({ name, file, key: await key() });
     } catch (e) {
-      failed.push(`${file.name}: ${says(e)}`);
+      failed.push(`${name}: ${says(e)}`);
     }
     if (!here()) return;
   }
@@ -59,21 +61,21 @@ export async function tagLists(maps: ListedMap[], go: boolean, push: (e: HostEve
   let unkept: string | undefined;
   stop.signal.addEventListener("abort", () => side?.stop());
   try {
-    for (const [i, { file, key }] of found.entries()) {
-      push({ kind: "listing", map: file.name, done: i, of });
+    for (const [i, { name, file, key }] of found.entries()) {
+      push({ kind: "listing", map: name, done: i, of });
       let bytes = have.has(key) ? await kept("tags", key, key).catch(() => null) : null;
       if (!bytes && here()) {
         try {
           side ??= new SideWorker();
-          const read = await side.ask<TagsListed>({ op: "tags.list", file });
+          const read = await side.ask<TagsListed>({ op: "tags.list", file: await file() });
           bytes = new Uint8Array(read.list);
           await keep("tags", key, key, bytes).catch((e) => (unkept = says(e)));
         } catch (e) {
-          if (here()) failed.push(`${file.name}: ${says(e)}`);
+          if (here()) failed.push(`${name}: ${says(e)}`);
         }
       }
       if (!here()) return;
-      if (bytes) push({ kind: "listed", map: file.name, bytes });
+      if (bytes) push({ kind: "listed", map: name, bytes });
     }
     push({ kind: "lists", missing: 0, of, failed, unkept });
   } finally {

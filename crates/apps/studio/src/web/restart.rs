@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::others::is_converted;
 use super::shell::DiscMap;
 use super::start::Disc;
 use crate::restart_record;
@@ -83,7 +84,9 @@ impl MapRecord {
 
     pub fn matches(&self, disc: &Disc) -> bool {
         self.disc == disc.name
+            // A converted level is no map of the disc: the page's host says so when it is gone.
             && (self.own
+                || is_converted(&self.path)
                 || disc.maps.iter().any(|map| {
                     map.path == self.path
                         && map.name == self.name

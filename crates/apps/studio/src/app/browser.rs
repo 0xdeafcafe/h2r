@@ -135,6 +135,7 @@ pub mod guide;
 pub mod graph_picture;
 pub(crate) mod shape_gpu;
 pub(crate) mod in_hands;
+pub mod imports_titles;
 pub mod index_links;
 pub mod interact;
 mod kept;

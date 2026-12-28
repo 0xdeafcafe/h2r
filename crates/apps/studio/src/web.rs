@@ -40,6 +40,7 @@ pub mod files;
 pub mod gated;
 pub mod kept;
 pub mod made;
+pub mod others;
 pub(crate) mod restart;
 pub mod shell;
 pub mod start;
@@ -108,6 +109,19 @@ mod tests {
             scenario: "invented\\scenarios\\tiny".into(),
             bytes: 1,
         }
+    }
+
+    /// The page's host tells of a converted level, which opens beside the disc's.
+    #[test]
+    fn a_converted_level_opens_like_a_map_of_the_disc() {
+        let mut s = WebStudio::new();
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/a.map"), disc_map("/maps/b.map")], executable: 0, fonts: vec![] });
+        let told = r#"{"games":[],"rows":[{"game":"halo1","stem":"a10","map":"halo1_a10","kind":"campaign","name":"","opens":true,"errors":0,"why":"","rev":"1"}],"job":null,"said":"","failed":false}"#;
+        s.incoming(Incoming::Others(serde_json::from_str(told).unwrap()));
+        s.ask_map("/converted/halo1/halo1_a10.map");
+        assert_eq!(s.take_requests(), [open("/converted/halo1/halo1_a10.map", None)]);
+        s.incoming(Incoming::Opened { file: "halo1_a10.map".into(), ranges: sent(&tiny()), laid: false });
+        assert_eq!(s.file(), Some("halo1_a10.map"));
     }
 
     #[test]

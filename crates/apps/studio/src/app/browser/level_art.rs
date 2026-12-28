@@ -11,7 +11,12 @@
 //!                                                 └─> as large as fit ─> picture 3
 //!  picture 3 ─> a structure's materials ─> decode some ─> their programs ─> in its place
 //!                                             ^── the next ones ──┘
+//!  each time ─> their programs in the live light ─> the last: the game's world
 //! ```
+//!
+//! The game's world of a structure (`native_view::live`) draws its parts in the
+//! live light. What it does not draw is in the light the level came with, and
+//! the page says so ([`App::live_light_off`]).
 //!
 //! The page's memory does not grow, so each of the three has a share of it.
 //! Pages and base maps that do not fit theirs are read smaller; a level
@@ -29,6 +34,7 @@ use native_render::gpu::Image;
 use native_render::load;
 use native_render::stage_images::SharedDecodes;
 use native_render::world::LightmapKey;
+use scenario_edit::native_view::live::Live;
 use scenario_edit::native_view::materials::{Need, Parts, decode};
 use scenario_edit::native_view::{LevelLights, NativeLoad};
 use scenario_edit::native_view::sketch::{Shape, bytes_within, image_within, side_that_fits};
@@ -58,6 +64,12 @@ const MATERIALS: u64 = 128 << 20;
 /// The most of them that is decoded at once, and how many materials.
 const GROUP: usize = 32 << 20;
 const GROUP_COUNT: usize = 24;
+
+/// The most memory the images of a structure's world for the live light take
+/// before it is on the device.
+const LIVE: usize = 48 << 20;
+/// How many structures have one: each has shadows of the sun of its own.
+const LIVE_COUNT: usize = 3;
 
 /// How wide a page or a base map may be, the widest that fits first.
 const PAGE_SIDES: [u32; 4] = [1024, 512, 256, 128];
@@ -89,6 +101,8 @@ struct Dressing {
     stages: Option<Arc<SharedDecodes>>,
     /// What of the structure the others draw.
     parts: Parts,
+    /// Its world for the live light, as far as its programs are read.
+    live: Option<Live>,
 }
 
 struct Reading {
@@ -113,6 +127,11 @@ struct Reading {
     bytes: u64,
     /// Why some of them are not in the picture, for the log.
     left_out: Vec<String>,
+    /// No more materials fit.
+    full: bool,
+    /// How many structures have the live light, and why another has not.
+    live: usize,
+    not_live: Option<String>,
     refused: BTreeMap<String, usize>,
 }
 
@@ -132,6 +151,9 @@ impl Reading {
             takes_blocks: false,
             bytes: 0,
             left_out: Vec::new(),
+            full: false,
+            live: 0,
+            not_live: None,
             refused: BTreeMap::new(),
         }
     }
@@ -163,6 +185,12 @@ pub(super) struct LevelArt {
     work: Option<Work>,
     /// What its objects need of it, until they take it.
     floors: Option<Floors>,
+    /// Some of it is in the live light.
+    live: bool,
+    /// Why some of it, or all, is not.
+    not_live: Option<String>,
+    /// It is shown at another hour, in that light.
+    hour: bool,
 }
 
 /// How many of `sizes` one run decodes.
@@ -185,6 +213,8 @@ enum Came {
     Last,
     /// Some materials are drawn, and there may be more.
     Dressed(Box<[NativeLoad; 2]>),
+    /// The game's world of a structure is whole.
+    Live(Box<NativeLoad>),
     /// There is nothing more to read.
     Done,
 }
@@ -320,17 +350,44 @@ impl Reading {
                 let size = |id| tags::Image::read(&mut map, id, 0).map_or(0, |image| bytes_within(&image, u32::MAX) * 5 / 4);
                 Ok((whole, groups(needs, size)))
             })?;
+            let live = (self.live < LIVE_COUNT).then(|| Live::new(&whole));
+            if live.is_none() {
+                self.not_live = Some(format!("the page has it in {LIVE_COUNT} structures of a level, and this one has more"));
+            }
             self.shapes[0] = whole;
-            self.dressing = Some(Dressing { left, stages: None, parts: Parts::new() });
+            self.dressing = Some(Dressing { left, stages: None, parts: Parts::new(), live });
             return Ok(Came::More);
         };
+        let palette = app.session.scene_palette.as_ref();
         let Some(next) = dressing.left.last() else {
+            if let Some(live) = &dressing.live {
+                let lights = disc.read(place("level live light", 0), || {
+                    let (mut map, mut files) = app.shown_map()?.open_native()?;
+                    Ok(live.light(&mut map, &mut files, palette))
+                });
+                if let Err(why) = &lights
+                    && is_reading(why)
+                {
+                    return Err(READING.to_owned());
+                }
+                let live = dressing.live.take();
+                let none = || "none of the materials of a structure is drawn in it".to_owned();
+                match lights.and_then(|lights| live.and_then(|live| live.finish(lights, &dressing.parts)).ok_or_else(none)) {
+                    Ok(load) => {
+                        self.live += 1;
+                        return Ok(Came::Live(Box::new(load)));
+                    }
+                    Err(why) => self.not_live = Some(why),
+                }
+            }
+            if self.full {
+                return Ok(Came::Done);
+            }
             self.shapes.remove(0);
             self.dressing = None;
             self.step = Step::Materials(index + 1);
             return Ok(Came::More);
         };
-        let palette = app.session.scene_palette.as_ref();
         let n = dressing.left.len();
         let Some(stages) = dressing.stages.take() else {
             let bitmaps: BTreeSet<u32> = next.iter().flat_map(|need| &need.bitmaps).map(|id| id.0).collect();
@@ -352,11 +409,13 @@ impl Reading {
         let materials: HashSet<u16> = next.iter().map(|need| need.material).collect();
         // A run that lacks bytes decodes what is not there into `stages`: it
         // goes with the run, and the bitmaps are decoded again.
+        let live = dressing.live.as_ref();
         let read = disc.read(place("level material programs", n), || {
             let (mut map, mut files) = app.shown_map()?.open_native()?;
-            Ok(shape.dressed(&mut map, &mut files, &materials, palette, stages, &self.images))
+            let lit = live.map(|live| live.programs(&mut map, &mut files, &materials, palette, Arc::clone(&stages)));
+            Ok((shape.dressed(&mut map, &mut files, &materials, palette, stages, &self.images), lit))
         });
-        let (load, parts) = match read {
+        let ((load, parts), lit) = match read {
             Ok(read) => read,
             Err(why) if is_reading(&why) => return Err(why),
             Err(why) => {
@@ -368,11 +427,31 @@ impl Reading {
         self.bytes += load.image_bytes(self.takes_blocks);
         if self.bytes > MATERIALS {
             self.left_out.push("The page keeps 128 MiB of materials, and the level has more. The rest is drawn by its base maps".to_owned());
-            return Ok(Came::Done);
+            // The live light of what is drawn of the structure is still made.
+            self.full = true;
+            dressing.left.clear();
+            return Ok(Came::More);
         }
         for (why, n) in load.refusals() {
             *self.refused.entry(why).or_default() += n;
         }
+        let kept = dressing.live.take();
+        dressing.live = match (lit, kept) {
+            (Some(Ok(more)), Some(mut live)) => {
+                live.take(if self.takes_blocks { more.as_blocks() } else { more });
+                if live.bytes() <= LIVE {
+                    Some(live)
+                } else {
+                    self.not_live = Some(format!("the materials of a structure take more than the {} MiB the page has for it", LIVE >> 20));
+                    None
+                }
+            }
+            (Some(Err(why)), _) => {
+                self.not_live = Some(why);
+                None
+            }
+            _ => None,
+        };
         dressing.parts.extend(parts);
         dressing.left.pop();
         let rest = shape.undressed(&self.images, &dressing.parts);
@@ -432,7 +511,7 @@ impl App {
     pub(crate) fn read_level_art(&mut self, ctx: Option<&gfx::GfxContext>) -> Option<Art> {
         let of = (self.level, self.session.world_rev());
         if self.level_art.of != of || self.level_art.work.is_none() {
-            self.level_art = LevelArt { of, work: Some(Work::Reading(Box::new(Reading::new()))), floors: None };
+            self.level_art = LevelArt { of, work: Some(Work::Reading(Box::new(Reading::new()))), ..LevelArt::default() };
         }
         let mut reading = match take(&mut self.level_art.work) {
             Some(Work::Reading(reading)) => reading,
@@ -459,8 +538,15 @@ impl App {
                 (Work::Done, Some(reading.art(loads)))
             }
             Ok(Came::Dressed(loads)) => (Work::Reading(reading), Some(Art::Dressed(loads))),
+            Ok(Came::Live(load)) => {
+                self.level_art.live = true;
+                (Work::Reading(reading), Some(Art::Live(load)))
+            }
             Ok(Came::Done) => {
                 reading.left_out.iter().for_each(|why| self.info(why.clone()));
+                self.level_art.not_live = reading.not_live.take();
+                let words = self.level_art.not_live.as_ref().map(|why| format!("Some of the level is in the light it came with and not in Evolve's, because {why}"));
+                words.into_iter().for_each(|words| self.info(words));
                 if let Some((why, _)) = reading.refused.first_key_value() {
                     let passes: usize = reading.refused.values().sum();
                     self.info(format!("{passes} passes of the level's materials are not drawn. One is because of {why}"));
@@ -497,6 +583,31 @@ impl App {
     /// Whether all there is of the level's art is in the picture.
     pub(super) fn level_art_read(&self) -> bool {
         matches!(self.level_art.work, Some(Work::Done))
+    }
+
+    /// Whether the picture shows the level at an hour of the day, and not in the
+    /// light it came with.
+    pub(crate) fn show_an_hour(&mut self, hour: bool) {
+        self.level_art.hour = hour;
+    }
+
+    /// Why no part of the level is in the live light, when none is: it is in the
+    /// light it came with.
+    pub(crate) fn live_light_off(&self) -> Option<String> {
+        if self.level_art.hour {
+            return Some("The level is shown at another hour, in that light".to_owned());
+        }
+        if self.level_art.live {
+            return None;
+        }
+        Some(match &self.level_art.work {
+            Some(Work::Not(why)) => format!("The level is shown in grey: {why}"),
+            Some(Work::Done) => {
+                let why = self.level_art.not_live.as_deref().unwrap_or("its materials are not drawn");
+                format!("The level is in the light it came with: {why}")
+            }
+            _ => "The level is in the light it came with. Its live light is being read from the disc".to_owned(),
+        })
     }
 
     /// Why the level's plain colours cannot be shown, when they cannot.

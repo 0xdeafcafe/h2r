@@ -373,6 +373,9 @@ pub struct NativeLoad {
     /// It has some of the BSP's parts, and another load the rest
     /// ([`sketch::Shape::dressed`]).
     some: bool,
+    /// It is the game's world alone, over loads that draw its other layers and
+    /// its other looks ([`live::Live`]).
+    live: bool,
     /// Each material's shader, by its tag path; none for a load built from
     /// images.
     names: Arc<[String]>,
@@ -635,6 +638,7 @@ impl NativeLoad {
             index: None,
             sketch: false,
             some: false,
+            live: false,
             names: Arc::default(),
         }
     }
@@ -1226,6 +1230,13 @@ pub struct NativeWorld {
     sketch: bool,
     /// It draws some of the BSP's parts ([`sketch::Shape::dressed`]).
     some: bool,
+    /// It draws the Game look alone ([`live::Live`]).
+    live: bool,
+    /// The game's world has drawn a frame, without the parts of these
+    /// materials ([`Self::lit_parts`]).
+    lit_without: Option<HashSet<u16>>,
+    /// That is another than it was in the frame before ([`Self::relit`]).
+    relit: bool,
     /// The frame's object shadow casters and the map epoch of their caster
     /// models ([`Self::set_casters`]): the game's world's sun frame casts
     /// them under Dynamic.
@@ -1303,6 +1314,8 @@ struct DrawnLayer {
     layer: u8,
     constants: native_render::fog_gpu::LayerSamples,
     selected: Vec<(Owner, u32)>,
+    /// Those another world of the frame draws ([`NativeWorld::leave_lit`]).
+    left: Vec<(Owner, u32)>,
     fogs: layers_load::Fogs,
     /// Each part's bounds centre, for a layer drawn back to front
     /// ([`layers_load::TRANSPARENT_LAYER`]): empty for the others.
@@ -1463,6 +1476,7 @@ impl NativeWorld {
                     layer,
                     constants: plan.constants.clone(),
                     selected: set.selected,
+                    left: Vec::new(),
                     fogs: set.fogs,
                     centres,
                     refused,
@@ -1494,6 +1508,9 @@ impl NativeWorld {
             game_parts,
             sketch: load.sketch,
             some: load.some,
+            live: load.live,
+            lit_without: None,
+            relit: false,
             casters: (0, Vec::new()),
             names: Arc::clone(&load.names),
             folded: None,
@@ -1533,6 +1550,9 @@ impl NativeWorld {
             game_parts: Some(game.parts.clone()),
             sketch: false,
             some: false,
+            live: false,
+            lit_without: None,
+            relit: false,
             casters: (0, Vec::new()),
             names: Arc::default(),
             folded: None,
@@ -1575,6 +1595,37 @@ impl NativeWorld {
         }
     }
 
+    /// Whether it is the game's world alone ([`live::Live`]).
+    pub fn is_live(&self) -> bool {
+        self.live
+    }
+
+    /// Why the game's world drew nothing in the last frame, when it did not.
+    pub fn undrawn(&self) -> Option<&str> {
+        self.undrawn.as_deref()
+    }
+
+    /// The parts the game's world drew in the last frame: none before its
+    /// first, or when it was refused.
+    pub fn lit_parts(&self) -> HashSet<(Owner, u32)> {
+        let (Some(parts), Some(without), None) = (&self.game_parts, &self.lit_without, &self.undrawn) else { return HashSet::new() };
+        parts.iter().copied().filter(|&part| self.gpu.part_material(part).is_none_or(|m| !without.contains(&m))).collect()
+    }
+
+    /// Whether [`Self::lit_parts`] are others than when this was last asked.
+    pub fn relit(&mut self) -> bool {
+        std::mem::take(&mut self.relit)
+    }
+
+    /// Leaves layer 3 of `parts` to another world of the frame, and draws that
+    /// of every other part.
+    pub fn leave_lit(&mut self, parts: &HashSet<(Owner, u32)>) {
+        for layer in self.layers.iter_mut().filter(|l| l.layer == LAYER_3) {
+            let all = std::mem::take(&mut layer.selected).into_iter().chain(std::mem::take(&mut layer.left));
+            (layer.left, layer.selected) = all.partition(|part| parts.contains(part));
+        }
+    }
+
     /// Whether this world draws the game's world programs (a map whose
     /// materials compile).
     pub fn draws_game_world(&self) -> bool {
@@ -1591,6 +1642,8 @@ impl NativeWorld {
     pub fn gap(&self) -> Option<String> {
         match self.lighting {
             Lighting::Collision => None,
+            // The loads under it draw every other look.
+            _ if self.live && self.lighting != Lighting::Game => None,
             Lighting::Game if self.undrawn.is_some() => self.undrawn.as_ref()
                 .map(|why| format!("BSP {:#x}: the game's world draws nothing ({why})", self.bsp.0)),
             // Some of a BSP may have no layer 3 at all: glass, for one.
@@ -1733,7 +1786,8 @@ impl NativeWorld {
         }
         if let Some(l3) = self.layers.iter().find(|l| l.layer == LAYER_3) {
             let views = HashMap::from([(native_render::object_program::TEXACCUM_TEXTURE, target.layers.clone())]);
-            if let Err(why) = self.gpu.supply_layer(LAYER_3, device, &views, &l3.selected) {
+            let parts: Vec<_> = l3.selected.iter().chain(&l3.left).copied().collect();
+            if let Err(why) = self.gpu.supply_layer(LAYER_3, device, &views, &parts) {
                 self.refused.lock().unwrap_or_else(|e| e.into_inner())
                     .insert(format!("layer 3: engine textures: {why}"), 1);
             }
@@ -2126,6 +2180,7 @@ impl NativeWorld {
             match world.lighting {
                 // The collision stage draws the level in this look.
                 Lighting::Collision => {}
+                Lighting::Flat | Lighting::LightmapOnly | Lighting::LightmapDensity if world.live => {}
                 Lighting::Flat | Lighting::LightmapOnly | Lighting::LightmapDensity => {
                     // The game renderer's debug pass over the same world,
                     // in the frame's debug mode (`level_world::encode_debug`).
@@ -2150,7 +2205,7 @@ impl NativeWorld {
                         let on = native_render::level_world::On { uploads: arena, device, queue, color, depth, depth_format, size: extent };
                         let texaccum = accumulation.as_ref().map(|t| (&t.view, ACCUMULATION.size));
                         let inputs = inputs_of(world);
-                        world.undrawn = None;
+                        let was_undrawn = world.undrawn.take().is_some();
                         match draw.encoded(&mut world.gpu, &on, (color_format, depth_format), lighting, &inputs, texaccum) {
                             Ok(drawn) => {
                                 // A material that cannot draw leaves out its own
@@ -2160,12 +2215,16 @@ impl NativeWorld {
                                     refused.insert(format!("layer 3: material {material} draws nothing ({why})"), *parts);
                                 }
                                 drop(refused);
+                                let without: HashSet<u16> = drawn.dropped.iter().map(|(material, ..)| *material).collect();
+                                world.relit |= was_undrawn || world.lit_without.as_ref() != Some(&without);
+                                world.lit_without = Some(without);
                                 (drawn.encoded.commands)(encoder);
                             }
                             Err(why) => {
                                 *world.refused.lock().unwrap_or_else(|e| e.into_inner())
                                     .entry(format!("layer 3: the game's world draws nothing ({why})")).or_default() += 1;
                                 world.undrawn = (!parts.is_empty()).then_some(why);
+                                world.relit |= !was_undrawn;
                             }
                         }
                     } else if world.sketch {
@@ -2822,6 +2881,7 @@ impl NativeObjects {
 
 pub mod animate;
 pub mod code;
+pub mod live;
 pub mod materials;
 pub mod preview;
 pub mod sketch;

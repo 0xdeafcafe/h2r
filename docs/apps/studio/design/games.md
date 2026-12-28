@@ -330,7 +330,7 @@ fields. **One file...** does so for one `.utoc` or
 |---|---|
 | A narrow list | Size moves to Details first. With less room the level count and headings disappear. The action stays in place and the tooltip keeps the full row, with when the game was converted and by which converter. |
 | A window under 900 points wide | There is no column at the right. The lower half is one part, with Levels, Details, Left out and Log as its tabs. Moving or closing a pane there leaves the wide window as it was |
-| Browser | The disc or folder that is open, its levels as on Home, and a row that says Halo and Halo 3 need ick on the computer. One disc is open at a time, so there is no list to keep. A pane at the right says that the disc stays on the computer, and what is only in the app |
+| Browser | The Halo 2 disc or folder that is open, then the discs of Halo and Halo 3 with the levels of the one that is picked: a tick, how it stands and Open on each, and Convert for those that are ticked. The converted levels are also with the disc's on Home. One disc of each game is held at a time. A pane at the right says that the disc stays on the computer, and what is only in the app |
 
 ## How it works
 

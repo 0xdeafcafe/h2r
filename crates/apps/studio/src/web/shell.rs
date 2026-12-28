@@ -27,6 +27,7 @@ use super::files::Files;
 use super::gated;
 use super::kept::Kept;
 use super::made::{self, Built, Own};
+use super::others;
 use super::restart::{self, MapRecord, Session as RestoreSession};
 use super::start::{Ask, Disc, Lay};
 use crate::theme::{self, Theme, icon};
@@ -183,6 +184,8 @@ pub enum Incoming {
     Remembered(Option<String>),
     DiscStorage(super::start::DiscStorage),
     DiscNote(String),
+    /// The other games' discs and converted levels, whenever they change.
+    Others(others::Told),
     /// A file of the tools' own that the page kept from the last visit.
     Kept { path: String, bytes: Vec<u8> },
     /// The host has checked for a disc it can reopen.
@@ -305,6 +308,17 @@ pub enum Request {
     SaveXbox(String),
     /// Let go of the maps built for the package of this name.
     ForgetMade(String),
+    /// Show the picker for a disc of this game, or open the one the site
+    /// remembers (docs/apps/studio-web/web-editor.md, "Halo and Halo 3").
+    PickOther(others::Game),
+    /// Show the picker for a folder with discs and loose maps of Halo in it.
+    PickOtherFolder,
+    /// Take the disc of this game off.
+    ForgetOther(others::Game),
+    /// Convert these levels of its disc.
+    Convert { game: others::Game, levels: Vec<String> },
+    /// End the conversion that runs, which keeps the levels that are done.
+    StopConvert,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
     /// Keep a file of the tools' own for the next visit, or drop it when it
@@ -573,6 +587,7 @@ impl WebStudio {
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
             Incoming::DiscStorage(storage) => self.editor.start_mut().disc_storage = storage,
             Incoming::DiscNote(why) => self.say(Tone::Info, why),
+            Incoming::Others(told) => self.editor.start_mut().others.take(told),
             Incoming::Kept { path, bytes } if path == restart::FILE => self.read_workspace(&bytes, false),
             Incoming::Kept { path, bytes } if path == restart::RELOAD => self.read_workspace(&bytes, true),
             Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
@@ -905,8 +920,7 @@ impl WebStudio {
     /// Ask for the open map again, as the disc has it.
     pub fn ask_bare(&mut self) {
         let start = self.editor.start();
-        let mut maps = start.disc.iter().flat_map(|disc| &disc.maps);
-        let disc_s = || maps.find(|m| Some(m.file()) == start.file.as_deref()).map(|m| m.path.clone());
+        let disc_s = || start.maps().find(|m| Some(m.file()) == start.file.as_deref()).map(|m| m.path.clone());
         let open = start.made.as_deref().map(made::path_of).or_else(disc_s);
         if let Some(path) = open {
             self.ask_map_with(&path, false);
@@ -939,14 +953,15 @@ impl WebStudio {
             self.say(Tone::Bad, "Open your Halo 2 disc first: a map you made takes its sounds and shared pictures from it");
             return false;
         }
-        self.map_requested = self.editor.start().disc.as_ref().and_then(|disc| {
+        let start = self.editor.start();
+        self.map_requested = start.disc.as_ref().and_then(|disc| {
             if let Some(name) = name {
                 return Some(MapRecord {
                     disc: disc.name.clone(), name: name.into(), path: path.into(), scenario: String::new(),
                     bytes: 0, saved_geometry: saved, own: true,
                 });
             }
-            disc.maps.iter().find(|map| map.path == path).map(|map| MapRecord::from_disc(disc, map, saved))
+            start.maps().find(|map| map.path == path).map(|map| MapRecord::from_disc(disc, map, saved))
         });
         self.awaits = name.map(str::to_owned);
         self.switch_to = None;
@@ -1113,6 +1128,11 @@ impl WebStudio {
                 Ask::StopXbox => self.requests.push(Request::StopXbox),
                 Ask::SaveXbox(name) => self.requests.push(Request::SaveXbox(name)),
                 Ask::ForgetMade(name) => self.requests.push(Request::ForgetMade(name)),
+                Ask::OtherDisc(game) => self.requests.push(Request::PickOther(game)),
+                Ask::OtherFolder => self.requests.push(Request::PickOtherFolder),
+                Ask::ForgetOther(game) => self.requests.push(Request::ForgetOther(game)),
+                Ask::Convert { game, levels } => self.requests.push(Request::Convert { game, levels }),
+                Ask::StopConvert => self.requests.push(Request::StopConvert),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
         }

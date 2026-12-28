@@ -1,4 +1,4 @@
-//! The page's entry points (wasm32 only). The game worker
+//! The page'Ok(s) => s.lines().filter(|stem| !stem.is_empty()).map(str::to_owned).collect::<Vec<_>>(), entry points (wasm32 only). The game worker
 //! (`web/src/halo2/gameWorker.ts`):
 //!
 //! 1. instantiates this module with the `h2rt` imports (src/host.rs); a
@@ -222,11 +222,12 @@ pub extern "C" fn h2rt_halo1_import() -> u32 {
 /// 2 and 3 need), 1 the Map Pack (refused: the boot installs it), 2 Halo 1
 /// (its disc and the loose map folders), 3 Halo 3. After `h2rt_extra_disc`,
 /// `h2rt_source_file` and `h2rt_data_open`, before `h2rt_init`, once per step
-/// the visitor chose, in that order. `only` (UTF-8, may be empty) is a direct
-/// launch's map stem (`a10` of `level=halo1/a10`): only it is converted. Each
-/// map as it starts goes to `h2rt.import_progress`; the data root is synced
-/// after. Returns 0 with the outcome line in the result buffer, 1 with the
-/// named error, 2 when the page gave no input for the step.
+/// the visitor chose, in that order. `only` (UTF-8, may be empty) has the stems
+/// of the maps to convert, one a line: a direct launch's (`a10` of
+/// `level=halo1/a10`), or those ticked in Studio. Each map as it starts goes
+/// to `h2rt.import_progress`; the data root is synced after. Returns 0 with the
+/// outcome line in the result buffer, 1 with the named error, 2 when the page
+/// gave no input for the step.
 ///
 /// # Safety
 /// `only_ptr..only_ptr+only_len` is readable.
@@ -238,10 +239,10 @@ pub unsafe extern "C" fn h2rt_import(step: u32, only_ptr: *const u8, only_len: u
     };
     // SAFETY: the caller's contract.
     let only = match std::str::from_utf8(unsafe { bytes(only_ptr, only_len) }) {
-        Ok(s) => Some(s).filter(|s| !s.is_empty()),
+        Ok(s) => s.lines().filter(|stem| !stem.is_empty()).map(str::to_owned).collect::<Vec<_>>(),
         Err(_) => return fail("import: the map name is not UTF-8".into()),
     };
-    match crate::imports::run_page(step, only) {
+    match crate::imports::run_page(step, &only) {
         crate::imports::Outcome::Done(line) => {
             log(&line);
             set_result(line.into_bytes());
@@ -250,6 +251,61 @@ pub unsafe extern "C" fn h2rt_import(step: u32, only_ptr: *const u8, only_len: u
         crate::imports::Outcome::Failed(e) => fail(e),
         crate::imports::Outcome::Nothing => 2,
     }
+}
+
+/// An answer of the shelf: 0 with it in the result buffer, or 1 with why not.
+#[cfg(feature = "services")]
+fn answer(got: Result<Vec<u8>, String>) -> u32 {
+    match got {
+        Ok(bytes) => {
+            set_result(bytes);
+            0
+        }
+        Err(why) => fail(why),
+    }
+}
+
+/// The levels of the `kind` disc the page gave (`h2rt_extra_disc`: 1 Halo 1,
+/// with its loose map folders, 2 Halo 3), as JSON
+/// (`crate::shelf::OnDisc`). For Studio, which runs no machine.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_disc_levels(kind: u32) -> u32 {
+    match crate::extra::Kind::from_code(kind) {
+        Some(kind) => answer(crate::shelf::page::disc(kind)),
+        None => fail(format!("disc levels: kind {kind} is not one the runtime knows")),
+    }
+}
+
+/// The converted levels of the data root, and those that did not convert, as
+/// JSON (`crate::shelf::Row`). After `h2rt_data_open`.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_store_levels() -> u32 {
+    answer(crate::shelf::page::list())
+}
+
+/// Open the converted level called `name` (`halo1_a10`, UTF-8) as the map file
+/// the game would load, built when it is not there yet: `{bytes, hash}` as
+/// JSON. [`h2rt_level_read`] reads it.
+///
+/// # Safety
+/// `name_ptr..name_ptr+name_len` is readable.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2rt_level_open(name_ptr: *const u8, name_len: u32) -> u32 {
+    // SAFETY: the caller's contract.
+    match std::str::from_utf8(unsafe { bytes(name_ptr, name_len) }) {
+        Ok(name) => answer(crate::shelf::page::open(name)),
+        Err(_) => fail("open a level: its name is not UTF-8".into()),
+    }
+}
+
+/// `len` bytes of that level at `offset`, fewer at its end.
+#[cfg(feature = "services")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_level_read(offset: f64, len: u32) -> u32 {
+    answer(crate::shelf::page::read(offset as u64, len as usize))
 }
 
 /// Boot from the page's file `disc` with the lifted module: its

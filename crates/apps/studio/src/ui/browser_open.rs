@@ -37,7 +37,7 @@ impl Open {
                 let mut reset = d.search("here-search","Find a level, tag or package",&mut self.query);
                 let picked = open_parts::filters(
                     ui, d.width(), self.kind,
-                    &["Levels on the disc", "Tags in the level", "Local packages", "Remembered source"],
+                    &["Levels", "Tags in the level", "Local packages", "Remembered source"],
                     &[Len::Is(size::OPEN_GAME)],
                     |_, cell, _| {
                         let field = cell.stick(Stick::Left, [cell.width(), size::dialog_control()]);
@@ -63,10 +63,8 @@ impl Open {
                 if reset { d.select(0); }
                 let query = self.query.to_lowercase();
                 match self.kind {
-                    0 => if let Some(disc) = &app.start.disc {
-                        for m in &disc.maps {
+                    0 => for m in app.start.maps() {
                             rows.push((m.name.clone(),m.kind.clone(),m.path.clone(),Icon::Level,Pick::File(Ask::Map(m.path.clone()))));
-                        }
                     },
                     1 => for t in app.shown_tags().tags() {
                         if !query.is_empty() && !t.name.to_lowercase().contains(&query) && !t.group_label().contains(&query) { continue; }

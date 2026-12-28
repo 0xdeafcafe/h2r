@@ -35,8 +35,8 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "The level's art as the game draws it",
-        why: "the live light is the game's world, which the page does not read",
-        instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
+        why: "a page's memory does not hold a large level's materials, and it has no threads to follow the light that surfaces throw on each other",
+        instead: "the level in Retail or Evolve as far as its materials fit, in the light it came with where they do not and by its base maps past 128 MiB, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
     },
     Gated {
         name: "Assistant",
@@ -87,11 +87,6 @@ pub const GATED: &[Gated] = &[
         name: "A Forge map made or changed",
         why: "Forge is not made for the page yet",
         instead: "Playlists plays the Forge maps of your packages",
-    },
-    Gated {
-        name: "Levels and things of Halo and Halo 3",
-        why: "h2studio makes them over from your discs of those games, and keeps them on the computer",
-        instead: "what the levels of your Halo 2 disc have, and Bring in a model takes one from a file",
     },
     Gated {
         name: "Whether a level is ready to play, and where its bots can walk",

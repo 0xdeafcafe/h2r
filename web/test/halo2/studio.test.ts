@@ -169,7 +169,7 @@ describe("Batch", () => {
 });
 
 describe("tagLists", () => {
-  const listed = (name: string, key: () => Promise<string>) => ({ file: { name, file: new File([], name) }, key });
+  const listed = (name: string, key: () => Promise<string>) => ({ name, file: async () => ({ name, file: new File([], name) }), key });
 
   test("reads no map before it is told to, and says how many there are to read", async () => {
     const events: HostEvent[] = [];

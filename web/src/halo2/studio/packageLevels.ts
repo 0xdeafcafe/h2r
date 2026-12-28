@@ -21,8 +21,9 @@ const levelName = (file: string) => file.replace(/\.[^.]*$/, "");
 
 /** Builds the package of `ask` on the levels of `disc`, every map of the open
  * disc by its file name in small letters, and answers a row for each one it
- * has something for. `own` has the packages' files. */
-export async function buildPackage(ask: PackageAsk, disc: readonly DiscFile[], own: readonly Named[], heard: (at: Heard) => void): Promise<LevelRow[]> {
+ * has something for. `own` has the packages' files, and `donors` the converted
+ * levels a tag comes out of, which none is built on. */
+export async function buildPackage(ask: PackageAsk, disc: readonly DiscFile[], own: readonly Named[], donors: readonly DiscFile[], heard: (at: Heard) => void): Promise<LevelRow[]> {
   stopPackage();
   built = new Map();
   const files = own.map(({ path, bytes }) => ({ name: path, file: new File([bytes.slice()], path) }));
@@ -37,7 +38,7 @@ export async function buildPackage(ask: PackageAsk, disc: readonly DiscFile[], o
       heard({ doing: `Building ${map}`, done, of: levels.length });
       const began = performance.now();
       try {
-        const got = await side.ask<LevelBuilt | null>({ op: "package.level", files: [...files, level, ...disc.filter((f) => f !== level)], ask: JSON.stringify(ask) });
+        const got = await side.ask<LevelBuilt | null>({ op: "package.level", files: [...files, level, ...disc.filter((f) => f !== level), ...donors], ask: JSON.stringify(ask) });
         if (!got) continue;
         rows.push({ ...got.row, took_ms: Math.round(performance.now() - began) });
         if (!got.file) continue;

@@ -80,6 +80,8 @@ pub(crate) enum Art {
     /// What of one structure is still by its base maps, and more of it by its
     /// materials.
     Dressed(Box<[NativeLoad; 2]>),
+    /// The game's world of one structure, for the live light.
+    Live(Box<NativeLoad>),
 }
 
 /// What of the level's own documents lies over it, and how it is shown.
@@ -94,6 +96,9 @@ pub(crate) struct Land<'a> {
     pub(crate) scenery: Scenery,
     /// It is shown in light, not in its plain colours.
     pub(crate) lit: bool,
+    /// In the live light, Evolve's, as far as the game's world of it is read;
+    /// else in the light it came with.
+    pub(crate) evolve: bool,
     /// The blocks of the ground that changed since they were drawn last.
     pub(crate) dug: &'a BTreeSet<BlockId>,
     /// The sky and the water the level has of its own.
@@ -298,6 +303,7 @@ impl Open {
                 let [rest, dressed] = &**loads;
                 self.vp.dress_native(gpu.device, gpu.queue, rest, dressed);
             }
+            Art::Live(load) => self.vp.light_native(gpu.device, gpu.queue, load),
         }
         // A new world draws all of itself.
         self.gone.clear();
@@ -458,7 +464,7 @@ impl Open {
         let look = LevelLook {
             bsps,
             view: if baked { Lighting::Game } else { Lighting::Flat },
-            dynamic: false,
+            dynamic: baked && land.evolve && self.vp.has_live(),
             world: desk.layers.visible(LayerId::Structure),
             objects: desk.layers.visible(LayerId::Objects),
             // The level's own document has the fog where it has one.
@@ -503,6 +509,8 @@ impl Open {
             }
         });
         *gaps = drawn.gaps;
+        let undrawn = self.vp.settle_live();
+        gaps.extend(undrawn.into_iter().map(|why| format!("The level is in the light it came with, and not in the game's: {why}")));
         gaps.extend(there.missing.iter().cloned());
         gaps.extend(decals.map(|decals| lock(decals).gaps()).unwrap_or_default());
         gaps.extend(haze.map(|haze| lock(haze).gaps()).unwrap_or_default());

@@ -296,6 +296,10 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
         }
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
         "discNote" => Incoming::DiscNote(string(e, "text")),
+        "others" => match serde_json::from_str(&string(e, "data")) {
+            Ok(told) => Incoming::Others(told),
+            Err(why) => Incoming::Failed(format!("The levels of Halo and Halo 3 are not listed: {why}")),
+        },
         "discStorage" => Incoming::DiscStorage(serde_json::from_str(&string(e, "data")).ok()?),
         "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
         "playReady" => Incoming::Game(GameSays::Ready { state: string(e, "state"), words: string(e, "words"), share: share(e) }),
@@ -397,6 +401,11 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::StopCut => host_request("stopCut", "", None),
         Request::Lists { read } => host_request("lists", if read { "read" } else { "" }, None),
         Request::StopLists => host_request("stopLists", "", None),
+        Request::PickOther(game) => host_request("otherDisc", game.id(), None),
+        Request::PickOtherFolder => host_request("otherCollection", "", None),
+        Request::ForgetOther(game) => host_request("forgetOther", game.id(), None),
+        Request::Convert { game, levels } => host_request("convert", &serde_json::json!({ "game": game.id(), "levels": levels }).to_string(), None),
+        Request::StopConvert => host_request("stopConvert", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: None } => host_request("drop", &path, None),

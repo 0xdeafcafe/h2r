@@ -7,19 +7,19 @@ use h3_import::h3_store_import::{Request, import_with_progress, playable_maps};
 use h3_import::h3_store_level::ROW_FILES;
 use std::path::Path;
 
-fn disc(extras: &ExtraDiscs) -> Option<DiscRef> {
+pub fn disc(extras: &ExtraDiscs) -> Option<DiscRef> {
     extras.reader(Kind::Halo3).map(|reader| DiscRef::Reader {
         label: format!("{} disc", Kind::Halo3.name()),
         reader,
     })
 }
 
-fn selected_maps(iso: &DiscRef, only: Option<&str>) -> Result<Vec<String>, String> {
+fn selected_maps(iso: &DiscRef, only: &[String]) -> Result<Vec<String>, String> {
     let mut maps = playable_maps(iso).map_err(|e| format!("Halo 3: {e:#}"))?;
-    if let Some(name) = only {
-        maps.retain(|stem| stem.eq_ignore_ascii_case(name));
+    if !only.is_empty() {
+        maps.retain(|stem| only.iter().any(|name| stem.eq_ignore_ascii_case(name)));
         if maps.is_empty() {
-            return Err(format!("Halo 3: no playable map {name:?} on this disc"));
+            return Err(format!("Halo 3: no playable map {} on this disc", only.join(", ")));
         }
     }
     Ok(maps)
@@ -44,14 +44,14 @@ fn inputs(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Convert the Halo 3 disc of `extras` (`only` one map of it) into the store
-/// under `data`, which holds Halo 2's tags from the import's first step
+/// Convert the Halo 3 disc of `extras` (those of `only`, or with none all its
+/// maps) into the store under `data`, which holds Halo 2's tags from the import's first step
 /// (`crate::imports`). `progress(done, total, stem)` as each map starts.
 /// `Ok(None)` when the page gave no Halo 3 disc.
 pub fn convert(
     extras: &ExtraDiscs,
     data: &Path,
-    only: Option<&str>,
+    only: &[String],
     say: &mut dyn FnMut(String),
     progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Result<Option<String>, String> {
@@ -127,10 +127,10 @@ mod tests {
             [RETAIL_MULTIPLAYER.as_slice(), RETAIL_MISSIONS.as_slice()].concat()
         );
         assert_eq!(
-            selected_maps(&source, Some("Guardian")).unwrap(),
+            selected_maps(&source, &["Guardian".to_owned()]).unwrap(),
             ["guardian"]
         );
-        assert!(selected_maps(&source, Some("mainmenu")).is_err());
+        assert!(selected_maps(&source, &["mainmenu".to_owned()]).is_err());
         assert!(disc(&ExtraDiscs::none()).is_none());
     }
 
@@ -139,10 +139,10 @@ mod tests {
         let extras =
             ExtraDiscs::none().with(Kind::Halo3, BytesDisc(fixture_disc(&retail_listing())));
         let mut started = 0;
-        let e = convert(&extras, Path::new("/no-such-data-root"), None, &mut |_| {}, &mut |_, _, _| started += 1).unwrap_err();
+        let e = convert(&extras, Path::new("/no-such-data-root"), &[], &mut |_| {}, &mut |_, _, _| started += 1).unwrap_err();
         assert!(e.starts_with("Halo 3: not converted: Halo 2's tags are not extracted"), "{e}");
         assert_eq!(started, 0);
-        assert_eq!(convert(&ExtraDiscs::none(), Path::new("/x"), None, &mut |_| {}, &mut |_, _, _| {}), Ok(None));
+        assert_eq!(convert(&ExtraDiscs::none(), Path::new("/x"), &[], &mut |_| {}, &mut |_, _, _| {}), Ok(None));
     }
 
     #[test]

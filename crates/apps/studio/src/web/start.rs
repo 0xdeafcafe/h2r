@@ -6,6 +6,7 @@
 use h2_web::on_demand::DiscBytes;
 
 use super::made::Own;
+use super::others::{Game, Others};
 use super::shell::DiscMap;
 
 /// The open disc image or game folder.
@@ -95,6 +96,16 @@ pub enum Ask {
     /// Let go of the map the browser keeps for the package of this name,
     /// which is gone.
     ForgetMade(String),
+    /// The picker for a disc of this game, or the one the site remembers.
+    OtherDisc(Game),
+    /// The picker for a folder with discs and loose maps of Halo in it.
+    OtherFolder,
+    /// Take the disc of this game off. What was converted from it stays.
+    ForgetOther(Game),
+    /// Convert these levels of its disc, by their files' names.
+    Convert { game: Game, levels: Vec<String> },
+    /// End the conversion that runs. The levels that are done stay.
+    StopConvert,
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }
@@ -126,6 +137,8 @@ pub struct DiscStorage {
 #[derive(Debug, Default)]
 pub struct Start {
     pub disc: Option<Disc>,
+    /// The other games' discs and the levels that are converted from them.
+    pub others: Others,
     /// How many were opened, so what is kept of one is not another's.
     pub discs: u32,
     /// The disc or folder the site remembers.
@@ -156,6 +169,11 @@ impl Start {
         if std::mem::take(&mut self.can_cancel_read) {
             self.ask(Ask::StopRead);
         }
+    }
+
+    /// The maps that open: the disc's, then the converted levels.
+    pub fn maps(&self) -> impl Iterator<Item = &DiscMap> {
+        self.disc.iter().flat_map(|disc| &disc.maps).chain(self.others.maps())
     }
 
     /// What was asked since the last time, in order.

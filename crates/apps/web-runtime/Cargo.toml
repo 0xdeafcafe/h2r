@@ -30,7 +30,7 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # from content/). Not default: the page contract
 # and the machine check without them (docs/apps/web-runtime/web-runtime.md,
 # "Services").
-services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:h1-game", "dep:h2-game", "dep:h3-game", "dep:campaign-evolved-game", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data", "dep:zstd-any"]
+services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:h1-game", "dep:h2-game", "dep:h3-game", "dep:campaign-evolved-game", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data", "dep:zstd-any", "dep:level-store", "dep:serde", "dep:serde_json"]
 # Halo 1's disc converted into the tag store (src/halo1.rs): the import the
 # `h2` CLI runs, with the data root's file system (`content::store`).
 halo1 = ["machine", "dep:h1-import", "dep:content", "dep:tag-repo-build", "dep:map", "dep:tags", "dep:hostfs"]
@@ -69,6 +69,10 @@ h1-import = { path = "../../games/h1-import", optional = true }
 content = { workspace = true, optional = true }
 # Halo 2's shared tags extracted into the data root (src/halo2_tags.rs).
 tag-repo-build = { workspace = true, optional = true }
+# The converted levels as Studio asks for them (src/shelf.rs).
+level-store = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 map = { workspace = true, optional = true }
 hostfs = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }

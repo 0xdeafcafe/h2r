@@ -192,6 +192,9 @@ impl App {
             return Err("It is a part of the level, which has one".into());
         }
         let to = self.loaded_map().ok_or("Open the level it goes to first")?.to_owned();
+        if self.start.others.maps().iter().any(|m| m.name == to) {
+            return Err(format!("{to} is converted from another game, and packages are built on Halo 2's own levels"));
+        }
         let index = self.every_map.index().ok_or("Read every level first: All levels in the Library does")?;
         if !index.maps.contains_key(&to) {
             return Err(format!("{to} is not a level of this disc, and only those are built with a package"));

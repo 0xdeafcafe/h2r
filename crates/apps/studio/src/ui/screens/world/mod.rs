@@ -942,6 +942,7 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
     let dug = std::mem::take(&mut cx.app.terrain.undrawn);
     let now = timeline::host_clock::Instant::now();
     let day = crate::app::environment::picture_light(cx.app, now);
+    cx.app.show_an_hour(day.is_some());
     // What is shown for a moment, or hidden, is in no document.
     crate::app::clouds::sync(cx.app);
     let clouds = sky_clouds::loaded().filter(|_| !crate::app::environment::level_clouds::in_the_painting(cx.app));
@@ -953,6 +954,7 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
         objects: cx.app.read_level_objects(cx.gpu.ctx),
         scenery: cx.app.read_level_scenery(cx.gpu.ctx),
         lit: cx.app.lit(),
+        evolve: cx.app.pairing.engine.lighting_shown() == crate::play::engine::Lighting::Dynamic,
         dug: &dug,
         worn: cx.app.pairing.environment.own.dressing(),
         air: cx.app.level_haze(),

@@ -236,6 +236,35 @@ The Building tool makes buildings of the structures of the disc's levels ([the t
 - The Index stays in the module's memory. A list over a 64th of it is refused (`list_too_big`).
 - Not measured: how long a disc takes to read, and what its Index takes.
 
+## Halo and Halo 3
+
+Levels of Halo and Halo 3 are converted by the game's own runtime and kept in
+the browser storage the game reads them from
+([web-content.md](../web-runtime/web-content.md#studio-on-the-page)), so a level
+converted in Studio is in the game, and one the game converted opens in Studio.
+
+```
+Games  ->  Ask::Convert  ->  host.ts "convert"  ->  otherGames.ts
+                                                       |  one job at a time
+                                     otherGamesWorker.ts + web-runtime
+                                       disc files  ->  /data/tags/{halo1,halo3}
+Studio  <-  {kind: "others"}  <------------------------+
+```
+
+| Step | What happens | Code |
+|---|---|---|
+| Add a disc | Games asks for a disc image of either game, or for a folder, in which discs of both and Halo's loose maps are found. The site remembers a disc for the game and for Studio alike, and the browser may ask for it again | `web/src/halo2/studio/otherGames.ts`, `web/src/halo2/extraDiscs.ts` |
+| List | What is on the disc and what is converted, as one list by campaign and multiplayer | `crates/apps/studio/src/web/others.rs` |
+| Convert | The levels that are ticked, or those that do not open yet. It needs the Halo 2 disc, shows the level it is at, and stops when asked. Levels that were done stay | `web/src/halo2/otherGamesWorker.ts` |
+| Open | A converted level is a map at `/converted/<game>/<map>.map`. The host asks the runtime for its map file and gives it to the disc worker, which reads it as it reads a map of the disc | `web/src/halo2/studio/host.ts`, `holdConverted` |
+| Its tags | The Library's **All levels** lists them beside the disc's, and asks again when levels are converted | `crates/apps/studio/src/app/browser/every_map.rs` |
+| Bring a thing in | A tag of a converted level goes into the open Halo 2 level through a package. The build is given the converted levels that the package's patches name | `donorsIn` in `otherGames.ts` |
+
+A package is built on Halo 2's own levels and not on a converted one, and bringing a
+tag into a converted level says so. The storage takes one worker at a time: while
+a game runs in another tab, converting and opening these levels says that it
+holds them.
+
 ## A map made here
 
 **File > New… > Level**, or **New level…** on Home, builds a map out of the open disc with `h2studio`'s own dialog and builder ([New maps](../studio/editor-scenario.md#new-maps)): its ground, sky with its clouds and the things on it.
@@ -575,7 +604,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 
 | Part | Why not in the browser | Instead |
 |---|---|---|
-| The level's art as the game draws it | the live light is the game's world, which the page does not read ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest |
+| The level's art as the game draws it | the page's memory holds the live light's images as far as 48 MiB a structure go, in three structures, and the light that surfaces throw on each other is traced on threads, which a page has not ([viewport-desk.md](viewport-desk.md#the-levels-live-light)) | the level in Retail or Evolve as far as its materials fit, in the light it came with where they do not and by its base maps past 128 MiB, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest |
 | The assistant | a page cannot start the Claude or Codex on the computer, and has no safe place for a key | `h2studio` has it, with the owner's own Claude or Codex ([assistant.md](../studio/assistant.md)) |
 | New baked light in a level | `light_bake` blocks on the GPU between its steps (`Device::poll` with a wait in `gpu.rs`, `gpu_paths.rs`, `gpu_sums.rs` and `receivers.rs`), which WebGPU does not have. Its lowest profile holds 384 MiB at once (`light_bake::Memory`), it reads a level through `crates/apps/cmd-live/src/lighting/`, and only the game's Evolve renderer draws the `.h2lm` it writes | a map made here has the light of its sun and its sky when it is built (`ground.dress`, `content_kit::stage`), and Light moves and adds the level's own lights |
 | A plan drawn for a block-out, and a block-out that follows as it is drawn while it is walked | the generator runs beside `h2studio` (`plan_gen`), and [the game in the page](web-play.md) takes edits only as it starts | **Level > Block-out** draws the shapes themselves, **Build** puts them in the level ([a map made here](#a-map-made-here)), and **Play** walks it |
@@ -586,7 +615,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Painting with things, and new ground in a level of the disc | the things come from a list of what every map of the disc has, and only a map made here is built again | Place. Ground is built into [a map made here](#a-map-made-here), and **Download the ground** hands over its file for any other level |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | A Forge map made or changed | Forge (`app/forge_mode.rs`) is native only | [Playlists](#playlists) plays the Forge maps of the packages that are on |
-| Levels and things of Halo and Halo 3 | `h2studio` converts them from the owner's discs of those games and keeps them on the computer | what the levels of the Halo 2 disc have, and a model brought in from a file |
 | Whether a level is ready to play, and where its bots can walk | both come of the `bots` crate (`app/bot_nav.rs`, `app/playtest_static.rs`), which the page's build leaves out | [Play](web-play.md) walks it |
 | What agents leave for review, and looks made from a concept | they are made by programs on the computer (`app/review.rs`, `app/look.rs`) | none |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
