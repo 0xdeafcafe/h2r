@@ -57,6 +57,7 @@ pub struct JobSpec {
 pub(super) enum Action {
     Child(&'static [&'static str]),
     Studio(&'static str),
+    Model,
     /// `h2 ark`'s installer over one disc folder source, in Studio
     /// (`jobs::install`).
     Install,
@@ -87,6 +88,7 @@ const OUT_MAP: Param = flag("--out", arg("out", "Output .map file"));
 const OUT_DIR: Param = flag("--out", arg("out", "Output directory"));
 
 pub const CATALOG: &[JobSpec] = &[
+    job("asset-model", "Build it with AI", Action::Model, &[arg("asset", "Asset name"), optional("package", "Local package ID"), optional("source", "codex, claude or recipe")]),
     job(
         "build-level",
         "Build level",

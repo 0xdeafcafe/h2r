@@ -3186,6 +3186,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e))
                 if matches!(d.name, "campaign-evolved.content.import" | "sandbox.preview" | m::MAP_COMPOSE)
                     && e.code == code::REFUSED => {}
+            // The example has no saved block or model sheet.
+            (None, Err(e)) if d.name == "asset.model.build" && e.code == code::REFUSED => {}
             (None, Err(e)) => failures.push(format!("{} {params}: {e}", d.name)),
             (None, Ok(v)) => {
                 assert!(

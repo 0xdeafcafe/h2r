@@ -380,6 +380,11 @@ impl App {
                 })
                 .map(|child| Box::new(child) as Box<dyn Job>)
             }
+            catalog::Action::Model => {
+                let id = self.jobs.last_id;
+                let task = super::asset_model_ai::Work::start(self, id, params)?;
+                Ok(Box::new(task))
+            }
             catalog::Action::Studio(method) => {
                 log.line("system", format!("{method} {params}"));
                 Ok(Box::new(StudioJob::new(method, params.clone())))
@@ -554,5 +559,16 @@ mod tests {
                 .iter()
                 .all(|p| !p.code.starts_with(&prefix))
         );
+    }
+}
+
+impl Job for super::asset_model_ai::Work {
+    fn poll(&mut self, app: &mut App, log: &mut Log) -> Result<Option<()>, String> {
+        self.advance(app, |line| log.line("stdout", line))
+    }
+
+    fn stop(&mut self) -> Result<(), String> {
+        self.cancel();
+        Ok(())
     }
 }

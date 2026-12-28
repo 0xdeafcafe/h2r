@@ -1,0 +1,353 @@
+//! One cancellable job for the Model step (docs/tools/mesh-recipe/recipe.md).
+//! The worker has no access to the open document. It hands back a set of
+//! files for the package journal, only applied if the inputs still match.
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+use std::{fs, thread};
+
+use asset_flow::{Asset, Material, Way};
+use image::RgbaImage;
+use mesh_recipe::{SheetViews, steps};
+use serde_json::{Value, json};
+
+use super::activity::Amount;
+use super::asset_maker::picture_references::read_reference;
+use super::rush_session::Harness;
+use super::{App, package_doc, rush_run};
+use crate::asset_maker::references::Origin;
+
+mod writer;
+use writer::{Connection, Stop};
+
+const TRIES: usize = 4;
+const ATLAS: u32 = 1024;
+type Files = BTreeMap<String, Option<Vec<u8>>>;
+
+#[derive(Default)]
+pub struct State {
+    id: Option<u64>,
+    status: &'static str,
+    step: String,
+    attempt: usize,
+    limit: usize,
+    asset: String,
+    package: String,
+    source: String,
+    result: Value,
+    stop: Arc<Stop>,
+}
+
+impl State {
+    pub(super) fn activity(&self, id: u64) -> Option<(&str, Amount, Option<&'static str>)> {
+        if self.id != Some(id) || self.status != "running" {
+            return None;
+        }
+        let amount = Amount::Steps { done: self.attempt.saturating_sub(1) as u64, of: self.limit as u64 };
+        let tip = (!self.stop.cancelled()).then_some("Stop building the model and keep the existing files");
+        Some((&self.step, amount, tip))
+    }
+
+    pub fn json(&self) -> Value {
+        let Some(id) = self.id else { return json!({"state":"idle"}) };
+        let state = if self.status == "running" && self.stop.cancelled() { "stopping" } else { self.status };
+        json!({"id":id, "state":state, "asset":self.asset, "package":self.package, "source":self.source,
+            "step":self.step, "attempt":self.attempt, "limit":self.limit, "result":self.result})
+    }
+}
+
+impl App {
+    /// Build it with AI on the Model page. The job number also works with job.stop.
+    pub fn asset_model_build(&mut self, asset: &str) -> Result<Value, String> {
+        self.start_job("asset-model", &json!({"asset":asset}))?;
+        Ok(self.asset_model_ai.json())
+    }
+
+    pub fn asset_model_state(&mut self) -> Value {
+        self.poll_jobs();
+        self.asset_model_ai.json()
+    }
+
+    pub fn asset_model_stop(&mut self) -> Result<(), String> {
+        let id = self.asset_model_ai.id.filter(|_| self.asset_model_ai.status == "running")
+            .ok_or("There is no model build running")?;
+        self.jobs.stop(id)
+    }
+}
+
+struct Input {
+    asset: Asset,
+    sheet: Vec<u8>,
+    concept: Option<Vec<u8>>,
+    recipe: Option<String>,
+    agent: Option<Harness>,
+}
+
+struct Output {
+    files: Files,
+    result: Value,
+}
+
+enum Update {
+    Stage(usize, String),
+    End(Result<Output, String>),
+}
+
+pub(super) struct Work {
+    rx: mpsc::Receiver<Update>,
+    stop: Arc<Stop>,
+    before: Files,
+    directory: PathBuf,
+}
+
+// Package-relative paths only. A link could substitute a picture from the
+// disc or direct a write outside the package.
+fn path(dir: &Path, relative: &str) -> Result<PathBuf, String> {
+    if !::workspace::h2pkg::safe_path(relative) {
+        return Err(format!("{relative:?} is not a file in this package"));
+    }
+    let mut path = dir.to_owned();
+    for piece in relative.split('/') {
+        path.push(piece);
+        if path.is_symlink() {
+            return Err(format!("Choose a file in the package. {relative} goes through a link"));
+        }
+    }
+    Ok(path)
+}
+
+fn snapshot(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
+    let path = path(dir, file)?;
+    match fs::metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{file}: {e}")),
+        Ok(m) if !m.is_file() || m.len() > ::workspace::MAX_FILE_BYTES => Err(format!("{file} is not a file the package can hold")),
+        Ok(_) => fs::read(&path).map(Some).map_err(|e| format!("{file}: {e}")),
+    }
+}
+
+fn picture(app: &App, dir: &Path, file: &str) -> Result<Vec<u8>, String> {
+    let path = path(dir, file)?;
+    let bytes = read_reference(&path)?;
+    if app.picture_file_origin(&path) != Origin::Own || content::disc_mark::holds(&bytes) {
+        return Err(format!("Choose an original picture for {file}. Pictures from the disc stay on this machine"));
+    }
+    Ok(bytes)
+}
+
+impl Work {
+    pub fn start(app: &mut App, id: u64, params: &Value) -> Result<Self, String> {
+        if app.asset_model_ai.status == "running" {
+            return Err("Stop the current model build or let it finish first".into());
+        }
+        let name = params["asset"].as_str().ok_or("Choose an asset")?;
+        if !asset_flow::doc::is_name(name) { return Err("Give the asset's name in the package".into()); }
+        let data = app.data_root();
+        let package = params["package"].as_str().map(str::to_owned).or_else(|| package_doc::target(&data))
+            .ok_or("Choose a local package for the asset")?;
+        let directory = package_doc::local_dir(&data, &package).map_err(|e| e.to_string())?
+            .canonicalize().map_err(|e| e.to_string())?;
+        let source = params["source"].as_str().unwrap_or_else(|| app.imagegen.source_name());
+        let agent = match source {
+            "codex" => Some(Harness::Codex),
+            "claude" => Some(Harness::Claude),
+            "recipe" => None,
+            _ => return Err("Choose codex, claude or recipe".into()),
+        };
+        let file = format!("assets/{name}/asset.yaml");
+        let text = snapshot(&directory, &file)?.ok_or_else(|| format!("Save {name} in {package} first"))?;
+        let asset: Asset = serde_yaml_ng::from_slice(&text).map_err(|e| format!("{file}: {e}"))?;
+        asset.check().map_err(|e| e.to_string())?;
+        if name != asset.name { return Err(format!("{file} describes another asset")); }
+        let mut before = BTreeMap::from([(file, Some(text))]);
+        let drawing = asset.concept.sheet.as_ref().ok_or("Make the four-view model sheet first")?;
+        let sheet = picture(app, &directory, &drawing.picture)?;
+        before.insert(drawing.picture.clone(), Some(sheet.clone()));
+        let (concept, recipe) = if agent.is_some() {
+            let picked = asset.picture().ok_or("Pick a concept picture first")?;
+            let bytes = picture(app, &directory, &picked.picture)?;
+            before.insert(picked.picture.clone(), Some(bytes.clone()));
+            (Some(bytes), None)
+        } else {
+            let file = asset.model.recipe.as_deref().ok_or("This model has no saved recipe")?;
+            let bytes = snapshot(&directory, file)?.ok_or_else(|| format!("The recipe {file} is missing"))?;
+            before.insert(file.to_owned(), Some(bytes.clone()));
+            (None, Some(String::from_utf8(bytes).map_err(|_| "Save the recipe as UTF-8 YAML")?))
+        };
+        for file in outputs(&asset) {
+            if file == drawing.picture || asset.concept.tries.iter().any(|t| t.picture == file) {
+                return Err(format!("{file} is a concept picture. Choose a separate model folder"));
+            }
+            before.insert(file.clone(), snapshot(&directory, &file)?);
+        }
+        let stop = Arc::new(Stop::default());
+        let signal = stop.clone();
+        let (tx, rx) = mpsc::channel();
+        let input = Input { asset, sheet, concept, recipe, agent };
+        thread::Builder::new().name("model recipe".into()).spawn(move || {
+            let result = input.build(signal, &tx);
+            let _ = tx.send(Update::End(result));
+        }).map_err(|e| format!("Starting the model build: {e}"))?;
+        app.asset_model_ai = State {
+            id: Some(id), status: "running", asset: name.into(), package,
+            source: source.into(), step: "Reading the model sheet".into(), stop: stop.clone(),
+            limit: if agent.is_some() { TRIES } else { 1 }, ..Default::default()
+        };
+        Ok(Self { rx, stop, before, directory })
+    }
+
+    pub fn cancel(&self) { self.stop.cancel(); }
+
+    pub fn advance(&mut self, app: &mut App, mut log: impl FnMut(String)) -> Result<Option<()>, String> {
+        loop {
+            let state = &mut app.asset_model_ai;
+            let outcome = match self.rx.try_recv() {
+                Ok(Update::Stage(attempt, step)) => {
+                    state.attempt = attempt;
+                    state.step = format!("Try {attempt} of {}. {step}", state.limit);
+                    log(state.step.clone());
+                    continue;
+                }
+                Ok(Update::End(result)) => result,
+                Err(mpsc::TryRecvError::Empty) => return Ok(None),
+                Err(mpsc::TryRecvError::Disconnected) => Err("The model worker ended without a result".into()),
+            };
+            if self.stop.cancelled() {
+                state.status = "stopped";
+                state.step = "Stopped".into();
+                return Ok(Some(()));
+            }
+            let saved = outcome.and_then(|out| self.save(app, out));
+            let state = &mut app.asset_model_ai;
+            return match saved {
+                Ok(result) => {
+                    state.status = "done";
+                    state.step = if result["matched"] == true { "Built the model" } else { "Draft saved. Check the outlines" }.into();
+                    log(state.step.clone());
+                    state.result = result;
+                    Ok(Some(()))
+                }
+                Err(why) => {
+                    state.status = "failed";
+                    state.step = why.clone();
+                    Err(why)
+                }
+            };
+        }
+    }
+
+    fn save(&self, app: &App, mut out: Output) -> Result<Value, String> {
+        let data = app.data_root();
+        let state = &app.asset_model_ai;
+        let (loaded, dir) = package_doc::loaded_local(&data, &state.package).map_err(|e| e.to_string())?;
+        if dir.canonicalize().map_err(|e| e.to_string())? != self.directory {
+            return Err("The package has moved. Reopen the asset".into());
+        }
+        for (file, was) in &self.before {
+            if snapshot(&self.directory, file)?.as_ref() != was.as_ref() {
+                return Err(format!("{file} changed while the model was being built. Your edit is kept"));
+            }
+        }
+        let manifest = &loaded.package.manifest;
+        let change = package_doc::put_asset_set(&data, &state.package, manifest, manifest, &out.files,
+            format!("Build the model for {}", state.asset)).map_err(|e| e.to_string())?;
+        out.result["change"] = json!(change);
+        Ok(out.result)
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        if !self.stop.cancelled() { self.cancel(); }
+    }
+}
+
+fn outputs(asset: &Asset) -> [String; 7] {
+    ["model.glb", "model.yaml", "colour.png", "left.png", "front.png", "top.png", "back.png"]
+        .map(|file| format!("{}/recipe/{file}", asset.folder()))
+}
+
+fn png(image: &RgbaImage) -> Result<Vec<u8>, String> {
+    bitmap_edit::encode_png(image.width(), image.height(), image.as_raw()).map_err(|e| e.to_string())
+}
+
+fn decode(bytes: &[u8]) -> Result<RgbaImage, String> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    let (w, h) = reader.into_dimensions().map_err(|e| format!("Reading the picture: {e}"))?;
+    if w == 0 || h == 0 || w > 8192 || h > 8192 || w * h > 24_000_000 {
+        return Err("Use a picture up to 24 megapixels and 8192 pixels on either side".into());
+    }
+    image::load_from_memory(bytes).map(|p| p.into_rgba8()).map_err(|e| e.to_string())
+}
+
+impl Input {
+    fn build(mut self, stop: Arc<Stop>, tx: &mpsc::Sender<Update>) -> Result<Output, String> {
+        let stage = |n, step: &str| {
+            stop.check()?;
+            tx.send(Update::Stage(n, step.to_owned())).map_err(|_| "The model job closed".to_owned())
+        };
+        stage(1, "Reading the four views")?;
+        let sheet = self.asset.concept.sheet.as_ref().ok_or("Make the model sheet first")?;
+        let drawing = decode(&self.sheet)?;
+        let views = SheetViews::new(sheet, &drawing)?;
+        let result = if let Some(agent) = self.agent {
+            let concept = png(&decode(self.concept.as_ref().ok_or("Pick a concept picture")?)?)?;
+            let sheet_png = png(&drawing)?;
+            let mut writer = Connection {
+                agent, concept: &concept, sheet: &sheet_png, stop: stop.clone(),
+                run: rush_run::system_runner(), rush: rush_run::find_rush()?,
+            };
+            steps::run(&mut writer, sheet, &views, &self.asset.concept.words, TRIES, stage)?
+        } else {
+            stage(1, "Rebuilding the edited recipe")?;
+            let recipe = self.recipe.ok_or("Choose a recipe")?;
+            let mesh = mesh_recipe::build(&recipe)?;
+            let differences = mesh_recipe::compare(&mesh, &views);
+            let best = steps::Draft { recipe, mesh, differences, attempt: 1 };
+            steps::ResultOfSteps { best, attempts: 1, last_fault: None }
+        };
+        let draft = result.best;
+        stage(result.attempts, "Painting the colour texture")?;
+        let colour = mesh_recipe::paint(&draft.mesh, &views, ATLAS);
+        let glb = mesh_recipe::glb(&draft.mesh, &colour)?;
+        stage(result.attempts, "Checking the game model")?;
+        let source = structure_import::model::read(&glb).map_err(|e| e.to_string())?;
+        let plan = structure_import::model::plan(&source, &self.asset.name, None).map_err(|e| e.to_string())?;
+        plan.model.check().map_err(|e| e.to_string())?;
+        let [model, recipe, texture, left, front, top, back] = outputs(&self.asset);
+        let mut files = Files::new();
+        let mut views = Vec::new();
+        for (d, file) in draft.differences.iter().zip([left, front, top, back]) {
+            views.push(json!({"view":d.view, "overlap":d.overlap, "too_big":d.too_big, "too_small":d.too_small, "picture":file}));
+            files.insert(file, Some(png(&d.picture)?));
+        }
+        let matched = draft.worst_overlap() >= steps::TARGET;
+        let way = if self.agent.is_some() { Way::Ai } else { Way::Build };
+        self.asset.model.way = way;
+        self.asset.model.file = Some(model.clone());
+        self.asset.model.recipe = Some(recipe.clone());
+        self.asset.model.parts = draft.mesh.parts.iter().map(|p| p.info.clone()).collect();
+        let mut counts = BTreeMap::new();
+        for part in &draft.mesh.parts {
+            counts.insert(&part.info.name, part.triangles.len());
+            for triangle in &part.triangles {
+                let m = self.asset.materials.entry(triangle.material.clone()).or_insert_with(Material::default);
+                if m.colour.is_none() && m.shader.is_none() {
+                    m.colour = Some(texture.clone());
+                    m.way = way;
+                }
+            }
+        }
+        self.asset.check().map_err(|e| e.to_string())?;
+        let asset_yaml = serde_yaml_ng::to_string(&self.asset).map_err(|e| e.to_string())?;
+        files.insert(self.asset.file(), Some(asset_yaml.into_bytes()));
+        files.insert(model.clone(), Some(glb));
+        files.insert(recipe.clone(), Some(draft.recipe.into_bytes()));
+        files.insert(texture.clone(), Some(png(&colour)?));
+        let result = json!({"file":model,"recipe":recipe,"colour":texture,"views":views,"matched":matched,
+            "attempt":draft.attempt,"triangles":draft.mesh.triangles(),"parts":counts,"notes":plan.notes,
+            "last_fault":result.last_fault});
+        stop.check()?;
+        Ok(Output { files, result })
+    }
+}
