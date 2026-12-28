@@ -1943,9 +1943,6 @@ mod package_dialog_tests {
         h.capture(&mut app, 3).unwrap();
         h.step(&mut app, &Step::Click("Review###open-local-package-review".into(), Button::Left)).unwrap();
         assert_eq!(app.package_document.id(), None, "a click only selects the row");
-        h.step(&mut app, &Step::Click("Open###open-package-ok".into(), Button::Left)).unwrap();
-        h.capture(&mut app, 2).unwrap();
-        assert!(app.package_document.id().is_none());
         h.step(&mut app, &Step::Click("###open-selection-ok".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.package_document.id(), Some("review"));

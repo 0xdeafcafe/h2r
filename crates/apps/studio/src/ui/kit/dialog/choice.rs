@@ -14,6 +14,7 @@ impl Choice<'_> {
         &self, body: &Body<'_>, options: &[(&str, &str)], current: usize, query: &mut String,
     ) -> Option<usize> {
         let ui = body.ui;
+        let current = current.min(options.len());
         let shown = options.get(current).map_or("Choose…", |opt| opt.1);
         let tip = Tip::new(self.label, self.tip);
         if options.len() <= 8 {
@@ -46,7 +47,7 @@ impl Choice<'_> {
                 list.well("##choice-list", size::dialog_cap(), || {
                     for (n, &(index, &(group, name))) in filtered.iter().enumerate() {
                         if group != section && !group.is_empty() {
-                            words::group_header(ui, group);
+                            super::super::row::group(ui, group);
                         }
                         section = group;
                         let id = format!("{}-{index}", self.id);

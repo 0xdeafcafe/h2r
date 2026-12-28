@@ -35,9 +35,13 @@ pub(crate) fn picker(ui: &Ui, id: &str, tip: Tip<'_>, shown: &str, width: f32, i
     hit.clicked || hit.key(ui, Key::DownArrow)
 }
 
+pub(in crate::ui::kit) fn source_height() -> f32 {
+    size::dialog_line_h() * 4.0
+}
+
 /// A starter's source image and two facts share a single selectable face.
 pub(crate) fn source_card(ui: &Ui, id: &str, width: f32, picture: Option<card::Shown>, name: &str, facts: [&str; 2]) -> bool {
-    let h = size::dialog_line_h() * 4.0;
+    let h = source_height();
     let hint = format!("{}. {}. Choose another starter", facts[0], facts[1]);
     let on = touch(ui, &super::label(name, id), [width, h], &Tip::new(name, &hint));
     let dl = theme::paint();

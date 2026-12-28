@@ -1347,7 +1347,8 @@ impl<'a> Shown<'a> {
 
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let _off = field_off(ui, self.off);
-        let on = touch(ui, &label(self.words, self.id), [self.width, size::field()], &self.tip);
+        let height = super::dialog::field_height(size::field());
+        let on = touch(ui, &label(self.words, self.id), [self.width, height], &self.tip);
         let dl = theme::paint();
         let well = Well { hover: on.hovered, disabled: crate::ui::kit::touch::disabled::off_now().is_some() };
         let mut x = on.min[0] + self.lead;
@@ -1357,7 +1358,7 @@ impl<'a> Shown<'a> {
         }
         PLAIN.set(!self.pressed);
         let ink = if well.disabled { t::DISABLED } else { self.ink };
-        text(ui, &dl, x, on.min[1], size::field(), on.max[0] - VALUE_PAD - x, ink, self.words);
+        text(ui, &dl, x, on.min[1], height, on.max[0] - VALUE_PAD - x, ink, self.words);
         if self.pressed {
             well.finish(ui, &dl, on.min, on.max, FieldBorder::Value(self.change), on.focused || on.held);
         } else {

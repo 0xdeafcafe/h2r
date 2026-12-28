@@ -86,13 +86,13 @@ pub(crate) struct Dialog<'a> {
     id: &'a str,
     title: &'a str,
     lead: &'a str,
-    wide: bool,
+    width: Option<f32>,
     close_id: &'a str,
 }
 
 impl<'a> Dialog<'a> {
     pub(crate) fn new(id: &'a str) -> Self {
-        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", wide: false, close_id: "dialog-close" }
+        Self { id, title: id.split("##").next().unwrap_or(id), lead: "", width: None, close_id: "dialog-close" }
     }
 
     pub(crate) fn close_id(mut self, id: &'a str) -> Self {
@@ -112,7 +112,19 @@ impl<'a> Dialog<'a> {
     }
 
     pub(crate) fn preview(mut self) -> Self {
-        self.wide = true;
+        self.width = Some(size::dialog_wide());
+        self
+    }
+
+    /// One size for every kind in File > New.
+    pub(crate) fn creation(mut self) -> Self {
+        self.width = Some(size::dialog_creation());
+        self
+    }
+
+    /// A summary with two columns of facts and a checklist.
+    pub(crate) fn report(mut self) -> Self {
+        self.width = Some(size::dialog_report());
         self
     }
 
@@ -157,7 +169,10 @@ impl<'a> Dialog<'a> {
         let viewport = ui.main_viewport();
         let [x, y] = viewport.work_pos();
         let [w, h] = viewport.work_size();
-        let bounds = layout([w, h], self.wide);
+        let mut bounds = layout([w, h], self.width.is_some());
+        if let Some(width) = self.width {
+            bounds.width = bounds.width.min(width);
+        }
         let width = bounds.width;
         popup_anchor::next_window_bounds([width, 0.0], [width, bounds.head + bounds.body_max + bounds.foot]);
         // SAFETY: next-window request on the current UI thread.
@@ -382,6 +397,14 @@ impl Body<'_> {
 
     pub(crate) fn form<T>(&self, label: &str, draw: impl FnOnce(f32) -> T) -> T {
         super::form::dialog_row(self.ui, label, draw)
+    }
+
+    /// Keep the destination below the space for three fields, a starter
+    /// preview and its options, even for kinds without a picture.
+    pub(crate) fn destination_slot(&self) {
+        let rows = 4.0 * (size::dialog_control() + space::icon());
+        let top = rows + super::form::source_height() + space::icon();
+        self.space((top - self.ui.cursor_pos()[1]).max(0.0));
     }
 
     pub(crate) fn error(&self, why: &str) {
