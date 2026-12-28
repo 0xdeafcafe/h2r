@@ -404,6 +404,8 @@ pub mod links;
 mod materials;
 #[path = "browser/object_picture.rs"]
 pub(crate) mod object_picture;
+#[path = "object_pictures/browser.rs"]
+pub(crate) mod object_pictures;
 #[path = "browser/packages.rs"]
 pub(crate) mod packages;
 #[path = "browser/sky_parts.rs"]
@@ -870,7 +872,8 @@ pub struct App {
     pub(crate) pictures: documents::Pictures,
     /// The tags of every map of the disc.
     pub(crate) every_map: every_map::EveryMap,
-    pub(crate) things: graph::things::Cache,
+    pub(crate) objects: graph::objects::Cache,
+    pub(crate) object_thumbnails: object_pictures::ObjectPictures,
     /// The maps the visitor built, and the one that is being built.
     pub(crate) made_maps: made_maps::MadeMaps,
     pub dialogs: made_maps::Dialogs,
@@ -967,7 +970,8 @@ impl App {
             shader_graphs: Default::default(),
             pictures: Default::default(),
             every_map: Default::default(),
-            things: Default::default(),
+            objects: Default::default(),
+            object_thumbnails: Default::default(),
             made_maps: Default::default(),
             package_levels: Default::default(),
             xbox: Default::default(),

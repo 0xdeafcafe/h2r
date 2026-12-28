@@ -92,13 +92,14 @@ pub(super) struct Tri {
 }
 
 /// The things' picture of `tris`, `out` large.
-pub(super) fn thing(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2], gain: f32) -> Result<Picture, String> {
+pub(super) fn object(tris: &[Tri], skins: &[Option<Skin>], out: [u32; 2], gain: f32, group: Option<map::FourCC>) -> Result<Picture, String> {
     let points: Vec<_> = tris.iter().flat_map(|t| t.at).filter(|p| p.iter().all(|v| v.is_finite())).collect();
     let bounds = framing::bounds(&points).ok_or("it has no triangles")?;
     let size = out.map(|s| s * FINER);
     let [w, h] = size.map(|s| s as f32);
     let (yaw, pitch) = Angle::ThreeQuarter.yaw_pitch();
-    let camera = framing::fit(bounds, &points, [yaw, pitch], size, 0.0);
+    let angle = group.map_or([yaw, pitch], |g| framing::angles(g.0, bounds));
+    let camera = framing::fit(bounds, &points, angle, size, 0.0);
     let light = studio_light(&camera);
     let mut canvas = Canvas::over(size, vec![0; (size[0] * size[1] * 4) as usize]);
     for tri in tris {
@@ -185,7 +186,7 @@ fn opaque(rgba: &mut [u8]) {
 
 /// `from` at another size: each pixel the mean of what it covers, what is
 /// clear left out of its colour.
-fn resized(from: &Picture, [w, h]: [u32; 2]) -> Picture {
+pub(super) fn resized(from: &Picture, [w, h]: [u32; 2]) -> Picture {
     let span = |i: u32, to: u32, of: u32| {
         let a = (u64::from(i) * u64::from(of) / u64::from(to)) as u32;
         let b = (u64::from(i + 1) * u64::from(of)).div_ceil(u64::from(to)) as u32;
@@ -233,14 +234,14 @@ mod tests {
 
     #[test]
     fn a_thing_stands_in_the_middle_of_nothing() {
-        let p = thing(&wall(0.0, 0), &[], LARGE, 1.0).unwrap();
+        let p = object(&wall(0.0, 0), &[], LARGE, 1.0, None).unwrap();
         assert_eq!(([p.width, p.height], pixel(&p, LARGE[0] / 2, LARGE[1] / 2)[3]), (LARGE, 255));
-        let p = thing(&wall(0.0, 0), &[], SIZE, 1.0).unwrap();
+        let p = object(&wall(0.0, 0), &[], SIZE, 1.0, None).unwrap();
         assert_eq!([p.width, p.height], SIZE);
         assert_eq!(pixel(&p, 0, 0), [0; 4], "the ground of the picture is clear");
         let [r, g, b, a] = pixel(&p, SIZE[0] / 2, SIZE[1] / 2);
         assert_eq!((r == g && g == b, a), (true, 255), "and it is plain with no picture of its own");
-        assert!(thing(&[], &[], SIZE, 1.0).is_err());
+        assert!(object(&[], &[], SIZE, 1.0, None).is_err());
     }
 
     #[test]
@@ -251,7 +252,7 @@ mod tests {
         let crate_ = Skin::new(32, 32, picture(), false).unwrap();
         assert_eq!((leaves.holes, crate_.holes), (true, false));
         let drawn = |skin| {
-            let p = thing(&wall(0.0, 0), &[Some(skin)], SIZE, 1.0).unwrap();
+            let p = object(&wall(0.0, 0), &[Some(skin)], SIZE, 1.0, None).unwrap();
             p.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count() as f32
         };
         let (some, all) = (drawn(leaves), drawn(crate_));

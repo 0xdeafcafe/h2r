@@ -62,7 +62,7 @@ pub(crate) mod building;
 pub(crate) mod palettes;
 pub(crate) mod standing;
 pub(crate) mod structure_shelf;
-pub(crate) mod thing_pictures;
+pub(crate) mod object_pictures;
 pub(crate) mod new_map;
 pub(crate) mod replaced_map;
 pub mod notices;
@@ -1356,7 +1356,7 @@ pub struct App {
     pub(crate) standing: standing::Standing,
     /// The open level's picture as the game lists it.
     pub(crate) map_picture: map_picture::MapPicture,
-    pub(crate) thing_pictures: thing_pictures::ThingPictures,
+    pub(crate) object_thumbnails: object_pictures::ObjectPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// Ground and Paint: the level's height sheet (`app::terrain`).
@@ -1659,7 +1659,7 @@ pub struct App {
     pub workspace: workspace::Workspace,
     /// The Index over the tags tree (`app::graph`).
     pub graph: graph::GraphState,
-    pub(crate) things: graph::things::Cache,
+    pub(crate) objects: graph::objects::Cache,
     /// The frame: the chain of hops (`app::frame`).
     pub frame: Box<frame::Frame>,
     /// Here's share per kind of bench (`app::bench_share`).
@@ -1810,7 +1810,7 @@ impl App {
             upscale: crate::upscale::Upscale::at(content::store::default_data_root()),
             standing: Default::default(),
             map_picture: Default::default(),
-            thing_pictures: Default::default(),
+            object_thumbnails: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
             path_tool: Default::default(),
@@ -1925,7 +1925,7 @@ impl App {
             command_panel: None,
             workspace: Default::default(),
             graph: Default::default(),
-            things: Default::default(),
+            objects: Default::default(),
             frame: Default::default(),
             bench_share: Default::default(),
             patch_state: Default::default(),
