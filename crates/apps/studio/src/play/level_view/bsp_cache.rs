@@ -1,31 +1,29 @@
-//! One background reader per open level. Return every cache hit before
-//! asking level-view for the missing pictures, on a connection of our own.
-//! The World never waits for a map read, a GPU readback or a cache write.
-
+//! One worker per open, independent of World visibility, its socket and
+//! the menu lifetime. Closing the document drops the receiver and token.
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak, mpsc};
-use std::time::Duration;
+use std::path::Path;
+use std::sync::{Arc, Weak, mpsc};
 
-use ::level_view::atlas::{Atlas, SIDE};
-use ::level_view::wire::{BspPicture, method};
-use agent_proto::{Client, ConnectionShutdown, Endpoint};
+use ::level_view::atlas::Atlas;
+use ::level_view::atlas_picture::{Renderer, has_detail};
 use content_hash::{Hasher, Sha256};
-use scenario_edit::{MapSource, Session};
+use scenario_edit::{MapSource, Session, geometry::LitWorld, scene::Sun};
 
-use super::LevelView;
-
-type Picture = (usize, bool, Vec<u8>);
+pub(super) enum Event {
+    Ready(usize, Vec<u8>),
+    Failed(Option<usize>, String),
+    Warning(String),
+    Done,
+}
 
 #[derive(Default)]
 pub struct Cache(Option<Batch>);
 
 struct Batch {
     world: u64,
-    sent: Option<(u32, u64)>,
-    socket: mpsc::Sender<PathBuf>,
-    pictures: mpsc::Receiver<Picture>,
-    cancel: Arc<Cancel>,
+    replies: mpsc::Receiver<Event>,
+    _owner: Arc<()>,
+    complete: bool,
 }
 
 impl std::fmt::Debug for Cache {
@@ -34,76 +32,55 @@ impl std::fmt::Debug for Cache {
     }
 }
 
-// Only Batch owns this. Closing its channel wakes an idle worker and
-// dropping the shutdown handle here interrupts an in-flight call.
-#[derive(Default)]
-struct Cancel(Mutex<Option<ConnectionShutdown>>);
-
-impl Drop for Cancel {
-    fn drop(&mut self) {
-        if let Ok(Some(socket)) = self.0.get_mut().map(Option::take) {
-            let _ = socket.shutdown();
-        }
-    }
-}
-
 impl Cache {
-    /// Completed (BSP, overhead, RGBA) pictures for this open only.
-    pub fn step(&mut self, view: &LevelView, session: &Session, atlas: &Atlas) -> Vec<Picture> {
+    pub(super) fn step(&mut self, session: &mut Session, atlas: &Atlas, current: Option<u16>) -> Vec<Event> {
         let world = session.world_rev();
-        if self.0.as_ref().is_some_and(|b| b.world != world) {
-            self.0 = None;
-        }
-        if self.0.is_none() && !atlas.parts.is_empty()
-            && let (Some(source), Some(name)) = (session.source(), session.map_name())
-        {
-            let (socket, endpoints) = mpsc::channel();
-            let (done, pictures) = mpsc::channel();
-            let batch = Batch { world, sent: None, socket, pictures, cancel: Arc::default() };
-            let cancel = Arc::downgrade(&batch.cancel);
-            let source = source.clone();
-            let requests = requests(name, atlas);
-            let _ = std::thread::Builder::new().name("BSP pictures".into()).spawn(move || {
-                draw(source, requests, endpoints, done, cancel);
+        if self.0.as_ref().is_some_and(|b| b.world != world) { self.0 = None; }
+        if self.0.is_none() && !atlas.parts.is_empty() {
+            let (done, replies) = mpsc::channel();
+            let owner = Arc::new(());
+            let cancel = Arc::downgrade(&owner);
+            self.0 = Some(Batch { world, replies, _owner: owner, complete: false });
+            let source = session.source().cloned();
+            let loaded = session.take_picker_geometry();
+            let sun = session.scene().and_then(|s| s.atmosphere.sun);
+            let atlas = atlas.clone();
+            let spawn = std::thread::Builder::new().name("BSP pictures".into()).spawn(move || {
+                let result = source.ok_or_else(|| "No level file".to_owned())
+                    .and_then(|source| draw(source, loaded, sun, &atlas, current, &done, cancel));
+                if let Err(reason) = result { let _ = done.send(Event::Failed(None, reason)); }
+                let _ = done.send(Event::Done);
             });
-            self.0 = Some(batch);
+            if let Err(e) = spawn {
+                self.0.as_mut().unwrap().complete = true;
+                return vec![Event::Failed(None, format!("Could not start the picture worker: {e}"))];
+            }
         }
-        let Some(batch) = &mut self.0 else { return Vec::new() };
-        let status = &view.said.status;
-        let open = (view.starts, status.serial);
-        if batch.sent != Some(open) && view.whole(world)
-            && status.state == super::State::Ready
-            && status.shown == Some(status.serial)
-            && status.whole_ms.is_some()
-            && let Some(process) = &view.process
-        {
-            batch.sent = Some(open);
-            let _ = batch.socket.send(process.socket.clone());
+        let mut events = Vec::new();
+        if let Some(batch) = &mut self.0 {
+            while !batch.complete {
+                match batch.replies.try_recv() {
+                    Ok(Event::Done) => batch.complete = true,
+                    Ok(event) => events.push(event),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        batch.complete = true;
+                        events.push(Event::Failed(None, "The picture worker stopped unexpectedly".into()));
+                    }
+                }
+            }
         }
-        batch.pictures.try_iter().collect()
+        events
     }
-}
 
-fn requests(name: &str, atlas: &Atlas) -> Vec<BspPicture> {
-    let [x, y] = atlas.centre;
-    let mut out = Vec::new();
-    for overhead in [true, false] {
-        for (bsp, part) in atlas.parts.iter().enumerate() {
-            out.push(BspPicture {
-                name: name.to_owned(),
-                bsp,
-                eye: part.eye,
-                forward: part.forward,
-                overhead: overhead.then_some([x, y, atlas.span, part.cut]),
-            });
-        }
+    pub(super) fn drawing(&self) -> bool {
+        self.0.as_ref().is_some_and(|b| !b.complete)
     }
-    out
 }
 
 /// The store knows its image's SHA-256. A resolved package can override
 /// that image. Hash just the map when it is a region of a disc.
-fn level_hash(source: &MapSource, cancel: &Weak<Cancel>) -> Option<Sha256> {
+fn level_hash(source: &MapSource, cancel: &Weak<()>) -> Option<Sha256> {
     if source.bytes.is_none() && let Some(hash) = source.store_hash().and_then(|s| s.parse().ok()) {
         return Some(hash);
     }
@@ -130,96 +107,69 @@ fn save(path: &Path, rgba: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-fn size(overhead: bool) -> usize {
-    if overhead { SIDE * SIDE * 4 } else { 192 * 108 * 4 }
-}
-
 fn draw(
-    source: MapSource,
-    requests: Vec<BspPicture>,
-    endpoints: mpsc::Receiver<PathBuf>,
-    done: mpsc::Sender<Picture>,
-    cancel: Weak<Cancel>,
-) {
+    source: MapSource, loaded: Option<LitWorld>, sun: Option<Sun>, atlas: &Atlas,
+    current: Option<u16>, done: &mpsc::Sender<Event>, cancel: Weak<()>,
+) -> Result<(), String> {
     let dir = level_hash(&source, &cancel).map(|hash| {
-        agent_proto::cache_dir().join("studio/bsp-pictures/v1").join(hash.to_string())
+        agent_proto::cache_dir().join("studio/bsp-pictures/v2").join(hash.to_string())
     });
-    drop(source);
+    let cancelled = || cancel.strong_count() == 0;
+    if dir.is_none() && !cancelled() {
+        let _ = done.send(Event::Warning("Could not read the level for the picture cache".into()));
+    }
     let mut missing = Vec::new();
-    for request in requests {
-        if cancel.strong_count() == 0 { return }
-        let overhead = request.overhead.is_some();
-        let kind = if overhead { "map" } else { "eye" };
-        let path = dir.as_ref().map(|d| d.join(format!("{}-{kind}.rgba", request.bsp)));
-        if let Some(bytes) = path.as_ref().and_then(|p| std::fs::read(p).ok()).filter(|b| b.len() == size(overhead)) {
-            if done.send((request.bsp, overhead, bytes)).is_err() { return }
-        } else {
-            missing.push((request, path));
-        }
-    }
-
-    // Only a new renderer or reload gets a second try. A level without a renderer
-    // keeps its floor shapes without polling or opening another process.
-    while !missing.is_empty() {
-        let Ok(socket) = endpoints.recv() else { return };
-        let Ok(mut client) = Client::connect_to(&Endpoint::Unix(socket)) else { continue };
-        if client.set_timeout(Some(Duration::from_secs(30))).is_err() { continue }
-        if let Some(cancel) = cancel.upgrade() {
-            *cancel.0.lock().unwrap() = client.shutdown_handle().ok();
-        } else {
-            return;
-        }
-        missing.retain(|(request, path)| {
-            if cancel.strong_count() == 0 { return false }
-            let overhead = request.overhead.is_some();
-            let Ok(reply) = client.call(method::BSP_PICTURE, serde_json::json!(request)) else { return true };
-            let Some(rgba) = reply["rgba"].as_str().filter(|s| s.len() == size(overhead) * 2)
-                .and_then(agent_proto::raw::from_hex) else { return true };
-            if let Some(path) = path {
-                let _ = save(path, &rgba);
+    for i in 0..atlas.parts.len() {
+        if cancelled() { return Ok(()); }
+        let path = dir.as_ref().map(|d| d.join(format!("{i}.rgba")));
+        if let Some(file) = &path {
+            match std::fs::read(file) {
+                Ok(bytes) if has_detail(&bytes) => {
+                    let _ = done.send(Event::Ready(i, bytes));
+                    continue;
+                }
+                Ok(_) => { let _ = done.send(Event::Warning("Damaged BSP picture. Drawing it again.".into())); }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => { let _ = done.send(Event::Warning(format!("Could not read the BSP picture: {e}"))); }
             }
-            let _ = done.send((request.bsp, overhead, rgba));
-            false
-        });
-        if let Some(cancel) = cancel.upgrade() {
-            *cancel.0.lock().unwrap() = None;
+        }
+        missing.push((i, path));
+    }
+    if missing.is_empty() || cancelled() { return Ok(()); }
+    missing.sort_by_key(|&(i, _)| Some(i as u16) != current);
+    let mut renderer = Renderer::new(&source, loaded, sun)?;
+    for (i, path) in missing {
+        if cancelled() { break; }
+        match renderer.draw(atlas, i) {
+            Ok(layer) => {
+                if let Some(reason) = layer.warning {
+                    let _ = done.send(Event::Warning(format!("BSP {}: {reason}", i+1)));
+                } else if let Some(path) = path && let Err(e) = save(&path, &layer.rgba) {
+                    let _ = done.send(Event::Warning(format!("Could not save the BSP picture: {e}")));
+                }
+                let _ = done.send(Event::Ready(i, layer.rgba));
+            }
+            Err(reason) => { let _ = done.send(Event::Failed(Some(i), reason)); }
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ::level_view::atlas::Part;
 
     #[test]
     fn level_key_covers_only_the_map_and_prefers_resolved_package_bytes() {
         let mut disc = tempfile::NamedTempFile::new().unwrap();
         disc.write_all(b"beforeMAPafter").unwrap();
         let mut source = MapSource::region(disc.path(), Some((6, 3)));
-        let owner = Arc::new(Cancel::default());
+        let owner = Arc::new(());
         let cancel = Arc::downgrade(&owner);
         assert_eq!(level_hash(&source, &cancel), Some(Sha256::of(b"MAP")));
         source.bytes = Some(Arc::from(&b"package"[..]));
         assert_eq!(level_hash(&source, &cancel), Some(Sha256::of(b"package")));
         drop(owner);
         assert_eq!(level_hash(&source, &cancel), None);
-    }
-
-    #[test]
-    fn map_layers_share_a_frame_but_use_each_bsps_roof_cut_and_camera() {
-        let first = Part { cut: 2., forward: [1., 0., 0.], ..Part::default() };
-        let second = Part { cut: 12., eye: [3., 4., 11.], forward: [0., 1., 0.], ..Part::default() };
-        let atlas = Atlas { centre: [1., 2.], span: 40., parts: vec![first, second] };
-        let pictures = requests("yard", &atlas);
-        assert_eq!(pictures.len(), 4);
-        assert_eq!(pictures[0].overhead, Some([1., 2., 40., 2.]));
-        assert_eq!(pictures[1].overhead, Some([1., 2., 40., 12.]));
-        assert_eq!(pictures[2].overhead, None);
-        assert_eq!(pictures[3].overhead, None);
-        assert_eq!(pictures[3].bsp, 1);
-        assert_eq!(pictures[3].eye, [3., 4., 11.]);
-        assert_eq!(pictures[3].forward, [0., 1., 0.]);
-        assert!(pictures.iter().all(|p| p.check().is_ok()));
     }
 }

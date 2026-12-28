@@ -1452,15 +1452,30 @@ impl App {
             self.bsp_cache = Default::default();
             return;
         }
-        if self.run_takes_the_world() || self.areas.rendered.live.on_level && !self.areas.rendered.live.held {
-            return;
-        }
         self.prepare_bsp_map();
-        let pictures = &mut self.areas.rendered.pictures;
-        if let Some(atlas) = &pictures.atlas {
-            for (i, overhead, rgba) in self.bsp_cache.step(&self.pairing.level_view, &self.session, atlas) {
-                pictures.receive(i, overhead, rgba);
-                crate::perf::keep_drawing("BSP pictures");
+        let r = &self.areas.rendered;
+        let Some(atlas) = &r.pictures.atlas else { return };
+        let events = self.bsp_cache.step(&mut self.session, atlas, r.current);
+        if !events.is_empty() || (self.bsp_cache.drawing() && r.pictures.open) {
+            crate::perf::keep_drawing("BSP pictures");
+        }
+        for event in events {
+            use bsp_cache::Event;
+            match event {
+                Event::Ready(i, rgba) => self.areas.rendered.pictures.receive(i, rgba),
+                Event::Failed(index, reason) => {
+                    let reason = match index.and_then(|i| self.scenario_bsps().get(i).map(|b| b.plain())) {
+                        Some(name) => format!("{name}: {reason}"),
+                        None => format!("BSP pictures: {reason}"),
+                    };
+                    self.log_only(&reason);
+                    self.areas.rendered.pictures.fail(index, reason);
+                }
+                Event::Warning(reason) => {
+                    self.log_only(&reason);
+                    self.areas.rendered.pictures.warn(reason);
+                }
+                Event::Done => {}
             }
         }
     }
