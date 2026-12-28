@@ -7,7 +7,7 @@ use geometry_edit::mesh_edit::math::sub;
 use serde_json::json;
 
 use super::{Button, Step, Walk, walk, world::point};
-use crate::app::{App, bsp_build::BuildOp, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
+use crate::app::{App, bsp_build::{BuildOp, Way}, modeling::UNVERIFIED_REFUSAL, package_doc, world_tool::WorldTool};
 
 mod wall;
 use wall::Wall;
@@ -107,6 +107,31 @@ fn paint(w: &mut Walk<'_>, wall: Wall, slot: u16) -> Result<()> {
     ensure!(w.app.whole_selected_material() == Some(slot), "card did not change selection to {slot}");
     wall.surface(&w.app, DISTANCE, slot)?;
     in_step(&w.app, wall)
+}
+
+fn pull_arrows(w: &mut Walk<'_>, wall: Wall) -> Result<()> {
+    let eye = wall.eye(-1.);
+    w.look([eye[0] + 0.41, eye[1] - 0.57, eye[2] + 0.66], wall.centre)?;
+    w.key(Key::E)?;
+    // At zero, changing the direction cannot change the selected wall.
+    w.key(Key::Key0)?;
+    let centre = w.app.desk().whole_trying().context("E did not start Pull")?.about.0;
+    for (axis, way) in [Way::X, Way::Y, Way::Up].into_iter().enumerate() {
+        let [l, t, r, b] = w.view()?;
+        let size = [r - l, b - t];
+        let camera = w.h.studio.viewport.drawn_by.context("no camera")?;
+        let arrows = crate::viewport::pull_arrows(centre, &camera, size).context("no Pull arrows")?;
+        let [u, v] = arrows.ends[axis].context("missing arrow")?;
+        w.click(&point([l + u * size[0], t + v * size[1]]))?;
+        ensure!(w.app.desk().whole_trying().is_some(), "arrow click ended Pull");
+        ensure!(w.app.bsp.build.way == way && w.app.bsp.build.pull == 0., "arrow did not set {way:?}");
+    }
+    w.key(Key::Z)?;
+    ensure!(w.app.bsp.build.way == Way::Out, "Z did not let go of its axis");
+    w.key(Key::Escape)?;
+    ensure!(w.app.desk().whole_trying().is_none(), "Escape left the Pull running");
+    wall.surface(&w.app, 0., wall.old)?;
+    w.look(eye, wall.centre)
 }
 
 fn refuse(w: &mut Walk<'_>) -> Result<()> {
@@ -240,6 +265,7 @@ fn coagulation_base_wall() -> Result<()> {
             let centre = point(w.project(wall.centre)?);
             w.input(Step::Click(centre, Button::Right))
         });
+        w.step("pull-arrows", |w| pull_arrows(w, wall()?));
         w.step("pointer-pull", |w| {
             let wall = wall()?;
             w.key(Key::E)?;

@@ -7,6 +7,7 @@ use dear_imgui_rs::Ui;
 use super::{LINE, Over, off_line};
 use crate::theme;
 use crate::ui::kit::flat;
+use crate::ui::kit::tips::{self, Bound, Tip};
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::touch::hair;
 
@@ -19,6 +20,8 @@ const HEAD: [f32; 2] = [11.0, 4.5];
 const ARM_HIT: f32 = 7.0;
 /// The middle all three arms start from.
 const HUB: f32 = 4.0;
+const AXIS_LENGTH: f32 = 100.0;
+const AXIS_MIN: f32 = 24.0;
 
 /// A line of a mesh in the picture.
 pub(crate) type Edge = [[f32; 2]; 2];
@@ -48,6 +51,24 @@ pub(crate) struct Arms {
     pub ends: [Option<[f32; 2]>; 3],
     /// They end in squares, and size; else in arrows, and move.
     pub square: bool,
+}
+
+impl Arms {
+    /// Axis directions in screen points, at a projected centre.
+    pub(crate) fn projected(at: [f32; 2], size: [f32; 2], directions: [[f32; 2]; 3]) -> Self {
+        let ends = std::array::from_fn(|k| {
+            let d = directions[k];
+            let len = d[0].hypot(d[1]);
+            // End-on, give the axis a short diagonal handle of its own.
+            let offset = if len < 0.05 {
+                [AXIS_MIN, if k == 1 { -AXIS_MIN } else { AXIS_MIN }]
+            } else {
+                d.map(|p| p * (AXIS_LENGTH * len).max(AXIS_MIN) / len)
+            };
+            Some([0, 1].map(|i| at[i] + offset[i] / size[i].max(1.0)))
+        });
+        Self { at, ends, square: false }
+    }
 }
 
 /// A head at `to` of a line from `from`, in points.
@@ -176,10 +197,30 @@ impl Over {
     /// The arm at `p`, in points: the nearest.
     pub(crate) fn arm_at(&self, arms: &Arms, p: [f32; 2]) -> Option<usize> {
         let at = self.at(arms.at);
+        // A tip wins over a shaft when two axes line up in the picture.
+        let tip = arms.ends.iter().enumerate().filter_map(|(k, end)| {
+            let [x, y] = self.at((*end)?);
+            let d = (p[0] - x).hypot(p[1] - y);
+            (d <= ARM_HIT).then_some((k, d))
+        }).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((k, _)) = tip {
+            return Some(k);
+        }
         let far = |(k, end): (usize, &Option<[f32; 2]>)| Some((k, off_line(p, at, self.at((*end)?))));
         // On the middle they are all as near.
         let apart = |(k, d): (usize, f32)| ((p[0] - at[0]).hypot(p[1] - at[1]) > HUB && d <= ARM_HIT).then_some((k, d));
         arms.ends.iter().enumerate().filter_map(far).filter_map(apart).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k)
+    }
+
+    /// Arrows for choosing a direction, with a shortcut for each.
+    pub(crate) fn axis_arrows(&self, ui: &Ui, arms: &Arms, chosen: Option<usize>, over: Option<usize>) {
+        self.arms(arms, over.or(chosen));
+        let keys = ["X", "Y", "Z"];
+        if let Some(k) = over {
+            let tip = Tip::new(keys[k], "Keeps the pull to this axis. Press again to pull straight out.")
+                .key(Bound::Own(keys[k]));
+            tips::over_mark(ui, keys[k], tip);
+        }
     }
 
     /// Three rings that turn, each round an axis and in its colour.

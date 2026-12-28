@@ -33,6 +33,7 @@ use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::{SelectTool, WholeAction, WholeSelect, WholeShape};
 use crate::app::mesh_tool::{self, KEYMAP, ToolKey};
 use crate::ui::kit::run;
+use crate::ui::kit::marks;
 
 /// A drag shorter than this on both axes, in the picture's 0..1, is a
 /// click.
@@ -306,7 +307,14 @@ impl WholeInput {
             self.hover_key = None;
             self.gesture = None;
             let over = Over { mouse, on: hovered && inside, view: run::seen(&camera, trying.about.0, size[1]) };
-            if let Some(end) = self.follow.run(ui, stage, &trying, &over) {
+            let picture = marks::Over::new(origin, size);
+            let arms = if trying.op == BuildOp::Pull {
+                bsp_build::pull_arrows(trying.about.0, &camera, size)
+            } else {
+                None
+            };
+            let arrow = arms.as_ref().filter(|_| over.on && !io.key_alt()).and_then(|arms| picture.arm_at(arms, mouse));
+            if let Some(end) = self.follow.run(ui, stage, &trying, &over, arrow) {
                 self.ate_right = end == End::PutBack;
                 self.follow = Follow::default();
                 stage.dispatch(whole(WholeAction::DragEnd { cancel: end == End::PutBack }));
@@ -314,10 +322,16 @@ impl WholeInput {
             self.hint = None;
             self.draw(ui, &stage.desk(), &camera, origin, size, aspect, depth, None, None);
             let desk = stage.desk();
-            if inside && let Some(now) = desk.whole_trying() {
-                let list = ui.get_window_draw_list();
-                let says = bsp_build::label(now.op, &desk.bsp.build, &self.follow);
-                bsp_build::draw_chip(ui, &list, mouse, &says, now.error.as_deref());
+            if let Some(now) = desk.whole_trying() {
+                if let Some(arms) = arms {
+                    let chosen = bsp_build::PULL_WAYS.iter().position(|&way| way == desk.bsp.build.way);
+                    picture.axis_arrows(ui, &arms, chosen, arrow);
+                }
+                if inside {
+                    let list = ui.get_window_draw_list();
+                    let says = bsp_build::label(now.op, &desk.bsp.build, &self.follow);
+                    bsp_build::draw_chip(ui, &list, mouse, &says, now.error.as_deref());
+                }
             }
             return (hovered && inside, false);
         }

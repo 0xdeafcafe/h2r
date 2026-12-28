@@ -389,6 +389,22 @@ pub(crate) fn last(ui: &Ui, tip: &Tip<'_>) {
     offer(ui, tip, ui.item_rect_min(), ui.item_rect_max());
 }
 
+/// A tip for a picture handle whose shape supplies its own hover test.
+pub(super) fn over_mark(ui: &Ui, id: &str, tip: Tip<'_>) {
+    let asked = Asked {
+        id: ui.get_id(id).raw(),
+        name: say(tip.name).into_owned(),
+        does: say(tip.does).into_owned(),
+        note: say(tip.note).into_owned(),
+        why: String::new(),
+        key: tip.key.chord(),
+        picture: None,
+        cutout: None,
+        beside: None,
+    };
+    TIPS.with(|s| s.borrow_mut().asked = Some(asked));
+}
+
 /// A model alongside its list. Preserve the crop's aspect ratio, including
 /// long weapons, and keep the preview inside the window at the last row.
 pub(crate) fn cutout(at: &super::touch::Touch, name: &str, used: &str, picture: Option<(TextureId, [f32; 2])>) {
