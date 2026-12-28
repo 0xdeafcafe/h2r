@@ -10,8 +10,8 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::keys::keyboard::{self, Light};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
-use crate::ui::kit::tokens::size;
-use crate::ui::kit::{bar, feedback, field, find, row, touch, words};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::{bar, feedback, field, find, row, touch};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 struct Line {
@@ -45,6 +45,31 @@ pub(super) struct Shortcuts {
 
 fn printed(chord: Chord) -> String {
     host_shell::words::keys(&chord.label())
+}
+
+const PLACE_W: f32 = 148.0;
+const WITHIN_W: f32 = 144.0;
+const FIND_W: f32 = 232.0;
+const MODIFIER_HINT: &str = "Hold Shift, Control, Option or Command to see the other keys.";
+
+impl Line {
+    fn command(&self) -> (&str, &str) {
+        match (self.place, self.does.as_str()) {
+            (Context::Scene, "Select") => ("Select", "Pick objects in the level."),
+            (Context::Scene, "Place") => ("Place", "Place a piece from the Library."),
+            (Context::Scene, "Move with the pointer: X, Y or Z, a number, Return keeps") => ("Move", &self.does),
+            (Context::Scene, "Rotate with the pointer: X, Y or Z, degrees, Return keeps") => ("Rotate", &self.does),
+            (Context::Scene, "Scale with the pointer: X, Y or Z, a factor, Return keeps") => ("Scale", &self.does),
+            (Context::Scene, "Snap the selection to the ground") => ("Snap to ground", "Rest the selection on the ground."),
+            (Context::Global, "Open a level, tag, package or recent level") => ("Open", &self.does),
+            (Context::Global, "Peek the chip under the mouse") => ("Peek", &self.does),
+            (Context::Global, "Play") => ("Play", "Play the open level."),
+            (Context::Global, "Pause or resume the game") => ("Pause or resume", "Pause the game or carry on."),
+            (Context::Global, "Fold every pane away, or bring them back") => ("Fold panes", "Hide or show all the panes."),
+            (_, words) => words.split_once(": ").unwrap_or((words, "")),
+        }
+    }
+
 }
 
 // Keys handled by the focused kit control, outside the global bindings.
@@ -125,7 +150,7 @@ impl Shortcuts {
             let Some(original) = line.original else { continue };
             let key = self.layout.get(i).copied().unwrap_or(Some(original));
             line.keys = key.map(printed).unwrap_or_else(|| "Unassigned".into());
-            line.default = if key == Some(original) { String::new() } else { printed(original) };
+            line.default = printed(original);
         }
     }
 
@@ -141,7 +166,8 @@ impl Shortcuts {
             let start = found.len();
             for (i, l) in self.lines.iter().enumerate().filter(|(_, l)| l.place == place) {
                 if self.place.is_some() && self.key(i).is_some_and(|k| !taken.insert(k)) { continue }
-                if !self.find.is_empty() && find::fits(&format!("{} {} {} {}", l.does, l.keys, l.default, place.title()), &self.find).is_none() {
+                let (name, what) = l.command();
+                if !self.find.is_empty() && find::fits(&format!("{name} {what} {} {} {} {}", l.does, l.keys, l.default, place.title()), &self.find).is_none() {
                     continue;
                 }
                 found.push(i);
@@ -154,9 +180,21 @@ impl Shortcuts {
         found
     }
 
-    fn cells(&self, n: usize) -> [&str; 3] {
+    fn cells(&self, n: usize) -> [&str; 4] {
         let line = &self.lines[n];
-        [&line.does, &line.keys, &line.default]
+        let (name, what) = line.command();
+        [name, &line.keys, &line.default, what]
+    }
+
+    fn place_is(&mut self, place: Option<Context>) {
+        self.place = place;
+        self.cancel();
+        self.picked = None;
+        self.reveal = self.found().first().copied();
+    }
+
+    fn has_place(&self, place: Context) -> bool {
+        self.lines.iter().any(|line| line.place.within(place))
     }
 
     fn copy(&self, ui: &Ui) {
@@ -256,7 +294,7 @@ impl Shortcuts {
         for place in here.chain() {
             for (i, l) in self.lines.iter().enumerate().filter(|(_, l)| l.place == place) {
                 if let Some(c) = self.key(i) && c == chord(c.key) {
-                    live.entry(c.key).or_insert((i, l.does.as_str()));
+                    live.entry(c.key).or_insert((i, l.command().0));
                 }
             }
         }
@@ -271,7 +309,7 @@ impl Shortcuts {
                 return (if on { Light::Picked } else { Light::Off }, "Hold or click to see these combinations");
             }
             if self.clash.as_ref().is_some_and(|clash| clash.chord.key == name) {
-                return (Light::Clash, "Clash");
+                return (Light::Clash, live.get(name).map_or("Clash", |&(_, command)| command));
             }
             if let Some(&(i, words)) = live.get(name) {
                 (if self.picked == Some(i) { Light::Picked } else { Light::On }, words)
@@ -297,32 +335,55 @@ impl Shortcuts {
         }
     }
 
-    fn edit_row(&mut self, ui: &Ui, n: usize, w: f32) {
-        let line = &self.lines[n];
-        let name = line.does.split([':', ',']).next().unwrap_or(&line.does);
+    fn edit_row(&mut self, ui: &Ui, n: usize, columns: &[row::Column<'_>; 4], room: f32) {
+        let [name, current, default, detail] = self.cells(n);
+        let recording = self.clash.as_ref().map(|clash| printed(clash.chord));
+        let take_it = self.clash.as_ref().and_then(|clash| {
+            clash.others.iter().copied().all(bindings::removable).then(|| {
+                let other = self.lines[clash.others[0]].command().0;
+                format!("Take it from {other}")
+            })
+        });
+        let clash = self.clash.as_ref().map(|clash| {
+            let other = self.lines[clash.others[0]].command().0;
+            if clash.others.len() == 1 { format!("Clashes with {other}") } else { format!("Clashes with {} commands", clash.others.len()) }
+        });
         let mut take = false;
         let mut cancel = false;
-        bar::action_group(ui, |bar| {
-            let width = (w * 0.32).min(300.0);
-            bar.item(width, |ui| row::Row::new("recording", name).list().selected(true, true).note(&line.keys).show_width(ui, width));
-            if let Some(clash) = &self.clash {
-                let key = printed(clash.chord);
-                bar.item(76.0, |ui| words::warning(ui, &key));
-                let other = &self.lines[clash.others[0]].does;
-                let who = if clash.others.len() == 1 { other.clone() } else { format!("{} commands", clash.others.len()) };
-                let blocked = !clash.others.iter().copied().all(bindings::removable);
-                if blocked {
-                    let why = format!("Already used by {who}. Pick another key.");
-                    bar.item(w * 0.35, |ui| row::Row::new("reserved", &why).does(&why).show_width(ui, w * 0.35));
-                } else {
-                    let who = who.split_once(':').map_or(who.as_str(), |(name, _)| name);
-                    let label = format!("Take it from {who}");
-                    take = bar.show(Button::new("take-key", &label, "Leaves the other command without this key"));
-                }
-            } else {
-                bar.item(120.0, |ui| words::muted(ui, "Press a new key"));
+        bar::action_group_spaced(ui, 0.0, |bar| {
+            let texts = [name, recording.as_deref().unwrap_or(current), default];
+            for (i, value) in texts.into_iter().enumerate() {
+                let width = columns[i].width;
+                bar.item(width, |ui| {
+                    let at = ui.cursor_screen_pos();
+                    let ink = if i == 1 && clash.is_some() { t::ERROR } else if i == 2 { t::DIM } else { t::TEXT };
+                    row::cell(ui, &columns[i], at, width, size::BAND, ink, value);
+                    ui.dummy([width, size::BAND]);
+                });
             }
-            cancel = bar.show(Button::new("cancel-key", "Cancel", "Keeps the current keys"));
+            let width = room - columns.iter().map(|c| c.width).sum::<f32>();
+            bar.item(width.max(1.0), |ui| {
+                let take_button = take_it.as_deref().map(|label| Button::new("take-key", label, "Leaves the other command without this key"));
+                let cancel_button = Button::new("cancel-key", "Cancel", "Keeps the current keys");
+                let actions = take_button.as_ref().map_or(0.0, |b| b.natural(ui) + space::icon()) + cancel_button.natural(ui);
+                bar::action_group_spaced(ui, space::icon(), |bar| {
+                    let message_w = (width - actions - space::icon()).max(0.0);
+                    if message_w >= size::ICON {
+                        bar.item(message_w, |ui| {
+                            if let Some(clash) = &clash {
+                                feedback::message(ui, feedback::Level::Error, clash, message_w);
+                            } else {
+                                row::cell(ui, &columns[3], ui.cursor_screen_pos(), message_w, size::BUTTON, t::DIM, detail);
+                                ui.dummy([message_w, size::BUTTON]);
+                            }
+                        });
+                    }
+                    if let Some(button) = take_button {
+                        take = bar.show(button);
+                    }
+                    cancel = bar.show(cancel_button);
+                });
+            });
         });
         if take { self.take() }
         if cancel { self.cancel() }
@@ -351,17 +412,25 @@ impl Screen for Shortcuts {
     }
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
-        let places = std::iter::once(None).chain(Context::ALL.into_iter().map(Some));
-        for place in places {
-            if place.is_some_and(|p| !self.lines.iter().any(|l| p == l.place)) { continue }
+        let ordered = [Context::Global, Context::Scene].into_iter()
+            .chain(Context::ALL.into_iter().filter(|p| *p != Context::Scene && p.within(Context::Scene)))
+            .map(Some)
+            .chain(std::iter::once(None))
+            .chain(Context::ALL.into_iter().filter(|p| *p != Context::Global && !p.within(Context::Scene)).map(Some));
+        for place in ordered {
+            if place.is_some_and(|p| !self.has_place(p)) { continue }
             let title = place.map_or("All", Context::title);
             let id = format!("place-{}", place.map_or("all", Context::id));
-            let row = row::Row::new(&id, title).list().selected(place == self.place, cx.focused);
+            let depth = place.map_or(0, |p| p.chain().len().saturating_sub(2));
+            let icon = match place {
+                Some(Context::Global) => Icon::Home,
+                Some(Context::Scene) => Icon::Level,
+                _ => Icon::Folder,
+            };
+            let row = row::Row::new(&id, title).list().tree(depth, None).icon(icon)
+                .selected(place == self.place, cx.focused);
             if row.does("Shows the keys here and the commands they inherit").show(cx.ui).clicked {
-                self.place = place;
-                self.cancel();
-                self.picked = None;
-                self.reveal = self.found().first().copied();
+                self.place_is(place);
             }
         }
     }
@@ -369,28 +438,73 @@ impl Screen for Shortcuts {
     fn bars(&self, _app: &App) -> Bars { Bars { tools: true, strip: false } }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        const MORE: &str = "##shortcut-tools";
         let ui = cx.ui;
-        bar::action_group(ui, |bar| {
-            bar.item(size::TOOL, |ui| {
-                if Tool::new("copy-shortcuts", Icon::Copy, "Copy list", "Copies the visible commands and keys").show(ui) {
-                    self.copy(ui);
+        let reset = Button::new("reset-keys", "Reset all", "Restores all the standard shortcuts");
+        let off = (self.problem.is_none() && self.layout == bindings::defaults()).then_some("All keys are at their defaults");
+        let actions = reset.natural(ui) + size::TOOL + 2.0 * bar::NEXT;
+        let find_w = FIND_W.min((cx.room[0] - actions).max(0.0));
+        bar::tools(ui, "shortcuts-overflow", cx.room[0], actions + find_w, |end, _| match end {
+            bar::End::Left => {
+                let scopes: Vec<_> = std::iter::once(None).chain(Context::ALL.into_iter()
+                    .filter(|p| p.chain().len() <= 2 && self.has_place(*p)).map(Some)).collect();
+                let top = self.place.map(|p| p.chain().into_iter().rev().nth(1).unwrap_or(p));
+                let at = scopes.iter().position(|p| *p == top).unwrap_or(0);
+                let names: Vec<_> = scopes.iter().map(|p| p.map_or("All", Context::title)).collect();
+                let tip = Tip::new("Where they work", "Shows the commands in a place and their inherited keys");
+                if let Some(n) = field::Combo::new("shortcut-place", tip, names[at], PLACE_W).bar().choose(ui, &names, at) {
+                    self.place_is(scopes[n]);
                 }
-            });
-            bar.item(size::TOOL, |ui| {
-                if Tool::new("undo-key", Icon::Undo, "Undo", "Puts the previous shortcuts back")
-                    .off(self.undo.is_empty().then_some("No shortcut changes to undo")).show(ui) {
-                    self.history(false);
+                if let Some(top) = top.filter(|p| *p != Context::Global) {
+                    let within: Vec<_> = Context::ALL.into_iter().filter(|p| p.within(top) && self.has_place(*p)).collect();
+                    if within.len() > 1 {
+                        bar::next(ui);
+                        let at = within.iter().position(|p| Some(*p) == self.place).unwrap_or(0);
+                        let names: Vec<_> = within.iter().map(|p| p.title()).collect();
+                        let tip = Tip::new("Within this place", "Narrows the keys to a part of this place");
+                        if let Some(n) = field::Combo::new("shortcut-within", tip, names[at], WITHIN_W).bar().choose(ui, &names, at) {
+                            self.place_is(Some(within[n]));
+                        }
+                    }
                 }
-            });
-            bar.item(size::TOOL, |ui| {
-                if Tool::new("redo-key", Icon::Redo, "Redo", "Repeats the last shortcut change")
-                    .off(self.redo.is_empty().then_some("No shortcut changes to redo")).show(ui) {
-                    self.history(true);
+                bar::gap(ui);
+                bar::word(ui, MODIFIER_HINT);
+            }
+            bar::End::Right => {
+                let tip = Tip::new("Find a command or key", "Finds a command, a key or a place");
+                bar::centred(ui, size::SEARCH, || {
+                    if field::search(ui, "find-shortcut", tip, tip.name, &mut self.find, find_w) {
+                        self.cancel();
+                        self.picked = None;
+                    }
+                });
+                bar::next(ui);
+                if bar::centred(ui, size::BUTTON, || reset.off(off).show(ui)) {
+                    self.change(bindings::defaults());
                 }
-            });
-            if bar.show(Button::new("reset-keys", "Reset all", "Restores all the standard shortcuts")
-                .off((self.problem.is_none() && self.layout == bindings::defaults()).then_some("All keys are at their defaults"))) {
-                self.change(bindings::defaults());
+                bar::next(ui);
+                if Tool::new("shortcuts-menu", Icon::Down, "Shortcut actions", "Copies the list or steps through edits").show(ui) {
+                    menu::open_below(ui, MORE, false);
+                }
+                if let Some(_menu) = menu::popup(ui, MORE) {
+                    if MenuRow::from_label("Copy list##copy-shortcuts").icon(Icon::Copy)
+                        .does("Copies the visible commands and keys").show(ui)
+                    {
+                        self.copy(ui);
+                    }
+                    if MenuRow::from_label("Undo##undo-key").icon(Icon::Undo)
+                        .does("Puts the previous shortcuts back")
+                        .off(self.undo.is_empty().then_some("No shortcut changes to undo")).show(ui)
+                    {
+                        self.history(false);
+                    }
+                    if MenuRow::from_label("Redo##redo-key").icon(Icon::Redo)
+                        .does("Repeats the last shortcut change")
+                        .off(self.redo.is_empty().then_some("No shortcut changes to redo")).show(ui)
+                    {
+                        self.history(true);
+                    }
+                }
             }
         });
     }
@@ -424,12 +538,7 @@ impl Screen for Shortcuts {
         } else if cx.focused && interact::page_escape(ui) {
             cx.app.close_tool_page(LinkPage::Shortcuts);
         }
-        let tip = Tip::new("Search", "Finds a command, a key or a place");
-        if field::search(ui, "find-shortcut", tip, "Search shortcuts", &mut self.find, w) {
-            self.cancel();
-            self.picked = None;
-        }
-        let mut height = h - size::SEARCH - size::BAND;
+        let mut height = h - size::BAND;
         if let Some(message) = self.problem {
             feedback::message(ui, feedback::Level::Error, message, w);
             height -= size::row();
@@ -439,11 +548,9 @@ impl Screen for Shortcuts {
             self.keyboard(ui, [w, keys]);
             height -= keys;
         }
-        let columns = [("Command", 0.0), ("Keys", (w * 0.23).min(160.0)), ("Default", (w * 0.2).min(144.0))]
+        let columns = [("Command", w * 0.28), ("Keys", w * 0.14), ("Default", w * 0.14), ("What it does", 0.0)]
             .map(|(title, width)| row::Column { title, width, right: false });
-        let changed = self.lines.iter().any(|l| !l.default.is_empty());
-        let columns = if changed { &columns[..] } else { &columns[..2] };
-        if let Some(by) = row::table_head(ui, "shortcuts", columns, self.sorted) {
+        if let Some(by) = row::table_head(ui, "shortcuts", &columns, self.sorted) {
             row::sort_by(&mut self.sorted, by);
         }
         let found = self.found();
@@ -461,18 +568,18 @@ impl Screen for Shortcuts {
             for n in found {
                 let place = self.lines[n].place;
                 if group != Some(place) {
-                    row::group(ui, place.title());
+                    row::group(ui, if place == Context::Scene { "In the level" } else { place.title() });
                     group = Some(place);
                 }
                 if self.editing == Some(n) {
-                    self.edit_row(ui, n, w);
+                    self.edit_row(ui, n, &columns, ui.content_region_avail()[0]);
                     if self.reveal == Some(n) {
                         ui.set_scroll_here_y(0.5);
                         self.reveal = None;
                     }
                     continue;
                 }
-                let on = row::table_row(ui, &format!("shortcut-{n}"), columns, &self.cells(n)[..columns.len()], self.picked == Some(n), cx.focused, None);
+                let on = row::table_row(ui, &format!("shortcut-{n}"), &columns, &self.cells(n), self.picked == Some(n), cx.focused, None);
                 if self.reveal == Some(n) {
                     ui.set_scroll_here_y(0.5);
                     self.reveal = None;
@@ -481,7 +588,7 @@ impl Screen for Shortcuts {
                 if let Some(_menu) = menu::context(ui, &format!("shortcut-menu-{n}"), &on) {
                     let fixed = (!bindings::editable(n)).then_some("This control reads its own keys");
                     if MenuRow::new("change-key", "Change").does("Records a new key").off(fixed).show(ui) { self.start(n) }
-                    let unchanged = self.lines[n].default.is_empty().then_some("Already at its default");
+                    let unchanged = (self.key(n) == self.lines[n].original).then_some("Already at its default");
                     if MenuRow::new("restore-key", "Reset").does("Restores this command’s original key").off(unchanged).show(ui) {
                         if let Some(original) = self.lines[n].original { self.offer(n, original) }
                     }
@@ -493,14 +600,18 @@ impl Screen for Shortcuts {
     }
 
     fn status(&self, _app: &App) -> Status {
-        let hint = if self.clash.is_some() {
-            "Pick another key or take this one. Escape cancels."
-        } else if self.editing.is_some() {
-            "Press a key or click one above. Escape keeps the current key."
+        let hint = if let Some(n) = self.editing {
+            let line = &self.lines[n];
+            let mut hint = format!("Press a new key for {}. Escape keeps {}.", line.command().0, line.keys);
+            if let Some(clash) = self.clash.as_ref().filter(|c| c.others.len() == 1 && bindings::removable(c.others[0])) {
+                let other = self.lines[clash.others[0]].command().0;
+                hint.push_str(&format!(" Taking {} leaves {other} without a shortcut.", printed(clash.chord)));
+            }
+            hint
         } else if self.picked.is_some_and(|i| !bindings::editable(i)) {
-            "This control reads its own keys."
+            "This control reads its own keys.".to_owned()
         } else {
-            "Choose a command to change its key. Hold a modifier to see more keys."
+            "Choose a command to change its key.".to_owned()
         };
         let shown = self.found().len();
         Status {
@@ -543,7 +654,7 @@ mod tests {
         for _ in 0..3 {
             h.frame(&mut app, 1.0 / 60.0).unwrap();
         }
-        for part in ["pane-shortcuts-places>###place-all", "tools-shortcuts>##copy-shortcuts", "screen-shortcuts>##find-shortcut"] {
+        for part in ["pane-shortcuts-places>###place-all", "tools-shortcuts>##shortcuts-menu", "tools-shortcuts>##find-shortcut"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         let edit = "pane-shortcuts-places>###place-mesh-edit";
@@ -585,9 +696,11 @@ mod tests {
         assert!(h.scene.find("###take-key").is_err());
         h.step(&mut app, &Step::Key(Key::F5, 1)).unwrap();
         assert!(!app.status().is_some_and(|s| s.text().contains("open a scenario")));
+        h.step(&mut app, &click("##shortcuts-menu")).unwrap();
         h.step(&mut app, &click("##undo-key")).unwrap();
         assert_eq!(WorldTool::Move.key().as_deref(), Some("G"));
         assert_eq!(shortcuts::panel_text("Play"), "F5");
+        h.step(&mut app, &click("##shortcuts-menu")).unwrap();
         h.step(&mut app, &click("##redo-key")).unwrap();
         assert_eq!(WorldTool::Move.key().as_deref(), Some("F5"));
         h.step(&mut app, &click("###reset-keys")).unwrap();
