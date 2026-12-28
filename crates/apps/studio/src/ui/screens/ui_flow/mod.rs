@@ -329,8 +329,8 @@ impl FlowView {
                 ("Assumed", sheet::ink(How::Guess)),
                 (unread.as_str(), t::ERROR),
             ];
-            let room = crate::ui::kit::graph::legend(ui, cx.room, &parts);
-            let hits = self.canvas(cx, pictures, room);
+            let hits = self.canvas(cx, pictures, area.size());
+            let _ = crate::ui::kit::graph::legend(ui, area, &parts);
             for hit in hits {
                 self.answer(cx, hit);
             }
@@ -632,7 +632,7 @@ impl FlowView {
         if let Some(_list) = menu::popup(ui, OUT) {
             if MenuRow::new("menu-flow-svg", "As a picture\u{2026}").icon(Icon::Picture).does("What is unfolded now, as an SVG: names and lines, without the game's pictures").show(ui) {
                 self.lay();
-                let fit = |words: &str| crate::ui::kit::words::fit(ui, words, crate::ui::kit::graph::SCREEN_WIDTH - 2.0 * space::EDGE);
+                let fit = |words: &str, width| crate::ui::kit::words::fit(ui, words, width - 2.0 * space::EDGE);
                 write(cx.app, "menu-flow.svg", "SVG picture", export::svg(&self.sheet, fit));
             }
             if MenuRow::new("menu-flow-json", "As JSON\u{2026}").icon(Icon::Script).does("Every screen and every link, with where each was read").show(ui) {

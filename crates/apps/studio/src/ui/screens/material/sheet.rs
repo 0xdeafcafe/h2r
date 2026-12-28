@@ -426,6 +426,7 @@ impl Sheet {
                     does: &said.does,
                     picture: n.kind.picture().map(|_| picture(n.id)),
                     screen: false,
+                    middle: false,
                     takes: takes.collect(),
                     gives: gives.collect(),
                     wrong: said.wrong.as_deref(),

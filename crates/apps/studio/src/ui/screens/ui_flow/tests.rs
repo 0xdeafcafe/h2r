@@ -193,7 +193,7 @@ fn the_ways_between_two_screens_are_lit_and_told() {
 #[test]
 fn the_picture_of_the_map_has_every_node_and_line() {
     let flow = view();
-    let svg = export::svg(&flow.sheet, str::to_owned);
+    let svg = export::svg(&flow.sheet, |words, _| words.to_owned());
     assert!(svg.starts_with("<svg ") && svg.ends_with("</svg>\n"));
     assert_eq!(svg.matches("<path ").count(), flow.sheet.wires().len());
     assert_eq!(svg.matches("font-weight=\"bold\"").count(), flow.sheet.nodes.len());

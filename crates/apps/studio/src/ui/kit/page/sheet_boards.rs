@@ -158,6 +158,7 @@ fn graph(ui: &Ui, room: [f32; 2]) {
         does: "",
         picture: None,
         screen: false,
+        middle: false,
         takes,
         gives,
         wrong: None,

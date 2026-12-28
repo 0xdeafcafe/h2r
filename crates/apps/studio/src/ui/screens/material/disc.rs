@@ -439,7 +439,7 @@ fn cards(view: &instance::View) -> impl Iterator<Item = Node<'_>> {
         Node {
             id: n as u32, at: [0.0; 2], icon, name: &node.title, does,
             picture: bitmap_slot(&node.id).map(|_| None),
-            screen: false, takes: takes.collect(), gives: vec![gives], wrong: None, off: false,
+            screen: false, middle: false, takes: takes.collect(), gives: vec![gives], wrong: None, off: false,
         }
     })
 }

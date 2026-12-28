@@ -173,6 +173,7 @@ impl Routes {
             does: "Double click to edit the clip this state plays",
             picture: None,
             screen: false,
+            middle: false,
             takes: Vec::new(),
             gives: Vec::new(),
             wrong: None,

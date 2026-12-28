@@ -175,7 +175,7 @@ impl Arrangement {
             let at = if detail { [32.0 + (p % 3) as f32 * 288.0, 430.0 + (p / 3) as f32 * 112.0] } else { PLACES[p] };
             Node {
                 id: n as u32, at, icon: Icon::Sound, name: &names[n],
-                does: "Pick this piece. Double click to hear it", picture: None, screen: false,
+                does: "Pick this piece. Double click to hear it", picture: None, screen: false, middle: false,
                 takes: if detail { Vec::new() } else { vec![dot(colour)] },
                 gives: vec![Dot { name: &notes[n], ..dot(colour) }], wrong: None, off: false,
             }
