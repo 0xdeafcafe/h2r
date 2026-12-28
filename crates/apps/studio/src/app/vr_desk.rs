@@ -242,13 +242,19 @@ pub struct Fitting {
     pub trouble: Option<String>,
 }
 
+#[derive(Debug)]
+pub(crate) struct HeadsetStandIn {
+    pub stream: agent_proto_vr::VrStreamStatus,
+    pub hands: [bool; 2],
+}
+
 #[derive(Debug, Default)]
 pub struct VrDesk {
     pub view: View,
     pub see: See,
     pub frames: Frames,
     pub(crate) tour_eye: Option<crate::play::vr::Shot>,
-    pub(crate) tour_headset: Option<agent_proto_vr::VrStreamStatus>,
+    pub(crate) tour_headset: Option<HeadsetStandIn>,
     pub hold: Hold,
     pub fitting: Fitting,
     pub pacing: PacingDesk,

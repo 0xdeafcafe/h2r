@@ -79,7 +79,10 @@ pub(super) fn desk(
         rev: u64::MAX - 1,
     });
     desk.see = crate::app::vr_desk::See::Eye;
-    desk.tour_headset = Some(headset_status());
+    desk.tour_headset = Some(crate::app::vr_desk::HeadsetStandIn {
+        stream: headset_status(),
+        hands: [true; 2],
+    });
     match pose {
         Vr::Hold => {
             use vr_grip::*;
@@ -110,6 +113,7 @@ pub(super) fn desk(
             docs.grip.grip.p[2] += 0.5 / cm;
             desk.show_tour_grip("magnum", saved, docs)
                 .map_err(super::failed)?;
+            desk.wear.sit(true);
             desk.view = View::Weapons;
         }
         Vr::Comfort => {
@@ -176,8 +180,9 @@ mod tests {
         assert_eq!(desk.frames.runs.list().len(), 5);
         assert!(desk.frames.against.is_some());
         let headset = desk.tour_headset.as_ref().unwrap();
-        assert!(headset.on && headset.pose_held);
-        assert_eq!(headset.perf.transport.client_display_hz, Some(72.0));
+        assert!(headset.stream.on && headset.stream.pose_held);
+        assert_eq!(headset.hands, [true; 2]);
+        assert_eq!(headset.stream.perf.transport.client_display_hz, Some(72.0));
     }
 
     #[test]
@@ -188,5 +193,6 @@ mod tests {
         assert_eq!(shot.rgba.len(), 800 * 600 * 4);
         assert!(desk.dirty());
         assert_eq!(desk.view, View::Weapons);
+        assert!(desk.wear.head_m < -0.2);
     }
 }

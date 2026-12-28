@@ -96,7 +96,8 @@ fn route(s: &VrStreamStatus) -> Option<&'static str> {
     let said = s.perf.transport.route.as_deref()?.to_ascii_lowercase();
     Some(match said.as_str() {
         r if r.contains("usb") || r.contains("adb") => "USB",
-        r if r.contains("lan") || r.contains("wifi") || r.contains("wi-fi") || r.contains("tcp") => "the network",
+        r if r.contains("wifi") || r.contains("wi-fi") => "Wi-Fi",
+        r if r.contains("lan") || r.contains("tcp") => "the network",
         _ => "a way it does not name",
     })
 }
@@ -124,7 +125,7 @@ fn quality([late, of]: [usize; 2]) -> String {
 
 fn status<'a>(cx: &'a Cx<'_, '_>) -> Option<&'a VrStreamStatus> {
     let play = &cx.studio.play.play;
-    cx.app.vr_desk.tour_headset.as_ref()
+    cx.app.vr_desk.tour_headset.as_ref().map(|headset| &headset.stream)
         .or_else(|| play.vr.status.as_ref().filter(|s| play.is_paired() && s.on))
 }
 
@@ -263,7 +264,18 @@ pub(super) fn brief(cx: &mut Cx<'_, '_>) {
     let tracking = crate::ui::kit::view_head::page_section(ui, "vr-brief-tracking", "Tracking", None, true);
     let pose = if status.is_some_and(|s| s.pose_held) { "Pose received" } else { "No pose" };
     if tracking {
-        fact(ui, "tracking", "Head", pose, "The game can also hold a test pose. It gives no separate reading per hand");
+        if let Some(headset) = &cx.app.vr_desk.tour_headset {
+            let tracked = |on| if on { "Tracked" } else { "Not tracked" };
+            for (id, name, on) in [
+                ("tracking-head", "Head", headset.stream.pose_held),
+                ("tracking-left", "Left hand", headset.hands[0]),
+                ("tracking-right", "Right hand", headset.hands[1]),
+            ] {
+                fact(ui, id, name, tracked(on), "Tracking from the stand-in headset");
+            }
+        } else {
+            fact(ui, "tracking", "Head", pose, "The game can also hold a test pose. It gives no separate reading per hand");
+        }
     }
     if crate::ui::kit::view_head::page_section(ui, "vr-brief-link", "Link", None, true) {
         fact(ui, "connection", "Connection", link, "Route reported by the headset");
