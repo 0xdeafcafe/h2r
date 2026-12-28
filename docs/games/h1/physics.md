@@ -77,7 +77,7 @@ The level build prepares every object for the chosen physics
 
 | Physics | Data an object needs | Lacks it |
 |---|---|---|
-| Halo 1 | an `h1mv` entry named by `vehi` or `bipd`, the shared player record included | the object is held still and a gap names it: it is never handed to another game's step |
+| Halo 1 | an `h1mv` entry named by `vehi` or `bipd`, the shared player record included | never another game's step. A player or a driven vehicle stops the game with an error naming it, since the level needs a rebuild. An actor is held still and a gap names it |
 | Halo 2, Halo 3 | a vehicle: a whole Halo 2 drive (`sim_objects::vehicle_body::Halo2Body::complete`); a biped: none | a vehicle: a gap names it, and Halo 2's update runs on what it has |
 
 With the Halo 1 import present the build prepares records on every
@@ -108,9 +108,8 @@ A vehicle's data is what its definition carries, never its format
 (`MovementSteps::vehicle_claim`, `MovementStep::claims_vehicle`): Halo 1's
 step claims one whose definition names a readable `h1mv` entry.
 
-Halo 2's update needs the definition's Halo 2 drive. A tread, wheeled or
-hover vehicle (types 0, 1, 4) on it with no friction and no hover points is
-a named `halo2` gap (`sim_objects::vehicle::update`).
+Halo 2's update needs the definition's Halo 2 drive. A vehicle that carries
+another game's record and no whole Halo 2 body is a named `halo2` gap (`sim_objects::vehicle::update`).
 
 Recorded control and scripted hover do not change the physics. Playback sets
 unit flag 22 at `0x1fb48d` and clears it at `0x1fb696`.

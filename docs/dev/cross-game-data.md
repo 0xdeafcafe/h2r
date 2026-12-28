@@ -309,7 +309,7 @@ game the vehicle came from:
 | Physics | Vehicle | Runs |
 |---|---|---|
 | Halo 1 | one naming an `h1mv` entry, its own or made | Halo 1's step |
-| Halo 1 | a driven vehicle with no readable record | held still, a named gap |
+| Halo 1 | a driven vehicle with no readable record | the game stops and names it: the level needs a rebuild |
 | Halo 2, Halo 3 | one with a whole Halo 2 body (`sim_objects::vehicle_body`), its own or refit | Halo 2's step, its update (`sim_objects::vehicle::Halo2Step`) |
 | Halo 2, Halo 3 | one with no Halo 2 drive (a dropship, which has no donor) | a named gap, then Halo 2's update |
 | any | a turret | no drive |
