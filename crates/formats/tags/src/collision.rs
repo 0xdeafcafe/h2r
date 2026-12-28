@@ -86,6 +86,53 @@ impl<'a> Payload<'a> {
 // coll
 // ---------------------------------------------------------------------------
 
+/// Point location before the editor has decoded any surface rings. Borrow
+/// the structure's arrays in place, visiting only the nodes on the path.
+pub struct StructureLeaves<'a> {
+    nodes: &'a [u8],
+    planes: &'a [u8],
+    clusters: &'a [u8],
+}
+
+impl<'a> StructureLeaves<'a> {
+    pub fn read(bytes: &'a [u8], base: u32) -> Result<Self> {
+        let view = crate::geometry::TagView::new(bytes, base);
+        let bsp = view.block_bytes(bytes, crate::pathfinding::SBSP_COLLISION_FIELD, Bsp::STRUCTURE_SIZE)?;
+        Ok(Self {
+            nodes: view.block_bytes(bsp, 0, 8)?,
+            planes: view.block_bytes(bsp, 8, 16)?,
+            clusters: view.block_bytes(bytes, 0x2c, 8)?,
+        })
+    }
+
+    pub fn has_clusters(&self) -> bool {
+        !self.nodes.is_empty() && !self.clusters.is_empty()
+    }
+
+    /// The same side convention as Bsp::leaf_at. A missing child or a
+    /// leaf with no rendering cluster is outside the playable space.
+    pub fn contains(&self, p: [f32; 3]) -> bool {
+        let mut next = Child::Node(0);
+        for _ in 0..256 {
+            let i = match next {
+                Child::None => return false,
+                Child::Leaf(i) => {
+                    let at = i as usize * 8;
+                    return at + 2 <= self.clusters.len() && i16_at(self.clusters, at) >= 0;
+                }
+                Child::Node(i) => i as usize * 8,
+            };
+            let Some(node) = self.nodes.get(i..i + 8) else { return false };
+            let at = usize::from(u16_at(node, 0)) * 16;
+            let Some(plane) = self.planes.get(at..at + 16) else { return false };
+            let [x, y, z, d] = f32s(plane, 0);
+            let side = (z * p[2] + y * p[1]) + x * p[0] >= d;
+            next = Child::from_raw24(u32_at(node, if side { 4 } else { 1 }) >> 8);
+        }
+        false
+    }
+}
+
 /// A BSP 3D node child: the engine reads `i32 >> 8` of bytes `+1`/`+4`, so each
 /// child is a signed 24-bit value, bit 23 marks a leaf and `-1` is "none".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

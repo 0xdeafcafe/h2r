@@ -9,7 +9,7 @@ use std::time::Duration;
 use timeline::host_clock::Instant;
 
 use super::{
-    Doc, FRAME_ASPECT, SCENE_CACHE, Session, opening_camera, placed_objects, scene_key,
+    Doc, FRAME_ASPECT, SCENE_CACHE, Session, OpeningPoses, placed_objects, scene_key,
 };
 use crate::edit::History;
 use crate::geometry::{self, Camera};
@@ -22,9 +22,6 @@ use crate::{Error, Result};
 /// can run on another thread ([`Session::read_options`]).
 #[derive(Clone)]
 pub struct ReadOptions {
-    /// Read an authored opening pose from the map already in hand. When
-    /// present it takes precedence over searching the BSP for a clear view.
-    pub opening_camera: Option<fn(&mut map::Map<crate::save::MapReader>) -> Option<Camera>>,
     /// Picture aspect to use when fitting an automatic opening view.
     pub opening_aspect: f32,
     /// Whether the read builds the map's [`Scene`] (sky, atmosphere, object
@@ -174,13 +171,8 @@ pub fn read_map_offering(
     let lit = geometry::world_parts_lit(&mut map, &mut raw).unwrap_or_default();
     let world_failed = lit.failed;
     let world = geometry::opaque_triangles(&lit.parts);
+    let index = crate::collision_view::RenderIndex::new(&world);
     let water = crate::water::read(&mut map, &lit).map_err(|e| e.to_string());
-    stage(ReadStage::Collision)?;
-    let collision = crate::collision_view::LevelCollision::read(
-        &mut map,
-        &crate::collision_view::render_triangles(&lit.parts),
-    )
-    .unwrap_or_default();
     stage(ReadStage::Pathfinding)?;
     let pathfinding = crate::nav_view::LevelPathfinding::read(&mut map).unwrap_or_default();
     let markers = geometry::markers(&scenario);
@@ -211,12 +203,14 @@ pub fn read_map_offering(
         None
     };
     began.push(("the opening camera", Instant::now()));
-    let (camera, fitted_aspect) = match options.opening_camera.and_then(|read| read(&mut map)) {
-        Some(camera) => (camera, None),
-        None => {
-            let camera = opening_camera(&world, &markers, options.opening_aspect);
-            (camera, Some(options.opening_aspect))
-        }
+    let poses = OpeningPoses::of(&scenario, &markers, map.header().cache_type == map::CacheType::Multiplayer);
+    let camera = poses.choose(&mut map, &index, &world, &markers, Some(&pathfinding), options.opening_aspect);
+    let fitted_aspect = (world.is_empty() && camera.exact.is_none()).then_some(options.opening_aspect);
+    began.push((ReadStage::Collision.label(), Instant::now()));
+    let mut read = crate::collision_view::CollisionRead::new(&mut map, index, world.clone(), &lit.parts);
+    let collision = loop {
+        if !progress(ReadStage::Collision) { return Err(Error::Refused(SUPERSEDED)); }
+        if let Some(done) = read.step(&mut map) { break done; }
     };
     let ends = began.iter().skip(1).map(|(_, at)| *at).chain([Instant::now()]);
     let times = began.iter().zip(ends).map(|((what, at), end)| (*what, end.duration_since(*at))).collect();
@@ -301,7 +295,6 @@ impl Session {
     /// another thread.
     pub fn read_options(&self) -> ReadOptions {
         ReadOptions {
-            opening_camera: None,
             opening_aspect: FRAME_ASPECT,
             build_scenes: self.build_scenes,
             #[cfg(feature = "native-preview")]

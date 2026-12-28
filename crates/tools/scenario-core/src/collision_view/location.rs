@@ -25,7 +25,12 @@ fn cell(p: Vec3) -> [i32; 2] {
 
 impl LevelCollision {
     pub(super) fn index_floors(&mut self) {
-        for (i, face) in self.surfaces.iter().enumerate() {
+        self.index_floor_range(0..self.surfaces.len());
+    }
+
+    pub(super) fn index_floor_range(&mut self, range: std::ops::Range<usize>) {
+        for i in range {
+            let face = &self.surfaces[i];
             if face.plane[2] <= 0.0 || face.ring.len() < 3 {
                 continue;
             }

@@ -1170,6 +1170,26 @@ impl Default for Camera {
     }
 }
 impl Camera {
+    /// The viewport's camera exactly at `position`, looking along `orientation`
+    /// (yaw, pitch, roll), with the editor's default lens.
+    pub fn at(position: Vec3, orientation: Vec3) -> Option<Camera> {
+        if !position.iter().chain(&orientation).all(|x| x.is_finite()) {
+            return None;
+        }
+        let [forward, _, up] = rotation(orientation);
+        let horizontal = forward[0].hypot(forward[1]);
+        let mut camera = Camera {
+            yaw: (-forward[1]).atan2(-forward[0]),
+            pitch: (-forward[2]).atan2(horizontal).clamp(-1.5, 1.5),
+            distance: 1.0,
+            ..Camera::default()
+        };
+        camera.target = add(position, camera.forward());
+        let (near, far) = camera.near_far();
+        camera.exact = Some(Exact { eye: position, forward, up, near, far });
+        Some(camera)
+    }
+
     /// Frame a bounding box, looking down at it more steeply than the
     /// default so walls in front do not hide the middle.
     pub fn frame(bounds: &Bounds) -> Self {

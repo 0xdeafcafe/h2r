@@ -3,7 +3,7 @@
 //! to. The World's Camera tool looks through them and moves them. The map
 //! marks none of them as the one for its intro or its picture: all it holds
 //! of a point is a name, a place and a turn. Studio opens a multiplayer
-//! level on the first ([`super::cinematics::opening_camera`]).
+//! level on the first clear point (scenario_edit::session::OpeningPoses).
 //!
 //! The edits are the cinematics' ([`super::CinematicAction::Gesture`]), and
 //! so is their history: a camera moved here is undone in either place.

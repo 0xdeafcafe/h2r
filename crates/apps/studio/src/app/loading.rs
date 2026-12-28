@@ -592,7 +592,6 @@ impl App {
         // The native worlds take their bakes as the game's loader does.
         self.session.bake_roots = self.bake_roots();
         let mut options = self.session.read_options();
-        options.opening_camera = Some(super::cinematics::opening_camera);
         options.opening_aspect = self.opening_aspect();
         let stage = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -921,7 +920,7 @@ impl App {
             }
         }
         // Nothing was fitted: the view is the level's first camera point.
-        if fitted_aspect.is_none() {
+        if self.session.camera().exact.is_some() && self.session.cache_type() == Some(map::CacheType::Multiplayer) {
             self.see_moved_opening();
         }
         self.accept_opening_camera(fitted_aspect);

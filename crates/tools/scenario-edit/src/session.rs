@@ -32,6 +32,8 @@ mod multi;
 mod names;
 mod nav;
 mod plants;
+mod opening;
+pub use opening::OpeningPoses;
 mod props;
 mod read;
 mod slide;
@@ -1067,7 +1069,7 @@ impl Session {
     /// three-quarter view gives way to a view across the level when the
     /// structure hides its placements ([`Camera::frame_play_clear`]).
     pub fn frame_play(&mut self, aspect: f32) {
-        self.camera = opening_camera(self.world().0, &self.markers, aspect);
+        self.camera = Camera::frame_play_clear(&self.opening_bounds(), aspect, self.world().0, &opening_points(&self.markers));
     }
     /// Point the camera at the selected placement.
     pub fn focus_selected(&mut self) {
@@ -2213,13 +2215,6 @@ pub(crate) fn opening_bounds(world: &[Tri], markers: &[Marker]) -> Bounds {
     // Fewer than 4 placements: `play_space` takes the trimmed structure
     // and never compares widths.
     play_space(world, markers, 1.0, OPEN_WORLD_TRIM)
-}
-
-/// The view a level opens on, in open air over the play space its
-/// placements mark ([`Camera::frame_play_clear`]). It is searched for with
-/// rays through `world`, the structure's opaque triangles.
-pub fn opening_camera(world: &[Tri], markers: &[Marker], aspect: f32) -> Camera {
-    Camera::frame_play_clear(&opening_bounds(world, markers), aspect, world, &opening_points(markers))
 }
 
 /// The placements that mark where a level is played, as a player sees
