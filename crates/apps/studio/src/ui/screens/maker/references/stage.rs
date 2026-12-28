@@ -5,8 +5,14 @@ use super::*;
 use crate::app::model_view::Orbit;
 use crate::ui::kit::easel::{Easel, View};
 use crate::ui::kit::stage::Stage as Model;
+use crate::ui::kit::pane;
+use crate::ui::kit::touch::text;
 use crate::ui::kit::tile::Small;
 use crate::ui::screens::parts::texels;
+
+const RESULTS_HEIGHT: f32 = 116.0;
+const RESULT_SIZE: [f32; 2] = [132.0, 84.0];
+const RESULT_GAP: f32 = 12.0;
 
 #[derive(Default)]
 pub(super) struct Stage {
@@ -57,7 +63,7 @@ impl References {
         self.collect(cx.app);
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
-        let strip = if self.done() { (room[1] * 0.19).clamp(size::SCREEN_THUMB[0], size::SCREEN_THUMB[1]) } else { 0.0 };
+        let strip = if self.done() { RESULTS_HEIGHT.min((room[1] - size::ROW).max(0.0)) } else { 0.0 };
         let area = [room[0], (room[1] - strip).max(1.0)];
         let front = super::super::has_keys(cx.app);
         let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
@@ -176,11 +182,18 @@ impl References {
         let count = self.result["alternatives"].as_array().map_or(0, Vec::len);
         let first = usize::from(original.is_some());
         let cells = first + count;
-        let gap = space::edge();
-        let buttons = (ui.calc_text_size("More like this")[0] + 4.0 * gap).max(108.0);
-        let width = ((w - buttons - gap * (cells + 2) as f32) / cells.max(1) as f32).clamp(1.0, 154.0);
-        let tile = [width, (h - gap * 2.0 - size::row()).max(1.0)];
-        let start = x + ((w - buttons - (width + gap) * cells as f32) * 0.5).max(0.0);
+        pane::ground(ui, [w, h], false);
+        let gap = RESULT_GAP;
+        let more = Button::new("maker-picture-more", "More like this", "Add this finish to the references for the next Make")
+            .wide(ui).key(Bound::Panel(MORE));
+        let buttons = more.natural(ui);
+        let extra = first as f32 * gap;
+        let gaps = (cells + 2) as f32 * gap + extra;
+        let width = ((w - buttons - gaps) / cells.max(1) as f32).clamp(1.0, RESULT_SIZE[0]);
+        let tile = [width, RESULT_SIZE[1].min((h - 2.0 * gap).max(1.0))];
+        let whole = buttons + (width + gap) * cells as f32 + extra + gap;
+        let start = x + ((w - whole) * 0.5).max(0.0);
+        let top = y + ((h - tile[1]) * 0.5).max(0.0);
         let mut pick = None;
         if count > 0 && !kept {
             for i in 0..cells {
@@ -202,35 +215,35 @@ impl References {
                 });
                 let picture = pic.as_ref().and_then(|p| cx.studio.map_list.picture(cx.gpu, &id, p));
                 let tip = Tip::new(&name, if index.is_none() { "Show the original picture" } else { "Try this finish" });
-                let left = start + i as f32 * (width + gap);
-                ui.set_cursor_screen_pos([left, y + gap]);
+                let left = start + i as f32 * (width + gap) + if index.is_some() { extra } else { 0.0 };
+                ui.set_cursor_screen_pos([left, top]);
                 if (Small { id: &id, tip, picture, size: dimensions(pic.as_deref()), on }).show_in(ui, tile).clicked {
                     pick = Some(index);
                 }
                 if index.is_none() {
-                    ui.set_cursor_screen_pos([left + ((width - ui.calc_text_size("Before")[0]) * 0.5).max(0.0), y + gap + tile[1]]);
-                    words::muted(ui, "Before");
+                    let inset = space::icon();
+                    text(ui, &crate::theme::paint(), left + inset, top + tile[1] - size::ROW, size::ROW,
+                        (width - 2.0 * inset).max(1.0), t::TEXT, "Before");
                 }
             }
         }
         if let Some(index) = pick {
             self.pick(cx.app, index);
         }
-        let more = count > 0 && !kept;
-        let left = if more { start + cells as f32 * (width + gap) } else { x + (w - buttons) * 0.5 };
-        let button_h = size::dialog_button_height() + if more { size::button() + space::word() } else { 0.0 };
+        let show_more = count > 0 && !kept;
+        let left = if show_more { start + cells as f32 * (width + gap) + extra + gap } else { x + (w - buttons) * 0.5 };
+        let button_h = size::dialog_button_height() + if show_more { size::dialog_button_height() + space::word() } else { 0.0 };
         ui.set_cursor_screen_pos([left, y + (h - button_h) * 0.5]);
         if Button::new("maker-picture-keep", if kept { "Kept" } else { "Keep" }, "Save this result as an undoable change")
             .key(Bound::Panel(KEEP_KEY)).tone(Tone::Primary).off(self.keep_off(cx.app)).big().width(buttons).show(ui)
         {
             self.keep(cx.app);
         }
-        if more {
+        if show_more {
             ui.set_cursor_screen_pos([left, ui.item_rect_max()[1] + space::word()]);
             let full = cx.app.maker.ui.picture.as_ref().is_some_and(|d| d.references.len() >= MAX_REFERENCES);
             let off = before.then_some("Choose a result first").or_else(|| full.then_some("Remove a reference first"));
-            if Button::new("maker-picture-more", "More like this", "Add this finish to the references for the next Make")
-                .key(Bound::Panel(MORE)).off(off).width(buttons).show(ui)
+            if more.off(off).show(ui)
             {
                 self.more(cx.app);
             }

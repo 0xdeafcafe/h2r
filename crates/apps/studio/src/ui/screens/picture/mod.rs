@@ -818,12 +818,12 @@ impl Screen for Picture {
                 let mut who = !self.who_folded;
                 let made = self.made.clone();
                 self.layers.draw(cx, &mut self.run, off.as_deref(), |cx, run| {
+                    from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref());
                     self.bands.fields(cx.ui, cx.app, run, off.as_deref());
                     if let Some(made) = &made {
                         self.turn = self.glows.draw(cx, run, made).or(self.turn);
                     }
                     who::draw(cx.ui, cx.app, &mut who);
-                    from = side::draw(cx, at, copy, &mut open, &mut self.named, off.as_deref());
                 });
                 (self.folded, self.who_folded) = (!open, !who);
                 if let Some(path) = from {

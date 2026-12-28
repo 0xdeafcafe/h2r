@@ -517,7 +517,7 @@ impl Screen for NewPicture {
         if self.importing {
             return Status { hint: "K keeps this picture and opens it for painting.".into(), cells: Vec::new() };
         }
-        let hint = "Press Return to start painting. You can change the size later.".to_owned();
+        let hint = "Return paints an empty one. Everything here can be changed later.".to_owned();
         Status { hint, cells: vec![Cell { id: "made", words: "Nothing made yet".to_owned(), does: "The picture is in no package until you begin", acts: false }] }
     }
 }

@@ -208,7 +208,7 @@ impl References {
         } else if self.done() {
             "Left and Right try a finish. K keeps it."
         } else if self.has_model(app) {
-            "Click a part to change just that part. Escape returns to the whole picture."
+            "Click a part to change just that part. Make sends your words and the pictures you pick."
         } else {
             "Make sends your words and the pictures you pick."
         };
@@ -233,33 +233,32 @@ impl References {
         let ui = cx.ui;
         self.collect(cx.app);
         scroll(ui, "##picture-request", cx.room, || {
-            let [x, y] = ui.cursor_screen_pos();
-            let pad = 2.0 * space::edge();
-            let left = x + pad;
-            let w = (ui.content_region_avail()[0] - 2.0 * pad).max(1.0);
-            let next = |gap| end_at(ui, [left, ui.item_rect_max()[1] + gap]);
-            ui.set_cursor_screen_pos([left, y + pad]);
-            let title = "What do you want?";
-            words::section(ui, title);
-            next(space::word());
-            if std::mem::take(&mut self.focus_prompt) { ui.set_keyboard_focus_here() }
-            let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
-            let tip = Tip::new(title, "Describe the picture or the change you want").key(Bound::Panel(GO_KEY));
-            let height = (cx.room[1] * 0.19).clamp(4.0 * size::row(), 7.0 * size::row());
-            if field::area_hint(ui, "maker-picture-notes", tip, &mut d.notes, [w, height], EXAMPLE) {
-                cx.app.maker.ui.said = None;
-            }
-            next(2.0 * space::edge());
-            self.pick.draw(cx, w);
-            ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1] + 2.0 * space::edge()]);
-            let report = cx.app.make_picture_quote();
-            self.scope(cx, left, w, &report);
-            if !self.running() {
-                self.action(cx, w, &report);
-                next(space::word());
-            }
-            self.provider(cx, w);
-            next(pad);
+            crate::ui::kit::pane::inset(ui, ui.content_region_avail()[0], |w| {
+                crate::ui::kit::pane::inset(ui, w, |w| {
+                    let left = ui.cursor_screen_pos()[0];
+                    let next = |gap| words::gap_after_item(ui, gap);
+                    let title = "What do you want?";
+                    words::section(ui, title);
+                    next(space::word());
+                    if std::mem::take(&mut self.focus_prompt) { ui.set_keyboard_focus_here() }
+                    let Some(d) = cx.app.maker.ui.picture.as_mut() else { return };
+                    let tip = Tip::new(title, "Describe the picture or the change you want").key(Bound::Panel(GO_KEY));
+                    let height = 132.0;
+                    if field::area_hint(ui, "maker-picture-notes", tip, &mut d.notes, [w, height], EXAMPLE) {
+                        cx.app.maker.ui.said = None;
+                    }
+                    next(space::word());
+                    self.pick.draw(cx, w);
+                    words::gap_after_item(ui, 2.0 * space::edge());
+                    let report = cx.app.make_picture_quote();
+                    self.scope(cx, left, w, &report);
+                    if !self.running() {
+                        self.action(cx, w, &report);
+                        next(space::word());
+                    }
+                    self.provider(cx, w);
+                });
+            });
         });
     }
 
@@ -345,7 +344,7 @@ impl References {
         let source = app.make_picture_source();
         let at = makers.iter().position(|m| m.0 == source).unwrap_or(0);
         let names = makers.iter().map(|m| m.1).collect::<Vec<_>>();
-        let w = (ui.calc_text_size(names[at])[0] + 42.0).min(width);
+        let w = size::COMBO_MIN.min(width);
         let [left, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([left + (width - w) * 0.5, y]);
         let tip = Tip::new("Made by", "Choose the program for the next Make. Claude takes words and measurements only.");
