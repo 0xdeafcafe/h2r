@@ -111,6 +111,7 @@ struct Request {
     home_disc: Option<home::Disc>,
     dirty: Option<Dirty>,
     assistant: Option<Assistant>,
+    assistant_scene: bool,
     upscale: Option<Upscale>,
     profiler: Option<bool>,
     jobs: Option<bool>,
@@ -141,6 +142,7 @@ impl Request {
                 || request.home_disc.is_some()
                 || request.dirty.is_some()
                 || request.assistant.is_some()
+                || request.assistant_scene
                 || request.upscale.is_some()
                 || request.profiler.is_some()
                 || request.jobs.is_some()
@@ -157,6 +159,9 @@ impl Request {
                 code::INVALID_PARAMS,
                 "clear takes no other fixture choices",
             ));
+        }
+        if request.assistant_scene && !matches!(request.assistant, Some(Assistant::Conversation)) {
+            return Err(err(code::INVALID_PARAMS, "assistant_scene needs assistant: conversation"));
         }
         if request.job_state.is_some() && request.jobs != Some(true) {
             return Err(err(code::INVALID_PARAMS, "job_state needs jobs: true"));
@@ -273,7 +278,7 @@ impl StandIns {
                     Assistant::Conversation => {
                         if self.chat.is_none() {
                             self.restore_assistant(app);
-                            let (fixture, files) = assistant::conversation(app).map_err(failed)?;
+                            let (fixture, files) = assistant::conversation(app, request.assistant_scene).map_err(failed)?;
                             self.chat = Some((std::mem::replace(&mut app.assistant, fixture), files));
                         }
                     }
@@ -453,7 +458,7 @@ impl Provider for StandIns {
         vec![def(
             METHOD,
             "Select stand-in data for isolated headless captures. Choices supply the pages’ ordinary device, game, recording, job, catalogue, picture and conversation state. Dirty makes one unsaved edit in the isolated level. Clear removes the stand-ins.",
-            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
+            r#"{"game?":"none|running|playing|drive","memory?":"process|data-arrays|on-the-gpu","devices?":"none|list|setup|debug|installing","buttons?":"boolean","history?":"none|entries","dialog?":"move|move-new|close-unsaved|duplicate-package|baking","home_query?":"string","home_session?":"interrupted|missing-disc","home_disc?":"reading|refused","dirty?":"world","assistant?":"none|settings|conversation","assistant_scene?":"boolean","upscale?":"none|building","profiler?":"boolean","jobs?":"boolean","job_state?":"running|failed|overflow","training?":"boolean","extract?":"boolean","extract_file?":"written file name","captures?":"boolean","vr?":"none|hold|comfort","catalogue?":"none|converting|failed|states|new|done|unread|gone|no-room|older","picture?":"none|file|paint|empty|upscale|draft|running|results","clear?":"boolean"}"#,
             r#"{"stand_in":"boolean","game":"none|running|playing|drive"}"#,
             r#"{"game":"running"}"#,
         ), rig::METHOD]

@@ -10,7 +10,10 @@ use crate::{
     },
 };
 
-pub(super) fn conversation(app: &App) -> Result<(Assistant, tempfile::TempDir), String> {
+pub(super) fn conversation(
+    app: &mut App,
+    scene: bool,
+) -> Result<(Assistant, tempfile::TempDir), String> {
     let dir = app.data_root();
     std::fs::create_dir_all(&dir).map_err(|why| why.to_string())?;
     let files = tempfile::Builder::new()
@@ -18,6 +21,7 @@ pub(super) fn conversation(app: &App) -> Result<(Assistant, tempfile::TempDir), 
         .tempdir_in(dir)
         .map_err(|why| why.to_string())?;
     let comparison = comparison(files.path())?;
+    let step = if scene { place_cover(app)? } else { None };
     let you = |text| Entry::You {
         message: Message::text(text),
         turn: None,
@@ -82,6 +86,7 @@ pub(super) fn conversation(app: &App) -> Result<(Assistant, tempfile::TempDir), 
                 Some(Changed {
                     subject: "Red base".into(),
                     comparison: Some(comparison),
+                    step,
                     rows: ["Approach rock", "Ridge rock", "Doorway rock"]
                         .map(|path| Row {
                             path: path.into(),
@@ -113,6 +118,60 @@ pub(super) fn conversation(app: &App) -> Result<(Assistant, tempfile::TempDir), 
     assistant.links = Links::signed_in_stand_in();
     assistant.show_tour_question(chat, question);
     Ok((assistant, files))
+}
+
+fn place_cover(app: &mut App) -> Result<Option<u64>, String> {
+    use scenario_edit::BlockKind;
+    let scenario = app.session.scenario().ok_or("Open a level to add cover")?;
+    let rocks: Vec<_> = app
+        .session
+        .markers()
+        .iter()
+        .filter(|marker| {
+            marker.block == BlockKind::Scenery
+                && scenario
+                    .object_tag(marker.block, marker.index)
+                    .and_then(|object| app.tags.tag(object.id))
+                    .is_some_and(|tag| rock_name(&tag.name))
+        })
+        .map(|marker| ((marker.block, marker.index), marker.position))
+        .take(3)
+        .collect();
+    if rocks.len() != 3 {
+        return Err("The open level needs three scenery rock placements".into());
+    }
+    let centre: [f32; 3] = std::array::from_fn(|axis| {
+        rocks.iter().map(|(_, at)| at[axis]).sum::<f32>() / rocks.len() as f32
+    });
+    let before = app.session.selection();
+    app.session
+        .select_many(rocks.into_iter().map(|(key, _)| key).collect());
+    let [x, y, z] = centre;
+    if let Err(why) = app.copy_placements_to([x + 2.0, y + 1.0, z]) {
+        app.session.select_many(before);
+        return Err(why);
+    }
+    let step = app.session.step_serial();
+    app.dispatch(crate::app::Action::FocusSelected);
+    Ok(step)
+}
+
+fn rock_name(path: &str) -> bool {
+    let name = path
+        .rsplit('\\')
+        .next()
+        .unwrap_or(path)
+        .to_ascii_lowercase();
+    name.starts_with("rock") || name.contains("boulder")
+}
+
+#[cfg(test)]
+#[test]
+fn the_cover_replay_picks_scenery_rock_names() {
+    assert!(rock_name(r"objects\scenery\coagulation\rock_large"));
+    assert!(rock_name(r"objects\scenery\coagulation\boulder"));
+    assert!(!rock_name(r"objects\scenery\coagulation\tree"));
+    assert!(place_cover(&mut App::new()).is_err());
 }
 
 fn comparison(dir: &std::path::Path) -> Result<Comparison, String> {
