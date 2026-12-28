@@ -79,6 +79,8 @@ pub(crate) const GATED: &[(&str, Why, &str)] = &[
     ("ai.generate", Why::Paid, "press Make on the page it is for"),
     ("ai.budget.set", Why::Paid, "set the budget where pictures and voices are made"),
     ("asset.new", Why::Paid, "File > New picture"),
+    ("asset.pictures", Why::Paid, "press Make on the asset's Concept page"),
+    ("asset.sheet", Why::Paid, "press Make the sheet on the asset's Concept page"),
     ("codex.test", Why::Paid, "File > Codex: Test"),
     ("image.generate", Why::Paid, "open the picture and press Make"),
     ("image.edit", Why::Paid, "open the picture and press Make"),
@@ -133,7 +135,9 @@ fn written_over<'a>(method: &str, params: &'a Value) -> Option<&'a str> {
 /// Why `method` with `params` is not an assistant's to call, and what the
 /// owner does in its place; `None` when it is.
 pub(crate) fn owners(app: &App, method: &str, params: &Value) -> Option<(Why, String)> {
-    if let Some((_, why, owner)) = GATED.iter().find(|(name, ..)| *name == method) {
+    // A new vehicle, weapon or skybox is a document: no picture is made with it.
+    let made = method == "asset.new" && params["kind"].as_str().is_some_and(|k| crate::app::asset_docs::kind_of(k).is_some());
+    if !made && let Some((_, why, owner)) = GATED.iter().find(|(name, ..)| *name == method) {
         return Some((*why, (*owner).to_owned()));
     }
     let on = |key: &str| params.get(key).and_then(Value::as_bool) == Some(true);

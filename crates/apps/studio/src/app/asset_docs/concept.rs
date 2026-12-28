@@ -365,5 +365,4 @@ impl App {
         self.asset_edit(id, "Real size", None, next)?;
         Ok(long)
     }
-
 }

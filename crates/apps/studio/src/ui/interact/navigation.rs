@@ -151,7 +151,7 @@ mod tests {
             Page::Doc(Campaigns) => Page::Doc(Campaigns), Page::Doc(GameContent) => Page::Doc(GameContent),
             Page::Doc(Package) => Page::Doc(Package), Page::Doc(Tag(_)) => Page::Doc(Tag(map::TagId(1))),
             Page::Doc(SourceAsset(_)) => Page::Doc(SourceAsset(0)), Page::Doc(Material(_)) => Page::Doc(Material(0)),
-            Page::Doc(Sound(_)) => Page::Doc(Sound(0)),
+            Page::Doc(Sound(_)) => Page::Doc(Sound(0)), Page::Doc(Asset(_)) => Page::Doc(Asset(0)),
         ).chain(LinkPage::ALL.into_iter().filter(|p| *p != LinkPage::Home).map(Page::Link))
     }
 

@@ -238,6 +238,31 @@ h2 studio doc.save '{"doc":"bitmaps"}'
 | `asset.new.close {}` | Closes the page; a picture being made goes on |
 | `asset.new.keep {id?, package?, tag?}` | Owner's. `import.bitmap` of the picture into the package (default the asset's own, else the edit target) as `<folder>\<name>`, with `<name>.provenance.json` beside it |
 
+### New asset: a vehicle, weapon or skybox
+
+Without `id` each works on the asset in front. [New asset](../new-asset-flow.md) has the steps.
+
+| Method | Does |
+|---|---|
+| `asset.new {kind, name, package?, from?}` | With `kind` vehicle, weapon or skybox: makes the document in the package (default the edit target), from nothing or from one of the game's (`vehi:path`), and opens it. Answers `asset.state` |
+| `asset.list {}` | The assets of the local packages, with the `id` of each that is open |
+| `asset.open {package, name}` | Opens a saved one on the first step that is missing |
+| `asset.state {id?}` | The document, each step's state and faults, what was measured of the model, and `try_off` |
+| `asset.set {id?, field, value}` | Sets one field by its path (`concept.words`, `physics.marks.driver.at`), `+` for a new entry, null to take one out |
+| `asset.step {id?, step?}` | Shows a step, or the next that is missing |
+| `asset.mend {id?, step}` | What the step's Mend buttons do, all of them |
+| `asset.save {id?}` | Saves it in its package |
+| `asset.like {id?, thing?, path?}` | Adds a picture to go by: a thing of the game, or a file of yours |
+| `asset.pictures {id?, count?, like?}` | Owner's, for its cost. Concept pictures, four without `count`, or more `like` one |
+| `asset.pick {id?, picture}` | Picks a concept picture |
+| `asset.picture.own {id?, path, as?, material?}` | Your own picture as the concept, the sheet, or a material's colours |
+| `asset.sheet {id?}` | Owner's, for its cost. The model sheet from the picked concept |
+| `asset.scale {id?, from, to, metres}` | The sheet's scale from one known length |
+| `asset.model.file {id?, path}` | The model from a glTF or OBJ file |
+| `asset.model.shape {id?, turn?, apart?, split?, cut?}` | One change to the model that is there |
+| `asset.marks.guess {id?, again?}` | Marks where the parts say they are |
+| `asset.try {id?}` | Puts it in the open level's draft and tries it, or says what stops it |
+
 `ai.providers` always lists `codex` (kinds `image`, cloud) with a `state` row equal to `codex.status`; `ai.generate {provider:"codex"}` makes a picture through it, at no dollar cost.
 
 ```sh

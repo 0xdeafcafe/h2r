@@ -13396,6 +13396,7 @@ dependencies = [
  "app",
  "app-icon",
  "ark-install",
+ "asset-flow",
  "assets",
  "audio",
  "base64 0.22.1",
