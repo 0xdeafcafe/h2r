@@ -42,6 +42,9 @@ fn one_correction_only_when_no_strict_hit_is_eligible() {
     assert!(rows(&names, "wartohg kxt").is_empty());
     assert!(rows(&names, "wartzzg").is_empty());
     assert_eq!(rows(&names, "bazoka"), [3]);
+    assert_eq!(rows(&names, "z"), [3]);
+    assert_eq!(rows(&names, "z r"), [3]);
+    assert_eq!(rows(&names, "w z"), []);
     assert_eq!(rows(&names, "rocket"), [3]);
     assert!(rows(&index(&["stone"]), "stne").is_empty());
 }

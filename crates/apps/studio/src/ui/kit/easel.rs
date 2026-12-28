@@ -71,6 +71,13 @@ impl View {
         self.fits = true;
     }
 
+    /// Frame a box in picture pixels, leaving the same border as Fit.
+    pub(crate) fn fit_bounds(&mut self, [lo, hi]: [[f32; 2]; 2], room: [f32; 2]) {
+        let most = [0, 1].map(|i| (room[i] - 2.0 * EDGE).max(1.0) / (hi[i] - lo[i]).max(1.0));
+        self.zoom = STEPS.iter().rfind(|z| **z <= most[0].min(most[1])).copied().unwrap_or(ENDS[0]);
+        self.go([0, 1].map(|i| (lo[i] + hi[i]) * 0.5));
+    }
+
     /// A pixel to a point, the middle where it is.
     pub(crate) fn full(&mut self) {
         (self.zoom, self.fits) = (1.0, false);

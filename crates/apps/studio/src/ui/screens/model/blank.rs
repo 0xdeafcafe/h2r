@@ -82,7 +82,7 @@ impl Blank {
         let no_build = no_file.as_deref().or(build::REFUSAL);
         let missing = crate::app::model_view::blank::NO_MODEL_MAKER;
         let starts = [
-            ("model-start-file", Icon::Download, "Bring in a model", "GLB, GLTF or OBJ", "Asks for a file, and shows its size and what is changed in it before it is taken", no_file.as_deref()),
+            ("model-start-file", Icon::Download, "Bring in a model", "Drop a GLB, glTF or OBJ here, or pick a file", "Shows its size and any changes before it is taken", no_file.as_deref()),
             ("model-start-game", Icon::Vehicle, "Start from one in the game", "Copies its parts, looks, bones and damage", "Opens a list of what is on this level, to take the model of one", off.as_deref()),
             ("model-start-build", Icon::Crate, "Build it here", "Put pieces or outlines together", "Puts parts of the game's own models together, and outlines you draw and pull up, then goes to Shape", no_build),
             ("model-start-words", Icon::Star, "Have one made", "From words, or from a picture of your own", missing, Some(missing)),

@@ -17,6 +17,7 @@ mod film_and_text;
 mod sounds;
 mod effects;
 mod pictures;
+mod materials;
 
 const LEVEL: &str = "beavercreek";
 const PACKAGE: &str = "scratch";
@@ -497,6 +498,36 @@ fn vehicle_seat_row_reports_camera_and_weapon_flags() -> Result<()> {
             w.words("##tag-form", "allows weapons");
             Ok(())
         });
+        w.step("find-and-go-to-seat", |w| {
+            let seats = tag_structure::list(&w.app.tags, id, "seats").map_err(anyhow::Error::msg)?;
+            let list = format!("list-{:x}-{:x}", id.0, seats.pair);
+            let (at, _, label) = tag_api::resolve(&w.app.tags, id, "seats[1].label").map_err(anyhow::Error::msg)?;
+            let label = tag_api::value(&w.app.tags, id, at, &label);
+            let name = label.as_str().context("the second seat has no label")?;
+            let before = w.app.tags.rev();
+            if seats.count > 4 {
+                let all = format!("###{list}-all");
+                w.reveal("##tag-form", &all)?;
+                w.click(&all)?;
+                let fifth = format!("###{list}-4");
+                w.until("fifth seat", |w| w.h.scene.find(&fifth).is_ok())?;
+            }
+            let find = format!("##{list}-find");
+            w.reveal("##tag-form", &find)?;
+            w.click(&find)?;
+            w.input(Step::Type(name.to_owned()))?;
+            let second = format!("###{list}-1");
+            w.until("only matching seat rows", |w| w.h.scene.find(&second).is_ok()
+                && w.h.scene.find(&format!("###{list}-0")).is_err())?;
+            w.click(&second)?;
+            ensure!(w.app.tag_fields.form.element(id, "seats") == 1, "the search result did not select the passenger");
+            let go = format!("##{list}-number");
+            w.reveal("##tag-form", &go)?;
+            edit_box(w, &go, "0")?;
+            ensure!(w.app.tag_fields.form.element(id, "seats") == 0, "Go to did not return to the driver");
+            ensure!(w.app.tags.rev() == before, "list navigation edited the tag");
+            Ok(())
+        });
         let was = Values::read(&w, id, FLAGS, PASSENGER)?;
         let (at, _, field) = tag_api::resolve(&w.app.tags, id, FLAGS).map_err(anyhow::Error::msg)?;
         let tags::registry::Kind::Flags { bits, .. } = &field.kind else { return Err(anyhow!("the seat has no flags")) };
@@ -633,6 +664,8 @@ fn picture_paints_a_patch_and_keeps_its_layers() -> Result<()> {
                 w.app.picture_dirty(id) && bitmap_pixels(w)? != before,
                 "the mouse stroke did not reach the picture"
             );
+            w.input(Step::Wait(2))?;
+            w.words("", "1 layer of yours");
             Ok(())
         });
         let mouse = bitmap_pixels(&w)?;
@@ -898,13 +931,32 @@ fn shader_surface_edits_while_a_pulse_is_selected() -> Result<()> {
             w.click("###material-start-0")?;
             let pulse = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().nodes.iter()
                 .find(|node| matches!(node.kind, Kind::Pulse { .. })).context("the glow strip has no pulse")?.id;
-            w.click(&format!("###material-node-{}", pulse.0))?;
+            let title = part(rect(w, &format!("###material-node-{}", pulse.0))?, 0.5, 0.08);
+            w.click(&point(title))?;
             reveal(w, "###material-covers-field")
         });
         let before = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph().clone();
+        w.step("pulse-rate", |w| {
+            let pulse = before.nodes.iter().find(|n| matches!(n.kind, Kind::Pulse { .. })).context("no pulse")?.id;
+            let rate = format!("##node-{}-speed-n", pulse.0);
+            reveal(w, &rate)?;
+            number_type(w, &rate, "1.25")?;
+            let edit = shader_edit::graph::Op::Value {
+                node: pulse,
+                input: "speed".into(),
+                value: shader_edit::graph::Value::Number(1.25),
+            };
+            materials::exactly(w, id, before.clone(), edit)?;
+            w.shortcut(Key::Z, false)?;
+            reveal(w, "###material-surface")?;
+            w.click("###material-surface")?;
+            ensure!(w.h.scene.find("###material-covers-field").is_err(), "Surface stayed open");
+            w.click("###material-surface")?;
+            reveal(w, "###material-covers-field")
+        });
         w.step("surface-cover", |w| {
             w.click("###material-covers-field")?;
-            w.click("###material-covers-field-1")?;
+            w.click("###menu-material-covers-field-1")?;
             let graph = w.app.shader_graphs.get(id).map_err(anyhow::Error::msg)?.doc.graph();
             let mut expected = before.clone();
             expected.look.cover = Cover::CutOut;
@@ -1214,6 +1266,58 @@ fn looks(w: &mut Walk<'_>, id: TagId) -> Result<Vec<String>> {
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn model_lists_the_role_of_a_vehicle_seat_marker() -> Result<()> {
+    walk("assets-model-point", |run| {
+        let mut w = run.open_with_world(false)?;
+        w.level("coagulation");
+        w.step("driver-point", |w| {
+            let vehicle = tag(w, *b"vehi", WARTHOG)?;
+            w.until("model picture", |w| w.h.scene.find("###model-picture").is_ok())?;
+            let marker = "seats[0].seat_marker_name";
+            let (at, _, f) = tag_api::resolve(w.app.shown_tags(), vehicle, marker).map_err(anyhow::Error::msg)?;
+            let value = tag_api::value(w.app.shown_tags(), vehicle, at, &f);
+            let marker = value.as_str().context("the driver's seat has no marker name")?;
+            let row = format!("###model-point-{marker}");
+            w.reveal("##model-tree", &row)?;
+            w.words("##model-tree", "Driver");
+            let rev = w.app.shown_tags().rev();
+            w.click(&row)?;
+            ensure!(w.app.shown_tags().rev() == rev, "picking the driver point edited the model");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn tag_search_finds_the_weapon_fields_for_spread() -> Result<()> {
+    const RIFLE: &str = r"objects\weapons\rifle\battle_rifle\battle_rifle";
+    walk("assets-tag-spread", |run| {
+        let mut w = run.open_with_world(false)?;
+        w.level("coagulation");
+        w.step("search-spread", |w| {
+            let id = tag(w, *b"weap", RIFLE)?;
+            form(w)?;
+            w.words("##status-row", "No changes");
+            let before = w.app.shown_tags().rev();
+            w.click("##field-search")?;
+            w.input(Step::Type("spread".to_owned()))?;
+            let error = "###tag-hit-*barrels[].error_angle";
+            w.until("firing error", |w| w.h.scene.find(error).is_ok())?;
+            w.click(error)?;
+            let location = w.app.nav_location();
+            ensure!(location.tag() == Some(id) && location.path.as_deref() == Some("barrels[0].error_angle"),
+                "Spread opened another field");
+            ensure!(w.app.shown_tags().rev() == before, "the search edited the rifle");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn model_duplicates_and_names_a_look() -> Result<()> {
     const NAME: &str = "walk_warthog";
     walk("assets-model", |run| {
@@ -1292,10 +1396,58 @@ fn wrap(w: &mut Walk<'_>, id: TagId) -> Result<()> {
 }
 
 fn pick_wrap_piece(w: &mut Walk<'_>) -> Result<()> {
-    let (pane, card) = w.h.scene.items.iter().find(|item| item.label.contains("###lay-piece-"))
-        .map(|item| (item.window.clone(), item.label.clone())).context("no UV piece cards")?;
-    w.reveal(&pane, &card)?;
-    w.click(&format!("{pane}>{card}"))
+    let card = w.h.scene.items.iter().find(|item| {
+        item.label.contains("###lay-piece-") && w.h.scene.windows.iter().any(|win| {
+            let [x, y] = center(item.rect);
+            (item.window == win.name || item.window.starts_with(&format!("{}/", win.name)))
+                && (win.inner[0]..=win.inner[2]).contains(&x)
+                && (win.inner[1]..=win.inner[3]).contains(&y)
+        })
+    }).context("no visible UV piece card")?;
+    w.click(&point(center(card.rect)))
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn model_wrap_picks_from_the_picture_and_frames_the_selection() -> Result<()> {
+    use crate::app::model_view::{camera_for, laid::Skinned};
+    use crate::script::Button;
+
+    walk("assets-wrap-picture-selection", |run| {
+        let mut w = open_level(run)?;
+        w.step("pick-and-frame", |w| {
+            let id = tag(w, *b"mode", GRENADE)?;
+            wrap(w, id)?;
+            let before = model_uv(w, id)?;
+            let ([x, y, right, bottom], _) = w.h.scene.find("###model-picture")?;
+            let size = [right - x, bottom - y];
+            let screen = |[u, v]: [f32; 2]| [x + u * size[0], y + v * size[1]];
+            let posed = w.app.model_view_pose(id).map_err(anyhow::Error::msg)?;
+            let orbit = w.app.model_view.state.orbit.clone();
+            let camera = camera_for(&posed, &orbit, size.map(|n| n.round() as u32));
+            let model = Skinned::new(&posed.piece, &posed.nodes);
+            let at = (1..10).flat_map(|u| (1..10).map(move |v| [u as f32 / 10.0, v as f32 / 10.0]))
+                .find(|&at| model.at(&camera, size[0] / size[1], at).is_some()).context("no face in the model picture")?;
+            w.click(&point(screen(at)))?;
+            w.key(Key::Key3)?;
+            w.input(Step::Click(point(screen(at)), Button::Double))?;
+            w.key(Key::F)?;
+            ensure!(w.app.model_view.state.orbit.on.is_some(), "F did not frame the picked piece");
+            w.key(Key::Escape)?;
+            w.h.hold(Key::ModShift, true);
+            let picked = drag(w, screen([0.03, 0.03]), screen([0.97, 0.97]));
+            w.h.hold(Key::ModShift, false);
+            picked?;
+            ensure!(
+                w.app.model_view.state.orbit.yaw == orbit.yaw && w.app.model_view.state.orbit.pitch == orbit.pitch,
+                "Shift-drag orbited the picture"
+            );
+            w.words("##status-row", "of");
+            ensure!(model_uv(w, id)? == before, "selection changed the model's UVs");
+            Ok(())
+        });
+        Ok(())
+    })
 }
 
 #[test]

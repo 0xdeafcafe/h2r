@@ -119,6 +119,9 @@ pub struct Problem {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Graph {
     pub format: u32,
+    /// The start chosen for this document, independent of its current name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<Template>,
     pub name: String,
     #[serde(default)]
     pub look: Look,
@@ -139,6 +142,7 @@ impl Graph {
     pub fn new(name: &str) -> Self {
         let mut out = Self {
             format: FORMAT,
+            template: None,
             name: name.to_owned(),
             look: Look::default(),
             nodes: Vec::new(),

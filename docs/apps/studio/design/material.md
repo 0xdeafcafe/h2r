@@ -15,11 +15,13 @@ Switch: none.
               | Problems, when there are findings   | values, Pulse, limits
 ```
 
-**Graph** is for our own materials. A material from the disc opens as a
-**Form** with its pictures, colours and numbers by name, or as nodes to read.
-Right-click its preview for **Fields**, **Bytes** or **Make it a graph**.
-The latter builds the nodes that match it and says what it can't match. **Edits apply to** is on a disc material only: one of our own has one
-place to go.
+A disc material opens as a **Form** with tag Changes, Used by and History.
+**Graph** opens an editable copy alongside it and returns to that copy while
+it stays open in the same level. The copy starts on an object that wears
+the original. It saves as a separate material. **Edits apply to** belongs
+to the original tag. Right-click its preview for **Fields**, **Bytes**,
+**Show dependencies** (the disc passes and slots) or **Make it a graph**
+(a fresh copy). The copy lists what the conversion leaves out.
 
 **Make a new one based on this...** and **Update this one...** open the
 [Make page](../asset-makers.md#the-make-page) for the material. The disc preview's
@@ -93,24 +95,31 @@ A dot's colour is its kind, and an empty dot has nothing joined to it.
 | Middle drag, wheel | Pans, zooms on the pointer |
 | Hover | What it does. On a dot, its value now |
 
-**Show only this** puts one node's result on the model. **⇧A** opens the node
-list at the pointer, by group with a search. The Nodes pane also offers
-Add, Duplicate, Delete, Group and Put in order. Tab goes from node to node
+**Show only this** puts one node's result on the model. **⇧A** focuses
+Search nodes. In Graph, the Nodes pane lists the kinds to add, grouped by
+purpose. A click adds one clear of the existing nodes and selects it. In
+Form the list picks existing nodes. The Nodes pane also offers Add,
+Duplicate, Delete, Group and Put in order. Tab goes from node to node
 along the lines, arrows move the picked ones, **F** fits what is picked.
 
 With a Pulse selected, **Surface** keeps Cover and Both sides within reach.
-**Cost** lists the occupied nodes, values, pictures and object inputs,
+**Cost** (**Limits** on Metal) lists the occupied nodes, values, pictures and object inputs,
 the surface and glow passes, and which edits recompile the program.
 
 ## Preview
 
 A graph of ours fills the document, with **Library** on the left and
 **Preview** above **Properties** on the right. **Preview above graph**
-moves the preview into the document. Search **Nodes**, a tab behind the
-Library, to find and frame a node or the first use of a picture.
+moves the preview into the document and docks Graph at the foot beside
+Problems and Output. The Graph pane has the standard pane menu, pin and
+close controls. Selecting Graph in the toolbar brings it back. **Changes**
+compares the graph with its last saved or opened state. **History** lists
+the steps available to undo or redo. For a graph made from a level, **Used
+by** previews it on objects that wear the source material.
 **Properties** shows the selected node's values, the selected Pulse and
 the graph's **Limits**. Pick a texture to reveal its extra output channels.
-Limits count all nodes, value slots including wired defaults, reached
+**Feeds** lists connections to other nodes. **Used by** names the parts
+wearing the graph in the preview. Limits count all nodes, value slots including wired defaults, reached
 picture and sampling mode pairs, and named object functions.
 
 In the Preview menu, **Drawing cost** shows the passes and what needs to
@@ -123,7 +132,10 @@ points high, around the preview time. Pick a point on it to pause both pictures
 at that time. The reading below the trace gives the time and output value.
 Start displays the phase as a percentage of one cycle. A wired input may
 vary by pixel and has no single reading.
-Applying a graph in the game needs the [game binding](../engine-needs.md).
+The part list selects which parts wear the graph in Studio. In the game
+and Changed by stay off because applying a graph in the game needs the
+[game binding](../engine-needs.md). Hover **Preview in Studio** in the status
+bar for the reason. **Last change** reads **Not sent**.
 
 The pane lines up its setting names and fields in two columns.
 
@@ -158,8 +170,10 @@ checked, pushed to the paired game (`shader.push`) and taken away again
 |---|---|
 | New | The seven starts as pictures: metal, glass, shield, hologram, water, skin, glow strip, and Empty |
 | Building it | The preview keeps the last one, with a thin bar under its title |
-| Something is missing | The repair card shows the missing path, offers the nearest picture when there is one, and opens the picture picker for this level. Studio keeps the last working preview and shows its age. If a series of edits arrived before the first frame, the preview uses the latest valid graph from the undo history |
+| Something is missing | Problems checks the open level first. With a complete disc index covering that level it can also say when no level has the picture. The repair card shows the missing path, offers the nearest picture when there is one, and opens the picture picker for this level. Studio keeps the last working preview and shows its age. If a series of edits arrived before the first frame, the preview uses the latest valid graph from the undo history |
 | Two kinds that can't join | The line turns red under the pointer and the status bar says why |
+| A mask has no overlay | Problems offers to take the mask out, joining its base colour through. A chosen solid overlay counts as a value |
+| Colour and Reflection are both full white | Problems points to Surface when both values are known constants. It makes no claim about unknown picture samples |
 | At a limit | Problems identifies the excess node. Both previews retain the last valid graph |
 | A disc material with a part nobody knows | **Not known**, folded, lists it by its number, and what did not read, and why |
 

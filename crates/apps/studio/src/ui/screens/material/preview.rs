@@ -489,17 +489,17 @@ impl Preview {
 
     /// The pane for a material of the disc. What moves in it goes by the
     /// clock of every object's picture (`app::object_clock`).
-    pub(super) fn disc(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, disc: &mut Disc) {
+    pub(super) fn disc(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, disc: &mut Disc, dependencies: &mut bool) {
         let ui = cx.ui;
         disc.flat = !cx.app.lit();
         let users = disc.users(cx.app);
         let swing = disc.swing();
         let mut dock = Dock::new(ui, Area::here(ui, cx.room));
         dock.top(size::PANE_TOOLS, |bar| self.head(cx, bar.width(), &users, false, swing));
-        dock.fill(|area| self.disc_stage(cx, tag, disc, area, swing));
+        dock.fill(|area| self.disc_stage(cx, tag, disc, area, swing, dependencies));
     }
 
-    fn disc_stage(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, disc: &mut Disc, area: Area, swing: Option<f64>) {
+    fn disc_stage(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, disc: &mut Disc, area: Area, swing: Option<f64>, dependencies: &mut bool) {
         let ui = cx.ui;
         let room = area.size();
         let size = texels(ui, room);
@@ -532,6 +532,11 @@ impl Preview {
             self.settings(cx, false, false, swing);
             menu::rule(ui);
             let why = disc.doc.as_ref().and_then(|doc| doc.as_ref().err()).map(String::as_str);
+            if MenuRow::new("material-dependencies", "Show dependencies").check(*dependencies)
+                .does("Read the passes and slots used by the disc material").off(why).show(ui)
+            {
+                *dependencies = !*dependencies;
+            }
             if MenuRow::from_label("Make it a graph###material-make-graph").icon(Icon::Graph)
                 .does("Builds the nodes that match it, as a new material of your own").off(why).show(ui)
             {
@@ -687,8 +692,23 @@ impl Preview {
         }
     }
 
+    pub(super) fn part_count(&self) -> Option<usize> {
+        let (_, Ok((_, mesh))) = self.stand.as_ref()? else { return None };
+        matches!(self.on, OnShape::Object(_)).then(|| mesh.parts.iter()
+            .filter(|p| self.part.is_none_or(|m| m == p.material)).count())
+    }
+
+    pub(super) fn selected_part(&self) -> Option<String> {
+        let (_, Ok((_, mesh))) = self.stand.as_ref()? else { return None };
+        Some(part_words(mesh, self.part?))
+    }
+
+    pub(super) fn choose_part(&mut self, material: u16) {
+        self.part = (self.part != Some(material)).then_some(material);
+    }
+
     /// The object's parts a graph can go on, by material.
-    fn materials(&self) -> Vec<(u16, String)> {
+    pub(super) fn materials(&self) -> Vec<(u16, String)> {
         let Some((_, Ok((_, mesh)))) = &self.stand else { return Vec::new() };
         let mut materials: Vec<u16> = mesh.parts.iter().map(|p| p.material).collect();
         materials.sort_unstable();

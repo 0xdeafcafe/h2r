@@ -107,6 +107,7 @@ pub struct PoseUi {
     light_name: Option<String>,
     /// The Lighting card's preset tiles, painted (`lighting::SphereTile`).
     light_tiles: Vec<SphereTile>,
+    light_property_tiles: Vec<SphereTile>,
     /// The page has opened a character for the user once (the first open
     /// picks one), so closing it does not open another.
     chose: bool,
@@ -175,6 +176,7 @@ impl PoseUi {
         #[cfg(not(feature = "native"))]
         std::mem::take(&mut self.whole).free(gpu);
         drop_spheres(gpu, &mut self.light_tiles);
+        drop_spheres(gpu, &mut self.light_property_tiles);
         self.drawn = None;
         self.picture = None;
     }

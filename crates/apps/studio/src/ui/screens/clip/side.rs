@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use anim_edit::ClipKind;
 use dear_imgui_rs::{StyleVar, Ui};
 use map::TagId;
 use tags::anim_keys::Kind;
@@ -32,8 +33,7 @@ use crate::ui::shell::Cx;
 const FEW: usize = 3;
 
 const THEIRS: &str = "A clip of the game keeps its name. Make a copy to give it another";
-const PLAYS: &str = "How a clip plays is set by the clip it starts from";
-const GOES: &str = "How it moves him is made with the clip, and nothing here changes it yet";
+const GOES: &str = "The package builder cannot write changes to a clip's travel track";
 const LATER: &str = "A new clip goes round to a frame once it is saved and built into the graph";
 const NO_KEY: &str = "The bone has no key at this frame";
 
@@ -163,9 +163,16 @@ impl Side {
                 act(app, &Act::Length { frames: to.round().max(1.0) as usize });
             }
         });
-        let tip = Tip::new("Plays", "By itself, added to what plays under it, or instead of a part of it").note(PLAYS);
-        property(ui, "clip-plays", tip, "", None, |w| {
-            Shown::new("clip-plays-field", tip, plays(s.summary.kind), w).show(ui);
+        let tip = Tip::new("Plays", "By itself, added to what plays under it, or instead of a part of it");
+        let off = s.why.as_deref().or_else(|| s.doc.and_then(|doc| app.clip_kind_off(doc)));
+        let kinds = [ClipKind::Base, ClipKind::Overlay, ClipKind::Replacement];
+        let options = [plays("base"), plays("overlay"), plays("replacement")];
+        let shown = plays(s.summary.kind);
+        let on = options.iter().position(|&word| word == shown).unwrap_or(options.len());
+        property(ui, "clip-plays", tip, "", off, |w| {
+            if let Some(n) = Combo::new("clip-plays-field", tip, shown, w).off(off).choose(ui, &options, on) {
+                act(app, &Act::Playback { kind: kinds[n] });
+            }
         });
         self.round(ui, app, s);
         let moves = match app.clip_steps(s) {
@@ -174,9 +181,18 @@ impl Side {
             Err(_) => "It does not read".to_owned(),
         };
         let does = format!("How far the clip takes him from where it starts: {moves}");
-        let tip = Tip::new("Moves him", &does).note(GOES);
-        property(ui, "clip-moves", tip, "", None, |w| {
-            Shown::new("clip-moves-field", tip, &moves, w).show(ui);
+        let kind = s.retail().and_then(|i| Some(app.clip_graph_read()?.clips.get(i)?.movement));
+        let shown = match kind {
+            Some(0) => "No",
+            Some(1) => "Forward",
+            Some(2) => "Forward and turning",
+            Some(3) => "Up as well",
+            None if s.retail().is_none() => "No",
+            _ => "Unknown",
+        };
+        let tip = Tip::new("Moves him", &does);
+        property(ui, "clip-moves", tip, "", Some(GOES), |w| {
+            Combo::new("clip-moves-field", tip, shown, w).off(Some(GOES)).list(ui, || {});
         });
     }
 

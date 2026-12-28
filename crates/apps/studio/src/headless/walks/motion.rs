@@ -177,6 +177,11 @@ fn animation_filters_also_plays_without_editing_the_graph() -> Result<()> {
             ensure!(!w.app.anim.bench.only_missing_overlays, "the filter stayed on");
             ensure!(w.app.anim.bench.clip == selected, "filtering selected another clip");
             ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "filtering edited the graph");
+            w.click("pane-clip-clips>###clip-order-1")?;
+            w.click("pane-clip-clips>###clip-order-0")?;
+            w.click("pane-clip-clips>###clip-left-1")?;
+            w.until("Bones beside Graph", |w| w.h.scene.find("pane-clip-bones>##bones-find").is_ok())?;
+            ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "changing the view edited the graph");
             Ok(())
         });
         Ok(())
@@ -285,6 +290,165 @@ fn animation_draws_a_transition_and_reopens_the_graph() -> Result<()> {
     })
 }
 
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn clip_playback_choice_undoes_and_reopens() -> Result<()> {
+    let playback = |w: &mut Walk<'_>| w.app.clip_showing().map(|s| s.summary.kind);
+    walk("motion-clip-playback", |run| {
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("choose-playback", |w| {
+            new_clip(w)?;
+            let field = "###clip-plays-field";
+            w.reveal("##clip-side", field)?;
+            let doc = clip_doc(w)?;
+            w.click(field)?;
+            w.click("###clip-plays-field-1")?;
+            ensure!(playback(w) == Some("overlay"), "the playback choice did not change");
+            ensure!(w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.channels().next().is_none(), "the playback choice added keys");
+            w.shortcut(Key::Z, false)?;
+            ensure!(playback(w) == Some("base"), "Undo did not put Whole body back");
+            w.shortcut(Key::Z, true)?;
+            ensure!(playback(w) == Some("overlay"), "Redo did not restore On top of the rest");
+            Ok(())
+        });
+        w.step("save-playback", |w| {
+            let when = "##clip-when-field";
+            w.reveal("##clip-side", when)?;
+            type_in(w, when, "walkproof_overlay")?;
+            w.key(Key::Tab)?;
+            w.shortcut(Key::S, false)?;
+            let doc = clip_doc(w)?;
+            ensure!(w.app.anim_doc_status(doc).map_err(anyhow::Error::msg)?.in_package(), "the overlay did not save");
+            Ok(())
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("reopen-playback", |w| {
+            let tag = open_tag(w, *b"jmad", GRAPH)?;
+            w.until("saved clip", |w| !w.app.anim_docs(tag).is_empty() && w.h.scene.find(CLIP_PICTURE).is_ok())?;
+            w.shortcut(Key::UpArrow, false)?;
+            let doc = w.app.anim_docs(tag).into_iter()
+                .find(|&doc| w.app.clip_placement(doc).action == "walkproof_overlay")
+                .context("the saved overlay did not reopen")?;
+            w.click(&format!("###clip-new-{doc}"))?;
+            ensure!(playback(w) == Some("overlay"), "the saved playback kind changed");
+            Ok(())
+        })
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn clip_holding_previews_a_weapon_without_editing_the_clip() -> Result<()> {
+    const MARINE: &str = r"objects\characters\marine\marine";
+    const RIFLE: &str = r"objects\weapons\rifle\battle_rifle\battle_rifle";
+    walk("motion-clip-holding", |run| {
+        let mut w = open_small(run)?;
+        w.level(LIPS_MAP);
+        w.step("open-clip", |w| {
+            open_tag(w, *b"jmad", MARINE)?;
+            w.until("clip picture", |w| w.h.scene.find(CLIP_PICTURE).is_ok())?;
+            w.app.clip_hand_marker().map_err(anyhow::Error::msg)?;
+            Ok(())
+        });
+        w.step("hold-weapon", |w| {
+            let doc = clip_doc(w)?;
+            let revision = w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.revision();
+            let rifle = w.app.shown_tags().tags().iter()
+                .find(|t| t.group.0 == *b"weap" && t.name == RIFLE)
+                .context("the level has no battle rifle")?.id;
+            w.click("##clip-settings")?;
+            w.click("###clip-holding")?;
+            w.input(Step::Type(RIFLE.to_owned()))?;
+            w.key(Key::Enter)?;
+            ensure!(w.app.anim.bench.weapon == Some(rifle), "the preview did not pick the rifle");
+            ensure!(w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.revision() == revision, "preview edited the clip");
+            Ok(())
+        });
+        w.step("put-weapon-down", |w| {
+            if w.h.scene.find("###clip-holding").is_err() {
+                w.click("##clip-settings")?;
+            }
+            w.click("###clip-holding")?;
+            w.input(Step::Type("None".to_owned()))?;
+            w.click("###clip-holding-0")?;
+            ensure!(w.app.anim.bench.weapon.is_none(), "None left the weapon in his hand");
+            Ok(())
+        });
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "needs a Halo 2 disc and a graphics adapter"]
+fn clip_takes_a_dropped_jma_and_reopens_the_keys() -> Result<()> {
+    use std::fmt::Write as _;
+
+    const NAME: &str = "walk-motion";
+    let position = |w: &mut Walk<'_>, frame| -> Result<_> {
+        let doc = clip_doc(w)?;
+        Ok(w.app.anim_doc(doc).map_err(anyhow::Error::msg)?.value_at(0, Kind::Translation, frame))
+    };
+    walk("motion-clip-drop", |run| {
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("drop-jma", |w| {
+            new_clip(w)?;
+            let before = clip_doc(w)?;
+            let nodes = w.app.anim_doc(before).map_err(anyhow::Error::msg)?.nodes();
+            let mut jma = format!("16394\n0\n2\n15\n1\nwalk\n{}\n", nodes.len());
+            for node in nodes {
+                let name = node.name.as_deref().context("the graph has an unnamed bone")?;
+                writeln!(jma, "{name}\n{}", node.parent)?;
+            }
+            for root in [0, 100] {
+                for n in 0..nodes.len() {
+                    let x = if n == 0 { root } else { 0 };
+                    writeln!(jma, "{x} 0 0\n0 0 0 1\n1")?;
+                }
+            }
+            let file = w.run.dir.join(format!("{NAME}.jma"));
+            fs::write(&file, jma)?;
+            w.app.take_file(file);
+            w.input(Step::Wait(3))?;
+            let draft = clip_doc(w)?;
+            ensure!(draft != before, "the drop left the blank clip in front");
+            let clip = w.app.anim_doc(draft).map_err(anyhow::Error::msg)?;
+            ensure!(clip.name() == NAME && clip.frames() == 3, "the 15 fps file did not become three 30 fps frames");
+            ensure!(position(w, 1.0) == Some([0.5, 0.0, 0.0, 0.0]), "the drop did not keep the resampled root translation");
+            Ok(())
+        });
+        w.step("keep-import", |w| {
+            let field = "##clip-when-field";
+            w.reveal("##clip-side", field)?;
+            type_in(w, field, "walkproof_jma")?;
+            w.key(Key::Tab)?;
+            w.shortcut(Key::S, false)?;
+            let doc = clip_doc(w)?;
+            ensure!(w.app.anim_doc_status(doc).map_err(anyhow::Error::msg)?.in_package(), "the JMA clip did not save");
+            Ok(())
+        });
+        drop(w);
+
+        let mut w = open_small(run)?;
+        w.level(ANIM_MAP);
+        w.step("reopen-import", |w| {
+            let tag = open_tag(w, *b"jmad", GRAPH)?;
+            w.until("saved clip", |w| !w.app.anim_docs(tag).is_empty() && w.h.scene.find(CLIP_PICTURE).is_ok())?;
+            w.shortcut(Key::UpArrow, false)?;
+            let doc = w.app.anim_docs(tag).into_iter()
+                .find(|&doc| w.app.anim_doc_info(doc).is_ok_and(|info| info.name == NAME))
+                .context("the imported clip did not reopen")?;
+            w.click(&format!("###clip-new-{doc}"))?;
+            ensure!(position(w, 1.0) == Some([0.5, 0.0, 0.0, 0.0]), "the saved JMA key changed");
+            Ok(())
+        })
+    })
+}
+
 /// The Warthog's own graph has its body, its wheels and what they hang on;
 /// the turret on it is another model.
 #[test]
@@ -304,7 +468,9 @@ fn animation_keys_a_wheel_and_reopens_the_clip() -> Result<()> {
                 .position(|node| node.name.as_ref().is_some_and(|name| name.eq_ignore_ascii_case(query)))
                 .context("no front left suspension in the Warthog graph")?;
             joint = Some((bone, query));
-            pick_bone(w, "clip", bone, query)?;
+            w.shortcut(Key::Semicolon, false)?;
+            w.input(Step::Type(query.into()))?;
+            w.click(&format!("##clip-bones>###clip-bone-{bone}"))?;
             ensure!(w.app.anim.bench.lead == Some(bone), "the bone did not take the pick");
             rest_pointer(w)
         });
@@ -444,7 +610,10 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             pose_page(w)?;
             let bone = forearm(w.app.pose_nodes().map_err(anyhow::Error::msg)?)?;
             arm = Some(bone);
-            pick_arm(w, "rig", bone)?;
+            w.shortcut(Key::Semicolon, false)?;
+            w.input(Step::Type("forearm".to_owned()))?;
+            w.click(&format!("##rig-bones>###rig-bone-{bone}"))?;
+            ensure!(w.app.pose.selected == Some(bone), "Cmd+; did not focus the bones search");
             initial = Some(local(&w.app, bone)?);
             rest_pointer(w)
         });
@@ -475,6 +644,44 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
             ensure!(Some(local(&w.app, bone()?)?) == keyed, "Redo lost the typed turn");
             Ok(())
         });
+        w.step("bone-filters", |w| {
+            let bone = bone()?;
+            let other = w.app.pose_nodes().map_err(anyhow::Error::msg)?.iter().enumerate()
+                .find(|(i, node)| *i != bone && node.name.as_ref().is_some_and(|n| n.contains("forearm")))
+                .map(|(i, _)| i).context("no other forearm in the rig")?;
+            let row = |i| format!("##rig-bones>###rig-bone-{i}");
+            ensure!(w.h.scene.find(&row(other)).is_ok(), "All hid the other forearm");
+            let change = w.app.pose_serial();
+            for mode in [2, 1] {
+                w.click(&format!("pane-rig-bones>###bones-shown-{mode}"))?;
+                ensure!(w.h.scene.find(&row(bone)).is_ok(), "the filter hid the edited forearm");
+                ensure!(w.h.scene.find(&row(other)).is_err(), "the filter kept an untouched forearm");
+            }
+            w.click("pane-rig-bones>###bones-shown-0")?;
+            ensure!(w.h.scene.find(&row(other)).is_ok(), "All did not restore the other forearm");
+            ensure!(w.app.pose_serial() == change, "filtering edited the pose");
+            Ok(())
+        });
+        w.step("properties-light", |w| {
+            let pane = "pane-rig-properties";
+            let cold = "###pose-light-cold";
+            w.reveal(pane, cold)?;
+            w.click(&format!("{pane}>{cold}"))?;
+            ensure!(w.app.pose.light.name() == "Cold", "the Cold tile did not set the stage light");
+            let cold = w.app.pose.light.rig;
+            w.reveal(pane, "##pose-light-azimuth")?;
+            drag_number(w, &format!("{pane}>##pose-light-azimuth"), 22.0)?;
+            ensure!(w.app.pose.light.rig.key.yaw != cold.key.yaw, "the azimuth did not change");
+            ensure!(w.app.pose.light.rig.key.pitch == cold.key.pitch, "adjusting azimuth changed elevation");
+            w.reveal(pane, "###pose-light-soft_front")?;
+            w.click(&format!("{pane}>###pose-light-soft_front"))?;
+            ensure!(w.app.pose.light.name() == "Soft front", "the Soft tile did not restore its light");
+            let noon = crate::app::stage_light::PRESETS.iter().position(|p| p.id == "noon").context("missing Noon light")?;
+            w.click("tools-rig>###rig-lit-by")?;
+            w.click(&format!("###rig-lit-by-{noon}"))?;
+            ensure!(w.app.pose.light.name() == "Noon", "the toolbar did not change the stage light");
+            Ok(())
+        });
         w.step("save-pose", |w| {
             w.click("##bar-save")?;
             type_in(w, "##poses-name", NAME)?;
@@ -490,6 +697,7 @@ fn pose_turns_a_forearm_and_reopens_the_preset() -> Result<()> {
                 preset.nodes.len() == 1 && preset.nodes[0].translation.is_none(),
                 "posing changed more than one rotation"
             );
+            w.words("##status-row", "1 saved pose");
             rest_pointer(w)
         });
         let finished = w.last.clone();
@@ -725,6 +933,8 @@ fn lip_sync_keys_the_brows_and_blinks_without_changing_the_mouth() -> Result<()>
             let original = original.as_ref().context("missing original mouth")?;
             ensure!(s.take == original.take && s.curve == original.curve, "the face edits changed the saved mouth");
             ensure!(s.sheet.face_keys(Brows) == brows && s.sheet.face_keys(Blinks) == blinks, "the facial keys did not reopen");
+            w.click("pane-lips-lines>##lines-filter")?;
+            w.click("###lines-filter-everyone")?;
             Ok(())
         });
         w.step("curves", |w| {
@@ -744,6 +954,30 @@ fn lip_sync_keys_the_brows_and_blinks_without_changing_the_mouth() -> Result<()>
             let original = original.as_ref().context("missing original mouth")?;
             ensure!(s.sheet.face_keys(Brows).iter().any(|key| key.tick == tick), "the key button did not key the picked brows");
             ensure!(s.curve == original.curve && s.sheet.face_keys(Blinks) == blinks, "the key button changed another track");
+            Ok(())
+        });
+        w.step("filter-and-paste-keys", |w| {
+            let before = mouth(w)?;
+            w.click("##lips-picked-tracks")?;
+            ensure!(w.h.scene.find("###lips-track-6").is_ok(), "the filter hid the picked brow track");
+            ensure!(w.h.scene.find("###lips-track-7").is_err(), "the filter left an unpicked track visible");
+            w.click("##lips-picked-tracks")?;
+            ensure!(w.h.scene.find("###lips-track-7").is_ok(), "the filter did not restore the blinks");
+            w.click("##lips-copy-keys")?;
+            w.click(&at(w, "##lips-ruler", 0.18, 0.5)?)?;
+            let target = lips::tick_at(w.app.lips.head);
+            w.click("##lips-paste-keys")?;
+            let after = mouth(w)?;
+            ensure!(
+                after.sheet.face_keys(Brows).len() == before.sheet.face_keys(Brows).len() + 1
+                    && after.sheet.face_keys(Brows).iter().any(|key| key.tick == target),
+                "paste did not add the brow key at the playhead"
+            );
+            ensure!(after.curve == before.curve && after.sheet.face_keys(Blinks) == before.sheet.face_keys(Blinks), "paste changed an unrelated track");
+            w.shortcut(Key::Z, false)?;
+            ensure!(mouth(w)?.sheet.face_keys(Brows) == before.sheet.face_keys(Brows), "one Undo should take back the paste");
+            w.shortcut(Key::Z, true)?;
+            ensure!(mouth(w)?.sheet.face_keys(Brows) == after.sheet.face_keys(Brows), "Redo did not recover the pasted key");
             Ok(())
         });
         w.step("speed", |w| {

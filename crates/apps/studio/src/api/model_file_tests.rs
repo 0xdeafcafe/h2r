@@ -153,6 +153,41 @@ fn one_brought_in_after_an_undo_has_a_place_of_its_own() {
 }
 
 #[test]
+fn a_mesh_drop_opens_the_blank_models_file_preview() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("drop-preview");
+    let (mut app, mut api) = open(&t);
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": PISTOL}));
+    call(&mut api, &mut app, m::TAG_VIEW, json!({"tab":"weapon"}));
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    let before = app.shown_tags().rev();
+    let drop = json!({"payload":{"files":[file(&t)]},"target":{"window":{}}});
+    let check = call(&mut api, &mut app, m::DROP_CHECK, drop.clone());
+    assert_eq!(check["ok"], true, "{check}");
+    assert!(check["does"].as_str().unwrap().starts_with("look at crate.obj as the model"));
+    call(&mut api, &mut app, m::DROP_APPLY, drop);
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.shown_tags().rev(), before);
+    assert!(blank(&mut api, &mut app));
+
+    h.step(&mut app, &Step::Click("###bring-take".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(!blank(&mut api, &mut app));
+    app.dispatch(Action::Undo);
+    assert!(blank(&mut api, &mut app));
+    app.dispatch(Action::Redo);
+    assert!(!blank(&mut api, &mut app));
+    app.dispatch(Action::Save);
+    app.tags.for_rev = None;
+    app.sync_tags();
+    assert!(!blank(&mut api, &mut app));
+}
+
+#[test]
 fn a_model_brought_in_is_saved_with_its_file_and_opens_again() {
     let t = Temp::new("save");
     let (mut app, mut api) = open(&t);

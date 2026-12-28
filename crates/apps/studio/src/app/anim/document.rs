@@ -32,6 +32,20 @@ pub(super) struct AnimationDocument {
     pub(super) clip: AnimDoc,
 }
 
+pub(super) enum DraftEdit {
+    Kind(&'static str),
+    Placement(super::DraftPlacement),
+}
+
+impl DraftEdit {
+    fn label(&self) -> &str {
+        match self {
+            Self::Kind(_) => "How the clip plays",
+            Self::Placement(_) => "When the clip plays",
+        }
+    }
+}
+
 impl Anim {
     fn insert(&mut self, doc: AnimationDocument) -> u64 {
         self.docs.push(doc);
@@ -406,7 +420,76 @@ impl App {
         if doc == self.anim.docs.len() as u64 {
             self.anim.docs.pop();
             self.anim.saved.remove(&doc);
+            self.anim.draft_steps.remove(&doc);
         }
+    }
+
+    pub(crate) fn clip_kind_off(&self, doc: u64) -> Option<&'static str> {
+        let Ok(entry) = self.anim_document(doc) else { return Some("This clip could not be opened") };
+        if entry.retail_index.is_some() {
+            Some("Make a new clip to choose how it plays")
+        } else if entry.clip.channels().next().is_some() || !entry.clip.layers().is_empty() {
+            Some("Choose how the clip plays before adding keys or layers")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn clip_change_kind(&mut self, doc: u64, kind: &'static str) -> Result<(), String> {
+        if let Some(why) = self.clip_kind_off(doc) {
+            return Err(why.to_owned());
+        }
+        self.clip_draft_change(doc, DraftEdit::Kind(kind))
+    }
+
+    pub(super) fn clip_change_placement(&mut self, doc: u64, placement: super::DraftPlacement) -> Result<(), String> {
+        self.clip_draft_change(doc, DraftEdit::Placement(placement))
+    }
+
+    fn clip_draft_change(&mut self, doc: u64, edit: DraftEdit) -> Result<(), String> {
+        let was = self.anim_document(doc).map_err(|why| why.to_string())?;
+        let same = match &edit {
+            DraftEdit::Kind(kind) => was.summary.kind == *kind,
+            DraftEdit::Placement(placement) => self.clip_placement(doc) == *placement,
+        };
+        if !same {
+            let before = self.clip_draft_swap(doc, edit);
+            let number = self.tags.next_step();
+            self.anim.draft_steps.entry(doc).or_default().push(before, number);
+        }
+        Ok(())
+    }
+
+    fn clip_draft_swap(&mut self, doc: u64, edit: DraftEdit) -> DraftEdit {
+        match edit {
+            DraftEdit::Kind(kind) => {
+                let i = doc_index(doc).expect("a draft with history");
+                let before = std::mem::replace(&mut self.anim.docs[i].summary.kind, kind);
+                self.clip_kind_changed(doc, kind);
+                DraftEdit::Kind(before)
+            }
+            DraftEdit::Placement(placement) => {
+                let before = self.clip_placement(doc);
+                self.clip_plays(doc, placement);
+                DraftEdit::Placement(before)
+            }
+        }
+    }
+
+    fn animation_documents(&self, tag: TagId) -> impl Iterator<Item = (u64, &AnimationDocument)> {
+        let graph = self.anim_graph_place(tag);
+        self.anim.docs.iter().enumerate().filter(move |(_, doc)| doc.graph == graph)
+            .map(|(i, doc)| (i as u64 + 1, doc))
+    }
+
+    fn animation_steps(&self, tag: TagId, undo: bool) -> impl Iterator<Item = (u64, u64, Option<&str>)> {
+        self.animation_documents(tag).flat_map(move |(id, doc)| {
+            let keys = doc.clip.steps(undo);
+            let settings = self.anim.draft_steps.get(&id).into_iter()
+                .flat_map(move |steps| steps.steps(undo))
+                .map(|step| (step.number, Some(step.step.label())));
+            keys.chain(settings).map(move |(serial, label)| (serial, id, label))
+        })
     }
 
     /// The number of the newest step of `tag`'s documents not undone:
@@ -414,13 +497,7 @@ impl App {
     /// steps of a graph's tab are undone in the order of these numbers
     /// (`App::anim_add`).
     pub(crate) fn anim_step_serial(&self, tag: TagId) -> Option<u64> {
-        let graph = self.anim_graph_place(tag);
-        self.anim
-            .docs
-            .iter()
-            .filter(|doc| doc.graph == graph)
-            .filter_map(|doc| doc.clip.step_serial())
-            .max()
+        self.anim_next_step(tag, true, 0).map(|(serial, _)| serial)
     }
 
     /// The number of the step a redo of `tag`'s documents takes next: the
@@ -428,58 +505,50 @@ impl App {
     /// that is newer than `floor`, the tab's newest step not undone. An
     /// undone step at or below it was made wrong by a later step.
     pub(crate) fn anim_redo_serial(&self, tag: TagId, floor: u64) -> Option<u64> {
-        let graph = self.anim_graph_place(tag);
-        self.anim
-            .docs
-            .iter()
-            .filter(|doc| doc.graph == graph)
-            .filter_map(|doc| doc.clip.redo_serial())
-            .filter(|serial| *serial > floor)
-            .min()
+        self.anim_next_step(tag, false, floor).map(|(serial, _)| serial)
     }
 
     /// The number of each step of `tag`'s documents an undo (`undo`), or a
     /// redo, can take, with its name where it has one, in no order.
     pub(crate) fn anim_steps(&self, tag: TagId, undo: bool) -> impl Iterator<Item = (u64, Option<&str>)> {
-        let graph = self.anim_graph_place(tag);
-        self.anim.docs.iter().filter(move |doc| doc.graph == graph).flat_map(move |doc| doc.clip.steps(undo))
+        self.animation_steps(tag, undo).map(|(serial, _, label)| (serial, label))
     }
 
     /// Undo the newest step of `tag`'s documents; whether one moved.
     pub(crate) fn anim_undo_in(&mut self, tag: TagId) -> bool {
-        let graph = self.anim_graph_place(tag);
-        self.anim
-            .docs
-            .iter_mut()
-            .filter(|doc| doc.graph == graph)
-            .filter_map(|doc| doc.clip.step_serial().map(|serial| (serial, doc)))
-            .max_by_key(|(serial, _)| *serial)
-            .is_some_and(|(_, doc)| {
-                let moved = doc.clip.undo();
-                doc.summary.frames = doc.clip.frames();
-                moved
-            })
+        self.anim_take_step(tag, true, 0)
     }
 
     /// Redo the step [`Self::anim_redo_serial`] names; whether one moved.
     pub(crate) fn anim_redo_in(&mut self, tag: TagId, floor: u64) -> bool {
-        let graph = self.anim_graph_place(tag);
-        self.anim
-            .docs
-            .iter_mut()
-            .filter(|doc| doc.graph == graph)
-            .filter_map(|doc| {
-                doc.clip
-                    .redo_serial()
-                    .filter(|serial| *serial > floor)
-                    .map(|serial| (serial, doc))
-            })
-            .min_by_key(|(serial, _)| *serial)
-            .is_some_and(|(_, doc)| {
-                let moved = doc.clip.redo();
-                doc.summary.frames = doc.clip.frames();
-                moved
-            })
+        self.anim_take_step(tag, false, floor)
+    }
+
+    fn anim_next_step(&self, tag: TagId, undo: bool, floor: u64) -> Option<(u64, u64)> {
+        let steps = self.animation_documents(tag).flat_map(|(id, doc)| {
+            let keys = if undo { doc.clip.step_serial() } else { doc.clip.redo_serial() };
+            let settings = self.anim.draft_steps.get(&id).and_then(|steps| steps.steps(undo).next()).map(|step| step.number);
+            keys.into_iter().chain(settings).map(move |serial| (serial, id))
+        });
+        if undo { steps.max() } else { steps.filter(|(serial, _)| *serial > floor).min() }
+    }
+
+    fn anim_take_step(&mut self, tag: TagId, undo: bool, floor: u64) -> bool {
+        let Some((serial, id)) = self.anim_next_step(tag, undo, floor) else { return false };
+        if let Some(steps) = self.anim.draft_steps.get_mut(&id)
+            && steps.steps(undo).next().is_some_and(|step| step.number == serial)
+        {
+            let taken = steps.take(undo).expect("the next settings step");
+            let counter = self.tags.step_clock();
+            let before = self.clip_draft_swap(id, taken.step);
+            self.anim.draft_steps.entry(id).or_default().took(before, serial, undo, &counter);
+            return true;
+        }
+        let i = doc_index(id).expect("a clip with history");
+        let entry = &mut self.anim.docs[i];
+        let moved = if undo { entry.clip.undo() } else { entry.clip.redo() };
+        entry.summary.frames = entry.clip.frames();
+        moved
     }
 
     /// Every session document made from scratch, any map: its id, name,

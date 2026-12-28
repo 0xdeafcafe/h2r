@@ -363,6 +363,7 @@ fn a_graph_is_saved_and_opened_again() {
         json!({"path": path}),
     );
     assert_ne!(again["graph"], g["graph"]);
+    assert_eq!(again["template"], "glow_strip");
     assert_eq!(
         (&again["nodes"], &again["wires"], &again["changed"]),
         (&g["nodes"], &g["wires"], &json!(false))

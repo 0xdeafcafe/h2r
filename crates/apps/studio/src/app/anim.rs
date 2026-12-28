@@ -72,6 +72,7 @@ pub use document::rig::{
     DocStatus, KeyedPose, NodeFilter, branch, RangeEdit, SavedMark, SkeletonRow, ValueFrom, channel_value,
     copy_pose, edit_range, key_values, node_label, parent_of, pose_values, skeleton_rows, tracks, tree_order,
 };
+pub(crate) use document::rig::{rest_value, skeleton_rows_for};
 
 /// The most the pictures of a graph's models take of a page, which the
 /// models past it do without.
@@ -427,6 +428,8 @@ pub struct Anim {
     pub(crate) face_actors: HashMap<TagId, TagId>,
     /// Each document's last save, by document ([`App::anim_doc_status`]).
     saved: HashMap<u64, SavedMark>,
+    /// Settings of authored clips share the key and tag undo clock.
+    draft_steps: HashMap<u64, super::step_order::Steps<document::DraftEdit>>,
     /// The Pose page's one-frame documents ([`App::anim_new_pose`]): kept
     /// out of the graph's drafts and the unsaved-edits list, since the
     /// page, not the Clip screen, owns them.

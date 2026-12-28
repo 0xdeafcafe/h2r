@@ -6,7 +6,7 @@
 //!
 //! The cached set is read again when:
 //! - Studio itself may have written: every action ([`App::dispatch`]) and
-//!   every agent call but `studio.perf` and `session.*` call
+//!   agent calls other than read-only queries and command lookup call
 //!   [`App::packages_changed`];
 //! - the data root changes;
 //! - something outside Studio writes under `<data>/packages` (a job, the
@@ -101,10 +101,12 @@ impl Cache {
         self.rev.set(self.rev.get().wrapping_add(1));
     }
 
-    /// The command index can see a write without reading a set on the UI thread.
+    /// A window has a watcher for actual writes. The general cache's
+    /// revision also changes on navigation. Only use that broader signal
+    /// when a socket has no watcher.
     #[cfg(feature = "native")]
-    pub(super) fn command_revision(&self) -> (u64, u64) {
-        (self.rev(), self.watch.borrow().as_ref().map_or(0, Watch::now))
+    pub(super) fn command_revision(&self) -> (bool, u64) {
+        self.watch.borrow().as_ref().map_or((false, self.rev()), |watch| (true, watch.now()))
     }
 
     /// Bumped by every [`Self::changed`].
@@ -194,8 +196,12 @@ mod tests {
         let root = temp("watch");
         let cache = Cache::default();
         cache.get(&root, empty);
+        let command = cache.command_revision();
+        cache.changed();
+        assert_eq!(cache.command_revision(), command, "navigation does not rebuild the command index");
         // As the background thread does after an outside write.
         cache.watch.borrow().as_ref().unwrap().outside_write();
+        assert_ne!(cache.command_revision(), command);
         cache.get(&root, empty);
         assert_eq!(cache.reads.get(), 2);
         let _ = std::fs::remove_dir_all(root);

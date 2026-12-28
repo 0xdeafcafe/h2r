@@ -21,7 +21,7 @@ pub(crate) struct Kept {
     plays: HashMap<u64, DraftPlacement>,
 }
 
-fn kind_name(kind: ClipKind) -> &'static str {
+pub(in crate::app::anim) fn kind_name(kind: ClipKind) -> &'static str {
     match kind {
         ClipKind::Base => "base",
         ClipKind::Overlay => "overlay",
@@ -90,7 +90,8 @@ impl App {
         };
         let revision = clip.revision();
         let doc = self.anim_add(AnimationDocument { graph, summary, retail_index: retail, clip });
-        self.anim.saved.insert(doc, SavedMark { package: package.to_owned(), source: source.to_owned(), revision });
+        let kind = self.anim_document(doc).map_err(|why| why.to_string())?.summary.kind;
+        self.anim.saved.insert(doc, SavedMark { package: package.to_owned(), source: source.to_owned(), revision, kind });
         if let Some(plays) = plays {
             self.clip_plays_saved(doc, plays);
         }

@@ -19,7 +19,7 @@ fn canned_pick() -> Value {
         "hits": [
             {"kind": "structure", "distance": 3.0, "point": [1.0, 3.0, 0.0], "cluster": 0, "bsp": 0,
              "material": 0, "part": 0, "triangle": 1, "bary": [0.25, 0.25, 0.5], "vertices": [1, 2, 3],
-             "shader": "levels\\test\\floor", "tested": "triangles"},
+             "shader": "levels\\test\\shaders\\floor", "tested": "triangles"},
             {"kind": "object", "distance": 4.0, "point": [1.0, 3.0, 1.0], "handle": "0x00010007",
              "id": "0x00010007", "tested": "bounding_sphere"},
         ],
@@ -79,6 +79,41 @@ fn the_pixel_detail_opens_its_face_in_the_same_pane() {
 }
 
 #[test]
+fn inspect_other_hits_shows_the_object_behind_the_picked_face() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("pick-other-hits");
+    let (mut api, mut app, _) = textured(&t);
+    call(&mut api, &mut app, m::INSPECT_FACE, json!({"address": "game:face/0/c0/0/1", "show": true}));
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    app.land_pick(&canned_pick(), [0.5, 0.25], true);
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.find("###inspect-hit-0").is_err(), "the selected face is absent");
+    let object = "###inspect-hit-1";
+    assert!(h.scene.find(object).is_ok(), "the object behind the face remains");
+    h.step(&mut app, &Step::Click(object.into(), Button::Left)).unwrap();
+    assert_eq!(here(&app), "game:object/0x00010007");
+}
+
+#[test]
+fn inspect_opens_the_matching_hits_material() {
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::{Button, Step};
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("pick-material-link");
+    let (_api, mut app, _) = textured(&t);
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    app.pairing.published = Some(json!({"map":"textured", "matches":"same"}));
+    app.land_pick(&canned_pick(), [0.5, 0.25], true);
+    h.frames(&mut app, 4).unwrap();
+    h.step(&mut app, &Step::Click("###inspect-open-material".into(), Button::Left)).unwrap();
+    assert!(here(&app).contains("shad:levels\\test\\shaders\\floor"), "the material link opened {}", here(&app));
+}
+
+#[test]
 fn the_pick_and_the_strip_are_calls_for_the_game_and_refused_without_one() {
     let t = Temp::new("inspect-asks");
     let (mut api, mut app, _) = textured(&t);
@@ -92,7 +127,8 @@ fn the_pick_and_the_strip_are_calls_for_the_game_and_refused_without_one() {
     game_on(&mut app);
     let v = call(&mut api, &mut app, m::INSPECT_PICK, json!({"x": 0.5, "y": 0.25, "shift": true}));
     assert_eq!(v["asked"], true);
-    call(&mut api, &mut app, m::INSPECT_TIME, json!({"speed": 0.25, "step": 5}));
+    let time = call(&mut api, &mut app, m::INSPECT_TIME, json!({"speed": 0.25, "step": 5}));
+    assert_eq!(time["speed"], 1.0, "selection should wait for the game's reply");
     assert_eq!(
         app.pairing.inspect.asks,
         [Ask::Pick { at: [0.5, 0.25], shift: true }, Ask::Speed(2)]

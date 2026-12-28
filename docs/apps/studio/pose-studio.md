@@ -560,6 +560,15 @@ the record.
 | **Covenant** | magenta-violet key, deep blue fill, cyan rim |
 | **Forerunner** | cool white key from above, teal fill, hard white rim 2.6 |
 | **Flat** | ambient 1.0 alone |
+| **Cold** | cool blue key to the left, muted blue-grey ambient |
+
+Pose **Properties** shows the current light name, with the Soft, Noon,
+Dusk, Cold and Rim tiles and editable azimuth and elevation for the key.
+It shares the key, fill, rim, ambient, exposure and follow-camera fields
+with **Light and background**. Its Background group selects a kind and a
+colour backdrop. The toolbar selects a stage light and **Turn about**
+selects the bone or scene axes. The status bar reports the number of saved
+poses.
 
 | Control | Does |
 |---|---|

@@ -122,6 +122,7 @@ pub(super) struct Sheet {
     wants_add: bool,
     pub pick_picture: Option<NodeId>,
     inventory_find: String,
+    focus_find: bool,
     inventory_groups: [bool; words::GROUPS.len()],
     pictures_open: bool,
     pub reveal_limit: Option<NodeId>,
@@ -148,7 +149,8 @@ impl Sheet {
             wants_add: false,
             pick_picture: None,
             inventory_find: String::new(),
-            inventory_groups: [true; words::GROUPS.len()],
+            focus_find: false,
+            inventory_groups: [true, true, false, true, false, false],
             pictures_open: true,
             reveal_limit: None,
             cost: None,
@@ -262,7 +264,16 @@ impl Sheet {
             });
         });
         dock.search(|bar| {
-            search(ui, "graph-inventory-find", Tip::new("Search nodes", "Shows the nodes with these words"), "Search nodes", &mut self.inventory_find, bar.width());
+            let focus = std::mem::take(&mut self.focus_find);
+            let mut draw = || {
+                let hint = if form { "Search nodes" } else { "Search nodes (⇧A)" };
+                search(ui, "graph-inventory-find", Tip::new("Search nodes", "Shows the nodes with these words"), hint, &mut self.inventory_find, bar.width());
+            };
+            if focus {
+                crate::ui::kit::field::seeking(draw);
+            } else {
+                draw();
+            }
         });
         let graph = self.graph.clone();
         let pictures = preview.small(cx.app, cx.gpu, &graph);
@@ -270,10 +281,53 @@ impl Sheet {
         let matches = |words: &str| words.to_lowercase().contains(&query);
         dock.fill(|area| {
             area.scroll(ui, "##graph-inventory", |column| {
-                column.put(|width| self.inventory_nodes(cx, &graph, width, &matches));
+                if form {
+                    column.put(|width| self.inventory_nodes(cx, &graph, width, &matches));
+                } else {
+                    column.put(|width| self.catalogue(cx, id, width, off));
+                }
                 self.inventory_pictures(ui, &graph, &pictures, column, &matches);
             });
         });
+    }
+
+    fn catalogue(&mut self, cx: &mut Cx<'_, '_>, id: u64, width: f32, off: Option<&str>) {
+        use crate::ui::kit::row::Row;
+
+        let found = sg::find(&self.inventory_find, None);
+        let searching = !self.inventory_find.trim().is_empty();
+        for (i, title) in words::GROUPS.iter().enumerate() {
+            let kinds: Vec<_> = found.iter().filter(|f| words::group(&f.kind) == i).collect();
+            if kinds.is_empty() {
+                continue;
+            }
+            if !searching {
+                let key = format!("graph-catalogue-group-{i}");
+                let open = &mut self.inventory_groups[i];
+                let count = kinds.len().to_string();
+                let hit = Row::new(&key, title).tree(0, Some(*open)).note(&count)
+                    .does("Folds and opens these kinds of node").show_width(cx.ui, width);
+                *open = hit.fold.unwrap_or(if hit.clicked { !*open } else { *open });
+                if !*open {
+                    continue;
+                }
+            }
+            for f in kinds {
+                let key = format!("graph-add-{}", f.label);
+                let why = off.or_else(|| words::full(&self.graph, &f.kind));
+                if Row::new(&key, f.label).icon(words::icon(&f.kind)).tree(1, None)
+                    .does(f.about).off(why).show_width(cx.ui, width).clicked {
+                    // Append under the leftmost column, clear of pictures and ports.
+                    let shapes = self.graph.shapes();
+                    let left = shapes.iter().map(|s| s.rect.at[0]).fold(f32::MAX, f32::min);
+                    let below = shapes.iter().map(|s| s.rect.at[1] + s.rect.size[1]).fold(f32::MIN, f32::max);
+                    let at = [left, below + canvas::TITLE];
+                    cx.actions.push(self.make(id, vec![Op::Add { kind: f.kind.clone(), at }]));
+                    self.view.fit(true);
+                    cx.show_pane("properties");
+                }
+            }
+        }
     }
 
     fn inventory_nodes(&mut self, cx: &mut Cx<'_, '_>, graph: &Graph, width: f32, matches: &impl Fn(&str) -> bool) {
@@ -451,7 +505,7 @@ impl Sheet {
             .zip(&said)
             .map(|(n, said)| {
                 let takes = n.kind.inputs().iter().zip(&said.takes).map(|(p, (does, now))| Dot {
-                    name: p.label,
+                    name: if matches!(n.kind, Kind::Pulse { .. }) && p.id == "speed" { "Rate" } else { p.label },
                     does,
                     colour: words::ink(p.ty),
                     joined: graph.source(n.id, p.id).is_some(),
@@ -527,7 +581,10 @@ impl Sheet {
                 }
             }
             Hit::Loose { end, at } => self.ask(ui, at, Some(end)),
-            Hit::Add(at) => self.ask(ui, at, None),
+            Hit::Add(_) => {
+                self.focus_find = true;
+                cx.show_pane("nodes");
+            }
             Hit::Into { node, to } => {
                 if let Some(ops) = end_of(&graph, to).and_then(|to| graph.put_into(NodeId(node), &to)) {
                     cx.actions.push(edit(id, ops));
@@ -635,10 +692,38 @@ impl Sheet {
         super::glass_note(ui, area, edge, "material-facts", None, &parts);
     }
 
-    pub(super) fn picture_problem_status(&self) -> Option<String> {
+    /// A tag missing here may still be in another level. Only widen
+    /// the wording once the disc index covers the level we are editing.
+    pub(super) fn locate_missing(&mut self, app: &mut App) {
+        if !self.wrong.iter().any(|w| w.missing_picture.is_some()) {
+            return;
+        }
+        let _ = app.index();
+        for wrong in &mut self.wrong {
+            let Some(path) = wrong.missing_picture.as_deref() else { continue };
+            let Some(node) = wrong.node.and_then(|id| self.graph.node(id)) else { continue };
+            let where_ = Self::missing_where(app, path);
+            wrong.why = format!("{} has a picture that is not in {where_}", node.title());
+        }
+    }
+
+    fn missing_where(app: &App, path: &str) -> &'static str {
+        if let Some(ix) = app.index_now()
+            && ix.problems.is_empty()
+            && app.session.map_name().is_some_and(|map| ix.maps.contains_key(map))
+            && !ix.has_tag(&::tags::repo::TagKey::new(words::BITM, path))
+        {
+            "any level"
+        } else {
+            "this level"
+        }
+    }
+
+    pub(super) fn picture_problem_status(&self, app: &App) -> Option<String> {
         let wrong = self.wrong.iter().find(|w| w.error && w.missing_picture.is_some())?;
         let path = wrong.missing_picture.as_deref()?;
-        let mut status = format!("{} is not in this level.", words::leaf(path));
+        let where_ = Self::missing_where(app, path);
+        let mut status = format!("{} is not in {where_}.", words::leaf(path));
         if let Some(Fix::Edit(label, _)) = &wrong.fix
             && let Some(suggestion) = label.strip_prefix("Use ")
         {

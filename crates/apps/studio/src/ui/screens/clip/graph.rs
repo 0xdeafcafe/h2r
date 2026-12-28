@@ -1,7 +1,7 @@
 //! Routes between states in the animation graph, read from the same
 //! document that supplies the clips and their properties.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anim_edit::graph::{Clip, ClipRef, ClipType, Edit, Graph, Pick, Place, Set, Type, What};
 use dear_imgui_rs::{Key, StyleVar, Ui};
@@ -144,6 +144,17 @@ impl Routes {
         Some((&mode.name, &class.name, kind))
     }
 
+    pub(super) fn counts(&self, graph: &Graph) -> (usize, usize) {
+        let Some((mode, _, kind)) = self.scope(graph) else { return (0, 0) };
+        let net = Network::read(kind, mode);
+        let clips: BTreeSet<_> = net.states.iter().map(|(_, clip)| *clip)
+            .chain(net.routes.iter().map(|route| route.clip))
+            .chain(kind.overlays.iter().map(|row| row.clip))
+            .filter(|clip| clip.clip >= 0)
+            .map(|clip| (clip.graph, clip.clip)).collect();
+        (clips.len(), net.routes.len())
+    }
+
     pub(super) fn tools(&mut self, ui: &Ui, graph: &Graph) {
         fn choose(ui: &Ui, id: &str, name: &str, at: &mut usize, names: &[&str]) -> bool {
             *at = (*at).min(names.len().saturating_sub(1));
@@ -226,6 +237,7 @@ impl Routes {
             }
             net.can_join(graph, &set, from.node, to.node)
         };
+        let area = Area::here(cx.ui, cx.room);
         let canvas = Canvas { id: "clip-graph", nodes: &nodes, wires: &wires, groups: &[], joins: &joins, off: None };
         for hit in canvas.show(cx.ui, cx.room, &mut self.view) {
             match hit {
@@ -268,6 +280,10 @@ impl Routes {
                 _ => {}
             }
         }
+        area.overlay(cx.ui, |area| {
+            let marks = crate::ui::kit::marks::Over::new(area.corners().0, area.size());
+            marks.count(cx.ui, &format!("Zoom {:.0}%", self.view.zoom() * 100.0));
+        });
     }
 
     fn table(&mut self, cx: &mut Cx<'_, '_>, graph: &Graph, net: &Network) {
@@ -436,6 +452,20 @@ impl Routes {
             }
             if let Some(clip) = clip {
                 fact(ui, "clip-graph-route-length", "Lasts", "How long this clip takes", &format!("{} frames", clip.frames));
+            }
+            if let Some(index) = route.clip.local().filter(|&index| index < graph.clips.len()) {
+                let travel = cx.app.clip_showing().filter(|shown| shown.retail() == Some(index))
+                    .and_then(|shown| cx.app.clip_steps(&shown).ok());
+                let moves = travel.as_ref().map_or_else(|| "Travel does not read".to_owned(), |steps| crate::app::anim::sheet::moves_words(steps));
+                fact(ui, "clip-graph-travel", "Moves him", "Travel over the whole transition clip", &moves);
+                let uses = graph.uses(index);
+                let classes: BTreeSet<_> = uses.iter().filter_map(|row| {
+                    let (scope, _) = row.words.split_once(' ')?;
+                    let other = scope.split(':').nth(1)?;
+                    (!other.is_empty() && other != class).then_some(other)
+                }).collect();
+                let classes = if classes.is_empty() { "none".into() } else { classes.into_iter().collect::<Vec<_>>().join(", ") };
+                fact(ui, "clip-graph-other-classes", "Same in other classes", "Other weapon classes that use this clip", &classes);
             }
         }
         self.route_folded = !open;

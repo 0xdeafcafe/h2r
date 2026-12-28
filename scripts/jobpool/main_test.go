@@ -61,12 +61,12 @@ func TestOfflineHookAndHeartbeat(t *testing.T) {
 }
 
 func TestGameDetection(t *testing.T) {
-	for _, line := range []string{"target/debug/h2 play disc", "/opt/bin/h2 run --foo", "h2 serve", "./h2 sim x", "h2-play play x"} {
+	for _, line := range []string{"target/debug/h2 play disc", "/opt/bin/h2 run --foo", "h2 serve", "./h2 sim x", "h2-play play x", "/Users/a/Library/Application Support/h2recomp/ick-app/h2 play /d/halo2.iso"} {
 		if !game.MatchString(line) {
 			t.Error(line)
 		}
 	}
-	for _, line := range []string{"h2 build", "h2 agent session.when", "/bin/sh -c /tmp/h2 play x", "cargo run --bin h2 play", "./h2studio", "./h2 replay", "ps -A -o args="} {
+	for _, line := range []string{"h2 build", "h2 agent session.when", "/bin/sh -c /tmp/h2 play x", "cargo run --bin h2 play", "./h2studio", "./h2 replay", "ps -A -o args=", "/Users/a/Library/Application Support/h2recomp/ick-app/h2studio --disc x"} {
 		if game.MatchString(line) {
 			t.Error(line)
 		}

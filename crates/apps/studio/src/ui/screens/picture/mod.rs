@@ -565,12 +565,16 @@ impl Picture {
             off: self.off.as_deref().or(self.wrap.holds()),
         };
         if !self.sheet.busy() && !self.bands.busy() {
-            self.turn = tools::paint_on_key(cx).or(self.turn);
+            let channel = self.made.as_deref().and_then(|m| tools::paint_on_key(cx, m));
+            if let Some(on) = channel && self.made.as_deref().and_then(|m| m.on) != Some(on) {
+                self.turn = Some(on);
+            }
             // With the pointer on the thing the first numbers are the ways it
             // is seen; everywhere else they are the brush's flow.
             let on = cx.focused && self.wrap.under.is_some() && cx.app.bitmap_has_ways();
             match on.then(|| seen::key(cx)).flatten() {
                 Some(way) => seen::show(cx.app, way),
+                None if channel.is_some() => {}
                 None => tools::keys(cx, &mut self.hand, &mut self.sheet, &mut self.bands, &how, &mut self.run),
             }
         }
@@ -720,8 +724,9 @@ fn painted(app: &App, made: &Material) -> Option<String> {
         .paints()
         .into_iter()
         .filter_map(|on| {
-            let path = made.picture(on)?.path.as_deref()?;
-            Some((on, app.picture_layers(&tag_text(path)))).filter(|(_, n)| *n > 0)
+            let sheet = made.picture(on)?;
+            let path = sheet.path.as_deref()?;
+            Some((on, app.picture_layers(&tag_text(path), sheet.image))).filter(|(_, n)| *n > 0)
         })
         .collect();
     each.sort_by_key(|(on, _)| made.on != Some(*on));
@@ -949,7 +954,8 @@ impl Screen for Picture {
                 let press = self.made.as_deref().and_then(Material::presses).map(Result::err);
                 let press = press.filter(|_| cx.app.pixels.copy == 0);
                 let room = room - used;
-                tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
+                let glow = self.made.as_deref().is_some_and(|m| m.on == Some(PaintOn::Glow));
+                tools::options(ui, cx.app, &mut self.hand, press, glow, off.as_deref(), room);
                 if let Some(target) = &target {
                     bar::gap(ui);
                     picture_actions::tool(ui, "picture-maker", size::TOOL, target, cx.actions);
@@ -996,7 +1002,7 @@ impl Screen for Picture {
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
         let some = self.ready(cx).is_some_and(Front::is_there);
         let off = self.holds().map(str::to_owned);
-        if some && tools::strip(cx.ui, cx.app, &mut self.hand, off.as_deref()) {
+        if some && tools::strip(cx.ui, cx.app, &mut self.hand, self.made.as_deref(), off.as_deref()) {
             cx.show_pane("colour");
         }
     }
@@ -1054,7 +1060,10 @@ impl Screen for Picture {
             }
         }
         let made = self.made.as_deref();
-        if let Some(words) = made.and_then(|m| painted(app, m)) {
+        if let Some(words) = made.and_then(|m| painted(app, m)).or_else(|| {
+            let count = app.pixels.doc.as_ref()?.layers().len().saturating_sub(1);
+            (count > 0).then(|| format!("{} of yours", frame::plural(count, "layer", "layers")))
+        }) {
             cells.insert(0, Cell { id: "painted", words, does: "How much of yours is on each picture of the material it is in", acts: false });
         }
         let glows = made.is_some_and(|m| m.on == Some(PaintOn::Glow)) && self.hand.hold.strokes();
@@ -1063,10 +1072,15 @@ impl Screen for Picture {
         let hint = match &self.off {
             Some(why) => format!("{why}."),
             None if self.sheet.laying() => "Drag its corners to bend it, with Shift to keep its shape. Return puts it down, Escape takes it off.".to_owned(),
-            None if self.view == View::Wrap || (self.view == View::Paint && self.sides(app) == Sides::Model) => self.wrap.hint().to_owned(),
+            None if self.view == View::Wrap => self.wrap.hint().to_owned(),
             None if self.view == View::Make => make::HINT.to_owned(),
             None if glows => GLOWS.to_owned(),
             None if presses => PRESSES.to_owned(),
+            None if self.sides(app) == Sides::Model => self.wrap.hint().to_owned(),
+            None if self.sides(app) == Sides::Both && self.hand.hold == Hold::Stripe =>
+                "Drag a band along the model, or its edge to make it wider. Both sides show it as you go.".to_owned(),
+            None if self.sides(app) == Sides::Both && self.hand.hold == Hold::Brush =>
+                "Paint on the picture or on the model. Both show it.".to_owned(),
             None => self.hand.hold.face().hint.to_owned(),
         };
         Status { hint, cells }

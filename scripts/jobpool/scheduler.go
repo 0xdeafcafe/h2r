@@ -37,8 +37,9 @@ func share(cores int, l load) int {
 }
 
 // Match the executable and verb, never a shell or agent mentioning a command.
+// A game Studio starts lives in "Application Support", so its path has a space.
 // A missing process list gets the play budget.
-var game = regexp.MustCompile(`^(?:\S+/)?(?:h2|h2-play)\s+(?:play|run|serve|sim)(?:\s|$)|^/[^\n]*\.app/Contents/MacOS/h2(?:\s+-psn_\S+)?$`)
+var game = regexp.MustCompile(`^(?:\S+/|/[^\n]*/Application Support/h2recomp/\S*)?(?:h2|h2-play)\s+(?:play|run|serve|sim)(?:\s|$)|^/[^\n]*\.app/Contents/MacOS/h2(?:\s+-psn_\S+)?$`)
 
 type load struct {
 	playing bool

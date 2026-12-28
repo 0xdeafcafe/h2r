@@ -2,7 +2,7 @@
 //! carries, its points, materials and bones, and the tags it goes by. A part
 //! picked here is picked everywhere.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use dear_imgui_rs::Ui;
@@ -51,6 +51,35 @@ pub(super) struct Tree {
 struct Read {
     materials: Vec<String>,
     ways: Vec<Way>,
+    seats: BTreeMap<String, String>,
+}
+
+fn seats(app: &crate::app::App, f: &Facts) -> BTreeMap<String, String> {
+    let doc = app.shown_tags();
+    let vi = |id| doc.tag(id).is_some_and(|tag| tag.group.0 == *b"vehi");
+    let mut donors = Vec::new();
+    if vi(f.tag) {
+        donors.push(f.tag);
+    } else if let Some(model) = f.setup.target.hlmt {
+        donors.extend(doc.tags().iter().filter(|tag| vi(tag.id) && app.model_of(tag.id) == Some(model)).map(|tag| tag.id));
+    }
+    let mut roles: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for tag in donors {
+        let Ok(list) = crate::app::tag_structure::list(doc, tag, "seats") else { continue };
+        let field = |name| list.child.fields.iter().find(|f| f.name == name);
+        let (Some(marker), Some(flags), Some(ai)) = (field("seat_marker_name"), field("flags"), field("ai_seat_role")) else { continue };
+        for i in 0..list.count {
+            let at = list.address + i * list.child.size;
+            let name = tag_api::value(doc, tag, at, marker);
+            let Some(name) = name.as_str().filter(|s| !s.is_empty()) else { continue };
+            let flags = tag_api::value(doc, tag, at, flags);
+            let ai = tag_api::value(doc, tag, at, ai);
+            if let Some(role) = crate::app::props::seat_role(&flags, &ai) {
+                roles.entry(name.to_ascii_lowercase()).or_default().insert(role);
+            }
+        }
+    }
+    roles.into_iter().map(|(name, roles)| (name, roles.into_iter().collect::<Vec<_>>().join(", "))).collect()
 }
 
 impl Tree {
@@ -70,7 +99,7 @@ impl Tree {
             let tag = model["fields"][field].as_str()?;
             find(doc, tag).map(|_| (tag.to_owned(), words.to_owned(), does))
         };
-        let read = Rc::new(Read { materials, ways: GOES_BY.into_iter().filter_map(way).collect() });
+        let read = Rc::new(Read { materials, ways: GOES_BY.into_iter().filter_map(way).collect(), seats: seats(cx.app, f) });
         self.read = Some((key, read.clone()));
         read
     }
@@ -125,7 +154,7 @@ impl Tree {
         let bones = view.bones();
         let mut shown = self.parts(cx, f, desk, view);
         shown += self.fitted(cx, f, desk);
-        shown += self.points(ui, desk, &points);
+        shown += self.points(ui, desk, &points, &read.seats);
         shown += self.materials(cx, &read.materials);
         shown += self.bones(cx, &bones);
         shown += self.ways(cx, &read.ways);
@@ -191,16 +220,19 @@ impl Tree {
         rows.len()
     }
 
-    fn points(&mut self, ui: &Ui, desk: &mut Desk, points: &[String]) -> usize {
-        let rows: Vec<&String> = points.iter().filter(|p| self.fits(p)).collect();
+    fn points(&mut self, ui: &Ui, desk: &mut Desk, points: &[String], seats: &BTreeMap<String, String>) -> usize {
+        let rows: Vec<_> = points.iter().filter_map(|name| {
+            let note = seats.get(&name.to_ascii_lowercase()).map_or("", String::as_str);
+            (self.fits(name) || self.fits(note)).then_some((name, note))
+        }).collect();
         if rows.is_empty() || !self.group(ui, "points", "Points", Icon::Target, rows.len()) {
             return rows.len();
         }
-        for name in &rows {
-            let on = desk.point.as_ref() == Some(*name);
-            if Row::new(&format!("model-point-{name}"), name).icon(Icon::Target).tree(1, None).selected(on, true).does("A named point: a press shows it in the picture").show(ui).clicked {
+        for &(name, note) in &rows {
+            let on = desk.point.as_ref() == Some(name);
+            if Row::new(&format!("model-point-{name}"), name).icon(Icon::Target).note(note).tree(1, None).selected(on, true).does("A named point: a press shows it in the picture").show(ui).clicked {
                 desk.pick(None);
-                (desk.point, desk.go) = (Some((*name).clone()), true);
+                (desk.point, desk.go) = (Some(name.clone()), true);
             }
         }
         rows.len()

@@ -244,7 +244,20 @@ impl Lay {
         if !bands.band(ui, "lay-two", other, "", true) {
             return;
         }
-        fact(ui, "lay-other", "Its wrap", "What the other one wears", if two.same { "Same picture" } else { "Other pictures" });
+        let shared = match &two.same {
+            Ok(true) => "Same picture",
+            Ok(false) => "Other pictures",
+            Err(why) => why.as_str(),
+        };
+        let about = match &two.faces {
+            Ok(1) => format!("{shared}, 1 face"),
+            Ok(n) => format!("{shared}, {} faces", thousands(*n)),
+            Err(_) => shared.to_owned(),
+        };
+        fact(ui, "lay-other", "Its wrap", "What the other model wears and how many faces its usual look has", &about);
+        if let Err(why) = &two.faces {
+            note(ui, why);
+        }
         let words = if two.hands { "Match the held one" } else { "Match the one in your hands" };
         let matches = Button::new("lay-match", words, MATCH).off(two.off.as_deref()).show(ui);
         if matches {

@@ -35,7 +35,8 @@ pub(crate) struct Two {
     /// The one that shows is the one in the player's hands.
     pub hands: bool,
     /// Both wear a picture in the same way.
-    pub same: bool,
+    pub same: Result<bool, String>,
+    pub faces: Result<usize, String>,
     /// Why the other can't be laid as this one is.
     pub off: Option<String>,
 }
@@ -102,22 +103,51 @@ impl App {
         let other = target.other?;
         self.sync_modeling();
         let same = self.one_picture(target.mode, other);
-        let off = self.match_off(target.mode, same);
-        Some(Two { hands: target.hands, same, off })
+        let off = match &same {
+            Ok(shared) => self.match_off(target.mode, *shared),
+            Err(why) => Some(why.clone()),
+        };
+        let faces = self.other_faces(other);
+        Some(Two { hands: target.hands, same, faces, off })
+    }
+
+    /// Count each drawn triangle once. Asking for the other model's pose
+    /// here would replace the open model and lose the current selection.
+    fn other_faces(&mut self, mode: TagId) -> Result<usize, String> {
+        let key = (self.session.world_rev(), self.shown_tags().rev(), self.modeling.session.rev(), mode);
+        if let Some((_, faces)) = self.model_view.wraps.other_faces.as_ref().filter(|(k, _)| *k == key) {
+            return faces.clone();
+        }
+        let shown = self.painted_shown_map()?;
+        let faces = self.disc().read(("other wrap faces", u64::from(mode.0)), || {
+            let (mut map, mut files) = shown.open()?;
+            let mut other = super::Pickable::read(&mut map, &mut files, mode)?;
+            let meshes = self.model_section_meshes(mode, other.sections());
+            let edits: Vec<_> = meshes.iter().filter_map(|(i, m)| super::section_edit(*i, m)).collect();
+            if let Some(why) = other.set_edits(&edits).into_iter().next() {
+                return Err(why);
+            }
+            let piece = other.piece(&mut map, &mut files, mode, &[])?;
+            Ok(super::laid::triangles(&piece).len())
+        });
+        if !faces.as_ref().is_err_and(|why| crate::app::art_reads::is_reading(why)) {
+            self.model_view.wraps.other_faces = Some((key, faces.clone()));
+        }
+        faces
     }
 
     /// Whether render models `a` and `b` wear a picture in the same way.
-    fn one_picture(&mut self, a: TagId, b: TagId) -> bool {
+    fn one_picture(&mut self, a: TagId, b: TagId) -> Result<bool, String> {
         let key = (self.session.world_rev(), self.shown_tags().rev(), a, b);
         if let Some((_, same)) = self.model_view.wraps.two.as_ref().filter(|(at, _)| *at == key) {
-            return *same;
+            return Ok(*same);
         }
         let two = (u64::from(a.0) << 32) | u64::from(b.0);
         let read = self.disc().read(("two models", two), || Ok(!pairs(&self.all_materials(b), &self.all_materials(a)).is_empty()));
         // While a page waits for the disc it is not known yet.
-        let Ok(same) = read else { return false };
+        let same = read?;
         self.model_view.wraps.two = Some((key, same));
-        same
+        Ok(same)
     }
 
     fn match_off(&self, mode: TagId, same: bool) -> Option<String> {

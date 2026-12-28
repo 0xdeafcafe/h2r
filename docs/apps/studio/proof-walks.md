@@ -18,6 +18,17 @@ from that camera and no later than the displayed frame. The frame must show
 the latest edited copy. A wait has a 60 second limit, and the World's
 picture 180 seconds: a campaign level's first one reads and uploads all of it.
 
+The `assets-material-graph` walk in `walks/assets/materials.rs` opens a
+Beaver Creek material, edits its graph, checks the catalogue and loose
+wires, singles out a preview part, follows the history and reopens the
+saved copy. The source tag stays clean. `assets-shader-surface` checks
+the pulse rate and surface settings from the same inspector.
+`assets-material-repair` opens a saved graph with a missing picture
+and tests the picker, nearest match and removal of the broken overlay.
+It follows a full white warning back to the surface without changing it.
+`assets-weapon-wrap` checks the pick keys, whole-piece double click
+and Bumps on the sniper rifle. Picking leaves its UVs alone.
+
 `walks/geometry/ops.rs` keeps Inset, a tapered pull, Cut, Slice, Copy half,
 Mirror, Divide and Delete on the pulled wall, and takes each back with one
 Undo.

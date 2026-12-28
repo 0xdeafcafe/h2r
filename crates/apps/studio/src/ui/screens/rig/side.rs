@@ -135,7 +135,7 @@ impl Side {
         }
         fingers::draw(self, ui, cx.app, hand);
         self.face(ui, cx.app, hand, view);
-        if self.band(ui, "rig-stage", "Light", "", true) {
+        if self.band(ui, "rig-stage", "Light", &cx.app.pose.light.name(), true) {
             super::light_rows(cx);
         }
         if self.band(ui, "rig-background", "Background", "", true) {
@@ -313,7 +313,8 @@ impl Side {
 
     /// The clip his pose is saved as.
     fn as_clip(&mut self, ui: &Ui, app: &mut App, c: &Character) {
-        if !self.band(ui, "rig-clip", "As a clip", "", false) {
+        let frames = crate::app::frame::plural(self.clip.frames.round() as usize, "frame", "frames");
+        if !self.band(ui, "rig-clip", "As a clip", &frames, false) {
             return;
         }
         let form = &mut self.clip;

@@ -211,10 +211,12 @@ impl PaletteUi {
                 self.pane.none = Some("Searching…");
                 // Paint the field before taking even a snapshot of the workspace.
                 crate::perf::keep_drawing("command pane opening");
-            } else if self.stale() || (self.unread && app.index().is_ok())
-                || (!self.unread && api.command_content_changed(app))
-            {
-                self.list(app, api);
+            } else {
+                let changed = api.command_content_changed(app);
+                if changed { self.wells.afresh(); }
+                if self.stale() || (self.unread && app.index().is_ok()) || (!self.unread && changed) {
+                    self.list(app, api);
+                }
             }
         }
         let count = self.found.len() + usize::from(self.pane.none.is_some());
@@ -282,6 +284,9 @@ impl PaletteUi {
         if self.form.take().is_none()
             && let Some(within) = self.within.take()
         {
+            self.pending = None;
+            self.deferred = None;
+            self.listed = None;
             self.pane = CommandPane::with(within.typed);
         }
         self.pane.type_on();
@@ -305,6 +310,9 @@ impl PaletteUi {
         }
         if self.unread {
             crate::perf::keep_drawing("command pane waits for the Index");
+        }
+        if let On::Result(n) = self.pane.on && let Some(f) = self.found.get_mut(n) && f.plays.is_some() {
+            f.plays = Some(Wells::playing(app));
         }
         popup_anchor::accent_edge();
         let wrong = self.pane.wrong.clone();
@@ -334,7 +342,7 @@ impl PaletteUi {
                 self.pane.wrong = why.to_owned();
             } else {
                 self.pane.wrong.clear();
-                self.go(ui, app, api, n, how);
+                self.go(ui, app, api, n, how, go.is_none() || plain_return(ui));
             }
         }
         if self.pane.wrong != wrong {
@@ -370,7 +378,7 @@ impl PaletteUi {
     }
 
     fn receive(&mut self, app: &App, reply: crate::api::Reply) {
-        self.wells.afresh();
+        self.pane.answered = Some(self.pane.typed.clone());
         self.pane.on = On::First;
         self.ask = None;
         self.rows.clear();
@@ -385,7 +393,7 @@ impl PaletteUi {
             }
             Err(error) => {
                 self.deferred = None;
-                self.unread = error.code == code::NOT_YET;
+                self.unread = error.code == code::NOT_YET && error.data.as_ref().is_some_and(|d| d["index"]["state"] == "building");
                 self.pane.wrong = error.message;
                 return;
             }
@@ -403,7 +411,7 @@ impl PaletteUi {
         }
     }
 
-    fn go(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, how: Go) {
+    fn go(&mut self, ui: &Ui, app: &mut App, api: &mut Api, n: usize, how: Go, by_key: bool) {
         if self.ask == Some(n) {
             let typed = self.pane.typed.trim().to_owned();
             ask::send(app, &typed);
@@ -418,7 +426,7 @@ impl PaletteUi {
                     let field = text(row, "kind") == "field";
                     self.run(app, api, n, json!({}));
                     if field && self.pane.wrong.is_empty() {
-                        self.field = Some(plain_return(ui));
+                        self.field = Some(by_key);
                     }
                     // Picking a tag opens it. A level's own tag is the level.
                     if self.pane.wrong.is_empty()

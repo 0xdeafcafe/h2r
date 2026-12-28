@@ -1,4 +1,8 @@
-//! Undo step names shared by the window and browser for scripts and skies.
+//! Undo step names shared by the window and browser for scripts, materials and
+//! skies. See docs/apps/studio/design/game-types.md and
+//! docs/apps/studio/design/material.md.
+
+use shader_edit::graph::Graph;
 
 use super::App;
 use super::game_setup::game_type::Lens;
@@ -19,6 +23,34 @@ pub(super) fn in_order(mut steps: Vec<Numbered<'_>>, undo: bool, floor: u64, mos
         steps.sort_by_key(|(serial, _)| *serial);
     }
     steps.into_iter().take(most).map(|(_, name)| name.into_owned()).collect()
+}
+
+/// `n` of `one`, in words: "a node", "3 nodes".
+pub(super) fn some(n: usize, one: &str) -> String {
+    if n == 1 { format!("a {one}") } else { format!("{n} {one}s") }
+}
+
+pub(crate) fn graph_change(before: &Graph, after: &Graph) -> String {
+    let missing = |of: &Graph, from: &Graph| -> Vec<String> {
+        let gone = of.nodes.iter().filter(|n| !from.nodes.iter().any(|m| m.id == n.id));
+        gone.map(|n| n.title().to_owned()).collect()
+    };
+    match (&missing(after, before)[..], &missing(before, after)[..]) {
+        ([one], _) => return format!("add {one}"),
+        ([], [one]) => return format!("remove {one}"),
+        ([], []) => {}
+        ([], many) => return format!("remove {}", some(many.len(), "node")),
+        (many, _) => return format!("add {}", some(many.len(), "node")),
+    }
+    let changed: Vec<_> = after.nodes.iter().filter_map(|n| before.nodes.iter().find(|m| m.id == n.id && *m != n).map(|m| (m, n))).collect();
+    let moved = changed.iter().all(|(m, n)| m.at != n.at && m.kind == n.kind && m.values == n.values && m.name == n.name && m.off == n.off);
+    match (&changed[..], after.wires.len().cmp(&before.wires.len())) {
+        ([(_, one)], _) => format!("{} {}", if moved { "move" } else { "change" }, one.title()),
+        ([], std::cmp::Ordering::Greater) => "connect two nodes".to_owned(),
+        ([], std::cmp::Ordering::Less) => "take a wire away".to_owned(),
+        ([], _) => "change the material".to_owned(),
+        (many, _) => format!("{} {}", if moved { "move" } else { "change" }, some(many.len(), "node")),
+    }
 }
 
 impl App {

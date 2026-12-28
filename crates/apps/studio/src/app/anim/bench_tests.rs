@@ -216,8 +216,33 @@ fn a_new_clip_has_a_name_and_a_time_it_plays() {
     let place = app.clip_placement(doc);
     assert_eq!((place.class.as_str(), place.action.as_str()), ("rifle", "salute"));
     assert_eq!(place.mode, DraftPlacement::default().mode, "what is not said stays");
+    let tag = app.clip_graph().unwrap();
+    assert!(app.anim_undo_in(tag));
+    assert_eq!(app.clip_placement(doc), DraftPlacement::default());
+    assert!(app.anim_redo_in(tag, 0));
+    assert_eq!(app.clip_placement(doc), place);
     app.clip_pick(Clip::Retail(0));
     assert!(app.clip_act(&Act::Name { name: "mine".to_owned() }).is_err(), "the game's own keeps its name");
+}
+
+#[test]
+fn playback_undo_goes_in_order_with_the_keys() {
+    let t = Temp::new("playback-undo");
+    let (mut app, doc) = fresh(&t);
+    let tag = app.clip_graph().unwrap();
+    act(&mut app, &Act::Playback { kind: ClipKind::Overlay });
+    assert_eq!(app.anim_doc_info(doc).unwrap().kind, "overlay");
+    act(&mut app, &Act::Key {});
+    assert!(app.clip_act(&Act::Playback { kind: ClipKind::Base }).is_err());
+    assert!(app.anim_undo_in(tag));
+    assert_eq!(app.anim_doc_info(doc).unwrap().kind, "overlay");
+    assert!(app.anim_doc(doc).unwrap().channels().next().is_none());
+    assert!(app.anim_undo_in(tag));
+    assert_eq!(app.anim_doc_info(doc).unwrap().kind, "base");
+    assert!(app.anim_redo_in(tag, 0));
+    assert_eq!(app.anim_doc_info(doc).unwrap().kind, "overlay");
+    assert!(app.anim_redo_in(tag, app.anim_step_serial(tag).unwrap()));
+    assert!(app.anim_doc(doc).unwrap().channels().next().is_some());
 }
 
 #[test]

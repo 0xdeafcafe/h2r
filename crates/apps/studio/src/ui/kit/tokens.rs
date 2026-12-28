@@ -335,6 +335,7 @@ pub(crate) mod size {
     pub(crate) const MAKE_PACKAGE_STRIP: f32 = 120.0;
     pub(crate) const PACKAGE_THUMB: [f32; 2] = [76.0, 76.0];
     pub(crate) const SURFACE_PICTURE: [f32; 2] = [64.0, 48.0];
+    pub(crate) const POSE_LIGHT_TILE: f32 = 40.0;
     pub(crate) const SKY_PICTURE: [f32; 2] = [88.0, 44.0];
     pub(crate) const SKY_HOUR_PICTURE: [f32; 2] = [64.0, 36.0];
     pub(crate) const SKYBOX_LEFT: f32 = 260.0;

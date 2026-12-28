@@ -383,7 +383,7 @@ impl View {
         };
         let does = match bench {
             Bench::Shape => "Click to pick, drag round what to pick. Alt and drag turns the picture, scroll goes nearer",
-            Bench::Wrap => "Click to pick what the switch at the top says, Shift and click for more. Drag to turn it, scroll to go nearer",
+            Bench::Wrap => "Click to pick, double-click for the whole piece. Shift-drag adds a box of faces. Drag to turn it, scroll to go nearer",
             Bench::Damage => "Click a part to hit it, Shift and click to mend it. Drag to turn it, scroll to go nearer",
             Bench::Bumps => "Click a line to pick what it is of. Drag to turn it, scroll to go nearer",
             _ => "Click a part to pick it. Drag to turn it, scroll to go nearer",
@@ -391,7 +391,13 @@ impl View {
         let tip = Tip::new("The model", does);
         let stage = Stage { id: "model-picture", tip, picture, icon: Icon::Volume, words: &why, busy: false };
         let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: Some("Goes to what is picked") }));
-        if hit.moved()
+        let boxing = if faces && let Ok(drawn) = &mut *drawn {
+            let (camera, aspect) = (drawn.camera, drawn.aspect);
+            lay.box_model(ui, &hit, area, drawn.faces(), &camera, aspect)
+        } else {
+            false
+        };
+        if !boxing && hit.moved()
             && let Ok(drawn) = drawn
         {
             // A drag is the tool's while there is one in hand.
@@ -401,7 +407,7 @@ impl View {
             crate::fields::model_view::turn(orbit, drawn.camera, drawn.bounds, room, &hit, turn, ui);
         }
         self.dropped(cx, f, desk, corner);
-        if hit.picked {
+        if hit.picked && (!faces || !lay.frame_selection()) {
             self.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref());
         }
         let Some(Ok(drawn)) = &mut self.drawn else { return };
@@ -431,10 +437,10 @@ impl View {
             if looks {
                 lay.over(drawn.face_at(uv));
             }
-            if let Some(at) = hit.at {
+            if let Some((at, whole)) = lay.model_click(ui, &hit).filter(|_| !boxing) {
                 let (camera, aspect) = (drawn.camera, drawn.aspect);
                 desk.pick(drawn.part_from(cx, f.tag, &camera, aspect, at));
-                lay.press(drawn.face_at(at), ui.io().key_shift(), desk.part.as_deref());
+                lay.press(drawn.face_at(at), ui.io().key_shift(), whole, desk.part.as_deref());
             }
             if lay.near
                 && let Some(near) = lay.looks_at(drawn.faces())
@@ -449,6 +455,7 @@ impl View {
             if let Some((words, once)) = lay.also().filter(|_| why.is_empty()) {
                 over.said(ui, if once { Icon::Done } else { Icon::Mirror }, &words);
             }
+            wrap_count(ui, &over, &drawn.posed, lay);
             return;
         }
         if shaping {
@@ -585,9 +592,10 @@ impl View {
         let was_held = self.split.held;
         let on_line = hit.touch.hovered && over.on_line(self.split.at, mouse);
         self.split.held = hit.touch.held && (was_held || hit.touch.pressed && on_line);
+        let boxing = primary && !self.split.held && !was_held && lay.box_model(ui, &hit, area, &beneath.faces, &beneath.camera, beneath.aspect);
         if self.split.held {
             self.split.at = over.along(mouse).clamp(LINE_ENDS[0], LINE_ENDS[1]);
-        } else if hit.moved() && !was_held {
+        } else if hit.moved() && !was_held && !boxing {
             let orbit = &mut cx.app.model_view.state.orbit;
             crate::fields::model_view::turn(orbit, beneath.camera, drawn.bounds, room, &hit, hit.turn, ui);
         }
@@ -596,9 +604,9 @@ impl View {
             let uv = [0, 1].map(|i| (mouse[i] - corner[i]) / room[i].max(1.0));
             lay.over(drawn.face_from(&camera, aspect, uv));
         }
-        if let Some(at) = hit.at.filter(|_| !was_held) {
+        if let Some((at, whole)) = lay.model_click(ui, &hit).filter(|_| !was_held && !boxing) {
             desk.pick(drawn.part_from(cx, f.tag, &camera, aspect, at));
-            lay.press(drawn.face_from(&camera, aspect, at), ui.io().key_shift(), desk.part.as_deref());
+            lay.press(drawn.face_from(&camera, aspect, at), ui.io().key_shift(), whole, desk.part.as_deref());
         }
         if primary && (hit.picked || lay.near) {
             lay.near = true;
@@ -611,6 +619,7 @@ impl View {
         let labels = ["Coarse", "Sharp"];
         if primary {
             over.scale(ui, labels, &stretch_inks());
+            wrap_count(ui, &over, &drawn.posed, lay);
         } else {
             over.weapon_scale(ui, labels, &stretch_inks());
         }
@@ -726,6 +735,14 @@ fn damage_hint(ui: &Ui, picture: Area) {
 fn count(ui: &Ui, over: &Over, posed: &Posed) {
     let model = &posed.piece;
     over.count(ui, &format!("{} points   {} faces", thousands(model.model.model.vertices.len()), thousands(model.triangles())));
+}
+
+fn wrap_count(ui: &Ui, over: &Over, posed: &Posed, lay: &Lay) {
+    let all = thousands(posed.piece.triangles());
+    let words = lay.material_faces().map_or_else(|| format!("{all} faces"), |wearing| {
+        format!("{all} faces · {} wearing this material", thousands(wearing))
+    });
+    over.count(ui, &words);
 }
 
 /// The card of a version of the part after it, as it is carried.

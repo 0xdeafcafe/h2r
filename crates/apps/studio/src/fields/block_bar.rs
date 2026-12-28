@@ -144,16 +144,8 @@ impl Cx<'_, '_> {
             let at = list.address + i * child.size;
             let flags = flags.map_or(Value::Null, |f| titles::cell(doc, tag, at, f));
             let has = |name| flags.as_array().is_some_and(|bits| bits.iter().any(|bit| bit.as_str() == Some(name)));
-            let role = if has("driver") {
-                Some("Driver".to_owned())
-            } else if has("gunner") {
-                Some("Gunner".to_owned())
-            } else {
-                ai_role.and_then(|f| {
-                    let role = titles::cell(doc, tag, at, f);
-                    role.as_str().filter(|name| *name != "none").map(row::words)
-                })
-            };
+            let ai = ai_role.map_or(Value::Null, |f| titles::cell(doc, tag, at, f));
+            let role = crate::app::props::seat_role(&flags, &ai);
             Some((role, has("boarding_seat"), has("third_person_camera"), has("allows_weapons")))
         };
         columns.sort_by_key(|f| match f.kind {

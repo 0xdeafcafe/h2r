@@ -412,8 +412,8 @@ impl Model {
         if shaping && io.key_shift() {
             return;
         }
-        // With Shift they are what a press picks of a wrap.
-        for (key, bench) in KEYS.into_iter().zip(Bench::ALL).filter(|_| !wrapping || !io.key_shift()) {
+        // In Wrap the first four numbers belong to Pick; 5 still goes to Bumps.
+        for (key, bench) in KEYS.into_iter().zip(Bench::ALL).filter(|(_, b)| !wrapping || (!io.key_shift() && *b == Bench::Bumps)) {
             if ui.is_key_pressed(key) && Bench::of(f.setup.target.alone()).contains(&bench) {
                 self.go_to(cx.app, bench);
             }
@@ -440,6 +440,9 @@ impl Model {
             if io.key_shift() { clock.step(swing, false) } else { clock.run(!clock.runs()) }
         }
         if ui.is_key_pressed(Key::F) {
+            if wrapping && !io.key_shift() && self.lay.frame_selection() {
+                return;
+            }
             let part = io.key_shift().then(|| self.desk.part.clone()).flatten();
             let point = io.key_shift().then(|| self.desk.point.clone()).flatten();
             self.view.frame(cx, f, part.as_deref(), point.as_deref());
@@ -761,6 +764,7 @@ impl Screen for Model {
                 None => "The whole".to_owned(),
             }),
             Bench::Shape => self.shape.title(),
+            Bench::Wrap => self.lay.named().map(|(name, _)| name).filter(|name| name.starts_with("Piece ")),
             _ => None,
         }
     }
@@ -853,7 +857,14 @@ impl Screen for Model {
                         self.go_to(cx.app, Bench::PLAIN[n]);
                     }
                 } else if bench == Bench::Wrap {
-                    if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "model-bench", &BENCHES, bench as usize)) {
+                    let mut benches = BENCHES;
+                    if f.setup.target.group.0 == *b"weap" {
+                        for (i, (_, tip)) in benches[..4].iter_mut().enumerate() {
+                            let text = *tip;
+                            *tip = text.strip_suffix([" 1", " 2", " 3", " 4"][i]).unwrap_or(text);
+                        }
+                    }
+                    if let Some(n) = bar::centred(ui, size::field(), || tabs::switch(ui, "model-bench", &benches, bench as usize)) {
                         self.go_to(cx.app, Bench::ALL[n]);
                     }
                 } else {
@@ -933,6 +944,10 @@ impl Screen for Model {
                 if let Some(words) = self.lay.cell() {
                     cells.push(Cell { id: "wrap", words, does: "How many faces of the material are picked", acts: false });
                 }
+                if self.lay.shows_checker() {
+                    cells.push(Cell { id: "wrap-preview", words: "Squares and Stretch are never saved".into(),
+                        does: "The diagnostic view leaves the model and its pictures as they are", acts: false });
+                }
             }
             (Some(plan), Some(hurt), _) if bench == Bench::Damage && plan.health > 0.0 => {
                 let words = format!("{} of {} left", tidy(plan.health * hurt.whole), tidy(plan.health));
@@ -944,7 +959,15 @@ impl Screen for Model {
                 cells.push(Cell { id: "look", words, does: "The look the picture wears", acts: false });
             }
         }
-        cells.extend(tag::cells(app, id));
+        if bench == Bench::Wrap && f.setup.target.group.0 == *b"weap" {
+            cells.extend(tag::cells(app, id).into_iter().filter(|c| c.id != "live"));
+            cells.push(Cell {
+                id: "wrap-live", words: "Preview in Studio".to_owned(), acts: false,
+                does: "The running game cannot take a changed wrap. Save the level and open it in the game to see it there",
+            });
+        } else {
+            cells.extend(tag::cells(app, id));
+        }
         let part = self.desk.part.as_deref();
         let hint = match bench {
             _ if self.desk.refused.is_some() => self.desk.refused.clone().unwrap_or_default(),

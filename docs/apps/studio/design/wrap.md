@@ -60,22 +60,26 @@ them all.
 | Drag | Gives |
 |---|---|
 | A piece on the picture | Moves it. ⇧ keeps it straight, and edges snap to dots |
+| ⇧ and drag across the model | Adds visible faces of the current material that fit inside the box |
 | A corner of its box | Its size. ⌥ lets it stretch |
 | Outside a corner | Turns it. ⇧ by 15° |
 | The bar between | More room for either side |
 
 | Press | Does |
 |---|---|
-| A face | Picks it on both sides. Twice: its whole piece |
+| A face | Picks it on both sides. Double-click the model for its whole piece |
 | A piece card | Picks the piece and frames it on the model. Shift adds it to the selection or takes it out |
 | **Cut here** (C) | A seam along the picked edges. ⇧C joins them again |
 | **Lay flat** (U) | Flattens the picked faces, cut at the seams and where they bend further than **Bends over** |
 | **Pack** (P) | Fits every piece in the picture with the gap between them |
 | **Straighten** | Lines the nearest edge up with the picture |
-| ⇧1, ⇧2, ⇧3, ⇧4 | Point, edge, face, piece |
+| 1, 2, 3, 4 | Point, edge, face, piece. Weapons use ⇧1 through ⇧4 |
 | Q | Picture, squares, stretch |
 | Tab, F | Next piece, fill both sides with it |
 | ⌘↓ | Opens the picture. ⌘↑ comes back |
+
+The model counts all of its faces and the faces that wear the current
+material. Squares and Stretch are preview views.
 
 ## Pieces that share a place
 
